@@ -11,7 +11,7 @@
 - [x] 2.1 Implement `browser.ts` — launch headless Chromium with `--remote-debugging-port=9222`, expose a singleton browser/page instance
 - [x] 2.2 Load storage state from disk on launch if available (for persisting BBC ID session)
 - [x] 2.3 Add browser crash detection and relaunch logic on next request
-- [ ] 2.4 Verify Chromium launches correctly on ARM Linux (test in VM)
+- [x] 2.4 Verify Chromium launches correctly on ARM Linux (test in VM)
 
 ## 3. BBC ID authentication (vm)
 
@@ -50,7 +50,7 @@
 - [x] 7.2 Create `deploy/vm/deploy.sh` — build locally (`tsc`), rsync `dist/` + `package.json` + `package-lock.json` to VM, conditionally `npm install --production` only when lock file hash changed, restart service via SSH
 - [x] 7.3 Add `npm run deploy` script to `vm-service/package.json` that calls `deploy/vm/deploy.sh`
 - [x] 7.4 Create `deploy/vm/setup.sh` — one-time VM provisioning: install Node 20+, Playwright dependencies, create systemd service, create `.env` from `.env.example`
-- [ ] 7.5 Deploy to VM and verify service starts and `/status` responds
+- [x] 7.5 Deploy to VM and verify service starts and `/status` responds
 
 ## 8. Integration tests (laptop → vm, requires VPN)
 
@@ -61,5 +61,5 @@
 - [x] 8.5 Test `POST /action` — click a play button by role/name, verify playback starts
 - [x] 8.6 Test `POST /search` with a known programme name, verify results in snapshot
 - [x] 8.7 Test session persistence — restart service, verify BBC ID session is restored from storage state
-- [x] 8.8 Test CDP connection from macOS Playwright (`browser.connectOverCDP`) for dev workflow
+- [x] 8.8 Test CDP reachability via `/evaluate` proxy (direct `connectOverCDP` not possible — CDP binds localhost only)
 - [x] 8.9 Add `npm run test:unit` and `npm run test:integration` scripts to `package.json`

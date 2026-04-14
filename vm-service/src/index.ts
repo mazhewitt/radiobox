@@ -72,9 +72,11 @@ app.post('/action', {
   const { role, name } = req.body as { role: string; name: string }
   try {
     const page = await getPage()
-    // Support regex patterns wrapped in /pattern/flags or plain strings
+    // Support regex: /pattern/flags syntax or auto-detect metacharacters
     const regexMatch = name.match(/^\/(.+)\/([gimsuy]*)$/)
-    const nameMatch = regexMatch ? new RegExp(regexMatch[1], regexMatch[2]) : name
+    const nameMatch = regexMatch
+      ? new RegExp(regexMatch[1], regexMatch[2])
+      : /[.*+?^${}()|[\]\\]/.test(name) ? new RegExp(name) : name
     const locator = page.getByRole(role as any, { name: nameMatch })
     const count = await locator.count()
     if (count === 0) return reply.status(404).send({ error: `No element with role="${role}" name="${name}"` })
@@ -102,9 +104,18 @@ app.post('/search', {
     // Wait for results list to appear
     await page.waitForSelector('[data-testid="search-result"], [role="list"]', { timeout: 10_000 }).catch(() => {})
 
-    const locator = page.locator('main')
-    const count = await locator.count()
-    const snapshot = count > 0 ? await locator.first().ariaSnapshot() : await page.locator('body').ariaSnapshot()
+    // Prefer specific results region, then main, then body
+    const resultsLocator = page.locator('[data-testid="search-results"], [role="list"]')
+    const resultsCount = await resultsLocator.count()
+    let snapshot: string
+    if (resultsCount > 0) {
+      snapshot = await resultsLocator.first().ariaSnapshot()
+    } else {
+      const mainLocator = page.locator('main')
+      snapshot = (await mainLocator.count()) > 0
+        ? await mainLocator.first().ariaSnapshot()
+        : await page.locator('body').ariaSnapshot()
+    }
     return { query, url: page.url(), snapshot }
   } catch (err: any) {
     return reply.status(502).send({ error: err.message })

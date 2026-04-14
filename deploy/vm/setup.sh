@@ -54,6 +54,12 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl enable vm-service
 
+echo "→ Allowing passwordless systemctl for vm-service..."
+CURRENT_USER=$(whoami)
+sudo tee /etc/sudoers.d/vm-service > /dev/null << SUDOERS
+${CURRENT_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart vm-service, /usr/bin/systemctl stop vm-service, /usr/bin/systemctl start vm-service, /usr/bin/systemctl status vm-service
+SUDOERS
+
 echo ""
 echo "✓ VM setup complete."
 echo "  Next steps:"

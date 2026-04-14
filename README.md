@@ -62,7 +62,7 @@ From [vm-service](vm-service) on laptop:
 VM_SERVICE_URL=http://<vm-ip>:3000 npm run test:integration
 ```
 
-Current expected result: integration suite passes, with the session-persistence case intentionally marked todo.
+Current expected result: integration suite passes.
 
 ### 6. CDP access from macOS (for browser exploration)
 

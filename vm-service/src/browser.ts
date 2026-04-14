@@ -11,6 +11,7 @@ interface BrowserHandle {
   context: BrowserContext
   page: Page
   state: BrowserState
+  lastError?: string
 }
 
 let handle: BrowserHandle | null = null
@@ -27,7 +28,10 @@ export async function launchBrowser(): Promise<void> {
   const page = await context.newPage()
 
   browser.on('disconnected', () => {
-    if (handle) handle.state = 'crashed'
+    if (handle) {
+      handle.state = 'crashed'
+      handle.lastError = 'Browser process disconnected unexpectedly'
+    }
   })
 
   handle = { browser, context, page, state: 'ready' }
@@ -52,12 +56,18 @@ async function relaunch(): Promise<void> {
     try { await handle.browser.close() } catch { /* ignore */ }
     handle = null
   }
-  await launchBrowser()
+  try {
+    await launchBrowser()
+  } catch (err: any) {
+    handle = { browser: null as any, context: null as any, page: null as any, state: 'crashed', lastError: err.message }
+    throw err
+  }
 }
 
-export function getBrowserStatus(): { state: BrowserState; cdpPort: number } {
+export function getBrowserStatus(): { state: BrowserState; cdpPort: number; lastError?: string } {
   return {
     state: handle?.state ?? 'crashed',
     cdpPort: CDP_PORT,
+    ...(handle?.lastError ? { lastError: handle.lastError } : {}),
   }
 }

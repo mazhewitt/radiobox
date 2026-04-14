@@ -100,7 +100,11 @@ async function buildApp() {
     const { role, name } = req.body as { role: string; name: string }
     try {
       const page = await getPage()
-      const nameMatch = name.startsWith('/') && name.endsWith('/') ? new RegExp(name.slice(1, -1)) : name
+        // Support regex: /pattern/flags syntax or auto-detect metacharacters
+        const regexMatch = name.match(/^\/(.+)\/([gimsuy]*)$/)
+        const nameMatch = regexMatch
+          ? new RegExp(regexMatch[1], regexMatch[2])
+          : /[.*+?^${}()|[\]\\]/.test(name) ? new RegExp(name) : name
       const locator = page.getByRole(role as any, { name: nameMatch })
       const count = await locator.count()
       if (count === 0) return reply.status(404).send({ error: `No element with role="${role}" name="${name}"` })

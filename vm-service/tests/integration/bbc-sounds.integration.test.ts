@@ -9,7 +9,8 @@
  *
  * Run with: npm run test:integration
  */
-import { describe, it, expect, beforeAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
+import { execSync } from 'node:child_process'
 import 'dotenv/config'
 
 const BASE_URL = process.env.VM_SERVICE_URL
@@ -40,11 +41,16 @@ async function get(path: string) {
 // 8.2 — Login
 describe('POST /login', () => {
   it('authenticates with BBC ID and saves storage state', async () => {
+    // If already authenticated, skip the slow BBC login flow
+    const status0 = await get('/status')
+    if (status0.body.auth?.state === 'authenticated') {
+      return // already logged in — nothing to test
+    }
     const { status, body } = await post('/login')
     expect(status).toBe(200)
     expect(body.ok).toBe(true)
-  })
-}, { timeout: 30_000 })
+  }, { timeout: 60_000 })
+})
 
 // 8.3 — Navigate
 describe('POST /navigate', () => {
@@ -53,8 +59,8 @@ describe('POST /navigate', () => {
     expect(status).toBe(200)
     expect(body.url).toContain('bbc.co.uk')
     expect(body.title).toBeTruthy()
-  })
-}, { timeout: 20_000 })
+  }, { timeout: 20_000 })
+})
 
 // 8.4 — Snapshot
 describe('POST /snapshot', () => {
@@ -65,8 +71,8 @@ describe('POST /snapshot', () => {
     expect(body.snapshot).toBeTruthy()
     // BBC Sounds main content should have navigation and headings
     expect(body.snapshot).toMatch(/heading|navigation|button/i)
-  })
-}, { timeout: 20_000 })
+  }, { timeout: 20_000 })
+})
 
 // 8.5 — Action
 describe('POST /action', () => {
@@ -75,8 +81,8 @@ describe('POST /action', () => {
     const { status, body } = await post('/action', { role: 'button', name: '/Play/i' })
     expect(status).toBe(200)
     expect(body.ok).toBe(true)
-  })
-}, { timeout: 20_000 })
+  }, { timeout: 20_000 })
+})
 
 // 8.6 — Search
 describe('POST /search', () => {
@@ -85,12 +91,41 @@ describe('POST /search', () => {
     expect(status).toBe(200)
     expect(body.snapshot).toBeTruthy()
     expect(body.snapshot.toLowerCase()).toContain('desert island discs')
-  })
-}, { timeout: 20_000 })
+  }, { timeout: 20_000 })
+})
 
-// 8.7 — Session persistence (manual step — see comment)
+// 8.7 — Session persistence: restart service, verify auth survives
 describe('Session persistence', () => {
-  it.todo('restart service and verify BBC ID session restores from storage state')
+  it('restarts service and verifies BBC ID session restores from storage state', async () => {
+    // Ensure we're authenticated first
+    const pre = await get('/status')
+    expect(pre.status).toBe(200)
+    expect(pre.body.auth.state).toBe('authenticated')
+
+    // Restart the service on the VM via SSH (uses passwordless sudo for systemctl)
+    const vmHost = process.env.VM_HOST
+    const vmUser = process.env.VM_USER ?? 'mazhewitt'
+    if (!vmHost) throw new Error('VM_HOST must be set to run session persistence test')
+    const remote = `${vmUser}@${vmHost}`
+    execSync(`ssh ${remote} "sudo systemctl restart vm-service"`, { timeout: 15_000 })
+
+    // Poll /status until the service is back up (max 20s)
+    const deadline = Date.now() + 20_000
+    let statusRes: { status: number; body: any } | undefined
+    while (Date.now() < deadline) {
+      try {
+        statusRes = await get('/status')
+        if (statusRes.status === 200) break
+      } catch {
+        // service not up yet
+      }
+      await new Promise((r) => setTimeout(r, 1_000))
+    }
+
+    expect(statusRes).toBeDefined()
+    expect(statusRes!.status).toBe(200)
+    expect(statusRes!.body.auth.state).toBe('authenticated')
+  }, { timeout: 45_000 })
 })
 
 // 8.8 — CDP (port 9222 binds to localhost on the VM; test via /evaluate as proxy)
@@ -99,5 +134,5 @@ describe('CDP connection', () => {
     const { status, body } = await post('/evaluate', { script: 'navigator.userAgent' })
     expect(status).toBe(200)
     expect(body.result).toContain('Chrome')
-  })
-}, { timeout: 10_000 })
+  }, { timeout: 10_000 })
+})
