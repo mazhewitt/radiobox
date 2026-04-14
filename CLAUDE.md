@@ -29,6 +29,7 @@ Voice-controlled BBC audio player. See DESIGN.md for full architecture.
 - Development happens on a MacBook laptop, not the Mac Studio (which is the deployment target for the brain)
 - The VM runs on the Mac Studio — deployment is via rsync/scp over LAN
 - When testing anything that requires a UK IP (Tier 2 API calls, Tier 3 browser automation, BBC Sounds playback), remind the user to turn on the UK VPN in the VM before proceeding
+- If using NordVPN in the VM, enable LAN discovery before connecting (`nordvpn set lan-discovery enable`) to keep SSH/LAN access after VPN connect
 
 ## Current phase
 

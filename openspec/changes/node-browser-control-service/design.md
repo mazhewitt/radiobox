@@ -61,15 +61,16 @@ Two test layers:
 - **Unit tests**: Fastify's `inject()` method to test route handling without a browser (mock the Playwright calls)
 - **Integration tests**: HTTP calls to the real service running in the VM, tagged with a `integration` test name pattern so they can be run separately. These require the VM to be up with VPN active.
 
-### Deploy workflow: build local, rsync, conditional install, restart
+### Deploy workflow: build local, rsync/scp fallback, conditional install, restart
 
 During active development you deploy constantly, so the loop must be fast and zero-thought. One command: `npm run deploy` from `vm-service/`.
 
 What it does:
 1. `tsc` — build TypeScript to `dist/` on the laptop (fast, local)
-2. `rsync` — sync `dist/`, `package.json`, and `package-lock.json` to the VM. rsync transfers only changed bytes, so repeat deploys are sub-second.
+2. `rsync` — sync `dist/`, `package.json`, and `package-lock.json` to the VM. If `rsync` is unavailable on the VM, fallback to `scp`.
 3. **Conditional `npm install`** — compare a hash of `package-lock.json` on each side. Only run `npm install --production` on the VM when dependencies actually changed. This avoids a 5–10 second install on every deploy.
-4. `ssh` — restart the systemd service (or kill/relaunch the process)
+4. **VPN safety check** — set `nordvpn lan-discovery` to enabled before connecting UK VPN so SSH/LAN access survives VPN routing changes.
+5. `ssh` — restart the systemd service (or kill/relaunch the process)
 
 VM connection details (`VM_HOST`, `VM_USER`, `VM_DEPLOY_PATH`) live in `vm-service/.env` alongside the BBC ID credentials — one `.env` file for all VM-related config, gitignored.
 
@@ -89,4 +90,4 @@ Type safety for the HTTP API contract. The service is small (~200–300 lines) s
 
 **Playwright version pinning** → Playwright bundles its own Chromium. Updating Playwright may change the bundled Chromium version, which could affect Widevine DRM support. → Pin Playwright version in `package.json`; test after any update.
 
-**CDP port exposure** → Port 9222 is exposed for development convenience. → Only bind to the VM's LAN IP, not 0.0.0.0. Document this in deploy scripts.
+**CDP reachability** → Playwright's headless shell may bind CDP to localhost (`127.0.0.1`) in the VM. → Use SSH tunnel from macOS (`ssh -L 9222:127.0.0.1:9222`) for `connectOverCDP` workflows.

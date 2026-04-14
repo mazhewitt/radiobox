@@ -91,7 +91,13 @@ macOS (development)              VM (runtime)
 └─────────────────────┘         └─────────────────────────┘
 ```
 
-For Phase 2 development, Playwright on macOS connects to the VM's Chromium over CDP (`browser.connectOverCDP("http://<vm-ip>:9222")`), allowing interactive exploration of the BBC Sounds a11y tree without needing dev tooling on the VM.
+For Phase 2 development, Playwright on macOS connects to the VM's Chromium over CDP. In practice, Playwright's headless shell may bind CDP to localhost inside the VM, so use an SSH tunnel:
+
+```bash
+ssh -L 9222:127.0.0.1:9222 <vm-user>@<vm-ip>
+```
+
+Then connect from macOS with `browser.connectOverCDP("http://127.0.0.1:9222")`, allowing interactive exploration of the BBC Sounds a11y tree without needing dev tooling on the VM.
 
 ## Content access tiers
 
