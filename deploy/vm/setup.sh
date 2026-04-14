@@ -41,6 +41,7 @@ After=network.target
 Type=simple
 User=$(whoami)
 WorkingDirectory=$DEPLOY_PATH
+ExecStartPre=/bin/bash -c 'nordvpn set lan-discovery enable 2>/dev/null; nordvpn status | grep -q "Connected" || nordvpn connect uk'
 ExecStart=/usr/bin/node index.js
 Restart=on-failure
 RestartSec=5

@@ -23,14 +23,14 @@ export function isLoginPage(url: string): boolean {
 export async function login(page: Page, email: string, password: string): Promise<void> {
   await page.goto(BBC_ID_URL, { waitUntil: 'domcontentloaded' })
 
-  // Enter email
-  await page.getByRole('textbox', { name: /email/i }).fill(email)
-  await page.getByRole('button', { name: /next/i }).click()
+  // Enter email/username
+  await page.getByRole('textbox', { name: /email|username/i }).fill(email)
+  await page.getByRole('button', { name: /continue|next/i }).click()
   await page.waitForLoadState('domcontentloaded')
 
   // Enter password
   await page.getByRole('textbox', { name: /password/i }).fill(password)
-  await page.getByRole('button', { name: /sign in/i }).click()
+  await page.getByRole('button', { name: /^sign in$/i }).click()
   await page.waitForURL((url) => !isLoginPage(url.toString()), { timeout: 15_000 })
 }
 
