@@ -30,3 +30,5 @@ venv/
 .vscode/settings.json
 .idea/
 *.swp
+
+.env

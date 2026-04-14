@@ -1,0 +1,166 @@
+import 'dotenv/config'
+import Fastify from 'fastify'
+import { launchBrowser, getPage } from './browser.js'
+import { loginWithEnvCredentials, handleLoginRedirect, initAuthState } from './auth.js'
+import { getHealth } from './health.js'
+
+const PORT = parseInt(process.env.PORT ?? '3000', 10)
+const HOST = process.env.HOST ?? '0.0.0.0'
+
+const BBC_SOUNDS_SEARCH = 'https://www.bbc.co.uk/sounds/search?q='
+
+const app = Fastify({ logger: true })
+
+// ── /navigate ────────────────────────────────────────────────────────────────
+
+app.post('/navigate', {
+  schema: {
+    body: { type: 'object', required: ['url'], properties: { url: { type: 'string' } } },
+  },
+}, async (req, reply) => {
+  const { url } = req.body as { url: string }
+  try {
+    const page = await getPage()
+    const response = await page.goto(url, { waitUntil: 'domcontentloaded' })
+    if (!response) throw new Error('Navigation returned no response')
+
+    await handleLoginRedirect(page, url)
+
+    return { url: page.url(), title: await page.title(), status: response.status() }
+  } catch (err: any) {
+    return reply.status(502).send({ error: err.message })
+  }
+})
+
+// ── /snapshot ─────────────────────────────────────────────────────────────────
+
+app.post('/snapshot', {
+  schema: {
+    body: {
+      type: 'object',
+      properties: { selector: { type: 'string' } },
+    },
+  },
+}, async (req, reply) => {
+  const { selector = 'body' } = (req.body as { selector?: string }) ?? {}
+  try {
+    const page = await getPage()
+    const locator = page.locator(selector)
+    const count = await locator.count()
+    if (count === 0) return reply.status(404).send({ error: `No element matches selector: ${selector}` })
+    const yaml = await locator.first().ariaSnapshot()
+    return { selector, snapshot: yaml }
+  } catch (err: any) {
+    return reply.status(502).send({ error: err.message })
+  }
+})
+
+// ── /action ───────────────────────────────────────────────────────────────────
+
+app.post('/action', {
+  schema: {
+    body: {
+      type: 'object',
+      required: ['role', 'name'],
+      properties: {
+        role: { type: 'string' },
+        name: { type: 'string' },
+      },
+    },
+  },
+}, async (req, reply) => {
+  const { role, name } = req.body as { role: string; name: string }
+  try {
+    const page = await getPage()
+    // Support regex patterns wrapped in /pattern/flags or plain strings
+    const regexMatch = name.match(/^\/(.+)\/([gimsuy]*)$/)
+    const nameMatch = regexMatch ? new RegExp(regexMatch[1], regexMatch[2]) : name
+    const locator = page.getByRole(role as any, { name: nameMatch })
+    const count = await locator.count()
+    if (count === 0) return reply.status(404).send({ error: `No element with role="${role}" name="${name}"` })
+    await locator.first().click()
+    return { ok: true, role, name }
+  } catch (err: any) {
+    return reply.status(502).send({ error: err.message })
+  }
+})
+
+// ── /search ───────────────────────────────────────────────────────────────────
+
+app.post('/search', {
+  schema: {
+    body: { type: 'object', required: ['query'], properties: { query: { type: 'string' } } },
+  },
+}, async (req, reply) => {
+  const { query } = req.body as { query: string }
+  try {
+    const page = await getPage()
+    const searchUrl = BBC_SOUNDS_SEARCH + encodeURIComponent(query)
+    await page.goto(searchUrl, { waitUntil: 'domcontentloaded' })
+    await handleLoginRedirect(page, searchUrl)
+
+    // Wait for results list to appear
+    await page.waitForSelector('[data-testid="search-result"], [role="list"]', { timeout: 10_000 }).catch(() => {})
+
+    const locator = page.locator('main')
+    const count = await locator.count()
+    const snapshot = count > 0 ? await locator.first().ariaSnapshot() : await page.locator('body').ariaSnapshot()
+    return { query, url: page.url(), snapshot }
+  } catch (err: any) {
+    return reply.status(502).send({ error: err.message })
+  }
+})
+
+// ── /evaluate ─────────────────────────────────────────────────────────────────
+
+app.post('/evaluate', {
+  schema: {
+    body: { type: 'object', required: ['script'], properties: { script: { type: 'string' } } },
+  },
+}, async (req, reply) => {
+  const { script } = req.body as { script: string }
+  try {
+    const page = await getPage()
+    const result = await page.evaluate(script)
+    return { result }
+  } catch (err: any) {
+    return reply.status(502).send({ error: err.message })
+  }
+})
+
+// ── /login ────────────────────────────────────────────────────────────────────
+
+app.post('/login', async (_req, reply) => {
+  try {
+    await loginWithEnvCredentials()
+    return { ok: true }
+  } catch (err: any) {
+    return reply.status(400).send({ error: err.message })
+  }
+})
+
+// ── /status ───────────────────────────────────────────────────────────────────
+
+app.get('/status', async () => {
+  const health = getHealth()
+  try {
+    const page = await getPage()
+    return { ...health, page: { url: page.url(), title: await page.title() } }
+  } catch {
+    return health
+  }
+})
+
+// ── startup ───────────────────────────────────────────────────────────────────
+
+async function start() {
+  initAuthState()
+  await launchBrowser()
+  await app.listen({ port: PORT, host: HOST })
+  app.log.info(`vm-service listening on ${HOST}:${PORT}`)
+}
+
+start().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})

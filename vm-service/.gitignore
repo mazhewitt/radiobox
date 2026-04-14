@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env
+bbc-storage-state.json
+
+# Playwright downloads its own browser binaries
+/playwright-browsers/
