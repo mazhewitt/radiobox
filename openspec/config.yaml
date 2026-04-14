@@ -1,0 +1,26 @@
+schema: spec-driven
+
+context: |
+  Project: Radiobox — voice-controlled BBC audio player replacing an Amazon Echo
+  Architecture: Raspberry Pi satellite (mic/speaker/wake word) → Mac Studio brain (Rust orchestrator, STT, LLM) → Linux VM (VPN, headless browser, audio source)
+  Languages: Rust (orchestrator + MCP server), Node/TypeScript (Playwright browser service on VM), Python (OpenWakeWord on Pi)
+  Content tiers: Tier 1 (RSS, no VPN), Tier 2 (BBC API, VPN), Tier 3 (browser automation via a11y tree, VPN + browser)
+  Specs describe user-facing capabilities that cross service boundaries, not implementation components
+  Development is iterative — see DESIGN.md for phased roadmap (Phase 1 complete, Phase 2 current)
+
+rules:
+  proposal:
+    - Reference the relevant development phase (Phase 2–5 from DESIGN.md)
+    - State which content tiers and deployment targets are involved
+    - Keep proposals concise — this is a solo developer project
+  specs:
+    - Use WHEN/THEN scenarios that are testable
+    - Capture tier fallback behaviour explicitly where applicable
+    - Distinguish between requirements that need VPN and those that don't
+  design:
+    - Reference the specific crates, services, or directories affected
+    - Note any new dependencies being introduced
+  tasks:
+    - Tasks should be completable in a single session
+    - Tag tasks with deployment target where relevant — mac-studio, vm, or satellite
+    - Order tasks so earlier ones are independently testable

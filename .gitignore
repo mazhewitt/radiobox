@@ -1,0 +1,32 @@
+# Node
+node_modules/
+dist/
+.npm/
+
+# Playwright
+/vm-service/.playwright/
+/vm-service/playwright-browsers/
+
+# Environment and secrets — never commit these
+.env
+*.env.local
+bbc-storage-state.json
+
+# Rust
+target/
+Cargo.lock
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# macOS
+.DS_Store
+
+# Editor
+.vscode/settings.json
+.idea/
+*.swp
