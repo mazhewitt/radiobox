@@ -13,6 +13,9 @@ sudo apt-get install -y nodejs
 echo "→ Installing Playwright system dependencies..."
 sudo npx playwright install-deps chromium
 
+echo "→ Installing Xvfb (virtual framebuffer for headed Chromium)..."
+sudo apt-get install -y xvfb
+
 echo "→ Creating deploy directory: $DEPLOY_PATH"
 mkdir -p "$DEPLOY_PATH"
 
@@ -42,7 +45,7 @@ Type=simple
 User=$(whoami)
 WorkingDirectory=$DEPLOY_PATH
 ExecStartPre=/bin/bash -c 'nordvpn set lan-discovery enable 2>/dev/null; nordvpn status | grep -q "Connected" || nordvpn connect uk'
-ExecStart=/usr/bin/node index.js
+ExecStart=/usr/bin/xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" /usr/bin/node index.js
 Restart=on-failure
 RestartSec=5
 EnvironmentFile=$DEPLOY_PATH/.env

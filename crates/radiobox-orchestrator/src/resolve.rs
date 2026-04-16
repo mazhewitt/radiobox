@@ -1,0 +1,83 @@
+use anyhow::{bail, Result};
+use radiobox_common::{podcasts, stations};
+use radiobox_common::types::{ContentType, ResolvedContent, Tier};
+
+use crate::config::Config;
+use crate::tier1_rss;
+use crate::tier2_api;
+use crate::tier3_browser;
+
+/// Resolve a content request by trying tiers in order of simplicity.
+pub async fn resolve(cfg: &Config, content_type: ContentType, name: &str) -> Result<ResolvedContent> {
+    match content_type {
+        ContentType::LiveRadio => resolve_live_radio(cfg, name).await,
+        ContentType::Podcast => resolve_podcast(cfg, name).await,
+        ContentType::OnDemand => resolve_on_demand(cfg, name).await,
+    }
+}
+
+async fn resolve_live_radio(cfg: &Config, name: &str) -> Result<ResolvedContent> {
+    let station_id = stations::resolve_station(name)
+        .ok_or_else(|| {
+            let available = stations::all_stations()
+                .iter()
+                .map(|(aliases, _)| format!("  {aliases}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            anyhow::anyhow!("Unknown station '{name}'. Available stations:\n{available}")
+        })?;
+
+    // Tier 2: BBC API
+    if cfg.socks_proxy.is_some() {
+        match tier2_api::resolve_live_radio(cfg, station_id, name).await {
+            Ok(resolved) => return Ok(resolved),
+            Err(e) => {
+                eprintln!("Tier 2 (BBC API) failed: {e}");
+                eprintln!("Falling back to Tier 3 (browser)...");
+            }
+        }
+    } else {
+        eprintln!("Tier 2 skipped (no SOCKS proxy). Trying Tier 3 (browser)...");
+    }
+
+    // Tier 3: browser via vm-service
+    let msg = tier3_browser::play_live_radio(cfg, station_id).await?;
+    Ok(ResolvedContent {
+        content_type: ContentType::LiveRadio,
+        title: msg,
+        stream_url: String::new(), // browser handles playback directly
+        tier: Tier::Browser,
+    })
+}
+
+async fn resolve_podcast(cfg: &Config, name: &str) -> Result<ResolvedContent> {
+    // Try to resolve to a known programme ID
+    let programme_id = podcasts::resolve_podcast(name);
+
+    // Tier 1: RSS feed (if we have a programme ID)
+    if let Some(pid) = programme_id {
+        match tier1_rss::resolve_podcast(cfg, pid, name).await {
+            Ok(resolved) => return Ok(resolved),
+            Err(e) => {
+                eprintln!("Tier 1 (RSS) failed: {e}");
+                eprintln!("Falling back to Tier 3 (browser search)...");
+            }
+        }
+    } else {
+        eprintln!("Unknown podcast '{name}' — falling back to Tier 3 (browser search)...");
+    }
+
+    // Tier 3: search via vm-service
+    let snapshot = tier3_browser::search(cfg, name).await?;
+    println!("Search results:\n{snapshot}");
+    bail!("Tier 3 search returned results above — automatic playback from search not yet implemented")
+}
+
+async fn resolve_on_demand(cfg: &Config, name: &str) -> Result<ResolvedContent> {
+    // Tier 2 would go here when we have programme VPID resolution
+    // For now, go straight to Tier 3 search
+    eprintln!("On-demand resolution not yet implemented for Tier 2. Trying Tier 3 (browser search)...");
+    let snapshot = tier3_browser::search(cfg, name).await?;
+    println!("Search results:\n{snapshot}");
+    bail!("Tier 3 search returned results above — automatic playback from search not yet implemented")
+}

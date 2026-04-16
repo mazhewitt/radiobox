@@ -19,12 +19,28 @@ let handle: BrowserHandle | null = null
 export async function launchBrowser(): Promise<void> {
   const storageState = fs.existsSync(STORAGE_STATE_PATH) ? STORAGE_STATE_PATH : undefined
 
+  // Use system Chromium (not Playwright's bundled build) behind Xvfb.
+  // Playwright's Chromium reports "HeadlessChrome" in the UA regardless of
+  // headless:false and ignores --user-agent args — a custom build limitation.
+  // System Chromium has a normal fingerprint and supports PulseAudio for audio.
+  const CHROMIUM_PATH = process.env.CHROMIUM_PATH ?? '/usr/bin/chromium'
+
   const browser = await chromium.launch({
-    headless: true,
-    args: [`--remote-debugging-port=${CDP_PORT}`, '--remote-debugging-address=0.0.0.0'],
+    headless: false,
+    executablePath: CHROMIUM_PATH,
+    args: [
+      `--remote-debugging-port=${CDP_PORT}`,
+      '--remote-debugging-address=0.0.0.0',
+      '--disable-gpu',
+      '--no-sandbox',
+      '--disable-blink-features=AutomationControlled',
+    ],
   })
 
-  const context = await browser.newContext({ storageState })
+  const context = await browser.newContext({
+    storageState,
+    viewport: { width: 1280, height: 720 },
+  })
   const page = await context.newPage()
 
   browser.on('disconnected', () => {

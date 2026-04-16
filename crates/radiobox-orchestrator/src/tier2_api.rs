@@ -1,0 +1,97 @@
+use anyhow::{bail, Result};
+use serde::Deserialize;
+use radiobox_common::types::{ResolvedContent, ContentType, Tier};
+
+use crate::config::Config;
+
+const MEDIA_SELECTOR_BASE: &str =
+    "https://open.live.bbc.co.uk/mediaselector/6/select/version/2.0/format/json/mediaset/mobile-phone-main/vpid";
+
+/// Resolve a live radio station to an HLS stream URL via the MediaSelector API.
+pub async fn resolve_live_radio(cfg: &Config, station_id: &str, name: &str) -> Result<ResolvedContent> {
+    let client = cfg.proxied_client()?;
+    let url = format!("{MEDIA_SELECTOR_BASE}/{station_id}");
+
+    let resp = client.get(&url).send().await
+        .map_err(|e| {
+            if e.is_connect() {
+                anyhow::anyhow!("SOCKS proxy not reachable — is the SSH tunnel running? (ssh -D 1080 -N user@vm)")
+            } else {
+                e.into()
+            }
+        })?;
+
+    let status = resp.status();
+    if status == reqwest::StatusCode::FORBIDDEN {
+        bail!("Geo-blocked — VPN may not be connected in the VM");
+    }
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        bail!("MediaSelector returned HTTP {status}: {body}");
+    }
+
+    let data: MediaSelectorResponse = resp.json().await?;
+
+    // Find an HLS stream URL
+    for media in &data.media {
+        for connection in &media.connection {
+            if connection.transfer_format.as_deref() == Some("hls") {
+                if let Some(ref href) = connection.href {
+                    return Ok(ResolvedContent {
+                        content_type: ContentType::LiveRadio,
+                        title: name.to_string(),
+                        stream_url: href.clone(),
+                        tier: Tier::BbcApi,
+                    });
+                }
+            }
+        }
+    }
+
+    // Fall back to any available stream URL
+    for media in &data.media {
+        for connection in &media.connection {
+            if let Some(ref href) = connection.href {
+                return Ok(ResolvedContent {
+                    content_type: ContentType::LiveRadio,
+                    title: name.to_string(),
+                    stream_url: href.clone(),
+                    tier: Tier::BbcApi,
+                });
+            }
+        }
+    }
+
+    bail!("MediaSelector returned no playable streams for {station_id}")
+}
+
+/// Check if the SOCKS proxy is reachable by making a simple request.
+pub async fn check_proxy(proxy_url: &str) -> Result<()> {
+    let proxy = reqwest::Proxy::all(proxy_url)?;
+    let client = reqwest::Client::builder()
+        .proxy(proxy)
+        .timeout(std::time::Duration::from_secs(5))
+        .build()?;
+
+    client.get("https://www.bbc.co.uk/").send().await?;
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+struct MediaSelectorResponse {
+    #[serde(default)]
+    media: Vec<Media>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Media {
+    #[serde(default)]
+    connection: Vec<Connection>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Connection {
+    href: Option<String>,
+    #[serde(rename = "transferFormat")]
+    transfer_format: Option<String>,
+}

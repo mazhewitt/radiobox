@@ -1,0 +1,22 @@
+[package]
+name = "radiobox-orchestrator"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "radiobox"
+path = "src/main.rs"
+
+[dependencies]
+radiobox-common = { path = "../radiobox-common" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+dotenvy = "0.15"
+feed-rs = "2"
+reqwest = { version = "0.12", features = ["json", "socks"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+feed-rs = "2"
