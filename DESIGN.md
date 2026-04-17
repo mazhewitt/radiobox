@@ -70,7 +70,9 @@ Two languages, clear boundary: **Rust** for the orchestrator and MCP server on t
 | Orchestrator + MCP server | **Rust** (axum) | Long-running reliability, single binary, no dependency rot, already the primary development language |
 | Tier 1+2 API clients | **Rust** (reqwest) | Just HTTP — no browser needed, runs on Mac Studio |
 | Browser control service | **Node** (Playwright) | Playwright's Node binding is the canonical implementation; Python/Rust bindings are wrappers. The a11y tree features (`ariaSnapshot()`, `getByRole()`) are most current and reliable in Node. Service is small (~200–300 lines), isolated to VM. |
-| Wake word / STT / TTS | TBD | Rust bindings exist for whisper.cpp (`whisper-rs`). Piper has C bindings wrappable via FFI. OpenWakeWord is Python — may stay Python on the Pi where it's the only process. |
+| Speech understanding (STT + intent) | **Gemma 4 E4B-it via Ollama** | Multimodal on-device model — audio in, tool call out. Collapses STT and intent parsing into one forward pass. Native function calling. ~4GB quantised. |
+| Wake word | **OpenWakeWord** (Python on Pi) | Open source, trainable, low CPU. Python acceptable on Pi where it's the sole long-running process. |
+| TTS | **Piper** (Mac Studio) | Fast, local, decent quality. C bindings wrappable via FFI. |
 
 ## Development and deployment model
 
@@ -193,10 +195,9 @@ Audio from the VM (BBC streams playing in Chromium or mpv) needs to reach the Pi
 
 ```
 Mic → OpenWakeWord (on Pi) → audio stream to Mac Studio
-  → whisper-rs STT → text
-  → intent parser (Ollama / Qwen) → structured command
+  → Gemma 4 E4B-it (audio in, tool call out) → structured command
   → orchestrator → selects tier + executes
-  → audio streams back to Pi speaker
+  → Piper TTS → audio back to Pi speaker
 ```
 
 ### Wake word detection
@@ -204,23 +205,29 @@ Mic → OpenWakeWord (on Pi) → audio stream to Mac Studio
 - Runs continuously; only streams audio to Mac Studio after wake word detected
 - Python-based — acceptable on Pi where it's the sole long-running process
 
-### Speech-to-text
-- **whisper-rs** (Rust bindings to whisper.cpp) on Mac Studio
-- Model: `large-v3` — fits comfortably in 32GB unified memory
-- Receives audio over LAN (WebSocket or TCP) from Pi after wake
+### Speech understanding (STT + intent, combined)
 
-### Intent parsing
-- Local LLM via **Ollama** on Mac Studio
-- Model: Qwen3 ~30B (Q4/Q5 quantised) or similar
-- Parses transcribed text into structured commands:
-  ```json
-  {
-    "action": "play",
-    "content_type": "live_radio",
-    "station": "bbc_radio_fourfm"
-  }
-  ```
-- Simple commands (play/pause/volume) can be handled by pattern matching without LLM
+A single multimodal model collapses speech-to-text and intent parsing into one forward pass.
+
+- **Model:** `gemma4:e4b` via Ollama on Mac Studio — Google Gemma 4 E4B-it: ~4.5B effective params, 300M audio encoder, native function calling
+- **Endpoint:** Ollama's OpenAI-compatible endpoint (`POST /v1/chat/completions`). The native `/api/chat` endpoint's Message struct has no audio field at time of writing, so audio lives on the OpenAI-compat path. Audio is sent as an `input_audio` content part with base64-encoded WAV.
+- **Tool schema is the single source of truth.** The same function definitions bound to Gemma are exposed to MCP clients — one place to describe what the system can do.
+- **Model emits transcript alongside tool call** via a `heard_text` argument on every tool, preserving a debuggable ASR trace without a separate transcription step.
+- **Entity resolution happens downstream in Rust**: the model emits `"Radio 4"` or `"Desert Island Discs"`; a fuzzy matcher over `radiobox-common` mappings resolves to canonical IDs (`bbc_radio_fourfm`, `b006qnmr`).
+- **Latency:** ~700–1200ms warm for text-mode intent (measured on Mac Studio via Ollama). Audio mode adds encoder overhead but stays within the voice-assistant "feels responsive" budget.
+- **Thinking mode must be disabled.** On `/api/chat`, `"think": false` works. On the OpenAI-compat endpoint, the equivalent toggle is still open — with thinking on, the model emits ~150 tokens of reasoning before the tool call, blowing the latency budget.
+
+**Structured command shape** (tool arguments after fuzzy resolution):
+```json
+{
+  "action": "play",
+  "content_type": "live_radio",
+  "station": "bbc_radio_fourfm",
+  "heard_text": "Can you put on BBC Radio 4 please"
+}
+```
+
+**Fallback path** if encoder accuracy on real-world recordings proves inadequate: split back into **whisper-rs** for STT + Gemma 4 (or similar) for text-only intent. The `radiobox-voice` crate's public boundary (`audio → Command`) stays unchanged, so the swap is internal.
 
 ### Text-to-speech
 - **Piper TTS** on Mac Studio — fast, local, decent quality
@@ -254,7 +261,7 @@ radiobox/
 ├── crates/
 │   ├── radiobox-orchestrator/      # Brain: axum HTTP + MCP server, tier routing
 │   ├── radiobox-tiers/             # Content access: RSS, BBC API, VM bridge
-│   ├── radiobox-voice/             # STT (whisper-rs), intent parsing (Ollama), TTS (Piper)
+│   ├── radiobox-voice/             # Gemma 4 audio→command via Ollama, TTS (Piper)
 │   ├── radiobox-audio/             # Audio routing: PulseAudio/Snapcast control
 │   └── radiobox-common/            # Shared types, config, station mappings, error types
 │
@@ -356,9 +363,9 @@ Two parallel tracks:
 
 **Gate:** `radiobox play radio4` → orchestrator → VM service → BBC Sounds plays in VM.
 
-### Phase 3: MCP server + intent parsing
+### Phase 3: Speech understanding + MCP server
 
-Wrap the Rust orchestrator as an MCP server. Integrate with Ollama for natural language intent parsing. Add station/programme name resolution and fuzzy matching.
+Build `radiobox-voice` as a thin wrapper over Ollama's OpenAI-compat endpoint: audio in, tool call out via Gemma 4 E4B-it. Collapses STT and intent parsing into a single forward pass. Wrap the Rust orchestrator as an MCP server exposing the same tool surface Gemma sees — one source of truth. Station/programme name fuzzy matching handled by `radiobox-common` mappings.
 
 **Gate:** Natural language command → correct BBC Sounds playback.
 
@@ -383,8 +390,7 @@ Assemble Pi 5 + mic array + speaker. Install OpenWakeWord, configure audio strea
 | Browser automation strategy | Accessibility tree (ARIA roles) | Legally mandated stability, semantic, compact for LLM |
 | VM platform | UTM (Apple Virtualization.framework) | Free, native ARM, minimal overhead |
 | VPN | WireGuard | Fast, simple, kernel-level on Linux |
-| STT | whisper-rs (whisper.cpp) | Rust-native, best accuracy at large-v3, fits M1 32GB |
-| Local LLM | Qwen3 ~30B via Ollama | Good reasoning, fits memory budget |
+| Speech understanding | Gemma 4 E4B-it via Ollama | Multimodal on-device: collapses STT + intent into one forward pass. Native function calling. ~4GB quantised. |
 | Wake word | OpenWakeWord | Open source, trainable, low CPU (Python OK on Pi) |
 | TTS | Piper | Fast, local, decent quality |
 | Audio streaming | PulseAudio network sink | Simple, low latency, well-supported |
@@ -396,3 +402,5 @@ Assemble Pi 5 + mic array + speaker. Install OpenWakeWord, configure audio strea
 - **Tier 2 VPN routing**: The Rust orchestrator runs on macOS but Tier 2 API calls need to appear from a UK IP. Options: route specific requests through a SOCKS proxy exposed by the VM, or run the API calls inside the VM via the Node service. Needs investigation.
 - **RISC-V satellite**: Could replace or complement the Pi as a second-phase experiment. Milk-V Mars (StarFive JH7110) has Pi-compatible GPIO but driver support for audio HATs is immature.
 - **Multi-room**: If expanding beyond one satellite, Snapcast may be preferred over PulseAudio for synchronised playback.
+- **Gemma 4 audio-encoder accuracy on live recordings**: Smoke-tested on clean macOS `say` TTS (handles "Desert Island Discs" correctly). Unverified on real mic input (room noise, accents, push-to-talk artefacts, ReSpeaker far-field). If accuracy degrades, fall back to `whisper-rs` STT + text-only Gemma intent — `radiobox-voice`'s `audio → Command` boundary stays unchanged, so the swap is internal.
+- **Disabling reasoning on Ollama's OpenAI-compat endpoint**: `"think": false` works on `/api/chat` but the equivalent on `/v1/chat/completions` is not yet identified. Reasoning adds ~150 tokens of generation per call — needs to be off before any latency-sensitive deployment.
