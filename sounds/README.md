@@ -1,0 +1,62 @@
+# Test audio corpus
+
+Recordings used by the `radiobox-voice` evaluation harness to measure how well
+Gemma 4 E4B-it interprets real spoken commands.
+
+## Required audio format
+
+Every WAV file in this corpus MUST be:
+
+- **RIFF WAV**
+- **Sample rate:** 16 kHz (16000 Hz)
+- **Bit depth:** 16-bit signed PCM, little-endian
+- **Channels:** mono (1 channel)
+- **Duration:** 1–5 seconds per utterance
+- **Level:** peak-normalised, no clipping
+- **Background:** clean baseline — quiet room, minimal HVAC/typing/traffic
+
+16 kHz is the canonical target. Gemma's encoder also accepts 44.1 kHz as a
+fallback, but the corpus is 16 kHz so results are comparable file-to-file.
+
+### Converting to the required format
+
+```sh
+# macOS (built-in)
+afconvert -f WAVE -d LEI16@16000 -c 1 input.wav output.wav
+
+# ffmpeg (anywhere)
+ffmpeg -i input.wav -ar 16000 -ac 1 -sample_fmt s16 output.wav
+```
+
+### Verifying a file
+
+```sh
+afinfo output.wav        # macOS — look for "16000 Hz", "1 ch", "16-bit"
+ffprobe output.wav       # anywhere — same fields, different layout
+```
+
+## Naming convention
+
+```
+sounds/<short-kebab-name>.wav
+```
+
+One file per utterance, flat directory, kebab-case. Tool/category is kept in
+`manifest.toml` — not encoded in the path. Examples:
+
+- `sounds/play-radio-4.wav`
+- `sounds/radio-four.wav`
+- `sounds/play-desert-island-discs.wav`
+- `sounds/pause.wav`
+- `sounds/play-station-xyzzy.wav`
+
+Optional noisy variants go under `sounds/noisy/...` later — keep the baseline
+set quiet.
+
+## Source of truth
+
+See [`PHRASES.md`](PHRASES.md) for the full list of utterances to record, with
+each utterance's expected tool call and entity.
+
+See [`manifest.toml`](manifest.toml) for the machine-readable mapping used by
+the evaluation harness (generated once recordings exist).

@@ -1,0 +1,276 @@
+# Voice eval corpus manifest.
+#
+# Each [[entry]] maps a WAV recording to its expected tool call and entity.
+# The eval harness (`crates/radiobox-voice/src/eval.rs`) loads this file,
+# runs each WAV through `intent()`, and asserts tool + resolved entity match.
+#
+# Fields:
+#   file       — path relative to this manifest's directory
+#   tool       — expected tool name
+#   entity     — expected canonical ID (station id, programme id, free-text,
+#                or free-text query). Omitted for `now_playing`.
+#   action     — only for `playback_control`: the expected action string.
+#   transcript — ground-truth transcript used to flag heard_text divergence.
+#   expect_unresolved — true for negative cases that should error.
+
+# ---------- Live radio — stations ----------
+
+[[entry]]
+file = "play-radio-1.wav"
+tool = "play_live_radio"
+entity = "bbc_radio_one"
+transcript = "Play Radio 1"
+
+[[entry]]
+file = "play-radio-2.wav"
+tool = "play_live_radio"
+entity = "bbc_radio_two"
+transcript = "Play Radio 2"
+
+[[entry]]
+file = "play-radio-3.wav"
+tool = "play_live_radio"
+entity = "bbc_radio_three"
+transcript = "Play Radio 3"
+
+[[entry]]
+file = "play-radio-4.wav"
+tool = "play_live_radio"
+entity = "bbc_radio_fourfm"
+transcript = "Play Radio 4"
+
+[[entry]]
+file = "play-radio-4-extra.wav"
+tool = "play_live_radio"
+entity = "bbc_radio_four_extra"
+transcript = "Play Radio 4 Extra"
+
+[[entry]]
+file = "play-5-live.wav"
+tool = "play_live_radio"
+entity = "bbc_radio_five_live"
+transcript = "Play 5 Live"
+
+[[entry]]
+file = "play-6-music.wav"
+tool = "play_live_radio"
+entity = "bbc_6music"
+transcript = "Play 6 Music"
+
+[[entry]]
+file = "play-world-service.wav"
+tool = "play_live_radio"
+entity = "bbc_world_service"
+transcript = "Play the World Service"
+
+[[entry]]
+file = "play-asian-network.wav"
+tool = "play_live_radio"
+entity = "bbc_asian_network"
+transcript = "Play the Asian Network"
+
+# ---------- Live radio — conversational wrappings ----------
+
+[[entry]]
+file = "can-you-put-on-radio-4.wav"
+tool = "play_live_radio"
+entity = "bbc_radio_fourfm"
+transcript = "Can you put on Radio 4, please"
+
+[[entry]]
+file = "i-want-to-listen-to-6-music.wav"
+tool = "play_live_radio"
+entity = "bbc_6music"
+transcript = "I want to listen to 6 Music"
+
+[[entry]]
+file = "stick-on-radio-2.wav"
+tool = "play_live_radio"
+entity = "bbc_radio_two"
+transcript = "Stick on Radio 2"
+
+[[entry]]
+file = "put-the-world-service-on.wav"
+tool = "play_live_radio"
+entity = "bbc_world_service"
+transcript = "Put the World Service on"
+
+# ---------- Live radio — alias variants ----------
+
+[[entry]]
+file = "radio-four.wav"
+tool = "play_live_radio"
+entity = "bbc_radio_fourfm"
+transcript = "Radio Four"
+
+[[entry]]
+file = "bbc-radio-4.wav"
+tool = "play_live_radio"
+entity = "bbc_radio_fourfm"
+transcript = "BBC Radio 4"
+
+[[entry]]
+file = "radio-one.wav"
+tool = "play_live_radio"
+entity = "bbc_radio_one"
+transcript = "Radio One"
+
+[[entry]]
+file = "six-music.wav"
+tool = "play_live_radio"
+entity = "bbc_6music"
+transcript = "Six Music"
+
+# ---------- Podcasts ----------
+
+[[entry]]
+file = "play-desert-island-discs.wav"
+tool = "play_podcast"
+entity = "b006qnmr"
+transcript = "Play Desert Island Discs"
+
+[[entry]]
+file = "put-on-in-our-time.wav"
+tool = "play_podcast"
+entity = "b006qykl"
+transcript = "Put on In Our Time"
+
+[[entry]]
+file = "play-womens-hour.wav"
+tool = "play_podcast"
+entity = "b006qpgr"
+transcript = "Play Woman's Hour"
+
+[[entry]]
+file = "play-today.wav"
+tool = "play_podcast"
+entity = "b006qj9z"
+transcript = "Play the Today programme"
+
+[[entry]]
+file = "play-more-or-less.wav"
+tool = "play_podcast"
+entity = "b006qshd"
+transcript = "Play More or Less"
+
+[[entry]]
+file = "play-from-our-own-correspondent.wav"
+tool = "play_podcast"
+entity = "b006qjlq"
+transcript = "Play From Our Own Correspondent"
+
+# ---------- Programmes — on-demand, free-text ----------
+
+[[entry]]
+file = "play-start-the-week.wav"
+tool = "play_programme"
+entity = "Start the Week"
+transcript = "Play Start the Week"
+
+[[entry]]
+file = "play-the-archers.wav"
+tool = "play_programme"
+entity = "The Archers"
+transcript = "Play The Archers"
+
+# ---------- Playback control ----------
+
+[[entry]]
+file = "pause.wav"
+tool = "playback_control"
+action = "pause"
+transcript = "Pause"
+
+[[entry]]
+file = "stop.wav"
+tool = "playback_control"
+action = "stop"
+transcript = "Stop"
+
+[[entry]]
+file = "resume.wav"
+tool = "playback_control"
+action = "resume"
+transcript = "Resume"
+
+[[entry]]
+file = "louder.wav"
+tool = "playback_control"
+action = "volume_up"
+transcript = "Louder"
+
+[[entry]]
+file = "turn-it-up.wav"
+tool = "playback_control"
+action = "volume_up"
+transcript = "Turn it up"
+
+[[entry]]
+file = "turn-it-down.wav"
+tool = "playback_control"
+action = "volume_down"
+transcript = "Turn it down"
+
+[[entry]]
+file = "quieter.wav"
+tool = "playback_control"
+action = "volume_down"
+transcript = "Quieter"
+
+[[entry]]
+file = "next.wav"
+tool = "playback_control"
+action = "next"
+transcript = "Next"
+
+# ---------- Now playing ----------
+
+[[entry]]
+file = "whats-playing.wav"
+tool = "now_playing"
+transcript = "What's playing"
+
+[[entry]]
+file = "what-am-i-listening-to.wav"
+tool = "now_playing"
+transcript = "What am I listening to"
+
+[[entry]]
+file = "whats-on.wav"
+tool = "now_playing"
+transcript = "What's on"
+
+# ---------- Search ----------
+
+[[entry]]
+file = "search-for-nature-programmes.wav"
+tool = "search"
+entity = "nature programmes"
+transcript = "Search for nature programmes"
+
+[[entry]]
+file = "find-documentaries-about-space.wav"
+tool = "search"
+entity = "documentaries about space"
+transcript = "Find documentaries about space"
+
+# ---------- Unresolvable ----------
+
+[[entry]]
+file = "play-station-xyzzy.wav"
+tool = "play_live_radio"
+entity = "Station Xyzzy"
+transcript = "Play Station Xyzzy"
+expect_unresolved = true
+
+[[entry]]
+file = "whats-the-weather-tomorrow.wav"
+tool = "now_playing"
+transcript = "What's the weather tomorrow"
+expect_unresolved = true
+
+[[entry]]
+file = "set-a-timer-for-10-minutes.wav"
+tool = "now_playing"
+transcript = "Set a timer for 10 minutes"
+expect_unresolved = true

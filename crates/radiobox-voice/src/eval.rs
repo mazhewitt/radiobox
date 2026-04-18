@@ -1,0 +1,360 @@
+//! Evaluation harness: run a manifest of WAV recordings through `intent()`
+//! and report per-file / per-tool pass rates.
+//!
+//! The manifest format is deliberately small. Each entry names a file (relative
+//! to the manifest's directory), the expected tool, the expected entity, and
+//! optionally a ground-truth transcript used to flag encoder divergence.
+//!
+//! ```toml
+//! [[entry]]
+//! file = "live-radio/play-radio-4.wav"
+//! tool = "play_live_radio"
+//! entity = "bbc_radio_fourfm"
+//! transcript = "play Radio 4"
+//!
+//! [[entry]]
+//! file = "playback-control/pause.wav"
+//! tool = "playback_control"
+//! action = "pause"
+//! transcript = "pause"
+//! ```
+
+use crate::types::{Input, PlaybackAction, ResolvedPlayable, VoiceConfig};
+use anyhow::{bail, Context, Result};
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct Manifest {
+    #[serde(default, rename = "entry")]
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct Entry {
+    /// Path relative to the manifest's directory.
+    pub file: String,
+    /// Expected tool name (e.g. "play_live_radio", "playback_control").
+    pub tool: String,
+    /// Expected canonical entity ID (station or programme ID, free-text query,
+    /// or free-text programme name). Mutually exclusive with `action`.
+    #[serde(default)]
+    pub entity: Option<String>,
+    /// Expected playback action for `playback_control` entries.
+    #[serde(default)]
+    pub action: Option<String>,
+    /// Ground-truth transcript for `heard_text` divergence checks.
+    #[serde(default)]
+    pub transcript: Option<String>,
+    /// When true, the entry is expected to fail resolution (negative case).
+    #[serde(default)]
+    pub expect_unresolved: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct FileResult {
+    pub file: PathBuf,
+    pub expected_tool: String,
+    pub actual_tool: Option<String>,
+    pub expected_entity: Option<String>,
+    pub actual_entity: Option<String>,
+    pub heard_text: Option<String>,
+    pub transcript_divergence: Option<TranscriptDiff>,
+    pub outcome: Outcome,
+    pub elapsed_ms: u128,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Pass,
+    ToolMismatch,
+    EntityMismatch,
+    ExpectedUnresolvedButResolved,
+    Error(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct TranscriptDiff {
+    pub ground_truth: String,
+    pub heard: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Report {
+    pub results: Vec<FileResult>,
+}
+
+impl Report {
+    pub fn total(&self) -> usize {
+        self.results.len()
+    }
+
+    pub fn passed(&self) -> usize {
+        self.results.iter().filter(|r| r.outcome == Outcome::Pass).count()
+    }
+
+    pub fn per_tool(&self) -> Vec<(String, usize, usize)> {
+        use std::collections::BTreeMap;
+        let mut map: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+        for r in &self.results {
+            let e = map.entry(r.expected_tool.clone()).or_default();
+            e.1 += 1;
+            if r.outcome == Outcome::Pass {
+                e.0 += 1;
+            }
+        }
+        map.into_iter().map(|(k, (p, t))| (k, p, t)).collect()
+    }
+
+    pub fn print(&self) {
+        let total = self.total();
+        let passed = self.passed();
+        let pct = if total == 0 {
+            0.0
+        } else {
+            100.0 * passed as f64 / total as f64
+        };
+        println!("=== Voice eval report ===");
+        println!("Total: {total}, Passed: {passed} ({pct:.1}%)");
+        println!();
+        println!("Per tool:");
+        for (tool, pass, total) in self.per_tool() {
+            let pct = if total == 0 {
+                0.0
+            } else {
+                100.0 * pass as f64 / total as f64
+            };
+            println!("  {tool:<20} {pass}/{total} ({pct:.1}%)");
+        }
+        let failures: Vec<_> = self
+            .results
+            .iter()
+            .filter(|r| r.outcome != Outcome::Pass)
+            .collect();
+        if !failures.is_empty() {
+            println!();
+            println!("Failures:");
+            for r in &failures {
+                println!(
+                    "  {} — {:?}\n    expected tool: {}, got: {:?}\n    expected entity: {:?}, got: {:?}\n    heard: {:?}",
+                    r.file.display(),
+                    r.outcome,
+                    r.expected_tool,
+                    r.actual_tool,
+                    r.expected_entity,
+                    r.actual_entity,
+                    r.heard_text
+                );
+            }
+        }
+        let divergences: Vec<_> = self
+            .results
+            .iter()
+            .filter(|r| r.transcript_divergence.is_some())
+            .collect();
+        if !divergences.is_empty() {
+            println!();
+            println!("Transcript divergences (not counted as failures):");
+            for r in &divergences {
+                let d = r.transcript_divergence.as_ref().unwrap();
+                println!(
+                    "  {} — ground truth {:?} vs heard {:?}",
+                    r.file.display(),
+                    d.ground_truth,
+                    d.heard
+                );
+            }
+        }
+    }
+}
+
+/// Load a TOML manifest from disk.
+pub fn load_manifest(path: &Path) -> Result<Manifest> {
+    let s = std::fs::read_to_string(path)
+        .with_context(|| format!("reading manifest {}", path.display()))?;
+    let m: Manifest = toml::from_str(&s)
+        .with_context(|| format!("parsing manifest {}", path.display()))?;
+    if m.entries.is_empty() {
+        bail!("manifest {} has no entries", path.display());
+    }
+    Ok(m)
+}
+
+/// Run the corpus described by `manifest` (loaded from `manifest_path`'s
+/// directory), producing a report.
+pub async fn run(manifest_path: &Path, cfg: &VoiceConfig) -> Result<Report> {
+    let manifest = load_manifest(manifest_path)?;
+    let base = manifest_path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("manifest path has no parent: {}", manifest_path.display()))?;
+
+    let mut results = Vec::with_capacity(manifest.entries.len());
+    for entry in manifest.entries {
+        let file = base.join(&entry.file);
+        let result = run_one(&file, &entry, cfg).await;
+        results.push(result);
+    }
+
+    Ok(Report { results })
+}
+
+async fn run_one(file: &Path, entry: &Entry, cfg: &VoiceConfig) -> FileResult {
+    let started = std::time::Instant::now();
+    let bytes = match std::fs::read(file) {
+        Ok(b) => b,
+        Err(e) => {
+            return FileResult {
+                file: file.to_path_buf(),
+                expected_tool: entry.tool.clone(),
+                actual_tool: None,
+                expected_entity: entry.entity.clone(),
+                actual_entity: None,
+                heard_text: None,
+                transcript_divergence: None,
+                outcome: Outcome::Error(format!("read failed: {e}")),
+                elapsed_ms: started.elapsed().as_millis(),
+            };
+        }
+    };
+
+    let intent_result = crate::intent(Input::Audio(bytes), cfg).await;
+    let elapsed_ms = started.elapsed().as_millis();
+
+    match intent_result {
+        Ok(resolved) => {
+            let (actual_tool, actual_entity) = describe(&resolved.playable);
+            let heard_text = resolved.heard_text.clone();
+
+            // Handle the negative-case expectation: we expected unresolved.
+            if entry.expect_unresolved {
+                return FileResult {
+                    file: file.to_path_buf(),
+                    expected_tool: entry.tool.clone(),
+                    actual_tool: Some(actual_tool),
+                    expected_entity: entry.entity.clone(),
+                    actual_entity,
+                    heard_text: Some(heard_text),
+                    transcript_divergence: diff(entry.transcript.as_deref(), &resolved.heard_text),
+                    outcome: Outcome::ExpectedUnresolvedButResolved,
+                    elapsed_ms,
+                };
+            }
+
+            let tool_ok = actual_tool == entry.tool;
+            let entity_ok = if entry.tool == "playback_control" {
+                entry
+                    .action
+                    .as_deref()
+                    .zip(actual_entity.as_deref())
+                    .map(|(a, b)| a == b)
+                    .unwrap_or(false)
+            } else {
+                match (&entry.entity, &actual_entity) {
+                    (Some(expected), Some(actual)) => {
+                        expected.eq_ignore_ascii_case(actual)
+                            || actual.eq_ignore_ascii_case(expected)
+                    }
+                    (None, None) => true, // e.g. now_playing
+                    _ => false,
+                }
+            };
+
+            let outcome = match (tool_ok, entity_ok) {
+                (true, true) => Outcome::Pass,
+                (false, _) => Outcome::ToolMismatch,
+                (true, false) => Outcome::EntityMismatch,
+            };
+
+            FileResult {
+                file: file.to_path_buf(),
+                expected_tool: entry.tool.clone(),
+                actual_tool: Some(actual_tool),
+                expected_entity: entry.entity.clone(),
+                actual_entity,
+                heard_text: Some(heard_text.clone()),
+                transcript_divergence: diff(entry.transcript.as_deref(), &heard_text),
+                outcome,
+                elapsed_ms,
+            }
+        }
+        Err(err) => {
+            if entry.expect_unresolved {
+                // The pipeline errored as expected — that's a pass.
+                FileResult {
+                    file: file.to_path_buf(),
+                    expected_tool: entry.tool.clone(),
+                    actual_tool: None,
+                    expected_entity: entry.entity.clone(),
+                    actual_entity: None,
+                    heard_text: None,
+                    transcript_divergence: None,
+                    outcome: Outcome::Pass,
+                    elapsed_ms,
+                }
+            } else {
+                FileResult {
+                    file: file.to_path_buf(),
+                    expected_tool: entry.tool.clone(),
+                    actual_tool: None,
+                    expected_entity: entry.entity.clone(),
+                    actual_entity: None,
+                    heard_text: None,
+                    transcript_divergence: None,
+                    outcome: Outcome::Error(format!("{err}")),
+                    elapsed_ms,
+                }
+            }
+        }
+    }
+}
+
+fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
+    match p {
+        ResolvedPlayable::LiveStation(id) => ("play_live_radio".into(), Some(id.clone())),
+        ResolvedPlayable::Podcast(id) => ("play_podcast".into(), Some(id.clone())),
+        ResolvedPlayable::Programme(name) => ("play_programme".into(), Some(name.clone())),
+        ResolvedPlayable::Search(q) => ("search".into(), Some(q.clone())),
+        ResolvedPlayable::Playback(a) => ("playback_control".into(), Some(action_str(*a).into())),
+        ResolvedPlayable::NowPlaying => ("now_playing".into(), None),
+    }
+}
+
+fn action_str(a: PlaybackAction) -> &'static str {
+    match a {
+        PlaybackAction::Pause => "pause",
+        PlaybackAction::Resume => "resume",
+        PlaybackAction::Stop => "stop",
+        PlaybackAction::VolumeUp => "volume_up",
+        PlaybackAction::VolumeDown => "volume_down",
+        PlaybackAction::Next => "next",
+        PlaybackAction::Previous => "previous",
+    }
+}
+
+fn diff(ground_truth: Option<&str>, heard: &str) -> Option<TranscriptDiff> {
+    let gt = ground_truth?;
+    if fuzzy_match(gt, heard) {
+        None
+    } else {
+        Some(TranscriptDiff {
+            ground_truth: gt.to_string(),
+            heard: heard.to_string(),
+        })
+    }
+}
+
+fn fuzzy_match(a: &str, b: &str) -> bool {
+    let na = normalise(a);
+    let nb = normalise(b);
+    na == nb
+}
+
+fn normalise(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}

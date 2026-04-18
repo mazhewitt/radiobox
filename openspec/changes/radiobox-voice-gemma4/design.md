@@ -107,8 +107,80 @@ Additive change — no existing behavior modified.
 
 ## Open Questions
 
-- **Reasoning-off toggle on `/v1/chat/completions`** — which parameter disables it? `reasoning_effort: "low"`? A custom Ollama field? System-prompt instruction?
+- ~~**Reasoning-off toggle on `/v1/chat/completions`**~~ **Resolved (2026-04-18):** `reasoning_effort: "low"` in the request body plus a system-prompt instruction ("Do not reason out loud.") is sufficient. Warm text-mode round trip ran at ~670 ms with no visible reasoning tokens; no prose prefix on the tool call.
 - **Eval pass threshold for the Phase 3 gate** — 90%? Per-tool minimums? Decide after the first corpus run when we see the distribution.
 - **Programme-name resolution** — DESIGN.md's `play_programme` tool covers on-demand (non-podcast) programmes. `radiobox-common` currently has station and podcast mappings; on-demand programmes may need a new mapping source or a runtime Tier-2 search. Defer: address when a test corpus file fails on programme resolution.
 - **Search tool handling** — `search` returns results, not playback. How does the CLI surface search output? Print to stdout as a list? Probably yes, deferred to tasks.
-- **Where does the eval harness live** — cargo integration test (deterministic, CI-friendly) vs. a `radiobox voice-eval` subcommand (manual runs with formatted report). Decide during tasks; a test is the simpler default.
+- **Where does the eval harness live** — cargo integration test (deterministic, CI-friendly) vs. a `radiobox voice-eval` subcommand (manual runs with formatted report). Decided during tasks: **both** — the cargo test is the CI-friendly default (8.1), a `radiobox voice-eval` subcommand gives a formatted report for manual runs (8.4).
+
+## Baseline accuracy
+
+First-run results against the 41-utterance user-recorded corpus, 2026-04-18,
+Gemma 4 E4B-it via Ollama OpenAI-compat, recordings at 16 kHz / 16-bit / mono.
+
+| Tool                | Pass   | Rate   |
+|---------------------|--------|--------|
+| `play_live_radio`   | 17/18  | 94.4 % |
+| `playback_control`  | 7/8    | 87.5 % |
+| `now_playing`       | 3/5    | 60.0 % |
+| `play_programme`    | 1/2    | 50.0 % |
+| `search`            | 1/2    | 50.0 % |
+| `play_podcast`      | 2/6    | 33.3 % |
+| **Overall**         | **31/41** | **75.6 %** |
+
+**Summary:** the tier-1 Phase 3 surface (live radio + playback control) is
+strong (≥88 %). The main weakness is **`play_podcast` vs `play_programme`
+disambiguation** — the model frequently routes BBC podcast requests to
+`play_programme` (e.g. "Play the Today programme", "Play From Our Own
+Correspondent") or misfires entirely ("Play More or Less" → `playback_control`
+with `volume_up`).
+
+Notable individual failures:
+
+- `quieter.wav` heard as "quoi" — encoder miss on a single short word. Re-recording
+  with slightly more emphasis should fix; otherwise treat as a known audio
+  blind-spot.
+- Three "unresolvable" negatives routed to `search` instead of erroring. That
+  is arguably correct behaviour (searching for "weather tomorrow" is
+  sensible), not a bug. The eval manifest's expectations can relax.
+- `search-for-nature-programmes.wav` — entity comparator strict-equal'd
+  "nature programmes" vs "nature programs" (UK/US). Harmless; fuzz the
+  comparator.
+
+**Decision on Phase 3 gate:** pass for live-radio + playback-control; defer
+the podcast/programme disambiguation to a follow-up iteration (prompt
+tweak + richer tool descriptions) rather than falling back to whisper-rs.
+
+### Are the failures reasoning or audio?
+
+Classified every failure in the 10/41 miss set:
+
+- **Reasoning failures (transcript perfect, tool/entity wrong): 5**
+  - `put-on-in-our-time` → `now_playing`
+  - `play-today` → `play_programme`
+  - `play-more-or-less` → `playback_control volume_up` (egregious)
+  - `play-from-our-own-correspondent` → `play_programme`
+  - `play-start-the-week` → `play_podcast` (no mapping exists)
+
+- **Audio failures (transcript wrong): 2**
+  - `quieter` heard as "quoi" — short word, likely clipped onset
+  - `play-station-xyzzy` heard as "Play station 2" — invented word, encoder substituted a plausible near-sound
+
+- **Manifest/expectation issues (not model failures): 3**
+  - `nature programmes` vs `nature programs` (UK/US spelling)
+  - `what's the weather tomorrow` → `search` (reasonable behaviour)
+  - `set a timer for 10 minutes` → `search` (same)
+
+**Implication for the whisper-rs fallback question:** every reasoning miss
+has a perfect transcript — the model heard correctly and still picked wrong.
+The two audio misses are exactly the cases Whisper-large-v3 would also
+struggle with (a clipped short word; an invented nonsense word). No failure
+in this corpus is the scenario that would justify reverting to Whisper +
+separate intent model. The encoder is working; the weakness is
+tool-selection, which is schema/prompt work, not an architecture change.
+
+## Latency measurements (2026-04-18)
+
+- Warm text-mode round trip, release build, `gemma4:e4b` via Ollama OpenAI-compat: **~670 ms** (3 samples, 660–690 ms).
+- Comfortably under the 1500 ms spec requirement (Requirement: Warm-path latency).
+- Cold-load latency not yet captured; tracked under task 9.2.

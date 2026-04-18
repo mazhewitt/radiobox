@@ -9,6 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 radiobox-common = { path = "../radiobox-common" }
+radiobox-voice = { path = "../radiobox-voice" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 dotenvy = "0.15"

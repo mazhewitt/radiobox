@@ -2,6 +2,11 @@
 ///
 /// Matching is case-insensitive and supports common aliases.
 pub fn resolve_station(name: &str) -> Option<&'static str> {
+    // Identity pass-through: a canonical BBC ID resolves to itself so the
+    // resolver is idempotent (radiobox-voice already emits canonical IDs).
+    if let Some(id) = canonical_id(name) {
+        return Some(id);
+    }
     match name.to_lowercase().replace(' ', "").as_str() {
         "radio1" | "r1" | "bbcradio1" => Some("bbc_radio_one"),
         "radio2" | "r2" | "bbcradio2" => Some("bbc_radio_two"),
@@ -13,6 +18,22 @@ pub fn resolve_station(name: &str) -> Option<&'static str> {
         "asiannetwork" | "asian" => Some("bbc_asian_network"),
         "worldservice" | "ws" | "world" => Some("bbc_world_service"),
         "radio1xtra" | "1xtra" => Some("bbc_1xtra"),
+        _ => None,
+    }
+}
+
+fn canonical_id(name: &str) -> Option<&'static str> {
+    match name {
+        "bbc_radio_one" => Some("bbc_radio_one"),
+        "bbc_radio_two" => Some("bbc_radio_two"),
+        "bbc_radio_three" => Some("bbc_radio_three"),
+        "bbc_radio_fourfm" => Some("bbc_radio_fourfm"),
+        "bbc_radio_four_extra" => Some("bbc_radio_four_extra"),
+        "bbc_radio_five_live" => Some("bbc_radio_five_live"),
+        "bbc_6music" => Some("bbc_6music"),
+        "bbc_asian_network" => Some("bbc_asian_network"),
+        "bbc_world_service" => Some("bbc_world_service"),
+        "bbc_1xtra" => Some("bbc_1xtra"),
         _ => None,
     }
 }

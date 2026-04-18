@@ -2,6 +2,10 @@
 ///
 /// Matching is case-insensitive with hyphens and spaces normalised.
 pub fn resolve_podcast(name: &str) -> Option<&'static str> {
+    // Identity pass-through for canonical programme IDs.
+    if is_canonical_id(name) {
+        return canonical_static_id(name);
+    }
     match normalise(name).as_str() {
         "inourtime" | "iot" => Some("b006qykl"),
         "desertislanddiscs" | "did" | "desertisland" => Some("b006qnmr"),
@@ -10,6 +14,23 @@ pub fn resolve_podcast(name: &str) -> Option<&'static str> {
         "theresthour" | "resthour" => Some("b006r4wl"),
         "moreorless" => Some("b006qshd"),
         "fromourowncorrespondent" | "fooc" => Some("b006qjlq"),
+        _ => None,
+    }
+}
+
+fn is_canonical_id(name: &str) -> bool {
+    canonical_static_id(name).is_some()
+}
+
+fn canonical_static_id(name: &str) -> Option<&'static str> {
+    match name {
+        "b006qykl" => Some("b006qykl"),
+        "b006qnmr" => Some("b006qnmr"),
+        "b006qpgr" => Some("b006qpgr"),
+        "b006qj9z" => Some("b006qj9z"),
+        "b006r4wl" => Some("b006r4wl"),
+        "b006qshd" => Some("b006qshd"),
+        "b006qjlq" => Some("b006qjlq"),
         _ => None,
     }
 }
@@ -34,7 +55,7 @@ pub fn rss_url(programme_id: &str) -> String {
 
 fn normalise(name: &str) -> String {
     name.to_lowercase()
-        .replace(['-', ' ', '_'], "")
+        .replace(['-', ' ', '_', '\'', '’', '.', ','], "")
 }
 
 #[cfg(test)]

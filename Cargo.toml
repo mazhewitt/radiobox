@@ -3,4 +3,5 @@ resolver = "2"
 members = [
     "crates/radiobox-orchestrator",
     "crates/radiobox-common",
+    "crates/radiobox-voice",
 ]

@@ -4,6 +4,7 @@ mod tier3_browser;
 mod resolve;
 mod playback;
 mod config;
+mod voice_bridge;
 
 use anyhow::{bail, Result};
 use clap::{Parser, Subcommand};
@@ -23,6 +24,24 @@ enum Command {
         /// Content to play (e.g. "radio4", "podcast in-our-time")
         args: Vec<String>,
     },
+    /// Interpret a typed utterance and play the result
+    Say {
+        /// Natural-language command, e.g. "play Radio 4"
+        text: Vec<String>,
+    },
+    /// Interpret a WAV recording and play the result
+    Listen {
+        /// Path to a WAV file
+        path: std::path::PathBuf,
+    },
+    /// Prime the voice model so the first real command is warm
+    VoiceWarmup,
+    /// Run the voice eval corpus described by a manifest and print a report
+    VoiceEval {
+        /// Path to the manifest (defaults to `sounds/manifest.toml`)
+        #[arg(long, default_value = "sounds/manifest.toml")]
+        manifest: std::path::PathBuf,
+    },
     /// Check service status
     Status,
 }
@@ -34,6 +53,10 @@ async fn main() -> Result<()> {
 
     match cli.command {
         Command::Play { args } => cmd_play(args).await,
+        Command::Say { text } => cmd_say(text).await,
+        Command::Listen { path } => cmd_listen(path).await,
+        Command::VoiceWarmup => cmd_voice_warmup().await,
+        Command::VoiceEval { manifest } => cmd_voice_eval(manifest).await,
         Command::Status => cmd_status().await,
     }
 }
@@ -59,6 +82,60 @@ async fn cmd_play(args: Vec<String>) -> Result<()> {
     println!("Stream: {}", resolved.stream_url);
 
     playback::play(&cfg, &resolved).await?;
+    Ok(())
+}
+
+async fn cmd_say(text: Vec<String>) -> Result<()> {
+    if text.is_empty() {
+        bail!("Usage: radiobox say \"<text>\"");
+    }
+    let text = text.join(" ");
+    let voice_cfg = radiobox_voice::VoiceConfig::default();
+    let cfg = config::Config::from_env()?;
+    voice_bridge::run(
+        &cfg,
+        &voice_cfg,
+        radiobox_voice::Input::Text(text),
+    )
+    .await
+}
+
+async fn cmd_listen(path: std::path::PathBuf) -> Result<()> {
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|e| anyhow::anyhow!("reading WAV file {}: {e}", path.display()))?;
+    let voice_cfg = radiobox_voice::VoiceConfig::default();
+    let cfg = config::Config::from_env()?;
+    voice_bridge::run(
+        &cfg,
+        &voice_cfg,
+        radiobox_voice::Input::Audio(bytes),
+    )
+    .await
+}
+
+async fn cmd_voice_warmup() -> Result<()> {
+    let voice_cfg = radiobox_voice::VoiceConfig::default();
+    let start = std::time::Instant::now();
+    radiobox_voice::ollama::warmup(&voice_cfg).await?;
+    println!(
+        "voice model '{}' warm ({}ms)",
+        voice_cfg.model,
+        start.elapsed().as_millis()
+    );
+    Ok(())
+}
+
+async fn cmd_voice_eval(manifest: std::path::PathBuf) -> Result<()> {
+    if !manifest.exists() {
+        bail!(
+            "manifest not found at {} — see sounds/README.md for corpus layout",
+            manifest.display()
+        );
+    }
+    let voice_cfg = radiobox_voice::VoiceConfig::default();
+    let report = radiobox_voice::eval::run(&manifest, &voice_cfg).await?;
+    report.print();
     Ok(())
 }
 

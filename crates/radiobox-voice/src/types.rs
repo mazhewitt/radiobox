@@ -1,0 +1,158 @@
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// Utterance input — either typed text or raw WAV bytes.
+#[derive(Debug, Clone)]
+pub enum Input {
+    Text(String),
+    Audio(Vec<u8>),
+}
+
+/// Runtime configuration for the voice pipeline.
+#[derive(Debug, Clone)]
+pub struct VoiceConfig {
+    /// Ollama base URL, e.g. `http://localhost:11434`.
+    pub ollama_base_url: String,
+    /// Model tag to use, e.g. `gemma4:e4b`.
+    pub model: String,
+    /// keep_alive passed on every request (e.g. `"24h"` or `"-1"`).
+    pub keep_alive: String,
+    /// Request timeout in seconds.
+    pub request_timeout_secs: u64,
+}
+
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        Self {
+            ollama_base_url: std::env::var("OLLAMA_BASE_URL")
+                .unwrap_or_else(|_| "http://localhost:11434".to_string()),
+            model: std::env::var("RADIOBOX_VOICE_MODEL")
+                .unwrap_or_else(|_| "gemma4:e4b".to_string()),
+            keep_alive: "24h".to_string(),
+            request_timeout_secs: 60,
+        }
+    }
+}
+
+/// Playback control actions the model may emit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackAction {
+    Pause,
+    Resume,
+    Stop,
+    VolumeUp,
+    VolumeDown,
+    Next,
+    Previous,
+}
+
+/// Model output after parsing — entity names are still free-text as the
+/// model emitted them (e.g. "Radio Four", "Desert Island Disks").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tool", rename_all = "snake_case")]
+pub enum Command {
+    PlayLiveRadio {
+        station: String,
+        heard_text: String,
+    },
+    PlayPodcast {
+        podcast: String,
+        heard_text: String,
+    },
+    PlayProgramme {
+        programme: String,
+        heard_text: String,
+    },
+    Search {
+        query: String,
+        heard_text: String,
+    },
+    PlaybackControl {
+        action: PlaybackAction,
+        heard_text: String,
+    },
+    NowPlaying {
+        heard_text: String,
+    },
+}
+
+impl Command {
+    pub fn tool_name(&self) -> &'static str {
+        match self {
+            Command::PlayLiveRadio { .. } => "play_live_radio",
+            Command::PlayPodcast { .. } => "play_podcast",
+            Command::PlayProgramme { .. } => "play_programme",
+            Command::Search { .. } => "search",
+            Command::PlaybackControl { .. } => "playback_control",
+            Command::NowPlaying { .. } => "now_playing",
+        }
+    }
+
+    pub fn heard_text(&self) -> &str {
+        match self {
+            Command::PlayLiveRadio { heard_text, .. }
+            | Command::PlayPodcast { heard_text, .. }
+            | Command::PlayProgramme { heard_text, .. }
+            | Command::Search { heard_text, .. }
+            | Command::PlaybackControl { heard_text, .. }
+            | Command::NowPlaying { heard_text } => heard_text,
+        }
+    }
+}
+
+/// A resolved playable entity — free-text name swapped for a canonical ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ResolvedPlayable {
+    /// Canonical station ID e.g. `bbc_radio_fourfm`.
+    LiveStation(String),
+    /// Canonical programme ID e.g. `b006qykl`.
+    Podcast(String),
+    /// Programme name left unresolved — the orchestrator's Tier-3 search will
+    /// handle it.
+    Programme(String),
+    /// Free-text search query.
+    Search(String),
+    Playback(PlaybackAction),
+    NowPlaying,
+}
+
+/// Command after entity resolution — ready for the orchestrator.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedCommand {
+    pub playable: ResolvedPlayable,
+    pub heard_text: String,
+}
+
+#[derive(Debug, Error)]
+pub enum VoiceError {
+    #[error(
+        "model did not pick any tool — it replied with prose: {reply:?} (heard nothing structured)"
+    )]
+    NoToolCall { reply: String },
+
+    #[error("unknown tool name '{name}' returned by the model")]
+    UnknownTool { name: String },
+
+    #[error("tool '{tool}' is missing required argument '{arg}'")]
+    MissingArgument { tool: String, arg: String },
+
+    #[error(
+        "tool '{tool}' argument '{arg}' has the wrong type or value (got {got:?})"
+    )]
+    BadArgument {
+        tool: String,
+        arg: String,
+        got: String,
+    },
+
+    #[error(
+        "could not resolve {kind} '{name}' — model picked '{tool}' but the entity is not in our \
+         mapping"
+    )]
+    UnresolvedEntity {
+        kind: &'static str,
+        name: String,
+        tool: &'static str,
+    },
+}

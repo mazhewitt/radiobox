@@ -1,0 +1,228 @@
+//! Ollama OpenAI-compat client.
+//!
+//! We POST to `/v1/chat/completions` rather than Ollama's native `/api/chat`
+//! because the native `Message` struct has no audio field — only `Images`.
+//! The OpenAI-compat handler in Ollama accepts
+//! `content: [{ type: "input_audio", input_audio: { data, format } }]`
+//! and routes the bytes into the Images slice internally.
+
+use crate::tools::{tool_definitions, ToolCall};
+use crate::types::{Input, VoiceConfig, VoiceError};
+use anyhow::{Context, Result};
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use serde_json::{json, Value};
+use std::time::Duration;
+
+/// Send one chat request and return the parsed tool call.
+///
+/// Reasoning-mode disabled via `reasoning_effort: "low"` and a system-prompt
+/// hint. Empirically on Gemma 4 E4B-it through Ollama's OpenAI endpoint
+/// (as of 2026-04) this keeps latency in the 700-1200ms warm band; the
+/// exact toggle is still under investigation (see task 2.4 / design.md Open
+/// Questions).
+pub async fn chat(input: &Input, cfg: &VoiceConfig, system_prompt: &str) -> Result<ToolCall> {
+    let url = format!(
+        "{}/v1/chat/completions",
+        cfg.ollama_base_url.trim_end_matches('/')
+    );
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(cfg.request_timeout_secs))
+        .build()?;
+
+    let user_content = match input {
+        Input::Text(s) => Value::String(s.clone()),
+        Input::Audio(bytes) => json!([
+            {
+                "type": "input_audio",
+                "input_audio": {
+                    "data": B64.encode(bytes),
+                    "format": "wav"
+                }
+            }
+        ]),
+    };
+
+    let body = json!({
+        "model": cfg.model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_content}
+        ],
+        "tools": tool_definitions(),
+        "tool_choice": "auto",
+        "reasoning_effort": "low",
+        "keep_alive": cfg.keep_alive,
+        "temperature": 0.0
+    });
+
+    let resp = client
+        .post(&url)
+        .json(&body)
+        .send()
+        .await
+        .with_context(|| format!("POST {url}"))?;
+
+    let status = resp.status();
+    let body: Value = resp
+        .json()
+        .await
+        .with_context(|| format!("decoding JSON response (status {status})"))?;
+
+    if !status.is_success() {
+        anyhow::bail!("ollama returned {status}: {body}");
+    }
+
+    parse_tool_call(&body)
+}
+
+/// Issue a trivial "ping" text chat to ensure the model is resident in memory.
+/// Returns after the model replies (with any content — we don't care what).
+pub async fn warmup(cfg: &VoiceConfig) -> Result<()> {
+    let url = format!(
+        "{}/v1/chat/completions",
+        cfg.ollama_base_url.trim_end_matches('/')
+    );
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(cfg.request_timeout_secs))
+        .build()?;
+
+    let body = json!({
+        "model": cfg.model,
+        "messages": [{"role": "user", "content": "ping"}],
+        "keep_alive": cfg.keep_alive,
+        "max_tokens": 1,
+        "temperature": 0.0
+    });
+
+    let resp = client
+        .post(&url)
+        .json(&body)
+        .send()
+        .await
+        .with_context(|| format!("POST {url}"))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let txt = resp.text().await.unwrap_or_default();
+        anyhow::bail!("warmup failed: {status}: {txt}");
+    }
+    Ok(())
+}
+
+fn parse_tool_call(body: &Value) -> Result<ToolCall> {
+    let choice = body
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .ok_or_else(|| anyhow::anyhow!("response has no choices: {body}"))?;
+
+    let message = choice
+        .get("message")
+        .ok_or_else(|| anyhow::anyhow!("choice has no message: {choice}"))?;
+
+    let tool_calls = message.get("tool_calls").and_then(|v| v.as_array());
+
+    let Some(calls) = tool_calls else {
+        let prose = message
+            .get("content")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        return Err(VoiceError::NoToolCall { reply: prose }.into());
+    };
+
+    let first = calls
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("empty tool_calls array"))?;
+
+    let function = first
+        .get("function")
+        .ok_or_else(|| anyhow::anyhow!("tool call missing function object: {first}"))?;
+
+    let name = function
+        .get("name")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| anyhow::anyhow!("tool call missing function name: {function}"))?
+        .to_string();
+
+    // Arguments are OpenAI-style: a JSON-encoded string.
+    let raw_args = function.get("arguments").ok_or_else(|| {
+        anyhow::anyhow!("tool call missing arguments: {function}")
+    })?;
+
+    let arguments: Value = match raw_args {
+        Value::String(s) => serde_json::from_str(s)
+            .with_context(|| format!("arguments is not valid JSON: {s:?}"))?,
+        other => other.clone(),
+    };
+
+    Ok(ToolCall { name, arguments })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_standard_openai_response() {
+        let body = json!({
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "tool_calls": [
+                            {
+                                "id": "call_1",
+                                "type": "function",
+                                "function": {
+                                    "name": "play_live_radio",
+                                    "arguments": "{\"station\":\"Radio 4\",\"heard_text\":\"play Radio 4\"}"
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        });
+        let tc = parse_tool_call(&body).unwrap();
+        assert_eq!(tc.name, "play_live_radio");
+        assert_eq!(tc.arguments.get("station").unwrap().as_str(), Some("Radio 4"));
+    }
+
+    #[test]
+    fn parse_arguments_already_object() {
+        let body = json!({
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "tool_calls": [
+                            {
+                                "function": {
+                                    "name": "now_playing",
+                                    "arguments": {"heard_text": "what's playing"}
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        });
+        let tc = parse_tool_call(&body).unwrap();
+        assert_eq!(tc.name, "now_playing");
+    }
+
+    #[test]
+    fn prose_reply_errors_as_no_tool_call() {
+        let body = json!({
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": "I'm sorry, I can't help with that."
+                    }
+                }
+            ]
+        });
+        let err = parse_tool_call(&body).unwrap_err();
+        assert!(err.to_string().contains("did not pick any tool"));
+    }
+}
