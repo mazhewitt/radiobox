@@ -10,7 +10,10 @@ echo "→ Installing Node 20..."
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt-get install -y nodejs
 
-echo "→ Installing Playwright system dependencies..."
+echo "→ Installing system Chromium (required for Tier 3 playback — ships with AAC/H.264 codecs)..."
+sudo apt-get install -y chromium
+
+echo "→ Installing Playwright system dependencies (libraries needed by system Chromium)..."
 sudo npx playwright install-deps chromium
 
 echo "→ Installing Xvfb (virtual framebuffer for headed Chromium)..."
@@ -34,6 +37,12 @@ else
   echo "  .env already exists — leaving it unchanged"
 fi
 
+echo "→ Cleaning up any stale vm-service processes from a previous install..."
+pkill -9 node 2>/dev/null || true
+pkill -9 chromium 2>/dev/null || true
+pkill -9 headless_shell 2>/dev/null || true
+sleep 1
+
 echo "→ Creating systemd service..."
 sudo tee /etc/systemd/system/vm-service.service > /dev/null << EOF
 [Unit]
@@ -42,8 +51,10 @@ After=network.target
 
 [Service]
 Type=simple
+KillMode=control-group
 User=$(whoami)
 WorkingDirectory=$DEPLOY_PATH
+ExecStartPre=/bin/bash -c 'pkill -9 node 2>/dev/null || true; pkill -9 chromium 2>/dev/null || true; pkill -9 headless_shell 2>/dev/null || true; pkill -9 Xvfb 2>/dev/null || true; sleep 1; rm -f /tmp/.X[0-9]*-lock /tmp/.X11-unix/X[0-9]* 2>/dev/null; true'
 ExecStartPre=/bin/bash -c 'nordvpn set lan-discovery enable 2>/dev/null; nordvpn status | grep -q "Connected" || nordvpn connect uk'
 ExecStart=/usr/bin/xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" /usr/bin/node index.js
 Restart=on-failure

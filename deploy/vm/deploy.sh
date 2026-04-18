@@ -34,6 +34,13 @@ done < "$ENV_FILE"
 
 REMOTE="${VM_USER}@${VM_HOST}"
 
+echo "→ Checking VM runtime prerequisite..."
+if ! ssh "$REMOTE" 'test -x /usr/bin/chromium'; then
+  echo "Error: /usr/bin/chromium not found or not executable on ${REMOTE}." >&2
+  echo "       Run deploy/vm/setup.sh on the VM first." >&2
+  exit 1
+fi
+
 echo "→ Building TypeScript..."
 cd "$VM_SERVICE_DIR"
 npm run build
@@ -67,6 +74,6 @@ echo "→ Ensuring VPN is connected..."
 ssh "$REMOTE" "nordvpn set lan-discovery enable 2>/dev/null; nordvpn status | grep -q 'Connected' || nordvpn connect uk"
 
 echo "→ Restarting service..."
-ssh "$REMOTE" "sudo systemctl restart vm-service || (cd $VM_DEPLOY_PATH && pkill -f 'node.*index.js' || true && nohup node index.js > vm-service.log 2>&1 &)"
+ssh "$REMOTE" "sudo systemctl restart vm-service"
 
 echo "✓ Deployed to ${REMOTE}:${VM_DEPLOY_PATH}"

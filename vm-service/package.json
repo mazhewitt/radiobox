@@ -12,7 +12,6 @@
     "test:integration": "vitest run tests/integration",
     "test:local": "VM_SERVICE_URL=http://localhost:3000 vitest run tests/integration",
     "test": "vitest run tests/unit",
-    "playwright:install": "npx playwright install chromium",
     "deploy": "../deploy/vm/deploy.sh"
   },
   "dependencies": {

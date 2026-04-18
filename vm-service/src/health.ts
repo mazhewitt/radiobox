@@ -7,6 +7,7 @@ export interface HealthStatus {
   browser: {
     state: string
     cdpPort: number
+    binary: { path: string; version: string }
   }
   auth: {
     state: string
@@ -41,7 +42,7 @@ export function getHealth(): HealthStatus {
 
   return {
     status,
-    browser: { state: browser.state, cdpPort: browser.cdpPort },
+    browser: { state: browser.state, cdpPort: browser.cdpPort, binary: browser.binary },
     auth: { state: auth },
     vpn: { state: vpn },
   }
