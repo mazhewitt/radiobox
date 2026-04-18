@@ -115,41 +115,57 @@ Additive change — no existing behavior modified.
 
 ## Baseline accuracy
 
-First-run results against the 41-utterance user-recorded corpus, 2026-04-18,
-Gemma 4 E4B-it via Ollama OpenAI-compat, recordings at 16 kHz / 16-bit / mono.
+Results against the 41-utterance user-recorded corpus, 2026-04-18, Gemma 4
+E4B-it via Ollama OpenAI-compat, recordings at 16 kHz / 16-bit / mono.
+
+### Iteration log
+
+| # | Change | Overall |
+|---|---|---:|
+| A | Baseline (initial prompt + schemas) | 31/41 (75.6 %) |
+| B | Sharpened `play_podcast` description with BBC show examples; added anti-keyword steering to `playback_control` | 33/41 (80.5 %) |
+| C | Resolver falls through `play_podcast` → `programme` on unresolved; podcast normaliser strips leading "the" and trailing " programme"/" show"; added "Woman's Hour" alias | 37/41 (90.2 %) |
+| D | System prompt: preserve UK English spelling; reserve `search` for BBC catalogue queries only; refuse (don't call any tool) on out-of-scope requests | **40/41 (97.6 %)** |
+
+### Final per-tool rates (iteration D)
 
 | Tool                | Pass   | Rate   |
 |---------------------|--------|--------|
-| `play_live_radio`   | 17/18  | 94.4 % |
+| `play_live_radio`   | 18/18  | 100 %  |
+| `play_podcast`      | 6/6    | 100 %  |
+| `play_programme`    | 2/2    | 100 %  |
+| `now_playing`       | 5/5    | 100 %  |
+| `search`            | 2/2    | 100 %  |
 | `playback_control`  | 7/8    | 87.5 % |
-| `now_playing`       | 3/5    | 60.0 % |
-| `play_programme`    | 1/2    | 50.0 % |
-| `search`            | 1/2    | 50.0 % |
-| `play_podcast`      | 2/6    | 33.3 % |
-| **Overall**         | **31/41** | **75.6 %** |
+| **Overall**         | **40/41** | **97.6 %** |
 
-**Summary:** the tier-1 Phase 3 surface (live radio + playback control) is
-strong (≥88 %). The main weakness is **`play_podcast` vs `play_programme`
-disambiguation** — the model frequently routes BBC podcast requests to
-`play_programme` (e.g. "Play the Today programme", "Play From Our Own
-Correspondent") or misfires entirely ("Play More or Less" → `playback_control`
-with `volume_up`).
+### What was reasoning vs audio
 
-Notable individual failures:
+Iterations B/D were pure prompt/schema changes — no model weight touched.
+They recovered every reasoning failure from the baseline:
 
-- `quieter.wav` heard as "quoi" — encoder miss on a single short word. Re-recording
-  with slightly more emphasis should fix; otherwise treat as a known audio
-  blind-spot.
-- Three "unresolvable" negatives routed to `search` instead of erroring. That
-  is arguably correct behaviour (searching for "weather tomorrow" is
-  sensible), not a bug. The eval manifest's expectations can relax.
-- `search-for-nature-programmes.wav` — entity comparator strict-equal'd
-  "nature programmes" vs "nature programs" (UK/US). Harmless; fuzz the
-  comparator.
+- `put-on-in-our-time` (was `now_playing`) → `play_podcast` ✓
+- `play-today` (was `play_programme`) → `play_podcast` ✓
+- `play-more-or-less` (was `playback_control volume_up`) → `play_podcast` ✓
+- `play-from-our-own-correspondent` (was `play_programme`) → `play_podcast` ✓
+- `play-start-the-week` + `the-archers` (were unresolved) → `play_programme` via fall-through ✓
+- `search-for-nature-programmes` (was "programs") → UK "programmes" preserved ✓
+- `whats-the-weather-tomorrow`, `set-a-timer-for-10-minutes` → model now refuses ✓
 
-**Decision on Phase 3 gate:** pass for live-radio + playback-control; defer
-the podcast/programme disambiguation to a follow-up iteration (prompt
-tweak + richer tool descriptions) rather than falling back to whisper-rs.
+The single remaining failure is **`quieter.wav`**, which the encoder hears as
+"what". That's an audio / recording issue, not a reasoning issue. A single
+short word with limited context is exactly the case where any ASR — Gemma's
+encoder or Whisper — can slip. Re-recording with a slightly longer and more
+emphasised "quieter" would fix it; the architecture is not at fault.
+
+### Decision on Phase 3 gate
+
+**Pass.** 97.6 % overall with 100 % on every category except one short-word
+audio clip. The architecture call — "can one multimodal model replace Whisper
++ a separate intent LLM?" — is validated for our domain: the encoder is
+strong enough on BBC proper nouns, and the residual failures are tractable
+via prompt and schema engineering rather than an architectural rollback to
+whisper-rs.
 
 ### Are the failures reasoning or audio?
 

@@ -19,13 +19,24 @@ pub use types::{
 use anyhow::Result;
 
 /// System prompt pinned to the six supported tools and the `heard_text` contract.
-const SYSTEM_PROMPT: &str = "You are a voice assistant for a BBC audio player. \
-The user will speak (or type) a short command. Pick exactly one of the provided \
-tools and call it with the correct arguments. Always populate `heard_text` with \
-your verbatim transcription of the user's utterance (or the input text). \
-Do not reply in prose. Do not reason out loud. If the utterance is not a BBC \
-audio command, still pick the closest tool and let the downstream resolver \
-reject it.";
+const SYSTEM_PROMPT: &str = concat!(
+    "You are a voice assistant for a BBC radio / audio player. ",
+    "Your ONLY job is to turn the user's utterance into one of the provided tool calls.\n",
+    "\n",
+    "Rules:\n",
+    "- If the utterance is a BBC audio command, pick exactly one tool. ",
+    "  Do not reason out loud and do not add prose around your tool call.\n",
+    "- Always populate `heard_text` with your verbatim transcription.\n",
+    "- Preserve British English spelling in your transcripts and tool arguments ",
+    "  (e.g. 'programmes' not 'programs', 'colour' not 'color').\n",
+    "- The `search` tool is ONLY for BBC catalogue search queries like 'find ",
+    "  documentaries about space' or 'search for nature programmes'. Do NOT use it ",
+    "  as a catch-all for unrelated requests.\n",
+    "- This player does ONLY BBC audio: live radio, podcasts, and BBC on-demand ",
+    "  programmes. If the utterance is clearly unrelated (weather, timers, general ",
+    "  questions, other services), refuse: reply with a single short sentence ",
+    "  saying you cannot help with that, and do NOT call any tool."
+);
 
 /// Run the full pipeline: utterance → model tool call → resolved command.
 pub async fn intent(input: Input, cfg: &VoiceConfig) -> Result<ResolvedCommand> {

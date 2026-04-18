@@ -70,12 +70,15 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
             ResolvedPlayable::LiveStation(id.to_string())
         }
         Command::PlayPodcast { podcast, .. } => {
-            let id = resolve_podcast(&podcast).ok_or(VoiceError::UnresolvedEntity {
-                kind: "podcast",
-                name: podcast.clone(),
-                tool: "play_podcast",
-            })?;
-            ResolvedPlayable::Podcast(id.to_string())
+            // If we have a canonical ID for this podcast, use it. Otherwise
+            // fall through to the free-text programme path — the user
+            // doesn't know (or care about) our internal podcast/programme
+            // distinction, so "Play The Archers" shouldn't error just
+            // because we haven't added The Archers to the mapping yet.
+            match resolve_podcast(&podcast) {
+                Some(id) => ResolvedPlayable::Podcast(id.to_string()),
+                None => ResolvedPlayable::Programme(podcast),
+            }
         }
         // On-demand programmes: we don't have a canonical mapping yet — the
         // orchestrator's Tier-3 search handles it. Pass the name through.

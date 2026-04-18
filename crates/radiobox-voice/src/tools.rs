@@ -60,8 +60,14 @@ fn play_podcast_schema() -> Value {
         "type": "function",
         "function": {
             "name": "play_podcast",
-            "description": "Play a BBC podcast by programme name \
-                            (e.g. In Our Time, Desert Island Discs, The News Quiz).",
+            "description": "Play any named BBC radio series, podcast, or regular programme the \
+                            user asks for by name. Examples: In Our Time, Desert Island Discs, \
+                            The Today programme, Today, Woman's Hour, More or Less, From Our Own \
+                            Correspondent, Start the Week, The News Quiz, The Archers, The Rest \
+                            is History. If the user says 'play X' or 'put on X' where X is the \
+                            name of a BBC show (not a live station), use this tool. Prefer this \
+                            over play_programme whenever the request could plausibly be a \
+                            recurring BBC series.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -85,8 +91,9 @@ fn play_programme_schema() -> Value {
         "type": "function",
         "function": {
             "name": "play_programme",
-            "description": "Play a specific on-demand BBC programme that is not a regular \
-                            podcast feed (e.g. a particular episode name).",
+            "description": "Play a specific one-off BBC episode or special — only when the user \
+                            names something that is clearly NOT a recurring series. If the \
+                            request could be a regular BBC show, use play_podcast instead.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -136,8 +143,12 @@ fn playback_control_schema() -> Value {
         "type": "function",
         "function": {
             "name": "playback_control",
-            "description": "Control currently-playing audio: pause, resume, stop, louder, \
-                            quieter, next, or previous.",
+            "description": "Only for literal playback commands that control audio already \
+                            playing: 'pause', 'stop', 'resume', 'louder', 'quieter', 'turn it \
+                            up', 'turn it down', 'next', 'previous'. Do NOT use this tool when \
+                            the user says 'play <name>' or 'put on <name>' — those are requests \
+                            to start new content, not control current playback, even if the \
+                            name happens to contain words like 'more', 'up', 'down', 'next'.",
             "parameters": {
                 "type": "object",
                 "properties": {

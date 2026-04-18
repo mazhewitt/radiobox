@@ -9,7 +9,7 @@ pub fn resolve_podcast(name: &str) -> Option<&'static str> {
     match normalise(name).as_str() {
         "inourtime" | "iot" => Some("b006qykl"),
         "desertislanddiscs" | "did" | "desertisland" => Some("b006qnmr"),
-        "womenshour" => Some("b006qpgr"),
+        "womanshour" | "womenshour" => Some("b006qpgr"),
         "todayprogramme" | "today" => Some("b006qj9z"),
         "theresthour" | "resthour" => Some("b006r4wl"),
         "moreorless" => Some("b006qshd"),
@@ -54,8 +54,15 @@ pub fn rss_url(programme_id: &str) -> String {
 }
 
 fn normalise(name: &str) -> String {
-    name.to_lowercase()
-        .replace(['-', ' ', '_', '\'', '’', '.', ','], "")
+    let lower = name.to_lowercase();
+    // Strip leading article and trailing " programme" / " show" so callers
+    // can say "The Today programme" or "the today show" and still match.
+    let trimmed = lower
+        .trim()
+        .trim_start_matches("the ")
+        .trim_end_matches(" programme")
+        .trim_end_matches(" show");
+    trimmed.replace(['-', ' ', '_', '\'', '’', '.', ','], "")
 }
 
 #[cfg(test)]
