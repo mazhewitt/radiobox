@@ -165,7 +165,7 @@ await page.click('.playback-btn__icon--play');  // DON'T DO THIS
 The Node service on the VM exposes a simple HTTP API consumed by the Rust orchestrator. As of Proposal 3, playback is controlled via dedicated verbs (`/playback/*`) that encapsulate BBC-specific state logic (e.g., button relabelling when paused, live-stream semantics, shadow-DOM media element probing).
 
 ```
-POST /navigate         { "url": "https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm" }
+POST /navigate         { "url": "https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm" }
 POST /snapshot         { "selector": "main" }       → returns YAML a11y tree
 POST /action           { "role": "button", "name": "Search" } → click non-playback elements
 POST /search           { "query": "desert island discs" } → navigates + returns results as a11y tree
@@ -288,7 +288,7 @@ radiobox/
 │   ├── tsconfig.json
 │   ├── src/
 │   │   ├── index.ts                # HTTP server (Fastify): routes, error handling
-│   │   ├── browser.ts              # Playwright browser lifecycle + launch/relaunch
+│   │   ├── browser.ts              # Playwright browser lifecycle + launch; exits process on disconnect (systemd restarts)
 │   │   ├── playback.ts             # Playback verbs (play/pause/stop/state) + canonical state mapping
 │   │   ├── auth.ts                 # BBC ID login (session storage)
 │   │   └── health.ts               # Status/health endpoint

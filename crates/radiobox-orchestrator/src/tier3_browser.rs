@@ -1,13 +1,14 @@
 use anyhow::{bail, Result};
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::config::Config;
 
-/// Navigate to a BBC Sounds live radio page and click play via the vm-service.
+/// Navigate to a BBC Sounds live radio page and trigger playback via vm-service.
 pub async fn play_live_radio(cfg: &Config, station_id: &str) -> Result<String> {
     let client = cfg.vm_client()?;
     let base = &cfg.vm_service_url;
-    let sounds_url = format!("https://www.bbc.co.uk/sounds/play/live:{station_id}");
+    let sounds_url = format!("https://www.bbc.co.uk/sounds/play/live/{station_id}");
 
     // Navigate to the station page
     let resp = client.post(format!("{base}/navigate"))
@@ -15,23 +16,87 @@ pub async fn play_live_radio(cfg: &Config, station_id: &str) -> Result<String> {
         .send().await?;
 
     if !resp.status().is_success() {
+        let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
-        bail!("vm-service /navigate failed: {body}");
+        bail!("vm-service /navigate failed (HTTP {}): {body}", status);
     }
 
     let nav: NavigateResponse = resp.json().await?;
 
-    // Click the play button
-    let resp = client.post(format!("{base}/action"))
-        .json(&serde_json::json!({ "role": "button", "name": "Play" }))
-        .send().await?;
+    // Trigger playback via vm-service playback contract.
+    // Retry briefly because BBC controls can hydrate a moment after navigation.
+    let mut last_error: Option<String> = None;
+    for attempt in 1..=3 {
+        let resp = client.post(format!("{base}/playback/play"))
+            .send().await?;
 
-    if !resp.status().is_success() {
-        let body = resp.text().await.unwrap_or_default();
-        bail!("vm-service /action (play) failed: {body}");
+        if resp.status().is_success() {
+            let playback: PlaybackResponse = resp.json().await?;
+            if playback.state == "playing" || playback.state == "loading" {
+                return Ok(format!(
+                    "Playing in browser (state={}): {}",
+                    playback.state,
+                    nav.title.clone().unwrap_or_else(|| sounds_url.clone())
+                ));
+            }
+
+            last_error = Some(format!(
+                "vm-service /playback/play returned unexpected state '{}'; expected 'playing' or 'loading'",
+                playback.state
+            ));
+        } else {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            let state = fetch_playback_state(&client, base).await;
+
+            if let Some(state) = state {
+                // If playback is already active, treat Play-button miss as success.
+                if state == "playing" || state == "loading" {
+                    return Ok(format!(
+                        "Playing in browser (state={}): {}",
+                        state,
+                        nav.title.clone().unwrap_or_else(|| sounds_url.clone())
+                    ));
+                }
+
+                last_error = Some(format!(
+                    "vm-service /playback/play failed (HTTP {}): {body}; playback_state={state}",
+                    status
+                ));
+            } else {
+                last_error = Some(format!(
+                    "vm-service /playback/play failed (HTTP {}): {body}",
+                    status
+                ));
+            }
+        }
+
+        if attempt < 3 {
+            tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+        }
     }
 
-    Ok(format!("Playing in browser: {}", nav.title.unwrap_or(sounds_url)))
+    bail!(
+        "{}",
+        last_error.unwrap_or_else(|| "vm-service /playback/play failed for unknown reason".to_string())
+    )
+}
+
+async fn fetch_playback_state(client: &reqwest::Client, base: &str) -> Option<String> {
+    let resp = client
+        .get(format!("{base}/playback/state"))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+
+    let payload: Value = resp.json().await.ok()?;
+    payload
+        .get("state")
+        .and_then(Value::as_str)
+        .map(ToString::to_string)
 }
 
 /// Search BBC Sounds via the vm-service and return the a11y snapshot.
@@ -81,6 +146,11 @@ struct NavigateResponse {
 #[derive(Debug, Deserialize)]
 struct SearchResponse {
     snapshot: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlaybackResponse {
+    state: String,
 }
 
 #[derive(Debug, Deserialize)]

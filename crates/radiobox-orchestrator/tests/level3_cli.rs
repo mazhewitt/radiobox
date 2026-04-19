@@ -6,7 +6,65 @@
 #[path = "common.rs"]
 mod common;
 
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::process::Command;
+use std::thread;
+
+fn start_mock_vm_service(
+    playback_ok: bool,
+    expected_requests: usize,
+) -> (String, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("failed to bind mock vm-service");
+    let addr = listener.local_addr().expect("failed to read mock address");
+
+    let handle = thread::spawn(move || {
+        for stream in listener.incoming().take(expected_requests) {
+            let mut stream = match stream {
+                Ok(s) => s,
+                Err(_) => continue,
+            };
+
+            let mut buf = [0_u8; 4096];
+            let n = match stream.read(&mut buf) {
+                Ok(n) => n,
+                Err(_) => continue,
+            };
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let first_line = req.lines().next().unwrap_or_default();
+            let path = first_line
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or("/");
+
+            let (status, body) = match path {
+                "/navigate" => ("200 OK", r#"{"title":"Radio 4"}"#),
+                "/playback/play" => {
+                    if playback_ok {
+                        ("200 OK", r#"{"state":"playing"}"#)
+                    } else {
+                        (
+                            "404 Not Found",
+                            r#"{"error":"playback control not found for verb: play"}"#,
+                        )
+                    }
+                }
+                "/playback/state" => ("200 OK", r#"{"state":"idle"}"#),
+                _ => ("404 Not Found", r#"{"error":"not found"}"#),
+            };
+
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+
+    (format!("http://{addr}"), handle)
+}
 
 fn radiobox_cmd() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_radiobox"));
@@ -97,4 +155,67 @@ fn cli_play_podcast_resolves_via_rss() {
         combined.contains("Tier 1 (RSS)") || combined.contains("Resolved via"),
         "should resolve via RSS, got: {combined}"
     );
+}
+
+#[test]
+fn cli_play_radio_reports_playback_state_on_contract_failure() {
+    let (mock_url, server) = start_mock_vm_service(false, 7);
+
+    let output = Command::new(env!("CARGO_BIN_EXE_radiobox"))
+        .env("VM_SERVICE_URL", mock_url)
+        .env_remove("SOCKS_PROXY")
+        .args(["play", "radio4"])
+        .output()
+        .expect("failed to run radiobox");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let combined = format!("{stdout}{stderr}");
+
+    assert!(
+        !output.status.success(),
+        "play should fail when vm-service playback contract returns 404"
+    );
+    assert!(
+        combined.contains("/playback/play failed"),
+        "expected /playback/play failure in output, got: {combined}"
+    );
+    assert!(
+        combined.contains("playback_state=idle"),
+        "expected playback state diagnostics in output, got: {combined}"
+    );
+
+    server.join().expect("mock vm-service thread panicked");
+}
+
+#[test]
+fn cli_play_radio_falls_back_to_tier3_when_tier2_fails() {
+    let (mock_url, server) = start_mock_vm_service(true, 2);
+
+    let output = Command::new(env!("CARGO_BIN_EXE_radiobox"))
+        .env("VM_SERVICE_URL", mock_url)
+        .env("SOCKS_PROXY", "socks5h://127.0.0.1:9")
+        .env_remove("VM_SSH")
+        .args(["play", "radio4"])
+        .output()
+        .expect("failed to run radiobox");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let combined = format!("{stdout}{stderr}");
+
+    assert!(
+        output.status.success(),
+        "play should succeed via Tier 3 fallback when Tier 2 fails: {combined}"
+    );
+    assert!(
+        combined.contains("Tier 2 (BBC API) failed"),
+        "expected Tier 2 failure log before fallback, got: {combined}"
+    );
+    assert!(
+        combined.contains("Resolved via Tier 3 (Browser)"),
+        "expected browser-tier resolution after fallback, got: {combined}"
+    );
+
+    server.join().expect("mock vm-service thread panicked");
 }

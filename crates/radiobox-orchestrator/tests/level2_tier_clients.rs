@@ -2,7 +2,7 @@
 //!
 //! - Tier 1 (RSS): works from anywhere, no VPN needed
 //! - Tier 2 (BBC API): requires auth — needs to go through the browser (TBD)
-//! - Tier 3 (vm-service): navigate + click play, confirm playback state
+//! - Tier 3 (vm-service): navigate + /playback/play, confirm canonical playback state
 
 #[path = "common.rs"]
 mod common;
@@ -93,21 +93,26 @@ async fn tier3_navigate_and_play_radio4() {
     assert!(resp.status().is_success());
     tokio::time::sleep(std::time::Duration::from_secs(3)).await;
 
-    // Click play — retry if SMP error overlay is blocking the button
+    // Trigger playback via contract endpoint.
     let mut play_ok = false;
     for attempt in 1..=3 {
         let resp = client
-            .post(format!("{base}/action"))
-            .json(&json!({ "role": "button", "name": "Play" }))
+            .post(format!("{base}/playback/play"))
             .send()
             .await
-            .expect("action request failed");
+            .expect("playback request failed");
 
         if resp.status().is_success() {
+            let body: Value = resp.json().await.unwrap_or_else(|_| json!({}));
+            let state = body["state"].as_str().unwrap_or("unknown");
+            assert!(
+                state == "playing" || state == "loading",
+                "expected playing/loading from /playback/play, got: {body}"
+            );
             play_ok = true;
             break;
         }
-        println!("Play attempt {attempt} blocked (SMP overlay?), reloading...");
+        println!("/playback/play attempt {attempt} failed, reloading page...");
         client
             .post(format!("{base}/navigate"))
             .json(&json!({ "url": "https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm" }))
@@ -116,34 +121,33 @@ async fn tier3_navigate_and_play_radio4() {
             .ok();
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
     }
-    assert!(play_ok, "could not click Play after 3 attempts");
+    assert!(play_ok, "could not trigger /playback/play after 3 attempts");
 
-    // Poll for playback to start (button changes to "Pause")
+    // Poll canonical playback state for confirmation.
     let mut is_playing = false;
     for attempt in 1..=4 {
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
 
         let resp = client
-            .post(format!("{base}/snapshot"))
-            .json(&json!({ "selector": "main" }))
+            .get(format!("{base}/playback/state"))
             .send()
             .await
-            .expect("snapshot failed");
+            .expect("/playback/state failed");
 
         let body: Value = resp.json().await.unwrap();
-        let snapshot = body["snapshot"].as_str().unwrap_or("");
+        let state = body["state"].as_str().unwrap_or("");
 
-        if snapshot.contains("button \"Pause\"") {
+        if state == "playing" || state == "loading" {
             is_playing = true;
             println!("Playback confirmed on attempt {attempt}");
             break;
         }
-        println!("Attempt {attempt}: button still shows Play, retrying...");
+        println!("Attempt {attempt}: playback state is '{state}', retrying...");
     }
 
     assert!(is_playing, "playback didn't start after 12 seconds");
 
-    println!("Tier 3 playback confirmed — button changed after clicking Play");
+    println!("Tier 3 playback confirmed via /playback/state");
 }
 
 #[tokio::test]

@@ -62,6 +62,9 @@ export async function launchBrowser(): Promise<void> {
       handle.state = 'crashed'
       handle.lastError = 'Browser process disconnected unexpectedly'
     }
+    // Relaunching Playwright in-process can lose the original display/runtime
+    // wrapper context on the VM. Exit and let systemd restart the whole unit.
+    setTimeout(() => process.exit(1), 0)
   })
 
   handle = { browser, context, page, state: 'ready', binary: { path: CHROMIUM_BINARY, version } }
@@ -79,9 +82,9 @@ export async function launchBrowser(): Promise<void> {
 }
 
 export async function getPage(): Promise<Page> {
-  if (!handle || handle.state === 'crashed') {
-    handle = null
-    await relaunch()
+  if (!handle) throw new Error('Browser is not initialized')
+  if (handle.state === 'crashed') {
+    throw new Error('Browser crashed; service restart in progress')
   }
   return handle!.page
 }
@@ -89,24 +92,6 @@ export async function getPage(): Promise<Page> {
 export async function getContext(): Promise<BrowserContext> {
   await getPage() // ensure ready
   return handle!.context
-}
-
-async function relaunch(): Promise<void> {
-  if (handle) {
-    handle.state = 'relaunching'
-    try { await handle.browser.close() } catch { /* ignore */ }
-    handle = null
-  }
-  try {
-    await launchBrowser()
-  } catch (err: any) {
-    handle = {
-      browser: null as any, context: null as any, page: null as any,
-      state: 'crashed', binary: { path: CHROMIUM_BINARY, version: 'unknown' },
-      lastError: err.message,
-    }
-    throw err
-  }
 }
 
 export function getBrowserStatus(): {

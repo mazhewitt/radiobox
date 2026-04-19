@@ -38,6 +38,19 @@ async function get(path: string) {
   return { status: res.status, body: await res.json() }
 }
 
+async function waitFor(
+  check: () => Promise<boolean>,
+  timeoutMs: number,
+  intervalMs = 1_000,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await check()) return true
+    await new Promise((r) => setTimeout(r, intervalMs))
+  }
+  return false
+}
+
 // 8.2 — Login
 describe('POST /login', () => {
   it('authenticates with BBC ID and saves storage state', async () => {
@@ -117,7 +130,7 @@ describe('POST /playback/*', () => {
     const { status, body } = await get('/playback/state')
     expect(status).toBe(200)
     expect(CANONICAL_STATES).toContain(body.state)
-  }, { timeout: 10_000 })
+  }, { timeout: 30_000 })
 })
 
 // 8.5a — Status now surfaces playback state
@@ -127,7 +140,7 @@ describe('GET /status playback field', () => {
     expect(status).toBe(200)
     expect(body.playback).toBeDefined()
     expect(['playing', 'paused', 'stopped', 'loading', 'error', 'idle']).toContain(body.playback.state)
-  }, { timeout: 10_000 })
+  }, { timeout: 30_000 })
 })
 
 // 8.6 — Search
@@ -153,21 +166,29 @@ describe('Session persistence', () => {
     const vmUser = process.env.VM_USER ?? 'mazhewitt'
     if (!vmHost) throw new Error('VM_HOST must be set to run session persistence test')
     const remote = `${vmUser}@${vmHost}`
-    execSync(`ssh ${remote} "sudo systemctl restart vm-service"`, { timeout: 15_000 })
+    const sshCommand = [
+      'ssh',
+      '-o BatchMode=yes',
+      '-o ConnectTimeout=5',
+      '-o ControlMaster=no',
+      '-o ControlPath=none',
+      remote,
+      '"sudo -n systemctl restart vm-service"',
+    ].join(' ')
+    execSync(sshCommand, { timeout: 30_000, stdio: 'pipe' })
 
     // Poll /status until the service is back up (max 20s)
-    const deadline = Date.now() + 20_000
     let statusRes: { status: number; body: any } | undefined
-    while (Date.now() < deadline) {
+    const cameBack = await waitFor(async () => {
       try {
         statusRes = await get('/status')
-        if (statusRes.status === 200) break
+        return statusRes.status === 200
       } catch {
-        // service not up yet
+        return false
       }
-      await new Promise((r) => setTimeout(r, 1_000))
-    }
+    }, 20_000)
 
+    expect(cameBack).toBe(true)
     expect(statusRes).toBeDefined()
     expect(statusRes!.status).toBe(200)
     expect(statusRes!.body.auth.state).toBe('authenticated')
@@ -177,8 +198,19 @@ describe('Session persistence', () => {
 // 8.8 — CDP (port 9222 binds to localhost on the VM; test via /evaluate as proxy)
 describe('CDP connection', () => {
   it('verifies Chromium is reachable via CDP by evaluating JS', async () => {
-    const { status, body } = await post('/evaluate', { script: 'navigator.userAgent' })
-    expect(status).toBe(200)
-    expect(body.result).toContain('Chrome')
+    let evalRes: { status: number; body: any } | undefined
+    const ready = await waitFor(async () => {
+      try {
+        evalRes = await post('/evaluate', { script: 'navigator.userAgent' })
+        return evalRes.status === 200
+      } catch {
+        return false
+      }
+    }, 20_000, 1_500)
+
+    expect(ready).toBe(true)
+    expect(evalRes).toBeDefined()
+    expect(evalRes!.status).toBe(200)
+    expect(evalRes!.body.result).toContain('Chrome')
   }, { timeout: 10_000 })
 })

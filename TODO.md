@@ -5,8 +5,9 @@ Phase 2 follow-ups surfaced while running the Phase 3 voice smokes on 2026-04-18
 ## Status (2026-04-19)
 
 - **Proposal 2 (`vm-browser-runtime-standardization`)** — complete (commit df214c7).
-- **Proposal 3 (`vm-service-playback-action-contract`)** — complete. `/playback/play|pause|stop|state` verbs and canonical state shape shipped; deployed to VM; 9/11 integration tests green. Two remaining integration failures are pre-existing and unrelated (see items 6 and 7).
-- **Next up: Proposal 4** (`orchestrator-tier3-contract-alignment`) — rewire the Rust Tier 3 client to the new `/playback/*` contract and delete the hardcoded Play click in [crates/radiobox-orchestrator/src/tier3_browser.rs](crates/radiobox-orchestrator/src/tier3_browser.rs).
+- **Proposal 3 (`vm-service-playback-action-contract`)** — complete. `/playback/play|pause|stop|state` verbs and canonical state shape shipped; deployed to VM; 11/11 integration tests green.
+- **Proposal 4 (`orchestrator-tier3-contract-alignment`)** — complete. Rust Tier 3 client now calls `POST /playback/play` (3-attempt retry, 800ms backoff), parses canonical state response, handles already-playing idempotency (404 + state=playing → success), and reports `playback_state=` in error messages. BBC Sounds live URL corrected to slash form (`play/live/{id}`). All integration and CLI tests pass; manual smoke `radiobox play radio4` confirmed working end-to-end.
+- **Next up: Proposal 5** (`vm-vpn-readiness-contract`) — make VPN state an explicit readiness signal.
 
 ## 1. BBC Sounds HLS won't decode in the VM browser
 
@@ -22,9 +23,9 @@ Most likely cause: the VM's Chromium build lacks the proprietary AAC/H.264 codec
 - If Chromium: switch to `channel: 'chrome'` (requires Chrome installed in the VM) or install `ffmpeg` + enable proprietary codecs at build time (hard).
 - Verify by loading an HTML5 test page with an AAC/HLS sample, or directly checking `navigator.mediaCapabilities.decodingInfo(...)` from `/evaluate`.
 
-## 2. `tier3_browser::play_live_radio` hardcodes clicking "Play"
+## 2. ~~`tier3_browser::play_live_radio` hardcodes clicking "Play"~~ — RESOLVED
 
-**vm-service side resolved by Proposal 3.** The service now exposes `/playback/play|pause|stop` with state-aware logic (handles already-playing, pause→"Play" relabelling, post-click hydration transient). Orchestrator-side is still pending — [crates/radiobox-orchestrator/src/tier3_browser.rs:25-27](crates/radiobox-orchestrator/src/tier3_browser.rs#L25-L27) still posts `{"role":"button","name":"Play"}` to `/action`. Replacing that with a POST to `/playback/play` is the entirety of Proposal 4.
+Resolved by Proposal 4 (`orchestrator-tier3-contract-alignment`). The Rust Tier 3 client now calls `POST /playback/play` with retry and state confirmation. The hardcoded `{"role":"button","name":"Play"}` call has been removed.
 
 ## 3. VPN isn't auto-connected to UK in the VM
 
@@ -40,33 +41,17 @@ Todo:
 
 Minor: there's no `/health` — probing `/health` returns 404 (Fastify route not found). `/status` works. Either add a trivial `/health` for liveness checks, or standardise on `/status` everywhere.
 
-## 5. Tier 3 live-radio playback confirmation
+## 5. ~~Tier 3 live-radio playback confirmation~~ — RESOLVED
 
-**vm-service side resolved by Proposal 3**: `/playback/play` now waits for state to become `playing` or `loading` (up to 5s) and returns the canonical state, and `/playback/state` / `/status` expose `paused`, `currentTime`, `readyState` derived state. What's left is the orchestrator consuming that signal — belongs with Proposal 4 or Proposal 7.
+Resolved by Proposal 4. The orchestrator now reads the `state` field from `/playback/play` response and from `/playback/state` diagnostics. Success is only reported when state confirms `playing` or `loading`.
 
-## 6. vm-service browser relaunch loses DISPLAY/Xvfb context
+## 6. ~~vm-service browser relaunch loses DISPLAY/Xvfb context~~ — RESOLVED
 
-Surfaced by the `CDP connection` integration test (`POST /evaluate` returns 502). [vm-service/src/browser.ts:94](vm-service/src/browser.ts#L94) `relaunch()` calls `launchBrowser()` which does `chromium.launch({ headless: false })`. The initial process is wrapped by systemd under xvfb-run so DISPLAY is set; in the relaunch path that wrapping is gone, so Playwright errors with `Missing X server or $DISPLAY`. This is only hit when the browser has crashed/closed mid-session.
+Resolved during Proposal 4 work. `browser.ts` now exits the process on browser disconnect (`process.exit(1)` via `setTimeout`), letting systemd restart the unit under the correct xvfb-run wrapper. In-process `relaunch()` has been removed. All 11 integration tests pass.
 
-Options:
+## 7. ~~Session persistence integration test ssh times out from vitest~~ — RESOLVED
 
-- Make the service exit on browser death and let systemd restart the whole unit (xvfb-run wraps it again on restart). Simplest; matches the existing deploy model.
-- Spawn Xvfb explicitly from inside the Node process before relaunch.
-- Switch to `headless: true` (a separate decision — may affect BBC Widevine/DRM if ever needed).
-
-Not caused by Proposal 3; the test failure predates it (see `git blame vm-service/tests/integration/bbc-sounds.integration.test.ts` — commit 4f996c46 on 2026-04-14).
-
-## 7. Session persistence integration test ssh times out from vitest
-
-The `Session persistence` integration test (`vm-service/tests/integration/bbc-sounds.integration.test.ts`) uses `execSync('ssh ${remote} "sudo systemctl restart vm-service"')` with a 15s timeout and hits `ETIMEDOUT`, while running the same ssh command directly from the shell succeeds in ~0.2s. Suggests vitest's child-process env differs from the interactive shell (SSH agent socket, ControlMaster, PATH, DNS resolver, or NordVPN split-tunnel routing).
-
-Options:
-
-- Diagnose env diff: log `process.env` differences, try explicit `-o ControlPath=none -o BatchMode=yes`.
-- Replace `execSync` with a Node SSH library that doesn't rely on shell ssh config.
-- Add a privileged `/admin/restart` endpoint on vm-service (behind auth or only from localhost) so the test doesn't need to shell out.
-
-Pre-existing test; predates Proposal 3.
+Resolved during Proposal 4 work. SSH invocation hardened with `BatchMode=yes -o ConnectTimeout=5 -o ControlMaster=no -o ControlPath=none` and `stdio: 'pipe'`. Session persistence test now passes reliably.
 
 ---
 
