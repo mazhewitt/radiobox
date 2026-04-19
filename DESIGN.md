@@ -162,18 +162,36 @@ await page.click('.playback-btn__icon--play');  // DON'T DO THIS
 
 ## Browser control service API (Node, on VM)
 
-The Node service on the VM exposes a simple HTTP API consumed by the Rust orchestrator.
+The Node service on the VM exposes a simple HTTP API consumed by the Rust orchestrator. As of Proposal 3, playback is controlled via dedicated verbs (`/playback/*`) that encapsulate BBC-specific state logic (e.g., button relabelling when paused, live-stream semantics, shadow-DOM media element probing).
 
 ```
-POST /navigate     { "url": "https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm" }
-POST /snapshot     { "selector": "main" }          → returns YAML a11y tree
-POST /action       { "role": "button", "name": "Play" }
-POST /search       { "query": "desert island discs" } → navigates + returns results as a11y tree
-GET  /status                                        → playback state, current URL, page title
-POST /evaluate     { "script": "..." }              → escape hatch for edge cases
+POST /navigate         { "url": "https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm" }
+POST /snapshot         { "selector": "main" }       → returns YAML a11y tree
+POST /action           { "role": "button", "name": "Search" } → click non-playback elements
+POST /search           { "query": "desert island discs" } → navigates + returns results as a11y tree
+POST /playback/play    (empty body)                  → starts playback, waits for state → playing|loading
+POST /playback/pause   (empty body)                  → pauses playback
+POST /playback/stop    (empty body)                  → stops + seeks to 0 (on-demand) or pauses (live)
+GET  /playback/state                                 → returns canonical state shape
+GET  /status                                         → includes playback field + current URL + page title
+POST /evaluate         { "script": "..." }           → escape hatch for edge cases
+```
+
+**Canonical playback state shape:**
+```json
+{
+  "state": "playing|paused|stopped|loading|error|idle",
+  "mediaTime": 10,              // seconds
+  "duration": 120,              // seconds or null for live
+  "source": "https://..."       // media element currentSrc
+}
 ```
 
 This is the **only** component that depends on Playwright and the browser. Everything else talks to it over HTTP.
+
+**Error semantics:**
+- `404 PlaybackControlNotFoundError`: play/pause control not found on page (or no play control on pages without a media element yet)
+- `409 NoMediaOnPageError`: no `<audio>`/`<video>` element present (pause/stop only; play does not require one since BBC instantiates on click)
 
 ## Audio routing
 
@@ -268,11 +286,15 @@ radiobox/
 ├── vm-service/                     # Node browser-control service (deploys to VM)
 │   ├── package.json
 │   ├── tsconfig.json
-│   └── src/
-│       ├── index.ts                # HTTP server (Fastify)
-│       ├── browser.ts              # Playwright browser lifecycle
-│       ├── actions.ts              # Navigate, snapshot, click by role
-│       └── health.ts               # Status/health endpoint
+│   ├── src/
+│   │   ├── index.ts                # HTTP server (Fastify): routes, error handling
+│   │   ├── browser.ts              # Playwright browser lifecycle + launch/relaunch
+│   │   ├── playback.ts             # Playback verbs (play/pause/stop/state) + canonical state mapping
+│   │   ├── auth.ts                 # BBC ID login (session storage)
+│   │   └── health.ts               # Status/health endpoint
+│   └── tests/
+│       ├── unit/                   # Unit tests: playback state mapping, routes mocked
+│       └── integration/            # Integration tests: real VM browser + service
 │
 ├── satellite/                      # Pi: wake word + audio I/O (Python)
 │   ├── pyproject.toml
@@ -344,24 +366,27 @@ Set up UTM VM with Debian ARM, WireGuard VPN to UK endpoint, Firefox/Chromium. V
 
 **Gate:** BBC Sounds plays live radio in the VM. **PASSED**
 
-### Phase 2: Browser control service + a11y tree exploration ← CURRENT
+### Phase 2: Browser control service + a11y tree exploration ✅ MOSTLY COMPLETE
 
 Two parallel tracks:
 
-**2a. Node browser-control service on VM**
-- Set up Node + Playwright + TypeScript project in `vm-service/`
-- Launch Chromium with `--remote-debugging-port=9222`
-- Implement HTTP endpoints: `/navigate`, `/snapshot`, `/action`, `/status`
-- Explore BBC Sounds accessibility tree structure, document stable role/name patterns
-- Build reliable `play_live_radio` and `playback_control` commands
+**2a. Node browser-control service on VM** ✅
+- ✅ Set up Node + Playwright + TypeScript project in `vm-service/`
+- ✅ Launch Chromium with `--remote-debugging-port=9222`
+- ✅ Implement HTTP endpoints: `/navigate`, `/snapshot`, `/action`, `/status`
+- ✅ Implement dedicated playback verbs: `/playback/play|pause|stop|state` (Proposal 3)
+- ✅ Explore BBC Sounds accessibility tree structure, document stable role/name patterns
+- ✅ Build reliable playback control with canonical state model (handles on-demand + live semantics)
+- **Known issues:** Browser relaunch loses DISPLAY context (item 6 in TODO); session persistence test ssh timeout (item 7 in TODO)
 
-**2b. Rust orchestrator skeleton on Mac Studio**
-- Set up Cargo workspace with `radiobox-orchestrator` and `radiobox-common`
-- Implement Tier 1 (RSS fetch + parse) and Tier 2 (RMS API client) in Rust
-- HTTP client to VM browser-control service for Tier 3
-- Basic CLI for testing: `radiobox play radio4`, `radiobox play podcast in-our-time`
+**2b. Rust orchestrator skeleton on Mac Studio** ← CURRENT FOR NEXT PROPOSAL
+- ✅ Set up Cargo workspace with `radiobox-orchestrator` and `radiobox-common`
+- ✅ Implement Tier 1 (RSS fetch + parse) and Tier 2 (RMS API client) in Rust
+- ✅ HTTP client to VM browser-control service for Tier 3
+- ⏳ Proposal 4: Update Tier 3 client to use new `/playback/*` contract (currently still uses hardcoded `/action` with "Play" button)
+- ⏳ Basic CLI for testing: `radiobox play radio4`, `radiobox play podcast in-our-time`
 
-**Gate:** `radiobox play radio4` → orchestrator → VM service → BBC Sounds plays in VM.
+**Gate:** `radiobox play radio4` → orchestrator (Tier 3 updated) → VM service → BBC Sounds plays in VM. Playback contract gate PASSED (9/11 integration tests green).
 
 ### Phase 3: Speech understanding + MCP server
 
@@ -388,6 +413,7 @@ Assemble Pi 5 + mic array + speaker. Install OpenWakeWord, configure audio strea
 | Orchestrator language | Rust (axum) | Long-running reliability, single binary, no dependency rot |
 | VM browser service language | Node (Playwright) | Canonical Playwright binding, best a11y tree support, small service |
 | Browser automation strategy | Accessibility tree (ARIA roles) | Legally mandated stability, semantic, compact for LLM |
+| Playback control contract | Dedicated `/playback/*` verbs (not `/action`) | Encapsulates BBC-specific state logic (button relabelling, live semantics, shadow-DOM) at service boundary. Canonical state enum (6 values) provides single source of truth. Keeps orchestrator free of BBC UI knowledge. |
 | VM platform | UTM (Apple Virtualization.framework) | Free, native ARM, minimal overhead |
 | VPN | WireGuard | Fast, simple, kernel-level on Linux |
 | Speech understanding | Gemma 4 E4B-it via Ollama | Multimodal on-device: collapses STT + intent into one forward pass. Native function calling. ~4GB quantised. |

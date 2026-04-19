@@ -50,7 +50,13 @@
       "Bash(ssh mazhewitt@192.168.1.87 'ls /tmp/.X*-lock 2>/dev/null && ls /tmp/.X11-unix/ 2>/dev/null || echo \"no locks\"')",
       "Bash(ssh mazhewitt@192.168.1.87 'rm -f /tmp/.X0-lock /tmp/.X1-lock /tmp/.X11-unix/X0 /tmp/.X11-unix/X1 2>/dev/null; echo \"cleaned\"; sudo systemctl restart vm-service')",
       "Bash(ssh mazhewitt@192.168.1.87 'journalctl -u vm-service --since \"2 minutes ago\" --no-pager 2>/dev/null')",
-      "Bash(curl -s -X POST http://192.168.1.87:3000/action -H 'Content-Type: application/json' -d '{\"role\":\"button\",\"name\":\"Play\"}')"
+      "Bash(curl -s -X POST http://192.168.1.87:3000/action -H 'Content-Type: application/json' -d '{\"role\":\"button\",\"name\":\"Play\"}')",
+      "Bash(openspec validate *)",
+      "Bash(npx tsc *)",
+      "Bash(bash ../deploy/vm/deploy.sh)",
+      "Bash(VM_SERVICE_URL=http://192.168.1.87:3000 npm run test:integration)",
+      "Bash(time ssh *)",
+      "Bash(curl -sS -w \"\\\\nHTTP %{http_code}\\\\n\" -X POST http://192.168.1.87:3000/evaluate -H \"Content-Type: application/json\" -d '{\"script\":\"navigator.userAgent\"}')"
     ],
     "additionalDirectories": [
       "/private/tmp"

@@ -74,14 +74,60 @@ describe('POST /snapshot', () => {
   }, { timeout: 20_000 })
 })
 
-// 8.5 — Action
-describe('POST /action', () => {
-  it('clicks play button on live radio page', async () => {
+// 8.5 — Playback verbs
+// Requires: UK VPN active in the VM so BBC Sounds play pages return media.
+describe('POST /playback/*', () => {
+  const CANONICAL_STATES = ['playing', 'paused', 'stopped', 'loading', 'error', 'idle']
+
+  it('play → pause → stop cycles a live radio page through canonical states', async () => {
     await post('/navigate', { url: 'https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm' })
-    const { status, body } = await post('/action', { role: 'button', name: '/Play/i' })
+
+    const played = await post('/playback/play')
+    expect(played.status).toBe(200)
+    expect(['playing', 'loading']).toContain(played.body.state)
+
+    // Give the stream a moment to settle before pausing
+    await new Promise((r) => setTimeout(r, 1_500))
+
+    const paused = await post('/playback/pause')
+    expect(paused.status).toBe(200)
+    expect(['paused', 'stopped']).toContain(paused.body.state)
+
+    const stopped = await post('/playback/stop')
+    expect(stopped.status).toBe(200)
+    expect(stopped.body.state).toBe('stopped')
+  }, { timeout: 30_000 })
+
+  it('returns 404 for /playback/play on a page with no play control', async () => {
+    // example.com has no media player → no matching "Play" button
+    await post('/navigate', { url: 'https://example.com' })
+    const { status, body } = await post('/playback/play')
+    expect(status).toBe(404)
+    expect(body.error).toMatch(/playback control not found/)
+  }, { timeout: 10_000 })
+
+  it('returns 409 for /playback/pause when no media element is present', async () => {
+    await post('/navigate', { url: 'https://example.com' })
+    const { status, body } = await post('/playback/pause')
+    expect(status).toBe(409)
+    expect(body.error).toMatch(/no media element/)
+  }, { timeout: 10_000 })
+
+  it('/playback/state returns one of the six canonical state values', async () => {
+    const { status, body } = await get('/playback/state')
     expect(status).toBe(200)
-    expect(body.ok).toBe(true)
-  }, { timeout: 20_000 })
+    expect(CANONICAL_STATES).toContain(body.state)
+  }, { timeout: 10_000 })
+})
+
+// 8.5a — Status now surfaces playback state
+describe('GET /status playback field', () => {
+  it('includes playback with a canonical state value', async () => {
+    const { status, body } = await get('/status')
+    expect(status).toBe(200)
+    expect(body.playback).toBeDefined()
+    expect(['playing', 'paused', 'stopped', 'loading', 'error', 'idle']).toContain(body.playback.state)
+  }, { timeout: 10_000 })
 })
 
 // 8.6 — Search

@@ -3,6 +3,14 @@ import Fastify from 'fastify'
 import { launchBrowser, getPage } from './browser.js'
 import { loginWithEnvCredentials, handleLoginRedirect, initAuthState } from './auth.js'
 import { getHealth } from './health.js'
+import {
+  getPlaybackState,
+  playbackPlay,
+  playbackPause,
+  playbackStop,
+  PlaybackControlNotFoundError,
+  NoMediaOnPageError,
+} from './playback.js'
 
 const PORT = parseInt(process.env.PORT ?? '3000', 10)
 const HOST = process.env.HOST ?? '0.0.0.0'
@@ -150,15 +158,61 @@ app.post('/login', async (_req, reply) => {
   }
 })
 
+// ── /playback ─────────────────────────────────────────────────────────────────
+
+function playbackErrorResponse(reply: any, err: unknown) {
+  if (err instanceof NoMediaOnPageError) return reply.status(409).send({ error: err.message })
+  if (err instanceof PlaybackControlNotFoundError) return reply.status(404).send({ error: err.message })
+  const message = err instanceof Error ? err.message : String(err)
+  return reply.status(502).send({ error: message })
+}
+
+app.post('/playback/play', async (_req, reply) => {
+  try {
+    const page = await getPage()
+    return await playbackPlay(page)
+  } catch (err) {
+    return playbackErrorResponse(reply, err)
+  }
+})
+
+app.post('/playback/pause', async (_req, reply) => {
+  try {
+    const page = await getPage()
+    return await playbackPause(page)
+  } catch (err) {
+    return playbackErrorResponse(reply, err)
+  }
+})
+
+app.post('/playback/stop', async (_req, reply) => {
+  try {
+    const page = await getPage()
+    return await playbackStop(page)
+  } catch (err) {
+    return playbackErrorResponse(reply, err)
+  }
+})
+
+app.get('/playback/state', async (_req, reply) => {
+  try {
+    const page = await getPage()
+    return await getPlaybackState(page)
+  } catch (err: any) {
+    return reply.status(502).send({ error: err.message })
+  }
+})
+
 // ── /status ───────────────────────────────────────────────────────────────────
 
 app.get('/status', async () => {
   const health = getHealth()
   try {
     const page = await getPage()
-    return { ...health, page: { url: page.url(), title: await page.title() } }
+    const playback = await getPlaybackState(page).catch(() => ({ state: 'idle' as const }))
+    return { ...health, page: { url: page.url(), title: await page.title() }, playback }
   } catch {
-    return health
+    return { ...health, playback: { state: 'idle' as const } }
   }
 })
 

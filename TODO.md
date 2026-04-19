@@ -2,6 +2,12 @@
 
 Phase 2 follow-ups surfaced while running the Phase 3 voice smokes on 2026-04-18. Voice pipeline is sound; these are all VM/browser/playback concerns.
 
+## Status (2026-04-19)
+
+- **Proposal 2 (`vm-browser-runtime-standardization`)** — complete (commit df214c7).
+- **Proposal 3 (`vm-service-playback-action-contract`)** — complete. `/playback/play|pause|stop|state` verbs and canonical state shape shipped; deployed to VM; 9/11 integration tests green. Two remaining integration failures are pre-existing and unrelated (see items 6 and 7).
+- **Next up: Proposal 4** (`orchestrator-tier3-contract-alignment`) — rewire the Rust Tier 3 client to the new `/playback/*` contract and delete the hardcoded Play click in [crates/radiobox-orchestrator/src/tier3_browser.rs](crates/radiobox-orchestrator/src/tier3_browser.rs).
+
 ## 1. BBC Sounds HLS won't decode in the VM browser
 
 Observed on `https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm` with UK VPN connected:
@@ -18,15 +24,7 @@ Most likely cause: the VM's Chromium build lacks the proprietary AAC/H.264 codec
 
 ## 2. `tier3_browser::play_live_radio` hardcodes clicking "Play"
 
-[crates/radiobox-orchestrator/src/tier3_browser.rs:25-27](crates/radiobox-orchestrator/src/tier3_browser.rs#L25-L27) always posts `{"role":"button","name":"Play"}`. When the browser is already on the station page and playing, BBC's button label has flipped to "Pause" and the call errors with `No element with role="button" name="Play"`.
-
-Options:
-
-- Snapshot first, branch on which button is present, no-op if already playing.
-- Or navigate to a cache-busted URL / full reload before clicking Play to force the "Play" state.
-- Or tell vm-service to accept either name and report which one fired.
-
-Also: the very first click on a freshly-navigated page sometimes fails with the same error because the button isn't hydrated yet. Consider a short poll for the Play button in vm-service `/action` instead of a single-shot lookup.
+**vm-service side resolved by Proposal 3.** The service now exposes `/playback/play|pause|stop` with state-aware logic (handles already-playing, pause→"Play" relabelling, post-click hydration transient). Orchestrator-side is still pending — [crates/radiobox-orchestrator/src/tier3_browser.rs:25-27](crates/radiobox-orchestrator/src/tier3_browser.rs#L25-L27) still posts `{"role":"button","name":"Play"}` to `/action`. Replacing that with a POST to `/playback/play` is the entirety of Proposal 4.
 
 ## 3. VPN isn't auto-connected to UK in the VM
 
@@ -44,7 +42,31 @@ Minor: there's no `/health` — probing `/health` returns 404 (Fastify route not
 
 ## 5. Tier 3 live-radio playback confirmation
 
-Once (1) and (2) are fixed, add a real playback assertion to the orchestrator or to vm-service: after clicking Play, evaluate the shadow-DOM `<video>` element and confirm `!paused && currentTime > 0 && readyState >= 2`. Right now the orchestrator happily returns "Playback started in browser" when nothing is actually playing.
+**vm-service side resolved by Proposal 3**: `/playback/play` now waits for state to become `playing` or `loading` (up to 5s) and returns the canonical state, and `/playback/state` / `/status` expose `paused`, `currentTime`, `readyState` derived state. What's left is the orchestrator consuming that signal — belongs with Proposal 4 or Proposal 7.
+
+## 6. vm-service browser relaunch loses DISPLAY/Xvfb context
+
+Surfaced by the `CDP connection` integration test (`POST /evaluate` returns 502). [vm-service/src/browser.ts:94](vm-service/src/browser.ts#L94) `relaunch()` calls `launchBrowser()` which does `chromium.launch({ headless: false })`. The initial process is wrapped by systemd under xvfb-run so DISPLAY is set; in the relaunch path that wrapping is gone, so Playwright errors with `Missing X server or $DISPLAY`. This is only hit when the browser has crashed/closed mid-session.
+
+Options:
+
+- Make the service exit on browser death and let systemd restart the whole unit (xvfb-run wraps it again on restart). Simplest; matches the existing deploy model.
+- Spawn Xvfb explicitly from inside the Node process before relaunch.
+- Switch to `headless: true` (a separate decision — may affect BBC Widevine/DRM if ever needed).
+
+Not caused by Proposal 3; the test failure predates it (see `git blame vm-service/tests/integration/bbc-sounds.integration.test.ts` — commit 4f996c46 on 2026-04-14).
+
+## 7. Session persistence integration test ssh times out from vitest
+
+The `Session persistence` integration test (`vm-service/tests/integration/bbc-sounds.integration.test.ts`) uses `execSync('ssh ${remote} "sudo systemctl restart vm-service"')` with a 15s timeout and hits `ETIMEDOUT`, while running the same ssh command directly from the shell succeeds in ~0.2s. Suggests vitest's child-process env differs from the interactive shell (SSH agent socket, ControlMaster, PATH, DNS resolver, or NordVPN split-tunnel routing).
+
+Options:
+
+- Diagnose env diff: log `process.env` differences, try explicit `-o ControlPath=none -o BatchMode=yes`.
+- Replace `execSync` with a Node SSH library that doesn't rely on shell ssh config.
+- Add a privileged `/admin/restart` endpoint on vm-service (behind auth or only from localhost) so the test doesn't need to shell out.
+
+Pre-existing test; predates Proposal 3.
 
 ---
 
