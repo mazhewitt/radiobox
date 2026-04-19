@@ -14,11 +14,11 @@ All BBC content (live radio, podcasts, on-demand, BBC Sounds exclusives) playabl
 
 End state is **Pi-as-single-box**: one device hosts mic, speaker, wake word, VPN, and stream fetching. The VM retires. VPN routing uses **Linux network namespace isolation** — a dedicated `bbc` netns whose only route is WireGuard; LAN services (control API, SSH, mDNS) stay in root. See [DESIGN.md](DESIGN.md) "Planned end-state" and the VPN-routing row in *Key technical decisions* for the rationale.
 
-Implication for the slices below: slice 4 (retire VM audio path) is load-bearing for the consolidation, not optional; slice 6 (Pi consolidation) is the final step.
+Implication for the slices below: slice 4 (retire VM audio path) is load-bearing for the consolidation, not optional; slice 7 (Pi consolidation) is the final step.
 
 ## The path
 
-Six slices. Each is scoped to a single `/apply`.
+Seven slices. Each is scoped to a single `/apply`.
 
 ```
 slice 1 ──── laptop plays Tier 1/2 + CI regression test
@@ -31,7 +31,9 @@ slice 4 ──── delete VM audio path; codec bug becomes irrelevant
     ↓
 slice 5 ──── wake word + mic on laptop → daily driver
     ↓
-slice 6 ──── Pi consolidation: namespace VPN, retire VM → Pi is the box
+slice 6 ──── Linux VM on laptop: prove netns/systemd/VPN recipe in Debian
+    ↓
+slice 7 ──── Pi consolidation: apply proven recipe to hardware, retire VM
 ```
 
 ---
@@ -123,16 +125,44 @@ curl -sI "$URL" | head -1
 
 ---
 
-### Slice 6: `pi-satellite-consolidation`
+### Slice 6: `linux-satellite-staging`
 
-**What**: deploy the end-state architecture on the Pi. One box hosts everything: mic, speaker, wake word, VPN, stream fetch, browser for URL extraction. VM retires.
+**What**: stand up a Debian Linux VM on the laptop and prove the netns/systemd/WireGuard recipe there *before* committing to Pi hardware. Output is a [`deploy/satellite/setup.sh`](deploy/satellite/setup.sh) that runs unchanged on the Pi. Prefer an arm64 VM (Apple Virtualization.framework via UTM/OrbStack) to match the Pi 5's architecture.
+
+**Why**: slices 1 and 5 were macOS-native and skipped network namespaces entirely — macOS has no `ip netns`. Debugging netns + systemd + WireGuard + SOCKS-bridge plumbing for the first time on a fresh Pi, simultaneously with mic/speaker config, is a lot. This slice isolates the infra work from the hardware work so slice 7 can focus on what only hardware can prove.
 
 **Scope**:
-- Provision: Debian on Pi 5, WireGuard, `ip netns` setup in [`deploy/satellite/setup.sh`](deploy/satellite/setup.sh) to create the `bbc` namespace with only `wg0` routable
-- Systemd units for BBC-touching services (mpv, headless Chromium, Tier 2 clients if running locally) with `NetworkNamespacePath=/var/run/netns/bbc`
-- Control API, wake word, mic/speaker services stay in root namespace
-- Bridge for Mac Studio orchestrator's own Tier 2 calls: SOCKS listener in root netns on Pi's LAN, forwards into `bbc` netns. Replaces today's VM-hosted SOCKS
-- Port `satellite/src/wakeword.py` + mic capture from the dev-laptop loop to the Pi (no code change, new deploy target)
+- Provision a Debian VM on the laptop; document base steps in `deploy/satellite/provision.md`
+- Write [`deploy/satellite/setup.sh`](deploy/satellite/setup.sh): install WireGuard, create `bbc` netns with only `wg0` routable, keep LAN in root netns
+- Systemd units for BBC-touching services (mpv, headless Chromium) with `NetworkNamespacePath=/var/run/netns/bbc`
+- SOCKS bridge: root-netns listener forwarding into `bbc` netns — replaces today's VM-hosted SOCKS, tested from the laptop host orchestrator
+- Integration check: orchestrator on laptop host → staging VM over LAN → UK VPN → HLS stream fetched and decoded by mpv inside the VM
+
+**Out of scope**:
+- Physical audio out — the VM's emulated audio device isn't worth fighting; slice 7's real speaker proves this
+- Mic capture and wake word — only meaningful on real hardware
+
+**Done when**:
+- `ip netns exec bbc curl https://ifconfig.me` returns a UK IP; same command in root netns returns the home IP
+- Headless Chromium launched inside `bbc` netns loads a BBC Sounds page
+- `mpv --length=5 --ao=null $RADIO4_URL` inside the VM exits 0, with network I/O confirmed as going through the namespace
+- `curl --socks5 <vm-ip>:1080 https://ifconfig.me` from the laptop host returns a UK IP
+- `deploy/satellite/setup.sh` is idempotent and ready to run on Pi hardware
+
+**Side benefit**: slice 7 becomes "plug in hardware, run the script, debug audio" instead of "debug systemd units at 11pm on a fresh SD card."
+
+---
+
+### Slice 7: `pi-satellite-consolidation`
+
+**What**: take the proven [`deploy/satellite/setup.sh`](deploy/satellite/setup.sh) from slice 6 and apply it to real Pi 5 hardware. One box hosts everything: mic, speaker, wake word, VPN, stream fetch, browser for URL extraction. Mac Studio VM retires.
+
+**Scope**:
+- Buy and flash the Pi 5
+- Run the slice-6 setup script unchanged; fold any Pi-specific tweaks back into the script
+- Port `satellite/src/wakeword.py` + mic capture from the dev-laptop loop (no code change, new deploy target)
+- Real audio out: configure ALSA/PulseAudio for the attached speaker/DAC
+- Replace the Mac Studio VM's SOCKS proxy role with the Pi's (slice 6's bridge proves the pattern)
 - Retire the VM: stop deploying [`vm-service/`](vm-service/), remove VM from deploy docs, archive `deploy/vm/`
 
 **Done when**: from Mac Studio, `radiobox play radio4` → Pi → UK VPN → Radio 4 audio from Pi speaker. No VM. "Hey Radiobox, play Radio 4" spoken at the Pi works end-to-end.
@@ -151,6 +181,7 @@ curl -sI "$URL" | head -1
 1. **Slice 1** — unblocks hearing anything on laptop; establishes the playback-target seam everything else reuses.
 2. **Slice 2** — unblocks on-demand (largest content volume).
 3. **Slice 3** — run the spike first; may be a no-op.
-4. **Slice 4** — delete VM audio path once slices 1–3 feel settled. Required for slice 6.
+4. **Slice 4** — delete VM audio path once slices 1–3 feel settled. Required for slice 7.
 5. **Slice 5** — prove the wake-word loop on laptop (cheap to iterate on).
-6. **Slice 6** — consolidate onto the Pi. End state.
+6. **Slice 6** — Linux VM on laptop as hardware-free staging for the Pi's infra layer. Do this *just before* buying the Pi, so the recipe is fresh.
+7. **Slice 7** — consolidate onto the Pi. End state.
