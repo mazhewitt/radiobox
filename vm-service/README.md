@@ -36,6 +36,34 @@ Error responses:
 
 Callers MUST use `/playback/*` for media control — do not drive playback by posting to `/action` with BBC play/pause labels.
 
+### VPN readiness endpoint
+
+- `GET /vm/vpn-readiness` — returns VPN readiness for orchestrator gating.
+
+Response shape:
+
+```json
+{
+  "connected": true,
+  "detected_country": "GB",
+  "last_check": "2026-04-19T10:30:00Z"
+}
+```
+
+Notes:
+- Responses are cached for up to 10 seconds to avoid repeated CLI calls.
+- NordVPN status checks time out after 5 seconds.
+- Timeout/failure is returned as a non-error response so callers can degrade gracefully:
+
+```json
+{
+  "connected": false,
+  "detected_country": null,
+  "reason": "check_timeout",
+  "last_check": "2026-04-19T10:30:00Z"
+}
+```
+
 ### Other endpoints
 
 - `POST /navigate` — `{ url }` → navigate the browser.

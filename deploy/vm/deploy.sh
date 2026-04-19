@@ -70,8 +70,17 @@ else
   echo "→ Dependencies unchanged — skipping npm install."
 fi
 
+echo "→ Ensuring NordVPN CLI is available on VM..."
+if ! ssh "$REMOTE" "command -v nordvpn >/dev/null 2>&1"; then
+  echo "Error: nordvpn CLI not found on ${REMOTE}. Run deploy/vm/setup.sh on the VM first." >&2
+  exit 1
+fi
+
+echo "→ Verifying LAN discovery is enabled..."
+ssh "$REMOTE" "nordvpn set lan-discovery enable >/dev/null 2>&1; nordvpn settings | grep -qi 'LAN Discovery: enabled'"
+
 echo "→ Ensuring VPN is connected..."
-ssh "$REMOTE" "nordvpn set lan-discovery enable 2>/dev/null; nordvpn status | grep -q 'Connected' || nordvpn connect uk"
+ssh "$REMOTE" "nordvpn status | grep -q 'Connected' || nordvpn connect uk"
 
 echo "→ Restarting service..."
 ssh "$REMOTE" "sudo systemctl restart vm-service"

@@ -38,6 +38,12 @@ fn canonical_id(name: &str) -> Option<&'static str> {
     }
 }
 
+/// Tier 1 fallback stream for live radio when VPN-gated tiers are unavailable.
+pub fn fallback_live_stream_url(station_id: &str) -> Option<String> {
+    canonical_id(station_id)
+        .map(|id| format!("https://stream.live.vc.bbcmedia.co.uk/{id}"))
+}
+
 /// Return all known station aliases and their BBC IDs, for help text.
 pub fn all_stations() -> Vec<(&'static str, &'static str)> {
     vec![

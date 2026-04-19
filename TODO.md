@@ -7,7 +7,8 @@ Phase 2 follow-ups surfaced while running the Phase 3 voice smokes on 2026-04-18
 - **Proposal 2 (`vm-browser-runtime-standardization`)** — complete (commit df214c7).
 - **Proposal 3 (`vm-service-playback-action-contract`)** — complete. `/playback/play|pause|stop|state` verbs and canonical state shape shipped; deployed to VM; 11/11 integration tests green.
 - **Proposal 4 (`orchestrator-tier3-contract-alignment`)** — complete. Rust Tier 3 client now calls `POST /playback/play` (3-attempt retry, 800ms backoff), parses canonical state response, handles already-playing idempotency (404 + state=playing → success), and reports `playback_state=` in error messages. BBC Sounds live URL corrected to slash form (`play/live/{id}`). All integration and CLI tests pass; manual smoke `radiobox play radio4` confirmed working end-to-end.
-- **Next up: Proposal 5** (`vm-vpn-readiness-contract`) — make VPN state an explicit readiness signal.
+- **Proposal 5 (`vm-vpn-readiness-contract`)** — complete. vm-service now exposes `GET /vm/vpn-readiness` (NordVPN-backed, cached, timeout-safe), orchestrator gates Tier 2 and Tier 3 on readiness, and falls back to Tier 1 live stream URL when VPN is unavailable.
+- **Next up: close Phase 2 and move into Phase 3 voice hardening** — keep VPN/readiness ops checks small and explicit while voice pipeline integration resumes.
 
 ## 1. BBC Sounds HLS won't decode in the VM browser
 
@@ -27,15 +28,17 @@ Most likely cause: the VM's Chromium build lacks the proprietary AAC/H.264 codec
 
 Resolved by Proposal 4 (`orchestrator-tier3-contract-alignment`). The Rust Tier 3 client now calls `POST /playback/play` with retry and state confirmation. The hardcoded `{"role":"button","name":"Play"}` call has been removed.
 
-## 3. VPN isn't auto-connected to UK in the VM
+## 3. VPN readiness + UK routing operations
 
-`[deploy/vm/deploy.sh:67](deploy/vm/deploy.sh#L67)` runs `nordvpn connect uk` during deploy, but nothing keeps it connected between sessions / reboots / VPN drops. vm-service `/status` reports `vpn: {state: "unknown"}` — it's not actively probing.
+Proposal 5 added an explicit readiness endpoint (`/vm/vpn-readiness`) and orchestrator gating. That closes the control-plane gap.
+
+Remaining operational concern: keep VPN connected to the UK across reboots/drops and make that operational state visible in routine checks.
 
 Todo:
 
 - Add a systemd unit (or launchd in VM context) that ensures `nordvpn connect uk` on boot and on VPN drop. Something like a `vpn-uk-keepalive.service` that runs `nordvpn status | grep -q Connected || nordvpn connect uk` every minute.
-- Make vm-service `/status` actually probe VPN state (e.g. `curl ifconfig.co/country` or `nordvpn status`) so the orchestrator can fast-fail with a useful message instead of going all the way to the Play click.
-- Optional: orchestrator pre-flight check — before dispatching to Tier 3, hit `/status` and bail if `vpn.state != "connected"` or country ≠ GB.
+- Decide whether `/status` should mirror a lightweight VPN summary from `/vm/vpn-readiness` for human operators, while orchestrator keeps using the dedicated readiness endpoint.
+- Optional: add a small deploy-time smoke that checks `connected=true` when `EXPECT_VPN_CONNECTED=true` is set.
 
 ## 4. vm-service `/health` endpoint
 

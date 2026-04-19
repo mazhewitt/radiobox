@@ -49,6 +49,14 @@ vi.mock('../../src/health.js', () => ({
   })),
 }))
 
+vi.mock('../../src/vpn.js', () => ({
+  getVpnReadiness: vi.fn(async () => ({
+    connected: true,
+    detected_country: 'GB',
+    last_check: '2026-04-19T10:30:00Z',
+  })),
+}))
+
 class MockPlaybackControlNotFoundError extends Error {
   constructor(verb: string) { super(`playback control not found for verb: ${verb}`); this.name = 'PlaybackControlNotFoundError' }
 }
@@ -71,6 +79,7 @@ async function buildApp() {
   const { getPage } = await import('../../src/browser.js')
   const { handleLoginRedirect, loginWithEnvCredentials, getAuthState } = await import('../../src/auth.js')
   const { getHealth } = await import('../../src/health.js')
+  const { getVpnReadiness } = await import('../../src/vpn.js')
   const {
     getPlaybackState,
     playbackPlay,
@@ -178,6 +187,8 @@ async function buildApp() {
     const playback = await getPlaybackState(page as any).catch(() => ({ state: 'idle' as const }))
     return { ...health, page: { url: page.url(), title: await page.title() }, playback }
   })
+
+  app.get('/vm/vpn-readiness', async () => getVpnReadiness())
 
   await app.ready()
   return app
@@ -295,6 +306,39 @@ describe('/status', () => {
     const res = await app.inject({ method: 'GET', url: '/status' })
     expect(res.statusCode).toBe(200)
     expect(res.json().playback).toEqual({ state: 'idle' })
+  })
+})
+
+describe('/vm/vpn-readiness', () => {
+  it('returns connected readiness payload', async () => {
+    const app = await buildApp()
+    const res = await app.inject({ method: 'GET', url: '/vm/vpn-readiness' })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({
+      connected: true,
+      detected_country: 'GB',
+      last_check: '2026-04-19T10:30:00Z',
+    })
+  })
+
+  it('returns timeout payload as non-error response', async () => {
+    const { getVpnReadiness } = await import('../../src/vpn.js')
+    vi.mocked(getVpnReadiness).mockResolvedValueOnce({
+      connected: false,
+      detected_country: null,
+      reason: 'check_timeout',
+      last_check: '2026-04-19T10:31:00Z',
+    })
+
+    const app = await buildApp()
+    const res = await app.inject({ method: 'GET', url: '/vm/vpn-readiness' })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({
+      connected: false,
+      detected_country: null,
+      reason: 'check_timeout',
+      last_check: '2026-04-19T10:31:00Z',
+    })
   })
 })
 

@@ -12,6 +12,7 @@ use std::process::Command;
 use std::thread;
 
 fn start_mock_vm_service(
+    vpn_connected: bool,
     playback_ok: bool,
     expected_requests: usize,
 ) -> (String, thread::JoinHandle<()>) {
@@ -38,6 +39,19 @@ fn start_mock_vm_service(
                 .unwrap_or("/");
 
             let (status, body) = match path {
+                "/vm/vpn-readiness" => {
+                    if vpn_connected {
+                        (
+                            "200 OK",
+                            r#"{"connected":true,"detected_country":"GB","last_check":"2026-04-19T10:30:00Z"}"#,
+                        )
+                    } else {
+                        (
+                            "200 OK",
+                            r#"{"connected":false,"detected_country":null,"last_check":"2026-04-19T10:30:00Z"}"#,
+                        )
+                    }
+                }
                 "/navigate" => ("200 OK", r#"{"title":"Radio 4"}"#),
                 "/playback/play" => {
                     if playback_ok {
@@ -159,7 +173,7 @@ fn cli_play_podcast_resolves_via_rss() {
 
 #[test]
 fn cli_play_radio_reports_playback_state_on_contract_failure() {
-    let (mock_url, server) = start_mock_vm_service(false, 7);
+    let (mock_url, server) = start_mock_vm_service(true, false, 8);
 
     let output = Command::new(env!("CARGO_BIN_EXE_radiobox"))
         .env("VM_SERVICE_URL", mock_url)
@@ -190,7 +204,7 @@ fn cli_play_radio_reports_playback_state_on_contract_failure() {
 
 #[test]
 fn cli_play_radio_falls_back_to_tier3_when_tier2_fails() {
-    let (mock_url, server) = start_mock_vm_service(true, 2);
+    let (mock_url, server) = start_mock_vm_service(true, true, 3);
 
     let output = Command::new(env!("CARGO_BIN_EXE_radiobox"))
         .env("VM_SERVICE_URL", mock_url)
@@ -215,6 +229,38 @@ fn cli_play_radio_falls_back_to_tier3_when_tier2_fails() {
     assert!(
         combined.contains("Resolved via Tier 3 (Browser)"),
         "expected browser-tier resolution after fallback, got: {combined}"
+    );
+
+    server.join().expect("mock vm-service thread panicked");
+}
+
+#[test]
+fn cli_play_radio_falls_back_to_tier1_when_vpn_unavailable() {
+    let (mock_url, server) = start_mock_vm_service(false, true, 1);
+
+    let output = Command::new(env!("CARGO_BIN_EXE_radiobox"))
+        .env("VM_SERVICE_URL", mock_url)
+        .env("SOCKS_PROXY", "socks5h://127.0.0.1:1080")
+        .env_remove("VM_SSH")
+        .args(["play", "radio4"])
+        .output()
+        .expect("failed to run radiobox");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let combined = format!("{stdout}{stderr}");
+
+    assert!(
+        !output.status.success(),
+        "without VM_SSH, Tier 1 fallback playback should fail after resolution"
+    );
+    assert!(
+        combined.contains("Tier 2 skipped (VPN unavailable)"),
+        "expected Tier 2 to be skipped when VPN is unavailable: {combined}"
+    );
+    assert!(
+        combined.contains("Resolved via Tier 1 (RSS)"),
+        "expected Tier 1 fallback resolution when VPN is unavailable: {combined}"
     );
 
     server.join().expect("mock vm-service thread panicked");

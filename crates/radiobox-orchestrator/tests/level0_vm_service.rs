@@ -11,6 +11,57 @@ use serde_json::{json, Value};
 const RADIO4_URL: &str = "https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm";
 
 #[tokio::test]
+async fn l0_00_vpn_readiness_reports_shape() {
+    common::skip_if_no_infra!();
+    let client = common::vm_client();
+    let base = common::vm_service_url();
+
+    let resp = client
+        .get(format!("{base}/vm/vpn-readiness"))
+        .send()
+        .await
+        .expect("vm-service unreachable — is the VM running?");
+
+    assert!(resp.status().is_success());
+
+    let body: Value = resp.json().await.unwrap();
+    assert!(body.get("connected").and_then(Value::as_bool).is_some(), "missing connected flag: {body}");
+    assert!(body.get("last_check").and_then(Value::as_str).is_some(), "missing last_check: {body}");
+    assert!(body.get("detected_country").is_some(), "missing detected_country: {body}");
+}
+
+#[tokio::test]
+async fn l0_00a_vpn_readiness_matches_optional_expectation() {
+    common::skip_if_no_infra!();
+    let expected = match std::env::var("EXPECT_VPN_CONNECTED") {
+        Ok(v) => Some(v == "1" || v.eq_ignore_ascii_case("true")),
+        Err(_) => None,
+    };
+    if expected.is_none() {
+        eprintln!("EXPECT_VPN_CONNECTED not set; skipping expectation check");
+        return;
+    }
+
+    let client = common::vm_client();
+    let base = common::vm_service_url();
+    let resp = client
+        .get(format!("{base}/vm/vpn-readiness"))
+        .send()
+        .await
+        .expect("vm-service unreachable — is the VM running?");
+
+    assert!(resp.status().is_success());
+    let body: Value = resp.json().await.unwrap();
+    let connected = body["connected"].as_bool().expect("connected must be boolean");
+
+    assert_eq!(
+        connected,
+        expected.unwrap(),
+        "vpn readiness mismatch (set EXPECT_VPN_CONNECTED accordingly): {body}"
+    );
+}
+
+#[tokio::test]
 async fn l0_01_status_reports_browser_ready() {
     common::skip_if_no_infra!();
     let client = common::vm_client();

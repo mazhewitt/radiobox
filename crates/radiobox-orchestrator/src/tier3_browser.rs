@@ -171,3 +171,31 @@ struct PageStatus {
     url: Option<String>,
     title: Option<String>,
 }
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct VmVpnReadiness {
+    pub connected: bool,
+    #[serde(default)]
+    pub detected_country: Option<String>,
+    pub last_check: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Query vm-service VPN readiness. Callers should treat errors as unavailable.
+pub async fn check_vm_vpn_readiness(cfg: &Config) -> Result<VmVpnReadiness> {
+    let client = cfg.vm_client()?;
+    let base = &cfg.vm_service_url;
+
+    let resp = client
+        .get(format!("{base}/vm/vpn-readiness"))
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await?;
+
+    if !resp.status().is_success() {
+        bail!("vm-service /vm/vpn-readiness returned HTTP {}", resp.status());
+    }
+
+    Ok(resp.json().await?)
+}

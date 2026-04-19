@@ -175,7 +175,13 @@ POST /playback/stop    (empty body)                  → stops + seeks to 0 (on-
 GET  /playback/state                                 → returns canonical state shape
 GET  /status                                         → includes playback field + current URL + page title
 POST /evaluate         { "script": "..." }           → escape hatch for edge cases
+GET  /vm/vpn-readiness                               → { connected, detected_country, last_check, reason? }
 ```
+
+VPN-gated routing notes:
+- The orchestrator checks `/vm/vpn-readiness` before Tier 2 API or Tier 3 browser delegation.
+- If VPN is unavailable (or readiness check fails), Tier 2 and Tier 3 are treated as unavailable for that request.
+- For live radio, the orchestrator can fall back to a Tier 1 direct stream URL pattern (`https://stream.live.vc.bbcmedia.co.uk/{station_id}`) before playback.
 
 **Canonical playback state shape:**
 ```json
@@ -366,7 +372,7 @@ Set up UTM VM with Debian ARM, WireGuard VPN to UK endpoint, Firefox/Chromium. V
 
 **Gate:** BBC Sounds plays live radio in the VM. **PASSED**
 
-### Phase 2: Browser control service + a11y tree exploration ✅ MOSTLY COMPLETE
+### Phase 2: Browser control service + a11y tree exploration ✅ COMPLETE
 
 Two parallel tracks:
 
@@ -375,18 +381,21 @@ Two parallel tracks:
 - ✅ Launch Chromium with `--remote-debugging-port=9222`
 - ✅ Implement HTTP endpoints: `/navigate`, `/snapshot`, `/action`, `/status`
 - ✅ Implement dedicated playback verbs: `/playback/play|pause|stop|state` (Proposal 3)
+- ✅ Implement VPN readiness endpoint: `GET /vm/vpn-readiness` (Proposal 5)
 - ✅ Explore BBC Sounds accessibility tree structure, document stable role/name patterns
 - ✅ Build reliable playback control with canonical state model (handles on-demand + live semantics)
-- **Known issues:** Browser relaunch loses DISPLAY context (item 6 in TODO); session persistence test ssh timeout (item 7 in TODO)
+- ✅ Browser disconnect handling hardened via process exit + systemd restart behavior
+- ✅ Session persistence integration path stabilized
 
-**2b. Rust orchestrator skeleton on Mac Studio** ← CURRENT FOR NEXT PROPOSAL
+**2b. Rust orchestrator skeleton on Mac Studio** ✅
 - ✅ Set up Cargo workspace with `radiobox-orchestrator` and `radiobox-common`
 - ✅ Implement Tier 1 (RSS fetch + parse) and Tier 2 (RMS API client) in Rust
 - ✅ HTTP client to VM browser-control service for Tier 3
-- ⏳ Proposal 4: Update Tier 3 client to use new `/playback/*` contract (currently still uses hardcoded `/action` with "Play" button)
-- ⏳ Basic CLI for testing: `radiobox play radio4`, `radiobox play podcast in-our-time`
+- ✅ Proposal 4: Tier 3 client updated to use `/playback/play` contract with retries and canonical state handling
+- ✅ Proposal 5: Tier routing now checks `/vm/vpn-readiness`; Tier 2 and Tier 3 are VPN-gated with Tier 1 live fallback when unavailable
+- ✅ Basic CLI for testing: `radiobox play radio4`, `radiobox play podcast in-our-time`
 
-**Gate:** `radiobox play radio4` → orchestrator (Tier 3 updated) → VM service → BBC Sounds plays in VM. Playback contract gate PASSED (9/11 integration tests green).
+**Gate:** `radiobox play radio4` → orchestrator → VM service → BBC Sounds playback path validated. Playback contract and VPN-readiness routing gates PASSED.
 
 ### Phase 3: Speech understanding + MCP server
 

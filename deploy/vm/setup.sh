@@ -19,6 +19,19 @@ sudo npx playwright install-deps chromium
 echo "→ Installing Xvfb (virtual framebuffer for headed Chromium)..."
 sudo apt-get install -y xvfb
 
+echo "→ Verifying NordVPN CLI is available..."
+if ! command -v nordvpn >/dev/null 2>&1; then
+  echo "Error: nordvpn CLI not found. Install and authenticate NordVPN before continuing." >&2
+  echo "       See deploy/vm/VM-REQUIREMENTS.md for VPN prerequisites." >&2
+  exit 1
+fi
+
+echo "→ Enabling NordVPN LAN discovery for SSH/rsync continuity..."
+sudo nordvpn set lan-discovery enable
+if ! nordvpn settings 2>/dev/null | grep -qi "LAN Discovery: enabled"; then
+  echo "Warning: could not verify LAN discovery state from 'nordvpn settings'." >&2
+fi
+
 echo "→ Creating deploy directory: $DEPLOY_PATH"
 mkdir -p "$DEPLOY_PATH"
 

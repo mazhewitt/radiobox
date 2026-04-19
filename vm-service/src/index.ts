@@ -3,6 +3,7 @@ import Fastify from 'fastify'
 import { launchBrowser, getPage } from './browser.js'
 import { loginWithEnvCredentials, handleLoginRedirect, initAuthState } from './auth.js'
 import { getHealth } from './health.js'
+import { getVpnReadiness } from './vpn.js'
 import {
   getPlaybackState,
   playbackPlay,
@@ -214,6 +215,12 @@ app.get('/status', async () => {
   } catch {
     return { ...health, playback: { state: 'idle' as const } }
   }
+})
+
+// ── /vm/vpn-readiness ───────────────────────────────────────────────────────
+
+app.get('/vm/vpn-readiness', async () => {
+  return getVpnReadiness()
 })
 
 // ── startup ───────────────────────────────────────────────────────────────────
