@@ -63,6 +63,33 @@ Two languages, clear boundary: **Rust** for the orchestrator and MCP server on t
 └──────────────────────────────────────────────────────┘
 ```
 
+### Planned end-state: consolidation onto the satellite
+
+The VM is a development staging environment, not the long-run architecture. Once the laptop-playback path retires audio-out-of-the-VM (see [TODO.md](TODO.md)), the VM's only remaining jobs are VPN + headless browser (for Tier 3 URL extraction), both of which the Pi satellite can host natively:
+
+```
+┌────────────────────────────────────────────────────┐
+│  Mac Studio — Rust orchestrator + Ollama           │
+│  (no VM, no browser, no mpv)                        │
+└─────────────────────┬──────────────────────────────┘
+                      │ LAN (control HTTP)
+                      ▼
+┌────────────────────────────────────────────────────┐
+│  Pi satellite — single box                          │
+│                                                     │
+│   root namespace (LAN)        bbc namespace (VPN)  │
+│   ┌────────────────────┐     ┌──────────────────┐  │
+│   │ control HTTP API   │     │ mpv / HLS fetch  │  │
+│   │ wake word          │     │ headless browser │  │
+│   │ mic, speaker       │     │ Tier 2 clients   │  │
+│   │ sshd, mDNS, apt    │     │                  │  │
+│   │ eth0 (LAN)         │     │ wg0 → UK         │  │
+│   └────────────────────┘     └──────────────────┘  │
+└────────────────────────────────────────────────────┘
+```
+
+**VPN routing uses Linux network namespace isolation**, not split-tunnel or SOCKS. A dedicated `bbc` namespace holds the WireGuard interface; BBC-touching processes are launched inside it via systemd's `NetworkNamespacePath=` directive. LAN-facing services (control API, SSH, mDNS) stay in the root namespace and reach the LAN normally. A process in the `bbc` namespace literally cannot see the LAN default route, so there is no way to silently leak traffic around the VPN. Rationale is captured in *Key technical decisions*.
+
 ## Language choices
 
 | Component | Language | Rationale |
@@ -202,19 +229,11 @@ This is the **only** component that depends on Playwright and the browser. Every
 
 ## Audio routing
 
-Audio from the VM (BBC streams playing in Chromium or mpv) needs to reach the Pi satellite speaker.
+**End-state (Phase 5):** audio plays locally on the Pi. `mpv` (and, for Tier 3 URL extraction, headless Chromium) run inside the `bbc` network namespace, fetch HLS directly over the VPN, decode on the Pi, and pipe output to the local speaker via ALSA/PulseAudio. There is no cross-host audio streaming.
 
-**Primary approach: PulseAudio network streaming**
-- VM runs PulseAudio, configured to stream to a network sink
-- Pi runs PulseAudio as a network sink receiver, outputting to its local speaker
-- Low latency on LAN, well-supported, minimal configuration
+**Phase 2–3 (current dev):** audio plays in the VM during early development. For laptop iteration (see TODO.md slice 1), `mpv` runs on the laptop itself — same pattern the Pi will inherit, different host.
 
-**Alternative: Snapcast**
-- Purpose-built for synchronised multi-room audio
-- VM runs Snapcast server, Pi runs Snapcast client
-- Better if expanding to multiple room satellites later
-
-**For Tier 1/2 content (no browser):** Audio playback is triggered from the orchestrator but the actual stream is played inside the VM (where the VPN routes traffic). The orchestrator tells the VM to start `mpv` with the resolved stream URL, and PulseAudio handles getting the audio to the Pi.
+**Multi-room (deferred):** if the system ever grows beyond one room, Snapcast is the natural fit — each satellite becomes a Snapcast client, the Pi hosting the stream becomes the server. Not on the near-term path.
 
 ## Voice pipeline
 
@@ -410,11 +429,17 @@ Configure PulseAudio network streaming (or Snapcast) from VM to a remote speaker
 
 **Gate:** Audio from VM plays through remote speaker over LAN.
 
-### Phase 5: Hardware satellite
+### Phase 5: Hardware satellite (and VM retirement)
 
-Assemble Pi 5 + mic array + speaker. Install OpenWakeWord, configure audio streaming to/from Mac Studio, integrate with orchestrator.
+Assemble Pi 5 + mic array + speaker. Consolidate onto a single box: the Pi inherits the VM's remaining duties (VPN + headless browser for Tier 3 URL extraction) alongside the satellite duties (wake word, mic, speaker). Audio is local to the Pi — no network streaming.
 
-**Gate:** Voice command → BBC Sounds → room speaker, end-to-end.
+- Set up WireGuard in a dedicated `bbc` network namespace
+- Launch BBC-touching services (`mpv`, Tier 2 clients, headless Chromium) inside the namespace via systemd's `NetworkNamespacePath=`
+- Port `satellite/src/wakeword.py` from the dev-laptop loop (proven in Phase 4) to the Pi — same code, different host
+- Mac Studio orchestrator points at the Pi for control HTTP and SOCKS-into-bbc-netns for its own Tier 2 calls
+- Retire the VM
+
+**Gate:** Voice command → BBC Sounds → room speaker, end-to-end, no VM involved.
 
 ## Key technical decisions
 
@@ -424,8 +449,9 @@ Assemble Pi 5 + mic array + speaker. Install OpenWakeWord, configure audio strea
 | VM browser service language | Node (Playwright) | Canonical Playwright binding, best a11y tree support, small service |
 | Browser automation strategy | Accessibility tree (ARIA roles) | Legally mandated stability, semantic, compact for LLM |
 | Playback control contract | Dedicated `/playback/*` verbs (not `/action`) | Encapsulates BBC-specific state logic (button relabelling, live semantics, shadow-DOM) at service boundary. Canonical state enum (6 values) provides single source of truth. Keeps orchestrator free of BBC UI knowledge. |
-| VM platform | UTM (Apple Virtualization.framework) | Free, native ARM, minimal overhead |
+| VM platform | UTM (Apple Virtualization.framework) | Free, native ARM, minimal overhead. Phase 2–4 staging only; retires at Phase 5 |
 | VPN | WireGuard | Fast, simple, kernel-level on Linux |
+| VPN routing strategy (end state, on Pi) | Linux network namespace isolation | BBC-facing processes run in a dedicated `bbc` netns whose only route is WireGuard. Rejected split-tunnel `AllowedIPs` (BBC CDN IPs shift over time, brittle allowlist) and SOCKS-proxy-on-top-of-full-tunnel (per-app proxy config and leak risk on VPN drop). Namespace is a one-time deploy-script setup with zero per-app proxy knowledge and a hard leak-proof guarantee |
 | Speech understanding | Gemma 4 E4B-it via Ollama | Multimodal on-device: collapses STT + intent into one forward pass. Native function calling. ~4GB quantised. |
 | Wake word | OpenWakeWord | Open source, trainable, low CPU (Python OK on Pi) |
 | TTS | Piper | Fast, local, decent quality |

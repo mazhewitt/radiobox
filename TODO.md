@@ -1,205 +1,156 @@
-# TODO — next session
+# TODO — journey to a laptop-first daily driver
 
-Phase 2 follow-ups surfaced while running the Phase 3 voice smokes on 2026-04-18. Voice pipeline is sound; these are all VM/browser/playback concerns.
+## Goal
+
+All BBC content (live radio, podcasts, on-demand, BBC Sounds exclusives) playable from the laptop via voice, ending with a wake-word loop. The laptop becomes the dev daily-driver; the Pi satellite (Phase 5) inherits the same shape without rework.
 
 ## Status (2026-04-19)
 
-- **Proposal 2 (`vm-browser-runtime-standardization`)** — complete (commit df214c7).
-- **Proposal 3 (`vm-service-playback-action-contract`)** — complete. `/playback/play|pause|stop|state` verbs and canonical state shape shipped; deployed to VM; 11/11 integration tests green.
-- **Proposal 4 (`orchestrator-tier3-contract-alignment`)** — complete. Rust Tier 3 client now calls `POST /playback/play` (3-attempt retry, 800ms backoff), parses canonical state response, handles already-playing idempotency (404 + state=playing → success), and reports `playback_state=` in error messages. BBC Sounds live URL corrected to slash form (`play/live/{id}`). All integration and CLI tests pass; manual smoke `radiobox play radio4` confirmed working end-to-end.
-- **Proposal 5 (`vm-vpn-readiness-contract`)** — complete. vm-service now exposes `/health` (VPN + browser readiness, timeout-safe), orchestrator gates Tier 2 and Tier 3 on readiness with browser.running check, falls back to Tier 1 live stream URL when either unavailable.
-- **Proposal 6 (`vm-health-status-split`)** — complete. Clean-break implementation: `/health` (infrastructure only: VPN + browser running), `/status` (application state: session + page + playback); removed `/vm/vpn-readiness` endpoint and all legacy VPN types; `/status` now returns 503 on browser unavailability and surfaced probe errors; all 81 Rust + 40 vm-service unit tests passing; archived.
-- **Next up: close Phase 2 and move into Phase 3 voice hardening** — infrastructure and playback contracts finalized; VPN/readiness ops checks complete and auditable.
+- Phase 2 complete: orchestrator Tier 1/2/3 routing, vm-service playback contract, health/status split, VPN-gated routing. See git history for shipped proposals 1–6.
+- Phase 3 voice pipeline live: `radiobox listen sounds/play-radio-4.wav` → Ollama/Gemma → `ResolvedCommand` → resolve → playback (on VM).
+- Gap: no audio on the laptop. VM mpv audio is silent-by-default to dev. VM Chromium can't decode BBC HLS ([old codec bug](#deferred)) — so Tier 3 in-browser playback is broken anyway.
 
-## 1. BBC Sounds HLS won't decode in the VM browser
+## Architectural direction
 
-Observed on `https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm` with UK VPN connected:
+End state is **Pi-as-single-box**: one device hosts mic, speaker, wake word, VPN, and stream fetching. The VM retires. VPN routing uses **Linux network namespace isolation** — a dedicated `bbc` netns whose only route is WireGuard; LAN services (control API, SSH, mDNS) stay in root. See [DESIGN.md](DESIGN.md) "Planned end-state" and the VPN-routing row in *Key technical decisions* for the rationale.
 
-- Shadow-DOM `<video>` element loads a UK HLS src (`.../uk/.../bbc_rad...`) — so geo-check passes.
-- But `readyState: 0` (HAVE_NOTHING), `networkState: 3` (NO_SOURCE).
-- BBC shows the banner "This content doesn't seem to be working." with a "Try Again" button that doesn't help.
+Implication for the slices below: slice 4 (retire VM audio path) is load-bearing for the consolidation, not optional; slice 6 (Pi consolidation) is the final step.
 
-Most likely cause: the VM's Chromium build lacks the proprietary AAC/H.264 codecs that BBC HLS needs (Chromium ships codec-stripped by default; real Chrome ships them). Check:
+## The path
 
-- What browser launches under the VM service — stock Playwright Chromium? A system-installed Chrome? Look at [vm-service/src/](vm-service/src/) for the Playwright launch path.
-- If Chromium: switch to `channel: 'chrome'` (requires Chrome installed in the VM) or install `ffmpeg` + enable proprietary codecs at build time (hard).
-- Verify by loading an HTML5 test page with an AAC/HLS sample, or directly checking `navigator.mediaCapabilities.decodingInfo(...)` from `/evaluate`.
+Six slices. Each is scoped to a single `/apply`.
 
-## 2. ~~`tier3_browser::play_live_radio` hardcodes clicking "Play"~~ — RESOLVED
-
-Resolved by Proposal 4 (`orchestrator-tier3-contract-alignment`). The Rust Tier 3 client now calls `POST /playback/play` with retry and state confirmation. The hardcoded `{"role":"button","name":"Play"}` call has been removed.
-
-## 3. VPN readiness + UK routing operations
-
-Proposal 5 added an explicit readiness endpoint (`/vm/vpn-readiness`) and orchestrator gating. That closes the control-plane gap.
-
-Remaining operational concern: keep VPN connected to the UK across reboots/drops and make that operational state visible in routine checks.
-
-Todo:
-
-- Add a systemd unit (or launchd in VM context) that ensures `nordvpn connect uk` on boot and on VPN drop. Something like a `vpn-uk-keepalive.service` that runs `nordvpn status | grep -q Connected || nordvpn connect uk` every minute.
-- Decide whether `/status` should mirror a lightweight VPN summary from `/vm/vpn-readiness` for human operators, while orchestrator keeps using the dedicated readiness endpoint.
-- Optional: add a small deploy-time smoke that checks `connected=true` when `EXPECT_VPN_CONNECTED=true` is set.
-
-## 4. ~~vm-service `/health` endpoint~~ — RESOLVED
-
-Resolved by Proposal 6 (`vm-health-status-split`). `/health` now reports infrastructure readiness (VPN + browser running); `/status` reports application state (session + page + playback). Both endpoints now have distinct semantics and are used consistently across orchestrator and ops checks.
-
-## 5. ~~Tier 3 live-radio playback confirmation~~ — RESOLVED
-
-Resolved by Proposal 4. The orchestrator now reads the `state` field from `/playback/play` response and from `/playback/state` diagnostics. Success is only reported when state confirms `playing` or `loading`.
-
-## 6. ~~vm-service browser relaunch loses DISPLAY/Xvfb context~~ — RESOLVED
-
-Resolved during Proposal 4 work. `browser.ts` now exits the process on browser disconnect (`process.exit(1)` via `setTimeout`), letting systemd restart the unit under the correct xvfb-run wrapper. In-process `relaunch()` has been removed. All 11 integration tests pass.
-
-## 7. ~~Session persistence integration test ssh times out from vitest~~ — RESOLVED
-
-Resolved during Proposal 4 work. SSH invocation hardened with `BatchMode=yes -o ConnectTimeout=5 -o ControlMaster=no -o ControlPath=none` and `stdio: 'pipe'`. Session persistence test now passes reliably.
+```
+slice 1 ──── laptop plays Tier 1/2 + CI regression test
+    ↓
+slice 2 ──── Tier 3 on-demand plays on laptop (URL extraction, not browser audio)
+    ↓
+slice 3 ──── Tier 3 exclusives plays on laptop (session cookies, if needed)
+    ↓
+slice 4 ──── delete VM audio path; codec bug becomes irrelevant
+    ↓
+slice 5 ──── wake word + mic on laptop → daily driver
+    ↓
+slice 6 ──── Pi consolidation: namespace VPN, retire VM → Pi is the box
+```
 
 ---
 
-## Suggested OpenSpec plan
+### Slice 1: `laptop-playback-e2e`
 
-Do not take this on as one broad change. Split it into a short series of OpenSpec proposals, each small enough to complete in a single `/apply`.
+**What**: lift the hardcoded `ssh VM → mpv` call in [`playback.rs`](crates/radiobox-orchestrator/src/playback.rs) into a selectable target (`LocalMpv` / `VmMpv` / `DryRun`). Add laptop-local mpv invocation. Add CI regression test: golden WAV → intent → resolved URL → dry-run playback assertion.
 
-### Proposal 1: `vm-browser-codec-spike`
+**Pre-flight spike** (30 seconds, determines proxy strategy):
+```bash
+URL=$(cargo run -- play radio4 | grep Stream | awk '{print $2}')
+curl -sI "$URL" | head -1
+# 200 → LocalMpv hits direct URL
+# 403 → LocalMpv routes through existing SOCKS proxy (mpv --http-proxy=…)
+```
 
-Purpose: determine whether live BBC HLS failure is fundamentally a browser capability issue.
+**Fixtures**: reuse `sounds/*.wav` corpus; pick ~5 for the regression set (one per tier-relevant intent).
 
-Scope:
+**Done when**:
+- `RADIOBOX_PLAYBACK_TARGET=local radiobox listen sounds/play-radio-4.wav` → audio out of laptop speakers.
+- `cargo test -p radiobox-orchestrator --test level4_e2e` passes without audio hardware (dry-run target + URL HEAD check).
+- The test gates CI.
 
-- Inspect what binary vm-service actually launches in practice.
-- Probe codec support from `/evaluate` (`navigator.mediaCapabilities`, `canPlayType`, sample HLS/AAC checks).
-- Decide whether the standard VM target is system Chromium, system Chrome, or some other browser package.
-- Capture the conclusion in OpenSpec artifacts and VM docs.
+**Side benefit**: Tier 1 + 2 playback no longer depends on the VM Chromium codec story at all.
 
-Why this is a spike:
+---
 
-- It resolves the architectural fork before we spend effort hardening button-click logic around a browser that may never decode the stream.
+### Slice 2: `tier3-on-demand-url-extraction`
 
-Done when:
+**What**: repurpose the Tier 3 browser from *audio player* to *URL resolver* for on-demand programmes. Browser navigates the BBC Sounds page, extracts the VPID (from URL path or page metadata). Orchestrator passes VPID through the existing Tier 2 mediaSelector client → HLS → LocalMpv.
 
-- We have a written decision on the supported browser/runtime for Tier 3.
-- The next proposal can assume a concrete browser target.
+**Why**: on-demand programmes have VPIDs that mediaSelector already understands. There's no reason to play audio inside a headless browser that can't decode HLS.
 
-### Proposal 2: `vm-browser-runtime-standardization`
+**Scope**:
+- New vm-service endpoint: `GET /resolve/on-demand?query=…` → `{ vpid, title, programme_id }`
+- Orchestrator Tier 3 path: browser-resolves-VPID → mediaSelector → HLS URL → LocalMpv
+- Keep existing `/playback/*` endpoints for now; slice 4 retires them
 
-Purpose: make the vm-service launch the chosen browser/runtime explicitly and document its deployment assumptions.
+**Done when**: `radiobox say "play Desert Island Discs"` plays latest episode on laptop.
 
-Scope:
+---
 
-- Update vm-service browser launch configuration to target the chosen executable/channel.
-- Update deploy/setup docs so the VM installs and runs the expected browser.
-- Tighten startup/status reporting so the launched browser identity is visible.
+### Slice 3: `tier3-exclusives-via-session`
 
-Why this fits one `/apply`:
+**What**: forward BBC ID session cookies from vm-service (`bbc-storage-state.json` via [`auth.ts`](vm-service/src/auth.ts)) to the Tier 2 mediaSelector client so auth-gated exclusives resolve.
 
-- It is one coherent runtime/configuration slice with a single acceptance question: are we launching the intended browser, every time?
+**Spike first**: confirm whether BBC Sounds exclusives actually require auth, or whether UK IP alone is enough. Quick test: resolve an exclusive's VPID from a signed-out session and see if mediaSelector returns HLS. If yes, this slice collapses into slice 2 and is dropped.
 
-Done when:
+**Scope (if needed)**:
+- vm-service: `GET /auth/session-cookies` → the cookies mediaSelector actually checks (narrow the set; don't ship the whole storage state)
+- [`tier2_api.rs`](crates/radiobox-orchestrator/src/tier2_api.rs): accept optional cookies, attach to mediaSelector request
+- Config plumbing to fetch cookies lazily on first exclusive resolve
 
-- Browser launch path is explicit rather than implicit.
-- VM setup/deploy docs match reality.
+**Done when**: `radiobox say "play <some BBC Sounds exclusive>"` plays on laptop. OR: the spike shows this slice isn't needed and it gets deleted.
 
-### Proposal 3: `vm-service-playback-action-contract`
+---
 
-Purpose: move playback semantics into vm-service instead of hardcoding page-state assumptions in the orchestrator.
+### Slice 4: `deprecate-vm-audio-playback`
 
-Scope:
+**What**: delete the `ssh VM → mpv` path and the in-browser audio-triggering logic. VM browser is now purely a URL/session resolver.
 
-- Decide and implement the contract for resilient playback actions.
-- Likely options: richer `/action`, a dedicated playback route, or an action mode that accepts Play/Pause state intelligently.
-- Add button hydration polling/retry at the vm-service boundary.
-- Return structured information about what state was observed and what action was taken.
+**Why**: once slices 1–3 land, nothing depends on audio coming out of the VM. Deleting it kills the codec bug as a concern *and* cuts the VM's responsibilities down to "VPN + browser," which is exactly the surface the Pi will inherit in slice 6.
 
-Why this should stand alone:
+**Scope**:
+- Remove `play_via_mpv` from [`playback.rs`](crates/radiobox-orchestrator/src/playback.rs)
+- Retire or simplify `/playback/*` in vm-service (audio-state surface area no longer needed)
+- Deploy change: stop installing mpv and configuring PulseAudio on the VM
+- Update DESIGN.md architecture diagram to reflect laptop-as-audio-sink (current dev) and Pi-as-audio-sink (end state)
 
-- It changes the control contract between orchestrator and vm-service and deserves an isolated review.
+**Done when**: single playback target (LocalMpv) for all tiers. VM codec bug formally out of scope.
 
-Done when:
+---
 
-- The service can handle already-playing and not-yet-hydrated cases without the orchestrator guessing button labels.
+### Slice 5: `laptop-satellite-mode`
 
-### Proposal 4: `orchestrator-tier3-contract-alignment`
+**What**: OpenWakeWord + mic capture + continuous loop on the laptop. Turns the collection of pieces into a daily driver.
 
-Purpose: simplify the Rust Tier 3 client to use the new vm-service playback contract.
+**Scope**:
+- Reuse [`satellite/src/wakeword.py`](satellite/src/wakeword.py) on macOS (Python venv, same OpenWakeWord model)
+- Mic capture: pick simplest — `cpal` in Rust, or shell out to `sox`/`ffmpeg`
+- Loop: wake detected → record N seconds → feed into `voice_bridge::run(Input::Audio(…))` → LocalMpv plays
+- Push-to-talk fallback (keyboard trigger) if wake word proves noisy on the laptop
 
-Scope:
+**Out of scope**: Piper TTS voice responses. The BBC audio *is* the acoustic confirmation — fine for MVP. Add later.
 
-- Replace the hardcoded `{"role":"button","name":"Play"}` call with the new contract.
-- Improve error messages so failures report control-state context instead of only locator misses.
-- Keep this proposal focused on the client-side integration only.
+**Done when**: say "Hey Radiobox, play Radio 4" out loud → hear Radio 4. Say "pause" → pauses. Left running as daily driver.
 
-Why this fits one `/apply`:
+**Becomes**: the reference implementation for slice 6; same code, different host.
 
-- Once the vm-service contract exists, this should be a narrow Rust client update plus tests.
+---
 
-Done when:
+### Slice 6: `pi-satellite-consolidation`
 
-- Tier 3 client no longer encodes BBC button-label trivia.
+**What**: deploy the end-state architecture on the Pi. One box hosts everything: mic, speaker, wake word, VPN, stream fetch, browser for URL extraction. VM retires.
 
-### Proposal 5: `vm-vpn-readiness-contract`
+**Scope**:
+- Provision: Debian on Pi 5, WireGuard, `ip netns` setup in [`deploy/satellite/setup.sh`](deploy/satellite/setup.sh) to create the `bbc` namespace with only `wg0` routable
+- Systemd units for BBC-touching services (mpv, headless Chromium, Tier 2 clients if running locally) with `NetworkNamespacePath=/var/run/netns/bbc`
+- Control API, wake word, mic/speaker services stay in root namespace
+- Bridge for Mac Studio orchestrator's own Tier 2 calls: SOCKS listener in root netns on Pi's LAN, forwards into `bbc` netns. Replaces today's VM-hosted SOCKS
+- Port `satellite/src/wakeword.py` + mic capture from the dev-laptop loop to the Pi (no code change, new deploy target)
+- Retire the VM: stop deploying [`vm-service/`](vm-service/), remove VM from deploy docs, archive `deploy/vm/`
 
-Purpose: make VPN state an explicit readiness signal rather than a best-effort deployment side effect.
+**Done when**: from Mac Studio, `radiobox play radio4` → Pi → UK VPN → Radio 4 audio from Pi speaker. No VM. "Hey Radiobox, play Radio 4" spoken at the Pi works end-to-end.
 
-Scope:
+---
 
-- Decide how vm-service should detect and report VPN state (`nordvpn status`, external country probe, or both).
-- Improve `/status` so it reports actionable VPN state.
-- Add orchestrator-facing expectations for when Tier 3 should refuse to proceed.
-- If needed, add a small deploy/runtime keepalive unit as part of the same narrowly scoped contract.
+## Deferred
 
-Why this may start as a spike and then apply:
-
-- If `nordvpn status` is reliable enough, this can be a direct implementation proposal.
-- If not, split it: spike first, implementation second.
-
-Done when:
-
-- The system can fail fast on "VPN not connected to UK" instead of discovering the problem deep inside playback.
-
-### Proposal 6: ~~`vm-health-status-split`~~ — COMPLETE
-
-✓ Separated liveness from readiness: `/health` (infrastructure: VPN + browser running), `/status` (application: session + page + playback).
-✓ Removed `/vm/vpn-readiness` endpoint and all legacy VPN types (clean-break, no shims).
-✓ `/status` now returns 503 on browser unavailability, surfaces playback-probe errors.
-✓ Tier 3 gating in `resolve.rs` checks both `vpn.connected` and `browser.running`.
-✓ All specs updated; all tests passing (81 Rust + 40 unit tests); change archived.
-
-### Proposal 7: `tier3-playback-verification`
-
-Purpose: verify actual media playback instead of reporting success after a click.
-
-Scope:
-
-- Evaluate the player/media element after the playback action.
-- Check concrete playback signals such as `paused`, `currentTime`, and `readyState`.
-- Expose the result where it belongs: vm-service response, orchestrator confirmation, or both.
-
-Why this comes late:
-
-- It depends on the browser/runtime and action semantics being stable first.
-
-Done when:
-
-- Tier 3 only reports playback started when media state confirms it.
+- **VM Chromium codec fix** (old TODO item 1) — sidestepped by slice 2's URL extraction; formally retired by slice 4.
+- **VM VPN keepalive on boot** (old TODO item 3) — moot once slice 6 retires the VM.
+- **Piper TTS voice responses** — deferred; the audio is the feedback for MVP.
+- **Multi-room / Snapcast** — if ever needed, the Pi becomes the source and additional satellites become clients. Not on the near-term path.
 
 ## Recommended order
 
-1. `vm-browser-codec-spike`
-2. `vm-browser-runtime-standardization`
-3. `vm-service-playback-action-contract`
-4. `orchestrator-tier3-contract-alignment`
-5. `vm-vpn-readiness-contract`
-6. `vm-health-status-split`
-7. `tier3-playback-verification`
-
-## Why this split
-
-- Proposal 1 answers the biggest uncertainty first.
-- Proposals 2–4 fix the control plane without mixing in VPN/ops concerns.
-- Proposals 5–6 clean up readiness and observability.
-- Proposal 7 closes the loop with real playback confirmation once the foundations are stable.
-
-If you want to move immediately, start with `vm-browser-codec-spike`, not a single umbrella change.
+1. **Slice 1** — unblocks hearing anything on laptop; establishes the playback-target seam everything else reuses.
+2. **Slice 2** — unblocks on-demand (largest content volume).
+3. **Slice 3** — run the spike first; may be a no-op.
+4. **Slice 4** — delete VM audio path once slices 1–3 feel settled. Required for slice 6.
+5. **Slice 5** — prove the wake-word loop on laptop (cheap to iterate on).
+6. **Slice 6** — consolidate onto the Pi. End state.
