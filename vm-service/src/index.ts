@@ -1,9 +1,8 @@
 import 'dotenv/config'
 import Fastify from 'fastify'
 import { launchBrowser, getPage } from './browser.js'
-import { loginWithEnvCredentials, handleLoginRedirect, initAuthState } from './auth.js'
-import { getHealth } from './health.js'
-import { getVpnReadiness } from './vpn.js'
+import { loginWithEnvCredentials, handleLoginRedirect, initAuthState, getSessionInfo } from './auth.js'
+import { getServiceHealth } from './health.js'
 import {
   getPlaybackState,
   playbackPlay,
@@ -204,23 +203,29 @@ app.get('/playback/state', async (_req, reply) => {
   }
 })
 
-// ── /status ───────────────────────────────────────────────────────────────────
+// ── /health ───────────────────────────────────────────────────────────────────
 
-app.get('/status', async () => {
-  const health = getHealth()
-  try {
-    const page = await getPage()
-    const playback = await getPlaybackState(page).catch(() => ({ state: 'idle' as const }))
-    return { ...health, page: { url: page.url(), title: await page.title() }, playback }
-  } catch {
-    return { ...health, playback: { state: 'idle' as const } }
-  }
+app.get('/health', async () => {
+  return getServiceHealth()
 })
 
-// ── /vm/vpn-readiness ───────────────────────────────────────────────────────
+// ── /status ───────────────────────────────────────────────────────────────────
 
-app.get('/vm/vpn-readiness', async () => {
-  return getVpnReadiness()
+app.get('/status', async (_req, reply) => {
+  const session = getSessionInfo()
+  let page
+  try {
+    page = await getPage()
+  } catch (err: any) {
+    return reply.status(503).send({ error: err.message ?? 'browser unavailable' })
+  }
+  let playback
+  try {
+    playback = await getPlaybackState(page)
+  } catch (err: any) {
+    playback = { state: 'error' as const, error: err.message ?? String(err) }
+  }
+  return { session, page: { url: page.url(), title: await page.title() }, playback }
 })
 
 // ── startup ───────────────────────────────────────────────────────────────────

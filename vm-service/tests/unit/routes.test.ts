@@ -37,23 +37,14 @@ vi.mock('../../src/auth.js', () => ({
   loginWithEnvCredentials: vi.fn(async () => {}),
   initAuthState: vi.fn(),
   getAuthState: vi.fn(() => 'authenticated'),
+  getSessionInfo: vi.fn(() => ({ authenticated: true, email: 'user@example.com' })),
   isLoginPage: vi.fn(() => false),
 }))
 
 vi.mock('../../src/health.js', () => ({
-  getHealth: vi.fn(() => ({
-    status: 'ok',
-    browser: { state: 'ready', cdpPort: 9222 },
-    auth: { state: 'authenticated' },
-    vpn: { state: 'unknown' },
-  })),
-}))
-
-vi.mock('../../src/vpn.js', () => ({
-  getVpnReadiness: vi.fn(async () => ({
-    connected: true,
-    detected_country: 'GB',
-    last_check: '2026-04-19T10:30:00Z',
+  getServiceHealth: vi.fn(async () => ({
+    vpn: { connected: true, detected_country: 'GB', last_check: '2026-04-19T10:30:00Z' },
+    browser: { running: true },
   })),
 }))
 
@@ -77,9 +68,8 @@ vi.mock('../../src/playback.js', () => ({
 
 async function buildApp() {
   const { getPage } = await import('../../src/browser.js')
-  const { handleLoginRedirect, loginWithEnvCredentials, getAuthState } = await import('../../src/auth.js')
-  const { getHealth } = await import('../../src/health.js')
-  const { getVpnReadiness } = await import('../../src/vpn.js')
+  const { handleLoginRedirect, loginWithEnvCredentials, getSessionInfo } = await import('../../src/auth.js')
+  const { getServiceHealth } = await import('../../src/health.js')
   const {
     getPlaybackState,
     playbackPlay,
@@ -181,14 +171,26 @@ async function buildApp() {
     catch (err: any) { return reply.status(502).send({ error: err.message }) }
   })
 
-  app.get('/status', async () => {
-    const health = getHealth()
-    const page = await getPage()
-    const playback = await getPlaybackState(page as any).catch(() => ({ state: 'idle' as const }))
-    return { ...health, page: { url: page.url(), title: await page.title() }, playback }
+  app.get('/health', async () => {
+    return getServiceHealth()
   })
 
-  app.get('/vm/vpn-readiness', async () => getVpnReadiness())
+  app.get('/status', async (_req, reply) => {
+    const session = getSessionInfo()
+    let page
+    try {
+      page = await getPage()
+    } catch (err: any) {
+      return reply.status(503).send({ error: err.message ?? 'browser unavailable' })
+    }
+    let playback
+    try {
+      playback = await getPlaybackState(page as any)
+    } catch (err: any) {
+      playback = { state: 'error' as const, error: err.message ?? String(err) }
+    }
+    return { session, page: { url: page.url(), title: await page.title() }, playback }
+  })
 
   await app.ready()
   return app
@@ -278,16 +280,57 @@ describe('/login', () => {
   })
 })
 
+describe('/health', () => {
+  it('returns VPN and browser readiness', async () => {
+    const app = await buildApp()
+    const res = await app.inject({ method: 'GET', url: '/health' })
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.vpn.connected).toBe(true)
+    expect(body.vpn.detected_country).toBe('GB')
+    expect(body.browser.running).toBe(true)
+    expect(body.browser.binary).toBeUndefined()
+  })
+
+  it('surfaces browser.running=false with a diagnostic reason', async () => {
+    const { getServiceHealth } = await import('../../src/health.js')
+    vi.mocked(getServiceHealth).mockResolvedValueOnce({
+      vpn: { connected: true, detected_country: 'GB', last_check: '2026-04-19T10:30:00Z' },
+      browser: { running: false, reason: 'Browser process disconnected unexpectedly' },
+    })
+    const app = await buildApp()
+    const res = await app.inject({ method: 'GET', url: '/health' })
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.browser.running).toBe(false)
+    expect(body.browser.reason).toMatch(/disconnected/)
+  })
+
+  it('surfaces vpn.reason when the VPN check times out', async () => {
+    const { getServiceHealth } = await import('../../src/health.js')
+    vi.mocked(getServiceHealth).mockResolvedValueOnce({
+      vpn: { connected: false, detected_country: null, last_check: '2026-04-19T10:30:00Z', reason: 'check_timeout' },
+      browser: { running: true },
+    })
+    const app = await buildApp()
+    const res = await app.inject({ method: 'GET', url: '/health' })
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.vpn.connected).toBe(false)
+    expect(body.vpn.reason).toBe('check_timeout')
+  })
+})
+
 describe('/status', () => {
-  it('returns health, browser, and auth state', async () => {
+  it('returns session, page, and playback state', async () => {
     const app = await buildApp()
     const res = await app.inject({ method: 'GET', url: '/status' })
     expect(res.statusCode).toBe(200)
     const body = res.json()
-    expect(body.status).toBe('ok')
-    expect(body.browser.state).toBe('ready')
-    expect(body.auth.state).toBe('authenticated')
+    expect(body.session.authenticated).toBe(true)
+    expect(body.session.email).toBe('user@example.com')
     expect(body.page.url).toBe('https://www.bbc.co.uk/sounds')
+    expect(body.page.title).toBe('BBC Sounds')
   })
 
   it('includes a playback field derived from getPlaybackState', async () => {
@@ -299,46 +342,35 @@ describe('/status', () => {
     expect(res.json().playback).toEqual({ state: 'playing', mediaTime: 5, duration: 600, source: 'https://x' })
   })
 
-  it('falls back to playback.state=idle when getPlaybackState rejects', async () => {
+  it('surfaces playback-probe errors as state=error (no silent idle)', async () => {
     const { getPlaybackState } = await import('../../src/playback.js')
     vi.mocked(getPlaybackState).mockRejectedValueOnce(new Error('probe failed'))
     const app = await buildApp()
     const res = await app.inject({ method: 'GET', url: '/status' })
     expect(res.statusCode).toBe(200)
-    expect(res.json().playback).toEqual({ state: 'idle' })
-  })
-})
-
-describe('/vm/vpn-readiness', () => {
-  it('returns connected readiness payload', async () => {
-    const app = await buildApp()
-    const res = await app.inject({ method: 'GET', url: '/vm/vpn-readiness' })
-    expect(res.statusCode).toBe(200)
-    expect(res.json()).toEqual({
-      connected: true,
-      detected_country: 'GB',
-      last_check: '2026-04-19T10:30:00Z',
-    })
+    const body = res.json()
+    expect(body.playback.state).toBe('error')
+    expect(body.playback.error).toMatch(/probe failed/)
   })
 
-  it('returns timeout payload as non-error response', async () => {
-    const { getVpnReadiness } = await import('../../src/vpn.js')
-    vi.mocked(getVpnReadiness).mockResolvedValueOnce({
-      connected: false,
-      detected_country: null,
-      reason: 'check_timeout',
-      last_check: '2026-04-19T10:31:00Z',
-    })
-
+  it('returns 503 when the browser is unavailable', async () => {
+    const { getPage } = await import('../../src/browser.js')
+    vi.mocked(getPage).mockRejectedValueOnce(new Error('Browser crashed; service restart in progress'))
     const app = await buildApp()
-    const res = await app.inject({ method: 'GET', url: '/vm/vpn-readiness' })
+    const res = await app.inject({ method: 'GET', url: '/status' })
+    expect(res.statusCode).toBe(503)
+    expect(res.json().error).toMatch(/Browser crashed/)
+  })
+
+  it('returns unauthenticated session when not logged in', async () => {
+    const { getSessionInfo } = await import('../../src/auth.js')
+    vi.mocked(getSessionInfo).mockReturnValueOnce({ authenticated: false, email: null })
+    const app = await buildApp()
+    const res = await app.inject({ method: 'GET', url: '/status' })
     expect(res.statusCode).toBe(200)
-    expect(res.json()).toEqual({
-      connected: false,
-      detected_country: null,
-      reason: 'check_timeout',
-      last_check: '2026-04-19T10:31:00Z',
-    })
+    const body = res.json()
+    expect(body.session.authenticated).toBe(false)
+    expect(body.session.email).toBeNull()
   })
 })
 

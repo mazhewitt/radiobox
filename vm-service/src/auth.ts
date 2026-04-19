@@ -14,6 +14,12 @@ export function getAuthState(): AuthState {
   return authState
 }
 
+export function getSessionInfo(): { authenticated: boolean; email: string | null } {
+  const authenticated = authState === 'authenticated'
+  const email = authenticated ? (process.env.BBC_ID_EMAIL ?? null) : null
+  return { authenticated, email }
+}
+
 /** Detect whether the current page is a BBC ID login page. */
 export function isLoginPage(url: string): boolean {
   return url.includes('account.bbc.com/signin') || url.includes('ssl.bbc.com/id/signin')

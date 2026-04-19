@@ -39,16 +39,16 @@ fn start_mock_vm_service(
                 .unwrap_or("/");
 
             let (status, body) = match path {
-                "/vm/vpn-readiness" => {
+                "/health" => {
                     if vpn_connected {
                         (
                             "200 OK",
-                            r#"{"connected":true,"detected_country":"GB","last_check":"2026-04-19T10:30:00Z"}"#,
+                            r#"{"vpn":{"connected":true,"detected_country":"GB","last_check":"2026-04-19T10:30:00Z"},"browser":{"running":true}}"#,
                         )
                     } else {
                         (
                             "200 OK",
-                            r#"{"connected":false,"detected_country":null,"last_check":"2026-04-19T10:30:00Z"}"#,
+                            r#"{"vpn":{"connected":false,"detected_country":null,"last_check":"2026-04-19T10:30:00Z"},"browser":{"running":true}}"#,
                         )
                     }
                 }

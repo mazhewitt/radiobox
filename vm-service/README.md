@@ -36,33 +36,60 @@ Error responses:
 
 Callers MUST use `/playback/*` for media control — do not drive playback by posting to `/action` with BBC play/pause labels.
 
-### VPN readiness endpoint
+### Health (infrastructure readiness)
 
-- `GET /vm/vpn-readiness` — returns VPN readiness for orchestrator gating.
+- `GET /health` — VPN + browser process readiness. Used by the orchestrator to gate Tier 2/3 delegation.
 
 Response shape:
 
 ```json
 {
-  "connected": true,
-  "detected_country": "GB",
-  "last_check": "2026-04-19T10:30:00Z"
+  "vpn": {
+    "connected": true,
+    "detected_country": "GB",
+    "last_check": "2026-04-19T10:30:00Z"
+  },
+  "browser": { "running": true }
+}
+```
+
+On VPN check failure/timeout the shape degrades cleanly (still 200):
+
+```json
+{
+  "vpn": { "connected": false, "detected_country": null, "last_check": "...", "reason": "check_timeout" },
+  "browser": { "running": true }
+}
+```
+
+On browser crash:
+
+```json
+{
+  "vpn": { "connected": true, ... },
+  "browser": { "running": false, "reason": "Browser process disconnected unexpectedly" }
 }
 ```
 
 Notes:
-- Responses are cached for up to 10 seconds to avoid repeated CLI calls.
-- NordVPN status checks time out after 5 seconds.
-- Timeout/failure is returned as a non-error response so callers can degrade gracefully:
+- VPN status is cached for up to 10 seconds; `nordvpn status` shells out with a 5-second timeout.
+- `/health` always returns 200 — the payload carries the state; only transport/internal failures yield non-2xx.
+
+### Status (application state)
+
+- `GET /status` — session, current page, playback state. Returns 503 if the browser is unavailable.
+
+Response shape:
 
 ```json
 {
-  "connected": false,
-  "detected_country": null,
-  "reason": "check_timeout",
-  "last_check": "2026-04-19T10:30:00Z"
+  "session": { "authenticated": true, "email": "user@example.com" },
+  "page": { "url": "https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm", "title": "Radio 4 - Listen Live - BBC Sounds" },
+  "playback": { "state": "playing", "mediaTime": 12.3, "duration": null, "source": "blob:https://www.bbc.co.uk/..." }
 }
 ```
+
+If the playback probe throws, `playback` is `{ "state": "error", "error": "..." }` rather than silently reporting idle.
 
 ### Other endpoints
 
@@ -72,28 +99,6 @@ Notes:
 - `POST /search` — `{ query }` → navigate to BBC Sounds search and return a results snapshot.
 - `POST /evaluate` — `{ script }` → run JS in the page context (debugging).
 - `POST /login` — trigger BBC ID login using `BBC_ID_EMAIL` / `BBC_ID_PASSWORD`.
-- `GET /status` — service + browser + auth + VPN + playback health. Includes browser binary metadata (`path`, `version`) and a best-effort playback snapshot (`idle` when unavailable).
-
-Example `/status` shape:
-
-```json
-{
-  "status": "ok",
-  "browser": {
-    "state": "ready",
-    "cdpPort": 9222,
-    "binary": { "path": "/usr/bin/chromium", "version": "Chromium 147.0.7727.55" }
-  },
-  "auth": { "state": "authenticated" },
-  "vpn": { "state": "up" },
-  "page": { "url": "https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm", "title": "Radio 4 - Listen Live - BBC Sounds" },
-  "playback": { "state": "playing", "mediaTime": 12.3, "duration": null, "source": "blob:https://www.bbc.co.uk/..." }
-}
-```
-
-Notes:
-
-- There is no `/health` route; use `/status` for health/readiness checks.
 
 ## Environment variables
 

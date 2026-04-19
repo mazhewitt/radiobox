@@ -58,19 +58,87 @@ The service SHALL navigate to BBC Sounds search and return results as an a11y tr
 - **AND** waits for results to load
 - **AND** returns the a11y tree snapshot of the search results region
 
-### Requirement: Report service and playback status
-The service SHALL report its health and the current browser state.
+### Requirement: Report service infrastructure health
+The service SHALL expose an HTTP endpoint that reports VPN and browser process readiness.
 
-#### Scenario: Service is healthy with active playback
-- **WHEN** a GET request is made to `/status`
-- **AND** the browser is running with a BBC Sounds page loaded
-- **THEN** the response includes: service health (ok), current page URL, page title, and browser process status
+#### Scenario: Service is healthy with VPN connected
+- **WHEN** a GET request is made to `/health`
+- **AND** the VM has an active VPN connection to a UK server
+- **AND** the browser process is running
+- **THEN** the response includes `{ "vpn": { "connected": true, "detected_country": "GB", "last_check": "2026-04-19T10:30:00Z" }, "browser": { "running": true } }`
+- **AND** the HTTP status is 200
 
-#### Scenario: Service is healthy but browser has crashed
-- **WHEN** a GET request is made to `/status`
+#### Scenario: Service is healthy but VPN is disconnected
+- **WHEN** a GET request is made to `/health`
+- **AND** the VM does not have an active VPN connection
+- **AND** the browser process is still running
+- **THEN** the response includes `{ "vpn": { "connected": false, "detected_country": null, "last_check": "2026-04-19T10:30:00Z" }, "browser": { "running": true } }`
+- **AND** the HTTP status is 200
+
+#### Scenario: Service is unhealthy with browser crashed
+- **WHEN** a GET request is made to `/health`
 - **AND** the browser process has exited unexpectedly
-- **THEN** the response indicates the browser is down
-- **AND** includes the reason if available
+- **THEN** the response includes `{ "vpn": { ... }, "browser": { "running": false, "reason": "<diagnostic message>" } }`
+- **AND** the HTTP status is 200 (health check itself succeeds; the infrastructure condition is the payload)
+
+#### Scenario: VPN status check is cached with timestamp
+- **WHEN** a GET request is made to `/health`
+- **THEN** the response includes a `vpn.last_check` timestamp
+- **AND** the timestamp reflects when VPN status was last verified (may be up to 10 seconds old due to caching)
+- **AND** callers can use this timestamp to decide whether to re-check or fall back
+
+### Requirement: Report browser application state and playback
+The service SHALL report the current browser authentication state, page context, and playback state via the `/status` endpoint. Infrastructure readiness (VPN, browser process) is reported separately via the `/health` endpoint.
+
+#### Scenario: Status with authenticated session and active playback
+- **WHEN** a GET request is made to `/status`
+- **AND** the browser is authenticated with a valid BBC ID session
+- **AND** a BBC Sounds page is loaded with media playing
+- **THEN** the response includes `{ "session": { "authenticated": true, "email": "user@example.com" }, "page": { "url": "https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm", "title": "BBC Radio 4 FM" }, "playback": { "state": "playing", "mediaTime": 120.5, "duration": null, "source": "https://..." } }`
+- **AND** the HTTP status is 200
+
+#### Scenario: Status with unauthenticated session
+- **WHEN** a GET request is made to `/status`
+- **AND** the browser is not authenticated (no BBC ID session)
+- **THEN** the response includes `{ "session": { "authenticated": false, "email": null }, "page": { ... }, "playback": { ... } }`
+- **AND** the HTTP status is 200
+
+#### Scenario: Status when no page is loaded
+- **WHEN** a GET request is made to `/status`
+- **AND** the browser is running but no page has been navigated to (or home page is blank)
+- **THEN** the response includes `{ "session": { ... }, "page": { "url": null, "title": null }, "playback": { "state": "idle" } }`
+- **AND** the HTTP status is 200
+
+#### Scenario: Status during playback transition
+- **WHEN** a GET request is made to `/status`
+- **AND** playback state is transitioning (media element present, seeking, or buffering)
+- **THEN** the response includes `{ "playback": { "state": "loading", "mediaTime": ..., "duration": ..., "source": ... } }`
+- **AND** the HTTP status is 200
+
+#### Scenario: Status with playback error
+- **WHEN** a GET request is made to `/status`
+- **AND** the media element has encountered an error (e.g., codec unsupported, network timeout, or DRM failure)
+- **THEN** the response includes `{ "playback": { "state": "error", "error": { "code": <error-code>, "message": "..." } } }`
+- **AND** the HTTP status is 200
+
+#### Scenario: Status when paused
+- **WHEN** a GET request is made to `/status`
+- **AND** playback is paused
+- **THEN** the response includes `{ "playback": { "state": "paused", "mediaTime": 45.0, "duration": 3600.0, "source": "..." } }`
+- **AND** the HTTP status is 200
+
+#### Scenario: Status when browser is unavailable
+- **WHEN** a GET request is made to `/status`
+- **AND** the browser process is crashed or not yet initialized
+- **THEN** the HTTP status is 503
+- **AND** the response body contains an `error` field describing the browser unavailability
+- **AND** callers are expected to consult `/health` for the infrastructure condition
+
+#### Scenario: Status when playback probe fails
+- **WHEN** a GET request is made to `/status`
+- **AND** the browser is up but the playback-state probe throws
+- **THEN** the response includes `{ "playback": { "state": "error", "error": "<message>" } }`
+- **AND** the HTTP status is 200 (the endpoint does NOT silently report `idle` when the probe actually failed)
 
 ### Requirement: Evaluate arbitrary JavaScript
 The service SHALL provide an escape hatch for running JavaScript in the page context.
@@ -153,28 +221,35 @@ All browser requests to BBC Sounds domains SHALL route through the VM's WireGuar
 - **THEN** the BBC may return geo-blocked content or errors
 - **AND** the `/status` endpoint SHOULD report VPN connectivity status if detectable
 
-### Requirement: Orchestrator validates VPN before browser automation
-The orchestrator SHALL check VPN readiness before delegating Tier 3 browser automation requests to the VM service.
+### Requirement: Orchestrator validates infrastructure health before browser automation
+The orchestrator SHALL check infrastructure health (VPN and browser readiness) via `/health` before delegating Tier 3 browser automation requests to the VM service.
 
-#### Scenario: VPN is available, browser automation proceeds
+#### Scenario: Infrastructure is healthy, browser automation proceeds
 - **WHEN** the orchestrator receives a request for Tier 3 content (browser automation required)
-- **AND** makes a GET request to `/vm/vpn-readiness`
-- **AND** receives `{ "connected": true, "detected_country": "GB" }`
+- **AND** makes a GET request to `/health`
+- **AND** receives `{ "vpn": { "connected": true, "detected_country": "GB" }, "browser": { "running": true } }`
 - **THEN** the orchestrator delegates the browser automation task to the VM service (e.g., POST to `/navigate`, `/action`, `/playback/play`)
 - **AND** the VM service processes the request assuming BBC Sounds is geographically accessible
 
 #### Scenario: VPN is not available, browser automation is skipped
 - **WHEN** the orchestrator receives a Tier 3 request
-- **AND** makes a GET request to `/vm/vpn-readiness`
-- **AND** receives `{ "connected": false }`
+- **AND** makes a GET request to `/health`
+- **AND** receives `{ "vpn": { "connected": false }, "browser": { "running": true } }`
 - **THEN** the orchestrator does NOT delegate the browser task
 - **AND** falls back to Tier 1 or Tier 2 if available
 - **AND** optionally notifies the user that playback requires geographic access (VPN)
 
-#### Scenario: VPN status is unknown (timeout), browser automation is blocked
-- **WHEN** the orchestrator makes a GET request to `/vm/vpn-readiness`
-- **AND** the request times out or returns a timeout indicator
-- **THEN** the orchestrator treats VPN as unavailable for that request
+#### Scenario: Browser is not running, browser automation is skipped
+- **WHEN** the orchestrator receives a Tier 3 request
+- **AND** makes a GET request to `/health`
+- **AND** receives `{ "vpn": { "connected": true }, "browser": { "running": false } }`
+- **THEN** the orchestrator does NOT delegate the browser task
+- **AND** falls back to Tier 1 if available
+
+#### Scenario: Health check fails, browser automation is blocked
+- **WHEN** the orchestrator makes a GET request to `/health`
+- **AND** the request times out or returns a non-2xx status
+- **THEN** the orchestrator treats both VPN and browser as unavailable for that request
 - **AND** does not delegate browser automation tasks
 - **AND** falls back to lower tiers
 

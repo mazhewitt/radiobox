@@ -142,14 +142,28 @@ async fn cmd_voice_eval(manifest: std::path::PathBuf) -> Result<()> {
 async fn cmd_status() -> Result<()> {
     let cfg = config::Config::from_env()?;
 
-    // Check vm-service
+    // Infrastructure: /health
     print!("vm-service: ");
-    match tier3_browser::check_status(&cfg).await {
-        Ok(status) => println!("ok — {}", status),
+    match tier3_browser::check_vm_health(&cfg).await {
+        Ok(health) => {
+            let vpn = if health.vpn.connected { "vpn up" } else { "vpn down" };
+            let browser = if health.browser.running { "browser up" } else { "browser down" };
+            println!("ok — {vpn}, {browser}");
+        }
         Err(e) => println!("unreachable — {e}"),
     }
 
-    // Check SOCKS proxy
+    // Application: /status (only meaningful if browser is up; error is reported verbatim)
+    print!("vm-service app: ");
+    match tier3_browser::check_status(&cfg).await {
+        Ok(status) => {
+            let url = status.page.url.as_deref().unwrap_or("no page loaded");
+            println!("page={url}, playback={}", status.playback.state);
+        }
+        Err(e) => println!("unavailable — {e}"),
+    }
+
+    // SOCKS proxy
     print!("SOCKS proxy: ");
     match &cfg.socks_proxy {
         Some(proxy) => {

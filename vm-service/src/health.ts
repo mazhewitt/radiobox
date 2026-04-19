@@ -1,49 +1,33 @@
-import { execSync } from 'node:child_process'
 import { getBrowserStatus } from './browser.js'
-import { getAuthState } from './auth.js'
+import { getVpnReadiness } from './vpn.js'
 
-export interface HealthStatus {
-  status: 'ok' | 'degraded'
-  browser: {
-    state: string
-    cdpPort: number
-    binary: { path: string; version: string }
-  }
-  auth: {
-    state: string
-  }
+export interface ServiceHealth {
   vpn: {
-    state: 'up' | 'down' | 'unknown'
+    connected: boolean
+    detected_country: string | null
+    last_check: string
+    reason?: 'check_timeout' | 'check_failed'
+  }
+  browser: {
+    running: boolean
+    reason?: string
   }
 }
 
-function vpnStatus(): 'up' | 'down' | 'unknown' {
-  try {
-    if (process.platform === 'darwin') {
-      // macOS: check for utun interfaces (WireGuard) or scutil for VPN
-      const output = execSync('ifconfig | grep -c utun 2>/dev/null', { encoding: 'utf8' })
-      return parseInt(output.trim(), 10) > 0 ? 'up' : 'down'
-    } else {
-      // Linux: check for wg0 interface
-      const output = execSync('ip link show wg0 2>/dev/null', { encoding: 'utf8' })
-      return output.includes('UNKNOWN') || output.includes('UP') ? 'up' : 'down'
-    }
-  } catch {
-    return 'unknown'
-  }
-}
-
-export function getHealth(): HealthStatus {
+export async function getServiceHealth(): Promise<ServiceHealth> {
   const browser = getBrowserStatus()
-  const auth = getAuthState()
-  const vpn = vpnStatus()
-
-  const status = browser.state === 'ready' ? 'ok' : 'degraded'
+  const vpn = await getVpnReadiness()
 
   return {
-    status,
-    browser: { state: browser.state, cdpPort: browser.cdpPort, binary: browser.binary },
-    auth: { state: auth },
-    vpn: { state: vpn },
+    vpn: {
+      connected: vpn.connected,
+      detected_country: vpn.detected_country,
+      last_check: vpn.last_check,
+      ...(vpn.reason ? { reason: vpn.reason } : {}),
+    },
+    browser: {
+      running: browser.state === 'ready',
+      ...(browser.lastError ? { reason: browser.lastError } : {}),
+    },
   }
 }

@@ -173,14 +173,15 @@ POST /playback/play    (empty body)                  → starts playback, waits 
 POST /playback/pause   (empty body)                  → pauses playback
 POST /playback/stop    (empty body)                  → stops + seeks to 0 (on-demand) or pauses (live)
 GET  /playback/state                                 → returns canonical state shape
-GET  /status                                         → includes playback field + current URL + page title
+GET  /health                                         → { vpn: { connected, detected_country, last_check, reason? }, browser: { running, reason? } }
+GET  /status                                         → { session, page, playback } (503 when browser unavailable)
 POST /evaluate         { "script": "..." }           → escape hatch for edge cases
-GET  /vm/vpn-readiness                               → { connected, detected_country, last_check, reason? }
 ```
 
-VPN-gated routing notes:
-- The orchestrator checks `/vm/vpn-readiness` before Tier 2 API or Tier 3 browser delegation.
-- If VPN is unavailable (or readiness check fails), Tier 2 and Tier 3 are treated as unavailable for that request.
+Health-gated routing notes:
+- The orchestrator checks `/health` before Tier 2 API or Tier 3 browser delegation.
+- If `vpn.connected` is false (or the readiness check fails), Tier 2 and Tier 3 are treated as unavailable for that request.
+- If `browser.running` is false, Tier 3 is skipped even when VPN is up.
 - For live radio, the orchestrator can fall back to a Tier 1 direct stream URL pattern (`https://stream.live.vc.bbcmedia.co.uk/{station_id}`) before playback.
 
 **Canonical playback state shape:**
@@ -381,7 +382,7 @@ Two parallel tracks:
 - ✅ Launch Chromium with `--remote-debugging-port=9222`
 - ✅ Implement HTTP endpoints: `/navigate`, `/snapshot`, `/action`, `/status`
 - ✅ Implement dedicated playback verbs: `/playback/play|pause|stop|state` (Proposal 3)
-- ✅ Implement VPN readiness endpoint: `GET /vm/vpn-readiness` (Proposal 5)
+- ✅ Implement infrastructure health endpoint: `GET /health` (VPN + browser readiness; supersedes earlier `/vm/vpn-readiness`)
 - ✅ Explore BBC Sounds accessibility tree structure, document stable role/name patterns
 - ✅ Build reliable playback control with canonical state model (handles on-demand + live semantics)
 - ✅ Browser disconnect handling hardened via process exit + systemd restart behavior
@@ -392,7 +393,7 @@ Two parallel tracks:
 - ✅ Implement Tier 1 (RSS fetch + parse) and Tier 2 (RMS API client) in Rust
 - ✅ HTTP client to VM browser-control service for Tier 3
 - ✅ Proposal 4: Tier 3 client updated to use `/playback/play` contract with retries and canonical state handling
-- ✅ Proposal 5: Tier routing now checks `/vm/vpn-readiness`; Tier 2 and Tier 3 are VPN-gated with Tier 1 live fallback when unavailable
+- ✅ Proposal 5 + health/status split: Tier routing now checks `/health`; Tier 2 and Tier 3 are gated on `vpn.connected` AND (for Tier 3) `browser.running`, with Tier 1 live fallback when unavailable
 - ✅ Basic CLI for testing: `radiobox play radio4`, `radiobox play podcast in-our-time`
 
 **Gate:** `radiobox play radio4` → orchestrator → VM service → BBC Sounds playback path validated. Playback contract and VPN-readiness routing gates PASSED.

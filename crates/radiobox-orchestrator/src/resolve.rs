@@ -27,20 +27,22 @@ async fn resolve_live_radio(cfg: &Config, name: &str) -> Result<ResolvedContent>
             anyhow::anyhow!("Unknown station '{name}'. Available stations:\n{available}")
         })?;
 
-    let vpn = match tier3_browser::check_vm_vpn_readiness(cfg).await {
-        Ok(status) => {
+    let (vpn, browser) = match tier3_browser::check_vm_health(cfg).await {
+        Ok(health) => {
             eprintln!(
-                "VPN readiness check: connected={}, country={:?}, last_check={}, reason={:?}",
-                status.connected,
-                status.detected_country,
-                status.last_check,
-                status.reason
+                "vm-service health: vpn.connected={}, country={:?}, last_check={}, vpn.reason={:?}, browser.running={}, browser.reason={:?}",
+                health.vpn.connected,
+                health.vpn.detected_country,
+                health.vpn.last_check,
+                health.vpn.reason,
+                health.browser.running,
+                health.browser.reason,
             );
-            status.connected
+            (health.vpn.connected, health.browser.running)
         }
         Err(e) => {
-            eprintln!("VPN readiness check failed: {e}. Treating VPN as unavailable.");
-            false
+            eprintln!("vm-service /health check failed: {e}. Treating VPN and browser as unavailable.");
+            (false, false)
         }
     };
 
@@ -59,8 +61,8 @@ async fn resolve_live_radio(cfg: &Config, name: &str) -> Result<ResolvedContent>
         eprintln!("Tier 2 skipped (no SOCKS proxy). Trying Tier 3 (browser)...");
     }
 
-    // Tier 3: browser via vm-service (requires VPN readiness)
-    if vpn {
+    // Tier 3: browser via vm-service (requires VPN readiness AND browser running)
+    if vpn && browser {
         let msg = tier3_browser::play_live_radio(cfg, station_id).await?;
         return Ok(ResolvedContent {
             content_type: ContentType::LiveRadio,
@@ -72,7 +74,8 @@ async fn resolve_live_radio(cfg: &Config, name: &str) -> Result<ResolvedContent>
 
     // Tier 1 fallback: direct live stream URL (best-effort, may still be geo-locked).
     if let Some(stream_url) = stations::fallback_live_stream_url(station_id) {
-        eprintln!("Tier 3 skipped (VPN unavailable). Falling back to Tier 1 stream URL...");
+        let reason = if !vpn { "VPN unavailable" } else { "browser unavailable" };
+        eprintln!("Tier 3 skipped ({reason}). Falling back to Tier 1 stream URL...");
         return Ok(ResolvedContent {
             content_type: ContentType::LiveRadio,
             title: name.to_string(),
@@ -81,7 +84,7 @@ async fn resolve_live_radio(cfg: &Config, name: &str) -> Result<ResolvedContent>
         });
     }
 
-    bail!("VPN unavailable and no Tier 1 fallback available for station '{name}'")
+    bail!("Tier 3 unavailable (vpn={vpn}, browser={browser}) and no Tier 1 fallback for station '{name}'")
 }
 
 async fn resolve_podcast(cfg: &Config, name: &str) -> Result<ResolvedContent> {

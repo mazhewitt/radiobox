@@ -11,27 +11,7 @@ use serde_json::{json, Value};
 const RADIO4_URL: &str = "https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm";
 
 #[tokio::test]
-async fn l0_00_vpn_readiness_reports_shape() {
-    common::skip_if_no_infra!();
-    let client = common::vm_client();
-    let base = common::vm_service_url();
-
-    let resp = client
-        .get(format!("{base}/vm/vpn-readiness"))
-        .send()
-        .await
-        .expect("vm-service unreachable — is the VM running?");
-
-    assert!(resp.status().is_success());
-
-    let body: Value = resp.json().await.unwrap();
-    assert!(body.get("connected").and_then(Value::as_bool).is_some(), "missing connected flag: {body}");
-    assert!(body.get("last_check").and_then(Value::as_str).is_some(), "missing last_check: {body}");
-    assert!(body.get("detected_country").is_some(), "missing detected_country: {body}");
-}
-
-#[tokio::test]
-async fn l0_00a_vpn_readiness_matches_optional_expectation() {
+async fn l0_00_health_vpn_matches_optional_expectation() {
     common::skip_if_no_infra!();
     let expected = match std::env::var("EXPECT_VPN_CONNECTED") {
         Ok(v) => Some(v == "1" || v.eq_ignore_ascii_case("true")),
@@ -45,14 +25,14 @@ async fn l0_00a_vpn_readiness_matches_optional_expectation() {
     let client = common::vm_client();
     let base = common::vm_service_url();
     let resp = client
-        .get(format!("{base}/vm/vpn-readiness"))
+        .get(format!("{base}/health"))
         .send()
         .await
         .expect("vm-service unreachable — is the VM running?");
 
     assert!(resp.status().is_success());
     let body: Value = resp.json().await.unwrap();
-    let connected = body["connected"].as_bool().expect("connected must be boolean");
+    let connected = body["vpn"]["connected"].as_bool().expect("vpn.connected must be boolean");
 
     assert_eq!(
         connected,
@@ -62,7 +42,26 @@ async fn l0_00a_vpn_readiness_matches_optional_expectation() {
 }
 
 #[tokio::test]
-async fn l0_01_status_reports_browser_ready() {
+async fn l0_01_health_reports_browser_ready() {
+    common::skip_if_no_infra!();
+    let client = common::vm_client();
+    let base = common::vm_service_url();
+
+    let resp = client
+        .get(format!("{base}/health"))
+        .send()
+        .await
+        .expect("vm-service unreachable — is the VM running?");
+
+    assert!(resp.status().is_success());
+
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["browser"]["running"], true, "browser not running: {body}");
+    assert!(body["vpn"].is_object(), "vpn field missing: {body}");
+}
+
+#[tokio::test]
+async fn l0_01a_status_reports_page_and_playback() {
     common::skip_if_no_infra!();
     let client = common::vm_client();
     let base = common::vm_service_url();
@@ -76,11 +75,9 @@ async fn l0_01_status_reports_browser_ready() {
     assert!(resp.status().is_success());
 
     let body: Value = resp.json().await.unwrap();
-    assert_eq!(body["status"], "ok", "vm-service not healthy: {body}");
-    assert_eq!(
-        body["browser"]["state"], "ready",
-        "browser not ready: {body}"
-    );
+    assert!(body["session"].is_object(), "session field missing: {body}");
+    assert!(body["page"].is_object(), "page field missing: {body}");
+    assert!(body["playback"].is_object(), "playback field missing: {body}");
 }
 
 #[tokio::test]

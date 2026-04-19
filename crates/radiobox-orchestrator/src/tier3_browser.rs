@@ -5,6 +5,7 @@ use serde_json::Value;
 use crate::config::Config;
 
 /// Navigate to a BBC Sounds live radio page and trigger playback via vm-service.
+/// Caller is responsible for having verified VPN + browser readiness via check_vm_health.
 pub async fn play_live_radio(cfg: &Config, station_id: &str) -> Result<String> {
     let client = cfg.vm_client()?;
     let base = &cfg.vm_service_url;
@@ -100,6 +101,7 @@ async fn fetch_playback_state(client: &reqwest::Client, base: &str) -> Option<St
 }
 
 /// Search BBC Sounds via the vm-service and return the a11y snapshot.
+/// Caller is responsible for having verified VPN + browser readiness via check_vm_health.
 pub async fn search(cfg: &Config, query: &str) -> Result<String> {
     let client = cfg.vm_client()?;
     let base = &cfg.vm_service_url;
@@ -117,25 +119,22 @@ pub async fn search(cfg: &Config, query: &str) -> Result<String> {
     Ok(result.snapshot)
 }
 
-/// Check if the vm-service is reachable and return its status summary.
-pub async fn check_status(cfg: &Config) -> Result<String> {
+/// Query vm-service `/status` for application state (session, page, playback).
+pub async fn check_status(cfg: &Config) -> Result<StatusResponse> {
     let client = cfg.vm_client()?;
     let base = &cfg.vm_service_url;
 
-    let resp = client.get(format!("{base}/status"))
+    let resp = client
+        .get(format!("{base}/status"))
         .timeout(std::time::Duration::from_secs(5))
-        .send().await?;
+        .send()
+        .await?;
 
     if !resp.status().is_success() {
-        bail!("vm-service returned HTTP {}", resp.status());
+        bail!("vm-service /status returned HTTP {}", resp.status());
     }
 
-    let status: StatusResponse = resp.json().await?;
-    let browser = if status.browser.state == "ready" { "browser up" } else { "browser down" };
-    let url = status.page.as_ref()
-        .and_then(|p| p.url.as_deref())
-        .unwrap_or("no page loaded");
-    Ok(format!("{browser}, {url}"))
+    Ok(resp.json().await?)
 }
 
 #[derive(Debug, Deserialize)]
@@ -154,47 +153,59 @@ struct PlaybackResponse {
 }
 
 #[derive(Debug, Deserialize)]
-struct StatusResponse {
-    browser: BrowserStatus,
-    #[serde(default)]
-    page: Option<PageStatus>,
+pub struct StatusResponse {
+    pub page: PageStatus,
+    pub playback: PlaybackStatus,
 }
 
 #[derive(Debug, Deserialize)]
-struct BrowserStatus {
-    state: String,
+pub struct PageStatus {
+    pub url: Option<String>,
+    #[allow(dead_code)]
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]
-struct PageStatus {
-    url: Option<String>,
-    title: Option<String>,
+pub struct PlaybackStatus {
+    pub state: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct VmVpnReadiness {
+pub struct ServiceHealth {
+    pub vpn: VpnHealth,
+    pub browser: BrowserHealth,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct VpnHealth {
     pub connected: bool,
-    #[serde(default)]
     pub detected_country: Option<String>,
     pub last_check: String,
     #[serde(default)]
     pub reason: Option<String>,
 }
 
-/// Query vm-service VPN readiness. Callers should treat errors as unavailable.
-pub async fn check_vm_vpn_readiness(cfg: &Config) -> Result<VmVpnReadiness> {
+#[derive(Debug, Clone, Deserialize)]
+pub struct BrowserHealth {
+    pub running: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Query vm-service infrastructure health (VPN and browser readiness).
+/// Callers should treat errors as unavailable.
+pub async fn check_vm_health(cfg: &Config) -> Result<ServiceHealth> {
     let client = cfg.vm_client()?;
     let base = &cfg.vm_service_url;
 
     let resp = client
-        .get(format!("{base}/vm/vpn-readiness"))
+        .get(format!("{base}/health"))
         .timeout(std::time::Duration::from_secs(5))
         .send()
         .await?;
 
     if !resp.status().is_success() {
-        bail!("vm-service /vm/vpn-readiness returned HTTP {}", resp.status());
+        bail!("vm-service /health returned HTTP {}", resp.status());
     }
 
     Ok(resp.json().await?)

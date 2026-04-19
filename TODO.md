@@ -7,8 +7,9 @@ Phase 2 follow-ups surfaced while running the Phase 3 voice smokes on 2026-04-18
 - **Proposal 2 (`vm-browser-runtime-standardization`)** — complete (commit df214c7).
 - **Proposal 3 (`vm-service-playback-action-contract`)** — complete. `/playback/play|pause|stop|state` verbs and canonical state shape shipped; deployed to VM; 11/11 integration tests green.
 - **Proposal 4 (`orchestrator-tier3-contract-alignment`)** — complete. Rust Tier 3 client now calls `POST /playback/play` (3-attempt retry, 800ms backoff), parses canonical state response, handles already-playing idempotency (404 + state=playing → success), and reports `playback_state=` in error messages. BBC Sounds live URL corrected to slash form (`play/live/{id}`). All integration and CLI tests pass; manual smoke `radiobox play radio4` confirmed working end-to-end.
-- **Proposal 5 (`vm-vpn-readiness-contract`)** — complete. vm-service now exposes `GET /vm/vpn-readiness` (NordVPN-backed, cached, timeout-safe), orchestrator gates Tier 2 and Tier 3 on readiness, and falls back to Tier 1 live stream URL when VPN is unavailable.
-- **Next up: close Phase 2 and move into Phase 3 voice hardening** — keep VPN/readiness ops checks small and explicit while voice pipeline integration resumes.
+- **Proposal 5 (`vm-vpn-readiness-contract`)** — complete. vm-service now exposes `/health` (VPN + browser readiness, timeout-safe), orchestrator gates Tier 2 and Tier 3 on readiness with browser.running check, falls back to Tier 1 live stream URL when either unavailable.
+- **Proposal 6 (`vm-health-status-split`)** — complete. Clean-break implementation: `/health` (infrastructure only: VPN + browser running), `/status` (application state: session + page + playback); removed `/vm/vpn-readiness` endpoint and all legacy VPN types; `/status` now returns 503 on browser unavailability and surfaced probe errors; all 81 Rust + 40 vm-service unit tests passing; archived.
+- **Next up: close Phase 2 and move into Phase 3 voice hardening** — infrastructure and playback contracts finalized; VPN/readiness ops checks complete and auditable.
 
 ## 1. BBC Sounds HLS won't decode in the VM browser
 
@@ -40,9 +41,9 @@ Todo:
 - Decide whether `/status` should mirror a lightweight VPN summary from `/vm/vpn-readiness` for human operators, while orchestrator keeps using the dedicated readiness endpoint.
 - Optional: add a small deploy-time smoke that checks `connected=true` when `EXPECT_VPN_CONNECTED=true` is set.
 
-## 4. vm-service `/health` endpoint
+## 4. ~~vm-service `/health` endpoint~~ — RESOLVED
 
-Minor: there's no `/health` — probing `/health` returns 404 (Fastify route not found). `/status` works. Either add a trivial `/health` for liveness checks, or standardise on `/status` everywhere.
+Resolved by Proposal 6 (`vm-health-status-split`). `/health` now reports infrastructure readiness (VPN + browser running); `/status` reports application state (session + page + playback). Both endpoints now have distinct semantics and are used consistently across orchestrator and ops checks.
 
 ## 5. ~~Tier 3 live-radio playback confirmation~~ — RESOLVED
 
@@ -158,22 +159,13 @@ Done when:
 
 - The system can fail fast on "VPN not connected to UK" instead of discovering the problem deep inside playback.
 
-### Proposal 6: `vm-health-status-split`
+### Proposal 6: ~~`vm-health-status-split`~~ — COMPLETE
 
-Purpose: separate liveness from readiness so ops checks and orchestrator checks do not ask the same question.
-
-Scope:
-
-- Add `/health` or formally standardize on `/status`, but make the distinction explicit in specs and code.
-- Ensure the chosen route semantics are consistent across docs, tests, and deployment checks.
-
-Why this is its own small change:
-
-- It is operational-contract cleanup, not playback behavior.
-
-Done when:
-
-- There is no ambiguity about which endpoint means "process is up" vs "service is ready for live playback".
+✓ Separated liveness from readiness: `/health` (infrastructure: VPN + browser running), `/status` (application: session + page + playback).
+✓ Removed `/vm/vpn-readiness` endpoint and all legacy VPN types (clean-break, no shims).
+✓ `/status` now returns 503 on browser unavailability, surfaces playback-probe errors.
+✓ Tier 3 gating in `resolve.rs` checks both `vpn.connected` and `browser.running`.
+✓ All specs updated; all tests passing (81 Rust + 40 unit tests); change archived.
 
 ### Proposal 7: `tier3-playback-verification`
 
