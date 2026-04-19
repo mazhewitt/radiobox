@@ -1,6 +1,12 @@
 # vm-service
 
-BBC Sounds browser-control service for Radiobox. Runs on the Linux VM, drives a headless Chromium via Playwright, exposes an HTTP API the Rust orchestrator calls.
+BBC Sounds browser-control service for Radiobox. Runs on the Linux VM, drives Playwright against Debian system Chromium (`/usr/bin/chromium`), and exposes an HTTP API the Rust orchestrator calls.
+
+## Runtime notes
+
+- Browser binary is fixed to `/usr/bin/chromium` (Debian package), not Playwright's bundled Chromium.
+- Browser launches with `headless: false` and is expected to run under the VM's display wrapper (for example `xvfb-run` via systemd).
+- If the browser disconnects, vm-service exits and relies on systemd to restart the whole service (no in-process relaunch).
 
 ## HTTP endpoints
 
@@ -38,7 +44,46 @@ Callers MUST use `/playback/*` for media control — do not drive playback by po
 - `POST /search` — `{ query }` → navigate to BBC Sounds search and return a results snapshot.
 - `POST /evaluate` — `{ script }` → run JS in the page context (debugging).
 - `POST /login` — trigger BBC ID login using `BBC_ID_EMAIL` / `BBC_ID_PASSWORD`.
-- `GET /status` — service + browser + auth + VPN + playback health. The `playback` field on `/status` is the same canonical shape returned by `/playback/state`.
+- `GET /status` — service + browser + auth + VPN + playback health. Includes browser binary metadata (`path`, `version`) and a best-effort playback snapshot (`idle` when unavailable).
+
+Example `/status` shape:
+
+```json
+{
+  "status": "ok",
+  "browser": {
+    "state": "ready",
+    "cdpPort": 9222,
+    "binary": { "path": "/usr/bin/chromium", "version": "Chromium 147.0.7727.55" }
+  },
+  "auth": { "state": "authenticated" },
+  "vpn": { "state": "up" },
+  "page": { "url": "https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm", "title": "Radio 4 - Listen Live - BBC Sounds" },
+  "playback": { "state": "playing", "mediaTime": 12.3, "duration": null, "source": "blob:https://www.bbc.co.uk/..." }
+}
+```
+
+Notes:
+
+- There is no `/health` route; use `/status` for health/readiness checks.
+
+## Environment variables
+
+The service loads `.env` automatically via `dotenv`.
+
+| Variable | Default | Required | Purpose |
+|---|---|---|---|
+| `PORT` | `3000` | No | HTTP listen port. |
+| `HOST` | `0.0.0.0` | No | HTTP bind host. |
+| `CDP_PORT` | `9222` | No | Chromium remote debugging port exposed by the VM browser process. |
+| `STORAGE_STATE_PATH` | `bbc-storage-state.json` | No | Path to persisted Playwright storage state used for BBC login session restore. |
+| `BBC_ID_EMAIL` | _(unset)_ | Only for login flows | BBC account email used by `POST /login` and automatic login-redirect recovery. |
+| `BBC_ID_PASSWORD` | _(unset)_ | Only for login flows | BBC account password used by `POST /login` and automatic login-redirect recovery. |
+
+Notes:
+
+- `BBC_ID_EMAIL` and `BBC_ID_PASSWORD` are required only when calling `/login` or when auto-recovering from a BBC login redirect.
+- If credentials are unset, auth state remains unauthenticated and protected content flows may fail until login is completed.
 
 ## Development
 
@@ -50,3 +95,10 @@ npm run build
 ```
 
 Integration tests require a running VM with UK VPN active and `VM_SERVICE_URL` set — see [tests/integration/bbc-sounds.integration.test.ts](tests/integration/bbc-sounds.integration.test.ts).
+
+Useful commands:
+
+```bash
+npm run test:integration
+npm run test:local
+```
