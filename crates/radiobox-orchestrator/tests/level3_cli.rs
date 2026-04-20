@@ -235,8 +235,8 @@ fn cli_play_radio_falls_back_to_tier3_when_tier2_fails() {
 }
 
 #[test]
-fn cli_play_radio_falls_back_to_tier1_when_vpn_unavailable() {
-    let (mock_url, server) = start_mock_vm_service(false, true, 1);
+fn cli_play_radio_errors_when_vpn_and_browser_unavailable() {
+    let (mock_url, server) = start_mock_vm_service(false, false, 1);
 
     let output = Command::new(env!("CARGO_BIN_EXE_radiobox"))
         .env("VM_SERVICE_URL", mock_url)
@@ -252,15 +252,11 @@ fn cli_play_radio_falls_back_to_tier1_when_vpn_unavailable() {
 
     assert!(
         !output.status.success(),
-        "without VM_SSH, Tier 1 fallback playback should fail after resolution"
+        "play should fail when no live-radio path is available: {combined}"
     );
     assert!(
-        combined.contains("Tier 2 skipped (VPN unavailable)"),
-        "expected Tier 2 to be skipped when VPN is unavailable: {combined}"
-    );
-    assert!(
-        combined.contains("Resolved via Tier 1 (RSS)"),
-        "expected Tier 1 fallback resolution when VPN is unavailable: {combined}"
+        combined.contains("No live-radio path available"),
+        "expected explicit no-path-available error, got: {combined}"
     );
 
     server.join().expect("mock vm-service thread panicked");

@@ -80,6 +80,31 @@ http://127.0.0.1:9222
 
 Note: CDP may bind to localhost inside the VM, so direct `http://<vm-ip>:9222` can fail.
 
+## Orchestrator environment variables
+
+| Var | Purpose | Default |
+| --- | --- | --- |
+| `VM_SERVICE_URL` | Browser-control service base URL | `http://192.168.64.4:3000` |
+| `SOCKS_PROXY` | SOCKS5 tunnel for Tier 2 BBC API + UK-gated `LocalMpv` playback | unset |
+| `VM_SSH` | SSH target used by the `VmMpv` playback target | unset |
+| `RADIOBOX_PLAYBACK_TARGET` | Where to play resolved Tier 1/2 streams: `local` (laptop mpv), `vm` (legacy `ssh $VM_SSH mpv`), `dry_run` (HEAD-check only) | `vm` |
+
+## Dev: hearing audio on the laptop
+
+Install mpv (`brew install mpv` on macOS, `apt-get install mpv` on Debian) and set
+`RADIOBOX_PLAYBACK_TARGET=local` so the orchestrator drives mpv on the dev host
+instead of the Mac Studio VM, e.g.:
+
+```bash
+RADIOBOX_PLAYBACK_TARGET=local cargo run -p radiobox-orchestrator -- play radio4
+```
+
+Most BBC live streams are open at the CDN edge, so the laptop's mpv connects
+direct. If you hit a 403 (UK geo-gating), start the SSH SOCKS tunnel
+(`ssh -D 1080 -N <vm-user>@<vm-ip>`), export
+`SOCKS_PROXY=socks5://localhost:1080`, and re-run — `LocalMpv` will pass
+`--http-proxy=$SOCKS_PROXY` to mpv automatically.
+
 ## Useful Paths
 
 - VM service code: [vm-service/src](vm-service/src)

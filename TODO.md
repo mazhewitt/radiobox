@@ -50,29 +50,55 @@ curl -sI "$URL" | head -1
 # 403 → LocalMpv routes through existing SOCKS proxy (mpv --http-proxy=…)
 ```
 
+**Spike findings (2026-04-20):**
+
+*Tier 1 fallback URL:*
+- Pattern `https://stream.live.vc.bbcmedia.co.uk/bbc_radio_fourfm` returns **400 Bad Request** from the laptop. The template was stale and had no working callers, so `fallback_live_stream_url` and its resolve.rs branch were deleted rather than repaired. Live radio is now Tier 2 (mediaSelector) or Tier 3 (browser) only.
+
+*Tier 2 mediaSelector:*
+- `https://open.live.bbc.co.uk/mediaselector/.../vpid/bbc_radio_fourfm` (the URL `tier2_api.rs` currently builds, v2.0/mobile-phone-main) returns `selectionunavailable` from both the laptop (via SOCKS+UK VPN) and from inside the vm-service browser (with auth cookies + UK IP). v3.0/pc/cvid form is also `selectionunavailable`.
+- So the Tier 2 path is broken upstream of slice 1's playback-target seam, regardless of laptop vs. VM.
+
+*Real live-radio stream URL (extracted from BBC Sounds web player after `/playback/play`):*
+- BBC web actually plays MPEG-DASH, not HLS, e.g. `https://as-dash-uk.live.cf.md.bbci.co.uk/pool_55057080/live/uk/bbc_radio_fourfm/bbc_radio_fourfm.isml/dash/bbc_radio_fourfm-audio=320000-{seg}.m4s`.
+- HEAD on a current segment from the laptop **direct**: `403 Forbidden` (CloudFront geo-block).
+- HEAD on the same segment via **SOCKS over the UK-VPN'd VM**: `200 OK`.
+- → The design's `LocalMpv` 403-on-direct-then-`--http-proxy` heuristic is **validated empirically** for real live-radio URLs.
+
+*Knock-on implications for slice 1+:*
+- LocalMpv heuristic widened to "any non-2xx/3xx → try proxy if available" — cheap insurance given the 400 finding.
+- Tier 1 fallback (`fallback_live_stream_url`) deleted; it had no working URL pattern and no other consumers.
+- Tier 2 needs a real fix (likely: drop mediaSelector for live radio, derive a DASH manifest URL from the station ID — same pattern the web player uses). That's slice-2 / slice-3 territory, not slice 1.
+- vm-service `/health` route already landed in the recent `vm-health-status-split` commit — the spike was run against a stale deploy.
+
 **Fixtures**: reuse `sounds/*.wav` corpus; pick ~5 for the regression set (one per tier-relevant intent).
 
-**Done when**:
-- `RADIOBOX_PLAYBACK_TARGET=local radiobox listen sounds/play-radio-4.wav` → audio out of laptop speakers.
-- `cargo test -p radiobox-orchestrator --test level4_e2e` passes without audio hardware (dry-run target + URL HEAD check).
-- The test gates CI.
+**Done when** (revised after spike):
+- `PlaybackTarget` seam landed: `LocalMpv` / `VmMpv` / `DryRun` selectable via `RADIOBOX_PLAYBACK_TARGET`.
+- Level-4 regression test green and gating CI.
+- ~~Audio out of laptop speakers~~ — **re-scoped to slice 2.** The spike revealed Tier 2 mediaSelector returns `selectionunavailable` for live radio and Tier 1 had no working URL, so `LocalMpv` has no URL producer until slice 2 fixes live-radio URL resolution. The seam is still the right seam; it's just dry until slice 2 wires a producer to it.
 
 **Side benefit**: Tier 1 + 2 playback no longer depends on the VM Chromium codec story at all.
 
 ---
 
-### Slice 2: `tier3-on-demand-url-extraction`
+### Slice 2: `laptop-url-resolution`
 
-**What**: repurpose the Tier 3 browser from *audio player* to *URL resolver* for on-demand programmes. Browser navigates the BBC Sounds page, extracts the VPID (from URL path or page metadata). Orchestrator passes VPID through the existing Tier 2 mediaSelector client → HLS → LocalMpv.
+**What**: give `LocalMpv` a URL producer. Two related fixes:
+1. **Live radio**: replace the currently-broken mediaSelector-for-live-radio path with a DASH manifest URL derived from the station ID (same shape the BBC web player uses — see slice 1 spike findings).
+2. **On-demand**: repurpose the Tier 3 browser from *audio player* to *URL resolver* for programmes. Browser navigates the BBC Sounds page, extracts the VPID, orchestrator passes it through a working mediaSelector (or DASH manifest) path.
 
-**Why**: on-demand programmes have VPIDs that mediaSelector already understands. There's no reason to play audio inside a headless browser that can't decode HLS.
+**Why**: slice 1 landed the `LocalMpv` seam but the producers that feed URLs to it are either broken (Tier 2 live-radio mediaSelector) or wrong shape (Tier 3 browser plays internally). Both need addressing before the laptop can hear *any* BBC audio.
 
 **Scope**:
+- Fix or replace live-radio mediaSelector in [`tier2_api.rs`](crates/radiobox-orchestrator/src/tier2_api.rs); likely drop mediaSelector and derive DASH manifest URL from `{station_id}` directly.
 - New vm-service endpoint: `GET /resolve/on-demand?query=…` → `{ vpid, title, programme_id }`
 - Orchestrator Tier 3 path: browser-resolves-VPID → mediaSelector → HLS URL → LocalMpv
 - Keep existing `/playback/*` endpoints for now; slice 4 retires them
 
-**Done when**: `radiobox say "play Desert Island Discs"` plays latest episode on laptop.
+**Done when**:
+- `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4` → audio out of laptop speakers.
+- `radiobox say "play Desert Island Discs"` plays latest episode on laptop.
 
 ---
 

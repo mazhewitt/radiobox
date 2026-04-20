@@ -1,10 +1,13 @@
-use anyhow::Result;
+use anyhow::{bail, Result};
+
+use crate::playback::PlaybackTarget;
 
 #[derive(Debug, Clone)]
 pub struct Config {
     pub vm_service_url: String,
     pub socks_proxy: Option<String>,
     pub vm_ssh: Option<String>,
+    pub playback_target: PlaybackTarget,
 }
 
 impl Config {
@@ -15,10 +18,15 @@ impl Config {
         let socks_proxy = std::env::var("SOCKS_PROXY").ok();
         let vm_ssh = std::env::var("VM_SSH").ok();
 
+        let playback_target = match std::env::var("RADIOBOX_PLAYBACK_TARGET") {
+            Ok(v) => parse_playback_target(&v)?,
+            Err(_) => PlaybackTarget::VmMpv,
+        };
+
         if socks_proxy.is_none() {
             eprintln!("Warning: SOCKS_PROXY not set — Tier 2 (BBC API) will be unavailable");
         }
-        if vm_ssh.is_none() {
+        if vm_ssh.is_none() && matches!(playback_target, PlaybackTarget::VmMpv) {
             eprintln!("Warning: VM_SSH not set — mpv playback will be unavailable");
         }
 
@@ -26,6 +34,7 @@ impl Config {
             vm_service_url,
             socks_proxy,
             vm_ssh,
+            playback_target,
         })
     }
 
@@ -57,5 +66,16 @@ impl Config {
             .timeout(std::time::Duration::from_secs(30))
             .build()
             .map_err(Into::into)
+    }
+}
+
+fn parse_playback_target(raw: &str) -> Result<PlaybackTarget> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "local" => Ok(PlaybackTarget::LocalMpv),
+        "vm" => Ok(PlaybackTarget::VmMpv),
+        "dry_run" | "dry-run" | "dryrun" => Ok(PlaybackTarget::DryRun),
+        other => bail!(
+            "RADIOBOX_PLAYBACK_TARGET='{other}' is not a valid value (expected one of: local, vm, dry_run)"
+        ),
     }
 }

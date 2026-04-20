@@ -1,0 +1,234 @@
+//! Level-4 regression test: WAV → intent → resolved stream URL → playback.
+//!
+//! Two modes:
+//! - **Default (offline)**: asserts the on-disk snapshots are well-formed and
+//!   that each golden WAV is present. No network, no Ollama, no VM. This is
+//!   what CI runs.
+//! - **`live-pipeline` feature**: drives the real pipeline (real Ollama, real
+//!   BBC endpoints) through `voice_bridge::dispatch` with `playback_target =
+//!   DryRun`, asserting that what live mode produces still matches the
+//!   snapshots — i.e. drift between snapshot and reality is a test failure.
+//!
+//! Snapshots live under `tests/fixtures/level4/`; regenerate with
+//! `RADIOBOX_UPDATE_SNAPSHOTS=1 cargo test -p radiobox-orchestrator --test
+//! level4_e2e --features live-pipeline`.
+
+use radiobox_orchestrator::config::Config;
+use radiobox_orchestrator::playback::PlaybackTarget;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone)]
+struct Golden {
+    wav: &'static str,
+}
+
+fn golden_set() -> Vec<Golden> {
+    vec![
+        Golden { wav: "play-radio-4.wav" },
+        Golden { wav: "play-radio-4-extra.wav" },
+        Golden { wav: "put-on-in-our-time.wav" },
+        Golden { wav: "play-desert-island-discs.wav" },
+        Golden { wav: "set-a-timer-for-10-minutes.wav" },
+    ]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Snapshot {
+    #[serde(default)]
+    expected_tool: Option<String>,
+    #[serde(default)]
+    expected_entity: Option<String>,
+    #[serde(default)]
+    expects_stream_url: bool,
+    #[serde(default)]
+    expect_refusal: bool,
+}
+
+fn manifest_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn snapshot_path(wav: &str) -> PathBuf {
+    let stem = wav.strip_suffix(".wav").expect("wav suffix");
+    manifest_dir().join(format!("tests/fixtures/level4/{stem}.snapshot.toml"))
+}
+
+fn sounds_dir() -> PathBuf {
+    manifest_dir().join("../../sounds")
+}
+
+fn load_snapshot(wav: &str) -> Snapshot {
+    let path = snapshot_path(wav);
+    let raw = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("missing snapshot for {wav} at {}: {e}", path.display()));
+    toml::from_str(&raw).unwrap_or_else(|e| panic!("invalid snapshot for {wav}: {e}"))
+}
+
+#[cfg_attr(not(feature = "live-pipeline"), allow(dead_code))]
+fn dry_run_config() -> Config {
+    Config {
+        vm_service_url: "http://invalid.localhost:0".to_string(),
+        socks_proxy: std::env::var("SOCKS_PROXY").ok(),
+        vm_ssh: None,
+        playback_target: PlaybackTarget::DryRun,
+    }
+}
+
+#[tokio::test]
+async fn level4_e2e_offline_snapshot_assertions() {
+    let mut failures = Vec::new();
+    for g in golden_set() {
+        if let Err(msg) = check_snapshot(&g) {
+            failures.push(format!("[{}] {msg}", g.wav));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "level4 snapshot drift:\n - {}",
+        failures.join("\n - ")
+    );
+}
+
+fn check_snapshot(g: &Golden) -> Result<(), String> {
+    let snap = load_snapshot(g.wav);
+
+    // Refusal entries assert the no-tool-call path; everything else asserts
+    // (tool, entity) is named.
+    if snap.expect_refusal {
+        if snap.expected_tool.is_some() || snap.expected_entity.is_some() {
+            return Err("refusal snapshot must not name a tool or entity".into());
+        }
+    } else {
+        let tool = snap
+            .expected_tool
+            .as_deref()
+            .ok_or("non-refusal snapshot must set expected_tool")?;
+        if tool.is_empty() {
+            return Err("expected_tool is empty".into());
+        }
+        let entity = snap
+            .expected_entity
+            .as_deref()
+            .ok_or("non-refusal snapshot must set expected_entity")?;
+        if entity.is_empty() {
+            return Err("expected_entity is empty".into());
+        }
+    }
+
+    let wav_path = sounds_dir().join(g.wav);
+    if !wav_path.exists() {
+        return Err(format!("golden WAV missing at {}", wav_path.display()));
+    }
+
+    Ok(())
+}
+
+#[cfg(feature = "live-pipeline")]
+mod live {
+    use super::*;
+    use radiobox_orchestrator::voice_bridge;
+    use radiobox_voice::{Input, ResolvedPlayable, VoiceConfig};
+
+    #[tokio::test]
+    async fn level4_e2e_live_pipeline() {
+        let cfg = dry_run_config();
+        let voice_cfg = VoiceConfig::default();
+        let update = std::env::var("RADIOBOX_UPDATE_SNAPSHOTS").ok().is_some();
+
+        let mut failures = Vec::new();
+        for g in golden_set() {
+            if let Err(msg) = run_live_one(&g, &cfg, &voice_cfg, update).await {
+                failures.push(format!("[{}] {msg}", g.wav));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "level4 live failures:\n - {}",
+            failures.join("\n - ")
+        );
+    }
+
+    async fn run_live_one(
+        g: &Golden,
+        cfg: &Config,
+        voice_cfg: &VoiceConfig,
+        update: bool,
+    ) -> Result<(), String> {
+        let bytes = std::fs::read(sounds_dir().join(g.wav))
+            .map_err(|e| format!("read WAV: {e}"))?;
+
+        let intent_result =
+            radiobox_voice::intent(Input::Audio(bytes), voice_cfg).await;
+
+        let snap = load_snapshot(g.wav);
+
+        match intent_result {
+            Err(e) => {
+                if !snap.expect_refusal {
+                    return Err(format!("intent errored unexpectedly: {e}"));
+                }
+                Ok(())
+            }
+            Ok(resolved) => {
+                let (tool, entity) = describe(&resolved.playable);
+                if update {
+                    write_snapshot(g.wav, &tool, entity.as_deref())
+                        .map_err(|e| format!("write snapshot: {e}"))?;
+                    return Ok(());
+                }
+
+                if snap.expect_refusal {
+                    return Err(format!(
+                        "expected refusal but model produced tool={tool} entity={entity:?}"
+                    ));
+                }
+                let want_tool = snap.expected_tool.as_deref().unwrap_or("");
+                if tool != want_tool {
+                    return Err(format!("tool drift: expected {want_tool:?}, got {tool:?}"));
+                }
+                if let Some(want_entity) = snap.expected_entity.as_deref() {
+                    let got = entity.clone().unwrap_or_default();
+                    if !got.eq_ignore_ascii_case(want_entity) {
+                        return Err(format!(
+                            "entity drift: expected {want_entity:?}, got {got:?}"
+                        ));
+                    }
+                }
+
+                // Run the dispatch (resolve + dry_run playback) so URL reachability
+                // is asserted live for cases that resolve to a stream.
+                if snap.expects_stream_url {
+                    voice_bridge::dispatch(cfg, &resolved)
+                        .await
+                        .map_err(|e| format!("dispatch failed: {e}"))?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
+        match p {
+            ResolvedPlayable::LiveStation(id) => ("play_live_radio".into(), Some(id.clone())),
+            ResolvedPlayable::Podcast(id) => ("play_podcast".into(), Some(id.clone())),
+            ResolvedPlayable::Programme(name) => ("play_programme".into(), Some(name.clone())),
+            ResolvedPlayable::Search(q) => ("search".into(), Some(q.clone())),
+            ResolvedPlayable::Playback(_) => ("playback_control".into(), None),
+            ResolvedPlayable::NowPlaying => ("now_playing".into(), None),
+        }
+    }
+
+    fn write_snapshot(wav: &str, tool: &str, entity: Option<&str>) -> std::io::Result<()> {
+        let path = snapshot_path(wav);
+        let body = format!(
+            "# Regenerated by `RADIOBOX_UPDATE_SNAPSHOTS=1 cargo test ... --features live-pipeline`\n\
+             expected_tool = \"{tool}\"\n\
+             expected_entity = \"{}\"\n\
+             expects_stream_url = true\n\
+             expect_refusal = false\n",
+            entity.unwrap_or("")
+        );
+        std::fs::write(path, body)
+    }
+}

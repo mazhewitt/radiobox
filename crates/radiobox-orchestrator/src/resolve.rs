@@ -1,6 +1,6 @@
 use anyhow::{bail, Result};
-use radiobox_common::{podcasts, stations};
 use radiobox_common::types::{ContentType, ResolvedContent, Tier};
+use radiobox_common::{podcasts, stations};
 
 use crate::config::Config;
 use crate::tier1_rss;
@@ -56,7 +56,7 @@ async fn resolve_live_radio(cfg: &Config, name: &str) -> Result<ResolvedContent>
             }
         }
     } else if cfg.socks_proxy.is_some() {
-        eprintln!("Tier 2 skipped (VPN unavailable). Trying Tier 1 fallback...");
+        eprintln!("Tier 2 skipped (VPN unavailable). Trying Tier 3 (browser)...");
     } else {
         eprintln!("Tier 2 skipped (no SOCKS proxy). Trying Tier 3 (browser)...");
     }
@@ -72,19 +72,7 @@ async fn resolve_live_radio(cfg: &Config, name: &str) -> Result<ResolvedContent>
         });
     }
 
-    // Tier 1 fallback: direct live stream URL (best-effort, may still be geo-locked).
-    if let Some(stream_url) = stations::fallback_live_stream_url(station_id) {
-        let reason = if !vpn { "VPN unavailable" } else { "browser unavailable" };
-        eprintln!("Tier 3 skipped ({reason}). Falling back to Tier 1 stream URL...");
-        return Ok(ResolvedContent {
-            content_type: ContentType::LiveRadio,
-            title: name.to_string(),
-            stream_url,
-            tier: Tier::Rss,
-        });
-    }
-
-    bail!("Tier 3 unavailable (vpn={vpn}, browser={browser}) and no Tier 1 fallback for station '{name}'")
+    bail!("No live-radio path available for '{name}' (vpn={vpn}, browser={browser}). Start the SOCKS tunnel and/or bring the vm-service VPN+browser up.")
 }
 
 async fn resolve_podcast(cfg: &Config, name: &str) -> Result<ResolvedContent> {

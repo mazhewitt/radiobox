@@ -4,14 +4,14 @@
 Resolve and play BBC live radio stations by name, using the simplest content tier available.
 ## Requirements
 ### Requirement: Play a live radio station by name
-The orchestrator SHALL resolve a human-friendly station name to a playable stream.
+The orchestrator SHALL resolve a human-friendly station name to a playable stream and deliver it to the configured playback target (see the `playback` capability for target semantics and selection).
 
 #### Scenario: Play a station via Tier 2 API (happy path)
 - **WHEN** the user runs `radiobox play radio4`
 - **AND** the SOCKS proxy is available (SSH tunnel running)
 - **THEN** the orchestrator resolves "radio4" to BBC ID `bbc_radio_fourfm`
 - **AND** queries the MediaSelector API via the SOCKS proxy for an HLS stream URL
-- **AND** starts playback of the stream in the VM
+- **AND** delegates playback of that URL to the configured playback target (default `VmMpv`; `LocalMpv` when `RADIOBOX_PLAYBACK_TARGET=local`)
 
 #### Scenario: Tier 2 fails, fall back to Tier 3 browser
 - **WHEN** the user runs `radiobox play radio4`
@@ -31,6 +31,12 @@ The orchestrator SHALL resolve a human-friendly station name to a playable strea
 - **AND** the SSH SOCKS tunnel is not running
 - **THEN** the Tier 2 attempt fails with a clear error message ("SOCKS proxy not reachable")
 - **AND** the orchestrator falls back to Tier 3 (vm-service)
+
+#### Scenario: Laptop-local target plays the resolved stream on the dev host
+- **WHEN** the user runs `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4`
+- **AND** Tier 2 resolves successfully to an HLS URL
+- **THEN** the orchestrator spawns `mpv --no-video <url>` on the dev host (with `--http-proxy=$SOCKS_PROXY` if and only if a direct HEAD on the URL returns 403)
+- **AND** the developer hears Radio 4 from the host's audio output
 
 ### Requirement: Station name resolution
 The orchestrator SHALL map human-friendly names and aliases to BBC station identifiers.

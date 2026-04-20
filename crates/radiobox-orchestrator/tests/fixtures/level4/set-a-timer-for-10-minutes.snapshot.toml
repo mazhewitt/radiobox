@@ -1,0 +1,7 @@
+# Snapshot for level4_e2e regression test. Regenerate with:
+#   RADIOBOX_UPDATE_SNAPSHOTS=1 cargo test -p radiobox-orchestrator --test level4_e2e --features live-pipeline -- --ignored
+#
+# Negative case: the model is instructed to refuse non-BBC requests with prose,
+# i.e. no tool call. voice_bridge::run surfaces that as an error.
+expects_stream_url = false
+expect_refusal = true

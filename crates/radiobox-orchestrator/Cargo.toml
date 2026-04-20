@@ -21,3 +21,8 @@ tokio = { version = "1", features = ["full"] }
 
 [dev-dependencies]
 feed-rs = "2"
+toml = "0.8"
+
+[features]
+default = []
+live-pipeline = []

@@ -231,7 +231,10 @@ This is the **only** component that depends on Playwright and the browser. Every
 
 **End-state (Phase 5):** audio plays locally on the Pi. `mpv` (and, for Tier 3 URL extraction, headless Chromium) run inside the `bbc` network namespace, fetch HLS directly over the VPN, decode on the Pi, and pipe output to the local speaker via ALSA/PulseAudio. There is no cross-host audio streaming.
 
-**Phase 2–3 (current dev):** audio plays in the VM during early development. For laptop iteration (see TODO.md slice 1), `mpv` runs on the laptop itself — same pattern the Pi will inherit, different host.
+**Phase 2–3 (current dev):** the orchestrator selects a `PlaybackTarget` at runtime via `RADIOBOX_PLAYBACK_TARGET`:
+- `LocalMpv` — `mpv --no-video <url>` on the host. The dev-and-Pi path: same code on the laptop today, same code on the Pi in slice 7. Auto-routes through `SOCKS_PROXY` when a HEAD on the URL returns 403.
+- `VmMpv` — legacy `ssh $VM_SSH mpv …` against the Mac Studio VM. Default for back-compat; slated for retirement in TODO.md slice 4.
+- `DryRun` — HEAD-checks the URL but never spawns mpv. CI exercises this via the level-4 e2e regression test.
 
 **Multi-room (deferred):** if the system ever grows beyond one room, Snapcast is the natural fit — each satellite becomes a Snapcast client, the Pi hosting the stream becomes the server. Not on the near-term path.
 

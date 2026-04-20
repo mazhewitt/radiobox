@@ -1,14 +1,7 @@
-mod tier1_rss;
-mod tier2_api;
-mod tier3_browser;
-mod resolve;
-mod playback;
-mod config;
-mod voice_bridge;
-
 use anyhow::{bail, Result};
 use clap::{Parser, Subcommand};
 use radiobox_common::types::ContentType;
+use radiobox_orchestrator::{config, playback, resolve, tier2_api, tier3_browser, voice_bridge};
 
 #[derive(Parser)]
 #[command(name = "radiobox", about = "Voice-controlled BBC audio player")]
