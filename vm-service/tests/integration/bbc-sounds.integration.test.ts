@@ -11,12 +11,9 @@
  */
 import { describe, it, expect } from 'vitest'
 import { execSync } from 'node:child_process'
-import 'dotenv/config'
 
-const BASE_URL = process.env.VM_SERVICE_URL
-if (!BASE_URL) {
-  throw new Error('VM_SERVICE_URL must be set to run integration tests (e.g. http://192.168.x.x:3000)')
-}
+const BASE_URL = process.env.VM_SERVICE_URL || 'http://localhost:3000'
+console.log(`Running integration tests against: ${BASE_URL}`)
 
 async function post(path: string, body?: object) {
   const headers: Record<string, string> = {}
@@ -56,7 +53,7 @@ describe('POST /login', () => {
   it('authenticates with BBC ID and saves storage state', async () => {
     // If already authenticated, skip the slow BBC login flow
     const status0 = await get('/status')
-    if (status0.body.auth?.state === 'authenticated') {
+    if (status0.body.session?.authenticated) {
       return // already logged in — nothing to test
     }
     const { status, body } = await post('/login')
@@ -159,7 +156,7 @@ describe('Session persistence', () => {
     // Ensure we're authenticated first
     const pre = await get('/status')
     expect(pre.status).toBe(200)
-    expect(pre.body.auth.state).toBe('authenticated')
+    expect(pre.body.session.authenticated).toBe(true)
 
     // Restart the service on the VM via SSH (uses passwordless sudo for systemctl)
     const vmHost = process.env.VM_HOST
@@ -191,7 +188,7 @@ describe('Session persistence', () => {
     expect(cameBack).toBe(true)
     expect(statusRes).toBeDefined()
     expect(statusRes!.status).toBe(200)
-    expect(statusRes!.body.auth.state).toBe('authenticated')
+    expect(statusRes!.body.session.authenticated).toBe(true)
   }, { timeout: 45_000 })
 })
 

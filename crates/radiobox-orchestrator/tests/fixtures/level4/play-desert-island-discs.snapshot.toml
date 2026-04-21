@@ -1,11 +1,6 @@
 # Snapshot for level4_e2e regression test. Regenerate with:
 #   RADIOBOX_UPDATE_SNAPSHOTS=1 cargo test -p radiobox-orchestrator --test level4_e2e --features live-pipeline -- --ignored
-#
-# Slice 1 status: the model emits play_programme for "Desert Island Discs" (no
-# canonical podcast alias for it). Slice 2 will give on-demand programmes a
-# real Tier-2 VPID resolution and a stream URL; until then we only assert
-# (tool, entity) and skip the URL-present check.
 expected_tool = "play_programme"
 expected_entity = "Desert Island Discs"
-expects_stream_url = false
+expects_stream_url = true
 expect_refusal = false

@@ -4,12 +4,16 @@ use std::sync::OnceLock;
 pub async fn play(url: &str, socks_proxy: Option<&str>) -> Result<()> {
     ensure_mpv_available().await?;
 
-    let direct_status = head_direct_status(url).await?;
-    let needs_proxy = !(200..400).contains(&direct_status);
+    let direct_status = head_direct_status(url).await.ok();
+    let needs_proxy = direct_status.map_or(true, |s| !(200..400).contains(&s));
     let proxy_flag = if needs_proxy {
         let proxy = socks_proxy.ok_or_else(|| {
+            let reason = match direct_status {
+                Some(s) => format!("returned {s}"),
+                None => "failed (connection error)".to_string(),
+            };
             anyhow::anyhow!(
-                "Direct HEAD on {url} returned {direct_status} (likely UK geo-gated or broken upstream URL) \
+                "Direct HEAD on {url} {reason} (likely UK geo-gated or broken upstream URL) \
                  and SOCKS_PROXY is not set. Start the SSH SOCKS tunnel and export \
                  SOCKS_PROXY=socks5://localhost:1080."
             )

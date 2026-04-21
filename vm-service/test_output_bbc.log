@@ -1,0 +1,45 @@
+
+ RUN  v3.2.4 /Users/mazdahewitt/projects/Radiobox/vm-service
+
+stdout | tests/integration/bbc-sounds.integration.test.ts
+Running integration tests against: http://192.168.1.87:3000
+
+stderr | tests/integration/bbc-sounds.integration.test.ts
+Using an object as a third argument is deprecated. Vitest 4 will throw an error if the third argument is not a timeout number. Please use the second argument for options. See more at https://vitest.dev/guide/migration
+
+stderr | tests/integration/bbc-sounds.integration.test.ts
+Using an object as a third argument is deprecated. Vitest 4 will throw an error if the third argument is not a timeout number. Please use the second argument for options. See more at https://vitest.dev/guide/migration
+
+stderr | tests/integration/bbc-sounds.integration.test.ts
+Using an object as a third argument is deprecated. Vitest 4 will throw an error if the third argument is not a timeout number. Please use the second argument for options. See more at https://vitest.dev/guide/migration
+
+stderr | tests/integration/bbc-sounds.integration.test.ts
+Using an object as a third argument is deprecated. Vitest 4 will throw an error if the third argument is not a timeout number. Please use the second argument for options. See more at https://vitest.dev/guide/migration
+Using an object as a third argument is deprecated. Vitest 4 will throw an error if the third argument is not a timeout number. Please use the second argument for options. See more at https://vitest.dev/guide/migration
+Using an object as a third argument is deprecated. Vitest 4 will throw an error if the third argument is not a timeout number. Please use the second argument for options. See more at https://vitest.dev/guide/migration
+Using an object as a third argument is deprecated. Vitest 4 will throw an error if the third argument is not a timeout number. Please use the second argument for options. See more at https://vitest.dev/guide/migration
+
+stderr | tests/integration/bbc-sounds.integration.test.ts
+Using an object as a third argument is deprecated. Vitest 4 will throw an error if the third argument is not a timeout number. Please use the second argument for options. See more at https://vitest.dev/guide/migration
+
+stderr | tests/integration/bbc-sounds.integration.test.ts
+Using an object as a third argument is deprecated. Vitest 4 will throw an error if the third argument is not a timeout number. Please use the second argument for options. See more at https://vitest.dev/guide/migration
+
+stderr | tests/integration/bbc-sounds.integration.test.ts
+Using an object as a third argument is deprecated. Vitest 4 will throw an error if the third argument is not a timeout number. Please use the second argument for options. See more at https://vitest.dev/guide/migration
+
+stderr | tests/integration/bbc-sounds.integration.test.ts
+Using an object as a third argument is deprecated. Vitest 4 will throw an error if the third argument is not a timeout number. Please use the second argument for options. See more at https://vitest.dev/guide/migration
+
+ ✓ tests/integration/bbc-sounds.integration.test.ts (11 tests) 16971ms
+   ✓ POST /navigate > loads BBC Sounds live radio page behind VPN  584ms
+   ✓ POST /snapshot > returns a11y tree snapshot containing expected BBC Sounds ARIA roles  717ms
+   ✓ POST /playback/* > play → pause → stop cycles a live radio page through canonical states  2226ms
+   ✓ POST /search > returns search results for a known programme  10250ms
+   ✓ Session persistence > restarts service and verifies BBC ID session restores from storage state  2821ms
+
+ Test Files  1 passed (1)
+      Tests  11 passed (11)
+   Start at  11:45:56
+   Duration  17.17s (transform 17ms, setup 0ms, collect 19ms, tests 16.97s, environment 0ms, prepare 29ms)
+

@@ -46,19 +46,14 @@ async fn resolve_live_radio(cfg: &Config, name: &str) -> Result<ResolvedContent>
         }
     };
 
-    // Tier 2: BBC API (requires proxy + VPN readiness)
-    if cfg.socks_proxy.is_some() && vpn {
-        match tier2_api::resolve_live_radio(cfg, station_id, name).await {
-            Ok(resolved) => return Ok(resolved),
-            Err(e) => {
-                eprintln!("Tier 2 (BBC API) failed: {e}");
-                eprintln!("Falling back to Tier 3 (browser)...");
-            }
+    // Tier 2: Deterministic BBC URL (preferred for host-local playback)
+    // We try this first as it unblocks playback quickly and lets the player handle proxying.
+    match tier2_api::resolve_live_radio(cfg, station_id, name).await {
+        Ok(resolved) => return Ok(resolved),
+        Err(e) => {
+            eprintln!("Tier 2 (deterministic URL) failed: {e}");
+            eprintln!("Falling back to Tier 3 (browser)...");
         }
-    } else if cfg.socks_proxy.is_some() {
-        eprintln!("Tier 2 skipped (VPN unavailable). Trying Tier 3 (browser)...");
-    } else {
-        eprintln!("Tier 2 skipped (no SOCKS proxy). Trying Tier 3 (browser)...");
     }
 
     // Tier 3: browser via vm-service (requires VPN readiness AND browser running)
@@ -99,10 +94,19 @@ async fn resolve_podcast(cfg: &Config, name: &str) -> Result<ResolvedContent> {
 }
 
 async fn resolve_on_demand(cfg: &Config, name: &str) -> Result<ResolvedContent> {
-    // Tier 2 would go here when we have programme VPID resolution
-    // For now, go straight to Tier 3 search
-    eprintln!("On-demand resolution not yet implemented for Tier 2. Trying Tier 3 (browser search)...");
-    let snapshot = tier3_browser::search(cfg, name).await?;
-    println!("Search results:\n{snapshot}");
-    bail!("Tier 3 search returned results above — automatic playback from search not yet implemented")
+    // Tier 3: resolve programme metadata via vm-service browser search
+    let meta = tier3_browser::resolve_on_demand(cfg, name).await?;
+    
+    if meta.vpid.is_empty() {
+        bail!("vm-service resolved '{}' but returned no VPID (url: {})", name, meta.url);
+    }
+
+    // Tier 2: resolve media URL using the explicit vpid
+    match tier2_api::resolve_media_url(cfg, &meta.vpid, &meta.title).await {
+        Ok(resolved) => Ok(resolved),
+        Err(e) => {
+            eprintln!("Tier 2 media resolution failed for vpid {}: {}", meta.vpid, e);
+            bail!("Could not resolve media for '{}' (resolved to vpid {}): {}", name, meta.vpid, e);
+        }
+    }
 }

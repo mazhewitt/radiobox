@@ -119,6 +119,27 @@ pub async fn search(cfg: &Config, query: &str) -> Result<String> {
     Ok(result.snapshot)
 }
 
+/// Resolve an on-demand programme via browser-assisted search in vm-service.
+pub async fn resolve_on_demand(cfg: &Config, query: &str) -> Result<OnDemandMetadata> {
+    let client = cfg.vm_client()?;
+    let base = &cfg.vm_service_url;
+
+    let resp = client.get(format!("{base}/resolve/on-demand"))
+        .query(&[("query", query)])
+        .send().await?;
+
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        bail!("No matching programme found for query: {}", query);
+    }
+
+    if !resp.status().is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        bail!("vm-service /resolve/on-demand failed: {body}");
+    }
+
+    Ok(resp.json().await?)
+}
+
 /// Query vm-service `/status` for application state (session, page, playback).
 pub async fn check_status(cfg: &Config) -> Result<StatusResponse> {
     let client = cfg.vm_client()?;
@@ -145,6 +166,14 @@ struct NavigateResponse {
 #[derive(Debug, Deserialize)]
 struct SearchResponse {
     snapshot: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OnDemandMetadata {
+    pub title: String,
+    pub id: String,
+    pub vpid: String,
+    pub url: String,
 }
 
 #[derive(Debug, Deserialize)]

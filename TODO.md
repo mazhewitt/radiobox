@@ -25,13 +25,13 @@ slice 1 ──── laptop plays Tier 1/2 + CI regression test
     ↓
 slice 2 ──── Tier 3 on-demand plays on laptop (URL extraction, not browser audio)
     ↓
-slice 3 ──── Tier 3 exclusives plays on laptop (session cookies, if needed)
+slice 3 ──── Tier 3 exclusives spike gate (session cookies only if needed)
+    ↓
+slice 6 ──── Linux VM on laptop: prove netns/systemd/VPN recipe in Debian
     ↓
 slice 4 ──── delete VM audio path; codec bug becomes irrelevant
     ↓
 slice 5 ──── wake word + mic on laptop → daily driver
-    ↓
-slice 6 ──── Linux VM on laptop: prove netns/systemd/VPN recipe in Debian
     ↓
 slice 7 ──── Pi consolidation: apply proven recipe to hardware, retire VM
 ```
@@ -206,8 +206,8 @@ curl -sI "$URL" | head -1
 
 1. **Slice 1** — unblocks hearing anything on laptop; establishes the playback-target seam everything else reuses.
 2. **Slice 2** — unblocks on-demand (largest content volume).
-3. **Slice 3** — run the spike first; may be a no-op.
-4. **Slice 4** — delete VM audio path once slices 1–3 feel settled. Required for slice 7.
-5. **Slice 5** — prove the wake-word loop on laptop (cheap to iterate on).
-6. **Slice 6** — Linux VM on laptop as hardware-free staging for the Pi's infra layer. Do this *just before* buying the Pi, so the recipe is fresh.
+3. **Slice 3** — run as a spike gate first; if exclusives do not need auth cookies, collapse this slice into slice 2.
+4. **Slice 6** — bring Linux netns/systemd/VPN staging forward to de-risk the eventual Pi consolidation earlier.
+5. **Slice 4** — delete VM audio path after slice 6 validates the Linux-side plumbing. Required for slice 7.
+6. **Slice 5** — prove the wake-word loop on laptop (cheap to iterate on) after the infra risk is burned down.
 7. **Slice 7** — consolidate onto the Pi. End state.

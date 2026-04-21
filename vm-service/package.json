@@ -10,7 +10,7 @@
     "start": "node dist/index.js",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
-    "test:local": "VM_SERVICE_URL=http://localhost:3000 vitest run tests/integration",
+    "test:local": "vitest run tests/integration",
     "test": "vitest run tests/unit",
     "deploy": "../deploy/vm/deploy.sh"
   },

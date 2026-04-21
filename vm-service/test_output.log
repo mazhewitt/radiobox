@@ -1,0 +1,15 @@
+
+ RUN  v3.2.4 /Users/mazdahewitt/projects/Radiobox/vm-service
+
+stdout | tests/integration/resolver.integration.test.ts
+Running integration tests against: http://192.168.1.87:3000
+
+ ✓ tests/integration/resolver.integration.test.ts (3 tests) 31680ms
+   ✓ GET /resolve/on-demand > resolves a known programme to metadata including vpid  16437ms
+   ✓ GET /resolve/on-demand > returns 404 for a query with no matches  15196ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  11:45:02
+   Duration  31.87s (transform 14ms, setup 0ms, collect 13ms, tests 31.68s, environment 0ms, prepare 27ms)
+

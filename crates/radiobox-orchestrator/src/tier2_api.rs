@@ -4,13 +4,28 @@ use radiobox_common::types::{ResolvedContent, ContentType, Tier};
 
 use crate::config::Config;
 
+const HLS_BASE: &str = "https://a.files.bbci.co.uk/media/live/manifesto/audio/simulcast/hls/uk/sbr_high/ak";
 const MEDIA_SELECTOR_BASE: &str =
-    "https://open.live.bbc.co.uk/mediaselector/6/select/version/2.0/format/json/mediaset/mobile-phone-main/vpid";
+    "https://open.live.bbc.co.uk/mediaselector/6/select/version/2.0/format/json/mediaset/apple-ipad-hls/vpid";
 
-/// Resolve a live radio station to an HLS stream URL via the MediaSelector API.
-pub async fn resolve_live_radio(cfg: &Config, station_id: &str, name: &str) -> Result<ResolvedContent> {
+/// Resolve a live radio station to an HLS stream URL via a deterministic BBC URL.
+pub async fn resolve_live_radio(_cfg: &Config, station_id: &str, name: &str) -> Result<ResolvedContent> {
+    // Deterministic HLS URL for BBC live radio stations.
+    // This replaces the unreliable MediaSelector API path which often returns 'selectionunavailable'.
+    let stream_url = format!("{HLS_BASE}/{station_id}.m3u8");
+
+    Ok(ResolvedContent {
+        content_type: ContentType::LiveRadio,
+        title: name.to_string(),
+        stream_url,
+        tier: Tier::BbcApi,
+    })
+}
+
+/// Resolve an on-demand programme (VPID) to an HLS stream URL via MediaSelector.
+pub async fn resolve_media_url(cfg: &Config, vpid: &str, title: &str) -> Result<ResolvedContent> {
     let client = cfg.proxied_client()?;
-    let url = format!("{MEDIA_SELECTOR_BASE}/{station_id}");
+    let url = format!("{MEDIA_SELECTOR_BASE}/{vpid}");
 
     let resp = client.get(&url).send().await
         .map_err(|e| {
@@ -38,8 +53,8 @@ pub async fn resolve_live_radio(cfg: &Config, station_id: &str, name: &str) -> R
             if connection.transfer_format.as_deref() == Some("hls") {
                 if let Some(ref href) = connection.href {
                     return Ok(ResolvedContent {
-                        content_type: ContentType::LiveRadio,
-                        title: name.to_string(),
+                        content_type: ContentType::OnDemand,
+                        title: title.to_string(),
                         stream_url: href.clone(),
                         tier: Tier::BbcApi,
                     });
@@ -48,21 +63,7 @@ pub async fn resolve_live_radio(cfg: &Config, station_id: &str, name: &str) -> R
         }
     }
 
-    // Fall back to any available stream URL
-    for media in &data.media {
-        for connection in &media.connection {
-            if let Some(ref href) = connection.href {
-                return Ok(ResolvedContent {
-                    content_type: ContentType::LiveRadio,
-                    title: name.to_string(),
-                    stream_url: href.clone(),
-                    tier: Tier::BbcApi,
-                });
-            }
-        }
-    }
-
-    bail!("MediaSelector returned no playable streams for {station_id}")
+    bail!("MediaSelector returned no playable HLS streams for {vpid}")
 }
 
 /// Check if the SOCKS proxy is reachable by making a simple request.

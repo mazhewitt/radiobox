@@ -36,6 +36,28 @@ Error responses:
 
 Callers MUST use `/playback/*` for media control — do not drive playback by posting to `/action` with BBC play/pause labels.
 
+### Content Resolution
+
+- `GET /resolve/on-demand?query=<query>` — Resolve an on-demand programme via browser-assisted search. Returns metadata required for media resolution.
+
+Response shape:
+
+```json
+{
+  "title": "Desert Island Discs",
+  "id": "m0028y0m",
+  "vpid": "m0028y0m",
+  "url": "https://www.bbc.co.uk/sounds/play/m0028y0m"
+}
+```
+
+Error responses:
+
+- `404 No matching programme found for query: <query>` — search yielded no results.
+- `502 <error message>` — infrastructure or browser failure.
+
+Note: Requires VPN readiness to access BBC Sounds search results.
+
 ### Health (infrastructure readiness)
 
 - `GET /health` — VPN + browser process readiness. Used by the orchestrator to gate Tier 2/3 delegation.
@@ -127,11 +149,122 @@ npm run test:unit    # unit tests (no browser, no network)
 npm run build
 ```
 
-Integration tests require a running VM with UK VPN active and `VM_SERVICE_URL` set — see [tests/integration/bbc-sounds.integration.test.ts](tests/integration/bbc-sounds.integration.test.ts).
+## Deploying to the VM
 
-Useful commands:
+The service runs on the Debian VM under systemd (unit `vm-service`). The VM's IP,
+user, and deploy path live in [`vm-service/.env`](.env.example) — never hard-coded
+in this doc or the deploy scripts.
+
+First-time provisioning steps (install Node 20, system Chromium, Xvfb, mpv, NordVPN,
+the systemd unit) live in [`deploy/vm/VM-REQUIREMENTS.md`](../deploy/vm/VM-REQUIREMENTS.md)
+and [`deploy/vm/setup.sh`](../deploy/vm/setup.sh) — run those once per fresh VM before
+the steps below.
+
+### 1. Configure `.env`
+
+Copy [`.env.example`](.env.example) to `.env` and fill in the VM connection block:
 
 ```bash
+VM_HOST=<vm-ip>
+VM_USER=<your-vm-username>
+VM_DEPLOY_PATH=/home/<your-vm-username>/vm-service
+VM_SERVICE_URL=http://<vm-ip>:3000
+```
+
+`.env` is gitignored. `BBC_ID_EMAIL` / `BBC_ID_PASSWORD` are only needed if you plan
+to trigger `/login` from the laptop; otherwise they can stay on the VM-side `.env`
+at `$VM_DEPLOY_PATH/.env`.
+
+For the inline shell examples below, export the values once so you don't need to
+hard-code them:
+
+```bash
+set -a; source .env; set +a
+```
+
+### 2. Bring the VPN up on the VM
+
+SSH in once and ensure NordVPN is connected to a UK server with LAN discovery on:
+
+```bash
+ssh "$VM_USER@$VM_HOST" 'nordvpn set lan-discovery enable && nordvpn connect uk && nordvpn status'
+```
+
+`lan-discovery enable` before `connect` is critical — without it your SSH session
+drops as soon as the VPN comes up.
+
+### 3. Deploy from the laptop
+
+From `vm-service/`:
+
+```bash
+npm run deploy
+```
+
+[`deploy/vm/deploy.sh`](../deploy/vm/deploy.sh) reads `VM_HOST`, `VM_USER`, and
+`VM_DEPLOY_PATH` from `.env` and will:
+
+1. Verify `/usr/bin/chromium` is installed on the VM.
+2. Build TypeScript locally (`tsc` → `dist/`).
+3. Rsync `dist/`, `package.json`, `package-lock.json` to `$VM_DEPLOY_PATH` (scp fallback if rsync absent).
+4. `npm install --production --ignore-scripts` on the VM **only** if `package-lock.json` changed or `node_modules` is missing.
+5. Re-assert NordVPN LAN discovery + UK connection.
+6. `sudo systemctl restart vm-service`.
+
+The service restart requires passwordless `sudo systemctl` for your user on the VM
+(set up in [`deploy/vm/setup.sh`](../deploy/vm/setup.sh)).
+
+### 4. Verify the deploy
+
+From the laptop (assumes `$VM_SERVICE_URL` and `$VM_USER@$VM_HOST` are exported
+from `.env`):
+
+```bash
+# Smoke test: asserts /health shape and (optionally) VPN state.
+EXPECT_VPN_CONNECTED=true ../deploy/vm/smoke-test.sh
+
+# Manual checks
+curl -sS "$VM_SERVICE_URL/health" | jq
+curl -sS "$VM_SERVICE_URL/status" | jq
+```
+
+Expected: `/health` returns `{ vpn.connected: true, vpn.detected_country: "GB", browser.running: true }`
+and `/status` includes a loaded page plus Chromium 147+ binary info.
+
+To tail server logs on the VM:
+
+```bash
+ssh "$VM_USER@$VM_HOST" 'journalctl -u vm-service -f'
+```
+
+### 5. One-time BBC ID login (per VM, persists across restarts)
+
+```bash
+curl -sS -X POST "$VM_SERVICE_URL/login"
+```
+
+This persists `bbc-storage-state.json` on the VM; subsequent deploys keep the
+session (the rsync excludes that file).
+
+## Testing against the deployed VM
+
+Integration tests run against a live vm-service instance — they require UK VPN up
+and `VM_SERVICE_URL` pointing at the VM.
+
+```bash
+# Full integration suite against the VM referenced in .env
 npm run test:integration
+
+# Against a locally-running dev instance (npm run dev)
 npm run test:local
+```
+
+`npm run test:integration` picks up `VM_SERVICE_URL` from `.env` via `dotenv`. The
+integration source is in [tests/integration/bbc-sounds.integration.test.ts](tests/integration/bbc-sounds.integration.test.ts).
+
+For CDP-level browser debugging against the deployed VM, tunnel Chrome DevTools to
+localhost and connect Playwright to `http://127.0.0.1:9222`:
+
+```bash
+ssh -L 9222:127.0.0.1:9222 "$VM_USER@$VM_HOST"
 ```

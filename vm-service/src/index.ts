@@ -11,6 +11,7 @@ import {
   PlaybackControlNotFoundError,
   NoMediaOnPageError,
 } from './playback.js'
+import { resolveOnDemand, ResolveNotFoundError } from './resolver.js'
 
 const PORT = parseInt(process.env.PORT ?? '3000', 10)
 const HOST = process.env.HOST ?? '0.0.0.0'
@@ -36,6 +37,7 @@ app.post('/navigate', {
 
     return { url: page.url(), title: await page.title(), status: response.status() }
   } catch (err: any) {
+    req.log.error(err)
     return reply.status(502).send({ error: err.message })
   }
 })
@@ -59,6 +61,7 @@ app.post('/snapshot', {
     const yaml = await locator.first().ariaSnapshot()
     return { selector, snapshot: yaml }
   } catch (err: any) {
+    req.log.error(err)
     return reply.status(502).send({ error: err.message })
   }
 })
@@ -91,6 +94,7 @@ app.post('/action', {
     await locator.first().click()
     return { ok: true, role, name }
   } catch (err: any) {
+    req.log.error(err)
     return reply.status(502).send({ error: err.message })
   }
 })
@@ -126,6 +130,26 @@ app.post('/search', {
     }
     return { query, url: page.url(), snapshot }
   } catch (err: any) {
+    req.log.error(err)
+    return reply.status(502).send({ error: err.message })
+  }
+})
+
+// ── /resolve ──────────────────────────────────────────────────────────────────
+
+app.get('/resolve/on-demand', {
+  schema: {
+    querystring: { type: 'object', required: ['query'], properties: { query: { type: 'string' } } },
+  },
+}, async (req, reply) => {
+  const { query } = req.query as { query: string }
+  try {
+    const page = await getPage()
+    return await resolveOnDemand(page, query)
+  } catch (err: any) {
+    if (err instanceof ResolveNotFoundError) {
+      return reply.status(404).send({ error: err.message })
+    }
     return reply.status(502).send({ error: err.message })
   }
 })
@@ -143,6 +167,7 @@ app.post('/evaluate', {
     const result = await page.evaluate(script)
     return { result }
   } catch (err: any) {
+    req.log.error(err)
     return reply.status(502).send({ error: err.message })
   }
 })
@@ -194,11 +219,12 @@ app.post('/playback/stop', async (_req, reply) => {
   }
 })
 
-app.get('/playback/state', async (_req, reply) => {
+app.get('/playback/state', async (req, reply) => {
   try {
     const page = await getPage()
     return await getPlaybackState(page)
   } catch (err: any) {
+    req.log.error(err)
     return reply.status(502).send({ error: err.message })
   }
 })
