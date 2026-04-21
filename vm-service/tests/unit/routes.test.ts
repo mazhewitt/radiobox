@@ -64,12 +64,31 @@ vi.mock('../../src/playback.js', () => ({
   NoMediaOnPageError: MockNoMediaOnPageError,
 }))
 
+class MockResolveNotFoundError extends Error {
+  constructor(message: string) { super(message); this.name = 'ResolveNotFoundError' }
+}
+
+vi.mock('../../src/resolver.js', () => ({
+  resolveOnDemand: vi.fn(async () => ({
+    title: 'Desert Island Discs',
+    id: 'm0028y0m',
+    vpid: 'b01b8xkp',
+    url: 'https://www.bbc.co.uk/sounds/play/m0028y0m',
+  })),
+  ResolveNotFoundError: MockResolveNotFoundError,
+}))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
 // ── Build app inline (same routes as index.ts, no listen()) ──────────────────
 
 async function buildApp() {
   const { getPage } = await import('../../src/browser.js')
   const { handleLoginRedirect, loginWithEnvCredentials, getSessionInfo } = await import('../../src/auth.js')
   const { getServiceHealth } = await import('../../src/health.js')
+  const { resolveOnDemand, ResolveNotFoundError } = await import('../../src/resolver.js')
   const {
     getPlaybackState,
     playbackPlay,
@@ -134,6 +153,23 @@ async function buildApp() {
       await locator.first().click()
       return { ok: true, role, name }
     } catch (err: any) {
+      return reply.status(502).send({ error: err.message })
+    }
+  })
+
+  app.get('/resolve/on-demand', {
+    schema: {
+      querystring: { type: 'object', required: ['query'], properties: { query: { type: 'string' } } },
+    },
+  }, async (req, reply) => {
+    const { query } = req.query as { query: string }
+    try {
+      const page = await getPage()
+      return await resolveOnDemand(page as any, query)
+    } catch (err: any) {
+      if (err instanceof ResolveNotFoundError) {
+        return reply.status(404).send({ error: err.message })
+      }
       return reply.status(502).send({ error: err.message })
     }
   })
@@ -258,6 +294,44 @@ describe('/action', () => {
   it('returns 400 when body is missing required fields', async () => {
     const app = await buildApp()
     const res = await app.inject({ method: 'POST', url: '/action', payload: { role: 'button' } })
+    expect(res.statusCode).toBe(400)
+  })
+})
+
+describe('/resolve/on-demand', () => {
+  it('returns programme metadata including explicit vpid on success', async () => {
+    const app = await buildApp()
+    const res = await app.inject({ method: 'GET', url: '/resolve/on-demand?query=desert%20island%20discs' })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({
+      title: 'Desert Island Discs',
+      id: 'm0028y0m',
+      vpid: 'b01b8xkp',
+      url: 'https://www.bbc.co.uk/sounds/play/m0028y0m',
+    })
+  })
+
+  it('returns 404 when resolver finds no matching programme', async () => {
+    const { resolveOnDemand, ResolveNotFoundError } = await import('../../src/resolver.js')
+    vi.mocked(resolveOnDemand).mockRejectedValueOnce(new ResolveNotFoundError('No matching programme found for query: zzz'))
+    const app = await buildApp()
+    const res = await app.inject({ method: 'GET', url: '/resolve/on-demand?query=zzz' })
+    expect(res.statusCode).toBe(404)
+    expect(res.json().error).toMatch(/no matching programme/i)
+  })
+
+  it('returns 502 when browser or resolver infrastructure is unavailable', async () => {
+    const { getPage } = await import('../../src/browser.js')
+    vi.mocked(getPage).mockRejectedValueOnce(new Error('browser unavailable'))
+    const app = await buildApp()
+    const res = await app.inject({ method: 'GET', url: '/resolve/on-demand?query=desert%20island%20discs' })
+    expect(res.statusCode).toBe(502)
+    expect(res.json().error).toMatch(/browser unavailable/i)
+  })
+
+  it('returns 400 when query is missing', async () => {
+    const app = await buildApp()
+    const res = await app.inject({ method: 'GET', url: '/resolve/on-demand' })
     expect(res.statusCode).toBe(400)
   })
 })

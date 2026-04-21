@@ -149,6 +149,14 @@ npm run test:unit    # unit tests (no browser, no network)
 npm run build
 ```
 
+Route-contract coverage for `GET /resolve/on-demand` lives in unit tests with mocked browser/resolver dependencies, so it runs without a VM, browser, or VPN.
+
+Live resolver integration is opt-in and requires a running vm-service plus BBC-accessible browser environment:
+
+```bash
+RADIOBOX_LIVE_INTEGRATION=1 VM_SERVICE_URL=http://<vm-ip>:3000 npx vitest run tests/integration/resolver.integration.test.ts
+```
+
 ## Deploying to the VM
 
 The service runs on the Debian VM under systemd (unit `vm-service`). The VM's IP,

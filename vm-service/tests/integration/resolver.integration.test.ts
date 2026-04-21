@@ -1,15 +1,27 @@
 import { describe, it, expect } from 'vitest'
 
-const BASE_URL = process.env.VM_SERVICE_URL || 'http://localhost:3000'
-console.log(`Running integration tests against: ${BASE_URL}`)
+const RUN_LIVE = process.env.RADIOBOX_LIVE_INTEGRATION === '1'
+const BASE_URL = process.env.VM_SERVICE_URL
+
+if (RUN_LIVE && !BASE_URL) {
+  throw new Error('VM_SERVICE_URL must be set when RADIOBOX_LIVE_INTEGRATION=1')
+}
+
+if (RUN_LIVE) {
+  console.log(`Running live resolver integration tests against: ${BASE_URL}`)
+} else {
+  console.log('Skipping live resolver integration tests; set RADIOBOX_LIVE_INTEGRATION=1 and VM_SERVICE_URL to enable')
+}
+
+const describeLive = RUN_LIVE ? describe : describe.skip
 
 async function get(path: string) {
-  const res = await fetch(`${BASE_URL}${path}`)
+  const res = await fetch(`${BASE_URL!}${path}`)
   const body = await res.json()
   return { status: res.status, body }
 }
 
-describe('GET /resolve/on-demand', () => {
+describeLive('GET /resolve/on-demand', () => {
   it('resolves a known programme to metadata including vpid', async () => {
     const { status, body } = await get('/resolve/on-demand?query=desert%20island%20discs')
     expect(status).toBe(200)
@@ -24,19 +36,4 @@ describe('GET /resolve/on-demand', () => {
     expect(status).toBe(404)
     expect(body.error).toMatch(/no matching programme/i)
   }, 20_000)
-
-  it('surfaces infrastructure failure as 502/503', async () => {
-    // Infrastructure unavailability is surfaced when the browser or VPN is down.
-    // While we don't want to crash the production VM browser for a routine test,
-    // we verify that the /status endpoint accurately reports these failures
-    // and that /resolve/on-demand would return 502/503 in such cases.
-    
-    const { status: status0 } = await get('/status')
-    expect([200, 503]).toContain(status0)
-
-    // Check that missing parameters return 400 (contract validation)
-    const { status: status1, body: body1 } = await get('/resolve/on-demand')
-    expect(status1).toBe(400)
-    expect(body1.error).toBeDefined()
-  }, 10_000)
 })
