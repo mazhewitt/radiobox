@@ -123,7 +123,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - Dev workflow documented: laptop builds the image, `podman save | ssh vm podman load`, `systemctl reload`.
 
 **Done when.**
-- `radiobox play radio4` on the laptop routes CLI → VM orchestrator → vm-service resolver → URL returned. Audio plays through VM mpv (legacy `VmMpv` target — slice 7 retires it).
+- `radiobox play radio4` on the laptop routes CLI → VM orchestrator → (orchestrator runs Tier 2 itself, calls vm-service for Tier 3) → URL → VM mpv via the legacy `VmMpv` target. (Orchestrator still holds URLs in this slice; slice 7 removes that.)
 - MCP HTTP surface covered by contract tests.
 - Ollama calls from the VM reach Mac Studio successfully (LAN health check).
 
@@ -133,37 +133,45 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ## Slice 6 — Resolver consolidation
 
-**Goal.** Collapse the split where orchestrator calls MediaSelector and vm-service drives the browser. Introduce a single resolver service in the `bbc` netns that owns all three tiers. The orchestrator becomes a pure control plane that asks the resolver for URLs.
+**Goal.** Collapse the split where orchestrator calls MediaSelector and vm-service drives the browser. Introduce a single resolver service in the `bbc` netns that owns all three tiers. Transitional interim: orchestrator still holds the player, so the resolver returns URLs for now; slice 7 flips that.
 
 **Scope.**
 - Rename/repurpose `vm-service/` → `resolver/` (container image, systemd unit, openspec capability).
 - Fold `radiobox-tiers` Tier 1 RSS + Tier 2 MediaSelector HTTP clients into the resolver (Rust, compiled into the resolver container alongside the Node/Playwright driver; or kept in Node if the language boundary is cleaner there).
-- Resolver exposes a narrow resolve contract: `POST /resolve { content_ref } → { url }` — callable over LAN today, unix socket once slice 7 lands.
-- Orchestrator's direct MediaSelector calls are deleted; it calls the resolver instead.
+- Resolver exposes a narrow interim contract: `POST /resolve { content_ref } → { url }` — callable over LAN this slice; moves to unix socket and retires as the primary path in slice 7.
+- Orchestrator's direct MediaSelector calls are deleted; it calls the resolver for URLs instead.
 - **Exclusives auth becomes an in-process concern.** Because the resolver holds the BBC session cookies (same container as the browser) and makes MediaSelector calls in the same netns, session-gated exclusives resolve naturally — no cross-service cookie handoff. The standing `tier3-exclusives-via-session` change is collapsed/archived as obsolete.
 
 **Done when.**
-- Orchestrator has no knowledge of BBC URLs, cookies, or tier selection. It asks the resolver and gets a URL.
+- Orchestrator has no knowledge of BBC URLs, cookies, or tier selection beyond the content reference it passes in. It asks the resolver and gets a URL back.
 - `radiobox play <BBC Sounds exclusive>` resolves end-to-end.
 - Resolver container's only network route is `wg0`.
 
+**Note.** The URL-returning contract here is transitional. Shape B (resolver owns playback, orchestrator speaks in content refs) lands in slice 7. This slice deliberately doesn't try to do both reshapings at once.
+
 ---
 
-## Slice 7 — mpv container; retire LocalMpv/VmMpv
+## Slice 7 — mpv container; resolver owns playback
 
-**Goal.** Playback becomes a first-class resolver responsibility. mpv runs as a container in the `bbc` netns with ALSA passthrough. The `PlaybackTarget` enum collapses to a single on-device target.
+**Goal.** Flip the resolver contract to shape B: resolver owns playback, orchestrator speaks in logical references only. mpv runs as a resolver-managed container in the `bbc` netns. Stream URLs no longer leave the netns.
 
 **Scope.**
 - `mpv` container; Quadlet unit in `bbc` netns; `/dev/snd` device passthrough; started on demand (or kept warm) by the resolver.
-- Resolver exposes a play API: `POST /play { url }` / `POST /stop` / `GET /state`.
-- `crates/radiobox-orchestrator/src/playback.rs`: delete `LocalMpv` and `VmMpv` targets; orchestrator calls resolver `/play` directly. `DryRun` target retained for CI regressions.
+- Resolver gains the primary playback API:
+  - `POST /play { content_ref }` — resolver resolves and starts playback internally
+  - `POST /pause`, `POST /stop`
+  - `GET /state` — canonical state (`playing|paused|stopped|loading|error|idle` + position/duration/source)
+- `POST /resolve { content_ref } → { url }` demoted to a debug-only side door on the local socket; not called by the orchestrator on the happy path and not exposed to MCP clients.
+- `crates/radiobox-orchestrator/src/playback.rs`: delete `LocalMpv` and `VmMpv` targets; orchestrator calls `resolver.play(content_ref)` directly. `DryRun` target retained for CI regressions (becomes "skip playback call").
 - systemd units for the old VmMpv ssh path removed; `ssh $VM_SSH mpv …` path deleted.
-- Cross-netns IPC: resolver-to-orchestrator communication moves from LAN HTTP to a unix socket on the shared filesystem (as target state specifies). The LAN HTTP port on the resolver retires.
+- Cross-netns IPC: orchestrator↔resolver moves from LAN HTTP to a unix socket on the shared filesystem. The resolver's LAN HTTP port retires.
+- **URLs never cross the netns boundary.** Any test or log that previously inspected the resolved URL on the orchestrator side needs to either call the debug `/resolve` side door or be moved into resolver-side tests.
 
 **Done when.**
-- Single playback path on the VM; the PlaybackTarget enum is a tombstone or deleted.
+- Orchestrator holds no URLs, no tokens, no tier logic. Its only playback-path call is `resolver.play(content_ref)`.
 - `radiobox play radio4` produces audio from the VM's ALSA device (emulated; quality is Pi's problem, not this slice's).
 - Orchestrator ↔ resolver traffic crosses only the unix socket; no TCP between them.
+- `PlaybackTarget` enum is a tombstone or deleted.
 
 ---
 

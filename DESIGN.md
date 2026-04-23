@@ -58,15 +58,28 @@ Split-tunnel `AllowedIPs` is rejected because BBC CDN IPs drift, making the allo
 
 1. **Wake** — OpenWakeWord (root netns) detects the wake word; mic capture begins.
 2. **Understand** — orchestrator posts the audio clip to the inference host over LAN; Gemma 4 E4B-it returns a tool call (one forward pass, collapsing STT and intent). `radiobox-common` fuzzy-matches station/programme names to canonical IDs.
-3. **Resolve** — orchestrator asks the resolver over the unix socket for a stream URL. Resolver picks the simplest tier that works.
-4. **Play** — resolver hands the URL to mpv (same netns, same process tree). mpv fetches over the VPN, decodes, and outputs to ALSA on the local speaker.
+3. **Dispatch** — orchestrator sends a `play(content_ref)` command to the resolver over the unix socket. The content reference is a logical name (station ID, programme ID, podcast slug + episode), never a URL.
+4. **Resolve + play** — resolver picks the simplest tier that works, handles any session/auth concerns in-process, and hands the resulting URL to its co-resident mpv. mpv fetches over the VPN, decodes, and outputs to ALSA on the local speaker.
 5. **Respond (optional)** — Piper synthesises any spoken reply on the Pi; audio goes straight to the speaker.
 
-The only LAN round trip in a typical command is audio-up / tool-call-down between the Pi and the inference host. Everything else stays on-box.
+The only LAN round trip in a typical command is audio-up / tool-call-down between the Pi and the inference host. Everything else stays on-box. **Stream URLs never leave the `bbc` netns.**
+
+## Resolver contract
+
+The orchestrator speaks to the resolver in logical references only:
+
+- `play(content_ref)` — resolve and start playback
+- `pause()` / `stop()`
+- `state()` — canonical playback state (`playing | paused | stopped | loading | error | idle`, plus position/duration/source where applicable)
+
+URLs never cross the netns boundary. The resolver picks the tier, handles session cookies, signed-URL refresh, and any tier fallback — all in-process, alongside the browser that holds the BBC session and the mpv that plays the stream.
+
+An optional `resolve(content_ref) → url` side door exists on the resolver for inspection and debugging. It is not the primary path and not exposed to MCP clients; it is a local socket endpoint for operators.
 
 ## Why the Pi holds everything
 
-- **Auth, VPN, and player co-locate.** Resolution needs a UK IP, a BBC session, and a fast path to mpv. Co-locating all three makes each an in-process concern instead of a network contract.
+- **Auth, VPN, and player co-locate.** Resolution needs a UK IP, a BBC session, and a fast path to mpv. Co-locating all three makes each an in-process concern instead of a network contract. BBC stream URLs often carry short-lived, origin-bound tokens; keeping them inside the resolver avoids cross-boundary refresh and session-binding work.
+- **Orchestrator stays thin.** It speaks in logical references (`play(content_ref)`), not URLs. No knowledge of BBC URL shapes, token TTLs, or tier selection leaks into the control plane.
 - **Piper next to the speaker.** TTS output is an in-process ALSA write, not a LAN audio stream.
 - **The inference dependency is a single contract.** "Expose Ollama at `http://host:11434`." Replaceable with a Jetson, a mini-PC with an NPU, or a hosted model.
 - **One deploy recipe.** A single `deploy/setup.sh` provisions the whole system.
@@ -111,7 +124,7 @@ If Gemma's audio encoder proves inadequate on real mic input, the fallback is to
 
 ## MCP server
 
-The orchestrator exposes the same tool surface Gemma sees, served from the Pi over the LAN. MCP clients (Claude desktop, other agents) connect to the Pi.
+The orchestrator exposes the same tool surface Gemma sees, served from the Pi over the LAN. MCP clients (Claude desktop, other agents) connect to the Pi. All tools are logical — they do not return or accept stream URLs; they delegate to the resolver's `play(content_ref)` contract internally.
 
 | Tool | Description |
 |------|-------------|
@@ -166,6 +179,7 @@ Each component ships as a container image. A fixed set of images deploys identic
 | System topology | One Pi runs the full loop; Ollama is the only external dependency | Everything that shares UK-IP, session, and audio concerns lives on the same device; inference is a replaceable LAN dependency |
 | Orchestrator location | Pi, root netns | Needs LAN (to reach Ollama) but not VPN; keeps the MCP surface on the device that owns the resources |
 | Resolver location | Pi, `bbc` netns | Co-locates UK IP, session state, and player; makes cookie handling and proxy routing in-process concerns |
+| Playback contract | Resolver owns playback; orchestrator issues `play(content_ref)` | BBC URLs carry short-lived origin-bound tokens; keeping them inside the resolver avoids cross-boundary refresh and session-binding problems. Orchestrator never holds URLs. |
 | VPN | WireGuard | Fast, simple, kernel-level on Linux |
 | VPN routing | Linux network namespace isolation | Hard leak-proof guarantee; no per-app proxy config |
 | Orchestrator language | Rust (axum) | Long-running reliability, single binary, no dependency rot |
