@@ -9,7 +9,7 @@ The orchestrator SHALL try tiers in order of simplicity for each content type, u
 #### Scenario: Live radio tier order uses URL-producing Tier 2 first
 - **WHEN** a live radio request is received
 - **THEN** the orchestrator tries Tier 2 live-radio resolution first
-- **AND** Tier 2 produces a deterministic streamable URL (HLS) suitable for host-local playback
+- **AND** Tier 2 produces a deterministic streamable DASH manifest URL derived from the canonical BBC station ID suitable for host-local playback
 - **AND** the orchestrator falls back to Tier 3 browser-assisted resolution if Tier 2 cannot produce a usable URL (e.g. station not in deterministic list)
 
 #### Scenario: Podcast tier order
