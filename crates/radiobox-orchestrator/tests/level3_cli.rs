@@ -177,6 +177,7 @@ fn cli_play_radio_reports_playback_state_on_contract_failure() {
 
     let output = Command::new(env!("CARGO_BIN_EXE_radiobox"))
         .env("VM_SERVICE_URL", mock_url)
+        .env("RADIOBOX_FORCE_LIVE_TIER2_FAIL", "1")
         .env_remove("SOCKS_PROXY")
         .args(["play", "radio4"])
         .output()
@@ -208,6 +209,7 @@ fn cli_play_radio_falls_back_to_tier3_when_tier2_fails() {
 
     let output = Command::new(env!("CARGO_BIN_EXE_radiobox"))
         .env("VM_SERVICE_URL", mock_url)
+        .env("RADIOBOX_FORCE_LIVE_TIER2_FAIL", "1")
         .env("SOCKS_PROXY", "socks5h://127.0.0.1:9")
         .env_remove("VM_SSH")
         .args(["play", "radio4"])
@@ -223,7 +225,7 @@ fn cli_play_radio_falls_back_to_tier3_when_tier2_fails() {
         "play should succeed via Tier 3 fallback when Tier 2 fails: {combined}"
     );
     assert!(
-        combined.contains("Tier 2 (BBC API) failed"),
+        combined.contains("Tier 2 (deterministic URL) failed"),
         "expected Tier 2 failure log before fallback, got: {combined}"
     );
     assert!(
@@ -240,6 +242,7 @@ fn cli_play_radio_errors_when_vpn_and_browser_unavailable() {
 
     let output = Command::new(env!("CARGO_BIN_EXE_radiobox"))
         .env("VM_SERVICE_URL", mock_url)
+        .env("RADIOBOX_FORCE_LIVE_TIER2_FAIL", "1")
         .env("SOCKS_PROXY", "socks5h://127.0.0.1:1080")
         .env_remove("VM_SSH")
         .args(["play", "radio4"])

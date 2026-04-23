@@ -4,15 +4,13 @@ use radiobox_common::types::{ResolvedContent, ContentType, Tier};
 
 use crate::config::Config;
 
-const HLS_BASE: &str = "https://a.files.bbci.co.uk/media/live/manifesto/audio/simulcast/hls/uk/sbr_high/ak";
+const LIVE_DASH_MPD_BASE: &str = "https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/dash/uk/pc_hd_abr_v2/aks";
 const MEDIA_SELECTOR_BASE: &str =
     "https://open.live.bbc.co.uk/mediaselector/6/select/version/2.0/format/json/mediaset/apple-ipad-hls/vpid";
 
-/// Resolve a live radio station to an HLS stream URL via a deterministic BBC URL.
+/// Resolve a live radio station to a DASH MPD URL via a deterministic BBC URL.
 pub async fn resolve_live_radio(_cfg: &Config, station_id: &str, name: &str) -> Result<ResolvedContent> {
-    // Deterministic HLS URL for BBC live radio stations.
-    // This replaces the unreliable MediaSelector API path which often returns 'selectionunavailable'.
-    let stream_url = format!("{HLS_BASE}/{station_id}.m3u8");
+    let stream_url = format!("{LIVE_DASH_MPD_BASE}/{station_id}.mpd");
 
     Ok(ResolvedContent {
         content_type: ContentType::LiveRadio,

@@ -24,7 +24,7 @@ impl Config {
         };
 
         if socks_proxy.is_none() {
-            eprintln!("Warning: SOCKS_PROXY not set — Tier 2 (BBC API) will be unavailable");
+            eprintln!("Warning: SOCKS_PROXY not set — on-demand Tier 2 and proxy-backed playback checks may be unavailable");
         }
         if vm_ssh.is_none() && matches!(playback_target, PlaybackTarget::VmMpv) {
             eprintln!("Warning: VM_SSH not set — mpv playback will be unavailable");

@@ -200,10 +200,10 @@ Each component ships as a container image. A fixed set of images deploys identic
 
 ## Physical layout
 
-- Development happens on a MacBook laptop. The Mac Studio is the deployment target for the brain but day-to-day dev runs on the laptop.
-- A Linux VM (UTM, Debian ARM) on the Mac Studio hosts WireGuard + headless Chromium + the Node vm-service. This VM currently stands in for the Pi satellite.
-- **No Pi hardware yet.** No network namespaces anywhere — the VM is a single namespace whose default route is WireGuard.
-- Audio plays out of laptop speakers via the `LocalMpv` playback target, or out of the VM via the legacy `VmMpv` target.
+- Development happens on a MacBook laptop. The Mac Studio remains the planned inference/deployment host for the brain, but the current live-radio validation path runs on the laptop.
+- A laptop-hosted Multipass Ubuntu 24.04 VM currently hosts NordVPN + Chromium + the Node vm-service. The older Mac Studio UTM Debian ARM VM is currently unavailable and should be treated as a historical reference host, not the active dev target.
+- **No Pi hardware yet.** No network namespaces anywhere — the current laptop VM is still a single namespace whose default route is the VPN.
+- Audio plays out of laptop speakers via the `LocalMpv` playback target, which now streams BBC live DASH fragments through the laptop VM SOCKS tunnel for host-local playback. The legacy `VmMpv` target still exists for direct guest playback.
 
 ## Running services
 
@@ -235,13 +235,13 @@ Canonical playback state:
 
 Browser disconnect exits the process; systemd restarts it.
 
-**radiobox-orchestrator (Rust, on Mac Studio / laptop)** — axum HTTP server with tier routing, VPN-gated routing (checks vm-service `/health` before Tier 2/3 delegation), and a CLI. Commands:
+**radiobox-orchestrator (Rust, on laptop today)** — axum HTTP server with tier routing, direct Tier 2 live-radio DASH resolution, Tier 3 browser fallback, and a CLI. Commands:
 - `radiobox play radio4`
 - `radiobox play podcast in-our-time`
 - `radiobox listen sounds/play-radio-4.wav` (voice pipeline: WAV → Ollama/Gemma → `ResolvedCommand` → resolve → playback)
 
 **Playback target seam** — `RADIOBOX_PLAYBACK_TARGET` selects:
-- `LocalMpv` — `mpv --no-video <url>` on the host running the orchestrator (the laptop today, the Pi eventually). Auto-routes through `SOCKS_PROXY` if a HEAD on the URL returns non-2xx/3xx.
+- `LocalMpv` — for BBC live `.mpd` URLs, fetches the init segment plus current `.m4s` audio fragments through `SOCKS_PROXY` and feeds them into `mpv` via stdin; for non-DASH URLs, still shells out to `mpv --no-video <url>` and adds an HTTP proxy only when direct access looks wrong.
 - `VmMpv` — legacy `ssh $VM_SSH mpv …` into the VM.
 - `DryRun` — HEAD-checks the URL but never spawns mpv. Exercised by the level-4 CI regression test.
 
@@ -250,8 +250,8 @@ Browser disconnect exits the process; systemd restarts it.
 ## Content tiers — current status
 
 - **Tier 1 (RSS)** — working. Rust fetches and parses.
-- **Tier 2 (MediaSelector)** — **broken upstream for live radio.** `open.live.bbc.co.uk/mediaselector/.../vpid/bbc_radio_fourfm` returns `selectionunavailable` regardless of IP or auth. The BBC web player actually uses a DASH manifest URL derived from the station ID (`https://as-dash-uk.live.cf.md.bbci.co.uk/.../bbc_radio_fourfm-audio=320000-{seg}.m4s`); HEAD against that returns 200 over SOCKS+UK-VPN. Not wired into the orchestrator yet.
-- **Tier 3 (browser)** — used for both URL extraction and (legacy) in-browser audio playback. In-browser audio does not work in the VM Chromium (codec bug). URL extraction for on-demand programmes works.
+- **Tier 2** — live radio now works via a deterministic BBC DASH MPD derived from the canonical station ID (`https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/dash/uk/pc_hd_abr_v2/aks/{station_id}.mpd`). MediaSelector remains in use for on-demand only; live radio no longer depends on it.
+- **Tier 3 (browser)** — used for on-demand URL extraction and as a live-radio fallback when deterministic Tier 2 is unavailable. In-browser audio still does not work in the VM Chromium (codec/runtime issue), so browser playback remains a degraded legacy path.
 - **Exclusives / session auth** — an open change (`tier3-exclusives-via-session`) sketched a cookie-handoff from vm-service to the orchestrator. Reflection against the target state showed this handoff is an artifact of resolution living on the wrong side of the VPN; that change is up for re-scoping.
 
 ## Repository structure
@@ -298,12 +298,12 @@ Specs are centralised in `openspec/specs/`, not colocated in service directories
 
 ## Gaps between current and target
 
-- **No Pi.** No network namespaces. The Pi's future role is split today across the Mac Studio VM (browser, VPN, legacy mpv) and the laptop (orchestrator, LocalMpv).
+- **No Pi.** No network namespaces. The Pi's future role is split today across the laptop-hosted VM (browser, VPN, legacy VM playback) and the laptop (orchestrator, LocalMpv).
 - **Orchestrator is on the wrong host.** Target places it on the Pi alongside the resolver and player; today it runs on the laptop and talks to the VM over the LAN.
 - **No containerisation.** Services run directly from `cargo run` / `npm start` / `ssh … mpv …`. Target packages each component as a Podman container with systemd Quadlet units.
-- **Dev VM is not Pi-shaped.** Today the VM runs the Node `vm-service` only, with a single netns and WireGuard as the default route. Target is a Debian ARM VM configured identically to the Pi: netns split, same setup script, same containers, same topology.
-- **Resolution split across hosts.** VM browser extracts VPIDs; laptop orchestrator calls MediaSelector directly. Target colocates both inside a single resolver in the `bbc` netns.
-- **Tier 2 MediaSelector returns `selectionunavailable`** for live radio; needs replacing with the DASH-manifest URL pattern the web player uses.
+- **Dev VM is not Pi-shaped.** Today the active dev VM is a laptop-hosted Multipass Ubuntu 24.04 guest running the Node `vm-service` only, with a single netns and the VPN as the default route. Target is still a Pi-shaped Linux environment with netns split, one setup script, the same containers, and the same topology.
+- **Resolution split across hosts.** VM browser still extracts VPIDs for on-demand; laptop orchestrator handles Tier 1 and live-radio MPD derivation itself. Target colocates all tier logic inside a single resolver in the `bbc` netns.
+- **Local live-radio playback still has a dev-only workaround.** The laptop's Homebrew ffmpeg/mpv build lacks DASH demux support, so `LocalMpv` streams the init segment plus live `.m4s` fragments through SOCKS and feeds them into `mpv` via stdin. Slice 7 should retire this seam by moving playback fully into the resolver-side player.
 - **VM Chromium can't decode BBC HLS** — only relevant because the legacy in-browser-playback path still exists.
 - **No wake-word loop.** `radiobox listen …` takes a WAV file, not a live mic.
 - **MCP server surface is partially implemented.**

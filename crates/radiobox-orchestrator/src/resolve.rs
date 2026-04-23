@@ -27,6 +27,20 @@ async fn resolve_live_radio(cfg: &Config, name: &str) -> Result<ResolvedContent>
             anyhow::anyhow!("Unknown station '{name}'. Available stations:\n{available}")
         })?;
 
+    // Tier 2: Deterministic BBC URL (preferred for host-local playback)
+    if !force_live_radio_tier2_failure() {
+        match tier2_api::resolve_live_radio(cfg, station_id, name).await {
+            Ok(resolved) => return Ok(resolved),
+            Err(e) => {
+                eprintln!("Tier 2 (deterministic URL) failed: {e}");
+                eprintln!("Falling back to Tier 3 (browser)...");
+            }
+        }
+    } else {
+        eprintln!("Tier 2 (deterministic URL) failed: forced by RADIOBOX_FORCE_LIVE_TIER2_FAIL");
+        eprintln!("Falling back to Tier 3 (browser)...");
+    }
+
     let (vpn, browser) = match tier3_browser::check_vm_health(cfg).await {
         Ok(health) => {
             eprintln!(
@@ -46,16 +60,6 @@ async fn resolve_live_radio(cfg: &Config, name: &str) -> Result<ResolvedContent>
         }
     };
 
-    // Tier 2: Deterministic BBC URL (preferred for host-local playback)
-    // We try this first as it unblocks playback quickly and lets the player handle proxying.
-    match tier2_api::resolve_live_radio(cfg, station_id, name).await {
-        Ok(resolved) => return Ok(resolved),
-        Err(e) => {
-            eprintln!("Tier 2 (deterministic URL) failed: {e}");
-            eprintln!("Falling back to Tier 3 (browser)...");
-        }
-    }
-
     // Tier 3: browser via vm-service (requires VPN readiness AND browser running)
     if vpn && browser {
         let msg = tier3_browser::play_live_radio(cfg, station_id).await?;
@@ -68,6 +72,13 @@ async fn resolve_live_radio(cfg: &Config, name: &str) -> Result<ResolvedContent>
     }
 
     bail!("No live-radio path available for '{name}' (vpn={vpn}, browser={browser}). Start the SOCKS tunnel and/or bring the vm-service VPN+browser up.")
+}
+
+fn force_live_radio_tier2_failure() -> bool {
+    matches!(
+        std::env::var("RADIOBOX_FORCE_LIVE_TIER2_FAIL"),
+        Ok(raw) if !matches!(raw.trim().to_ascii_lowercase().as_str(), "" | "0" | "false" | "no")
+    )
 }
 
 async fn resolve_podcast(cfg: &Config, name: &str) -> Result<ResolvedContent> {

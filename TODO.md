@@ -7,12 +7,17 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - the VM reshapes into a Pi-shaped dev environment before responsibilities start moving onto it,
 - the Pi hardware is only brought up once the deploy recipe is proven against the VM.
 
+## Current progress
+
+- Slice 1 is complete: live radio resolves to the BBC DASH MPD contract and `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4` now plays through the laptop VM SOCKS tunnel.
+- The next planned slice is Slice 2 — `bbc` netns foundation + `deploy/setup.sh` v1.
+
 ## Order at a glance
 
 ```
 ┌────────────────────────────────────────────────────────────┐
 │  A. Stabilise the daily driver                             │
-│     Slice 1 — Live-radio URL via DASH manifest            │
+│     Slice 1 — Live-radio URL via DASH manifest [done]     │
 ├────────────────────────────────────────────────────────────┤
 │  B. Reshape the VM to be Pi-shaped                         │
 │     Slice 2 — bbc netns + deploy/setup.sh v1              │
@@ -33,20 +38,17 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ---
 
-## Slice 1 — Live-radio URL via DASH manifest
+## Slice 1 — Live-radio URL via DASH manifest [done]
 
-**Problem.** Tier 2 mediaSelector returns `selectionunavailable` for live stations from any IP/auth combination. The BBC web player actually uses a DASH manifest URL derived from the station ID (`https://as-dash-uk.live.cf.md.bbci.co.uk/.../{station}.isml/dash/.../m4s`) — HEAD against that returns 200 via SOCKS+UK VPN. The orchestrator does not yet use this path.
+**Status.** Completed on 2026-04-23.
 
-**Scope.**
-- Replace (or bypass) live-radio mediaSelector in [tier2_api.rs](crates/radiobox-orchestrator/src/tier2_api.rs) with DASH manifest URL derivation from `{station_id}`.
-- Unit coverage for the derivation against the `radiobox-common` station mapping.
-- Regression test in the level-4 harness: `radiobox play radio4` → URL that HEADs 200 via SOCKS.
+**Delivered.**
+- Tier 2 live-radio resolution now emits `https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/dash/uk/pc_hd_abr_v2/aks/{station_id}.mpd` from the canonical station ID.
+- `resolve_live_radio` now returns the Tier 2 result without a vm-service health RTT on the happy path; Tier 3 browser fallback is still covered by tests.
+- Host-local `LocalMpv` playback now works through the laptop VM SOCKS tunnel by streaming the BBC live init segment plus current `.m4s` fragments into `mpv` stdin, which avoids the local Homebrew ffmpeg DASH demux limitation.
+- Focused validation passed: `level2_tier2_live`, `level3_cli`, default `level4_e2e`, live-pipeline `level4_e2e`, and `cargo test -p radiobox-orchestrator local_mpv`.
 
-**Done when.**
-- `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4` plays live radio from laptop speakers.
-- Existing on-demand and podcast paths unaffected.
-
-**Why first.** The topology work in slices 2+ should not be landed on top of a broken daily driver. Fixing Tier 2 gives a stable regression target to run against throughout.
+**Why it stays first.** Slice 2+ now build on a working daily-driver radio path instead of the old `selectionunavailable` live-radio failure.
 
 ---
 

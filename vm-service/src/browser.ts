@@ -1,14 +1,15 @@
 import { chromium, Browser, BrowserContext, Page } from 'playwright'
-import { execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 
 const STORAGE_STATE_PATH = process.env.STORAGE_STATE_PATH ?? 'bbc-storage-state.json'
 const CDP_PORT = parseInt(process.env.CDP_PORT ?? '9222', 10)
 
-// Fixed runtime: Debian 13 trixie system Chromium — the only arm64 binary
-// on this VM that ships with AAC-LC + H.264 codecs AND reports a non-automation UA.
-// Playwright's bundled builds (chromium, headless_shell) lack the proprietary codecs.
-const CHROMIUM_BINARY = '/usr/bin/chromium'
+// Fixed runtime: host-provided system Chromium, not Playwright's bundled builds.
+// Debian arm64 exposes this as /usr/bin/chromium; Ubuntu 24.04 Multipass
+// typically exposes the snap-backed wrapper as /snap/bin/chromium.
+const DEFAULT_CHROMIUM_BINARY = '/usr/bin/chromium'
+const CHROMIUM_BINARY = process.env.CHROMIUM_BINARY ?? DEFAULT_CHROMIUM_BINARY
 
 export type BrowserState = 'starting' | 'ready' | 'crashed' | 'relaunching'
 
@@ -28,10 +29,12 @@ function assertBinaryReady(): string {
     fs.accessSync(CHROMIUM_BINARY, fs.constants.X_OK)
   } catch {
     console.error(`Fatal: browser binary not found or not executable: ${CHROMIUM_BINARY}`)
-    console.error('Install it with: sudo apt-get install chromium')
+    console.error(
+      'Set CHROMIUM_BINARY to a valid Chromium executable (for example /snap/bin/chromium on Ubuntu 24.04 Multipass) or install Debian\'s /usr/bin/chromium.'
+    )
     process.exit(1)
   }
-  const raw = execSync(`${CHROMIUM_BINARY} --version`, { encoding: 'utf8' }).trim()
+  const raw = execFileSync(CHROMIUM_BINARY, ['--version'], { encoding: 'utf8' }).trim()
   return raw // e.g. "Chromium 147.0.7727.55"
 }
 

@@ -1,10 +1,11 @@
 # vm-service
 
-BBC Sounds browser-control service for Radiobox. Runs on the Linux VM, drives Playwright against Debian system Chromium (`/usr/bin/chromium`), and exposes an HTTP API the Rust orchestrator calls.
+BBC Sounds browser-control service for Radiobox. Runs on the Linux VM, drives Playwright against a host-provided Chromium binary, and exposes an HTTP API the Rust orchestrator calls.
 
 ## Runtime notes
 
-- Browser binary is fixed to `/usr/bin/chromium` (Debian package), not Playwright's bundled Chromium.
+- Browser binary comes from `CHROMIUM_BINARY` when set; otherwise vm-service falls back to `/usr/bin/chromium`.
+- Current known host paths are `/usr/bin/chromium` on Debian arm64 and `/snap/bin/chromium` on Ubuntu 24.04 Multipass.
 - Browser launches with `headless: false` and is expected to run under the VM's display wrapper (for example `xvfb-run` via systemd).
 - If the browser disconnects, vm-service exits and relies on systemd to restart the whole service (no in-process relaunch).
 
@@ -131,6 +132,9 @@ The service loads `.env` automatically via `dotenv`.
 | `PORT` | `3000` | No | HTTP listen port. |
 | `HOST` | `0.0.0.0` | No | HTTP bind host. |
 | `CDP_PORT` | `9222` | No | Chromium remote debugging port exposed by the VM browser process. |
+| `CHROMIUM_BINARY` | `/usr/bin/chromium` | No | Override the Chromium executable path used by Playwright; set this to `/snap/bin/chromium` on Ubuntu 24.04 Multipass. |
+| `NORDVPN_ACCESS_TOKEN` | _(unset)_ | For automated VPN login | Token used by `deploy/vm/deploy.sh` and the guest systemd unit to log NordVPN into a headless Linux guest before `nordvpn connect`. Add a real token before the first live bootstrap/deploy run that needs VPN automation. |
+| `NORDVPN_CONNECT_GROUP` | `uk` | No | NordVPN target used by deploy/setup automation when bringing the guest VPN up. |
 | `STORAGE_STATE_PATH` | `bbc-storage-state.json` | No | Path to persisted Playwright storage state used for BBC login session restore. |
 | `BBC_ID_EMAIL` | _(unset)_ | Only for login flows | BBC account email used by `POST /login` and automatic login-redirect recovery. |
 | `BBC_ID_PASSWORD` | _(unset)_ | Only for login flows | BBC account password used by `POST /login` and automatic login-redirect recovery. |
@@ -159,9 +163,7 @@ RADIOBOX_LIVE_INTEGRATION=1 VM_SERVICE_URL=http://<vm-ip>:3000 npx vitest run te
 
 ## Deploying to the VM
 
-The service runs on the Debian VM under systemd (unit `vm-service`). The VM's IP,
-user, and deploy path live in [`vm-service/.env`](.env.example) — never hard-coded
-in this doc or the deploy scripts.
+The service runs on the Linux VM under systemd (unit `vm-service`). The current laptop validation path is an Ubuntu 24.04 Multipass guest; the older Mac Studio reference host was a Debian arm64 VM. The VM's IP, user, and deploy path live in [`vm-service/.env`](.env.example) — never hard-coded in this doc or the deploy scripts.
 
 First-time provisioning steps (install Node 20, system Chromium, Xvfb, mpv, NordVPN,
 the systemd unit) live in [`deploy/vm/VM-REQUIREMENTS.md`](../deploy/vm/VM-REQUIREMENTS.md)
@@ -173,15 +175,23 @@ the steps below.
 Copy [`.env.example`](.env.example) to `.env` and fill in the VM connection block:
 
 ```bash
+VM_PROVIDER=ssh
+VM_INSTANCE_NAME=radiobox-vm
 VM_HOST=<vm-ip>
-VM_USER=<your-vm-username>
-VM_DEPLOY_PATH=/home/<your-vm-username>/vm-service
+VM_USER=<your-local-macos-username>
+VM_DEPLOY_PATH=/home/<your-local-macos-username>/vm-service
 VM_SERVICE_URL=http://<vm-ip>:3000
 ```
 
 `.env` is gitignored. `BBC_ID_EMAIL` / `BBC_ID_PASSWORD` are only needed if you plan
 to trigger `/login` from the laptop; otherwise they can stay on the VM-side `.env`
 at `$VM_DEPLOY_PATH/.env`.
+
+Set `CHROMIUM_BINARY=/snap/bin/chromium` when deploying to an Ubuntu 24.04 Multipass guest. Leave it unset on Debian if `/usr/bin/chromium` exists.
+
+Add a real `NORDVPN_ACCESS_TOKEN` before the first live `./deploy/vm/bootstrap-multipass-vm.sh` or `./deploy/vm/deploy.sh` run that needs the guest to authenticate NordVPN automatically. Add real `BBC_ID_EMAIL` / `BBC_ID_PASSWORD` before the first `/login` call or login-redirect recovery flow.
+
+The bootstrap script discovers the guest IP automatically, writes it into `.env`, creates a guest user matching the current macOS username, authorizes the local SSH public key, and verifies `ssh -o BatchMode=yes "$VM_USER@$VM_HOST" true` before switching `VM_PROVIDER` to `ssh`.
 
 For the inline shell examples below, export the values once so you don't need to
 hard-code them:
@@ -212,12 +222,14 @@ npm run deploy
 [`deploy/vm/deploy.sh`](../deploy/vm/deploy.sh) reads `VM_HOST`, `VM_USER`, and
 `VM_DEPLOY_PATH` from `.env` and will:
 
-1. Verify `/usr/bin/chromium` is installed on the VM.
-2. Build TypeScript locally (`tsc` → `dist/`).
-3. Rsync `dist/`, `package.json`, `package-lock.json` to `$VM_DEPLOY_PATH` (scp fallback if rsync absent).
-4. `npm install --production --ignore-scripts` on the VM **only** if `package-lock.json` changed or `node_modules` is missing.
-5. Re-assert NordVPN LAN discovery + UK connection.
-6. `sudo systemctl restart vm-service`.
+1. Select the guest transport from `.env` (`VM_PROVIDER=multipass` or `VM_PROVIDER=ssh`).
+2. Sync the guest-side runtime `.env` so Chromium, BBC credentials, and NordVPN token settings are current.
+3. Verify a supported Chromium binary is installed on the VM.
+4. Build TypeScript locally (`tsc` → `dist/`).
+5. Transfer `dist/`, `package.json`, and `package-lock.json` to `$VM_DEPLOY_PATH` using either `multipass transfer` or SSH-based copy.
+6. `npm install --production --ignore-scripts` on the VM **only** if `package-lock.json` changed or `node_modules` is missing.
+7. Re-assert NordVPN LAN discovery + UK connection, using `NORDVPN_ACCESS_TOKEN` if the guest needs headless login.
+8. `sudo systemctl restart vm-service`.
 
 The service restart requires passwordless `sudo systemctl` for your user on the VM
 (set up in [`deploy/vm/setup.sh`](../deploy/vm/setup.sh)).

@@ -18,6 +18,9 @@ use radiobox_orchestrator::playback::PlaybackTarget;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+#[cfg(feature = "live-pipeline")]
+const LIVE_DASH_MPD_BASE: &str = "https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/dash/uk/pc_hd_abr_v2/aks";
+
 #[derive(Debug, Clone)]
 struct Golden {
     wav: &'static str,
@@ -127,6 +130,8 @@ fn check_snapshot(g: &Golden) -> Result<(), String> {
 #[cfg(feature = "live-pipeline")]
 mod live {
     use super::*;
+    use radiobox_common::types::ContentType;
+    use radiobox_orchestrator::resolve;
     use radiobox_orchestrator::voice_bridge;
     use radiobox_voice::{Input, ResolvedPlayable, VoiceConfig};
 
@@ -206,6 +211,49 @@ mod live {
                 Ok(())
             }
         }
+    }
+
+    #[tokio::test]
+    async fn level4_live_radio4_resolves_to_dash_mpd() {
+        let cfg = dry_run_config();
+        let Some(_) = cfg.socks_proxy.as_deref() else {
+            eprintln!("SKIPPED (set SOCKS_PROXY to enable live Radio 4 MPD probe)");
+            return;
+        };
+
+        let voice_cfg = VoiceConfig::default();
+        let bytes = std::fs::read(sounds_dir().join("play-radio-4.wav"))
+            .expect("failed to read play-radio-4.wav");
+        let intent = radiobox_voice::intent(Input::Audio(bytes), &voice_cfg)
+            .await
+            .expect("live intent failed");
+
+        let station_id = match &intent.playable {
+            ResolvedPlayable::LiveStation(id) => id.clone(),
+            other => panic!("expected live station intent, got {other:?}"),
+        };
+        assert_eq!(station_id, "bbc_radio_fourfm");
+
+        let resolved = resolve::resolve(&cfg, ContentType::LiveRadio, &station_id)
+            .await
+            .expect("live radio resolution failed");
+
+        assert_eq!(
+            resolved.stream_url,
+            format!("{LIVE_DASH_MPD_BASE}/{station_id}.mpd")
+        );
+
+        let status = cfg
+            .proxied_client()
+            .expect("SOCKS proxy should be configured for live Radio 4 probe")
+            .head(&resolved.stream_url)
+            .send()
+            .await
+            .expect("proxied HEAD failed")
+            .status()
+            .as_u16();
+
+        assert!(matches!(status, 200 | 206 | 301 | 302), "unexpected proxied HEAD status: {status}");
     }
 
     fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
