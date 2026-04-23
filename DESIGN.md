@@ -9,463 +9,290 @@ A voice-controlled BBC audio player, built from open-source components and commo
 - Budget: 300 CHF for new hardware (excludes existing Mac Studio)
 - Prioritise simplicity and stability over feature completeness
 
-## Architecture overview
+---
 
-The system has three layers: a **hardware satellite** (always-on, handles mic/speaker/wake word), a **brain** (Mac Studio M1 32GB — inference, orchestration, stream control), and a **media VM** (lightweight Linux VM on the Mac Studio — VPN tunnel, browser, audio source).
+# 1. Target state
 
-Two languages, clear boundary: **Rust** for the orchestrator and MCP server on the Mac Studio, **Node** for the thin browser-control service on the VM.
+Radiobox is a single device — a Raspberry Pi — that handles the full loop end-to-end: wake word, mic capture, speech understanding dispatch, content resolution, stream playback, and spoken response. The Pi has one external dependency: an Ollama server on the LAN that runs the multimodal speech-understanding model. Any host with Ollama and sufficient GPU/Metal works as the inference host; in practice the Mac Studio serves this role.
 
 ```
-┌─────────────────────────────────────────────────────┐
-│  Room: Raspberry Pi 5 satellite                     │
-│  ┌──────────┐  ┌──────────┐  ┌───────────────────┐ │
-│  │ Mic array │  │ Speaker  │  │ OpenWakeWord      │ │
-│  │ ReSpeaker │  │ (I2S/USB)│  │ (always listening)│ │
-│  └──────────┘  └──────────┘  └───────────────────┘ │
-│        │              ▲              │               │
-│        │              │              │ wake detected  │
-│        │     audio in │              ▼               │
-│        │     (PulseAudio/Snapcast)   Stream audio    │
-│        │              │              to Mac Studio    │
-└────────│──────────────│──────────────│───────────────┘
-         │              │              │
-         │   LAN        │              │
-         │              │              │
-┌────────▼──────────────│──────────────▼───────────────┐
-│  Mac Studio (brain) — Rust                           │
-│                       │                              │
-│  ┌─────────────────┐  │  ┌─────────────────────────┐ │
-│  │ Whisper STT     │  │  │ Intent parser           │ │
-│  │ (whisper-rs)    │  │  │ (Ollama / Qwen ~30B)    │ │
-│  └────────┬────────┘  │  └────────────┬────────────┘ │
-│           │ text      │               │ command      │
-│           ▼           │               ▼              │
-│  ┌─────────────────────────────────────────────────┐ │
-│  │ Orchestrator + MCP server (Rust / axum)         │ │
-│  │ Tier 1: RSS fetch (reqwest)                     │ │
-│  │ Tier 2: BBC RMS/MediaSelector API (reqwest)     │ │
-│  │ Tier 3: delegates to VM browser service ──────┐ │ │
-│  └───────────────────────────────────────────────│─┘ │
-│                                                  │   │
-│  ┌───────────────────────────────────────────────▼─┐ │
-│  │ UTM VM (Debian ARM, lightweight) — Node         │ │
-│  │ ┌────────────┐  ┌─────────────┐  ┌───────────┐ │ │
-│  │ │ WireGuard  │  │ Chromium    │  │ PulseAudio│ │ │
-│  │ │ (UK VPN)   │  │ (headless)  │  │ net sink  │ │ │
-│  │ └────────────┘  └──────▲──────┘  └───────────┘ │ │
-│  │                        │                        │ │
-│  │ ┌──────────────────────┴──────────────────────┐ │ │
-│  │ │ Browser control service (Node / Playwright) │ │ │
-│  │ │ HTTP API — accepts commands from orchestrator│ │ │
-│  │ │ Drives browser via a11y tree / getByRole()  │ │ │
-│  │ └────────────────────────────────────────────-┘ │ │
-│  └─────────────────────────────────────────────────┘ │
+┌────────────────────────────────┐
+│ Inference host (Mac Studio)    │
+│   Ollama → Gemma 4 E4B-it      │
+│   (audio in → tool call out)   │
+└──────────────┬─────────────────┘
+               │ LAN (HTTP: audio WAV up, tool call down)
+               ▼
+┌──────────────────────────────────────────────────────┐
+│ Radiobox (Raspberry Pi)                              │
+│                                                      │
+│   root netns (LAN)                bbc netns (VPN)    │
+│   ┌────────────────────────┐      ┌───────────────┐  │
+│   │ orchestrator + MCP     │◀────▶│ resolver      │  │
+│   │ (Rust, axum)           │ unix │  T1 RSS       │  │
+│   │ voice bridge           │ sock │  T2 BBC API   │  │
+│   │ Piper TTS              │      │  T3 Playwright│  │
+│   │ OpenWakeWord           │      │     Chromium  │  │
+│   │ mic + speaker (ALSA)   │      │ mpv           │  │
+│   │ control / MCP HTTP     │      │ wg0 → UK      │  │
+│   │ sshd, mDNS             │      │               │  │
+│   │ eth0 (LAN)             │      │ (no LAN route)│  │
+│   └────────────────────────┘      └───────────────┘  │
 └──────────────────────────────────────────────────────┘
 ```
 
-### Planned end-state: consolidation onto the satellite
+## Network isolation
 
-The VM is a development staging environment, not the long-run architecture. Once the laptop-playback path retires audio-out-of-the-VM (see [TODO.md](TODO.md)), the VM's only remaining jobs are VPN + headless browser (for Tier 3 URL extraction), both of which the Pi satellite can host natively:
+The Pi runs two Linux network namespaces so that UK-routed traffic is structurally separated from LAN traffic.
 
-```
-┌────────────────────────────────────────────────────┐
-│  Mac Studio — Rust orchestrator + Ollama           │
-│  (no VM, no browser, no mpv)                        │
-└─────────────────────┬──────────────────────────────┘
-                      │ LAN (control HTTP)
-                      ▼
-┌────────────────────────────────────────────────────┐
-│  Pi satellite — single box                          │
-│                                                     │
-│   root namespace (LAN)        bbc namespace (VPN)  │
-│   ┌────────────────────┐     ┌──────────────────┐  │
-│   │ control HTTP API   │     │ mpv / HLS fetch  │  │
-│   │ wake word          │     │ headless browser │  │
-│   │ mic, speaker       │     │ Tier 2 clients   │  │
-│   │ sshd, mDNS, apt    │     │                  │  │
-│   │ eth0 (LAN)         │     │ wg0 → UK         │  │
-│   └────────────────────┘     └──────────────────┘  │
-└────────────────────────────────────────────────────┘
-```
+- **root netns** — orchestrator, MCP server, voice bridge, Piper, OpenWakeWord, mic, speaker, sshd, mDNS, apt, control API. Has the LAN default route and reaches the inference host.
+- **bbc netns** — resolver service (Tier 1/2/3 clients + headless Chromium), mpv, WireGuard (`wg0`). Only route is `wg0` to the UK. Cannot see the LAN — BBC-touching code cannot leak around the VPN.
 
-**VPN routing uses Linux network namespace isolation**, not split-tunnel or SOCKS. A dedicated `bbc` namespace holds the WireGuard interface; BBC-touching processes are launched inside it via systemd's `NetworkNamespacePath=` directive. LAN-facing services (control API, SSH, mDNS) stay in the root namespace and reach the LAN normally. A process in the `bbc` namespace literally cannot see the LAN default route, so there is no way to silently leak traffic around the VPN. Rationale is captured in *Key technical decisions*.
+Cross-netns IPC is a unix socket on the shared filesystem. The orchestrator asks the resolver for a URL, tells it to play, and reads back status. No IP traffic crosses the boundary.
+
+Services run inside the `bbc` netns via systemd's `NetworkNamespacePath=/var/run/netns/bbc`.
+
+Split-tunnel `AllowedIPs` is rejected because BBC CDN IPs drift, making the allowlist brittle. SOCKS-over-full-tunnel is rejected for per-app proxy config overhead and the leak risk on VPN drop.
+
+## Data flow
+
+1. **Wake** — OpenWakeWord (root netns) detects the wake word; mic capture begins.
+2. **Understand** — orchestrator posts the audio clip to the inference host over LAN; Gemma 4 E4B-it returns a tool call (one forward pass, collapsing STT and intent). `radiobox-common` fuzzy-matches station/programme names to canonical IDs.
+3. **Resolve** — orchestrator asks the resolver over the unix socket for a stream URL. Resolver picks the simplest tier that works.
+4. **Play** — resolver hands the URL to mpv (same netns, same process tree). mpv fetches over the VPN, decodes, and outputs to ALSA on the local speaker.
+5. **Respond (optional)** — Piper synthesises any spoken reply on the Pi; audio goes straight to the speaker.
+
+The only LAN round trip in a typical command is audio-up / tool-call-down between the Pi and the inference host. Everything else stays on-box.
+
+## Why the Pi holds everything
+
+- **Auth, VPN, and player co-locate.** Resolution needs a UK IP, a BBC session, and a fast path to mpv. Co-locating all three makes each an in-process concern instead of a network contract.
+- **Piper next to the speaker.** TTS output is an in-process ALSA write, not a LAN audio stream.
+- **The inference dependency is a single contract.** "Expose Ollama at `http://host:11434`." Replaceable with a Jetson, a mini-PC with an NPU, or a hosted model.
+- **One deploy recipe.** A single `deploy/setup.sh` provisions the whole system.
+
+## Dev parity — VM mirrors the Pi
+
+Iteration happens against a Debian ARM VM on a laptop, configured as identically as practical to the Pi:
+
+- Same OS and architecture (Debian ARM64, matches Raspberry Pi OS).
+- **Same `deploy/setup.sh`** runs on both. Hardware-specific steps (audio HAT overlays, GPIO) sit behind capability checks inside the script, not in a separate recipe.
+- Same netns layout (`bbc` netns with `wg0` as the only route), same systemd unit files, same container images, same service topology.
+- Same inference target — the VM points at the same Ollama host the Pi does. (Laptop-local Ollama is a supported variant for offline iteration.)
+
+Delta is limited to things that only exist in hardware:
+- No physical mic — use WAV fixtures or a USB mic passthrough.
+- Emulated audio — expect ALSA quirks; real speaker output is validated on the Pi.
+
+A change that works in the VM is expected to work on the Pi. The integration value comes from the netns, VPN, Chromium, mpv, and resolver stack being bit-for-bit the Pi configuration.
+
+## Content tiers
+
+The resolver tries tiers in order, preferring the simplest that works.
+
+| Tier | Source | Needs | Handled by |
+|------|--------|-------|------------|
+| 1 | Podcast RSS (`podcasts.files.bbci.co.uk/{id}.rss`) | None | Rust HTTP client in resolver |
+| 2 | BBC RMS / MediaSelector JSON APIs | UK IP; sometimes BBC ID session cookies | Rust HTTP client in resolver; cookies read from local browser storage state |
+| 3 | BBC Sounds web | UK IP + authenticated browser | Playwright/Chromium in resolver, driven via accessibility tree (`ariaSnapshot`, `getByRole`). Extracts a VPID, which feeds back into Tier 2 for the final stream URL. |
+
+Tier 3 is URL-resolution only. The browser never plays audio; mpv does.
+
+**Why the accessibility tree for Tier 3.** The BBC has legal obligations (Equality Act 2010, WCAG 2.1 AA) to maintain a robust accessibility layer. ARIA roles and accessible names are far more stable than CSS selectors, the tree is compact enough to pass to a local LLM for novel cases, and Playwright has first-class support for it.
+
+## Voice pipeline
+
+- **Wake word** — OpenWakeWord (Python) on the Pi; trainable, low CPU, sole long-running Python process on the device.
+- **Speech understanding** — Gemma 4 E4B-it served by Ollama on the inference host. Multimodal: audio in, tool call out in one forward pass. Native function calling. ~4 GB quantised. Every tool carries a `heard_text` argument so the ASR transcript is always recoverable for debugging. Entity resolution (name → canonical ID) happens on the Pi in Rust against `radiobox-common` mappings.
+- **Tool schema is the single source of truth** — the same function definitions bound to Gemma are exposed by the MCP server.
+- **TTS** — Piper on the Pi, in-process ALSA write to the local speaker.
+
+If Gemma's audio encoder proves inadequate on real mic input, the fallback is to split into `whisper-rs` STT + text-only Gemma intent. `radiobox-voice`'s public boundary (`audio → Command`) is unchanged, so the swap is internal.
+
+## MCP server
+
+The orchestrator exposes the same tool surface Gemma sees, served from the Pi over the LAN. MCP clients (Claude desktop, other agents) connect to the Pi.
+
+| Tool | Description |
+|------|-------------|
+| `play_live_radio` | Play a BBC live radio station by name or ID |
+| `play_podcast` | Play the latest (or a specific) episode of a BBC podcast |
+| `play_programme` | Play an on-demand programme by name or ID |
+| `search_bbc_sounds` | Search the BBC Sounds catalogue |
+| `playback_control` | Pause, resume, stop, adjust volume |
+| `now_playing` | Return current playback status |
+
+## Packaging — containers
+
+Each component ships as a container image. A fixed set of images deploys identically to the dev VM and the Pi.
+
+- **Runtime: Podman + systemd (Quadlets).** Rootless where possible; systemd `.container` units drive lifecycle. Podman joins the named netns directly with `--network=ns:/var/run/netns/bbc`, so containers participate in the `bbc` netns without any bridge of their own.
+- **Images**:
+  - `orchestrator` — Rust; root netns
+  - `resolver` — Node + Rust tier clients + headless Chromium; `bbc` netns
+  - `mpv` — player; `bbc` netns; `/dev/snd` passthrough
+  - `piper` — TTS; root netns; `/dev/snd` passthrough
+  - `wakeword` — Python + OpenWakeWord; root netns; mic device passthrough
+  - `wireguard` — `bbc` netns; owns `wg0`
+- **Same images on VM and Pi.** The deploy script installs Podman, provisions netns + WireGuard config, and `systemctl enable --now` the Quadlet units. Image tags are the unit of deploy; an upgrade is a pull plus a restart.
+- **Hardware access** via explicit device passthrough (`--device /dev/snd`, mic, etc.) and volume mounts for persistent state (BBC storage state, WireGuard config). No privileged containers.
 
 ## Language choices
 
 | Component | Language | Rationale |
 |-----------|----------|-----------|
-| Orchestrator + MCP server | **Rust** (axum) | Long-running reliability, single binary, no dependency rot, already the primary development language |
-| Tier 1+2 API clients | **Rust** (reqwest) | Just HTTP — no browser needed, runs on Mac Studio |
-| Browser control service | **Node** (Playwright) | Playwright's Node binding is the canonical implementation; Python/Rust bindings are wrappers. The a11y tree features (`ariaSnapshot()`, `getByRole()`) are most current and reliable in Node. Service is small (~200–300 lines), isolated to VM. |
-| Speech understanding (STT + intent) | **Gemma 4 E4B-it via Ollama** | Multimodal on-device model — audio in, tool call out. Collapses STT and intent parsing into one forward pass. Native function calling. ~4GB quantised. |
-| Wake word | **OpenWakeWord** (Python on Pi) | Open source, trainable, low CPU. Python acceptable on Pi where it's the sole long-running process. |
-| TTS | **Piper** (Mac Studio) | Fast, local, decent quality. C bindings wrappable via FFI. |
+| Orchestrator + MCP server | Rust (axum) | Long-running reliability, single binary |
+| Tier 1 + 2 HTTP clients | Rust (reqwest) | Just HTTP |
+| Tier 3 browser driver | Node (Playwright) | Canonical Playwright binding; best a11y-tree support |
+| Resolver HTTP facade | Rust or Node | Thin; wraps the above two |
+| Wake word | Python (OpenWakeWord) | Open source, trainable; sole Python process on the Pi |
+| Speech understanding | Gemma 4 E4B-it via Ollama | Multimodal, function-calling, ~4 GB |
+| TTS | Piper | Fast, local, decent quality |
 
-## Development and deployment model
-
-**Develop on macOS (laptop or Mac Studio), deploy to VM.**
-
-The Mac Studio hosts the git repo, the Rust workspace, and Claude Code. The VM is a thin deployment target — it receives the built Node service and runs it. The VM should stay lean.
-
-```
-macOS (development)              VM (runtime)
-┌─────────────────────┐         ┌─────────────────────────┐
-│ Git repo            │         │ WireGuard VPN (to UK)   │
-│ Rust workspace      │  deploy │ Chromium (headless)     │
-│ Claude Code         │────────▶│ Node browser-control svc│
-│ npm (for VM svc)    │   scp/  │ PulseAudio              │
-│                     │   rsync │                         │
-│ Playwright tests    │────────▶│ CDP port 9222 exposed   │
-│ (connect to VM CDP) │  TCP    │                         │
-└─────────────────────┘         └─────────────────────────┘
-```
-
-For Phase 2 development, Playwright on macOS connects to the VM's Chromium over CDP. In practice, Playwright's headless shell may bind CDP to localhost inside the VM, so use an SSH tunnel:
-
-```bash
-ssh -L 9222:127.0.0.1:9222 <vm-user>@<vm-ip>
-```
-
-Then connect from macOS with `browser.connectOverCDP("http://127.0.0.1:9222")`, allowing interactive exploration of the BBC Sounds a11y tree without needing dev tooling on the VM.
-
-## Content access tiers
-
-Not all BBC content requires the same access method. The system uses three tiers, preferring the simplest that works.
-
-### Tier 1: RSS feeds (podcasts)
-
-No VPN required. No browser. No authentication. Handled by the Rust orchestrator directly.
-
-BBC publishes standard podcast RSS feeds at a predictable URL:
-```
-https://podcasts.files.bbci.co.uk/{programme_id}.rss
-```
-
-The programme ID is visible in any BBC programme URL (e.g. `bbc.co.uk/programmes/b006qykl` → In Our Time). Audio files are plain MP3/AAC on CDN — fetch and play with any HTTP client + audio player.
-
-**Limitation:** "BBC Sounds Exclusive" podcasts have no RSS feed and require Tier 3.
-
-### Tier 2: RMS / MediaSelector APIs (live radio, some on-demand)
-
-Requires VPN (geo-restricted to UK). No browser needed. Handled by the Rust orchestrator (HTTP requests routed through the VM's VPN, or via a SOCKS proxy exposed by the VM).
-
-The BBC's Radio & Music Services (RMS) API and the Open MediaSelector API provide programmatic access to live radio streams and some on-demand audio. Key endpoints:
-
-| Endpoint | Purpose |
-|----------|---------|
-| `rms.api.bbc.co.uk/v2/my/experience/inline/listen` | Live radio station listings |
-| `rms.api.bbc.co.uk/v2/my/experience/inline/search?q={query}` | Search programmes |
-| `open.live.bbc.co.uk/mediaselector/6/select/version/2.0/format/json/mediaset/mobile-phone-main/vpid/{VPID}` | Resolve programme to HLS stream URL |
-
-These are the same APIs used by the BBC Sounds Android app and the Music Assistant BBC Sounds provider. A spoofed user agent (BBC Sounds Android app string) is needed. Returns HLS or MPEG-DASH stream URLs playable by `mpv`, `ffmpeg`, or VLC.
-
-### Tier 3: Browser automation via accessibility tree (full BBC Sounds)
-
-Requires VPN + headless browser in VM. Handled by the Node browser-control service. Used for BBC Sounds exclusives, personalised recommendations, or any content not reachable via Tiers 1–2.
-
-A headless Chromium instance runs inside the Linux VM (behind VPN). Rather than using brittle CSS selectors or DOM scraping, the system interacts with BBC Sounds through the **accessibility tree** — the same semantic interface used by screen readers.
-
-**Why the accessibility tree:**
-- The BBC has legal obligations (Equality Act 2010, WCAG 2.1 AA) to maintain a robust accessibility layer — this is infrastructure they *must* keep working
-- ARIA roles and accessible names (`button "Play BBC Radio 4"`) are far more stable than CSS class names or DOM structure
-- The a11y tree is compact (much smaller than raw DOM), making it efficient to pass to a local LLM for interpretation
-- Playwright has first-class support via `getByRole()` locators and `ariaSnapshot()` for dumping the tree as YAML
-
-**Interaction pattern:**
-1. Playwright navigates to BBC Sounds in the VM
-2. Dump the relevant section's accessibility tree via `locator.ariaSnapshot()`
-3. For novel requests, pass the YAML tree to the local LLM to identify the correct element
-4. Playwright interacts using `getByRole('button', { name: ... })` style locators
-5. Common actions are cached as direct role/name patterns (no LLM round-trip needed)
-
-**Example a11y-based interaction (Node):**
-```javascript
-// Stable: uses ARIA role + accessible name
-await page.getByRole('button', { name: /Play.*Radio 4/ }).click();
-
-// vs. brittle: uses CSS class that could change any time
-await page.click('.playback-btn__icon--play');  // DON'T DO THIS
-```
-
-## Browser control service API (Node, on VM)
-
-The Node service on the VM exposes a simple HTTP API consumed by the Rust orchestrator. As of Proposal 3, playback is controlled via dedicated verbs (`/playback/*`) that encapsulate BBC-specific state logic (e.g., button relabelling when paused, live-stream semantics, shadow-DOM media element probing).
-
-```
-POST /navigate         { "url": "https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm" }
-POST /snapshot         { "selector": "main" }       → returns YAML a11y tree
-POST /action           { "role": "button", "name": "Search" } → click non-playback elements
-POST /search           { "query": "desert island discs" } → navigates + returns results as a11y tree
-POST /playback/play    (empty body)                  → starts playback, waits for state → playing|loading
-POST /playback/pause   (empty body)                  → pauses playback
-POST /playback/stop    (empty body)                  → stops + seeks to 0 (on-demand) or pauses (live)
-GET  /playback/state                                 → returns canonical state shape
-GET  /health                                         → { vpn: { connected, detected_country, last_check, reason? }, browser: { running, reason? } }
-GET  /status                                         → { session, page, playback } (503 when browser unavailable)
-POST /evaluate         { "script": "..." }           → escape hatch for edge cases
-```
-
-Health-gated routing notes:
-- The orchestrator checks `/health` before Tier 2 API or Tier 3 browser delegation.
-- If `vpn.connected` is false (or the readiness check fails), Tier 2 and Tier 3 are treated as unavailable for that request.
-- If `browser.running` is false, Tier 3 is skipped even when VPN is up.
-- For live radio, the orchestrator can fall back to a Tier 1 direct stream URL pattern (`https://stream.live.vc.bbcmedia.co.uk/{station_id}`) before playback.
-
-**Canonical playback state shape:**
-```json
-{
-  "state": "playing|paused|stopped|loading|error|idle",
-  "mediaTime": 10,              // seconds
-  "duration": 120,              // seconds or null for live
-  "source": "https://..."       // media element currentSrc
-}
-```
-
-This is the **only** component that depends on Playwright and the browser. Everything else talks to it over HTTP.
-
-**Error semantics:**
-- `404 PlaybackControlNotFoundError`: play/pause control not found on page (or no play control on pages without a media element yet)
-- `409 NoMediaOnPageError`: no `<audio>`/`<video>` element present (pause/stop only; play does not require one since BBC instantiates on click)
-
-## Audio routing
-
-**End-state (Phase 5):** audio plays locally on the Pi. `mpv` (and, for Tier 3 URL extraction, headless Chromium) run inside the `bbc` network namespace, fetch HLS directly over the VPN, decode on the Pi, and pipe output to the local speaker via ALSA/PulseAudio. There is no cross-host audio streaming.
-
-**Phase 2–3 (current dev):** the orchestrator selects a `PlaybackTarget` at runtime via `RADIOBOX_PLAYBACK_TARGET`:
-- `LocalMpv` — `mpv --no-video <url>` on the host. The dev-and-Pi path: same code on the laptop today, same code on the Pi in slice 7. Auto-routes through `SOCKS_PROXY` when a HEAD on the URL returns 403.
-- `VmMpv` — legacy `ssh $VM_SSH mpv …` against the Mac Studio VM. Default for back-compat; slated for retirement in TODO.md slice 4.
-- `DryRun` — HEAD-checks the URL but never spawns mpv. CI exercises this via the level-4 e2e regression test.
-
-**Multi-room (deferred):** if the system ever grows beyond one room, Snapcast is the natural fit — each satellite becomes a Snapcast client, the Pi hosting the stream becomes the server. Not on the near-term path.
-
-## Voice pipeline
-
-```
-Mic → OpenWakeWord (on Pi) → audio stream to Mac Studio
-  → Gemma 4 E4B-it (audio in, tool call out) → structured command
-  → orchestrator → selects tier + executes
-  → Piper TTS → audio back to Pi speaker
-```
-
-### Wake word detection
-- **OpenWakeWord** running on the Pi — open source, trainable custom wake words, low CPU
-- Runs continuously; only streams audio to Mac Studio after wake word detected
-- Python-based — acceptable on Pi where it's the sole long-running process
-
-### Speech understanding (STT + intent, combined)
-
-A single multimodal model collapses speech-to-text and intent parsing into one forward pass.
-
-- **Model:** `gemma4:e4b` via Ollama on Mac Studio — Google Gemma 4 E4B-it: ~4.5B effective params, 300M audio encoder, native function calling
-- **Endpoint:** Ollama's OpenAI-compatible endpoint (`POST /v1/chat/completions`). The native `/api/chat` endpoint's Message struct has no audio field at time of writing, so audio lives on the OpenAI-compat path. Audio is sent as an `input_audio` content part with base64-encoded WAV.
-- **Tool schema is the single source of truth.** The same function definitions bound to Gemma are exposed to MCP clients — one place to describe what the system can do.
-- **Model emits transcript alongside tool call** via a `heard_text` argument on every tool, preserving a debuggable ASR trace without a separate transcription step.
-- **Entity resolution happens downstream in Rust**: the model emits `"Radio 4"` or `"Desert Island Discs"`; a fuzzy matcher over `radiobox-common` mappings resolves to canonical IDs (`bbc_radio_fourfm`, `b006qnmr`).
-- **Latency:** ~700–1200ms warm for text-mode intent (measured on Mac Studio via Ollama). Audio mode adds encoder overhead but stays within the voice-assistant "feels responsive" budget.
-- **Thinking mode must be disabled.** On `/api/chat`, `"think": false` works. On the OpenAI-compat endpoint, the equivalent toggle is still open — with thinking on, the model emits ~150 tokens of reasoning before the tool call, blowing the latency budget.
-
-**Structured command shape** (tool arguments after fuzzy resolution):
-```json
-{
-  "action": "play",
-  "content_type": "live_radio",
-  "station": "bbc_radio_fourfm",
-  "heard_text": "Can you put on BBC Radio 4 please"
-}
-```
-
-**Fallback path** if encoder accuracy on real-world recordings proves inadequate: split back into **whisper-rs** for STT + Gemma 4 (or similar) for text-only intent. The `radiobox-voice` crate's public boundary (`audio → Command`) stays unchanged, so the swap is internal.
-
-### Text-to-speech
-- **Piper TTS** on Mac Studio — fast, local, decent quality
-- Response audio streamed back to Pi speaker
-
-## MCP server (Rust, on Mac Studio)
-
-Expose BBC audio control as an MCP (Model Context Protocol) server, enabling integration with Claude, local agents, or other MCP-aware tools. Implemented in the Rust orchestrator using axum.
-
-**Proposed tools:**
-
-| Tool | Description |
-|------|-------------|
-| `play_live_radio` | Play a BBC live radio station by name or ID |
-| `play_podcast` | Play latest (or specific) episode of a BBC podcast |
-| `play_programme` | Play an on-demand programme by name or ID |
-| `search_bbc_sounds` | Search BBC Sounds catalogue |
-| `playback_control` | Pause, resume, stop, adjust volume |
-| `now_playing` | Return current playback status |
-
-The MCP server acts as the interface between the intent parser and the three content tiers.
-
-## Repository structure
-
-```
-radiobox/
-├── DESIGN.md                       # This file
-├── CLAUDE.md                       # Project conventions for Claude Code
-├── Cargo.toml                      # Rust workspace root
-│
-├── crates/
-│   ├── radiobox-orchestrator/      # Brain: axum HTTP + MCP server, tier routing
-│   ├── radiobox-tiers/             # Content access: RSS, BBC API, VM bridge
-│   ├── radiobox-voice/             # Gemma 4 audio→command via Ollama, TTS (Piper)
-│   ├── radiobox-audio/             # Audio routing: PulseAudio/Snapcast control
-│   └── radiobox-common/            # Shared types, config, station mappings, error types
-│
-├── vm-service/                     # Node browser-control service (deploys to VM)
-│   ├── package.json
-│   ├── tsconfig.json
-│   ├── src/
-│   │   ├── index.ts                # HTTP server (Fastify): routes, error handling
-│   │   ├── browser.ts              # Playwright browser lifecycle + launch; exits process on disconnect (systemd restarts)
-│   │   ├── playback.ts             # Playback verbs (play/pause/stop/state) + canonical state mapping
-│   │   ├── auth.ts                 # BBC ID login (session storage)
-│   │   └── health.ts               # Status/health endpoint
-│   └── tests/
-│       ├── unit/                   # Unit tests: playback state mapping, routes mocked
-│       └── integration/            # Integration tests: real VM browser + service
-│
-├── satellite/                      # Pi: wake word + audio I/O (Python)
-│   ├── pyproject.toml
-│   └── src/
-│       ├── wakeword.py             # OpenWakeWord listener
-│       └── audio_bridge.py         # Mic stream to Mac Studio, speaker sink
-│
-├── openspec/                       # Centralised specs (above service boundaries)
-│   ├── config.yaml
-│   ├── specs/
-│   │   ├── live-radio/             # Playing BBC live radio stations
-│   │   ├── podcasts/               # Playing BBC podcasts (RSS + exclusives)
-│   │   ├── on-demand/              # Playing on-demand programmes
-│   │   ├── playback-control/       # Pause, resume, stop, volume, now-playing
-│   │   ├── search/                 # Searching BBC Sounds catalogue
-│   │   ├── voice-pipeline/         # Wake word → STT → intent → command
-│   │   ├── browser-control/        # VM service HTTP API contract
-│   │   ├── audio-routing/          # Audio from VM to satellite speaker
-│   │   ├── content-resolution/     # Tier selection logic and fallbacks
-│   │   └── mcp-server/             # MCP tool interface
-│   └── changes/
-│       └── archive/
-│
-├── deploy/
-│   ├── vm/
-│   │   ├── setup.sh                # One-time VM provisioning
-│   │   ├── deploy.sh               # rsync + restart
-│   │   └── wireguard.conf.example
-│   └── satellite/
-│       ├── setup.sh                # Pi provisioning
-│       └── deploy.sh
-│
-├── tests/
-│   └── integration/                # Cross-boundary integration tests
-│
-└── docs/
-    └── adr/                        # Architecture decision records
-```
-
-### Monorepo rationale
-
-**Rust crates are split by dependency tree, not by DESIGN.md section.** The orchestrator is a thin router; the heavy logic (tier access, voice pipeline, audio routing) lives in separate crates for faster incremental builds and optional feature gating. In early phases, `radiobox-voice` and `radiobox-audio` don't need to exist yet.
-
-**Specs are centralised** in `openspec/specs/`, not colocated in service directories. Most capabilities (e.g. "play live radio") cross service boundaries — the orchestrator, VM service, and audio routing all participate. Centralised specs describe what the system does; each service implements its slice.
-
-**`satellite/` is a top-level directory** because the Pi's Python code is a distinct deployment target with its own dependency management, unrelated to the Rust workspace or Node service.
-
-## Hardware bill of materials
-
-Target budget: 300 CHF. All hardware is for the satellite — the Mac Studio is existing.
+## Hardware
 
 | Component | Purpose | Est. CHF |
 |-----------|---------|----------|
-| Raspberry Pi 5 (4GB) + PSU + case + SD | Satellite compute | 80–100 |
+| Raspberry Pi 5 (4 GB) + PSU + case + SD | Compute | 80–100 |
 | ReSpeaker USB 4-Mic Array | Far-field voice pickup | 45–55 |
 | Small powered speaker (I2S DAC or USB) | Audio output | 20–30 |
 | Cabling, connectors, misc | — | 15–20 |
 | **Total** | | **160–205** |
 
-Remaining budget (~100–140 CHF) available for: second satellite, RISC-V experimentation board, or better speaker.
-
-**Suppliers:** Digitec/Galaxus (Pi, accessories), Pi-Shop.ch, Mouser/Digikey Europe (ReSpeaker).
-
-## Development phases
-
-### Phase 1: Linux VM + VPN + browser ✅
-
-Set up UTM VM with Debian ARM, WireGuard VPN to UK endpoint, Firefox/Chromium. Validate that BBC Sounds plays audio in the VM.
-
-**Gate:** BBC Sounds plays live radio in the VM. **PASSED**
-
-### Phase 2: Browser control service + a11y tree exploration ✅ COMPLETE
-
-Two parallel tracks:
-
-**2a. Node browser-control service on VM** ✅
-- ✅ Set up Node + Playwright + TypeScript project in `vm-service/`
-- ✅ Launch Chromium with `--remote-debugging-port=9222`
-- ✅ Implement HTTP endpoints: `/navigate`, `/snapshot`, `/action`, `/status`
-- ✅ Implement dedicated playback verbs: `/playback/play|pause|stop|state` (Proposal 3)
-- ✅ Implement infrastructure health endpoint: `GET /health` (VPN + browser readiness; supersedes earlier `/vm/vpn-readiness`)
-- ✅ Explore BBC Sounds accessibility tree structure, document stable role/name patterns
-- ✅ Build reliable playback control with canonical state model (handles on-demand + live semantics)
-- ✅ Browser disconnect handling hardened via process exit + systemd restart behavior
-- ✅ Session persistence integration path stabilized
-
-**2b. Rust orchestrator skeleton on Mac Studio** ✅
-- ✅ Set up Cargo workspace with `radiobox-orchestrator` and `radiobox-common`
-- ✅ Implement Tier 1 (RSS fetch + parse) and Tier 2 (RMS API client) in Rust
-- ✅ HTTP client to VM browser-control service for Tier 3
-- ✅ Proposal 4: Tier 3 client updated to use `/playback/play` contract with retries and canonical state handling
-- ✅ Proposal 5 + health/status split: Tier routing now checks `/health`; Tier 2 and Tier 3 are gated on `vpn.connected` AND (for Tier 3) `browser.running`, with Tier 1 live fallback when unavailable
-- ✅ Basic CLI for testing: `radiobox play radio4`, `radiobox play podcast in-our-time`
-
-**Gate:** `radiobox play radio4` → orchestrator → VM service → BBC Sounds playback path validated. Playback contract and VPN-readiness routing gates PASSED.
-
-### Phase 3: Speech understanding + MCP server
-
-Build `radiobox-voice` as a thin wrapper over Ollama's OpenAI-compat endpoint: audio in, tool call out via Gemma 4 E4B-it. Collapses STT and intent parsing into a single forward pass. Wrap the Rust orchestrator as an MCP server exposing the same tool surface Gemma sees — one source of truth. Station/programme name fuzzy matching handled by `radiobox-common` mappings.
-
-**Gate:** Natural language command → correct BBC Sounds playback.
-
-### Phase 4: Audio streaming
-
-Configure PulseAudio network streaming (or Snapcast) from VM to a remote speaker. Initially test with any networked speaker or a Pi.
-
-**Gate:** Audio from VM plays through remote speaker over LAN.
-
-### Phase 5: Hardware satellite (and VM retirement)
-
-Assemble Pi 5 + mic array + speaker. Consolidate onto a single box: the Pi inherits the VM's remaining duties (VPN + headless browser for Tier 3 URL extraction) alongside the satellite duties (wake word, mic, speaker). Audio is local to the Pi — no network streaming.
-
-- Set up WireGuard in a dedicated `bbc` network namespace
-- Launch BBC-touching services (`mpv`, Tier 2 clients, headless Chromium) inside the namespace via systemd's `NetworkNamespacePath=`
-- Port `satellite/src/wakeword.py` from the dev-laptop loop (proven in Phase 4) to the Pi — same code, different host
-- Mac Studio orchestrator points at the Pi for control HTTP and SOCKS-into-bbc-netns for its own Tier 2 calls
-- Retire the VM
-
-**Gate:** Voice command → BBC Sounds → room speaker, end-to-end, no VM involved.
-
 ## Key technical decisions
 
 | Decision | Choice | Rationale |
 |----------|--------|-----------|
-| Orchestrator language | Rust (axum) | Long-running reliability, single binary, no dependency rot |
-| VM browser service language | Node (Playwright) | Canonical Playwright binding, best a11y tree support, small service |
-| Browser automation strategy | Accessibility tree (ARIA roles) | Legally mandated stability, semantic, compact for LLM |
-| Playback control contract | Dedicated `/playback/*` verbs (not `/action`) | Encapsulates BBC-specific state logic (button relabelling, live semantics, shadow-DOM) at service boundary. Canonical state enum (6 values) provides single source of truth. Keeps orchestrator free of BBC UI knowledge. |
-| VM platform | UTM (Apple Virtualization.framework) | Free, native ARM, minimal overhead. Phase 2–4 staging only; retires at Phase 5 |
+| System topology | One Pi runs the full loop; Ollama is the only external dependency | Everything that shares UK-IP, session, and audio concerns lives on the same device; inference is a replaceable LAN dependency |
+| Orchestrator location | Pi, root netns | Needs LAN (to reach Ollama) but not VPN; keeps the MCP surface on the device that owns the resources |
+| Resolver location | Pi, `bbc` netns | Co-locates UK IP, session state, and player; makes cookie handling and proxy routing in-process concerns |
 | VPN | WireGuard | Fast, simple, kernel-level on Linux |
-| VPN routing strategy (end state, on Pi) | Linux network namespace isolation | BBC-facing processes run in a dedicated `bbc` netns whose only route is WireGuard. Rejected split-tunnel `AllowedIPs` (BBC CDN IPs shift over time, brittle allowlist) and SOCKS-proxy-on-top-of-full-tunnel (per-app proxy config and leak risk on VPN drop). Namespace is a one-time deploy-script setup with zero per-app proxy knowledge and a hard leak-proof guarantee |
-| Speech understanding | Gemma 4 E4B-it via Ollama | Multimodal on-device: collapses STT + intent into one forward pass. Native function calling. ~4GB quantised. |
-| Wake word | OpenWakeWord | Open source, trainable, low CPU (Python OK on Pi) |
+| VPN routing | Linux network namespace isolation | Hard leak-proof guarantee; no per-app proxy config |
+| Orchestrator language | Rust (axum) | Long-running reliability, single binary, no dependency rot |
+| Browser driver language | Node (Playwright) | Canonical binding, best a11y-tree support |
+| Browser automation strategy | Accessibility tree (ARIA roles) | Legally mandated stability, semantic, compact for LLM |
+| Speech understanding | Gemma 4 E4B-it via Ollama | Collapses STT + intent into one forward pass |
+| Wake word | OpenWakeWord | Open source, trainable, low CPU |
 | TTS | Piper | Fast, local, decent quality |
-| Audio streaming | PulseAudio network sink | Simple, low latency, well-supported |
+| Audio output | Local ALSA on Pi | No cross-host audio streaming; mpv and Piper decode next to the speaker |
+| Packaging | Podman + systemd Quadlets | Joins named netns natively; same images on dev VM and Pi |
+| Dev environment | Debian ARM VM configured as Pi | Same OS, same setup script, same container images — delta only where hardware differs |
 
-## Open questions
+---
 
-- **Widevine DRM**: BBC Sounds uses Widevine for some on-demand content. Live radio streams are generally fine. Need to verify Widevine support in headless Chromium on ARM Linux in UTM.
-- **BBC Sounds international shutdown**: BBC announced in Feb 2025 that international access would be removed. With a UK VPN this shouldn't matter, but worth monitoring.
-- **Tier 2 VPN routing**: The Rust orchestrator runs on macOS but Tier 2 API calls need to appear from a UK IP. Options: route specific requests through a SOCKS proxy exposed by the VM, or run the API calls inside the VM via the Node service. Needs investigation.
-- **RISC-V satellite**: Could replace or complement the Pi as a second-phase experiment. Milk-V Mars (StarFive JH7110) has Pi-compatible GPIO but driver support for audio HATs is immature.
-- **Multi-room**: If expanding beyond one satellite, Snapcast may be preferred over PulseAudio for synchronised playback.
-- **Gemma 4 audio-encoder accuracy on live recordings**: Smoke-tested on clean macOS `say` TTS (handles "Desert Island Discs" correctly). Unverified on real mic input (room noise, accents, push-to-talk artefacts, ReSpeaker far-field). If accuracy degrades, fall back to `whisper-rs` STT + text-only Gemma intent — `radiobox-voice`'s `audio → Command` boundary stays unchanged, so the swap is internal.
-- **Disabling reasoning on Ollama's OpenAI-compat endpoint**: `"think": false` works on `/api/chat` but the equivalent on `/v1/chat/completions` is not yet identified. Reasoning adds ~150 tokens of generation per call — needs to be off before any latency-sensitive deployment.
+# 2. Current state
+
+**What exists on disk and runs today.**
+
+## Physical layout
+
+- Development happens on a MacBook laptop. The Mac Studio is the deployment target for the brain but day-to-day dev runs on the laptop.
+- A Linux VM (UTM, Debian ARM) on the Mac Studio hosts WireGuard + headless Chromium + the Node vm-service. This VM currently stands in for the Pi satellite.
+- **No Pi hardware yet.** No network namespaces anywhere — the VM is a single namespace whose default route is WireGuard.
+- Audio plays out of laptop speakers via the `LocalMpv` playback target, or out of the VM via the legacy `VmMpv` target.
+
+## Running services
+
+**vm-service (Node, on the VM)** — Fastify + Playwright-driven Chromium. Endpoints:
+
+```
+POST /navigate         { "url": ... }
+POST /snapshot         { "selector": ... }      → YAML a11y tree
+POST /action           { "role": ..., "name": ... }
+POST /search           { "query": ... }         → navigates + returns results as a11y tree
+POST /playback/play                              → starts playback, waits for state → playing|loading
+POST /playback/pause
+POST /playback/stop
+GET  /playback/state                             → canonical state shape (see below)
+GET  /health                                     → { vpn: { connected, detected_country, ... }, browser: { running, ... } }
+GET  /status                                     → { session, page, playback } (503 when browser unavailable)
+POST /evaluate         { "script": ... }         → escape hatch
+```
+
+Canonical playback state:
+```json
+{
+  "state": "playing|paused|stopped|loading|error|idle",
+  "mediaTime": 10,
+  "duration": 120,
+  "source": "https://..."
+}
+```
+
+Browser disconnect exits the process; systemd restarts it.
+
+**radiobox-orchestrator (Rust, on Mac Studio / laptop)** — axum HTTP server with tier routing, VPN-gated routing (checks vm-service `/health` before Tier 2/3 delegation), and a CLI. Commands:
+- `radiobox play radio4`
+- `radiobox play podcast in-our-time`
+- `radiobox listen sounds/play-radio-4.wav` (voice pipeline: WAV → Ollama/Gemma → `ResolvedCommand` → resolve → playback)
+
+**Playback target seam** — `RADIOBOX_PLAYBACK_TARGET` selects:
+- `LocalMpv` — `mpv --no-video <url>` on the host running the orchestrator (the laptop today, the Pi eventually). Auto-routes through `SOCKS_PROXY` if a HEAD on the URL returns non-2xx/3xx.
+- `VmMpv` — legacy `ssh $VM_SSH mpv …` into the VM.
+- `DryRun` — HEAD-checks the URL but never spawns mpv. Exercised by the level-4 CI regression test.
+
+**radiobox-voice (Rust)** — thin wrapper over Ollama's OpenAI-compat endpoint. Audio is sent as an `input_audio` content part with base64-encoded WAV. Thinking mode is a known issue (see gaps below).
+
+## Content tiers — current status
+
+- **Tier 1 (RSS)** — working. Rust fetches and parses.
+- **Tier 2 (MediaSelector)** — **broken upstream for live radio.** `open.live.bbc.co.uk/mediaselector/.../vpid/bbc_radio_fourfm` returns `selectionunavailable` regardless of IP or auth. The BBC web player actually uses a DASH manifest URL derived from the station ID (`https://as-dash-uk.live.cf.md.bbci.co.uk/.../bbc_radio_fourfm-audio=320000-{seg}.m4s`); HEAD against that returns 200 over SOCKS+UK-VPN. Not wired into the orchestrator yet.
+- **Tier 3 (browser)** — used for both URL extraction and (legacy) in-browser audio playback. In-browser audio does not work in the VM Chromium (codec bug). URL extraction for on-demand programmes works.
+- **Exclusives / session auth** — an open change (`tier3-exclusives-via-session`) sketched a cookie-handoff from vm-service to the orchestrator. Reflection against the target state showed this handoff is an artifact of resolution living on the wrong side of the VPN; that change is up for re-scoping.
+
+## Repository structure
+
+```
+radiobox/
+├── DESIGN.md                          # this file
+├── CLAUDE.md                          # project conventions for Claude Code
+├── Cargo.toml                         # Rust workspace root
+│
+├── crates/
+│   ├── radiobox-orchestrator/         # axum HTTP + MCP server, tier routing
+│   ├── radiobox-tiers/                # RSS, BBC API, VM bridge clients
+│   ├── radiobox-voice/                # Ollama/Gemma wrapper, TTS
+│   ├── radiobox-audio/                # audio routing
+│   └── radiobox-common/               # shared types, config, station/programme mappings
+│
+├── vm-service/                        # Node browser-control service (deploys to VM)
+│   ├── src/
+│   │   ├── index.ts                   # Fastify HTTP server
+│   │   ├── browser.ts                 # Playwright lifecycle
+│   │   ├── playback.ts                # Playback verbs + canonical state mapping
+│   │   ├── auth.ts                    # BBC ID session storage
+│   │   └── health.ts                  # Status/health
+│   └── tests/
+│
+├── satellite/                         # Pi: wake word + audio I/O (Python)
+│   └── src/
+│       ├── wakeword.py                # OpenWakeWord listener
+│       └── audio_bridge.py            # Mic stream to brain, speaker sink
+│
+├── openspec/
+│   ├── specs/                         # live specs (one per capability)
+│   └── changes/                       # pending + archived changes
+│
+├── deploy/
+│   ├── vm/                            # VM provisioning (current dev target)
+│   └── satellite/                     # Pi provisioning (stub)
+│
+└── tests/integration/                 # cross-boundary integration tests
+```
+
+Specs are centralised in `openspec/specs/`, not colocated in service directories — most capabilities cross the orchestrator / vm-service boundary.
+
+## Gaps between current and target
+
+- **No Pi.** No network namespaces. The Pi's future role is split today across the Mac Studio VM (browser, VPN, legacy mpv) and the laptop (orchestrator, LocalMpv).
+- **Orchestrator is on the wrong host.** Target places it on the Pi alongside the resolver and player; today it runs on the laptop and talks to the VM over the LAN.
+- **No containerisation.** Services run directly from `cargo run` / `npm start` / `ssh … mpv …`. Target packages each component as a Podman container with systemd Quadlet units.
+- **Dev VM is not Pi-shaped.** Today the VM runs the Node `vm-service` only, with a single netns and WireGuard as the default route. Target is a Debian ARM VM configured identically to the Pi: netns split, same setup script, same containers, same topology.
+- **Resolution split across hosts.** VM browser extracts VPIDs; laptop orchestrator calls MediaSelector directly. Target colocates both inside a single resolver in the `bbc` netns.
+- **Tier 2 MediaSelector returns `selectionunavailable`** for live radio; needs replacing with the DASH-manifest URL pattern the web player uses.
+- **VM Chromium can't decode BBC HLS** — only relevant because the legacy in-browser-playback path still exists.
+- **No wake-word loop.** `radiobox listen …` takes a WAV file, not a live mic.
+- **MCP server surface is partially implemented.**
+- **Ollama OpenAI-compat endpoint reasoning:** no confirmed equivalent of `"think": false` from `/api/chat`. Reasoning tokens add ~150 tokens of generation per call, blowing the latency budget.
+- **Gemma 4 audio-encoder accuracy** on real mic input (room noise, accents, far-field) untested; only clean macOS `say` TTS has been smoke-tested.
+- **Widevine DRM behaviour** in headless Chromium on ARM Linux unverified (relevant for some on-demand content; live radio is unaffected).

@@ -1,213 +1,236 @@
-# TODO — journey to a laptop-first daily driver
+# TODO — from current state to target state
 
-## Goal
+Each slice below is sized to fit a single openspec proposal. They are ordered so that:
 
-All BBC content (live radio, podcasts, on-demand, BBC Sounds exclusives) playable from the laptop via voice, ending with a wake-word loop. The laptop becomes the dev daily-driver; the Pi satellite (Phase 5) inherits the same shape without rework.
+- the daily-driver loop stays working throughout (the known-broken thing is fixed first),
+- each slice lands an internally coherent change with its own tests and rollback,
+- the VM reshapes into a Pi-shaped dev environment before responsibilities start moving onto it,
+- the Pi hardware is only brought up once the deploy recipe is proven against the VM.
 
-## Status (2026-04-19)
-
-- Phase 2 complete: orchestrator Tier 1/2/3 routing, vm-service playback contract, health/status split, VPN-gated routing. See git history for shipped proposals 1–6.
-- Phase 3 voice pipeline live: `radiobox listen sounds/play-radio-4.wav` → Ollama/Gemma → `ResolvedCommand` → resolve → playback (on VM).
-- Gap: no audio on the laptop. VM mpv audio is silent-by-default to dev. VM Chromium can't decode BBC HLS ([old codec bug](#deferred)) — so Tier 3 in-browser playback is broken anyway.
-
-## Architectural direction
-
-End state is **Pi-as-single-box**: one device hosts mic, speaker, wake word, VPN, and stream fetching. The VM retires. VPN routing uses **Linux network namespace isolation** — a dedicated `bbc` netns whose only route is WireGuard; LAN services (control API, SSH, mDNS) stay in root. See [DESIGN.md](DESIGN.md) "Planned end-state" and the VPN-routing row in *Key technical decisions* for the rationale.
-
-Implication for the slices below: slice 4 (retire VM audio path) is load-bearing for the consolidation, not optional; slice 7 (Pi consolidation) is the final step.
-
-## The path
-
-Seven slices. Each is scoped to a single `/apply`.
+## Order at a glance
 
 ```
-slice 1 ──── laptop plays Tier 1/2 + CI regression test
-    ↓
-slice 2 ──── Tier 3 on-demand plays on laptop (URL extraction, not browser audio)
-    ↓
-slice 3 ──── Tier 3 exclusives spike gate (session cookies only if needed)
-    ↓
-slice 6 ──── Linux VM on laptop: prove netns/systemd/VPN recipe in Debian
-    ↓
-slice 4 ──── delete VM audio path; codec bug becomes irrelevant
-    ↓
-slice 5 ──── wake word + mic on laptop → daily driver
-    ↓
-slice 7 ──── Pi consolidation: apply proven recipe to hardware, retire VM
+┌────────────────────────────────────────────────────────────┐
+│  A. Stabilise the daily driver                             │
+│     Slice 1 — Live-radio URL via DASH manifest            │
+├────────────────────────────────────────────────────────────┤
+│  B. Reshape the VM to be Pi-shaped                         │
+│     Slice 2 — bbc netns + deploy/setup.sh v1              │
+│     Slice 3 — Browser into bbc netns                      │
+│     Slice 4 — Containerise vm-service (Podman + Quadlets) │
+├────────────────────────────────────────────────────────────┤
+│  C. Migrate responsibilities onto the VM                   │
+│     Slice 5 — Orchestrator container on VM (+MCP surface) │
+│     Slice 6 — Resolver consolidation (T1/T2 + auth)       │
+│     Slice 7 — mpv container; retire LocalMpv/VmMpv        │
+│     Slice 8 — Piper TTS container                         │
+│     Slice 9 — Wake word + mic loop                        │
+├────────────────────────────────────────────────────────────┤
+│  D. Apply the recipe to hardware                           │
+│     Slice 10 — Pi bringup                                 │
+└────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-### Slice 1: `laptop-playback-e2e`
+## Slice 1 — Live-radio URL via DASH manifest
 
-**What**: lift the hardcoded `ssh VM → mpv` call in [`playback.rs`](crates/radiobox-orchestrator/src/playback.rs) into a selectable target (`LocalMpv` / `VmMpv` / `DryRun`). Add laptop-local mpv invocation. Add CI regression test: golden WAV → intent → resolved URL → dry-run playback assertion.
+**Problem.** Tier 2 mediaSelector returns `selectionunavailable` for live stations from any IP/auth combination. The BBC web player actually uses a DASH manifest URL derived from the station ID (`https://as-dash-uk.live.cf.md.bbci.co.uk/.../{station}.isml/dash/.../m4s`) — HEAD against that returns 200 via SOCKS+UK VPN. The orchestrator does not yet use this path.
 
-**Pre-flight spike** (30 seconds, determines proxy strategy):
-```bash
-URL=$(cargo run -- play radio4 | grep Stream | awk '{print $2}')
-curl -sI "$URL" | head -1
-# 200 → LocalMpv hits direct URL
-# 403 → LocalMpv routes through existing SOCKS proxy (mpv --http-proxy=…)
-```
+**Scope.**
+- Replace (or bypass) live-radio mediaSelector in [tier2_api.rs](crates/radiobox-orchestrator/src/tier2_api.rs) with DASH manifest URL derivation from `{station_id}`.
+- Unit coverage for the derivation against the `radiobox-common` station mapping.
+- Regression test in the level-4 harness: `radiobox play radio4` → URL that HEADs 200 via SOCKS.
 
-**Spike findings (2026-04-20):**
+**Done when.**
+- `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4` plays live radio from laptop speakers.
+- Existing on-demand and podcast paths unaffected.
 
-*Tier 1 fallback URL:*
-- Pattern `https://stream.live.vc.bbcmedia.co.uk/bbc_radio_fourfm` returns **400 Bad Request** from the laptop. The template was stale and had no working callers, so `fallback_live_stream_url` and its resolve.rs branch were deleted rather than repaired. Live radio is now Tier 2 (mediaSelector) or Tier 3 (browser) only.
-
-*Tier 2 mediaSelector:*
-- `https://open.live.bbc.co.uk/mediaselector/.../vpid/bbc_radio_fourfm` (the URL `tier2_api.rs` currently builds, v2.0/mobile-phone-main) returns `selectionunavailable` from both the laptop (via SOCKS+UK VPN) and from inside the vm-service browser (with auth cookies + UK IP). v3.0/pc/cvid form is also `selectionunavailable`.
-- So the Tier 2 path is broken upstream of slice 1's playback-target seam, regardless of laptop vs. VM.
-
-*Real live-radio stream URL (extracted from BBC Sounds web player after `/playback/play`):*
-- BBC web actually plays MPEG-DASH, not HLS, e.g. `https://as-dash-uk.live.cf.md.bbci.co.uk/pool_55057080/live/uk/bbc_radio_fourfm/bbc_radio_fourfm.isml/dash/bbc_radio_fourfm-audio=320000-{seg}.m4s`.
-- HEAD on a current segment from the laptop **direct**: `403 Forbidden` (CloudFront geo-block).
-- HEAD on the same segment via **SOCKS over the UK-VPN'd VM**: `200 OK`.
-- → The design's `LocalMpv` 403-on-direct-then-`--http-proxy` heuristic is **validated empirically** for real live-radio URLs.
-
-*Knock-on implications for slice 1+:*
-- LocalMpv heuristic widened to "any non-2xx/3xx → try proxy if available" — cheap insurance given the 400 finding.
-- Tier 1 fallback (`fallback_live_stream_url`) deleted; it had no working URL pattern and no other consumers.
-- Tier 2 needs a real fix (likely: drop mediaSelector for live radio, derive a DASH manifest URL from the station ID — same pattern the web player uses). That's slice-2 / slice-3 territory, not slice 1.
-- vm-service `/health` route already landed in the recent `vm-health-status-split` commit — the spike was run against a stale deploy.
-
-**Fixtures**: reuse `sounds/*.wav` corpus; pick ~5 for the regression set (one per tier-relevant intent).
-
-**Done when** (revised after spike):
-- `PlaybackTarget` seam landed: `LocalMpv` / `VmMpv` / `DryRun` selectable via `RADIOBOX_PLAYBACK_TARGET`.
-- Level-4 regression test green and gating CI.
-- ~~Audio out of laptop speakers~~ — **re-scoped to slice 2.** The spike revealed Tier 2 mediaSelector returns `selectionunavailable` for live radio and Tier 1 had no working URL, so `LocalMpv` has no URL producer until slice 2 fixes live-radio URL resolution. The seam is still the right seam; it's just dry until slice 2 wires a producer to it.
-
-**Side benefit**: Tier 1 + 2 playback no longer depends on the VM Chromium codec story at all.
+**Why first.** The topology work in slices 2+ should not be landed on top of a broken daily driver. Fixing Tier 2 gives a stable regression target to run against throughout.
 
 ---
 
-### Slice 2: `laptop-url-resolution`
+## Slice 2 — bbc netns foundation + `deploy/setup.sh` v1
 
-**What**: give `LocalMpv` a URL producer. Two related fixes:
-1. **Live radio**: replace the currently-broken mediaSelector-for-live-radio path with a DASH manifest URL derived from the station ID (same shape the BBC web player uses — see slice 1 spike findings).
-2. **On-demand**: repurpose the Tier 3 browser from *audio player* to *URL resolver* for programmes. Browser navigates the BBC Sounds page, extracts the VPID, orchestrator passes it through a working mediaSelector (or DASH manifest) path.
+**Goal.** Introduce the two-namespace shape on the dev VM without moving any services yet. The script and its validation tests are the deliverable.
 
-**Why**: slice 1 landed the `LocalMpv` seam but the producers that feed URLs to it are either broken (Tier 2 live-radio mediaSelector) or wrong shape (Tier 3 browser plays internally). Both need addressing before the laptop can hear *any* BBC audio.
+**Scope.**
+- New `deploy/setup.sh` (idempotent) that on a Debian ARM host:
+  - installs WireGuard,
+  - creates the `bbc` network namespace with `wg0` as its only route,
+  - leaves the root netns with the existing LAN default route.
+- WireGuard config template under `deploy/`.
+- `deploy/satellite/` becomes the canonical deploy directory; the existing `deploy/vm/` is kept until slice 10 retires it.
+- Validation tests (scripted):
+  - `ip netns exec bbc curl -sI https://ifconfig.me` returns a UK IP.
+  - `curl -sI https://ifconfig.me` (root) returns the home IP.
+  - `ip netns exec bbc curl -sI 192.168.x.x` (LAN) fails (no LAN route).
 
-**Scope**:
-- Fix or replace live-radio mediaSelector in [`tier2_api.rs`](crates/radiobox-orchestrator/src/tier2_api.rs); likely drop mediaSelector and derive DASH manifest URL from `{station_id}` directly.
-- New vm-service endpoint: `GET /resolve/on-demand?query=…` → `{ vpid, title, programme_id }`
-- Orchestrator Tier 3 path: browser-resolves-VPID → mediaSelector → HLS URL → LocalMpv
-- Keep existing `/playback/*` endpoints for now; slice 4 retires them
+**Done when.**
+- Script runs cleanly on the existing dev VM; re-running is a no-op.
+- vm-service continues to run as it does today (still single-netns for now).
 
-**Done when**:
-- `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4` → audio out of laptop speakers.
-- `radiobox say "play Desert Island Discs"` plays latest episode on laptop.
-
----
-
-### Slice 3: `tier3-exclusives-via-session`
-
-**What**: forward BBC ID session cookies from vm-service (`bbc-storage-state.json` via [`auth.ts`](vm-service/src/auth.ts)) to the Tier 2 mediaSelector client so auth-gated exclusives resolve.
-
-**Spike first**: confirm whether BBC Sounds exclusives actually require auth, or whether UK IP alone is enough. Quick test: resolve an exclusive's VPID from a signed-out session and see if mediaSelector returns HLS. If yes, this slice collapses into slice 2 and is dropped.
-
-**Scope (if needed)**:
-- vm-service: `GET /auth/session-cookies` → the cookies mediaSelector actually checks (narrow the set; don't ship the whole storage state)
-- [`tier2_api.rs`](crates/radiobox-orchestrator/src/tier2_api.rs): accept optional cookies, attach to mediaSelector request
-- Config plumbing to fetch cookies lazily on first exclusive resolve
-
-**Done when**: `radiobox say "play <some BBC Sounds exclusive>"` plays on laptop. OR: the spike shows this slice isn't needed and it gets deleted.
+**Note.** Laptop orchestrator + existing vm-service flow stays unchanged this slice. Dev workflow does not shift.
 
 ---
 
-### Slice 4: `deprecate-vm-audio-playback`
+## Slice 3 — Browser into `bbc` netns
 
-**What**: delete the `ssh VM → mpv` path and the in-browser audio-triggering logic. VM browser is now purely a URL/session resolver.
+**Goal.** Playwright-driven Chromium becomes the first resident of the `bbc` netns. The Fastify HTTP server stays in root netns so the laptop orchestrator can still reach it over the LAN.
 
-**Why**: once slices 1–3 land, nothing depends on audio coming out of the VM. Deleting it kills the codec bug as a concern *and* cuts the VM's responsibilities down to "VPN + browser," which is exactly the surface the Pi will inherit in slice 6.
+**Scope.**
+- vm-service launches Chromium inside `bbc` netns (via `ip netns exec` wrapper or systemd sub-unit with `NetworkNamespacePath=`).
+- Fastify HTTP server and its LAN port stay in root netns.
+- A loopback bridge inside the VM lets Fastify/Playwright control the in-netns Chromium over CDP.
+- `deploy/setup.sh` updated to provision the Chromium-in-bbc systemd unit.
+- Integration test: vm-service reaches BBC Sounds; `ip netns identify $(pgrep chromium)` confirms `bbc`.
 
-**Scope**:
-- Remove `play_via_mpv` from [`playback.rs`](crates/radiobox-orchestrator/src/playback.rs)
-- Retire or simplify `/playback/*` in vm-service (audio-state surface area no longer needed)
-- Deploy change: stop installing mpv and configuring PulseAudio on the VM
-- Update DESIGN.md architecture diagram to reflect laptop-as-audio-sink (current dev) and Pi-as-audio-sink (end state)
+**Done when.**
+- All existing vm-service endpoints (`/navigate`, `/snapshot`, `/playback/*`, `/health`, `/status`) pass their current tests.
+- Chromium has no LAN route; only `wg0`.
+- Laptop orchestrator flow is unchanged.
 
-**Done when**: single playback target (LocalMpv) for all tiers. VM codec bug formally out of scope.
-
----
-
-### Slice 5: `laptop-satellite-mode`
-
-**What**: OpenWakeWord + mic capture + continuous loop on the laptop. Turns the collection of pieces into a daily driver.
-
-**Scope**:
-- Reuse [`satellite/src/wakeword.py`](satellite/src/wakeword.py) on macOS (Python venv, same OpenWakeWord model)
-- Mic capture: pick simplest — `cpal` in Rust, or shell out to `sox`/`ffmpeg`
-- Loop: wake detected → record N seconds → feed into `voice_bridge::run(Input::Audio(…))` → LocalMpv plays
-- Push-to-talk fallback (keyboard trigger) if wake word proves noisy on the laptop
-
-**Out of scope**: Piper TTS voice responses. The BBC audio *is* the acoustic confirmation — fine for MVP. Add later.
-
-**Done when**: say "Hey Radiobox, play Radio 4" out loud → hear Radio 4. Say "pause" → pauses. Left running as daily driver.
-
-**Becomes**: the reference implementation for slice 6; same code, different host.
+**Risk.** CDP bridge between root-netns Fastify and bbc-netns Chromium is new plumbing; a TCP socket on loopback scoped to netns is the intended shape. Fall back to `socat`-bridged unix sockets if CDP-over-loopback-across-netns proves awkward.
 
 ---
 
-### Slice 6: `linux-satellite-staging`
+## Slice 4 — Containerise vm-service (Podman + Quadlets)
 
-**What**: stand up a Debian Linux VM on the laptop and prove the netns/systemd/WireGuard recipe there *before* committing to Pi hardware. Output is a [`deploy/satellite/setup.sh`](deploy/satellite/setup.sh) that runs unchanged on the Pi. Prefer an arm64 VM (Apple Virtualization.framework via UTM/OrbStack) to match the Pi 5's architecture.
+**Goal.** vm-service stops running as a bare `npm run` process and becomes a Podman container driven by a systemd Quadlet unit.
 
-**Why**: slices 1 and 5 were macOS-native and skipped network namespaces entirely — macOS has no `ip netns`. Debugging netns + systemd + WireGuard + SOCKS-bridge plumbing for the first time on a fresh Pi, simultaneously with mic/speaker config, is a lot. This slice isolates the infra work from the hardware work so slice 7 can focus on what only hardware can prove.
+**Scope.**
+- `Containerfile` for vm-service (Node + Playwright browsers baked in).
+- systemd `.container` Quadlet unit; the Chromium side joins the `bbc` netns with `--network=ns:/var/run/netns/bbc`. The Fastify HTTP side stays in root netns (a second container, or a side-service that bridges, depending on which shape is cleanest).
+- `deploy/setup.sh` installs Podman, imports the image, enables Quadlet units.
+- Pre-existing systemd unit deleted.
 
-**Scope**:
-- Provision a Debian VM on the laptop; document base steps in `deploy/satellite/provision.md`
-- Write [`deploy/satellite/setup.sh`](deploy/satellite/setup.sh): install WireGuard, create `bbc` netns with only `wg0` routable, keep LAN in root netns
-- Systemd units for BBC-touching services (mpv, headless Chromium) with `NetworkNamespacePath=/var/run/netns/bbc`
-- SOCKS bridge: root-netns listener forwarding into `bbc` netns — replaces today's VM-hosted SOCKS, tested from the laptop host orchestrator
-- Integration check: orchestrator on laptop host → staging VM over LAN → UK VPN → HLS stream fetched and decoded by mpv inside the VM
-
-**Out of scope**:
-- Physical audio out — the VM's emulated audio device isn't worth fighting; slice 7's real speaker proves this
-- Mic capture and wake word — only meaningful on real hardware
-
-**Done when**:
-- `ip netns exec bbc curl https://ifconfig.me` returns a UK IP; same command in root netns returns the home IP
-- Headless Chromium launched inside `bbc` netns loads a BBC Sounds page
-- `mpv --length=5 --ao=null $RADIO4_URL` inside the VM exits 0, with network I/O confirmed as going through the namespace
-- `curl --socks5 <vm-ip>:1080 https://ifconfig.me` from the laptop host returns a UK IP
-- `deploy/satellite/setup.sh` is idempotent and ready to run on Pi hardware
-
-**Side benefit**: slice 7 becomes "plug in hardware, run the script, debug audio" instead of "debug systemd units at 11pm on a fresh SD card."
+**Done when.**
+- `systemctl status vm-service.container` is green; container is in `bbc` netns; endpoints respond on LAN from root.
+- `deploy/setup.sh` is the only mechanism used to install or upgrade vm-service on the VM.
+- Images are rebuilt from laptop and pushed (registry or `podman save | ssh ... podman load`) — documented in `deploy/satellite/README.md`.
 
 ---
 
-### Slice 7: `pi-satellite-consolidation`
+## Slice 5 — Orchestrator container on VM (+ MCP surface completion)
 
-**What**: take the proven [`deploy/satellite/setup.sh`](deploy/satellite/setup.sh) from slice 6 and apply it to real Pi 5 hardware. One box hosts everything: mic, speaker, wake word, VPN, stream fetch, browser for URL extraction. Mac Studio VM retires.
+**Goal.** The orchestrator moves from laptop to VM and becomes a container. The laptop CLI retargets to the VM's orchestrator HTTP endpoint over the LAN. The MCP tool surface is completed at the same time because the orchestrator's Rust code is where the tool definitions live, and slices 6+ assume a complete surface.
 
-**Scope**:
-- Buy and flash the Pi 5
-- Run the slice-6 setup script unchanged; fold any Pi-specific tweaks back into the script
-- Port `satellite/src/wakeword.py` + mic capture from the dev-laptop loop (no code change, new deploy target)
-- Real audio out: configure ALSA/PulseAudio for the attached speaker/DAC
-- Replace the Mac Studio VM's SOCKS proxy role with the Pi's (slice 6's bridge proves the pattern)
-- Retire the VM: stop deploying [`vm-service/`](vm-service/), remove VM from deploy docs, archive `deploy/vm/`
+**Scope.**
+- `Containerfile` for the Rust orchestrator (statically linked, axum).
+- Quadlet unit in root netns on the VM; service talks to Ollama on the Mac Studio over LAN.
+- Laptop CLI (`radiobox play …`, `radiobox listen …`) becomes a thin HTTP client pointing at `http://vm:port`.
+- Complete MCP tools: `play_live_radio`, `play_podcast`, `play_programme`, `search_bbc_sounds`, `playback_control`, `now_playing` — bound to the same schema Gemma sees.
+- Dev workflow documented: laptop builds the image, `podman save | ssh vm podman load`, `systemctl reload`.
 
-**Done when**: from Mac Studio, `radiobox play radio4` → Pi → UK VPN → Radio 4 audio from Pi speaker. No VM. "Hey Radiobox, play Radio 4" spoken at the Pi works end-to-end.
+**Done when.**
+- `radiobox play radio4` on the laptop routes CLI → VM orchestrator → vm-service resolver → URL returned. Audio plays through VM mpv (legacy `VmMpv` target — slice 7 retires it).
+- MCP HTTP surface covered by contract tests.
+- Ollama calls from the VM reach Mac Studio successfully (LAN health check).
+
+**Note on daily driver.** This is the slice where the laptop stops being the playback endpoint. Expect dev iteration to move to `RADIOBOX_PLAYBACK_TARGET=dryrun` for most changes; audio validation runs against VM mpv where it is acceptably-but-not-great.
 
 ---
+
+## Slice 6 — Resolver consolidation
+
+**Goal.** Collapse the split where orchestrator calls MediaSelector and vm-service drives the browser. Introduce a single resolver service in the `bbc` netns that owns all three tiers. The orchestrator becomes a pure control plane that asks the resolver for URLs.
+
+**Scope.**
+- Rename/repurpose `vm-service/` → `resolver/` (container image, systemd unit, openspec capability).
+- Fold `radiobox-tiers` Tier 1 RSS + Tier 2 MediaSelector HTTP clients into the resolver (Rust, compiled into the resolver container alongside the Node/Playwright driver; or kept in Node if the language boundary is cleaner there).
+- Resolver exposes a narrow resolve contract: `POST /resolve { content_ref } → { url }` — callable over LAN today, unix socket once slice 7 lands.
+- Orchestrator's direct MediaSelector calls are deleted; it calls the resolver instead.
+- **Exclusives auth becomes an in-process concern.** Because the resolver holds the BBC session cookies (same container as the browser) and makes MediaSelector calls in the same netns, session-gated exclusives resolve naturally — no cross-service cookie handoff. The standing `tier3-exclusives-via-session` change is collapsed/archived as obsolete.
+
+**Done when.**
+- Orchestrator has no knowledge of BBC URLs, cookies, or tier selection. It asks the resolver and gets a URL.
+- `radiobox play <BBC Sounds exclusive>` resolves end-to-end.
+- Resolver container's only network route is `wg0`.
+
+---
+
+## Slice 7 — mpv container; retire LocalMpv/VmMpv
+
+**Goal.** Playback becomes a first-class resolver responsibility. mpv runs as a container in the `bbc` netns with ALSA passthrough. The `PlaybackTarget` enum collapses to a single on-device target.
+
+**Scope.**
+- `mpv` container; Quadlet unit in `bbc` netns; `/dev/snd` device passthrough; started on demand (or kept warm) by the resolver.
+- Resolver exposes a play API: `POST /play { url }` / `POST /stop` / `GET /state`.
+- `crates/radiobox-orchestrator/src/playback.rs`: delete `LocalMpv` and `VmMpv` targets; orchestrator calls resolver `/play` directly. `DryRun` target retained for CI regressions.
+- systemd units for the old VmMpv ssh path removed; `ssh $VM_SSH mpv …` path deleted.
+- Cross-netns IPC: resolver-to-orchestrator communication moves from LAN HTTP to a unix socket on the shared filesystem (as target state specifies). The LAN HTTP port on the resolver retires.
+
+**Done when.**
+- Single playback path on the VM; the PlaybackTarget enum is a tombstone or deleted.
+- `radiobox play radio4` produces audio from the VM's ALSA device (emulated; quality is Pi's problem, not this slice's).
+- Orchestrator ↔ resolver traffic crosses only the unix socket; no TCP between them.
+
+---
+
+## Slice 8 — Piper TTS container
+
+**Goal.** Spoken responses are synthesised locally on the device and played through the same speaker path.
+
+**Scope.**
+- `piper` container; Quadlet unit in root netns; `/dev/snd` passthrough.
+- Orchestrator acquires a `tts.speak(text)` call that invokes the Piper container and blocks on playback.
+- Voice bridge uses `tts.speak` for error reporting and confirmation (e.g. "sorry, I can't reach Radio 4 right now").
+- Integration test: orchestrator-issued TTS produces audible output at the VM's ALSA sink.
+
+**Done when.**
+- Piper container green; TTS latency measured and documented.
+- Orchestrator does not directly shell out to anything for audio output.
+
+---
+
+## Slice 9 — Wake word + mic loop
+
+**Goal.** Close the voice loop: continuous mic capture, wake-word detection, audio dispatch to Ollama, tool call back, resolve + play — fully on the device.
+
+**Scope.**
+- `wakeword` container; Quadlet unit in root netns; mic device passthrough (USB or I2S).
+- `satellite/src/wakeword.py` (existing code) becomes the container entrypoint.
+- Wake → capture N seconds → push audio clip to orchestrator's `/voice` endpoint → orchestrator calls Ollama → tool call → resolve → play.
+- On the VM: USB mic passthrough into the container, or WAV fixtures if no mic is available (for CI).
+- Push-to-talk CLI fallback retained for dev (`radiobox listen --mic 5s`).
+
+**Done when.**
+- From the VM, speaking "Hey Radiobox, play Radio 4" produces Radio 4 audio (given a mic is attached).
+- Fixture-based integration test covers the full wake → URL → play path in CI.
+- No remaining `radiobox listen <wav>`-only entry point; the live loop is the primary path.
+
+---
+
+## Slice 10 — Pi bringup
+
+**Goal.** Apply the proven `deploy/setup.sh` to real Pi 5 hardware. Retire the Mac Studio dev VM as a runtime target.
+
+**Scope.**
+- Flash Raspberry Pi OS (64-bit) onto the Pi 5.
+- Run `deploy/setup.sh` unchanged; fold any Pi-specific capability branches (audio HAT overlays, GPIO, `vcgencmd` checks) back into the script.
+- Attach ReSpeaker mic array + speaker; verify ALSA config.
+- Pull container images onto the Pi; start Quadlet units.
+- Orchestrator host moves from VM to Pi; laptop CLI retargets to `http://pi:port`.
+- Retire the Mac Studio VM: stop deploying `vm-service` / `deploy/vm/`; archive that tree.
+
+**Done when.**
+- From the laptop, `radiobox play radio4` plays on the Pi speaker. "Hey Radiobox, play Radio 4" spoken at the Pi works end-to-end.
+- `deploy/setup.sh` runs the same way on the dev VM (still used for dev) and on the Pi (runtime).
+- No references to the Mac Studio VM remain in deploy/runtime paths.
+
+---
+
+## Cross-cutting notes
+
+- **Openspec shape.** Each slice should land as one proposal → apply → archive cycle, with a capability delta that reflects the change. Slices 4 (containers), 6 (resolver consolidation), and 7 (playback ownership) are the structurally heaviest; plan design notes accordingly.
+- **Daily-driver health.** Between slices, there should always be a working `radiobox play radio4` path. If a slice needs a temporary shim to hold that invariant (e.g. a loopback bridge in slice 3), note it in the slice's design doc and delete it in the slice that obviates it.
+- **Dev loop after slice 5.** Orchestrator iteration is: `cargo build --target aarch64-unknown-linux-gnu` → build image → `podman save | ssh vm podman load` → `systemctl reload orchestrator.container`. Scripted as `deploy/push-orchestrator.sh`. Audio validation is either VM ALSA (best-effort) or deferred to slice 10 on Pi hardware.
+- **Ollama.** Target state treats the inference host as a LAN dependency. Tests should tolerate Ollama being unreachable by returning a clear error at the orchestrator boundary — not by crashing. This is implicit in slices 5 and 9.
 
 ## Deferred
 
-- **VM Chromium codec fix** (old TODO item 1) — sidestepped by slice 2's URL extraction; formally retired by slice 4.
-- **VM VPN keepalive on boot** (old TODO item 3) — moot once slice 6 retires the VM.
-- **Piper TTS voice responses** — deferred; the audio is the feedback for MVP.
-- **Multi-room / Snapcast** — if ever needed, the Pi becomes the source and additional satellites become clients. Not on the near-term path.
-
-## Recommended order
-
-1. **Slice 1** — unblocks hearing anything on laptop; establishes the playback-target seam everything else reuses.
-2. **Slice 2** — unblocks on-demand (largest content volume).
-3. **Slice 3** — run as a spike gate first; if exclusives do not need auth cookies, collapse this slice into slice 2.
-4. **Slice 6** — bring Linux netns/systemd/VPN staging forward to de-risk the eventual Pi consolidation earlier.
-5. **Slice 4** — delete VM audio path after slice 6 validates the Linux-side plumbing. Required for slice 7.
-6. **Slice 5** — prove the wake-word loop on laptop (cheap to iterate on) after the infra risk is burned down.
-7. **Slice 7** — consolidate onto the Pi. End state.
+- **Piper voice quality tuning** — ship the default voice; tune later.
+- **Multi-room / Snapcast** — not on the path.
+- **Widevine DRM** — only relevant for a narrow slice of on-demand content; revisit if needed.
+- **RISC-V satellite** — experiment; not this plan.
+- **Gemma audio-encoder accuracy on real mic input** — will be measured empirically during slice 9; fall-back to `whisper-rs` STT + text-only Gemma is already designed and doesn't require its own slice until evidence demands it.
