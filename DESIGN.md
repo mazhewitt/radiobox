@@ -26,18 +26,18 @@ Radiobox is a single device — a Raspberry Pi — that handles the full loop en
 ┌──────────────────────────────────────────────────────┐
 │ Radiobox (Raspberry Pi)                              │
 │                                                      │
-│   root netns (LAN)                bbc netns (VPN)    │
-│   ┌────────────────────────┐      ┌───────────────┐  │
-│   │ orchestrator + MCP     │◀────▶│ resolver      │  │
-│   │ (Rust, axum)           │ unix │  T1 RSS       │  │
-│   │ voice bridge           │ sock │  T2 BBC API   │  │
-│   │ Piper TTS              │      │  T3 Playwright│  │
-│   │ OpenWakeWord           │      │     Chromium  │  │
-│   │ mic + speaker (ALSA)   │      │ mpv           │  │
-│   │ control / MCP HTTP     │      │ wg0 → UK      │  │
-│   │ sshd, mDNS             │      │               │  │
-│   │ eth0 (LAN)             │      │ (no LAN route)│  │
-│   └────────────────────────┘      └───────────────┘  │
+│   root netns (LAN)                bbc netns (UK-only) │
+│   ┌────────────────────────┐      ┌────────────────┐ │
+│   │ orchestrator + MCP     │◀────▶│ resolver       │ │
+│   │ (Rust, axum)           │ unix │  T1 RSS        │ │
+│   │ voice bridge           │ sock │  T2 BBC API    │ │
+│   │ Piper TTS              │      │  T3 Playwright │ │
+│   │ OpenWakeWord           │      │     Chromium   │ │
+│   │ mic + speaker (ALSA)   │      │ mpv            │ │
+│   │ control / MCP HTTP     │      │ Gluetun        │ │
+│   │ sshd, mDNS             │      │  → NordVPN UK  │ │
+│   │ eth0 (LAN)             │      │ (no LAN route) │ │
+│   └────────────────────────┘      └────────────────┘ │
 └──────────────────────────────────────────────────────┘
 ```
 
@@ -45,14 +45,19 @@ Radiobox is a single device — a Raspberry Pi — that handles the full loop en
 
 The Pi runs two Linux network namespaces so that UK-routed traffic is structurally separated from LAN traffic.
 
-- **root netns** — orchestrator, MCP server, voice bridge, Piper, OpenWakeWord, mic, speaker, sshd, mDNS, apt, control API. Has the LAN default route and reaches the inference host.
-- **bbc netns** — resolver service (Tier 1/2/3 clients + headless Chromium), mpv, WireGuard (`wg0`). Only route is `wg0` to the UK. Cannot see the LAN — BBC-touching code cannot leak around the VPN.
+- **root netns** — orchestrator, MCP server, voice bridge, Piper, OpenWakeWord, mic, speaker, sshd, mDNS, apt, control API. Holds the host's primary interface (`eth0`) and the LAN default route; reaches the inference host. **No VPN runs in root netns** — root has direct LAN egress to the household WAN for Ollama and management traffic.
+- **bbc netns** — resolver service (Tier 1/2/3 clients + headless Chromium), mpv. The namespace is provided by a long-running **Gluetun** container that terminates a single WireGuard session to NordVPN UK; Gluetun's container netns is bound into `/var/run/netns/bbc` so other services can join it via systemd's `NetworkNamespacePath=/var/run/netns/bbc`. Gluetun enforces an in-container firewall kill-switch — if the Nord tunnel drops, all egress is blocked rather than falling through. From `bbc`'s perspective, the world is one interface (`tun0`/`wg0` inside Gluetun) that egresses via the UK.
 
 Cross-netns IPC is a unix socket on the shared filesystem. The orchestrator asks the resolver for a URL, tells it to play, and reads back status. No IP traffic crosses the boundary.
 
-Services run inside the `bbc` netns via systemd's `NetworkNamespacePath=/var/run/netns/bbc`.
+**Why Gluetun in `bbc`, not on-device WireGuard or upstream-router VPN:**
+- A single mature container handles NordVPN auth, server selection, key rotation, and the kill-switch — provider concerns become a few env vars instead of bespoke scripting.
+- The setup is **network-independent**: the Pi works on any internet-connected network (home, mobile hotspot, friend's house), no household-router configuration required. Slice 10 deployment is a `podman pull` + Quadlet, not a router-side ceremony.
+- Provider lock-in dissolves — switching from Nord to Mullvad/Proton/IVPN later is a Gluetun env-var change.
+- A single Nord session on the device avoids the per-key deduplication problem that breaks any "extract the live session and clone it" approach.
+- Upstream-router VPN-routing was investigated and rejected: UniFi UCG cannot bridge a WireGuard VPN Server's peer subnet to a WireGuard VPN Client interface in its policy engine, and any MAC-based workaround ties the architecture to one specific household network.
 
-Split-tunnel `AllowedIPs` is rejected because BBC CDN IPs drift, making the allowlist brittle. SOCKS-over-full-tunnel is rejected for per-app proxy config overhead and the leak risk on VPN drop.
+Split-tunnel `AllowedIPs` is rejected because BBC CDN IPs drift, making the allowlist brittle. SOCKS-over-full-tunnel is rejected for per-app proxy config overhead and the leak risk on VPN drop. Bare on-device WireGuard (without Gluetun) is rejected because we'd be reimplementing kill-switch and key management ourselves with no payoff.
 
 ## Data flow
 
@@ -78,7 +83,7 @@ An optional `resolve(content_ref) → url` side door exists on the resolver for 
 
 ## Why the Pi holds everything
 
-- **Auth, VPN, and player co-locate.** Resolution needs a UK IP, a BBC session, and a fast path to mpv. Co-locating all three makes each an in-process concern instead of a network contract. BBC stream URLs often carry short-lived, origin-bound tokens; keeping them inside the resolver avoids cross-boundary refresh and session-binding work.
+- **Auth, VPN, and player co-locate.** Resolution needs a UK IP (provided by the Gluetun container that owns the `bbc` netns), a BBC session (held by the resolver's browser in the same netns), and a fast path to mpv (also in the same netns). Co-locating all three makes each an in-process concern instead of a network contract. BBC stream URLs often carry short-lived, origin-bound tokens; keeping them inside the resolver avoids cross-boundary refresh and session-binding work.
 - **Orchestrator stays thin.** It speaks in logical references (`play(content_ref)`), not URLs. No knowledge of BBC URL shapes, token TTLs, or tier selection leaks into the control plane.
 - **Piper next to the speaker.** TTS output is an in-process ALSA write, not a LAN audio stream.
 - **The inference dependency is a single contract.** "Expose Ollama at `http://host:11434`." Replaceable with a Jetson, a mini-PC with an NPU, or a hosted model.
@@ -90,14 +95,14 @@ Iteration happens against a Debian ARM VM on a laptop, configured as identically
 
 - Same OS and architecture (Debian ARM64, matches Raspberry Pi OS).
 - **Same `deploy/setup.sh`** runs on both. Hardware-specific steps (audio HAT overlays, GPIO) sit behind capability checks inside the script, not in a separate recipe.
-- Same netns layout (`bbc` netns with `wg0` as the only route), same systemd unit files, same container images, same service topology.
+- Same netns layout (`bbc` netns provided by the Gluetun container, no LAN reachability), same systemd unit files, same container images, same service topology.
 - Same inference target — the VM points at the same Ollama host the Pi does. (Laptop-local Ollama is a supported variant for offline iteration.)
 
 Delta is limited to things that only exist in hardware:
 - No physical mic — use WAV fixtures or a USB mic passthrough.
 - Emulated audio — expect ALSA quirks; real speaker output is validated on the Pi.
 
-A change that works in the VM is expected to work on the Pi. The integration value comes from the netns, VPN, Chromium, mpv, and resolver stack being bit-for-bit the Pi configuration.
+A change that works in the VM is expected to work on the Pi. The integration value comes from the netns, Gluetun, Chromium, mpv, and resolver stack being bit-for-bit the Pi configuration.
 
 ## Content tiers
 
@@ -141,14 +146,15 @@ Each component ships as a container image. A fixed set of images deploys identic
 
 - **Runtime: Podman + systemd (Quadlets).** Rootless where possible; systemd `.container` units drive lifecycle. Podman joins the named netns directly with `--network=ns:/var/run/netns/bbc`, so containers participate in the `bbc` netns without any bridge of their own.
 - **Images**:
+  - `gluetun` — VPN container that owns the `bbc` netns; terminates a single WireGuard session to NordVPN UK; in-container kill-switch firewall. Started first; other `bbc`-attached containers depend on it.
   - `orchestrator` — Rust; root netns
-  - `resolver` — Node + Rust tier clients + headless Chromium; `bbc` netns
-  - `mpv` — player; `bbc` netns; `/dev/snd` passthrough
+  - `resolver` — Node + Rust tier clients + headless Chromium; joins `bbc` netns via `--network=container:gluetun`
+  - `mpv` — player; joins `bbc` netns via `--network=container:gluetun`; `/dev/snd` passthrough
   - `piper` — TTS; root netns; `/dev/snd` passthrough
   - `wakeword` — Python + OpenWakeWord; root netns; mic device passthrough
-  - `wireguard` — `bbc` netns; owns `wg0`
-- **Same images on VM and Pi.** The deploy script installs Podman, provisions netns + WireGuard config, and `systemctl enable --now` the Quadlet units. Image tags are the unit of deploy; an upgrade is a pull plus a restart.
-- **Hardware access** via explicit device passthrough (`--device /dev/snd`, mic, etc.) and volume mounts for persistent state (BBC storage state, WireGuard config). No privileged containers.
+- **`bbc` netns is the Gluetun container's netns.** It's bind-mounted into `/var/run/netns/bbc` so it shows up as a named netns to the host (lets verify probes use `ip netns exec bbc …`). Other containers join via `--network=container:gluetun`; bare-metal services (transitional, slice 2/3) use systemd's `NetworkNamespacePath=/var/run/netns/bbc`.
+- **Same images on VM and Pi.** The deploy script installs Podman, starts the Gluetun container with NordVPN credentials, and `systemctl enable --now` the Quadlet units. Image tags are the unit of deploy; an upgrade is a pull plus a restart.
+- **Hardware access** via explicit device passthrough (`--device /dev/snd`, mic, etc.) and volume mounts for persistent state (BBC storage state, Gluetun config). No privileged containers.
 
 ## Language choices
 
@@ -180,8 +186,8 @@ Each component ships as a container image. A fixed set of images deploys identic
 | Orchestrator location | Pi, root netns | Needs LAN (to reach Ollama) but not VPN; keeps the MCP surface on the device that owns the resources |
 | Resolver location | Pi, `bbc` netns | Co-locates UK IP, session state, and player; makes cookie handling and proxy routing in-process concerns |
 | Playback contract | Resolver owns playback; orchestrator issues `play(content_ref)` | BBC URLs carry short-lived origin-bound tokens; keeping them inside the resolver avoids cross-boundary refresh and session-binding problems. Orchestrator never holds URLs. |
-| VPN | WireGuard | Fast, simple, kernel-level on Linux |
-| VPN routing | Linux network namespace isolation | Hard leak-proof guarantee; no per-app proxy config |
+| VPN | NordVPN, terminated by a Gluetun container running inside `bbc` netns | Single mature container handles auth, key rotation, server selection, kill-switch; provider-agnostic (env-var swap to switch); network-independent (no household-router config); single Nord session sidesteps per-key dedup |
+| VPN routing | Linux netns + container netns sharing — `bbc` netns is bind-mounted from the Gluetun container; other containers join via `--network=container:gluetun` | One namespace serves both the netns probes and the container `--network` model; no per-app proxy config; same shape on dev VM and Pi; no on-host WireGuard plumbing to maintain |
 | Orchestrator language | Rust (axum) | Long-running reliability, single binary, no dependency rot |
 | Browser driver language | Node (Playwright) | Canonical binding, best a11y-tree support |
 | Browser automation strategy | Accessibility tree (ARIA roles) | Legally mandated stability, semantic, compact for LLM |

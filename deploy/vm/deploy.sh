@@ -11,41 +11,12 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 VM_SERVICE_DIR="$REPO_ROOT/vm-service"
 ENV_FILE="$VM_SERVICE_DIR/.env"
 
+source "$SCRIPT_DIR/../lib/remote.sh"
+
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "Error: $ENV_FILE not found. Copy .env.example and fill in values." >&2
   exit 1
 fi
-
-read_env_value() {
-  local file="$1"
-  local key="$2"
-
-  awk -F= -v key="$key" '$1 == key { sub(/^[^=]*=/, "", $0); print $0; exit }' "$file"
-}
-
-append_env_if_set() {
-  local file="$1"
-  local key="$2"
-  local value="$3"
-
-  if [[ -n "$value" ]]; then
-    printf '%s=%s\n' "$key" "$value" >> "$file"
-  fi
-}
-
-log() {
-  echo "→ $*"
-}
-
-die() {
-  echo "Error: $*" >&2
-  exit 1
-}
-
-require_command() {
-  local cmd="$1"
-  command -v "$cmd" >/dev/null 2>&1 || die "required command not found: $cmd"
-}
 
 VM_PROVIDER="$(read_env_value "$ENV_FILE" VM_PROVIDER || true)"
 VM_INSTANCE_NAME="$(read_env_value "$ENV_FILE" VM_INSTANCE_NAME || true)"
@@ -54,77 +25,13 @@ VM_USER="$(read_env_value "$ENV_FILE" VM_USER || true)"
 VM_DEPLOY_PATH="$(read_env_value "$ENV_FILE" VM_DEPLOY_PATH || true)"
 NORDVPN_CONNECT_GROUP="$(read_env_value "$ENV_FILE" NORDVPN_CONNECT_GROUP || true)"
 
-if [[ -z "$VM_PROVIDER" ]]; then
-  if [[ -n "$VM_INSTANCE_NAME" ]]; then
-    VM_PROVIDER="multipass"
-  else
-    VM_PROVIDER="ssh"
-  fi
-fi
-
 if [[ -z "$NORDVPN_CONNECT_GROUP" ]]; then
   NORDVPN_CONNECT_GROUP="uk"
 fi
 
-case "$VM_PROVIDER" in
-  multipass)
-    : "${VM_INSTANCE_NAME:?VM_INSTANCE_NAME not set in .env}"
-    : "${VM_USER:=ubuntu}"
-    require_command multipass
-    ;;
-  ssh)
-    : "${VM_HOST:?VM_HOST not set in .env}"
-    : "${VM_USER:?VM_USER not set in .env}"
-    ;;
-  *)
-    die "VM_PROVIDER must be either 'multipass' or 'ssh' (got '$VM_PROVIDER')"
-    ;;
-esac
-
 : "${VM_DEPLOY_PATH:?VM_DEPLOY_PATH not set in .env}"
 
-REMOTE=""
-if [[ "$VM_PROVIDER" == "ssh" ]]; then
-  REMOTE="${VM_USER}@${VM_HOST}"
-fi
-
-run_remote() {
-  local script="$1"
-  local guest_home="/home/$VM_USER"
-
-  if [[ "$VM_PROVIDER" == "multipass" ]]; then
-    multipass exec "$VM_INSTANCE_NAME" -- sudo -H -u "$VM_USER" env HOME="$guest_home" bash -lc "$script"
-  else
-    ssh "$REMOTE" bash -lc "$script"
-  fi
-}
-
-run_remote_root() {
-  local script="$1"
-
-  if [[ "$VM_PROVIDER" == "multipass" ]]; then
-    multipass exec "$VM_INSTANCE_NAME" -- sudo bash -lc "$script"
-  else
-    ssh "$REMOTE" bash -lc "$script"
-  fi
-}
-
-run_remote_with_guest_env() {
-  local script="$1"
-  run_remote "set -a; if [[ -f '$VM_DEPLOY_PATH/.env' ]]; then source '$VM_DEPLOY_PATH/.env'; fi; set +a; $script"
-}
-
-copy_guest_env_file() {
-  local source_file="$1"
-
-  if [[ "$VM_PROVIDER" == "multipass" ]]; then
-    multipass transfer "$source_file" "$VM_INSTANCE_NAME:/tmp/radiobox-vm-service.env"
-    run_remote_root "install -d -m 755 -o '$VM_USER' -g '$VM_USER' '$VM_DEPLOY_PATH' && install -m 600 -o '$VM_USER' -g '$VM_USER' /tmp/radiobox-vm-service.env '$VM_DEPLOY_PATH/.env' && rm -f /tmp/radiobox-vm-service.env"
-  else
-    scp "$source_file" "$REMOTE:/tmp/radiobox-vm-service.env"
-    run_remote "mkdir -p '$VM_DEPLOY_PATH' && cp /tmp/radiobox-vm-service.env '$VM_DEPLOY_PATH/.env' && rm -f /tmp/radiobox-vm-service.env"
-  fi
-}
+resolve_vm_provider
 
 build_guest_env_file() {
   local tmp
@@ -157,6 +64,14 @@ build_guest_env_file() {
   printf '%s\n' "$tmp"
 }
 
+verify_network_isolation() {
+  log "Checking BBC network isolation foundation..."
+
+  if ! bash "$REPO_ROOT/deploy/satellite/verify.sh"; then
+    die "BBC network isolation checks failed. Run deploy/satellite/setup.sh before deploying vm-service."
+  fi
+}
+
 check_vm_runtime() {
   log "Checking VM runtime prerequisite..."
   run_remote 'test -x /usr/bin/chromium || test -x /snap/bin/chromium || test -x /usr/bin/chromium-browser' || {
@@ -174,16 +89,16 @@ sync_payload() {
     run_remote_root "cp -R /tmp/dist/. '$VM_DEPLOY_PATH/' && cp /tmp/package.json /tmp/package-lock.json '$VM_DEPLOY_PATH/' && chown -R '$VM_USER:$VM_USER' '$VM_DEPLOY_PATH' && rm -rf /tmp/dist /tmp/package.json /tmp/package-lock.json"
   else
     log "Syncing payload via SSH..."
-    if ssh "$REMOTE" 'command -v rsync >/dev/null 2>&1'; then
+    if ssh "$(remote_target)" 'command -v rsync >/dev/null 2>&1'; then
       rsync -az --delete --exclude='.env' --exclude='vm-service.log' --exclude='bbc-storage-state.json' --exclude='node_modules' \
         "$VM_SERVICE_DIR/dist/" \
         "$VM_SERVICE_DIR/package.json" \
         "$VM_SERVICE_DIR/package-lock.json" \
-        "$REMOTE:$VM_DEPLOY_PATH/"
+        "$(remote_target):$VM_DEPLOY_PATH/"
     else
       log "rsync not found on guest — falling back to scp..."
       run_remote "mkdir -p '$VM_DEPLOY_PATH'"
-      scp -rq "$VM_SERVICE_DIR/dist"/* "$VM_SERVICE_DIR/package.json" "$VM_SERVICE_DIR/package-lock.json" "$REMOTE:$VM_DEPLOY_PATH/"
+      scp -rq "$VM_SERVICE_DIR/dist"/* "$VM_SERVICE_DIR/package.json" "$VM_SERVICE_DIR/package-lock.json" "$(remote_target):$VM_DEPLOY_PATH/"
     fi
   fi
 }
@@ -261,13 +176,15 @@ log "Deploy provider: $VM_PROVIDER"
 if [[ "$VM_PROVIDER" == "multipass" ]]; then
   log "Multipass instance: $VM_INSTANCE_NAME"
 else
-  log "SSH target: $REMOTE"
+  log "SSH target: $(remote_target)"
 fi
+
+verify_network_isolation
 
 log "Syncing guest environment..."
 guest_env_file="$(build_guest_env_file)"
 trap 'rm -f "$guest_env_file"' EXIT
-copy_guest_env_file "$guest_env_file"
+copy_guest_env_file "$guest_env_file" "$VM_DEPLOY_PATH/.env" "$VM_USER"
 
 check_vm_runtime
 
@@ -285,5 +202,5 @@ restart_service
 if [[ "$VM_PROVIDER" == "multipass" ]]; then
   log "Deployed to Multipass instance '$VM_INSTANCE_NAME:$VM_DEPLOY_PATH'"
 else
-  log "Deployed to ${REMOTE}:${VM_DEPLOY_PATH}"
+  log "Deployed to $(remote_target):${VM_DEPLOY_PATH}"
 fi

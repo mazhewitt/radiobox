@@ -10,7 +10,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 ## Current progress
 
 - Slice 1 is complete: live radio resolves to the BBC DASH MPD contract and `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4` now plays through the laptop VM SOCKS tunnel.
-- The next planned slice is Slice 2 — `bbc` netns foundation + `deploy/setup.sh` v1.
+- Slice 2 is in progress, currently being scoped/implemented as the **Gluetun edition** (see below). The architecture was revised after two false starts (on-device WireGuard cloned from NordLynx; macvlan + UCG-routed VPN) — both proved structurally unworkable. See memory `project_ucg_routing_constraint` and DESIGN.md §Network isolation for the rationale.
 
 ## Order at a glance
 
@@ -52,63 +52,76 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ---
 
-## Slice 2 — bbc netns foundation + `deploy/setup.sh` v1
+## Slice 2 — bbc netns foundation (Gluetun) + `deploy/setup.sh` v1
 
-**Goal.** Introduce the two-namespace shape on the dev VM without moving any services yet. The script and its validation tests are the deliverable.
+**Goal.** Introduce the two-namespace shape on the dev VM. The `bbc` netns is provided by a Gluetun container that terminates a single NordVPN WireGuard session with kill-switch on. Root netns no longer runs an on-device VPN. The provisioning script and its validation probes are the deliverable. To preserve the daily driver, this slice also lands a small laptop-side shim so `LocalMpv` continues to work after root NordVPN goes away (Option B from the slice-2 design pivot).
 
 **Scope.**
-- New `deploy/setup.sh` (idempotent) that on a Debian ARM host:
-  - installs WireGuard,
-  - creates the `bbc` network namespace with `wg0` as its only route,
-  - leaves the root netns with the existing LAN default route.
-- WireGuard config template under `deploy/`.
-- `deploy/satellite/` becomes the canonical deploy directory; the existing `deploy/vm/` is kept until slice 10 retires it.
-- Validation tests (scripted):
-  - `ip netns exec bbc curl -sI https://ifconfig.me` returns a UK IP.
-  - `curl -sI https://ifconfig.me` (root) returns the home IP.
-  - `ip netns exec bbc curl -sI 192.168.x.x` (LAN) fails (no LAN route).
+- New `deploy/satellite/setup.sh` (laptop-run, idempotent, mirrors `deploy/vm/deploy.sh` shape and sources `deploy/lib/remote.sh`) that provisions a Ubuntu ARM guest over multipass/ssh transport to:
+  - install Podman (single-container scope; full Quadlet adoption stays in slice 4),
+  - start a Gluetun container configured for NordVPN UK with kill-switch enabled,
+  - bind Gluetun's container netns into `/var/run/netns/bbc` so it shows up as a named netns and can be probed with `ip netns exec bbc …`,
+  - leave the root netns with the existing LAN default route,
+  - **stop and disable root `nordlynxd`** (single Nord session policy — see Daily-driver shim below).
+- Operator prerequisite: a NordVPN access token (or WireGuard credentials) supplied via env file consumed by Gluetun.
+- Extract reusable transport/env helpers out of `deploy/vm/deploy.sh` into `deploy/lib/remote.sh`; both `deploy/vm/deploy.sh` and `deploy/satellite/setup.sh` source it. Behaviour of `deploy/vm/deploy.sh` is unchanged.
+- Wire `deploy/vm/deploy.sh` to invoke `deploy/satellite/verify.sh` as a prerequisite check; fail loudly (pointing at `setup.sh`) if the bbc netns is missing.
+- `deploy/satellite/` becomes the canonical deploy directory; existing `deploy/vm/` is kept until slice 10 retires it.
+- Validation probes (laptop-run, exercise the guest):
+  - `ip netns exec bbc curl -s https://ifconfig.co/country-iso` returns `GB` (with `ipinfo.io/country` as a fallback endpoint).
+  - The same probe from the root netns returns the operator's LAN-exit country (informational, not asserted).
+  - `ip netns exec bbc curl -sI <host-lan-ip>` fails (no LAN route in bbc).
+  - Gluetun container reports `Connected` and the kill-switch firewall is active.
+
+**Daily-driver shim (Option B).** Root `nordlynxd` is removed in this slice, which would otherwise break two paths:
+- **Laptop `LocalMpv` SOCKS tunnel.** The SOCKS proxy moves into the `bbc` netns (small Quadlet-launched proxy container, or `ssh` pre-fork inside bbc). The laptop's `LocalMpv` connects to it via `ssh -L <local>:localhost:<bbc-socks>` — a one-line change to the laptop-side mpv invocation. This shim is retired in slice 7 when LocalMpv itself is deleted.
+- **vm-service Tier 3 (Chromium).** Loses UK egress; broken until slice 3 moves Chromium into bbc. Tier 3 is fallback-only (slice 1 made `radiobox play radio4` pure Tier 2), so the daily driver still works. On-demand programmes that strictly need Tier 3 will be broken between this slice and slice 3.
 
 **Done when.**
-- Script runs cleanly on the existing dev VM; re-running is a no-op.
-- vm-service continues to run as it does today (still single-netns for now).
+- `deploy/satellite/setup.sh` runs cleanly on the existing dev VM; re-running is a no-op.
+- `deploy/satellite/verify.sh` passes all four probes.
+- `radiobox play radio4` from the laptop still plays (via the new bbc-side SOCKS proxy reached over ssh).
+- Tier 3-dependent flows are documented as known-broken until slice 3.
 
-**Note.** Laptop orchestrator + existing vm-service flow stays unchanged this slice. Dev workflow does not shift.
+**Note.** This slice introduces Podman as a runtime dependency a slice earlier than originally planned (was slice 4). The introduction is narrow — one container, one systemd unit — and the broader Quadlet-everywhere adoption still lands in slice 4.
 
 ---
 
 ## Slice 3 — Browser into `bbc` netns
 
-**Goal.** Playwright-driven Chromium becomes the first resident of the `bbc` netns. The Fastify HTTP server stays in root netns so the laptop orchestrator can still reach it over the LAN.
+**Goal.** Playwright-driven Chromium becomes the first vm-service resident of the `bbc` netns (= Gluetun's netns). The Fastify HTTP server stays in root netns so the laptop orchestrator can still reach it over the LAN. Restores Tier 3 UK egress, which was deliberately broken in slice 2.
 
 **Scope.**
-- vm-service launches Chromium inside `bbc` netns (via `ip netns exec` wrapper or systemd sub-unit with `NetworkNamespacePath=`).
+- vm-service launches Chromium inside `bbc` netns via systemd sub-unit with `NetworkNamespacePath=/var/run/netns/bbc` (which is Gluetun's netns from slice 2).
 - Fastify HTTP server and its LAN port stay in root netns.
-- A loopback bridge inside the VM lets Fastify/Playwright control the in-netns Chromium over CDP.
-- `deploy/setup.sh` updated to provision the Chromium-in-bbc systemd unit.
+- A loopback bridge inside the VM lets Fastify/Playwright control the in-netns Chromium over CDP. Either (a) Gluetun is started with a port-mapping that exposes the CDP port back into root, or (b) a small `socat` bridge in root forwards a unix socket into bbc.
+- `deploy/satellite/setup.sh` updated to provision the Chromium-in-bbc systemd unit.
 - Integration test: vm-service reaches BBC Sounds; `ip netns identify $(pgrep chromium)` confirms `bbc`.
 
 **Done when.**
 - All existing vm-service endpoints (`/navigate`, `/snapshot`, `/playback/*`, `/health`, `/status`) pass their current tests.
-- Chromium has no LAN route; only `wg0`.
+- Chromium has no LAN route; egress only via Gluetun → NordVPN UK.
 - Laptop orchestrator flow is unchanged.
+- Tier 3 fallback (broken in slice 2) is restored end-to-end.
 
-**Risk.** CDP bridge between root-netns Fastify and bbc-netns Chromium is new plumbing; a TCP socket on loopback scoped to netns is the intended shape. Fall back to `socat`-bridged unix sockets if CDP-over-loopback-across-netns proves awkward.
+**Risk.** CDP bridge between root-netns Fastify and bbc-netns Chromium is new plumbing. The Gluetun port-map approach is preferred (it's how containers in slice 4 will expose ports out of bbc anyway), but a `socat`-bridged unix socket is the fallback if CDP-over-Gluetun-port-map proves awkward.
 
 ---
 
 ## Slice 4 — Containerise vm-service (Podman + Quadlets)
 
-**Goal.** vm-service stops running as a bare `npm run` process and becomes a Podman container driven by a systemd Quadlet unit.
+**Goal.** vm-service stops running as a bare `npm run` process and becomes a Podman container driven by a systemd Quadlet unit. Adopt Quadlets across the existing container surface (Gluetun from slice 2 + this new vm-service container).
 
 **Scope.**
 - `Containerfile` for vm-service (Node + Playwright browsers baked in).
-- systemd `.container` Quadlet unit; the Chromium side joins the `bbc` netns with `--network=ns:/var/run/netns/bbc`. The Fastify HTTP side stays in root netns (a second container, or a side-service that bridges, depending on which shape is cleanest).
-- `deploy/setup.sh` installs Podman, imports the image, enables Quadlet units.
+- systemd `.container` Quadlet unit; the Chromium-side container joins the `bbc` netns via `--network=container:gluetun` (= shares Gluetun's netns, the canonical container pattern). The Fastify HTTP side stays in root netns (a second container, or a side-service that bridges, depending on which shape is cleanest).
+- Migrate Gluetun's slice-2 systemd unit into a Quadlet `.container` file alongside the new vm-service one, so both are managed via the same mechanism.
+- `deploy/satellite/setup.sh` installs Podman, imports the images, enables Quadlet units.
 - Pre-existing systemd unit deleted.
 
 **Done when.**
-- `systemctl status vm-service.container` is green; container is in `bbc` netns; endpoints respond on LAN from root.
-- `deploy/setup.sh` is the only mechanism used to install or upgrade vm-service on the VM.
+- `systemctl status vm-service.container` is green; Chromium container is in `bbc` netns (via Gluetun); endpoints respond on LAN from root.
+- `deploy/satellite/setup.sh` is the only mechanism used to install or upgrade vm-service on the VM.
 - Images are rebuilt from laptop and pushed (registry or `podman save | ssh ... podman load`) — documented in `deploy/satellite/README.md`.
 
 ---
@@ -147,7 +160,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 **Done when.**
 - Orchestrator has no knowledge of BBC URLs, cookies, or tier selection beyond the content reference it passes in. It asks the resolver and gets a URL back.
 - `radiobox play <BBC Sounds exclusive>` resolves end-to-end.
-- Resolver container's only network route is `wg0`.
+- Resolver container has no LAN route; egress only via Gluetun → NordVPN UK.
 
 **Note.** The URL-returning contract here is transitional. Shape B (resolver owns playback, orchestrator speaks in content refs) lands in slice 7. This slice deliberately doesn't try to do both reshapings at once.
 
@@ -155,10 +168,10 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ## Slice 7 — mpv container; resolver owns playback
 
-**Goal.** Flip the resolver contract to shape B: resolver owns playback, orchestrator speaks in logical references only. mpv runs as a resolver-managed container in the `bbc` netns. Stream URLs no longer leave the netns.
+**Goal.** Flip the resolver contract to shape B: resolver owns playback, orchestrator speaks in logical references only. mpv runs as a resolver-managed container joining Gluetun's netns. Stream URLs no longer leave the netns. The slice-2 LocalMpv-via-SSH-tunneled-SOCKS shim is retired here.
 
 **Scope.**
-- `mpv` container; Quadlet unit in `bbc` netns; `/dev/snd` device passthrough; started on demand (or kept warm) by the resolver.
+- `mpv` container; Quadlet unit joining `bbc` netns via `--network=container:gluetun`; `/dev/snd` device passthrough; started on demand (or kept warm) by the resolver.
 - Resolver gains the primary playback API:
   - `POST /play { content_ref }` — resolver resolves and starts playback internally
   - `POST /pause`, `POST /stop`
@@ -166,6 +179,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - `POST /resolve { content_ref } → { url }` demoted to a debug-only side door on the local socket; not called by the orchestrator on the happy path and not exposed to MCP clients.
 - `crates/radiobox-orchestrator/src/playback.rs`: delete `LocalMpv` and `VmMpv` targets; orchestrator calls `resolver.play(content_ref)` directly. `DryRun` target retained for CI regressions (becomes "skip playback call").
 - systemd units for the old VmMpv ssh path removed; `ssh $VM_SSH mpv …` path deleted.
+- **Retire the slice-2 SOCKS shim:** the bbc-side SOCKS proxy and the laptop's `ssh -L`-based LocalMpv invocation are deleted alongside `LocalMpv` itself.
 - Cross-netns IPC: orchestrator↔resolver moves from LAN HTTP to a unix socket on the shared filesystem. The resolver's LAN HTTP port retires.
 - **URLs never cross the netns boundary.** Any test or log that previously inspected the resolved URL on the orchestrator side needs to either call the debug `/resolve` side door or be moved into resolver-side tests.
 
@@ -174,6 +188,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - `radiobox play radio4` produces audio from the VM's ALSA device (emulated; quality is Pi's problem, not this slice's).
 - Orchestrator ↔ resolver traffic crosses only the unix socket; no TCP between them.
 - `PlaybackTarget` enum is a tombstone or deleted.
+- No `ssh -L` wrapper exists on the laptop side; LocalMpv is gone.
 
 ---
 
@@ -213,27 +228,28 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ## Slice 10 — Pi bringup
 
-**Goal.** Apply the proven `deploy/setup.sh` to real Pi 5 hardware. Retire the Mac Studio dev VM as a runtime target.
+**Goal.** Apply the proven `deploy/satellite/setup.sh` to real Pi 5 hardware. Retire the Mac Studio dev VM as a runtime target.
 
 **Scope.**
 - Flash Raspberry Pi OS (64-bit) onto the Pi 5.
-- Run `deploy/setup.sh` unchanged; fold any Pi-specific capability branches (audio HAT overlays, GPIO, `vcgencmd` checks) back into the script.
+- Run `deploy/satellite/setup.sh` unchanged; fold any Pi-specific capability branches (audio HAT overlays, GPIO, `vcgencmd` checks) back into the script.
 - Attach ReSpeaker mic array + speaker; verify ALSA config.
-- Pull container images onto the Pi; start Quadlet units.
+- Pull container images onto the Pi (including Gluetun) and start Quadlet units. Same Gluetun container, same NordVPN credentials, same kill-switch — no per-network configuration because the VPN runs on-device, not on the household router.
 - Orchestrator host moves from VM to Pi; laptop CLI retargets to `http://pi:port`.
 - Retire the Mac Studio VM: stop deploying `vm-service` / `deploy/vm/`; archive that tree.
 
 **Done when.**
 - From the laptop, `radiobox play radio4` plays on the Pi speaker. "Hey Radiobox, play Radio 4" spoken at the Pi works end-to-end.
-- `deploy/setup.sh` runs the same way on the dev VM (still used for dev) and on the Pi (runtime).
+- `deploy/satellite/setup.sh` runs the same way on the dev VM (still used for dev) and on the Pi (runtime).
 - No references to the Mac Studio VM remain in deploy/runtime paths.
+- Pi works on any internet-connected network — no router-side VPN configuration required.
 
 ---
 
 ## Cross-cutting notes
 
 - **Openspec shape.** Each slice should land as one proposal → apply → archive cycle, with a capability delta that reflects the change. Slices 4 (containers), 6 (resolver consolidation), and 7 (playback ownership) are the structurally heaviest; plan design notes accordingly.
-- **Daily-driver health.** Between slices, there should always be a working `radiobox play radio4` path. If a slice needs a temporary shim to hold that invariant (e.g. a loopback bridge in slice 3), note it in the slice's design doc and delete it in the slice that obviates it.
+- **Daily-driver health.** Between slices, there should always be a working `radiobox play radio4` path. If a slice needs a temporary shim to hold that invariant (e.g. the slice-2 SOCKS-via-SSH-tunnel for LocalMpv, retired in slice 7), note it in the slice's design doc and delete it in the slice that obviates it. Tier 3 fallback is *intentionally* broken between slice 2 (root nordlynx removed) and slice 3 (Chromium moved into bbc); Tier 1/2 paths must keep working throughout.
 - **Dev loop after slice 5.** Orchestrator iteration is: `cargo build --target aarch64-unknown-linux-gnu` → build image → `podman save | ssh vm podman load` → `systemctl reload orchestrator.container`. Scripted as `deploy/push-orchestrator.sh`. Audio validation is either VM ALSA (best-effort) or deferred to slice 10 on Pi hardware.
 - **Ollama.** Target state treats the inference host as a LAN dependency. Tests should tolerate Ollama being unreachable by returning a clear error at the orchestrator boundary — not by crashing. This is implicit in slices 5 and 9.
 
