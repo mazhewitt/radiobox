@@ -12,7 +12,7 @@
     "test:integration": "vitest run tests/integration",
     "test:local": "vitest run tests/integration",
     "test": "vitest run tests/unit",
-    "deploy": "../deploy/vm/deploy.sh"
+    "deploy": "../deploy/vm/deploy_vm.py"
   },
   "dependencies": {
     "@playwright/test": "^1.52.0",

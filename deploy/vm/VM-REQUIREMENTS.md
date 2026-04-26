@@ -26,12 +26,12 @@ multipass launch 24.04 --name radiobox-vm --cpus 2 --disk 20G --memory 4G --time
 For repeat rebuilds from the laptop, prefer the host-side wrapper script:
 
 ```bash
-./deploy/vm/bootstrap-multipass-vm.sh
+./deploy/vm/bootstrap_multipass_vm.py
 ```
 
 It launches or reuses the Multipass guest, runs `deploy/vm/setup.sh` inside the
 guest, seeds the guest-side `.env`, builds and transfers `vm-service`, and then
-runs `deploy/vm/smoke-test.sh` against the guest IP. It also creates a guest
+runs `deploy/vm/smoke_test.py` against the guest IP. It also creates a guest
 user matching the local macOS username, authorizes the local public SSH key,
 adds the guest host key to `~/.ssh/known_hosts`, verifies batch-mode SSH, and
 then flips `vm-service/.env` to `VM_PROVIDER=ssh` for later direct deploys.
@@ -230,7 +230,7 @@ journalctl -u vm-service -f   # view logs
   Or use the single wrapper instead:
 
   ```bash
-  ./deploy/vm/bootstrap-multipass-vm.sh
+  ./deploy/vm/bootstrap_multipass_vm.py
   ```
 
 3. Edit `/home/<user>/vm-service/.env` with BBC ID credentials and ensure `CHROMIUM_BINARY` is set correctly (`/snap/chromium/current/usr/lib/chromium-browser/chrome` on Ubuntu 24.04 Multipass)
@@ -244,10 +244,10 @@ journalctl -u vm-service -f   # view logs
   the BBC. If a station stops working, try `nordvpn connect uk` to switch servers.
 - **Multipass host access differs from the older VM flow**: `multipass exec` and
   `multipass transfer` work immediately, while plain `ssh ubuntu@<guest-ip>` may
-  need host-key acceptance and explicit key/bootstrap work before `deploy.sh`
+  need host-key acceptance and explicit key/bootstrap work before `deploy_vm.py`
   can use the same SSH/rsync path as the older Mac Studio VM. The host alias
   `linux` is not guaranteed on the laptop path; prefer the IP from `multipass info`
-  or the `VM_SERVICE_URL` written by `bootstrap-multipass-vm.sh`.
+  or the `VM_SERVICE_URL` written by `bootstrap_multipass_vm.py`.
 - **Snap Chromium wrapper is not systemd-safe on Ubuntu 24.04 Multipass**:
   `vm-service` must use `/snap/chromium/current/usr/lib/chromium-browser/chrome`
   rather than `/snap/bin/chromium` or browser startup will fail before port 3000

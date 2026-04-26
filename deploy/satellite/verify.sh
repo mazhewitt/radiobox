@@ -48,7 +48,7 @@ fetch_country_code() {
 }
 
 if [[ ! -f "$ENV_FILE" ]]; then
-  die "$ENV_FILE not found. Reuse the same VM target env file as deploy/vm/deploy.sh."
+  die "$ENV_FILE not found. Reuse the same VM target env file as deploy/vm/deploy_vm.py."
 fi
 
 load_vm_target

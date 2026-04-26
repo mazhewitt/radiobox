@@ -133,7 +133,7 @@ The service loads `.env` automatically via `dotenv`.
 | `HOST` | `0.0.0.0` | No | HTTP bind host. |
 | `CDP_PORT` | `9222` | No | Chromium remote debugging port exposed by the VM browser process. |
 | `CHROMIUM_BINARY` | `/usr/bin/chromium` | No | Override the Chromium executable path used by Playwright; set this to `/snap/bin/chromium` on Ubuntu 24.04 Multipass. |
-| `NORDVPN_ACCESS_TOKEN` | _(unset)_ | For automated VPN login | Token used by `deploy/vm/deploy.sh` and the guest systemd unit to log NordVPN into a headless Linux guest before `nordvpn connect`. Add a real token before the first live bootstrap/deploy run that needs VPN automation. |
+| `NORDVPN_ACCESS_TOKEN` | _(unset)_ | For automated VPN login | Token used by `deploy/vm/deploy_vm.py` and the guest systemd unit to log NordVPN into a headless Linux guest before `nordvpn connect`. Add a real token before the first live bootstrap/deploy run that needs VPN automation. |
 | `NORDVPN_CONNECT_GROUP` | `uk` | No | NordVPN target used by deploy/setup automation when bringing the guest VPN up. |
 | `STORAGE_STATE_PATH` | `bbc-storage-state.json` | No | Path to persisted Playwright storage state used for BBC login session restore. |
 | `BBC_ID_EMAIL` | _(unset)_ | Only for login flows | BBC account email used by `POST /login` and automatic login-redirect recovery. |
@@ -189,7 +189,7 @@ at `$VM_DEPLOY_PATH/.env`.
 
 Set `CHROMIUM_BINARY=/snap/bin/chromium` when deploying to an Ubuntu 24.04 Multipass guest. Leave it unset on Debian if `/usr/bin/chromium` exists.
 
-Add a real `NORDVPN_ACCESS_TOKEN` before the first live `./deploy/vm/bootstrap-multipass-vm.sh` or `./deploy/vm/deploy.sh` run that needs the guest to authenticate NordVPN automatically. Add real `BBC_ID_EMAIL` / `BBC_ID_PASSWORD` before the first `/login` call or login-redirect recovery flow.
+Add a real `NORDVPN_ACCESS_TOKEN` before the first live `./deploy/vm/bootstrap_multipass_vm.py` or `./deploy/vm/deploy_vm.py` run that needs the guest to authenticate NordVPN automatically. Add real `BBC_ID_EMAIL` / `BBC_ID_PASSWORD` before the first `/login` call or login-redirect recovery flow.
 
 The bootstrap script discovers the guest IP automatically, writes it into `.env`, creates a guest user matching the current macOS username, authorizes the local SSH public key, and verifies `ssh -o BatchMode=yes "$VM_USER@$VM_HOST" true` before switching `VM_PROVIDER` to `ssh`.
 
@@ -219,7 +219,7 @@ From `vm-service/`:
 npm run deploy
 ```
 
-[`deploy/vm/deploy.sh`](../deploy/vm/deploy.sh) reads `VM_HOST`, `VM_USER`, and
+[`deploy/vm/deploy_vm.py`](../deploy/vm/deploy_vm.py) reads `VM_HOST`, `VM_USER`, and
 `VM_DEPLOY_PATH` from `.env` and will:
 
 1. Select the guest transport from `.env` (`VM_PROVIDER=multipass` or `VM_PROVIDER=ssh`).
@@ -241,7 +241,7 @@ from `.env`):
 
 ```bash
 # Smoke test: asserts /health shape and (optionally) VPN state.
-EXPECT_VPN_CONNECTED=true ../deploy/vm/smoke-test.sh
+EXPECT_VPN_CONNECTED=true ../deploy/vm/smoke_test.py
 
 # Manual checks
 curl -sS "$VM_SERVICE_URL/health" | jq

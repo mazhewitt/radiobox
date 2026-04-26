@@ -28,7 +28,7 @@ From [vm-service](vm-service):
 npm run deploy
 ```
 
-The deploy script in [deploy/vm/deploy.sh](deploy/vm/deploy.sh):
+The deploy script in [deploy/vm/deploy_vm.py](deploy/vm/deploy_vm.py):
 - Builds TypeScript locally
 - Syncs artifacts to VM (rsync, with scp fallback)
 - Installs production deps only when needed

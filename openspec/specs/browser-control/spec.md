@@ -313,7 +313,7 @@ The service lifecycle SHALL guarantee that a restart of the vm-service unit leav
 - **AND** all HTTP requests after restart are served by the new process (not the orphan)
 
 #### Scenario: Deploy script never starts the service outside systemd
-- **WHEN** `deploy/vm/deploy.sh` pushes a new build to the VM
+- **WHEN** `deploy/vm/deploy_vm.py` pushes a new build to the VM
 - **THEN** it restarts the service only via `sudo systemctl restart vm-service`
 - **AND** it does not fall back to a `nohup`-spawned `node index.js` that would escape the unit's control group
 
