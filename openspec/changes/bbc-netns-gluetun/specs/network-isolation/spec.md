@@ -1,0 +1,113 @@
+## ADDED Requirements
+
+### Requirement: Provisioning yields a `bbc` named netns backed by a Gluetun container
+The provisioning script (`deploy/satellite/setup.sh`) SHALL leave the host with `/var/run/netns/bbc` bind-mounted from the network namespace of a long-running Gluetun container. The bind-mount SHALL be live (its inode matches the running Gluetun container's `/proc/<pid>/ns/net`) so `ip netns exec bbc …` and systemd's `NetworkNamespacePath=/var/run/netns/bbc` both target the same namespace.
+
+#### Scenario: Fresh dev VM is provisioned end-to-end
+- **WHEN** `deploy/satellite/setup.sh` is run from the laptop against a fresh Ubuntu ARM guest with valid NordVPN credentials supplied via the expected env file
+- **THEN** Podman is installed on the guest
+- **AND** a Gluetun container is running, configured for NordVPN UK, with the in-container kill-switch enabled
+- **AND** `/var/run/netns/bbc` exists and is a bind-mount of the Gluetun container's network namespace
+- **AND** `ip netns list` on the guest includes `bbc`
+- **AND** the script exits with status 0
+
+#### Scenario: Bind-mount survives a Gluetun container restart
+- **WHEN** the Gluetun container is restarted (e.g. `systemctl restart` of its unit, or a Podman-side restart)
+- **THEN** `/var/run/netns/bbc` is re-bound to the new container's namespace by the time the unit reports active
+- **AND** the bind-mount inode matches `/proc/$(podman inspect -f '{{.State.Pid}}' gluetun)/ns/net`
+
+#### Scenario: NordVPN credentials missing or invalid aborts early
+- **WHEN** `deploy/satellite/setup.sh` is run without valid NordVPN credentials in the expected env file
+- **THEN** the script exits non-zero before bind-mounting any netns or stopping `nordlynxd` in root
+- **AND** the error message names the expected env keys and points at `deploy/satellite/README.md`
+
+### Requirement: Root namespace keeps its LAN default route and stops running an on-device VPN
+The provisioning script SHALL leave root netns with its existing LAN default route, MUST stop and disable `nordlynxd` (and its associated systemd services) so root has no on-device VPN, and MUST NOT modify the LAN interface, sshd, or mDNS configuration.
+
+#### Scenario: Root netns egress is direct LAN after provisioning
+- **WHEN** `deploy/satellite/setup.sh` has run successfully on a host whose root netns previously egressed via NordVPN
+- **THEN** `nordlynxd` is stopped and disabled in root netns
+- **AND** `ip route show default` in root reports the original LAN-facing interface as the default
+- **AND** SSH access to the VM and mDNS continue to work unchanged
+
+### Requirement: Egress inside `bbc` is UK-routed via the Gluetun-terminated tunnel
+The `bbc` namespace SHALL egress through the WireGuard tunnel that Gluetun terminates to NordVPN UK for IP-geolocated requests. The verification probe MAY use `ifconfig.co/country-iso` as its primary endpoint and `ipinfo.io/country` as a documented fallback.
+
+#### Scenario: Geolocated probe from `bbc` returns a UK IP
+- **WHEN** `ip netns exec bbc curl -s --max-time 10 https://ifconfig.co/country-iso` is run
+- **THEN** the response body is `GB`
+
+#### Scenario: Fallback endpoint is used if the primary is unreachable
+- **WHEN** the primary endpoint `ifconfig.co/country-iso` returns a non-2xx status or is unreachable
+- **THEN** the verifier retries against `ipinfo.io/country`
+- **AND** the response body from the fallback is `GB`
+
+#### Scenario: Geolocated probe from root netns returns the home/LAN-exit country
+- **WHEN** `curl -s --max-time 10 https://ifconfig.co/country-iso` is run in the root netns
+- **THEN** the command succeeds and the response body is the operator's LAN-exit country (not necessarily `GB`)
+- **AND** the verifier reports this value informationally without failing on it
+
+### Requirement: `bbc` namespace has no LAN reachability
+The `bbc` namespace SHALL have no route to the host's LAN; attempts to reach LAN addresses from inside `bbc` SHALL fail.
+
+#### Scenario: LAN address is unreachable from `bbc`
+- **WHEN** `ip netns exec bbc curl -sI --max-time 5 http://<host-lan-ip>` is run, where `<host-lan-ip>` is the address of the root netns default gateway (or any other address on the host's LAN)
+- **THEN** the command fails (exit code non-zero; no HTTP response)
+
+### Requirement: Gluetun container is healthy with kill-switch enabled
+The verifier SHALL assert that the Gluetun container is reporting a healthy NordVPN connection and that its in-container firewall kill-switch is active.
+
+#### Scenario: Gluetun reports Connected and kill-switch is on
+- **WHEN** the verifier inspects the Gluetun container's status (via `podman inspect`, container health endpoint, or `podman logs` markers)
+- **THEN** the container reports it has an active VPN connection to NordVPN
+- **AND** the container's environment / configuration shows the kill-switch firewall is enabled
+- **AND** the verifier passes the kill-switch probe
+
+#### Scenario: Verifier flags a missing-or-disabled kill-switch as a failure
+- **WHEN** Gluetun is running but its kill-switch is configured off
+- **THEN** the verifier exits non-zero with a message identifying the kill-switch as the failed probe
+
+### Requirement: Provisioning is idempotent
+The provisioning script SHALL be safe to re-run. Re-running on an already-provisioned host SHALL NOT mutate Gluetun's state, the netns bind-mount, or root nordlynxd state, and SHALL exit 0.
+
+#### Scenario: Second run on an already-provisioned host is a no-op
+- **WHEN** `deploy/satellite/setup.sh` is run a second time on a host where a previous run completed successfully
+- **THEN** the script exits with status 0
+- **AND** the Gluetun container is still running with the same identity (no recreate)
+- **AND** `/var/run/netns/bbc` still exists with the same inode as before
+- **AND** `nordlynxd` is still stopped and disabled
+- **AND** the script logs indicate each mutating step was skipped ("already present" / "already running" / "already disabled")
+
+#### Scenario: Partial prior state is detected and completed
+- **WHEN** `deploy/satellite/setup.sh` is run on a host where Podman is installed but the Gluetun container is not yet running
+- **THEN** the script completes the remaining steps (starts Gluetun, bind-mounts the netns, disables `nordlynxd`)
+- **AND** final state satisfies all other requirements in this capability
+
+### Requirement: Validation probes are runnable standalone
+The provisioning workflow SHALL expose a validation entry point (`deploy/satellite/verify.sh`) that exercises UK egress, root-netns-egress informational, no-LAN-from-`bbc`, namespace-presence, and Gluetun-kill-switch invariants and exits non-zero on any failure.
+
+#### Scenario: Verify script passes on a correctly provisioned host
+- **WHEN** `deploy/satellite/verify.sh` is run on a host that has been provisioned successfully
+- **THEN** it reports each probe (UK egress from `bbc`, root informational, LAN unreachable from `bbc`, `bbc` namespace present and bound to Gluetun, Gluetun connected with kill-switch on) as passing
+- **AND** it exits with status 0
+
+#### Scenario: Verify script fails loudly when the `bbc` namespace is missing
+- **WHEN** `deploy/satellite/verify.sh` is run on a host where the `bbc` namespace does not exist or is not bound to a running Gluetun container
+- **THEN** it reports the missing namespace as the first failure
+- **AND** it exits with a non-zero status
+
+### Requirement: Daily-driver SOCKS path remains usable from the laptop
+A SOCKS proxy SHALL be available inside `bbc` on `127.0.0.1:1080`, with a root-netns loopback relay on `127.0.0.1:1080` that forwards into `bbc`, so the laptop's `LocalMpv` can keep using `SOCKS_PROXY=socks5://localhost:1080` via SSH local-port-forwarding (`ssh -L`). This preserves the slice 1 daily-driver invariant after root `nordlynxd` is removed.
+
+#### Scenario: Laptop LocalMpv plays radio4 through the bbc-side SOCKS proxy
+- **WHEN** the laptop runs `radiobox play radio4` with `RADIOBOX_PLAYBACK_TARGET=local` after `deploy/satellite/setup.sh` has provisioned the dev VM
+- **AND** the operator runs `ssh -L 1080:localhost:1080 -N <vm-user>@<vm-host>` to reach the guest root loopback relay
+- **AND** `SOCKS_PROXY=socks5://localhost:1080` remains pointed at the forwarded local port
+- **THEN** mpv on the laptop receives the BBC live DASH stream via the SOCKS proxy
+- **AND** the egress observed at the BBC origin is UK-routed (via Gluetun)
+- **AND** audible playback starts within the existing latency budget for slice 1
+
+#### Scenario: SOCKS proxy is no longer reachable when the bbc netns is down
+- **WHEN** the Gluetun container is stopped (the bbc netns is therefore inactive)
+- **THEN** the laptop's `ssh -L`-wrapped LocalMpv invocation fails to establish a SOCKS connection
+- **AND** the failure is observable as a clear error rather than a silent fall-back to direct (non-UK) egress

@@ -68,7 +68,7 @@ verify_network_isolation() {
   log "Checking BBC network isolation foundation..."
 
   if ! bash "$REPO_ROOT/deploy/satellite/verify.sh"; then
-    die "BBC network isolation checks failed. Run deploy/satellite/setup.sh before deploying vm-service."
+    die "BBC network isolation checks failed. Run deploy/satellite/setup.sh to provision the Gluetun-backed bbc netns before deploying vm-service."
   fi
 }
 
@@ -120,51 +120,36 @@ install_dependencies_if_needed() {
   fi
 }
 
-ensure_nordvpn_ready() {
+refresh_vm_service_unit() {
   local script
 
-  read -r -d '' script <<'EOF' || true
-command -v nordvpn >/dev/null 2>&1 || {
-  echo "nordvpn CLI not found on guest. Run deploy/vm/setup.sh on the VM first." >&2
-  exit 1
-}
+  read -r -d '' script <<EOF || true
+cat > /etc/systemd/system/vm-service.service <<'UNIT'
+[Unit]
+Description=Radiobox VM browser-control service
+After=network.target
 
-nordvpn set lan-discovery enable >/dev/null 2>&1 || true
+[Service]
+Type=simple
+KillMode=control-group
+User=${VM_USER}
+WorkingDirectory=${VM_DEPLOY_PATH}
+ExecStartPre=+/usr/bin/install -d -m 1777 /tmp /tmp/.X11-unix
+ExecStartPre=/bin/bash -c 'pkill -9 node 2>/dev/null || true; pkill -9 chromium 2>/dev/null || true; pkill -9 headless_shell 2>/dev/null || true; pkill -9 Xvfb 2>/dev/null || true; sleep 1; rm -f /tmp/.X[0-9]*-lock /tmp/.X11-unix/X[0-9]* 2>/dev/null; true'
+ExecStart=/usr/bin/xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" /usr/bin/node index.js
+Restart=on-failure
+RestartSec=5
+EnvironmentFile=${VM_DEPLOY_PATH}/.env
 
-if nordvpn status 2>&1 | grep -q 'Connected'; then
-  exit 0
-fi
-
-if nordvpn connect "${NORDVPN_CONNECT_GROUP:-uk}" >/tmp/radiobox-nordvpn-connect.log 2>&1; then
-  exit 0
-fi
-
-if grep -Eqi 'login|logged in|authenticate|token' /tmp/radiobox-nordvpn-connect.log; then
-  if [[ -z "${NORDVPN_ACCESS_TOKEN:-}" ]]; then
-    echo "NordVPN login required. Add NORDVPN_ACCESS_TOKEN to vm-service/.env before rerunning deploy." >&2
-    cat /tmp/radiobox-nordvpn-connect.log >&2
-    exit 1
-  fi
-
-  nordvpn login --token "${NORDVPN_ACCESS_TOKEN}" >/tmp/radiobox-nordvpn-login.log 2>&1 || {
-    cat /tmp/radiobox-nordvpn-login.log >&2
-    exit 1
-  }
-
-  nordvpn connect "${NORDVPN_CONNECT_GROUP:-uk}" >/tmp/radiobox-nordvpn-connect.log 2>&1 || {
-    cat /tmp/radiobox-nordvpn-connect.log >&2
-    exit 1
-  }
-
-  exit 0
-fi
-
-cat /tmp/radiobox-nordvpn-connect.log >&2
-exit 1
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable vm-service >/dev/null
 EOF
 
-  log "Ensuring NordVPN is ready on the guest..."
-  run_remote_with_guest_env "$script"
+  log "Refreshing vm-service systemd unit..."
+  run_remote_root "$script"
 }
 
 restart_service() {
@@ -196,7 +181,7 @@ log "Building TypeScript..."
 
 sync_payload
 install_dependencies_if_needed
-ensure_nordvpn_ready
+refresh_vm_service_unit
 restart_service
 
 if [[ "$VM_PROVIDER" == "multipass" ]]; then

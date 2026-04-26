@@ -129,8 +129,8 @@ Type=simple
 KillMode=control-group
 User=$(whoami)
 WorkingDirectory=$DEPLOY_PATH
+ExecStartPre=+/usr/bin/install -d -m 1777 /tmp /tmp/.X11-unix
 ExecStartPre=/bin/bash -c 'pkill -9 node 2>/dev/null || true; pkill -9 chromium 2>/dev/null || true; pkill -9 headless_shell 2>/dev/null || true; pkill -9 Xvfb 2>/dev/null || true; sleep 1; rm -f /tmp/.X[0-9]*-lock /tmp/.X11-unix/X[0-9]* 2>/dev/null; true'
-ExecStartPre=/bin/bash -lc 'nordvpn set lan-discovery enable 2>/dev/null || true; if nordvpn status 2>&1 | grep -q "Connected"; then exit 0; fi; if nordvpn connect "\${NORDVPN_CONNECT_GROUP:-uk}" >/tmp/radiobox-nordvpn-connect.log 2>&1; then exit 0; fi; if grep -Eqi "login|logged in|authenticate|token" /tmp/radiobox-nordvpn-connect.log; then if [[ -z "\${NORDVPN_ACCESS_TOKEN:-}" ]]; then echo "NordVPN login required; set NORDVPN_ACCESS_TOKEN in $DEPLOY_PATH/.env" >&2; cat /tmp/radiobox-nordvpn-connect.log >&2; exit 1; fi; nordvpn login --token "\${NORDVPN_ACCESS_TOKEN}" >/tmp/radiobox-nordvpn-login.log 2>&1 || { cat /tmp/radiobox-nordvpn-login.log >&2; exit 1; }; nordvpn connect "\${NORDVPN_CONNECT_GROUP:-uk}" >/tmp/radiobox-nordvpn-connect.log 2>&1 || { cat /tmp/radiobox-nordvpn-connect.log >&2; exit 1; }; else cat /tmp/radiobox-nordvpn-connect.log >&2; exit 1; fi'
 ExecStart=/usr/bin/xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" /usr/bin/node index.js
 Restart=on-failure
 RestartSec=5

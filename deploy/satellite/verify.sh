@@ -55,13 +55,18 @@ load_vm_target
 
 namespace_present=true
 interface_summary=""
+gluetun_bind_matches=false
 
 if run_remote_root "ip netns list | grep -q '^bbc\\b'"; then
   interface_summary="$(run_remote_root "set -o pipefail && ip netns exec bbc ip -o link show | awk -F': ' '{print \$2}' | sed 's/@.*//' | sort" 2>/dev/null || true)"
-  if [[ "$interface_summary" == $'lo\nwg0' ]]; then
-    probe_pass "Probe D: bbc namespace present with interfaces lo,wg0"
+  if run_remote_root "set -euo pipefail; container_pid=\$(podman inspect -f '{{.State.Pid}}' gluetun); bind_inode=\$(stat -Lc '%i' /var/run/netns/bbc); target_inode=\$(stat -Lc '%i' /proc/\$container_pid/ns/net); [[ \"\$bind_inode\" == \"\$target_inode\" ]]"; then
+    gluetun_bind_matches=true
+  fi
+
+  if printf '%s\n' "$interface_summary" | grep -qx 'lo' && printf '%s\n' "$interface_summary" | grep -Eqx 'tun0|wg0' && [[ "$gluetun_bind_matches" == true ]]; then
+    probe_pass "Probe D: bbc namespace present, exposes Gluetun interfaces, and is bound to the live gluetun container"
   else
-    probe_fail "Probe D: expected interfaces lo,wg0 but found ${interface_summary//$'\n'/,}"
+    probe_fail "Probe D: expected lo plus tun0/wg0 and a live Gluetun bind, found interfaces ${interface_summary//$'\n'/,}"
   fi
 else
   namespace_present=false
@@ -101,8 +106,25 @@ else
   probe_pass "Probe C: bbc cannot reach LAN address $host_lan_ip"
 fi
 
+if run_remote_root "systemctl is-active --quiet radiobox-gluetun.service"; then
+  # Gluetun's "VPN is up" line requires its ICMP healthcheck to pass, which
+  # needs NET_RAW (we only grant NET_ADMIN). Probe instead for the public-IP
+  # line, which Gluetun emits only after fetching its IP through the tunnel.
+  if run_remote_root "podman logs gluetun 2>&1 | grep -qF '[ip getter] Public IP address is'"; then
+    if run_remote_root "grep -q '^GLUETUN_FIREWALL=on$' /etc/radiobox/gluetun.env && grep -q '^FIREWALL=on$' /etc/radiobox/gluetun.env"; then
+      probe_pass "Probe E: radiobox-gluetun.service is active, public IP confirmed through tunnel, and the kill-switch env is enabled"
+    else
+      probe_fail "Probe E: gluetun env file does not keep the kill-switch enabled"
+    fi
+  else
+    probe_fail "Probe E: gluetun logs do not show a public IP confirmed through the tunnel"
+  fi
+else
+  probe_fail "Probe E: radiobox-gluetun.service is not active"
+fi
+
 if (( failures > 0 )); then
-  die "$failures verification probe(s) failed. Run deploy/satellite/setup.sh to provision or repair the guest."
+  die "$failures verification probe(s) failed. Run deploy/satellite/setup.sh to provision or repair the guest. For Gluetun-specific failures inspect 'journalctl -u radiobox-gluetun.service -n 200 --no-pager' and 'podman logs gluetun'."
 fi
 
 log "All verification probes passed."

@@ -14,7 +14,7 @@ bash "$SATELLITE_DIR/setup.sh" | tee "$FIRST_LOG"
 echo "→ Running second setup pass..."
 bash "$SATELLITE_DIR/setup.sh" | tee "$SECOND_LOG"
 
-if grep -Eq '^→ (creating|installing|bringing up)' "$SECOND_LOG"; then
+if grep -Eq '^→ (installing|pulling|writing|reloading|starting|restarting|binding|disabling|capturing)' "$SECOND_LOG"; then
   echo "Error: second setup pass still performed guest mutations. See $SECOND_LOG" >&2
   exit 1
 fi
