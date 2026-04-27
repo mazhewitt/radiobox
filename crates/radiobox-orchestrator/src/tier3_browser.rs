@@ -244,6 +244,38 @@ pub async fn check_status(cfg: &Config) -> Result<StatusResponse> {
     Ok(resp.json().await?)
 }
 
+pub async fn playback_control(cfg: &Config, action: &str) -> Result<Value> {
+    let client = cfg.vm_client()?;
+    let base = &cfg.vm_service_url;
+    let path = match action {
+        "pause" => "/playback/pause",
+        "resume" => "/playback/play",
+        "stop" => "/playback/stop",
+        other => bail!("unsupported playback control action: {other}"),
+    };
+
+    let resp = client.post(format!("{base}{path}")).send().await?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        bail!("vm-service {path} failed (HTTP {}): {body}", status);
+    }
+
+    Ok(resp.json().await?)
+}
+
+pub async fn playback_state(cfg: &Config) -> Result<Value> {
+    let client = cfg.vm_client()?;
+    let base = &cfg.vm_service_url;
+
+    let resp = client.get(format!("{base}/playback/state")).send().await?;
+    if !resp.status().is_success() {
+        bail!("vm-service /playback/state returned HTTP {}", resp.status());
+    }
+
+    Ok(resp.json().await?)
+}
+
 #[derive(Debug, Deserialize)]
 struct NavigateResponse {
     title: Option<String>,

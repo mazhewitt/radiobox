@@ -20,6 +20,7 @@ const LIVE_DASH_MPD_BASE: &str = "https://a.files.bbci.co.uk/ms6/live/3441A116-B
 
 fn test_config() -> Config {
     Config {
+        http_listen: "127.0.0.1:0".to_string(),
         vm_service_url: "http://localhost:3000".to_string(),
         socks_proxy: None,
         vm_ssh: None,
@@ -62,6 +63,7 @@ async fn test_live_radio_works_for_other_stations() {
 async fn test_live_radio_resolution_skips_vm_health_when_tier2_succeeds() {
     let (mock_url, hit_count, server) = start_counting_vm_service();
     let cfg = Config {
+        http_listen: "127.0.0.1:0".to_string(),
         vm_service_url: mock_url,
         socks_proxy: None,
         vm_ssh: None,

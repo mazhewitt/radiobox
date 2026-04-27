@@ -13,6 +13,18 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde_json::{json, Value};
 use std::time::Duration;
 
+fn map_ollama_send_error(base_url: &str, error: reqwest::Error) -> anyhow::Error {
+    if error.is_connect() || error.is_timeout() {
+        return VoiceError::OllamaUnreachable {
+            base_url: base_url.to_string(),
+            source: error,
+        }
+        .into();
+    }
+
+    error.into()
+}
+
 /// Send one chat request and return the parsed tool call.
 ///
 /// Reasoning-mode disabled via `reasoning_effort: "low"` and a system-prompt
@@ -60,6 +72,7 @@ pub async fn chat(input: &Input, cfg: &VoiceConfig, system_prompt: &str) -> Resu
         .json(&body)
         .send()
         .await
+        .map_err(|error| map_ollama_send_error(&cfg.ollama_base_url, error))
         .with_context(|| format!("POST {url}"))?;
 
     let status = resp.status();
@@ -99,6 +112,7 @@ pub async fn warmup(cfg: &VoiceConfig) -> Result<()> {
         .json(&body)
         .send()
         .await
+        .map_err(|error| map_ollama_send_error(&cfg.ollama_base_url, error))
         .with_context(|| format!("POST {url}"))?;
     if !resp.status().is_success() {
         let status = resp.status();

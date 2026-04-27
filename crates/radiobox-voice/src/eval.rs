@@ -313,7 +313,7 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
         ResolvedPlayable::LiveStation(id) => ("play_live_radio".into(), Some(id.clone())),
         ResolvedPlayable::Podcast(id) => ("play_podcast".into(), Some(id.clone())),
         ResolvedPlayable::Programme(name) => ("play_programme".into(), Some(name.clone())),
-        ResolvedPlayable::Search(q) => ("search".into(), Some(q.clone())),
+            ResolvedPlayable::Search(q) => ("search_bbc_sounds".into(), Some(q.clone())),
         ResolvedPlayable::Playback(a) => ("playback_control".into(), Some(action_str(*a).into())),
         ResolvedPlayable::NowPlaying => ("now_playing".into(), None),
     }

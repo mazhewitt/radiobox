@@ -71,6 +71,7 @@ fn load_snapshot(wav: &str) -> Snapshot {
 #[cfg_attr(not(feature = "live-pipeline"), allow(dead_code))]
 fn dry_run_config() -> Config {
     Config {
+        http_listen: "127.0.0.1:0".to_string(),
         vm_service_url: "http://invalid.localhost:0".to_string(),
         socks_proxy: std::env::var("SOCKS_PROXY").ok(),
         vm_ssh: None,

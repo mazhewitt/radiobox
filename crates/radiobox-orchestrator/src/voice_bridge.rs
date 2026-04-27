@@ -75,8 +75,7 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
             bail!("playback_control execution is not yet wired to mpv/browser (tracked for Phase 4)")
         }
         ResolvedPlayable::NowPlaying => {
-            println!("now_playing: reporting is not yet implemented");
-            bail!("now_playing execution is not yet wired (tracked for Phase 4)")
+            todo!("Implement now_playing: query mpv and/or browser for current content, and report it back in a user-friendly way.");
         }
     }
 }

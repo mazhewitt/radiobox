@@ -11,12 +11,12 @@ use std::net::TcpListener;
 use std::process::Command;
 use std::thread;
 
-fn start_mock_vm_service(
-    vpn_connected: bool,
+fn start_mock_orchestrator(
+    vm_service_reachable: bool,
     playback_ok: bool,
     expected_requests: usize,
 ) -> (String, thread::JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("failed to bind mock vm-service");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("failed to bind mock orchestrator");
     let addr = listener.local_addr().expect("failed to read mock address");
 
     let handle = thread::spawn(move || {
@@ -40,30 +40,36 @@ fn start_mock_vm_service(
 
             let (status, body) = match path {
                 "/health" => {
-                    if vpn_connected {
+                    if vm_service_reachable {
                         (
                             "200 OK",
-                            r#"{"vpn":{"connected":true,"detected_country":"GB","last_check":"2026-04-19T10:30:00Z"},"browser":{"running":true}}"#,
+                            r#"{"orchestrator":{"running":true,"version":"test","started_at":"2026-04-19T10:30:00Z"},"ollama":{"reachable":true,"base_url":"http://ollama.invalid","last_check":"2026-04-19T10:30:00Z"},"vm_service":{"reachable":true,"base_url":"http://vm.invalid","last_check":"2026-04-19T10:30:00Z"}}"#,
                         )
                     } else {
                         (
                             "200 OK",
-                            r#"{"vpn":{"connected":false,"detected_country":null,"last_check":"2026-04-19T10:30:00Z"},"browser":{"running":true}}"#,
+                            r#"{"orchestrator":{"running":true,"version":"test","started_at":"2026-04-19T10:30:00Z"},"ollama":{"reachable":true,"base_url":"http://ollama.invalid","last_check":"2026-04-19T10:30:00Z"},"vm_service":{"reachable":false,"base_url":"http://vm.invalid","last_check":"2026-04-19T10:30:00Z","reason":"mock down"}}"#,
                         )
                     }
                 }
-                "/navigate" => ("200 OK", r#"{"title":"Radio 4"}"#),
-                "/playback/play" => {
+                "/mcp/tools/play_live_radio" => {
                     if playback_ok {
-                        ("200 OK", r#"{"state":"playing"}"#)
+                        (
+                            "200 OK",
+                            r#"{"ok":true,"tool":"play_live_radio","result":{"title":"Radio 4","tier":"tier3","stream_url":null,"playback_status":"ok"},"error":null}"#,
+                        )
+                    } else if vm_service_reachable {
+                        (
+                            "502 Bad Gateway",
+                            r#"{"ok":false,"tool":"play_live_radio","result":null,"error":{"kind":"playback_failed","message":"vm-service /playback/play failed (HTTP 404): playback control not found for verb: play; playback_state=idle"}}"#,
+                        )
                     } else {
                         (
-                            "404 Not Found",
-                            r#"{"error":"playback control not found for verb: play"}"#,
+                            "503 Service Unavailable",
+                            r#"{"ok":false,"tool":"play_live_radio","result":null,"error":{"kind":"vm_service_unreachable","message":"No live-radio path available for 'radio4' (vpn=false, browser=false). Start the SOCKS tunnel and/or bring the vm-service VPN+browser up."}}"#,
                         )
                     }
                 }
-                "/playback/state" => ("200 OK", r#"{"state":"idle"}"#),
                 _ => ("404 Not Found", r#"{"error":"not found"}"#),
             };
 
@@ -83,6 +89,9 @@ fn start_mock_vm_service(
 fn radiobox_cmd() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_radiobox"));
     // Pass through env vars for config
+    if let Ok(v) = std::env::var("RADIOBOX_ORCHESTRATOR_URL") {
+        cmd.env("RADIOBOX_ORCHESTRATOR_URL", v);
+    }
     if let Ok(v) = std::env::var("VM_SERVICE_URL") {
         cmd.env("VM_SERVICE_URL", v);
     } else {
@@ -146,8 +155,8 @@ fn cli_status_reports_services() {
         "status should mention vm-service: {combined}"
     );
     assert!(
-        combined.contains("SOCKS"),
-        "status should mention SOCKS proxy: {combined}"
+        combined.contains("ollama"),
+        "status should mention ollama reachability: {combined}"
     );
 }
 
@@ -173,12 +182,10 @@ fn cli_play_podcast_resolves_via_rss() {
 
 #[test]
 fn cli_play_radio_reports_playback_state_on_contract_failure() {
-    let (mock_url, server) = start_mock_vm_service(true, false, 8);
+    let (mock_url, server) = start_mock_orchestrator(true, false, 1);
 
     let output = Command::new(env!("CARGO_BIN_EXE_radiobox"))
-        .env("VM_SERVICE_URL", mock_url)
-        .env("RADIOBOX_FORCE_LIVE_TIER2_FAIL", "1")
-        .env_remove("SOCKS_PROXY")
+        .env("RADIOBOX_ORCHESTRATOR_URL", mock_url)
         .args(["play", "radio4"])
         .output()
         .expect("failed to run radiobox");
@@ -200,18 +207,15 @@ fn cli_play_radio_reports_playback_state_on_contract_failure() {
         "expected playback state diagnostics in output, got: {combined}"
     );
 
-    server.join().expect("mock vm-service thread panicked");
+    server.join().expect("mock orchestrator thread panicked");
 }
 
 #[test]
 fn cli_play_radio_falls_back_to_tier3_when_tier2_fails() {
-    let (mock_url, server) = start_mock_vm_service(true, true, 3);
+    let (mock_url, server) = start_mock_orchestrator(true, true, 1);
 
     let output = Command::new(env!("CARGO_BIN_EXE_radiobox"))
-        .env("VM_SERVICE_URL", mock_url)
-        .env("RADIOBOX_FORCE_LIVE_TIER2_FAIL", "1")
-        .env("SOCKS_PROXY", "socks5h://127.0.0.1:9")
-        .env_remove("VM_SSH")
+        .env("RADIOBOX_ORCHESTRATOR_URL", mock_url)
         .args(["play", "radio4"])
         .output()
         .expect("failed to run radiobox");
@@ -222,29 +226,22 @@ fn cli_play_radio_falls_back_to_tier3_when_tier2_fails() {
 
     assert!(
         output.status.success(),
-        "play should succeed via Tier 3 fallback when Tier 2 fails: {combined}"
-    );
-    assert!(
-        combined.contains("Tier 2 (deterministic URL) failed"),
-        "expected Tier 2 failure log before fallback, got: {combined}"
+        "play should succeed through the orchestrator HTTP surface: {combined}"
     );
     assert!(
         combined.contains("Resolved via Tier 3 (Browser)"),
         "expected browser-tier resolution after fallback, got: {combined}"
     );
 
-    server.join().expect("mock vm-service thread panicked");
+    server.join().expect("mock orchestrator thread panicked");
 }
 
 #[test]
 fn cli_play_radio_errors_when_vpn_and_browser_unavailable() {
-    let (mock_url, server) = start_mock_vm_service(false, false, 1);
+    let (mock_url, server) = start_mock_orchestrator(false, false, 1);
 
     let output = Command::new(env!("CARGO_BIN_EXE_radiobox"))
-        .env("VM_SERVICE_URL", mock_url)
-        .env("RADIOBOX_FORCE_LIVE_TIER2_FAIL", "1")
-        .env("SOCKS_PROXY", "socks5h://127.0.0.1:1080")
-        .env_remove("VM_SSH")
+        .env("RADIOBOX_ORCHESTRATOR_URL", mock_url)
         .args(["play", "radio4"])
         .output()
         .expect("failed to run radiobox");
@@ -262,5 +259,5 @@ fn cli_play_radio_errors_when_vpn_and_browser_unavailable() {
         "expected explicit no-path-available error, got: {combined}"
     );
 
-    server.join().expect("mock vm-service thread panicked");
+    server.join().expect("mock orchestrator thread panicked");
 }

@@ -29,7 +29,7 @@ const SYSTEM_PROMPT: &str = concat!(
     "- Always populate `heard_text` with your verbatim transcription.\n",
     "- Preserve British English spelling in your transcripts and tool arguments ",
     "  (e.g. 'programmes' not 'programs', 'colour' not 'color').\n",
-    "- The `search` tool is ONLY for BBC catalogue search queries like 'find ",
+    "- The `search_bbc_sounds` tool is ONLY for BBC catalogue search queries like 'find ",
     "  documentaries about space' or 'search for nature programmes'. Do NOT use it ",
     "  as a catch-all for unrelated requests.\n",
     "- This player does ONLY BBC audio: live radio, podcasts, and BBC on-demand ",

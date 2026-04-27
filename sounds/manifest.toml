@@ -244,13 +244,13 @@ transcript = "What's on"
 
 [[entry]]
 file = "search-for-nature-programmes.wav"
-tool = "search"
+tool = "search_bbc_sounds"
 entity = "nature programmes"
 transcript = "Search for nature programmes"
 
 [[entry]]
 file = "find-documentaries-about-space.wav"
-tool = "search"
+tool = "search_bbc_sounds"
 entity = "documentaries about space"
 transcript = "Find documentaries about space"
 

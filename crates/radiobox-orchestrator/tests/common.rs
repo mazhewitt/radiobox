@@ -1,3 +1,5 @@
+#![allow(dead_code, unused_imports, unused_macros)]
+
 use reqwest::Client;
 use std::time::Duration;
 
@@ -23,7 +25,7 @@ pub fn vm_client() -> Client {
 /// Returns true if integration infra appears to be configured.
 /// Call `skip_if_no_infra!()` at the top of each test.
 pub fn has_infra() -> bool {
-    std::env::var("VM_SERVICE_URL").is_ok()
+    std::env::var("RADIOBOX_ORCHESTRATOR_URL").is_ok() || std::env::var("VM_SERVICE_URL").is_ok()
 }
 
 /// Skip the current test if integration infra is not available.
@@ -31,7 +33,7 @@ macro_rules! skip_if_no_infra {
     () => {
         if !common::has_infra() {
             eprintln!(
-                "SKIPPED (set VM_SERVICE_URL to enable, e.g. VM_SERVICE_URL=http://linux:3000)"
+                "SKIPPED (set RADIOBOX_ORCHESTRATOR_URL or VM_SERVICE_URL to enable integration tests)"
             );
             return;
         }

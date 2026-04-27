@@ -83,7 +83,7 @@ impl Command {
             Command::PlayLiveRadio { .. } => "play_live_radio",
             Command::PlayPodcast { .. } => "play_podcast",
             Command::PlayProgramme { .. } => "play_programme",
-            Command::Search { .. } => "search",
+            Command::Search { .. } => "search_bbc_sounds",
             Command::PlaybackControl { .. } => "playback_control",
             Command::NowPlaying { .. } => "now_playing",
         }
@@ -126,6 +126,13 @@ pub struct ResolvedCommand {
 
 #[derive(Debug, Error)]
 pub enum VoiceError {
+    #[error("ollama unreachable at {base_url}: {source}")]
+    OllamaUnreachable {
+        base_url: String,
+        #[source]
+        source: reqwest::Error,
+    },
+
     #[error(
         "model did not pick any tool — it replied with prose: {reply:?} (heard nothing structured)"
     )]

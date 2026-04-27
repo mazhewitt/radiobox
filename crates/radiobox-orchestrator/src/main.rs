@@ -1,7 +1,9 @@
+mod client;
+
 use anyhow::{bail, Result};
 use clap::{Parser, Subcommand};
-use radiobox_common::types::ContentType;
-use radiobox_orchestrator::{config, playback, resolve, tier2_api, tier3_browser, voice_bridge};
+use radiobox_voice::eval::{Entry, Manifest};
+use radiobox_orchestrator::{config, server};
 
 #[derive(Parser)]
 #[command(name = "radiobox", about = "Voice-controlled BBC audio player")]
@@ -34,7 +36,15 @@ enum Command {
         /// Path to the manifest (defaults to `sounds/manifest.toml`)
         #[arg(long, default_value = "sounds/manifest.toml")]
         manifest: std::path::PathBuf,
+        /// Run eval locally without calling the orchestrator HTTP surface.
+        #[arg(long)]
+        local: bool,
+        /// Run eval remotely through the orchestrator HTTP `/say` endpoint.
+        #[arg(long, conflicts_with = "local")]
+        remote: bool,
     },
+    /// Run the orchestrator HTTP server
+    Server,
     /// Check service status
     Status,
 }
@@ -49,9 +59,19 @@ async fn main() -> Result<()> {
         Command::Say { text } => cmd_say(text).await,
         Command::Listen { path } => cmd_listen(path).await,
         Command::VoiceWarmup => cmd_voice_warmup().await,
-        Command::VoiceEval { manifest } => cmd_voice_eval(manifest).await,
+        Command::VoiceEval {
+            manifest,
+            local,
+            remote,
+        } => cmd_voice_eval(manifest, local, remote).await,
+        Command::Server => cmd_server().await,
         Command::Status => cmd_status().await,
     }
+}
+
+async fn cmd_server() -> Result<()> {
+    let cfg = config::Config::from_env()?;
+    server::run_server(cfg).await
 }
 
 async fn cmd_play(args: Vec<String>) -> Result<()> {
@@ -59,22 +79,24 @@ async fn cmd_play(args: Vec<String>) -> Result<()> {
         bail!("Usage: radiobox play <station> or radiobox play podcast <name>");
     }
 
-    let (content_type, name) = if args[0].eq_ignore_ascii_case("podcast") {
+    let client = client::OrchestratorClient::from_env()?;
+
+    let (is_podcast, name) = if args[0].eq_ignore_ascii_case("podcast") {
         if args.len() < 2 {
             bail!("Usage: radiobox play podcast <name>");
         }
-        (ContentType::Podcast, args[1..].join(" "))
+        (true, args[1..].join(" "))
     } else {
-        (ContentType::LiveRadio, args.join(" "))
+        (false, args.join(" "))
     };
 
-    let cfg = config::Config::from_env()?;
-    let resolved = resolve::resolve(&cfg, content_type, &name).await?;
+    let result = if is_podcast {
+        client.play_podcast(&name).await?
+    } else {
+        client.play_live_radio(&name).await?
+    };
 
-    println!("Resolved via {}: {}", resolved.tier, resolved.title);
-    println!("Stream: {}", resolved.stream_url);
-
-    playback::play(&cfg, &resolved).await?;
+    print_play_result(&result);
     Ok(())
 }
 
@@ -83,90 +105,257 @@ async fn cmd_say(text: Vec<String>) -> Result<()> {
         bail!("Usage: radiobox say \"<text>\"");
     }
     let text = text.join(" ");
-    let voice_cfg = radiobox_voice::VoiceConfig::default();
-    let cfg = config::Config::from_env()?;
-    voice_bridge::run(
-        &cfg,
-        &voice_cfg,
-        radiobox_voice::Input::Text(text),
-    )
-    .await
+    let client = client::OrchestratorClient::from_env()?;
+    let (tool, result) = client.say(&text).await?;
+    print_voice_result(&tool, &result);
+    Ok(())
 }
 
 async fn cmd_listen(path: std::path::PathBuf) -> Result<()> {
     let bytes = tokio::fs::read(&path)
         .await
         .map_err(|e| anyhow::anyhow!("reading WAV file {}: {e}", path.display()))?;
-    let voice_cfg = radiobox_voice::VoiceConfig::default();
-    let cfg = config::Config::from_env()?;
-    voice_bridge::run(
-        &cfg,
-        &voice_cfg,
-        radiobox_voice::Input::Audio(bytes),
-    )
-    .await
+    let client = client::OrchestratorClient::from_env()?;
+    let (tool, result) = client.listen(&path, bytes).await?;
+    print_voice_result(&tool, &result);
+    Ok(())
 }
 
 async fn cmd_voice_warmup() -> Result<()> {
     let voice_cfg = radiobox_voice::VoiceConfig::default();
-    let start = std::time::Instant::now();
-    radiobox_voice::ollama::warmup(&voice_cfg).await?;
+    let client = client::OrchestratorClient::from_env()?;
+    let result = client.voice_warmup().await?;
     println!(
         "voice model '{}' warm ({}ms)",
         voice_cfg.model,
-        start.elapsed().as_millis()
+        result
+            .get("duration_ms")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or_default()
     );
     Ok(())
 }
 
-async fn cmd_voice_eval(manifest: std::path::PathBuf) -> Result<()> {
+async fn cmd_voice_eval(manifest: std::path::PathBuf, local: bool, remote: bool) -> Result<()> {
     if !manifest.exists() {
         bail!(
             "manifest not found at {} — see sounds/README.md for corpus layout",
             manifest.display()
         );
     }
-    let voice_cfg = radiobox_voice::VoiceConfig::default();
-    let report = radiobox_voice::eval::run(&manifest, &voice_cfg).await?;
-    report.print();
+
+    if remote {
+        return run_remote_voice_eval(manifest).await;
+    }
+
+    if local || !remote {
+        let voice_cfg = radiobox_voice::VoiceConfig::default();
+        let report = radiobox_voice::eval::run(&manifest, &voice_cfg).await?;
+        report.print();
+    }
+
     Ok(())
 }
 
-async fn cmd_status() -> Result<()> {
-    let cfg = config::Config::from_env()?;
+async fn run_remote_voice_eval(manifest_path: std::path::PathBuf) -> Result<()> {
+    let client = client::OrchestratorClient::from_env()?;
+    let manifest: Manifest = radiobox_voice::eval::load_manifest(&manifest_path)?;
 
-    // Infrastructure: /health
-    print!("vm-service: ");
-    match tier3_browser::check_vm_health(&cfg).await {
-        Ok(health) => {
-            let vpn = if health.vpn.connected { "vpn up" } else { "vpn down" };
-            let browser = if health.browser.running { "browser up" } else { "browser down" };
-            println!("ok — {vpn}, {browser}");
-        }
-        Err(e) => println!("unreachable — {e}"),
-    }
+    let mut passed = 0usize;
+    let mut failures = Vec::new();
 
-    // Application: /status (only meaningful if browser is up; error is reported verbatim)
-    print!("vm-service app: ");
-    match tier3_browser::check_status(&cfg).await {
-        Ok(status) => {
-            let url = status.page.url.as_deref().unwrap_or("no page loaded");
-            println!("page={url}, playback={}", status.playback.state);
-        }
-        Err(e) => println!("unavailable — {e}"),
-    }
+    for entry in &manifest.entries {
+        let utterance = match entry.transcript.as_deref() {
+            Some(text) if !text.trim().is_empty() => text,
+            _ => {
+                failures.push(format!(
+                    "{} — missing transcript (required for --remote eval)",
+                    entry.file
+                ));
+                continue;
+            }
+        };
 
-    // SOCKS proxy
-    print!("SOCKS proxy: ");
-    match &cfg.socks_proxy {
-        Some(proxy) => {
-            match tier2_api::check_proxy(proxy).await {
-                Ok(()) => println!("ok ({proxy})"),
-                Err(e) => println!("unreachable ({proxy}) — {e}"),
+        match client.say(utterance).await {
+            Ok((tool, result)) => {
+                if entry.expect_unresolved {
+                    failures.push(format!(
+                        "{} — expected unresolved, got tool={}",
+                        entry.file, tool
+                    ));
+                    continue;
+                }
+
+                let expected_tool = normalize_tool_name(&entry.tool);
+                if tool != expected_tool {
+                    failures.push(format!(
+                        "{} — tool mismatch: expected {}, got {}",
+                        entry.file, expected_tool, tool
+                    ));
+                    continue;
+                }
+
+                let expected_entity = expected_entity(entry);
+                let actual_entity = actual_entity_for_tool(&tool, &result);
+                if !entity_matches(expected_entity.as_deref(), actual_entity.as_deref()) {
+                    failures.push(format!(
+                        "{} — entity mismatch: expected {:?}, got {:?}",
+                        entry.file, expected_entity, actual_entity
+                    ));
+                    continue;
+                }
+
+                passed += 1;
+            }
+            Err(err) => {
+                if entry.expect_unresolved {
+                    passed += 1;
+                } else {
+                    failures.push(format!("{} — request failed: {}", entry.file, err));
+                }
             }
         }
-        None => println!("not configured (SOCKS_PROXY not set)"),
+    }
+
+    let total = manifest.entries.len();
+    let pct = if total == 0 {
+        0.0
+    } else {
+        100.0 * passed as f64 / total as f64
+    };
+    println!("=== Voice eval report (remote) ===");
+    println!("Total: {total}, Passed: {passed} ({pct:.1}%)");
+
+    if !failures.is_empty() {
+        println!("\nFailures:");
+        for failure in &failures {
+            println!("  {failure}");
+        }
+        bail!("remote voice eval failed: {}/{} failed", failures.len(), total);
     }
 
     Ok(())
+}
+
+fn normalize_tool_name(tool: &str) -> String {
+    match tool {
+        "search" => "search_bbc_sounds".to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn expected_entity(entry: &Entry) -> Option<String> {
+    if normalize_tool_name(&entry.tool) == "playback_control" {
+        entry.action.clone()
+    } else {
+        entry.entity.clone()
+    }
+}
+
+fn actual_entity_for_tool(tool: &str, result: &serde_json::Value) -> Option<String> {
+    let key = match tool {
+        "play_live_radio" => "station_id",
+        "play_podcast" => "podcast_id",
+        "play_programme" => "programme",
+        "search_bbc_sounds" => "query",
+        "playback_control" => "action",
+        "now_playing" => return None,
+        _ => return None,
+    };
+
+    result
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .map(ToString::to_string)
+}
+
+fn entity_matches(expected: Option<&str>, actual: Option<&str>) -> bool {
+    match (expected, actual) {
+        (None, None) => true,
+        (Some(expected), Some(actual)) => {
+            expected.eq_ignore_ascii_case(actual)
+                || expected.to_ascii_lowercase().replace(' ', "_")
+                    == actual.to_ascii_lowercase().replace(' ', "_")
+        }
+        _ => false,
+    }
+}
+
+async fn cmd_status() -> Result<()> {
+    let client = client::OrchestratorClient::from_env()?;
+    let health = client.health().await?;
+
+    println!(
+        "orchestrator: ok, ollama: {}, vm-service: {}",
+        reachable_label(health["ollama"]["reachable"].as_bool().unwrap_or(false)),
+        reachable_label(health["vm_service"]["reachable"].as_bool().unwrap_or(false))
+    );
+
+    Ok(())
+}
+
+fn print_play_result(result: &serde_json::Value) {
+    if let (Some(tier), Some(title)) = (
+        result.get("tier").and_then(serde_json::Value::as_str),
+        result.get("title").and_then(serde_json::Value::as_str),
+    ) {
+        println!("Resolved via {}: {}", pretty_tier(tier), title);
+    }
+
+    if let Some(stream_url) = result.get("stream_url").and_then(serde_json::Value::as_str) {
+        if !stream_url.is_empty() {
+            println!("Stream: {}", stream_url);
+        }
+    }
+
+    if result.get("playback_status").and_then(serde_json::Value::as_str) == Some("ok") {
+        println!("Playback: ok");
+    }
+}
+
+fn print_voice_result(tool: &str, result: &serde_json::Value) {
+    if let Some(heard_text) = result.get("heard_text").and_then(serde_json::Value::as_str) {
+        println!("Heard: {}", heard_text);
+    }
+
+    match tool {
+        "search_bbc_sounds" => {
+            if let Some(results) = result.get("results").and_then(serde_json::Value::as_array) {
+                println!("Search results:");
+                for entry in results {
+                    if let Some(line) = entry.as_str() {
+                        println!("{}", line);
+                    }
+                }
+            }
+        }
+        "playback_control" => {
+            let state = result
+                .get("playback")
+                .and_then(|playback| playback.get("state"))
+                .and_then(serde_json::Value::as_str)
+                .or_else(|| result.get("state").and_then(serde_json::Value::as_str));
+            if let Some(state) = state {
+                println!("Playback: {}", state);
+            }
+        }
+        _ => print_play_result(result),
+    }
+}
+
+fn pretty_tier(tier: &str) -> &str {
+    match tier {
+        "tier1" => "Tier 1 (RSS)",
+        "tier2" => "Tier 2 (BBC API)",
+        "tier3" => "Tier 3 (Browser)",
+        _ => tier,
+    }
+}
+
+fn reachable_label(reachable: bool) -> &'static str {
+    if reachable {
+        "reachable"
+    } else {
+        "unreachable"
+    }
 }

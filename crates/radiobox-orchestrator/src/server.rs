@@ -1,0 +1,111 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use reqwest::Client;
+use serde::Serialize;
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+use tokio::sync::RwLock;
+
+use crate::config::Config;
+
+#[derive(Debug)]
+pub struct ServerState {
+    pub config: Arc<Config>,
+    pub client: Client,
+    pub started_at: String,
+    pub version: &'static str,
+    pub health_cache: RwLock<HealthCache>,
+    pub last_playback: RwLock<NowPlayingState>,
+}
+
+#[derive(Debug, Default)]
+pub struct HealthCache {
+    pub ollama: Option<CachedDependencyHealth>,
+    pub vm_service: Option<CachedDependencyHealth>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CachedDependencyHealth {
+    pub cached_at: Instant,
+    pub health: DependencyHealth,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HealthResponse {
+    pub orchestrator: OrchestratorHealth,
+    pub ollama: DependencyHealth,
+    pub vm_service: DependencyHealth,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OrchestratorHealth {
+    pub running: bool,
+    pub version: String,
+    pub started_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DependencyHealth {
+    pub reachable: bool,
+    pub base_url: String,
+    pub last_check: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct NowPlayingState {
+    pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media_time: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub playback_target: Option<String>,
+}
+
+impl ServerState {
+    pub fn new(config: Config) -> Result<Arc<Self>> {
+        let client = Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()?;
+
+        Ok(Arc::new(Self {
+            config: Arc::new(config),
+            client,
+            started_at: now_rfc3339(),
+            version: env!("CARGO_PKG_VERSION"),
+            health_cache: RwLock::new(HealthCache::default()),
+            last_playback: RwLock::new(NowPlayingState {
+                state: "idle".to_string(),
+                ..NowPlayingState::default()
+            }),
+        }))
+    }
+}
+
+pub async fn run_server(config: Config) -> Result<()> {
+    let listen_addr = config.listen_addr()?;
+    eprintln!("radiobox server listening on {}", listen_addr);
+
+    let state = ServerState::new(config)?;
+    let router = crate::http::router(state);
+    let listener = tokio::net::TcpListener::bind(listen_addr).await?;
+    axum::serve(listener, router).await?;
+    Ok(())
+}
+
+pub fn now_rfc3339() -> String {
+    OffsetDateTime::now_utc()
+        .format(&Rfc3339)
+        .expect("RFC3339 formatting should succeed")
+}

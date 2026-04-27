@@ -1,10 +1,12 @@
 use anyhow::{bail, Result};
 use std::borrow::Cow;
+use std::net::SocketAddr;
 
 use crate::playback::PlaybackTarget;
 
 #[derive(Debug, Clone)]
 pub struct Config {
+    pub http_listen: String,
     pub vm_service_url: String,
     pub socks_proxy: Option<String>,
     pub vm_ssh: Option<String>,
@@ -13,6 +15,10 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Self> {
+        let http_listen = std::env::var("RADIOBOX_HTTP_LISTEN")
+            .unwrap_or_else(|_| "0.0.0.0:8080".to_string());
+        validate_listen_addr(&http_listen)?;
+
         let vm_service_url = std::env::var("VM_SERVICE_URL")
             .unwrap_or_else(|_| "http://192.168.64.4:3000".to_string());
 
@@ -32,6 +38,7 @@ impl Config {
         }
 
         Ok(Self {
+            http_listen,
             vm_service_url,
             socks_proxy,
             vm_ssh,
@@ -69,6 +76,10 @@ impl Config {
             .build()
             .map_err(Into::into)
     }
+
+    pub fn listen_addr(&self) -> Result<SocketAddr> {
+        validate_listen_addr(&self.http_listen)
+    }
 }
 
 pub(crate) fn normalize_socks_proxy_url(proxy_url: &str) -> Cow<'_, str> {
@@ -88,6 +99,14 @@ fn parse_playback_target(raw: &str) -> Result<PlaybackTarget> {
             "RADIOBOX_PLAYBACK_TARGET='{other}' is not a valid value (expected one of: local, vm, dry_run)"
         ),
     }
+}
+
+fn validate_listen_addr(raw: &str) -> Result<SocketAddr> {
+    raw.parse::<SocketAddr>().map_err(|e| {
+        anyhow::anyhow!(
+            "RADIOBOX_HTTP_LISTEN='{raw}' is not a valid listen address (expected host:port): {e}"
+        )
+    })
 }
 
 #[cfg(test)]
