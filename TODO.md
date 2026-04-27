@@ -12,7 +12,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - Slice 1 is complete: live radio resolves to the BBC DASH MPD contract and `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4` now plays through the laptop VM SOCKS tunnel.
 - Slice 2 is complete: the Gluetun-backed `bbc` namespace, verify probes, and laptop-side SOCKS bridge are now the daily-driver base.
 - Slice 3 is complete: Chromium runs in Podman inside `bbc`, vm-service connects over CDP from root on `127.0.0.1:9222`, the broken on-demand BBC Sounds regression is closed, and `deploy/vm/deploy.sh` redeploys the Fastify-only unit cleanly.
-- Slice 4 is in progress: Fastify container packaging, vm-service image push helper, and Quadlet-source provisioning are in place; remaining work is live-validation hardening and regression closure.
+- Slice 4 is complete: vm-service is now a Quadlet-managed container alongside Gluetun and Chromium; in-process CDP recovery replaces forced-exit/systemd-restart; live validations 4.7 (idempotency), 8.7 (Gluetun cascade), and 8.8 (storage-state persistence) are confirmed.
 
 ## Order at a glance
 
@@ -24,7 +24,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 │  B. Reshape the VM to be Pi-shaped                         │
 │     Slice 2 — bbc netns + deploy/setup.sh v1 [done]       │
 │     Slice 3 — Browser into bbc netns [done]               │
-│     Slice 4 — Fastify container + Quadlets                │
+│     Slice 4 — Fastify container + Quadlets [done]         │
 ├────────────────────────────────────────────────────────────┤
 │  C. Migrate responsibilities onto the VM                   │
 │     Slice 5 — Orchestrator container on VM (+MCP surface) │
@@ -116,7 +116,22 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ---
 
-## Slice 4 — Fastify container + Quadlets
+## Slice 4 — Fastify container + Quadlets [done]
+
+**Status.** Completed on 2026-04-27.
+
+**Delivered.**
+- `vm-service/Containerfile`: Node 22 bookworm-slim image for the Fastify/control service; no Chromium bundled.
+- `vm-service/.dockerignore` and `vm-service/.env.example` updated with container defaults (`STORAGE_STATE_PATH=/app/bbc-storage-state.json`).
+- `deploy/satellite/build-and-push-vm-service.sh`: image build/push helper (`podman build` + `podman save | ssh vm podman load`).
+- Three Quadlet `.container` files in `deploy/satellite/quadlets/`: `radiobox-gluetun.container`, `radiobox-bbc-chromium.container`, `radiobox-vm-service.container` — migrating all three services to Quadlet management in one pass.
+- `deploy/satellite/provision-guest.sh`: `install_quadlet_unit` helper that writes Quadlet sources to `/etc/containers/systemd/` and reloads the daemon; legacy `.service` removal steps.
+- `deploy/vm/deploy.sh`: collapsed to image build + load + `systemctl restart`; no longer manages its own verify step.
+- `deploy/satellite/verify.sh`: Quadlet source presence probes, LAN Fastify reachability probe, legacy `.service` absence probes.
+- `vm-service/src/browser.ts`: in-process CDP recovery via `scheduleBrowserRecovery()` — no forced `process.exit`, Fastify stays alive through Chromium restarts.
+- `vm-service/tests/unit/browser.test.ts`: updated for recovery semantics; all 49 unit tests pass.
+- Live validations: 4.7 idempotency (re-run of `provision-guest.sh` is a no-op), 8.7 Gluetun cascade (Gluetun restart does not tear down vm-service), 8.8 storage-state persistence (BBC session survives a vm-service container restart).
+- Specs synced: `openspec/specs/vm-service-packaging/` (new), `openspec/specs/browser-control/spec.md` (updated), `openspec/specs/network-isolation/spec.md` (updated).
 
 **Goal.** Containerise the Fastify/control side of vm-service and migrate the existing Gluetun + Chromium services from slices 2/3 into Podman Quadlet units. Chromium itself is already containerised in slice 3.
 
@@ -127,7 +142,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - `deploy/satellite/setup.sh` installs Podman, imports the images, enables Quadlet units.
 - Pre-existing systemd unit deleted.
 
-**Done when.**
+**Done when.** ✓
 - `systemctl status vm-service.container` is green; Chromium container is in `bbc` netns (via Gluetun); endpoints respond on LAN from root.
 - `deploy/satellite/setup.sh` is the only mechanism used to install or upgrade vm-service on the VM.
 - Images are rebuilt from laptop and pushed (registry or `podman save | ssh ... podman load`) — documented in `deploy/satellite/README.md`.

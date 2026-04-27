@@ -212,11 +212,11 @@ Each component ships as a container image. A fixed set of images deploys identic
 - A laptop-hosted Multipass Ubuntu 24.04 VM is still the active dev target. Slice 2/3 are live there: Gluetun owns the `bbc` namespace, `radiobox-bbc-chromium.service` joins it via Podman, vm-service stays in root netns and connects over CDP at root `127.0.0.1:9222`, and the documented operator path (`deploy/satellite/setup.sh`, `deploy/satellite/verify.sh`, `deploy/vm/deploy.sh`) now passes cleanly after Probe E gained bounded warm-up tolerance.
 - **No Pi hardware yet.** The VM now mirrors the target split more closely, but the orchestrator and the final audio output still live on the laptop side.
 - Audio still plays out of laptop speakers via the `LocalMpv` playback target and the forwarded guest SOCKS endpoint. Live radio uses the deterministic DASH path; on-demand resolution now uses the VM browser session to fetch MediaSelector with BBC auth cookies.
-- Slice 3 is archived. The next structural move is slice 4: containerise the Fastify/control side and translate the slice-2/3 container services into Quadlet form without changing the operator workflow.
+- Slices 3 and 4 are archived. Fastify, Chromium, and Gluetun are all Podman/Quadlet-managed; the Quadlet `.container` files in `deploy/satellite/quadlets/` are the canonical deploy unit. The next structural move is slice 5: move the orchestrator from the laptop onto the VM as a container, and complete the MCP tool surface.
 
 ## Running services
 
-**vm-service (Node, on the VM)** — Fastify in root netns + Playwright `connectOverCDP` to Chromium running in `radiobox-bbc-chromium.service`, which shares Gluetun's `bbc` netns. CDP is bridged back into root at `127.0.0.1:9222` via the in-container relay plus Gluetun port-publish. On browser-session corruption or disconnect, vm-service now returns a clear recovery error, exits, and lets systemd recreate the session. Endpoints:
+**vm-service (Node, on the VM)** — Fastify in root netns + Playwright `connectOverCDP` to Chromium running in `radiobox-bbc-chromium.container`, which shares Gluetun’s `bbc` netns. CDP is bridged back into root at `127.0.0.1:9222` via the in-container relay plus Gluetun port-publish. On browser-session corruption or disconnect, vm-service performs in-process CDP recovery via a `scheduleBrowserRecovery()` retry loop — no forced exit, Fastify stays alive through Chromium restarts. Endpoints:
 
 ```
 POST /navigate         { "url": ... }
@@ -242,7 +242,7 @@ Canonical playback state:
 }
 ```
 
-Browser disconnect or fatal post-restart browser-session corruption exits the process; systemd restarts it. `vm-service.service` is ordered after Chromium but only `Wants=` it, so a Gluetun-driven Chromium restart no longer tears down Fastify before it can return a clear recovery error.
+Browser disconnect triggers the in-process `scheduleBrowserRecovery()` retry loop; Fastify remains running and returns a `503` until the browser session is restored. The Quadlet-managed `radiobox-vm-service.container` is ordered after Chromium but only `Wants=` it, so a Gluetun-driven Chromium restart does not tear down the Fastify service.
 
 **radiobox-orchestrator (Rust, on laptop today)** — axum HTTP server with tier routing, direct Tier 2 live-radio DASH resolution, browser-assisted on-demand resolution, and a CLI. Live radio still resolves locally; on-demand now resolves the Sounds play page in vm-service and fetches MediaSelector from inside that authenticated browser session because laptop-side reqwest still lacks BBC cookies. Commands:
 - `radiobox play radio4`
