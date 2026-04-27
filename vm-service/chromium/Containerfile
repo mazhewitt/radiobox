@@ -1,0 +1,11 @@
+FROM debian:trixie-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bash chromium socat xvfb xauth ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY entrypoint.sh /usr/local/bin/radiobox-chromium-entrypoint
+RUN chmod 755 /usr/local/bin/radiobox-chromium-entrypoint
+
+ENTRYPOINT ["/usr/local/bin/radiobox-chromium-entrypoint"]
+CMD ["--user-data-dir=/data", "--no-sandbox", "--disable-gpu", "--disable-blink-features=AutomationControlled"]

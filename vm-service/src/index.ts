@@ -1,6 +1,6 @@
 import 'dotenv/config'
 import Fastify from 'fastify'
-import { launchBrowser, getPage } from './browser.js'
+import { launchBrowser, getPage, maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } from './browser.js'
 import { loginWithEnvCredentials, handleLoginRedirect, initAuthState, getSessionInfo } from './auth.js'
 import { getServiceHealth } from './health.js'
 import {
@@ -20,6 +20,17 @@ const BBC_SOUNDS_SEARCH = 'https://www.bbc.co.uk/sounds/search?q='
 
 const app = Fastify({ logger: true })
 
+function browserErrorResponse(reply: any, err: unknown) {
+  const recoveryMessage = maybeScheduleBrowserRecovery(err)
+  if (recoveryMessage) {
+    reply.raw.once('finish', () => scheduleBrowserRecoveryExit())
+    return reply.status(502).send({ error: recoveryMessage })
+  }
+
+  const message = err instanceof Error ? err.message : String(err)
+  return reply.status(502).send({ error: message })
+}
+
 // ── /navigate ────────────────────────────────────────────────────────────────
 
 app.post('/navigate', {
@@ -38,7 +49,7 @@ app.post('/navigate', {
     return { url: page.url(), title: await page.title(), status: response.status() }
   } catch (err: any) {
     req.log.error(err)
-    return reply.status(502).send({ error: err.message })
+    return browserErrorResponse(reply, err)
   }
 })
 
@@ -62,7 +73,7 @@ app.post('/snapshot', {
     return { selector, snapshot: yaml }
   } catch (err: any) {
     req.log.error(err)
-    return reply.status(502).send({ error: err.message })
+    return browserErrorResponse(reply, err)
   }
 })
 
@@ -95,7 +106,7 @@ app.post('/action', {
     return { ok: true, role, name }
   } catch (err: any) {
     req.log.error(err)
-    return reply.status(502).send({ error: err.message })
+    return browserErrorResponse(reply, err)
   }
 })
 
@@ -112,9 +123,6 @@ app.post('/search', {
     const searchUrl = BBC_SOUNDS_SEARCH + encodeURIComponent(query)
     await page.goto(searchUrl, { waitUntil: 'domcontentloaded' })
     await handleLoginRedirect(page, searchUrl)
-
-    // Wait for results list to appear
-    await page.waitForSelector('[data-testid="search-result"], [role="list"]', { timeout: 10_000 }).catch(() => {})
 
     // Prefer specific results region, then main, then body
     const resultsLocator = page.locator('[data-testid="search-results"], [role="list"]')
@@ -150,7 +158,8 @@ app.get('/resolve/on-demand', {
     if (err instanceof ResolveNotFoundError) {
       return reply.status(404).send({ error: err.message })
     }
-    return reply.status(502).send({ error: err.message })
+    req.log.error(err)
+    return browserErrorResponse(reply, err)
   }
 })
 
@@ -168,7 +177,7 @@ app.post('/evaluate', {
     return { result }
   } catch (err: any) {
     req.log.error(err)
-    return reply.status(502).send({ error: err.message })
+    return browserErrorResponse(reply, err)
   }
 })
 
@@ -188,8 +197,7 @@ app.post('/login', async (_req, reply) => {
 function playbackErrorResponse(reply: any, err: unknown) {
   if (err instanceof NoMediaOnPageError) return reply.status(409).send({ error: err.message })
   if (err instanceof PlaybackControlNotFoundError) return reply.status(404).send({ error: err.message })
-  const message = err instanceof Error ? err.message : String(err)
-  return reply.status(502).send({ error: message })
+  return browserErrorResponse(reply, err)
 }
 
 app.post('/playback/play', async (_req, reply) => {
@@ -225,7 +233,7 @@ app.get('/playback/state', async (req, reply) => {
     return await getPlaybackState(page)
   } catch (err: any) {
     req.log.error(err)
-    return reply.status(502).send({ error: err.message })
+    return browserErrorResponse(reply, err)
   }
 })
 

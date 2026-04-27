@@ -206,14 +206,14 @@ Each component ships as a container image. A fixed set of images deploys identic
 
 ## Physical layout
 
-- Development happens on a MacBook laptop. The Mac Studio remains the planned inference/deployment host for the brain, but the current live-radio validation path runs on the laptop.
-- A laptop-hosted Multipass Ubuntu 24.04 VM currently hosts NordVPN + Chromium + the Node vm-service. The older Mac Studio UTM Debian ARM VM is currently unavailable and should be treated as a historical reference host, not the active dev target.
-- **No Pi hardware yet.** No network namespaces anywhere — the current laptop VM is still a single namespace whose default route is the VPN.
-- Audio plays out of laptop speakers via the `LocalMpv` playback target, which now streams BBC live DASH fragments through the laptop VM SOCKS tunnel for host-local playback. The legacy `VmMpv` target still exists for direct guest playback.
+- Development happens on a MacBook laptop. The Mac Studio remains the planned inference/deployment host for the brain, but the active daily-driver path still runs from the laptop.
+- A laptop-hosted Multipass Ubuntu 24.04 VM is the active dev target. Slice 2/3 are live there: Gluetun owns the `bbc` namespace, `radiobox-bbc-chromium.service` joins it via Podman, and the Node vm-service stays in root netns and connects over CDP at root `127.0.0.1:9222`.
+- **No Pi hardware yet.** The VM now mirrors the target split more closely, but the orchestrator and the final audio output still live on the laptop side.
+- Audio still plays out of laptop speakers via the `LocalMpv` playback target and the forwarded guest SOCKS endpoint. Live radio uses the deterministic DASH path; on-demand resolution now uses the VM browser session to fetch MediaSelector with BBC auth cookies.
 
 ## Running services
 
-**vm-service (Node, on the VM)** — Fastify + Playwright-driven Chromium. Endpoints:
+**vm-service (Node, on the VM)** — Fastify in root netns + Playwright `connectOverCDP` to Chromium running in `radiobox-bbc-chromium.service`, which shares Gluetun's `bbc` netns. CDP is bridged back into root at `127.0.0.1:9222` via the in-container relay plus Gluetun port-publish. Endpoints:
 
 ```
 POST /navigate         { "url": ... }
@@ -241,7 +241,7 @@ Canonical playback state:
 
 Browser disconnect exits the process; systemd restarts it.
 
-**radiobox-orchestrator (Rust, on laptop today)** — axum HTTP server with tier routing, direct Tier 2 live-radio DASH resolution, Tier 3 browser fallback, and a CLI. Commands:
+**radiobox-orchestrator (Rust, on laptop today)** — axum HTTP server with tier routing, direct Tier 2 live-radio DASH resolution, browser-assisted on-demand resolution, and a CLI. Live radio still resolves locally; on-demand now resolves the Sounds play page in vm-service and fetches MediaSelector from inside that authenticated browser session because laptop-side reqwest still lacks BBC cookies. Commands:
 - `radiobox play radio4`
 - `radiobox play podcast in-our-time`
 - `radiobox listen sounds/play-radio-4.wav` (voice pipeline: WAV → Ollama/Gemma → `ResolvedCommand` → resolve → playback)
@@ -256,8 +256,8 @@ Browser disconnect exits the process; systemd restarts it.
 ## Content tiers — current status
 
 - **Tier 1 (RSS)** — working. Rust fetches and parses.
-- **Tier 2** — live radio now works via a deterministic BBC DASH MPD derived from the canonical station ID (`https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/dash/uk/pc_hd_abr_v2/aks/{station_id}.mpd`). MediaSelector remains in use for on-demand only; live radio no longer depends on it.
-- **Tier 3 (browser)** — used for on-demand URL extraction and as a live-radio fallback when deterministic Tier 2 is unavailable. In-browser audio still does not work in the VM Chromium (codec/runtime issue), so browser playback remains a degraded legacy path.
+- **Tier 2** — live radio now works via a deterministic BBC DASH MPD derived from the canonical station ID (`https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/dash/uk/pc_hd_abr_v2/aks/{station_id}.mpd`). On-demand still ends at MediaSelector, but the working path is now `version/3.0/mediaset/pc/cvid/urn:bbc:pips:pid:{playable_item_id}/format/json/cors/1` fetched from inside the browser session rather than a bare laptop-side HTTP client.
+- **Tier 3 (browser)** — restored after slice 3. vm-service searches `www.bbc.co.uk/sounds`, navigates to the Sounds play page inside the Chromium-in-`bbc` session, extracts the playable-item ID (`playable_item.id`), and hands that back to the browser-session MediaSelector fetch. The browser remains a resolver/control surface, not the final player.
 - **Exclusives / session auth** — an open change (`tier3-exclusives-via-session`) sketched a cookie-handoff from vm-service to the orchestrator. Reflection against the target state showed this handoff is an artifact of resolution living on the wrong side of the VPN; that change is up for re-scoping.
 
 ## Repository structure
@@ -269,11 +269,9 @@ radiobox/
 ├── Cargo.toml                         # Rust workspace root
 │
 ├── crates/
-│   ├── radiobox-orchestrator/         # axum HTTP + MCP server, tier routing
-│   ├── radiobox-tiers/                # RSS, BBC API, VM bridge clients
-│   ├── radiobox-voice/                # Ollama/Gemma wrapper, TTS
-│   ├── radiobox-audio/                # audio routing
-│   └── radiobox-common/               # shared types, config, station/programme mappings
+│   ├── radiobox-common/               # shared types, config, station/programme mappings
+│   ├── radiobox-orchestrator/         # axum HTTP + CLI, tier routing, playback
+│   └── radiobox-voice/                # Ollama/Gemma wrapper, voice eval/helpers
 │
 ├── vm-service/                        # Node browser-control service (deploys to VM)
 │   ├── src/
@@ -281,34 +279,32 @@ radiobox/
 │   │   ├── browser.ts                 # Playwright lifecycle
 │   │   ├── playback.ts                # Playback verbs + canonical state mapping
 │   │   ├── auth.ts                    # BBC ID session storage
-│   │   └── health.ts                  # Status/health
+│   │   ├── health.ts                  # Status/health
+│   │   └── resolver.ts                # BBC Sounds search + on-demand metadata resolution
+│   ├── chromium/                      # Chromium runtime image + entrypoint
 │   └── tests/
-│
-├── satellite/                         # Pi: wake word + audio I/O (Python)
-│   └── src/
-│       ├── wakeword.py                # OpenWakeWord listener
-│       └── audio_bridge.py            # Mic stream to brain, speaker sink
 │
 ├── openspec/
 │   ├── specs/                         # live specs (one per capability)
 │   └── changes/                       # pending + archived changes
 │
 ├── deploy/
-│   ├── vm/                            # VM provisioning (current dev target)
-│   └── satellite/                     # Pi provisioning (stub)
+│   ├── lib/                           # shared remote/deploy helpers
+│   ├── satellite/                     # Gluetun + Chromium provisioning and verification
+│   └── vm/                            # vm-service deployment and guest bootstrap helpers
 │
-└── tests/integration/                 # cross-boundary integration tests
+└── sounds/                            # voice/eval corpus + manifests
 ```
 
 Specs are centralised in `openspec/specs/`, not colocated in service directories — most capabilities cross the orchestrator / vm-service boundary.
 
 ## Gaps between current and target
 
-- **No Pi.** No network namespaces. The Pi's future role is split today across the laptop-hosted VM (browser, VPN, legacy VM playback) and the laptop (orchestrator, LocalMpv).
+- **No Pi.** The active runtime is still split across the laptop and the VM rather than collapsed onto one device.
 - **Orchestrator is on the wrong host.** Target places it on the Pi alongside the resolver and player; today it runs on the laptop and talks to the VM over the LAN.
-- **No containerisation.** Services run directly from `cargo run` / `npm start` / `ssh … mpv …`. Target packages each component as a Podman container with systemd Quadlet units.
-- **Dev VM is not Pi-shaped.** Today the active dev VM is a laptop-hosted Multipass Ubuntu 24.04 guest running the Node `vm-service` only, with a single netns and the VPN as the default route. Target is still a Pi-shaped Linux environment with netns split, one setup script, the same containers, and the same topology.
-- **Resolution split across hosts.** VM browser still extracts VPIDs for on-demand; laptop orchestrator handles Tier 1 and live-radio MPD derivation itself. Target colocates all tier logic inside a single resolver in the `bbc` netns.
+- **Only the browser half is containerised.** Chromium already lives in Podman inside `bbc`, but Fastify still runs as a bare Node service in root netns. Slice 4 containerises that control side and converts the slice-2/3 units to Quadlet.
+- **Cross-netns control is still TCP/CDP over the Gluetun port-map.** Target state is unix-socket-only IPC between orchestrator and resolver.
+- **Resolution is still split across hosts.** The VM browser/session owns Sounds search and MediaSelector-with-cookies, while the laptop orchestrator still owns URL selection and player control. Slice 6/7 collapse this into the target resolver-owned playback contract.
 - **Local live-radio playback still has a dev-only workaround.** The laptop's Homebrew ffmpeg/mpv build lacks DASH demux support, so `LocalMpv` streams the init segment plus live `.m4s` fragments through SOCKS and feeds them into `mpv` via stdin. Slice 7 should retire this seam by moving playback fully into the resolver-side player.
 - **VM Chromium can't decode BBC HLS** — only relevant because the legacy in-browser-playback path still exists.
 - **No wake-word loop.** `radiobox listen …` takes a WAV file, not a live mic.

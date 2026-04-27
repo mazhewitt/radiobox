@@ -8,6 +8,7 @@ ENV_FILE="$REPO_ROOT/vm-service/.env"
 PROVISION_SCRIPT="$SCRIPT_DIR/provision-guest.sh"
 REMOTE_PROVISION_SCRIPT="/tmp/radiobox-provision-guest.sh"
 REMOTE_GLUETUN_ENV="/tmp/radiobox-gluetun.env"
+DEFAULT_CHROMIUM_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
 
 source "$REPO_ROOT/deploy/lib/remote.sh"
 
@@ -65,7 +66,7 @@ build_gluetun_env_file() {
 
   printf '%s=%q\n' 'GLUETUN_WIREGUARD_PRIVATE_KEY' "$wireguard_key" >> "$tmp"
 
-  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL; do
+  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL CHROMIUM_IMAGE_TAG; do
     value="$(read_env_value "$ENV_FILE" "$key" || true)"
     if [[ -n "$value" ]]; then
       printf '%s=%q\n' "$key" "$value" >> "$tmp"
@@ -78,6 +79,10 @@ build_gluetun_env_file() {
 
   if ! grep -q '^GLUETUN_FIREWALL=' "$tmp"; then
     printf '%s=%q\n' 'GLUETUN_FIREWALL' 'on' >> "$tmp"
+  fi
+
+  if ! grep -q '^CHROMIUM_IMAGE_TAG=' "$tmp"; then
+    printf '%s=%q\n' 'CHROMIUM_IMAGE_TAG' "$DEFAULT_CHROMIUM_IMAGE_TAG" >> "$tmp"
   fi
 
   printf '%s\n' "$tmp"

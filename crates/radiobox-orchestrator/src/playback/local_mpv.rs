@@ -10,6 +10,8 @@ use tokio::net::{lookup_host, TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, Duration};
 
+use crate::config::normalize_socks_proxy_url;
+
 pub async fn play(url: &str, socks_proxy: Option<&str>) -> Result<()> {
     ensure_mpv_available().await?;
 
@@ -232,8 +234,9 @@ async fn fetch_optional_bytes(client: &reqwest::Client, url: &str) -> Result<Opt
 }
 
 fn build_proxied_client(proxy: &str) -> Result<reqwest::Client> {
-    let proxy = reqwest::Proxy::all(proxy)
-        .map_err(|e| anyhow::anyhow!("parsing SOCKS proxy '{proxy}': {e}"))?;
+    let proxy = normalize_socks_proxy_url(proxy);
+    let proxy = reqwest::Proxy::all(proxy.as_ref())
+        .map_err(|e| anyhow::anyhow!("parsing SOCKS proxy '{}': {e}", proxy.as_ref()))?;
     reqwest::Client::builder()
         .proxy(proxy)
         .build()

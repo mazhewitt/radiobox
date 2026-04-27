@@ -10,7 +10,9 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 ## Current progress
 
 - Slice 1 is complete: live radio resolves to the BBC DASH MPD contract and `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4` now plays through the laptop VM SOCKS tunnel.
-- Slice 2 is in progress, currently being scoped/implemented as the **Gluetun edition** (see below). The architecture was revised after two false starts (on-device WireGuard cloned from NordLynx; macvlan + UCG-routed VPN) — both proved structurally unworkable. See memory `project_ucg_routing_constraint` and DESIGN.md §Network isolation for the rationale.
+- Slice 2 is complete: the Gluetun-backed `bbc` namespace, verify probes, and laptop-side SOCKS bridge are now the daily-driver base.
+- Slice 3 is complete: Chromium runs in Podman inside `bbc`, vm-service connects over CDP from root on `127.0.0.1:9222`, the broken on-demand BBC Sounds regression is closed, and `deploy/vm/deploy.sh` redeploys the Fastify-only unit cleanly.
+- Slice 4 is next: containerise the Fastify side of vm-service and translate the slice-2/3 container services into Quadlet form.
 
 ## Order at a glance
 
@@ -20,9 +22,9 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 │     Slice 1 — Live-radio URL via DASH manifest [done]     │
 ├────────────────────────────────────────────────────────────┤
 │  B. Reshape the VM to be Pi-shaped                         │
-│     Slice 2 — bbc netns + deploy/setup.sh v1              │
-│     Slice 3 — Browser into bbc netns                      │
-│     Slice 4 — Containerise vm-service (Podman + Quadlets) │
+│     Slice 2 — bbc netns + deploy/setup.sh v1 [done]       │
+│     Slice 3 — Browser into bbc netns [done]               │
+│     Slice 4 — Fastify container + Quadlets                │
 ├────────────────────────────────────────────────────────────┤
 │  C. Migrate responsibilities onto the VM                   │
 │     Slice 5 — Orchestrator container on VM (+MCP surface) │
@@ -89,17 +91,23 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ## Slice 3 — Browser into `bbc` netns
 
+**Status.** Completed on 2026-04-27.
+
 **Goal.** Playwright-driven Chromium becomes the first vm-service resident of the `bbc` netns (= Gluetun's netns). The Fastify HTTP server stays in root netns so the laptop orchestrator can still reach it over the LAN. Restores Tier 3 UK egress, which was deliberately broken in slice 2.
 
-**Scope.**
-- vm-service launches Chromium inside `bbc` netns via systemd sub-unit with `NetworkNamespacePath=/var/run/netns/bbc` (which is Gluetun's netns from slice 2).
-- Fastify HTTP server and its LAN port stay in root netns.
-- A loopback bridge inside the VM lets Fastify/Playwright control the in-netns Chromium over CDP. Either (a) Gluetun is started with a port-mapping that exposes the CDP port back into root, or (b) a small `socat` bridge in root forwards a unix socket into bbc.
-- `deploy/satellite/setup.sh` updated to provision the Chromium-in-bbc systemd unit.
-- Integration test: vm-service reaches BBC Sounds; `ip netns identify $(pgrep chromium)` confirms `bbc`.
+**Delivered.**
+- `radiobox-bbc-chromium.service` now runs Chromium in Podman with `--network=container:gluetun`; Chromium stays on `127.0.0.1:9223`, a co-located `socat` relay exposes `0.0.0.0:9222`, and Gluetun publishes `127.0.0.1:9222:9222` into root as the canonical bridge back out of `bbc`.
+- vm-service now uses `chromium.connectOverCDP('http://127.0.0.1:9222')`, exits on disconnect so systemd restarts it, and `deploy/vm/deploy.sh` verifies the CDP/runtime chain before restarting the service.
+- The slice-2 on-demand regression is closed: vm-service searches `https://www.bbc.co.uk/sounds/search?q=...`, extracts the Sounds playable-item ID from the programme page, and MediaSelector HLS resolution happens inside the authenticated browser session because direct laptop-side requests still return `selectionunavailable`.
 
-**Done when.**
-- All existing vm-service endpoints (`/navigate`, `/snapshot`, `/playback/*`, `/health`, `/status`) pass their current tests.
+**Scope.**
+- `radiobox-bbc-chromium.service` launches the Chromium image with `--network=container:gluetun`, keeping Chromium inside Gluetun's `bbc` namespace while Fastify stays in root.
+- Fastify HTTP server and its LAN port stay in root netns.
+- A loopback bridge inside the VM lets Fastify/Playwright control the in-netns Chromium over CDP: Chromium stays on `127.0.0.1:9223`, an in-container `socat` relay exposes `0.0.0.0:9222`, and Gluetun port-publishes `127.0.0.1:9222:9222` back into root.
+- `deploy/satellite/setup.sh` updated to provision the Chromium-in-bbc systemd unit.
+- Validation proves the Chromium container shares Gluetun's namespace inode, CDP is reachable only from root loopback, and BBC Sounds search/play-page resolution works again from the laptop.
+│
+└── sounds/                            # voice/eval corpus + manifests
 - Chromium has no LAN route; egress only via Gluetun → NordVPN UK.
 - Laptop orchestrator flow is unchanged.
 - Tier 3 fallback (broken in slice 2) is restored end-to-end.
@@ -108,12 +116,12 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ---
 
-## Slice 4 — Containerise vm-service (Podman + Quadlets)
+## Slice 4 — Fastify container + Quadlets
 
-**Goal.** vm-service stops running as a bare `npm run` process and becomes a Podman container driven by a systemd Quadlet unit. Adopt Quadlets across the existing container surface (Gluetun from slice 2 + this new vm-service container).
+**Goal.** Containerise the Fastify/control side of vm-service and migrate the existing Gluetun + Chromium services from slices 2/3 into Podman Quadlet units. Chromium itself is already containerised in slice 3.
 
 **Scope.**
-- `Containerfile` for vm-service (Node + Playwright browsers baked in).
+- `Containerfile` for the Fastify/control side of vm-service (the Chromium runtime stays in the existing slice-3 image).
 - systemd `.container` Quadlet unit; the Chromium-side container joins the `bbc` netns via `--network=container:gluetun` (= shares Gluetun's netns, the canonical container pattern). The Fastify HTTP side stays in root netns (a second container, or a side-service that bridges, depending on which shape is cleanest).
 - Migrate Gluetun's slice-2 systemd unit into a Quadlet `.container` file alongside the new vm-service one, so both are managed via the same mechanism.
 - `deploy/satellite/setup.sh` installs Podman, imports the images, enables Quadlet units.

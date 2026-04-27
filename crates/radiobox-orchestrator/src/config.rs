@@ -1,4 +1,5 @@
 use anyhow::{bail, Result};
+use std::borrow::Cow;
 
 use crate::playback::PlaybackTarget;
 
@@ -42,9 +43,10 @@ impl Config {
     pub fn proxied_client(&self) -> Result<reqwest::Client> {
         let proxy_url = self.socks_proxy.as_deref()
             .ok_or_else(|| anyhow::anyhow!("SOCKS proxy not configured — is the SSH tunnel running? (ssh -D 1080 -N user@vm)"))?;
+        let proxy_url = normalize_socks_proxy_url(proxy_url);
 
-        let proxy = reqwest::Proxy::all(proxy_url)
-            .map_err(|e| anyhow::anyhow!("Invalid SOCKS proxy URL '{}': {}", proxy_url, e))?;
+        let proxy = reqwest::Proxy::all(proxy_url.as_ref())
+            .map_err(|e| anyhow::anyhow!("Invalid SOCKS proxy URL '{}': {}", proxy_url.as_ref(), e))?;
 
         reqwest::Client::builder()
             .proxy(proxy)
@@ -69,6 +71,14 @@ impl Config {
     }
 }
 
+pub(crate) fn normalize_socks_proxy_url(proxy_url: &str) -> Cow<'_, str> {
+    if let Some(rest) = proxy_url.strip_prefix("socks5://") {
+        Cow::Owned(format!("socks5h://{rest}"))
+    } else {
+        Cow::Borrowed(proxy_url)
+    }
+}
+
 fn parse_playback_target(raw: &str) -> Result<PlaybackTarget> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "local" => Ok(PlaybackTarget::LocalMpv),
@@ -77,5 +87,30 @@ fn parse_playback_target(raw: &str) -> Result<PlaybackTarget> {
         other => bail!(
             "RADIOBOX_PLAYBACK_TARGET='{other}' is not a valid value (expected one of: local, vm, dry_run)"
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_socks_proxy_url;
+
+    #[test]
+    fn upgrades_socks5_to_remote_dns() {
+        assert_eq!(
+            normalize_socks_proxy_url("socks5://127.0.0.1:1080").as_ref(),
+            "socks5h://127.0.0.1:1080"
+        );
+    }
+
+    #[test]
+    fn leaves_other_proxy_schemes_unchanged() {
+        assert_eq!(
+            normalize_socks_proxy_url("socks5h://127.0.0.1:1080").as_ref(),
+            "socks5h://127.0.0.1:1080"
+        );
+        assert_eq!(
+            normalize_socks_proxy_url("http://127.0.0.1:3128").as_ref(),
+            "http://127.0.0.1:3128"
+        );
     }
 }

@@ -30,6 +30,8 @@ vi.mock('../../src/browser.js', () => ({
   getBrowserStatus: vi.fn(() => ({ state: 'ready', cdpPort: 9222 })),
   launchBrowser: vi.fn(async () => {}),
   getContext: vi.fn(async () => ({})),
+  maybeScheduleBrowserRecovery: vi.fn(() => null),
+  scheduleBrowserRecoveryExit: vi.fn(() => {}),
 }))
 
 vi.mock('../../src/auth.js', () => ({
@@ -85,7 +87,7 @@ beforeEach(() => {
 // ── Build app inline (same routes as index.ts, no listen()) ──────────────────
 
 async function buildApp() {
-  const { getPage } = await import('../../src/browser.js')
+  const { getPage, maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } = await import('../../src/browser.js')
   const { handleLoginRedirect, loginWithEnvCredentials, getSessionInfo } = await import('../../src/auth.js')
   const { getServiceHealth } = await import('../../src/health.js')
   const { resolveOnDemand, ResolveNotFoundError } = await import('../../src/resolver.js')
@@ -100,6 +102,16 @@ async function buildApp() {
 
   const app = Fastify()
 
+  function browserFailureResponse(reply: any, err: unknown) {
+    const recoveryMessage = maybeScheduleBrowserRecovery(err)
+    if (recoveryMessage) {
+      reply.raw.once('finish', () => scheduleBrowserRecoveryExit())
+      return reply.status(502).send({ error: recoveryMessage })
+    }
+    const message = err instanceof Error ? err.message : String(err)
+    return reply.status(502).send({ error: message })
+  }
+
   app.post('/navigate', {
     schema: { body: { type: 'object', required: ['url'], properties: { url: { type: 'string' } } } },
   }, async (req, reply) => {
@@ -111,7 +123,7 @@ async function buildApp() {
       await handleLoginRedirect(page as any, url)
       return { url: page.url(), title: await page.title(), status: response.status() }
     } catch (err: any) {
-      return reply.status(502).send({ error: err.message })
+      return browserFailureResponse(reply, err)
     }
   })
 
@@ -127,7 +139,7 @@ async function buildApp() {
       const yaml = await locator.first().ariaSnapshot()
       return { selector, snapshot: yaml }
     } catch (err: any) {
-      return reply.status(502).send({ error: err.message })
+      return browserFailureResponse(reply, err)
     }
   })
 
@@ -153,7 +165,7 @@ async function buildApp() {
       await locator.first().click()
       return { ok: true, role, name }
     } catch (err: any) {
-      return reply.status(502).send({ error: err.message })
+      return browserFailureResponse(reply, err)
     }
   })
 
@@ -170,7 +182,7 @@ async function buildApp() {
       if (err instanceof ResolveNotFoundError) {
         return reply.status(404).send({ error: err.message })
       }
-      return reply.status(502).send({ error: err.message })
+      return browserFailureResponse(reply, err)
     }
   })
 
@@ -186,8 +198,7 @@ async function buildApp() {
   function playbackErrorResponse(reply: any, err: unknown) {
     if (err instanceof NoMediaOnPageError) return reply.status(409).send({ error: (err as Error).message })
     if (err instanceof PlaybackControlNotFoundError) return reply.status(404).send({ error: (err as Error).message })
-    const message = err instanceof Error ? err.message : String(err)
-    return reply.status(502).send({ error: message })
+    return browserFailureResponse(reply, err)
   }
 
   app.post('/playback/play', async (_req, reply) => {
@@ -204,7 +215,7 @@ async function buildApp() {
   })
   app.get('/playback/state', async (_req, reply) => {
     try { const page = await getPage(); return await getPlaybackState(page as any) }
-    catch (err: any) { return reply.status(502).send({ error: err.message }) }
+    catch (err: any) { return browserFailureResponse(reply, err) }
   })
 
   app.get('/health', async () => {
@@ -333,6 +344,20 @@ describe('/resolve/on-demand', () => {
     const app = await buildApp()
     const res = await app.inject({ method: 'GET', url: '/resolve/on-demand' })
     expect(res.statusCode).toBe(400)
+  })
+
+  it('returns a clear restart error when browser recovery is triggered', async () => {
+    const { resolveOnDemand } = await import('../../src/resolver.js')
+    const { maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } = await import('../../src/browser.js')
+    vi.mocked(resolveOnDemand).mockRejectedValueOnce(new Error('page.goto: net::ERR_TOO_MANY_REDIRECTS at https://www.bbc.co.uk/sounds/play/m002vm56'))
+    vi.mocked(maybeScheduleBrowserRecovery).mockReturnValueOnce('Browser session lost during BBC recovery; restarting vm-service')
+
+    const app = await buildApp()
+    const res = await app.inject({ method: 'GET', url: '/resolve/on-demand?query=desert%20island%20discs' })
+
+    expect(res.statusCode).toBe(502)
+    expect(res.json().error).toBe('Browser session lost during BBC recovery; restarting vm-service')
+    expect(scheduleBrowserRecoveryExit).toHaveBeenCalled()
   })
 })
 

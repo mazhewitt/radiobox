@@ -6,12 +6,12 @@ The Chromium browser process driving Tier 3 SHALL run inside a Podman container 
 #### Scenario: Chromium container is joined to Gluetun's netns
 - **WHEN** the Chromium container is running on the guest
 - **AND** an operator runs `podman inspect radiobox-bbc-chromium --format '{{.HostConfig.NetworkMode}}'`
-- **THEN** the reported value indicates the container shares the Gluetun container's network namespace (e.g. `container:gluetun`)
+- **THEN** the reported value indicates the container shares the Gluetun container's network namespace (e.g. `container:gluetun` or `container:<gluetun-container-id>`)
 
-#### Scenario: Chromium PID is in `bbc`
+#### Scenario: Chromium shares the `bbc` namespace inode
 - **WHEN** the Chromium container is running on the guest
-- **AND** an operator runs `ip netns identify $(podman inspect radiobox-bbc-chromium --format '{{.State.Pid}}')`
-- **THEN** the reported namespace is `bbc`
+- **AND** an operator compares the network-namespace inode for `radiobox-bbc-chromium`, `gluetun`, and `/var/run/netns/bbc`
+- **THEN** all three inode values match
 
 #### Scenario: Fastify is reachable on the LAN at the existing port
 - **WHEN** Fastify is running on the guest
@@ -65,7 +65,7 @@ All browser requests to BBC Sounds domains SHALL egress via the Gluetun-terminat
 - **AND** no browser request leaks to direct (non-VPN) egress
 
 ### Requirement: Browser runtime is a pinned container image, not a host binary
-The Chromium runtime SHALL be supplied by a Podman container image built from this repository (`debian:trixie-slim` base + `apt install --no-install-recommends chromium xvfb ca-certificates`). The image SHALL be tagged deterministically (e.g. with a build date or content identifier) and the Chromium systemd unit SHALL reference that exact tag. The service SHALL NOT use any other Chromium source: not Playwright's bundled binaries, not the host's `/usr/bin/chromium`, not Snap, not a pulled upstream image.
+The Chromium runtime SHALL be supplied by a Podman container image built from this repository (`debian:trixie-slim` base + `apt install --no-install-recommends chromium xvfb socat ca-certificates`). The image SHALL be tagged deterministically (e.g. with a build date or content identifier) and the Chromium systemd unit SHALL reference that exact tag. The image SHALL include the in-container relay process that exposes CDP on `0.0.0.0:9222` inside `bbc` even if Chromium itself remains bound to loopback on `127.0.0.1:9223`. The service SHALL NOT use any other Chromium source: not Playwright's bundled binaries, not the host's `/usr/bin/chromium`, not Snap, not a pulled upstream image.
 
 #### Scenario: Image is built and loaded on the guest
 - **WHEN** the deploy/build pipeline runs
@@ -102,7 +102,7 @@ Both the Fastify (root) and Chromium (container) systemd units SHALL guarantee t
 #### Scenario: Chromium container restart after a clean stop
 - **WHEN** an operator runs `sudo systemctl restart radiobox-bbc-chromium`
 - **THEN** any prior container with the same name is removed by `ExecStartPre=-/usr/bin/podman rm -f`
-- **AND** the new container binds CDP on port 9222 inside `bbc` on the first attempt
+- **AND** the new container exposes CDP on port 9222 inside `bbc` on the first attempt
 - **AND** Gluetun is unaffected
 
 #### Scenario: Restart with pre-existing orphan Fastify process

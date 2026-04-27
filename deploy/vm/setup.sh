@@ -122,7 +122,8 @@ echo "→ Creating systemd service..."
 sudo tee /etc/systemd/system/vm-service.service > /dev/null << EOF
 [Unit]
 Description=Radiobox VM browser-control service
-After=network.target
+After=network.target radiobox-bbc-chromium.service
+Wants=radiobox-bbc-chromium.service
 
 [Service]
 Type=simple

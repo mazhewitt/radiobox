@@ -17,50 +17,61 @@ export class ResolveNotFoundError extends Error {
   }
 }
 
+async function findFirstAudioResult(page: Page, searchQuery: string) {
+  const searchUrl = BBC_SOUNDS_SEARCH + encodeURIComponent(searchQuery)
+  await page.goto(searchUrl, { waitUntil: 'domcontentloaded' })
+  await handleLoginRedirect(page, searchUrl)
+
+  const result = await page.evaluate(() => {
+    const extract = (selector: string, pattern: RegExp) => {
+      const anchor = document.querySelector<HTMLAnchorElement>(selector)
+      if (!anchor) return null
+
+      const href = anchor.getAttribute('href')
+      if (!href) return null
+
+      return {
+        title: (anchor.textContent || '').trim(),
+        href,
+        id: href.match(pattern)?.[1] ?? '',
+      }
+    }
+
+    return extract('a[href*="/sounds/play/"]', /\/sounds\/play\/([a-zA-Z0-9]+)/)
+      ?? extract('a[href*="/sounds/series/"], a[href*="/sounds/brand/"]', /\/sounds\/(?:series|brand)\/([a-zA-Z0-9]+)/)
+  })
+
+  if (!result) {
+    return null
+  }
+
+  return {
+    title: result.title,
+    href: result.href,
+    absoluteUrl: new URL(result.href, 'https://www.bbc.co.uk').toString(),
+    id: result.id,
+  }
+}
+
 /**
  * Resolve an on-demand query to programme metadata via browser search.
  */
 export async function resolveOnDemand(page: Page, query: string): Promise<OnDemandMetadata> {
-  const searchUrl = BBC_SOUNDS_SEARCH + encodeURIComponent(query)
-  await page.goto(searchUrl, { waitUntil: 'domcontentloaded' })
-  await handleLoginRedirect(page, searchUrl)
+  const result = await findFirstAudioResult(page, query)
 
-  // Wait for results list to appear
-  await page.waitForSelector('[data-testid="search-result"], [role="list"], [role="listitem"]', { timeout: 15_000 }).catch(() => {})
-
-  // Find the first actual result link within the search results region.
-  // We strongly prefer /play/ links as they are direct episode pages with VPIDs.
-  const resultsRegion = page.locator('[data-testid="search-results"], [role="list"], .gel-layout, main, body')
-  
-  let link = resultsRegion.locator('a[href*="/sounds/play/"]').first()
-  if (await link.count() === 0) {
-    link = resultsRegion.locator('a[href*="/sounds/series/"], a[href*="/sounds/brand/"]').first()
-  }
-  
-  if (await link.count() === 0) {
+  if (!result) {
     throw new ResolveNotFoundError(`No matching programme found for query: ${query}`)
   }
 
-  const title = await link.innerText()
-  const href = await link.getAttribute('href')
-
-  if (!href) {
-    throw new Error('Search result has no link href')
-  }
-
-  const absoluteUrl = new URL(href, 'https://www.bbc.co.uk').toString()
-  const idMatch = href.match(/\/play\/([a-zA-Z0-9]+)/) || 
-                  href.match(/\/series\/([a-zA-Z0-9]+)/) || 
-                  href.match(/\/brand\/([a-zA-Z0-9]+)/)
-  const id = idMatch ? idMatch[1] : ''
-
-  if (!id) {
-    throw new Error(`Could not extract ID from search result href: ${href}`)
+  if (!result.id) {
+    throw new Error(`Could not extract ID from search result href: ${result.href}`)
   }
 
   // Navigate to the programme page to extract the real VPID
   // This is more reliable than guessing from the search result URL
-  await page.goto(absoluteUrl, { waitUntil: 'domcontentloaded' })
+  await page.goto('about:blank', { waitUntil: 'load' }).catch(() => {})
+  await page.goto(result.absoluteUrl, { waitUntil: 'domcontentloaded' })
+  await handleLoginRedirect(page, result.absoluteUrl)
   
   // The VPID is often in a JSON-LD block or inside a window.__INITIAL_DATA__ script
   const vpid = await page.evaluate(() => {
@@ -95,13 +106,13 @@ export async function resolveOnDemand(page: Page, query: string): Promise<OnDema
   })
 
   if (!vpid) {
-    throw new Error(`Could not extract VPID from programme page: ${absoluteUrl}`)
+    throw new Error(`Could not extract VPID from programme page: ${result.absoluteUrl}`)
   }
 
   return {
-    title,
-    id,
+    title: result.title,
+    id: result.id,
     vpid,
-    url: absoluteUrl
+    url: result.absoluteUrl
   }
 }

@@ -1,8 +1,12 @@
 use anyhow::{bail, Result};
+use radiobox_common::types::{ContentType, ResolvedContent, Tier};
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::config::Config;
+
+const MEDIA_SELECTOR_BROWSER_BASE: &str =
+    "https://open.live.bbc.co.uk/mediaselector/6/select/version/3.0/mediaset/pc/cvid/urn:bbc:pips:pid";
 
 /// Navigate to a BBC Sounds live radio page and trigger playback via vm-service.
 /// Caller is responsible for having verified VPN + browser readiness via check_vm_health.
@@ -140,6 +144,88 @@ pub async fn resolve_on_demand(cfg: &Config, query: &str) -> Result<OnDemandMeta
     Ok(resp.json().await?)
 }
 
+/// Resolve an on-demand playable-item ID to an HLS URL via MediaSelector,
+/// fetched inside the vm-service browser session so BBC auth cookies are in scope.
+pub async fn resolve_media_url_via_browser(cfg: &Config, playable_id: &str, title: &str) -> Result<ResolvedContent> {
+    let client = cfg.vm_client()?;
+    let base = &cfg.vm_service_url;
+    let media_selector_url = format!("{MEDIA_SELECTOR_BROWSER_BASE}:{playable_id}/format/json/cors/1");
+    let script = format!(
+        r#"fetch("{media_selector_url}").then(async (response) => {{
+            const body = await response.json();
+            return {{ status: response.status, body }};
+        }})"#
+    );
+
+    let resp = client
+        .post(format!("{base}/evaluate"))
+        .json(&serde_json::json!({ "script": script }))
+        .send()
+        .await?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        bail!("vm-service /evaluate failed while fetching MediaSelector (HTTP {}): {body}", status);
+    }
+
+    let payload: Value = resp.json().await?;
+    let result = payload
+        .get("result")
+        .ok_or_else(|| anyhow::anyhow!("vm-service /evaluate returned no result"))?;
+
+    let status = result
+        .get("status")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| anyhow::anyhow!("MediaSelector browser fetch returned no HTTP status"))?;
+
+    let body = result
+        .get("body")
+        .ok_or_else(|| anyhow::anyhow!("MediaSelector browser fetch returned no body"))?;
+
+    if status == reqwest::StatusCode::FORBIDDEN.as_u16() as u64 {
+        bail!("Geo-blocked — VPN may not be connected in the VM")
+    }
+
+    if !(200..300).contains(&status) {
+        bail!(
+            "MediaSelector via browser returned HTTP {}: {}",
+            status,
+            serde_json::to_string(body).unwrap_or_else(|_| body.to_string())
+        );
+    }
+
+    if let Some(hls_url) = first_hls_stream_url(body) {
+        return Ok(ResolvedContent {
+            content_type: ContentType::OnDemand,
+            title: title.to_string(),
+            stream_url: hls_url,
+            tier: Tier::BbcApi,
+        });
+    }
+
+    let result_code = body
+        .get("result")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    bail!("MediaSelector via browser returned no playable HLS streams for {playable_id} (result={result_code})")
+}
+
+fn first_hls_stream_url(body: &Value) -> Option<String> {
+    let media = body.get("media")?.as_array()?;
+    for item in media {
+        let connections = item.get("connection")?.as_array()?;
+        for connection in connections {
+            if connection.get("transferFormat").and_then(Value::as_str) == Some("hls") {
+                if let Some(href) = connection.get("href").and_then(Value::as_str) {
+                    return Some(href.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Query vm-service `/status` for application state (session, page, playback).
 pub async fn check_status(cfg: &Config) -> Result<StatusResponse> {
     let client = cfg.vm_client()?;
@@ -238,4 +324,44 @@ pub async fn check_vm_health(cfg: &Config) -> Result<ServiceHealth> {
     }
 
     Ok(resp.json().await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_hls_stream_url;
+    use serde_json::json;
+
+    #[test]
+    fn picks_first_hls_stream_url() {
+        let body = json!({
+            "media": [
+                {
+                    "connection": [
+                        { "transferFormat": "dash", "href": "https://example.invalid/audio.mpd" },
+                        { "transferFormat": "hls", "href": "https://example.invalid/audio.m3u8" }
+                    ]
+                }
+            ]
+        });
+
+        assert_eq!(
+            first_hls_stream_url(&body).as_deref(),
+            Some("https://example.invalid/audio.m3u8")
+        );
+    }
+
+    #[test]
+    fn returns_none_without_hls_connection() {
+        let body = json!({
+            "media": [
+                {
+                    "connection": [
+                        { "transferFormat": "dash", "href": "https://example.invalid/audio.mpd" }
+                    ]
+                }
+            ]
+        });
+
+        assert_eq!(first_hls_stream_url(&body), None);
+    }
 }

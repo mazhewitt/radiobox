@@ -34,13 +34,15 @@ class BuildGuestEnvContentsTests(_TmpEnv):
         self.write(
             "BBC_ID_EMAIL=alice@example.com\n"
             "BBC_ID_PASSWORD=hunter2\n"
-            "CHROMIUM_BINARY=/usr/bin/chromium\n"
+            "BROWSER_BINARY_PATH=/usr/bin/chromium\n"
+            "CDP_URL=http://127.0.0.1:9222\n"
         )
         out = deploy_mod.build_guest_env_contents(self.path)
         parsed = self.parse(out)
         self.assertEqual(parsed["BBC_ID_EMAIL"], "alice@example.com")
         self.assertEqual(parsed["BBC_ID_PASSWORD"], "hunter2")
-        self.assertEqual(parsed["CHROMIUM_BINARY"], "/usr/bin/chromium")
+        self.assertEqual(parsed["BROWSER_BINARY_PATH"], "/usr/bin/chromium")
+        self.assertEqual(parsed["CDP_URL"], "http://127.0.0.1:9222")
 
     def test_applies_defaults_when_keys_absent(self):
         self.write("BBC_ID_EMAIL=alice@example.com\n")

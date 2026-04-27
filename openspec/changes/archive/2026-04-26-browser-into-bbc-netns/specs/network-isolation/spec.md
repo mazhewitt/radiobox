@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: CDP bridge from `bbc` into root via Gluetun port-map
-The provisioning script SHALL expose Chromium's CDP endpoint — bound on `0.0.0.0:9222` inside the Chromium container that joins Gluetun's netns — to the host's root netns at `127.0.0.1:9222` via a Gluetun port-map (`-p 127.0.0.1:9222:9222` on the Gluetun container's `podman run`). This bridge is the canonical mechanism for publishing a `bbc`-internal TCP port into root, and is the same mechanism slice 4's containerised vm-service will use to publish its HTTP port. Containers joining Gluetun's netns via `--network=container:gluetun` cannot declare their own port maps; only the netns owner (Gluetun) can.
+The provisioning script SHALL expose the Chromium container's CDP endpoint to the host's root netns at `127.0.0.1:9222` via a Gluetun port-map (`-p 127.0.0.1:9222:9222` on the Gluetun container's `podman run`). This bridge is the canonical mechanism for publishing a `bbc`-internal TCP port into root, and is the same mechanism slice 4's containerised vm-service will use to publish its HTTP port. Containers joining Gluetun's netns via `--network=container:gluetun` cannot declare their own port maps; only the netns owner (Gluetun) can. Inside the Chromium container, Chromium MAY keep CDP bound on loopback (`127.0.0.1:9223`) and a co-located relay SHALL expose `0.0.0.0:9222` in the same netns. The provisioning script SHALL also keep Gluetun's firewall open for that listener via `FIREWALL_INPUT_PORTS=9222`.
 
 #### Scenario: CDP is reachable from root after provisioning
 - **WHEN** `deploy/satellite/setup.sh` has provisioned the guest with the Chromium container running

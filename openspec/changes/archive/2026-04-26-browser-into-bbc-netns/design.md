@@ -10,6 +10,8 @@ Today vm-service launches Chromium *as a child of the Fastify Node process* via 
 
 A spike against the Ubuntu 24.04 dev VM revealed that the host's available Chromium is Snap-confined and binds CDP to loopback inside `bbc` despite `--remote-debugging-address=0.0.0.0`, making Gluetun's port-map unreachable from root. Switching to a real `/usr/bin/chromium` from Debian was considered but would require migrating the dev VM off multipass (which is Ubuntu-only) onto lima or similar — substantial tooling work that slice 4 obsoletes anyway when it containerises Chromium. The cleaner move is to **pull just the Chromium-in-container piece of slice 4 forward into slice 3**, leaving Fastify-containerisation and Quadlet adoption as slice 4's remaining scope.
 
+Real guest validation against the Debian Chromium container then showed that Chromium still served DevTools on loopback only even when launched with `--remote-debugging-address=0.0.0.0 --remote-allow-origins=*`: the browser advertised `ws://127.0.0.1:9222/...`, loopback worked inside `bbc`, bridge-IP access failed, and root access via the Gluetun port-map failed. The adopted fix is an **in-container relay**: Chromium keeps its CDP listener on `127.0.0.1:9223`, a sibling `socat` process exposes `0.0.0.0:9222` inside the same netns, and Gluetun's port-map remains the only cross-namespace bridge.
+
 The constraint that shapes everything else is slice 4 ([TODO.md:111-126](../../../TODO.md#L111-L126)): vm-service itself becomes a Quadlet `--network=container:gluetun` container, and the *only* way for ports to leave Gluetun's netns at that point is via Gluetun's own port-map. Whatever we do in slice 3 should anticipate that future state, not divert from it.
 
 ## Goals / Non-Goals
@@ -32,14 +34,14 @@ The constraint that shapes everything else is slice 4 ([TODO.md:111-126](../../.
 
 ## Decisions
 
-### 1. CDP bridge: Gluetun port-map, not socat
+### 1. CDP bridge: Gluetun port-map with an in-container relay
 
-Add `-p 127.0.0.1:9222:9222` to the Gluetun container so CDP traffic crosses the namespace boundary via Podman's port-publish machinery — the same mechanism slice 4 will use to publish vm-service's HTTP port.
+Add `-p 127.0.0.1:9222:9222` to the Gluetun container so CDP traffic crosses the namespace boundary via Podman's port-publish machinery — the same mechanism slice 4 will use to publish vm-service's HTTP port. Because Chromium itself remains loopback-only on the current runtime, the Chromium container also runs a tiny co-located relay that forwards `0.0.0.0:9222` to Chromium's loopback listener on `127.0.0.1:9223`.
 
-**Why over socat-relay:**
-- One mechanism, used twice. Slice 4 needs the port-map pattern regardless; proving it now means slice 4 inherits a tested foundation rather than re-inventing it.
-- No extra supervised daemon, no additional log surface, no relay-side timeouts to tune. Podman's userland proxy is purpose-built for long-lived TCP/WebSocket forwarding.
-- CDP is a long-lived WebSocket carrying a chatty, latency-sensitive control protocol. Adding a userland socat hop introduces buffering and frame-boundary failure modes that are notoriously hard to diagnose against Playwright's already-brittle timeouts.
+**Why this relay shape:**
+- The only cross-namespace traffic is still the Gluetun port-map. Slice 4 inherits the exact same host-to-`bbc` exposure mechanism.
+- The workaround is contained inside the Chromium container rather than becoming a root-side daemon, namespace-entering helper, or shared-filesystem bridge.
+- The real-guest spike showed Chromium's direct bind flags were insufficient on this runtime, including with `--remote-allow-origins=*`, so a root-free in-container relay is the smallest viable correction.
 
 **Trade-off accepted:** changing the port-map requires restarting the Gluetun container, which cycles the VPN tunnel. The CDP port (9222) is static infrastructure; the cost is paid roughly once.
 
@@ -47,10 +49,11 @@ Add `-p 127.0.0.1:9222:9222` to the Gluetun container so CDP traffic crosses the
 
 The container approach replaces the earlier "bare systemd unit running host chromium" sketch. The container:
 
-- Is built from `debian:trixie-slim` + `apt install --no-install-recommends chromium xvfb ca-certificates`. We control the binary version via the base-image apt snapshot pin and the image tag.
+- Is built from `debian:trixie-slim` + `apt install --no-install-recommends chromium xvfb socat ca-certificates`. We control the binary version via the base-image apt snapshot pin and the image tag.
 - Joins Gluetun's netns via `--network=container:gluetun`. This is the canonical Podman pattern for sharing a netns with another container; slice 4's Quadlets will use the same flag.
-- Inside that shared netns, Chromium binds `0.0.0.0:9222`. We control the launch flags directly because we wrote the Containerfile, so the host-chromium bind-address pathology that the spike surfaced is closed by construction.
+- Inside that shared netns, Chromium binds CDP on `127.0.0.1:9223` and a co-located relay binds `0.0.0.0:9222`. This keeps the runtime-specific Chromium loopback behavior contained inside the container while preserving the Gluetun port-map architecture outside it.
 - `--mount type=tmpfs,destination=/data` for `--user-data-dir`; wiped on every container start so there's no leaked profile state across cycles.
+- Gluetun's env file explicitly includes `FIREWALL_INPUT_PORTS=9222` so the published CDP port is accepted by Gluetun's own firewall after the container restart.
 - No host filesystem requirements beyond the image being loaded. Persistent BBC ID storage state stays in vm-service's working directory and is loaded into the browser context over CDP by Playwright.
 
 A new systemd unit `radiobox-bbc-chromium.service` runs `podman run --rm --replace --name radiobox-bbc-chromium --network=container:gluetun ...`. Lifecycle binding:
@@ -116,14 +119,14 @@ Slice 4 retains its identity as the Quadlet-everywhere change; it loses the "con
 - **[Risk] Slice-2 bind-mount race surfaces under heavier restart traffic.** The slice-3 spike confirmed `radiobox-bbc-netns.service` can race a Gluetun replacement and remain failed even after the container comes back. Chromium-in-container does not depend on this bind-mount (it joins the netns via Podman, not via `NetworkNamespacePath=`), so the slice-3 happy path is unaffected. But verify.sh's `ip netns exec bbc ...` probes do depend on it.
   → **Mitigation:** small hardening in tasks.md to make the bind helper poll for a live replacement container PID before declaring success. Lower priority than slice-2 considered it; bounded scope.
 
-- **[Risk] CDP exposed on `0.0.0.0:9222` inside bbc.** A theoretical other process in bbc could reach it.
+- **[Risk] Relay exposes CDP on `0.0.0.0:9222` inside bbc.** A theoretical other process in bbc could reach it.
   → **Mitigation:** bbc has only Gluetun and the Chromium container as tenants in slice 3. Re-evaluate if/when slice 6 collapses the resolver into bbc.
 
 - **[Trade-off] No Tier 3 path during the rollout window.** Tier 3 stays broken between slice-2 land and slice-3 land. Already accepted by slice 2's design.
 
 ## Migration Plan
 
-1. **Spike** — build the Chromium container image; bring up Gluetun with `-p 127.0.0.1:9223:9222` (9223 to avoid colliding with the live root chromium); run the Chromium container against it; drive it from a Playwright script in root. Pass/fail decides whether to proceed with port-map or escalate to socat fallback.
+1. **Spike** — build the Chromium container image; bring up Gluetun with `-p 127.0.0.1:9223:9222` (9223 to avoid colliding with the live root chromium); run the Chromium container against it; drive it from a Playwright script in root. Real-guest validation decides whether direct Chromium binding is enough or whether the container needs the co-located relay.
 2. **Provisioner** — `provision-guest.sh` gains the permanent Gluetun `-p 127.0.0.1:9222:9222` flag, the new `radiobox-bbc-chromium.service` unit, and a small bind-mount-helper hardening for verify.sh's benefit. Idempotency preserved.
 3. **Image build/push pipeline** — `deploy/satellite/build-and-push-chromium.sh` (or equivalent) builds the image on the laptop, saves it, ssh-loads it on the VM. Tag captures date for traceability.
 4. **vm-service** — `browser.ts` switches to `connectOverCDP`. `assertBinaryReady` removed. Codec probe relocated to post-connect. `/status` continues to report `browser.binary.{path,version}`. Cutover is atomic: stop vm-service, publish `9222` on Gluetun, start the Chromium container, then start vm-service in CDP mode.

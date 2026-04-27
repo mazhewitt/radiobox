@@ -28,7 +28,8 @@ GUEST_ENV_KEYS = (
     "BBC_ID_EMAIL",
     "BBC_ID_PASSWORD",
     "STORAGE_STATE_PATH",
-    "CHROMIUM_BINARY",
+    "BROWSER_BINARY_PATH",
+    "CDP_URL",
     "PORT",
     "HOST",
     "CDP_PORT",
@@ -46,16 +47,18 @@ GUEST_ENV_DEFAULTS = {
 SYSTEMD_UNIT_TEMPLATE = """\
 [Unit]
 Description=Radiobox VM browser-control service
-After=network.target
+After=network.target radiobox-bbc-chromium.service
+Wants=radiobox-bbc-chromium.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
 
 [Service]
 Type=simple
 KillMode=control-group
 User={user}
 WorkingDirectory={deploy_path}
-ExecStartPre=+/usr/bin/install -d -m 1777 /tmp /tmp/.X11-unix
-ExecStartPre=/bin/bash -c 'pkill -9 node 2>/dev/null || true; pkill -9 chromium 2>/dev/null || true; pkill -9 headless_shell 2>/dev/null || true; pkill -9 Xvfb 2>/dev/null || true; sleep 1; rm -f /tmp/.X[0-9]*-lock /tmp/.X11-unix/X[0-9]* 2>/dev/null; true'
-ExecStart=/usr/bin/xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" /usr/bin/node index.js
+ExecStartPre=+/bin/bash -lc 'ss -ltnp "( sport = :3000 )" | awk -F "pid=" '\''/pid=/{split($2,a,","); print a[1]}'\'' | xargs -r kill -9'
+ExecStart=/usr/bin/node index.js
 Restart=on-failure
 RestartSec=5
 EnvironmentFile={deploy_path}/.env
@@ -109,23 +112,6 @@ def verify_network_isolation() -> None:
         die(
             "BBC network isolation checks failed. Run deploy/satellite/setup.sh "
             "to provision the Gluetun-backed bbc netns before deploying vm-service."
-        )
-
-
-def check_vm_runtime(target: remote.VMTarget) -> None:
-    log("Checking VM runtime prerequisite...")
-    result = remote.run_remote(
-        target,
-        "test -x /usr/bin/chromium "
-        "|| test -x /snap/bin/chromium "
-        "|| test -x /usr/bin/chromium-browser",
-        check=False,
-    )
-    if result.returncode != 0:
-        die(
-            "no supported Chromium binary found on the guest. Expected "
-            "/usr/bin/chromium (Debian) or /snap/bin/chromium (Ubuntu 24.04 "
-            "Multipass). Run deploy/vm/setup.sh on the VM first."
         )
 
 
@@ -241,6 +227,35 @@ def refresh_systemd_unit(target: remote.VMTarget, deploy_path: str) -> None:
     remote.run_remote(target, script, as_root=True)
 
 
+def prepare_browser_runtime(target: remote.VMTarget) -> None:
+    log("Preparing Chromium CDP runtime...")
+    remote.run_remote(
+        target,
+        "systemctl stop vm-service >/dev/null 2>&1 || true",
+        as_root=True,
+    )
+    remote.run_remote(
+        target,
+        "systemctl enable radiobox-bbc-chromium.service >/dev/null",
+        as_root=True,
+    )
+    remote.run_remote(
+        target,
+        "systemctl restart radiobox-bbc-chromium.service",
+        as_root=True,
+    )
+    remote.run_remote(
+        target,
+        "for _ in $(seq 1 30); do "
+        "curl -sf http://127.0.0.1:9222/json/version >/dev/null && exit 0; "
+        "sleep 1; "
+        "done; "
+        "journalctl -u radiobox-bbc-chromium.service -n 50 --no-pager >&2; "
+        "exit 1",
+        as_root=True,
+    )
+
+
 def restart_service(target: remote.VMTarget) -> None:
     log("Restarting vm-service...")
     remote.run_remote(target, "sudo systemctl restart vm-service")
@@ -278,14 +293,13 @@ def main() -> int:
         target, guest_env, f"{deploy_path}/.env", target.user
     )
 
-    check_vm_runtime(target)
-
     log("Building TypeScript...")
     subprocess.run(["npm", "run", "build"], cwd=VM_SERVICE_DIR, check=True)
 
     sync_payload(target, deploy_path)
     install_dependencies_if_needed(target, deploy_path)
     refresh_systemd_unit(target, deploy_path)
+    prepare_browser_runtime(target)
     restart_service(target)
 
     if target.provider == "multipass":

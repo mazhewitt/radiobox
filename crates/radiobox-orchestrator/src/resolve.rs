@@ -112,8 +112,9 @@ async fn resolve_on_demand(cfg: &Config, name: &str) -> Result<ResolvedContent> 
         bail!("vm-service resolved '{}' but returned no VPID (url: {})", name, meta.url);
     }
 
-    // Tier 2: resolve media URL using the explicit vpid
-    match tier2_api::resolve_media_url(cfg, &meta.vpid, &meta.title).await {
+    // MediaSelector requires the authenticated BBC browser session for on-demand.
+    // Fetch it through vm-service's browser context rather than the laptop SOCKS client.
+    match tier3_browser::resolve_media_url_via_browser(cfg, &meta.vpid, &meta.title).await {
         Ok(resolved) => Ok(resolved),
         Err(e) => {
             eprintln!("Tier 2 media resolution failed for vpid {}: {}", meta.vpid, e);

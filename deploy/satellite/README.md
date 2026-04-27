@@ -26,6 +26,40 @@ The target architecture is described in [DESIGN.md](../../DESIGN.md) under `Netw
 
 `deploy/vm/` remains in place until slice 10. It continues to own vm-service provisioning and deployment; `deploy/satellite/` now owns the network-isolation foundation that vm-service depends on.
 
+## Slice 3 — Chromium in `bbc`
+
+Slice 3 adds a dedicated Chromium runtime inside the Gluetun-backed `bbc` namespace.
+
+- `radiobox-bbc-chromium.service` runs the image built from `vm-service/chromium/Containerfile` with `--network=container:gluetun`, so Chromium shares Gluetun's namespace instead of root netns.
+- Inside the container, Chromium listens on `127.0.0.1:9223` and `vm-service/chromium/entrypoint.sh` starts a co-located `socat` relay on `0.0.0.0:9222`.
+- Gluetun publishes `-p 127.0.0.1:9222:9222`, which makes `http://127.0.0.1:9222/json/version` the canonical root-netns debug probe while keeping the CDP port closed on the guest LAN address.
+- The Fastify side of vm-service still runs from `deploy/vm/`; it now uses `chromium.connectOverCDP('http://127.0.0.1:9222')` and exits on disconnect so systemd can restart it.
+- Tier 3 is restored on top of this bridge: BBC Sounds search/play-page resolution happens in the Chromium session inside `bbc`, and MediaSelector calls that need BBC auth cookies are fetched from that browser context instead of the laptop SOCKS client.
+
+## Image build/push
+
+Build and ship the Chromium image from the laptop with:
+
+```bash
+bash deploy/satellite/build-and-push-chromium.sh
+```
+
+What the helper does:
+
+- Builds `vm-service/chromium/Containerfile` locally with Podman if `localhost/radiobox-bbc-chromium:$CHROMIUM_IMAGE_TAG` is not already present.
+- Defaults the tag to `debian-trixie-YYYYMMDD` when `CHROMIUM_IMAGE_TAG` is not already set.
+- Persists the chosen `CHROMIUM_IMAGE_TAG` back into `vm-service/.env`.
+- Streams the image to the guest with `podman save | ssh ... sudo podman load` (or Multipass transfer + `podman load`).
+- Verifies the guest can see the same image tag before exiting.
+
+Re-run it when:
+
+- `vm-service/chromium/Containerfile` changes.
+- `vm-service/chromium/entrypoint.sh` changes.
+- You want to roll a new dated tag after updating the Chromium runtime packages.
+
+`deploy/satellite/setup.sh` and `deploy/vm/deploy.sh` both consume the persisted `CHROMIUM_IMAGE_TAG`; they do not rebuild the image themselves.
+
 ## Env keys
 
 The laptop-side source of truth remains `vm-service/.env`.
@@ -51,7 +85,8 @@ Optional runtime credentials that stay in the same env file:
 
 - `BBC_ID_EMAIL`
 - `BBC_ID_PASSWORD`
-- `CHROMIUM_BINARY`
+- `BROWSER_BINARY_PATH`
+- `CDP_URL`
 - `VM_SERVICE_URL`
 
 ## Laptop-side configuration
@@ -66,6 +101,8 @@ ssh -L 1080:localhost:1080 -N "$VM_USER@$VM_HOST"
 ```
 
 3. Leave `SOCKS_PROXY=socks5://localhost:1080` unchanged for LocalMpv and Tier 2 probes.
+
+The orchestrator now upgrades `socks5://...` to remote-DNS `socks5h://...` internally before making BBC requests, so the legacy env value remains valid. Setting `socks5h://localhost:1080` explicitly is also fine.
 
 This replaces the older `ssh -D 1080 -N ...` operator step. The forwarded port now lands on the guest root loopback relay, which forwards the connection into the `bbc` namespace's `microsocks` service on `127.0.0.1:1080`.
 

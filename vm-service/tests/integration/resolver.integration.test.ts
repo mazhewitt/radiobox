@@ -28,7 +28,7 @@ describeLive('GET /resolve/on-demand', () => {
     expect(body.title.toLowerCase()).toContain('desert island discs')
     expect(body.id).toBeTruthy()
     expect(body.vpid).toBeTruthy()
-    expect(body.url).toContain('bbc.co.uk/sounds/play/')
+    expect(body.url).toContain('/sounds/')
   }, 30_000)
 
   it('returns 404 for a query with no matches', async () => {
