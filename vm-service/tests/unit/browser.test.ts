@@ -53,9 +53,6 @@ describe('browser lifecycle over CDP', () => {
   })
 
   it('retries connectOverCDP until Chromium becomes reachable', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
-      throw new Error(`process.exit:${code}`)
-    }) as never)
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
@@ -98,15 +95,11 @@ describe('browser lifecycle over CDP', () => {
       binary: { path: '/usr/bin/chromium', version: 'Chromium 130.0.6723.116' },
     })
 
-    exitSpy.mockRestore()
     warnSpy.mockRestore()
     errorSpy.mockRestore()
   })
 
-  it('marks the browser crashed and exits on CDP disconnect', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
-      throw new Error(`process.exit:${code}`)
-    }) as never)
+  it('recovers in-process on CDP disconnect', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
@@ -120,7 +113,7 @@ describe('browser lifecycle over CDP', () => {
       newPage: vi.fn(async () => ({ url: vi.fn(() => 'https://www.bbc.co.uk/sounds') })),
     }
 
-    const browser = {
+    const firstBrowser = {
       version: vi.fn(() => 'Chromium 130.0.6723.116'),
       newContext: vi.fn()
         .mockResolvedValueOnce(probeContext)
@@ -130,29 +123,47 @@ describe('browser lifecycle over CDP', () => {
           disconnectedHandler = callback
         }
       }),
+      close: vi.fn(async () => {}),
     }
 
-    mockConnectOverCDP.mockResolvedValueOnce(browser)
+    const reconnectProbeContext = {
+      newPage: vi.fn(async () => ({ evaluate: vi.fn(async () => 'probably') })),
+      close: vi.fn(async () => {}),
+    }
+    const reconnectServiceContext = {
+      newPage: vi.fn(async () => ({ url: vi.fn(() => 'https://www.bbc.co.uk/sounds') })),
+    }
+    const secondBrowser = {
+      version: vi.fn(() => 'Chromium 131.0.0.0'),
+      newContext: vi.fn()
+        .mockResolvedValueOnce(reconnectProbeContext)
+        .mockResolvedValueOnce(reconnectServiceContext),
+      on: vi.fn(),
+      close: vi.fn(async () => {}),
+    }
+
+    mockConnectOverCDP
+      .mockResolvedValueOnce(firstBrowser)
+      .mockResolvedValueOnce(secondBrowser)
 
     const { launchBrowser, getBrowserStatus } = await import('../../src/browser.js')
     await launchBrowser()
 
     disconnectedHandler?.()
-    await expect(vi.runAllTimersAsync()).rejects.toThrow('process.exit:1')
+    await vi.runAllTimersAsync()
 
-    expect(getBrowserStatus().state).toBe('crashed')
-    expect(getBrowserStatus().lastError).toMatch(/CDP connection to Chromium/)
-    expect(exitSpy).toHaveBeenCalledWith(1)
+    expect(mockConnectOverCDP).toHaveBeenCalledTimes(2)
+    expect(getBrowserStatus()).toEqual({
+      state: 'ready',
+      cdpPort: 9222,
+      binary: { path: '/usr/bin/chromium', version: 'Chromium 131.0.0.0' },
+    })
 
-    exitSpy.mockRestore()
     warnSpy.mockRestore()
     errorSpy.mockRestore()
   })
 
-  it('marks the browser crashed on fatal recovery errors and exits when recovery is requested', async () => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
-      throw new Error(`process.exit:${code}`)
-    }) as never)
+  it('marks the browser relaunching on fatal recovery errors and recovers when requested', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
@@ -164,15 +175,34 @@ describe('browser lifecycle over CDP', () => {
       newPage: vi.fn(async () => ({ url: vi.fn(() => 'https://www.bbc.co.uk/sounds') })),
     }
 
-    const browser = {
+    const firstBrowser = {
       version: vi.fn(() => 'Chromium 130.0.6723.116'),
       newContext: vi.fn()
         .mockResolvedValueOnce(probeContext)
         .mockResolvedValueOnce(serviceContext),
       on: vi.fn(),
+      close: vi.fn(async () => {}),
     }
 
-    mockConnectOverCDP.mockResolvedValueOnce(browser)
+    const reconnectProbeContext = {
+      newPage: vi.fn(async () => ({ evaluate: vi.fn(async () => 'probably') })),
+      close: vi.fn(async () => {}),
+    }
+    const reconnectServiceContext = {
+      newPage: vi.fn(async () => ({ url: vi.fn(() => 'https://www.bbc.co.uk/sounds') })),
+    }
+    const secondBrowser = {
+      version: vi.fn(() => 'Chromium 132.0.0.0'),
+      newContext: vi.fn()
+        .mockResolvedValueOnce(reconnectProbeContext)
+        .mockResolvedValueOnce(reconnectServiceContext),
+      on: vi.fn(),
+      close: vi.fn(async () => {}),
+    }
+
+    mockConnectOverCDP
+      .mockResolvedValueOnce(firstBrowser)
+      .mockResolvedValueOnce(secondBrowser)
 
     const { launchBrowser, getBrowserStatus, maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } = await import('../../src/browser.js')
     await launchBrowser()
@@ -181,16 +211,19 @@ describe('browser lifecycle over CDP', () => {
       maybeScheduleBrowserRecovery(new Error('page.goto: net::ERR_NETWORK_CHANGED at https://www.bbc.co.uk/sounds/search?q=The%20Archers'))
     ).toBe('Browser session lost during BBC recovery; restarting vm-service')
 
-    expect(getBrowserStatus().state).toBe('crashed')
+    expect(getBrowserStatus().state).toBe('relaunching')
     expect(getBrowserStatus().lastError).toMatch(/ERR_NETWORK_CHANGED/)
 
     scheduleBrowserRecoveryExit()
 
-    await expect(vi.runAllTimersAsync()).rejects.toThrow('process.exit:1')
+    await vi.runAllTimersAsync()
 
-    expect(exitSpy).toHaveBeenCalledWith(1)
+    expect(getBrowserStatus()).toEqual({
+      state: 'ready',
+      cdpPort: 9222,
+      binary: { path: '/usr/bin/chromium', version: 'Chromium 132.0.0.0' },
+    })
 
-    exitSpy.mockRestore()
     warnSpy.mockRestore()
     errorSpy.mockRestore()
   })

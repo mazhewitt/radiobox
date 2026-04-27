@@ -135,7 +135,7 @@ The service loads `.env` automatically via `dotenv`.
 | `CHROMIUM_BINARY` | `/usr/bin/chromium` | No | Override the Chromium executable path used by Playwright; set this to `/snap/bin/chromium` on Ubuntu 24.04 Multipass. |
 | `NORDVPN_ACCESS_TOKEN` | _(unset)_ | For automated VPN login | Token used by `deploy/vm/deploy_vm.py` and the guest systemd unit to log NordVPN into a headless Linux guest before `nordvpn connect`. Add a real token before the first live bootstrap/deploy run that needs VPN automation. |
 | `NORDVPN_CONNECT_GROUP` | `uk` | No | NordVPN target used by deploy/setup automation when bringing the guest VPN up. |
-| `STORAGE_STATE_PATH` | `bbc-storage-state.json` | No | Path to persisted Playwright storage state used for BBC login session restore. |
+| `STORAGE_STATE_PATH` | `/app/bbc-storage-state.json` | No | Path to persisted Playwright storage state used for BBC login session restore. |
 | `BBC_ID_EMAIL` | _(unset)_ | Only for login flows | BBC account email used by `POST /login` and automatic login-redirect recovery. |
 | `BBC_ID_PASSWORD` | _(unset)_ | Only for login flows | BBC account password used by `POST /login` and automatic login-redirect recovery. |
 
@@ -163,12 +163,11 @@ RADIOBOX_LIVE_INTEGRATION=1 VM_SERVICE_URL=http://<vm-ip>:3000 npx vitest run te
 
 ## Deploying to the VM
 
-The service runs on the Linux VM under systemd (unit `vm-service`). The current laptop validation path is an Ubuntu 24.04 Multipass guest; the older Mac Studio reference host was a Debian arm64 VM. The VM's IP, user, and deploy path live in [`vm-service/.env`](.env.example) — never hard-coded in this doc or the deploy scripts.
+The service runs on the Linux VM under systemd (unit `radiobox-vm-service.service`, generated from Quadlet source). The current laptop validation path is an Ubuntu 24.04 Multipass guest; the older Mac Studio reference host was a Debian arm64 VM. The VM's IP, user, and deploy path live in [`vm-service/.env`](.env.example) — never hard-coded in this doc or the deploy scripts.
 
-First-time provisioning steps (install Node 20, system Chromium, Xvfb, mpv, NordVPN,
-the systemd unit) live in [`deploy/vm/VM-REQUIREMENTS.md`](../deploy/vm/VM-REQUIREMENTS.md)
-and [`deploy/vm/setup.sh`](../deploy/vm/setup.sh) — run those once per fresh VM before
-the steps below.
+First-time provisioning lives in [`deploy/satellite/setup.sh`](../deploy/satellite/setup.sh),
+which installs Quadlet sources and starts `radiobox-gluetun.service`,
+`radiobox-bbc-chromium.service`, and `radiobox-vm-service.service`.
 
 ### 1. Configure `.env`
 

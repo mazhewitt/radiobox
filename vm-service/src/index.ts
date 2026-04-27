@@ -265,6 +265,7 @@ app.get('/status', async (_req, reply) => {
 // ── startup ───────────────────────────────────────────────────────────────────
 
 async function start() {
+  // 8.6 deploy canary: no-op source change to validate image rebuild/reload path.
   initAuthState()
   await launchBrowser()
   await app.listen({ port: PORT, host: HOST })

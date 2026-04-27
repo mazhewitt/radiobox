@@ -8,11 +8,23 @@ GLUETUN_FALLBACK_IMAGE="docker.io/qmcgaw/gluetun:${GLUETUN_TAG}"
 GLUETUN_LOCAL_IMAGE="localhost/radiobox-gluetun:${GLUETUN_TAG}"
 CHROMIUM_IMAGE_REPOSITORY="localhost/radiobox-bbc-chromium"
 GLUETUN_SOURCE_ENV="${1:-/tmp/radiobox-gluetun.env}"
+QUADLET_SOURCE_DIR="${2:-/tmp/radiobox-quadlets}"
+QUADLET_DEST_DIR="/etc/containers/systemd"
 GLUETUN_ENV_PATH="/etc/radiobox/gluetun.env"
-GLUETUN_CONTAINER_NAME="gluetun"
-GLUETUN_UNIT_PATH="/etc/systemd/system/radiobox-gluetun.service"
+VM_SERVICE_ENV_PATH="/etc/radiobox/vm-service.env"
+VM_SERVICE_STORAGE_STATE_PATH="/var/lib/radiobox/bbc-storage-state.json"
+GLUETUN_CONTAINER_NAME="radiobox-gluetun"
+GLUETUN_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-gluetun.container"
 BBC_CHROMIUM_CONTAINER_NAME="radiobox-bbc-chromium"
-BBC_CHROMIUM_UNIT_PATH="/etc/systemd/system/radiobox-bbc-chromium.service"
+BBC_CHROMIUM_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-bbc-chromium.container"
+VM_SERVICE_CONTAINER_NAME="radiobox-vm-service"
+VM_SERVICE_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-vm-service.container"
+LEGACY_GLUETUN_UNIT_PATH="/etc/systemd/system/radiobox-gluetun.service"
+LEGACY_BBC_CHROMIUM_UNIT_PATH="/etc/systemd/system/radiobox-bbc-chromium.service"
+LEGACY_VM_SERVICE_UNIT_PATH="/etc/systemd/system/vm-service.service"
+LEGACY_QUADLET_GLUETUN_PATH="${QUADLET_DEST_DIR}/gluetun.container"
+LEGACY_QUADLET_BBC_CHROMIUM_PATH="${QUADLET_DEST_DIR}/bbc-chromium.container"
+LEGACY_QUADLET_VM_SERVICE_PATH="${QUADLET_DEST_DIR}/vm-service.container"
 BBC_NETNS_UNIT_PATH="/etc/systemd/system/radiobox-bbc-netns.service"
 BBC_NETNS_BIND_HELPER_PATH="/usr/local/lib/radiobox-bbc-netns/bind-bbc-netns.sh"
 BBC_SOCKS_HELPER_PATH="/usr/local/lib/radiobox-bbc-netns/bbc-socks.sh"
@@ -20,6 +32,8 @@ BBC_SOCKS_UNIT_PATH="/etc/systemd/system/radiobox-bbc-socks.service"
 BBC_SOCKS_PORT="${BBC_SOCKS_PORT:-1080}"
 BBC_SOCKS_RELAY_HELPER_PATH="/usr/local/lib/radiobox-bbc-netns/bbc-socks-relay.sh"
 BBC_SOCKS_RELAY_UNIT_PATH="/etc/systemd/system/radiobox-bbc-socks-relay.service"
+BBC_CDP_RELAY_HELPER_PATH="/usr/local/lib/radiobox-bbc-netns/bbc-cdp-relay.sh"
+BBC_CDP_RELAY_UNIT_PATH="/etc/systemd/system/radiobox-bbc-cdp-relay.service"
 NORD_STATE_SNAPSHOT="/var/lib/radiobox/pre-slice-2-nordvpn-state.txt"
 BBC_CDP_PORT="9222"
 
@@ -98,6 +112,42 @@ write_if_different() {
   WRITE_CHANGED=1
 }
 
+install_quadlet_unit() {
+  local source_path="$1"
+  local destination_path="$2"
+  local label="$3"
+  local tmp
+  local replacement
+  local token
+  local value
+
+  [[ -f "$source_path" ]] || die "Quadlet source not found: $source_path"
+
+  tmp="$(mktemp)"
+  cp "$source_path" "$tmp"
+
+  shift 3
+  for replacement in "$@"; do
+    token="${replacement%%=*}"
+    value="${replacement#*=}"
+    sed -i.bak "s|${token}|${value}|g" "$tmp"
+    rm -f "$tmp.bak"
+  done
+
+  if [[ -f "$destination_path" ]] && cmp -s "$tmp" "$destination_path"; then
+    rm -f "$tmp"
+    WRITE_CHANGED=0
+    skip "$label already current"
+    return 0
+  fi
+
+  log "writing $label"
+  install -D -m 644 "$tmp" "$destination_path"
+  rm -f "$tmp"
+  WRITE_CHANGED=1
+  ok "updated $destination_path"
+}
+
 service_exists() {
   local unit="$1"
   systemctl list-unit-files "$unit" --no-legend 2>/dev/null | grep -q "^${unit}"
@@ -119,27 +169,19 @@ route_uses_vpn_interface() {
 }
 
 stop_legacy_vm_service_for_cdp_cutover() {
-  local cdp_pids
+  local unit="vm-service.service"
 
-  if service_exists vm-service.service && service_active vm-service.service; then
-    log "stopping vm-service before publishing CDP through Gluetun"
-    systemctl stop vm-service.service
-    ok "stopped vm-service.service"
+  if service_exists "$unit" && service_active "$unit"; then
+    log "stopping $unit before publishing CDP through Gluetun"
+    systemctl stop "$unit"
+    ok "stopped $unit"
   else
-    skip "vm-service.service already stopped"
+    skip "$unit already stopped"
   fi
 
-  cdp_pids="$(ss -ltnp '( sport = :9222 )' 2>/dev/null | awk -F 'pid=' '/pid=/{split($2,a,/,|\)/); print a[1]}' | sort -u)"
-  if [[ -n "$cdp_pids" ]]; then
-    log "clearing existing CDP listeners on 127.0.0.1:9222"
-    while IFS= read -r pid; do
-      [[ -n "$pid" ]] || continue
-      kill -9 "$pid" 2>/dev/null || true
-    done <<< "$cdp_pids"
-    ok "cleared existing CDP listeners"
-  else
-    skip "no existing CDP listeners on 127.0.0.1:9222"
-  fi
+  # In Quadlet mode, 127.0.0.1:9222 is published by the Gluetun unit itself.
+  # Do not kill listener pids here; restarting Gluetun/Chromium handles cutover.
+  skip "CDP listener PID cleanup is not needed under Quadlet-managed services"
 }
 
 snapshot_default_route() {
@@ -161,6 +203,14 @@ load_operator_env() {
   GLUETUN_FIREWALL_INPUT_PORTS="$(ensure_csv_port "${GLUETUN_FIREWALL_INPUT_PORTS:-}" "$BBC_CDP_PORT")"
   CHROMIUM_IMAGE_TAG="${CHROMIUM_IMAGE_TAG:-debian-trixie-$(date +%Y%m%d)}"
   CHROMIUM_IMAGE_REF="${CHROMIUM_IMAGE_REPOSITORY}:${CHROMIUM_IMAGE_TAG}"
+  VM_SERVICE_IMAGE_TAG="${VM_SERVICE_IMAGE_TAG:-debian-trixie-$(date +%Y%m%d)}"
+  VM_SERVICE_IMAGE_REF="localhost/radiobox-vm-service:${VM_SERVICE_IMAGE_TAG}"
+  STORAGE_STATE_PATH="${STORAGE_STATE_PATH:-/app/bbc-storage-state.json}"
+  CDP_URL="${CDP_URL:-http://127.0.0.1:${BBC_CDP_PORT}}"
+  PORT="${PORT:-3000}"
+  HOST="${HOST:-0.0.0.0}"
+  CDP_PORT="${CDP_PORT:-${BBC_CDP_PORT}}"
+  BROWSER_BINARY_PATH="${BROWSER_BINARY_PATH:-/usr/bin/chromium}"
 
   if [[ "$GLUETUN_FIREWALL" != "on" ]]; then
     die "GLUETUN_FIREWALL must be 'on' for the bbc netns kill-switch"
@@ -174,6 +224,15 @@ ensure_chromium_image_present() {
   fi
 
   die "Chromium image not present on the guest: $CHROMIUM_IMAGE_REF. Run deploy/satellite/build-and-push-chromium.sh first."
+}
+
+ensure_vm_service_image_present() {
+  if podman image exists "$VM_SERVICE_IMAGE_REF"; then
+    skip "vm-service image already present ($VM_SERVICE_IMAGE_REF)"
+    return 0
+  fi
+
+  die "vm-service image not present on the guest: $VM_SERVICE_IMAGE_REF. Run deploy/satellite/build-and-push-vm-service.sh first."
 }
 
 ensure_podman() {
@@ -248,6 +307,69 @@ EOF
   fi
 }
 
+ensure_vm_service_env_file() {
+  local write_changed
+
+  write_if_different "$VM_SERVICE_ENV_PATH" 640 <<EOF
+BBC_ID_EMAIL=${BBC_ID_EMAIL:-}
+BBC_ID_PASSWORD=${BBC_ID_PASSWORD:-}
+STORAGE_STATE_PATH=${STORAGE_STATE_PATH}
+BROWSER_BINARY_PATH=${BROWSER_BINARY_PATH}
+CDP_URL=${CDP_URL}
+PORT=${PORT}
+HOST=${HOST}
+CDP_PORT=${CDP_PORT}
+EOF
+  write_changed="$WRITE_CHANGED"
+
+  if [[ "$write_changed" == "1" ]]; then
+    log "writing vm-service env file"
+    ok "updated $VM_SERVICE_ENV_PATH"
+    VM_SERVICE_ENV_CHANGED=1
+  else
+    skip "vm-service env file already current"
+    VM_SERVICE_ENV_CHANGED=0
+  fi
+}
+
+ensure_vm_service_storage_state_file() {
+  local default_storage_state='{"cookies":[],"origins":[]}'
+
+  install -d -m 755 /var/lib/radiobox
+
+  if [[ -f "$VM_SERVICE_STORAGE_STATE_PATH" ]]; then
+    if [[ ! -s "$VM_SERVICE_STORAGE_STATE_PATH" ]]; then
+      log "initializing empty vm-service storage state file"
+      printf '%s\n' "$default_storage_state" > "$VM_SERVICE_STORAGE_STATE_PATH"
+      chmod 640 "$VM_SERVICE_STORAGE_STATE_PATH"
+      ok "initialized $VM_SERVICE_STORAGE_STATE_PATH"
+      return 0
+    fi
+
+    chmod 640 "$VM_SERVICE_STORAGE_STATE_PATH"
+    skip "vm-service storage state file already present"
+    return 0
+  fi
+
+  log "creating vm-service storage state file"
+  printf '%s\n' "$default_storage_state" > "$VM_SERVICE_STORAGE_STATE_PATH"
+  chmod 640 "$VM_SERVICE_STORAGE_STATE_PATH"
+  ok "created $VM_SERVICE_STORAGE_STATE_PATH"
+}
+
+ensure_bbc_netns_mountpoint() {
+  install -d -m 755 /var/run/netns
+
+  if [[ -e /var/run/netns/bbc ]]; then
+    skip "bbc netns mountpoint already present"
+    return 0
+  fi
+
+  log "creating bbc netns mountpoint"
+  install -m 644 /dev/null /var/run/netns/bbc
+  ok "created /var/run/netns/bbc"
+}
+
 ensure_bbc_netns_bind_helper() {
   local write_changed
 
@@ -255,11 +377,13 @@ ensure_bbc_netns_bind_helper() {
 #!/usr/bin/env bash
 set -euo pipefail
 
+  GLUETUN_CONTAINER_NAME="radiobox-gluetun"
+
 container_pid=""
 target_inode=""
 
 for _ in $(seq 1 20); do
-  container_pid="$(podman inspect -f '{{.State.Pid}}' gluetun 2>/dev/null || true)"
+  container_pid="$(podman inspect -f '{{.State.Pid}}' ${GLUETUN_CONTAINER_NAME} 2>/dev/null || true)"
 
   if [[ -n "$container_pid" && "$container_pid" != "0" && -e "/proc/${container_pid}/ns/net" ]]; then
     target_inode="$(stat -Lc '%i' "/proc/${container_pid}/ns/net" 2>/dev/null || true)"
@@ -272,7 +396,7 @@ for _ in $(seq 1 20); do
 done
 
 if [[ -z "$container_pid" || "$container_pid" == "0" || -z "$target_inode" ]]; then
-  echo "gluetun replacement container did not expose a live network namespace within 10s" >&2
+  echo "${GLUETUN_CONTAINER_NAME} replacement container did not expose a live network namespace within 10s" >&2
   exit 1
 fi
 
@@ -300,7 +424,7 @@ for _ in $(seq 1 20); do
   sleep 0.5
 done
 
-echo "bbc netns did not rebind to gluetun pid ${container_pid} within 10s" >&2
+echo "bbc netns did not rebind to ${GLUETUN_CONTAINER_NAME} pid ${container_pid} within 10s" >&2
 exit 1
 EOF
   write_changed="$WRITE_CHANGED"
@@ -315,87 +439,108 @@ EOF
   fi
 }
 
-ensure_gluetun_unit() {
-  local write_changed
+ensure_gluetun_quadlet() {
+  install_quadlet_unit \
+    "$QUADLET_SOURCE_DIR/radiobox-gluetun.container" \
+    "$GLUETUN_QUADLET_PATH" \
+    "radiobox-gluetun.container" \
+    "__GLUETUN_IMAGE_TAG__=${GLUETUN_TAG}"
+  GLUETUN_UNIT_CHANGED="$WRITE_CHANGED"
+}
 
-  write_if_different "$GLUETUN_UNIT_PATH" 644 <<EOF
-[Unit]
-Description=Radiobox Gluetun VPN for bbc network slice
-Wants=network-online.target
-After=network-online.target
+ensure_bbc_chromium_quadlet() {
+  install_quadlet_unit \
+    "$QUADLET_SOURCE_DIR/radiobox-bbc-chromium.container" \
+    "$BBC_CHROMIUM_QUADLET_PATH" \
+    "radiobox-bbc-chromium.container" \
+    "__CHROMIUM_IMAGE_TAG__=${CHROMIUM_IMAGE_TAG}"
+  BBC_CHROMIUM_UNIT_CHANGED="$WRITE_CHANGED"
+}
 
-[Service]
-Type=simple
-Restart=always
-RestartSec=5
-EnvironmentFile=${GLUETUN_ENV_PATH}
-ExecStartPre=-/usr/bin/podman rm -f ${BBC_CHROMIUM_CONTAINER_NAME}
-ExecStartPre=-/usr/bin/podman rm -f ${GLUETUN_CONTAINER_NAME}
-ExecStart=/usr/bin/podman run \
-  --name ${GLUETUN_CONTAINER_NAME} \
-  --rm \
-  --replace \
-  -p 127.0.0.1:9222:9222 \
-  --cap-add=NET_ADMIN \
-  --device=/dev/net/tun \
-  --env-file ${GLUETUN_ENV_PATH} \
-  --network bridge \
-  --pull=never \
-  ${GLUETUN_LOCAL_IMAGE}
-ExecStop=/usr/bin/podman stop -t 10 ${GLUETUN_CONTAINER_NAME}
+ensure_vm_service_quadlet() {
+  install_quadlet_unit \
+    "$QUADLET_SOURCE_DIR/radiobox-vm-service.container" \
+    "$VM_SERVICE_QUADLET_PATH" \
+    "radiobox-vm-service.container" \
+    "__VM_SERVICE_IMAGE_TAG__=${VM_SERVICE_IMAGE_TAG}"
+  VM_SERVICE_QUADLET_CHANGED="$WRITE_CHANGED"
+}
 
-[Install]
-WantedBy=multi-user.target
-EOF
-  write_changed="$WRITE_CHANGED"
+remove_legacy_service_unit() {
+  local unit_path="$1"
 
-  if [[ "$write_changed" == "1" ]]; then
-    log "writing radiobox-gluetun.service"
-    ok "updated $GLUETUN_UNIT_PATH"
-    GLUETUN_UNIT_CHANGED=1
+  if [[ -e "$unit_path" ]]; then
+    log "removed legacy $unit_path"
+    rm -f "$unit_path"
+    ok "removed $unit_path"
+    LEGACY_UNIT_FILES_CHANGED=1
   else
-    skip "radiobox-gluetun.service already current"
-    GLUETUN_UNIT_CHANGED=0
+    skip "legacy $unit_path already absent"
   fi
 }
 
-ensure_bbc_chromium_unit() {
-  local write_changed
+remove_legacy_quadlet_source() {
+  local quadlet_path="$1"
 
-  write_if_different "$BBC_CHROMIUM_UNIT_PATH" 644 <<EOF
-[Unit]
-Description=Radiobox Chromium in bbc netns
-Wants=network-online.target
-After=radiobox-gluetun.service
-Requires=radiobox-gluetun.service
-BindsTo=radiobox-gluetun.service
-PartOf=radiobox-gluetun.service
-StartLimitIntervalSec=300
-StartLimitBurst=10
-
-[Service]
-Type=simple
-Restart=on-failure
-RestartSec=5s
-KillSignal=SIGTERM
-TimeoutStopSec=10s
-ExecStartPre=-/usr/bin/podman rm -f ${BBC_CHROMIUM_CONTAINER_NAME}
-ExecStart=/usr/bin/podman run --rm --replace --name ${BBC_CHROMIUM_CONTAINER_NAME} --network=container:${GLUETUN_CONTAINER_NAME} --mount type=tmpfs,destination=/data --pull=never ${CHROMIUM_IMAGE_REF}
-ExecStop=/usr/bin/podman stop -t 10 ${BBC_CHROMIUM_CONTAINER_NAME}
-
-[Install]
-WantedBy=multi-user.target
-EOF
-  write_changed="$WRITE_CHANGED"
-
-  if [[ "$write_changed" == "1" ]]; then
-    log "writing radiobox-bbc-chromium.service"
-    ok "updated $BBC_CHROMIUM_UNIT_PATH"
-    BBC_CHROMIUM_UNIT_CHANGED=1
+  if [[ -e "$quadlet_path" ]]; then
+    log "removing legacy Quadlet source $quadlet_path"
+    rm -f "$quadlet_path"
+    ok "removed $quadlet_path"
+    LEGACY_UNIT_FILES_CHANGED=1
   else
-    skip "radiobox-bbc-chromium.service already current"
-    BBC_CHROMIUM_UNIT_CHANGED=0
+    skip "legacy Quadlet source $quadlet_path already absent"
   fi
+}
+
+stop_disable_legacy_quadlet_unit() {
+  local unit_name="$1"
+
+  if ! service_exists "$unit_name"; then
+    skip "$unit_name not installed"
+    return 0
+  fi
+
+  if service_active "$unit_name"; then
+    log "stopping legacy $unit_name"
+    systemctl stop "$unit_name" >/dev/null 2>&1 || true
+    ok "stopped $unit_name"
+  else
+    skip "$unit_name already stopped"
+  fi
+
+  if service_enabled "$unit_name"; then
+    log "disabling legacy $unit_name"
+    systemctl disable "$unit_name" >/dev/null 2>&1 || true
+    ok "disabled $unit_name"
+  else
+    skip "$unit_name already disabled"
+  fi
+}
+
+remove_legacy_container_if_present() {
+  local container_name="$1"
+
+  if podman container exists "$container_name" 2>/dev/null; then
+    log "removing legacy container $container_name"
+    podman rm -f "$container_name" >/dev/null 2>&1 || true
+    ok "removed legacy container $container_name"
+  else
+    skip "legacy container $container_name already absent"
+  fi
+}
+
+cleanup_legacy_quadlet_stack() {
+  stop_disable_legacy_quadlet_unit gluetun.service
+  stop_disable_legacy_quadlet_unit bbc-chromium.service
+  stop_disable_legacy_quadlet_unit vm-service.service
+
+  remove_legacy_quadlet_source "$LEGACY_QUADLET_GLUETUN_PATH"
+  remove_legacy_quadlet_source "$LEGACY_QUADLET_BBC_CHROMIUM_PATH"
+  remove_legacy_quadlet_source "$LEGACY_QUADLET_VM_SERVICE_PATH"
+
+  remove_legacy_container_if_present gluetun
+  remove_legacy_container_if_present bbc-chromium
+  remove_legacy_container_if_present vm-service
 }
 
 ensure_bbc_netns_unit() {
@@ -534,8 +679,60 @@ EOF
   fi
 }
 
+ensure_bbc_cdp_relay_helper() {
+  local write_changed
+
+  write_if_different "$BBC_CDP_RELAY_HELPER_PATH" 755 <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+exec ip netns exec bbc socat STDIO TCP:127.0.0.1:${BBC_CDP_PORT}
+EOF
+  write_changed="$WRITE_CHANGED"
+
+  if [[ "$write_changed" == "1" ]]; then
+    log "writing bbc CDP relay helper"
+    ok "updated $BBC_CDP_RELAY_HELPER_PATH"
+    BBC_CDP_RELAY_HELPER_CHANGED=1
+  else
+    skip "bbc CDP relay helper already current"
+    BBC_CDP_RELAY_HELPER_CHANGED=0
+  fi
+}
+
+ensure_bbc_cdp_relay_unit() {
+  local write_changed
+
+  write_if_different "$BBC_CDP_RELAY_UNIT_PATH" 644 <<EOF
+[Unit]
+Description=Radiobox root-netns relay to bbc CDP endpoint
+After=radiobox-bbc-netns.service radiobox-bbc-chromium.service
+Requires=radiobox-bbc-netns.service radiobox-bbc-chromium.service
+BindsTo=radiobox-bbc-netns.service radiobox-bbc-chromium.service
+PartOf=radiobox-bbc-netns.service radiobox-bbc-chromium.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/socat TCP-LISTEN:${BBC_CDP_PORT},bind=127.0.0.1,reuseaddr,fork EXEC:${BBC_CDP_RELAY_HELPER_PATH}
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  write_changed="$WRITE_CHANGED"
+
+  if [[ "$write_changed" == "1" ]]; then
+    log "writing radiobox-bbc-cdp-relay.service"
+    ok "updated $BBC_CDP_RELAY_UNIT_PATH"
+    BBC_CDP_RELAY_UNIT_CHANGED=1
+  else
+    skip "radiobox-bbc-cdp-relay.service already current"
+    BBC_CDP_RELAY_UNIT_CHANGED=0
+  fi
+}
+
 reload_systemd_if_needed() {
-  if [[ "$GLUETUN_UNIT_CHANGED" == "1" || "$BBC_CHROMIUM_UNIT_CHANGED" == "1" || "$BBC_NETNS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_RELAY_UNIT_CHANGED" == "1" ]]; then
+  if [[ "$GLUETUN_UNIT_CHANGED" == "1" || "$BBC_CHROMIUM_UNIT_CHANGED" == "1" || "$VM_SERVICE_QUADLET_CHANGED" == "1" || "$BBC_NETNS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_RELAY_UNIT_CHANGED" == "1" || "$BBC_CDP_RELAY_UNIT_CHANGED" == "1" || "$LEGACY_UNIT_FILES_CHANGED" == "1" ]]; then
     log "reloading systemd units"
     systemctl daemon-reload
     ok "reloaded systemd units"
@@ -554,14 +751,24 @@ root_socks_relay_active() {
   bash -lc "ss -ltn '( sport = :${BBC_SOCKS_PORT} )' | grep -q 127.0.0.1:${BBC_SOCKS_PORT}"
 }
 
+bbc_cdp_relay_active() {
+  service_active radiobox-bbc-cdp-relay.service || return 1
+  bash -lc "ss -ltn '( sport = :${BBC_CDP_PORT} )' | grep -q 127.0.0.1:${BBC_CDP_PORT}"
+}
+
 gluetun_ready() {
   service_active radiobox-gluetun.service || return 1
-  podman logs gluetun 2>&1 | grep -qF '[ip getter] Public IP address is'
+  podman logs ${GLUETUN_CONTAINER_NAME} 2>&1 | grep -qF '[ip getter] Public IP address is'
 }
 
 chromium_cdp_ready() {
   service_active radiobox-bbc-chromium.service || return 1
-  curl -sf http://127.0.0.1:9222/json/version | grep -q 'webSocketDebuggerUrl'
+  ip netns exec bbc curl -fsS --max-time 5 http://127.0.0.1:9222/json/version | grep -q 'webSocketDebuggerUrl'
+}
+
+vm_service_ready() {
+  service_active radiobox-vm-service.service || return 1
+  curl -fsS --max-time 5 http://127.0.0.1:3000/health >/dev/null 2>&1
 }
 
 wait_for_gluetun_ready() {
@@ -574,14 +781,14 @@ wait_for_gluetun_ready() {
 
     if ! service_active radiobox-gluetun.service; then
       systemctl status --no-pager radiobox-gluetun.service >&2 || true
-      podman logs gluetun >&2 || true
+      podman logs ${GLUETUN_CONTAINER_NAME} >&2 || true
       die "radiobox-gluetun.service is not active"
     fi
 
     sleep 2
   done
 
-  podman logs gluetun >&2 || true
+  podman logs ${GLUETUN_CONTAINER_NAME} >&2 || true
   die "timed out waiting for Gluetun to confirm public IP through tunnel"
 }
 
@@ -592,7 +799,7 @@ bbc_netns_bound_to_live_container() {
 
   [[ -e /var/run/netns/bbc ]] || return 1
 
-  container_pid="$(podman inspect -f '{{.State.Pid}}' gluetun 2>/dev/null || true)"
+  container_pid="$(podman inspect -f '{{.State.Pid}}' ${GLUETUN_CONTAINER_NAME} 2>/dev/null || true)"
   [[ -n "$container_pid" && "$container_pid" != "0" ]] || return 1
 
   bind_inode="$(stat -Lc '%i' /var/run/netns/bbc 2>/dev/null || true)"
@@ -602,15 +809,7 @@ bbc_netns_bound_to_live_container() {
 }
 
 ensure_gluetun_running() {
-  if ! service_enabled radiobox-gluetun.service; then
-    log "enabling radiobox-gluetun.service"
-    systemctl enable radiobox-gluetun.service >/dev/null
-    ok "enabled radiobox-gluetun.service"
-  else
-    skip "radiobox-gluetun.service already enabled"
-  fi
-
-  if [[ "$GLUETUN_ENV_CHANGED" == "0" && "$GLUETUN_UNIT_CHANGED" == "0" ]] && gluetun_ready; then
+  if [[ "$GLUETUN_ENV_CHANGED" == "0" && "$GLUETUN_UNIT_CHANGED" == "0" ]] && service_active radiobox-gluetun.service; then
     skip "gluetun already running"
     return 0
   fi
@@ -648,6 +847,12 @@ ensure_bbc_netns_binding() {
     log "stopping root SOCKS relay before rebinding bbc netns"
     systemctl stop radiobox-bbc-socks-relay.service
     ok "stopped root SOCKS relay"
+  fi
+
+  if service_active radiobox-bbc-cdp-relay.service; then
+    log "stopping root CDP relay before rebinding bbc netns"
+    systemctl stop radiobox-bbc-cdp-relay.service
+    ok "stopped root CDP relay"
   fi
 
   if service_active radiobox-bbc-socks.service; then
@@ -702,15 +907,26 @@ ensure_bbc_socks_bridge() {
   fi
 }
 
-ensure_bbc_chromium_running() {
-  if ! service_enabled radiobox-bbc-chromium.service; then
-    log "enabling radiobox-bbc-chromium.service"
-    systemctl enable radiobox-bbc-chromium.service >/dev/null
-    ok "enabled radiobox-bbc-chromium.service"
+ensure_bbc_cdp_relay() {
+  if ! service_enabled radiobox-bbc-cdp-relay.service; then
+    log "enabling radiobox-bbc-cdp-relay.service"
+    systemctl enable radiobox-bbc-cdp-relay.service >/dev/null
+    ok "enabled radiobox-bbc-cdp-relay.service"
   else
-    skip "radiobox-bbc-chromium.service already enabled"
+    skip "radiobox-bbc-cdp-relay.service already enabled"
   fi
 
+  if [[ "$BBC_CDP_RELAY_UNIT_CHANGED" == "0" && "$BBC_CDP_RELAY_HELPER_CHANGED" == "0" ]] && bbc_cdp_relay_active; then
+    skip "root CDP relay already running"
+  else
+    log "starting root CDP relay"
+    systemctl restart radiobox-bbc-cdp-relay.service
+    bbc_cdp_relay_active || die "root CDP relay did not start on 127.0.0.1:${BBC_CDP_PORT}"
+    ok "root CDP relay is listening on 127.0.0.1:${BBC_CDP_PORT}"
+  fi
+}
+
+ensure_bbc_chromium_running() {
   if [[ "$BBC_CHROMIUM_UNIT_CHANGED" == "0" ]] && chromium_cdp_ready; then
     skip "Chromium container already running"
     return 0
@@ -722,7 +938,7 @@ ensure_bbc_chromium_running() {
 
   for _ in $(seq 1 30); do
     if chromium_cdp_ready; then
-      ok "Chromium container is serving CDP on 127.0.0.1:9222"
+      ok "Chromium container is serving CDP inside bbc netns on 127.0.0.1:9222"
       return 0
     fi
     sleep 1
@@ -730,7 +946,30 @@ ensure_bbc_chromium_running() {
 
   journalctl -u radiobox-bbc-chromium.service -n 50 --no-pager >&2 || true
   podman logs ${BBC_CHROMIUM_CONTAINER_NAME} >&2 || true
-  die "radiobox-bbc-chromium.service did not make CDP reachable on 127.0.0.1:9222"
+  die "radiobox-bbc-chromium.service did not make CDP reachable inside bbc netns on 127.0.0.1:9222"
+}
+
+ensure_vm_service_running() {
+  if [[ "$VM_SERVICE_QUADLET_CHANGED" == "0" && "$VM_SERVICE_ENV_CHANGED" == "0" ]] && vm_service_ready; then
+    skip "vm-service container already running"
+    return 0
+  fi
+
+  log "starting vm-service container"
+  systemctl reset-failed radiobox-vm-service.service >/dev/null 2>&1 || true
+  systemctl restart radiobox-vm-service.service
+
+  for _ in $(seq 1 30); do
+    if vm_service_ready; then
+      ok "vm-service is serving /health on 127.0.0.1:3000"
+      return 0
+    fi
+    sleep 1
+  done
+
+  journalctl -u radiobox-vm-service.service -n 50 --no-pager >&2 || true
+  podman logs ${VM_SERVICE_CONTAINER_NAME} >&2 || true
+  die "radiobox-vm-service.service did not make /health reachable on 127.0.0.1:3000"
 }
 
 snapshot_nord_state() {
@@ -816,6 +1055,7 @@ main() {
   load_operator_env
 
   install -d -m 755 /etc/radiobox
+  install -d -m 755 "$QUADLET_DEST_DIR"
   install -d -m 755 /usr/local/lib/radiobox-bbc-netns
 
   root_default_route_before="$(snapshot_default_route)"
@@ -827,20 +1067,34 @@ main() {
   ensure_bridge_packages
   ensure_gluetun_image
   ensure_chromium_image_present
+  ensure_vm_service_image_present
   ensure_gluetun_env_file
+  ensure_vm_service_env_file
+  ensure_vm_service_storage_state_file
+  ensure_bbc_netns_mountpoint
   ensure_bbc_netns_bind_helper
-  ensure_gluetun_unit
-  ensure_bbc_chromium_unit
+  ensure_gluetun_quadlet
+  ensure_bbc_chromium_quadlet
+  ensure_vm_service_quadlet
+  LEGACY_UNIT_FILES_CHANGED=0
+  remove_legacy_service_unit "$LEGACY_GLUETUN_UNIT_PATH"
+  remove_legacy_service_unit "$LEGACY_BBC_CHROMIUM_UNIT_PATH"
+  remove_legacy_service_unit "$LEGACY_VM_SERVICE_UNIT_PATH"
+  cleanup_legacy_quadlet_stack
   ensure_bbc_netns_unit
   ensure_bbc_socks_helper
   ensure_bbc_socks_unit
   ensure_bbc_socks_relay_helper
   ensure_bbc_socks_relay_unit
+  ensure_bbc_cdp_relay_helper
+  ensure_bbc_cdp_relay_unit
   reload_systemd_if_needed
   ensure_gluetun_running
   ensure_bbc_netns_binding
   ensure_bbc_chromium_running
+  ensure_bbc_cdp_relay
   ensure_bbc_socks_bridge
+  ensure_vm_service_running
   assert_root_default_route "$root_default_route_before"
 
   ok "guest provisioning complete"

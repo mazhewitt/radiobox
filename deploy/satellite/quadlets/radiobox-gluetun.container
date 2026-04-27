@@ -1,0 +1,30 @@
+# Source of truth: deploy/satellite/quadlets/radiobox-gluetun.container
+# Generates: radiobox-gluetun.service
+# Placeholder tokens:
+#   __GLUETUN_IMAGE_TAG__ -> guest-side Gluetun image tag
+
+[Unit]
+Description=Radiobox Gluetun VPN for bbc network slice
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=localhost/radiobox-gluetun:__GLUETUN_IMAGE_TAG__
+ContainerName=radiobox-gluetun
+Pull=never
+EnvironmentFile=/etc/radiobox/gluetun.env
+Environment=FIREWALL_INPUT_PORTS=9222
+AddCapability=NET_ADMIN
+AddDevice=/dev/net/tun
+Volume=/var/run/netns/bbc:/var/run/netns/bbc:rshared
+PodmanArgs=--replace
+
+[Service]
+Restart=always
+RestartSec=5
+ExecStartPre=+/bin/bash -lc 'install -d -m 755 /var/run/netns && [[ -e /var/run/netns/bbc ]] || install -m 644 /dev/null /var/run/netns/bbc'
+ExecStartPre=-/usr/bin/podman rm -f radiobox-bbc-chromium
+ExecStartPre=-/usr/bin/podman rm -f radiobox-gluetun
+
+[Install]
+WantedBy=multi-user.target

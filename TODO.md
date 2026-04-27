@@ -12,7 +12,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - Slice 1 is complete: live radio resolves to the BBC DASH MPD contract and `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4` now plays through the laptop VM SOCKS tunnel.
 - Slice 2 is complete: the Gluetun-backed `bbc` namespace, verify probes, and laptop-side SOCKS bridge are now the daily-driver base.
 - Slice 3 is complete: Chromium runs in Podman inside `bbc`, vm-service connects over CDP from root on `127.0.0.1:9222`, the broken on-demand BBC Sounds regression is closed, and `deploy/vm/deploy.sh` redeploys the Fastify-only unit cleanly.
-- Slice 4 is next: containerise the Fastify side of vm-service and translate the slice-2/3 container services into Quadlet form.
+- Slice 4 is in progress: Fastify container packaging, vm-service image push helper, and Quadlet-source provisioning are in place; remaining work is live-validation hardening and regression closure.
 
 ## Order at a glance
 
@@ -140,7 +140,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 **Scope.**
 - `Containerfile` for the Rust orchestrator (statically linked, axum).
-- Quadlet unit in root netns on the VM; service talks to Ollama on the Mac Studio over LAN.
+- Quadlet unit in root netns on the VM; service talks to Ollama on the Mac Studio over LAN, following the same `deploy/satellite/quadlets/*.container` install pattern established in slice 4.
 - Laptop CLI (`radiobox play …`, `radiobox listen …`) becomes a thin HTTP client pointing at `http://vm:port`.
 - Complete MCP tools: `play_live_radio`, `play_podcast`, `play_programme`, `search_bbc_sounds`, `playback_control`, `now_playing` — bound to the same schema Gemma sees.
 - Dev workflow documented: laptop builds the image, `podman save | ssh vm podman load`, `systemctl reload`.

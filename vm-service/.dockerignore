@@ -1,0 +1,5 @@
+node_modules
+tests
+test_output*.log
+bbc-storage-state.json
+.env

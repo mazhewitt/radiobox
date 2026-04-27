@@ -2,16 +2,16 @@ import './configureTempDir.js'
 import { chromium, Browser, BrowserContext, Page } from 'playwright'
 import fs from 'node:fs'
 
-const STORAGE_STATE_PATH = process.env.STORAGE_STATE_PATH ?? 'bbc-storage-state.json'
+const STORAGE_STATE_PATH = process.env.STORAGE_STATE_PATH ?? '/app/bbc-storage-state.json'
 const CONFIGURED_CDP_PORT = parseInt(process.env.CDP_PORT ?? '9222', 10)
 const CDP_URL = process.env.CDP_URL ?? `http://127.0.0.1:${CONFIGURED_CDP_PORT}`
 const DEFAULT_BROWSER_BINARY_PATH = '/usr/bin/chromium'
 const BROWSER_BINARY_PATH = process.env.BROWSER_BINARY_PATH ?? DEFAULT_BROWSER_BINARY_PATH
-const BROWSER_RECOVERY_EXIT_DELAY_MS = parseInt(process.env.BROWSER_RECOVERY_EXIT_DELAY_MS ?? '250', 10)
 const CDP_RETRY_DELAYS_MS = (process.env.CDP_RETRY_DELAYS_MS ?? '500,1000,2000,4000,8000,16000')
   .split(',')
   .map((value) => parseInt(value.trim(), 10))
   .filter((value) => Number.isFinite(value) && value > 0)
+const BROWSER_RECOVERY_RETRY_DELAY_MS = parseInt(process.env.BROWSER_RECOVERY_RETRY_DELAY_MS ?? '1000', 10)
 const FATAL_BROWSER_ERROR_PATTERNS = [
   /Execution context was destroyed/i,
   /Target page, context or browser has been closed/i,
@@ -43,7 +43,7 @@ interface BrowserHandle {
 }
 
 let handle: BrowserHandle | null = null
-let restartScheduled = false
+let recoveryPromise: Promise<void> | null = null
 
 function formatError(error: unknown): string {
   if (error instanceof Error) {
@@ -77,9 +77,7 @@ async function connectBrowserWithRetry(): Promise<Browser> {
     }
   }
 
-  console.error(`[vm-service] Failed to connect to Chromium CDP at ${CDP_URL}: ${formatError(lastError)}`)
-  process.exit(1)
-  throw lastError instanceof Error ? lastError : new Error(formatError(lastError))
+  throw new Error(`Failed to connect to Chromium CDP at ${CDP_URL}: ${formatError(lastError)}`)
 }
 
 async function warnIfCodecSupportRegressed(browser: Browser): Promise<void> {
@@ -111,38 +109,34 @@ function markBrowserCrashed(reason: string): void {
   }
 
   console.error(`[vm-service] ${reason}`)
+  console.error(`[vm-service] ${reason}`)
 }
 
-function scheduleServiceRestart(): void {
-  if (!handle) {
-    console.error('[vm-service] Browser recovery requested before initialization completed')
+function markBrowserRelaunching(reason: string): void {
+  if (handle) {
+    handle.state = 'relaunching'
+    handle.lastError = reason
   }
 
-  if (restartScheduled) {
+  console.warn(`[vm-service] ${reason}`)
+}
+
+async function closeExistingHandle(): Promise<void> {
+  const current = handle
+  if (!current) {
     return
   }
 
-  restartScheduled = true
-  setTimeout(() => process.exit(1), BROWSER_RECOVERY_EXIT_DELAY_MS)
-}
-
-export function maybeScheduleBrowserRecovery(error: unknown): string | null {
-  const message = formatError(error)
-
-  if (!FATAL_BROWSER_ERROR_PATTERNS.some((pattern) => pattern.test(message))) {
-    return null
+  if (typeof (current.context as any).close === 'function') {
+    await current.context.close().catch(() => {})
   }
 
-  markBrowserCrashed(`Browser session became unhealthy after Chromium reconnect: ${message}`)
-  return 'Browser session lost during BBC recovery; restarting vm-service'
+  if (typeof (current.browser as any).close === 'function') {
+    await current.browser.close().catch(() => {})
+  }
 }
 
-export function scheduleBrowserRecoveryExit(): void {
-  scheduleServiceRestart()
-}
-
-export async function launchBrowser(): Promise<void> {
-  restartScheduled = false
+async function createBrowserHandle(onDisconnected: () => void): Promise<BrowserHandle> {
   const browser = await connectBrowserWithRetry()
   const version = browser.version()
   const storageState = fs.existsSync(STORAGE_STATE_PATH) ? STORAGE_STATE_PATH : undefined
@@ -155,21 +149,73 @@ export async function launchBrowser(): Promise<void> {
   })
   const page = await context.newPage()
 
-  browser.on('disconnected', () => {
-    const disconnectReason = `CDP connection to Chromium at ${CDP_URL} disconnected unexpectedly`
-    // Relaunching Playwright in-process can lose the original display/runtime
-    // wrapper context on the VM. Exit and let systemd restart the whole unit.
-    markBrowserCrashed(disconnectReason)
-    scheduleServiceRestart()
-  })
+  browser.on('disconnected', onDisconnected)
 
-  handle = { browser, context, page, state: 'ready', binary: { path: BROWSER_BINARY_PATH, version } }
+  return {
+    browser,
+    context,
+    page,
+    state: 'ready',
+    binary: { path: BROWSER_BINARY_PATH, version },
+  }
+}
+
+function scheduleBrowserRecovery(reason: string): void {
+  if (recoveryPromise) {
+    return
+  }
+
+  markBrowserRelaunching(reason)
+
+  recoveryPromise = (async () => {
+    while (true) {
+      try {
+        await closeExistingHandle()
+        const next = await createBrowserHandle(() => {
+          scheduleBrowserRecovery(`CDP connection to Chromium at ${CDP_URL} disconnected unexpectedly`)
+        })
+        handle = next
+        console.info(`[vm-service] Recovered Chromium CDP session at ${CDP_URL}`)
+        return
+      } catch (error) {
+        markBrowserCrashed(formatError(error))
+        await sleep(BROWSER_RECOVERY_RETRY_DELAY_MS)
+        markBrowserRelaunching(`Retrying Chromium CDP recovery at ${CDP_URL}`)
+      }
+    }
+  })().finally(() => {
+    recoveryPromise = null
+  })
+}
+
+export function maybeScheduleBrowserRecovery(error: unknown): string | null {
+  const message = formatError(error)
+
+  if (!FATAL_BROWSER_ERROR_PATTERNS.some((pattern) => pattern.test(message))) {
+    return null
+  }
+
+  markBrowserRelaunching(`Browser session became unhealthy after Chromium reconnect: ${message}`)
+  return 'Browser session lost during BBC recovery; restarting vm-service'
+}
+
+export function scheduleBrowserRecoveryExit(): void {
+  scheduleBrowserRecovery('Recovering browser session after a fatal request-time error')
+}
+
+export async function launchBrowser(): Promise<void> {
+  handle = await createBrowserHandle(() => {
+    scheduleBrowserRecovery(`CDP connection to Chromium at ${CDP_URL} disconnected unexpectedly`)
+  })
 }
 
 export async function getPage(): Promise<Page> {
   if (!handle) throw new Error('Browser is not initialized')
+  if (handle.state === 'relaunching') {
+    throw new Error('Browser relaunch in progress; retry shortly')
+  }
   if (handle.state === 'crashed') {
-    throw new Error('Browser crashed; service restart in progress')
+    throw new Error('Browser crashed; recovery in progress')
   }
   return handle!.page
 }

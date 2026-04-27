@@ -149,3 +149,62 @@ A SOCKS proxy SHALL be available inside `bbc` on `127.0.0.1:1080`, with a root-n
 - **WHEN** the Gluetun container is stopped (the bbc netns is therefore inactive)
 - **THEN** the laptop's `ssh -L`-wrapped LocalMpv invocation fails to establish a SOCKS connection
 - **AND** the failure is observable as a clear error rather than a silent fall-back to direct (non-UK) egress
+
+### Requirement: Gluetun and bbc-chromium services are Quadlet-managed `.container` units
+
+The container lifecycle for Gluetun and the Chromium container that joins its `bbc` namespace SHALL be sourced from Quadlet `.container` files under `/etc/containers/systemd/`, which generate their corresponding `.service` units. Runtime service names SHALL remain `radiobox-gluetun.service` and `radiobox-bbc-chromium.service` so existing dependencies and operational commands remain valid.
+
+#### Scenario: Quadlet sources exist for both services
+
+- **WHEN** `deploy/satellite/setup.sh` completes
+- **THEN** `/etc/containers/systemd/radiobox-gluetun.container` exists
+- **AND** `/etc/containers/systemd/radiobox-bbc-chromium.container` exists
+- **AND** `systemctl cat radiobox-gluetun.service` and `systemctl cat radiobox-bbc-chromium.service` show they are generated from those Quadlet files
+
+#### Scenario: Legacy hand-authored units are removed
+
+- **WHEN** setup runs on a host that still has `/etc/systemd/system/radiobox-gluetun.service` and `/etc/systemd/system/radiobox-bbc-chromium.service`
+- **THEN** those legacy files are removed
+- **AND** only Quadlet-generated units remain authoritative
+
+#### Scenario: Behavioural semantics remain unchanged after migration
+
+- **WHEN** the generated units are inspected and exercised
+- **THEN** Gluetun still runs with `--cap-add=NET_ADMIN --device /dev/net/tun` and the same env-file/runtime settings used before migration
+- **AND** bbc-chromium still joins the `bbc` namespace and preserves the existing lifecycle semantics (`PartOf`/`BindsTo`/ordering)
+- **AND** `PartOf`/`BindsTo`/ordering semantics relied upon by dependent services continue to behave as before
+
+### Requirement: Network isolation verification script validates Quadlet sources and generated services
+
+The deployment verification SHALL include explicit checks that Quadlet source files exist and that the generated services are active, in addition to existing network-isolation assertions.
+
+#### Scenario: verify script checks source and generated unit presence
+
+- **WHEN** `deploy/satellite/verify.sh` runs
+- **THEN** it asserts that `/etc/containers/systemd/radiobox-gluetun.container` and `/etc/containers/systemd/radiobox-bbc-chromium.container` exist
+- **AND** it asserts `systemctl is-enabled` and `systemctl is-active` are healthy for `radiobox-gluetun.service` and `radiobox-bbc-chromium.service`
+- **AND** failures are reported with actionable diagnostics pointing to missing Quadlet source vs failed generated service
+
+#### Scenario: verify script still validates isolation guarantees
+
+- **WHEN** verification runs after a successful setup
+- **THEN** all existing isolation checks remain in place (e.g., public egress blocked in root but available in bbc via VPN)
+- **AND** the script exits non-zero if either Quadlet-source checks or isolation checks fail
+
+### Requirement: Gluetun port-map list includes the canonical 3000 entry
+
+The Gluetun Quadlet source SHALL declare a port-publish for `127.0.0.1:3000:3000` alongside the existing `127.0.0.1:9222:9222`, so that any future `bbc`-resident service intending to publish a Fastify-equivalent listener back into root has a pre-declared bridge. The corresponding Gluetun firewall input port (`FIREWALL_INPUT_PORTS`) SHALL include `3000` alongside `9222`.
+
+#### Scenario: Both port-maps are declared in the Quadlet source
+
+- **WHEN** an operator inspects `/etc/containers/systemd/radiobox-gluetun.container`
+- **THEN** the file contains a `PublishPort=127.0.0.1:9222:9222` directive
+- **AND** the file contains a `PublishPort=127.0.0.1:3000:3000` directive
+- **AND** the file's `EnvironmentFile=` or inline env declares `FIREWALL_INPUT_PORTS` as `9222,3000` (or equivalent comma-separated list)
+
+#### Scenario: Loopback 3000 binding is reserved on root after start-up
+
+- **WHEN** the Gluetun container is running
+- **AND** an operator runs `ss -lntp` in root netns
+- **THEN** loopback port 3000 is held by the Podman/conmon process for Gluetun (the port-publish is bound even when nothing inside `bbc` is listening on 3000 yet)
+- **AND** this does not conflict with the Fastify container, which binds `0.0.0.0:3000` via `Network=host` rather than via the Gluetun port-map

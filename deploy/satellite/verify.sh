@@ -11,7 +11,12 @@ source "$REPO_ROOT/deploy/lib/remote.sh"
 failures=0
 PRIMARY_COUNTRY_ENDPOINT="https://ifconfig.co/country-iso"
 FALLBACK_COUNTRY_ENDPOINT="https://ipinfo.io/country"
+GLUETUN_CONTAINER_NAME="radiobox-gluetun"
+CHROMIUM_CONTAINER_NAME="radiobox-bbc-chromium"
+VM_SERVICE_CONTAINER_NAME="radiobox-vm-service"
+GLUETUN_IMAGE_REF="localhost/radiobox-gluetun:v3.41.1"
 CHROMIUM_LOG_HINT="For Chromium-specific failures inspect 'journalctl -u radiobox-bbc-chromium.service -n 50 --no-pager' and 'podman logs radiobox-bbc-chromium'."
+FASTIFY_LOG_HINT="For Fastify-specific failures inspect 'journalctl -u radiobox-vm-service.service -n 50 --no-pager' and 'podman logs radiobox-vm-service'."
 GLUETUN_WARMUP_WINDOW_SECONDS=60
 GLUETUN_WARMUP_BACKOFF_SECONDS=5
 
@@ -23,6 +28,13 @@ load_vm_target() {
   VM_DEPLOY_PATH="$(read_env_value "$ENV_FILE" VM_DEPLOY_PATH || true)"
 
   resolve_vm_provider
+
+  CHROMIUM_IMAGE_TAG="$(read_env_value "$ENV_FILE" CHROMIUM_IMAGE_TAG || true)"
+  VM_SERVICE_IMAGE_TAG="$(read_env_value "$ENV_FILE" VM_SERVICE_IMAGE_TAG || true)"
+  CHROMIUM_IMAGE_TAG="${CHROMIUM_IMAGE_TAG:-debian-trixie-$(date +%Y%m%d)}"
+  VM_SERVICE_IMAGE_TAG="${VM_SERVICE_IMAGE_TAG:-debian-trixie-$(date +%Y%m%d)}"
+  CHROMIUM_IMAGE_REF="localhost/radiobox-bbc-chromium:${CHROMIUM_IMAGE_TAG}"
+  VM_SERVICE_IMAGE_REF="localhost/radiobox-vm-service:${VM_SERVICE_IMAGE_TAG}"
 }
 
 probe_pass() {
@@ -55,7 +67,7 @@ fetch_cdp_version_json() {
 }
 
 gluetun_ready() {
-  run_remote_root "systemctl is-active --quiet radiobox-gluetun.service && podman logs gluetun 2>&1 | grep -qF '[ip getter] Public IP address is'" 2>/dev/null
+  run_remote_root "systemctl is-active --quiet radiobox-gluetun.service && podman logs ${GLUETUN_CONTAINER_NAME} 2>&1 | grep -qF '[ip getter] Public IP address is'" 2>/dev/null
 }
 
 gluetun_killswitch_enabled() {
@@ -83,7 +95,7 @@ check_gluetun_probe_e() {
   # Gluetun's "VPN is up" line requires its ICMP healthcheck to pass, which
   # needs NET_RAW (we only grant NET_ADMIN). Probe instead for the public-IP
   # line, which Gluetun emits only after fetching its IP through the tunnel.
-  if ! run_remote_root "podman logs gluetun 2>&1 | grep -qF '[ip getter] Public IP address is'"; then
+  if ! run_remote_root "podman logs ${GLUETUN_CONTAINER_NAME} 2>&1 | grep -qF '[ip getter] Public IP address is'"; then
     gluetun_probe_e_failure="Probe E: gluetun logs do not show a public IP confirmed through the tunnel"
     return 1
   fi
@@ -97,7 +109,7 @@ check_gluetun_probe_e() {
 }
 
 gluetun_bind_matches_live_namespace() {
-  run_remote_root "set -euo pipefail; container_pid=\$(podman inspect -f '{{.State.Pid}}' gluetun); bind_inode=\$(stat -Lc '%i' /var/run/netns/bbc); target_inode=\$(stat -Lc '%i' /proc/\$container_pid/ns/net); [[ \"\$bind_inode\" == \"\$target_inode\" ]]" 2>/dev/null
+  run_remote_root "set -euo pipefail; container_pid=\$(podman inspect -f '{{.State.Pid}}' ${GLUETUN_CONTAINER_NAME}); bind_inode=\$(stat -Lc '%i' /var/run/netns/bbc); target_inode=\$(stat -Lc '%i' /proc/\$container_pid/ns/net); [[ \"\$bind_inode\" == \"\$target_inode\" ]]" 2>/dev/null
 }
 
 fetch_container_netns_inode() {
@@ -165,8 +177,37 @@ wait_for_gluetun_probe_e() {
 chromium_container_count() {
   local count
 
-  count="$(run_remote_root "podman ps -a --filter name=radiobox-bbc-chromium --format '{{.Names}}' | grep -cx '^radiobox-bbc-chromium$' || true" 2>/dev/null)"
+  count="$(run_remote_root "podman ps -a --filter name=${CHROMIUM_CONTAINER_NAME} --format '{{.Names}}' | grep -cx '^${CHROMIUM_CONTAINER_NAME}$' || true" 2>/dev/null)"
   printf '%s\n' "${count:-0}"
+}
+
+quadlet_sources_are_canonical() {
+  run_remote_root "grep -qF 'Image=${GLUETUN_IMAGE_REF}' /etc/containers/systemd/radiobox-gluetun.container && grep -qF 'Image=${CHROMIUM_IMAGE_REF}' /etc/containers/systemd/radiobox-bbc-chromium.container && grep -qF 'Image=${VM_SERVICE_IMAGE_REF}' /etc/containers/systemd/radiobox-vm-service.container" 2>/dev/null
+}
+
+quadlet_generator_visible() {
+  local unit_name="$1"
+  run_remote_root "systemctl cat '${unit_name}' | grep -q '/run/systemd/generator/${unit_name}'" 2>/dev/null
+}
+
+legacy_units_absent() {
+  run_remote_root "[[ ! -e /etc/systemd/system/radiobox-gluetun.service && ! -e /etc/systemd/system/radiobox-bbc-chromium.service && ! -e /etc/systemd/system/vm-service.service ]]" 2>/dev/null
+}
+
+legacy_quadlet_stack_absent() {
+  run_remote_root "set -euo pipefail; [[ ! -e /etc/containers/systemd/gluetun.container && ! -e /etc/containers/systemd/bbc-chromium.container && ! -e /etc/containers/systemd/vm-service.container ]]; ! systemctl list-unit-files --no-legend | grep -Eq '^(gluetun|bbc-chromium|vm-service)\\.service[[:space:]]'; ! podman ps -a --format '{{.Names}}' | grep -Eq '^(gluetun|bbc-chromium|vm-service)$'" 2>/dev/null
+}
+
+vm_service_health_reachable() {
+  curl -fsSL --max-time 10 "http://${VM_HOST}:3000/health" 2>/dev/null | grep -q '"browser"'
+}
+
+vm_service_network_mode_is_host() {
+  [[ "$(run_remote_root "podman inspect ${VM_SERVICE_CONTAINER_NAME} --format '{{.HostConfig.NetworkMode}}'" 2>/dev/null || true)" == "host" ]]
+}
+
+vm_service_host_3000_bound() {
+  run_remote_root "ss -lntp '( sport = :3000 )' | grep -Eq '0\\.0\\.0\\.0:3000|\*:3000|\[::\]:3000'" 2>/dev/null
 }
 
 if [[ ! -f "$ENV_FILE" ]]; then
@@ -174,6 +215,30 @@ if [[ ! -f "$ENV_FILE" ]]; then
 fi
 
 load_vm_target
+
+if quadlet_sources_are_canonical; then
+  probe_pass "Probe M: Quadlet sources are present with the expected Gluetun, Chromium, and vm-service image refs"
+else
+  probe_fail "Probe M: expected canonical Quadlet sources with substituted image refs under /etc/containers/systemd"
+fi
+
+if quadlet_generator_visible radiobox-gluetun.service && quadlet_generator_visible radiobox-bbc-chromium.service && quadlet_generator_visible radiobox-vm-service.service; then
+  probe_pass "Probe N: Gluetun, Chromium, and vm-service units resolve to Quadlet generator output"
+else
+  probe_fail "Probe N: expected systemctl cat for all three units to reference /run/systemd/generator"
+fi
+
+if legacy_units_absent; then
+  probe_pass "Probe O: legacy handwritten service unit files are absent"
+else
+  probe_fail "Probe O: legacy handwritten service unit files still exist under /etc/systemd/system"
+fi
+
+if legacy_quadlet_stack_absent; then
+  probe_pass "Probe O2: legacy unprefixed Quadlet sources, units, and containers are absent"
+else
+  probe_fail "Probe O2: legacy unprefixed Quadlet stack still present (gluetun/bbc-chromium/vm-service)"
+fi
 
 namespace_present=true
 interface_summary=""
@@ -240,16 +305,16 @@ else
   probe_fail "$gluetun_probe_e_failure"
 fi
 
-gluetun_id="$(run_remote_root "podman inspect gluetun --format '{{.Id}}'" 2>/dev/null | tr -d '\r\n' || true)"
-chromium_network_mode="$(run_remote_root "podman inspect radiobox-bbc-chromium --format '{{.HostConfig.NetworkMode}}'" 2>/dev/null || true)"
-if [[ "$chromium_network_mode" == "container:gluetun" || ( -n "$gluetun_id" && "$chromium_network_mode" == "container:${gluetun_id}" ) ]]; then
+gluetun_id="$(run_remote_root "podman inspect ${GLUETUN_CONTAINER_NAME} --format '{{.Id}}'" 2>/dev/null | tr -d '\r\n' || true)"
+chromium_network_mode="$(run_remote_root "podman inspect ${CHROMIUM_CONTAINER_NAME} --format '{{.HostConfig.NetworkMode}}'" 2>/dev/null || true)"
+if [[ "$chromium_network_mode" == "container:${GLUETUN_CONTAINER_NAME}" || ( -n "$gluetun_id" && "$chromium_network_mode" == "container:${gluetun_id}" ) ]]; then
   probe_pass "Probe F: Chromium container shares Gluetun's network namespace"
 else
   probe_fail "Probe F: expected Chromium network mode to target Gluetun, got ${chromium_network_mode:-<empty>}"
 fi
 
-gluetun_namespace_inode="$(fetch_container_netns_inode gluetun || true)"
-chromium_namespace_inode="$(fetch_container_netns_inode radiobox-bbc-chromium || true)"
+gluetun_namespace_inode="$(fetch_container_netns_inode ${GLUETUN_CONTAINER_NAME} || true)"
+chromium_namespace_inode="$(fetch_container_netns_inode ${CHROMIUM_CONTAINER_NAME} || true)"
 if [[ -n "$gluetun_namespace_inode" && "$chromium_namespace_inode" == "$gluetun_namespace_inode" && "$gluetun_bind_matches" == true ]]; then
   probe_pass "Probe G: Chromium container shares the bbc/Gluetun network namespace inode"
 else
@@ -272,6 +337,26 @@ elif curl -fsSL --max-time 5 "http://${VM_HOST}:9222/json/version" >/dev/null 2>
   probe_fail "Probe I: CDP was reachable from the LAN at http://${VM_HOST}:9222/json/version"
 else
   probe_pass "Probe I: CDP is not exposed on the guest LAN address"
+fi
+
+if [[ -z "${VM_HOST:-}" ]]; then
+  probe_fail "Probe P: VM_HOST is not set; cannot verify Fastify LAN reachability"
+elif vm_service_health_reachable; then
+  probe_pass "Probe P: Fastify /health is reachable at the guest LAN endpoint"
+else
+  probe_fail "Probe P: Fastify /health was not reachable at http://${VM_HOST}:3000/health"
+fi
+
+if vm_service_network_mode_is_host; then
+  probe_pass "Probe Q: vm-service container is running with host networking"
+else
+  probe_fail "Probe Q: expected radiobox-vm-service network mode to be host"
+fi
+
+if vm_service_host_3000_bound; then
+  probe_pass "Probe R: Fastify binds the host listener on :3000"
+else
+  probe_fail "Probe R: expected Fastify host listener on port 3000"
 fi
 
 if run_remote_root "systemctl reset-failed radiobox-gluetun.service radiobox-bbc-netns.service radiobox-bbc-chromium.service >/dev/null 2>&1 || true; systemctl restart radiobox-gluetun"; then
@@ -304,7 +389,7 @@ else
 fi
 
 if (( failures > 0 )); then
-  die "$failures verification probe(s) failed. Run deploy/satellite/setup.sh to provision or repair the guest. For Gluetun-specific failures inspect 'journalctl -u radiobox-gluetun.service -n 200 --no-pager' and 'podman logs gluetun'. $CHROMIUM_LOG_HINT"
+  die "$failures verification probe(s) failed. Run deploy/satellite/setup.sh to provision or repair the guest. For Gluetun-specific failures inspect 'journalctl -u radiobox-gluetun.service -n 200 --no-pager' and 'podman logs ${GLUETUN_CONTAINER_NAME}'. $CHROMIUM_LOG_HINT $FASTIFY_LOG_HINT"
 fi
 
 log "All verification probes passed."

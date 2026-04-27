@@ -8,7 +8,10 @@ ENV_FILE="$REPO_ROOT/vm-service/.env"
 PROVISION_SCRIPT="$SCRIPT_DIR/provision-guest.sh"
 REMOTE_PROVISION_SCRIPT="/tmp/radiobox-provision-guest.sh"
 REMOTE_GLUETUN_ENV="/tmp/radiobox-gluetun.env"
+QUADLET_SOURCE_DIR="$SCRIPT_DIR/quadlets"
+REMOTE_QUADLET_DIR="/tmp/radiobox-quadlets"
 DEFAULT_CHROMIUM_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
+DEFAULT_VM_SERVICE_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
 
 source "$REPO_ROOT/deploy/lib/remote.sh"
 
@@ -66,7 +69,7 @@ build_gluetun_env_file() {
 
   printf '%s=%q\n' 'GLUETUN_WIREGUARD_PRIVATE_KEY' "$wireguard_key" >> "$tmp"
 
-  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL CHROMIUM_IMAGE_TAG; do
+  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL CHROMIUM_IMAGE_TAG VM_SERVICE_IMAGE_TAG BBC_ID_EMAIL BBC_ID_PASSWORD STORAGE_STATE_PATH BROWSER_BINARY_PATH CDP_URL PORT HOST CDP_PORT; do
     value="$(read_env_value "$ENV_FILE" "$key" || true)"
     if [[ -n "$value" ]]; then
       printf '%s=%q\n' "$key" "$value" >> "$tmp"
@@ -85,7 +88,43 @@ build_gluetun_env_file() {
     printf '%s=%q\n' 'CHROMIUM_IMAGE_TAG' "$DEFAULT_CHROMIUM_IMAGE_TAG" >> "$tmp"
   fi
 
+  if ! grep -q '^VM_SERVICE_IMAGE_TAG=' "$tmp"; then
+    printf '%s=%q\n' 'VM_SERVICE_IMAGE_TAG' "$DEFAULT_VM_SERVICE_IMAGE_TAG" >> "$tmp"
+  fi
+
+  if ! grep -q '^STORAGE_STATE_PATH=' "$tmp"; then
+    printf '%s=%q\n' 'STORAGE_STATE_PATH' '/app/bbc-storage-state.json' >> "$tmp"
+  fi
+
+  if ! grep -q '^CDP_URL=' "$tmp"; then
+    printf '%s=%q\n' 'CDP_URL' 'http://127.0.0.1:9222' >> "$tmp"
+  fi
+
+  if ! grep -q '^PORT=' "$tmp"; then
+    printf '%s=%q\n' 'PORT' '3000' >> "$tmp"
+  fi
+
+  if ! grep -q '^HOST=' "$tmp"; then
+    printf '%s=%q\n' 'HOST' '0.0.0.0' >> "$tmp"
+  fi
+
+  if ! grep -q '^CDP_PORT=' "$tmp"; then
+    printf '%s=%q\n' 'CDP_PORT' '9222' >> "$tmp"
+  fi
+
   printf '%s\n' "$tmp"
+}
+
+copy_quadlet_sources() {
+  local quadlet
+
+  [[ -d "$QUADLET_SOURCE_DIR" ]] || die "$QUADLET_SOURCE_DIR not found. Recreate the Quadlet sources before running setup."
+
+  run_remote_root "rm -rf '$REMOTE_QUADLET_DIR' && install -d -m 755 '$REMOTE_QUADLET_DIR'"
+
+  for quadlet in radiobox-gluetun.container radiobox-bbc-chromium.container radiobox-vm-service.container; do
+    copy_guest_env_file "$QUADLET_SOURCE_DIR/$quadlet" "$REMOTE_QUADLET_DIR/$quadlet" root
+  done
 }
 
 copy_guest_provision_script() {
@@ -94,11 +133,11 @@ copy_guest_provision_script() {
 }
 
 run_guest_provisioner() {
-  run_remote_root "bash '$REMOTE_PROVISION_SCRIPT' '$REMOTE_GLUETUN_ENV'"
+  run_remote_root "bash '$REMOTE_PROVISION_SCRIPT' '$REMOTE_GLUETUN_ENV' '$REMOTE_QUADLET_DIR'"
 }
 
 cleanup_guest_temp_files() {
-  run_remote_root "rm -f '$REMOTE_PROVISION_SCRIPT' '$REMOTE_GLUETUN_ENV'"
+  run_remote_root "rm -rf '$REMOTE_PROVISION_SCRIPT' '$REMOTE_GLUETUN_ENV' '$REMOTE_QUADLET_DIR'"
 }
 
 verify_guest() {
@@ -118,6 +157,9 @@ copy_guest_env_file "$guest_env_file" "$REMOTE_GLUETUN_ENV" root
 
 log "Copying guest provisioner"
 copy_guest_provision_script
+
+log "Copying Quadlet sources"
+copy_quadlet_sources
 
 log "Running guest provisioner"
 run_guest_provisioner

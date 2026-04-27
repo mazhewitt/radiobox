@@ -165,7 +165,7 @@ Each component ships as a container image. A fixed set of images deploys identic
 | Orchestrator + MCP server | Rust (axum) | Long-running reliability, single binary |
 | Tier 1 + 2 HTTP clients | Rust (reqwest) | Just HTTP |
 | Tier 3 browser driver | Node (Playwright) | Canonical Playwright binding; best a11y-tree support |
-| Resolver HTTP facade | Rust or Node | Thin; wraps the above two |
+| Resolver HTTP facade | Rust | Thin; wraps the above two |
 | Wake word | Python (OpenWakeWord) | Open source, trainable; sole Python process on the Pi |
 | Speech understanding | Gemma 4 E4B-it via Ollama | Multimodal, function-calling, ~4 GB |
 | TTS | Piper | Fast, local, decent quality |
@@ -305,7 +305,7 @@ Specs are centralised in `openspec/specs/`, not colocated in service directories
 
 - **No Pi.** The active runtime is still split across the laptop and the VM rather than collapsed onto one device.
 - **Orchestrator is on the wrong host.** Target places it on the Pi alongside the resolver and player; today it runs on the laptop and talks to the VM over the LAN.
-- **Only the browser runtime is containerised.** Chromium already lives in Podman inside `bbc`, but Fastify still runs as a bare Node service in root netns. Slice 4 containerises that control side and converts the slice-2/3 units to Quadlet.
+- **Fastify and browser runtimes are now containerised.** Chromium and vm-service are both Podman/Quadlet-managed; the remaining bare-topology delta versus target is orchestrator placement (still laptop-hosted instead of device-local).
 - **Cross-netns control is still TCP/CDP over the Gluetun port-map.** Target state is unix-socket-only IPC between orchestrator and resolver.
 - **Resolution is still split across hosts.** The VM browser/session owns Sounds search and MediaSelector-with-cookies, while the laptop orchestrator still owns URL selection and player control. Slice 6/7 collapse this into the target resolver-owned playback contract.
 - **Local live-radio playback still has a dev-only workaround.** The laptop's Homebrew ffmpeg/mpv build lacks DASH demux support, so `LocalMpv` streams the init segment plus live `.m4s` fragments through SOCKS and feeds them into `mpv` via stdin. Slice 7 should retire this seam by moving playback fully into the resolver-side player.

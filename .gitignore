@@ -11,6 +11,10 @@ dist/
 .env
 *.env.local
 bbc-storage-state.json
+*.wg.conf
+nordvpn-*.conf
+*-wireguard.conf
+gluetun.env
 
 # Rust
 target/

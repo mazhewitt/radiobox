@@ -1,0 +1,29 @@
+# Source of truth: deploy/satellite/quadlets/radiobox-vm-service.container
+# Generates: radiobox-vm-service.service
+# Placeholder tokens:
+#   __VM_SERVICE_IMAGE_TAG__ -> guest-side vm-service image tag
+
+[Unit]
+Description=Radiobox Fastify browser-control service
+After=radiobox-bbc-chromium.service
+Wants=radiobox-bbc-chromium.service
+
+[Container]
+Image=localhost/radiobox-vm-service:__VM_SERVICE_IMAGE_TAG__
+ContainerName=radiobox-vm-service
+Network=host
+EnvironmentFile=/etc/radiobox/vm-service.env
+Volume=/var/lib/radiobox/bbc-storage-state.json:/app/bbc-storage-state.json:Z
+Pull=never
+PodmanArgs=--replace
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+ExecStartPre=-/usr/bin/podman rm -f radiobox-vm-service
+ExecStartPre=+/bin/bash -lc 'ss -ltnp "( sport = :3000 )" | awk -F "pid=" '\''/pid=/{split($2,a,","); print a[1]}'\'' | xargs -r kill -9'
+
+[Install]
+WantedBy=multi-user.target

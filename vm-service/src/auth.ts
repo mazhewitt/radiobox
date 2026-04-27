@@ -2,7 +2,7 @@ import { Page } from 'playwright'
 import fs from 'node:fs'
 import { getPage, getContext } from './browser.js'
 
-const STORAGE_STATE_PATH = process.env.STORAGE_STATE_PATH ?? 'bbc-storage-state.json'
+const STORAGE_STATE_PATH = process.env.STORAGE_STATE_PATH ?? '/app/bbc-storage-state.json'
 const BBC_ID_URL = 'https://account.bbc.com/signin'
 const BBC_SOUNDS_HOST = 'www.bbc.co.uk'
 

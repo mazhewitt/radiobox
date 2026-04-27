@@ -60,6 +60,56 @@ Re-run it when:
 
 `deploy/satellite/setup.sh` and `deploy/vm/deploy.sh` both consume the persisted `CHROMIUM_IMAGE_TAG`; they do not rebuild the image themselves.
 
+### vm-service
+
+Build and ship the vm-service image from the laptop with:
+
+```bash
+bash deploy/satellite/build-and-push-vm-service.sh
+```
+
+What the helper does:
+
+- Builds `vm-service/Containerfile` locally with Podman if `localhost/radiobox-vm-service:$VM_SERVICE_IMAGE_TAG` is not already present.
+- Defaults the tag to `debian-trixie-YYYYMMDD` when `VM_SERVICE_IMAGE_TAG` is not already set.
+- Persists the chosen `VM_SERVICE_IMAGE_TAG` back into `vm-service/.env`.
+- Streams the image to the guest with `podman save | ssh ... sudo podman load` (or Multipass transfer + `podman load`).
+- Verifies the guest can see the same image tag before exiting.
+
+Re-run it when:
+
+- `vm-service/Containerfile` changes.
+- `vm-service/src/` changes and a new `dist/` needs shipping.
+- You want to roll a new dated tag for a release snapshot.
+
+## Quadlets
+
+Slice 4 uses in-repo Quadlet sources as the unit source of truth:
+
+- `deploy/satellite/quadlets/radiobox-gluetun.container`
+- `deploy/satellite/quadlets/radiobox-bbc-chromium.container`
+- `deploy/satellite/quadlets/radiobox-vm-service.container`
+
+`deploy/satellite/setup.sh` copies these to `/etc/containers/systemd/` on the guest and runs `systemctl daemon-reload`, which generates the canonical service units:
+
+- `radiobox-gluetun.service`
+- `radiobox-bbc-chromium.service`
+- `radiobox-vm-service.service`
+
+Image tags are injected at install time via placeholder tokens in the source files:
+
+- `__GLUETUN_IMAGE_TAG__`
+- `__CHROMIUM_IMAGE_TAG__`
+- `__VM_SERVICE_IMAGE_TAG__`
+
+After editing any `.container` source, re-run:
+
+```bash
+bash deploy/satellite/setup.sh
+```
+
+Do not hand-edit generated unit files under `/run/systemd/generator/`.
+
 ## Env keys
 
 The laptop-side source of truth remains `vm-service/.env`.
