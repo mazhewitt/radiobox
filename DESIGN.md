@@ -32,7 +32,7 @@ Radiobox is a single device — a Raspberry Pi — that handles the full loop en
 │   │ (Rust, axum)           │ unix │  T1 RSS        │ │
 │   │ voice bridge           │ sock │  T2 BBC API    │ │
 │   │ Piper TTS              │      │  T3 Playwright │ │
-│   │ OpenWakeWord           │      │     Chromium   │ │
+│   │ OpenWakeWord           │      │ Chromium runtime│ │
 │   │ mic + speaker (ALSA)   │      │ mpv            │ │
 │   │ control / MCP HTTP     │      │ Gluetun        │ │
 │   │ sshd, mDNS             │      │  → NordVPN UK  │ │
@@ -91,9 +91,9 @@ An optional `resolve(content_ref) → url` side door exists on the resolver for 
 
 ## Dev parity — VM mirrors the Pi
 
-Iteration happens against a Debian ARM VM on a laptop, configured as identically as practical to the Pi:
+Iteration targets a laptop-hosted VM that is meant to converge on the Pi shape as closely as practical:
 
-- Same OS and architecture (Debian ARM64, matches Raspberry Pi OS).
+- Target dev shape: Debian ARM64, matching the Pi image as closely as practical. The active daily-driver VM is still Ubuntu 24.04 under Multipass; see Current state for the live gap.
 - **Same `deploy/setup.sh`** runs on both. Hardware-specific steps (audio HAT overlays, GPIO) sit behind capability checks inside the script, not in a separate recipe.
 - Same netns layout (`bbc` netns provided by the Gluetun container, no LAN reachability), same systemd unit files, same container images, same service topology.
 - Same inference target — the VM points at the same Ollama host the Pi does. (Laptop-local Ollama is a supported variant for offline iteration.)
@@ -144,17 +144,19 @@ The orchestrator exposes the same tool surface Gemma sees, served from the Pi ov
 
 Each component ships as a container image. A fixed set of images deploys identically to the dev VM and the Pi.
 
-- **Runtime: Podman + systemd (Quadlets).** Rootless where possible; systemd `.container` units drive lifecycle. Podman joins the named netns directly with `--network=ns:/var/run/netns/bbc`, so containers participate in the `bbc` netns without any bridge of their own.
+- **Runtime: Podman + systemd (Quadlets).** Rootless where possible, but the VPN/netns owner remains rootful where its capabilities demand it. systemd `.container` units drive lifecycle. The canonical container-network pattern is now explicit: Gluetun owns the `bbc` netns, and every other `bbc`-resident container joins it with `--network=container:gluetun`.
 - **Images**:
   - `gluetun` — VPN container that owns the `bbc` netns; terminates a single WireGuard session to NordVPN UK; in-container kill-switch firewall. Started first; other `bbc`-attached containers depend on it.
-  - `orchestrator` — Rust; root netns
-  - `resolver` — Node + Rust tier clients + headless Chromium; joins `bbc` netns via `--network=container:gluetun`
-  - `mpv` — player; joins `bbc` netns via `--network=container:gluetun`; `/dev/snd` passthrough
-  - `piper` — TTS; root netns; `/dev/snd` passthrough
-  - `wakeword` — Python + OpenWakeWord; root netns; mic device passthrough
-- **`bbc` netns is the Gluetun container's netns.** It's bind-mounted into `/var/run/netns/bbc` so it shows up as a named netns to the host (lets verify probes use `ip netns exec bbc …`). Other containers join via `--network=container:gluetun`; bare-metal services (transitional, slice 2/3) use systemd's `NetworkNamespacePath=/var/run/netns/bbc`.
+  - `orchestrator` — Rust; root netns.
+  - `resolver` — Rust + Node tier clients, session/auth handling, and the browser-control surface that drives Tier 3; joins `bbc` via `--network=container:gluetun`.
+  - `chromium` — pinned Chromium runtime image plus the in-netns CDP relay; joins `bbc` via `--network=container:gluetun`.
+  - `mpv` — player; joins `bbc` via `--network=container:gluetun`; `/dev/snd` passthrough.
+  - `piper` — TTS; root netns; `/dev/snd` passthrough.
+  - `wakeword` — Python + OpenWakeWord; root netns; mic device passthrough.
+- **`bbc` netns is the Gluetun container's netns.** It is still bind-mounted into `/var/run/netns/bbc` so it shows up as a named netns to the host for verifier probes and any transitional bare-metal services. The long-term container pattern is `--network=container:gluetun`, not direct `--network=ns:/var/run/netns/bbc` joins.
+- **Cross-netns TCP is exceptional, not the target contract.** During the current VM transition, Gluetun's loopback port-publish is the canonical way to expose a `bbc`-internal TCP port back into root (today: CDP on `127.0.0.1:9222`). The end-state contract still prefers logical IPC and playback control over stream URLs or raw browser sockets crossing the boundary.
 - **Same images on VM and Pi.** The deploy script installs Podman, starts the Gluetun container with NordVPN credentials, and `systemctl enable --now` the Quadlet units. Image tags are the unit of deploy; an upgrade is a pull plus a restart.
-- **Hardware access** via explicit device passthrough (`--device /dev/snd`, mic, etc.) and volume mounts for persistent state (BBC storage state, Gluetun config). No privileged containers.
+- **Hardware access** via explicit device passthrough (`--device /dev/snd`, mic, etc.) and volume mounts for persistent state (BBC storage state, Gluetun config). No privileged containers beyond what the VPN/netns owner requires.
 
 ## Language choices
 
@@ -207,13 +209,14 @@ Each component ships as a container image. A fixed set of images deploys identic
 ## Physical layout
 
 - Development happens on a MacBook laptop. The Mac Studio remains the planned inference/deployment host for the brain, but the active daily-driver path still runs from the laptop.
-- A laptop-hosted Multipass Ubuntu 24.04 VM is the active dev target. Slice 2/3 are live there: Gluetun owns the `bbc` namespace, `radiobox-bbc-chromium.service` joins it via Podman, and the Node vm-service stays in root netns and connects over CDP at root `127.0.0.1:9222`.
+- A laptop-hosted Multipass Ubuntu 24.04 VM is still the active dev target. Slice 2/3 are live there: Gluetun owns the `bbc` namespace, `radiobox-bbc-chromium.service` joins it via Podman, vm-service stays in root netns and connects over CDP at root `127.0.0.1:9222`, and the documented operator path (`deploy/satellite/setup.sh`, `deploy/satellite/verify.sh`, `deploy/vm/deploy.sh`) now passes cleanly after Probe E gained bounded warm-up tolerance.
 - **No Pi hardware yet.** The VM now mirrors the target split more closely, but the orchestrator and the final audio output still live on the laptop side.
 - Audio still plays out of laptop speakers via the `LocalMpv` playback target and the forwarded guest SOCKS endpoint. Live radio uses the deterministic DASH path; on-demand resolution now uses the VM browser session to fetch MediaSelector with BBC auth cookies.
+- Slice 3 is archived. The next structural move is slice 4: containerise the Fastify/control side and translate the slice-2/3 container services into Quadlet form without changing the operator workflow.
 
 ## Running services
 
-**vm-service (Node, on the VM)** — Fastify in root netns + Playwright `connectOverCDP` to Chromium running in `radiobox-bbc-chromium.service`, which shares Gluetun's `bbc` netns. CDP is bridged back into root at `127.0.0.1:9222` via the in-container relay plus Gluetun port-publish. Endpoints:
+**vm-service (Node, on the VM)** — Fastify in root netns + Playwright `connectOverCDP` to Chromium running in `radiobox-bbc-chromium.service`, which shares Gluetun's `bbc` netns. CDP is bridged back into root at `127.0.0.1:9222` via the in-container relay plus Gluetun port-publish. On browser-session corruption or disconnect, vm-service now returns a clear recovery error, exits, and lets systemd recreate the session. Endpoints:
 
 ```
 POST /navigate         { "url": ... }
@@ -239,7 +242,7 @@ Canonical playback state:
 }
 ```
 
-Browser disconnect exits the process; systemd restarts it.
+Browser disconnect or fatal post-restart browser-session corruption exits the process; systemd restarts it. `vm-service.service` is ordered after Chromium but only `Wants=` it, so a Gluetun-driven Chromium restart no longer tears down Fastify before it can return a clear recovery error.
 
 **radiobox-orchestrator (Rust, on laptop today)** — axum HTTP server with tier routing, direct Tier 2 live-radio DASH resolution, browser-assisted on-demand resolution, and a CLI. Live radio still resolves locally; on-demand now resolves the Sounds play page in vm-service and fetches MediaSelector from inside that authenticated browser session because laptop-side reqwest still lacks BBC cookies. Commands:
 - `radiobox play radio4`
@@ -258,7 +261,7 @@ Browser disconnect exits the process; systemd restarts it.
 - **Tier 1 (RSS)** — working. Rust fetches and parses.
 - **Tier 2** — live radio now works via a deterministic BBC DASH MPD derived from the canonical station ID (`https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/dash/uk/pc_hd_abr_v2/aks/{station_id}.mpd`). On-demand still ends at MediaSelector, but the working path is now `version/3.0/mediaset/pc/cvid/urn:bbc:pips:pid:{playable_item_id}/format/json/cors/1` fetched from inside the browser session rather than a bare laptop-side HTTP client.
 - **Tier 3 (browser)** — restored after slice 3. vm-service searches `www.bbc.co.uk/sounds`, navigates to the Sounds play page inside the Chromium-in-`bbc` session, extracts the playable-item ID (`playable_item.id`), and hands that back to the browser-session MediaSelector fetch. The browser remains a resolver/control surface, not the final player.
-- **Exclusives / session auth** — an open change (`tier3-exclusives-via-session`) sketched a cookie-handoff from vm-service to the orchestrator. Reflection against the target state showed this handoff is an artifact of resolution living on the wrong side of the VPN; that change is up for re-scoping.
+- **Exclusives / session auth** — the old cookie-handoff sketch is no longer the preferred direction. The current slice-3 result reinforced the target shape: session-gated resolution belongs on the resolver/browser side of the VPN boundary, not as a cookie handoff back to the orchestrator.
 
 ## Repository structure
 
@@ -302,7 +305,7 @@ Specs are centralised in `openspec/specs/`, not colocated in service directories
 
 - **No Pi.** The active runtime is still split across the laptop and the VM rather than collapsed onto one device.
 - **Orchestrator is on the wrong host.** Target places it on the Pi alongside the resolver and player; today it runs on the laptop and talks to the VM over the LAN.
-- **Only the browser half is containerised.** Chromium already lives in Podman inside `bbc`, but Fastify still runs as a bare Node service in root netns. Slice 4 containerises that control side and converts the slice-2/3 units to Quadlet.
+- **Only the browser runtime is containerised.** Chromium already lives in Podman inside `bbc`, but Fastify still runs as a bare Node service in root netns. Slice 4 containerises that control side and converts the slice-2/3 units to Quadlet.
 - **Cross-netns control is still TCP/CDP over the Gluetun port-map.** Target state is unix-socket-only IPC between orchestrator and resolver.
 - **Resolution is still split across hosts.** The VM browser/session owns Sounds search and MediaSelector-with-cookies, while the laptop orchestrator still owns URL selection and player control. Slice 6/7 collapse this into the target resolver-owned playback contract.
 - **Local live-radio playback still has a dev-only workaround.** The laptop's Homebrew ffmpeg/mpv build lacks DASH demux support, so `LocalMpv` streams the init segment plus live `.m4s` fragments through SOCKS and feeds them into `mpv` via stdin. Slice 7 should retire this seam by moving playback fully into the resolver-side player.
