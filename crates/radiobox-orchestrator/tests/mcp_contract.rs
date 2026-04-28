@@ -7,7 +7,6 @@ use axum::{Json, Router};
 use radiobox_common::tool_schemas::tool_definitions;
 use radiobox_orchestrator::config::Config;
 use radiobox_orchestrator::http;
-use radiobox_orchestrator::playback::PlaybackTarget;
 use radiobox_orchestrator::server::ServerState;
 use serde_json::{json, Value};
 
@@ -256,17 +255,21 @@ async fn spawn_rss_stub() -> TestServer {
     }
 }
 
-async fn spawn_orchestrator(resolver_url: String) -> TestServer {
+async fn spawn_orchestrator_with_dry_run(resolver_url: String, dry_run: bool) -> TestServer {
     let cfg = Config {
         http_listen: "127.0.0.1:0".to_string(),
         resolver_url,
         socks_proxy: None,
         vm_ssh: None,
-        playback_target: PlaybackTarget::DryRun,
+        dry_run,
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);
     spawn_server(router).await
+}
+
+async fn spawn_orchestrator(resolver_url: String) -> TestServer {
+    spawn_orchestrator_with_dry_run(resolver_url, true).await
 }
 
 async fn json_get(base_url: &str, path: &str) -> (StatusCode, Value) {
@@ -449,7 +452,8 @@ async fn mcp_unknown_entity_returns_404() {
     let mut env = EnvGuard::default();
     env.set("OLLAMA_BASE_URL", &ollama.base_url);
 
-    let orchestrator = spawn_orchestrator(vm.base_url.clone()).await;
+    // Use dry_run=false so the orchestrator actually hits the resolver stub
+    let orchestrator = spawn_orchestrator_with_dry_run(vm.base_url.clone(), false).await;
     let (status, body) = json_post(
         &orchestrator.base_url,
         "/mcp/tools/play_live_radio",
@@ -473,7 +477,8 @@ async fn upstream_unreachable_errors_are_typed_and_server_stays_alive() {
     let mut env = EnvGuard::default();
     env.set("OLLAMA_BASE_URL", "http://127.0.0.1:1");
 
-    let orchestrator = spawn_orchestrator(vm).await;
+    // Use dry_run=false so the orchestrator actually hits the unreachable resolver
+    let orchestrator = spawn_orchestrator_with_dry_run(vm, false).await;
 
     let (status, vm_down) = json_post(
         &orchestrator.base_url,

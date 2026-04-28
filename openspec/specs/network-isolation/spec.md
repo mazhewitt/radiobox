@@ -133,20 +133,8 @@ The provisioning workflow SHALL expose a validation entry point (`deploy/satelli
 - **AND** it exits with a non-zero status
 
 ### Requirement: Daily-driver SOCKS path remains usable from the laptop
-A SOCKS proxy SHALL be available inside `bbc` on `127.0.0.1:1080`, with a root-netns loopback relay on `127.0.0.1:1080` that forwards into `bbc`, so the laptop's `LocalMpv` can keep using `SOCKS_PROXY=socks5://localhost:1080` via SSH local-port-forwarding (`ssh -L`). This preserves the slice 1 daily-driver invariant after root `nordlynxd` is removed.
 
-#### Scenario: Laptop LocalMpv plays radio4 through the bbc-side SOCKS proxy
-- **WHEN** the laptop runs `radiobox play radio4` with `RADIOBOX_PLAYBACK_TARGET=local` after `deploy/satellite/setup.sh` has provisioned the dev VM
-- **AND** the operator runs `ssh -L 1080:localhost:1080 -N <vm-user>@<vm-host>` to reach the guest root loopback relay
-- **AND** `SOCKS_PROXY=socks5://localhost:1080` remains pointed at the forwarded local port
-- **THEN** mpv on the laptop receives the BBC live DASH stream via the SOCKS proxy
-- **AND** the egress observed at the BBC origin is UK-routed (via Gluetun)
-- **AND** audible playback starts within the existing latency budget for slice 1
-
-#### Scenario: SOCKS proxy is no longer reachable when the bbc netns is down
-- **WHEN** the Gluetun container is stopped (the bbc netns is therefore inactive)
-- **THEN** the laptop's `ssh -L`-wrapped LocalMpv invocation fails to establish a SOCKS connection
-- **AND** the failure is observable as a clear error rather than a silent fall-back to direct (non-UK) egress
+**REMOVED** (slice 7): The slice-2 SOCKS shim was the daily-driver crutch that kept laptop-side `LocalMpv` playback alive. Slice 7 retires `LocalMpv` and the `RADIOBOX_PLAYBACK_TARGET=local` selector. Audio playback now happens inside the resolver container on the VM. The bbc-side microsocks service (`radiobox-bbc-socks.service`) is intentionally retained: it serves as the SOCKS egress path for the `/resolve` debug side-door's Tier 2 MediaSelector calls from within the bbc netns. Its retirement is deferred to when `/resolve` itself is fully deprecated.
 
 ### Requirement: Gluetun and bbc-chromium services are Quadlet-managed `.container` units
 

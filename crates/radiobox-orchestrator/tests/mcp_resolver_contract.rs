@@ -3,7 +3,6 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use radiobox_orchestrator::config::Config;
 use radiobox_orchestrator::http;
-use radiobox_orchestrator::playback::PlaybackTarget;
 use radiobox_orchestrator::server::ServerState;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -41,7 +40,7 @@ async fn spawn_orchestrator(resolver_url: String) -> TestServer {
         resolver_url,
         socks_proxy: None,
         vm_ssh: None,
-        playback_target: PlaybackTarget::DryRun,
+        dry_run: false,
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);
@@ -70,10 +69,12 @@ struct ResolverState {
 async fn spawn_tracking_resolver() -> (TestServer, ResolverState) {
     let state = ResolverState {
         requests: Arc::new(Mutex::new(Vec::new())),
+        // Default response is a playback envelope (for /play endpoint)
         next_response: Arc::new(Mutex::new(json!({
-            "tier": "tier2",
+            "state": "playing",
             "title": "Dummy",
-            "stream_url": ""
+            "tier": "tier2",
+            "source": "https://example.invalid/stream.m3u8"
         }))),
         next_status: Arc::new(Mutex::new(StatusCode::OK)),
     };
@@ -86,11 +87,27 @@ async fn spawn_tracking_resolver() -> (TestServer, ResolverState) {
             get(|| async { (StatusCode::OK, "#EXTM3U\n") }),
         )
         .route(
+            "/health",
+            get(|| async { (StatusCode::OK, Json(json!({}))) }),
+        )
+        .route(
             "/resolve",
             post({
                 let st = router_state.clone();
                 move |Json(body): Json<Value>| async move {
                     st.requests.lock().unwrap().push(body);
+                    let status = *st.next_status.lock().unwrap();
+                    let resp = st.next_response.lock().unwrap().clone();
+                    (status, Json(resp))
+                }
+            }),
+        )
+        .route(
+            "/resolve",
+            get({
+                let st = router_state.clone();
+                move |axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>| async move {
+                    st.requests.lock().unwrap().push(json!({"query": params.get("q").cloned().unwrap_or_default()}));
                     let status = *st.next_status.lock().unwrap();
                     let resp = st.next_response.lock().unwrap().clone();
                     (status, Json(resp))
@@ -110,7 +127,19 @@ async fn spawn_tracking_resolver() -> (TestServer, ResolverState) {
             }),
         )
         .route(
-            "/playback/play",
+            "/play",
+            post({
+                let st = router_state.clone();
+                move |Json(body): Json<Value>| async move {
+                    st.requests.lock().unwrap().push(body);
+                    let status = *st.next_status.lock().unwrap();
+                    let resp = st.next_response.lock().unwrap().clone();
+                    (status, Json(resp))
+                }
+            }),
+        )
+        .route(
+            "/pause",
             post({
                 let st = router_state.clone();
                 move || async move {
@@ -122,7 +151,7 @@ async fn spawn_tracking_resolver() -> (TestServer, ResolverState) {
             }),
         )
         .route(
-            "/playback/pause",
+            "/stop",
             post({
                 let st = router_state.clone();
                 move || async move {
@@ -134,19 +163,7 @@ async fn spawn_tracking_resolver() -> (TestServer, ResolverState) {
             }),
         )
         .route(
-            "/playback/stop",
-            post({
-                let st = router_state.clone();
-                move || async move {
-                    st.requests.lock().unwrap().push(json!({}));
-                    let status = *st.next_status.lock().unwrap();
-                    let resp = st.next_response.lock().unwrap().clone();
-                    (status, Json(resp))
-                }
-            }),
-        )
-        .route(
-            "/playback/state",
+            "/state",
             get({
                 let st = router_state.clone();
                 move || async move {
@@ -165,7 +182,13 @@ async fn outbound_resolve_body_shape() {
     let (resolver, state) = spawn_tracking_resolver().await;
     let orchestrator = spawn_orchestrator(resolver.base_url.clone()).await;
 
-    state.next_response.lock().unwrap()["stream_url"] = json!(format!("{}/stream.m3u8", resolver.base_url));
+    // Set response BEFORE making the first request
+    *state.next_response.lock().unwrap() = json!({
+        "state": "playing",
+        "title": "Radio 4",
+        "tier": "tier2",
+        "source": format!("{}/stream.m3u8", resolver.base_url)
+    });
 
     // test play_live_radio
     let (status, resp) = json_post(
@@ -198,9 +221,10 @@ async fn outbound_resolve_body_shape() {
 
     // test play_programme
     *state.next_response.lock().unwrap() = json!({
-        "tier": "tier3",
+        "state": "playing",
         "title": "Dummy",
-        "stream_url": format!("{}/stream.m3u8", resolver.base_url)
+        "tier": "tier3",
+        "source": format!("{}/stream.m3u8", resolver.base_url)
     });
     let (status, resp) = json_post(
         &orchestrator.base_url,
@@ -215,7 +239,7 @@ async fn outbound_resolve_body_shape() {
     assert_eq!(req["kind"], "on_demand");
     assert_eq!(req["name"], "Desert Island Discs");
 
-    // test search_bbc_sounds
+    // test search_bbc_sounds - search uses GET /resolve?q=...
     *state.next_response.lock().unwrap() = json!({"snapshot": "1. Test"});
     let (status, resp) = json_post(
         &orchestrator.base_url,
@@ -226,10 +250,11 @@ async fn outbound_resolve_body_shape() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(resp["ok"], true);
     
+    // Search hits GET /resolve?q=... endpoint
     let req = { state.requests.lock().unwrap().pop().unwrap() };
     assert_eq!(req["query"], "news");
     
-    // test playback_control
+    // test playback_control - hits /pause POST endpoint
     *state.next_response.lock().unwrap() = json!({"state": "paused"});
     let (status, resp) = json_post(
         &orchestrator.base_url,
@@ -240,7 +265,7 @@ async fn outbound_resolve_body_shape() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(resp["ok"], true);
     
-    // Check playback control didn't hit resolve, it hit /playback/pause which currently doesn't map to a specific body except empty
+    // Playback control hits /pause endpoint
     let req = { state.requests.lock().unwrap().pop().unwrap() };
     assert_eq!(req, json!({}));
 }

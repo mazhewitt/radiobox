@@ -24,6 +24,7 @@ ORCHESTRATOR_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-orchestrator.container"
 ORCHESTRATOR_ENV_PATH="/etc/radiobox/orchestrator.env"
 ORCHESTRATOR_PLAYBACK_TARGET="dry_run"
 ORCHESTRATOR_AUDIO_DEVICE_LINE="# no host audio device passthrough"
+RESOLVER_AUDIO_OUT_DETECTED="null"
 LEGACY_GLUETUN_UNIT_PATH="/etc/systemd/system/radiobox-gluetun.service"
 LEGACY_BBC_CHROMIUM_UNIT_PATH="/etc/systemd/system/radiobox-bbc-chromium.service"
 LEGACY_RESOLVER_UNIT_PATH="/etc/systemd/system/resolver.service"
@@ -236,13 +237,15 @@ detect_orchestrator_audio_backend() {
   if [[ -c /dev/snd/controlC0 ]]; then
     ORCHESTRATOR_PLAYBACK_TARGET="local"
     ORCHESTRATOR_AUDIO_DEVICE_LINE="AddDevice=/dev/snd:/dev/snd"
-    ok "detected ALSA backend; enabling local orchestrator playback"
+    RESOLVER_AUDIO_OUT_DETECTED="alsa"
+    ok "detected ALSA backend; enabling local orchestrator playback and resolver --ao=alsa"
     return 0
   fi
 
   ORCHESTRATOR_PLAYBACK_TARGET="dry_run"
   ORCHESTRATOR_AUDIO_DEVICE_LINE="# no host audio device passthrough"
-  skip "ALSA backend not detected; orchestrator playback target remains dry_run"
+  RESOLVER_AUDIO_OUT_DETECTED="null"
+  skip "ALSA backend not detected; orchestrator playback target remains dry_run and resolver --ao=null"
 }
 
 ensure_chromium_image_present() {
@@ -347,6 +350,13 @@ EOF
 ensure_resolver_env_file() {
   local write_changed
 
+  # Slice 7: RADIOBOX_AUDIO_OUT defaults from the same /dev/snd/controlC0 probe
+  # used to gate orchestrator playback — `alsa` when the host exposes a real
+  # ALSA card (qemu Lima dev VM with audio.device: coreaudio, Pi at slice 10),
+  # `null` otherwise (vz Lima, legacy SSH targets, CI). Operator can override
+  # by exporting RADIOBOX_AUDIO_OUT before running setup.sh.
+  RADIOBOX_AUDIO_OUT="${RADIOBOX_AUDIO_OUT:-${RESOLVER_AUDIO_OUT_DETECTED}}"
+
   write_if_different "$RESOLVER_ENV_PATH" 640 <<EOF
 BBC_ID_EMAIL=${BBC_ID_EMAIL:-}
 BBC_ID_PASSWORD=${BBC_ID_PASSWORD:-}
@@ -356,6 +366,7 @@ CDP_URL=${CDP_URL}
 PORT=${PORT}
 HOST=${HOST}
 CDP_PORT=${CDP_PORT}
+RADIOBOX_AUDIO_OUT=${RADIOBOX_AUDIO_OUT}
 EOF
   write_changed="$WRITE_CHANGED"
 

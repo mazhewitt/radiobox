@@ -2,15 +2,13 @@ use anyhow::{bail, Result};
 use std::borrow::Cow;
 use std::net::SocketAddr;
 
-use crate::playback::PlaybackTarget;
-
 #[derive(Debug, Clone)]
 pub struct Config {
     pub http_listen: String,
     pub resolver_url: String,
     pub socks_proxy: Option<String>,
     pub vm_ssh: Option<String>,
-    pub playback_target: PlaybackTarget,
+    pub dry_run: bool,
 }
 
 impl Config {
@@ -33,16 +31,21 @@ impl Config {
         let socks_proxy = std::env::var("SOCKS_PROXY").ok();
         let vm_ssh = std::env::var("VM_SSH").ok();
 
-        let playback_target = match std::env::var("RADIOBOX_PLAYBACK_TARGET") {
-            Ok(v) => parse_playback_target(&v)?,
-            Err(_) => PlaybackTarget::VmMpv,
-        };
+        // RADIOBOX_PLAYBACK_TARGET is removed — reject it if set
+        if let Ok(old_target) = std::env::var("RADIOBOX_PLAYBACK_TARGET") {
+            bail!(
+                "RADIOBOX_PLAYBACK_TARGET='{old_target}' is no longer supported. \
+                 The orchestrator now delegates all playback to the resolver. \
+                 Use RADIOBOX_DRY_RUN=true for CI tests."
+            );
+        }
+
+        let dry_run = std::env::var("RADIOBOX_DRY_RUN")
+            .map(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false);
 
         if socks_proxy.is_none() {
             eprintln!("Warning: SOCKS_PROXY not set — on-demand Tier 2 and proxy-backed playback checks may be unavailable");
-        }
-        if vm_ssh.is_none() && matches!(playback_target, PlaybackTarget::VmMpv) {
-            eprintln!("Warning: VM_SSH not set — mpv playback will be unavailable");
         }
 
         Ok(Self {
@@ -50,7 +53,7 @@ impl Config {
             resolver_url,
             socks_proxy,
             vm_ssh,
-            playback_target,
+            dry_run,
         })
     }
 
@@ -95,17 +98,6 @@ pub(crate) fn normalize_socks_proxy_url(proxy_url: &str) -> Cow<'_, str> {
         Cow::Owned(format!("socks5h://{rest}"))
     } else {
         Cow::Borrowed(proxy_url)
-    }
-}
-
-fn parse_playback_target(raw: &str) -> Result<PlaybackTarget> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "local" => Ok(PlaybackTarget::LocalMpv),
-        "vm" => Ok(PlaybackTarget::VmMpv),
-        "dry_run" | "dry-run" | "dryrun" => Ok(PlaybackTarget::DryRun),
-        other => bail!(
-            "RADIOBOX_PLAYBACK_TARGET='{other}' is not a valid value (expected one of: local, vm, dry_run)"
-        ),
     }
 }
 

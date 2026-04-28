@@ -55,6 +55,10 @@ ensure_qemu_audio_kernel_contract() {
   echo "→ Installing qemu guest audio prerequisites (full kernel + ALSA tools)..."
   apt_get_safe install -y linux-image-arm64 alsa-utils
 
+  # /dev/snd/* is root:audio crw-rw----. Without this, mpv --ao=alsa fails with
+  # "cannot find card '0'" even though the kernel sees the HDA Intel device.
+  sudo usermod -aG audio "$CURRENT_USER"
+
   if modinfo snd_hda_intel >/dev/null 2>&1; then
     echo "→ qemu guest already has snd_hda_intel available"
     return 0
@@ -83,7 +87,6 @@ ensure_qemu_audio_kernel_contract() {
 
     apt_get_safe autoremove -y || true
     sudo update-grub
-    sudo usermod -aG audio "$CURRENT_USER"
     sudo touch "$REBOOT_REQUIRED_MARKER"
     echo "→ Guest reboot required to activate the full arm64 kernel"
     return 0

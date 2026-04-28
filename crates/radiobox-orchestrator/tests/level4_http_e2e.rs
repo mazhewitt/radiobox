@@ -7,7 +7,6 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use radiobox_orchestrator::config::Config;
 use radiobox_orchestrator::http;
-use radiobox_orchestrator::playback::PlaybackTarget;
 use radiobox_orchestrator::server::ServerState;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -326,7 +325,7 @@ async fn spawn_orchestrator(resolver_url: String) -> TestServer {
         resolver_url,
         socks_proxy: None,
         vm_ssh: None,
-        playback_target: PlaybackTarget::DryRun,
+        dry_run: true,
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);
@@ -469,15 +468,13 @@ async fn assert_one_fixture(
         .get("result")
         .ok_or_else(|| format!("missing result object in body {body}"))?;
 
+    // stream_url is no longer returned by the resolver-owns-playback design;
+    // the expects_stream_url flag now asserts that the response includes state/source instead.
     if snapshot.expects_stream_url {
-        let has_stream_url = result
-            .get("stream_url")
-            .and_then(Value::as_str)
-            .map(|s| !s.is_empty())
-            .unwrap_or(false);
-        if !has_stream_url {
+        let has_state = result.get("state").and_then(Value::as_str).is_some();
+        if !has_state {
             return Err(format!(
-                "expected non-empty result.stream_url for {wav_name}, got {result}"
+                "expected result.state for {wav_name}, got {result}"
             ));
         }
     }

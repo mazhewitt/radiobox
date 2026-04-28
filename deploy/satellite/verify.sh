@@ -429,11 +429,77 @@ else
   probe_fail "Probe R: expected loopback listener on 127.0.0.1:3000"
 fi
 
-if resolver_live_radio_smoke; then
-  probe_pass "Probe R2: POST /resolve live_radio smoke returns tier2 with deterministic DASH URL"
-else
-  probe_fail "Probe R2: resolver /resolve smoke failed (if this is a VPN readiness issue, ensure the VM tunnel is connected to UK) — check: $RESOLVER_LOG_HINT"
-fi
+  # ── Slice 7: playback probes ────────────────────────────────────────────────
+
+  if run_remote_root "podman exec ${RESOLVER_CONTAINER_NAME} command -v mpv" >/dev/null 2>&1; then
+    probe_pass "Probe S7: mpv binary is present in the resolver container"
+  else
+    probe_fail "Probe S7: mpv not found in resolver container — check: $RESOLVER_LOG_HINT"
+  fi
+
+  if run_remote_root "grep -q 'AddDevice=/dev/snd' /etc/containers/systemd/radiobox-resolver.container" 2>/dev/null; then
+    probe_pass "Probe S8: resolver Quadlet contains AddDevice=/dev/snd"
+  else
+    probe_fail "Probe S8: resolver Quadlet missing AddDevice=/dev/snd — check: cat /etc/containers/systemd/radiobox-resolver.container"
+  fi
+
+  if resolver_live_radio_smoke; then
+    probe_pass "Probe R2: POST /resolve live_radio smoke returns tier2 with deterministic DASH URL"
+  else
+    probe_fail "Probe R2: resolver /resolve smoke failed (if this is a VPN readiness issue, ensure the VM tunnel is connected to UK) — check: $RESOLVER_LOG_HINT"
+  fi
+
+  # S9: POST /play smoke — returns 200 with state field, no stream_url
+  resolver_play_smoke_ok=false
+  resolver_play_smoke_payload=""
+  for _ in $(seq 1 15); do
+    if resolver_play_smoke_payload="$(run_remote_root "curl -fsS --max-time 15 -X POST http://127.0.0.1:3000/play -H 'content-type: application/json' -d '{\"kind\":\"live_radio\",\"name\":\"radio4\"}'" 2>/dev/null)"; then
+      if printf '%s' "$resolver_play_smoke_payload" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+assert 'state' in d, 'missing state'
+assert 'stream_url' not in d, 'stream_url should not be in response'
+assert d.get('state') in ('playing', 'loading', 'error'), f'unexpected state: {d[\"state\"]}'
+" 2>/dev/null; then
+        resolver_play_smoke_ok=true
+        break
+      fi
+    fi
+    sleep 2
+  done
+
+  if [[ "$resolver_play_smoke_ok" == true ]]; then
+    probe_pass "Probe S9: POST /play live_radio smoke returns 200 with state and no stream_url"
+  else
+    probe_fail "Probe S9: POST /play smoke failed — check: $RESOLVER_LOG_HINT"
+  fi
+
+  # S10: GET /state smoke
+  if run_remote_root "curl -fsS --max-time 5 http://127.0.0.1:3000/state" >/dev/null 2>&1; then
+    probe_pass "Probe S10: GET /state is reachable"
+  else
+    probe_fail "Probe S10: GET /state not reachable — check: $RESOLVER_LOG_HINT"
+  fi
+
+  # S11: pause then state, stop then idle
+  resolver_pause_stop_ok=false
+  for _ in $(seq 1 10); do
+    if run_remote_root "curl -fsS --max-time 5 -X POST http://127.0.0.1:3000/pause" >/dev/null 2>&1 && \
+       run_remote_root "curl -fsS --max-time 5 -X POST http://127.0.0.1:3000/stop" >/dev/null 2>&1; then
+      stop_state="$(run_remote_root "curl -fsS --max-time 5 http://127.0.0.1:3000/state" 2>/dev/null || true)"
+      if printf '%s' "$stop_state" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('state') in ('idle','stopped','error'), f'unexpected: {d.get(\"state\")}'" 2>/dev/null; then
+        resolver_pause_stop_ok=true
+        break
+      fi
+    fi
+    sleep 2
+  done
+
+  if [[ "$resolver_pause_stop_ok" == true ]]; then
+    probe_pass "Probe S11: pause→stop→state transition works"
+  else
+    probe_fail "Probe S11: pause/stop transition failed — check: $RESOLVER_LOG_HINT"
+  fi
 
 if run_remote_root "systemctl reset-failed radiobox-gluetun.service radiobox-bbc-netns.service radiobox-bbc-chromium.service >/dev/null 2>&1 || true; systemctl restart radiobox-gluetun"; then
   if wait_for_bbc_rebind; then

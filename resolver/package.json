@@ -11,7 +11,7 @@
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "test:local": "vitest run tests/integration",
-    "test": "vitest run tests/unit tests/tiers tests/resolve.test.ts tests/health.test.ts",
+    "test": "vitest run",
     "deploy": "../deploy/push-resolver.sh"
   },
   "dependencies": {

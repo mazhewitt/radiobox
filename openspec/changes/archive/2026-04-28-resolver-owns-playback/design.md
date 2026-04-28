@@ -14,7 +14,7 @@ The resolver returns a `stream_url` over HTTP; the orchestrator hands that URL (
 
 The slice-2 SOCKS shim is the part of this that's most clearly debt: it exists only so the laptop's `LocalMpv` target can fetch BBC HLS/DASH segments through a UK exit. With orchestrator on the VM (slice 5) and the resolver owning all tiers (slice 6), there's no caller left for the laptop-side LocalMpv path. The shim outlives its callers.
 
-The dev VM is a lima debian  ARM guest on a Macbook. Whether it has a usable `/dev/snd` is the open question driving the spike: if the VM lacks `snd`, then we'll need to fix it up so that it works before we can move on.
+The dev VM is a Lima Debian ARM guest on a MacBook. Whether it has a usable `/dev/snd` was the open question driving the spike. Resolved 2026-04-28: the Lima qemu profile with `audio.device: coreaudio` exposes a real `snd_hda_intel` ALSA card to the guest; `mpv --ao=alsa` plays audibly through the host's CoreAudio sink. One provisioning gap surfaced (the guest login user must be in the `audio` group or `/dev/snd/*`'s `root:audio crw-rw----` perms block userspace ALSA) and is now folded into `deploy/vm/setup.sh`.
 
 
 ## Goals / Non-Goals
@@ -143,7 +143,7 @@ The resolver also installs a `SIGCHLD` handler so unexpected mpv exits transitio
 
 ## Open Questions
 
-- **Q1 (spike).** Does `/dev/snd` work on the dev VM? Decides the default `RADIOBOX_AUDIO_OUT` value.
+- **Q1 (spike).** Does `/dev/snd` work on the dev VM? Decides the default `RADIOBOX_AUDIO_OUT` value. **Resolved: 2026-04-28 (re-tested on the correct VM).** The first run of the spike hit the legacy SSH target (`192.168.2.2`) which has no audio passthrough and concluded `null`. Re-running on the actual canonical dev VM — `radiobox-lima-spike-qemu`, the Lima qemu guest with `audio.device: coreaudio` — gives outcome (a): `/proc/asound/cards` shows `0 [Intel]: HDA-Intel`, `mpv --ao=alsa /usr/share/sounds/alsa/Front_Center.wav` plays audibly through the host's CoreAudio sink, exit code 0. One missing provisioning step surfaced and was fixed: `/dev/snd/*` is `root:audio crw-rw----`, so the guest login user must be in the `audio` group; `deploy/vm/setup.sh` now runs `usermod -aG audio` unconditionally on the qemu branch. **Decision: `RADIOBOX_AUDIO_OUT=alsa` is the default for the qemu dev VM** (and Pi at slice 10). `null` is retained as the documented fallback for guests without ALSA hardware (vz Lima profile, the legacy SSH target, CI). The provisioner writes the per-environment value into `/etc/radiobox/resolver.env`.
 - **Q2.** Should the resolver refuse to start if `RADIOBOX_AUDIO_OUT=alsa` and `/dev/snd` is absent (fail-fast), or fall back to `null` with a warning? Lean fail-fast — surprises in audio output are operationally bad.
 - **Q3.** mpv binary version. Debian bookworm-slim ships mpv 0.35; Pi OS ships 0.35 too. No incompatibility expected. Document the assumption in the Containerfile comment block.
 - **Q4.** Does the orchestrator's `now_playing` MCP envelope need a new field for `state`, or does the existing `tier`/`title`/`status` shape cover it? Likely just renames. Resolved during the orchestrator-side rewrite (task 11.x).

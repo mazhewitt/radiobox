@@ -1,183 +1,385 @@
-use anyhow::{bail, Result};
-use radiobox_common::types::{ContentType, ResolvedContent, Tier};
+use anyhow::Result;
+use radiobox_common::types::{ContentType, ResolvedContent};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::fmt;
 
 use crate::config::Config;
 
-#[derive(Debug, Clone)]
+/// Error types returned by the resolver HTTP API.
+#[derive(Debug)]
 pub enum ResolverError {
     UnknownEntity(String),
-    TierExhausted { message: String, tried: Vec<String> },
+    ResolverUnreachable(String),
     VpnUnavailable(String),
     BrowserUnavailable(String),
+    TierExhausted { message: String, tried: Vec<String> },
     UpstreamBad(String),
     Validation(String),
-    ResolverUnreachable(String),
 }
 
-impl std::fmt::Display for ResolverError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for ResolverError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnknownEntity(msg) => write!(f, "Unknown entity: {msg}"),
-            Self::TierExhausted { message, tried } => {
-                if tried.is_empty() {
-                    write!(f, "Tier exhausted: {message}")
-                } else {
-                    write!(f, "Tier exhausted: {message} (tried: {})", tried.join(", "))
-                }
+            ResolverError::UnknownEntity(msg) => write!(f, "unknown entity: {msg}"),
+            ResolverError::ResolverUnreachable(msg) => write!(f, "resolver unreachable: {msg}"),
+            ResolverError::VpnUnavailable(msg) => write!(f, "vpn unavailable: {msg}"),
+            ResolverError::BrowserUnavailable(msg) => write!(f, "browser unavailable: {msg}"),
+            ResolverError::TierExhausted { message, tried } => {
+                write!(f, "all tiers exhausted: {message} (tried: {tried:?})")
             }
-            Self::VpnUnavailable(msg) => write!(f, "VPN unavailable: {msg}"),
-            Self::BrowserUnavailable(msg) => write!(f, "Browser unavailable: {msg}"),
-            Self::UpstreamBad(msg) => write!(f, "Upstream bad: {msg}"),
-            Self::Validation(msg) => write!(f, "Validation error: {msg}"),
-            Self::ResolverUnreachable(msg) => write!(f, "Resolver unreachable: {msg}"),
+            ResolverError::UpstreamBad(msg) => write!(f, "upstream error: {msg}"),
+            ResolverError::Validation(msg) => write!(f, "validation error: {msg}"),
         }
     }
 }
 
 impl std::error::Error for ResolverError {}
 
-#[derive(Serialize)]
-struct ResolveRequest<'a> {
-    kind: &'a str,
-    name: &'a str,
-}
-
-#[derive(Deserialize)]
-struct ResolveResponse {
-    tier: String,
-    title: String,
-    #[serde(default)]
-    stream_url: String,
-}
-
-#[derive(Deserialize)]
+/// Resolver error body as returned by /resolve and /play endpoints.
+#[derive(Debug, Deserialize)]
 struct ResolverErrorBody {
-    error: ResolverErrorDetail,
-}
-
-#[derive(Deserialize)]
-struct ResolverErrorDetail {
-    kind: String,
-    message: String,
-    #[serde(default)]
-    tried: Vec<serde_json::Value>,
+    error: ErrorDetails,
 }
 
 #[derive(Debug, Deserialize)]
-struct SearchResponse {
-    snapshot: String,
+struct ErrorDetails {
+    kind: String,
+    message: String,
+    #[serde(default)]
+    tried: Option<Vec<TriedTier>>,
 }
 
-pub async fn resolve(cfg: &Config, content_type: ContentType, name: &str) -> std::result::Result<ResolvedContent, ResolverError> {
-    let client = match cfg.vm_client() {
-        Ok(c) => c,
-        Err(e) => return Err(ResolverError::ResolverUnreachable(e.to_string())),
-    };
+#[derive(Debug, Deserialize)]
+struct TriedTier {
+    tier: String,
+    reason: String,
+}
 
-    let kind_str = match content_type {
-        ContentType::LiveRadio => "live_radio",
-        ContentType::Podcast => "podcast",
-        ContentType::OnDemand => "on_demand",
-    };
+/// Response envelope from the resolver's new playback endpoints.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlaybackEnvelope {
+    pub state: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub tier: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub position_s: Option<f64>,
+    #[serde(default)]
+    pub duration_s: Option<f64>,
+    #[serde(default)]
+    pub started_at: Option<String>,
+    #[serde(default)]
+    pub error: Option<PlaybackErrorDetails>,
+}
 
-    let req = ResolveRequest {
-        kind: kind_str,
-        name,
-    };
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlaybackErrorDetails {
+    pub kind: String,
+    pub message: String,
+}
 
-    let url = format!("{}/resolve", cfg.resolver_url.trim_end_matches('/'));
-    
-    let res = client.post(&url).json(&req).send().await.map_err(|e| {
-        ResolverError::ResolverUnreachable(format!("Failed to contact resolver: {e}"))
-    })?;
+/// Response from the legacy /resolve endpoint (still used for content resolution).
+#[derive(Debug, Deserialize)]
+struct ResolveResponse {
+    tier: String,
+    title: String,
+    stream_url: String,
+    #[serde(default)]
+    programme_id: Option<String>,
+    #[serde(default)]
+    vpid: Option<String>,
+    #[serde(default)]
+    expires_at: Option<String>,
+}
 
-    if res.status().is_success() {
-        let payload: ResolveResponse = res.json().await.map_err(|e| {
-            ResolverError::UpstreamBad(format!("Failed to parse resolver response: {e}"))
-        })?;
+fn vm_client(cfg: &Config) -> Result<reqwest::Client> {
+    cfg.vm_client()
+}
 
-        let tier = match payload.tier.as_str() {
-            "tier1" => Tier::Rss,
-            "tier2" => Tier::BbcApi,
-            "tier3" => Tier::Browser,
-            _ => Tier::Browser 
+fn resolver_base(cfg: &Config) -> String {
+    cfg.resolver_url.trim_end_matches('/').to_string()
+}
+
+fn map_resolver_error(status: reqwest::StatusCode, body: &str) -> ResolverError {
+    if let Ok(err_body) = serde_json::from_str::<ResolverErrorBody>(body) {
+        let tried = err_body.error.tried.map(|tiers| {
+            tiers.into_iter().map(|t| t.tier).collect::<Vec<_>>()
+        });
+        return match err_body.error.kind.as_str() {
+            "unknown_entity" => ResolverError::UnknownEntity(err_body.error.message),
+            "tier_exhausted" => ResolverError::TierExhausted {
+                message: err_body.error.message,
+                tried: tried.unwrap_or_default(),
+            },
+            "vpn_unavailable" => ResolverError::VpnUnavailable(err_body.error.message),
+            "browser_unavailable" => ResolverError::BrowserUnavailable(err_body.error.message),
+            "validation" => ResolverError::Validation(err_body.error.message),
+            _ => ResolverError::UpstreamBad(err_body.error.message),
         };
+    }
+    match status {
+        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
+            ResolverError::UnknownEntity(format!("resolver rejected access: {body}"))
+        }
+        reqwest::StatusCode::NOT_FOUND => {
+            ResolverError::UnknownEntity(format!("resolver returned 404: {body}"))
+        }
+        reqwest::StatusCode::UNPROCESSABLE_ENTITY | reqwest::StatusCode::BAD_GATEWAY => {
+            ResolverError::UpstreamBad(format!("resolver error {status}: {body}"))
+        }
+        _ => ResolverError::ResolverUnreachable(format!("resolver returned {status}: {body}")),
+    }
+}
 
-        Ok(ResolvedContent {
+/// Resolve a content name to a ResolvedContent (legacy /resolve endpoint).
+pub async fn resolve(
+    cfg: &Config,
+    content_type: ContentType,
+    name: &str,
+) -> Result<ResolvedContent, ResolverError> {
+    if cfg.dry_run {
+        return Ok(ResolvedContent {
             content_type,
-            title: payload.title,
-            stream_url: payload.stream_url,
-            tier,
-        })
-    } else {
-        let status = res.status();
-        let payload: ResolverErrorBody = res.json().await.map_err(|e| {
-            ResolverError::UpstreamBad(format!("Failed to parse resolver error body (status {status}): {e}"))
-        })?;
+            title: name.to_string(),
+            stream_url: format!("http://dry-run.invalid/{name}"),
+            tier: radiobox_common::types::Tier::Rss,
+        });
+    }
 
-        let msg = payload.error.message;
-        match payload.error.kind.as_str() {
-            "unknown_entity" => Err(ResolverError::UnknownEntity(msg)),
-            "tier_exhausted" => {
-                let tried = payload.error.tried.into_iter().map(|v| v.to_string()).collect();
-                Err(ResolverError::TierExhausted { message: msg, tried })
-            }
-            "vpn_unavailable" => Err(ResolverError::VpnUnavailable(msg)),
-            "browser_unavailable" => Err(ResolverError::BrowserUnavailable(msg)),
-            "upstream_bad" => Err(ResolverError::UpstreamBad(msg)),
-            "validation" => Err(ResolverError::Validation(msg)),
-            other => Err(ResolverError::UpstreamBad(format!("Unknown error kind '{other}': {msg}"))),
+    let body = serde_json::json!({
+        "kind": match content_type {
+            ContentType::LiveRadio => "live_radio",
+            ContentType::Podcast => "podcast",
+            ContentType::OnDemand => "on_demand",
+        },
+        "name": name,
+    });
+
+    let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+    let url = format!("{}/resolve", resolver_base(cfg));
+
+    let resp = client.post(&url).json(&body)
+        .send()
+        .await
+        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+
+    if !status.is_success() {
+        return Err(map_resolver_error(status, &body));
+    }
+
+    let resp: ResolveResponse = serde_json::from_str(&body)
+        .map_err(|e| ResolverError::UpstreamBad(format!("failed to parse resolve response: {e}")))?;
+
+    Ok(ResolvedContent {
+        content_type: content_type.clone(),
+        title: resp.title,
+        stream_url: resp.stream_url,
+        tier: match resp.tier.as_str() {
+            "tier1" => radiobox_common::types::Tier::Rss,
+            "tier2" => radiobox_common::types::Tier::BbcApi,
+            "tier3" => radiobox_common::types::Tier::Browser,
+            _ => radiobox_common::types::Tier::Rss,
+        },
+    })
+}
+
+/// POST /play — start playback via the resolver.
+pub async fn play(
+    cfg: &Config,
+    content_type: ContentType,
+    name: &str,
+) -> Result<PlaybackEnvelope, ResolverError> {
+    if cfg.dry_run {
+        return Ok(PlaybackEnvelope {
+            state: "playing".to_string(),
+            title: Some(format!("<dry-run: {name}>")),
+            tier: None,
+            source: match content_type {
+                ContentType::LiveRadio => Some("tier2".to_string()),
+                ContentType::Podcast => Some("tier1".to_string()),
+                ContentType::OnDemand => Some("tier3".to_string()),
+            },
+            position_s: None,
+            duration_s: None,
+            started_at: Some(chrono::Utc::now().to_rfc3339()),
+            error: None,
+        });
+    }
+
+    let body = serde_json::json!({
+        "kind": match content_type {
+            ContentType::LiveRadio => "live_radio",
+            ContentType::Podcast => "podcast",
+            ContentType::OnDemand => "on_demand",
+        },
+        "name": name,
+    });
+
+    let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+    let url = format!("{}/play", resolver_base(cfg));
+
+    let resp = client.post(&url).json(&body)
+        .send()
+        .await
+        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+
+    if !status.is_success() {
+        return Err(map_resolver_error(status, &body));
+    }
+
+    serde_json::from_str(&body)
+        .map_err(|e| ResolverError::UpstreamBad(format!("failed to parse play response: {e}")))
+}
+
+/// POST /pause — pause playback via the resolver.
+pub async fn pause(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
+    if cfg.dry_run {
+        return Ok(PlaybackEnvelope {
+            state: "paused".to_string(),
+            title: Some("<dry-run>".to_string()),
+            tier: None,
+            source: None,
+            position_s: None,
+            duration_s: None,
+            started_at: None,
+            error: None,
+        });
+    }
+
+    let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+    let url = format!("{}/pause", resolver_base(cfg));
+
+    let resp = client.post(&url)
+        .send()
+        .await
+        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+
+    if !status.is_success() {
+        return Err(map_resolver_error(status, &body));
+    }
+
+    serde_json::from_str(&body)
+        .map_err(|e| ResolverError::UpstreamBad(format!("failed to parse pause response: {e}")))
+}
+
+/// POST /stop — stop playback via the resolver.
+pub async fn stop(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
+    if cfg.dry_run {
+        return Ok(PlaybackEnvelope {
+            state: "stopped".to_string(),
+            title: Some("<dry-run>".to_string()),
+            tier: None,
+            source: None,
+            position_s: None,
+            duration_s: None,
+            started_at: None,
+            error: None,
+        });
+    }
+
+    let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+    let url = format!("{}/stop", resolver_base(cfg));
+
+    let resp = client.post(&url)
+        .send()
+        .await
+        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+
+    if !status.is_success() {
+        return Err(map_resolver_error(status, &body));
+    }
+
+    serde_json::from_str(&body)
+        .map_err(|e| ResolverError::UpstreamBad(format!("failed to parse stop response: {e}")))
+}
+
+/// GET /state — query current playback state from the resolver.
+pub async fn playback_state(cfg: &Config) -> Result<Value, ResolverError> {
+    if cfg.dry_run {
+        return Ok(serde_json::json!({
+            "state": "playing",
+            "title": "<dry-run>",
+        }));
+    }
+
+    let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+    let url = format!("{}/state", resolver_base(cfg));
+
+    let resp = client.get(&url)
+        .send()
+        .await
+        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+
+    if !status.is_success() {
+        return Err(map_resolver_error(status, &body));
+    }
+
+    serde_json::from_str(&body)
+        .map_err(|e| ResolverError::UpstreamBad(format!("failed to parse state response: {e}")))
+}
+
+/// Search the BBC Sounds archive (still uses /resolve internally).
+pub async fn search(cfg: &Config, query: &str) -> Result<String, ResolverError> {
+    if cfg.dry_run {
+        return Ok(format!("dry-run search for '{query}'"));
+    }
+
+    let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+    let url = format!("{}/resolve", resolver_base(cfg));
+
+    let resp = client.get(&url)
+        .query(&[("q", query)])
+        .send()
+        .await
+        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+
+    let body = resp.text().await.unwrap_or_default();
+    Ok(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn map_resolver_error_unknown_entity() {
+        let body = r#"{"error":{"kind":"unknown_entity","message":"not found"}}"#;
+        let err = map_resolver_error(reqwest::StatusCode::NOT_FOUND, body);
+        match err {
+            ResolverError::UnknownEntity(msg) => assert_eq!(msg, "not found"),
+            _ => panic!("expected UnknownEntity"),
         }
     }
-}
 
-pub async fn search(cfg: &Config, query: &str) -> Result<String> {
-    let client = cfg.vm_client()?;
-    let base = &cfg.resolver_url;
-
-    let resp = client.post(format!("{base}/search"))
-        .json(&serde_json::json!({ "query": query }))
-        .send().await?;
-
-    if !resp.status().is_success() {
-        let body = resp.text().await.unwrap_or_default();
-        bail!("resolver /search failed: {body}");
+    #[test]
+    fn map_resolver_error_tier_exhausted() {
+        let body = r#"{"error":{"kind":"tier_exhausted","message":"all failed","tried":[{"tier":"tier1","reason":"nope"}]}}"#;
+        let err = map_resolver_error(reqwest::StatusCode::UNPROCESSABLE_ENTITY, body);
+        match err {
+            ResolverError::TierExhausted { message, tried } => {
+                assert_eq!(message, "all failed");
+                assert_eq!(tried, vec!["tier1"]);
+            }
+            _ => panic!("expected TierExhausted"),
+        }
     }
-
-    let result: SearchResponse = resp.json().await?;
-    Ok(result.snapshot)
-}
-
-pub async fn playback_control(cfg: &Config, action: &str) -> Result<Value> {
-    let client = cfg.vm_client()?;
-    let base = &cfg.resolver_url;
-    let path = match action {
-        "pause" => "/playback/pause",
-        "resume" => "/playback/play",
-        "stop" => "/playback/stop",
-        other => bail!("unsupported playback control action: {other}"),
-    };
-
-    let resp = client.post(format!("{base}{path}")).send().await?;
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        bail!("resolver {path} failed (HTTP {}): {body}", status);
-    }
-
-    Ok(resp.json().await?)
-}
-
-pub async fn playback_state(cfg: &Config) -> Result<Value> {
-    let client = cfg.vm_client()?;
-    let base = &cfg.resolver_url;
-
-    let resp = client.get(format!("{base}/playback/state")).send().await?;
-    if !resp.status().is_success() {
-        bail!("resolver /playback/state returned HTTP {}", resp.status());
-    }
-
-    Ok(resp.json().await?)
 }

@@ -30,12 +30,15 @@ The response envelope SHALL be:
 
 …on failure.
 
-#### Scenario: play_live_radio resolves a station and starts playback
+The `result` object for the `play_*` and `now_playing` tools SHALL NOT contain a `stream_url` field. Playback ownership has moved to the resolver; the orchestrator forwards resolver `/play`/`/state` responses into the envelope and never carries URLs.
+
+#### Scenario: play_live_radio forwards to resolver /play and returns no stream_url
 
 - **WHEN** an MCP client POSTs `{ "station": "Radio 4", "heard_text": "play radio four" }` to `/mcp/tools/play_live_radio`
 - **THEN** the orchestrator resolves the station to canonical ID `bbc_radio_fourfm`
-- **AND** runs the existing tier resolution and playback pipeline against the configured `RADIOBOX_PLAYBACK_TARGET`
-- **AND** returns `{ "ok": true, "tool": "play_live_radio", "result": { "station_id": "bbc_radio_fourfm", "tier": "tier2", "stream_url": "...", "playback_target": "dry_run" | "vm_mpv", ... }, "error": null }` with HTTP 200
+- **AND** POSTs `{ "kind": "live_radio", "name": "bbc_radio_fourfm" }` to the resolver's `/play` endpoint
+- **AND** returns `{ "ok": true, "tool": "play_live_radio", "result": { "station_id": "bbc_radio_fourfm", "tier": "tier2", "state": "playing", "title": "Radio 4", ... }, "error": null }` with HTTP 200
+- **AND** no field at any nesting level of the envelope contains a stream URL
 
 #### Scenario: search_bbc_sounds returns a result list without playback
 
@@ -46,17 +49,18 @@ The response envelope SHALL be:
 
 #### Scenario: playback_control pauses an in-flight stream
 
-- **WHEN** the orchestrator is currently playing a Tier 3 programme via resolver
+- **WHEN** the resolver is currently playing
 - **AND** an MCP client POSTs `{ "action": "pause", "heard_text": "pause" }` to `/mcp/tools/playback_control`
-- **THEN** the orchestrator delegates to resolver's `/playback/pause` endpoint
+- **THEN** the orchestrator delegates to resolver's `/pause` endpoint
 - **AND** returns `{ "ok": true, "tool": "playback_control", "result": { "state": "paused", ... }, "error": null }` with HTTP 200
 
-#### Scenario: now_playing returns canonical state
+#### Scenario: now_playing returns canonical state from resolver /state
 
 - **WHEN** an MCP client GETs `/mcp/tools/now_playing`
-- **THEN** the orchestrator returns its current state, sourced from resolver's `/playback/state` for browser-driven playback or from the playback target's own state for direct mpv playback
-- **AND** the response shape includes `state` (`playing|paused|stopped|loading|error|idle`), and where applicable `media_time`, `duration`, `source`, and `tool` (the tool that initiated the current playback)
-- **AND** the response is HTTP 200
+- **THEN** the orchestrator GETs the resolver's `/state` endpoint
+- **AND** returns the resolver's body wrapped in the standard MCP envelope
+- **AND** the response shape includes `state` (`playing|paused|stopped|loading|error|idle`), `title`, and where applicable `position_s`, `duration_s`, and `source` (`tier1`|`tier2`|`tier3`)
+- **AND** the response does not contain a `stream_url` field
 
 #### Scenario: Validation failure returns HTTP 400 with a typed error
 
@@ -172,13 +176,20 @@ The orchestrator SHALL serve `POST /listen` (multipart WAV upload), `POST /say` 
 - **THEN** the response is HTTP 200 with `{ "ok": true, "result": { "warmed": true, "duration_ms": <number> }, "error": null }`
 - **AND** subsequent `/listen` and `/say` calls observe the documented warm-path latency
 
-### Requirement: now_playing surfaces a transitional `source` field
+### Requirement: now_playing reports state from the resolver, not from a local target
 
-In this slice, `now_playing.result.source` MAY contain a stream URL because the orchestrator still holds URLs. This field is documented as transitional and will become an opaque content reference in slice 7 when the resolver owns playback. MCP clients and tests SHALL NOT assume a particular URL shape; they SHALL treat `source` as an opaque string.
+In this slice, the orchestrator SHALL source `now_playing` data from the resolver's `GET /state` endpoint. The `result.source` field SHALL be one of `tier1`/`tier2`/`tier3` (or null if no playback is active), describing the *tier* the resolver used — never a stream URL. MCP clients and tests SHALL NOT assume a particular URL shape; the field's contract is enumerated values, not opaque strings.
 
-#### Scenario: Test fixtures assert structure, not URL shape
+#### Scenario: Test fixtures assert state and tier source, not URL
 
 - **WHEN** the contract test suite asserts `now_playing` results
-- **THEN** assertions check the presence and type of `source` (string), not a specific URL prefix
-- **AND** the spec text and inline comments flag `source` as transitional
+- **THEN** assertions check `result.state` is one of the enumerated values
+- **AND** assertions check `result.source`, when present, is one of `tier1`/`tier2`/`tier3`
+- **AND** no test asserts a URL prefix or a specific URL string
+
+#### Scenario: now_playing reflects an idle resolver
+
+- **WHEN** the resolver has no active mpv child (state `idle`)
+- **AND** an MCP client GETs `/mcp/tools/now_playing`
+- **THEN** the response is HTTP 200 with `result.state: "idle"`, `result.title: null`, `result.source: null`
 

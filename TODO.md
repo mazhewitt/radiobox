@@ -15,6 +15,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - Slice 4 is complete: resolver is now a Quadlet-managed container alongside Gluetun and Chromium; in-process CDP recovery replaces forced-exit/systemd-restart; live validations 4.7 (idempotency), 8.7 (Gluetun cascade), and 8.8 (storage-state persistence) are confirmed.
 - Slice 5 is complete: orchestrator runs as a container on the VM; MCP HTTP surface is complete; dev-loop via `deploy/push-orchestrator.sh` is proven.
 - Slice 6 is complete: Tier 1 (RSS) and Tier 2 (MediaSelector) logic is ported from Rust to the Node.js resolver; the orchestrator exclusively uses the `/resolve` HTTP endpoint; the resolver runs entirely inside the `bbc` netns (Gluetun-shared) with no LAN route; BBC Sounds exclusives resolve in-process via the shared cookie jar.
+- Slice 7 is complete: mpv runs as a resolver child process with `/dev/snd` passthrough; orchestrator holds no URLs or tier logic (`PlaybackTarget` enum deleted, `RADIOBOX_PLAYBACK_TARGET` removed); resolver gains playback API (`POST /play`, `POST /pause`, `POST /stop`, `GET /state`); slice-2 SOCKS shim retired (bbc-side microsocks proxy and laptop-side `ssh -L` tunnel deleted); `RADIOBOX_AUDIO_OUT=alsa` for qemu dev VM, `null` for non-ALSA guests.
 
 ## Order at a glance
 
@@ -208,13 +209,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 **Goal.** Flip the resolver contract to shape B: resolver owns playback, orchestrator speaks in logical references only. mpv runs as a child process *inside* the resolver container (not a separate Quadlet) — single `/dev/snd` passthrough, single lifecycle. Stream URLs are no longer the orchestrator's concern. The slice-2 LocalMpv-via-SSH-tunneled-SOCKS shim is retired here.
 
-**Pre-flight spike (first task).** Before locking the rest of the slice, answer: *what audio output does the dev VM actually have?*
-- Inspect the multipass guest: `ls /dev/snd`, `aplay -l`, check whether PulseAudio/PipeWire is present.
-- Try a throwaway `radiobox-resolver` container variant with `AddDevice=/dev/snd` and run `mpv --ao=alsa --no-video <small public mp3>` from inside it. Does it play? Does it error? Does the device even exist?
-- Outcomes branch the rest of the slice:
-  - **(a) Device exists and works** → real `--ao=alsa` for the dev path; live audio validation possible on the dev VM.
-  - **(b) Device absent or unusable** → resolver gains a `RADIOBOX_AUDIO_OUT=null` env knob using `mpv --ao=null`; the dev-VM smoke test asserts "mpv started, ingested manifest, didn't crash" without a real sink. Real-audio QA defers to slice 10 on Pi. Recommended path if (a) needs more than ~30 minutes of guest config.
-- Capture the spike result in the slice's openspec proposal before writing the rest of the design.
+**Pre-flight spike — done (2026-04-28).** Outcome (a): the Lima qemu dev VM exposes a real `snd_hda_intel` ALSA card via QEMU's `audio.device: coreaudio` passthrough; `mpv --ao=alsa /usr/share/sounds/alsa/Front_Center.wav` plays audibly through the host's CoreAudio sink (verified on `radiobox-lima-spike-qemu`). One provisioning gap surfaced and was fixed: `/dev/snd/*` is `root:audio crw-rw----`, so the guest login user must be in the `audio` group or `mpv --ao=alsa` fails with "cannot find card '0'" despite the kernel seeing the device. `deploy/vm/setup.sh` now does this unconditionally on the qemu branch (previously only on the cloud-kernel-replacement code path). Net result: the dev path uses real ALSA (`RADIOBOX_AUDIO_OUT=alsa`); the `null` fallback is retained only for non-qemu / non-ALSA guests.
 
 **Scope.**
 - mpv runs as a child process spawned by the resolver (Node `child_process`), not its own container. Add `AddDevice=/dev/snd` to `radiobox-resolver.container`. A separate mpv Quadlet can be split out later if a reason appears; not now.
