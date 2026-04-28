@@ -93,7 +93,7 @@ An optional `resolve(content_ref) → url` side door exists on the resolver for 
 
 Iteration targets a laptop-hosted VM that is meant to converge on the Pi shape as closely as practical:
 
-- Target dev shape: Debian ARM64, matching the Pi image as closely as practical. The active daily-driver VM is still Ubuntu 24.04 under Multipass; see Current state for the live gap.
+- Target dev shape: Debian ARM64, matching the Pi image as closely as practical. The active daily-driver VM is now the Lima qemu guest with guest-local ALSA available.
 - **Same `deploy/setup.sh`** runs on both. Hardware-specific steps (audio HAT overlays, GPIO) sit behind capability checks inside the script, not in a separate recipe.
 - Same netns layout (`bbc` netns provided by the Gluetun container, no LAN reachability), same systemd unit files, same container images, same service topology.
 - Same inference target — the VM points at the same Ollama host the Pi does. (Laptop-local Ollama is a supported variant for offline iteration.)
@@ -209,9 +209,9 @@ Each component ships as a container image. A fixed set of images deploys identic
 ## Physical layout
 
 - Development happens on a MacBook laptop. The Mac Studio remains the planned inference/deployment host for the brain, but the active daily-driver runtime now centres on the VM-hosted orchestrator.
-- A laptop-hosted Multipass Ubuntu 24.04 VM is still the active dev target. Slices 2/3/5 are live there: Gluetun owns the `bbc` namespace, `radiobox-bbc-chromium.service` joins it via Podman, resolver stays in root netns and connects over CDP at root `127.0.0.1:9222`, and `radiobox-orchestrator.service` runs as a Quadlet-managed container in root netns with host networking.
+- A laptop-hosted Lima Debian arm64 VM is the active dev target. Slices 2/3/5 are live there: Gluetun owns the `bbc` namespace, `radiobox-bbc-chromium.service` joins it via Podman, resolver stays in root netns and connects over CDP at root `127.0.0.1:9222`, and `radiobox-orchestrator.service` runs as a Quadlet-managed container in root netns with host networking.
 - **No Pi hardware yet.** The VM now mirrors the target split more closely, but the orchestrator and the final audio output still live on the laptop side.
-- The laptop CLI is now a thin HTTP client (`RADIOBOX_ORCHESTRATOR_URL`), while orchestration runs in the VM container. The container default remains `RADIOBOX_PLAYBACK_TARGET=dry_run`; `LocalMpv` and `VmMpv` remain available for manual playback validation.
+- The laptop CLI is now a thin HTTP client (`RADIOBOX_ORCHESTRATOR_URL`), while orchestration runs in the VM container. On Lima qemu guests that expose `/dev/snd/controlC0`, provisioning sets `RADIOBOX_PLAYBACK_TARGET=local` and mounts `/dev/snd` into the orchestrator container; `dry_run` remains the fallback for guests without ALSA hardware.
 - Slices 3 and 4 are archived. Fastify, Chromium, Gluetun, and orchestrator are all Podman/Quadlet-managed; the Quadlet `.container` files in `deploy/satellite/quadlets/` are the canonical deploy unit.
 
 ## Running services
@@ -324,3 +324,10 @@ Specs are centralised in `openspec/specs/`, not colocated in service directories
 - **Ollama OpenAI-compat endpoint reasoning:** no confirmed equivalent of `"think": false` from `/api/chat`. Reasoning tokens add ~150 tokens of generation per call, blowing the latency budget.
 - **Gemma 4 audio-encoder accuracy** on real mic input (room noise, accents, far-field) untested; only clean macOS `say` TTS has been smoke-tested.
 - **Widevine DRM behaviour** in headless Chromium on ARM Linux unverified (relevant for some on-demand content; live radio is unaffected).
+
+---
+
+# Open Questions
+
+### Q1 (spike) — Dev VM audio default and fallback
+The Lima qemu audio spike validated guest-local ALSA in the canonical dev VM (`snd_hda_intel`, `/dev/snd/controlC0`, and `aplay -l`). Provisioning now sets VM playback to local when ALSA is present and wires `/dev/snd` into the orchestrator container. For non-qemu guests that do not expose ALSA, provisioning falls back to `dry_run` so resolution and orchestration can still be exercised without speaker output.

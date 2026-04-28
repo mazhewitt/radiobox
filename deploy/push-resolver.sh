@@ -102,8 +102,8 @@ wait_for_resolver_health() {
 }
 
 log "Deploy provider: $VM_PROVIDER"
-if [[ "$VM_PROVIDER" == "multipass" ]]; then
-  log "Multipass instance: $VM_INSTANCE_NAME"
+if [[ "$VM_PROVIDER" == "lima" ]]; then
+  log "Lima instance: $VM_INSTANCE_NAME"
 else
   log "SSH target: $(remote_target)"
 fi
@@ -114,8 +114,8 @@ build_and_push_resolver_image
 restart_resolver
 wait_for_resolver_health
 
-if [[ "$VM_PROVIDER" == "multipass" ]]; then
-  log "Deployed to Multipass instance '$VM_INSTANCE_NAME'"
+if [[ "$VM_PROVIDER" == "lima" ]]; then
+  log "Deployed to Lima instance '$VM_INSTANCE_NAME'"
 else
   log "Deployed to $(remote_target)"
 fi

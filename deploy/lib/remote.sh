@@ -34,24 +34,24 @@ append_env_if_set() {
 resolve_vm_provider() {
   if [[ -z "${VM_PROVIDER:-}" ]]; then
     if [[ -n "${VM_INSTANCE_NAME:-}" ]]; then
-      VM_PROVIDER="multipass"
+      VM_PROVIDER="lima"
     else
       VM_PROVIDER="ssh"
     fi
   fi
 
   case "$VM_PROVIDER" in
-    multipass)
+    lima)
       : "${VM_INSTANCE_NAME:?VM_INSTANCE_NAME not set}"
       : "${VM_USER:=ubuntu}"
-      require_command multipass
+      require_command limactl
       ;;
     ssh)
       : "${VM_HOST:?VM_HOST not set}"
       : "${VM_USER:?VM_USER not set}"
       ;;
     *)
-      die "VM_PROVIDER must be either 'multipass' or 'ssh' (got '$VM_PROVIDER')"
+      die "VM_PROVIDER must be one of 'lima' or 'ssh' (got '$VM_PROVIDER')"
       ;;
   esac
 }
@@ -69,8 +69,8 @@ run_remote() {
   local script="$1"
   local guest_home="/home/$VM_USER"
 
-  if [[ "$VM_PROVIDER" == "multipass" ]]; then
-    multipass exec "$VM_INSTANCE_NAME" -- sudo -H -u "$VM_USER" env HOME="$guest_home" bash -lc "$script"
+  if [[ "$VM_PROVIDER" == "lima" ]]; then
+    limactl shell "$VM_INSTANCE_NAME" -- sudo -H -u "$VM_USER" env HOME="$guest_home" bash -lc "$script"
   else
     run_remote_ssh "$script"
   fi
@@ -79,8 +79,8 @@ run_remote() {
 run_remote_root() {
   local script="$1"
 
-  if [[ "$VM_PROVIDER" == "multipass" ]]; then
-    multipass exec "$VM_INSTANCE_NAME" -- sudo bash -lc "$script"
+  if [[ "$VM_PROVIDER" == "lima" ]]; then
+    limactl shell "$VM_INSTANCE_NAME" -- sudo bash -lc "$script"
   else
     ssh "$(remote_target)" "sudo bash -lc $(printf '%q' "$script")"
   fi
@@ -100,8 +100,8 @@ copy_guest_env_file() {
 
   run_remote "install -d -m 700 '$staging_dir'"
 
-  if [[ "$VM_PROVIDER" == "multipass" ]]; then
-    multipass transfer "$source_file" "$VM_INSTANCE_NAME:$transfer_path"
+  if [[ "$VM_PROVIDER" == "lima" ]]; then
+    limactl copy "$source_file" "$VM_INSTANCE_NAME:$transfer_path"
   else
     scp "$source_file" "$(remote_target):$transfer_path"
   fi

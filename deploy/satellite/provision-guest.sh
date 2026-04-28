@@ -22,6 +22,8 @@ RESOLVER_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-resolver.container"
 ORCHESTRATOR_CONTAINER_NAME="radiobox-orchestrator"
 ORCHESTRATOR_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-orchestrator.container"
 ORCHESTRATOR_ENV_PATH="/etc/radiobox/orchestrator.env"
+ORCHESTRATOR_PLAYBACK_TARGET="dry_run"
+ORCHESTRATOR_AUDIO_DEVICE_LINE="# no host audio device passthrough"
 LEGACY_GLUETUN_UNIT_PATH="/etc/systemd/system/radiobox-gluetun.service"
 LEGACY_BBC_CHROMIUM_UNIT_PATH="/etc/systemd/system/radiobox-bbc-chromium.service"
 LEGACY_RESOLVER_UNIT_PATH="/etc/systemd/system/resolver.service"
@@ -228,6 +230,19 @@ load_operator_env() {
   if [[ "$GLUETUN_FIREWALL" != "on" ]]; then
     die "GLUETUN_FIREWALL must be 'on' for the bbc netns kill-switch"
   fi
+}
+
+detect_orchestrator_audio_backend() {
+  if [[ -c /dev/snd/controlC0 ]]; then
+    ORCHESTRATOR_PLAYBACK_TARGET="local"
+    ORCHESTRATOR_AUDIO_DEVICE_LINE="AddDevice=/dev/snd:/dev/snd"
+    ok "detected ALSA backend; enabling local orchestrator playback"
+    return 0
+  fi
+
+  ORCHESTRATOR_PLAYBACK_TARGET="dry_run"
+  ORCHESTRATOR_AUDIO_DEVICE_LINE="# no host audio device passthrough"
+  skip "ALSA backend not detected; orchestrator playback target remains dry_run"
 }
 
 ensure_chromium_image_present() {
@@ -493,7 +508,8 @@ ensure_orchestrator_quadlet() {
     "$QUADLET_SOURCE_DIR/radiobox-orchestrator.container" \
     "$ORCHESTRATOR_QUADLET_PATH" \
     "radiobox-orchestrator.container" \
-    "__ORCHESTRATOR_IMAGE_TAG__=${ORCHESTRATOR_IMAGE_TAG}"
+    "__ORCHESTRATOR_IMAGE_TAG__=${ORCHESTRATOR_IMAGE_TAG}" \
+    "__ORCHESTRATOR_AUDIO_DEVICE__=${ORCHESTRATOR_AUDIO_DEVICE_LINE}"
   ORCHESTRATOR_QUADLET_CHANGED="$WRITE_CHANGED"
 }
 
@@ -502,7 +518,7 @@ ensure_orchestrator_env_file() {
 
   write_if_different "$ORCHESTRATOR_ENV_PATH" 640 <<EOF
 RADIOBOX_HTTP_LISTEN=0.0.0.0:8080
-RADIOBOX_PLAYBACK_TARGET=dry_run
+  RADIOBOX_PLAYBACK_TARGET=${ORCHESTRATOR_PLAYBACK_TARGET}
 OLLAMA_BASE_URL=${OLLAMA_BASE_URL}
 RESOLVER_URL=${RESOLVER_URL_FOR_ORCHESTRATOR}
 EOF
@@ -1191,6 +1207,7 @@ main() {
   assert_root
   require_commands
   load_operator_env
+  detect_orchestrator_audio_backend
 
   install -d -m 755 /etc/radiobox
   install -d -m 755 "$QUADLET_DEST_DIR"

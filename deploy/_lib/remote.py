@@ -38,15 +38,15 @@ def resolve_target(
 ) -> VMTarget:
     """Mirror bash `resolve_vm_provider`.
 
-    If provider is unset, defaults to 'multipass' when instance_name is set,
+    If provider is unset, defaults to 'lima' when instance_name is set,
     otherwise 'ssh'. Validates required fields per provider.
     """
     if not provider:
-        provider = "multipass" if instance_name else "ssh"
+        provider = "lima" if instance_name else "ssh"
 
-    if provider == "multipass":
+    if provider == "lima":
         if not instance_name:
-            raise TargetError("VM_INSTANCE_NAME not set for multipass provider")
+            raise TargetError("VM_INSTANCE_NAME not set for lima provider")
         user = user or "ubuntu"
     elif provider == "ssh":
         if not host:
@@ -55,7 +55,7 @@ def resolve_target(
             raise TargetError("VM_USER not set for ssh provider")
     else:
         raise TargetError(
-            f"VM_PROVIDER must be 'multipass' or 'ssh' (got {provider!r})"
+            f"VM_PROVIDER must be 'lima' or 'ssh' (got {provider!r})"
         )
 
     return VMTarget(
@@ -78,23 +78,23 @@ def build_run_remote_argv(
 ) -> list[str]:
     """Return argv for executing `script` on the guest.
 
-    Multipass: `multipass exec <inst> -- ...` (argv stays a list).
+    Lima: `limactl shell <inst> -- ...` (argv stays a list).
     SSH: arguments after the host get joined by ssh into a single command
     line, so we pre-quote with shlex.join to keep the script intact.
     """
-    if target.provider == "multipass":
+    if target.provider == "lima":
         if not target.instance_name:
-            raise TargetError("multipass target requires instance_name")
+            raise TargetError("lima target requires instance_name")
         if as_root:
             return [
-                "multipass", "exec", target.instance_name, "--",
+                "limactl", "shell", target.instance_name, "--",
                 "sudo", "bash", "-lc", script,
             ]
         if not target.user:
-            raise TargetError("multipass target requires user")
+            raise TargetError("lima target requires user")
         guest_home = f"/home/{target.user}"
         return [
-            "multipass", "exec", target.instance_name, "--",
+            "limactl", "shell", target.instance_name, "--",
             "sudo", "-H", "-u", target.user,
             "env", f"HOME={guest_home}",
             "bash", "-lc", script,
@@ -131,10 +131,10 @@ def build_copy_to_guest_argv(
     recursive: bool = False,
 ) -> list[str]:
     """Return argv for transferring a file/dir to the guest."""
-    if target.provider == "multipass":
+    if target.provider == "lima":
         if not target.instance_name:
-            raise TargetError("multipass target requires instance_name")
-        argv: list[str] = ["multipass", "transfer"]
+            raise TargetError("lima target requires instance_name")
+        argv = ["limactl", "copy"]
         if recursive:
             argv.append("-r")
         argv.extend([str(local_path), f"{target.instance_name}:{remote_path}"])

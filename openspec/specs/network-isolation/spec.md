@@ -7,7 +7,7 @@ Describe the network-isolation capability for provisioning a `bbc` network names
 The provisioning script (`deploy/satellite/setup.sh`) SHALL leave the host with `/var/run/netns/bbc` bind-mounted from the network namespace of a long-running Gluetun container. The bind-mount SHALL be live (its inode matches the running Gluetun container's `/proc/<pid>/ns/net`) so `ip netns exec bbc …` and systemd's `NetworkNamespacePath=/var/run/netns/bbc` both target the same namespace.
 
 #### Scenario: Fresh dev VM is provisioned end-to-end
-- **WHEN** `deploy/satellite/setup.sh` is run from the laptop against a fresh Ubuntu ARM guest with valid NordVPN credentials supplied via the expected env file
+- **WHEN** `deploy/satellite/setup.sh` is run from the MacBook laptop against a fresh Lima-managed Debian arm64 guest with valid NordVPN credentials supplied via the expected env file
 - **THEN** Podman is installed on the guest
 - **AND** a Gluetun container is running, configured for NordVPN UK, with the in-container kill-switch enabled
 - **AND** `/var/run/netns/bbc` exists and is a bind-mount of the Gluetun container's network namespace

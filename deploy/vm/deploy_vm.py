@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build resolver locally, sync to the guest, and restart the service.
 
-Replaces deploy.sh. Reads resolver/.env, picks the multipass or ssh
-transport, runs the satellite verification probes, then sync + npm install
-+ systemd unit refresh + restart.
+Replaces deploy.sh. Reads resolver/.env, picks the lima or ssh transport,
+runs the satellite verification probes, then sync + npm install +
+systemd unit refresh + restart.
 """
 
 from __future__ import annotations
@@ -116,8 +116,8 @@ def verify_network_isolation() -> None:
 
 
 def sync_payload(target: remote.VMTarget, deploy_path: str) -> None:
-    if target.provider == "multipass":
-        log("Syncing payload via Multipass transfer...")
+    if target.provider == "lima":
+        log("Syncing payload via Lima copy...")
         remote.run_remote(
             target,
             "rm -rf /tmp/dist /tmp/package.json /tmp/package-lock.json && "
@@ -280,8 +280,8 @@ def main() -> int:
     )
 
     log(f"Deploy provider: {target.provider}")
-    if target.provider == "multipass":
-        log(f"Multipass instance: {target.instance_name}")
+    if target.provider == "lima":
+        log(f"Lima instance: {target.instance_name}")
     else:
         log(f"SSH target: {remote.build_remote_target(target)}")
 
@@ -302,8 +302,8 @@ def main() -> int:
     prepare_browser_runtime(target)
     restart_service(target)
 
-    if target.provider == "multipass":
-        log(f"Deployed to Multipass instance '{target.instance_name}:{deploy_path}'")
+    if target.provider == "lima":
+        log(f"Deployed to Lima instance '{target.instance_name}:{deploy_path}'")
     else:
         log(f"Deployed to {remote.build_remote_target(target)}:{deploy_path}")
 
