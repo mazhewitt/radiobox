@@ -11,23 +11,27 @@ GLUETUN_SOURCE_ENV="${1:-/tmp/radiobox-gluetun.env}"
 QUADLET_SOURCE_DIR="${2:-/tmp/radiobox-quadlets}"
 QUADLET_DEST_DIR="/etc/containers/systemd"
 GLUETUN_ENV_PATH="/etc/radiobox/gluetun.env"
-VM_SERVICE_ENV_PATH="/etc/radiobox/vm-service.env"
-VM_SERVICE_STORAGE_STATE_PATH="/var/lib/radiobox/bbc-storage-state.json"
+RESOLVER_ENV_PATH="/etc/radiobox/resolver.env"
+RESOLVER_STORAGE_STATE_PATH="/var/lib/radiobox/bbc-storage-state.json"
 GLUETUN_CONTAINER_NAME="radiobox-gluetun"
 GLUETUN_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-gluetun.container"
 BBC_CHROMIUM_CONTAINER_NAME="radiobox-bbc-chromium"
 BBC_CHROMIUM_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-bbc-chromium.container"
-VM_SERVICE_CONTAINER_NAME="radiobox-vm-service"
-VM_SERVICE_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-vm-service.container"
+RESOLVER_CONTAINER_NAME="radiobox-resolver"
+RESOLVER_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-resolver.container"
 ORCHESTRATOR_CONTAINER_NAME="radiobox-orchestrator"
 ORCHESTRATOR_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-orchestrator.container"
 ORCHESTRATOR_ENV_PATH="/etc/radiobox/orchestrator.env"
 LEGACY_GLUETUN_UNIT_PATH="/etc/systemd/system/radiobox-gluetun.service"
 LEGACY_BBC_CHROMIUM_UNIT_PATH="/etc/systemd/system/radiobox-bbc-chromium.service"
-LEGACY_VM_SERVICE_UNIT_PATH="/etc/systemd/system/vm-service.service"
+LEGACY_RESOLVER_UNIT_PATH="/etc/systemd/system/resolver.service"
 LEGACY_QUADLET_GLUETUN_PATH="${QUADLET_DEST_DIR}/gluetun.container"
 LEGACY_QUADLET_BBC_CHROMIUM_PATH="${QUADLET_DEST_DIR}/bbc-chromium.container"
-LEGACY_QUADLET_VM_SERVICE_PATH="${QUADLET_DEST_DIR}/vm-service.container"
+LEGACY_QUADLET_RESOLVER_PATH="${QUADLET_DEST_DIR}/resolver.container"
+LEGACY_RADIOBOX_RESOLVER_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-vm-service.container"
+LEGACY_RADIOBOX_RESOLVER_ENV_PATH="/etc/radiobox/vm-service.env"
+LEGACY_RADIOBOX_RESOLVER_UNIT="radiobox-vm-service.service"
+LEGACY_RADIOBOX_RESOLVER_IMAGE_PREFIX="localhost/radiobox-vm-service:"
 BBC_NETNS_UNIT_PATH="/etc/systemd/system/radiobox-bbc-netns.service"
 BBC_NETNS_BIND_HELPER_PATH="/usr/local/lib/radiobox-bbc-netns/bind-bbc-netns.sh"
 BBC_SOCKS_HELPER_PATH="/usr/local/lib/radiobox-bbc-netns/bbc-socks.sh"
@@ -171,8 +175,8 @@ route_uses_vpn_interface() {
   [[ "$route_line" =~ (nordlynx|wg|tun) ]]
 }
 
-stop_legacy_vm_service_for_cdp_cutover() {
-  local unit="vm-service.service"
+stop_legacy_resolver_for_cdp_cutover() {
+  local unit="resolver.service"
 
   if service_exists "$unit" && service_active "$unit"; then
     log "stopping $unit before publishing CDP through Gluetun"
@@ -204,14 +208,16 @@ load_operator_env() {
 
   GLUETUN_VPN_COUNTRIES="${GLUETUN_VPN_COUNTRIES:-United Kingdom}"
   GLUETUN_FIREWALL_INPUT_PORTS="$(ensure_csv_port "${GLUETUN_FIREWALL_INPUT_PORTS:-}" "$BBC_CDP_PORT")"
+  GLUETUN_FIREWALL_INPUT_PORTS="$(ensure_csv_port "${GLUETUN_FIREWALL_INPUT_PORTS}" "$PORT")"
   CHROMIUM_IMAGE_TAG="${CHROMIUM_IMAGE_TAG:-debian-trixie-$(date +%Y%m%d)}"
   CHROMIUM_IMAGE_REF="${CHROMIUM_IMAGE_REPOSITORY}:${CHROMIUM_IMAGE_TAG}"
-  VM_SERVICE_IMAGE_TAG="${VM_SERVICE_IMAGE_TAG:-debian-trixie-$(date +%Y%m%d)}"
-  VM_SERVICE_IMAGE_REF="localhost/radiobox-vm-service:${VM_SERVICE_IMAGE_TAG}"
+  RESOLVER_IMAGE_TAG="${RESOLVER_IMAGE_TAG:-debian-trixie-$(date +%Y%m%d)}"
+  RESOLVER_IMAGE_REF="localhost/radiobox-resolver:${RESOLVER_IMAGE_TAG}"
   ORCHESTRATOR_IMAGE_TAG="${ORCHESTRATOR_IMAGE_TAG:-debian-bookworm-$(date +%Y%m%d)}"
   ORCHESTRATOR_IMAGE_REF="localhost/radiobox-orchestrator:${ORCHESTRATOR_IMAGE_TAG}"
   OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://REPLACE_WITH_OLLAMA_LAN_IP:11434}"
-  VM_SERVICE_URL_FOR_ORCHESTRATOR="${VM_SERVICE_URL_FOR_ORCHESTRATOR:-http://127.0.0.1:3000}"
+  legacy_resolver_url="${RESOLVER_URL_FOR_ORCHESTRATOR:-}"
+  RESOLVER_URL_FOR_ORCHESTRATOR="${RESOLVER_URL_FOR_ORCHESTRATOR:-${legacy_resolver_url:-http://127.0.0.1:3000}}"
   STORAGE_STATE_PATH="${STORAGE_STATE_PATH:-/app/bbc-storage-state.json}"
   CDP_URL="${CDP_URL:-http://127.0.0.1:${BBC_CDP_PORT}}"
   PORT="${PORT:-3000}"
@@ -233,13 +239,13 @@ ensure_chromium_image_present() {
   die "Chromium image not present on the guest: $CHROMIUM_IMAGE_REF. Run deploy/satellite/build-and-push-chromium.sh first."
 }
 
-ensure_vm_service_image_present() {
-  if podman image exists "$VM_SERVICE_IMAGE_REF"; then
-    skip "vm-service image already present ($VM_SERVICE_IMAGE_REF)"
+ensure_resolver_image_present() {
+  if podman image exists "$RESOLVER_IMAGE_REF"; then
+    skip "resolver image already present ($RESOLVER_IMAGE_REF)"
     return 0
   fi
 
-  die "vm-service image not present on the guest: $VM_SERVICE_IMAGE_REF. Run deploy/satellite/build-and-push-vm-service.sh first."
+  die "resolver image not present on the guest: $RESOLVER_IMAGE_REF. Run deploy/satellite/build-and-push-resolver.sh first."
 }
 
 ensure_orchestrator_image_present() {
@@ -323,10 +329,10 @@ EOF
   fi
 }
 
-ensure_vm_service_env_file() {
+ensure_resolver_env_file() {
   local write_changed
 
-  write_if_different "$VM_SERVICE_ENV_PATH" 640 <<EOF
+  write_if_different "$RESOLVER_ENV_PATH" 640 <<EOF
 BBC_ID_EMAIL=${BBC_ID_EMAIL:-}
 BBC_ID_PASSWORD=${BBC_ID_PASSWORD:-}
 STORAGE_STATE_PATH=${STORAGE_STATE_PATH}
@@ -339,38 +345,38 @@ EOF
   write_changed="$WRITE_CHANGED"
 
   if [[ "$write_changed" == "1" ]]; then
-    log "writing vm-service env file"
-    ok "updated $VM_SERVICE_ENV_PATH"
-    VM_SERVICE_ENV_CHANGED=1
+    log "writing resolver env file"
+    ok "updated $RESOLVER_ENV_PATH"
+    RESOLVER_ENV_CHANGED=1
   else
-    skip "vm-service env file already current"
-    VM_SERVICE_ENV_CHANGED=0
+    skip "resolver env file already current"
+    RESOLVER_ENV_CHANGED=0
   fi
 }
 
-ensure_vm_service_storage_state_file() {
+ensure_resolver_storage_state_file() {
   local default_storage_state='{"cookies":[],"origins":[]}'
 
   install -d -m 755 /var/lib/radiobox
 
-  if [[ -f "$VM_SERVICE_STORAGE_STATE_PATH" ]]; then
-    if [[ ! -s "$VM_SERVICE_STORAGE_STATE_PATH" ]]; then
-      log "initializing empty vm-service storage state file"
-      printf '%s\n' "$default_storage_state" > "$VM_SERVICE_STORAGE_STATE_PATH"
-      chmod 640 "$VM_SERVICE_STORAGE_STATE_PATH"
-      ok "initialized $VM_SERVICE_STORAGE_STATE_PATH"
+  if [[ -f "$RESOLVER_STORAGE_STATE_PATH" ]]; then
+    if [[ ! -s "$RESOLVER_STORAGE_STATE_PATH" ]]; then
+      log "initializing empty resolver storage state file"
+      printf '%s\n' "$default_storage_state" > "$RESOLVER_STORAGE_STATE_PATH"
+      chmod 640 "$RESOLVER_STORAGE_STATE_PATH"
+      ok "initialized $RESOLVER_STORAGE_STATE_PATH"
       return 0
     fi
 
-    chmod 640 "$VM_SERVICE_STORAGE_STATE_PATH"
-    skip "vm-service storage state file already present"
+    chmod 640 "$RESOLVER_STORAGE_STATE_PATH"
+    skip "resolver storage state file already present"
     return 0
   fi
 
-  log "creating vm-service storage state file"
-  printf '%s\n' "$default_storage_state" > "$VM_SERVICE_STORAGE_STATE_PATH"
-  chmod 640 "$VM_SERVICE_STORAGE_STATE_PATH"
-  ok "created $VM_SERVICE_STORAGE_STATE_PATH"
+  log "creating resolver storage state file"
+  printf '%s\n' "$default_storage_state" > "$RESOLVER_STORAGE_STATE_PATH"
+  chmod 640 "$RESOLVER_STORAGE_STATE_PATH"
+  ok "created $RESOLVER_STORAGE_STATE_PATH"
 }
 
 ensure_bbc_netns_mountpoint() {
@@ -473,13 +479,13 @@ ensure_bbc_chromium_quadlet() {
   BBC_CHROMIUM_UNIT_CHANGED="$WRITE_CHANGED"
 }
 
-ensure_vm_service_quadlet() {
+ensure_resolver_quadlet() {
   install_quadlet_unit \
-    "$QUADLET_SOURCE_DIR/radiobox-vm-service.container" \
-    "$VM_SERVICE_QUADLET_PATH" \
-    "radiobox-vm-service.container" \
-    "__VM_SERVICE_IMAGE_TAG__=${VM_SERVICE_IMAGE_TAG}"
-  VM_SERVICE_QUADLET_CHANGED="$WRITE_CHANGED"
+    "$QUADLET_SOURCE_DIR/radiobox-resolver.container" \
+    "$RESOLVER_QUADLET_PATH" \
+    "radiobox-resolver.container" \
+    "__RESOLVER_IMAGE_TAG__=${RESOLVER_IMAGE_TAG}"
+  RESOLVER_QUADLET_CHANGED="$WRITE_CHANGED"
 }
 
 ensure_orchestrator_quadlet() {
@@ -498,7 +504,7 @@ ensure_orchestrator_env_file() {
 RADIOBOX_HTTP_LISTEN=0.0.0.0:8080
 RADIOBOX_PLAYBACK_TARGET=dry_run
 OLLAMA_BASE_URL=${OLLAMA_BASE_URL}
-VM_SERVICE_URL=${VM_SERVICE_URL_FOR_ORCHESTRATOR}
+RESOLVER_URL=${RESOLVER_URL_FOR_ORCHESTRATOR}
 EOF
   write_changed="$WRITE_CHANGED"
 
@@ -619,15 +625,15 @@ remove_legacy_container_if_present() {
 cleanup_legacy_quadlet_stack() {
   stop_disable_legacy_quadlet_unit gluetun.service
   stop_disable_legacy_quadlet_unit bbc-chromium.service
-  stop_disable_legacy_quadlet_unit vm-service.service
+  stop_disable_legacy_quadlet_unit resolver.service
 
   remove_legacy_quadlet_source "$LEGACY_QUADLET_GLUETUN_PATH"
   remove_legacy_quadlet_source "$LEGACY_QUADLET_BBC_CHROMIUM_PATH"
-  remove_legacy_quadlet_source "$LEGACY_QUADLET_VM_SERVICE_PATH"
+  remove_legacy_quadlet_source "$LEGACY_QUADLET_RESOLVER_PATH"
 
   remove_legacy_container_if_present gluetun
   remove_legacy_container_if_present bbc-chromium
-  remove_legacy_container_if_present vm-service
+  remove_legacy_container_if_present resolver
 }
 
 ensure_bbc_netns_unit() {
@@ -819,7 +825,7 @@ EOF
 }
 
 reload_systemd_if_needed() {
-  if [[ "$GLUETUN_UNIT_CHANGED" == "1" || "$BBC_CHROMIUM_UNIT_CHANGED" == "1" || "$VM_SERVICE_QUADLET_CHANGED" == "1" || "$ORCHESTRATOR_QUADLET_CHANGED" == "1" || "$BBC_NETNS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_RELAY_UNIT_CHANGED" == "1" || "$BBC_CDP_RELAY_UNIT_CHANGED" == "1" || "$LEGACY_UNIT_FILES_CHANGED" == "1" ]]; then
+  if [[ "$GLUETUN_UNIT_CHANGED" == "1" || "$BBC_CHROMIUM_UNIT_CHANGED" == "1" || "$RESOLVER_QUADLET_CHANGED" == "1" || "$ORCHESTRATOR_QUADLET_CHANGED" == "1" || "$BBC_NETNS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_RELAY_UNIT_CHANGED" == "1" || "$BBC_CDP_RELAY_UNIT_CHANGED" == "1" || "$LEGACY_UNIT_FILES_CHANGED" == "1" ]]; then
     log "reloading systemd units"
     systemctl daemon-reload
     ok "reloaded systemd units"
@@ -853,9 +859,9 @@ chromium_cdp_ready() {
   ip netns exec bbc curl -fsS --max-time 5 http://127.0.0.1:9222/json/version | grep -q 'webSocketDebuggerUrl'
 }
 
-vm_service_ready() {
-  service_active radiobox-vm-service.service || return 1
-  curl -fsS --max-time 5 http://127.0.0.1:3000/health >/dev/null 2>&1
+resolver_ready() {
+  service_active radiobox-resolver.service || return 1
+  curl -fsS --max-time 5 http://127.0.0.1:3000/health 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d.get('resolver',{}).get('running'), bool)"
 }
 
 wait_for_gluetun_ready() {
@@ -901,7 +907,7 @@ ensure_gluetun_running() {
     return 0
   fi
 
-  stop_legacy_vm_service_for_cdp_cutover
+  stop_legacy_resolver_for_cdp_cutover
   systemctl reset-failed radiobox-gluetun.service radiobox-bbc-netns.service radiobox-bbc-chromium.service >/dev/null 2>&1 || true
 
   if service_active radiobox-gluetun.service; then
@@ -1036,27 +1042,72 @@ ensure_bbc_chromium_running() {
   die "radiobox-bbc-chromium.service did not make CDP reachable inside bbc netns on 127.0.0.1:9222"
 }
 
-ensure_vm_service_running() {
-  if [[ "$VM_SERVICE_QUADLET_CHANGED" == "0" && "$VM_SERVICE_ENV_CHANGED" == "0" ]] && vm_service_ready; then
-    skip "vm-service container already running"
+ensure_resolver_running() {
+  if [[ "$RESOLVER_QUADLET_CHANGED" == "0" && "$RESOLVER_ENV_CHANGED" == "0" ]] && resolver_ready; then
+    skip "resolver container already running"
     return 0
   fi
 
-  log "starting vm-service container"
-  systemctl reset-failed radiobox-vm-service.service >/dev/null 2>&1 || true
-  systemctl restart radiobox-vm-service.service
+  log "starting resolver container"
+  systemctl reset-failed radiobox-resolver.service >/dev/null 2>&1 || true
+  systemctl restart radiobox-resolver.service
 
   for _ in $(seq 1 30); do
-    if vm_service_ready; then
-      ok "vm-service is serving /health on 127.0.0.1:3000"
+    if resolver_ready; then
+      ok "resolver is serving /health on 127.0.0.1:3000"
       return 0
     fi
     sleep 1
   done
 
-  journalctl -u radiobox-vm-service.service -n 50 --no-pager >&2 || true
-  podman logs ${VM_SERVICE_CONTAINER_NAME} >&2 || true
-  die "radiobox-vm-service.service did not make /health reachable on 127.0.0.1:3000"
+  journalctl -u radiobox-resolver.service -n 50 --no-pager >&2 || true
+  podman logs ${RESOLVER_CONTAINER_NAME} >&2 || true
+  return 1
+}
+
+restore_legacy_radiobox_resolver_if_available() {
+  if ! service_exists "$LEGACY_RADIOBOX_RESOLVER_UNIT"; then
+    return 0
+  fi
+
+  if service_active "$LEGACY_RADIOBOX_RESOLVER_UNIT"; then
+    skip "legacy ${LEGACY_RADIOBOX_RESOLVER_UNIT} already active"
+    return 0
+  fi
+
+  log "resolver health failed; restoring legacy ${LEGACY_RADIOBOX_RESOLVER_UNIT}"
+  systemctl reset-failed "$LEGACY_RADIOBOX_RESOLVER_UNIT" >/dev/null 2>&1 || true
+  if systemctl start "$LEGACY_RADIOBOX_RESOLVER_UNIT" >/dev/null 2>&1; then
+    ok "restored legacy ${LEGACY_RADIOBOX_RESOLVER_UNIT}"
+  else
+    skip "legacy ${LEGACY_RADIOBOX_RESOLVER_UNIT} could not be restarted"
+  fi
+}
+
+cleanup_legacy_radiobox_resolver() {
+  stop_disable_legacy_quadlet_unit "$LEGACY_RADIOBOX_RESOLVER_UNIT"
+  remove_legacy_quadlet_source "$LEGACY_RADIOBOX_RESOLVER_QUADLET_PATH"
+
+  if [[ -f "$LEGACY_RADIOBOX_RESOLVER_ENV_PATH" ]]; then
+    log "removing legacy env file $LEGACY_RADIOBOX_RESOLVER_ENV_PATH"
+    rm -f "$LEGACY_RADIOBOX_RESOLVER_ENV_PATH"
+    ok "removed $LEGACY_RADIOBOX_RESOLVER_ENV_PATH"
+  else
+    skip "legacy env file $LEGACY_RADIOBOX_RESOLVER_ENV_PATH already absent"
+  fi
+
+  remove_legacy_container_if_present radiobox-resolver
+
+  if run_remote_image_rm="$(podman image ls --format '{{.Repository}}:{{.Tag}}' | grep "^${LEGACY_RADIOBOX_RESOLVER_IMAGE_PREFIX}" || true)"; [[ -n "$run_remote_image_rm" ]]; then
+    log "removing legacy radiobox-resolver images"
+    while IFS= read -r image_ref; do
+      [[ -n "$image_ref" ]] || continue
+      podman image rm "$image_ref" >/dev/null 2>&1 || true
+    done <<< "$run_remote_image_rm"
+    ok "removed legacy radiobox-resolver image tags"
+  else
+    skip "legacy radiobox-resolver images already absent"
+  fi
 }
 
 snapshot_nord_state() {
@@ -1154,22 +1205,22 @@ main() {
   ensure_bridge_packages
   ensure_gluetun_image
   ensure_chromium_image_present
-  ensure_vm_service_image_present
+  ensure_resolver_image_present
   ensure_orchestrator_image_present
   ensure_gluetun_env_file
-  ensure_vm_service_env_file
+  ensure_resolver_env_file
   ensure_orchestrator_env_file
-  ensure_vm_service_storage_state_file
+  ensure_resolver_storage_state_file
   ensure_bbc_netns_mountpoint
   ensure_bbc_netns_bind_helper
   ensure_gluetun_quadlet
   ensure_bbc_chromium_quadlet
-  ensure_vm_service_quadlet
+  ensure_resolver_quadlet
   ensure_orchestrator_quadlet
   LEGACY_UNIT_FILES_CHANGED=0
   remove_legacy_service_unit "$LEGACY_GLUETUN_UNIT_PATH"
   remove_legacy_service_unit "$LEGACY_BBC_CHROMIUM_UNIT_PATH"
-  remove_legacy_service_unit "$LEGACY_VM_SERVICE_UNIT_PATH"
+  remove_legacy_service_unit "$LEGACY_RESOLVER_UNIT_PATH"
   cleanup_legacy_quadlet_stack
   ensure_bbc_netns_unit
   ensure_bbc_socks_helper
@@ -1184,7 +1235,11 @@ main() {
   ensure_bbc_chromium_running
   ensure_bbc_cdp_relay
   ensure_bbc_socks_bridge
-  ensure_vm_service_running
+  if ! ensure_resolver_running; then
+    restore_legacy_radiobox_resolver_if_available
+    die "radiobox-resolver.service did not make /health reachable on 127.0.0.1:3000; leaving legacy resolver in place"
+  fi
+  cleanup_legacy_radiobox_resolver
   ensure_orchestrator_running
   assert_root_default_route "$root_default_route_before"
 

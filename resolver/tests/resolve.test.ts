@@ -1,0 +1,194 @@
+import Fastify from 'fastify'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerResolveRoute } from '../src/resolveRoute.js'
+import { startTestServer } from './helpers/server.js'
+import { ResolverError } from '../src/types.js'
+
+vi.mock('../src/vpn.js', () => ({
+  getVpnReadiness: vi.fn(async () => ({ connected: true, detected_country: 'GB', last_check: '2026-04-27T12:00:00Z' })),
+}))
+
+vi.mock('../src/browser.js', () => ({
+  getBrowserStatus: vi.fn(() => ({ state: 'ready' })),
+  getPage: vi.fn(async () => ({ goto: vi.fn(async () => undefined) })),
+  getContext: vi.fn(async () => ({ cookies: vi.fn(async () => [{ name: 'BBC-SESSION', value: 'abc' }]) })),
+  maybeScheduleBrowserRecovery: vi.fn(() => null),
+  scheduleBrowserRecoveryExit: vi.fn(() => {}),
+}))
+
+vi.mock('../src/auth.js', () => ({
+  handleLoginRedirect: vi.fn(async () => false),
+}))
+
+vi.mock('../src/catalog.js', () => ({
+  resolveStationId: vi.fn((name: string) => name === 'radio4' ? 'bbc_radio_fourfm' : null),
+  resolvePodcastId: vi.fn((name: string) => name === 'in our time' ? 'b006qykl' : null),
+}))
+
+vi.mock('../src/tiers/tier1Rss.js', () => ({
+  resolvePodcast: vi.fn(async () => ({
+    tier: 'tier1',
+    title: 'in our time - episode',
+    stream_url: 'https://podcasts.files.bbci.co.uk/p0xyz123.mp3',
+    programme_id: 'b006qykl',
+    vpid: null,
+    expires_at: null,
+  })),
+}))
+
+vi.mock('../src/tiers/tier2MediaSelector.js', () => ({
+  resolveLiveRadio: vi.fn(async () => ({
+    tier: 'tier2',
+    title: 'radio4',
+    stream_url: 'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/dash/uk/pc_hd_abr_v2/aks/bbc_radio_fourfm.mpd',
+    programme_id: null,
+    vpid: null,
+    expires_at: null,
+  })),
+  resolveLiveViaMediaSelector: vi.fn(async () => ({
+    tier: 'tier3',
+    title: 'radio4',
+    stream_url: 'https://example.invalid/live.m3u8',
+    programme_id: null,
+    vpid: 'bbc_radio_fourfm',
+    expires_at: null,
+  })),
+  resolveOnDemand: vi.fn(async () => ({
+    tier: 'tier3',
+    title: 'Desert Island Discs',
+    stream_url: 'https://example.invalid/ondemand.m3u8',
+    programme_id: null,
+    vpid: 'b01b8xkp',
+    expires_at: null,
+  })),
+}))
+
+vi.mock('../src/resolver.js', () => ({
+  resolveOnDemand: vi.fn(async () => ({
+    title: 'Desert Island Discs',
+    id: 'm0028y0m',
+    vpid: 'b01b8xkp',
+    url: 'https://www.bbc.co.uk/sounds/play/m0028y0m',
+  })),
+  ResolveNotFoundError: class ResolveNotFoundError extends Error {},
+}))
+
+describe('POST /resolve', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  async function makeServer() {
+    const app = Fastify()
+    registerResolveRoute(app)
+    return startTestServer(app)
+  }
+
+  it('resolves live_radio with tier2 success response', async () => {
+    const server = await makeServer()
+    const response = await fetch(`${server.baseUrl}/resolve`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'live_radio', name: 'radio4' }),
+    })
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.tier).toBe('tier2')
+    expect(body.stream_url).toContain('/bbc_radio_fourfm.mpd')
+
+    await server.close()
+  })
+
+  it('returns validation error for malformed request body', async () => {
+    const server = await makeServer()
+    const response = await fetch(`${server.baseUrl}/resolve`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'live_radio' }),
+    })
+
+    expect(response.status).toBe(400)
+    const body = await response.json()
+    expect(body.message).toContain('must have required property')
+
+    await server.close()
+  })
+
+  it('returns tier_exhausted with tried array when podcast tiers fail', async () => {
+    const { resolvePodcast } = await import('../src/tiers/tier1Rss.js')
+    vi.mocked(resolvePodcast).mockRejectedValueOnce(new ResolverError('upstream_bad', 502, 'rss failed'))
+
+    const { resolveOnDemand } = await import('../src/tiers/tier2MediaSelector.js')
+    vi.mocked(resolveOnDemand).mockRejectedValueOnce(new ResolverError('upstream_bad', 502, 'tier3 failed'))
+
+    const server = await makeServer()
+    const response = await fetch(`${server.baseUrl}/resolve`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'podcast', name: 'in our time' }),
+    })
+
+    expect(response.status).toBe(422)
+    const body = await response.json()
+    expect(body.error.kind).toBe('tier_exhausted')
+    expect(Array.isArray(body.error.tried)).toBe(true)
+    expect(body.error.tried.length).toBeGreaterThanOrEqual(2)
+
+    await server.close()
+  })
+
+  it('returns vpn_unavailable when geo check is not GB', async () => {
+    const { getVpnReadiness } = await import('../src/vpn.js')
+    vi.mocked(getVpnReadiness).mockResolvedValueOnce({
+      connected: false,
+      detected_country: null,
+      last_check: '2026-04-27T12:00:00Z',
+      reason: 'check_failed',
+    })
+
+    const server = await makeServer()
+    const response = await fetch(`${server.baseUrl}/resolve`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'live_radio', name: 'radio4' }),
+    })
+
+    expect(response.status).toBe(503)
+    const body = await response.json()
+    expect(body.error.kind).toBe('vpn_unavailable')
+
+    await server.close()
+  })
+
+  it('retries on selectionunavailable after a session refresh', async () => {
+    const { resolveOnDemand } = await import('../src/tiers/tier2MediaSelector.js')
+    vi.mocked(resolveOnDemand)
+      .mockRejectedValueOnce(new ResolverError('upstream_bad', 502, 'MediaSelector returned selectionunavailable for b01b8xkp'))
+      .mockResolvedValueOnce({
+        tier: 'tier3',
+        title: 'Desert Island Discs',
+        stream_url: 'https://example.invalid/ondemand-retry.m3u8',
+        programme_id: null,
+        vpid: 'b01b8xkp',
+        expires_at: null,
+      })
+
+    const { handleLoginRedirect } = await import('../src/auth.js')
+
+    const server = await makeServer()
+    const response = await fetch(`${server.baseUrl}/resolve`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'on_demand', name: 'Desert Island Discs' }),
+    })
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.stream_url).toContain('ondemand-retry.m3u8')
+    expect(resolveOnDemand).toHaveBeenCalledTimes(2)
+    expect(handleLoginRedirect).toHaveBeenCalled()
+
+    await server.close()
+  })
+})

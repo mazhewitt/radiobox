@@ -7,7 +7,7 @@ use crate::playback::PlaybackTarget;
 #[derive(Debug, Clone)]
 pub struct Config {
     pub http_listen: String,
-    pub vm_service_url: String,
+    pub resolver_url: String,
     pub socks_proxy: Option<String>,
     pub vm_ssh: Option<String>,
     pub playback_target: PlaybackTarget,
@@ -19,8 +19,16 @@ impl Config {
             .unwrap_or_else(|_| "0.0.0.0:8080".to_string());
         validate_listen_addr(&http_listen)?;
 
-        let vm_service_url = std::env::var("VM_SERVICE_URL")
-            .unwrap_or_else(|_| "http://192.168.64.4:3000".to_string());
+        let resolver_url = std::env::var("RADIOBOX_RESOLVER_URL")
+            .or_else(|_| std::env::var("RESOLVER_URL"))
+            .or_else(|_| {
+                let res = std::env::var("VM_SERVICE_URL");
+                if res.is_ok() {
+                    eprintln!("Warning: VM_SERVICE_URL is deprecated. Use RESOLVER_URL instead.");
+                }
+                res
+            })
+            .unwrap_or_else(|_| "http://127.0.0.1:3000".to_string());
 
         let socks_proxy = std::env::var("SOCKS_PROXY").ok();
         let vm_ssh = std::env::var("VM_SSH").ok();
@@ -39,7 +47,7 @@ impl Config {
 
         Ok(Self {
             http_listen,
-            vm_service_url,
+            resolver_url,
             socks_proxy,
             vm_ssh,
             playback_target,
@@ -69,7 +77,7 @@ impl Config {
             .map_err(Into::into)
     }
 
-    /// Build a client for talking to the vm-service (LAN, no proxy).
+    /// Build a client for talking to the resolver (LAN, no proxy).
     pub fn vm_client(&self) -> Result<reqwest::Client> {
         reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(30))

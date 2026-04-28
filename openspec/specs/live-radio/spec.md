@@ -16,9 +16,9 @@ The orchestrator SHALL resolve a human-friendly station name to a playable strea
 - **WHEN** the user runs `radiobox play radio4`
 - **AND** the Tier 2 API call fails (network error, geo-block, or unexpected response)
 - **THEN** the orchestrator falls back to Tier 3
-- **AND** calls the vm-service to navigate to `https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm`
-- **AND** calls the vm-service `POST /playback/play` endpoint (not raw `/action` button clicking)
-- **AND** reports playback started based on vm-service playback contract state
+- **AND** calls the resolver to navigate to `https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm`
+- **AND** calls the resolver `POST /playback/play` endpoint (not raw `/action` button clicking)
+- **AND** reports playback started based on resolver playback contract state
 
 #### Scenario: Unknown station name
 - **WHEN** the user runs `radiobox play radio99`
@@ -64,6 +64,6 @@ The live-radio capability SHALL treat Tier 3 browser fallback as dependent on th
 
 #### Scenario: Runtime validation informs follow-on playback work
 - **WHEN** the browser-runtime spike produces a runtime decision
-- **THEN** subsequent changes (`vm-browser-runtime-standardization`, `vm-service-playback-action-contract`, `tier3-playback-verification`) use that decision as their baseline assumption
+- **THEN** subsequent changes (`vm-browser-runtime-standardization`, `resolver-playback-action-contract`, `tier3-playback-verification`) use that decision as their baseline assumption
 - **AND** they do not need to re-scope the browser/codec question unless the runtime changes again
 

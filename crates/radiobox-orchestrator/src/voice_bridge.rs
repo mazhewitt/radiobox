@@ -64,7 +64,7 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
                 Err(e) => {
                     // The current Tier-3 search path errors after printing results;
                     // that is the intended surface for now.
-                    Err(e)
+                    Err(e.into())
                 }
             }
         }

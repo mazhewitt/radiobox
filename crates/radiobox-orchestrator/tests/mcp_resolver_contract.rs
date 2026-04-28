@@ -1,0 +1,363 @@
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use radiobox_orchestrator::config::Config;
+use radiobox_orchestrator::http;
+use radiobox_orchestrator::playback::PlaybackTarget;
+use radiobox_orchestrator::server::ServerState;
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone)]
+struct TestServer {
+    base_url: String,
+    task: std::sync::Arc<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn spawn_server(router: Router) -> TestServer {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind listener");
+    let addr = listener.local_addr().expect("listener addr");
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router).await.expect("serve router");
+    });
+
+    TestServer {
+        base_url: format!("http://{}", addr),
+        task: std::sync::Arc::new(task),
+    }
+}
+
+async fn spawn_orchestrator(resolver_url: String) -> TestServer {
+    let cfg = Config {
+        http_listen: "127.0.0.1:0".to_string(),
+        resolver_url,
+        socks_proxy: None,
+        vm_ssh: None,
+        playback_target: PlaybackTarget::DryRun,
+    };
+    let state = ServerState::new(cfg).expect("server state");
+    let router = http::router(state);
+    spawn_server(router).await
+}
+
+async fn json_post(base_url: &str, path: &str, body: Value) -> (StatusCode, Value) {
+    let response = reqwest::Client::new()
+        .post(format!("{}{}", base_url, path))
+        .json(&body)
+        .send()
+        .await
+        .expect("POST response");
+    let status = response.status();
+    let body = response.json::<Value>().await.expect("POST json body");
+    (status, body)
+}
+
+#[derive(Clone)]
+struct ResolverState {
+    requests: Arc<Mutex<Vec<Value>>>,
+    next_response: Arc<Mutex<Value>>,
+    next_status: Arc<Mutex<StatusCode>>,
+}
+
+async fn spawn_tracking_resolver() -> (TestServer, ResolverState) {
+    let state = ResolverState {
+        requests: Arc::new(Mutex::new(Vec::new())),
+        next_response: Arc::new(Mutex::new(json!({
+            "tier": "tier2",
+            "title": "Dummy",
+            "stream_url": ""
+        }))),
+        next_status: Arc::new(Mutex::new(StatusCode::OK)),
+    };
+
+    let router_state = state.clone();
+
+    let router = Router::new()
+        .route(
+            "/stream.m3u8",
+            get(|| async { (StatusCode::OK, "#EXTM3U\n") }),
+        )
+        .route(
+            "/resolve",
+            post({
+                let st = router_state.clone();
+                move |Json(body): Json<Value>| async move {
+                    st.requests.lock().unwrap().push(body);
+                    let status = *st.next_status.lock().unwrap();
+                    let resp = st.next_response.lock().unwrap().clone();
+                    (status, Json(resp))
+                }
+            }),
+        )
+        .route(
+            "/search",
+            post({
+                let st = router_state.clone();
+                move |Json(body): Json<Value>| async move {
+                    st.requests.lock().unwrap().push(body);
+                    let status = *st.next_status.lock().unwrap();
+                    let resp = st.next_response.lock().unwrap().clone();
+                    (status, Json(resp))
+                }
+            }),
+        )
+        .route(
+            "/playback/play",
+            post({
+                let st = router_state.clone();
+                move || async move {
+                    st.requests.lock().unwrap().push(json!({}));
+                    let status = *st.next_status.lock().unwrap();
+                    let resp = st.next_response.lock().unwrap().clone();
+                    (status, Json(resp))
+                }
+            }),
+        )
+        .route(
+            "/playback/pause",
+            post({
+                let st = router_state.clone();
+                move || async move {
+                    st.requests.lock().unwrap().push(json!({}));
+                    let status = *st.next_status.lock().unwrap();
+                    let resp = st.next_response.lock().unwrap().clone();
+                    (status, Json(resp))
+                }
+            }),
+        )
+        .route(
+            "/playback/stop",
+            post({
+                let st = router_state.clone();
+                move || async move {
+                    st.requests.lock().unwrap().push(json!({}));
+                    let status = *st.next_status.lock().unwrap();
+                    let resp = st.next_response.lock().unwrap().clone();
+                    (status, Json(resp))
+                }
+            }),
+        )
+        .route(
+            "/playback/state",
+            get({
+                let st = router_state.clone();
+                move || async move {
+                    let status = *st.next_status.lock().unwrap();
+                    let resp = st.next_response.lock().unwrap().clone();
+                    (status, Json(resp))
+                }
+            }),
+        );
+
+    (spawn_server(router).await, state)
+}
+
+#[tokio::test]
+async fn outbound_resolve_body_shape() {
+    let (resolver, state) = spawn_tracking_resolver().await;
+    let orchestrator = spawn_orchestrator(resolver.base_url.clone()).await;
+
+    state.next_response.lock().unwrap()["stream_url"] = json!(format!("{}/stream.m3u8", resolver.base_url));
+
+    // test play_live_radio
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_live_radio",
+        json!({"station": "Radio 4", "heard_text": "play"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(resp["ok"], true);
+    
+    let req = { state.requests.lock().unwrap().pop().unwrap() };
+    assert_eq!(req["kind"], "live_radio");
+    assert_eq!(req["name"], "Radio 4");
+
+
+    // test play_podcast
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_podcast",
+        json!({"podcast": "In Our Time", "heard_text": "play"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(resp["ok"], true);
+    
+    let req = { state.requests.lock().unwrap().pop().unwrap() };
+    assert_eq!(req["kind"], "podcast");
+    assert_eq!(req["name"], "In Our Time");
+
+    // test play_programme
+    *state.next_response.lock().unwrap() = json!({
+        "tier": "tier3",
+        "title": "Dummy",
+        "stream_url": format!("{}/stream.m3u8", resolver.base_url)
+    });
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_programme",
+        json!({"programme": "Desert Island Discs", "heard_text": "play"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(resp["ok"], true);
+    
+    let req = { state.requests.lock().unwrap().pop().unwrap() };
+    assert_eq!(req["kind"], "on_demand");
+    assert_eq!(req["name"], "Desert Island Discs");
+
+    // test search_bbc_sounds
+    *state.next_response.lock().unwrap() = json!({"snapshot": "1. Test"});
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/search_bbc_sounds",
+        json!({"query": "news", "heard_text": "search"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(resp["ok"], true);
+    
+    let req = { state.requests.lock().unwrap().pop().unwrap() };
+    assert_eq!(req["query"], "news");
+    
+    // test playback_control
+    *state.next_response.lock().unwrap() = json!({"state": "paused"});
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/playback_control",
+        json!({"action": "pause", "heard_text": "pause"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(resp["ok"], true);
+    
+    // Check playback control didn't hit resolve, it hit /playback/pause which currently doesn't map to a specific body except empty
+    let req = { state.requests.lock().unwrap().pop().unwrap() };
+    assert_eq!(req, json!({}));
+}
+
+#[tokio::test]
+async fn inbound_resolve_error_mapping() {
+    let (resolver, state) = spawn_tracking_resolver().await;
+    let orchestrator = spawn_orchestrator(resolver.base_url.clone()).await;
+
+    // 1. unknown_entity (404)
+    *state.next_status.lock().unwrap() = StatusCode::NOT_FOUND;
+    *state.next_response.lock().unwrap() = json!({
+        "error": { "kind": "unknown_entity", "message": "Not found" }
+    });
+    
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_live_radio",
+        json!({"station": "Nowhere", "heard_text": "play"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(resp["error"]["kind"], "unknown_entity");
+
+    // 2. tier_exhausted (422) -> maps to resolve_failed 502 in orchestrator
+    *state.next_status.lock().unwrap() = StatusCode::UNPROCESSABLE_ENTITY;
+    *state.next_response.lock().unwrap() = json!({
+        "error": { 
+            "kind": "tier_exhausted", 
+            "message": "All tiers failed", 
+            "tried": [
+                { "tier": "tier1", "reason": "failed" },
+                { "tier": "tier2", "reason": "failed" }
+            ] 
+        }
+    });
+    
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_live_radio",
+        json!({"station": "Radio 4", "heard_text": "play"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(resp["error"]["kind"], "resolve_failed");
+
+    // 3. vpn_unavailable (503) -> maps to resolver_unreachable 503
+    *state.next_status.lock().unwrap() = StatusCode::SERVICE_UNAVAILABLE;
+    *state.next_response.lock().unwrap() = json!({
+        "error": { "kind": "vpn_unavailable", "message": "VPN down" }
+    });
+    
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_live_radio",
+        json!({"station": "Radio 4", "heard_text": "play"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(resp["error"]["kind"], "resolver_unreachable");
+
+    // 4. browser_unavailable (503) -> maps to resolver_unreachable 503
+    *state.next_status.lock().unwrap() = StatusCode::SERVICE_UNAVAILABLE;
+    *state.next_response.lock().unwrap() = json!({
+        "error": { "kind": "browser_unavailable", "message": "Browser down" }
+    });
+    
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_live_radio",
+        json!({"station": "Radio 4", "heard_text": "play"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(resp["error"]["kind"], "resolver_unreachable");
+
+    // 5. upstream_bad (502) -> maps to resolve_failed 502
+    *state.next_status.lock().unwrap() = StatusCode::BAD_GATEWAY;
+    *state.next_response.lock().unwrap() = json!({
+        "error": { "kind": "upstream_bad", "message": "BBC returned 500" }
+    });
+    
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_live_radio",
+        json!({"station": "Radio 4", "heard_text": "play"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(resp["error"]["kind"], "resolve_failed");
+
+    // 6. validation (400) -> maps to validation 400
+    *state.next_status.lock().unwrap() = StatusCode::BAD_REQUEST;
+    *state.next_response.lock().unwrap() = json!({
+        "error": { "kind": "validation", "message": "Bad request" }
+    });
+    
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_live_radio",
+        json!({"station": "Radio 4", "heard_text": "play"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(resp["error"]["kind"], "validation");
+}
+
+#[tokio::test]
+async fn connection_level_resolver_unreachable() {
+    let orchestrator = spawn_orchestrator("http://127.0.0.1:1".to_string()).await; // Unreachable port
+
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_live_radio",
+        json!({"station": "Radio 4", "heard_text": "play"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(resp["error"]["kind"], "resolver_unreachable");
+}

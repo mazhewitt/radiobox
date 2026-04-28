@@ -20,7 +20,7 @@ use crate::server::{
     now_rfc3339, CachedDependencyHealth, DependencyHealth, HealthResponse, NowPlayingState,
     OrchestratorHealth, ServerState,
 };
-use crate::{resolve, tier3_browser};
+use crate::resolve;
 
 pub fn router(state: Arc<ServerState>) -> Router {
     Router::new()
@@ -55,7 +55,7 @@ struct ErrorBody {
 enum AppError {
     Validation { tool: Option<String>, message: String },
     UnknownEntity { tool: String, message: String },
-    VmServiceUnreachable { tool: Option<String>, message: String },
+    ResolverUnreachable { tool: Option<String>, message: String },
     OllamaUnreachable { tool: Option<String>, message: String },
     ResolveFailed { tool: Option<String>, message: String },
     PlaybackFailed { tool: Option<String>, message: String },
@@ -74,7 +74,7 @@ impl AppError {
         match self {
             AppError::Validation { .. } => "validation",
             AppError::UnknownEntity { .. } => "unknown_entity",
-            AppError::VmServiceUnreachable { .. } => "vm_service_unreachable",
+            AppError::ResolverUnreachable { .. } => "resolver_unreachable",
             AppError::OllamaUnreachable { .. } => "ollama_unreachable",
             AppError::ResolveFailed { .. } => "resolve_failed",
             AppError::PlaybackFailed { .. } => "playback_failed",
@@ -86,7 +86,7 @@ impl AppError {
         match self {
             AppError::Validation { message, .. }
             | AppError::UnknownEntity { message, .. }
-            | AppError::VmServiceUnreachable { message, .. }
+            | AppError::ResolverUnreachable { message, .. }
             | AppError::OllamaUnreachable { message, .. }
             | AppError::ResolveFailed { message, .. }
             | AppError::PlaybackFailed { message, .. }
@@ -97,7 +97,7 @@ impl AppError {
     fn tool(&self) -> Option<String> {
         match self {
             AppError::Validation { tool, .. }
-            | AppError::VmServiceUnreachable { tool, .. }
+            | AppError::ResolverUnreachable { tool, .. }
             | AppError::OllamaUnreachable { tool, .. }
             | AppError::ResolveFailed { tool, .. }
             | AppError::PlaybackFailed { tool, .. }
@@ -110,7 +110,7 @@ impl AppError {
         match self {
             AppError::Validation { .. } => StatusCode::BAD_REQUEST,
             AppError::UnknownEntity { .. } => StatusCode::NOT_FOUND,
-            AppError::VmServiceUnreachable { .. } | AppError::OllamaUnreachable { .. } => {
+            AppError::ResolverUnreachable { .. } | AppError::OllamaUnreachable { .. } => {
                 StatusCode::SERVICE_UNAVAILABLE
             }
             AppError::ResolveFailed { .. } | AppError::PlaybackFailed { .. } => {
@@ -156,7 +156,7 @@ async fn get_tool_schemas() -> Json<Vec<Value>> {
 async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthResponse> {
     eprintln!("[health] check requested — 11.3 smoke marker");
     let ollama = dependency_health(&state, DependencyKey::Ollama).await;
-    let vm_service = dependency_health(&state, DependencyKey::VmService).await;
+    let resolver = dependency_health(&state, DependencyKey::Resolver).await;
 
     Json(HealthResponse {
         orchestrator: OrchestratorHealth {
@@ -165,7 +165,7 @@ async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthRespons
             started_at: state.started_at.clone(),
         },
         ollama,
-        vm_service,
+        resolver,
     })
 }
 
@@ -221,9 +221,9 @@ async fn post_tool(
         "search_bbc_sounds" => {
             let args: SearchBbcSoundsArgs = serde_json::from_value(body)
                 .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
-            let snapshot = tier3_browser::search(state.config.as_ref(), &args.query)
+            let snapshot = resolve::search(state.config.as_ref(), &args.query)
                 .await
-                .map_err(|err| map_vm_service_error(Some(tool.clone()), err.to_string()))?;
+                .map_err(|err| map_resolver_error(Some(tool.clone()), err.to_string()))?;
             let results = snapshot
                 .lines()
                 .map(str::trim)
@@ -257,7 +257,7 @@ async fn get_now_playing(State(state): State<Arc<ServerState>>) -> Result<impl I
     let mut current = state.last_playback.read().await.clone();
 
     if matches!(current.tier.as_deref(), Some("tier3")) || current.state == "browser" {
-        if let Ok(browser_state) = tier3_browser::playback_state(state.config.as_ref()).await {
+        if let Ok(browser_state) = resolve::playback_state(state.config.as_ref()).await {
             merge_browser_state(&mut current, browser_state);
         }
     }
@@ -337,7 +337,7 @@ async fn execute_resolve_and_play(
 ) -> Result<Value, AppError> {
     let resolved = resolve::resolve(state.config.as_ref(), content_type.clone(), name)
         .await
-        .map_err(|err| map_resolve_error(tool, err.to_string()))?;
+        .map_err(|err| map_resolve_error(tool, err))?;
 
     playback::play(state.config.as_ref(), &resolved)
         .await
@@ -394,9 +394,9 @@ async fn execute_resolved_command(
             .await
         }
         ResolvedPlayable::Search(query) => {
-            let snapshot = tier3_browser::search(state.config.as_ref(), query)
+            let snapshot = resolve::search(state.config.as_ref(), query)
                 .await
-                .map_err(|err| map_vm_service_error(Some("search_bbc_sounds".to_string()), err.to_string()))?;
+                .map_err(|err| map_resolver_error(Some("search_bbc_sounds".to_string()), err.to_string()))?;
             Ok(json!({
                 "heard_text": resolved.heard_text,
                 "query": query,
@@ -449,10 +449,10 @@ async fn execute_playback_control(
             PlaybackControlRequestAction::Resume => "resume",
             PlaybackControlRequestAction::Stop => "stop",
         };
-        let result = tier3_browser::playback_control(state.config.as_ref(), action_name)
+        let result = resolve::playback_control(state.config.as_ref(), action_name)
             .await
             .map_err(|error| {
-                map_vm_service_error(Some("playback_control".to_string()), error.to_string())
+                map_resolver_error(Some("playback_control".to_string()), error.to_string())
             })?;
         let mut current = state.last_playback.write().await;
         merge_browser_state(&mut current, result.clone());
@@ -514,7 +514,7 @@ fn merge_browser_state(current: &mut NowPlayingState, browser_state: Value) {
 #[derive(Clone, Copy)]
 enum DependencyKey {
     Ollama,
-    VmService,
+    Resolver,
 }
 
 async fn dependency_health(state: &Arc<ServerState>, key: DependencyKey) -> DependencyHealth {
@@ -522,7 +522,7 @@ async fn dependency_health(state: &Arc<ServerState>, key: DependencyKey) -> Depe
         let cache = state.health_cache.read().await;
         let cached = match key {
             DependencyKey::Ollama => cache.ollama.as_ref(),
-            DependencyKey::VmService => cache.vm_service.as_ref(),
+            DependencyKey::Resolver => cache.resolver.as_ref(),
         };
         if let Some(cached) = cached {
             if cached.cached_at.elapsed() < Duration::from_secs(5) {
@@ -533,7 +533,7 @@ async fn dependency_health(state: &Arc<ServerState>, key: DependencyKey) -> Depe
 
     let health = match key {
         DependencyKey::Ollama => probe_ollama(state).await,
-        DependencyKey::VmService => probe_vm_service(state).await,
+        DependencyKey::Resolver => probe_resolver(state).await,
     };
 
     let mut cache = state.health_cache.write().await;
@@ -543,7 +543,7 @@ async fn dependency_health(state: &Arc<ServerState>, key: DependencyKey) -> Depe
     };
     match key {
         DependencyKey::Ollama => cache.ollama = Some(entry),
-        DependencyKey::VmService => cache.vm_service = Some(entry),
+        DependencyKey::Resolver => cache.resolver = Some(entry),
     }
 
     health
@@ -568,8 +568,8 @@ async fn probe_ollama(state: &Arc<ServerState>) -> DependencyHealth {
     }
 }
 
-async fn probe_vm_service(state: &Arc<ServerState>) -> DependencyHealth {
-    let base_url = state.config.vm_service_url.clone();
+async fn probe_resolver(state: &Arc<ServerState>) -> DependencyHealth {
+    let base_url = state.config.resolver_url.clone();
     let url = format!("{}/health", base_url.trim_end_matches('/'));
     match state.client.get(&url).send().await {
         Ok(resp) => DependencyHealth {
@@ -611,28 +611,37 @@ fn map_voice_error(err: anyhow::Error, tool: Option<String>) -> AppError {
     }
 }
 
-fn map_resolve_error(tool: &str, message: String) -> AppError {
-    if message.contains("Unknown station") || message.contains("No matching programme found") {
-        return AppError::UnknownEntity {
+fn map_resolve_error(tool: &str, error: crate::resolve::ResolverError) -> AppError {
+    use crate::resolve::ResolverError;
+    match error {
+        ResolverError::UnknownEntity(message) => AppError::UnknownEntity {
             tool: tool.to_string(),
             message,
-        };
-    }
-    if looks_unreachable(&message) {
-        return AppError::VmServiceUnreachable {
+        },
+        ResolverError::ResolverUnreachable(message) | ResolverError::VpnUnavailable(message) | ResolverError::BrowserUnavailable(message) => {
+            AppError::ResolverUnreachable {
+                tool: Some(tool.to_string()),
+                message,
+            }
+        }
+        ResolverError::TierExhausted { message, tried } => AppError::ResolveFailed {
+            tool: Some(tool.to_string()),
+            message: if tried.is_empty() { message } else { format!("{message} (tried: {})", tried.join(", ")) },
+        },
+        ResolverError::UpstreamBad(message) => AppError::ResolveFailed {
             tool: Some(tool.to_string()),
             message,
-        };
-    }
-    AppError::ResolveFailed {
-        tool: Some(tool.to_string()),
-        message,
+        },
+        ResolverError::Validation(message) => AppError::Validation {
+            tool: Some(tool.to_string()),
+            message,
+        },
     }
 }
 
 fn map_playback_error(tool: &str, message: String) -> AppError {
     if looks_unreachable(&message) {
-        return AppError::VmServiceUnreachable {
+        return AppError::ResolverUnreachable {
             tool: Some(tool.to_string()),
             message,
         };
@@ -643,9 +652,9 @@ fn map_playback_error(tool: &str, message: String) -> AppError {
     }
 }
 
-fn map_vm_service_error(tool: Option<String>, message: String) -> AppError {
+fn map_resolver_error(tool: Option<String>, message: String) -> AppError {
     if looks_unreachable(&message) {
-        return AppError::VmServiceUnreachable { tool, message };
+        return AppError::ResolverUnreachable { tool, message };
     }
     AppError::ResolveFailed { tool, message }
 }
@@ -709,7 +718,7 @@ mod tests {
     fn test_config() -> Config {
         Config {
             http_listen: "127.0.0.1:0".to_string(),
-            vm_service_url: "http://127.0.0.1:9".to_string(),
+            resolver_url: "http://127.0.0.1:9".to_string(),
             socks_proxy: None,
             vm_ssh: None,
             playback_target: PlaybackTarget::DryRun,

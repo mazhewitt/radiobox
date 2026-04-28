@@ -96,7 +96,7 @@ Resolved commands SHALL be executed by the existing tier-routing and playback ma
 
 - **WHEN** the user runs `radiobox listen <wav>` on the laptop where the audio says "play Radio 4"
 - **AND** the laptop CLI is configured with `RADIOBOX_ORCHESTRATOR_URL` pointing at a running orchestrator container
-- **AND** vm-service and Ollama are both reachable from the orchestrator
+- **AND** resolver and Ollama are both reachable from the orchestrator
 - **THEN** the laptop CLI uploads the WAV to `POST /listen` on the orchestrator
 - **AND** the orchestrator's existing resolve → playback path runs server-side
 - **AND** when the orchestrator's playback target is `vm`, BBC Radio 4 audio plays on the VM's ALSA sink, matching the Phase 2 gate's audible-output intent

@@ -1,0 +1,30 @@
+{
+  "name": "radiobox-resolver",
+  "version": "0.1.0",
+  "description": "Radiobox unified resolver service for BBC audio",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "test:local": "vitest run tests/integration",
+    "test": "vitest run tests/unit tests/tiers tests/resolve.test.ts tests/health.test.ts",
+    "deploy": "../deploy/push-resolver.sh"
+  },
+  "dependencies": {
+    "@playwright/test": "^1.52.0",
+    "dotenv": "^16.5.0",
+    "fast-xml-parser": "^5.7.2",
+    "fastify": "^5.3.2",
+    "playwright": "^1.52.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.2"
+  }
+}

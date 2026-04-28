@@ -5,8 +5,8 @@
 
 [Unit]
 Description=Radiobox orchestrator (Rust + axum)
-After=radiobox-vm-service.service
-Wants=radiobox-vm-service.service
+After=radiobox-resolver.service
+Wants=radiobox-resolver.service
 
 [Container]
 Image=localhost/radiobox-orchestrator:__ORCHESTRATOR_IMAGE_TAG__

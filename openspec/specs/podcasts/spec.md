@@ -19,14 +19,14 @@ The orchestrator SHALL resolve a podcast name to a playable episode.
 - **WHEN** the user runs `radiobox play podcast some-exclusive`
 - **AND** the RSS feed returns 404 or has no enclosures (BBC Sounds exclusive)
 - **THEN** the orchestrator falls back to Tier 3
-- **AND** calls the vm-service `/search` endpoint with the podcast name
+- **AND** calls the resolver `/search` endpoint with the podcast name
 - **AND** reports the search results or attempts to play the first match
 
 #### Scenario: Unknown podcast name
 - **WHEN** the user runs `radiobox play podcast unknown-show`
 - **AND** "unknown-show" does not match any known podcast mapping
 - **AND** the RSS URL for a guessed programme ID returns 404
-- **THEN** the orchestrator falls back to Tier 3 search via vm-service
+- **THEN** the orchestrator falls back to Tier 3 search via resolver
 
 ### Requirement: Podcast name resolution
 The orchestrator SHALL map known podcast names to BBC programme IDs.

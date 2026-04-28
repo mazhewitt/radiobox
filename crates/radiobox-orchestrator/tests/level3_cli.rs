@@ -12,7 +12,7 @@ use std::process::Command;
 use std::thread;
 
 fn start_mock_orchestrator(
-    vm_service_reachable: bool,
+    resolver_reachable: bool,
     playback_ok: bool,
     expected_requests: usize,
 ) -> (String, thread::JoinHandle<()>) {
@@ -40,15 +40,15 @@ fn start_mock_orchestrator(
 
             let (status, body) = match path {
                 "/health" => {
-                    if vm_service_reachable {
+                    if resolver_reachable {
                         (
                             "200 OK",
-                            r#"{"orchestrator":{"running":true,"version":"test","started_at":"2026-04-19T10:30:00Z"},"ollama":{"reachable":true,"base_url":"http://ollama.invalid","last_check":"2026-04-19T10:30:00Z"},"vm_service":{"reachable":true,"base_url":"http://vm.invalid","last_check":"2026-04-19T10:30:00Z"}}"#,
+                            r#"{"orchestrator":{"running":true,"version":"test","started_at":"2026-04-19T10:30:00Z"},"ollama":{"reachable":true,"base_url":"http://ollama.invalid","last_check":"2026-04-19T10:30:00Z"},"resolver":{"reachable":true,"base_url":"http://vm.invalid","last_check":"2026-04-19T10:30:00Z"}}"#,
                         )
                     } else {
                         (
                             "200 OK",
-                            r#"{"orchestrator":{"running":true,"version":"test","started_at":"2026-04-19T10:30:00Z"},"ollama":{"reachable":true,"base_url":"http://ollama.invalid","last_check":"2026-04-19T10:30:00Z"},"vm_service":{"reachable":false,"base_url":"http://vm.invalid","last_check":"2026-04-19T10:30:00Z","reason":"mock down"}}"#,
+                            r#"{"orchestrator":{"running":true,"version":"test","started_at":"2026-04-19T10:30:00Z"},"ollama":{"reachable":true,"base_url":"http://ollama.invalid","last_check":"2026-04-19T10:30:00Z"},"resolver":{"reachable":false,"base_url":"http://vm.invalid","last_check":"2026-04-19T10:30:00Z","reason":"mock down"}}"#,
                         )
                     }
                 }
@@ -58,15 +58,15 @@ fn start_mock_orchestrator(
                             "200 OK",
                             r#"{"ok":true,"tool":"play_live_radio","result":{"title":"Radio 4","tier":"tier3","stream_url":null,"playback_status":"ok"},"error":null}"#,
                         )
-                    } else if vm_service_reachable {
+                    } else if resolver_reachable {
                         (
                             "502 Bad Gateway",
-                            r#"{"ok":false,"tool":"play_live_radio","result":null,"error":{"kind":"playback_failed","message":"vm-service /playback/play failed (HTTP 404): playback control not found for verb: play; playback_state=idle"}}"#,
+                            r#"{"ok":false,"tool":"play_live_radio","result":null,"error":{"kind":"playback_failed","message":"resolver /playback/play failed (HTTP 404): playback control not found for verb: play; playback_state=idle"}}"#,
                         )
                     } else {
                         (
                             "503 Service Unavailable",
-                            r#"{"ok":false,"tool":"play_live_radio","result":null,"error":{"kind":"vm_service_unreachable","message":"No live-radio path available for 'radio4' (vpn=false, browser=false). Start the SOCKS tunnel and/or bring the vm-service VPN+browser up."}}"#,
+                            r#"{"ok":false,"tool":"play_live_radio","result":null,"error":{"kind":"resolver_unreachable","message":"No live-radio path available for 'radio4' (vpn=false, browser=false). Start the SOCKS tunnel and/or bring the resolver VPN+browser up."}}"#,
                         )
                     }
                 }
@@ -92,10 +92,10 @@ fn radiobox_cmd() -> Command {
     if let Ok(v) = std::env::var("RADIOBOX_ORCHESTRATOR_URL") {
         cmd.env("RADIOBOX_ORCHESTRATOR_URL", v);
     }
-    if let Ok(v) = std::env::var("VM_SERVICE_URL") {
-        cmd.env("VM_SERVICE_URL", v);
+    if let Ok(v) = std::env::var("RESOLVER_URL") {
+        cmd.env("RESOLVER_URL", v);
     } else {
-        cmd.env("VM_SERVICE_URL", "http://linux:3000");
+        cmd.env("RESOLVER_URL", "http://linux:3000");
     }
     if let Ok(v) = std::env::var("SOCKS_PROXY") {
         cmd.env("SOCKS_PROXY", v);
@@ -151,8 +151,8 @@ fn cli_status_reports_services() {
     let combined = format!("{stdout}{stderr}");
 
     assert!(
-        combined.contains("vm-service"),
-        "status should mention vm-service: {combined}"
+        combined.contains("resolver"),
+        "status should mention resolver: {combined}"
     );
     assert!(
         combined.contains("ollama"),
@@ -196,7 +196,7 @@ fn cli_play_radio_reports_playback_state_on_contract_failure() {
 
     assert!(
         !output.status.success(),
-        "play should fail when vm-service playback contract returns 404"
+        "play should fail when resolver playback contract returns 404"
     );
     assert!(
         combined.contains("/playback/play failed"),

@@ -209,14 +209,14 @@ Each component ships as a container image. A fixed set of images deploys identic
 ## Physical layout
 
 - Development happens on a MacBook laptop. The Mac Studio remains the planned inference/deployment host for the brain, but the active daily-driver runtime now centres on the VM-hosted orchestrator.
-- A laptop-hosted Multipass Ubuntu 24.04 VM is still the active dev target. Slices 2/3/5 are live there: Gluetun owns the `bbc` namespace, `radiobox-bbc-chromium.service` joins it via Podman, vm-service stays in root netns and connects over CDP at root `127.0.0.1:9222`, and `radiobox-orchestrator.service` runs as a Quadlet-managed container in root netns with host networking.
+- A laptop-hosted Multipass Ubuntu 24.04 VM is still the active dev target. Slices 2/3/5 are live there: Gluetun owns the `bbc` namespace, `radiobox-bbc-chromium.service` joins it via Podman, resolver stays in root netns and connects over CDP at root `127.0.0.1:9222`, and `radiobox-orchestrator.service` runs as a Quadlet-managed container in root netns with host networking.
 - **No Pi hardware yet.** The VM now mirrors the target split more closely, but the orchestrator and the final audio output still live on the laptop side.
 - The laptop CLI is now a thin HTTP client (`RADIOBOX_ORCHESTRATOR_URL`), while orchestration runs in the VM container. The container default remains `RADIOBOX_PLAYBACK_TARGET=dry_run`; `LocalMpv` and `VmMpv` remain available for manual playback validation.
 - Slices 3 and 4 are archived. Fastify, Chromium, Gluetun, and orchestrator are all Podman/Quadlet-managed; the Quadlet `.container` files in `deploy/satellite/quadlets/` are the canonical deploy unit.
 
 ## Running services
 
-**vm-service (Node, on the VM)** — Fastify in root netns + Playwright `connectOverCDP` to Chromium running in `radiobox-bbc-chromium.container`, which shares Gluetun’s `bbc` netns. CDP is bridged back into root at `127.0.0.1:9222` via the in-container relay plus Gluetun port-publish. On browser-session corruption or disconnect, vm-service performs in-process CDP recovery via a `scheduleBrowserRecovery()` retry loop — no forced exit, Fastify stays alive through Chromium restarts. Endpoints:
+**resolver (Node, on the VM)** — Fastify in root netns + Playwright `connectOverCDP` to Chromium running in `radiobox-bbc-chromium.container`, which shares Gluetun’s `bbc` netns. CDP is bridged back into root at `127.0.0.1:9222` via the in-container relay plus Gluetun port-publish. On browser-session corruption or disconnect, resolver performs in-process CDP recovery via a `scheduleBrowserRecovery()` retry loop — no forced exit, Fastify stays alive through Chromium restarts. Endpoints:
 
 ```
 POST /navigate         { "url": ... }
@@ -242,12 +242,12 @@ Canonical playback state:
 }
 ```
 
-Browser disconnect triggers the in-process `scheduleBrowserRecovery()` retry loop; Fastify remains running and returns a `503` until the browser session is restored. The Quadlet-managed `radiobox-vm-service.container` is ordered after Chromium but only `Wants=` it, so a Gluetun-driven Chromium restart does not tear down the Fastify service.
+Browser disconnect triggers the in-process `scheduleBrowserRecovery()` retry loop; Fastify remains running and returns a `503` until the browser session is restored. The Quadlet-managed `radiobox-resolver.container` is ordered after Chromium but only `Wants=` it, so a Gluetun-driven Chromium restart does not tear down the Fastify service.
 
 **radiobox-orchestrator (Rust, on the VM)** — axum HTTP server running as `radiobox-orchestrator.service` (Quadlet), with tier routing, direct Tier 2 live-radio DASH resolution, browser-assisted on-demand resolution, and health/status endpoints. The laptop CLI now calls this HTTP surface over LAN (`RADIOBOX_ORCHESTRATOR_URL`).
 
 **MCP HTTP surface (canonical)**
-- `GET /health` → orchestrator + dependency health (`ollama`, `vm_service`), always HTTP 200.
+- `GET /health` → orchestrator + dependency health (`ollama`, `resolver`), always HTTP 200.
 - `GET /mcp/tools` and `GET /mcp/tools/now_playing`.
 - `POST /mcp/tools/play_live_radio`, `POST /mcp/tools/play_podcast`, `POST /mcp/tools/play_programme`, `POST /mcp/tools/search_bbc_sounds`, `POST /mcp/tools/playback_control`.
 - `POST /listen`, `POST /say`, `POST /voice/warmup`.
@@ -269,7 +269,7 @@ CLI commands still exposed by the same binary:
 
 - **Tier 1 (RSS)** — working. Rust fetches and parses.
 - **Tier 2** — live radio now works via a deterministic BBC DASH MPD derived from the canonical station ID (`https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/dash/uk/pc_hd_abr_v2/aks/{station_id}.mpd`). On-demand still ends at MediaSelector, but the working path is now `version/3.0/mediaset/pc/cvid/urn:bbc:pips:pid:{playable_item_id}/format/json/cors/1` fetched from inside the browser session rather than a bare laptop-side HTTP client.
-- **Tier 3 (browser)** — restored after slice 3. vm-service searches `www.bbc.co.uk/sounds`, navigates to the Sounds play page inside the Chromium-in-`bbc` session, extracts the playable-item ID (`playable_item.id`), and hands that back to the browser-session MediaSelector fetch. The browser remains a resolver/control surface, not the final player.
+- **Tier 3 (browser)** — restored after slice 3. resolver searches `www.bbc.co.uk/sounds`, navigates to the Sounds play page inside the Chromium-in-`bbc` session, extracts the playable-item ID (`playable_item.id`), and hands that back to the browser-session MediaSelector fetch. The browser remains a resolver/control surface, not the final player.
 - **Exclusives / session auth** — the old cookie-handoff sketch is no longer the preferred direction. The current slice-3 result reinforced the target shape: session-gated resolution belongs on the resolver/browser side of the VPN boundary, not as a cookie handoff back to the orchestrator.
 
 ## Repository structure
@@ -285,7 +285,7 @@ radiobox/
 │   ├── radiobox-orchestrator/         # axum HTTP + CLI, tier routing, playback
 │   └── radiobox-voice/                # Ollama/Gemma wrapper, voice eval/helpers
 │
-├── vm-service/                        # Node browser-control service (deploys to VM)
+├── resolver/                        # Node browser-control service (deploys to VM)
 │   ├── src/
 │   │   ├── index.ts                   # Fastify HTTP server
 │   │   ├── browser.ts                 # Playwright lifecycle
@@ -303,20 +303,20 @@ radiobox/
 ├── deploy/
 │   ├── lib/                           # shared remote/deploy helpers
 │   ├── satellite/                     # Gluetun + Chromium provisioning and verification
-│   └── vm/                            # vm-service deployment and guest bootstrap helpers
+│   └── vm/                            # resolver deployment and guest bootstrap helpers
 │
 └── sounds/                            # voice/eval corpus + manifests
 ```
 
-Specs are centralised in `openspec/specs/`, not colocated in service directories — most capabilities cross the orchestrator / vm-service boundary.
+Specs are centralised in `openspec/specs/`, not colocated in service directories — most capabilities cross the orchestrator / resolver boundary.
 
 ## Gaps between current and target
 
 - **No Pi.** The active runtime is VM-centric, but still operated from the laptop CLI rather than collapsed onto a single Pi device.
-- **Orchestrator host-placement gap (VM vs Pi) remains only at hardware level.** The orchestrator now runs on the VM alongside vm-service; the remaining move is VM → Pi.
+- **Orchestrator host-placement gap (VM vs Pi) remains only at hardware level.** The orchestrator now runs on the VM alongside resolver; the remaining move is VM → Pi.
 - **Fastify, browser, and orchestrator runtimes are now containerised.** The remaining topology delta versus target is hardware (VM instead of Pi) plus final playback-device alignment.
 - **Cross-netns control is still TCP/CDP over the Gluetun port-map.** Target state is unix-socket-only IPC between orchestrator and resolver.
-- **Resolution is still split across services.** vm-service still owns browser/session-driven search and metadata extraction, while orchestrator still owns tier routing and playback dispatch. Slice 6/7 collapse this into the target resolver-owned playback contract.
+- **Resolution is still split across services.** resolver still owns browser/session-driven search and metadata extraction, while orchestrator still owns tier routing and playback dispatch. Slice 6/7 collapse this into the target resolver-owned playback contract.
 - **Local live-radio playback still has a dev-only workaround.** The laptop's Homebrew ffmpeg/mpv build lacks DASH demux support, so `LocalMpv` streams the init segment plus live `.m4s` fragments through SOCKS and feeds them into `mpv` via stdin. Slice 7 should retire this seam by moving playback fully into the resolver-side player.
 - **VM Chromium can't decode BBC HLS** — only relevant because the legacy in-browser-playback path still exists.
 - **No wake-word loop.** `radiobox listen …` takes a WAV file, not a live mic.

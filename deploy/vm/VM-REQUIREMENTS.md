@@ -30,17 +30,17 @@ For repeat rebuilds from the laptop, prefer the host-side wrapper script:
 ```
 
 It launches or reuses the Multipass guest, runs `deploy/vm/setup.sh` inside the
-guest, seeds the guest-side `.env`, builds and transfers `vm-service`, and then
+guest, seeds the guest-side `.env`, builds and transfers `resolver`, and then
 runs `deploy/vm/smoke_test.py` against the guest IP. It also creates a guest
 user matching the local macOS username, authorizes the local public SSH key,
 adds the guest host key to `~/.ssh/known_hosts`, verifies batch-mode SSH, and
-then flips `vm-service/.env` to `VM_PROVIDER=ssh` for later direct deploys.
+then flips `resolver/.env` to `VM_PROVIDER=ssh` for later direct deploys.
 Override defaults with env vars such as `INSTANCE_NAME`, `VM_CPUS`,
 `VM_MEMORY`, `VM_DISK`, `VM_DEPLOY_PATH`, `LOCAL_SSH_PUBLIC_KEY_PATH`,
 `WRITE_LOCAL_ENV=0`, or `RUN_SMOKE_TEST=0`.
 
 Before the first live bootstrap on a fresh guest, add a real `NORDVPN_ACCESS_TOKEN`
-to `vm-service/.env` if you want the scripts to install the NordVPN CLI, log in,
+to `resolver/.env` if you want the scripts to install the NordVPN CLI, log in,
 and connect automatically.
 Add real `BBC_ID_EMAIL` / `BBC_ID_PASSWORD` before the first BBC login flow.
 
@@ -81,7 +81,7 @@ sudo apt-get install -y mpv
 # Verify with: pactl info
 ```
 
-Set `CHROMIUM_BINARY=/snap/chromium/current/usr/lib/chromium-browser/chrome` in the VM-side `.env` when using Ubuntu 24.04 Multipass. The snap wrapper at `/snap/bin/chromium` reports a version in an interactive shell, but under the `vm-service` systemd unit it fails with `/system.slice/vm-service.service is not a snap cgroup for tag snap.chromium.chromium`. Leave `CHROMIUM_BINARY` unset on Debian if `/usr/bin/chromium` exists.
+Set `CHROMIUM_BINARY=/snap/chromium/current/usr/lib/chromium-browser/chrome` in the VM-side `.env` when using Ubuntu 24.04 Multipass. The snap wrapper at `/snap/bin/chromium` reports a version in an interactive shell, but under the `resolver` systemd unit it fails with `/system.slice/resolver.service is not a snap cgroup for tag snap.chromium.chromium`. Leave `CHROMIUM_BINARY` unset on Debian if `/usr/bin/chromium` exists.
 
 ## VPN
 
@@ -91,20 +91,20 @@ Set `CHROMIUM_BINARY=/snap/chromium/current/usr/lib/chromium-browser/chrome` in 
   (without this, SSH/LAN access is lost after VPN connects)
 
 On Ubuntu 24.04 Multipass, `deploy/vm/setup.sh` now installs the NordVPN Linux
-client automatically if it is missing. The access token in `vm-service/.env`
+client automatically if it is missing. The access token in `resolver/.env`
 is still required for the first non-interactive login.
 
 ## Runtime contract
 
-The vm-service is a **singleton on the VM** — the systemd unit's `ExecStartPre`
+The resolver is a **singleton on the VM** — the systemd unit's `ExecStartPre`
 cleanup step (`pkill -9 -f 'node.*index.js'`, `/usr/bin/chromium`, `headless_shell`)
-assumes exactly one running instance. Do not start a second vm-service process on
+assumes exactly one running instance. Do not start a second resolver process on
 the same VM (e.g., via `nohup node index.js`) while the unit is active; it will
 be killed on the next restart.
 
 The service **fails fast at startup** if the configured `CHROMIUM_BINARY` (or the
 default `/usr/bin/chromium`) is missing or not executable. This is intentional —
-the error appears immediately in `journalctl -u vm-service` and the service does
+the error appears immediately in `journalctl -u resolver` and the service does
 not bind port 3000. Install the binary, set `CHROMIUM_BINARY` correctly, and
 restart; do not attempt a bundled-Chromium fallback.
 
@@ -147,7 +147,7 @@ a normal desktop fingerprint, not Playwright's bundled runtime.
 | Playwright's bundled `chromium` / `headless_shell` | none of them | `true` | `HeadlessChrome/147.x` |
 | Google Chrome stable | (N/A — not shipped for Linux arm64) | | |
 
-The vm-service launches it with:
+The resolver launches it with:
 
 ```
 executablePath: process.env.CHROMIUM_BINARY ?? '/usr/bin/chromium'
@@ -172,7 +172,7 @@ xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" node index.js
 
 ## Credentials and secrets (not in repo)
 
-These live in `/home/<user>/vm-service/.env` on the VM:
+These live in `/home/<user>/resolver/.env` on the VM:
 
 ```
 BBC_ID_EMAIL=<your BBC ID email>
@@ -190,7 +190,7 @@ BBC ID login. It persists session cookies across restarts.
 
 | Port | Purpose | Accessible from |
 |------|---------|-----------------|
-| 3000 | vm-service HTTP API | Mac Studio (LAN) |
+| 3000 | resolver HTTP API | Mac Studio (LAN) |
 | 9222 | Chrome DevTools Protocol (CDP) | Mac Studio (via SSH tunnel) |
 
 CDP binds to `0.0.0.0` but may be firewalled. For development access:
@@ -200,16 +200,16 @@ ssh -L 9222:127.0.0.1:9222 user@vm-ip
 
 ## Systemd service
 
-The service is managed via systemd (`vm-service.service`). It:
+The service is managed via systemd (`resolver.service`). It:
 1. Enables NordVPN LAN discovery
 2. Connects to a UK VPN server if not already connected
 3. Runs the Node service under Xvfb
 
 ```bash
-sudo systemctl start vm-service
-sudo systemctl stop vm-service
-sudo systemctl restart vm-service
-journalctl -u vm-service -f   # view logs
+sudo systemctl start resolver
+sudo systemctl stop resolver
+sudo systemctl restart resolver
+journalctl -u resolver -f   # view logs
 ```
 
 ## Provisioning from scratch
@@ -233,9 +233,9 @@ journalctl -u vm-service -f   # view logs
   ./deploy/vm/bootstrap_multipass_vm.py
   ```
 
-3. Edit `/home/<user>/vm-service/.env` with BBC ID credentials and ensure `CHROMIUM_BINARY` is set correctly (`/snap/chromium/current/usr/lib/chromium-browser/chrome` on Ubuntu 24.04 Multipass)
-4. From the laptop: `npm run deploy` (in `vm-service/`) if plain SSH/rsync is configured for the guest; otherwise use `multipass transfer` / `multipass exec` as the host-guest path until the deploy script is adapted
-5. On the VM: `sudo systemctl start vm-service`
+3. Edit `/home/<user>/resolver/.env` with BBC ID credentials and ensure `CHROMIUM_BINARY` is set correctly (`/snap/chromium/current/usr/lib/chromium-browser/chrome` on Ubuntu 24.04 Multipass)
+4. From the laptop: `npm run deploy` (in `resolver/`) if plain SSH/rsync is configured for the guest; otherwise use `multipass transfer` / `multipass exec` as the host-guest path until the deploy script is adapted
+5. On the VM: `sudo systemctl start resolver`
 6. Verify: `curl http://<guest-ip>:3000/status`
 
 ## Known quirks
@@ -247,9 +247,9 @@ journalctl -u vm-service -f   # view logs
   need host-key acceptance and explicit key/bootstrap work before `deploy_vm.py`
   can use the same SSH/rsync path as the older Mac Studio VM. The host alias
   `linux` is not guaranteed on the laptop path; prefer the IP from `multipass info`
-  or the `VM_SERVICE_URL` written by `bootstrap_multipass_vm.py`.
+  or the `RESOLVER_URL` written by `bootstrap_multipass_vm.py`.
 - **Snap Chromium wrapper is not systemd-safe on Ubuntu 24.04 Multipass**:
-  `vm-service` must use `/snap/chromium/current/usr/lib/chromium-browser/chrome`
+  `resolver` must use `/snap/chromium/current/usr/lib/chromium-browser/chrome`
   rather than `/snap/bin/chromium` or browser startup will fail before port 3000
   binds.
 - **MediaSelector API requires browser cookies**: direct API calls (curl, reqwest)

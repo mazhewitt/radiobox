@@ -22,7 +22,7 @@ pub struct ServerState {
 #[derive(Debug, Default)]
 pub struct HealthCache {
     pub ollama: Option<CachedDependencyHealth>,
-    pub vm_service: Option<CachedDependencyHealth>,
+    pub resolver: Option<CachedDependencyHealth>,
 }
 
 #[derive(Debug, Clone)]
@@ -35,7 +35,7 @@ pub struct CachedDependencyHealth {
 pub struct HealthResponse {
     pub orchestrator: OrchestratorHealth,
     pub ollama: DependencyHealth,
-    pub vm_service: DependencyHealth,
+    pub resolver: DependencyHealth,
 }
 
 #[derive(Debug, Clone, Serialize)]

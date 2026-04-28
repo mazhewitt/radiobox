@@ -1,4 +1,4 @@
-# vm-service-health
+# resolver-health
 
 ## Purpose
 Describe the VM service's infrastructure health endpoint, allowing the orchestrator to check VPN and browser process readiness before delegating browser operations.

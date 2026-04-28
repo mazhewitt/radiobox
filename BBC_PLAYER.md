@@ -120,7 +120,7 @@ Playwright's bundled Chromium (both `chromium` and `headless_shell` builds) retu
 ## Authentication
 
 BBC Sounds requires a logged-in BBC ID session for some live stations. The
-vm-service stores session cookies + localStorage in `bbc-storage-state.json` after
+resolver stores session cookies + localStorage in `bbc-storage-state.json` after
 a `/login` call, and restores them on startup. Without authentication the player
 may still work for some stations but the experience is degraded.
 

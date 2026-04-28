@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Build vm-service locally, sync to the guest, and restart the service.
+"""Build resolver locally, sync to the guest, and restart the service.
 
-Replaces deploy.sh. Reads vm-service/.env, picks the multipass or ssh
+Replaces deploy.sh. Reads resolver/.env, picks the multipass or ssh
 transport, runs the satellite verification probes, then sync + npm install
 + systemd unit refresh + restart.
 """
@@ -20,8 +20,8 @@ from deploy._lib import env_file, remote  # noqa: E402
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent.parent
-VM_SERVICE_DIR = REPO_ROOT / "vm-service"
-ENV_FILE = VM_SERVICE_DIR / ".env"
+RESOLVER_DIR = REPO_ROOT / "resolver"
+ENV_FILE = RESOLVER_DIR / ".env"
 SATELLITE_VERIFY = REPO_ROOT / "deploy/satellite/verify.sh"
 
 GUEST_ENV_KEYS = (
@@ -111,7 +111,7 @@ def verify_network_isolation() -> None:
     if result.returncode != 0:
         die(
             "BBC network isolation checks failed. Run deploy/satellite/setup.sh "
-            "to provision the Gluetun-backed bbc netns before deploying vm-service."
+            "to provision the Gluetun-backed bbc netns before deploying resolver."
         )
 
 
@@ -125,14 +125,14 @@ def sync_payload(target: remote.VMTarget, deploy_path: str) -> None:
             as_root=True,
         )
         remote.copy_to_guest(
-            target, VM_SERVICE_DIR / "dist", "/tmp/", recursive=True
+            target, RESOLVER_DIR / "dist", "/tmp/", recursive=True
         )
         remote.copy_to_guest(
-            target, VM_SERVICE_DIR / "package.json", "/tmp/package.json"
+            target, RESOLVER_DIR / "package.json", "/tmp/package.json"
         )
         remote.copy_to_guest(
             target,
-            VM_SERVICE_DIR / "package-lock.json",
+            RESOLVER_DIR / "package-lock.json",
             "/tmp/package-lock.json",
         )
         remote.run_remote(
@@ -159,12 +159,12 @@ def sync_payload(target: remote.VMTarget, deploy_path: str) -> None:
             [
                 "rsync", "-az", "--delete",
                 "--exclude=.env",
-                "--exclude=vm-service.log",
+                "--exclude=resolver.log",
                 "--exclude=bbc-storage-state.json",
                 "--exclude=node_modules",
-                str(VM_SERVICE_DIR / "dist") + "/",
-                str(VM_SERVICE_DIR / "package.json"),
-                str(VM_SERVICE_DIR / "package-lock.json"),
+                str(RESOLVER_DIR / "dist") + "/",
+                str(RESOLVER_DIR / "package.json"),
+                str(RESOLVER_DIR / "package-lock.json"),
                 f"{host_arg}:{deploy_path}/",
             ],
             check=True,
@@ -173,11 +173,11 @@ def sync_payload(target: remote.VMTarget, deploy_path: str) -> None:
 
     log("rsync not found on guest — falling back to scp...")
     remote.run_remote(target, f"mkdir -p '{deploy_path}'")
-    dist_files = sorted(str(p) for p in (VM_SERVICE_DIR / "dist").glob("*"))
+    dist_files = sorted(str(p) for p in (RESOLVER_DIR / "dist").glob("*"))
     subprocess.run(
         ["scp", "-rq", *dist_files,
-         str(VM_SERVICE_DIR / "package.json"),
-         str(VM_SERVICE_DIR / "package-lock.json"),
+         str(RESOLVER_DIR / "package.json"),
+         str(RESOLVER_DIR / "package-lock.json"),
          f"{host_arg}:{deploy_path}/"],
         check=True,
     )
@@ -186,7 +186,7 @@ def sync_payload(target: remote.VMTarget, deploy_path: str) -> None:
 def install_dependencies_if_needed(
     target: remote.VMTarget, deploy_path: str
 ) -> None:
-    local_hash = md5_file(VM_SERVICE_DIR / "package-lock.json")
+    local_hash = md5_file(RESOLVER_DIR / "package-lock.json")
 
     remote_hash_result = remote.run_remote(
         target,
@@ -214,15 +214,15 @@ def install_dependencies_if_needed(
 
 
 def refresh_systemd_unit(target: remote.VMTarget, deploy_path: str) -> None:
-    log("Refreshing vm-service systemd unit...")
+    log("Refreshing resolver systemd unit...")
     unit_text = SYSTEMD_UNIT_TEMPLATE.format(
         user=target.user, deploy_path=deploy_path
     )
     encoded = base64.b64encode(unit_text.encode()).decode()
     script = (
-        f"echo '{encoded}' | base64 -d > /etc/systemd/system/vm-service.service && "
+        f"echo '{encoded}' | base64 -d > /etc/systemd/system/resolver.service && "
         "systemctl daemon-reload && "
-        "systemctl enable vm-service >/dev/null"
+        "systemctl enable resolver >/dev/null"
     )
     remote.run_remote(target, script, as_root=True)
 
@@ -231,7 +231,7 @@ def prepare_browser_runtime(target: remote.VMTarget) -> None:
     log("Preparing Chromium CDP runtime...")
     remote.run_remote(
         target,
-        "systemctl stop vm-service >/dev/null 2>&1 || true",
+        "systemctl stop resolver >/dev/null 2>&1 || true",
         as_root=True,
     )
     remote.run_remote(
@@ -257,8 +257,8 @@ def prepare_browser_runtime(target: remote.VMTarget) -> None:
 
 
 def restart_service(target: remote.VMTarget) -> None:
-    log("Restarting vm-service...")
-    remote.run_remote(target, "sudo systemctl restart vm-service")
+    log("Restarting resolver...")
+    remote.run_remote(target, "sudo systemctl restart resolver")
 
 
 def main() -> int:
@@ -294,7 +294,7 @@ def main() -> int:
     )
 
     log("Building TypeScript...")
-    subprocess.run(["npm", "run", "build"], cwd=VM_SERVICE_DIR, check=True)
+    subprocess.run(["npm", "run", "build"], cwd=RESOLVER_DIR, check=True)
 
     sync_payload(target, deploy_path)
     install_dependencies_if_needed(target, deploy_path)

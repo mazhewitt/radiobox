@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Post-deployment validation for the vm-service /health contract.
+"""Post-deployment validation for the resolver /health contract.
 
 Usage:
-    VM_SERVICE_URL=http://linux:3000 ./deploy/vm/smoke_test.py
+    RESOLVER_URL=http://linux:3000 ./deploy/vm/smoke_test.py
 
 Optional:
     EXPECT_VPN_CONNECTED=true|false
@@ -64,7 +64,7 @@ def fetch_health(url: str, timeout: float = 10.0) -> object:
 
 def run(url: str, expected_vpn_connected_raw: str | None) -> int:
     print("== Radiobox VM Smoke Test ==")
-    print(f"VM_SERVICE_URL={url}")
+    print(f"RESOLVER_URL={url}")
 
     try:
         payload = fetch_health(url)
@@ -101,7 +101,7 @@ def run(url: str, expected_vpn_connected_raw: str | None) -> int:
 
 
 def main() -> int:
-    url = os.environ.get("VM_SERVICE_URL", "http://linux:3000")
+    url = os.environ.get("RESOLVER_URL", "http://linux:3000")
     expected_raw = os.environ.get("EXPECT_VPN_CONNECTED")
     return run(url, expected_raw)
 

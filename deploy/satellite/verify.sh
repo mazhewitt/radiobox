@@ -4,7 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-ENV_FILE="$REPO_ROOT/vm-service/.env"
+ENV_FILE="$REPO_ROOT/resolver/.env"
 
 source "$REPO_ROOT/deploy/lib/remote.sh"
 
@@ -13,12 +13,12 @@ PRIMARY_COUNTRY_ENDPOINT="https://ifconfig.co/country-iso"
 FALLBACK_COUNTRY_ENDPOINT="https://ipinfo.io/country"
 GLUETUN_CONTAINER_NAME="radiobox-gluetun"
 CHROMIUM_CONTAINER_NAME="radiobox-bbc-chromium"
-VM_SERVICE_CONTAINER_NAME="radiobox-vm-service"
+RESOLVER_CONTAINER_NAME="radiobox-resolver"
 ORCHESTRATOR_CONTAINER_NAME="radiobox-orchestrator"
 ORCHESTRATOR_LOG_HINT="For orchestrator-specific failures inspect 'journalctl -u radiobox-orchestrator.service -n 50 --no-pager' and 'podman logs radiobox-orchestrator'."
 GLUETUN_IMAGE_REF="localhost/radiobox-gluetun:v3.41.1"
 CHROMIUM_LOG_HINT="For Chromium-specific failures inspect 'journalctl -u radiobox-bbc-chromium.service -n 50 --no-pager' and 'podman logs radiobox-bbc-chromium'."
-FASTIFY_LOG_HINT="For Fastify-specific failures inspect 'journalctl -u radiobox-vm-service.service -n 50 --no-pager' and 'podman logs radiobox-vm-service'."
+RESOLVER_LOG_HINT="For resolver-specific failures inspect 'journalctl -u radiobox-resolver.service -n 50 --no-pager' and 'podman logs radiobox-resolver'."
 GLUETUN_WARMUP_WINDOW_SECONDS=60
 GLUETUN_WARMUP_BACKOFF_SECONDS=5
 
@@ -32,11 +32,11 @@ load_vm_target() {
   resolve_vm_provider
 
   CHROMIUM_IMAGE_TAG="$(read_env_value "$ENV_FILE" CHROMIUM_IMAGE_TAG || true)"
-  VM_SERVICE_IMAGE_TAG="$(read_env_value "$ENV_FILE" VM_SERVICE_IMAGE_TAG || true)"
+  RESOLVER_IMAGE_TAG="$(read_env_value "$ENV_FILE" RESOLVER_IMAGE_TAG || true)"
   CHROMIUM_IMAGE_TAG="${CHROMIUM_IMAGE_TAG:-debian-trixie-$(date +%Y%m%d)}"
-  VM_SERVICE_IMAGE_TAG="${VM_SERVICE_IMAGE_TAG:-debian-trixie-$(date +%Y%m%d)}"
+  RESOLVER_IMAGE_TAG="${RESOLVER_IMAGE_TAG:-debian-trixie-$(date +%Y%m%d)}"
   CHROMIUM_IMAGE_REF="localhost/radiobox-bbc-chromium:${CHROMIUM_IMAGE_TAG}"
-  VM_SERVICE_IMAGE_REF="localhost/radiobox-vm-service:${VM_SERVICE_IMAGE_TAG}"
+  RESOLVER_IMAGE_REF="localhost/radiobox-resolver:${RESOLVER_IMAGE_TAG}"
   ORCHESTRATOR_IMAGE_TAG="$(read_env_value "$ENV_FILE" ORCHESTRATOR_IMAGE_TAG || true)"
   ORCHESTRATOR_IMAGE_TAG="${ORCHESTRATOR_IMAGE_TAG:-debian-bookworm-$(date +%Y%m%d)}"
   ORCHESTRATOR_IMAGE_REF="localhost/radiobox-orchestrator:${ORCHESTRATOR_IMAGE_TAG}"
@@ -187,11 +187,11 @@ chromium_container_count() {
 }
 
 quadlet_sources_are_canonical() {
-  run_remote_root "grep -qF 'Image=${GLUETUN_IMAGE_REF}' /etc/containers/systemd/radiobox-gluetun.container && grep -qF 'Image=${CHROMIUM_IMAGE_REF}' /etc/containers/systemd/radiobox-bbc-chromium.container && grep -qF 'Image=${VM_SERVICE_IMAGE_REF}' /etc/containers/systemd/radiobox-vm-service.container && grep -qF 'Image=${ORCHESTRATOR_IMAGE_REF}' /etc/containers/systemd/radiobox-orchestrator.container" 2>/dev/null
+  run_remote_root "grep -qF 'Image=${GLUETUN_IMAGE_REF}' /etc/containers/systemd/radiobox-gluetun.container && grep -qF 'Image=${CHROMIUM_IMAGE_REF}' /etc/containers/systemd/radiobox-bbc-chromium.container && grep -qF 'Image=${RESOLVER_IMAGE_REF}' /etc/containers/systemd/radiobox-resolver.container && grep -qF 'Image=${ORCHESTRATOR_IMAGE_REF}' /etc/containers/systemd/radiobox-orchestrator.container" 2>/dev/null
 }
 
 orchestrator_health_reachable() {
-  curl -fsSL --max-time 10 "http://${VM_HOST}:8080/health" 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); assert isinstance(d.get('orchestrator',{}).get('running'),bool) and isinstance(d.get('ollama',{}).get('reachable'),bool) and isinstance(d.get('vm_service',{}).get('reachable'),bool)" 2>/dev/null
+  curl -fsSL --max-time 10 "http://${VM_HOST}:8080/health" 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); resolver=d.get('resolver') or d.get('resolver') or {}; assert isinstance(d.get('orchestrator',{}).get('running'),bool) and isinstance(d.get('ollama',{}).get('reachable'),bool) and isinstance(resolver.get('reachable'),bool)" 2>/dev/null
 }
 
 orchestrator_network_mode_is_host() {
@@ -204,23 +204,48 @@ quadlet_generator_visible() {
 }
 
 legacy_units_absent() {
-  run_remote_root "[[ ! -e /etc/systemd/system/radiobox-gluetun.service && ! -e /etc/systemd/system/radiobox-bbc-chromium.service && ! -e /etc/systemd/system/vm-service.service ]]" 2>/dev/null
+  run_remote_root "[[ ! -e /etc/systemd/system/radiobox-gluetun.service && ! -e /etc/systemd/system/radiobox-bbc-chromium.service && ! -e /etc/systemd/system/resolver.service ]]" 2>/dev/null
 }
 
 legacy_quadlet_stack_absent() {
-  run_remote_root "set -euo pipefail; [[ ! -e /etc/containers/systemd/gluetun.container && ! -e /etc/containers/systemd/bbc-chromium.container && ! -e /etc/containers/systemd/vm-service.container ]]; ! systemctl list-unit-files --no-legend | grep -Eq '^(gluetun|bbc-chromium|vm-service)\\.service[[:space:]]'; ! podman ps -a --format '{{.Names}}' | grep -Eq '^(gluetun|bbc-chromium|vm-service)$'" 2>/dev/null
+  run_remote_root "set -euo pipefail; [[ ! -e /etc/containers/systemd/gluetun.container && ! -e /etc/containers/systemd/bbc-chromium.container && ! -e /etc/containers/systemd/resolver.container ]]; ! systemctl list-unit-files --no-legend | grep -Eq '^(gluetun|bbc-chromium|resolver)\\.service[[:space:]]'; ! podman ps -a --format '{{.Names}}' | grep -Eq '^(gluetun|bbc-chromium|resolver)$'" 2>/dev/null
 }
 
-vm_service_health_reachable() {
-  curl -fsSL --max-time 10 "http://${VM_HOST}:3000/health" 2>/dev/null | grep -q '"browser"'
+legacy_radiobox_resolver_absent() {
+  run_remote_root "set -euo pipefail; [[ ! -e /etc/containers/systemd/radiobox-vm-service.container ]]; ! systemctl list-unit-files --no-legend | grep -Eq '^radiobox-vm-service\\.service[[:space:]]'; ! podman ps -a --format '{{.Names}}' | grep -Eq '^radiobox-vm-service$'" 2>/dev/null
 }
 
-vm_service_network_mode_is_host() {
-  [[ "$(run_remote_root "podman inspect ${VM_SERVICE_CONTAINER_NAME} --format '{{.HostConfig.NetworkMode}}'" 2>/dev/null || true)" == "host" ]]
+resolver_health_reachable() {
+  run_remote_root "curl -fsSL --max-time 10 http://127.0.0.1:3000/health" 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); assert isinstance(d.get('resolver',{}).get('running'),bool) and isinstance(d.get('vpn',{}).get('connected'),bool) and isinstance(d.get('browser',{}).get('running'),bool)"
 }
 
-vm_service_host_3000_bound() {
-  run_remote_root "ss -lntp '( sport = :3000 )' | grep -Eq '0\\.0\\.0\\.0:3000|\*:3000|\[::\]:3000'" 2>/dev/null
+resolver_network_mode_is_container() {
+  local resolver_mode
+  local gluetun_id
+
+  resolver_mode="$(run_remote_root "podman inspect ${RESOLVER_CONTAINER_NAME} --format '{{.HostConfig.NetworkMode}}'" 2>/dev/null || true)"
+  gluetun_id="$(run_remote_root "podman inspect ${GLUETUN_CONTAINER_NAME} --format '{{.Id}}'" 2>/dev/null | tr -d '\r\n' || true)"
+
+  [[ "$resolver_mode" == "container:${GLUETUN_CONTAINER_NAME}" || ( -n "$gluetun_id" && "$resolver_mode" == "container:${gluetun_id}" ) ]]
+}
+
+resolver_host_3000_bound() {
+  run_remote_root "ss -lntp '( sport = :3000 )' | grep -Eq '127\\.0\\.0\\.1:3000'" 2>/dev/null
+}
+
+resolver_live_radio_smoke() {
+  local payload
+
+  for _ in $(seq 1 15); do
+    if payload="$(run_remote_root "curl -fsS --max-time 10 -X POST http://127.0.0.1:3000/resolve -H 'content-type: application/json' -d '{\"kind\":\"live_radio\",\"name\":\"radio4\"}'" 2>/dev/null)"; then
+      if printf '%s' "$payload" | python3 -c "import re,sys,json; d=json.load(sys.stdin); assert d.get('tier') == 'tier2'; url=d.get('stream_url') or ''; assert re.search(r'/bbc_radio_fourfm\\.mpd$', url)" 2>/dev/null; then
+        return 0
+      fi
+    fi
+    sleep 2
+  done
+
+  return 1
 }
 
 if [[ ! -f "$ENV_FILE" ]]; then
@@ -230,13 +255,13 @@ fi
 load_vm_target
 
 if quadlet_sources_are_canonical; then
-  probe_pass "Probe M: Quadlet sources are present with the expected Gluetun, Chromium, vm-service, and orchestrator image refs"
+  probe_pass "Probe M: Quadlet sources are present with the expected Gluetun, Chromium, resolver, and orchestrator image refs"
 else
   probe_fail "Probe M: expected canonical Quadlet sources with substituted image refs under /etc/containers/systemd"
 fi
 
-if quadlet_generator_visible radiobox-gluetun.service && quadlet_generator_visible radiobox-bbc-chromium.service && quadlet_generator_visible radiobox-vm-service.service && quadlet_generator_visible radiobox-orchestrator.service; then
-  probe_pass "Probe N: Gluetun, Chromium, vm-service, and orchestrator units resolve to Quadlet generator output"
+if quadlet_generator_visible radiobox-gluetun.service && quadlet_generator_visible radiobox-bbc-chromium.service && quadlet_generator_visible radiobox-resolver.service && quadlet_generator_visible radiobox-orchestrator.service; then
+  probe_pass "Probe N: Gluetun, Chromium, resolver, and orchestrator units resolve to Quadlet generator output"
 else
   probe_fail "Probe N: expected systemctl cat for all four units to reference /run/systemd/generator"
 fi
@@ -250,7 +275,13 @@ fi
 if legacy_quadlet_stack_absent; then
   probe_pass "Probe O2: legacy unprefixed Quadlet sources, units, and containers are absent"
 else
-  probe_fail "Probe O2: legacy unprefixed Quadlet stack still present (gluetun/bbc-chromium/vm-service)"
+  probe_fail "Probe O2: legacy unprefixed Quadlet stack still present (gluetun/bbc-chromium/resolver)"
+fi
+
+if legacy_radiobox_resolver_absent; then
+  probe_pass "Probe O3: legacy radiobox-resolver unit/source/container are absent"
+else
+  probe_fail "Probe O3: legacy radiobox-resolver artifacts still present on guest"
 fi
 
 namespace_present=true
@@ -352,24 +383,34 @@ else
   probe_pass "Probe I: CDP is not exposed on the guest LAN address"
 fi
 
-if [[ -z "${VM_HOST:-}" ]]; then
-  probe_fail "Probe P: VM_HOST is not set; cannot verify Fastify LAN reachability"
-elif vm_service_health_reachable; then
-  probe_pass "Probe P: Fastify /health is reachable at the guest LAN endpoint"
+if resolver_health_reachable; then
+  probe_pass "Probe P: resolver /health is reachable on guest root loopback with expected shape"
 else
-  probe_fail "Probe P: Fastify /health was not reachable at http://${VM_HOST}:3000/health"
+  probe_fail "Probe P: resolver /health was not reachable at http://127.0.0.1:3000 on the guest"
 fi
 
-if vm_service_network_mode_is_host; then
-  probe_pass "Probe Q: vm-service container is running with host networking"
+if run_remote_root "systemctl is-active --quiet radiobox-resolver.service"; then
+  probe_pass "Probe P2: radiobox-resolver.service is active"
 else
-  probe_fail "Probe Q: expected radiobox-vm-service network mode to be host"
+  probe_fail "Probe P2: radiobox-resolver.service is not active — check: $RESOLVER_LOG_HINT"
 fi
 
-if vm_service_host_3000_bound; then
-  probe_pass "Probe R: Fastify binds the host listener on :3000"
+if resolver_network_mode_is_container; then
+  probe_pass "Probe Q: resolver container joins Gluetun network namespace"
 else
-  probe_fail "Probe R: expected Fastify host listener on port 3000"
+  probe_fail "Probe Q: expected radiobox-resolver network mode to target container:radiobox-gluetun"
+fi
+
+if resolver_host_3000_bound; then
+  probe_pass "Probe R: loopback listener on 127.0.0.1:3000 is present"
+else
+  probe_fail "Probe R: expected loopback listener on 127.0.0.1:3000"
+fi
+
+if resolver_live_radio_smoke; then
+  probe_pass "Probe R2: POST /resolve live_radio smoke returns tier2 with deterministic DASH URL"
+else
+  probe_fail "Probe R2: resolver /resolve smoke failed (if this is a VPN readiness issue, ensure the VM tunnel is connected to UK) — check: $RESOLVER_LOG_HINT"
 fi
 
 if run_remote_root "systemctl reset-failed radiobox-gluetun.service radiobox-bbc-netns.service radiobox-bbc-chromium.service >/dev/null 2>&1 || true; systemctl restart radiobox-gluetun"; then
