@@ -6,7 +6,7 @@ This is slice 7 of the Phase 3 (on-VM containers) plan in `TODO.md`. It involves
 
 ## What Changes
 
-- **Pre-flight spike (first task).** Before locking the rest of the design, run an audio-output spike on the dev VM: `ls /dev/snd`, `aplay -l`, then a throwaway resolver-container variant with `AddDevice=/dev/snd` running `mpv --ao=alsa --no-video <small public mp3>`. Outcome decides between the dev path using real ALSA or `mpv --ao=null` (smoke-only on the dev VM, real-audio QA deferred to slice 10 on Pi). The recommended fallback is `--ao=null` — the dev VM is a development target, not a listening target.
+- **Pre-flight spike — done (2026-04-28).** Outcome (a): the canonical Lima qemu dev VM (`radiobox-lima-spike-qemu`, `audio.device: coreaudio`) exposes a real `snd_hda_intel` ALSA card; `mpv --ao=alsa` plays audibly through the host's CoreAudio sink. The dev path uses real ALSA: `RADIOBOX_AUDIO_OUT=alsa` is the default for the dev VM, with `null` retained as the documented fallback for guests without ALSA (vz Lima, legacy SSH target, CI). Provisioning gap caught and fixed: `deploy/vm/setup.sh` now adds the guest login user to the `audio` group unconditionally on the qemu branch (without it, `/dev/snd/*`'s `root:audio crw-rw----` perms block userspace ALSA even though the kernel sees the card).
 - Resolver gains a playback API:
   - `POST /play { kind, name }` — resolves internally, spawns mpv, returns once mpv reports playback start.
   - `POST /pause`, `POST /stop` — sent to the running mpv via mpv's JSON IPC (`--input-ipc-server=/tmp/mpv-ipc.sock`).

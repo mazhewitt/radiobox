@@ -10,17 +10,16 @@ use radiobox_common::tool_schemas::{
     tool_definitions, PlaybackControlArgs, PlaybackControlRequestAction, PlayLiveRadioArgs,
     PlayPodcastArgs, PlayProgrammeArgs, SearchBbcSoundsArgs,
 };
-use radiobox_common::types::{ContentType, ResolvedContent, Tier};
+use radiobox_common::types::ContentType;
 use radiobox_voice::{Input, ResolvedCommand, ResolvedPlayable, VoiceConfig, VoiceError};
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::playback::{self, PlaybackTarget};
+use crate::resolve::{self, PlaybackEnvelope};
 use crate::server::{
     now_rfc3339, CachedDependencyHealth, DependencyHealth, HealthResponse, NowPlayingState,
     OrchestratorHealth, ServerState,
 };
-use crate::resolve;
 
 pub fn router(state: Arc<ServerState>) -> Router {
     Router::new()
@@ -169,6 +168,28 @@ async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthRespons
     })
 }
 
+async fn get_now_playing(State(state): State<Arc<ServerState>>) -> Result<impl IntoResponse, AppError> {
+    let envelope: Value = resolve::playback_state(state.config.as_ref())
+        .await
+        .map_err(|err| map_resolver_error(Some("now_playing".to_string()), err.to_string()))?;
+    let mut current = state.last_playback.read().await.clone();
+    if let Some(s) = envelope.get("state").and_then(Value::as_str) {
+        current.state = s.to_string();
+    }
+    if let Some(t) = envelope.get("title").and_then(Value::as_str) {
+        current.title = Some(t.to_string());
+    }
+    if let Some(src) = envelope.get("source").and_then(Value::as_str) {
+        current.source = Some(src.to_string());
+    }
+    if let Some(tier) = envelope.get("tier").and_then(Value::as_str) {
+        current.tier = Some(tier.to_string());
+    }
+    current.media_time = envelope.get("position_s").and_then(Value::as_f64);
+    current.duration = envelope.get("duration_s").and_then(Value::as_f64);
+    Ok(ok(Some("now_playing"), current))
+}
+
 async fn post_tool(
     State(state): State<Arc<ServerState>>,
     Path(tool): Path<String>,
@@ -253,18 +274,6 @@ async fn post_tool(
     }
 }
 
-async fn get_now_playing(State(state): State<Arc<ServerState>>) -> Result<impl IntoResponse, AppError> {
-    let mut current = state.last_playback.read().await.clone();
-
-    if matches!(current.tier.as_deref(), Some("tier3")) || current.state == "browser" {
-        if let Ok(browser_state) = resolve::playback_state(state.config.as_ref()).await {
-            merge_browser_state(&mut current, browser_state);
-        }
-    }
-
-    Ok(ok(Some("now_playing"), current))
-}
-
 #[derive(serde::Deserialize)]
 struct SayRequest {
     text: String,
@@ -335,23 +344,18 @@ async fn execute_resolve_and_play(
     name: &str,
     heard_text: Option<String>,
 ) -> Result<Value, AppError> {
-    let resolved = resolve::resolve(state.config.as_ref(), content_type.clone(), name)
+    let envelope = resolve::play(state.config.as_ref(), content_type.clone(), name)
         .await
         .map_err(|err| map_resolve_error(tool, err))?;
 
-    playback::play(state.config.as_ref(), &resolved)
-        .await
-        .map_err(|err| map_playback_error(tool, err.to_string()))?;
-
-    record_resolved_playback(state, tool, &resolved).await;
+    record_playback_envelope(state, tool, &envelope).await;
 
     Ok(json!({
         "heard_text": heard_text,
-        "title": resolved.title,
-        "tier": tier_name(resolved.tier),
-        "stream_url": empty_string_to_none(&resolved.stream_url),
-        "playback_target": playback_target_name(state.config.playback_target),
-        "playback_status": "ok",
+        "title": envelope.title,
+        "tier": envelope.tier,
+        "source": envelope.source,
+        "state": envelope.state,
         "station_id": (content_type == ContentType::LiveRadio).then_some(name),
         "podcast_id": (content_type == ContentType::Podcast).then_some(name),
         "programme": (content_type == ContentType::OnDemand).then_some(name),
@@ -421,7 +425,7 @@ async fn execute_resolved_command(
                 other => {
                     return Err(AppError::PlaybackFailed {
                         tool: Some("playback_control".to_string()),
-                        message: format!("unsupported playback_control action in slice 5: {other:?}"),
+                        message: format!("unsupported playback_control action: {other:?}"),
                     })
                 }
             };
@@ -433,8 +437,25 @@ async fn execute_resolved_command(
             }))
         }
         ResolvedPlayable::NowPlaying => {
-            let current = state.last_playback.read().await.clone();
-            Ok(serde_json::to_value(current).expect("now playing state should serialize"))
+            let envelope: Value = resolve::playback_state(state.config.as_ref())
+                .await
+                .map_err(|err| map_resolver_error(Some("now_playing".to_string()), err.to_string()))?;
+            let mut current = state.last_playback.read().await.clone();
+            if let Some(s) = envelope.get("state").and_then(Value::as_str) {
+                current.state = s.to_string();
+            }
+            if let Some(t) = envelope.get("title").and_then(Value::as_str) {
+                current.title = Some(t.to_string());
+            }
+            if let Some(src) = envelope.get("source").and_then(Value::as_str) {
+                current.source = Some(src.to_string());
+            }
+            if let Some(tier) = envelope.get("tier").and_then(Value::as_str) {
+                current.tier = Some(tier.to_string());
+            }
+            current.media_time = envelope.get("position_s").and_then(Value::as_f64);
+            current.duration = envelope.get("duration_s").and_then(Value::as_f64);
+            Ok(serde_json::to_value(current.clone()).expect("now playing state should serialize"))
         }
     }
 }
@@ -443,72 +464,62 @@ async fn execute_playback_control(
     state: &Arc<ServerState>,
     action: PlaybackControlRequestAction,
 ) -> Result<Value, AppError> {
-    if matches!(state.last_playback.read().await.tier.as_deref(), Some("tier3")) {
-        let action_name = match action {
-            PlaybackControlRequestAction::Pause => "pause",
-            PlaybackControlRequestAction::Resume => "resume",
-            PlaybackControlRequestAction::Stop => "stop",
-        };
-        let result = resolve::playback_control(state.config.as_ref(), action_name)
-            .await
-            .map_err(|error| {
-                map_resolver_error(Some("playback_control".to_string()), error.to_string())
-            })?;
-        let mut current = state.last_playback.write().await;
-        merge_browser_state(&mut current, result.clone());
-        return Ok(result);
-    }
-
-    match state.config.playback_target {
-        PlaybackTarget::DryRun => {
-            let mut current = state.last_playback.write().await;
-            current.state = match action {
-                PlaybackControlRequestAction::Pause => "paused".to_string(),
-                PlaybackControlRequestAction::Resume => "playing".to_string(),
-                PlaybackControlRequestAction::Stop => "stopped".to_string(),
-            };
-            Ok(serde_json::to_value(current.clone()).expect("dry-run state should serialize"))
+    let envelope = match action {
+        PlaybackControlRequestAction::Pause => {
+            resolve::pause(state.config.as_ref())
+                .await
+                .map_err(|err| map_resolve_error("playback_control", err))?
         }
-        PlaybackTarget::VmMpv => Err(AppError::PlaybackFailed {
-            tool: Some("playback_control".to_string()),
-            message: "playback_control is not yet wired for vm mpv playback".to_string(),
-        }),
-        PlaybackTarget::LocalMpv => Err(AppError::PlaybackFailed {
-            tool: Some("playback_control".to_string()),
-            message: "playback_control is not available from the VM-resident orchestrator for local mpv".to_string(),
-        }),
-    }
-}
+        PlaybackControlRequestAction::Stop => {
+            resolve::stop(state.config.as_ref())
+                .await
+                .map_err(|err| map_resolve_error("playback_control", err))?
+        }
+        PlaybackControlRequestAction::Resume => {
+            let last = state.last_playback.read().await.clone();
+            if let Some(title) = last.title.as_deref() {
+                let name = title;
+                let content_type = match last.tier.as_deref() {
+                    Some("tier1") => ContentType::Podcast,
+                    Some("tier3") => ContentType::OnDemand,
+                    _ => ContentType::LiveRadio,
+                };
+                resolve::play(state.config.as_ref(), content_type, name)
+                    .await
+                    .map_err(|err| map_resolve_error("playback_control", err))?
+            } else {
+                return Err(AppError::PlaybackFailed {
+                    tool: Some("playback_control".to_string()),
+                    message: "no previous playback to resume".to_string(),
+                });
+            }
+        }
+    };
 
-async fn record_resolved_playback(state: &Arc<ServerState>, tool: &str, resolved: &ResolvedContent) {
     let mut current = state.last_playback.write().await;
-    current.state = if matches!(resolved.tier, Tier::Browser) {
-        "browser".to_string()
-    } else {
-        "playing".to_string()
-    };
-    current.source = if resolved.stream_url.is_empty() {
-        None
-    } else {
-        Some(resolved.stream_url.clone())
-    };
-    current.tool = Some(tool.to_string());
-    current.title = Some(resolved.title.clone());
-    current.tier = Some(tier_name(resolved.tier).to_string());
-    current.playback_target = Some(playback_target_name(state.config.playback_target).to_string());
+    update_state_from_envelope(&mut current, &envelope);
+    Ok(serde_json::to_value(envelope).expect("envelope should serialize"))
 }
 
-fn merge_browser_state(current: &mut NowPlayingState, browser_state: Value) {
-    if let Some(state) = browser_state.get("state").and_then(Value::as_str) {
-        current.state = state.to_string();
-    }
-    current.media_time = browser_state.get("mediaTime").and_then(Value::as_f64);
-    current.duration = browser_state.get("duration").and_then(Value::as_f64);
-    current.source = browser_state
-        .get("source")
-        .and_then(Value::as_str)
-        .map(ToString::to_string)
-        .or_else(|| current.source.clone());
+async fn record_playback_envelope(state: &Arc<ServerState>, tool: &str, envelope: &PlaybackEnvelope) {
+    let mut current = state.last_playback.write().await;
+    current.state = envelope.state.clone();
+    current.source = envelope.source.clone();
+    current.tool = Some(tool.to_string());
+    current.title = envelope.title.clone();
+    current.tier = envelope.tier.clone();
+    current.playback_target = None;
+    current.media_time = envelope.position_s;
+    current.duration = envelope.duration_s;
+}
+
+fn update_state_from_envelope(current: &mut NowPlayingState, envelope: &PlaybackEnvelope) {
+    current.state = envelope.state.clone();
+    current.media_time = envelope.position_s;
+    current.duration = envelope.duration_s;
+    current.source = envelope.source.clone().or_else(|| current.source.clone());
+    current.title = envelope.title.clone().or_else(|| current.title.clone());
+    current.tier = envelope.tier.clone();
 }
 
 #[derive(Clone, Copy)]
@@ -639,19 +650,6 @@ fn map_resolve_error(tool: &str, error: crate::resolve::ResolverError) -> AppErr
     }
 }
 
-fn map_playback_error(tool: &str, message: String) -> AppError {
-    if looks_unreachable(&message) {
-        return AppError::ResolverUnreachable {
-            tool: Some(tool.to_string()),
-            message,
-        };
-    }
-    AppError::PlaybackFailed {
-        tool: Some(tool.to_string()),
-        message,
-    }
-}
-
 fn map_resolver_error(tool: Option<String>, message: String) -> AppError {
     if looks_unreachable(&message) {
         return AppError::ResolverUnreachable { tool, message };
@@ -676,30 +674,6 @@ fn resolved_tool_name(resolved: &ResolvedCommand) -> &'static str {
     }
 }
 
-fn tier_name(tier: Tier) -> &'static str {
-    match tier {
-        Tier::Rss => "tier1",
-        Tier::BbcApi => "tier2",
-        Tier::Browser => "tier3",
-    }
-}
-
-fn playback_target_name(target: PlaybackTarget) -> &'static str {
-    match target {
-        PlaybackTarget::LocalMpv => "local_mpv",
-        PlaybackTarget::VmMpv => "vm_mpv",
-        PlaybackTarget::DryRun => "dry_run",
-    }
-}
-
-fn empty_string_to_none(value: &str) -> Option<&str> {
-    if value.is_empty() {
-        None
-    } else {
-        Some(value)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -721,7 +695,7 @@ mod tests {
             resolver_url: "http://127.0.0.1:9".to_string(),
             socks_proxy: None,
             vm_ssh: None,
-            playback_target: PlaybackTarget::DryRun,
+            dry_run: true,
         }
     }
 

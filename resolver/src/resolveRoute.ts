@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { getContext, getPage, getBrowserStatus, maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } from './browser.js'
+import { getPage, getBrowserStatus, maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } from './browser.js'
 import { handleLoginRedirect } from './auth.js'
 import { getVpnReadiness } from './vpn.js'
 import { resolveOnDemand as resolveMetadata, ResolveNotFoundError } from './resolver.js'
@@ -11,6 +11,7 @@ import {
   resolveOnDemand as resolveOnDemandTier2,
 } from './tiers/tier2MediaSelector.js'
 import { Resolved, ResolverError, ResolveKind, TriedTier } from './types.js'
+import { getCookieHeader } from './cookieJar.js'
 
 interface ResolveBody {
   kind: ResolveKind
@@ -33,16 +34,9 @@ function withRecovery(reply: any, err: unknown): ResolverError {
   return new ResolverError('upstream_bad', 502, err instanceof Error ? err.message : String(err))
 }
 
-async function getCookieHeader(): Promise<string | undefined> {
-  const context = await getContext()
-  const cookies = await context.cookies('https://www.bbc.co.uk')
-  if (!cookies.length) {
-    return undefined
-  }
-  return cookies.map((entry) => `${entry.name}=${entry.value}`).join('; ')
-}
+// getCookieHeader is now imported from ./cookieJar.js — the local declaration has been removed.
 
-async function ensureVpnReady(kind: ResolveKind): Promise<void> {
+export async function ensureVpnReady(kind: ResolveKind): Promise<void> {
   if (kind === 'podcast') {
     return
   }

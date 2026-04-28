@@ -35,7 +35,7 @@ The resolver Quadlet (`deploy/satellite/quadlets/radiobox-resolver.container`) S
 
 #### Scenario: Resolver container starts even when host has no /dev/snd
 
-- **WHEN** the host is a multipass guest with no audio hardware (no `/dev/snd`)
+- **WHEN** the host is a guest with no audio hardware (no `/dev/snd`, e.g. the legacy SSH target or a Lima vz profile)
 - **AND** the resolver Quadlet still declares `AddDevice=/dev/snd`
 - **THEN** Podman tolerates the missing device (or the provisioner conditionalises the directive based on host inspection)
 - **AND** the resolver container starts successfully
@@ -43,19 +43,35 @@ The resolver Quadlet (`deploy/satellite/quadlets/radiobox-resolver.container`) S
 
 ### Requirement: Resolver env file declares the audio-output knob
 
-`/etc/radiobox/resolver.env` SHALL include a `RADIOBOX_AUDIO_OUT` line. The provisioner SHALL set its value per environment: `null` on the dev VM (per the slice-7 spike default) and `alsa` on Pi (slice 10). The resolver SHALL read this value and pass it through to mpv via `--ao=<value>`.
+`/etc/radiobox/resolver.env` SHALL include a `RADIOBOX_AUDIO_OUT` line. The provisioner SHALL set its value per environment: `alsa` on the qemu dev VM (per the slice-7 spike outcome — the Lima qemu guest with `audio.device: coreaudio` exposes a working `snd_hda_intel` card) and on Pi (slice 10), and `null` on guests without ALSA hardware (vz Lima, legacy SSH targets, CI). The resolver SHALL read this value and pass it through to mpv via `--ao=<value>`.
 
-#### Scenario: Provisioner writes the audio-out env on the dev VM
+#### Scenario: Provisioner writes the audio-out env on the qemu dev VM
 
-- **WHEN** `deploy/satellite/setup.sh` runs against the dev VM
-- **THEN** `/etc/radiobox/resolver.env` contains `RADIOBOX_AUDIO_OUT=null` (the slice-7 default for the dev VM)
+- **WHEN** `deploy/satellite/setup.sh` runs against the qemu Lima dev VM
+- **THEN** `/etc/radiobox/resolver.env` contains `RADIOBOX_AUDIO_OUT=alsa`
 - **AND** restarting the resolver picks up the value without a rebuild
+
+#### Scenario: Provisioner falls back to `null` on guests without ALSA
+
+- **WHEN** `deploy/satellite/setup.sh` runs against a guest with no `/dev/snd/controlC*` (vz Lima, legacy SSH target)
+- **THEN** `/etc/radiobox/resolver.env` contains `RADIOBOX_AUDIO_OUT=null`
+- **AND** the resolver container still starts successfully
 
 #### Scenario: Operator can override the audio-out knob
 
-- **WHEN** an operator edits `/etc/radiobox/resolver.env` to set `RADIOBOX_AUDIO_OUT=alsa` and restarts the resolver
-- **AND** the host has a working ALSA device
-- **THEN** mpv produces audio through ALSA on the next `POST /play`
+- **WHEN** an operator edits `/etc/radiobox/resolver.env` to flip `RADIOBOX_AUDIO_OUT` between `alsa` and `null` and restarts the resolver
+- **AND** (for `alsa`) the host has a working ALSA device
+- **THEN** mpv uses the requested output on the next `POST /play`
+
+### Requirement: Guest login user is in the `audio` group on qemu hosts
+
+On qemu Lima guests where ALSA is the playback target, the bootstrap (`deploy/vm/setup.sh`) SHALL add the guest login user to the `audio` group. Without this, `/dev/snd/*`'s default `root:audio crw-rw----` permissions cause `mpv --ao=alsa` to fail with "cannot find card '0'" even though the kernel exposes the device. This step SHALL run on every qemu provision, not only on the cloud-kernel-replacement code path.
+
+#### Scenario: Bootstrap adds the login user to `audio`
+
+- **WHEN** `deploy/vm/setup.sh` runs with `VM_TYPE=qemu`
+- **THEN** the guest login user is a member of the `audio` group (`id` reports `audio` among supplementary groups in any new SSH session)
+- **AND** the user can run `aplay -l` and see the host's audio cards without `sudo`
 
 ### Requirement: Verifier covers the playback surface
 

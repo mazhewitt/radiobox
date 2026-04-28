@@ -13,6 +13,7 @@ import {
 } from './playback.js'
 import { resolveOnDemand, ResolveNotFoundError } from './resolver.js'
 import { registerResolveRoute } from './resolveRoute.js'
+import { registerPlayRoute } from './playRoute.js'
 
 const PORT = parseInt(process.env.PORT ?? '3000', 10)
 const HOST = process.env.HOST ?? '0.0.0.0'
@@ -147,6 +148,11 @@ app.post('/search', {
 // ── /resolve ──────────────────────────────────────────────────────────────────
 
 registerResolveRoute(app)
+
+// ── /play, /pause, /stop, /state ──────────────────────────────────────────────
+// Slice 7: resolver-owned playback via mpv child process
+
+registerPlayRoute(app)
 
 app.get('/resolve/on-demand', {
   schema: {
