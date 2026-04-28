@@ -4,14 +4,14 @@ Voice-controlled BBC audio player. See DESIGN.md for full architecture.
 
 ## Tech stack
 
-- **Rust** (axum, reqwest, tokio) — orchestrator + MCP server on Mac Studio
-- **Node/TypeScript** (Playwright, Fastify) — browser-control service on Linux VM
+- **Rust** (axum, reqwest, tokio) — orchestrator on Linux VM (Mac Studio)
+- **Node/TypeScript** (Playwright, Fastify) — unified resolver (T1/T2/T3) on Linux VM
 - **Python** (OpenWakeWord) — wake word detection on Raspberry Pi
 
 ## Repository layout
 
-- `crates/` — Rust workspace: orchestrator, tiers, voice, audio, common
-- `vm-service/` — Node browser-control service (deploys to VM via rsync)
+- `crates/` — Rust workspace: orchestrator, voice, common
+- `resolver/` — unified resolver service (deploys to VM via Podman)
 - `satellite/` — Python wake word + audio bridge (deploys to Pi)
 - `openspec/specs/` — centralised specs describing system capabilities
 - `deploy/` — provisioning and deployment scripts per target
@@ -33,5 +33,5 @@ Voice-controlled BBC audio player. See DESIGN.md for full architecture.
 
 ## Current phase
 
-Phase 2: Browser control service (vm-service) + Rust orchestrator skeleton (crates/).
-Phase 1 (VM + VPN + browser) is complete.
+Phase 3: Migration to on-VM containers (Podman/Quadlet).
+Slice 5 (Orchestrator container) and Slice 6 (Resolver consolidation) complete.

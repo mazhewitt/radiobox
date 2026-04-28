@@ -5,7 +5,7 @@ TBD - created by archiving change orchestrator-container-on-vm. Update Purpose a
 ## Requirements
 ### Requirement: Orchestrator runs in a Podman container built from this repository
 
-The Rust orchestrator binary SHALL run inside a Podman container produced by `crates/radiobox-orchestrator/Containerfile`. The image SHALL be a multi-stage build whose runtime layer contains only the statically-linked `radiobox` binary, `ca-certificates`, and any minimal runtime dependencies required for HTTPS calls. The image SHALL NOT contain Node, Chromium, or any toolchain artefacts. The image SHALL be tagged on the dated scheme `localhost/radiobox-orchestrator:debian-trixie-<YYYYMMDD>` to match Chromium and vm-service.
+The Rust orchestrator binary SHALL run inside a Podman container produced by `crates/radiobox-orchestrator/Containerfile`. The image SHALL be a multi-stage build whose runtime layer contains only the statically-linked `radiobox` binary, `ca-certificates`, and any minimal runtime dependencies required for HTTPS calls. The image SHALL NOT contain Node, Chromium, or any toolchain artefacts. The image SHALL be tagged on the dated scheme `localhost/radiobox-orchestrator:debian-trixie-<YYYYMMDD>` to match Chromium and resolver.
 
 #### Scenario: Image is built and loaded on the guest
 
@@ -56,10 +56,10 @@ The orchestrator container SHALL run with `Network=host` (Quadlet equivalent of 
 - **THEN** the request succeeds with the documented `/health` response shape
 - **AND** no operator-side configuration change relative to slice 4 is required for the LAN reachability path
 
-#### Scenario: Orchestrator reaches vm-service via root loopback
+#### Scenario: Orchestrator reaches resolver via root loopback
 
-- **WHEN** the orchestrator is running and vm-service is running with `Network=host`
-- **THEN** the orchestrator's HTTP calls to `http://127.0.0.1:3000/...` reach vm-service successfully because both share the root netns loopback interface
+- **WHEN** the orchestrator is running and resolver is running with `Network=host`
+- **THEN** the orchestrator's HTTP calls to `http://127.0.0.1:3000/...` reach resolver successfully because both share the root netns loopback interface
 - **AND** no `host.containers.internal` alias or bridge routing is configured
 
 #### Scenario: Orchestrator reaches Ollama on the LAN
@@ -70,7 +70,7 @@ The orchestrator container SHALL run with `Network=host` (Quadlet equivalent of 
 
 ### Requirement: Orchestrator container reads its environment from a host-mounted env file
 
-The orchestrator container SHALL load its environment (`RADIOBOX_HTTP_LISTEN`, `RADIOBOX_PLAYBACK_TARGET`, `OLLAMA_BASE_URL`, `VM_SERVICE_URL`, `VM_SSH`, `SOCKS_PROXY`, and any other config it consumes today) from a host-mounted env file at `/etc/radiobox/orchestrator.env` referenced via `EnvironmentFile=`. The Quadlet unit SHALL NOT bake any config or secrets into the image.
+The orchestrator container SHALL load its environment (`RADIOBOX_HTTP_LISTEN`, `RADIOBOX_PLAYBACK_TARGET`, `OLLAMA_BASE_URL`, `RESOLVER_URL`, `VM_SSH`, `SOCKS_PROXY`, and any other config it consumes today) from a host-mounted env file at `/etc/radiobox/orchestrator.env` referenced via `EnvironmentFile=`. The Quadlet unit SHALL NOT bake any config or secrets into the image.
 
 #### Scenario: Env changes apply on restart without rebuilding the image
 
@@ -84,21 +84,21 @@ The orchestrator container SHALL load its environment (`RADIOBOX_HTTP_LISTEN`, `
 - **THEN** no env file with operator credentials is present
 - **AND** the env file at `/etc/radiobox/orchestrator.env` is `0640` and owned by root with group access for the orchestrator runtime user
 
-### Requirement: Orchestrator container is ordered after vm-service but does not bind to it
+### Requirement: Orchestrator container is ordered after resolver but does not bind to it
 
-The Quadlet unit SHALL declare `After=radiobox-vm-service.service` and `Wants=radiobox-vm-service.service`. It SHALL NOT declare `BindsTo=` or `PartOf=` against vm-service. A vm-service restart SHALL NOT cascade into an orchestrator restart.
+The Quadlet unit SHALL declare `After=radiobox-resolver.service` and `Wants=radiobox-resolver.service`. It SHALL NOT declare `BindsTo=` or `PartOf=` against resolver. A resolver restart SHALL NOT cascade into an orchestrator restart.
 
-#### Scenario: vm-service restart does not restart the orchestrator
+#### Scenario: resolver restart does not restart the orchestrator
 
-- **WHEN** an operator runs `sudo systemctl restart radiobox-vm-service.service`
+- **WHEN** an operator runs `sudo systemctl restart radiobox-resolver.service`
 - **THEN** `radiobox-orchestrator.service` remains active (its container's start time is unchanged)
 - **AND** the orchestrator's HTTP listener stays bound on port 8080 throughout
-- **AND** in-flight HTTP requests against the orchestrator either complete or surface an `vm_service_unreachable` error per the MCP error contract
+- **AND** in-flight HTTP requests against the orchestrator either complete or surface an `resolver_unreachable` error per the MCP error contract
 
 #### Scenario: Host boot starts both units in the right order
 
 - **WHEN** the guest is booted from cold
-- **THEN** `radiobox-vm-service.service` starts before `radiobox-orchestrator.service`
+- **THEN** `radiobox-resolver.service` starts before `radiobox-orchestrator.service`
 - **AND** both end up active without manual intervention
 
 ### Requirement: deploy/push-orchestrator.sh is the dev-loop upgrade path

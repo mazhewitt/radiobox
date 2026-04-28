@@ -16,27 +16,27 @@ The target architecture is described in [DESIGN.md](../../DESIGN.md) under `Netw
 
 ## Operator flow
 
-1. Fill in `vm-service/.env` from `vm-service/.env.example`.
+1. Fill in `resolver/.env` from `resolver/.env.example`.
 2. Supply a real `NORDVPN_ACCESS_TOKEN`.
 3. Keep `NORDVPN_CONNECT_GROUP=uk` unless you need a different CLI target.
 4. Keep `GLUETUN_VPN_COUNTRIES=United Kingdom`.
 5. Keep `GLUETUN_FIREWALL=on`.
 6. Choose one Ollama routing mode:
-	- Direct mode: set `OLLAMA_BASE_URL` in `vm-service/.env` to a VM-reachable endpoint (prefer a LAN IP; avoid `.local` mDNS names).
+	- Direct mode: set `OLLAMA_BASE_URL` in `resolver/.env` to a VM-reachable endpoint (prefer a LAN IP; avoid `.local` mDNS names).
 	- Bridge mode: set `OLLAMA_LAN_BRIDGE_ENABLED=1` (and optionally `OLLAMA_LAN_BRIDGE_PORT` / `OLLAMA_LAN_BRIDGE_TARGET_URL`) so `setup.sh` starts/reuses a laptop-side bridge and injects a VM-reachable `OLLAMA_BASE_URL` automatically.
 7. Run `bash deploy/satellite/setup.sh` from the laptop.
 8. Re-run `bash deploy/satellite/verify.sh` after any guest restart, VPN change, or provisioning retry.
 
-`deploy/vm/` remains in place until slice 10. It continues to own vm-service provisioning and deployment; `deploy/satellite/` now owns the network-isolation foundation that vm-service depends on.
+`deploy/vm/` remains in place until slice 10. It continues to own resolver provisioning and deployment; `deploy/satellite/` now owns the network-isolation foundation that resolver depends on.
 
 ## Slice 3 — Chromium in `bbc`
 
 Slice 3 adds a dedicated Chromium runtime inside the Gluetun-backed `bbc` namespace.
 
-- `radiobox-bbc-chromium.service` runs the image built from `vm-service/chromium/Containerfile` with `--network=container:gluetun`, so Chromium shares Gluetun's namespace instead of root netns.
-- Inside the container, Chromium listens on `127.0.0.1:9223` and `vm-service/chromium/entrypoint.sh` starts a co-located `socat` relay on `0.0.0.0:9222`.
+- `radiobox-bbc-chromium.service` runs the image built from `resolver/chromium/Containerfile` with `--network=container:gluetun`, so Chromium shares Gluetun's namespace instead of root netns.
+- Inside the container, Chromium listens on `127.0.0.1:9223` and `resolver/chromium/entrypoint.sh` starts a co-located `socat` relay on `0.0.0.0:9222`.
 - Gluetun publishes `-p 127.0.0.1:9222:9222`, which makes `http://127.0.0.1:9222/json/version` the canonical root-netns debug probe while keeping the CDP port closed on the guest LAN address.
-- The Fastify side of vm-service still runs from `deploy/vm/`; it now uses `chromium.connectOverCDP('http://127.0.0.1:9222')` and exits on disconnect so systemd can restart it.
+- The Fastify side of resolver still runs from `deploy/vm/`; it now uses `chromium.connectOverCDP('http://127.0.0.1:9222')` and exits on disconnect so systemd can restart it.
 - Tier 3 is restored on top of this bridge: BBC Sounds search/play-page resolution happens in the Chromium session inside `bbc`, and MediaSelector calls that need BBC auth cookies are fetched from that browser context instead of the laptop SOCKS client.
 
 ## Image build/push
@@ -49,16 +49,16 @@ bash deploy/satellite/build-and-push-chromium.sh
 
 What the helper does:
 
-- Builds `vm-service/chromium/Containerfile` locally with Podman if `localhost/radiobox-bbc-chromium:$CHROMIUM_IMAGE_TAG` is not already present.
+- Builds `resolver/chromium/Containerfile` locally with Podman if `localhost/radiobox-bbc-chromium:$CHROMIUM_IMAGE_TAG` is not already present.
 - Defaults the tag to `debian-trixie-YYYYMMDD` when `CHROMIUM_IMAGE_TAG` is not already set.
-- Persists the chosen `CHROMIUM_IMAGE_TAG` back into `vm-service/.env`.
+- Persists the chosen `CHROMIUM_IMAGE_TAG` back into `resolver/.env`.
 - Streams the image to the guest with `podman save | ssh ... sudo podman load` (or Multipass transfer + `podman load`).
 - Verifies the guest can see the same image tag before exiting.
 
 Re-run it when:
 
-- `vm-service/chromium/Containerfile` changes.
-- `vm-service/chromium/entrypoint.sh` changes.
+- `resolver/chromium/Containerfile` changes.
+- `resolver/chromium/entrypoint.sh` changes.
 - You want to roll a new dated tag after updating the Chromium runtime packages.
 
 ## Image build/push — orchestrator
@@ -73,7 +73,7 @@ What the helper does:
 
 - Builds `crates/radiobox-orchestrator/Containerfile` locally with Podman using the full repo root as the build context.
 - Defaults the tag to `debian-bookworm-YYYYMMDD` when `ORCHESTRATOR_IMAGE_TAG` is not already set.
-- Persists the chosen `ORCHESTRATOR_IMAGE_TAG` back into `vm-service/.env`.
+- Persists the chosen `ORCHESTRATOR_IMAGE_TAG` back into `resolver/.env`.
 - Streams the image to the guest with `podman save | ssh ... sudo podman load`.
 - Verifies the guest can see the same image tag before exiting.
 
@@ -93,27 +93,29 @@ This also SSHes into the guest, restarts `radiobox-orchestrator.service`, and po
 
 `deploy/satellite/setup.sh` and `deploy/vm/deploy.sh` both consume the persisted `CHROMIUM_IMAGE_TAG`; they do not rebuild the image themselves.
 
-### vm-service
+### resolver
 
-Build and ship the vm-service image from the laptop with:
+Build and ship the resolver image from the laptop with:
 
 ```bash
-bash deploy/satellite/build-and-push-vm-service.sh
+bash deploy/satellite/build-and-push-resolver.sh
 ```
 
 What the helper does:
 
-- Builds `vm-service/Containerfile` locally with Podman if `localhost/radiobox-vm-service:$VM_SERVICE_IMAGE_TAG` is not already present.
-- Defaults the tag to `debian-trixie-YYYYMMDD` when `VM_SERVICE_IMAGE_TAG` is not already set.
-- Persists the chosen `VM_SERVICE_IMAGE_TAG` back into `vm-service/.env`.
+- Builds `resolver/Containerfile` locally with Podman if `localhost/radiobox-resolver:$RESOLVER_IMAGE_TAG` is not already present.
+- Defaults the tag to `debian-trixie-YYYYMMDD` when `RESOLVER_IMAGE_TAG` is not already set.
+- Persists the chosen `RESOLVER_IMAGE_TAG` back into `resolver/.env`.
 - Streams the image to the guest with `podman save | ssh ... sudo podman load` (or Multipass transfer + `podman load`).
 - Verifies the guest can see the same image tag before exiting.
 
-Re-run it when:
+For a combined build-push-restart-verify loop use:
 
-- `vm-service/Containerfile` changes.
-- `vm-service/src/` changes and a new `dist/` needs shipping.
-- You want to roll a new dated tag for a release snapshot.
+```bash
+bash deploy/push-resolver.sh
+```
+
+This also SSHes into the guest, syncs the environment, restarts `radiobox-resolver.service`, and polls `/health` on port 3000 before returning.
 
 ## Quadlets
 
@@ -121,19 +123,19 @@ Slice 4 uses in-repo Quadlet sources as the unit source of truth:
 
 - `deploy/satellite/quadlets/radiobox-gluetun.container`
 - `deploy/satellite/quadlets/radiobox-bbc-chromium.container`
-- `deploy/satellite/quadlets/radiobox-vm-service.container`
+- `deploy/satellite/quadlets/radiobox-resolver.container`
 
 `deploy/satellite/setup.sh` copies these to `/etc/containers/systemd/` on the guest and runs `systemctl daemon-reload`, which generates the canonical service units:
 
 - `radiobox-gluetun.service`
 - `radiobox-bbc-chromium.service`
-- `radiobox-vm-service.service`
+- `radiobox-resolver.service`
 
 Image tags are injected at install time via placeholder tokens in the source files:
 
 - `__GLUETUN_IMAGE_TAG__`
 - `__CHROMIUM_IMAGE_TAG__`
-- `__VM_SERVICE_IMAGE_TAG__`
+- `__RESOLVER_IMAGE_TAG__`
 
 After editing any `.container` source, re-run:
 
@@ -145,7 +147,7 @@ Do not hand-edit generated unit files under `/run/systemd/generator/`.
 
 ## Env keys
 
-The laptop-side source of truth remains `vm-service/.env`.
+The laptop-side source of truth remains `resolver/.env`.
 
 Required for Gluetun-based provisioning:
 
@@ -170,7 +172,7 @@ Optional runtime credentials that stay in the same env file:
 - `BBC_ID_PASSWORD`
 - `BROWSER_BINARY_PATH`
 - `CDP_URL`
-- `VM_SERVICE_URL`
+- `RESOLVER_URL`
 
 ## Laptop-side configuration
 

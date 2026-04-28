@@ -193,98 +193,79 @@ The service SHALL handle BBC ID login and maintain an authenticated session.
 - **AND** requests to authenticated content will see the BBC's unauthenticated experience
 
 ### Requirement: Chromium runs in a Podman container joined to the `bbc` network namespace
-The Chromium browser process driving Tier 3 SHALL run inside a Podman container that we build and deploy. The container SHALL join the `bbc` network namespace via Podman's `--network=container:gluetun` flag, sharing Gluetun's network stack. Chromium SHALL have no LAN reachability and SHALL egress only via the Gluetun-terminated NordVPN UK tunnel. The Fastify HTTP server SHALL continue to run in root netns and continue to bind its existing LAN port; the laptop orchestrator's view of vm-service SHALL be unchanged.
+The Chromium browser process driving Tier 3 SHALL run inside a Podman container that we build and deploy. The container SHALL join the `bbc` network namespace via Podman's `--network=container:gluetun` flag, sharing Gluetun's network stack. Chromium SHALL have no LAN reachability and SHALL egress only via the Gluetun-terminated NordVPN UK tunnel. The resolver's HTTP server SHALL run inside the same `bbc` netns (also via `--network=container:gluetun`) and SHALL be exposed back into root via the Gluetun-managed port-map (`127.0.0.1:3000:3000`); the orchestrator's view of the resolver endpoint SHALL be reachable on root loopback at port 3000 without any operator-side change.
 
 #### Scenario: Chromium container is joined to Gluetun's netns
 - **WHEN** the Chromium container is running on the guest
 - **AND** an operator runs `podman inspect radiobox-bbc-chromium --format '{{.HostConfig.NetworkMode}}'`
 - **THEN** the reported value indicates the container shares the Gluetun container's network namespace (e.g. `container:gluetun` or `container:<gluetun-container-id>`)
 
-#### Scenario: Chromium shares the `bbc` namespace inode
-- **WHEN** the Chromium container is running on the guest
-- **AND** an operator compares the network-namespace inode for `radiobox-bbc-chromium`, `gluetun`, and `/var/run/netns/bbc`
-- **THEN** all three inode values match
+#### Scenario: Chromium and resolver share the `bbc` namespace inode
+- **WHEN** the Chromium container and resolver container are running on the guest
+- **AND** an operator compares the network-namespace inode for `radiobox-bbc-chromium`, `radiobox-resolver`, `gluetun`, and `/var/run/netns/bbc`
+- **THEN** all four inode values match
 
-#### Scenario: Fastify is reachable on the LAN at the existing port
-- **WHEN** Fastify is running on the guest
-- **AND** the laptop makes an HTTP GET to `/health` against the guest's existing LAN endpoint
-- **THEN** the request succeeds with the expected response shape
-- **AND** no operator-side configuration change relative to slice 2 was required
+#### Scenario: Resolver HTTP listener is reachable on root loopback at port 3000
+- **WHEN** the resolver is running on the guest
+- **AND** the orchestrator (running with `Network=host` in root netns) makes an HTTP GET to `http://127.0.0.1:3000/health`
+- **THEN** the request succeeds via the Gluetun-managed port-map
+- **AND** no operator-side configuration change relative to slice 5 is required
 
 #### Scenario: Chromium has no LAN reachability
 - **WHEN** the Chromium container attempts to reach an address on the host's LAN (e.g. via a navigation triggered through CDP)
 - **THEN** the request fails (no route from `bbc` to LAN)
 
 ### Requirement: Manage browser lifecycle
-The service SHALL manage a single persistent Chromium instance running in a Podman container joined to the `bbc` network namespace, connected to from the root-netns Fastify process via CDP. The Chromium container and Fastify SHALL run as independent systemd units; Chromium SHALL NOT be a process-tree child of Fastify.
+The resolver SHALL manage a single persistent Chromium instance running in a Podman container joined to the `bbc` network namespace, connected to from the resolver's Fastify process via CDP. The Chromium container and the resolver container SHALL run as independent systemd units; Chromium SHALL NOT be a process-tree child of the resolver. Both share the `bbc` netns, so the CDP target stays at `http://127.0.0.1:9222` from inside the resolver container.
 
-#### Scenario: Fastify connects to a pre-existing Chromium at startup
-- **WHEN** the vm-service Fastify unit starts
-- **AND** the Chromium container is already active and CDP is reachable at `http://127.0.0.1:9222`
-- **THEN** Fastify connects to the running Chromium via Playwright's `chromium.connectOverCDP(...)` and is ready to accept commands
-- **AND** Fastify does NOT launch a Chromium child process
+#### Scenario: Resolver connects to a pre-existing Chromium at startup
+- **WHEN** the resolver service starts
+- **AND** the Chromium container is already active and CDP is reachable at `http://127.0.0.1:9222` inside `bbc`
+- **THEN** the resolver connects to the running Chromium via Playwright's `chromium.connectOverCDP(...)` and is ready to accept commands
+- **AND** the resolver does NOT launch a Chromium child process
 
-#### Scenario: Fastify retries CDP connection while Chromium is still booting
-- **WHEN** the Fastify unit starts
+#### Scenario: Resolver retries CDP connection while Chromium is still booting
+- **WHEN** the resolver starts
 - **AND** the Chromium container is starting but CDP is not yet bound
-- **THEN** Fastify retries the CDP connection internally with bounded back-off totalling at most 30 seconds
+- **THEN** the resolver retries the CDP connection internally with bounded back-off totalling at most 30 seconds
 - **AND** succeeds without exiting if Chromium becomes reachable within that window
 
-#### Scenario: CDP disconnect causes Fastify to exit and be restarted by systemd
-- **WHEN** the CDP connection between Fastify and Chromium is lost (e.g. Chromium container restarts, Gluetun cycle cascades a SIGTERM)
-- **THEN** Fastify exits non-zero
-- **AND** systemd restarts the Fastify unit per its restart policy without permanently parking it as `failed` under realistic Gluetun cycle rates
+#### Scenario: CDP disconnect causes the resolver to recover in-process
+- **WHEN** the CDP connection between the resolver and Chromium is lost (e.g. Chromium container restarts, Gluetun cycle cascades a SIGTERM)
+- **THEN** the resolver's in-process CDP recovery (the slice-4 `scheduleBrowserRecovery()` mechanism) reconnects without exiting the resolver process
+- **AND** subsequent Tier 3 calls succeed once the new Chromium is reachable
 
-#### Scenario: Fastify restart leaves Chromium running
-- **WHEN** an operator runs `sudo systemctl restart vm-service`
+#### Scenario: Resolver restart leaves Chromium running
+- **WHEN** an operator runs `sudo systemctl restart radiobox-resolver.service`
 - **THEN** the Chromium container continues running uninterrupted
-- **AND** the new Fastify instance reconnects to the existing Chromium browser context
+- **AND** the new resolver instance reconnects to the existing Chromium browser context
 
 ### Requirement: VPN dependency
-All browser requests to BBC Sounds domains SHALL egress via the Gluetun-terminated NordVPN UK tunnel that owns the `bbc` network namespace. Chromium SHALL have no network reachability to the host's LAN; if the Gluetun tunnel is down, Chromium SHALL fail closed (no fall-back to direct or non-VPN egress).
+All resolver requests to BBC Sounds domains, MediaSelector, and Tier 1 RSS endpoints SHALL egress via the Gluetun-terminated NordVPN UK tunnel that owns the `bbc` network namespace. The resolver SHALL have no network reachability to the host's LAN; if the Gluetun tunnel is down, the resolver SHALL fail closed (no fall-back to direct or non-VPN egress).
 
-#### Scenario: Chromium egress is UK-routed
-- **WHEN** the Chromium container is running and navigates to a geo-detection endpoint
+#### Scenario: Resolver egress is UK-routed
+- **WHEN** the resolver container is running and makes a MediaSelector or BBC Sounds request
 - **THEN** the observed source IP geolocates to the UK
 - **AND** the egress goes via Gluetun's WireGuard tunnel, not via any root-netns interface
 
-#### Scenario: Gluetun is down — browser requests fail closed
+#### Scenario: Gluetun is down — resolver requests fail closed
 - **WHEN** the Gluetun container is stopped
-- **THEN** the BindsTo cascade also stops the Chromium container
-- **AND** subsequent vm-service requests targeting Chromium fail with a clear error
-- **AND** no browser request leaks to direct (non-VPN) egress
+- **THEN** the BindsTo cascade also stops the resolver and Chromium containers
+- **AND** subsequent orchestrator requests against the resolver fail with a clear error (the orchestrator-side `resolver_unreachable` error)
+- **AND** no resolver request leaks to direct (non-VPN) egress
 
-### Requirement: Orchestrator validates infrastructure health before browser automation
-The orchestrator SHALL check infrastructure health (VPN and browser readiness) via `/health` before delegating Tier 3 browser automation requests to the VM service.
+### Requirement: Orchestrator delegates all Tier 3 work to the resolver via `POST /resolve`
+The orchestrator SHALL delegate Tier 3 browser automation entirely to the resolver via the `content-resolution-service` capability's `POST /resolve` endpoint. The orchestrator SHALL NOT call `/navigate`, `/action`, `/snapshot`, `/playback/*`, `/resolve/on-demand`, or `/evaluate` directly. Those endpoints remain available on the resolver for resolver-internal use, debug tooling, and tests, but they are no longer the contract any external caller depends on.
 
-#### Scenario: Infrastructure is healthy, browser automation proceeds
-- **WHEN** the orchestrator receives a request for Tier 3 content (browser automation required)
-- **AND** makes a GET request to `/health`
-- **AND** receives `{ "vpn": { "connected": true, "detected_country": "GB" }, "browser": { "running": true } }`
-- **THEN** the orchestrator delegates the browser automation task to the VM service (e.g., POST to `/navigate`, `/action`, `/playback/play`)
-- **AND** the VM service processes the request assuming BBC Sounds is geographically accessible
+#### Scenario: Orchestrator's Tier 3 entry is `POST /resolve`
+- **WHEN** the orchestrator receives an MCP tool call that requires Tier 3 (e.g. `play_programme`, `search_bbc_sounds`)
+- **THEN** the orchestrator's only call against the resolver is `POST /resolve` (or `POST /search` for the search-only case)
+- **AND** the orchestrator does NOT issue `/navigate`, `/action`, `/snapshot`, `/playback/play`, `/playback/pause`, `/playback/stop`, `/playback/state`, or `/resolve/on-demand`
 
-#### Scenario: VPN is not available, browser automation is skipped
-- **WHEN** the orchestrator receives a Tier 3 request
-- **AND** makes a GET request to `/health`
-- **AND** receives `{ "vpn": { "connected": false }, "browser": { "running": true } }`
-- **THEN** the orchestrator does NOT delegate the browser task
-- **AND** falls back to Tier 1 or Tier 2 if available
-- **AND** optionally notifies the user that playback requires geographic access (VPN)
-
-#### Scenario: Browser is not running, browser automation is skipped
-- **WHEN** the orchestrator receives a Tier 3 request
-- **AND** makes a GET request to `/health`
-- **AND** receives `{ "vpn": { "connected": true }, "browser": { "running": false } }`
-- **THEN** the orchestrator does NOT delegate the browser task
-- **AND** falls back to Tier 1 if available
-
-#### Scenario: Health check fails, browser automation is blocked
-- **WHEN** the orchestrator makes a GET request to `/health`
-- **AND** the request times out or returns a non-2xx status
-- **THEN** the orchestrator treats both VPN and browser as unavailable for that request
-- **AND** does not delegate browser automation tasks
-- **AND** falls back to lower tiers
+#### Scenario: Resolver-internal use of the a11y-tree primitives is preserved
+- **WHEN** the resolver's own Tier 3 implementation needs to navigate, snapshot, click, or query playback state to do its job
+- **THEN** it MAY use the existing `/navigate`, `/action`, `/snapshot`, `/playback/*`, and `/evaluate` handlers via in-process function calls (no self-HTTP)
+- **AND** those handlers SHALL continue to behave per the slice-3/4 specs for the primitives themselves
 
 ### Requirement: Chromium runtime unit is sourced from a Quadlet `.container` file
 
@@ -353,7 +334,7 @@ The Chromium runtime SHALL be supplied by a Podman container image built from th
 Both the Fastify (root) and Chromium (container) systemd units SHALL guarantee that a restart of either unit leaves no stale processes from the prior instance holding the ports they bind. The Fastify unit owns port 3000 in root; the Chromium container owns port 9222 inside `bbc` (exposed to root via Gluetun's port-map). Each unit's `ExecStartPre=` SHALL clean up its own prior state before starting (`podman rm -f <name>` for the container; orphan-port termination for Fastify).
 
 #### Scenario: Fastify restart after a clean stop
-- **WHEN** an operator runs `sudo systemctl restart vm-service`
+- **WHEN** an operator runs `sudo systemctl restart resolver`
 - **THEN** all child processes of the prior Fastify instance are terminated before the new instance starts
 - **AND** the new instance binds port 3000 in root on the first attempt
 - **AND** the Chromium container is unaffected
@@ -365,30 +346,30 @@ Both the Fastify (root) and Chromium (container) systemd units SHALL guarantee t
 - **AND** Gluetun is unaffected
 
 #### Scenario: Restart with pre-existing orphan Fastify process
-- **WHEN** an operator runs `sudo systemctl restart vm-service`
+- **WHEN** an operator runs `sudo systemctl restart resolver`
 - **AND** a stale `node index.js` process (started outside the systemd unit) is already holding port 3000
 - **THEN** the systemd `ExecStartPre` cleanup terminates the orphan
 - **AND** the new instance binds the port cleanly
 
 #### Scenario: Deploy script never starts the service outside systemd
 - **WHEN** `deploy/vm/deploy_vm.py` pushes a new build to the VM
-- **THEN** it restarts the service only via `sudo systemctl restart vm-service`
+- **THEN** it restarts the service only via `sudo systemctl restart resolver`
 - **AND** it does not fall back to a `nohup`-spawned `node index.js` that would escape the unit's control group
 
 ### Requirement: Runtime binary metadata is visible via /status
-The `/status` endpoint SHALL include the path and version string of the currently connected browser binary so that operators can verify the runtime from outside the VM. The metadata SHALL reflect the binary running inside the Chromium container, obtained via the CDP `Browser.getVersion` call against the connected Chromium.
+The resolver's `/status` endpoint SHALL include the path and version string of the currently connected browser binary so operators can verify the runtime from outside the VM. The metadata SHALL reflect the binary running inside the Chromium container, obtained via the CDP `Browser.getVersion` call against the connected Chromium. The endpoint moves with the resolver but its contract is unchanged from slice 4.
 
 #### Scenario: Browser binary metadata is reported
-- **WHEN** a GET request is made to `/status`
-- **AND** Fastify is connected to Chromium via CDP
+- **WHEN** a GET request is made to `/status` on the resolver
+- **AND** the resolver is connected to Chromium via CDP
 - **THEN** the response includes `browser.binary.path` (the in-container path, typically `/usr/bin/chromium`)
 - **AND** the response includes `browser.binary.version` (e.g., `"Chromium 130.0.6723.116"`) obtained from CDP `Browser.getVersion`
 
 #### Scenario: Codec probe on connect logs a warning if AAC support regresses
-- **WHEN** Fastify connects to Chromium via CDP
+- **WHEN** the resolver connects to Chromium via CDP
 - **AND** `HTMLMediaElement.canPlayType('audio/mp4; codecs="mp4a.40.2"')` evaluated in a fresh page returns anything other than `"probably"`
-- **THEN** Fastify logs a warning that the runtime's AAC support has regressed, including the canPlayType result
-- **AND** Fastify continues to operate (does not exit)
+- **THEN** the resolver logs a warning that the runtime's AAC support has regressed, including the canPlayType result
+- **AND** the resolver continues to operate (does not exit)
 
 ### Requirement: Playback verbs as first-class endpoints
 The service SHALL expose playback as intent-level verbs, so callers can start, pause, and stop BBC Sounds media without knowing page-specific ARIA labels.
@@ -499,23 +480,4 @@ Callers SHALL use the `/playback/*` verbs to start, pause, or stop BBC Sounds pl
 - **WHEN** a caller needs to click an element that is not a media play/pause/stop control (for example, a search-result link)
 - **THEN** it posts to `/action` with the element's ARIA role and name
 - **AND** the service behaves as described in the "Perform an action by ARIA role and name" requirement
-
-### Requirement: Resolve on-demand programme metadata for orchestrator playback
-The service SHALL expose an on-demand resolver contract that returns machine-usable programme metadata (including mandatory VPID) for orchestrator Tier 3 delegation.
-
-#### Scenario: Resolve query to programme metadata
-- **WHEN** a GET request is made to `/resolve/on-demand?query=desert%20island%20discs`
-- **THEN** the service performs browser-assisted lookup on BBC Sounds
-- **AND** returns a JSON payload containing resolved programme metadata including title, programme ID, and explicit VPID required for subsequent media resolution
-
-#### Scenario: Resolve query with no matching programme
-- **WHEN** a GET request is made to `/resolve/on-demand` with a query that yields no matches
-- **THEN** the service returns a not-found response with a descriptive reason
-- **AND** does not return guessed or partial identifiers
-
-#### Scenario: Resolve fails due to browser/VPN unavailability
-- **WHEN** a GET request is made to `/resolve/on-demand`
-- **AND** the browser session is unavailable or VPN preconditions for BBC access are not met
-- **THEN** the service returns an error response that distinguishes infrastructure unavailability from content-not-found
-- **AND** includes diagnostics suitable for orchestrator fallback decisions
 

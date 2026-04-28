@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create or refresh the laptop-hosted Multipass VM and deploy vm-service.
+"""Create or refresh the laptop-hosted Multipass VM and deploy resolver.
 
 Replaces bootstrap-multipass-vm.sh. Honours the same environment overrides:
   INSTANCE_NAME, VM_IMAGE, VM_CPUS, VM_MEMORY, VM_DISK, BOOTSTRAP_USER,
@@ -27,7 +27,7 @@ from deploy._lib import env_file, multipass  # noqa: E402
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent.parent
-VM_SERVICE_DIR = REPO_ROOT / "vm-service"
+RESOLVER_DIR = REPO_ROOT / "resolver"
 
 
 # --- Configuration --------------------------------------------------------
@@ -75,7 +75,7 @@ def make_config(
         bootstrap_user=env.get("BOOTSTRAP_USER", "ubuntu"),
         local_user=local_user,
         vm_user=vm_user,
-        vm_deploy_path=env.get("VM_DEPLOY_PATH") or f"/home/{vm_user}/vm-service",
+        vm_deploy_path=env.get("VM_DEPLOY_PATH") or f"/home/{vm_user}/resolver",
         local_ssh_public_key_path=env.get("LOCAL_SSH_PUBLIC_KEY_PATH", ""),
         write_local_env=_env_bool(env, "WRITE_LOCAL_ENV", True),
         run_smoke_test=_env_bool(env, "RUN_SMOKE_TEST", True),
@@ -370,21 +370,21 @@ def update_local_env(
 ) -> None:
     if not cfg.write_local_env:
         return
-    env_path = VM_SERVICE_DIR / ".env"
+    env_path = RESOLVER_DIR / ".env"
 
     if not env_path.exists():
-        log("Creating local vm-service/.env from .env.example")
+        log("Creating local resolver/.env from .env.example")
         if runner.dry_run:
-            print(f"+ cp {VM_SERVICE_DIR / '.env.example'} {env_path}")
+            print(f"+ cp {RESOLVER_DIR / '.env.example'} {env_path}")
         else:
-            shutil.copy(VM_SERVICE_DIR / ".env.example", env_path)
+            shutil.copy(RESOLVER_DIR / ".env.example", env_path)
 
     if runner.dry_run:
         print(
             f"+ update {env_path} with VM_PROVIDER={provider} "
             f"VM_INSTANCE_NAME={cfg.instance_name} VM_HOST={ip} "
             f"VM_USER={cfg.vm_user} VM_DEPLOY_PATH={cfg.vm_deploy_path} "
-            f"VM_SERVICE_URL=http://{ip}:3000 CHROMIUM_BINARY={chromium_binary}"
+            f"RESOLVER_URL=http://{ip}:3000 CHROMIUM_BINARY={chromium_binary}"
         )
         return
 
@@ -393,12 +393,12 @@ def update_local_env(
     env_file.upsert_value(env_path, "VM_HOST", ip)
     env_file.upsert_value(env_path, "VM_USER", cfg.vm_user)
     env_file.upsert_value(env_path, "VM_DEPLOY_PATH", cfg.vm_deploy_path)
-    env_file.upsert_value(env_path, "VM_SERVICE_URL", f"http://{ip}:3000")
+    env_file.upsert_value(env_path, "RESOLVER_URL", f"http://{ip}:3000")
     env_file.upsert_value(env_path, "CHROMIUM_BINARY", chromium_binary)
 
 
-def deploy_vm_service(runner: Runner) -> None:
-    log("Deploying vm-service via deploy_vm.py")
+def deploy_resolver(runner: Runner) -> None:
+    log("Deploying resolver via deploy_vm.py")
     runner.run([str(SCRIPT_DIR / "deploy_vm.py")])
 
 
@@ -410,13 +410,13 @@ def run_smoke_test(runner: Runner, cfg: Config, ip: str) -> bool:
     log(f"Running VM smoke test against {url}")
 
     if runner.dry_run:
-        prefix = f"VM_SERVICE_URL={url} "
+        prefix = f"RESOLVER_URL={url} "
         if cfg.expect_vpn_connected:
             prefix += f"EXPECT_VPN_CONNECTED={cfg.expect_vpn_connected} "
         print(f"+ {prefix}{shlex.quote(str(SCRIPT_DIR / 'smoke_test.py'))}")
         return True
 
-    smoke_env = {**os.environ, "VM_SERVICE_URL": url}
+    smoke_env = {**os.environ, "RESOLVER_URL": url}
     if cfg.expect_vpn_connected:
         smoke_env["EXPECT_VPN_CONNECTED"] = cfg.expect_vpn_connected
 
@@ -430,10 +430,10 @@ def run_smoke_test(runner: Runner, cfg: Config, ip: str) -> bool:
             warn(f"smoke test failed on attempt {attempt}; retrying in 3s")
             time.sleep(3)
 
-    warn("smoke test did not pass; showing vm-service status")
+    warn("smoke test did not pass; showing resolver status")
     subprocess.run([
         "multipass", "exec", cfg.instance_name, "--", "bash", "-lc",
-        "sudo systemctl status vm-service --no-pager || true",
+        "sudo systemctl status resolver --no-pager || true",
     ])
     return False
 
@@ -465,7 +465,7 @@ def main() -> int:
     log(f"Guest Chromium binary: {chromium_binary}")
 
     update_local_env(runner, cfg, ip, chromium_binary, "multipass")
-    deploy_vm_service(runner)
+    deploy_resolver(runner)
     verify_passwordless_ssh(runner, cfg, ip)
     update_local_env(runner, cfg, ip, chromium_binary, "ssh")
 
@@ -483,7 +483,7 @@ Chromium binary: {chromium_binary}
 Passwordless SSH is enabled for: {cfg.vm_user}@{ip}
 
 If NordVPN or BBC credentials were missing during provisioning, fix them in
-vm-service/.env and rerun this script.""")
+resolver/.env and rerun this script.""")
 
     return 0 if smoke_ok else 1
 

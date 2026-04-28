@@ -5,7 +5,7 @@
 
 set -euo pipefail
 
-DEPLOY_PATH="${1:-/home/$(whoami)/vm-service}"
+DEPLOY_PATH="${1:-/home/$(whoami)/resolver}"
 CURRENT_USER="$(whoami)"
 
 package_has_candidate() {
@@ -112,14 +112,14 @@ else
   fi
 fi
 
-echo "→ Cleaning up any stale vm-service processes from a previous install..."
+echo "→ Cleaning up any stale resolver processes from a previous install..."
 pkill -9 node 2>/dev/null || true
 pkill -9 chromium 2>/dev/null || true
 pkill -9 headless_shell 2>/dev/null || true
 sleep 1
 
 echo "→ Creating systemd service..."
-sudo tee /etc/systemd/system/vm-service.service > /dev/null << EOF
+sudo tee /etc/systemd/system/resolver.service > /dev/null << EOF
 [Unit]
 Description=Radiobox VM browser-control service
 After=network.target radiobox-bbc-chromium.service
@@ -142,11 +142,11 @@ WantedBy=multi-user.target
 EOF
 
 sudo systemctl daemon-reload
-sudo systemctl enable vm-service
+sudo systemctl enable resolver
 
-echo "→ Allowing passwordless systemctl for vm-service..."
-sudo tee /etc/sudoers.d/vm-service > /dev/null << SUDOERS
-${CURRENT_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart vm-service, /usr/bin/systemctl stop vm-service, /usr/bin/systemctl start vm-service, /usr/bin/systemctl status vm-service
+echo "→ Allowing passwordless systemctl for resolver..."
+sudo tee /etc/sudoers.d/resolver > /dev/null << SUDOERS
+${CURRENT_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart resolver, /usr/bin/systemctl stop resolver, /usr/bin/systemctl start resolver, /usr/bin/systemctl status resolver
 SUDOERS
 
 echo ""
@@ -154,4 +154,4 @@ echo "✓ VM setup complete."
 echo "  Next steps:"
 echo "  1. Edit $DEPLOY_PATH/.env with your BBC ID credentials"
 echo "  2. Run deploy_vm.py from your laptop to push the service"
-echo "  3. Start with: sudo systemctl start vm-service"
+echo "  3. Start with: sudo systemctl start resolver"

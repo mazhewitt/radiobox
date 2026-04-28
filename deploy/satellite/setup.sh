@@ -4,14 +4,14 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-ENV_FILE="$REPO_ROOT/vm-service/.env"
+ENV_FILE="$REPO_ROOT/resolver/.env"
 PROVISION_SCRIPT="$SCRIPT_DIR/provision-guest.sh"
 REMOTE_PROVISION_SCRIPT="/tmp/radiobox-provision-guest.sh"
 REMOTE_GLUETUN_ENV="/tmp/radiobox-gluetun.env"
 QUADLET_SOURCE_DIR="$SCRIPT_DIR/quadlets"
 REMOTE_QUADLET_DIR="/tmp/radiobox-quadlets"
 DEFAULT_CHROMIUM_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
-DEFAULT_VM_SERVICE_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
+DEFAULT_RESOLVER_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
 DEFAULT_ORCHESTRATOR_IMAGE_TAG="debian-bookworm-$(date +%Y%m%d)"
 DEFAULT_OLLAMA_LAN_BRIDGE_PORT="11435"
 OLLAMA_LAN_BRIDGE_DIR="${HOME}/.cache/radiobox-agent"
@@ -19,7 +19,7 @@ OLLAMA_LAN_BRIDGE_DIR="${HOME}/.cache/radiobox-agent"
 source "$REPO_ROOT/deploy/lib/remote.sh"
 
 if [[ ! -f "$ENV_FILE" ]]; then
-  die "$ENV_FILE not found. Copy vm-service/.env.example and fill in the VM + Gluetun values first. See deploy/satellite/README.md."
+  die "$ENV_FILE not found. Copy resolver/.env.example and fill in the VM + Gluetun values first. See deploy/satellite/README.md."
 fi
 
 if [[ ! -f "$PROVISION_SCRIPT" ]]; then
@@ -210,6 +210,7 @@ build_gluetun_env_file() {
   local tmp
   local key
   local value
+  local legacy_orchestrator_url
   local nordlynx_credentials
   local wireguard_key
 
@@ -226,7 +227,7 @@ build_gluetun_env_file() {
 
   printf '%s=%q\n' 'GLUETUN_WIREGUARD_PRIVATE_KEY' "$wireguard_key" >> "$tmp"
 
-  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL CHROMIUM_IMAGE_TAG VM_SERVICE_IMAGE_TAG ORCHESTRATOR_IMAGE_TAG BBC_ID_EMAIL BBC_ID_PASSWORD STORAGE_STATE_PATH BROWSER_BINARY_PATH CDP_URL PORT HOST CDP_PORT OLLAMA_BASE_URL VM_SERVICE_URL_FOR_ORCHESTRATOR; do
+  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL CHROMIUM_IMAGE_TAG RESOLVER_IMAGE_TAG ORCHESTRATOR_IMAGE_TAG BBC_ID_EMAIL BBC_ID_PASSWORD STORAGE_STATE_PATH BROWSER_BINARY_PATH CDP_URL PORT HOST CDP_PORT OLLAMA_BASE_URL RESOLVER_URL_FOR_ORCHESTRATOR; do
     if [[ "$key" == "OLLAMA_BASE_URL" && -n "${OLLAMA_BASE_URL_OVERRIDE:-}" ]]; then
       value="$OLLAMA_BASE_URL_OVERRIDE"
     else
@@ -254,9 +255,14 @@ build_gluetun_env_file() {
     printf '%s=%q\n' 'CHROMIUM_IMAGE_TAG' "$DEFAULT_CHROMIUM_IMAGE_TAG" >> "$tmp"
   fi
 
-  if ! grep -q '^VM_SERVICE_IMAGE_TAG=' "$tmp"; then
-    printf '%s=%q\n' 'VM_SERVICE_IMAGE_TAG' "$DEFAULT_VM_SERVICE_IMAGE_TAG" >> "$tmp"
+  if ! grep -q '^RESOLVER_IMAGE_TAG=' "$tmp"; then
+    printf '%s=%q\n' 'RESOLVER_IMAGE_TAG' "$DEFAULT_RESOLVER_IMAGE_TAG" >> "$tmp"
   fi
+  if ! grep -q '^RESOLVER_URL_FOR_ORCHESTRATOR=' "$tmp"; then
+    legacy_orchestrator_url="$(read_env_value "$ENV_FILE" RESOLVER_URL_FOR_ORCHESTRATOR || true)"
+    printf '%s=%q\n' 'RESOLVER_URL_FOR_ORCHESTRATOR' "${legacy_orchestrator_url:-http://127.0.0.1:3000}" >> "$tmp"
+  fi
+
 
   if ! grep -q '^ORCHESTRATOR_IMAGE_TAG=' "$tmp"; then
     printf '%s=%q\n' 'ORCHESTRATOR_IMAGE_TAG' "$DEFAULT_ORCHESTRATOR_IMAGE_TAG" >> "$tmp"
@@ -292,7 +298,7 @@ copy_quadlet_sources() {
 
   run_remote_root "rm -rf '$REMOTE_QUADLET_DIR' && install -d -m 755 '$REMOTE_QUADLET_DIR'"
 
-  for quadlet in radiobox-gluetun.container radiobox-bbc-chromium.container radiobox-vm-service.container radiobox-orchestrator.container; do
+  for quadlet in radiobox-gluetun.container radiobox-bbc-chromium.container radiobox-resolver.container radiobox-orchestrator.container; do
     copy_guest_env_file "$QUADLET_SOURCE_DIR/$quadlet" "$REMOTE_QUADLET_DIR/$quadlet" root
   done
 }

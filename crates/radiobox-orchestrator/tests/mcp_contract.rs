@@ -71,11 +71,11 @@ async fn spawn_server(router: Router) -> TestServer {
     }
 }
 
-async fn spawn_vm_service_stub(healthy: bool) -> TestServer {
+async fn spawn_resolver_stub(healthy: bool) -> TestServer {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("bind vm-service listener");
-    let addr = listener.local_addr().expect("vm-service listener addr");
+        .expect("bind resolver listener");
+    let addr = listener.local_addr().expect("resolver listener addr");
     let base_url = format!("http://{}", addr);
     let hls_url = format!("{}/stream.m3u8", base_url);
 
@@ -98,7 +98,7 @@ async fn spawn_vm_service_stub(healthy: bool) -> TestServer {
                 } else {
                     (
                         StatusCode::SERVICE_UNAVAILABLE,
-                        Json(json!({"error": "vm-service unhealthy"})),
+                        Json(json!({"error": "resolver unhealthy"})),
                     )
                 }
             }),
@@ -112,35 +112,28 @@ async fn spawn_vm_service_stub(healthy: bool) -> TestServer {
             }),
         )
         .route(
-            "/resolve/on-demand",
-            get(|| async {
-                Json(json!({
-                    "title": "Example Programme",
-                    "id": "urn:bbc:programmes:example",
-                    "vpid": "p0123456",
-                    "url": "https://www.bbc.co.uk/sounds/play/p0123456"
-                }))
-            }),
-        )
-        .route(
-            "/evaluate",
-            post(move || {
-                let hls_url = hls_url.clone();
-                async move {
-                Json(json!({
-                    "result": {
-                        "status": 200,
-                        "body": {
-                            "media": [
-                                {
-                                    "connection": [
-                                        { "transferFormat": "hls", "href": hls_url }
-                                    ]
-                                }
-                            ]
-                        }
-                    }
-                }))
+            "/resolve",
+            post(|Json(body): Json<Value>| async move {
+                let name = body.get("name").and_then(Value::as_str).unwrap_or("");
+                if name == "Station Xyzzy" {
+                    (
+                        StatusCode::NOT_FOUND,
+                        Json(json!({
+                            "error": {
+                                "kind": "unknown_entity",
+                                "message": "Unknown station 'Station Xyzzy'"
+                            }
+                        }))
+                    )
+                } else {
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "tier": "tier3",
+                            "title": "Example Programme",
+                            "stream_url": "https://www.bbc.co.uk/sounds/play/p0123456"
+                        }))
+                    )
                 }
             }),
         )
@@ -171,7 +164,7 @@ async fn spawn_vm_service_stub(healthy: bool) -> TestServer {
     let task = tokio::spawn(async move {
         axum::serve(listener, router)
             .await
-            .expect("serve vm-service stub");
+            .expect("serve resolver stub");
     });
 
     TestServer {
@@ -263,10 +256,10 @@ async fn spawn_rss_stub() -> TestServer {
     }
 }
 
-async fn spawn_orchestrator(vm_service_url: String) -> TestServer {
+async fn spawn_orchestrator(resolver_url: String) -> TestServer {
     let cfg = Config {
         http_listen: "127.0.0.1:0".to_string(),
-        vm_service_url,
+        resolver_url,
         socks_proxy: None,
         vm_ssh: None,
         playback_target: PlaybackTarget::DryRun,
@@ -321,7 +314,7 @@ async fn multipart_listen(base_url: &str, wav: &[u8]) -> (StatusCode, Value) {
 async fn mcp_tools_schema_matches_common_source() {
     let _guard = lock_env();
 
-    let vm = spawn_vm_service_stub(true).await;
+    let vm = spawn_resolver_stub(true).await;
     let ollama = spawn_ollama_stub(true).await;
     let mut env = EnvGuard::default();
     env.set("OLLAMA_BASE_URL", &ollama.base_url);
@@ -340,7 +333,7 @@ async fn mcp_tools_schema_matches_common_source() {
 async fn mcp_tool_happy_paths_return_ok_envelopes() {
     let _guard = lock_env();
 
-    let vm = spawn_vm_service_stub(true).await;
+    let vm = spawn_resolver_stub(true).await;
     let ollama = spawn_ollama_stub(true).await;
     let rss = spawn_rss_stub().await;
     let mut env = EnvGuard::default();
@@ -409,7 +402,7 @@ async fn mcp_tool_happy_paths_return_ok_envelopes() {
 async fn mcp_validation_errors_return_400() {
     let _guard = lock_env();
 
-    let vm = spawn_vm_service_stub(true).await;
+    let vm = spawn_resolver_stub(true).await;
     let ollama = spawn_ollama_stub(true).await;
     let mut env = EnvGuard::default();
     env.set("OLLAMA_BASE_URL", &ollama.base_url);
@@ -451,7 +444,7 @@ async fn mcp_validation_errors_return_400() {
 async fn mcp_unknown_entity_returns_404() {
     let _guard = lock_env();
 
-    let vm = spawn_vm_service_stub(true).await;
+    let vm = spawn_resolver_stub(true).await;
     let ollama = spawn_ollama_stub(true).await;
     let mut env = EnvGuard::default();
     env.set("OLLAMA_BASE_URL", &ollama.base_url);
@@ -491,7 +484,7 @@ async fn upstream_unreachable_errors_are_typed_and_server_stays_alive() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(
         vm_down["error"]["kind"],
-        Value::String("vm_service_unreachable".to_string())
+        Value::String("resolver_unreachable".to_string())
     );
 
     let (status, ollama_down) = multipart_listen(&orchestrator.base_url, b"RIFFfakeWAVE").await;
@@ -511,8 +504,8 @@ async fn upstream_unreachable_errors_are_typed_and_server_stays_alive() {
 async fn health_reports_dependency_reachability_without_failing_http() {
     let _guard = lock_env();
 
-    let vm_up = spawn_vm_service_stub(true).await;
-    let vm_down = spawn_vm_service_stub(false).await;
+    let vm_up = spawn_resolver_stub(true).await;
+    let vm_down = spawn_resolver_stub(false).await;
     let ollama_up = spawn_ollama_stub(true).await;
     let ollama_down = spawn_ollama_stub(false).await;
 
@@ -523,7 +516,7 @@ async fn health_reports_dependency_reachability_without_failing_http() {
     let (status, body) = json_get(&orchestrator_up.base_url, "/health").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["ollama"]["reachable"], Value::Bool(true));
-    assert_eq!(body["vm_service"]["reachable"], Value::Bool(true));
+    assert_eq!(body["resolver"]["reachable"], Value::Bool(true));
     drop(env);
 
     // ollama-down
@@ -533,7 +526,7 @@ async fn health_reports_dependency_reachability_without_failing_http() {
     let (status, body) = json_get(&orchestrator_ollama_down.base_url, "/health").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["ollama"]["reachable"], Value::Bool(false));
-    assert_eq!(body["vm_service"]["reachable"], Value::Bool(true));
+    assert_eq!(body["resolver"]["reachable"], Value::Bool(true));
     drop(env);
 
     // vm-down
@@ -543,5 +536,5 @@ async fn health_reports_dependency_reachability_without_failing_http() {
     let (status, body) = json_get(&orchestrator_vm_down.base_url, "/health").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["ollama"]["reachable"], Value::Bool(true));
-    assert_eq!(body["vm_service"]["reachable"], Value::Bool(false));
+    assert_eq!(body["resolver"]["reachable"], Value::Bool(false));
 }

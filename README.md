@@ -6,7 +6,7 @@ See [DESIGN.md](DESIGN.md) for full architecture and [CLAUDE.md](CLAUDE.md) for 
 
 ## VM Service Runbook
 
-This is the tested operational sequence for the Node browser-control service in [vm-service](vm-service).
+This is the tested operational sequence for the Node browser-control service in [resolver](resolver).
 
 ### 1. VPN setup (required for UK-only BBC access)
 
@@ -22,7 +22,7 @@ Why: `lan-discovery enable` preserves LAN/SSH reachability after VPN connect.
 
 ### 2. Deploy service from laptop
 
-From [vm-service](vm-service):
+From [resolver](resolver):
 
 ```bash
 npm run deploy
@@ -56,10 +56,10 @@ This persists storage state on the VM so subsequent runs can reuse session state
 
 ### 5. Run integration tests
 
-From [vm-service](vm-service) on laptop:
+From [resolver](resolver) on laptop:
 
 ```bash
-VM_SERVICE_URL=http://<vm-ip>:3000 npm run test:integration
+RESOLVER_URL=http://<vm-ip>:3000 npm run test:integration
 ```
 
 Current expected result: integration suite passes.
@@ -84,7 +84,7 @@ Note: CDP may bind to localhost inside the VM, so direct `http://<vm-ip>:9222` c
 
 | Var | Purpose | Default |
 | --- | --- | --- |
-| `VM_SERVICE_URL` | Browser-control service base URL | `http://192.168.64.4:3000` |
+| `RESOLVER_URL` | Browser-control service base URL | `http://192.168.64.4:3000` |
 | `SOCKS_PROXY` | SOCKS5 tunnel for Tier 2 BBC API + UK-gated `LocalMpv` playback | unset |
 | `VM_SSH` | SSH target used by the `VmMpv` playback target | unset |
 | `RADIOBOX_PLAYBACK_TARGET` | Where to play resolved Tier 1/2 streams: `local` (laptop mpv), `vm` (legacy `ssh $VM_SSH mpv`), `dry_run` (HEAD-check only) | `vm` |
@@ -107,6 +107,6 @@ direct. If you hit a 403 (UK geo-gating), start the SSH SOCKS tunnel
 
 ## Useful Paths
 
-- VM service code: [vm-service/src](vm-service/src)
+- VM service code: [resolver/src](resolver/src)
 - VM deploy scripts: [deploy/vm](deploy/vm)
 - OpenSpec change artifacts: [openspec/changes/node-browser-control-service](openspec/changes/node-browser-control-service)

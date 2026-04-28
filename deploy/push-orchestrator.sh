@@ -2,13 +2,13 @@
 
 # Required env vars:
 #   VM_SSH   — SSH target for the guest, e.g. user@192.168.64.4
-#              (or set in vm-service/.env as VM_USER and VM_HOST)
+#              (or set in resolver/.env as VM_USER and VM_HOST)
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-ENV_FILE="$REPO_ROOT/vm-service/.env"
+ENV_FILE="$REPO_ROOT/resolver/.env"
 
 source "$REPO_ROOT/deploy/lib/remote.sh"
 

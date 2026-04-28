@@ -1,0 +1,180 @@
+# resolver-packaging Specification
+
+## Purpose
+TBD - created by archiving change resolver-consolidation. Update Purpose after archive.
+## Requirements
+### Requirement: Resolver runs in a Podman container built from this repository
+
+The unified resolver service SHALL run inside a Podman container produced by `resolver/Containerfile`. The image SHALL bundle the built `dist/` plus production `node_modules` and any runtime config the resolver reads. The image SHALL NOT include Chromium (which lives in the separate `radiobox-bbc-chromium` image) and SHALL NOT include the Rust orchestrator binary. The image SHALL be tagged on the dated scheme `localhost/radiobox-resolver:debian-trixie-<YYYYMMDD>` to match the slice-3/4/5 image conventions.
+
+#### Scenario: Image is built and loaded on the guest
+
+- **WHEN** the deploy pipeline runs `deploy/satellite/build-and-push-resolver.sh`
+- **THEN** an image tagged `localhost/radiobox-resolver:debian-trixie-<YYYYMMDD>` is built locally for `linux/arm64`
+- **AND** the image is loaded onto the guest via `podman save | ssh ... podman load`
+- **AND** `podman image exists localhost/radiobox-resolver:<tag>` returns 0 on the guest
+
+#### Scenario: Image does not contain a Chromium binary or the orchestrator
+
+- **WHEN** an operator inspects the image with `podman run --rm <tag> /bin/sh -c 'command -v chromium || echo absent; command -v radiobox || echo absent'`
+- **THEN** both outputs are `absent`
+- **AND** `podman image inspect` reports the image's compressed size is comparable to the slice-4 vm-service image (target ~120MB)
+
+#### Scenario: Image build is skipped if the dated tag already exists locally
+
+- **WHEN** an operator runs `deploy/satellite/build-and-push-resolver.sh` twice on the same calendar day with no changes to `resolver/`
+- **THEN** the second invocation logs that the local image with the dated tag already exists
+- **AND** does not invoke `podman build`
+- **AND** still ensures the guest has the image (idempotent push)
+
+### Requirement: Resolver is managed by a Quadlet `.container` unit
+
+The resolver container SHALL be lifecycle-managed by a Quadlet `.container` unit installed at `/etc/containers/systemd/radiobox-resolver.container`. The Quadlet source SHALL generate a systemd unit named `radiobox-resolver.service`. The provisioner (`deploy/satellite/provision-guest.sh`) SHALL copy the `.container` source into place, run `systemctl daemon-reload`, and `systemctl enable --now radiobox-resolver.service`.
+
+#### Scenario: Quadlet source is present and unit is generated
+
+- **WHEN** `deploy/satellite/setup.sh` has run successfully on the guest
+- **THEN** `/etc/containers/systemd/radiobox-resolver.container` exists with the canonical content from this repository
+- **AND** `systemctl cat radiobox-resolver.service` reports the unit was generated from that Quadlet source (Quadlet's generator marker is visible in the unit header)
+- **AND** `systemctl is-active radiobox-resolver.service` reports `active`
+
+#### Scenario: Provisioning is idempotent for the resolver Quadlet
+
+- **WHEN** `deploy/satellite/setup.sh` is re-run on a guest where the Quadlet source is already canonical
+- **THEN** the provisioner reports the source as already current (no rewrite)
+- **AND** does not restart the unit
+- **AND** the running container's identity (creation timestamp) is unchanged
+
+#### Scenario: Legacy vm-service Quadlet and image are removed
+
+- **WHEN** `deploy/satellite/setup.sh` has run on a guest where the legacy `radiobox-vm-service.container` Quadlet source previously existed
+- **THEN** `/etc/containers/systemd/radiobox-vm-service.container` no longer exists
+- **AND** `systemctl cat radiobox-vm-service.service` returns "no such unit" (or equivalent)
+- **AND** `podman image exists localhost/radiobox-vm-service:<any-tag>` returns non-zero on the guest after the legacy image cleanup step
+- **AND** the running container set on the guest contains exactly one resolver container (no parallel vm-service container)
+
+### Requirement: Resolver container joins the `bbc` network namespace via Gluetun
+
+The resolver container SHALL run with `Network=container:radiobox-gluetun` (Quadlet equivalent of `--network=container:gluetun`). It SHALL bind its HTTP listener inside the `bbc` netns on `0.0.0.0:3000` and rely on the existing Gluetun port-map (`PublishPort=127.0.0.1:3000:3000` declared on the Gluetun Quadlet) to expose the listener back into root for the orchestrator to call. The resolver SHALL NOT use a Podman bridge network, SHALL NOT declare `PublishPort=` on its own Quadlet (only the netns owner can), and SHALL NOT bind anything in root netns.
+
+#### Scenario: Resolver shares the `bbc` namespace inode
+
+- **WHEN** the resolver container is running on the guest
+- **AND** an operator compares the network-namespace inode for `radiobox-resolver`, `radiobox-bbc-chromium`, `gluetun`, and `/var/run/netns/bbc`
+- **THEN** all four inode values match
+
+#### Scenario: Resolver port is reachable on root loopback at 127.0.0.1:3000
+
+- **WHEN** the resolver container is running and Gluetun's port-map is in effect
+- **AND** the orchestrator (running in root netns with `Network=host`) makes an HTTP GET to `http://127.0.0.1:3000/health`
+- **THEN** the request succeeds with a 200 response
+- **AND** no operator-side configuration change relative to slice 5 is required for the orchestrator-to-resolver call
+
+#### Scenario: Resolver has no LAN reachability beyond Gluetun's port-map
+
+- **WHEN** another host on the LAN attempts to reach `http://<guest-lan-ip>:3000/resolve`
+- **THEN** the connection is refused or times out (the port-map binds only on `127.0.0.1`)
+- **AND** the resolver itself, when probed for direct egress, only sees the Gluetun-owned default route (no LAN gateway)
+
+### Requirement: Resolver container reads its environment from a host-mounted env file
+
+The resolver container SHALL load its environment (`BBC_ID_EMAIL`, `BBC_ID_PASSWORD`, `STORAGE_STATE_PATH`, `CDP_URL`, `PORT`, `HOST`, plus any new resolver-specific env such as `RSS_BASE_URL` if introduced) from a host-mounted env file at `/etc/radiobox/resolver.env` referenced via `EnvironmentFile=`. Secrets SHALL NOT be baked into the image.
+
+#### Scenario: Env changes apply on restart without rebuilding the image
+
+- **WHEN** an operator edits `/etc/radiobox/resolver.env` on the guest and runs `sudo systemctl restart radiobox-resolver.service`
+- **THEN** the running resolver process sees the new environment values
+- **AND** the image tag did not change
+
+#### Scenario: Image does not contain BBC credentials
+
+- **WHEN** an operator inspects the built resolver image's filesystem
+- **THEN** no BBC ID credentials, NordVPN keys, or other secrets are present in any image layer
+- **AND** the env file at `/etc/radiobox/resolver.env` is `0640` and owned by root
+
+### Requirement: Resolver container mounts the BBC storage state from the host
+
+The resolver container SHALL mount the BBC ID storage state file (`bbc-storage-state.json`) from a host path so authenticated session state survives container restarts and image upgrades. The mount path inside the container SHALL match the path the resolver reads via the `STORAGE_STATE_PATH` env var (default `/app/bbc-storage-state.json`).
+
+#### Scenario: Storage state survives a container restart
+
+- **WHEN** an authenticated BBC session is captured and saved to `bbc-storage-state.json`
+- **AND** an operator runs `sudo systemctl restart radiobox-resolver.service`
+- **THEN** the next `/status` call reports `session.authenticated: true`
+- **AND** no fresh login was performed
+
+#### Scenario: Storage state survives an image upgrade
+
+- **WHEN** an operator runs `deploy/push-resolver.sh` with a new image tag
+- **AND** the prior session was authenticated
+- **THEN** after the upgrade, `/status` reports `session.authenticated: true`
+- **AND** the storage state file's mtime on the host is from before the upgrade
+
+### Requirement: Resolver container is ordered after Gluetun and binds to its lifecycle
+
+The Quadlet unit SHALL declare `After=radiobox-gluetun.service`, `Wants=radiobox-gluetun.service`, `BindsTo=radiobox-gluetun.service`, and `PartOf=radiobox-gluetun.service` so that the resolver follows Gluetun cycles the way the existing slice-3 Chromium container does (Chromium, the resolver, and Gluetun all share the `bbc` netns and must restart together). It SHALL NOT declare any dependency on the orchestrator unit.
+
+#### Scenario: Gluetun cycle restarts the resolver
+
+- **WHEN** an operator runs `sudo systemctl restart radiobox-gluetun.service`
+- **THEN** the BindsTo cascade also restarts the resolver container
+- **AND** within 30 seconds `curl -sf http://127.0.0.1:3000/health` returns 200 from root
+- **AND** no operator-initiated cleanup of stale state is required
+
+#### Scenario: Ten consecutive Gluetun cycles do not exhaust resources
+
+- **WHEN** an operator cycles `radiobox-gluetun.service` ten times in succession with at least 5 seconds between cycles
+- **THEN** after the tenth cycle, the resolver container reaches a healthy state with `/health` reachable from root
+- **AND** `podman ps -a --filter name=radiobox-resolver` shows exactly one container (no leaked stopped containers)
+
+### Requirement: deploy/push-resolver.sh is the dev-loop upgrade path
+
+The repository SHALL ship a `deploy/push-resolver.sh` helper that builds the resolver image, loads it on the guest, and restarts `radiobox-resolver.service`. It SHALL replace the legacy `deploy/vm/deploy.sh` for resolver iteration and mirror the slice-5 `deploy/push-orchestrator.sh` shape.
+
+#### Scenario: Upgrade path is image-build + image-load + restart
+
+- **WHEN** an operator runs `deploy/push-resolver.sh` against a provisioned guest
+- **THEN** the script (a) builds (or reuses) the dated resolver image, (b) loads it on the guest via `podman save | podman load`, (c) syncs `/etc/radiobox/resolver.env` if changed, (d) restarts `radiobox-resolver.service`
+- **AND** completes successfully against a verifier-passing guest
+- **AND** the post-restart `/health` reports the new build's identifier (commit SHA or build timestamp)
+
+#### Scenario: Restart picks up the new image
+
+- **WHEN** `deploy/push-resolver.sh` completes
+- **THEN** `podman inspect radiobox-resolver --format '{{.Image}}'` reports the new image's digest
+- **AND** `GET /health` from the laptop's orchestrator path reports the post-upgrade resolver process
+
+### Requirement: Restarts leave no orphan processes or containers
+
+The Quadlet-generated `radiobox-resolver.service` SHALL guarantee that a restart leaves no stale processes from the prior instance holding port 3000 inside `bbc`, and no leaked stopped containers on the host. The Quadlet unit SHALL force-remove any prior container with the same name before starting.
+
+#### Scenario: Restart after a clean stop
+
+- **WHEN** an operator runs `sudo systemctl restart radiobox-resolver.service`
+- **THEN** the prior container is stopped and removed
+- **AND** the new container starts and binds port 3000 inside `bbc` on its first attempt
+- **AND** `podman ps -a --filter name=radiobox-resolver` shows exactly one container
+
+#### Scenario: Restart with a pre-existing orphan listener inside bbc
+
+- **WHEN** an operator runs `sudo systemctl restart radiobox-resolver.service`
+- **AND** a stale process inside `bbc` is holding port 3000
+- **THEN** the unit's start-up either terminates the orphan or fails fast with a clear error
+- **AND** the failure mode is observable in `journalctl -u radiobox-resolver.service`
+
+### Requirement: Verifier covers resolver presence, reachability, and a smoke /resolve
+
+`deploy/satellite/verify.sh` SHALL include probes that assert (a) `/etc/containers/systemd/radiobox-resolver.container` is present and Quadlet-sourced, (b) `radiobox-resolver.service` is active, (c) `/health` on `127.0.0.1:3000` from the guest's root netns returns 200, and (d) `POST /resolve { kind: "live_radio", name: "radio4" }` returns HTTP 200 with `tier: "tier2"` and a non-empty `stream_url`.
+
+#### Scenario: Verifier passes after a successful provision
+
+- **WHEN** `deploy/satellite/setup.sh` completes against the dev VM
+- **AND** the operator runs `bash deploy/satellite/verify.sh`
+- **THEN** all four resolver probes report PASS
+
+#### Scenario: Verifier fails loudly when the resolver is missing or unreachable
+
+- **WHEN** the resolver Quadlet source is absent, the unit is inactive, or `/resolve` returns a non-2xx
+- **THEN** the verifier reports the failing probe and points at `journalctl -u radiobox-resolver.service -n 50` and `podman logs radiobox-resolver`
+- **AND** exits non-zero
+

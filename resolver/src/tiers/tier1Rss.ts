@@ -1,0 +1,65 @@
+import { XMLParser } from 'fast-xml-parser'
+import { Resolved, ResolverError } from '../types.js'
+
+const RSS_BASE_URL = process.env.RADIOBOX_RSS_BASE_URL ?? 'https://podcasts.files.bbci.co.uk'
+
+const parser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: '@_',
+  parseTagValue: true,
+  trimValues: true,
+})
+
+function toArray<T>(value: T | T[] | undefined): T[] {
+  if (!value) return []
+  return Array.isArray(value) ? value : [value]
+}
+
+function rssUrl(programmeId: string): string {
+  return `${RSS_BASE_URL.replace(/\/$/, '')}/${programmeId}.rss`
+}
+
+export async function resolvePodcast(programmeId: string, label: string): Promise<Resolved> {
+  const url = rssUrl(programmeId)
+  const response = await fetch(url)
+
+  if (response.status === 404) {
+    throw new ResolverError('unknown_entity', 404, `No RSS feed found for programme ${programmeId}`)
+  }
+  if (!response.ok) {
+    throw new ResolverError('upstream_bad', 502, `RSS feed returned HTTP ${response.status} for ${url}`)
+  }
+
+  const xml = await response.text()
+  let parsed: any
+  try {
+    parsed = parser.parse(xml)
+  } catch (error) {
+    throw new ResolverError('upstream_bad', 502, `Failed to parse RSS XML: ${error instanceof Error ? error.message : String(error)}`)
+  }
+
+  const channel = parsed?.rss?.channel
+  const items = toArray(channel?.item)
+  if (items.length === 0) {
+    throw new ResolverError('upstream_bad', 502, `RSS feed for ${programmeId} had no items`)
+  }
+
+  const latest = items[0]
+  const enclosureUrl = latest?.enclosure?.['@_url']
+    ?? (typeof latest?.link === 'string' ? latest.link : undefined)
+
+  if (!enclosureUrl || typeof enclosureUrl !== 'string') {
+    throw new ResolverError('upstream_bad', 502, `RSS feed for ${programmeId} had no playable enclosure URL`)
+  }
+
+  const episodeTitle = typeof latest?.title === 'string' ? latest.title : label
+
+  return {
+    tier: 'tier1',
+    title: `${label} — ${episodeTitle}`,
+    stream_url: enclosureUrl,
+    programme_id: programmeId,
+    vpid: null,
+    expires_at: null,
+  }
+}

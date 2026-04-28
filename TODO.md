@@ -11,8 +11,10 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 - Slice 1 is complete: live radio resolves to the BBC DASH MPD contract and `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4` now plays through the laptop VM SOCKS tunnel.
 - Slice 2 is complete: the Gluetun-backed `bbc` namespace, verify probes, and laptop-side SOCKS bridge are now the daily-driver base.
-- Slice 3 is complete: Chromium runs in Podman inside `bbc`, vm-service connects over CDP from root on `127.0.0.1:9222`, the broken on-demand BBC Sounds regression is closed, and `deploy/vm/deploy.sh` redeploys the Fastify-only unit cleanly.
-- Slice 4 is complete: vm-service is now a Quadlet-managed container alongside Gluetun and Chromium; in-process CDP recovery replaces forced-exit/systemd-restart; live validations 4.7 (idempotency), 8.7 (Gluetun cascade), and 8.8 (storage-state persistence) are confirmed.
+- Slice 3 is complete: Chromium runs in Podman inside `bbc`, resolver connects over CDP from root on `127.0.0.1:9222`, the broken on-demand BBC Sounds regression is closed, and `deploy/vm/deploy.sh` redeploys the Fastify-only unit cleanly.
+- Slice 4 is complete: resolver is now a Quadlet-managed container alongside Gluetun and Chromium; in-process CDP recovery replaces forced-exit/systemd-restart; live validations 4.7 (idempotency), 8.7 (Gluetun cascade), and 8.8 (storage-state persistence) are confirmed.
+- Slice 5 is complete: orchestrator runs as a container on the VM; MCP HTTP surface is complete; dev-loop via `deploy/push-orchestrator.sh` is proven.
+- Slice 6 is in progress: Tier 1 (RSS) and Tier 2 (MediaSelector) logic has been ported from Rust to the Node.js resolver; the orchestrator now exclusively uses the `/resolve` HTTP endpoint; the legacy `vm-service` has been renamed to `resolver` globally. Laptop validation is complete; VM validation pending.
 
 ## Order at a glance
 
@@ -27,8 +29,8 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 │     Slice 4 — Fastify container + Quadlets [done]         │
 ├────────────────────────────────────────────────────────────┤
 │  C. Migrate responsibilities onto the VM                   │
-│     Slice 5 — Orchestrator container on VM (+MCP surface) │
-│     Slice 6 — Resolver consolidation (T1/T2 + auth)       │
+│     Slice 5 — Orchestrator container on VM (+MCP surface) [done] │
+│     Slice 6 — Resolver consolidation (T1/T2 + auth) [in progress] │
 │     Slice 7 — mpv container; retire LocalMpv/VmMpv        │
 │     Slice 8 — Piper TTS container                         │
 │     Slice 9 — Wake word + mic loop                        │
@@ -46,7 +48,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 **Delivered.**
 - Tier 2 live-radio resolution now emits `https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/dash/uk/pc_hd_abr_v2/aks/{station_id}.mpd` from the canonical station ID.
-- `resolve_live_radio` now returns the Tier 2 result without a vm-service health RTT on the happy path; Tier 3 browser fallback is still covered by tests.
+- `resolve_live_radio` now returns the Tier 2 result without a resolver health RTT on the happy path; Tier 3 browser fallback is still covered by tests.
 - Host-local `LocalMpv` playback now works through the laptop VM SOCKS tunnel by streaming the BBC live init segment plus current `.m4s` fragments into `mpv` stdin, which avoids the local Homebrew ffmpeg DASH demux limitation.
 - Focused validation passed: `level2_tier2_live`, `level3_cli`, default `level4_e2e`, live-pipeline `level4_e2e`, and `cargo test -p radiobox-orchestrator local_mpv`.
 
@@ -77,7 +79,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 **Daily-driver shim (Option B).** Root `nordlynxd` is removed in this slice, which would otherwise break two paths:
 - **Laptop `LocalMpv` SOCKS tunnel.** The SOCKS proxy moves into the `bbc` netns (small Quadlet-launched proxy container, or `ssh` pre-fork inside bbc). The laptop's `LocalMpv` connects to it via `ssh -L <local>:localhost:<bbc-socks>` — a one-line change to the laptop-side mpv invocation. This shim is retired in slice 7 when LocalMpv itself is deleted.
-- **vm-service Tier 3 (Chromium).** Loses UK egress; broken until slice 3 moves Chromium into bbc. Tier 3 is fallback-only (slice 1 made `radiobox play radio4` pure Tier 2), so the daily driver still works. On-demand programmes that strictly need Tier 3 will be broken between this slice and slice 3.
+- **resolver Tier 3 (Chromium).** Loses UK egress; broken until slice 3 moves Chromium into bbc. Tier 3 is fallback-only (slice 1 made `radiobox play radio4` pure Tier 2), so the daily driver still works. On-demand programmes that strictly need Tier 3 will be broken between this slice and slice 3.
 
 **Done when.**
 - `deploy/satellite/setup.sh` runs cleanly on the existing dev VM; re-running is a no-op.
@@ -93,12 +95,12 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 **Status.** Completed on 2026-04-27.
 
-**Goal.** Playwright-driven Chromium becomes the first vm-service resident of the `bbc` netns (= Gluetun's netns). The Fastify HTTP server stays in root netns so the laptop orchestrator can still reach it over the LAN. Restores Tier 3 UK egress, which was deliberately broken in slice 2.
+**Goal.** Playwright-driven Chromium becomes the first resolver resident of the `bbc` netns (= Gluetun's netns). The Fastify HTTP server stays in root netns so the laptop orchestrator can still reach it over the LAN. Restores Tier 3 UK egress, which was deliberately broken in slice 2.
 
 **Delivered.**
 - `radiobox-bbc-chromium.service` now runs Chromium in Podman with `--network=container:gluetun`; Chromium stays on `127.0.0.1:9223`, a co-located `socat` relay exposes `0.0.0.0:9222`, and Gluetun publishes `127.0.0.1:9222:9222` into root as the canonical bridge back out of `bbc`.
-- vm-service now uses `chromium.connectOverCDP('http://127.0.0.1:9222')`, exits on disconnect so systemd restarts it, and `deploy/vm/deploy.sh` verifies the CDP/runtime chain before restarting the service.
-- The slice-2 on-demand regression is closed: vm-service searches `https://www.bbc.co.uk/sounds/search?q=...`, extracts the Sounds playable-item ID from the programme page, and MediaSelector HLS resolution happens inside the authenticated browser session because direct laptop-side requests still return `selectionunavailable`.
+- resolver now uses `chromium.connectOverCDP('http://127.0.0.1:9222')`, exits on disconnect so systemd restarts it, and `deploy/vm/deploy.sh` verifies the CDP/runtime chain before restarting the service.
+- The slice-2 on-demand regression is closed: resolver searches `https://www.bbc.co.uk/sounds/search?q=...`, extracts the Sounds playable-item ID from the programme page, and MediaSelector HLS resolution happens inside the authenticated browser session because direct laptop-side requests still return `selectionunavailable`.
 
 **Scope.**
 - `radiobox-bbc-chromium.service` launches the Chromium image with `--network=container:gluetun`, keeping Chromium inside Gluetun's `bbc` namespace while Fastify stays in root.
@@ -121,30 +123,30 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 **Status.** Completed on 2026-04-27.
 
 **Delivered.**
-- `vm-service/Containerfile`: Node 22 bookworm-slim image for the Fastify/control service; no Chromium bundled.
-- `vm-service/.dockerignore` and `vm-service/.env.example` updated with container defaults (`STORAGE_STATE_PATH=/app/bbc-storage-state.json`).
-- `deploy/satellite/build-and-push-vm-service.sh`: image build/push helper (`podman build` + `podman save | ssh vm podman load`).
-- Three Quadlet `.container` files in `deploy/satellite/quadlets/`: `radiobox-gluetun.container`, `radiobox-bbc-chromium.container`, `radiobox-vm-service.container` — migrating all three services to Quadlet management in one pass.
+- `resolver/Containerfile`: Node 22 bookworm-slim image for the Fastify/control service; no Chromium bundled.
+- `resolver/.dockerignore` and `resolver/.env.example` updated with container defaults (`STORAGE_STATE_PATH=/app/bbc-storage-state.json`).
+- `deploy/satellite/build-and-push-resolver.sh`: image build/push helper (`podman build` + `podman save | ssh vm podman load`).
+- Three Quadlet `.container` files in `deploy/satellite/quadlets/`: `radiobox-gluetun.container`, `radiobox-bbc-chromium.container`, `radiobox-resolver.container` — migrating all three services to Quadlet management in one pass.
 - `deploy/satellite/provision-guest.sh`: `install_quadlet_unit` helper that writes Quadlet sources to `/etc/containers/systemd/` and reloads the daemon; legacy `.service` removal steps.
 - `deploy/vm/deploy.sh`: collapsed to image build + load + `systemctl restart`; no longer manages its own verify step.
 - `deploy/satellite/verify.sh`: Quadlet source presence probes, LAN Fastify reachability probe, legacy `.service` absence probes.
-- `vm-service/src/browser.ts`: in-process CDP recovery via `scheduleBrowserRecovery()` — no forced `process.exit`, Fastify stays alive through Chromium restarts.
-- `vm-service/tests/unit/browser.test.ts`: updated for recovery semantics; all 49 unit tests pass.
-- Live validations: 4.7 idempotency (re-run of `provision-guest.sh` is a no-op), 8.7 Gluetun cascade (Gluetun restart does not tear down vm-service), 8.8 storage-state persistence (BBC session survives a vm-service container restart).
-- Specs synced: `openspec/specs/vm-service-packaging/` (new), `openspec/specs/browser-control/spec.md` (updated), `openspec/specs/network-isolation/spec.md` (updated).
+- `resolver/src/browser.ts`: in-process CDP recovery via `scheduleBrowserRecovery()` — no forced `process.exit`, Fastify stays alive through Chromium restarts.
+- `resolver/tests/unit/browser.test.ts`: updated for recovery semantics; all 49 unit tests pass.
+- Live validations: 4.7 idempotency (re-run of `provision-guest.sh` is a no-op), 8.7 Gluetun cascade (Gluetun restart does not tear down resolver), 8.8 storage-state persistence (BBC session survives a resolver container restart).
+- Specs synced: `openspec/specs/resolver-packaging/` (new), `openspec/specs/browser-control/spec.md` (updated), `openspec/specs/network-isolation/spec.md` (updated).
 
-**Goal.** Containerise the Fastify/control side of vm-service and migrate the existing Gluetun + Chromium services from slices 2/3 into Podman Quadlet units. Chromium itself is already containerised in slice 3.
+**Goal.** Containerise the Fastify/control side of resolver and migrate the existing Gluetun + Chromium services from slices 2/3 into Podman Quadlet units. Chromium itself is already containerised in slice 3.
 
 **Scope.**
-- `Containerfile` for the Fastify/control side of vm-service (the Chromium runtime stays in the existing slice-3 image).
+- `Containerfile` for the Fastify/control side of resolver (the Chromium runtime stays in the existing slice-3 image).
 - systemd `.container` Quadlet unit; the Chromium-side container joins the `bbc` netns via `--network=container:gluetun` (= shares Gluetun's netns, the canonical container pattern). The Fastify HTTP side stays in root netns (a second container, or a side-service that bridges, depending on which shape is cleanest).
-- Migrate Gluetun's slice-2 systemd unit into a Quadlet `.container` file alongside the new vm-service one, so both are managed via the same mechanism.
+- Migrate Gluetun's slice-2 systemd unit into a Quadlet `.container` file alongside the new resolver one, so both are managed via the same mechanism.
 - `deploy/satellite/setup.sh` installs Podman, imports the images, enables Quadlet units.
 - Pre-existing systemd unit deleted.
 
 **Done when.** ✓
-- `systemctl status vm-service.container` is green; Chromium container is in `bbc` netns (via Gluetun); endpoints respond on LAN from root.
-- `deploy/satellite/setup.sh` is the only mechanism used to install or upgrade vm-service on the VM.
+- `systemctl status resolver.container` is green; Chromium container is in `bbc` netns (via Gluetun); endpoints respond on LAN from root.
+- `deploy/satellite/setup.sh` is the only mechanism used to install or upgrade resolver on the VM.
 - Images are rebuilt from laptop and pushed (registry or `podman save | ssh ... podman load`) — documented in `deploy/satellite/README.md`.
 
 ---
@@ -163,7 +165,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - Dev workflow documented: laptop builds the image, `podman save | ssh vm podman load`, `systemctl reload`.
 
 **Done when.**
-- `radiobox play radio4` on the laptop routes CLI → VM orchestrator → (orchestrator runs Tier 2 itself, calls vm-service for Tier 3) → URL → VM mpv via the legacy `VmMpv` target. (Orchestrator still holds URLs in this slice; slice 7 removes that.)
+- `radiobox play radio4` on the laptop routes CLI → VM orchestrator → (orchestrator runs Tier 2 itself, calls resolver for Tier 3) → URL → VM mpv via the legacy `VmMpv` target. (Orchestrator still holds URLs in this slice; slice 7 removes that.)
 - MCP HTTP surface covered by contract tests.
 - Ollama calls from the VM reach Mac Studio successfully (LAN health check).
 
@@ -173,10 +175,10 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ## Slice 6 — Resolver consolidation
 
-**Goal.** Collapse the split where orchestrator calls MediaSelector and vm-service drives the browser. Introduce a single resolver service in the `bbc` netns that owns all three tiers. Transitional interim: orchestrator still holds the player, so the resolver returns URLs for now; slice 7 flips that.
+**Goal.** Collapse the split where orchestrator calls MediaSelector and resolver drives the browser. Introduce a single resolver service in the `bbc` netns that owns all three tiers. Transitional interim: orchestrator still holds the player, so the resolver returns URLs for now; slice 7 flips that.
 
 **Scope.**
-- Rename/repurpose `vm-service/` → `resolver/` (container image, systemd unit, openspec capability).
+- Rename/repurpose `resolver/` → `resolver/` (container image, systemd unit, openspec capability).
 - Fold `radiobox-tiers` Tier 1 RSS + Tier 2 MediaSelector HTTP clients into the resolver (Rust, compiled into the resolver container alongside the Node/Playwright driver; or kept in Node if the language boundary is cleaner there).
 - Resolver exposes a narrow interim contract: `POST /resolve { content_ref } → { url }` — callable over LAN this slice; moves to unix socket and retires as the primary path in slice 7.
 - Orchestrator's direct MediaSelector calls are deleted; it calls the resolver for URLs instead.
@@ -261,7 +263,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - Attach ReSpeaker mic array + speaker; verify ALSA config.
 - Pull container images onto the Pi (including Gluetun) and start Quadlet units. Same Gluetun container, same NordVPN credentials, same kill-switch — no per-network configuration because the VPN runs on-device, not on the household router.
 - Orchestrator host moves from VM to Pi; laptop CLI retargets to `http://pi:port`.
-- Retire the Mac Studio VM: stop deploying `vm-service` / `deploy/vm/`; archive that tree.
+- Retire the Mac Studio VM: stop deploying `resolver` / `deploy/vm/`; archive that tree.
 
 **Done when.**
 - From the laptop, `radiobox play radio4` plays on the Pi speaker. "Hey Radiobox, play Radio 4" spoken at the Pi works end-to-end.

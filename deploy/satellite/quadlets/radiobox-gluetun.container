@@ -13,7 +13,8 @@ Image=localhost/radiobox-gluetun:__GLUETUN_IMAGE_TAG__
 ContainerName=radiobox-gluetun
 Pull=never
 EnvironmentFile=/etc/radiobox/gluetun.env
-Environment=FIREWALL_INPUT_PORTS=9222
+Environment=FIREWALL_INPUT_PORTS=9222,3000
+PublishPort=127.0.0.1:3000:3000
 AddCapability=NET_ADMIN
 AddDevice=/dev/net/tun
 Volume=/var/run/netns/bbc:/var/run/netns/bbc:rshared

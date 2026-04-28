@@ -40,21 +40,21 @@ The response envelope SHALL be:
 #### Scenario: search_bbc_sounds returns a result list without playback
 
 - **WHEN** an MCP client POSTs `{ "query": "in our time", "heard_text": "search for in our time" }` to `/mcp/tools/search_bbc_sounds`
-- **THEN** the orchestrator delegates to vm-service's `/search` endpoint
+- **THEN** the orchestrator delegates to resolver's `/search` endpoint
 - **AND** returns `{ "ok": true, "tool": "search_bbc_sounds", "result": { "results": [ ... ] }, "error": null }` with HTTP 200
 - **AND** does not start playback
 
 #### Scenario: playback_control pauses an in-flight stream
 
-- **WHEN** the orchestrator is currently playing a Tier 3 programme via vm-service
+- **WHEN** the orchestrator is currently playing a Tier 3 programme via resolver
 - **AND** an MCP client POSTs `{ "action": "pause", "heard_text": "pause" }` to `/mcp/tools/playback_control`
-- **THEN** the orchestrator delegates to vm-service's `/playback/pause` endpoint
+- **THEN** the orchestrator delegates to resolver's `/playback/pause` endpoint
 - **AND** returns `{ "ok": true, "tool": "playback_control", "result": { "state": "paused", ... }, "error": null }` with HTTP 200
 
 #### Scenario: now_playing returns canonical state
 
 - **WHEN** an MCP client GETs `/mcp/tools/now_playing`
-- **THEN** the orchestrator returns its current state, sourced from vm-service's `/playback/state` for browser-driven playback or from the playback target's own state for direct mpv playback
+- **THEN** the orchestrator returns its current state, sourced from resolver's `/playback/state` for browser-driven playback or from the playback target's own state for direct mpv playback
 - **AND** the response shape includes `state` (`playing|paused|stopped|loading|error|idle`), and where applicable `media_time`, `duration`, `source`, and `tool` (the tool that initiated the current playback)
 - **AND** the response is HTTP 200
 
@@ -82,13 +82,13 @@ The orchestrator SHALL serve `GET /mcp/tools` returning the canonical tool-schem
 
 ### Requirement: Upstream failures return typed errors, not crashes
 
-When an upstream dependency (Ollama, vm-service, the resolver pipeline, the playback target) fails, the orchestrator SHALL return a typed error in the standard envelope and SHALL NOT crash the process. HTTP status SHALL follow the error kind:
+When an upstream dependency (Ollama, resolver, the resolver pipeline, the playback target) fails, the orchestrator SHALL return a typed error in the standard envelope and SHALL NOT crash the process. HTTP status SHALL follow the error kind:
 
 | Error kind | HTTP status |
 |------------|-------------|
 | `validation` | 400 |
 | `unknown_entity` | 404 |
-| `vm_service_unreachable` | 503 |
+| `resolver_unreachable` | 503 |
 | `ollama_unreachable` | 503 |
 | `resolve_failed` | 502 |
 | `playback_failed` | 502 |
@@ -101,11 +101,11 @@ When an upstream dependency (Ollama, vm-service, the resolver pipeline, the play
 - **THEN** the response is HTTP 503 with `{ "ok": false, "tool": null, "error": { "kind": "ollama_unreachable", "message": "..." } }`
 - **AND** the orchestrator process remains running and responsive on other endpoints
 
-#### Scenario: vm-service is unreachable when a Tier 3 path is needed
+#### Scenario: resolver is unreachable when a Tier 3 path is needed
 
-- **WHEN** vm-service is not reachable at `${VM_SERVICE_URL}` (e.g. its container was stopped)
+- **WHEN** resolver is not reachable at `${RESOLVER_URL}` (e.g. its container was stopped)
 - **AND** an MCP client POSTs to `/mcp/tools/play_programme` for a programme that requires Tier 3
-- **THEN** the response is HTTP 503 with `{ "ok": false, "tool": "play_programme", "error": { "kind": "vm_service_unreachable", ... } }`
+- **THEN** the response is HTTP 503 with `{ "ok": false, "tool": "play_programme", "error": { "kind": "resolver_unreachable", ... } }`
 - **AND** the orchestrator process remains running
 
 #### Scenario: Unknown station name
@@ -123,30 +123,30 @@ The body shape SHALL include at minimum:
 {
   "orchestrator": { "running": true, "version": "<commit-or-build-id>", "started_at": "<iso8601>" },
   "ollama": { "reachable": bool, "base_url": "...", "last_check": "<iso8601>", "reason"?: string },
-  "vm_service": { "reachable": bool, "base_url": "...", "last_check": "<iso8601>", "reason"?: string }
+  "resolver": { "reachable": bool, "base_url": "...", "last_check": "<iso8601>", "reason"?: string }
 }
 ```
 
 #### Scenario: All dependencies reachable
 
-- **WHEN** Ollama and vm-service are both reachable
+- **WHEN** Ollama and resolver are both reachable
 - **AND** an operator GETs `/health`
-- **THEN** the response is HTTP 200 with `ollama.reachable: true` and `vm_service.reachable: true`
+- **THEN** the response is HTTP 200 with `ollama.reachable: true` and `resolver.reachable: true`
 
-#### Scenario: Ollama unreachable, vm-service reachable
+#### Scenario: Ollama unreachable, resolver reachable
 
-- **WHEN** Ollama is unreachable but vm-service is reachable
+- **WHEN** Ollama is unreachable but resolver is reachable
 - **AND** an operator GETs `/health`
-- **THEN** the response is HTTP 200 with `ollama.reachable: false`, `ollama.reason` populated, and `vm_service.reachable: true`
+- **THEN** the response is HTTP 200 with `ollama.reachable: false`, `ollama.reason` populated, and `resolver.reachable: true`
 - **AND** the orchestrator's other endpoints continue to serve
 
-#### Scenario: vm-service unreachable, Ollama reachable
+#### Scenario: resolver unreachable, Ollama reachable
 
-- **WHEN** vm-service is unreachable but Ollama is reachable
+- **WHEN** resolver is unreachable but Ollama is reachable
 - **AND** an operator GETs `/health`
-- **THEN** the response is HTTP 200 with `vm_service.reachable: false`, `vm_service.reason` populated, and `ollama.reachable: true`
-- **AND** Tier 1 and Tier 2 live-radio paths still succeed when invoked (they do not require vm-service)
-- **AND** Tier 3 paths return `vm_service_unreachable` when invoked
+- **THEN** the response is HTTP 200 with `resolver.reachable: false`, `resolver.reason` populated, and `ollama.reachable: true`
+- **AND** Tier 1 and Tier 2 live-radio paths still succeed when invoked (they do not require resolver)
+- **AND** Tier 3 paths return `resolver_unreachable` when invoked
 
 ### Requirement: Voice bridge is exposed alongside the MCP surface
 

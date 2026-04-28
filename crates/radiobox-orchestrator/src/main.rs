@@ -286,9 +286,9 @@ async fn cmd_status() -> Result<()> {
     let health = client.health().await?;
 
     println!(
-        "orchestrator: ok, ollama: {}, vm-service: {}",
+        "orchestrator: ok, ollama: {}, resolver: {}",
         reachable_label(health["ollama"]["reachable"].as_bool().unwrap_or(false)),
-        reachable_label(health["vm_service"]["reachable"].as_bool().unwrap_or(false))
+        reachable_label(health["resolver"]["reachable"].as_bool().unwrap_or(false))
     );
 
     Ok(())

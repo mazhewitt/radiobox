@@ -4,7 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-ENV_FILE="$REPO_ROOT/vm-service/.env"
+ENV_FILE="$REPO_ROOT/resolver/.env"
 ORCHESTRATOR_DIR="$REPO_ROOT/crates/radiobox-orchestrator"
 CONTAINERFILE="$ORCHESTRATOR_DIR/Containerfile"
 IMAGE_REPOSITORY="localhost/radiobox-orchestrator"
@@ -17,7 +17,7 @@ ok() {
 }
 
 if [[ ! -f "$ENV_FILE" ]]; then
-  die "$ENV_FILE not found. Copy vm-service/.env.example and fill in the VM values first."
+  die "$ENV_FILE not found. Copy resolver/.env.example and fill in the VM values first."
 fi
 
 if [[ ! -f "$CONTAINERFILE" ]]; then

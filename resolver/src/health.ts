@@ -1,0 +1,48 @@
+import { getBrowserStatus } from './browser.js'
+import { getVpnReadiness } from './vpn.js'
+import { getSessionInfo } from './auth.js'
+
+export interface ServiceHealth {
+  resolver: {
+    running: boolean
+    version: string
+  }
+  vpn: {
+    connected: boolean
+    detected_country: string | null
+    last_check: string
+    reason?: 'check_timeout' | 'check_failed'
+  }
+  browser: {
+    running: boolean
+    reason?: string
+  }
+  session: {
+    authenticated: boolean
+    email: string | null
+  }
+}
+
+export async function getServiceHealth(): Promise<ServiceHealth> {
+  const browser = getBrowserStatus()
+  const vpn = await getVpnReadiness()
+  const session = getSessionInfo()
+
+  return {
+    resolver: {
+      running: true,
+      version: process.env.RADIOBOX_RESOLVER_VERSION ?? process.env.npm_package_version ?? 'unknown',
+    },
+    vpn: {
+      connected: vpn.connected,
+      detected_country: vpn.detected_country,
+      last_check: vpn.last_check,
+      ...(vpn.reason ? { reason: vpn.reason } : {}),
+    },
+    browser: {
+      running: browser.state === 'ready',
+      ...(browser.lastError ? { reason: browser.lastError } : {}),
+    },
+    session,
+  }
+}

@@ -135,24 +135,17 @@ async fn spawn_server(router: Router) -> TestServer {
     }
 }
 
-async fn spawn_vm_service_stub(healthy: bool) -> TestServer {
+async fn spawn_resolver_stub(healthy: bool) -> TestServer {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("bind vm-service listener");
-    let addr = listener.local_addr().expect("vm-service listener addr");
+        .expect("bind resolver listener");
+    let addr = listener.local_addr().expect("resolver listener addr");
     let base_url = format!("http://{}", addr);
-    let hls_url = format!("{}/stream.m3u8", base_url);
 
     let router = Router::new()
         .route(
             "/stream.m3u8",
             get(|| async { (StatusCode::OK, "#EXTM3U\n") }),
-        )
-        .route(
-            "/*.mpd",
-            get(|| async {
-                (StatusCode::OK, "<?xml version=\"1.0\"?><MPD/>")
-            }),
         )
         .route(
             "/health",
@@ -168,7 +161,7 @@ async fn spawn_vm_service_stub(healthy: bool) -> TestServer {
                 } else {
                     (
                         StatusCode::SERVICE_UNAVAILABLE,
-                        Json(json!({"error": "vm-service unhealthy"})),
+                        Json(json!({"error": "resolver unhealthy"})),
                     )
                 }
             }),
@@ -182,35 +175,28 @@ async fn spawn_vm_service_stub(healthy: bool) -> TestServer {
             }),
         )
         .route(
-            "/resolve/on-demand",
-            get(|| async {
-                Json(json!({
-                    "title": "Desert Island Discs",
-                    "id": "urn:bbc:programmes:example",
-                    "vpid": "p0123456",
-                    "url": "https://www.bbc.co.uk/sounds/play/p0123456"
-                }))
-            }),
-        )
-        .route(
-            "/evaluate",
-            post(move || {
-                let hls_url = hls_url.clone();
-                async move {
-                    Json(json!({
-                        "result": {
-                            "status": 200,
-                            "body": {
-                                "media": [
-                                    {
-                                        "connection": [
-                                            { "transferFormat": "hls", "href": hls_url }
-                                        ]
-                                    }
-                                ]
+            "/resolve",
+            post(|Json(body): Json<Value>| async move {
+                let name = body.get("name").and_then(Value::as_str).unwrap_or("");
+                if name == "Station Xyzzy" {
+                    (
+                        StatusCode::NOT_FOUND,
+                        Json(json!({
+                            "error": {
+                                "kind": "unknown_entity",
+                                "message": "Unknown station 'Station Xyzzy'"
                             }
-                        }
-                    }))
+                        }))
+                    )
+                } else {
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "tier": "tier3",
+                            "title": "Example Programme",
+                            "stream_url": "https://example.invalid/audio.m3u8"
+                        }))
+                    )
                 }
             }),
         )
@@ -241,7 +227,7 @@ async fn spawn_vm_service_stub(healthy: bool) -> TestServer {
     let task = tokio::spawn(async move {
         axum::serve(listener, router)
             .await
-            .expect("serve vm-service stub");
+            .expect("serve resolver stub");
     });
 
     TestServer {
@@ -250,51 +236,6 @@ async fn spawn_vm_service_stub(healthy: bool) -> TestServer {
     }
 }
 
-async fn spawn_rss_stub() -> TestServer {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind rss listener");
-    let addr = listener.local_addr().expect("rss listener addr");
-    let base_url = format!("http://{}", addr);
-    let enclosure_url = format!("{}/episode.mp3", base_url);
-
-    let router = Router::new()
-        .route(
-            "/episode.mp3",
-            get(|| async { (StatusCode::OK, "audio") }),
-        )
-        .route(
-            "/*path",
-            get(move |Path(_path): Path<String>| {
-                let enclosure_url = enclosure_url.clone();
-                async move {
-                    let rss = format!(
-                        r#"<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0">
-  <channel>
-    <title>In Our Time</title>
-    <item>
-      <title>Episode 1</title>
-      <enclosure url="{}" type="audio/mpeg"/>
-    </item>
-  </channel>
-</rss>"#,
-                        enclosure_url
-                    );
-                    (StatusCode::OK, rss)
-                }
-            }),
-        );
-
-    let task = tokio::spawn(async move {
-        axum::serve(listener, router).await.expect("serve rss stub");
-    });
-
-    TestServer {
-        base_url,
-        task: std::sync::Arc::new(task),
-    }
-}
 
 async fn spawn_ollama_stub(outcomes: Vec<StubOutcome>) -> TestServer {
     let queue = std::sync::Arc::new(Mutex::new(VecDeque::from(outcomes)));
@@ -379,10 +320,10 @@ async fn spawn_ollama_stub(outcomes: Vec<StubOutcome>) -> TestServer {
     spawn_server(router).await
 }
 
-async fn spawn_orchestrator(vm_service_url: String) -> TestServer {
+async fn spawn_orchestrator(resolver_url: String) -> TestServer {
     let cfg = Config {
         http_listen: "127.0.0.1:0".to_string(),
-        vm_service_url,
+        resolver_url,
         socks_proxy: None,
         vm_ssh: None,
         playback_target: PlaybackTarget::DryRun,
@@ -459,14 +400,11 @@ async fn level4_http_e2e_golden_wavs_match_snapshot_contract() {
         fixtures.push((golden, wav_bytes, snapshot));
     }
 
-    let vm = spawn_vm_service_stub(true).await;
-    let rss = spawn_rss_stub().await;
+    let vm = spawn_resolver_stub(true).await;
     let ollama = spawn_ollama_stub(expected_outcomes).await;
 
     let mut env = EnvGuard::default();
     env.set("OLLAMA_BASE_URL", &ollama.base_url);
-    env.set("RADIOBOX_RSS_BASE_URL", &rss.base_url);
-    env.set("RADIOBOX_LIVE_DASH_BASE_URL", &vm.base_url);
 
     let orchestrator = spawn_orchestrator(vm.base_url.clone()).await;
 

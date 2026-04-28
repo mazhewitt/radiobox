@@ -28,7 +28,7 @@ class MakeConfigTests(unittest.TestCase):
         self.assertEqual(cfg.bootstrap_user, "ubuntu")
         self.assertEqual(cfg.local_user, "alice")
         self.assertEqual(cfg.vm_user, "alice")
-        self.assertEqual(cfg.vm_deploy_path, "/home/alice/vm-service")
+        self.assertEqual(cfg.vm_deploy_path, "/home/alice/resolver")
         self.assertEqual(cfg.local_ssh_public_key_path, "")
         self.assertTrue(cfg.write_local_env)
         self.assertTrue(cfg.run_smoke_test)
@@ -68,7 +68,7 @@ class MakeConfigTests(unittest.TestCase):
 
     def test_deploy_path_uses_vm_user(self):
         cfg = bs.make_config(env={"VM_USER": "service"}, current_user="alice")
-        self.assertEqual(cfg.vm_deploy_path, "/home/service/vm-service")
+        self.assertEqual(cfg.vm_deploy_path, "/home/service/resolver")
 
 
 class FindLocalSSHPublicKeyTests(unittest.TestCase):
@@ -196,8 +196,8 @@ class RunnerTests(unittest.TestCase):
 class _Dirs(unittest.TestCase):
     """Sanity check that the script's path expectations are intact."""
 
-    def test_repo_root_contains_vm_service(self):
-        self.assertTrue((bs.REPO_ROOT / "vm-service").is_dir())
+    def test_repo_root_contains_resolver(self):
+        self.assertTrue((bs.REPO_ROOT / "resolver").is_dir())
 
     def test_script_dir_is_deploy_vm(self):
         self.assertTrue(bs.SCRIPT_DIR.name == "vm")
