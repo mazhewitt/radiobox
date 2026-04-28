@@ -36,3 +36,5 @@ venv/
 *.swp
 
 .env
+# CocoIndex Code (ccc)
+/.cocoindex_code/

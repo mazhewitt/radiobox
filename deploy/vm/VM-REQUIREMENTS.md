@@ -2,42 +2,39 @@
 
 Everything needed to rebuild the VM from scratch.
 
-The current laptop-hosted validation path is a Multipass-managed Ubuntu 24.04 VM.
-The older Mac Studio reference host was a UTM-managed Debian arm64 VM. Keep both
-in mind: Ubuntu is the path we can create quickly on the laptop, while the prior
-browser-runtime validation evidence was collected on Debian.
+The canonical laptop-hosted validation path is now a Lima-managed Debian arm64 VM.
+For the audio-capable path, use Lima `qemu`, not `vz`: the default Debian guest
+under `vz` exposes no `/dev/snd`, while the qemu path exposes an HDA controller
+that becomes usable once the guest boots the full `linux-image-arm64` kernel
+instead of the Debian cloud kernel.
 
 ## Base system
 
 ### Current laptop path
 
-- **Multipass VM** on the MacBook laptop
-- **Ubuntu 24.04 LTS** (aarch64)
-- Allocate at least 2 CPUs, 4GB RAM, 20GB disk
-- Default Multipass networking is sufficient for host to guest access; use `multipass info <name>` to discover the guest IP when HTTP access is needed
-- Host to guest control is available immediately via `multipass shell`, `multipass exec`, and `multipass transfer`
-
-Suggested launch command:
-
-```bash
-multipass launch 24.04 --name radiobox-vm --cpus 2 --disk 20G --memory 4G --timeout 600
-```
+- **Lima VM** on the MacBook laptop
+- **Debian 13 / trixie** (arm64)
+- **VM driver:** `qemu` for the audio-capable path
+- Allocate at least 4 CPUs, 4GiB RAM, 100GiB disk for the current bootstrap defaults
+- Host-to-guest bootstrap uses `limactl shell` / `limactl copy`; steady-state deploys stay on SSH semantics through the existing deploy helpers
 
 For repeat rebuilds from the laptop, prefer the host-side wrapper script:
 
 ```bash
-./deploy/vm/bootstrap_multipass_vm.py
+VM_TYPE=qemu ./deploy/vm/bootstrap_lima_vm.py
 ```
 
-It launches or reuses the Multipass guest, runs `deploy/vm/setup.sh` inside the
+It launches or reuses the Lima guest, runs `deploy/vm/setup.sh` inside the
 guest, seeds the guest-side `.env`, builds and transfers `resolver`, and then
-runs `deploy/vm/smoke_test.py` against the guest IP. It also creates a guest
-user matching the local macOS username, authorizes the local public SSH key,
-adds the guest host key to `~/.ssh/known_hosts`, verifies batch-mode SSH, and
-then flips `resolver/.env` to `VM_PROVIDER=ssh` for later direct deploys.
+runs `deploy/vm/smoke_test.py` against the loopback-forwarded guest service.
+On qemu guests it also needs the full Debian `linux-image-arm64` kernel rather
+than `linux-image-cloud-arm64`; the setup/bootstrap flow now enforces that
+contract so ALSA devices appear under `/dev/snd`.
+
 Override defaults with env vars such as `INSTANCE_NAME`, `VM_CPUS`,
-`VM_MEMORY`, `VM_DISK`, `VM_DEPLOY_PATH`, `LOCAL_SSH_PUBLIC_KEY_PATH`,
-`WRITE_LOCAL_ENV=0`, or `RUN_SMOKE_TEST=0`.
+`VM_MEMORY_GIB`, `VM_DISK_GIB`, `VM_DEPLOY_PATH`, `LOCAL_SSH_PUBLIC_KEY_PATH`,
+`WRITE_LOCAL_ENV=0`, `RUN_SMOKE_TEST=0`, `VM_TYPE=qemu`, or
+`LIMA_AUDIO_DEVICE=coreaudio`.
 
 Before the first live bootstrap on a fresh guest, add a real `NORDVPN_ACCESS_TOKEN`
 to `resolver/.env` if you want the scripts to install the NordVPN CLI, log in,
@@ -62,26 +59,18 @@ sudo apt-get install -y nodejs
 sudo npx playwright install-deps chromium
 
 # System Chromium — REQUIRED for Tier 3 playback.
-# Ubuntu 24.04 Multipass exposes this through the snap-backed chromium-browser
-# transitional package and the executable normally lands at /snap/bin/chromium.
-sudo apt-get install -y chromium-browser
-# Verify: /snap/bin/chromium --version
-
-# Debian arm64 reference host keeps the older /usr/bin/chromium packaging.
+# The canonical Lima Debian guest uses the normal /usr/bin/chromium packaging.
 sudo apt-get install -y chromium
 # Verify: /usr/bin/chromium --version
 
 # Xvfb — virtual framebuffer for running headed Chromium without a display
 sudo apt-get install -y xvfb
 
-# mpv — for Tier 1/2 stream playback
-sudo apt-get install -y mpv
-
-# PulseAudio/PipeWire — for audio output
-# Verify with: pactl info
+# qemu audio-capable guest path — required so snd_hda_intel and ALSA userspace exist
+sudo apt-get install -y linux-image-arm64 alsa-utils
 ```
 
-Set `CHROMIUM_BINARY=/snap/chromium/current/usr/lib/chromium-browser/chrome` in the VM-side `.env` when using Ubuntu 24.04 Multipass. The snap wrapper at `/snap/bin/chromium` reports a version in an interactive shell, but under the `resolver` systemd unit it fails with `/system.slice/resolver.service is not a snap cgroup for tag snap.chromium.chromium`. Leave `CHROMIUM_BINARY` unset on Debian if `/usr/bin/chromium` exists.
+Leave `CHROMIUM_BINARY` unset on the canonical Debian path if `/usr/bin/chromium` exists.
 
 ## VPN
 
@@ -90,8 +79,8 @@ Set `CHROMIUM_BINARY=/snap/chromium/current/usr/lib/chromium-browser/chrome` in 
 - **LAN discovery enabled** before connecting: `nordvpn set lan-discovery enable`
   (without this, SSH/LAN access is lost after VPN connects)
 
-On Ubuntu 24.04 Multipass, `deploy/vm/setup.sh` now installs the NordVPN Linux
-client automatically if it is missing. The access token in `resolver/.env`
+On the canonical Lima Debian guest, `deploy/vm/setup.sh` installs the NordVPN
+Linux client automatically if it is missing. The access token in `resolver/.env`
 is still required for the first non-interactive login.
 
 ## Runtime contract
@@ -136,14 +125,13 @@ Tier 3 browser playback on the VM requires a runtime that satisfies **both**:
    stations.
 
 The earlier end-to-end validation evidence was collected on Debian 13 system
-Chromium. The laptop-hosted Ubuntu 24.04 Multipass path changes the packaging
-model, not the requirement: use a host-provided Chromium binary with codecs and
-a normal desktop fingerprint, not Playwright's bundled runtime.
+Chromium, and the current Lima laptop path keeps that same packaging model:
+use a host-provided Chromium binary with codecs and a normal desktop
+fingerprint, not Playwright's bundled runtime.
 
 | Runtime | Codecs | `webdriver` | UA |
 |---|---|---|---|
-| `/usr/bin/chromium` (Debian reference host) | AAC + H.264 + HLS validated | `false` | `Chrome/147.x` |
-| `/snap/chromium/current/usr/lib/chromium-browser/chrome` (Ubuntu 24.04 Multipass) | wrapper-free path validated under systemd on 2026-04-23; codec/fingerprint validation still required | unknown | unknown |
+| `/usr/bin/chromium` (Debian/Lima canonical path) | AAC + H.264 + HLS validated | `false` | `Chrome/147.x` |
 | Playwright's bundled `chromium` / `headless_shell` | none of them | `true` | `HeadlessChrome/147.x` |
 | Google Chrome stable | (N/A — not shipped for Linux arm64) | | |
 
@@ -214,27 +202,24 @@ journalctl -u resolver -f   # view logs
 
 ## Provisioning from scratch
 
-1. Create the laptop VM with Multipass:
+1. Create the laptop VM with Lima qemu:
 
    ```bash
-   multipass launch 24.04 --name radiobox-vm --cpus 2 --disk 20G --memory 4G --timeout 600
+  VM_TYPE=qemu ./deploy/vm/bootstrap_lima_vm.py
    ```
 
-2. Copy and run `deploy/vm/setup.sh` inside the guest:
-
-   ```bash
-   multipass transfer deploy/vm/setup.sh radiobox-vm:/home/ubuntu/setup.sh
-   multipass exec radiobox-vm -- bash /home/ubuntu/setup.sh
-   ```
-
-  Or use the single wrapper instead:
+2. Confirm the guest is on the full arm64 kernel when using qemu:
 
   ```bash
-  ./deploy/vm/bootstrap_multipass_vm.py
+  limactl shell radiobox-vm -- uname -r
+  limactl shell radiobox-vm -- sudo modinfo snd_hda_intel | head
+  limactl shell radiobox-vm -- sudo aplay -l
   ```
 
-3. Edit `/home/<user>/resolver/.env` with BBC ID credentials and ensure `CHROMIUM_BINARY` is set correctly (`/snap/chromium/current/usr/lib/chromium-browser/chrome` on Ubuntu 24.04 Multipass)
-4. From the laptop: `npm run deploy` (in `resolver/`) if plain SSH/rsync is configured for the guest; otherwise use `multipass transfer` / `multipass exec` as the host-guest path until the deploy script is adapted
+  Expected: a non-`cloud-arm64` kernel plus an ALSA playback device.
+
+3. Edit `/home/<user>/resolver/.env` with BBC ID credentials if they are not already present.
+4. From the laptop: `npm run deploy` in `resolver/`.
 5. On the VM: `sudo systemctl start resolver`
 6. Verify: `curl http://<guest-ip>:3000/status`
 
@@ -242,16 +227,10 @@ journalctl -u resolver -f   # view logs
 
 - **NordVPN server choice matters**: some UK server IPs are partially blocked by
   the BBC. If a station stops working, try `nordvpn connect uk` to switch servers.
-- **Multipass host access differs from the older VM flow**: `multipass exec` and
-  `multipass transfer` work immediately, while plain `ssh ubuntu@<guest-ip>` may
-  need host-key acceptance and explicit key/bootstrap work before `deploy_vm.py`
-  can use the same SSH/rsync path as the older Mac Studio VM. The host alias
-  `linux` is not guaranteed on the laptop path; prefer the IP from `multipass info`
-  or the `RESOLVER_URL` written by `bootstrap_multipass_vm.py`.
-- **Snap Chromium wrapper is not systemd-safe on Ubuntu 24.04 Multipass**:
-  `resolver` must use `/snap/chromium/current/usr/lib/chromium-browser/chrome`
-  rather than `/snap/bin/chromium` or browser startup will fail before port 3000
-  binds.
+- **Lima qemu needs the full kernel for audio**: the default Debian cloud kernel
+  does not ship `snd_hda_intel`, so a qemu guest can expose an HDA controller
+  and still have no `/dev/snd`. The bootstrap/setup path now installs and boots
+  `linux-image-arm64` to close that gap.
 - **MediaSelector API requires browser cookies**: direct API calls (curl, reqwest)
   get `selectionunavailable` even from a UK IP. The browser session provides the
   necessary auth context.

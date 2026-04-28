@@ -13,6 +13,7 @@ Image=localhost/radiobox-orchestrator:__ORCHESTRATOR_IMAGE_TAG__
 ContainerName=radiobox-orchestrator
 Network=host
 EnvironmentFile=/etc/radiobox/orchestrator.env
+__ORCHESTRATOR_AUDIO_DEVICE__
 Pull=never
 PodmanArgs=--replace
 

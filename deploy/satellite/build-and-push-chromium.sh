@@ -80,7 +80,7 @@ push_image_over_ssh() {
   podman save "$IMAGE_REF" | ssh "$(remote_target)" "sudo podman load"
 }
 
-push_image_via_multipass() {
+push_image_to_guest() {
   local archive_path
   local remote_archive
 
@@ -98,7 +98,11 @@ push_image_via_multipass() {
   podman save -o "$archive_path" "$IMAGE_REF"
 
   run_remote "install -d -m 700 '/home/$VM_USER/.cache/radiobox-agent'"
-  multipass transfer "$archive_path" "$VM_INSTANCE_NAME:$remote_archive"
+  if [[ "$VM_PROVIDER" == "lima" ]]; then
+    limactl copy "$archive_path" "$VM_INSTANCE_NAME:$remote_archive"
+  else
+    scp "$archive_path" "$(remote_target):$remote_archive"
+  fi
 
   log "loading $IMAGE_REF on $VM_INSTANCE_NAME"
   run_remote_root "podman load -i '$remote_archive'"
@@ -112,8 +116,8 @@ verify_remote_image() {
 build_image_if_needed
 persist_image_tag
 
-if [[ "$VM_PROVIDER" == "multipass" ]]; then
-  push_image_via_multipass
+if [[ "$VM_PROVIDER" == "lima" ]]; then
+  push_image_to_guest
 else
   push_image_over_ssh
 fi

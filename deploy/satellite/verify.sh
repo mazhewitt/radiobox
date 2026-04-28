@@ -233,6 +233,14 @@ resolver_host_3000_bound() {
   run_remote_root "ss -lntp '( sport = :3000 )' | grep -Eq '127\\.0\\.0\\.1:3000'" 2>/dev/null
 }
 
+lima_audio_backend_ready() {
+  run_remote_root "test -c /dev/snd/controlC0 && aplay -l 2>/dev/null | grep -q '^card [0-9]\+:'" 2>/dev/null
+}
+
+lima_container_audio_backend_ready() {
+  run_remote_root "podman run --rm --pull=always --device /dev/snd docker.io/library/debian:bookworm-slim sh -lc 'apt-get update >/dev/null 2>&1 && apt-get install -y --no-install-recommends alsa-utils >/dev/null 2>&1 && aplay -l 2>/dev/null | grep -q \"^card [0-9]\\+:\"'" 2>/dev/null
+}
+
 resolver_live_radio_smoke() {
   local payload
 
@@ -381,6 +389,20 @@ elif curl -fsSL --max-time 5 "http://${VM_HOST}:9222/json/version" >/dev/null 2>
   probe_fail "Probe I: CDP was reachable from the LAN at http://${VM_HOST}:9222/json/version"
 else
   probe_pass "Probe I: CDP is not exposed on the guest LAN address"
+fi
+
+if [[ "$VM_PROVIDER" == "lima" ]]; then
+  if lima_audio_backend_ready; then
+    probe_pass "Probe P0: Lima guest exposes a local ALSA playback backend (/dev/snd + aplay -l)"
+  else
+    probe_fail "Probe P0: Lima guest is missing the local ALSA playback prerequisite (/dev/snd/controlC0 or aplay -l). Check the qemu kernel/audio setup before attempting VM-side playback."
+  fi
+
+  if lima_container_audio_backend_ready; then
+    probe_pass "Probe P1: throwaway container can access host ALSA backend via /dev/snd and run aplay -l"
+  else
+    probe_fail "Probe P1: container-level ALSA passthrough check failed (podman --device /dev/snd + aplay -l). Ensure container device passthrough and package install path are working."
+  fi
 fi
 
 if resolver_health_reachable; then

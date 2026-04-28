@@ -1,12 +1,24 @@
 #!/usr/bin/env bash
 # setup.sh — one-time provisioning for the Linux VM
-# Tested on Ubuntu 24.04 Multipass and Debian arm64 reference hosts.
-# Run this ON the VM (ssh or multipass exec in first, then execute).
+# Tested on Debian arm64 reference hosts (Lima qemu and SSH-managed guests).
+# Run this ON the VM (SSH in first, then execute).
 
 set -euo pipefail
 
 DEPLOY_PATH="${1:-/home/$(whoami)/resolver}"
 CURRENT_USER="$(whoami)"
+VM_TYPE="${VM_TYPE:-}"
+REBOOT_REQUIRED_MARKER="/tmp/radiobox-reboot-required"
+APT_COMMON_OPTS=(
+  -o Acquire::Retries=5
+  -o Acquire::http::Timeout=30
+  -o Acquire::https::Timeout=30
+  -o Dpkg::Use-Pty=0
+)
+
+apt_get_safe() {
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get "${APT_COMMON_OPTS[@]}" "$@"
+}
 
 package_has_candidate() {
   local package="$1"
@@ -31,15 +43,68 @@ detect_chromium_binary() {
   return 1
 }
 
+ensure_qemu_audio_kernel_contract() {
+  local running_kernel
+  local cloud_kernel_packages
+  local pkg
+
+  if [[ "$VM_TYPE" != "qemu" ]]; then
+    return 0
+  fi
+
+  echo "→ Installing qemu guest audio prerequisites (full kernel + ALSA tools)..."
+  apt_get_safe install -y linux-image-arm64 alsa-utils
+
+  if modinfo snd_hda_intel >/dev/null 2>&1; then
+    echo "→ qemu guest already has snd_hda_intel available"
+    return 0
+  fi
+
+  running_kernel="$(uname -r)"
+  if [[ "$running_kernel" == *cloud-arm64 ]]; then
+    echo "→ Replacing Debian cloud kernel with full arm64 kernel for qemu audio"
+
+    # Remove cloud metapackage and any non-running cloud kernel packages so the
+    # next reboot prefers the full arm64 kernel.
+    apt_get_safe remove -y linux-image-cloud-arm64 || true
+
+    cloud_kernel_packages="$(dpkg-query -W -f='${Package}\n' 'linux-image-*-cloud-arm64' 2>/dev/null || true)"
+    if [[ -n "$cloud_kernel_packages" ]]; then
+      while IFS= read -r pkg; do
+        [[ -z "$pkg" ]] && continue
+        if [[ "$pkg" == "linux-image-${running_kernel}" ]]; then
+          echo "→ Leaving running kernel package installed until after reboot: $pkg"
+          continue
+        fi
+        echo "→ Removing non-running cloud kernel package: $pkg"
+        apt_get_safe remove -y "$pkg" || true
+      done <<< "$cloud_kernel_packages"
+    fi
+
+    apt_get_safe autoremove -y || true
+    sudo update-grub
+    sudo usermod -aG audio "$CURRENT_USER"
+    sudo touch "$REBOOT_REQUIRED_MARKER"
+    echo "→ Guest reboot required to activate the full arm64 kernel"
+    return 0
+  fi
+
+  echo "Error: qemu guest still lacks snd_hda_intel after installing linux-image-arm64." >&2
+  echo "       Inspect the guest kernel packaging before retrying." >&2
+  exit 1
+}
+
+ensure_qemu_audio_kernel_contract
+
 echo "→ Installing Node 20..."
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt-get install -y nodejs
+apt_get_safe install -y nodejs
 
 echo "→ Installing system Chromium (required for Tier 3 playback)..."
 if package_has_candidate chromium; then
-  sudo apt-get install -y chromium
+  apt_get_safe install -y chromium
 elif package_has_candidate chromium-browser; then
-  sudo apt-get install -y chromium-browser
+  apt_get_safe install -y chromium-browser
 else
   echo "Error: no supported Chromium package found for this distro." >&2
   echo "       Expected either 'chromium' (Debian) or 'chromium-browser' (Ubuntu snap transitional package)." >&2
@@ -58,7 +123,7 @@ echo "→ Installing Playwright system dependencies (libraries needed by system 
 sudo env HOME="/root" npx --yes playwright install-deps chromium
 
 echo "→ Installing Xvfb (virtual framebuffer for headed Chromium)..."
-sudo apt-get install -y xvfb
+apt_get_safe install -y xvfb
 
 echo "→ Ensuring NordVPN CLI is installed..."
 if ! command -v nordvpn >/dev/null 2>&1; then

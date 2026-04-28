@@ -14,7 +14,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - Slice 3 is complete: Chromium runs in Podman inside `bbc`, resolver connects over CDP from root on `127.0.0.1:9222`, the broken on-demand BBC Sounds regression is closed, and `deploy/vm/deploy.sh` redeploys the Fastify-only unit cleanly.
 - Slice 4 is complete: resolver is now a Quadlet-managed container alongside Gluetun and Chromium; in-process CDP recovery replaces forced-exit/systemd-restart; live validations 4.7 (idempotency), 8.7 (Gluetun cascade), and 8.8 (storage-state persistence) are confirmed.
 - Slice 5 is complete: orchestrator runs as a container on the VM; MCP HTTP surface is complete; dev-loop via `deploy/push-orchestrator.sh` is proven.
-- Slice 6 is in progress: Tier 1 (RSS) and Tier 2 (MediaSelector) logic has been ported from Rust to the Node.js resolver; the orchestrator now exclusively uses the `/resolve` HTTP endpoint; the legacy `vm-service` has been renamed to `resolver` globally. Laptop validation is complete; VM validation pending.
+- Slice 6 is complete: Tier 1 (RSS) and Tier 2 (MediaSelector) logic is ported from Rust to the Node.js resolver; the orchestrator exclusively uses the `/resolve` HTTP endpoint; the resolver runs entirely inside the `bbc` netns (Gluetun-shared) with no LAN route; BBC Sounds exclusives resolve in-process via the shared cookie jar.
 
 ## Order at a glance
 
@@ -30,7 +30,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 ├────────────────────────────────────────────────────────────┤
 │  C. Migrate responsibilities onto the VM                   │
 │     Slice 5 — Orchestrator container on VM (+MCP surface) [done] │
-│     Slice 6 — Resolver consolidation (T1/T2 + auth) [in progress] │
+│     Slice 6 — Resolver consolidation (T1/T2 + auth) [done]       │
 │     Slice 7 — mpv container; retire LocalMpv/VmMpv        │
 │     Slice 8 — Piper TTS container                         │
 │     Slice 9 — Wake word + mic loop                        │
@@ -173,7 +173,18 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ---
 
-## Slice 6 — Resolver consolidation
+## Slice 6 — Resolver consolidation [done]
+
+**Status.** Completed on 2026-04-28.
+
+**Delivered.**
+- `vm-service/` renamed to `resolver/` across code, image, Quadlet unit, env-file path, and openspec capability. Old `radiobox-vm-service.{container,service}` and `localhost/radiobox-vm-service:*` images removed by the provisioner.
+- Tier 1 RSS and Tier 2 MediaSelector clients ported from Rust into TypeScript inside the resolver (`resolver/src/tiers/tier1Rss.ts`, `resolver/src/tiers/tier2MediaSelector.ts`); orchestrator's `tier1_rss.rs`, `tier2_api.rs`, `tier3_browser.rs` deleted.
+- Resolver exposes `POST /resolve { kind, name } → { tier, title, stream_url, programme_id?, vpid?, expires_at? }`; orchestrator's `resolve.rs` is now a thin reqwest client against this endpoint.
+- Resolver Quadlet (`deploy/satellite/quadlets/radiobox-resolver.container`) joins Gluetun's netns via `Network=container:radiobox-gluetun`; no `PublishPort` of its own. Gluetun publishes `127.0.0.1:3000:3000` (loopback only, not LAN).
+- Exclusives auth dissolved: the resolver's MediaSelector call shares the same Node process and cookie jar as the Playwright browser context, so `selectionunavailable` triggers `handleLoginRedirect` and a refreshed-cookie retry — no cross-service handoff. Standing `tier3-exclusives-via-session` change archived as obsolete.
+- New verifier probes P/Q/R/R2 assert resolver health, namespace placement, loopback-only listener, and live `/resolve` smoke. Live VM validation tasks 15.1–15.11 all green.
+- Specs synced: `resolver-packaging` (new), `content-resolution-service` (new), `vm-service-packaging` (stubbed), `content-resolution`/`browser-control`/`network-isolation` (modified).
 
 **Goal.** Collapse the split where orchestrator calls MediaSelector and resolver drives the browser. Introduce a single resolver service in the `bbc` netns that owns all three tiers. Transitional interim: orchestrator still holds the player, so the resolver returns URLs for now; slice 7 flips that.
 
@@ -193,29 +204,37 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ---
 
-## Slice 7 — mpv container; resolver owns playback
+## Slice 7 — Resolver owns playback (mpv as resolver child process)
 
-**Goal.** Flip the resolver contract to shape B: resolver owns playback, orchestrator speaks in logical references only. mpv runs as a resolver-managed container joining Gluetun's netns. Stream URLs no longer leave the netns. The slice-2 LocalMpv-via-SSH-tunneled-SOCKS shim is retired here.
+**Goal.** Flip the resolver contract to shape B: resolver owns playback, orchestrator speaks in logical references only. mpv runs as a child process *inside* the resolver container (not a separate Quadlet) — single `/dev/snd` passthrough, single lifecycle. Stream URLs are no longer the orchestrator's concern. The slice-2 LocalMpv-via-SSH-tunneled-SOCKS shim is retired here.
+
+**Pre-flight spike (first task).** Before locking the rest of the slice, answer: *what audio output does the dev VM actually have?*
+- Inspect the multipass guest: `ls /dev/snd`, `aplay -l`, check whether PulseAudio/PipeWire is present.
+- Try a throwaway `radiobox-resolver` container variant with `AddDevice=/dev/snd` and run `mpv --ao=alsa --no-video <small public mp3>` from inside it. Does it play? Does it error? Does the device even exist?
+- Outcomes branch the rest of the slice:
+  - **(a) Device exists and works** → real `--ao=alsa` for the dev path; live audio validation possible on the dev VM.
+  - **(b) Device absent or unusable** → resolver gains a `RADIOBOX_AUDIO_OUT=null` env knob using `mpv --ao=null`; the dev-VM smoke test asserts "mpv started, ingested manifest, didn't crash" without a real sink. Real-audio QA defers to slice 10 on Pi. Recommended path if (a) needs more than ~30 minutes of guest config.
+- Capture the spike result in the slice's openspec proposal before writing the rest of the design.
 
 **Scope.**
-- `mpv` container; Quadlet unit joining `bbc` netns via `--network=container:gluetun`; `/dev/snd` device passthrough; started on demand (or kept warm) by the resolver.
+- mpv runs as a child process spawned by the resolver (Node `child_process`), not its own container. Add `AddDevice=/dev/snd` to `radiobox-resolver.container`. A separate mpv Quadlet can be split out later if a reason appears; not now.
 - Resolver gains the primary playback API:
-  - `POST /play { content_ref }` — resolver resolves and starts playback internally
+  - `POST /play { kind, name }` — resolver resolves internally, spawns/feeds mpv
   - `POST /pause`, `POST /stop`
   - `GET /state` — canonical state (`playing|paused|stopped|loading|error|idle` + position/duration/source)
-- `POST /resolve { content_ref } → { url }` demoted to a debug-only side door on the local socket; not called by the orchestrator on the happy path and not exposed to MCP clients.
-- `crates/radiobox-orchestrator/src/playback.rs`: delete `LocalMpv` and `VmMpv` targets; orchestrator calls `resolver.play(content_ref)` directly. `DryRun` target retained for CI regressions (becomes "skip playback call").
-- systemd units for the old VmMpv ssh path removed; `ssh $VM_SSH mpv …` path deleted.
-- **Retire the slice-2 SOCKS shim:** the bbc-side SOCKS proxy and the laptop's `ssh -L`-based LocalMpv invocation are deleted alongside `LocalMpv` itself.
-- Cross-netns IPC: orchestrator↔resolver moves from LAN HTTP to a unix socket on the shared filesystem. The resolver's LAN HTTP port retires.
-- **URLs never cross the netns boundary.** Any test or log that previously inspected the resolved URL on the orchestrator side needs to either call the debug `/resolve` side door or be moved into resolver-side tests.
+- `POST /resolve { kind, name } → { stream_url, … }` retained as a debug side door (used by resolver-side tests + ad-hoc poking) but no longer called by the orchestrator on the happy path and not exposed to MCP clients.
+- `crates/radiobox-orchestrator/src/playback.rs`: delete `LocalMpv` and `VmMpv` targets; orchestrator's only playback-path call is `resolver.play(content_ref)`. `DryRun` retained for CI regressions (becomes a config flag — "skip the resolver `/play` call and pretend it succeeded").
+- Delete `crates/radiobox-orchestrator/src/playback/local_mpv.rs` (DASH manifest parsing + SOCKS-tunnelled mpv stdin path) and `vm_mpv.rs` (the `ssh $VM_SSH mpv …` shell-out).
+- **Retire the slice-2 SOCKS shim.** The bbc-side SOCKS proxy on the VM and the laptop's `ssh -L`-based LocalMpv tunnel are deleted alongside `LocalMpv` itself.
+- **Transport stays as-is.** Orchestrator↔resolver continues to use `127.0.0.1:3000` via the existing Gluetun port-publish. Both endpoints are on the VM's root loopback (never LAN), so the "URLs never cross the netns boundary" goal is achieved by demoting `/resolve` from the happy path, not by switching to a unix socket. No new shared-Volume plumbing this slice.
+- Any test or log that previously inspected the resolved URL on the orchestrator side either calls the debug `/resolve` side door or is moved into resolver-side tests.
 
 **Done when.**
 - Orchestrator holds no URLs, no tokens, no tier logic. Its only playback-path call is `resolver.play(content_ref)`.
-- `radiobox play radio4` produces audio from the VM's ALSA device (emulated; quality is Pi's problem, not this slice's).
-- Orchestrator ↔ resolver traffic crosses only the unix socket; no TCP between them.
-- `PlaybackTarget` enum is a tombstone or deleted.
-- No `ssh -L` wrapper exists on the laptop side; LocalMpv is gone.
+- `radiobox play radio4` produces audio from the VM's ALSA device (emulated/best-effort on the dev VM; real-quality validation deferred to slice 10 on Pi).
+- `PlaybackTarget` enum is a tombstone or deleted; `DryRun` survives only as a config flag.
+- No `ssh -L` wrapper exists on the laptop side; `LocalMpv` and `VmMpv` are gone.
+- `radiobox play <BBC Sounds exclusive>` still works end-to-end (the slice-6 in-process cookie jar continues to feed mpv's HLS request via mpv's `--http-header-fields` or equivalent).
 
 ---
 
