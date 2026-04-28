@@ -149,7 +149,9 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ---
 
-## Slice 5 — Orchestrator container on VM (+ MCP surface completion)
+## Slice 5 — Orchestrator container on VM (+ MCP surface completion) [in progress]
+
+**Status.** Implementation complete on laptop; VM-side validation pending. Key deliverables landed: Containerfile, .dockerignore, build-and-push-orchestrator.sh, push-orchestrator.sh, Quadlet unit, provision-guest.sh updates, verify.sh probes S-V. VM steps (7.5-7.6, 9.5, 12) await VM access.
 
 **Goal.** The orchestrator moves from laptop to VM and becomes a container. The laptop CLI retargets to the VM's orchestrator HTTP endpoint over the LAN. The MCP tool surface is completed at the same time because the orchestrator's Rust code is where the tool definitions live, and slices 6+ assume a complete surface.
 

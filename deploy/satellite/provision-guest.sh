@@ -19,6 +19,9 @@ BBC_CHROMIUM_CONTAINER_NAME="radiobox-bbc-chromium"
 BBC_CHROMIUM_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-bbc-chromium.container"
 VM_SERVICE_CONTAINER_NAME="radiobox-vm-service"
 VM_SERVICE_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-vm-service.container"
+ORCHESTRATOR_CONTAINER_NAME="radiobox-orchestrator"
+ORCHESTRATOR_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-orchestrator.container"
+ORCHESTRATOR_ENV_PATH="/etc/radiobox/orchestrator.env"
 LEGACY_GLUETUN_UNIT_PATH="/etc/systemd/system/radiobox-gluetun.service"
 LEGACY_BBC_CHROMIUM_UNIT_PATH="/etc/systemd/system/radiobox-bbc-chromium.service"
 LEGACY_VM_SERVICE_UNIT_PATH="/etc/systemd/system/vm-service.service"
@@ -205,6 +208,10 @@ load_operator_env() {
   CHROMIUM_IMAGE_REF="${CHROMIUM_IMAGE_REPOSITORY}:${CHROMIUM_IMAGE_TAG}"
   VM_SERVICE_IMAGE_TAG="${VM_SERVICE_IMAGE_TAG:-debian-trixie-$(date +%Y%m%d)}"
   VM_SERVICE_IMAGE_REF="localhost/radiobox-vm-service:${VM_SERVICE_IMAGE_TAG}"
+  ORCHESTRATOR_IMAGE_TAG="${ORCHESTRATOR_IMAGE_TAG:-debian-bookworm-$(date +%Y%m%d)}"
+  ORCHESTRATOR_IMAGE_REF="localhost/radiobox-orchestrator:${ORCHESTRATOR_IMAGE_TAG}"
+  OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://REPLACE_WITH_OLLAMA_LAN_IP:11434}"
+  VM_SERVICE_URL_FOR_ORCHESTRATOR="${VM_SERVICE_URL_FOR_ORCHESTRATOR:-http://127.0.0.1:3000}"
   STORAGE_STATE_PATH="${STORAGE_STATE_PATH:-/app/bbc-storage-state.json}"
   CDP_URL="${CDP_URL:-http://127.0.0.1:${BBC_CDP_PORT}}"
   PORT="${PORT:-3000}"
@@ -233,6 +240,15 @@ ensure_vm_service_image_present() {
   fi
 
   die "vm-service image not present on the guest: $VM_SERVICE_IMAGE_REF. Run deploy/satellite/build-and-push-vm-service.sh first."
+}
+
+ensure_orchestrator_image_present() {
+  if podman image exists "$ORCHESTRATOR_IMAGE_REF"; then
+    skip "orchestrator image already present ($ORCHESTRATOR_IMAGE_REF)"
+    return 0
+  fi
+
+  die "orchestrator image not present on the guest: $ORCHESTRATOR_IMAGE_REF. Run deploy/satellite/build-and-push-orchestrator.sh first."
 }
 
 ensure_podman() {
@@ -464,6 +480,77 @@ ensure_vm_service_quadlet() {
     "radiobox-vm-service.container" \
     "__VM_SERVICE_IMAGE_TAG__=${VM_SERVICE_IMAGE_TAG}"
   VM_SERVICE_QUADLET_CHANGED="$WRITE_CHANGED"
+}
+
+ensure_orchestrator_quadlet() {
+  install_quadlet_unit \
+    "$QUADLET_SOURCE_DIR/radiobox-orchestrator.container" \
+    "$ORCHESTRATOR_QUADLET_PATH" \
+    "radiobox-orchestrator.container" \
+    "__ORCHESTRATOR_IMAGE_TAG__=${ORCHESTRATOR_IMAGE_TAG}"
+  ORCHESTRATOR_QUADLET_CHANGED="$WRITE_CHANGED"
+}
+
+ensure_orchestrator_env_file() {
+  local write_changed
+
+  write_if_different "$ORCHESTRATOR_ENV_PATH" 640 <<EOF
+RADIOBOX_HTTP_LISTEN=0.0.0.0:8080
+RADIOBOX_PLAYBACK_TARGET=dry_run
+OLLAMA_BASE_URL=${OLLAMA_BASE_URL}
+VM_SERVICE_URL=${VM_SERVICE_URL_FOR_ORCHESTRATOR}
+EOF
+  write_changed="$WRITE_CHANGED"
+
+  if [[ "$write_changed" == "1" ]]; then
+    log "writing orchestrator env file"
+    ok "updated $ORCHESTRATOR_ENV_PATH"
+    ORCHESTRATOR_ENV_CHANGED=1
+  else
+    skip "orchestrator env file already current"
+    ORCHESTRATOR_ENV_CHANGED=0
+  fi
+}
+
+orchestrator_ready() {
+  curl -sf http://127.0.0.1:8080/health >/dev/null 2>&1
+}
+
+ensure_orchestrator_running() {
+  if ! service_exists radiobox-orchestrator.service; then
+    log "reloading systemd units for radiobox-orchestrator.service"
+    systemctl daemon-reload
+    ok "reloaded systemd units"
+  fi
+
+  if ! service_enabled radiobox-orchestrator.service; then
+    log "enabling radiobox-orchestrator.service"
+    systemctl enable radiobox-orchestrator.service >/dev/null
+    ok "enabled radiobox-orchestrator.service"
+  else
+    skip "radiobox-orchestrator.service already enabled"
+  fi
+
+  if [[ "$ORCHESTRATOR_QUADLET_CHANGED" == "0" && "$ORCHESTRATOR_ENV_CHANGED" == "0" ]] && orchestrator_ready; then
+    skip "orchestrator container already running"
+    return 0
+  fi
+
+  log "starting orchestrator container"
+  systemctl reset-failed radiobox-orchestrator.service >/dev/null 2>&1 || true
+  systemctl restart radiobox-orchestrator.service
+
+  for _ in $(seq 1 30); do
+    if orchestrator_ready; then
+      ok "orchestrator is serving /health on 127.0.0.1:8080"
+      return 0
+    fi
+    sleep 1
+  done
+
+  journalctl -u radiobox-orchestrator.service -n 50 --no-pager >&2 || true
+  podman logs ${ORCHESTRATOR_CONTAINER_NAME} >&2 || true
+  die "radiobox-orchestrator.service did not make /health reachable on 127.0.0.1:8080"
 }
 
 remove_legacy_service_unit() {
@@ -732,7 +819,7 @@ EOF
 }
 
 reload_systemd_if_needed() {
-  if [[ "$GLUETUN_UNIT_CHANGED" == "1" || "$BBC_CHROMIUM_UNIT_CHANGED" == "1" || "$VM_SERVICE_QUADLET_CHANGED" == "1" || "$BBC_NETNS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_RELAY_UNIT_CHANGED" == "1" || "$BBC_CDP_RELAY_UNIT_CHANGED" == "1" || "$LEGACY_UNIT_FILES_CHANGED" == "1" ]]; then
+  if [[ "$GLUETUN_UNIT_CHANGED" == "1" || "$BBC_CHROMIUM_UNIT_CHANGED" == "1" || "$VM_SERVICE_QUADLET_CHANGED" == "1" || "$ORCHESTRATOR_QUADLET_CHANGED" == "1" || "$BBC_NETNS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_RELAY_UNIT_CHANGED" == "1" || "$BBC_CDP_RELAY_UNIT_CHANGED" == "1" || "$LEGACY_UNIT_FILES_CHANGED" == "1" ]]; then
     log "reloading systemd units"
     systemctl daemon-reload
     ok "reloaded systemd units"
@@ -1068,14 +1155,17 @@ main() {
   ensure_gluetun_image
   ensure_chromium_image_present
   ensure_vm_service_image_present
+  ensure_orchestrator_image_present
   ensure_gluetun_env_file
   ensure_vm_service_env_file
+  ensure_orchestrator_env_file
   ensure_vm_service_storage_state_file
   ensure_bbc_netns_mountpoint
   ensure_bbc_netns_bind_helper
   ensure_gluetun_quadlet
   ensure_bbc_chromium_quadlet
   ensure_vm_service_quadlet
+  ensure_orchestrator_quadlet
   LEGACY_UNIT_FILES_CHANGED=0
   remove_legacy_service_unit "$LEGACY_GLUETUN_UNIT_PATH"
   remove_legacy_service_unit "$LEGACY_BBC_CHROMIUM_UNIT_PATH"
@@ -1095,6 +1185,7 @@ main() {
   ensure_bbc_cdp_relay
   ensure_bbc_socks_bridge
   ensure_vm_service_running
+  ensure_orchestrator_running
   assert_root_default_route "$root_default_route_before"
 
   ok "guest provisioning complete"

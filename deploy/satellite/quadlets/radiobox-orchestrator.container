@@ -1,0 +1,27 @@
+# Source of truth: deploy/satellite/quadlets/radiobox-orchestrator.container
+# Generates: radiobox-orchestrator.service
+# Placeholder tokens:
+#   __ORCHESTRATOR_IMAGE_TAG__ -> guest-side orchestrator image tag (set at install time)
+
+[Unit]
+Description=Radiobox orchestrator (Rust + axum)
+After=radiobox-vm-service.service
+Wants=radiobox-vm-service.service
+
+[Container]
+Image=localhost/radiobox-orchestrator:__ORCHESTRATOR_IMAGE_TAG__
+ContainerName=radiobox-orchestrator
+Network=host
+EnvironmentFile=/etc/radiobox/orchestrator.env
+Pull=never
+PodmanArgs=--replace
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+ExecStartPre=-/usr/bin/podman rm -f radiobox-orchestrator
+
+[Install]
+WantedBy=multi-user.target

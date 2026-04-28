@@ -8,9 +8,14 @@ const LIVE_DASH_MPD_BASE: &str = "https://a.files.bbci.co.uk/ms6/live/3441A116-B
 const MEDIA_SELECTOR_BASE: &str =
     "https://open.live.bbc.co.uk/mediaselector/6/select/version/2.0/format/json/mediaset/apple-ipad-hls/vpid";
 
+fn live_dash_mpd_base() -> String {
+    std::env::var("RADIOBOX_LIVE_DASH_BASE_URL")
+        .unwrap_or_else(|_| LIVE_DASH_MPD_BASE.to_string())
+}
+
 /// Resolve a live radio station to a DASH MPD URL via a deterministic BBC URL.
 pub async fn resolve_live_radio(_cfg: &Config, station_id: &str, name: &str) -> Result<ResolvedContent> {
-    let stream_url = format!("{LIVE_DASH_MPD_BASE}/{station_id}.mpd");
+    let stream_url = format!("{}/{station_id}.mpd", live_dash_mpd_base());
 
     Ok(ResolvedContent {
         content_type: ContentType::LiveRadio,

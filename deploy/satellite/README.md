@@ -21,8 +21,11 @@ The target architecture is described in [DESIGN.md](../../DESIGN.md) under `Netw
 3. Keep `NORDVPN_CONNECT_GROUP=uk` unless you need a different CLI target.
 4. Keep `GLUETUN_VPN_COUNTRIES=United Kingdom`.
 5. Keep `GLUETUN_FIREWALL=on`.
-6. Run `bash deploy/satellite/setup.sh` from the laptop.
-7. Re-run `bash deploy/satellite/verify.sh` after any guest restart, VPN change, or provisioning retry.
+6. Choose one Ollama routing mode:
+	- Direct mode: set `OLLAMA_BASE_URL` in `vm-service/.env` to a VM-reachable endpoint (prefer a LAN IP; avoid `.local` mDNS names).
+	- Bridge mode: set `OLLAMA_LAN_BRIDGE_ENABLED=1` (and optionally `OLLAMA_LAN_BRIDGE_PORT` / `OLLAMA_LAN_BRIDGE_TARGET_URL`) so `setup.sh` starts/reuses a laptop-side bridge and injects a VM-reachable `OLLAMA_BASE_URL` automatically.
+7. Run `bash deploy/satellite/setup.sh` from the laptop.
+8. Re-run `bash deploy/satellite/verify.sh` after any guest restart, VPN change, or provisioning retry.
 
 `deploy/vm/` remains in place until slice 10. It continues to own vm-service provisioning and deployment; `deploy/satellite/` now owns the network-isolation foundation that vm-service depends on.
 
@@ -57,6 +60,36 @@ Re-run it when:
 - `vm-service/chromium/Containerfile` changes.
 - `vm-service/chromium/entrypoint.sh` changes.
 - You want to roll a new dated tag after updating the Chromium runtime packages.
+
+## Image build/push — orchestrator
+
+Build and ship the Radiobox orchestrator binary image from the laptop with:
+
+```bash
+bash deploy/satellite/build-and-push-orchestrator.sh
+```
+
+What the helper does:
+
+- Builds `crates/radiobox-orchestrator/Containerfile` locally with Podman using the full repo root as the build context.
+- Defaults the tag to `debian-bookworm-YYYYMMDD` when `ORCHESTRATOR_IMAGE_TAG` is not already set.
+- Persists the chosen `ORCHESTRATOR_IMAGE_TAG` back into `vm-service/.env`.
+- Streams the image to the guest with `podman save | ssh ... sudo podman load`.
+- Verifies the guest can see the same image tag before exiting.
+
+Re-run it when:
+
+- Any Rust source in `crates/` changes.
+- `crates/radiobox-orchestrator/Containerfile` changes.
+- You want to roll a new dated tag.
+
+For a combined build-push-restart-verify loop use:
+
+```bash
+bash deploy/push-orchestrator.sh
+```
+
+This also SSHes into the guest, restarts `radiobox-orchestrator.service`, and polls `/health` on port 8080 before returning.
 
 `deploy/satellite/setup.sh` and `deploy/vm/deploy.sh` both consume the persisted `CHROMIUM_IMAGE_TAG`; they do not rebuild the image themselves.
 

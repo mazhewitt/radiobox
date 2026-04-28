@@ -12,6 +12,9 @@ QUADLET_SOURCE_DIR="$SCRIPT_DIR/quadlets"
 REMOTE_QUADLET_DIR="/tmp/radiobox-quadlets"
 DEFAULT_CHROMIUM_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
 DEFAULT_VM_SERVICE_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
+DEFAULT_ORCHESTRATOR_IMAGE_TAG="debian-bookworm-$(date +%Y%m%d)"
+DEFAULT_OLLAMA_LAN_BRIDGE_PORT="11435"
+OLLAMA_LAN_BRIDGE_DIR="${HOME}/.cache/radiobox-agent"
 
 source "$REPO_ROOT/deploy/lib/remote.sh"
 
@@ -30,6 +33,160 @@ VM_USER="$(read_env_value "$ENV_FILE" VM_USER || true)"
 VM_DEPLOY_PATH="$(read_env_value "$ENV_FILE" VM_DEPLOY_PATH || true)"
 
 resolve_vm_provider
+
+is_truthy() {
+  case "${1:-}" in
+    1|true|TRUE|yes|YES|on|ON)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+derive_laptop_ip_for_vm() {
+  local vm_host="$1"
+
+  python3 - "$vm_host" <<'PY'
+import socket
+import sys
+
+vm_host = sys.argv[1]
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+try:
+    sock.connect((vm_host, 1))
+    print(sock.getsockname()[0])
+finally:
+    sock.close()
+PY
+}
+
+start_ollama_lan_bridge() {
+  local listen_port="$1"
+  local upstream_host="$2"
+  local upstream_port="$3"
+  local pid_file="$4"
+  local log_file="$5"
+
+  mkdir -p "$OLLAMA_LAN_BRIDGE_DIR"
+
+  nohup python3 -u - "$listen_port" "$upstream_host" "$upstream_port" >"$log_file" 2>&1 <<'PY' &
+import socket
+import sys
+import threading
+
+listen_port = int(sys.argv[1])
+upstream_host = sys.argv[2]
+upstream_port = int(sys.argv[3])
+
+
+def pump(src, dst):
+    try:
+        while True:
+            data = src.recv(65536)
+            if not data:
+                break
+            dst.sendall(data)
+    except Exception:
+        pass
+    finally:
+        try:
+            dst.shutdown(socket.SHUT_WR)
+        except Exception:
+            pass
+
+
+def handle_client(client):
+    upstream = socket.create_connection((upstream_host, upstream_port), timeout=5)
+    t1 = threading.Thread(target=pump, args=(client, upstream), daemon=True)
+    t2 = threading.Thread(target=pump, args=(upstream, client), daemon=True)
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+    client.close()
+    upstream.close()
+
+
+server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+server.bind(("0.0.0.0", listen_port))
+server.listen(50)
+
+print(
+    f"radiobox ollama bridge listening on 0.0.0.0:{listen_port} -> {upstream_host}:{upstream_port}",
+    flush=True,
+)
+
+while True:
+    client, _ = server.accept()
+    threading.Thread(target=handle_client, args=(client,), daemon=True).start()
+PY
+
+  echo "$!" > "$pid_file"
+}
+
+ensure_ollama_lan_bridge_if_enabled() {
+  local bridge_enabled
+  local bridge_port
+  local target_url
+  local target_host
+  local target_port
+  local laptop_ip
+  local pid_file
+  local log_file
+  local pid
+
+  bridge_enabled="$(read_env_value "$ENV_FILE" OLLAMA_LAN_BRIDGE_ENABLED || true)"
+  if ! is_truthy "$bridge_enabled"; then
+    return 0
+  fi
+
+  bridge_port="$(read_env_value "$ENV_FILE" OLLAMA_LAN_BRIDGE_PORT || true)"
+  bridge_port="${bridge_port:-$DEFAULT_OLLAMA_LAN_BRIDGE_PORT}"
+
+  target_url="$(read_env_value "$ENV_FILE" OLLAMA_LAN_BRIDGE_TARGET_URL || true)"
+  target_url="${target_url:-http://127.0.0.1:11434}"
+
+  target_host="${target_url#*://}"
+  target_host="${target_host%%/*}"
+  target_port="${target_host##*:}"
+  target_host="${target_host%%:*}"
+
+  if [[ -z "$target_host" || -z "$target_port" || "$target_host" == "$target_port" ]]; then
+    die "OLLAMA_LAN_BRIDGE_TARGET_URL must include host:port (got '$target_url')"
+  fi
+
+  if [[ -z "${VM_HOST:-}" ]]; then
+    die "OLLAMA_LAN_BRIDGE_ENABLED requires VM_HOST in $ENV_FILE so setup can derive a VM-reachable laptop IP"
+  fi
+
+  laptop_ip="$(derive_laptop_ip_for_vm "$VM_HOST")"
+  [[ -n "$laptop_ip" ]] || die "could not derive laptop IP for VM host $VM_HOST"
+
+  pid_file="$OLLAMA_LAN_BRIDGE_DIR/ollama-lan-bridge-${bridge_port}.pid"
+  log_file="$OLLAMA_LAN_BRIDGE_DIR/ollama-lan-bridge-${bridge_port}.log"
+
+  if [[ -f "$pid_file" ]]; then
+    pid="$(cat "$pid_file" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      log "reusing laptop Ollama LAN bridge on :$bridge_port (pid $pid)"
+    else
+      rm -f "$pid_file"
+    fi
+  fi
+
+  if [[ ! -f "$pid_file" ]]; then
+    log "starting laptop Ollama LAN bridge on :$bridge_port -> ${target_host}:${target_port}"
+    start_ollama_lan_bridge "$bridge_port" "$target_host" "$target_port" "$pid_file" "$log_file"
+    sleep 1
+  fi
+
+  OLLAMA_BASE_URL_OVERRIDE="http://${laptop_ip}:${bridge_port}"
+  log "using bridged OLLAMA_BASE_URL=$OLLAMA_BASE_URL_OVERRIDE"
+}
 
 require_satellite_env() {
   local nordlynx_credentials
@@ -69,12 +226,21 @@ build_gluetun_env_file() {
 
   printf '%s=%q\n' 'GLUETUN_WIREGUARD_PRIVATE_KEY' "$wireguard_key" >> "$tmp"
 
-  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL CHROMIUM_IMAGE_TAG VM_SERVICE_IMAGE_TAG BBC_ID_EMAIL BBC_ID_PASSWORD STORAGE_STATE_PATH BROWSER_BINARY_PATH CDP_URL PORT HOST CDP_PORT; do
-    value="$(read_env_value "$ENV_FILE" "$key" || true)"
+  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL CHROMIUM_IMAGE_TAG VM_SERVICE_IMAGE_TAG ORCHESTRATOR_IMAGE_TAG BBC_ID_EMAIL BBC_ID_PASSWORD STORAGE_STATE_PATH BROWSER_BINARY_PATH CDP_URL PORT HOST CDP_PORT OLLAMA_BASE_URL VM_SERVICE_URL_FOR_ORCHESTRATOR; do
+    if [[ "$key" == "OLLAMA_BASE_URL" && -n "${OLLAMA_BASE_URL_OVERRIDE:-}" ]]; then
+      value="$OLLAMA_BASE_URL_OVERRIDE"
+    else
+      value="$(read_env_value "$ENV_FILE" "$key" || true)"
+    fi
+
     if [[ -n "$value" ]]; then
       printf '%s=%q\n' "$key" "$value" >> "$tmp"
     fi
   done
+
+  if ! grep -q '^OLLAMA_BASE_URL=' "$tmp" && [[ -n "${OLLAMA_BASE_URL_OVERRIDE:-}" ]]; then
+    printf '%s=%q\n' 'OLLAMA_BASE_URL' "$OLLAMA_BASE_URL_OVERRIDE" >> "$tmp"
+  fi
 
   if ! grep -q '^GLUETUN_VPN_COUNTRIES=' "$tmp"; then
     printf '%s=%q\n' 'GLUETUN_VPN_COUNTRIES' 'United Kingdom' >> "$tmp"
@@ -90,6 +256,10 @@ build_gluetun_env_file() {
 
   if ! grep -q '^VM_SERVICE_IMAGE_TAG=' "$tmp"; then
     printf '%s=%q\n' 'VM_SERVICE_IMAGE_TAG' "$DEFAULT_VM_SERVICE_IMAGE_TAG" >> "$tmp"
+  fi
+
+  if ! grep -q '^ORCHESTRATOR_IMAGE_TAG=' "$tmp"; then
+    printf '%s=%q\n' 'ORCHESTRATOR_IMAGE_TAG' "$DEFAULT_ORCHESTRATOR_IMAGE_TAG" >> "$tmp"
   fi
 
   if ! grep -q '^STORAGE_STATE_PATH=' "$tmp"; then
@@ -122,7 +292,7 @@ copy_quadlet_sources() {
 
   run_remote_root "rm -rf '$REMOTE_QUADLET_DIR' && install -d -m 755 '$REMOTE_QUADLET_DIR'"
 
-  for quadlet in radiobox-gluetun.container radiobox-bbc-chromium.container radiobox-vm-service.container; do
+  for quadlet in radiobox-gluetun.container radiobox-bbc-chromium.container radiobox-vm-service.container radiobox-orchestrator.container; do
     copy_guest_env_file "$QUADLET_SOURCE_DIR/$quadlet" "$REMOTE_QUADLET_DIR/$quadlet" root
   done
 }
@@ -147,6 +317,7 @@ verify_guest() {
 }
 
 require_satellite_env
+ensure_ollama_lan_bridge_if_enabled
 
 log "Preparing Gluetun guest env"
 guest_env_file="$(build_gluetun_env_file)"

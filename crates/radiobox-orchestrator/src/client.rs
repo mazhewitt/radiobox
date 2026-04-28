@@ -23,7 +23,13 @@ impl OrchestratorClient {
     }
 
     pub async fn health(&self) -> Result<Value> {
-        self.send(self.http.get(self.url("/health"))).await
+        let response = self
+            .http
+            .get(self.url("/health"))
+            .send()
+            .await
+            .map_err(|e| self.map_transport_error(e))?;
+        Ok(response.json::<Value>().await?)
     }
 
     pub async fn play_live_radio(&self, station: &str) -> Result<Value> {

@@ -6,7 +6,11 @@ use crate::config::Config;
 
 /// Fetch a podcast's RSS feed and resolve the latest episode's audio URL.
 pub async fn resolve_podcast(cfg: &Config, programme_id: &str, name: &str) -> Result<ResolvedContent> {
-    let url = podcasts::rss_url(programme_id);
+    let url = if let Ok(base) = std::env::var("RADIOBOX_RSS_BASE_URL") {
+        format!("{}/{}.rss", base.trim_end_matches('/'), programme_id)
+    } else {
+        podcasts::rss_url(programme_id)
+    };
     let client = cfg.plain_client()?;
 
     let resp = client.get(&url).send().await?;

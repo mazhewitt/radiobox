@@ -1,0 +1,547 @@
+use std::sync::{Mutex, OnceLock};
+
+use axum::extract::Path;
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use radiobox_common::tool_schemas::tool_definitions;
+use radiobox_orchestrator::config::Config;
+use radiobox_orchestrator::http;
+use radiobox_orchestrator::playback::PlaybackTarget;
+use radiobox_orchestrator::server::ServerState;
+use serde_json::{json, Value};
+
+#[derive(Clone)]
+struct TestServer {
+    base_url: String,
+    task: std::sync::Arc<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+fn env_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn lock_env() -> std::sync::MutexGuard<'static, ()> {
+    env_lock().lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[derive(Default)]
+struct EnvGuard {
+    prev: Vec<(String, Option<String>)>,
+}
+
+impl EnvGuard {
+    fn set(&mut self, key: &str, value: &str) {
+        self.prev.push((key.to_string(), std::env::var(key).ok()));
+        std::env::set_var(key, value);
+    }
+}
+
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        for (key, value) in self.prev.drain(..).rev() {
+            if let Some(v) = value {
+                std::env::set_var(&key, v);
+            } else {
+                std::env::remove_var(&key);
+            }
+        }
+    }
+}
+
+async fn spawn_server(router: Router) -> TestServer {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind listener");
+    let addr = listener.local_addr().expect("listener addr");
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router).await.expect("serve router");
+    });
+
+    TestServer {
+        base_url: format!("http://{}", addr),
+        task: std::sync::Arc::new(task),
+    }
+}
+
+async fn spawn_vm_service_stub(healthy: bool) -> TestServer {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind vm-service listener");
+    let addr = listener.local_addr().expect("vm-service listener addr");
+    let base_url = format!("http://{}", addr);
+    let hls_url = format!("{}/stream.m3u8", base_url);
+
+    let router = Router::new()
+        .route(
+            "/stream.m3u8",
+            get(|| async { (StatusCode::OK, "#EXTM3U\n") }),
+        )
+        .route(
+            "/health",
+            get(move || async move {
+                if healthy {
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "vpn": { "connected": true, "detected_country": "GB", "last_check": "2026-04-27T12:00:00Z" },
+                            "browser": { "running": true }
+                        })),
+                    )
+                } else {
+                    (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        Json(json!({"error": "vm-service unhealthy"})),
+                    )
+                }
+            }),
+        )
+        .route(
+            "/search",
+            post(|| async {
+                Json(json!({
+                    "snapshot": "1. In Our Time\n2. More or Less"
+                }))
+            }),
+        )
+        .route(
+            "/resolve/on-demand",
+            get(|| async {
+                Json(json!({
+                    "title": "Example Programme",
+                    "id": "urn:bbc:programmes:example",
+                    "vpid": "p0123456",
+                    "url": "https://www.bbc.co.uk/sounds/play/p0123456"
+                }))
+            }),
+        )
+        .route(
+            "/evaluate",
+            post(move || {
+                let hls_url = hls_url.clone();
+                async move {
+                Json(json!({
+                    "result": {
+                        "status": 200,
+                        "body": {
+                            "media": [
+                                {
+                                    "connection": [
+                                        { "transferFormat": "hls", "href": hls_url }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }))
+                }
+            }),
+        )
+        .route(
+            "/playback/state",
+            get(|| async {
+                Json(json!({
+                    "state": "playing",
+                    "mediaTime": 3.2,
+                    "duration": null,
+                    "source": "https://example.invalid/audio.m3u8"
+                }))
+            }),
+        )
+        .route(
+            "/playback/pause",
+            post(|| async { Json(json!({ "state": "paused" })) }),
+        )
+        .route(
+            "/playback/play",
+            post(|| async { Json(json!({ "state": "playing" })) }),
+        )
+        .route(
+            "/playback/stop",
+            post(|| async { Json(json!({ "state": "stopped" })) }),
+        );
+
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router)
+            .await
+            .expect("serve vm-service stub");
+    });
+
+    TestServer {
+        base_url,
+        task: std::sync::Arc::new(task),
+    }
+}
+
+async fn spawn_ollama_stub(healthy: bool) -> TestServer {
+    let router = Router::new()
+        .route(
+            "/api/tags",
+            get(move || async move {
+                if healthy {
+                    (StatusCode::OK, Json(json!({ "models": [] })))
+                } else {
+                    (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        Json(json!({ "error": "ollama unavailable" })),
+                    )
+                }
+            }),
+        )
+        .route(
+            "/v1/chat/completions",
+            post(|| async {
+                Json(json!({
+                    "choices": [
+                        {
+                            "message": {
+                                "tool_calls": [
+                                    {
+                                        "type": "function",
+                                        "function": {
+                                            "name": "play_live_radio",
+                                            "arguments": "{\"station\":\"Radio 4\",\"heard_text\":\"play radio 4\"}"
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }))
+            }),
+        );
+
+    spawn_server(router).await
+}
+
+async fn spawn_rss_stub() -> TestServer {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind rss listener");
+    let addr = listener.local_addr().expect("rss listener addr");
+    let base_url = format!("http://{}", addr);
+    let enclosure_url = format!("{}/episode.mp3", base_url);
+
+    let router = Router::new()
+        .route(
+            "/episode.mp3",
+            get(|| async { (StatusCode::OK, "audio") }),
+        )
+        .route(
+        "/*path",
+        get(move |Path(_path): Path<String>| {
+            let enclosure_url = enclosure_url.clone();
+            async move {
+            let rss = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>In Our Time</title>
+    <item>
+      <title>Episode 1</title>
+      <enclosure url="{}" type="audio/mpeg"/>
+    </item>
+  </channel>
+</rss>"#, enclosure_url);
+            (StatusCode::OK, rss)
+            }
+        }),
+    );
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router).await.expect("serve rss stub");
+    });
+
+    TestServer {
+        base_url,
+        task: std::sync::Arc::new(task),
+    }
+}
+
+async fn spawn_orchestrator(vm_service_url: String) -> TestServer {
+    let cfg = Config {
+        http_listen: "127.0.0.1:0".to_string(),
+        vm_service_url,
+        socks_proxy: None,
+        vm_ssh: None,
+        playback_target: PlaybackTarget::DryRun,
+    };
+    let state = ServerState::new(cfg).expect("server state");
+    let router = http::router(state);
+    spawn_server(router).await
+}
+
+async fn json_get(base_url: &str, path: &str) -> (StatusCode, Value) {
+    let response = reqwest::Client::new()
+        .get(format!("{}{}", base_url, path))
+        .send()
+        .await
+        .expect("GET response");
+    let status = response.status();
+    let body = response.json::<Value>().await.expect("GET json body");
+    (status, body)
+}
+
+async fn json_post(base_url: &str, path: &str, body: Value) -> (StatusCode, Value) {
+    let response = reqwest::Client::new()
+        .post(format!("{}{}", base_url, path))
+        .json(&body)
+        .send()
+        .await
+        .expect("POST response");
+    let status = response.status();
+    let body = response.json::<Value>().await.expect("POST json body");
+    (status, body)
+}
+
+async fn multipart_listen(base_url: &str, wav: &[u8]) -> (StatusCode, Value) {
+    let part = reqwest::multipart::Part::bytes(wav.to_vec())
+        .file_name("sample.wav")
+        .mime_str("audio/wav")
+        .expect("wav mime");
+    let form = reqwest::multipart::Form::new().part("file", part);
+
+    let response = reqwest::Client::new()
+        .post(format!("{}/listen", base_url))
+        .multipart(form)
+        .send()
+        .await
+        .expect("listen response");
+    let status = response.status();
+    let body = response.json::<Value>().await.expect("listen json body");
+    (status, body)
+}
+
+#[tokio::test]
+async fn mcp_tools_schema_matches_common_source() {
+    let _guard = lock_env();
+
+    let vm = spawn_vm_service_stub(true).await;
+    let ollama = spawn_ollama_stub(true).await;
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_RSS_BASE_URL", "http://127.0.0.1:9");
+
+    let orchestrator = spawn_orchestrator(vm.base_url.clone()).await;
+    let (status, body) = json_get(&orchestrator.base_url, "/mcp/tools").await;
+
+    assert_eq!(status, StatusCode::OK);
+    let actual = serde_json::to_string(&body).expect("serialize actual");
+    let expected = serde_json::to_string(&tool_definitions()).expect("serialize expected");
+    assert_eq!(actual, expected);
+}
+
+#[tokio::test]
+async fn mcp_tool_happy_paths_return_ok_envelopes() {
+    let _guard = lock_env();
+
+    let vm = spawn_vm_service_stub(true).await;
+    let ollama = spawn_ollama_stub(true).await;
+    let rss = spawn_rss_stub().await;
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_RSS_BASE_URL", &rss.base_url);
+
+    let orchestrator = spawn_orchestrator(vm.base_url.clone()).await;
+
+    let (status, live) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_live_radio",
+        json!({ "station": "Radio 4", "heard_text": "play radio 4" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(live["ok"], Value::Bool(true));
+    assert_eq!(live["tool"], Value::String("play_live_radio".to_string()));
+
+    let (status, podcast) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_podcast",
+        json!({ "podcast": "in our time", "heard_text": "play in our time" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(podcast["ok"], Value::Bool(true));
+    assert_eq!(podcast["tool"], Value::String("play_podcast".to_string()));
+
+    let (status, programme) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_programme",
+        json!({ "programme": "Example Programme", "heard_text": "play example programme" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(programme["ok"], Value::Bool(true));
+    assert_eq!(programme["tool"], Value::String("play_programme".to_string()));
+
+    let (status, search) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/search_bbc_sounds",
+        json!({ "query": "in our time", "heard_text": "search in our time" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(search["ok"], Value::Bool(true));
+    assert_eq!(search["tool"], Value::String("search_bbc_sounds".to_string()));
+
+    let (status, control) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/playback_control",
+        json!({ "action": "pause", "heard_text": "pause" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(control["ok"], Value::Bool(true));
+    assert_eq!(control["tool"], Value::String("playback_control".to_string()));
+
+    let (status, now_playing) = json_get(&orchestrator.base_url, "/mcp/tools/now_playing").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(now_playing["ok"], Value::Bool(true));
+    assert_eq!(now_playing["tool"], Value::String("now_playing".to_string()));
+}
+
+#[tokio::test]
+async fn mcp_validation_errors_return_400() {
+    let _guard = lock_env();
+
+    let vm = spawn_vm_service_stub(true).await;
+    let ollama = spawn_ollama_stub(true).await;
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_orchestrator(vm.base_url.clone()).await;
+    let client = reqwest::Client::new();
+
+    let response = client
+        .post(format!("{}/mcp/tools/play_live_radio", orchestrator.base_url))
+        .body("")
+        .send()
+        .await
+        .expect("empty-body response");
+    let status = response.status();
+    let body: Value = response.json().await.expect("empty-body json");
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["kind"], Value::String("validation".to_string()));
+
+    let (status, missing_field) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_live_radio",
+        json!({ "station": "Radio 4" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(missing_field["error"]["kind"], Value::String("validation".to_string()));
+
+    let (status, wrong_type) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_live_radio",
+        json!({ "station": 42, "heard_text": "play radio 4" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(wrong_type["error"]["kind"], Value::String("validation".to_string()));
+}
+
+#[tokio::test]
+async fn mcp_unknown_entity_returns_404() {
+    let _guard = lock_env();
+
+    let vm = spawn_vm_service_stub(true).await;
+    let ollama = spawn_ollama_stub(true).await;
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_orchestrator(vm.base_url.clone()).await;
+    let (status, body) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_live_radio",
+        json!({ "station": "Station Xyzzy", "heard_text": "play xyzzy" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["ok"], Value::Bool(false));
+    assert_eq!(
+        body["error"]["kind"],
+        Value::String("unknown_entity".to_string())
+    );
+}
+
+#[tokio::test]
+async fn upstream_unreachable_errors_are_typed_and_server_stays_alive() {
+    let _guard = lock_env();
+
+    let vm = "http://127.0.0.1:1".to_string();
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let orchestrator = spawn_orchestrator(vm).await;
+
+    let (status, vm_down) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_programme",
+        json!({ "programme": "Example Programme", "heard_text": "play example programme" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        vm_down["error"]["kind"],
+        Value::String("vm_service_unreachable".to_string())
+    );
+
+    let (status, ollama_down) = multipart_listen(&orchestrator.base_url, b"RIFFfakeWAVE").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        ollama_down["error"]["kind"],
+        Value::String("ollama_unreachable".to_string())
+    );
+
+    let (tools_status, _) = json_get(&orchestrator.base_url, "/mcp/tools").await;
+    assert_eq!(tools_status, StatusCode::OK);
+    let (health_status, _) = json_get(&orchestrator.base_url, "/health").await;
+    assert_eq!(health_status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn health_reports_dependency_reachability_without_failing_http() {
+    let _guard = lock_env();
+
+    let vm_up = spawn_vm_service_stub(true).await;
+    let vm_down = spawn_vm_service_stub(false).await;
+    let ollama_up = spawn_ollama_stub(true).await;
+    let ollama_down = spawn_ollama_stub(false).await;
+
+    // all-up
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama_up.base_url);
+    let orchestrator_up = spawn_orchestrator(vm_up.base_url.clone()).await;
+    let (status, body) = json_get(&orchestrator_up.base_url, "/health").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ollama"]["reachable"], Value::Bool(true));
+    assert_eq!(body["vm_service"]["reachable"], Value::Bool(true));
+    drop(env);
+
+    // ollama-down
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama_down.base_url);
+    let orchestrator_ollama_down = spawn_orchestrator(vm_up.base_url.clone()).await;
+    let (status, body) = json_get(&orchestrator_ollama_down.base_url, "/health").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ollama"]["reachable"], Value::Bool(false));
+    assert_eq!(body["vm_service"]["reachable"], Value::Bool(true));
+    drop(env);
+
+    // vm-down
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama_up.base_url);
+    let orchestrator_vm_down = spawn_orchestrator(vm_down.base_url.clone()).await;
+    let (status, body) = json_get(&orchestrator_vm_down.base_url, "/health").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ollama"]["reachable"], Value::Bool(true));
+    assert_eq!(body["vm_service"]["reachable"], Value::Bool(false));
+}

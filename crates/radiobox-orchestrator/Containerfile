@@ -1,0 +1,45 @@
+# ── Stage 1: builder ─────────────────────────────────────────────────────────
+FROM rust:1-bookworm AS builder
+
+WORKDIR /workspace
+
+# Cache dependency layer before copying full source
+COPY Cargo.toml Cargo.lock ./
+COPY crates/radiobox-common/Cargo.toml crates/radiobox-common/Cargo.toml
+COPY crates/radiobox-voice/Cargo.toml   crates/radiobox-voice/Cargo.toml
+COPY crates/radiobox-orchestrator/Cargo.toml crates/radiobox-orchestrator/Cargo.toml
+
+# Create stub lib.rs / main.rs so cargo can resolve the workspace graph
+RUN mkdir -p crates/radiobox-common/src \
+    && echo 'pub fn _stub() {}' > crates/radiobox-common/src/lib.rs \
+    && mkdir -p crates/radiobox-voice/src \
+    && echo 'pub fn _stub() {}' > crates/radiobox-voice/src/lib.rs \
+    && mkdir -p crates/radiobox-orchestrator/src \
+    && echo 'fn main() {}' > crates/radiobox-orchestrator/src/main.rs \
+    && cargo build --release --bin radiobox 2>/dev/null || true \
+    && rm -rf crates/radiobox-common/src \
+             crates/radiobox-voice/src \
+             crates/radiobox-orchestrator/src
+
+# Copy real source and rebuild (only changed crates recompile)
+COPY crates/ crates/
+
+RUN find crates -type f -name '*.rs' -exec touch {} + \
+    && cargo build --release --bin radiobox
+
+# ── Stage 2: runtime ─────────────────────────────────────────────────────────
+# debian:bookworm-slim provides glibc, ssh client, and mpv for audio playback.
+FROM debian:bookworm-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        mpv \
+        openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /workspace/target/release/radiobox /usr/local/bin/radiobox
+
+EXPOSE 8080
+
+ENTRYPOINT ["/usr/local/bin/radiobox", "server"]

@@ -154,6 +154,7 @@ async fn get_tool_schemas() -> Json<Vec<Value>> {
 }
 
 async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthResponse> {
+    eprintln!("[health] check requested — 11.3 smoke marker");
     let ollama = dependency_health(&state, DependencyKey::Ollama).await;
     let vm_service = dependency_health(&state, DependencyKey::VmService).await;
 
