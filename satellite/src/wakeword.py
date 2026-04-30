@@ -91,13 +91,22 @@ def load_config() -> Config:
 
 def alsa_frames(device: str) -> Iterator[np.ndarray]:
     """Yield FRAME_SAMPLES-sized int16 mono frames from the given capture device."""
-    q: queue.Queue[np.ndarray] = queue.Queue()
+    q: queue.Queue[np.ndarray] = queue.Queue(maxsize=64)
 
     def _callback(indata, frames, time_info, status):
         if status:
             LOG.warning("input stream status: %s", status)
         # Copy to detach from the PortAudio callback buffer, which is reused.
-        q.put(indata[:, 0].copy())
+        samples = indata[:, 0].copy()
+        try:
+            q.put_nowait(samples)
+        except queue.Full:
+            # Drop oldest queued chunk to keep the callback non-blocking.
+            try:
+                q.get_nowait()
+            except queue.Empty:
+                pass
+            q.put_nowait(samples)
 
     # "default" is meaningful on Linux/ALSA but unknown on macOS CoreAudio;
     # passing None lets PortAudio pick the host API's default input device.
@@ -111,11 +120,21 @@ def alsa_frames(device: str) -> Iterator[np.ndarray]:
         samplerate=SAMPLE_RATE,
         channels=1,
         dtype="int16",
-        blocksize=FRAME_SAMPLES,
+        # Let PortAudio/ALSA choose callback block sizes and prefer higher
+        # buffering to reduce overflow risk in virtualized audio paths.
+        blocksize=0,
+        latency="high",
         callback=_callback,
     ):
+        pending = np.empty(0, dtype=np.int16)
         while True:
-            yield q.get()
+            chunk = q.get()
+            if pending.size:
+                chunk = np.concatenate((pending, chunk))
+            while chunk.size >= FRAME_SAMPLES:
+                yield chunk[:FRAME_SAMPLES]
+                chunk = chunk[FRAME_SAMPLES:]
+            pending = chunk
 
 
 def fixture_frames(path: Path) -> Iterator[np.ndarray]:
