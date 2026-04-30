@@ -15,10 +15,15 @@ GLUETUN_CONTAINER_NAME="radiobox-gluetun"
 CHROMIUM_CONTAINER_NAME="radiobox-bbc-chromium"
 RESOLVER_CONTAINER_NAME="radiobox-resolver"
 ORCHESTRATOR_CONTAINER_NAME="radiobox-orchestrator"
+PIPER_CONTAINER_NAME="radiobox-piper"
+WAKEWORD_CONTAINER_NAME="radiobox-wakeword"
 ORCHESTRATOR_LOG_HINT="For orchestrator-specific failures inspect 'journalctl -u radiobox-orchestrator.service -n 50 --no-pager' and 'podman logs radiobox-orchestrator'."
 GLUETUN_IMAGE_REF="localhost/radiobox-gluetun:v3.41.1"
 CHROMIUM_LOG_HINT="For Chromium-specific failures inspect 'journalctl -u radiobox-bbc-chromium.service -n 50 --no-pager' and 'podman logs radiobox-bbc-chromium'."
 RESOLVER_LOG_HINT="For resolver-specific failures inspect 'journalctl -u radiobox-resolver.service -n 50 --no-pager' and 'podman logs radiobox-resolver'."
+PIPER_LOG_HINT="For Piper-specific failures inspect 'journalctl -u radiobox-piper.service -n 50 --no-pager' and 'podman logs radiobox-piper'."
+WAKEWORD_LOG_HINT="For wakeword-specific failures inspect 'journalctl -u radiobox-wakeword.service -n 80 --no-pager' and 'podman logs radiobox-wakeword'."
+PIPER_PORT="8091"
 GLUETUN_WARMUP_WINDOW_SECONDS=60
 GLUETUN_WARMUP_BACKOFF_SECONDS=5
 
@@ -40,6 +45,12 @@ load_vm_target() {
   ORCHESTRATOR_IMAGE_TAG="$(read_env_value "$ENV_FILE" ORCHESTRATOR_IMAGE_TAG || true)"
   ORCHESTRATOR_IMAGE_TAG="${ORCHESTRATOR_IMAGE_TAG:-debian-bookworm-$(date +%Y%m%d)}"
   ORCHESTRATOR_IMAGE_REF="localhost/radiobox-orchestrator:${ORCHESTRATOR_IMAGE_TAG}"
+  PIPER_IMAGE_TAG="$(read_env_value "$ENV_FILE" PIPER_IMAGE_TAG || true)"
+  PIPER_IMAGE_TAG="${PIPER_IMAGE_TAG:-v1.0.0-$(date +%Y%m%d)}"
+  PIPER_IMAGE_REF="localhost/radiobox-piper:${PIPER_IMAGE_TAG}"
+  WAKEWORD_IMAGE_TAG="$(read_env_value "$ENV_FILE" WAKEWORD_IMAGE_TAG || true)"
+  WAKEWORD_IMAGE_TAG="${WAKEWORD_IMAGE_TAG:-v1.0.0-$(date +%Y%m%d)}"
+  WAKEWORD_IMAGE_REF="localhost/radiobox-wakeword:${WAKEWORD_IMAGE_TAG}"
 }
 
 probe_pass() {
@@ -187,11 +198,11 @@ chromium_container_count() {
 }
 
 quadlet_sources_are_canonical() {
-  run_remote_root "grep -qF 'Image=${GLUETUN_IMAGE_REF}' /etc/containers/systemd/radiobox-gluetun.container && grep -qF 'Image=${CHROMIUM_IMAGE_REF}' /etc/containers/systemd/radiobox-bbc-chromium.container && grep -qF 'Image=${RESOLVER_IMAGE_REF}' /etc/containers/systemd/radiobox-resolver.container && grep -qF 'Image=${ORCHESTRATOR_IMAGE_REF}' /etc/containers/systemd/radiobox-orchestrator.container" 2>/dev/null
+  run_remote_root "grep -qF 'Image=${GLUETUN_IMAGE_REF}' /etc/containers/systemd/radiobox-gluetun.container && grep -qF 'Image=${CHROMIUM_IMAGE_REF}' /etc/containers/systemd/radiobox-bbc-chromium.container && grep -qF 'Image=${RESOLVER_IMAGE_REF}' /etc/containers/systemd/radiobox-resolver.container && grep -qF 'Image=${ORCHESTRATOR_IMAGE_REF}' /etc/containers/systemd/radiobox-orchestrator.container && grep -qF 'Image=${PIPER_IMAGE_REF}' /etc/containers/systemd/radiobox-piper.container && grep -qF 'Image=${WAKEWORD_IMAGE_REF}' /etc/containers/systemd/radiobox-wakeword.container" 2>/dev/null
 }
 
 orchestrator_health_reachable() {
-  curl -fsSL --max-time 10 "http://${VM_HOST}:8080/health" 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); resolver=d.get('resolver') or d.get('resolver') or {}; assert isinstance(d.get('orchestrator',{}).get('running'),bool) and isinstance(d.get('ollama',{}).get('reachable'),bool) and isinstance(resolver.get('reachable'),bool)" 2>/dev/null
+  curl -fsSL --max-time 10 "http://${VM_HOST}:8080/health" 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); resolver=d.get('resolver') or {}; tts=d.get('tts') or {}; assert isinstance(d.get('orchestrator',{}).get('running'),bool) and isinstance(d.get('ollama',{}).get('reachable'),bool) and isinstance(resolver.get('reachable'),bool) and isinstance(tts.get('reachable'),bool) and isinstance(tts.get('base_url'),str) and isinstance(tts.get('last_check'),str) and isinstance(tts.get('enabled'),bool)" 2>/dev/null
 }
 
 orchestrator_network_mode_is_host() {
@@ -263,15 +274,15 @@ fi
 load_vm_target
 
 if quadlet_sources_are_canonical; then
-  probe_pass "Probe M: Quadlet sources are present with the expected Gluetun, Chromium, resolver, and orchestrator image refs"
+  probe_pass "Probe M: Quadlet sources are present with expected Gluetun, Chromium, resolver, orchestrator, Piper, and wakeword image refs"
 else
   probe_fail "Probe M: expected canonical Quadlet sources with substituted image refs under /etc/containers/systemd"
 fi
 
-if quadlet_generator_visible radiobox-gluetun.service && quadlet_generator_visible radiobox-bbc-chromium.service && quadlet_generator_visible radiobox-resolver.service && quadlet_generator_visible radiobox-orchestrator.service; then
-  probe_pass "Probe N: Gluetun, Chromium, resolver, and orchestrator units resolve to Quadlet generator output"
+if quadlet_generator_visible radiobox-gluetun.service && quadlet_generator_visible radiobox-bbc-chromium.service && quadlet_generator_visible radiobox-resolver.service && quadlet_generator_visible radiobox-orchestrator.service && quadlet_generator_visible radiobox-piper.service && quadlet_generator_visible radiobox-wakeword.service; then
+  probe_pass "Probe N: Gluetun, Chromium, resolver, orchestrator, Piper, and wakeword units resolve to Quadlet generator output"
 else
-  probe_fail "Probe N: expected systemctl cat for all four units to reference /run/systemd/generator"
+  probe_fail "Probe N: expected systemctl cat for all six units to reference /run/systemd/generator"
 fi
 
 if legacy_units_absent; then
@@ -543,9 +554,9 @@ fi
 if [[ -z "${VM_HOST:-}" ]]; then
   probe_fail "Probe T: VM_HOST is not set; cannot verify orchestrator /health LAN reachability"
 elif orchestrator_health_reachable; then
-  probe_pass "Probe T: orchestrator /health is reachable at http://${VM_HOST}:8080/health with correct shape"
+  probe_pass "Probe T: orchestrator /health is reachable at http://${VM_HOST}:8080/health with resolver and TTS dependency objects"
 else
-  probe_fail "Probe T: orchestrator /health was not reachable or had an unexpected body at http://${VM_HOST}:8080/health — check: $ORCHESTRATOR_LOG_HINT"
+  probe_fail "Probe T: orchestrator /health was not reachable or was missing resolver/TTS dependency fields at http://${VM_HOST}:8080/health — check: $ORCHESTRATOR_LOG_HINT"
 fi
 
 if orchestrator_network_mode_is_host; then
@@ -558,6 +569,222 @@ if run_remote_root "grep -qF 'Image=${ORCHESTRATOR_IMAGE_REF}' /etc/containers/s
   probe_pass "Probe V: orchestrator Quadlet source contains the expected image ref ${ORCHESTRATOR_IMAGE_REF}"
 else
   probe_fail "Probe V: orchestrator Quadlet source does not reference the expected image ref ${ORCHESTRATOR_IMAGE_REF}"
+fi
+
+# ── Piper TTS probes ──────────────────────────────────────────────────────────
+
+piper_image_present() {
+  run_remote_root "podman image exists '$PIPER_IMAGE_REF'" 2>/dev/null
+}
+
+piper_service_active() {
+  run_remote_root "systemctl is-active --quiet radiobox-piper.service" 2>/dev/null
+}
+
+piper_health_reachable() {
+  run_remote_root "curl -fsSL --max-time 5 http://127.0.0.1:${PIPER_PORT}/health" 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('ready') is True and isinstance(d.get('audio_out'),str) and isinstance(d.get('model_path'),str) and isinstance(d.get('voice'),str)" 2>/dev/null
+}
+
+piper_lan_unreachable() {
+  [[ -n "${VM_HOST:-}" ]] && ! curl -fsSL --max-time 5 "http://${VM_HOST}:${PIPER_PORT}/health" >/dev/null 2>&1
+}
+
+piper_detected_audio_backend() {
+  run_remote_root "if [[ -c /dev/snd/controlC0 ]]; then printf 'alsa'; else printf 'null'; fi" 2>/dev/null
+}
+
+piper_env_audio_matches() {
+  local expected="$1"
+  run_remote_root "grep -qx 'RADIOBOX_TTS_AUDIO_OUT=${expected}' /etc/radiobox/piper.env" 2>/dev/null
+}
+
+piper_env_listens_on_loopback() {
+  run_remote_root "grep -qx 'RADIOBOX_TTS_LISTEN=127.0.0.1:${PIPER_PORT}' /etc/radiobox/piper.env" 2>/dev/null
+}
+
+piper_dev_snd_passed_to_container() {
+  run_remote_root "podman inspect ${PIPER_CONTAINER_NAME} --format '{{range .HostConfig.Devices}}{{.PathOnHost}}:{{.PathInContainer}} {{end}}' | grep -q '/dev/snd'" 2>/dev/null
+}
+
+piper_speak_smoke() {
+  local output
+  local body
+  local curl_seconds
+  local duration_ms
+
+  PIPER_SPEAK_LATENCY=""
+  output="$(run_remote_root "curl -fsS --max-time 20 -w '\n%{time_total}' -X POST http://127.0.0.1:${PIPER_PORT}/speak -H 'content-type: application/json' -d '{\"text\":\"Radiobox TTS smoke\"}'" 2>/dev/null)" || return 1
+  body="$(printf '%s\n' "$output" | sed '$d')"
+  curl_seconds="$(printf '%s\n' "$output" | tail -n 1)"
+  duration_ms="$(printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("success") is True; v=d.get("duration_ms"); print(v if isinstance(v, int) else "")' 2>/dev/null)" || return 1
+
+  if [[ -n "$duration_ms" ]]; then
+    PIPER_SPEAK_LATENCY="${duration_ms}ms service duration"
+  else
+    PIPER_SPEAK_LATENCY="$(awk -v seconds="$curl_seconds" 'BEGIN { printf "%.0fms wall-clock", seconds * 1000 }')"
+  fi
+}
+
+if piper_image_present; then
+  probe_pass "Probe W: Piper image ref is present on the guest"
+else
+  probe_fail "Probe W: Piper image ref not found on guest - expected $PIPER_IMAGE_REF"
+fi
+
+if piper_service_active; then
+  probe_pass "Probe X: radiobox-piper.service is active"
+else
+  probe_fail "Probe X: radiobox-piper.service is not active — check: $PIPER_LOG_HINT"
+fi
+
+if run_remote_root "grep -qF 'Image=${PIPER_IMAGE_REF}' /etc/containers/systemd/radiobox-piper.container" 2>/dev/null; then
+  probe_pass "Probe Y: Piper Quadlet source contains the expected image ref"
+else
+  probe_fail "Probe Y: Piper Quadlet source does not reference the expected image ref - check: cat /etc/containers/systemd/radiobox-piper.container"
+fi
+
+if run_remote_root "grep -q 'AddDevice=/dev/snd' /etc/containers/systemd/radiobox-piper.container" 2>/dev/null; then
+  probe_pass "Probe Z1: Piper Quadlet contains AddDevice=/dev/snd"
+else
+  probe_fail "Probe Z1: Piper Quadlet missing AddDevice=/dev/snd — check: cat /etc/containers/systemd/radiobox-piper.container"
+fi
+
+if piper_health_reachable; then
+  probe_pass "Probe Z2: Piper /health is reachable on guest loopback 127.0.0.1:${PIPER_PORT}"
+else
+  probe_fail "Probe Z2: Piper /health not reachable on guest loopback 127.0.0.1:${PIPER_PORT} — check: $PIPER_LOG_HINT"
+fi
+
+if [[ -z "${VM_HOST:-}" ]]; then
+  probe_fail "Probe Z3: VM_HOST is not set; cannot verify Piper is loopback-only"
+elif piper_lan_unreachable; then
+  probe_pass "Probe Z3: Piper /health is loopback-only and not exposed on ${VM_HOST}:${PIPER_PORT}"
+else
+  probe_fail "Probe Z3: Piper /health was reachable on the guest LAN at http://${VM_HOST}:${PIPER_PORT}/health"
+fi
+
+if piper_env_listens_on_loopback; then
+  probe_pass "Probe Z4: Piper env binds the service to 127.0.0.1:${PIPER_PORT}"
+else
+  probe_fail "Probe Z4: /etc/radiobox/piper.env must contain RADIOBOX_TTS_LISTEN=127.0.0.1:${PIPER_PORT}"
+fi
+
+piper_expected_audio_out="$(piper_detected_audio_backend || true)"
+if [[ -z "$piper_expected_audio_out" ]]; then
+  probe_fail "Probe Z5: could not detect guest audio backend for Piper"
+elif piper_env_audio_matches "$piper_expected_audio_out"; then
+  probe_pass "Probe Z5: RADIOBOX_TTS_AUDIO_OUT=${piper_expected_audio_out} matches the detected guest audio backend"
+else
+  probe_fail "Probe Z5: expected /etc/radiobox/piper.env to set RADIOBOX_TTS_AUDIO_OUT=${piper_expected_audio_out}"
+fi
+
+if [[ "$piper_expected_audio_out" == "alsa" ]]; then
+  if piper_dev_snd_passed_to_container; then
+    probe_pass "Probe Z6: running Piper container has /dev/snd passthrough for ALSA playback"
+  else
+    probe_fail "Probe Z6: expected podman inspect ${PIPER_CONTAINER_NAME} to show /dev/snd passthrough — check: $PIPER_LOG_HINT"
+  fi
+else
+  probe_pass "Probe Z6: no ALSA backend detected; Piper null-audio validation skips audible /dev/snd playback"
+fi
+
+if piper_speak_smoke; then
+  probe_pass "Probe Z7: Piper /speak smoke completed (${PIPER_SPEAK_LATENCY})"
+else
+  probe_fail "Probe Z7: Piper /speak smoke failed — check: $PIPER_LOG_HINT"
+fi
+
+# ── Wakeword probes ───────────────────────────────────────────────────────────
+
+wakeword_quadlet_present() {
+  run_remote_root "test -f /etc/containers/systemd/radiobox-wakeword.container" 2>/dev/null
+}
+
+wakeword_enabled_in_env() {
+  [[ "$(read_env_value "$ENV_FILE" RADIOBOX_WAKE_ENABLED || true)" == "true" ]]
+}
+
+wakeword_service_active() {
+  run_remote_root "systemctl is-active --quiet radiobox-wakeword.service" 2>/dev/null
+}
+
+wakeword_container_sees_capture_device() {
+  local device
+  device="$(read_env_value "$ENV_FILE" RADIOBOX_WAKE_CAPTURE_DEVICE || true)"
+  device="${device:-default}"
+  if [[ "$device" == "default" ]]; then
+    run_remote_root "podman exec ${WAKEWORD_CONTAINER_NAME} sh -lc 'arecord -l >/dev/null 2>&1 || [ -e /dev/snd/controlC0 ]'" 2>/dev/null
+  else
+    run_remote_root "podman exec ${WAKEWORD_CONTAINER_NAME} sh -lc 'arecord -L 2>/dev/null | grep -Fxq \"${device}\" || [ -e /dev/snd/controlC0 ]'" 2>/dev/null
+  fi
+}
+
+wakeword_fixture_roundtrip_probe() {
+  local fixture_path
+  fixture_path="$(read_env_value "$ENV_FILE" RADIOBOX_WAKE_VERIFY_FIXTURE_PATH || true)"
+  fixture_path="${fixture_path:-$(read_env_value "$ENV_FILE" RADIOBOX_WAKE_FIXTURE_PATH || true)}"
+  fixture_path="${fixture_path:-/opt/radiobox/fixtures/wake-play-radio4.wav}"
+
+  run_remote_root "test -f '$fixture_path'" || return 2
+
+  run_remote_root "
+set -euo pipefail
+cp /etc/radiobox/wakeword.env /tmp/radiobox-wakeword.env.bak
+trap 'cp /tmp/radiobox-wakeword.env.bak /etc/radiobox/wakeword.env; systemctl restart radiobox-wakeword.service >/dev/null 2>&1 || true; rm -f /tmp/radiobox-wakeword.env.bak' EXIT
+cat > /etc/radiobox/wakeword.env <<'EOF'
+RADIOBOX_ORCHESTRATOR_URL=http://127.0.0.1:8080
+RADIOBOX_WAKE_MODEL=hey_jarvis
+RADIOBOX_WAKE_CAPTURE_MS=4000
+RADIOBOX_WAKE_CAPTURE_DEVICE=default
+RADIOBOX_WAKE_INPUT=fixture
+RADIOBOX_WAKE_FIXTURE_PATH=${fixture_path}
+RADIOBOX_WAKE_ENABLED=true
+# Threshold lowered for fixture mode: the bundled fixture uses synthesized
+# speech, which the hey_jarvis model scores well below the live-voice 0.5
+# default. The fixture exercises wiring, not detection quality.
+RADIOBOX_WAKE_CONFIDENCE=0.05
+EOF
+journalctl --rotate >/dev/null 2>&1 || true
+journalctl --vacuum-time=1s >/dev/null 2>&1 || true
+systemctl restart radiobox-wakeword.service
+sleep 12
+journalctl -u radiobox-orchestrator.service --since '20 seconds ago' --no-pager | grep -q 'source=wakeword'
+curl -fsS --max-time 10 http://127.0.0.1:3000/state | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get(\"state\") == \"playing\" and d.get(\"source\") == \"bbc_radio_fourfm\"'
+" 2>/dev/null
+}
+
+if wakeword_quadlet_present; then
+  probe_pass "Probe ZW1: wakeword Quadlet source exists at /etc/containers/systemd/radiobox-wakeword.container"
+else
+  probe_fail "Probe ZW1: wakeword Quadlet source missing — run deploy/satellite/provision-guest.sh"
+fi
+
+if wakeword_enabled_in_env; then
+  if wakeword_service_active; then
+    probe_pass "Probe ZW2: radiobox-wakeword.service is active when RADIOBOX_WAKE_ENABLED=true"
+  else
+    probe_fail "Probe ZW2: radiobox-wakeword.service is not active while RADIOBOX_WAKE_ENABLED=true — check: $WAKEWORD_LOG_HINT"
+  fi
+else
+  probe_pass "Probe ZW2: RADIOBOX_WAKE_ENABLED is not true in resolver/.env; active-service assertion skipped"
+fi
+
+if wakeword_container_sees_capture_device; then
+  probe_pass "Probe ZW3: wakeword container can see configured ALSA capture devices"
+else
+  probe_fail "Probe ZW3: wakeword container cannot see the configured ALSA capture device — check: $WAKEWORD_LOG_HINT"
+fi
+
+set +e
+wakeword_fixture_roundtrip_probe
+wakeword_fixture_status=$?
+set -e
+if [[ "$wakeword_fixture_status" == "0" ]]; then
+  probe_pass "Probe ZW4: fixture-mode wakeword round-trip triggered /listen and reached resolver playing state"
+elif [[ "$wakeword_fixture_status" == "2" ]]; then
+  probe_fail "Probe ZW4: fixture file missing for wakeword round-trip probe; set RADIOBOX_WAKE_VERIFY_FIXTURE_PATH (or RADIOBOX_WAKE_FIXTURE_PATH) to a wake+command WAV on the guest"
+else
+  probe_fail "Probe ZW4: fixture-mode wakeword round-trip failed — check: $WAKEWORD_LOG_HINT"
 fi
 
 if (( failures > 0 )); then

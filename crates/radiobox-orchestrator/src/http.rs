@@ -7,8 +7,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use radiobox_common::tool_schemas::{
-    tool_definitions, PlaybackControlArgs, PlaybackControlRequestAction, PlayLiveRadioArgs,
-    PlayPodcastArgs, PlayProgrammeArgs, SearchBbcSoundsArgs,
+    tool_definitions, PlayLiveRadioArgs, PlayPodcastArgs, PlayProgrammeArgs, PlaybackControlArgs,
+    PlaybackControlRequestAction, SearchBbcSoundsArgs,
 };
 use radiobox_common::types::ContentType;
 use radiobox_voice::{Input, ResolvedCommand, ResolvedPlayable, VoiceConfig, VoiceError};
@@ -20,6 +20,7 @@ use crate::server::{
     now_rfc3339, CachedDependencyHealth, DependencyHealth, HealthResponse, NowPlayingState,
     OrchestratorHealth, ServerState,
 };
+use crate::tts::TtsDiagnostic;
 
 pub fn router(state: Arc<ServerState>) -> Router {
     Router::new()
@@ -52,13 +53,34 @@ struct ErrorBody {
 
 #[derive(Debug)]
 enum AppError {
-    Validation { tool: Option<String>, message: String },
-    UnknownEntity { tool: String, message: String },
-    ResolverUnreachable { tool: Option<String>, message: String },
-    OllamaUnreachable { tool: Option<String>, message: String },
-    ResolveFailed { tool: Option<String>, message: String },
-    PlaybackFailed { tool: Option<String>, message: String },
-    Internal { tool: Option<String>, message: String },
+    Validation {
+        tool: Option<String>,
+        message: String,
+    },
+    UnknownEntity {
+        tool: String,
+        message: String,
+    },
+    ResolverUnreachable {
+        tool: Option<String>,
+        message: String,
+    },
+    OllamaUnreachable {
+        tool: Option<String>,
+        message: String,
+    },
+    ResolveFailed {
+        tool: Option<String>,
+        message: String,
+    },
+    PlaybackFailed {
+        tool: Option<String>,
+        message: String,
+    },
+    Internal {
+        tool: Option<String>,
+        message: String,
+    },
 }
 
 impl AppError {
@@ -156,6 +178,7 @@ async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthRespons
     eprintln!("[health] check requested — 11.3 smoke marker");
     let ollama = dependency_health(&state, DependencyKey::Ollama).await;
     let resolver = dependency_health(&state, DependencyKey::Resolver).await;
+    let tts = dependency_health_tts(&state).await;
 
     Json(HealthResponse {
         orchestrator: OrchestratorHealth {
@@ -165,10 +188,13 @@ async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthRespons
         },
         ollama,
         resolver,
+        tts,
     })
 }
 
-async fn get_now_playing(State(state): State<Arc<ServerState>>) -> Result<impl IntoResponse, AppError> {
+async fn get_now_playing(
+    State(state): State<Arc<ServerState>>,
+) -> Result<impl IntoResponse, AppError> {
     let envelope: Value = resolve::playback_state(state.config.as_ref())
         .await
         .map_err(|err| map_resolver_error(Some("now_playing".to_string()), err.to_string()))?;
@@ -282,47 +308,107 @@ struct SayRequest {
 async fn post_say(
     State(state): State<Arc<ServerState>>,
     payload: Result<Json<SayRequest>, axum::extract::rejection::JsonRejection>,
-) -> Result<impl IntoResponse, AppError> {
-    let request = payload.map_err(|err| AppError::validation(None, err.body_text()))?.0;
+) -> Response {
+    let request = match payload {
+        Ok(payload) => payload.0,
+        Err(err) => {
+            let error = AppError::validation(None, err.body_text());
+            return voice_error_response(&state, error, None).await;
+        }
+    };
     let voice_cfg = VoiceConfig::default();
-    let resolved = radiobox_voice::intent(Input::Text(request.text), &voice_cfg)
-        .await
-        .map_err(|err| map_voice_error(err, None))?;
+    let resolved = match radiobox_voice::intent(Input::Text(request.text), &voice_cfg).await {
+        Ok(resolved) => resolved,
+        Err(err) => {
+            let error = map_voice_error(err, None);
+            return voice_error_response(&state, error, None).await;
+        }
+    };
     let tool = resolved_tool_name(&resolved);
-    let result = execute_resolved_command(&state, &resolved).await?;
-    Ok(ok(Some(tool), result))
+    match execute_voice_resolved_command(&state, &resolved).await {
+        Ok(result) => ok(Some(tool), result).into_response(),
+        Err(error) => voice_error_response(&state, error.source, error.tts).await,
+    }
 }
 
-async fn post_listen(
-    State(state): State<Arc<ServerState>>,
-    mut multipart: Multipart,
-) -> Result<impl IntoResponse, AppError> {
+async fn post_listen(State(state): State<Arc<ServerState>>, mut multipart: Multipart) -> Response {
+    let mut source = "cli".to_string();
+    let mut capture_ms: Option<String> = None;
+    let mut wake_confidence: Option<String> = None;
+    let mut wake_model: Option<String> = None;
     let mut bytes = None;
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|err| AppError::validation(None, err.to_string()))?
-    {
-        let data = field
-            .bytes()
-            .await
-            .map_err(|err| AppError::validation(None, err.to_string()))?;
-        bytes = Some(data.to_vec());
-        break;
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(field)) => field,
+            Ok(None) => break,
+            Err(err) => {
+                let error = AppError::validation(None, err.to_string());
+                return voice_error_response(&state, error, None).await;
+            }
+        };
+        let field_name = field.name().map(ToString::to_string);
+        let data = match field.bytes().await {
+            Ok(data) => data,
+            Err(err) => {
+                let error = AppError::validation(None, err.to_string());
+                return voice_error_response(&state, error, None).await;
+            }
+        };
+        match field_name.as_deref() {
+            Some("file") => bytes = Some(data.to_vec()),
+            Some("source") => source = String::from_utf8_lossy(&data).trim().to_string(),
+            Some("capture_ms") => {
+                capture_ms = Some(String::from_utf8_lossy(&data).trim().to_string())
+            }
+            Some("wake_confidence") => {
+                wake_confidence = Some(String::from_utf8_lossy(&data).trim().to_string())
+            }
+            Some("wake_model") => {
+                wake_model = Some(String::from_utf8_lossy(&data).trim().to_string())
+            }
+            _ => {}
+        }
     }
 
-    let bytes = bytes.ok_or_else(|| AppError::validation(None, "multipart body must include a WAV file"))?;
+    if source.is_empty() {
+        source = "cli".to_string();
+    }
+
+    let bytes = match bytes {
+        Some(bytes) => bytes,
+        None => {
+            let error = AppError::validation(None, "multipart body must include a WAV file");
+            return voice_error_response(&state, error, None).await;
+        }
+    };
+
+    eprintln!(
+        "[listen] source={} capture_ms={} wake_confidence={} wake_model={} wav_bytes={}",
+        source,
+        capture_ms.as_deref().unwrap_or("-"),
+        wake_confidence.as_deref().unwrap_or("-"),
+        wake_model.as_deref().unwrap_or("-"),
+        bytes.len()
+    );
 
     let voice_cfg = VoiceConfig::default();
-    let resolved = radiobox_voice::intent(Input::Audio(bytes), &voice_cfg)
-        .await
-        .map_err(|err| map_voice_error(err, None))?;
+    let resolved = match radiobox_voice::intent(Input::Audio(bytes), &voice_cfg).await {
+        Ok(resolved) => resolved,
+        Err(err) => {
+            let error = map_voice_error(err, None);
+            return voice_error_response(&state, error, None).await;
+        }
+    };
     let tool = resolved_tool_name(&resolved);
-    let result = execute_resolved_command(&state, &resolved).await?;
-    Ok(ok(Some(tool), result))
+    match execute_voice_resolved_command(&state, &resolved).await {
+        Ok(result) => ok(Some(tool), result).into_response(),
+        Err(error) => voice_error_response(&state, error.source, error.tts).await,
+    }
 }
 
-async fn post_voice_warmup(State(_state): State<Arc<ServerState>>) -> Result<impl IntoResponse, AppError> {
+async fn post_voice_warmup(
+    State(_state): State<Arc<ServerState>>,
+) -> Result<impl IntoResponse, AppError> {
     let voice_cfg = VoiceConfig::default();
     let started = std::time::Instant::now();
     radiobox_voice::ollama::warmup(&voice_cfg)
@@ -360,6 +446,117 @@ async fn execute_resolve_and_play(
         "podcast_id": (content_type == ContentType::Podcast).then_some(name),
         "programme": (content_type == ContentType::OnDemand).then_some(name),
     }))
+}
+
+struct VoiceExecutionError {
+    source: AppError,
+    tts: Option<TtsDiagnostic>,
+}
+
+async fn execute_voice_resolved_command(
+    state: &Arc<ServerState>,
+    resolved: &ResolvedCommand,
+) -> Result<Value, VoiceExecutionError> {
+    match &resolved.playable {
+        ResolvedPlayable::LiveStation(id) => {
+            execute_voice_play(
+                state,
+                "play_live_radio",
+                ContentType::LiveRadio,
+                id,
+                Some(resolved.heard_text.clone()),
+                play_confirmation_text(&resolved.playable),
+            )
+            .await
+        }
+        ResolvedPlayable::Podcast(id) => {
+            execute_voice_play(
+                state,
+                "play_podcast",
+                ContentType::Podcast,
+                id,
+                Some(resolved.heard_text.clone()),
+                play_confirmation_text(&resolved.playable),
+            )
+            .await
+        }
+        ResolvedPlayable::Programme(name) => {
+            execute_voice_play(
+                state,
+                "play_programme",
+                ContentType::OnDemand,
+                name,
+                Some(resolved.heard_text.clone()),
+                play_confirmation_text(&resolved.playable),
+            )
+            .await
+        }
+        ResolvedPlayable::Search(query) => {
+            execute_voice_post_action(
+                state,
+                resolved,
+                format!("I found BBC Sounds results for {query}"),
+            )
+            .await
+        }
+        ResolvedPlayable::Playback(action) => {
+            let confirmation = match action {
+                radiobox_voice::PlaybackAction::Pause => "Paused".to_string(),
+                radiobox_voice::PlaybackAction::Stop => "Stopped".to_string(),
+                radiobox_voice::PlaybackAction::Resume => "Resumed playback".to_string(),
+                other => format!(
+                    "Playback control {} is not supported yet",
+                    playback_action_label(*other)
+                ),
+            };
+            execute_voice_post_action(state, resolved, confirmation).await
+        }
+        ResolvedPlayable::NowPlaying => {
+            let mut result = execute_resolved_command(state, resolved)
+                .await
+                .map_err(|source| VoiceExecutionError { source, tts: None })?;
+            let confirmation = now_playing_confirmation_text(&result);
+            let tts = speak_for_voice(state, &confirmation).await;
+            attach_tts_diagnostic(&mut result, tts);
+            Ok(result)
+        }
+    }
+}
+
+async fn execute_voice_play(
+    state: &Arc<ServerState>,
+    tool: &str,
+    content_type: ContentType,
+    name: &str,
+    heard_text: Option<String>,
+    confirmation: String,
+) -> Result<Value, VoiceExecutionError> {
+    let tts = speak_for_voice(state, &confirmation).await;
+    match execute_resolve_and_play(state, tool, content_type, name, heard_text).await {
+        Ok(mut result) => {
+            attach_tts_diagnostic(&mut result, tts);
+            Ok(result)
+        }
+        Err(source) => Err(VoiceExecutionError { source, tts }),
+    }
+}
+
+async fn execute_voice_post_action(
+    state: &Arc<ServerState>,
+    resolved: &ResolvedCommand,
+    confirmation: String,
+) -> Result<Value, VoiceExecutionError> {
+    match execute_resolved_command(state, resolved).await {
+        Ok(mut result) => {
+            let tts = speak_for_voice(state, &confirmation).await;
+            attach_tts_diagnostic(&mut result, tts);
+            Ok(result)
+        }
+        Err(source) => {
+            let tts = speak_for_voice(state, spoken_error_message(&source)).await;
+            Err(VoiceExecutionError { source, tts })
+        }
+    }
 }
 
 async fn execute_resolved_command(
@@ -400,7 +597,9 @@ async fn execute_resolved_command(
         ResolvedPlayable::Search(query) => {
             let snapshot = resolve::search(state.config.as_ref(), query)
                 .await
-                .map_err(|err| map_resolver_error(Some("search_bbc_sounds".to_string()), err.to_string()))?;
+                .map_err(|err| {
+                    map_resolver_error(Some("search_bbc_sounds".to_string()), err.to_string())
+                })?;
             Ok(json!({
                 "heard_text": resolved.heard_text,
                 "query": query,
@@ -439,7 +638,9 @@ async fn execute_resolved_command(
         ResolvedPlayable::NowPlaying => {
             let envelope: Value = resolve::playback_state(state.config.as_ref())
                 .await
-                .map_err(|err| map_resolver_error(Some("now_playing".to_string()), err.to_string()))?;
+                .map_err(|err| {
+                    map_resolver_error(Some("now_playing".to_string()), err.to_string())
+                })?;
             let mut current = state.last_playback.read().await.clone();
             if let Some(s) = envelope.get("state").and_then(Value::as_str) {
                 current.state = s.to_string();
@@ -465,16 +666,12 @@ async fn execute_playback_control(
     action: PlaybackControlRequestAction,
 ) -> Result<Value, AppError> {
     let envelope = match action {
-        PlaybackControlRequestAction::Pause => {
-            resolve::pause(state.config.as_ref())
-                .await
-                .map_err(|err| map_resolve_error("playback_control", err))?
-        }
-        PlaybackControlRequestAction::Stop => {
-            resolve::stop(state.config.as_ref())
-                .await
-                .map_err(|err| map_resolve_error("playback_control", err))?
-        }
+        PlaybackControlRequestAction::Pause => resolve::pause(state.config.as_ref())
+            .await
+            .map_err(|err| map_resolve_error("playback_control", err))?,
+        PlaybackControlRequestAction::Stop => resolve::stop(state.config.as_ref())
+            .await
+            .map_err(|err| map_resolve_error("playback_control", err))?,
         PlaybackControlRequestAction::Resume => {
             let last = state.last_playback.read().await.clone();
             if let Some(title) = last.title.as_deref() {
@@ -501,7 +698,11 @@ async fn execute_playback_control(
     Ok(serde_json::to_value(envelope).expect("envelope should serialize"))
 }
 
-async fn record_playback_envelope(state: &Arc<ServerState>, tool: &str, envelope: &PlaybackEnvelope) {
+async fn record_playback_envelope(
+    state: &Arc<ServerState>,
+    tool: &str,
+    envelope: &PlaybackEnvelope,
+) {
     let mut current = state.last_playback.write().await;
     current.state = envelope.state.clone();
     current.source = envelope.source.clone();
@@ -520,6 +721,140 @@ fn update_state_from_envelope(current: &mut NowPlayingState, envelope: &Playback
     current.source = envelope.source.clone().or_else(|| current.source.clone());
     current.title = envelope.title.clone().or_else(|| current.title.clone());
     current.tier = envelope.tier.clone();
+}
+
+async fn speak_for_voice(state: &Arc<ServerState>, text: &str) -> Option<TtsDiagnostic> {
+    let tts_client = state.tts_client.as_ref()?;
+    Some(match tts_client.speak(text).await {
+        Ok(response) => TtsDiagnostic::success(response),
+        Err(error) => TtsDiagnostic::failure(error),
+    })
+}
+
+fn attach_tts_diagnostic(result: &mut Value, tts: Option<TtsDiagnostic>) {
+    let Some(tts) = tts else {
+        return;
+    };
+    let diagnostic = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
+    match result {
+        Value::Object(map) => {
+            map.insert("tts".to_string(), diagnostic);
+        }
+        _ => {
+            let value = std::mem::take(result);
+            *result = json!({
+                "value": value,
+                "tts": diagnostic,
+            });
+        }
+    }
+}
+
+async fn voice_error_response(
+    state: &Arc<ServerState>,
+    error: AppError,
+    tts: Option<TtsDiagnostic>,
+) -> Response {
+    let tts = match tts {
+        Some(tts) => Some(tts),
+        None => speak_for_voice(state, spoken_error_message(&error)).await,
+    };
+    let result = tts.map(|tts| {
+        json!({
+            "tts": tts,
+        })
+    });
+    let status = error.status();
+    let body = Envelope::<Value> {
+        ok: false,
+        tool: error.tool(),
+        result,
+        error: Some(ErrorBody {
+            kind: error.kind().to_string(),
+            message: error.message().to_string(),
+        }),
+    };
+    (status, Json(body)).into_response()
+}
+
+fn play_confirmation_text(playable: &ResolvedPlayable) -> String {
+    match playable {
+        ResolvedPlayable::LiveStation(id) => format!("Playing {}", station_label(id)),
+        ResolvedPlayable::Podcast(id) => format!("Playing {}", podcast_label(id)),
+        ResolvedPlayable::Programme(name) => format!("Playing {name}"),
+        _ => "Playing".to_string(),
+    }
+}
+
+fn now_playing_confirmation_text(result: &Value) -> String {
+    if let Some(title) = result
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|title| !title.is_empty())
+    {
+        return format!("Now playing {title}");
+    }
+    if let Some(state) = result
+        .get("state")
+        .and_then(Value::as_str)
+        .filter(|state| !state.is_empty())
+    {
+        return format!("Playback is {state}");
+    }
+    "Here is the current playback state".to_string()
+}
+
+fn spoken_error_message(error: &AppError) -> &'static str {
+    match error {
+        AppError::Validation { .. } => "Sorry, I could not use that request.",
+        AppError::UnknownEntity { .. } => "Sorry, I could not find that BBC audio.",
+        AppError::ResolverUnreachable { .. } => "Sorry, I cannot reach playback right now.",
+        AppError::OllamaUnreachable { .. } => "Sorry, I cannot understand speech right now.",
+        AppError::ResolveFailed { .. } => "Sorry, I could not resolve that BBC audio.",
+        AppError::PlaybackFailed { .. } => "Sorry, I could not control playback.",
+        AppError::Internal { .. } => "Sorry, something went wrong.",
+    }
+}
+
+fn station_label(id: &str) -> &'static str {
+    match id {
+        "bbc_radio_one" => "BBC Radio 1",
+        "bbc_radio_two" => "BBC Radio 2",
+        "bbc_radio_three" => "BBC Radio 3",
+        "bbc_radio_fourfm" => "BBC Radio 4",
+        "bbc_radio_four_extra" => "BBC Radio 4 Extra",
+        "bbc_radio_five_live" => "BBC Radio 5 Live",
+        "bbc_6music" => "BBC 6 Music",
+        "bbc_asian_network" => "BBC Asian Network",
+        "bbc_world_service" => "BBC World Service",
+        "bbc_1xtra" => "BBC Radio 1Xtra",
+        _ => "BBC radio",
+    }
+}
+
+fn podcast_label(id: &str) -> &'static str {
+    match id {
+        "b006qykl" => "In Our Time",
+        "b006qnmr" => "Desert Island Discs",
+        "b006qpgr" => "Woman's Hour",
+        "b006qj9z" => "Today",
+        "b006r4wl" => "The Rest Hour",
+        "b006qshd" => "More or Less",
+        "b006qjlq" => "From Our Own Correspondent",
+        _ => "that BBC programme",
+    }
+}
+
+fn playback_action_label(action: radiobox_voice::PlaybackAction) -> &'static str {
+    match action {
+        radiobox_voice::PlaybackAction::Pause => "pause",
+        radiobox_voice::PlaybackAction::Resume => "resume",
+        radiobox_voice::PlaybackAction::Stop => "stop",
+        radiobox_voice::PlaybackAction::VolumeUp => "volume up",
+        radiobox_voice::PlaybackAction::VolumeDown => "volume down",
+        radiobox_voice::PlaybackAction::Next => "next",
+        radiobox_voice::PlaybackAction::Previous => "previous",
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -561,19 +896,22 @@ async fn dependency_health(state: &Arc<ServerState>, key: DependencyKey) -> Depe
 }
 
 async fn probe_ollama(state: &Arc<ServerState>) -> DependencyHealth {
-    let base_url = std::env::var("OLLAMA_BASE_URL").unwrap_or_else(|_| "http://localhost:11434".to_string());
+    let base_url =
+        std::env::var("OLLAMA_BASE_URL").unwrap_or_else(|_| "http://localhost:11434".to_string());
     let url = format!("{}/api/tags", base_url.trim_end_matches('/'));
     match state.client.get(&url).send().await {
         Ok(resp) => DependencyHealth {
             reachable: resp.status().is_success(),
             base_url,
             last_check: now_rfc3339(),
+            enabled: None,
             reason: (!resp.status().is_success()).then(|| format!("HTTP {}", resp.status())),
         },
         Err(err) => DependencyHealth {
             reachable: false,
             base_url,
             last_check: now_rfc3339(),
+            enabled: None,
             reason: Some(err.to_string()),
         },
     }
@@ -587,15 +925,70 @@ async fn probe_resolver(state: &Arc<ServerState>) -> DependencyHealth {
             reachable: resp.status().is_success(),
             base_url,
             last_check: now_rfc3339(),
+            enabled: None,
             reason: (!resp.status().is_success()).then(|| format!("HTTP {}", resp.status())),
         },
         Err(err) => DependencyHealth {
             reachable: false,
             base_url,
             last_check: now_rfc3339(),
+            enabled: None,
             reason: Some(err.to_string()),
         },
     }
+}
+
+async fn dependency_health_tts(state: &Arc<ServerState>) -> DependencyHealth {
+    // Check cache first
+    {
+        let cache = state.health_cache.read().await;
+        if let Some(cached) = cache.tts.as_ref() {
+            if cached.cached_at.elapsed() < Duration::from_secs(5) {
+                return cached.health.clone();
+            }
+        }
+    }
+
+    let health = if let Some(tts_client) = state.tts_client.as_ref() {
+        // Probe the TTS service
+        let base_url = tts_client.base_url().to_string();
+        let enabled = tts_client.is_enabled();
+        match tts_client.health().await {
+            Ok(_) => DependencyHealth {
+                reachable: true,
+                base_url,
+                last_check: now_rfc3339(),
+                enabled: Some(enabled),
+                reason: None,
+            },
+            Err(_) => DependencyHealth {
+                reachable: false,
+                base_url,
+                last_check: now_rfc3339(),
+                enabled: Some(enabled),
+                reason: Some("TTS service unreachable".to_string()),
+            },
+        }
+    } else {
+        // TTS not enabled
+        DependencyHealth {
+            reachable: false,
+            base_url: state.config.tts_url.clone(),
+            last_check: now_rfc3339(),
+            enabled: Some(false),
+            reason: Some("TTS disabled".to_string()),
+        }
+    };
+
+    // Update cache
+    let mut cache = state.health_cache.write().await;
+    let entry = CachedDependencyHealth {
+        cached_at: std::time::Instant::now(),
+        health: health.clone(),
+    };
+    cache.tts = Some(entry);
+
+    health
 }
 
 fn map_voice_error(err: anyhow::Error, tool: Option<String>) -> AppError {
@@ -605,8 +998,10 @@ fn map_voice_error(err: anyhow::Error, tool: Option<String>) -> AppError {
                 tool,
                 message: voice_error.to_string(),
             },
-            VoiceError::UnresolvedEntity { .. } => AppError::UnknownEntity {
-                tool: tool.unwrap_or_else(|| "voice".to_string()),
+            VoiceError::UnresolvedEntity {
+                tool: voice_tool, ..
+            } => AppError::UnknownEntity {
+                tool: tool.unwrap_or_else(|| voice_tool.to_string()),
                 message: voice_error.to_string(),
             },
             _ => AppError::Internal {
@@ -629,15 +1024,19 @@ fn map_resolve_error(tool: &str, error: crate::resolve::ResolverError) -> AppErr
             tool: tool.to_string(),
             message,
         },
-        ResolverError::ResolverUnreachable(message) | ResolverError::VpnUnavailable(message) | ResolverError::BrowserUnavailable(message) => {
-            AppError::ResolverUnreachable {
-                tool: Some(tool.to_string()),
-                message,
-            }
-        }
+        ResolverError::ResolverUnreachable(message)
+        | ResolverError::VpnUnavailable(message)
+        | ResolverError::BrowserUnavailable(message) => AppError::ResolverUnreachable {
+            tool: Some(tool.to_string()),
+            message,
+        },
         ResolverError::TierExhausted { message, tried } => AppError::ResolveFailed {
             tool: Some(tool.to_string()),
-            message: if tried.is_empty() { message } else { format!("{message} (tried: {})", tried.join(", ")) },
+            message: if tried.is_empty() {
+                message
+            } else {
+                format!("{message} (tried: {})", tried.join(", "))
+            },
         },
         ResolverError::UpstreamBad(message) => AppError::ResolveFailed {
             tool: Some(tool.to_string()),
@@ -658,9 +1057,15 @@ fn map_resolver_error(tool: Option<String>, message: String) -> AppError {
 }
 
 fn looks_unreachable(message: &str) -> bool {
-    ["Connection refused", "dns error", "tcp connect error", "operation timed out", "error sending request"]
-        .iter()
-        .any(|needle| message.contains(needle))
+    [
+        "Connection refused",
+        "dns error",
+        "tcp connect error",
+        "operation timed out",
+        "error sending request",
+    ]
+    .iter()
+    .any(|needle| message.contains(needle))
 }
 
 fn resolved_tool_name(resolved: &ResolvedCommand) -> &'static str {
@@ -696,7 +1101,54 @@ mod tests {
             socks_proxy: None,
             vm_ssh: None,
             dry_run: true,
+            tts_url: "http://127.0.0.1:8091".to_string(),
+            tts_enabled: false,
+            tts_timeout_secs: 10,
         }
+    }
+
+    fn multipart_listen_request(
+        boundary: &str,
+        wav: &str,
+        source: Option<&str>,
+        capture_ms: Option<&str>,
+        wake_confidence: Option<&str>,
+        wake_model: Option<&str>,
+    ) -> Request<Body> {
+        let mut body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.wav\"\r\nContent-Type: audio/wav\r\n\r\n{wav}\r\n"
+        );
+        if let Some(source) = source {
+            body.push_str(&format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"source\"\r\n\r\n{source}\r\n"
+            ));
+        }
+        if let Some(capture_ms) = capture_ms {
+            body.push_str(&format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"capture_ms\"\r\n\r\n{capture_ms}\r\n"
+            ));
+        }
+        if let Some(wake_confidence) = wake_confidence {
+            body.push_str(&format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"wake_confidence\"\r\n\r\n{wake_confidence}\r\n"
+            ));
+        }
+        if let Some(wake_model) = wake_model {
+            body.push_str(&format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"wake_model\"\r\n\r\n{wake_model}\r\n"
+            ));
+        }
+        body.push_str(&format!("--{boundary}--\r\n"));
+
+        Request::builder()
+            .method("POST")
+            .uri("/listen")
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(body))
+            .expect("listen request")
     }
 
     #[tokio::test]
@@ -745,24 +1197,16 @@ mod tests {
 
         let app = router(ServerState::new(test_config()).expect("server state"));
 
-        let boundary = "radiobox-boundary";
-        let multipart_body = format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFFfakeWAVE\r\n--{boundary}--\r\n"
-        );
-
         let listen_response = app
             .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/listen")
-                    .header(
-                        "content-type",
-                        format!("multipart/form-data; boundary={boundary}"),
-                    )
-                    .body(Body::from(multipart_body))
-                    .expect("listen request"),
-            )
+            .oneshot(multipart_listen_request(
+                "radiobox-boundary-1",
+                "RIFFfakeWAVE",
+                None,
+                None,
+                None,
+                None,
+            ))
             .await
             .expect("listen response");
 
@@ -772,7 +1216,10 @@ mod tests {
             .expect("listen body bytes");
         let listen_json: Value = serde_json::from_slice(&listen_body).expect("listen JSON");
         assert_eq!(listen_json["ok"], Value::Bool(false));
-        assert_eq!(listen_json["error"]["kind"], Value::String("ollama_unreachable".to_string()));
+        assert_eq!(
+            listen_json["error"]["kind"],
+            Value::String("ollama_unreachable".to_string())
+        );
 
         let health_response = app
             .oneshot(
@@ -791,6 +1238,108 @@ mod tests {
         let health_json: Value = serde_json::from_slice(&health_body).expect("health JSON");
         assert_eq!(health_json["orchestrator"]["running"], Value::Bool(true));
         assert_eq!(health_json["ollama"]["reachable"], Value::Bool(false));
+
+        if let Some(previous) = previous {
+            std::env::set_var("OLLAMA_BASE_URL", previous);
+        } else {
+            std::env::remove_var("OLLAMA_BASE_URL");
+        }
+    }
+
+    #[tokio::test]
+    async fn listen_defaults_to_cli_source_when_source_field_is_absent() {
+        let _guard = env_lock().lock().expect("env lock");
+        let previous = std::env::var("OLLAMA_BASE_URL").ok();
+        std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+        let app = router(ServerState::new(test_config()).expect("server state"));
+
+        let response_without_source = app
+            .clone()
+            .oneshot(multipart_listen_request(
+                "radiobox-boundary-2",
+                "RIFFfakeWAVE",
+                None,
+                None,
+                None,
+                None,
+            ))
+            .await
+            .expect("listen response without source");
+        let status_without_source = response_without_source.status();
+        let body_without_source = to_bytes(response_without_source.into_body(), usize::MAX)
+            .await
+            .expect("body without source");
+
+        let response_with_cli_source = app
+            .oneshot(multipart_listen_request(
+                "radiobox-boundary-3",
+                "RIFFfakeWAVE",
+                Some("cli"),
+                None,
+                None,
+                None,
+            ))
+            .await
+            .expect("listen response with source");
+        let status_with_cli_source = response_with_cli_source.status();
+        let body_with_cli_source = to_bytes(response_with_cli_source.into_body(), usize::MAX)
+            .await
+            .expect("body with source");
+
+        assert_eq!(status_without_source, status_with_cli_source);
+        assert_eq!(body_without_source, body_with_cli_source);
+
+        if let Some(previous) = previous {
+            std::env::set_var("OLLAMA_BASE_URL", previous);
+        } else {
+            std::env::remove_var("OLLAMA_BASE_URL");
+        }
+    }
+
+    #[tokio::test]
+    async fn listen_wakeword_metadata_keeps_response_envelope_unchanged_for_equivalent_wav() {
+        let _guard = env_lock().lock().expect("env lock");
+        let previous = std::env::var("OLLAMA_BASE_URL").ok();
+        std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+        let app = router(ServerState::new(test_config()).expect("server state"));
+
+        let response_cli = app
+            .clone()
+            .oneshot(multipart_listen_request(
+                "radiobox-boundary-4",
+                "RIFFfakeWAVE",
+                Some("cli"),
+                None,
+                None,
+                None,
+            ))
+            .await
+            .expect("listen cli response");
+        let status_cli = response_cli.status();
+        let body_cli = to_bytes(response_cli.into_body(), usize::MAX)
+            .await
+            .expect("listen cli body");
+
+        let response_wakeword = app
+            .oneshot(multipart_listen_request(
+                "radiobox-boundary-5",
+                "RIFFfakeWAVE",
+                Some("wakeword"),
+                Some("4000"),
+                Some("0.88"),
+                Some("hey_jarvis"),
+            ))
+            .await
+            .expect("listen wakeword response");
+        let status_wakeword = response_wakeword.status();
+        let body_wakeword = to_bytes(response_wakeword.into_body(), usize::MAX)
+            .await
+            .expect("listen wakeword body");
+
+        assert_eq!(status_cli, status_wakeword);
+        assert_eq!(body_cli, body_wakeword);
 
         if let Some(previous) = previous {
             std::env::set_var("OLLAMA_BASE_URL", previous);

@@ -90,7 +90,10 @@ impl Report {
     }
 
     pub fn passed(&self) -> usize {
-        self.results.iter().filter(|r| r.outcome == Outcome::Pass).count()
+        self.results
+            .iter()
+            .filter(|r| r.outcome == Outcome::Pass)
+            .count()
     }
 
     pub fn per_tool(&self) -> Vec<(String, usize, usize)> {
@@ -172,8 +175,8 @@ impl Report {
 pub fn load_manifest(path: &Path) -> Result<Manifest> {
     let s = std::fs::read_to_string(path)
         .with_context(|| format!("reading manifest {}", path.display()))?;
-    let m: Manifest = toml::from_str(&s)
-        .with_context(|| format!("parsing manifest {}", path.display()))?;
+    let m: Manifest =
+        toml::from_str(&s).with_context(|| format!("parsing manifest {}", path.display()))?;
     if m.entries.is_empty() {
         bail!("manifest {} has no entries", path.display());
     }
@@ -184,9 +187,9 @@ pub fn load_manifest(path: &Path) -> Result<Manifest> {
 /// directory), producing a report.
 pub async fn run(manifest_path: &Path, cfg: &VoiceConfig) -> Result<Report> {
     let manifest = load_manifest(manifest_path)?;
-    let base = manifest_path
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("manifest path has no parent: {}", manifest_path.display()))?;
+    let base = manifest_path.parent().ok_or_else(|| {
+        anyhow::anyhow!("manifest path has no parent: {}", manifest_path.display())
+    })?;
 
     let mut results = Vec::with_capacity(manifest.entries.len());
     for entry in manifest.entries {
@@ -313,7 +316,7 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
         ResolvedPlayable::LiveStation(id) => ("play_live_radio".into(), Some(id.clone())),
         ResolvedPlayable::Podcast(id) => ("play_podcast".into(), Some(id.clone())),
         ResolvedPlayable::Programme(name) => ("play_programme".into(), Some(name.clone())),
-            ResolvedPlayable::Search(q) => ("search_bbc_sounds".into(), Some(q.clone())),
+        ResolvedPlayable::Search(q) => ("search_bbc_sounds".into(), Some(q.clone())),
         ResolvedPlayable::Playback(a) => ("playback_control".into(), Some(action_str(*a).into())),
         ResolvedPlayable::NowPlaying => ("now_playing".into(), None),
     }

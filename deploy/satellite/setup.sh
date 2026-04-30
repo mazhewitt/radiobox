@@ -10,9 +10,12 @@ REMOTE_PROVISION_SCRIPT="/tmp/radiobox-provision-guest.sh"
 REMOTE_GLUETUN_ENV="/tmp/radiobox-gluetun.env"
 QUADLET_SOURCE_DIR="$SCRIPT_DIR/quadlets"
 REMOTE_QUADLET_DIR="/tmp/radiobox-quadlets"
+WAKE_FIXTURE_SOURCE="$REPO_ROOT/sounds/wake-play-radio4.wav"
+REMOTE_WAKE_FIXTURE_STAGE="/tmp/radiobox-wake-play-radio4.wav"
 DEFAULT_CHROMIUM_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
 DEFAULT_RESOLVER_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
 DEFAULT_ORCHESTRATOR_IMAGE_TAG="debian-bookworm-$(date +%Y%m%d)"
+DEFAULT_PIPER_IMAGE_TAG="v1.0.0-$(date +%Y%m%d)"
 DEFAULT_OLLAMA_LAN_BRIDGE_PORT="11435"
 OLLAMA_LAN_BRIDGE_DIR="${HOME}/.cache/radiobox-agent"
 
@@ -227,7 +230,7 @@ build_gluetun_env_file() {
 
   printf '%s=%q\n' 'GLUETUN_WIREGUARD_PRIVATE_KEY' "$wireguard_key" >> "$tmp"
 
-  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL CHROMIUM_IMAGE_TAG RESOLVER_IMAGE_TAG ORCHESTRATOR_IMAGE_TAG BBC_ID_EMAIL BBC_ID_PASSWORD STORAGE_STATE_PATH BROWSER_BINARY_PATH CDP_URL PORT HOST CDP_PORT OLLAMA_BASE_URL RESOLVER_URL_FOR_ORCHESTRATOR; do
+  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL CHROMIUM_IMAGE_TAG RESOLVER_IMAGE_TAG ORCHESTRATOR_IMAGE_TAG PIPER_IMAGE_TAG BBC_ID_EMAIL BBC_ID_PASSWORD STORAGE_STATE_PATH BROWSER_BINARY_PATH CDP_URL PORT HOST CDP_PORT OLLAMA_BASE_URL RESOLVER_URL_FOR_ORCHESTRATOR RADIOBOX_TTS_URL RADIOBOX_TTS_ENABLED RADIOBOX_TTS_TIMEOUT_SECS RADIOBOX_TTS_AUDIO_OUT; do
     if [[ "$key" == "OLLAMA_BASE_URL" && -n "${OLLAMA_BASE_URL_OVERRIDE:-}" ]]; then
       value="$OLLAMA_BASE_URL_OVERRIDE"
     else
@@ -268,6 +271,54 @@ build_gluetun_env_file() {
     printf '%s=%q\n' 'ORCHESTRATOR_IMAGE_TAG' "$DEFAULT_ORCHESTRATOR_IMAGE_TAG" >> "$tmp"
   fi
 
+  if ! grep -q '^PIPER_IMAGE_TAG=' "$tmp"; then
+    printf '%s=%q\n' 'PIPER_IMAGE_TAG' "$DEFAULT_PIPER_IMAGE_TAG" >> "$tmp"
+  fi
+
+  if ! grep -q '^WAKEWORD_IMAGE_TAG=' "$tmp"; then
+    printf '%s=%q\n' 'WAKEWORD_IMAGE_TAG' "$DEFAULT_PIPER_IMAGE_TAG" >> "$tmp"
+  fi
+
+  if ! grep -q '^RADIOBOX_WAKE_MODEL=' "$tmp"; then
+    printf '%s=%q\n' 'RADIOBOX_WAKE_MODEL' 'hey_jarvis' >> "$tmp"
+  fi
+
+  if ! grep -q '^RADIOBOX_WAKE_CAPTURE_MS=' "$tmp"; then
+    printf '%s=%q\n' 'RADIOBOX_WAKE_CAPTURE_MS' '4000' >> "$tmp"
+  fi
+
+  if ! grep -q '^RADIOBOX_WAKE_CAPTURE_DEVICE=' "$tmp"; then
+    printf '%s=%q\n' 'RADIOBOX_WAKE_CAPTURE_DEVICE' 'default' >> "$tmp"
+  fi
+
+  if ! grep -q '^RADIOBOX_WAKE_INPUT=' "$tmp"; then
+    printf '%s=%q\n' 'RADIOBOX_WAKE_INPUT' 'alsa' >> "$tmp"
+  fi
+
+  if ! grep -q '^RADIOBOX_WAKE_FIXTURE_PATH=' "$tmp"; then
+    printf '%s=%q\n' 'RADIOBOX_WAKE_FIXTURE_PATH' '/opt/radiobox/fixtures/wake-play-radio4.wav' >> "$tmp"
+  fi
+
+  if ! grep -q '^RADIOBOX_WAKE_ENABLED=' "$tmp"; then
+    printf '%s=%q\n' 'RADIOBOX_WAKE_ENABLED' 'false' >> "$tmp"
+  fi
+
+  if ! grep -q '^RADIOBOX_WAKE_CONFIDENCE=' "$tmp"; then
+    printf '%s=%q\n' 'RADIOBOX_WAKE_CONFIDENCE' '0.5' >> "$tmp"
+  fi
+
+  if ! grep -q '^RADIOBOX_TTS_URL=' "$tmp"; then
+    printf '%s=%q\n' 'RADIOBOX_TTS_URL' 'http://127.0.0.1:8091' >> "$tmp"
+  fi
+
+  if ! grep -q '^RADIOBOX_TTS_ENABLED=' "$tmp"; then
+    printf '%s=%q\n' 'RADIOBOX_TTS_ENABLED' 'true' >> "$tmp"
+  fi
+
+  if ! grep -q '^RADIOBOX_TTS_TIMEOUT_SECS=' "$tmp"; then
+    printf '%s=%q\n' 'RADIOBOX_TTS_TIMEOUT_SECS' '10' >> "$tmp"
+  fi
+
   if ! grep -q '^STORAGE_STATE_PATH=' "$tmp"; then
     printf '%s=%q\n' 'STORAGE_STATE_PATH' '/app/bbc-storage-state.json' >> "$tmp"
   fi
@@ -298,7 +349,7 @@ copy_quadlet_sources() {
 
   run_remote_root "rm -rf '$REMOTE_QUADLET_DIR' && install -d -m 755 '$REMOTE_QUADLET_DIR'"
 
-  for quadlet in radiobox-gluetun.container radiobox-bbc-chromium.container radiobox-resolver.container radiobox-orchestrator.container; do
+  for quadlet in radiobox-gluetun.container radiobox-bbc-chromium.container radiobox-resolver.container radiobox-orchestrator.container radiobox-piper.container radiobox-wakeword.container; do
     copy_guest_env_file "$QUADLET_SOURCE_DIR/$quadlet" "$REMOTE_QUADLET_DIR/$quadlet" root
   done
 }
@@ -308,12 +359,18 @@ copy_guest_provision_script() {
   run_remote_root "chmod 755 '$REMOTE_PROVISION_SCRIPT'"
 }
 
+copy_wake_fixture() {
+  if [[ -f "$WAKE_FIXTURE_SOURCE" ]]; then
+    copy_guest_env_file "$WAKE_FIXTURE_SOURCE" "$REMOTE_WAKE_FIXTURE_STAGE" root
+  fi
+}
+
 run_guest_provisioner() {
   run_remote_root "bash '$REMOTE_PROVISION_SCRIPT' '$REMOTE_GLUETUN_ENV' '$REMOTE_QUADLET_DIR'"
 }
 
 cleanup_guest_temp_files() {
-  run_remote_root "rm -rf '$REMOTE_PROVISION_SCRIPT' '$REMOTE_GLUETUN_ENV' '$REMOTE_QUADLET_DIR'"
+  run_remote_root "rm -rf '$REMOTE_PROVISION_SCRIPT' '$REMOTE_GLUETUN_ENV' '$REMOTE_QUADLET_DIR' '$REMOTE_WAKE_FIXTURE_STAGE'"
 }
 
 verify_guest() {
@@ -337,6 +394,9 @@ copy_guest_provision_script
 
 log "Copying Quadlet sources"
 copy_quadlet_sources
+
+log "Copying wake-word fixture"
+copy_wake_fixture
 
 log "Running guest provisioner"
 run_guest_provisioner

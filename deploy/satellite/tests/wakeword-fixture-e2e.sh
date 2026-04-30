@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+#
+# End-to-end fixture round-trip for the wake-word loop (slice 9 task 5.2).
+#
+# Drives radiobox-wakeword.service in fixture mode on the deployed satellite
+# guest, then asserts that:
+#   - the orchestrator's /listen endpoint received a source=wakeword dispatch
+#   - the resolver reports state=playing for source=bbc_radio_fourfm
+#
+# This is a more thorough check than verify.sh's Probe ZW4 in that it leaves
+# clear pass/fail output and is runnable independently of full verification.
+#
+# Gating (task 5.3): the test is gated by the presence of resolver/.env and
+# its VM target variables, which is the same gate every other deploy-side
+# live-pipeline tool uses. When the satellite environment is not configured,
+# the test exits 0 with a "skip:" message so CI without an attached deploy
+# target never fails it.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
+ENV_FILE="$REPO_ROOT/resolver/.env"
+
+# shellcheck disable=SC1091
+source "$REPO_ROOT/deploy/lib/remote.sh"
+
+if [[ ! -f "$ENV_FILE" ]]; then
+  echo "skip: $ENV_FILE missing — set up the satellite env before running this test" >&2
+  exit 0
+fi
+
+VM_PROVIDER="$(read_env_value "$ENV_FILE" VM_PROVIDER || true)"
+VM_INSTANCE_NAME="$(read_env_value "$ENV_FILE" VM_INSTANCE_NAME || true)"
+VM_HOST="$(read_env_value "$ENV_FILE" VM_HOST || true)"
+VM_USER="$(read_env_value "$ENV_FILE" VM_USER || true)"
+
+if [[ -z "$VM_INSTANCE_NAME" && -z "$VM_HOST" ]]; then
+  echo "skip: VM_INSTANCE_NAME or VM_HOST must be set in $ENV_FILE to run the wake-word fixture e2e" >&2
+  exit 0
+fi
+
+resolve_vm_provider
+
+FIXTURE_PATH="${RADIOBOX_WAKE_VERIFY_FIXTURE_PATH:-${RADIOBOX_WAKE_FIXTURE_PATH:-/opt/radiobox/fixtures/wake-play-radio4.wav}}"
+ORCHESTRATOR_URL="${RADIOBOX_ORCHESTRATOR_URL:-http://127.0.0.1:8080}"
+RESOLVER_URL="${RADIOBOX_RESOLVER_URL:-http://127.0.0.1:3000}"
+WAKE_MODEL="${RADIOBOX_WAKE_MODEL:-hey_jarvis}"
+WAKE_CAPTURE_MS="${RADIOBOX_WAKE_CAPTURE_MS:-4000}"
+WAKE_CONFIDENCE="${RADIOBOX_WAKE_CONFIDENCE:-0.05}"
+EXPECTED_STATION="${RADIOBOX_WAKE_EXPECTED_STATION:-bbc_radio_fourfm}"
+
+echo "→ checking fixture exists on guest at $FIXTURE_PATH"
+if ! run_remote_root "test -f '$FIXTURE_PATH'"; then
+  echo "skip: fixture missing on guest at $FIXTURE_PATH — run deploy/satellite/setup.sh first" >&2
+  exit 0
+fi
+
+echo "→ snapshotting wakeword.env, switching to fixture mode, restarting service"
+run_remote_root "
+set -euo pipefail
+cp /etc/radiobox/wakeword.env /tmp/radiobox-wakeword.env.bak
+trap 'cp /tmp/radiobox-wakeword.env.bak /etc/radiobox/wakeword.env; systemctl restart radiobox-wakeword.service >/dev/null 2>&1 || true; rm -f /tmp/radiobox-wakeword.env.bak' EXIT
+cat > /etc/radiobox/wakeword.env <<EOF
+RADIOBOX_ORCHESTRATOR_URL=${ORCHESTRATOR_URL}
+RADIOBOX_WAKE_MODEL=${WAKE_MODEL}
+RADIOBOX_WAKE_CAPTURE_MS=${WAKE_CAPTURE_MS}
+RADIOBOX_WAKE_CAPTURE_DEVICE=default
+RADIOBOX_WAKE_INPUT=fixture
+RADIOBOX_WAKE_FIXTURE_PATH=${FIXTURE_PATH}
+RADIOBOX_WAKE_ENABLED=true
+RADIOBOX_WAKE_CONFIDENCE=${WAKE_CONFIDENCE}
+EOF
+journalctl --rotate >/dev/null 2>&1 || true
+journalctl --vacuum-time=1s >/dev/null 2>&1 || true
+systemctl restart radiobox-wakeword.service
+sleep 12
+journalctl -u radiobox-orchestrator.service --since '30 seconds ago' --no-pager | grep -q 'source=wakeword'
+curl -fsS --max-time 10 ${RESOLVER_URL}/state \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get(\"state\") == \"playing\" and d.get(\"source\") == \"${EXPECTED_STATION}\", d'
+"
+
+echo "✓ Wake-word fixture round-trip reached resolver state=playing source=${EXPECTED_STATION}"

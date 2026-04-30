@@ -5,15 +5,14 @@
 
 [Unit]
 Description=Radiobox orchestrator (Rust + axum)
-After=radiobox-resolver.service
-Wants=radiobox-resolver.service
+After=radiobox-resolver.service radiobox-piper.service
+Wants=radiobox-resolver.service radiobox-piper.service
 
 [Container]
 Image=localhost/radiobox-orchestrator:__ORCHESTRATOR_IMAGE_TAG__
 ContainerName=radiobox-orchestrator
 Network=host
 EnvironmentFile=/etc/radiobox/orchestrator.env
-__ORCHESTRATOR_AUDIO_DEVICE__
 Pull=never
 PodmanArgs=--replace
 

@@ -1,0 +1,20 @@
+[workspace]
+
+[package]
+name = "radiobox-tts"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "radiobox-tts"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.7", features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+serde_json = "1"
+tower = { version = "0.4", features = ["util"] }

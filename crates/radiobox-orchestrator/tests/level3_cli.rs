@@ -33,10 +33,7 @@ fn start_mock_orchestrator(
             };
             let req = String::from_utf8_lossy(&buf[..n]);
             let first_line = req.lines().next().unwrap_or_default();
-            let path = first_line
-                .split_whitespace()
-                .nth(1)
-                .unwrap_or("/");
+            let path = first_line.split_whitespace().nth(1).unwrap_or("/");
 
             let (status, body) = match path {
                 "/health" => {
@@ -115,8 +112,14 @@ fn cli_help() {
         .expect("failed to run radiobox");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("play"), "help doesn't mention play: {stdout}");
-    assert!(stdout.contains("status"), "help doesn't mention status: {stdout}");
+    assert!(
+        stdout.contains("play"),
+        "help doesn't mention play: {stdout}"
+    );
+    assert!(
+        stdout.contains("status"),
+        "help doesn't mention status: {stdout}"
+    );
 }
 
 #[test]

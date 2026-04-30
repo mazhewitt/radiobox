@@ -31,19 +31,31 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
     match &resolved.playable {
         ResolvedPlayable::LiveStation(id) => {
             let envelope = resolve::play(cfg, ContentType::LiveRadio, id).await?;
-            println!("Playing via {}: {}", envelope.source.as_deref().unwrap_or("unknown"), envelope.title.as_deref().unwrap_or("unknown"));
+            println!(
+                "Playing via {}: {}",
+                envelope.source.as_deref().unwrap_or("unknown"),
+                envelope.title.as_deref().unwrap_or("unknown")
+            );
             println!("State: {}", envelope.state);
             Ok(())
         }
         ResolvedPlayable::Podcast(id) => {
             let envelope = resolve::play(cfg, ContentType::Podcast, id).await?;
-            println!("Playing via {}: {}", envelope.source.as_deref().unwrap_or("unknown"), envelope.title.as_deref().unwrap_or("unknown"));
+            println!(
+                "Playing via {}: {}",
+                envelope.source.as_deref().unwrap_or("unknown"),
+                envelope.title.as_deref().unwrap_or("unknown")
+            );
             println!("State: {}", envelope.state);
             Ok(())
         }
         ResolvedPlayable::Programme(name) => {
             let envelope = resolve::play(cfg, ContentType::OnDemand, name).await?;
-            println!("Playing via {}: {}", envelope.source.as_deref().unwrap_or("unknown"), envelope.title.as_deref().unwrap_or("unknown"));
+            println!(
+                "Playing via {}: {}",
+                envelope.source.as_deref().unwrap_or("unknown"),
+                envelope.title.as_deref().unwrap_or("unknown")
+            );
             println!("State: {}", envelope.state);
             Ok(())
         }
@@ -64,21 +76,36 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
                 }
                 PlaybackAction::Resume => {
                     // Resume requires knowing the last-played content; not available in CLI mode.
-                    bail!("resume requires the last-played content name (not available in CLI mode)")
+                    bail!(
+                        "resume requires the last-played content name (not available in CLI mode)"
+                    )
                 }
                 other => {
                     println!("playback_control: {}", action_label(*other));
-                    bail!("playback_control action '{}' is not yet supported in CLI mode", action_label(*other))
+                    bail!(
+                        "playback_control action '{}' is not yet supported in CLI mode",
+                        action_label(*other)
+                    )
                 }
             }
             Ok(())
         }
         ResolvedPlayable::NowPlaying => {
             let state: serde_json::Value = resolve::playback_state(cfg).await?;
-            println!("Now playing: state={}, title={}, source={}",
-                state.get("state").and_then(serde_json::Value::as_str).unwrap_or("unknown"),
-                state.get("title").and_then(serde_json::Value::as_str).unwrap_or("unknown"),
-                state.get("source").and_then(serde_json::Value::as_str).unwrap_or("unknown"),
+            println!(
+                "Now playing: state={}, title={}, source={}",
+                state
+                    .get("state")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("unknown"),
+                state
+                    .get("title")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("unknown"),
+                state
+                    .get("source")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("unknown"),
             );
             Ok(())
         }
