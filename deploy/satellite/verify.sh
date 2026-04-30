@@ -28,11 +28,11 @@ GLUETUN_WARMUP_WINDOW_SECONDS=60
 GLUETUN_WARMUP_BACKOFF_SECONDS=5
 
 load_vm_target() {
-  VM_PROVIDER="$(read_env_value "$ENV_FILE" VM_PROVIDER || true)"
-  VM_INSTANCE_NAME="$(read_env_value "$ENV_FILE" VM_INSTANCE_NAME || true)"
-  VM_HOST="$(read_env_value "$ENV_FILE" VM_HOST || true)"
-  VM_USER="$(read_env_value "$ENV_FILE" VM_USER || true)"
-  VM_DEPLOY_PATH="$(read_env_value "$ENV_FILE" VM_DEPLOY_PATH || true)"
+  VM_PROVIDER="${VM_PROVIDER:-$(read_env_value "$ENV_FILE" VM_PROVIDER || true)}"
+  VM_INSTANCE_NAME="${VM_INSTANCE_NAME:-$(read_env_value "$ENV_FILE" VM_INSTANCE_NAME || true)}"
+  VM_HOST="${VM_HOST:-$(read_env_value "$ENV_FILE" VM_HOST || true)}"
+  VM_USER="${VM_USER:-$(read_env_value "$ENV_FILE" VM_USER || true)}"
+  VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-$(read_env_value "$ENV_FILE" VM_DEPLOY_PATH || true)}"
 
   resolve_vm_provider
 
@@ -796,10 +796,9 @@ RADIOBOX_WAKE_CAPTURE_DEVICE=default
 RADIOBOX_WAKE_INPUT=fixture
 RADIOBOX_WAKE_FIXTURE_PATH=${fixture_path}
 RADIOBOX_WAKE_ENABLED=true
-# Threshold lowered for fixture mode: the bundled fixture uses synthesized
-# speech, which the hey_jarvis model scores well below the live-voice 0.5
-# default. The fixture exercises wiring, not detection quality.
-RADIOBOX_WAKE_CONFIDENCE=0.05
+# Use a production-realistic threshold in fixture mode. The canonical fixture
+# is expected to be a real-voice recording that reliably clears this floor.
+RADIOBOX_WAKE_CONFIDENCE=0.5
 EOF
 journalctl --rotate >/dev/null 2>&1 || true
 journalctl --vacuum-time=1s >/dev/null 2>&1 || true

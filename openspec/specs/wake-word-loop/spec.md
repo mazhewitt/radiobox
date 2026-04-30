@@ -61,7 +61,7 @@ For each successfully captured utterance window, the service SHALL POST the WAV 
 
 ### Requirement: Fixture input mode for CI and laptop dev
 
-The service SHALL support a fixture input mode selected via `RADIOBOX_WAKE_INPUT=fixture`, in which a WAV file path read from `RADIOBOX_WAKE_FIXTURE_PATH` is fed through the same OpenWakeWord pipeline as live ALSA input. Behaviour after detection (capture window, dispatch, error handling) SHALL be identical to live mode. Fixture mode is the canonical CI input path and SHALL function on hosts that expose no audio hardware.
+The service SHALL support a fixture input mode selected via `RADIOBOX_WAKE_INPUT=fixture`, in which a WAV file path read from `RADIOBOX_WAKE_FIXTURE_PATH` is fed through the same OpenWakeWord pipeline as live ALSA input. Behaviour after detection (capture window, dispatch, error handling) SHALL be identical to live mode. Fixture mode is the canonical CI input path and SHALL function on hosts that expose no audio hardware. The canonical fixture WAV checked into the repository (`sounds/wake-play-radio4.wav`) SHALL be a real human-voice recording — not synthesized speech — so that the verifier's confidence threshold reflects production detection rather than a synthesized-speech accommodation.
 
 #### Scenario: Fixture mode produces a deterministic round-trip
 
@@ -83,6 +83,13 @@ The service SHALL support a fixture input mode selected via `RADIOBOX_WAKE_INPUT
 - **AND** no ALSA capture device is available on the host
 - **THEN** the service starts and runs the fixture without error
 
+#### Scenario: Canonical fixture is a real-voice recording
+
+- **WHEN** an operator inspects `sounds/wake-play-radio4.wav`
+- **THEN** the file is a recording of a human voice saying the wake word followed by "play Radio 4"
+- **AND** OpenWakeWord detects the wake word in this fixture at a confidence ≥ the production threshold configured in `RADIOBOX_WAKE_CONFIDENCE`
+- **AND** the verifier's fixture round-trip probe uses the production threshold (not a synthesized-speech accommodation value)
+
 ### Requirement: CLI WAV-file entrypoint is preserved
 
 The orchestrator CLI `radiobox listen <wav>` entrypoint SHALL remain available alongside the live wake-word loop, so developers can drive the voice pipeline without a mic or wake-word service.
@@ -93,4 +100,3 @@ The orchestrator CLI `radiobox listen <wav>` entrypoint SHALL remain available a
 - **AND** the operator runs `radiobox listen sounds/play-radio-4.wav`
 - **THEN** the CLI POSTs to `/listen` with `source=cli` and runs the full pipeline
 - **AND** the wakeword service is unaffected
-

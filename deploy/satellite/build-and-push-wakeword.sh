@@ -24,12 +24,12 @@ if [[ ! -f "$CONTAINERFILE" ]]; then
   die "$CONTAINERFILE not found. Create the wakeword Containerfile before building."
 fi
 
-VM_PROVIDER="$(read_env_value "$ENV_FILE" VM_PROVIDER || true)"
-VM_INSTANCE_NAME="$(read_env_value "$ENV_FILE" VM_INSTANCE_NAME || true)"
-VM_HOST="$(read_env_value "$ENV_FILE" VM_HOST || true)"
-VM_USER="$(read_env_value "$ENV_FILE" VM_USER || true)"
-VM_DEPLOY_PATH="$(read_env_value "$ENV_FILE" VM_DEPLOY_PATH || true)"
-WAKEWORD_IMAGE_TAG="$(read_env_value "$ENV_FILE" WAKEWORD_IMAGE_TAG || true)"
+VM_PROVIDER="${VM_PROVIDER:-$(read_env_value "$ENV_FILE" VM_PROVIDER || true)}"
+VM_INSTANCE_NAME="${VM_INSTANCE_NAME:-$(read_env_value "$ENV_FILE" VM_INSTANCE_NAME || true)}"
+VM_HOST="${VM_HOST:-$(read_env_value "$ENV_FILE" VM_HOST || true)}"
+VM_USER="${VM_USER:-$(read_env_value "$ENV_FILE" VM_USER || true)}"
+VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-$(read_env_value "$ENV_FILE" VM_DEPLOY_PATH || true)}"
+WAKEWORD_IMAGE_TAG="${WAKEWORD_IMAGE_TAG:-$(read_env_value "$ENV_FILE" WAKEWORD_IMAGE_TAG || true)}"
 
 resolve_vm_provider
 require_command podman
