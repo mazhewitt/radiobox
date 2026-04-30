@@ -266,6 +266,22 @@ detect_orchestrator_audio_backend() {
   skip "ALSA backend not detected; resolver and Piper will use null audio output"
 }
 
+host_audio_device_directive() {
+  if [[ -c /dev/snd/controlC0 ]]; then
+    printf 'AddDevice=/dev/snd'
+  else
+    printf '# AddDevice omitted: host exposes no /dev/snd'
+  fi
+}
+
+build_wakeword_audio_group_directive() {
+  if [[ -c /dev/snd/controlC0 ]]; then
+    printf 'GroupAdd=audio'
+  else
+    printf '# GroupAdd omitted: no capture hardware on this host'
+  fi
+}
+
 ensure_chromium_image_present() {
   if podman image exists "$CHROMIUM_IMAGE_REF"; then
     skip "Chromium image already present ($CHROMIUM_IMAGE_REF)"
@@ -524,11 +540,15 @@ ensure_bbc_chromium_quadlet() {
 }
 
 ensure_resolver_quadlet() {
+  local resolver_audio_device_directive
+  resolver_audio_device_directive="$(host_audio_device_directive)"
+
   install_quadlet_unit \
     "$QUADLET_SOURCE_DIR/radiobox-resolver.container" \
     "$RESOLVER_QUADLET_PATH" \
     "radiobox-resolver.container" \
-    "__RESOLVER_IMAGE_TAG__=${RESOLVER_IMAGE_TAG}"
+    "__RESOLVER_IMAGE_TAG__=${RESOLVER_IMAGE_TAG}" \
+    "__RESOLVER_AUDIO_DEVICE_DIRECTIVE__=${resolver_audio_device_directive}"
   RESOLVER_QUADLET_CHANGED="$WRITE_CHANGED"
 }
 
@@ -646,20 +666,31 @@ EOF
 }
 
 ensure_piper_quadlet() {
+  local piper_audio_device_directive
+  piper_audio_device_directive="$(host_audio_device_directive)"
+
   install_quadlet_unit \
     "$QUADLET_SOURCE_DIR/radiobox-piper.container" \
     "$PIPER_QUADLET_PATH" \
     "radiobox-piper.container" \
-    "__PIPER_IMAGE_TAG__=${PIPER_IMAGE_TAG}"
+    "__PIPER_IMAGE_TAG__=${PIPER_IMAGE_TAG}" \
+    "__PIPER_AUDIO_DEVICE_DIRECTIVE__=${piper_audio_device_directive}"
   PIPER_QUADLET_CHANGED="$WRITE_CHANGED"
 }
 
 ensure_wakeword_quadlet() {
+  local wakeword_audio_device_directive
+  local wakeword_audio_group_directive
+  wakeword_audio_device_directive="$(host_audio_device_directive)"
+  wakeword_audio_group_directive="$(build_wakeword_audio_group_directive)"
+
   install_quadlet_unit \
     "$QUADLET_SOURCE_DIR/radiobox-wakeword.container" \
     "$WAKEWORD_QUADLET_PATH" \
     "radiobox-wakeword.container" \
-    "__WAKEWORD_IMAGE_TAG__=${WAKEWORD_IMAGE_TAG}"
+    "__WAKEWORD_IMAGE_TAG__=${WAKEWORD_IMAGE_TAG}" \
+    "__WAKEWORD_AUDIO_DEVICE_DIRECTIVE__=${wakeword_audio_device_directive}" \
+    "__WAKEWORD_AUDIO_GROUP_DIRECTIVE__=${wakeword_audio_group_directive}"
   WAKEWORD_QUADLET_CHANGED="$WRITE_CHANGED"
 }
 
@@ -1330,7 +1361,7 @@ cleanup_legacy_radiobox_resolver() {
     skip "legacy env file $LEGACY_RADIOBOX_RESOLVER_ENV_PATH already absent"
   fi
 
-  remove_legacy_container_if_present radiobox-resolver
+  skip "legacy radiobox-resolver container cleanup skipped; radiobox-resolver is now the canonical Quadlet container name"
 
   if run_remote_image_rm="$(podman image ls --format '{{.Repository}}:{{.Tag}}' | grep "^${LEGACY_RADIOBOX_RESOLVER_IMAGE_PREFIX}" || true)"; [[ -n "$run_remote_image_rm" ]]; then
     log "removing legacy radiobox-resolver images"

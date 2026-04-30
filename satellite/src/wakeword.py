@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import wave
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
@@ -153,16 +154,16 @@ def encode_wav(samples_int16: np.ndarray) -> bytes:
 def dispatch(cfg: Config, wav_bytes: bytes, *, confidence: float) -> None:
     """POST a captured WAV to the orchestrator. Failures are logged and dropped."""
     url = f"{cfg.orchestrator_url}/listen"
-    files = {"file": ("capture.wav", wav_bytes, "audio/wav")}
-    data = {
-        "source": "wakeword",
-        "capture_ms": str(cfg.capture_ms),
-        "wake_confidence": f"{confidence:.4f}",
-        "wake_model": cfg.model_name,
-    }
+    files = [
+        ("file", ("capture.wav", wav_bytes, "audio/wav")),
+        ("source", (None, "wakeword")),
+        ("capture_ms", (None, str(cfg.capture_ms))),
+        ("wake_confidence", (None, f"{confidence:.4f}")),
+        ("wake_model", (None, cfg.model_name)),
+    ]
     started = time.monotonic()
     try:
-        resp = requests.post(url, files=files, data=data, timeout=cfg.request_timeout_s)
+        resp = requests.post(url, files=files, timeout=cfg.request_timeout_s)
     except requests.RequestException as err:
         LOG.warning("dispatch to %s failed: %s", url, err)
         return
@@ -207,6 +208,7 @@ def run_loop(cfg: Config) -> None:
         frames = fixture_frames(cfg.fixture_path)
 
     capture_frames = max(1, (cfg.capture_ms * SAMPLE_RATE) // (FRAME_SAMPLES * 1000))
+    pre_roll: deque[np.ndarray] = deque(maxlen=capture_frames)
 
     while True:
         try:
@@ -214,6 +216,7 @@ def run_loop(cfg: Config) -> None:
         except StopIteration:
             LOG.info("input stream ended")
             return
+        pre_roll.append(frame.copy())
 
         scores = model.predict(frame)
         best_score = max(scores.values()) if scores else 0.0
@@ -226,7 +229,7 @@ def run_loop(cfg: Config) -> None:
             best_score,
             cfg.capture_ms,
         )
-        captured: list[np.ndarray] = []
+        captured: list[np.ndarray] = list(pre_roll)
         for _ in range(capture_frames):
             try:
                 captured.append(next(frames))
@@ -235,8 +238,13 @@ def run_loop(cfg: Config) -> None:
                 break
         if not captured:
             continue
-        wav_bytes = encode_wav(np.concatenate(captured))
-        dispatch_async(cfg, wav_bytes, confidence=best_score)
+        if cfg.input_mode == "fixture":
+            assert cfg.fixture_path is not None
+            wav_bytes = cfg.fixture_path.read_bytes()
+            dispatch(cfg, wav_bytes, confidence=best_score)
+        else:
+            wav_bytes = encode_wav(np.concatenate(captured))
+            dispatch_async(cfg, wav_bytes, confidence=best_score)
         # Reset model state so the captured tail doesn't immediately re-trigger.
         if hasattr(model, "reset"):
             model.reset()

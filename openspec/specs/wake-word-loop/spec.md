@@ -1,0 +1,96 @@
+# wake-word-loop Specification
+
+## Purpose
+TBD - created by archiving change wake-word-mic-loop. Update Purpose after archive.
+## Requirements
+### Requirement: Continuous mic capture with wake-word detection
+
+The wakeword service SHALL run a continuous audio capture loop against a configured ALSA capture device and SHALL evaluate the captured audio in near real-time with an OpenWakeWord model. While running, the service MUST NOT require any other service to be reachable, and SHALL continue listening across transient orchestrator outages.
+
+#### Scenario: Service starts and remains in listening state
+
+- **WHEN** `radiobox-wakeword.container` is started with `RADIOBOX_WAKE_ENABLED=true` and a valid capture device
+- **THEN** the service initialises OpenWakeWord with the configured model
+- **AND** opens the configured ALSA capture device for read
+- **AND** enters a continuous detect loop that does not exit on transient errors
+
+#### Scenario: Orchestrator unreachable does not crash the loop
+
+- **WHEN** the wakeword service is running
+- **AND** the orchestrator is unreachable on its loopback URL
+- **THEN** the service continues capturing and detecting
+- **AND** logs the dispatch failure as a diagnostic
+- **AND** returns to the listening state without exiting
+
+### Requirement: Wake event triggers a fixed-window capture
+
+On a wake-word detection above the configured confidence threshold, the service SHALL capture a fixed-duration utterance window from the live audio stream and produce a single WAV buffer for dispatch. The window length SHALL be configurable via `RADIOBOX_WAKE_CAPTURE_MS` and default to 4000 ms.
+
+#### Scenario: Wake captures the configured window
+
+- **WHEN** OpenWakeWord reports a detection above threshold at time T
+- **AND** `RADIOBOX_WAKE_CAPTURE_MS=4000`
+- **THEN** the service captures audio in `[T, T + 4000ms]` (or closes the buffer when the window ends, whichever is later)
+- **AND** writes a single mono WAV buffer at the model's expected sample rate
+
+#### Scenario: Sub-threshold input is ignored
+
+- **WHEN** OpenWakeWord reports activity below the configured confidence threshold
+- **THEN** the service does not capture an utterance window
+- **AND** does not dispatch to the orchestrator
+
+### Requirement: Wake captures dispatch to orchestrator /listen
+
+For each successfully captured utterance window, the service SHALL POST the WAV to the orchestrator's `/listen` endpoint as a multipart upload, including the diagnostic field `source=wakeword` and capture metadata (`capture_ms`, `wake_confidence`, `wake_model`). The service SHALL NOT retry on failure.
+
+#### Scenario: Successful dispatch produces playback
+
+- **WHEN** a captured utterance window says "play Radio 4"
+- **AND** the orchestrator, Ollama, and resolver are reachable
+- **THEN** the service POSTs the WAV to `/listen` with `source=wakeword` and capture metadata
+- **AND** the orchestrator runs the standard voice pipeline and returns its envelope
+- **AND** the resolver begins Radio 4 playback
+
+#### Scenario: Dispatch failure is dropped, not retried
+
+- **WHEN** the service POSTs a captured WAV to `/listen`
+- **AND** the orchestrator returns HTTP 5xx or the request times out
+- **THEN** the service logs the failure as a diagnostic
+- **AND** does not retry the same captured WAV
+- **AND** returns immediately to the listening state
+
+### Requirement: Fixture input mode for CI and laptop dev
+
+The service SHALL support a fixture input mode selected via `RADIOBOX_WAKE_INPUT=fixture`, in which a WAV file path read from `RADIOBOX_WAKE_FIXTURE_PATH` is fed through the same OpenWakeWord pipeline as live ALSA input. Behaviour after detection (capture window, dispatch, error handling) SHALL be identical to live mode. Fixture mode is the canonical CI input path and SHALL function on hosts that expose no audio hardware.
+
+#### Scenario: Fixture mode produces a deterministic round-trip
+
+- **WHEN** the service is started with `RADIOBOX_WAKE_INPUT=fixture` and a fixture WAV containing a wake word followed by "play Radio 4"
+- **THEN** OpenWakeWord detects the wake word in the fixture stream
+- **AND** the service captures the post-wake window from the same fixture
+- **AND** POSTs the captured WAV to `/listen` with `source=wakeword`
+
+#### Scenario: Fixture mode starts cleanly on a guest with no /dev/snd
+
+- **WHEN** the service runs with `RADIOBOX_WAKE_INPUT=fixture`
+- **AND** the host exposes no `/dev/snd` (e.g. Lima vz CI guest)
+- **THEN** the service starts and runs the fixture without error
+- **AND** the wakeword container does not require any audio device passthrough to function
+
+#### Scenario: Fixture mode does not require a mic device
+
+- **WHEN** the service runs with `RADIOBOX_WAKE_INPUT=fixture`
+- **AND** no ALSA capture device is available on the host
+- **THEN** the service starts and runs the fixture without error
+
+### Requirement: CLI WAV-file entrypoint is preserved
+
+The orchestrator CLI `radiobox listen <wav>` entrypoint SHALL remain available alongside the live wake-word loop, so developers can drive the voice pipeline without a mic or wake-word service.
+
+#### Scenario: WAV-file CLI works with wakeword service running
+
+- **WHEN** `radiobox-wakeword.service` is active
+- **AND** the operator runs `radiobox listen sounds/play-radio-4.wav`
+- **THEN** the CLI POSTs to `/listen` with `source=cli` and runs the full pipeline
+- **AND** the wakeword service is unaffected
+

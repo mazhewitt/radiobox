@@ -81,15 +81,19 @@ push_image_over_ssh() {
 }
 
 push_image_to_guest() {
+  local archive_dir
   local archive_path
   local remote_archive
+  local remote_staging_dir
 
-  archive_path="$(mktemp "${TMPDIR:-/tmp}/radiobox-bbc-chromium.XXXXXX.tar")"
-  remote_archive="/home/$VM_USER/.cache/radiobox-agent/$(basename "$archive_path")"
+  archive_dir="$(mktemp -d "${TMPDIR:-/tmp}/radiobox-bbc-chromium.XXXXXX")"
+  archive_path="$archive_dir/image.tar"
+  remote_staging_dir="$(guest_home_dir)/.cache/radiobox-agent"
+  remote_archive="$remote_staging_dir/$(basename "$archive_dir").tar"
 
   cleanup_archive() {
-    rm -f "$archive_path"
-    run_remote_root "rm -f '$remote_archive'" >/dev/null 2>&1 || true
+    [[ -z "${archive_dir:-}" ]] || rm -rf "$archive_dir"
+    [[ -z "${remote_archive:-}" ]] || run_remote_root "rm -f '$remote_archive'" >/dev/null 2>&1 || true
   }
 
   trap cleanup_archive EXIT
@@ -97,7 +101,7 @@ push_image_to_guest() {
   log "saving $IMAGE_REF to $archive_path"
   podman save -o "$archive_path" "$IMAGE_REF"
 
-  run_remote "install -d -m 700 '/home/$VM_USER/.cache/radiobox-agent'"
+  run_remote "install -d -m 700 '$remote_staging_dir'"
   if [[ "$VM_PROVIDER" == "lima" ]]; then
     limactl copy "$archive_path" "$VM_INSTANCE_NAME:$remote_archive"
   else
@@ -106,6 +110,8 @@ push_image_to_guest() {
 
   log "loading $IMAGE_REF on $VM_INSTANCE_NAME"
   run_remote_root "podman load -i '$remote_archive'"
+  cleanup_archive
+  trap - EXIT
 }
 
 verify_remote_image() {

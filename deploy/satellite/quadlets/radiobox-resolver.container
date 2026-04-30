@@ -1,7 +1,7 @@
 # Source of truth: deploy/satellite/quadlets/radiobox-resolver.container
 # Placeholder replaced during install: __RESOLVER_IMAGE_TAG__
 # Canonical generated unit: radiobox-resolver.service
-# Slice 7: AddDevice=/dev/snd for in-container mpv audio playback
+# Slice 9: /dev/snd passthrough is conditional; provisioner renders directive.
 
 [Unit]
 Description=Radiobox unified resolver (Tier 1/2/3)
@@ -15,7 +15,7 @@ Image=localhost/radiobox-resolver:__RESOLVER_IMAGE_TAG__
 ContainerName=radiobox-resolver
 Network=container:radiobox-gluetun
 EnvironmentFile=/etc/radiobox/resolver.env
-AddDevice=/dev/snd
+__RESOLVER_AUDIO_DEVICE_DIRECTIVE__
 Volume=/var/lib/radiobox/bbc-storage-state.json:/app/bbc-storage-state.json:Z
 Pull=never
 PodmanArgs=--replace

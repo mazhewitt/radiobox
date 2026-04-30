@@ -261,7 +261,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ---
 
-## Slice 9 — Wake-word architecture + Lima vz CI
+## Slice 9 — Wake-word architecture + Lima vz CI ✓ complete (2026-04-29)
 
 **Goal.** Land the wake-word service architecture and validate it through a fixture-mode round-trip in CI. Live mic + speaker validation is **out of scope** — it lives in Slice 9.5 (UTM) and Slice 10 (Pi).
 
@@ -287,6 +287,15 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - Wake-to-audio latency measurement — Slice 9.5.
 - AEC / ducking decisions — Slice 9.5 (with reliability observations from real audio).
 - ReSpeaker / Pi I2S mic — Slice 10.
+
+**Delivered.**
+- `satellite/` Python service with OpenWakeWord, ALSA + fixture input modes, multipart `/listen` POST carrying `source=wakeword`, `capture_ms`, `wake_confidence`, `wake_model`.
+- `radiobox-wakeword` Containerfile + Quadlet; `/dev/snd` + `GroupAdd=audio` made conditional and mirrored into the resolver and Piper Quadlets so the full stack starts cleanly on vz.
+- Orchestrator `/listen` accepts the new source metadata in spans/logs without changing the response envelope; unit tests cover both `source=cli` default and `source=wakeword` paths.
+- Verifier probes ZW1/ZW2/ZW4 plus the fixture round-trip; ZW3 (capture device visibility) skips when `/dev/snd` is absent.
+- `deploy/satellite/tests/wakeword-fixture-e2e.sh` exits 0 against `radiobox-lima-validate-vz`.
+- Canonical dev VM driver flipped from qemu to vz: `bootstrap_lima_vm.py` defaults to vz with no `LIMA_AUDIO_DEVICE` / kernel swap; qemu-only artifacts (`deploy/vm/qemu-shims/`, `deploy/vm/restart-with-mic.sh`, `deploy/vm/share/qemu/`) retired; `VM-REQUIREMENTS.md` and `deploy/satellite/README.md` updated.
+- Latency intentionally not measured here — fixture mode is not representative; the number lives in Slice 9.5.
 
 ---
 

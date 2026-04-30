@@ -60,6 +60,15 @@ remote_target() {
   printf '%s@%s' "$VM_USER" "$VM_HOST"
 }
 
+guest_home_dir() {
+  if [[ -n "${VM_DEPLOY_PATH:-}" ]]; then
+    dirname "$VM_DEPLOY_PATH"
+    return 0
+  fi
+
+  printf '/home/%s\n' "$VM_USER"
+}
+
 run_remote_ssh() {
   local script="$1"
   ssh "$(remote_target)" "bash -lc $(printf '%q' "$script")"
@@ -67,7 +76,8 @@ run_remote_ssh() {
 
 run_remote() {
   local script="$1"
-  local guest_home="/home/$VM_USER"
+  local guest_home
+  guest_home="$(guest_home_dir)"
 
   if [[ "$VM_PROVIDER" == "lima" ]]; then
     limactl shell "$VM_INSTANCE_NAME" -- sudo -H -u "$VM_USER" env HOME="$guest_home" bash -lc "$script"
@@ -95,8 +105,11 @@ copy_guest_env_file() {
   local source_file="$1"
   local destination_path="$2"
   local owner="$3"
-  local staging_dir="/home/$VM_USER/.cache/radiobox-agent"
-  local transfer_path="$staging_dir/radiobox-transfer-${RANDOM}-$(basename "$destination_path")"
+  local staging_dir
+  local transfer_path
+
+  staging_dir="$(guest_home_dir)/.cache/radiobox-agent"
+  transfer_path="$staging_dir/radiobox-transfer-${RANDOM}-$(basename "$destination_path")"
 
   run_remote "install -d -m 700 '$staging_dir'"
 
