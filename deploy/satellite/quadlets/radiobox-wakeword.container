@@ -12,8 +12,8 @@ Image=localhost/radiobox-wakeword:__WAKEWORD_IMAGE_TAG__
 ContainerName=radiobox-wakeword
 Network=host
 EnvironmentFile=/etc/radiobox/wakeword.env
-AddDevice=/dev/snd
-GroupAdd=audio
+__WAKEWORD_AUDIO_DEVICE_DIRECTIVE__
+__WAKEWORD_AUDIO_GROUP_DIRECTIVE__
 Volume=/opt/radiobox/fixtures:/opt/radiobox/fixtures:ro
 Pull=never
 PodmanArgs=--replace

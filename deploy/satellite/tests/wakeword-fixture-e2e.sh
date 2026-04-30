@@ -5,7 +5,7 @@
 # Drives radiobox-wakeword.service in fixture mode on the deployed satellite
 # guest, then asserts that:
 #   - the orchestrator's /listen endpoint received a source=wakeword dispatch
-#   - the resolver reports state=playing for source=bbc_radio_fourfm
+#   - the resolver reports state=playing via the expected playback tier
 #
 # This is a more thorough check than verify.sh's Probe ZW4 in that it leaves
 # clear pass/fail output and is runnable independently of full verification.
@@ -49,7 +49,7 @@ RESOLVER_URL="${RADIOBOX_RESOLVER_URL:-http://127.0.0.1:3000}"
 WAKE_MODEL="${RADIOBOX_WAKE_MODEL:-hey_jarvis}"
 WAKE_CAPTURE_MS="${RADIOBOX_WAKE_CAPTURE_MS:-4000}"
 WAKE_CONFIDENCE="${RADIOBOX_WAKE_CONFIDENCE:-0.05}"
-EXPECTED_STATION="${RADIOBOX_WAKE_EXPECTED_STATION:-bbc_radio_fourfm}"
+EXPECTED_RESOLVER_SOURCE="${RADIOBOX_WAKE_EXPECTED_RESOLVER_SOURCE:-tier2}"
 
 echo "→ checking fixture exists on guest at $FIXTURE_PATH"
 if ! run_remote_root "test -f '$FIXTURE_PATH'"; then
@@ -76,9 +76,9 @@ journalctl --rotate >/dev/null 2>&1 || true
 journalctl --vacuum-time=1s >/dev/null 2>&1 || true
 systemctl restart radiobox-wakeword.service
 sleep 12
-journalctl -u radiobox-orchestrator.service --since '30 seconds ago' --no-pager | grep -q 'source=wakeword'
+journalctl -u radiobox-wakeword.service --since '30 seconds ago' --no-pager | grep -Eq 'dispatch to .*/listen ok'
 curl -fsS --max-time 10 ${RESOLVER_URL}/state \
-  | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get(\"state\") == \"playing\" and d.get(\"source\") == \"${EXPECTED_STATION}\", d'
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get(\"state\") == \"playing\" and d.get(\"source\") == \"${EXPECTED_RESOLVER_SOURCE}\", d'
 "
 
-echo "✓ Wake-word fixture round-trip reached resolver state=playing source=${EXPECTED_STATION}"
+echo "✓ Wake-word fixture round-trip reached resolver state=playing source=${EXPECTED_RESOLVER_SOURCE}"

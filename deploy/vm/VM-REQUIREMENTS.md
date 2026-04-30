@@ -2,11 +2,9 @@
 
 Everything needed to rebuild the VM from scratch.
 
-The canonical laptop-hosted validation path is now a Lima-managed Debian arm64 VM.
-For the audio-capable path, use Lima `qemu`, not `vz`: the default Debian guest
-under `vz` exposes no `/dev/snd`, while the qemu path exposes an HDA controller
-that becomes usable once the guest boots the full `linux-image-arm64` kernel
-instead of the Debian cloud kernel.
+The canonical laptop-hosted validation path is now a Lima-managed Debian arm64 VM
+using the `vz` driver. This is the CI-compatible null-audio path for fixture-mode
+wakeword validation. Live mic/speaker validation is handled on UTM and Pi.
 
 ## Base system
 
@@ -14,27 +12,23 @@ instead of the Debian cloud kernel.
 
 - **Lima VM** on the MacBook laptop
 - **Debian 13 / trixie** (arm64)
-- **VM driver:** `qemu` for the audio-capable path
+- **VM driver:** `vz` (default and recommended)
 - Allocate at least 4 CPUs, 4GiB RAM, 100GiB disk for the current bootstrap defaults
 - Host-to-guest bootstrap uses `limactl shell` / `limactl copy`; steady-state deploys stay on SSH semantics through the existing deploy helpers
 
 For repeat rebuilds from the laptop, prefer the host-side wrapper script:
 
 ```bash
-VM_TYPE=qemu ./deploy/vm/bootstrap_lima_vm.py
+VM_TYPE=vz ./deploy/vm/bootstrap_lima_vm.py
 ```
 
 It launches or reuses the Lima guest, runs `deploy/vm/setup.sh` inside the
 guest, seeds the guest-side `.env`, builds and transfers `resolver`, and then
 runs `deploy/vm/smoke_test.py` against the loopback-forwarded guest service.
-On qemu guests it also needs the full Debian `linux-image-arm64` kernel rather
-than `linux-image-cloud-arm64`; the setup/bootstrap flow now enforces that
-contract so ALSA devices appear under `/dev/snd`.
 
 Override defaults with env vars such as `INSTANCE_NAME`, `VM_CPUS`,
 `VM_MEMORY_GIB`, `VM_DISK_GIB`, `VM_DEPLOY_PATH`, `LOCAL_SSH_PUBLIC_KEY_PATH`,
-`WRITE_LOCAL_ENV=0`, `RUN_SMOKE_TEST=0`, `VM_TYPE=qemu`, or
-`LIMA_AUDIO_DEVICE=coreaudio`.
+`WRITE_LOCAL_ENV=0`, `RUN_SMOKE_TEST=0`, `VM_TYPE=vz`, or `VM_TYPE=qemu`.
 
 Before the first live bootstrap on a fresh guest, add a real `NORDVPN_ACCESS_TOKEN`
 to `resolver/.env` if you want the scripts to install the NordVPN CLI, log in,
@@ -202,21 +196,18 @@ journalctl -u resolver -f   # view logs
 
 ## Provisioning from scratch
 
-1. Create the laptop VM with Lima qemu:
+1. Create the laptop VM with Lima vz:
 
    ```bash
-  VM_TYPE=qemu ./deploy/vm/bootstrap_lima_vm.py
+  VM_TYPE=vz ./deploy/vm/bootstrap_lima_vm.py
    ```
 
-2. Confirm the guest is on the full arm64 kernel when using qemu:
+2. Confirm the guest is reachable and provisioning completed:
 
   ```bash
   limactl shell radiobox-vm -- uname -r
-  limactl shell radiobox-vm -- sudo modinfo snd_hda_intel | head
-  limactl shell radiobox-vm -- sudo aplay -l
+  limactl shell radiobox-vm -- systemctl is-active resolver || true
   ```
-
-  Expected: a non-`cloud-arm64` kernel plus an ALSA playback device.
 
 3. Edit `/home/<user>/resolver/.env` with BBC ID credentials if they are not already present.
 4. From the laptop: `npm run deploy` in `resolver/`.
@@ -227,10 +218,8 @@ journalctl -u resolver -f   # view logs
 
 - **NordVPN server choice matters**: some UK server IPs are partially blocked by
   the BBC. If a station stops working, try `nordvpn connect uk` to switch servers.
-- **Lima qemu needs the full kernel for audio**: the default Debian cloud kernel
-  does not ship `snd_hda_intel`, so a qemu guest can expose an HDA controller
-  and still have no `/dev/snd`. The bootstrap/setup path now installs and boots
-  `linux-image-arm64` to close that gap.
+- **Lima vz is null-audio by design**: no `/dev/snd` is expected. Use fixture mode
+  for wakeword CI and use UTM/Pi for live audio I/O validation.
 - **MediaSelector API requires browser cookies**: direct API calls (curl, reqwest)
   get `selectionunavailable` even from a UK IP. The browser session provides the
   necessary auth context.

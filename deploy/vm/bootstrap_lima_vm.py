@@ -62,10 +62,8 @@ def make_config(
     vm_user = env.get("VM_USER") or local_user
     vm_type = env.get("VM_TYPE", "vz")
     audio_device = env.get("LIMA_AUDIO_DEVICE")
-    if audio_device is None and vm_type == "vz":
-        audio_device = "vz"
     return Config(
-        instance_name=env.get("INSTANCE_NAME", "radiobox-vm"),
+        instance_name=env.get("INSTANCE_NAME", "radiobox-lima-validate-vz"),
         vm_template=env.get("VM_TEMPLATE", "template:debian"),
         vm_type=vm_type,
         audio_device=audio_device,

@@ -58,6 +58,7 @@ let spawnStartTime: number | null = null
 let spawnTimeoutTimer: ReturnType<typeof setTimeout> | null = null
 let ipcConnected = false
 let currentContentRef: ContentRef | null = null
+let nullAudioPlaybackActive = false
 
 // ── Validation ───────────────────────────────────────────────────────────────
 
@@ -414,6 +415,21 @@ export async function startPlayback(
 
   currentContentRef = contentRef
 
+  if (effectiveAudioOut === 'null') {
+    // vz/CI guests validate the voice pipeline without an audio device or sink.
+    nullAudioPlaybackActive = true
+    currentState = {
+      state: 'playing',
+      title: contentRef.title,
+      source: contentRef.source,
+      startedAt: new Date().toISOString(),
+      duration: null,
+    }
+    return getState()
+  }
+
+  nullAudioPlaybackActive = false
+
   // Build mpv args
   const args = [
     '--no-video',
@@ -505,6 +521,11 @@ export async function startPlayback(
 }
 
 export async function pausePlayback(): Promise<PlaybackState> {
+  if (nullAudioPlaybackActive) {
+    transitionTo('paused')
+    return getState()
+  }
+
   if (!mpvProcess || mpvProcess.exitCode !== null) {
     return { state: 'idle' }
   }
@@ -520,6 +541,12 @@ export async function pausePlayback(): Promise<PlaybackState> {
 }
 
 export async function stopPlayback(): Promise<PlaybackState> {
+  if (nullAudioPlaybackActive) {
+    nullAudioPlaybackActive = false
+    transitionTo('idle')
+    return getState()
+  }
+
   if (!mpvProcess || mpvProcess.exitCode !== null) {
     return { state: 'idle' }
   }

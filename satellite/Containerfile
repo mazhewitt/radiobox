@@ -21,7 +21,7 @@ RUN python -m pip install --upgrade pip setuptools wheel \
   && pip install .
 
 # Bake the default model so runtime startup does not need to download it.
-RUN python -c "from openwakeword.model import Model; Model(wakeword_models=['hey_jarvis'])"
+RUN python -c "from openwakeword.utils import download_models; download_models(['hey_jarvis_v0.1']); from openwakeword.model import Model; Model(wakeword_models=['hey_jarvis'])"
 
 RUN groupadd -f audio \
   && useradd --create-home --uid 10001 --gid audio radiobox

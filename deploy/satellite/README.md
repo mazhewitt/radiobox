@@ -14,7 +14,7 @@ bash deploy/satellite/verify.sh
 
 The target architecture is described in [DESIGN.md](../../DESIGN.md) under `Network isolation`.
 
-The canonical laptop guest for this flow is now a Lima-managed Debian arm64 VM. For the audio-capable path use `VM_TYPE=qemu`, because Lima `vz` on the MacBook does not expose a guest ALSA device.
+The canonical laptop guest for this flow is now a Lima-managed Debian arm64 VM using `VM_TYPE=vz` (null-audio, fixture-mode validation). Live mic/speaker validation is owned by the UTM (slice 9.5) and Pi (slice 10) paths.
 
 ## Operator flow
 
@@ -236,7 +236,7 @@ Existing VM targeting keys are reused unchanged:
 - `VM_USER`
 - `VM_DEPLOY_PATH`
 
-For the canonical Lima laptop path, use `VM_PROVIDER=lima` with `VM_INSTANCE_NAME=<instance>` during bootstrap. `deploy/satellite/verify.sh` now includes a fail-fast ALSA probe for Lima guests, so a qemu guest that has not been moved off the Debian cloud kernel will fail before playback validation.
+For the canonical Lima laptop path, use `VM_PROVIDER=lima` with `VM_INSTANCE_NAME=<instance>` during bootstrap. On vz guests, verify probes correctly skip ALSA-only checks because `/dev/snd` is absent by design.
 
 Optional runtime credentials that stay in the same env file:
 

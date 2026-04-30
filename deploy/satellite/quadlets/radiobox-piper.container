@@ -1,7 +1,7 @@
 # Source of truth: deploy/satellite/quadlets/radiobox-piper.container
 # Placeholder replaced during install: __PIPER_IMAGE_TAG__
 # Canonical generated unit: radiobox-piper.service
-# Slice 8: AddDevice=/dev/snd for in-container audio playback
+# Slice 9: /dev/snd passthrough is conditional; provisioner renders directive.
 
 [Unit]
 Description=Radiobox Piper TTS service
@@ -13,7 +13,7 @@ Image=localhost/radiobox-piper:__PIPER_IMAGE_TAG__
 ContainerName=radiobox-piper
 Network=host
 EnvironmentFile=/etc/radiobox/piper.env
-AddDevice=/dev/snd
+__PIPER_AUDIO_DEVICE_DIRECTIVE__
 Pull=never
 PodmanArgs=--replace
 
