@@ -32,7 +32,9 @@ async fn l0_00_health_vpn_matches_optional_expectation() {
 
     assert!(resp.status().is_success());
     let body: Value = resp.json().await.unwrap();
-    let connected = body["vpn"]["connected"].as_bool().expect("vpn.connected must be boolean");
+    let connected = body["vpn"]["connected"]
+        .as_bool()
+        .expect("vpn.connected must be boolean");
 
     assert_eq!(
         connected,
@@ -56,7 +58,10 @@ async fn l0_01_health_reports_browser_ready() {
     assert!(resp.status().is_success());
 
     let body: Value = resp.json().await.unwrap();
-    assert_eq!(body["browser"]["running"], true, "browser not running: {body}");
+    assert_eq!(
+        body["browser"]["running"], true,
+        "browser not running: {body}"
+    );
     assert!(body["vpn"].is_object(), "vpn field missing: {body}");
 }
 
@@ -77,7 +82,10 @@ async fn l0_01a_status_reports_page_and_playback() {
     let body: Value = resp.json().await.unwrap();
     assert!(body["session"].is_object(), "session field missing: {body}");
     assert!(body["page"].is_object(), "page field missing: {body}");
-    assert!(body["playback"].is_object(), "playback field missing: {body}");
+    assert!(
+        body["playback"].is_object(),
+        "playback field missing: {body}"
+    );
 }
 
 #[tokio::test]

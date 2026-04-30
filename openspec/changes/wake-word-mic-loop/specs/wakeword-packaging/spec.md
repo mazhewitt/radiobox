@@ -1,0 +1,84 @@
+## ADDED Requirements
+
+### Requirement: Wakeword runs as a Podman Quadlet container in root netns
+
+The wakeword service SHALL be packaged as a Podman Quadlet `.container` unit deployed to `/etc/containers/systemd/radiobox-wakeword.container` and SHALL run in root netns (no VPN, no `bbc` netns). On hosts that expose audio hardware the unit SHALL declare device passthrough for `/dev/snd` (and `audio` group membership). On hosts without `/dev/snd` (Lima vz CI), the unit SHALL start cleanly without audio device passthrough — the provisioner is responsible for emitting the appropriate variant. The unit SHALL NOT require LAN access — orchestrator dispatch goes over loopback.
+
+#### Scenario: Quadlet source is installed by the provisioner with audio passthrough on capable hosts
+
+- **WHEN** `deploy/satellite/provision-guest.sh` runs against a host that exposes `/dev/snd` (Pi, UTM, Lima qemu)
+- **THEN** `radiobox-wakeword.container` is written to `/etc/containers/systemd/`
+- **AND** `systemctl daemon-reload` picks up the generated unit
+- **AND** the installed unit declares `Network=host` and `AddDevice=/dev/snd` and `GroupAdd=audio`
+
+#### Scenario: Quadlet source is installed without audio passthrough on null hosts
+
+- **WHEN** `deploy/satellite/provision-guest.sh` runs against a host that exposes no `/dev/snd` (Lima vz CI)
+- **THEN** `radiobox-wakeword.container` is written to `/etc/containers/systemd/`
+- **AND** the installed unit declares `Network=host` and does NOT declare `AddDevice=/dev/snd`
+- **AND** `systemctl start radiobox-wakeword.service` succeeds in fixture mode
+
+#### Scenario: Service binds to a configurable mic device when audio HW is present
+
+- **WHEN** the host exposes `/dev/snd/controlC0` for capture
+- **AND** `RADIOBOX_WAKE_CAPTURE_DEVICE=default` (or another configured ALSA device)
+- **THEN** the wakeword container can open the configured capture device
+- **AND** the container user is in the `audio` group so non-root capture works
+
+### Requirement: Image build and push helper
+
+The repository SHALL provide a `deploy/satellite/build-and-push-wakeword.sh` helper that builds the wakeword container image on the laptop and loads it onto the dev VM, mirroring the build-and-push helpers introduced for the resolver, orchestrator, and Piper images.
+
+#### Scenario: Build helper produces a runnable image
+
+- **WHEN** an operator runs `deploy/satellite/build-and-push-wakeword.sh`
+- **THEN** the script builds `localhost/radiobox-wakeword:<tag>` from the wakeword Containerfile
+- **AND** transfers the image to the VM via `podman save | ssh vm podman load` (or the established equivalent)
+- **AND** restarts `radiobox-wakeword.service` on success
+
+### Requirement: Env-file driven configuration
+
+The wakeword service SHALL read its configuration from `/etc/radiobox/wakeword.env`, written by the provisioner. The env file SHALL include at minimum the orchestrator URL, the wake-word model identifier, the capture window length, the capture device, the input mode (`alsa` or `fixture`), an optional fixture path, an enable/disable flag, and the wake confidence threshold.
+
+#### Scenario: Provisioner writes a complete env file
+
+- **WHEN** the provisioner runs to install the wakeword unit
+- **THEN** `/etc/radiobox/wakeword.env` exists with `RADIOBOX_ORCHESTRATOR_URL`, `RADIOBOX_WAKE_MODEL`, `RADIOBOX_WAKE_CAPTURE_MS`, `RADIOBOX_WAKE_CAPTURE_DEVICE`, `RADIOBOX_WAKE_INPUT`, `RADIOBOX_WAKE_FIXTURE_PATH` (optional), `RADIOBOX_WAKE_ENABLED`, and `RADIOBOX_WAKE_CONFIDENCE` set
+- **AND** the Quadlet unit references this env file via `EnvironmentFile=`
+
+#### Scenario: Disabled flag stops the loop without removing the unit
+
+- **WHEN** `RADIOBOX_WAKE_ENABLED=false`
+- **AND** `systemctl restart radiobox-wakeword.service`
+- **THEN** the service starts but enters an idle state and does not open the capture device
+- **AND** does not POST to the orchestrator
+
+### Requirement: Verifier covers wakeword presence and round-trip
+
+`deploy/satellite/verify.sh` SHALL gain probes that assert (1) the wakeword Quadlet source is present, (2) `systemctl is-active radiobox-wakeword.service` reports active when enabled, (3) the configured ALSA capture device is visible to the container, and (4) a fixture-driven wake produces a successful `/listen` round-trip ending in playback.
+
+#### Scenario: Verifier flags missing Quadlet source
+
+- **WHEN** `radiobox-wakeword.container` is missing from `/etc/containers/systemd/`
+- **AND** `deploy/satellite/verify.sh` runs
+- **THEN** the verifier fails the wakeword presence probe with a clear message pointing to the provisioner
+
+#### Scenario: Fixture round-trip probe ends in resolver playback
+
+- **WHEN** the verifier runs the fixture round-trip probe
+- **AND** the orchestrator and resolver are reachable
+- **THEN** the wakeword service in fixture mode dispatches a captured WAV to `/listen`
+- **AND** the orchestrator returns a successful tool envelope
+- **AND** the resolver `/state` reports `playing` for the expected station
+
+### Requirement: Coexists with Piper and resolver on the same /dev/snd
+
+The wakeword unit SHALL declare ordering relationships such that it can run concurrently with `radiobox-piper.service` and `radiobox-resolver.service` on the same host without contending for capture (Piper and resolver are playback-only) or requiring exclusive `/dev/snd` access.
+
+#### Scenario: All three audio-touching services run together
+
+- **WHEN** `radiobox-resolver.service`, `radiobox-piper.service`, and `radiobox-wakeword.service` are all active
+- **AND** the resolver is playing a station
+- **THEN** the wakeword service continues to capture and detect
+- **AND** Piper can synthesise a confirmation phrase
+- **AND** none of the three services exit due to ALSA contention

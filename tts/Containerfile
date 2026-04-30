@@ -1,0 +1,89 @@
+# TTS Service Containerfile
+# This container runs the Piper TTS service with HTTP wrapper
+# 
+# Voice model: en_US-amy-low
+# Source: https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/en/en_US/amy/low
+# Size: ~63MB
+# Path in container: /piper/en_US-amy-low.onnx
+
+FROM ubuntu:22.04 AS builder
+
+ARG PIPER_VERSION=v1.2.0
+ARG PIPER_ARCHIVE=piper_arm64.tar.gz
+
+# Install build dependencies
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    ca-certificates \
+    cmake \
+    cargo \
+    curl \
+    libssl-dev \
+    pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+# Download Piper. The archive includes the binary and shared libraries.
+WORKDIR /build
+RUN curl -fL -o piper.tar.gz "https://github.com/rhasspy/piper/releases/download/${PIPER_VERSION}/${PIPER_ARCHIVE}" \
+    && tar -xzf piper.tar.gz \
+    && rm piper.tar.gz \
+    && test -x /build/piper/piper
+
+# Copy the HTTP wrapper source
+COPY . /tts-source
+WORKDIR /tts-source
+
+# Build the TTS wrapper
+RUN cargo build --release
+
+# Final runtime image
+FROM ubuntu:22.04
+
+# Install runtime dependencies for audio playback
+RUN apt-get update && apt-get install -y \
+    alsa-utils \
+    ca-certificates \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create non-root user, in the audio group so /dev/snd passthrough is usable.
+RUN useradd -m -u 1000 -G audio radiobox
+
+# Copy Piper runtime
+COPY --from=builder /build/piper /opt/piper
+RUN ln -s /opt/piper/piper /usr/local/bin/piper
+
+# Copy the TTS wrapper binary
+COPY --from=builder /tts-source/target/release/radiobox-tts /usr/local/bin/radiobox-tts
+
+# Download the pinned default voice model and config.
+RUN mkdir -p /piper /tmp/radiobox-tts \
+    && curl -fL -o /piper/en_US-amy-low.onnx "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/amy/low/en_US-amy-low.onnx?download=true" \
+    && curl -fL -o /piper/en_US-amy-low.onnx.json "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/amy/low/en_US-amy-low.onnx.json?download=true" \
+    && test -s /piper/en_US-amy-low.onnx \
+    && test -s /piper/en_US-amy-low.onnx.json \
+    && piper --help >/dev/null \
+    && chown -R radiobox:radiobox /piper /tmp/radiobox-tts
+
+# Switch to non-root user
+USER radiobox
+
+# Set working directory
+WORKDIR /app
+
+# Default environment
+ENV RADIOBOX_TTS_AUDIO_OUT=null
+ENV PIPER_MODEL_PATH=/piper/en_US-amy-low.onnx
+ENV PIPER_VOICE=en_US-amy-low
+ENV RADIOBOX_TTS_LISTEN=127.0.0.1:8091
+ENV LD_LIBRARY_PATH=/opt/piper
+
+# Expose the HTTP port
+EXPOSE 8091
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD curl -f http://127.0.0.1:8091/health || exit 1
+
+# Run the TTS service
+CMD ["radiobox-tts"]

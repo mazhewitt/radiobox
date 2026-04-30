@@ -9,7 +9,9 @@ use radiobox_voice::{intent, Input, ResolvedPlayable, VoiceConfig};
 #[ignore = "requires Ollama daemon with gemma4:e4b pulled"]
 async fn text_play_radio_4_round_trip() {
     let cfg = VoiceConfig::default();
-    let r = intent(Input::Text("play Radio 4".into()), &cfg).await.unwrap();
+    let r = intent(Input::Text("play Radio 4".into()), &cfg)
+        .await
+        .unwrap();
     println!("heard: {}\nplayable: {:?}", r.heard_text, r.playable);
     assert!(matches!(
         r.playable,

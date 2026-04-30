@@ -1,0 +1,287 @@
+"""Radiobox on-device wake-word service.
+
+Captures audio from ALSA (or a fixture WAV), runs OpenWakeWord against the
+stream, and on detection POSTs a fixed-window utterance WAV to the orchestrator
+``/listen`` endpoint. Configuration is read from the environment; see the
+``wakeword-packaging`` spec for the canonical variable list.
+"""
+from __future__ import annotations
+
+import io
+import logging
+import os
+import queue
+import sys
+import threading
+import time
+import wave
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterator
+
+import numpy as np
+import requests
+import sounddevice as sd
+from openwakeword.model import Model
+
+LOG = logging.getLogger("radiobox.wakeword")
+
+SAMPLE_RATE = 16000
+# 80 ms at 16 kHz; OpenWakeWord recommends this chunk size for its predict() loop.
+FRAME_SAMPLES = 1280
+FRAME_BYTES = FRAME_SAMPLES * 2
+DEFAULT_CONFIDENCE = 0.5
+DEFAULT_CAPTURE_MS = 4000
+DEFAULT_MODEL = "hey_jarvis"
+
+
+@dataclass(frozen=True)
+class Config:
+    enabled: bool
+    input_mode: str
+    capture_device: str
+    fixture_path: Path | None
+    model_name: str
+    confidence: float
+    capture_ms: int
+    orchestrator_url: str
+    request_timeout_s: float
+
+
+def load_config() -> Config:
+    def _bool(name: str, default: bool) -> bool:
+        raw = os.environ.get(name)
+        if raw is None:
+            return default
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+    def _required(name: str) -> str:
+        value = os.environ.get(name)
+        if not value:
+            raise RuntimeError(f"required env var {name} is unset")
+        return value
+
+    input_mode = os.environ.get("RADIOBOX_WAKE_INPUT", "alsa").strip().lower()
+    if input_mode not in {"alsa", "fixture"}:
+        raise RuntimeError(
+            f"RADIOBOX_WAKE_INPUT must be 'alsa' or 'fixture', got {input_mode!r}"
+        )
+
+    fixture_path: Path | None = None
+    if input_mode == "fixture":
+        fixture_path = Path(_required("RADIOBOX_WAKE_FIXTURE_PATH"))
+
+    return Config(
+        enabled=_bool("RADIOBOX_WAKE_ENABLED", True),
+        input_mode=input_mode,
+        capture_device=os.environ.get("RADIOBOX_WAKE_CAPTURE_DEVICE", "default"),
+        fixture_path=fixture_path,
+        model_name=os.environ.get("RADIOBOX_WAKE_MODEL", DEFAULT_MODEL),
+        confidence=float(
+            os.environ.get("RADIOBOX_WAKE_CONFIDENCE", str(DEFAULT_CONFIDENCE))
+        ),
+        capture_ms=int(
+            os.environ.get("RADIOBOX_WAKE_CAPTURE_MS", str(DEFAULT_CAPTURE_MS))
+        ),
+        orchestrator_url=_required("RADIOBOX_ORCHESTRATOR_URL").rstrip("/"),
+        request_timeout_s=float(os.environ.get("RADIOBOX_WAKE_TIMEOUT_S", "30")),
+    )
+
+
+def alsa_frames(device: str) -> Iterator[np.ndarray]:
+    """Yield FRAME_SAMPLES-sized int16 mono frames from the given capture device."""
+    q: queue.Queue[np.ndarray] = queue.Queue()
+
+    def _callback(indata, frames, time_info, status):
+        if status:
+            LOG.warning("input stream status: %s", status)
+        # Copy to detach from the PortAudio callback buffer, which is reused.
+        q.put(indata[:, 0].copy())
+
+    # "default" is meaningful on Linux/ALSA but unknown on macOS CoreAudio;
+    # passing None lets PortAudio pick the host API's default input device.
+    sd_device = None if not device or device == "default" else device
+    LOG.info(
+        "opening capture device %r @ %d Hz (sounddevice=%r)",
+        device, SAMPLE_RATE, sd_device,
+    )
+    with sd.InputStream(
+        device=sd_device,
+        samplerate=SAMPLE_RATE,
+        channels=1,
+        dtype="int16",
+        blocksize=FRAME_SAMPLES,
+        callback=_callback,
+    ):
+        while True:
+            yield q.get()
+
+
+def fixture_frames(path: Path) -> Iterator[np.ndarray]:
+    """Yield FRAME_SAMPLES-sized int16 mono frames from a 16 kHz mono WAV file."""
+    LOG.info("opening fixture WAV %s", path)
+    with wave.open(str(path), "rb") as wav:
+        if wav.getframerate() != SAMPLE_RATE:
+            raise RuntimeError(
+                f"fixture sample rate {wav.getframerate()} != required {SAMPLE_RATE}"
+            )
+        if wav.getnchannels() != 1:
+            raise RuntimeError(
+                f"fixture must be mono; got {wav.getnchannels()} channels"
+            )
+        if wav.getsampwidth() != 2:
+            raise RuntimeError(
+                f"fixture must be int16; got {wav.getsampwidth() * 8}-bit"
+            )
+        while True:
+            raw = wav.readframes(FRAME_SAMPLES)
+            if len(raw) < FRAME_BYTES:
+                return
+            yield np.frombuffer(raw, dtype=np.int16)
+
+
+def encode_wav(samples_int16: np.ndarray) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(SAMPLE_RATE)
+        wav.writeframes(samples_int16.tobytes())
+    return buf.getvalue()
+
+
+def dispatch(cfg: Config, wav_bytes: bytes, *, confidence: float) -> None:
+    """POST a captured WAV to the orchestrator. Failures are logged and dropped."""
+    url = f"{cfg.orchestrator_url}/listen"
+    files = {"file": ("capture.wav", wav_bytes, "audio/wav")}
+    data = {
+        "source": "wakeword",
+        "capture_ms": str(cfg.capture_ms),
+        "wake_confidence": f"{confidence:.4f}",
+        "wake_model": cfg.model_name,
+    }
+    started = time.monotonic()
+    try:
+        resp = requests.post(url, files=files, data=data, timeout=cfg.request_timeout_s)
+    except requests.RequestException as err:
+        LOG.warning("dispatch to %s failed: %s", url, err)
+        return
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+    if resp.status_code >= 400:
+        LOG.warning(
+            "dispatch to %s returned HTTP %d in %d ms: %s",
+            url,
+            resp.status_code,
+            elapsed_ms,
+            resp.text[:200],
+        )
+        return
+    LOG.info("dispatch to %s ok in %d ms", url, elapsed_ms)
+
+
+def dispatch_async(cfg: Config, wav_bytes: bytes, *, confidence: float) -> None:
+    # Run dispatch off-thread so the capture loop is never blocked while the
+    # orchestrator runs the voice pipeline (which can take several seconds).
+    threading.Thread(
+        target=dispatch,
+        args=(cfg, wav_bytes),
+        kwargs={"confidence": confidence},
+        daemon=True,
+    ).start()
+
+
+def run_loop(cfg: Config) -> None:
+    LOG.info(
+        "starting detector model=%s confidence=%.2f capture_ms=%d input=%s",
+        cfg.model_name,
+        cfg.confidence,
+        cfg.capture_ms,
+        cfg.input_mode,
+    )
+    model = Model(wakeword_models=[cfg.model_name])
+
+    if cfg.input_mode == "alsa":
+        frames = alsa_frames(cfg.capture_device)
+    else:
+        assert cfg.fixture_path is not None
+        frames = fixture_frames(cfg.fixture_path)
+
+    capture_frames = max(1, (cfg.capture_ms * SAMPLE_RATE) // (FRAME_SAMPLES * 1000))
+
+    while True:
+        try:
+            frame = next(frames)
+        except StopIteration:
+            LOG.info("input stream ended")
+            return
+
+        scores = model.predict(frame)
+        best_score = max(scores.values()) if scores else 0.0
+        if best_score < cfg.confidence:
+            continue
+
+        LOG.info(
+            "wake detected model=%s confidence=%.3f capturing %d ms",
+            cfg.model_name,
+            best_score,
+            cfg.capture_ms,
+        )
+        captured: list[np.ndarray] = []
+        for _ in range(capture_frames):
+            try:
+                captured.append(next(frames))
+            except StopIteration:
+                LOG.warning("stream ended mid-capture, dispatching partial window")
+                break
+        if not captured:
+            continue
+        wav_bytes = encode_wav(np.concatenate(captured))
+        dispatch_async(cfg, wav_bytes, confidence=best_score)
+        # Reset model state so the captured tail doesn't immediately re-trigger.
+        if hasattr(model, "reset"):
+            model.reset()
+
+
+def idle_forever() -> None:
+    LOG.info("RADIOBOX_WAKE_ENABLED=false; idling without opening capture or detector")
+    while True:
+        time.sleep(3600)
+
+
+def main() -> int:
+    logging.basicConfig(
+        level=os.environ.get("RADIOBOX_WAKE_LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    try:
+        cfg = load_config()
+    except RuntimeError as err:
+        LOG.error("config error: %s", err)
+        return 2
+
+    LOG.info(
+        "radiobox-wakeword starting input=%s source=%s model=%s capture_ms=%d enabled=%s",
+        cfg.input_mode,
+        cfg.capture_device if cfg.input_mode == "alsa" else cfg.fixture_path,
+        cfg.model_name,
+        cfg.capture_ms,
+        cfg.enabled,
+    )
+
+    if not cfg.enabled:
+        idle_forever()
+        return 0
+
+    try:
+        run_loop(cfg)
+    except KeyboardInterrupt:
+        LOG.info("interrupted, exiting")
+        return 0
+    except Exception:
+        LOG.exception("fatal error in run loop")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

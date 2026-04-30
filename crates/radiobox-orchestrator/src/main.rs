@@ -2,8 +2,8 @@ mod client;
 
 use anyhow::{bail, Result};
 use clap::{Parser, Subcommand};
-use radiobox_voice::eval::{Entry, Manifest};
 use radiobox_orchestrator::{config, server};
+use radiobox_voice::eval::{Entry, Manifest};
 
 #[derive(Parser)]
 #[command(name = "radiobox", about = "Voice-controlled BBC audio player")]
@@ -231,7 +231,11 @@ async fn run_remote_voice_eval(manifest_path: std::path::PathBuf) -> Result<()> 
         for failure in &failures {
             println!("  {failure}");
         }
-        bail!("remote voice eval failed: {}/{} failed", failures.len(), total);
+        bail!(
+            "remote voice eval failed: {}/{} failed",
+            failures.len(),
+            total
+        );
     }
 
     Ok(())
@@ -308,7 +312,11 @@ fn print_play_result(result: &serde_json::Value) {
         }
     }
 
-    if result.get("playback_status").and_then(serde_json::Value::as_str) == Some("ok") {
+    if result
+        .get("playback_status")
+        .and_then(serde_json::Value::as_str)
+        == Some("ok")
+    {
         println!("Playback: ok");
     }
 }

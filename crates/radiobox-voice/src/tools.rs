@@ -62,15 +62,13 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
 }
 
 fn str_arg<'a>(tool: &str, args: &'a Value, key: &str) -> Result<&'a str> {
-    args.get(key)
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| {
-            VoiceError::MissingArgument {
-                tool: tool.to_string(),
-                arg: key.to_string(),
-            }
-            .into()
-        })
+    args.get(key).and_then(|v| v.as_str()).ok_or_else(|| {
+        VoiceError::MissingArgument {
+            tool: tool.to_string(),
+            arg: key.to_string(),
+        }
+        .into()
+    })
 }
 
 fn parse_action(raw: &str) -> Option<PlaybackAction> {
@@ -185,16 +183,15 @@ mod tests {
 
     #[test]
     fn unknown_tool_rejected() {
-        let err = tool_call_to_command(&call("do_homework", json!({"heard_text": "x"})))
-            .unwrap_err();
+        let err =
+            tool_call_to_command(&call("do_homework", json!({"heard_text": "x"}))).unwrap_err();
         assert!(err.to_string().contains("unknown tool"));
     }
 
     #[test]
     fn missing_heard_text_rejected() {
-        let err =
-            tool_call_to_command(&call("play_live_radio", json!({"station": "Radio 4"})))
-                .unwrap_err();
+        let err = tool_call_to_command(&call("play_live_radio", json!({"station": "Radio 4"})))
+            .unwrap_err();
         assert!(err.to_string().contains("heard_text"));
     }
 

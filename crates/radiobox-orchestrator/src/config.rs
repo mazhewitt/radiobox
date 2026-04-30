@@ -9,12 +9,15 @@ pub struct Config {
     pub socks_proxy: Option<String>,
     pub vm_ssh: Option<String>,
     pub dry_run: bool,
+    pub tts_url: String,
+    pub tts_enabled: bool,
+    pub tts_timeout_secs: u64,
 }
 
 impl Config {
     pub fn from_env() -> Result<Self> {
-        let http_listen = std::env::var("RADIOBOX_HTTP_LISTEN")
-            .unwrap_or_else(|_| "0.0.0.0:8080".to_string());
+        let http_listen =
+            std::env::var("RADIOBOX_HTTP_LISTEN").unwrap_or_else(|_| "0.0.0.0:8080".to_string());
         validate_listen_addr(&http_listen)?;
 
         let resolver_url = std::env::var("RADIOBOX_RESOLVER_URL")
@@ -30,6 +33,16 @@ impl Config {
 
         let socks_proxy = std::env::var("SOCKS_PROXY").ok();
         let vm_ssh = std::env::var("VM_SSH").ok();
+
+        // TTS configuration
+        let tts_url = std::env::var("RADIOBOX_TTS_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:8091".to_string());
+        let tts_enabled = std::env::var("RADIOBOX_TTS_ENABLED")
+            .map(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false);
+        let tts_timeout_secs = std::env::var("RADIOBOX_TTS_TIMEOUT_SECS")
+            .map(|v| v.parse().unwrap_or(10))
+            .unwrap_or(10); // Conservative default timeout
 
         // RADIOBOX_PLAYBACK_TARGET is removed — reject it if set
         if let Ok(old_target) = std::env::var("RADIOBOX_PLAYBACK_TARGET") {
@@ -54,17 +67,24 @@ impl Config {
             socks_proxy,
             vm_ssh,
             dry_run,
+            tts_url,
+            tts_enabled,
+            tts_timeout_secs,
         })
     }
 
     /// Build a reqwest client that routes through the SOCKS5 proxy (for Tier 2).
     pub fn proxied_client(&self) -> Result<reqwest::Client> {
-        let proxy_url = self.socks_proxy.as_deref()
-            .ok_or_else(|| anyhow::anyhow!("SOCKS proxy not configured — is the SSH tunnel running? (ssh -D 1080 -N user@vm)"))?;
+        let proxy_url = self.socks_proxy.as_deref().ok_or_else(|| {
+            anyhow::anyhow!(
+                "SOCKS proxy not configured — is the SSH tunnel running? (ssh -D 1080 -N user@vm)"
+            )
+        })?;
         let proxy_url = normalize_socks_proxy_url(proxy_url);
 
-        let proxy = reqwest::Proxy::all(proxy_url.as_ref())
-            .map_err(|e| anyhow::anyhow!("Invalid SOCKS proxy URL '{}': {}", proxy_url.as_ref(), e))?;
+        let proxy = reqwest::Proxy::all(proxy_url.as_ref()).map_err(|e| {
+            anyhow::anyhow!("Invalid SOCKS proxy URL '{}': {}", proxy_url.as_ref(), e)
+        })?;
 
         reqwest::Client::builder()
             .proxy(proxy)
@@ -75,9 +95,7 @@ impl Config {
 
     /// Build a plain reqwest client (for Tier 1 RSS, no proxy needed).
     pub fn plain_client(&self) -> Result<reqwest::Client> {
-        reqwest::Client::builder()
-            .build()
-            .map_err(Into::into)
+        reqwest::Client::builder().build().map_err(Into::into)
     }
 
     /// Build a client for talking to the resolver (LAN, no proxy).

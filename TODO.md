@@ -16,6 +16,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - Slice 5 is complete: orchestrator runs as a container on the VM; MCP HTTP surface is complete; dev-loop via `deploy/push-orchestrator.sh` is proven.
 - Slice 6 is complete: Tier 1 (RSS) and Tier 2 (MediaSelector) logic is ported from Rust to the Node.js resolver; the orchestrator exclusively uses the `/resolve` HTTP endpoint; the resolver runs entirely inside the `bbc` netns (Gluetun-shared) with no LAN route; BBC Sounds exclusives resolve in-process via the shared cookie jar.
 - Slice 7 is complete: mpv runs as a resolver child process with `/dev/snd` passthrough; orchestrator holds no URLs or tier logic (`PlaybackTarget` enum deleted, `RADIOBOX_PLAYBACK_TARGET` removed); resolver gains playback API (`POST /play`, `POST /pause`, `POST /stop`, `GET /state`); slice-2 SOCKS shim retired (bbc-side microsocks proxy and laptop-side `ssh -L` tunnel deleted); `RADIOBOX_AUDIO_OUT=alsa` for qemu dev VM, `null` for non-ALSA guests.
+- Slice 8 is complete: Piper TTS runs as `radiobox-piper.service` (Quadlet) on the VM; `POST /speak` synthesises WAV via Piper and plays via `aplay`; voice endpoints speak confirmations and error messages when `RADIOBOX_TTS_ENABLED=true`; dev VM migrated from multipass to Lima QEMU for ALSA passthrough; validated latency ~2.9s wall for a short phrase.
 
 ## Order at a glance
 
@@ -32,9 +33,10 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 │  C. Migrate responsibilities onto the VM                   │
 │     Slice 5 — Orchestrator container on VM (+MCP surface) [done] │
 │     Slice 6 — Resolver consolidation (T1/T2 + auth) [done]       │
-│     Slice 7 — mpv container; retire LocalMpv/VmMpv        │
-│     Slice 8 — Piper TTS container                         │
-│     Slice 9 — Wake word + mic loop                        │
+│     Slice 7 — mpv container; retire LocalMpv/VmMpv [done] │
+│     Slice 8 — Piper TTS container [done]                  │
+│     Slice 9 — Wake-word architecture + Lima vz CI         │
+│     Slice 9.5 — UTM laptop integration (real mic+speaker) │
 ├────────────────────────────────────────────────────────────┤
 │  D. Apply the recipe to hardware                           │
 │     Slice 10 — Pi bringup                                 │
@@ -152,9 +154,9 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ---
 
-## Slice 5 — Orchestrator container on VM (+ MCP surface completion) [in progress]
+## Slice 5 — Orchestrator container on VM (+ MCP surface completion) [done]
 
-**Status.** Implementation complete on laptop; VM-side validation pending. Key deliverables landed: Containerfile, .dockerignore, build-and-push-orchestrator.sh, push-orchestrator.sh, Quadlet unit, provision-guest.sh updates, verify.sh probes S-V. VM steps (7.5-7.6, 9.5, 12) await VM access.
+**Status.** Completed on 2026-04-28. Containerfile, .dockerignore, build-and-push-orchestrator.sh, push-orchestrator.sh, Quadlet unit, provision-guest.sh updates, verify.sh probes S-V all landed and validated on the Lima QEMU VM.
 
 **Goal.** The orchestrator moves from laptop to VM and becomes a container. The laptop CLI retargets to the VM's orchestrator HTTP endpoint over the LAN. The MCP tool surface is completed at the same time because the orchestrator's Rust code is where the tool definitions live, and slices 6+ assume a complete surface.
 
@@ -205,7 +207,9 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ---
 
-## Slice 7 — Resolver owns playback (mpv as resolver child process)
+## Slice 7 — Resolver owns playback (mpv as resolver child process) [done]
+
+**Status.** Completed on 2026-04-28.
 
 **Goal.** Flip the resolver contract to shape B: resolver owns playback, orchestrator speaks in logical references only. mpv runs as a child process *inside* the resolver container (not a separate Quadlet) — single `/dev/snd` passthrough, single lifecycle. Stream URLs are no longer the orchestrator's concern. The slice-2 LocalMpv-via-SSH-tunneled-SOCKS shim is retired here.
 
@@ -233,7 +237,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 
 ---
 
-## Slice 8 — Piper TTS container
+## Slice 8 — Piper TTS container ✓ complete (2026-04-28)
 
 **Goal.** Spoken responses are synthesised locally on the device and played through the same speaker path.
 
@@ -247,23 +251,73 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - Piper container green; TTS latency measured and documented.
 - Orchestrator does not directly shell out to anything for audio output.
 
+**Validation results.**
+- `POST /speak` latency: ~200ms synthesis + ~2.7s playback = ~2.9s wall for a short phrase (en_US-amy-low voice).
+- Error phrases (~4s for a sentence) also play successfully through the ALSA → coreaudio → Mac speaker path.
+- `radiobox say "play Radio 4"` → spoken confirmation audible before resolver returns playing state.
+- `radiobox say "play Station Xyzzy"` → JSON error primary (`unknown_entity`), TTS speaks error phrase.
+- `RADIOBOX_TTS_ENABLED=false` → clean JSON-only path, no `tts` field in response.
+- Dev VM migrated from multipass to Lima QEMU (`radiobox-lima-validate-qemu`) to get `/dev/snd/controlC0` passthrough; multipass hard-codes its QEMU args with no audio device.
+
 ---
 
-## Slice 9 — Wake word + mic loop
+## Slice 9 — Wake-word architecture + Lima vz CI
 
-**Goal.** Close the voice loop: continuous mic capture, wake-word detection, audio dispatch to Ollama, tool call back, resolve + play — fully on the device.
+**Goal.** Land the wake-word service architecture and validate it through a fixture-mode round-trip in CI. Live mic + speaker validation is **out of scope** — it lives in Slice 9.5 (UTM) and Slice 10 (Pi).
+
+**Why narrowed.** Empirical finding during slice work: Homebrew's QEMU 11 on macOS has no input-capable audio backend (`coreaudio` is play-only; no `pa`/`jack`/`sdl` compiled in). A duplex HDA codec on this audiodev fails with `audio: Can not open 'adc' (no host audio driver)`. Lima with QEMU therefore cannot deliver mic into the guest at all, and that's outside this slice's repair radius. UTM, which can pass through CoreAudio bidirectionally, is the right place for laptop-native integration testing — slice 9.5.
 
 **Scope.**
-- `wakeword` container; Quadlet unit in root netns; mic device passthrough (USB or I2S).
-- `satellite/src/wakeword.py` (existing code) becomes the container entrypoint.
-- Wake → capture N seconds → push audio clip to orchestrator's `/voice` endpoint → orchestrator calls Ollama → tool call → resolve → play.
-- On the VM: USB mic passthrough into the container, or WAV fixtures if no mic is available (for CI).
-- Push-to-talk CLI fallback retained for dev (`radiobox listen --mic 5s`).
+- `radiobox-wakeword` container (Python + OpenWakeWord); Quadlet unit in root netns.
+- Symmetric input modes: live ALSA *or* fixture WAV. Fixture is the slice-9 validated path.
+- Wake → capture N seconds → POST to orchestrator `/listen` (with `source=wakeword` form metadata) → orchestrator runs the existing voice pipeline → resolver plays.
+- Conditional `/dev/snd` passthrough: present on hosts that have it (Pi, UTM, Lima qemu); absent on Lima vz CI. Resolver and Piper Quadlets get the same conditioning so the full stack starts cleanly on vz.
+- CI target: a Lima vz guest with no audio HW. Slice's done-when is `deploy/satellite/tests/wakeword-fixture-e2e.sh` exiting 0 against a vz guest.
+- Push-to-talk CLI (`radiobox listen <wav>`) preserved as a dev/replay path. The live loop is *not yet* the primary path on the laptop — that ownership transfers in 9.5.
 
 **Done when.**
-- From the VM, speaking "Hey Radiobox, play Radio 4" produces Radio 4 audio (given a mic is attached).
-- Fixture-based integration test covers the full wake → URL → play path in CI.
-- No remaining `radiobox listen <wav>`-only entry point; the live loop is the primary path.
+- `radiobox-wakeword.service` builds, deploys, and starts cleanly on a Lima vz guest with no `/dev/snd`.
+- Fixture round-trip on vz: wakeword in fixture mode → orchestrator `/listen` log shows `source=wakeword` → resolver `/state` reports `playing` for `bbc_radio_fourfm`.
+- Verifier probes ZW1/ZW2/ZW4 pass on vz; ZW3 (capture device visibility) correctly skips.
+- **Canonical dev VM driver flips from qemu to vz.** `deploy/vm/bootstrap_lima_vm.py` and `deploy/vm/VM-REQUIREMENTS.md` document vz as the default; the qemu instance (`radiobox-lima-validate-qemu`) and its slice-9 audio-shim artifacts (`deploy/vm/qemu-shims/`, `deploy/vm/restart-with-mic.sh`, `deploy/vm/share/qemu/`) are retired.
+- `openspec validate wake-word-mic-loop` clean.
+
+**Not done in slice 9 (explicit hand-off).**
+- "Hey Radiobox, play Radio 4" producing audible Radio 4 on real speakers — Slice 9.5.
+- Wake-to-audio latency measurement — Slice 9.5.
+- AEC / ducking decisions — Slice 9.5 (with reliability observations from real audio).
+- ReSpeaker / Pi I2S mic — Slice 10.
+
+---
+
+## Slice 9.5 — UTM laptop integration (real mic + speaker)
+
+**Goal.** Validate the slice-9 architecture end-to-end with real audio on a laptop-hosted UTM VM that emulates the Pi shape. Closes "Hey Radiobox, play Radio 4" at the full integration level before Pi hardware lands. Surfaces wake reliability, latency, and AEC/ducking concerns where the only variable is the audio stack — not Pi I/O quirks.
+
+**Why UTM and not Lima.** UTM uses qemu under its own integration that supports CoreAudio passthrough in both directions (Lima/Homebrew QEMU does not — see Slice 9 narrowing). UTM exposes a "Sound" device in its per-VM settings that bridges the macOS mic and speaker straight into the guest. macOS will TCC-prompt for mic access on first capture — granted once, persists.
+
+**Scope.**
+- One-time UTM VM provisioning: install UTM if not present, create a Debian arm64 guest with the same base image as Lima qemu (or close to it), enable Sound device with mic + speaker passthrough.
+- Run `deploy/satellite/setup.sh` against the UTM VM via SSH (deploy already supports `VM_PROVIDER=ssh`); install all six containers (Gluetun, Chromium, resolver, orchestrator, Piper, wakeword) just like Lima qemu.
+- Switch wakeword to `RADIOBOX_WAKE_INPUT=alsa`; configure capture device and `audio` group membership on the guest user.
+- Live validation: speak "Hey Radiobox, play Radio 4" — Radio 4 audible from the laptop speakers, Piper confirmation audible, resolver `state=playing`.
+- Record a real-voice fixture from the UTM guest's mic and replace `sounds/wake-play-radio4.wav` so future fixture-mode probes can use a confidence threshold closer to production (currently 0.05 to accommodate synthesized speech).
+- Measure wake-to-audio latency end-to-end and record alongside slice-8 Piper latency note (~2.9 s for short phrase).
+- Document any wake reliability issues observed during BBC playback (mic picking up speaker output) and use them to inform the AEC mic upgrade decision (ReSpeaker XVF3800 already ordered).
+- Decide OQ1 (default wake-word model) and OQ3 (whether wakeword needs `/health`) from `openspec/changes/wake-word-mic-loop/design.md` empirically.
+
+**Done when.**
+- UTM VM provisioning is reproducible (a brief runbook in `deploy/utm/README.md` or similar) and runs the full Quadlet stack.
+- Live wake-then-play round-trip works end-to-end on UTM with audible output.
+- Real-voice fixture committed to the repo; verifier probe ZW4 confidence threshold tightened back toward production.
+- Latency number recorded.
+- Findings on wake reliability + AEC need captured for slice 10.
+
+**Not done.**
+- Pi-specific I2S, GPIO, or audio HAT setup — Slice 10.
+- ReSpeaker XVF3800 integration — Slice 10 once the unit arrives.
+
+**Note.** Lima vz remains the CI driver after 9.5; UTM is the laptop-integration / hands-on-dev driver. Daily-driver `radiobox play radio4` continues to work against either VM.
 
 ---
 

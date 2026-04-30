@@ -50,7 +50,10 @@ fn normalise_station(name: &str) -> String {
         // Word-boundary replacement via surrounding spaces.
         let padded = format!(" {w} ");
         let padded_d = format!(" {d} ");
-        s = format!(" {s} ").replace(&padded, &padded_d).trim().to_string();
+        s = format!(" {s} ")
+            .replace(&padded, &padded_d)
+            .trim()
+            .to_string();
         // Also handle "five live" → "5live" (no space padding survives the trim above).
     }
     s

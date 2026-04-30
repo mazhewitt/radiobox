@@ -106,9 +106,10 @@ fn resolver_base(cfg: &Config) -> String {
 
 fn map_resolver_error(status: reqwest::StatusCode, body: &str) -> ResolverError {
     if let Ok(err_body) = serde_json::from_str::<ResolverErrorBody>(body) {
-        let tried = err_body.error.tried.map(|tiers| {
-            tiers.into_iter().map(|t| t.tier).collect::<Vec<_>>()
-        });
+        let tried = err_body
+            .error
+            .tried
+            .map(|tiers| tiers.into_iter().map(|t| t.tier).collect::<Vec<_>>());
         return match err_body.error.kind.as_str() {
             "unknown_entity" => ResolverError::UnknownEntity(err_body.error.message),
             "tier_exhausted" => ResolverError::TierExhausted {
@@ -162,7 +163,9 @@ pub async fn resolve(
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/resolve", resolver_base(cfg));
 
-    let resp = client.post(&url).json(&body)
+    let resp = client
+        .post(&url)
+        .json(&body)
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
@@ -174,8 +177,9 @@ pub async fn resolve(
         return Err(map_resolver_error(status, &body));
     }
 
-    let resp: ResolveResponse = serde_json::from_str(&body)
-        .map_err(|e| ResolverError::UpstreamBad(format!("failed to parse resolve response: {e}")))?;
+    let resp: ResolveResponse = serde_json::from_str(&body).map_err(|e| {
+        ResolverError::UpstreamBad(format!("failed to parse resolve response: {e}"))
+    })?;
 
     Ok(ResolvedContent {
         content_type: content_type.clone(),
@@ -225,7 +229,9 @@ pub async fn play(
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/play", resolver_base(cfg));
 
-    let resp = client.post(&url).json(&body)
+    let resp = client
+        .post(&url)
+        .json(&body)
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
@@ -259,7 +265,8 @@ pub async fn pause(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/pause", resolver_base(cfg));
 
-    let resp = client.post(&url)
+    let resp = client
+        .post(&url)
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
@@ -293,7 +300,8 @@ pub async fn stop(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/stop", resolver_base(cfg));
 
-    let resp = client.post(&url)
+    let resp = client
+        .post(&url)
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
@@ -321,7 +329,8 @@ pub async fn playback_state(cfg: &Config) -> Result<Value, ResolverError> {
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/state", resolver_base(cfg));
 
-    let resp = client.get(&url)
+    let resp = client
+        .get(&url)
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
@@ -346,7 +355,8 @@ pub async fn search(cfg: &Config, query: &str) -> Result<String, ResolverError> 
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/resolve", resolver_base(cfg));
 
-    let resp = client.get(&url)
+    let resp = client
+        .get(&url)
         .query(&[("q", query)])
         .send()
         .await

@@ -8,6 +8,7 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tokio::sync::RwLock;
 
 use crate::config::Config;
+use crate::tts::{self, TtsClient};
 
 #[derive(Debug)]
 pub struct ServerState {
@@ -17,12 +18,14 @@ pub struct ServerState {
     pub version: &'static str,
     pub health_cache: RwLock<HealthCache>,
     pub last_playback: RwLock<NowPlayingState>,
+    pub tts_client: Option<Arc<TtsClient>>,
 }
 
 #[derive(Debug, Default)]
 pub struct HealthCache {
     pub ollama: Option<CachedDependencyHealth>,
     pub resolver: Option<CachedDependencyHealth>,
+    pub tts: Option<CachedDependencyHealth>,
 }
 
 #[derive(Debug, Clone)]
@@ -36,6 +39,7 @@ pub struct HealthResponse {
     pub orchestrator: OrchestratorHealth,
     pub ollama: DependencyHealth,
     pub resolver: DependencyHealth,
+    pub tts: DependencyHealth,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -50,6 +54,8 @@ pub struct DependencyHealth {
     pub reachable: bool,
     pub base_url: String,
     pub last_check: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
@@ -75,9 +81,13 @@ pub struct NowPlayingState {
 
 impl ServerState {
     pub fn new(config: Config) -> Result<Arc<Self>> {
-        let client = Client::builder()
-            .timeout(Duration::from_secs(5))
-            .build()?;
+        let client = Client::builder().timeout(Duration::from_secs(5)).build()?;
+
+        let tts_client = if config.tts_enabled {
+            Some(Arc::new(tts::build_client(&config)))
+        } else {
+            None
+        };
 
         Ok(Arc::new(Self {
             config: Arc::new(config),
@@ -89,6 +99,7 @@ impl ServerState {
                 state: "idle".to_string(),
                 ..NowPlayingState::default()
             }),
+            tts_client,
         }))
     }
 }

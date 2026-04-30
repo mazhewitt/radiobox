@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Lima/QEMU shim: rewrite the HDA codec from -device hda-output to hda-duplex
+# so the Linux guest exposes both playback AND capture PCMs on the same card.
+#
+# Why: Lima 2.x hardcodes `-device hda-output,audiodev=default` in its qemu
+# launcher. hda-output is play-only — the guest sees no /dev/snd/pcmC0Dxc and
+# arecord -l is empty. hda-duplex is the same QEMU codec model with both
+# input and output streams, wired to the same audiodev. Replacing one for the
+# other gives the guest a microphone with no other config changes.
+#
+# Place this directory earlier on PATH than /opt/homebrew/bin before running
+# `limactl start`. See deploy/vm/restart-with-mic.sh for the canonical helper.
+
+set -euo pipefail
+
+real=""
+for candidate in /opt/homebrew/bin/qemu-system-aarch64 /usr/local/bin/qemu-system-aarch64; do
+  if [[ -x "$candidate" ]]; then
+    real="$candidate"
+    break
+  fi
+done
+
+if [[ -z "$real" ]]; then
+  echo "qemu-system-aarch64 shim: real binary not found in /opt/homebrew/bin or /usr/local/bin" >&2
+  exit 127
+fi
+
+args=()
+rewritten=0
+for a in "$@"; do
+  case "$a" in
+    hda-output*)
+      # play-only codec → duplex (input + output)
+      args+=("${a/hda-output/hda-duplex}")
+      rewritten=1
+      ;;
+    coreaudio,id=*)
+      # bare audiodev → enable input stream with format hints. Without these,
+      # QEMU's coreaudio backend never opens an input AudioObject, so even a
+      # duplex frontend gets silence.
+      if [[ "$a" != *in.frequency=* ]]; then
+        args+=("$a,in.frequency=16000,in.channels=1,in.format=s16,in.fixed-settings=on")
+        rewritten=1
+      else
+        args+=("$a")
+      fi
+      ;;
+    *)
+      args+=("$a")
+      ;;
+  esac
+done
+
+if [[ "$rewritten" == "1" ]]; then
+  echo "qemu-system-aarch64 shim: enabled mic capture (hda-duplex + coreaudio input)" >&2
+fi
+
+exec "$real" "${args[@]}"

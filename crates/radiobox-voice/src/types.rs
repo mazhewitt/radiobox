@@ -144,9 +144,7 @@ pub enum VoiceError {
     #[error("tool '{tool}' is missing required argument '{arg}'")]
     MissingArgument { tool: String, arg: String },
 
-    #[error(
-        "tool '{tool}' argument '{arg}' has the wrong type or value (got {got:?})"
-    )]
+    #[error("tool '{tool}' argument '{arg}' has the wrong type or value (got {got:?})")]
     BadArgument {
         tool: String,
         arg: String,

@@ -41,6 +41,9 @@ async fn spawn_orchestrator(resolver_url: String) -> TestServer {
         socks_proxy: None,
         vm_ssh: None,
         dry_run: false,
+        tts_url: "http://127.0.0.1:8091".to_string(),
+        tts_enabled: false,
+        tts_timeout_secs: 10,
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);
@@ -106,8 +109,13 @@ async fn spawn_tracking_resolver() -> (TestServer, ResolverState) {
             "/resolve",
             get({
                 let st = router_state.clone();
-                move |axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>| async move {
-                    st.requests.lock().unwrap().push(json!({"query": params.get("q").cloned().unwrap_or_default()}));
+                move |axum::extract::Query(params): axum::extract::Query<
+                    std::collections::HashMap<String, String>,
+                >| async move {
+                    st.requests
+                        .lock()
+                        .unwrap()
+                        .push(json!({"query": params.get("q").cloned().unwrap_or_default()}));
                     let status = *st.next_status.lock().unwrap();
                     let resp = st.next_response.lock().unwrap().clone();
                     (status, Json(resp))
@@ -199,11 +207,10 @@ async fn outbound_resolve_body_shape() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(resp["ok"], true);
-    
+
     let req = { state.requests.lock().unwrap().pop().unwrap() };
     assert_eq!(req["kind"], "live_radio");
     assert_eq!(req["name"], "Radio 4");
-
 
     // test play_podcast
     let (status, resp) = json_post(
@@ -214,7 +221,7 @@ async fn outbound_resolve_body_shape() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(resp["ok"], true);
-    
+
     let req = { state.requests.lock().unwrap().pop().unwrap() };
     assert_eq!(req["kind"], "podcast");
     assert_eq!(req["name"], "In Our Time");
@@ -234,7 +241,7 @@ async fn outbound_resolve_body_shape() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(resp["ok"], true);
-    
+
     let req = { state.requests.lock().unwrap().pop().unwrap() };
     assert_eq!(req["kind"], "on_demand");
     assert_eq!(req["name"], "Desert Island Discs");
@@ -249,11 +256,11 @@ async fn outbound_resolve_body_shape() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(resp["ok"], true);
-    
+
     // Search hits GET /resolve?q=... endpoint
     let req = { state.requests.lock().unwrap().pop().unwrap() };
     assert_eq!(req["query"], "news");
-    
+
     // test playback_control - hits /pause POST endpoint
     *state.next_response.lock().unwrap() = json!({"state": "paused"});
     let (status, resp) = json_post(
@@ -264,7 +271,7 @@ async fn outbound_resolve_body_shape() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(resp["ok"], true);
-    
+
     // Playback control hits /pause endpoint
     let req = { state.requests.lock().unwrap().pop().unwrap() };
     assert_eq!(req, json!({}));
@@ -280,7 +287,7 @@ async fn inbound_resolve_error_mapping() {
     *state.next_response.lock().unwrap() = json!({
         "error": { "kind": "unknown_entity", "message": "Not found" }
     });
-    
+
     let (status, resp) = json_post(
         &orchestrator.base_url,
         "/mcp/tools/play_live_radio",
@@ -293,16 +300,16 @@ async fn inbound_resolve_error_mapping() {
     // 2. tier_exhausted (422) -> maps to resolve_failed 502 in orchestrator
     *state.next_status.lock().unwrap() = StatusCode::UNPROCESSABLE_ENTITY;
     *state.next_response.lock().unwrap() = json!({
-        "error": { 
-            "kind": "tier_exhausted", 
-            "message": "All tiers failed", 
+        "error": {
+            "kind": "tier_exhausted",
+            "message": "All tiers failed",
             "tried": [
                 { "tier": "tier1", "reason": "failed" },
                 { "tier": "tier2", "reason": "failed" }
-            ] 
+            ]
         }
     });
-    
+
     let (status, resp) = json_post(
         &orchestrator.base_url,
         "/mcp/tools/play_live_radio",
@@ -317,7 +324,7 @@ async fn inbound_resolve_error_mapping() {
     *state.next_response.lock().unwrap() = json!({
         "error": { "kind": "vpn_unavailable", "message": "VPN down" }
     });
-    
+
     let (status, resp) = json_post(
         &orchestrator.base_url,
         "/mcp/tools/play_live_radio",
@@ -332,7 +339,7 @@ async fn inbound_resolve_error_mapping() {
     *state.next_response.lock().unwrap() = json!({
         "error": { "kind": "browser_unavailable", "message": "Browser down" }
     });
-    
+
     let (status, resp) = json_post(
         &orchestrator.base_url,
         "/mcp/tools/play_live_radio",
@@ -347,7 +354,7 @@ async fn inbound_resolve_error_mapping() {
     *state.next_response.lock().unwrap() = json!({
         "error": { "kind": "upstream_bad", "message": "BBC returned 500" }
     });
-    
+
     let (status, resp) = json_post(
         &orchestrator.base_url,
         "/mcp/tools/play_live_radio",
@@ -362,7 +369,7 @@ async fn inbound_resolve_error_mapping() {
     *state.next_response.lock().unwrap() = json!({
         "error": { "kind": "validation", "message": "Bad request" }
     });
-    
+
     let (status, resp) = json_post(
         &orchestrator.base_url,
         "/mcp/tools/play_live_radio",

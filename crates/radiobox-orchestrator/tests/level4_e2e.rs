@@ -27,11 +27,21 @@ struct Golden {
 
 fn golden_set() -> Vec<Golden> {
     vec![
-        Golden { wav: "play-radio-4.wav" },
-        Golden { wav: "play-radio-4-extra.wav" },
-        Golden { wav: "put-on-in-our-time.wav" },
-        Golden { wav: "play-desert-island-discs.wav" },
-        Golden { wav: "set-a-timer-for-10-minutes.wav" },
+        Golden {
+            wav: "play-radio-4.wav",
+        },
+        Golden {
+            wav: "play-radio-4-extra.wav",
+        },
+        Golden {
+            wav: "put-on-in-our-time.wav",
+        },
+        Golden {
+            wav: "play-desert-island-discs.wav",
+        },
+        Golden {
+            wav: "set-a-timer-for-10-minutes.wav",
+        },
     ]
 }
 
@@ -75,6 +85,9 @@ fn dry_run_config() -> Config {
         socks_proxy: std::env::var("SOCKS_PROXY").ok(),
         vm_ssh: None,
         dry_run: true,
+        tts_url: "http://127.0.0.1:8091".to_string(),
+        tts_enabled: false,
+        tts_timeout_secs: 10,
     }
 }
 
@@ -160,11 +173,10 @@ mod live {
         voice_cfg: &VoiceConfig,
         update: bool,
     ) -> Result<(), String> {
-        let bytes = std::fs::read(sounds_dir().join(g.wav))
-            .map_err(|e| format!("read WAV: {e}"))?;
+        let bytes =
+            std::fs::read(sounds_dir().join(g.wav)).map_err(|e| format!("read WAV: {e}"))?;
 
-        let intent_result =
-            radiobox_voice::intent(Input::Audio(bytes), voice_cfg).await;
+        let intent_result = radiobox_voice::intent(Input::Audio(bytes), voice_cfg).await;
 
         let snap = load_snapshot(g.wav);
 
@@ -253,7 +265,10 @@ mod live {
             .status()
             .as_u16();
 
-        assert!(matches!(status, 200 | 206 | 301 | 302), "unexpected proxied HEAD status: {status}");
+        assert!(
+            matches!(status, 200 | 206 | 301 | 302),
+            "unexpected proxied HEAD status: {status}"
+        );
     }
 
     fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {

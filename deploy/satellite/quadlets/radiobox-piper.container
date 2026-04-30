@@ -1,0 +1,28 @@
+# Source of truth: deploy/satellite/quadlets/radiobox-piper.container
+# Placeholder replaced during install: __PIPER_IMAGE_TAG__
+# Canonical generated unit: radiobox-piper.service
+# Slice 8: AddDevice=/dev/snd for in-container audio playback
+
+[Unit]
+Description=Radiobox Piper TTS service
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=localhost/radiobox-piper:__PIPER_IMAGE_TAG__
+ContainerName=radiobox-piper
+Network=host
+EnvironmentFile=/etc/radiobox/piper.env
+AddDevice=/dev/snd
+Pull=never
+PodmanArgs=--replace
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+ExecStartPre=-/usr/bin/podman rm -f radiobox-piper
+
+[Install]
+WantedBy=multi-user.target

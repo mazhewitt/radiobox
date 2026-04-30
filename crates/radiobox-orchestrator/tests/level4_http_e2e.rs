@@ -1,7 +1,6 @@
 use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
 
-use axum::extract::Path;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -30,10 +29,18 @@ struct Golden {
 
 fn golden_set() -> Vec<Golden> {
     vec![
-        Golden { wav: "play-radio-4.wav" },
-        Golden { wav: "play-radio-4-extra.wav" },
-        Golden { wav: "put-on-in-our-time.wav" },
-        Golden { wav: "play-desert-island-discs.wav" },
+        Golden {
+            wav: "play-radio-4.wav",
+        },
+        Golden {
+            wav: "play-radio-4-extra.wav",
+        },
+        Golden {
+            wav: "put-on-in-our-time.wav",
+        },
+        Golden {
+            wav: "play-desert-island-discs.wav",
+        },
         Golden {
             wav: "set-a-timer-for-10-minutes.wav",
         },
@@ -235,7 +242,6 @@ async fn spawn_resolver_stub(healthy: bool) -> TestServer {
     }
 }
 
-
 async fn spawn_ollama_stub(outcomes: Vec<StubOutcome>) -> TestServer {
     let queue = std::sync::Arc::new(Mutex::new(VecDeque::from(outcomes)));
     let router = Router::new()
@@ -261,10 +267,7 @@ async fn spawn_ollama_stub(outcomes: Vec<StubOutcome>) -> TestServer {
                         );
                     }
 
-                    let outcome = queue
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .pop_front();
+                    let outcome = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
 
                     match outcome {
                         Some(StubOutcome::ToolCall { name, arguments }) => {
@@ -326,6 +329,9 @@ async fn spawn_orchestrator(resolver_url: String) -> TestServer {
         socks_proxy: None,
         vm_ssh: None,
         dry_run: true,
+        tts_url: "http://127.0.0.1:8091".to_string(),
+        tts_enabled: false,
+        tts_timeout_secs: 10,
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);
@@ -409,7 +415,9 @@ async fn level4_http_e2e_golden_wavs_match_snapshot_contract() {
 
     let mut failures = Vec::new();
     for (golden, wav, snapshot) in fixtures {
-        if let Err(message) = assert_one_fixture(&orchestrator.base_url, golden.wav, &wav, &snapshot).await {
+        if let Err(message) =
+            assert_one_fixture(&orchestrator.base_url, golden.wav, &wav, &snapshot).await
+        {
             failures.push(format!("[{}] {message}", golden.wav));
         }
     }
@@ -446,7 +454,10 @@ async fn assert_one_fixture(
     }
 
     if status != StatusCode::OK {
-        return Err(format!("expected HTTP 200, got {} with body {body}", status));
+        return Err(format!(
+            "expected HTTP 200, got {} with body {body}",
+            status
+        ));
     }
 
     if body.get("ok") != Some(&Value::Bool(true)) {
@@ -467,6 +478,14 @@ async fn assert_one_fixture(
     let result = body
         .get("result")
         .ok_or_else(|| format!("missing result object in body {body}"))?;
+    if result.get("stream_url").is_some() {
+        return Err(format!("result must not expose stream_url, got {result}"));
+    }
+    if result.get("tts").is_some() {
+        return Err(format!(
+            "TTS diagnostic should be absent when disabled, got {result}"
+        ));
+    }
 
     // stream_url is no longer returned by the resolver-owns-playback design;
     // the expects_stream_url flag now asserts that the response includes state/source instead.

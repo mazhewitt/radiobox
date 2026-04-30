@@ -1,4 +1,4 @@
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use axum::extract::Path;
 use axum::http::StatusCode;
@@ -76,7 +76,6 @@ async fn spawn_resolver_stub(healthy: bool) -> TestServer {
         .expect("bind resolver listener");
     let addr = listener.local_addr().expect("resolver listener addr");
     let base_url = format!("http://{}", addr);
-    let hls_url = format!("{}/stream.m3u8", base_url);
 
     let router = Router::new()
         .route(
@@ -213,6 +212,214 @@ async fn spawn_ollama_stub(healthy: bool) -> TestServer {
     spawn_server(router).await
 }
 
+async fn spawn_ollama_tool_stub(name: &'static str, arguments: Value) -> TestServer {
+    let arguments = Arc::new(arguments);
+    let router = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/v1/chat/completions",
+            post(move || {
+                let arguments = arguments.clone();
+                async move {
+                    let arguments =
+                        serde_json::to_string(arguments.as_ref()).expect("tool args JSON");
+                    Json(json!({
+                        "choices": [
+                            {
+                                "message": {
+                                    "tool_calls": [
+                                        {
+                                            "type": "function",
+                                            "function": {
+                                                "name": name,
+                                                "arguments": arguments
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    }))
+                }
+            }),
+        );
+
+    spawn_server(router).await
+}
+
+type EventLog = Arc<Mutex<Vec<String>>>;
+
+fn event_log() -> EventLog {
+    Arc::new(Mutex::new(Vec::new()))
+}
+
+fn events(events: &EventLog) -> Vec<String> {
+    events.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+async fn spawn_tts_stub(events: EventLog, speak_status: StatusCode) -> TestServer {
+    let router = Router::new()
+        .route(
+            "/health",
+            get(|| async {
+                Json(json!({
+                    "ready": true,
+                    "audio_out": "null",
+                    "model_path": "/piper/en_US-amy-low.onnx",
+                    "voice": "en_US-amy-low"
+                }))
+            }),
+        )
+        .route(
+            "/speak",
+            post(move |Json(body): Json<Value>| {
+                let events = events.clone();
+                async move {
+                    let text = body
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    events
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(format!("tts:{text}"));
+
+                    if speak_status.is_success() {
+                        (
+                            speak_status,
+                            Json(json!({
+                                "success": true,
+                                "duration_ms": 12,
+                                "audio_out": "null",
+                                "voice": "en_US-amy-low",
+                                "chars": text.chars().count()
+                            })),
+                        )
+                    } else {
+                        (
+                            speak_status,
+                            Json(json!({
+                                "error": "playback_failed",
+                                "message": "speaker unavailable"
+                            })),
+                        )
+                    }
+                }
+            }),
+        );
+
+    spawn_server(router).await
+}
+
+async fn spawn_voice_resolver_stub(events: EventLog) -> TestServer {
+    let router = Router::new()
+        .route(
+            "/health",
+            get(|| async { (StatusCode::OK, Json(json!({ "ok": true }))) }),
+        )
+        .route(
+            "/play",
+            post({
+                let events = events.clone();
+                move |Json(_body): Json<Value>| {
+                    let events = events.clone();
+                    async move {
+                        events
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .push("resolver:play".to_string());
+                        (
+                            StatusCode::OK,
+                            Json(json!({
+                                "state": "playing",
+                                "title": "Radio 4",
+                                "tier": "tier2",
+                                "source": "resolver-owned-playback"
+                            })),
+                        )
+                    }
+                }
+            }),
+        )
+        .route(
+            "/pause",
+            post({
+                let events = events.clone();
+                move || {
+                    let events = events.clone();
+                    async move {
+                        events
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .push("resolver:pause".to_string());
+                        (StatusCode::OK, Json(json!({ "state": "paused" })))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/stop",
+            post({
+                let events = events.clone();
+                move || {
+                    let events = events.clone();
+                    async move {
+                        events
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .push("resolver:stop".to_string());
+                        (StatusCode::OK, Json(json!({ "state": "stopped" })))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/state",
+            get({
+                let events = events.clone();
+                move || {
+                    let events = events.clone();
+                    async move {
+                        events
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .push("resolver:state".to_string());
+                        (
+                            StatusCode::OK,
+                            Json(json!({
+                                "state": "playing",
+                                "title": "Radio 4",
+                                "source": "resolver-owned-playback"
+                            })),
+                        )
+                    }
+                }
+            }),
+        )
+        .route(
+            "/resolve",
+            get({
+                let events = events.clone();
+                move || {
+                    let events = events.clone();
+                    async move {
+                        events
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .push("resolver:search".to_string());
+                        (StatusCode::OK, "1. In Our Time\n2. More or Less\n")
+                    }
+                }
+            }),
+        );
+
+    spawn_server(router).await
+}
+
 async fn spawn_rss_stub() -> TestServer {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -222,16 +429,14 @@ async fn spawn_rss_stub() -> TestServer {
     let enclosure_url = format!("{}/episode.mp3", base_url);
 
     let router = Router::new()
+        .route("/episode.mp3", get(|| async { (StatusCode::OK, "audio") }))
         .route(
-            "/episode.mp3",
-            get(|| async { (StatusCode::OK, "audio") }),
-        )
-        .route(
-        "/*path",
-        get(move |Path(_path): Path<String>| {
-            let enclosure_url = enclosure_url.clone();
-            async move {
-            let rss = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+            "/*path",
+            get(move |Path(_path): Path<String>| {
+                let enclosure_url = enclosure_url.clone();
+                async move {
+                    let rss = format!(
+                        r#"<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
   <channel>
     <title>In Our Time</title>
@@ -240,11 +445,13 @@ async fn spawn_rss_stub() -> TestServer {
       <enclosure url="{}" type="audio/mpeg"/>
     </item>
   </channel>
-</rss>"#, enclosure_url);
-            (StatusCode::OK, rss)
-            }
-        }),
-    );
+</rss>"#,
+                        enclosure_url
+                    );
+                    (StatusCode::OK, rss)
+                }
+            }),
+        );
     let task = tokio::spawn(async move {
         axum::serve(listener, router).await.expect("serve rss stub");
     });
@@ -255,17 +462,35 @@ async fn spawn_rss_stub() -> TestServer {
     }
 }
 
-async fn spawn_orchestrator_with_dry_run(resolver_url: String, dry_run: bool) -> TestServer {
+async fn spawn_orchestrator_with_options(
+    resolver_url: String,
+    dry_run: bool,
+    tts_url: String,
+    tts_enabled: bool,
+) -> TestServer {
     let cfg = Config {
         http_listen: "127.0.0.1:0".to_string(),
         resolver_url,
         socks_proxy: None,
         vm_ssh: None,
         dry_run,
+        tts_url,
+        tts_enabled,
+        tts_timeout_secs: 2,
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);
     spawn_server(router).await
+}
+
+async fn spawn_orchestrator_with_dry_run(resolver_url: String, dry_run: bool) -> TestServer {
+    spawn_orchestrator_with_options(
+        resolver_url,
+        dry_run,
+        "http://127.0.0.1:8091".to_string(),
+        false,
+    )
+    .await
 }
 
 async fn spawn_orchestrator(resolver_url: String) -> TestServer {
@@ -373,7 +598,10 @@ async fn mcp_tool_happy_paths_return_ok_envelopes() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(programme["ok"], Value::Bool(true));
-    assert_eq!(programme["tool"], Value::String("play_programme".to_string()));
+    assert_eq!(
+        programme["tool"],
+        Value::String("play_programme".to_string())
+    );
 
     let (status, search) = json_post(
         &orchestrator.base_url,
@@ -383,7 +611,10 @@ async fn mcp_tool_happy_paths_return_ok_envelopes() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(search["ok"], Value::Bool(true));
-    assert_eq!(search["tool"], Value::String("search_bbc_sounds".to_string()));
+    assert_eq!(
+        search["tool"],
+        Value::String("search_bbc_sounds".to_string())
+    );
 
     let (status, control) = json_post(
         &orchestrator.base_url,
@@ -393,12 +624,238 @@ async fn mcp_tool_happy_paths_return_ok_envelopes() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(control["ok"], Value::Bool(true));
-    assert_eq!(control["tool"], Value::String("playback_control".to_string()));
+    assert_eq!(
+        control["tool"],
+        Value::String("playback_control".to_string())
+    );
 
     let (status, now_playing) = json_get(&orchestrator.base_url, "/mcp/tools/now_playing").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(now_playing["ok"], Value::Bool(true));
-    assert_eq!(now_playing["tool"], Value::String("now_playing".to_string()));
+    assert_eq!(
+        now_playing["tool"],
+        Value::String("now_playing".to_string())
+    );
+}
+
+#[tokio::test]
+async fn direct_mcp_tools_do_not_call_tts_when_enabled() {
+    let _guard = lock_env();
+
+    let log = event_log();
+    let tts = spawn_tts_stub(log.clone(), StatusCode::OK).await;
+    let orchestrator = spawn_orchestrator_with_options(
+        "http://127.0.0.1:9".to_string(),
+        true,
+        tts.base_url.clone(),
+        true,
+    )
+    .await;
+
+    let (status, live) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_live_radio",
+        json!({ "station": "Radio 4", "heard_text": "play radio 4" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(live["ok"], Value::Bool(true));
+    assert!(live["result"].get("tts").is_none());
+
+    let (status, control) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/playback_control",
+        json!({ "action": "pause", "heard_text": "pause" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(control["ok"], Value::Bool(true));
+    assert!(control["result"].get("tts").is_none());
+    assert!(events(&log).is_empty());
+}
+
+#[tokio::test]
+async fn say_play_speaks_before_resolver_and_attaches_tts_diagnostic() {
+    let _guard = lock_env();
+
+    let log = event_log();
+    let tts = spawn_tts_stub(log.clone(), StatusCode::OK).await;
+    let resolver = spawn_voice_resolver_stub(log.clone()).await;
+    let ollama = spawn_ollama_tool_stub(
+        "play_live_radio",
+        json!({ "station": "Radio 4", "heard_text": "play radio 4" }),
+    )
+    .await;
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_orchestrator_with_options(
+        resolver.base_url.clone(),
+        false,
+        tts.base_url.clone(),
+        true,
+    )
+    .await;
+
+    let (status, body) = json_post(
+        &orchestrator.base_url,
+        "/say",
+        json!({ "text": "play Radio 4" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ok"], Value::Bool(true));
+    assert_eq!(body["tool"], Value::String("play_live_radio".to_string()));
+    let result = body["result"].as_object().expect("result object");
+    assert!(!result.contains_key("stream_url"));
+    assert_eq!(
+        result.get("state"),
+        Some(&Value::String("playing".to_string()))
+    );
+    assert_eq!(body["result"]["tts"]["attempted"], Value::Bool(true));
+    assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
+    assert_eq!(
+        events(&log),
+        vec![
+            "tts:Playing BBC Radio 4".to_string(),
+            "resolver:play".to_string()
+        ]
+    );
+}
+
+#[tokio::test]
+async fn say_tts_failure_is_diagnostic_not_command_failure() {
+    let _guard = lock_env();
+
+    let log = event_log();
+    let tts = spawn_tts_stub(log.clone(), StatusCode::INTERNAL_SERVER_ERROR).await;
+    let resolver = spawn_voice_resolver_stub(log.clone()).await;
+    let ollama = spawn_ollama_tool_stub(
+        "play_live_radio",
+        json!({ "station": "Radio 4", "heard_text": "play radio 4" }),
+    )
+    .await;
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_orchestrator_with_options(
+        resolver.base_url.clone(),
+        false,
+        tts.base_url.clone(),
+        true,
+    )
+    .await;
+
+    let (status, body) = json_post(
+        &orchestrator.base_url,
+        "/say",
+        json!({ "text": "play Radio 4" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ok"], Value::Bool(true));
+    assert_eq!(
+        body["result"]["state"],
+        Value::String("playing".to_string())
+    );
+    assert_eq!(body["result"]["tts"]["attempted"], Value::Bool(true));
+    assert_eq!(body["result"]["tts"]["success"], Value::Bool(false));
+    assert_eq!(
+        body["result"]["tts"]["error"]["kind"],
+        Value::String("playback_failed".to_string())
+    );
+    assert_eq!(
+        events(&log),
+        vec![
+            "tts:Playing BBC Radio 4".to_string(),
+            "resolver:play".to_string()
+        ]
+    );
+}
+
+#[tokio::test]
+async fn say_post_action_and_typed_error_paths_speak_when_enabled() {
+    let _guard = lock_env();
+
+    let log = event_log();
+    let tts = spawn_tts_stub(log.clone(), StatusCode::OK).await;
+    let resolver = spawn_voice_resolver_stub(log.clone()).await;
+    let ollama = spawn_ollama_tool_stub(
+        "search_bbc_sounds",
+        json!({ "query": "in our time", "heard_text": "search in our time" }),
+    )
+    .await;
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_orchestrator_with_options(
+        resolver.base_url.clone(),
+        false,
+        tts.base_url.clone(),
+        true,
+    )
+    .await;
+
+    let (status, body) = json_post(
+        &orchestrator.base_url,
+        "/say",
+        json!({ "text": "search in our time" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["tool"], Value::String("search_bbc_sounds".to_string()));
+    assert!(body["result"].get("stream_url").is_none());
+    assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
+    assert_eq!(
+        events(&log),
+        vec![
+            "resolver:search".to_string(),
+            "tts:I found BBC Sounds results for in our time".to_string()
+        ]
+    );
+    drop(env);
+
+    let log = event_log();
+    let tts = spawn_tts_stub(log.clone(), StatusCode::OK).await;
+    let resolver = spawn_voice_resolver_stub(log.clone()).await;
+    let ollama = spawn_ollama_tool_stub(
+        "play_live_radio",
+        json!({ "station": "Station Xyzzy", "heard_text": "play station xyzzy" }),
+    )
+    .await;
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_orchestrator_with_options(
+        resolver.base_url.clone(),
+        false,
+        tts.base_url.clone(),
+        true,
+    )
+    .await;
+
+    let (status, body) = json_post(
+        &orchestrator.base_url,
+        "/say",
+        json!({ "text": "play Station Xyzzy" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["ok"], Value::Bool(false));
+    assert_eq!(
+        body["error"]["kind"],
+        Value::String("unknown_entity".to_string())
+    );
+    assert_eq!(body["tool"], Value::String("play_live_radio".to_string()));
+    assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
+    assert_eq!(
+        events(&log),
+        vec!["tts:Sorry, I could not find that BBC audio.".to_string()]
+    );
 }
 
 #[tokio::test]
@@ -414,7 +871,10 @@ async fn mcp_validation_errors_return_400() {
     let client = reqwest::Client::new();
 
     let response = client
-        .post(format!("{}/mcp/tools/play_live_radio", orchestrator.base_url))
+        .post(format!(
+            "{}/mcp/tools/play_live_radio",
+            orchestrator.base_url
+        ))
         .body("")
         .send()
         .await
@@ -422,7 +882,10 @@ async fn mcp_validation_errors_return_400() {
     let status = response.status();
     let body: Value = response.json().await.expect("empty-body json");
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body["error"]["kind"], Value::String("validation".to_string()));
+    assert_eq!(
+        body["error"]["kind"],
+        Value::String("validation".to_string())
+    );
 
     let (status, missing_field) = json_post(
         &orchestrator.base_url,
@@ -431,7 +894,10 @@ async fn mcp_validation_errors_return_400() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(missing_field["error"]["kind"], Value::String("validation".to_string()));
+    assert_eq!(
+        missing_field["error"]["kind"],
+        Value::String("validation".to_string())
+    );
 
     let (status, wrong_type) = json_post(
         &orchestrator.base_url,
@@ -440,7 +906,10 @@ async fn mcp_validation_errors_return_400() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(wrong_type["error"]["kind"], Value::String("validation".to_string()));
+    assert_eq!(
+        wrong_type["error"]["kind"],
+        Value::String("validation".to_string())
+    );
 }
 
 #[tokio::test]

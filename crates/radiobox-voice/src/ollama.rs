@@ -158,9 +158,9 @@ fn parse_tool_call(body: &Value) -> Result<ToolCall> {
         .to_string();
 
     // Arguments are OpenAI-style: a JSON-encoded string.
-    let raw_args = function.get("arguments").ok_or_else(|| {
-        anyhow::anyhow!("tool call missing arguments: {function}")
-    })?;
+    let raw_args = function
+        .get("arguments")
+        .ok_or_else(|| anyhow::anyhow!("tool call missing arguments: {function}"))?;
 
     let arguments: Value = match raw_args {
         Value::String(s) => serde_json::from_str(s)
@@ -198,7 +198,10 @@ mod tests {
         });
         let tc = parse_tool_call(&body).unwrap();
         assert_eq!(tc.name, "play_live_radio");
-        assert_eq!(tc.arguments.get("station").unwrap().as_str(), Some("Radio 4"));
+        assert_eq!(
+            tc.arguments.get("station").unwrap().as_str(),
+            Some("Radio 4")
+        );
     }
 
     #[test]

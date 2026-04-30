@@ -85,6 +85,65 @@ Re-run it when:
 - `crates/radiobox-orchestrator/Containerfile` changes.
 - You want to roll a new dated tag.
 
+## Image build/push — Piper TTS
+
+Build and ship the local Piper TTS image from the laptop with:
+
+```bash
+bash deploy/satellite/build-and-push-piper.sh
+```
+
+What the helper does:
+
+- Builds `tts/Containerfile` locally with Podman for `linux/arm64`.
+- Defaults the tag to `v1.0.0-YYYYMMDD` when `PIPER_IMAGE_TAG` is not already set.
+- Persists the chosen `PIPER_IMAGE_TAG` back into `resolver/.env`.
+- Streams the image to the guest with `podman save | ssh ... sudo podman load` or the Lima copy/load path.
+- Verifies the guest can see the same image tag before exiting.
+
+Re-run it when:
+
+- `tts/Containerfile` changes.
+- `tts/src/` changes.
+- You want to roll a new dated Piper wrapper or voice-model image.
+
+## Image build/push — wakeword
+
+Build and ship the wakeword image from the laptop with:
+
+```bash
+bash deploy/satellite/build-and-push-wakeword.sh
+```
+
+What the helper does:
+
+- Builds `satellite/Containerfile` locally with Podman for `linux/arm64`.
+- Defaults the tag to `v1.0.0-YYYYMMDD` when `WAKEWORD_IMAGE_TAG` is not already set.
+- Persists the chosen `WAKEWORD_IMAGE_TAG` back into `resolver/.env`.
+- Streams the image to the guest with `podman save | ssh ... sudo podman load` or the Lima copy/load path.
+- Restarts `radiobox-wakeword.service` on the guest.
+- Verifies the guest can see the same image tag before exiting.
+
+Re-run it when:
+
+- `satellite/Containerfile` changes.
+- `satellite/src/` changes.
+- You want to roll a new dated wakeword image.
+
+`radiobox-wakeword.service` is a root-netns Quadlet service. It binds to host networking (`Network=host`), reads `/etc/radiobox/wakeword.env`, and uses `/dev/snd` passthrough for ALSA capture.
+
+`radiobox-piper.service` is a root-netns Quadlet service. It binds only to guest loopback at `127.0.0.1:8091`, reads `/etc/radiobox/piper.env`, and uses `RADIOBOX_TTS_AUDIO_OUT=alsa` when `/dev/snd/controlC0` exists. Guests without ALSA use `RADIOBOX_TTS_AUDIO_OUT=null`; synthesis is still smoke-tested, but audible playback is intentionally skipped.
+
+The orchestrator reaches Piper through `/etc/radiobox/orchestrator.env`:
+
+```text
+RADIOBOX_TTS_URL=http://127.0.0.1:8091
+RADIOBOX_TTS_ENABLED=true
+RADIOBOX_TTS_TIMEOUT_SECS=10
+```
+
+Set `RADIOBOX_TTS_ENABLED=false` in `resolver/.env` before `setup.sh`, or directly in `/etc/radiobox/orchestrator.env` followed by `sudo systemctl restart radiobox-orchestrator.service`, to keep `/listen` and `/say` JSON-only while leaving Piper installed.
+
 For a combined build-push-restart-verify loop use:
 
 ```bash
@@ -93,7 +152,7 @@ bash deploy/push-orchestrator.sh
 
 This also SSHes into the guest, restarts `radiobox-orchestrator.service`, and polls `/health` on port 8080 before returning.
 
-`deploy/satellite/setup.sh` and `deploy/vm/deploy.sh` both consume the persisted `CHROMIUM_IMAGE_TAG`; they do not rebuild the image themselves.
+`deploy/satellite/setup.sh` consumes the persisted image tags; it does not rebuild Chromium, resolver, orchestrator, or Piper images itself.
 
 ### resolver
 
@@ -126,18 +185,27 @@ Slice 4 uses in-repo Quadlet sources as the unit source of truth:
 - `deploy/satellite/quadlets/radiobox-gluetun.container`
 - `deploy/satellite/quadlets/radiobox-bbc-chromium.container`
 - `deploy/satellite/quadlets/radiobox-resolver.container`
+- `deploy/satellite/quadlets/radiobox-orchestrator.container`
+- `deploy/satellite/quadlets/radiobox-piper.container`
+- `deploy/satellite/quadlets/radiobox-wakeword.container`
 
 `deploy/satellite/setup.sh` copies these to `/etc/containers/systemd/` on the guest and runs `systemctl daemon-reload`, which generates the canonical service units:
 
 - `radiobox-gluetun.service`
 - `radiobox-bbc-chromium.service`
 - `radiobox-resolver.service`
+- `radiobox-orchestrator.service`
+- `radiobox-piper.service`
+- `radiobox-wakeword.service`
 
 Image tags are injected at install time via placeholder tokens in the source files:
 
 - `__GLUETUN_IMAGE_TAG__`
 - `__CHROMIUM_IMAGE_TAG__`
 - `__RESOLVER_IMAGE_TAG__`
+- `__ORCHESTRATOR_IMAGE_TAG__`
+- `__PIPER_IMAGE_TAG__`
+- `__WAKEWORD_IMAGE_TAG__`
 
 After editing any `.container` source, re-run:
 
@@ -178,6 +246,23 @@ Optional runtime credentials that stay in the same env file:
 - `CDP_URL`
 - `RESOLVER_URL`
 
+TTS-related keys also live in `resolver/.env` and are copied into the guest env files by `setup.sh`:
+
+- `PIPER_IMAGE_TAG`: guest image tag for `radiobox-piper.service`; usually written by `build-and-push-piper.sh`.
+- `WAKEWORD_IMAGE_TAG`: guest image tag for `radiobox-wakeword.service`; usually written by `build-and-push-wakeword.sh`.
+- `RADIOBOX_TTS_URL`: orchestrator-to-Piper URL, default `http://127.0.0.1:8091`.
+- `RADIOBOX_TTS_ENABLED`: enables spoken `/listen` and `/say` confirmations/errors when `true`; default for satellite provisioning is `true`.
+- `RADIOBOX_TTS_TIMEOUT_SECS`: orchestrator client timeout for blocking TTS calls, default `10`.
+- `RADIOBOX_TTS_AUDIO_OUT`: optional override for Piper playback mode. Leave unset for setup to choose `alsa` when `/dev/snd/controlC0` exists and `null` otherwise.
+- `RADIOBOX_WAKE_MODEL`: default wake model, currently `hey_jarvis`.
+- `RADIOBOX_WAKE_CAPTURE_MS`: utterance capture window in milliseconds after wake detection.
+- `RADIOBOX_WAKE_CAPTURE_DEVICE`: ALSA capture device name (default `default`).
+- `RADIOBOX_WAKE_INPUT`: `alsa` or `fixture`.
+- `RADIOBOX_WAKE_FIXTURE_PATH`: guest path to fixture WAV used when `RADIOBOX_WAKE_INPUT=fixture`.
+- `RADIOBOX_WAKE_ENABLED`: set `true` to run detection loop, `false` for idle mode.
+- `RADIOBOX_WAKE_CONFIDENCE`: wake detection threshold in `[0,1]`.
+- `RADIOBOX_WAKE_VERIFY_FIXTURE_PATH`: optional guest path used by `verify.sh` round-trip probe.
+
 ## Laptop-side configuration
 
 The guest bridge keeps the existing LocalMpv SOCKS endpoint unchanged from the laptop's perspective.
@@ -198,7 +283,7 @@ This replaces the older `ssh -D 1080 -N ...` operator step. The forwarded port n
 ## Notes
 
 - `deploy/satellite/setup.sh` is intended to be safe to re-run on an already-provisioned guest.
-- `deploy/satellite/verify.sh` is the standalone health check and should be the first thing to run when debugging guest network isolation.
+- `deploy/satellite/verify.sh` is the standalone health check and should be the first thing to run when debugging guest network isolation. It also probes Piper `/health`, performs a short `/speak` smoke, reports wakeword Quadlet/service/device checks, and runs a fixture wakeword round-trip when a wake fixture is present on the guest.
 - If anything BBC-facing needs a UK IP during validation, ensure the guest can still reach NordVPN and that the VM-side environment points at the correct target.
 
 ## Manual idempotency check

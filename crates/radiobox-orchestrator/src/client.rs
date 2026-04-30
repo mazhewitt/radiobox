@@ -100,7 +100,10 @@ impl OrchestratorClient {
     }
 
     async fn send_with_tool(&self, request: reqwest::RequestBuilder) -> Result<(String, Value)> {
-        let response = request.send().await.map_err(|error| self.map_transport_error(error))?;
+        let response = request
+            .send()
+            .await
+            .map_err(|error| self.map_transport_error(error))?;
         let status = response.status();
         let envelope: Value = response.json().await?;
 

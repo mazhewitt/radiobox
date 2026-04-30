@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "radiobox-wakeword"
+version = "0.1.0"
+description = "Radiobox on-device wake-word service: continuous mic capture, OpenWakeWord detection, dispatch to orchestrator /listen."
+requires-python = ">=3.10"
+dependencies = [
+    "openwakeword>=0.6,<0.7",
+    "sounddevice>=0.4,<0.5",
+    "numpy>=1.24,<3",
+    "requests>=2.31,<3",
+]
+
+[project.scripts]
+radiobox-wakeword = "wakeword:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+py-modules = ["wakeword"]

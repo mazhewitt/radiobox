@@ -22,8 +22,16 @@ RESOLVER_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-resolver.container"
 ORCHESTRATOR_CONTAINER_NAME="radiobox-orchestrator"
 ORCHESTRATOR_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-orchestrator.container"
 ORCHESTRATOR_ENV_PATH="/etc/radiobox/orchestrator.env"
-ORCHESTRATOR_PLAYBACK_TARGET="dry_run"
-ORCHESTRATOR_AUDIO_DEVICE_LINE="# no host audio device passthrough"
+PIPER_IMAGE_REPOSITORY="localhost/radiobox-piper"
+PIPER_CONTAINER_NAME="radiobox-piper"
+PIPER_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-piper.container"
+PIPER_ENV_PATH="/etc/radiobox/piper.env"
+WAKEWORD_IMAGE_REPOSITORY="localhost/radiobox-wakeword"
+WAKEWORD_CONTAINER_NAME="radiobox-wakeword"
+WAKEWORD_QUADLET_PATH="${QUADLET_DEST_DIR}/radiobox-wakeword.container"
+WAKEWORD_ENV_PATH="/etc/radiobox/wakeword.env"
+PIPER_LISTEN_ADDR="127.0.0.1:8091"
+PIPER_HEALTH_URL="http://${PIPER_LISTEN_ADDR}/health"
 RESOLVER_AUDIO_OUT_DETECTED="null"
 LEGACY_GLUETUN_UNIT_PATH="/etc/systemd/system/radiobox-gluetun.service"
 LEGACY_BBC_CHROMIUM_UNIT_PATH="/etc/systemd/system/radiobox-bbc-chromium.service"
@@ -218,9 +226,23 @@ load_operator_env() {
   RESOLVER_IMAGE_REF="localhost/radiobox-resolver:${RESOLVER_IMAGE_TAG}"
   ORCHESTRATOR_IMAGE_TAG="${ORCHESTRATOR_IMAGE_TAG:-debian-bookworm-$(date +%Y%m%d)}"
   ORCHESTRATOR_IMAGE_REF="localhost/radiobox-orchestrator:${ORCHESTRATOR_IMAGE_TAG}"
+  PIPER_IMAGE_TAG="${PIPER_IMAGE_TAG:-v1.0.0-$(date +%Y%m%d)}"
+  PIPER_IMAGE_REF="${PIPER_IMAGE_REPOSITORY}:${PIPER_IMAGE_TAG}"
+  WAKEWORD_IMAGE_TAG="${WAKEWORD_IMAGE_TAG:-v1.0.0-$(date +%Y%m%d)}"
+  WAKEWORD_IMAGE_REF="${WAKEWORD_IMAGE_REPOSITORY}:${WAKEWORD_IMAGE_TAG}"
   OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://REPLACE_WITH_OLLAMA_LAN_IP:11434}"
   legacy_resolver_url="${RESOLVER_URL_FOR_ORCHESTRATOR:-}"
   RESOLVER_URL_FOR_ORCHESTRATOR="${RESOLVER_URL_FOR_ORCHESTRATOR:-${legacy_resolver_url:-http://127.0.0.1:3000}}"
+  RADIOBOX_TTS_URL="${RADIOBOX_TTS_URL:-http://${PIPER_LISTEN_ADDR}}"
+  RADIOBOX_TTS_ENABLED="${RADIOBOX_TTS_ENABLED:-true}"
+  RADIOBOX_TTS_TIMEOUT_SECS="${RADIOBOX_TTS_TIMEOUT_SECS:-10}"
+  RADIOBOX_WAKE_MODEL="${RADIOBOX_WAKE_MODEL:-hey_jarvis}"
+  RADIOBOX_WAKE_CAPTURE_MS="${RADIOBOX_WAKE_CAPTURE_MS:-4000}"
+  RADIOBOX_WAKE_CAPTURE_DEVICE="${RADIOBOX_WAKE_CAPTURE_DEVICE:-default}"
+  RADIOBOX_WAKE_INPUT="${RADIOBOX_WAKE_INPUT:-alsa}"
+  RADIOBOX_WAKE_FIXTURE_PATH="${RADIOBOX_WAKE_FIXTURE_PATH:-/opt/radiobox/fixtures/wake-play-radio4.wav}"
+  RADIOBOX_WAKE_ENABLED="${RADIOBOX_WAKE_ENABLED:-false}"
+  RADIOBOX_WAKE_CONFIDENCE="${RADIOBOX_WAKE_CONFIDENCE:-0.5}"
   STORAGE_STATE_PATH="${STORAGE_STATE_PATH:-/app/bbc-storage-state.json}"
   CDP_URL="${CDP_URL:-http://127.0.0.1:${BBC_CDP_PORT}}"
   PORT="${PORT:-3000}"
@@ -235,17 +257,13 @@ load_operator_env() {
 
 detect_orchestrator_audio_backend() {
   if [[ -c /dev/snd/controlC0 ]]; then
-    ORCHESTRATOR_PLAYBACK_TARGET="local"
-    ORCHESTRATOR_AUDIO_DEVICE_LINE="AddDevice=/dev/snd:/dev/snd"
     RESOLVER_AUDIO_OUT_DETECTED="alsa"
-    ok "detected ALSA backend; enabling local orchestrator playback and resolver --ao=alsa"
+    ok "detected ALSA backend; enabling resolver and Piper ALSA output"
     return 0
   fi
 
-  ORCHESTRATOR_PLAYBACK_TARGET="dry_run"
-  ORCHESTRATOR_AUDIO_DEVICE_LINE="# no host audio device passthrough"
   RESOLVER_AUDIO_OUT_DETECTED="null"
-  skip "ALSA backend not detected; orchestrator playback target remains dry_run and resolver --ao=null"
+  skip "ALSA backend not detected; resolver and Piper will use null audio output"
 }
 
 ensure_chromium_image_present() {
@@ -519,8 +537,7 @@ ensure_orchestrator_quadlet() {
     "$QUADLET_SOURCE_DIR/radiobox-orchestrator.container" \
     "$ORCHESTRATOR_QUADLET_PATH" \
     "radiobox-orchestrator.container" \
-    "__ORCHESTRATOR_IMAGE_TAG__=${ORCHESTRATOR_IMAGE_TAG}" \
-    "__ORCHESTRATOR_AUDIO_DEVICE__=${ORCHESTRATOR_AUDIO_DEVICE_LINE}"
+    "__ORCHESTRATOR_IMAGE_TAG__=${ORCHESTRATOR_IMAGE_TAG}"
   ORCHESTRATOR_QUADLET_CHANGED="$WRITE_CHANGED"
 }
 
@@ -529,9 +546,11 @@ ensure_orchestrator_env_file() {
 
   write_if_different "$ORCHESTRATOR_ENV_PATH" 640 <<EOF
 RADIOBOX_HTTP_LISTEN=0.0.0.0:8080
-  RADIOBOX_PLAYBACK_TARGET=${ORCHESTRATOR_PLAYBACK_TARGET}
 OLLAMA_BASE_URL=${OLLAMA_BASE_URL}
 RESOLVER_URL=${RESOLVER_URL_FOR_ORCHESTRATOR}
+RADIOBOX_TTS_URL=${RADIOBOX_TTS_URL}
+RADIOBOX_TTS_ENABLED=${RADIOBOX_TTS_ENABLED}
+RADIOBOX_TTS_TIMEOUT_SECS=${RADIOBOX_TTS_TIMEOUT_SECS}
 EOF
   write_changed="$WRITE_CHANGED"
 
@@ -547,6 +566,120 @@ EOF
 
 orchestrator_ready() {
   curl -sf http://127.0.0.1:8080/health >/dev/null 2>&1
+}
+
+piper_ready() {
+  curl -sf "$PIPER_HEALTH_URL" >/dev/null 2>&1
+}
+
+ensure_piper_image_present() {
+  if podman image exists "$PIPER_IMAGE_REF"; then
+    skip "Piper image already present ($PIPER_IMAGE_REF)"
+    return 0
+  fi
+
+  die "Piper image not present on the guest: $PIPER_IMAGE_REF. Run deploy/satellite/build-and-push-piper.sh first."
+}
+
+ensure_wakeword_image_present() {
+  if podman image exists "$WAKEWORD_IMAGE_REF"; then
+    skip "wakeword image already present ($WAKEWORD_IMAGE_REF)"
+    return 0
+  fi
+
+  die "wakeword image not present on the guest: $WAKEWORD_IMAGE_REF. Run deploy/satellite/build-and-push-wakeword.sh first."
+}
+
+ensure_piper_env_file() {
+  local write_changed
+  local audio_out_detected="null"
+
+  # Detect audio backend - same logic as orchestrator
+  if [[ -c /dev/snd/controlC0 ]]; then
+    audio_out_detected="alsa"
+    ok "detected ALSA backend; Piper will use audio output"
+  else
+    skip "ALSA backend not detected; Piper will run in null mode (synthesis only)"
+  fi
+
+  RADIOBOX_TTS_AUDIO_OUT="${RADIOBOX_TTS_AUDIO_OUT:-$audio_out_detected}"
+
+  write_if_different "$PIPER_ENV_PATH" 640 <<EOF
+RADIOBOX_TTS_LISTEN=${PIPER_LISTEN_ADDR}
+RADIOBOX_TTS_AUDIO_OUT=${RADIOBOX_TTS_AUDIO_OUT}
+EOF
+  write_changed="$WRITE_CHANGED"
+
+  if [[ "$write_changed" == "1" ]]; then
+    log "writing Piper env file"
+    ok "updated $PIPER_ENV_PATH"
+    PIPER_ENV_CHANGED=1
+  else
+    skip "Piper env file already current"
+    PIPER_ENV_CHANGED=0
+  fi
+}
+
+ensure_wakeword_env_file() {
+  local write_changed
+
+  write_if_different "$WAKEWORD_ENV_PATH" 640 <<EOF
+RADIOBOX_ORCHESTRATOR_URL=http://127.0.0.1:8080
+RADIOBOX_WAKE_MODEL=${RADIOBOX_WAKE_MODEL}
+RADIOBOX_WAKE_CAPTURE_MS=${RADIOBOX_WAKE_CAPTURE_MS}
+RADIOBOX_WAKE_CAPTURE_DEVICE=${RADIOBOX_WAKE_CAPTURE_DEVICE}
+RADIOBOX_WAKE_INPUT=${RADIOBOX_WAKE_INPUT}
+RADIOBOX_WAKE_FIXTURE_PATH=${RADIOBOX_WAKE_FIXTURE_PATH}
+RADIOBOX_WAKE_ENABLED=${RADIOBOX_WAKE_ENABLED}
+RADIOBOX_WAKE_CONFIDENCE=${RADIOBOX_WAKE_CONFIDENCE}
+EOF
+  write_changed="$WRITE_CHANGED"
+
+  if [[ "$write_changed" == "1" ]]; then
+    log "writing wakeword env file"
+    ok "updated $WAKEWORD_ENV_PATH"
+    WAKEWORD_ENV_CHANGED=1
+  else
+    skip "wakeword env file already current"
+    WAKEWORD_ENV_CHANGED=0
+  fi
+}
+
+ensure_piper_quadlet() {
+  install_quadlet_unit \
+    "$QUADLET_SOURCE_DIR/radiobox-piper.container" \
+    "$PIPER_QUADLET_PATH" \
+    "radiobox-piper.container" \
+    "__PIPER_IMAGE_TAG__=${PIPER_IMAGE_TAG}"
+  PIPER_QUADLET_CHANGED="$WRITE_CHANGED"
+}
+
+ensure_wakeword_quadlet() {
+  install_quadlet_unit \
+    "$QUADLET_SOURCE_DIR/radiobox-wakeword.container" \
+    "$WAKEWORD_QUADLET_PATH" \
+    "radiobox-wakeword.container" \
+    "__WAKEWORD_IMAGE_TAG__=${WAKEWORD_IMAGE_TAG}"
+  WAKEWORD_QUADLET_CHANGED="$WRITE_CHANGED"
+}
+
+ensure_wakeword_fixture() {
+  local stage_path="/tmp/radiobox-wake-play-radio4.wav"
+  local dest_path="/opt/radiobox/fixtures/wake-play-radio4.wav"
+
+  if [[ ! -f "$stage_path" ]]; then
+    skip "wakeword fixture not staged at $stage_path; fixture-mode probe will be skipped"
+    return 0
+  fi
+
+  install -d -m 755 /opt/radiobox/fixtures
+  if [[ -f "$dest_path" ]] && cmp -s "$stage_path" "$dest_path"; then
+    skip "wakeword fixture already current at $dest_path"
+  else
+    install -m 644 -o root -g root "$stage_path" "$dest_path"
+    ok "installed wakeword fixture at $dest_path"
+  fi
+  rm -f "$stage_path"
 }
 
 ensure_orchestrator_running() {
@@ -584,6 +717,80 @@ ensure_orchestrator_running() {
   journalctl -u radiobox-orchestrator.service -n 50 --no-pager >&2 || true
   podman logs ${ORCHESTRATOR_CONTAINER_NAME} >&2 || true
   die "radiobox-orchestrator.service did not make /health reachable on 127.0.0.1:8080"
+}
+
+ensure_wakeword_running() {
+  if ! service_exists radiobox-wakeword.service; then
+    log "reloading systemd units for radiobox-wakeword.service"
+    systemctl daemon-reload
+    ok "reloaded systemd units"
+  fi
+
+  if ! service_enabled radiobox-wakeword.service; then
+    log "enabling radiobox-wakeword.service"
+    systemctl enable radiobox-wakeword.service >/dev/null
+    ok "enabled radiobox-wakeword.service"
+  else
+    skip "radiobox-wakeword.service already enabled"
+  fi
+
+  if [[ "$WAKEWORD_QUADLET_CHANGED" == "0" && "$WAKEWORD_ENV_CHANGED" == "0" ]] && service_active radiobox-wakeword.service; then
+    skip "wakeword container already running"
+    return 0
+  fi
+
+  log "starting wakeword container"
+  systemctl reset-failed radiobox-wakeword.service >/dev/null 2>&1 || true
+  systemctl restart radiobox-wakeword.service
+
+  for _ in $(seq 1 15); do
+    if service_active radiobox-wakeword.service; then
+      ok "wakeword service is active"
+      return 0
+    fi
+    sleep 1
+  done
+
+  journalctl -u radiobox-wakeword.service -n 50 --no-pager >&2 || true
+  podman logs ${WAKEWORD_CONTAINER_NAME} >&2 || true
+  die "radiobox-wakeword.service did not become active"
+}
+
+ensure_piper_running() {
+  if ! service_exists radiobox-piper.service; then
+    log "reloading systemd units for radiobox-piper.service"
+    systemctl daemon-reload
+    ok "reloaded systemd units"
+  fi
+
+  if ! service_enabled radiobox-piper.service; then
+    log "enabling radiobox-piper.service"
+    systemctl enable radiobox-piper.service >/dev/null
+    ok "enabled radiobox-piper.service"
+  else
+    skip "radiobox-piper.service already enabled"
+  fi
+
+  if [[ "$PIPER_QUADLET_CHANGED" == "0" && "$PIPER_ENV_CHANGED" == "0" ]] && piper_ready; then
+    skip "Piper container already running"
+    return 0
+  fi
+
+  log "starting Piper container"
+  systemctl reset-failed radiobox-piper.service >/dev/null 2>&1 || true
+  systemctl restart radiobox-piper.service
+
+  for _ in $(seq 1 30); do
+    if piper_ready; then
+      ok "Piper is serving /health on ${PIPER_LISTEN_ADDR}"
+      return 0
+    fi
+    sleep 1
+  done
+
+  journalctl -u radiobox-piper.service -n 50 --no-pager >&2 || true
+  podman logs ${PIPER_CONTAINER_NAME} >&2 || true
+  die "radiobox-piper.service did not make /health reachable on ${PIPER_LISTEN_ADDR}"
 }
 
 remove_legacy_service_unit() {
@@ -852,7 +1059,7 @@ EOF
 }
 
 reload_systemd_if_needed() {
-  if [[ "$GLUETUN_UNIT_CHANGED" == "1" || "$BBC_CHROMIUM_UNIT_CHANGED" == "1" || "$RESOLVER_QUADLET_CHANGED" == "1" || "$ORCHESTRATOR_QUADLET_CHANGED" == "1" || "$BBC_NETNS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_RELAY_UNIT_CHANGED" == "1" || "$BBC_CDP_RELAY_UNIT_CHANGED" == "1" || "$LEGACY_UNIT_FILES_CHANGED" == "1" ]]; then
+  if [[ "$GLUETUN_UNIT_CHANGED" == "1" || "$BBC_CHROMIUM_UNIT_CHANGED" == "1" || "$RESOLVER_QUADLET_CHANGED" == "1" || "$ORCHESTRATOR_QUADLET_CHANGED" == "1" || "$PIPER_QUADLET_CHANGED" == "1" || "$WAKEWORD_QUADLET_CHANGED" == "1" || "$BBC_NETNS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_UNIT_CHANGED" == "1" || "$BBC_SOCKS_RELAY_UNIT_CHANGED" == "1" || "$BBC_CDP_RELAY_UNIT_CHANGED" == "1" || "$LEGACY_UNIT_FILES_CHANGED" == "1" ]]; then
     log "reloading systemd units"
     systemctl daemon-reload
     ok "reloaded systemd units"
@@ -1235,9 +1442,13 @@ main() {
   ensure_chromium_image_present
   ensure_resolver_image_present
   ensure_orchestrator_image_present
+  ensure_piper_image_present
+  ensure_wakeword_image_present
   ensure_gluetun_env_file
   ensure_resolver_env_file
   ensure_orchestrator_env_file
+  ensure_piper_env_file
+  ensure_wakeword_env_file
   ensure_resolver_storage_state_file
   ensure_bbc_netns_mountpoint
   ensure_bbc_netns_bind_helper
@@ -1245,6 +1456,9 @@ main() {
   ensure_bbc_chromium_quadlet
   ensure_resolver_quadlet
   ensure_orchestrator_quadlet
+  ensure_piper_quadlet
+  ensure_wakeword_quadlet
+  ensure_wakeword_fixture
   LEGACY_UNIT_FILES_CHANGED=0
   remove_legacy_service_unit "$LEGACY_GLUETUN_UNIT_PATH"
   remove_legacy_service_unit "$LEGACY_BBC_CHROMIUM_UNIT_PATH"
@@ -1268,6 +1482,8 @@ main() {
     die "radiobox-resolver.service did not make /health reachable on 127.0.0.1:3000; leaving legacy resolver in place"
   fi
   cleanup_legacy_radiobox_resolver
+  ensure_piper_running
+  ensure_wakeword_running
   ensure_orchestrator_running
   assert_root_default_route "$root_default_route_before"
 

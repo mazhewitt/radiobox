@@ -209,27 +209,24 @@ Each component ships as a container image. A fixed set of images deploys identic
 ## Physical layout
 
 - Development happens on a MacBook laptop. The Mac Studio remains the planned inference/deployment host for the brain, but the active daily-driver runtime now centres on the VM-hosted orchestrator.
-- A laptop-hosted Lima Debian arm64 VM is the active dev target. Slices 2/3/5 are live there: Gluetun owns the `bbc` namespace, `radiobox-bbc-chromium.service` joins it via Podman, resolver stays in root netns and connects over CDP at root `127.0.0.1:9222`, and `radiobox-orchestrator.service` runs as a Quadlet-managed container in root netns with host networking.
+- A laptop-hosted Lima QEMU Debian arm64 VM (`radiobox-lima-validate-qemu`) is the confirmed active dev target; multipass has been retired. Slices 2–8 are all live there: Gluetun owns the `bbc` namespace; `radiobox-bbc-chromium.service` joins it; resolver (with mpv as a child process) runs inside `bbc`; `radiobox-orchestrator.service` and `radiobox-piper.service` run as Quadlet-managed containers in root netns with host networking.
 - **No Pi hardware yet.** The VM now mirrors the target split more closely, but the orchestrator and the final audio output still live on the laptop side.
-- The laptop CLI is now a thin HTTP client (`RADIOBOX_ORCHESTRATOR_URL`), while orchestration runs in the VM container. On Lima qemu guests that expose `/dev/snd/controlC0`, provisioning sets `RADIOBOX_PLAYBACK_TARGET=local` and mounts `/dev/snd` into the orchestrator container; `dry_run` remains the fallback for guests without ALSA hardware.
+- The laptop CLI is now a thin HTTP client (`RADIOBOX_ORCHESTRATOR_URL`), while orchestration runs in the VM container. On Lima QEMU guests that expose `/dev/snd/controlC0`, provisioning sets `RADIOBOX_TTS_AUDIO_OUT=alsa` and mounts `/dev/snd` into the Piper container; `null` mode is the fallback for guests without ALSA hardware.
+- **Piper TTS is live.** `radiobox-piper.service` (Quadlet) runs the Rust HTTP wrapper around the Piper binary inside the VM. Voice endpoints (`/listen`, `/say`) speak spoken confirmations and error messages over ALSA when `RADIOBOX_TTS_ENABLED=true`; JSON responses remain the primary interface.
 - Slices 3 and 4 are archived. Fastify, Chromium, Gluetun, and orchestrator are all Podman/Quadlet-managed; the Quadlet `.container` files in `deploy/satellite/quadlets/` are the canonical deploy unit.
 
 ## Running services
 
-**resolver (Node, on the VM)** — Fastify in root netns + Playwright `connectOverCDP` to Chromium running in `radiobox-bbc-chromium.container`, which shares Gluetun’s `bbc` netns. CDP is bridged back into root at `127.0.0.1:9222` via the in-container relay plus Gluetun port-publish. On browser-session corruption or disconnect, resolver performs in-process CDP recovery via a `scheduleBrowserRecovery()` retry loop — no forced exit, Fastify stays alive through Chromium restarts. Endpoints:
+**resolver (Node, on the VM)** — Fastify inside Gluetun’s `bbc` netns (via `--network=container:radiobox-gluetun`). Owns all three content tiers (T1 RSS, T2 MediaSelector, T3 Playwright/Chromium) and playback (mpv child process with `/dev/snd` passthrough). The orchestrator speaks only in logical content references; stream URLs never leave this container. Gluetun publishes `127.0.0.1:3000:3000` back into root netns so the orchestrator can call over loopback. On browser-session corruption or disconnect, resolver performs in-process CDP recovery via `scheduleBrowserRecovery()` — Fastify stays alive through Chromium restarts. Endpoints:
 
 ```
-POST /navigate         { "url": ... }
-POST /snapshot         { "selector": ... }      → YAML a11y tree
-POST /action           { "role": ..., "name": ... }
-POST /search           { "query": ... }         → navigates + returns results as a11y tree
-POST /playback/play                              → starts playback, waits for state → playing|loading
-POST /playback/pause
-POST /playback/stop
-GET  /playback/state                             → canonical state shape (see below)
+POST /play             { "kind": "live_radio|podcast|programme", "name": "..." }  → starts playback
+POST /pause
+POST /stop
+GET  /state                                      → canonical playback state (see below)
+POST /resolve          { "kind": ..., "name": ... }  → { stream_url, ... }  (debug side door only)
 GET  /health                                     → { vpn: { connected, detected_country, ... }, browser: { running, ... } }
 GET  /status                                     → { session, page, playback } (503 when browser unavailable)
-POST /evaluate         { "script": ... }         → escape hatch
 ```
 
 Canonical playback state:
@@ -242,9 +239,9 @@ Canonical playback state:
 }
 ```
 
-Browser disconnect triggers the in-process `scheduleBrowserRecovery()` retry loop; Fastify remains running and returns a `503` until the browser session is restored. The Quadlet-managed `radiobox-resolver.container` is ordered after Chromium but only `Wants=` it, so a Gluetun-driven Chromium restart does not tear down the Fastify service.
+The Quadlet-managed `radiobox-resolver.container` is ordered after Chromium but only `Wants=` it, so a Gluetun-driven Chromium restart does not tear down the Fastify service.
 
-**radiobox-orchestrator (Rust, on the VM)** — axum HTTP server running as `radiobox-orchestrator.service` (Quadlet), with tier routing, direct Tier 2 live-radio DASH resolution, browser-assisted on-demand resolution, and health/status endpoints. The laptop CLI now calls this HTTP surface over LAN (`RADIOBOX_ORCHESTRATOR_URL`).
+**radiobox-orchestrator (Rust, on the VM)** — axum HTTP server running as `radiobox-orchestrator.service` (Quadlet), in root netns. Holds no URLs, tier logic, or playback state — it dispatches `play/pause/stop/state` calls to the resolver over loopback HTTP and calls Ollama on the LAN for voice understanding. The laptop CLI calls this HTTP surface over LAN (`RADIOBOX_ORCHESTRATOR_URL`).
 
 **MCP HTTP surface (canonical)**
 - `GET /health` → orchestrator + dependency health (`ollama`, `resolver`), always HTTP 200.
@@ -258,19 +255,21 @@ CLI commands still exposed by the same binary:
 - `radiobox play podcast in-our-time`
 - `radiobox listen sounds/play-radio-4.wav` (voice pipeline: WAV → Ollama/Gemma → `ResolvedCommand` → resolve → playback)
 
-**Playback target seam** — `RADIOBOX_PLAYBACK_TARGET` selects:
-- `LocalMpv` — for BBC live `.mpd` URLs, fetches the init segment plus current `.m4s` audio fragments through `SOCKS_PROXY` and feeds them into `mpv` via stdin; for non-DASH URLs, still shells out to `mpv --no-video <url>` and adds an HTTP proxy only when direct access looks wrong.
-- `VmMpv` — legacy `ssh $VM_SSH mpv …` into the VM.
-- `DryRun` — HEAD-checks the URL but never spawns mpv. Exercised by the level-4 CI regression test.
+**radiobox-piper (Rust, on the VM)** — Axum HTTP wrapper around the Piper TTS binary, running as `radiobox-piper.service` (Quadlet), loopback-bound at `127.0.0.1:8091`. Accepts `POST /speak { "text": "..." }`, synthesises WAV with Piper, and plays via `aplay` (ALSA) or discards (null mode). `RADIOBOX_TTS_AUDIO_OUT=alsa|null` is set by provisioning based on ALSA device presence. `/dev/snd` is passed through to the container; the container user is in the `audio` group so non-root `aplay` access works. Endpoints:
+
+```
+GET  /health   → { ready, audio_out, model_path, voice }
+POST /speak    → { success, duration_ms, audio_out, voice, chars }
+```
 
 **radiobox-voice (Rust)** — thin wrapper over Ollama's OpenAI-compat endpoint. Audio is sent as an `input_audio` content part with base64-encoded WAV. Thinking mode is a known issue (see gaps below).
 
 ## Content tiers — current status
 
-- **Tier 1 (RSS)** — working. Rust fetches and parses.
-- **Tier 2** — live radio now works via a deterministic BBC DASH MPD derived from the canonical station ID (`https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/dash/uk/pc_hd_abr_v2/aks/{station_id}.mpd`). On-demand still ends at MediaSelector, but the working path is now `version/3.0/mediaset/pc/cvid/urn:bbc:pips:pid:{playable_item_id}/format/json/cors/1` fetched from inside the browser session rather than a bare laptop-side HTTP client.
-- **Tier 3 (browser)** — restored after slice 3. resolver searches `www.bbc.co.uk/sounds`, navigates to the Sounds play page inside the Chromium-in-`bbc` session, extracts the playable-item ID (`playable_item.id`), and hands that back to the browser-session MediaSelector fetch. The browser remains a resolver/control surface, not the final player.
-- **Exclusives / session auth** — the old cookie-handoff sketch is no longer the preferred direction. The current slice-3 result reinforced the target shape: session-gated resolution belongs on the resolver/browser side of the VPN boundary, not as a cookie handoff back to the orchestrator.
+- **Tier 1 (RSS)** — working. TypeScript client inside resolver fetches and parses `podcasts.files.bbci.co.uk/{id}.rss` inside the `bbc` netns.
+- **Tier 2** — working. TypeScript MediaSelector client inside resolver fetches `version/3.0/mediaset/pc/cvid/urn:bbc:pips:pid:{playable_item_id}/format/json/cors/1` from inside the `bbc` netns with UK egress. Live radio uses the deterministic BBC DASH MPD URL; on-demand fetches from the authenticated browser session's cookie jar via shared-process state — no cross-service cookie handoff.
+- **Tier 3 (browser)** — working. resolver searches `www.bbc.co.uk/sounds`, navigates to the Sounds play page inside the Chromium-in-`bbc` session, extracts the playable-item ID (`playable_item.id`), and feeds it back into the Tier 2 MediaSelector client. The browser is a control/resolution surface; mpv (also inside the resolver process group) is the player.
+- **Exclusives / session auth** — session-gated content resolves entirely inside the resolver process: the same cookie jar shared between Playwright and the Tier 2 HTTP client handles any `handleLoginRedirect` refresh without any cross-service handoff.
 
 ## Repository structure
 
@@ -282,8 +281,12 @@ radiobox/
 │
 ├── crates/
 │   ├── radiobox-common/               # shared types, config, station/programme mappings
-│   ├── radiobox-orchestrator/         # axum HTTP + CLI, tier routing, playback
+│   ├── radiobox-orchestrator/         # axum HTTP + CLI, MCP surface, resolver client
 │   └── radiobox-voice/                # Ollama/Gemma wrapper, voice eval/helpers
+│
+├── tts/                               # Piper TTS HTTP wrapper (deploys to VM via Podman)
+│   ├── src/main.rs                    # axum /speak + /health, piper + aplay invocation
+│   └── Containerfile                  # Piper binary + en_US-amy-low model baked in
 │
 ├── resolver/                        # Node browser-control service (deploys to VM)
 │   ├── src/
@@ -314,11 +317,8 @@ Specs are centralised in `openspec/specs/`, not colocated in service directories
 
 - **No Pi.** The active runtime is VM-centric, but still operated from the laptop CLI rather than collapsed onto a single Pi device.
 - **Orchestrator host-placement gap (VM vs Pi) remains only at hardware level.** The orchestrator now runs on the VM alongside resolver; the remaining move is VM → Pi.
-- **Fastify, browser, and orchestrator runtimes are now containerised.** The remaining topology delta versus target is hardware (VM instead of Pi) plus final playback-device alignment.
-- **Cross-netns control is still TCP/CDP over the Gluetun port-map.** Target state is unix-socket-only IPC between orchestrator and resolver.
-- **Resolution is still split across services.** resolver still owns browser/session-driven search and metadata extraction, while orchestrator still owns tier routing and playback dispatch. Slice 6/7 collapse this into the target resolver-owned playback contract.
-- **Local live-radio playback still has a dev-only workaround.** The laptop's Homebrew ffmpeg/mpv build lacks DASH demux support, so `LocalMpv` streams the init segment plus live `.m4s` fragments through SOCKS and feeds them into `mpv` via stdin. Slice 7 should retire this seam by moving playback fully into the resolver-side player.
-- **VM Chromium can't decode BBC HLS** — only relevant because the legacy in-browser-playback path still exists.
+- **Fastify, browser, orchestrator, and Piper TTS runtimes are all containerised.** The remaining topology delta versus target is hardware (VM instead of Pi) plus final playback-device alignment.
+- **Cross-netns control is still TCP/HTTP over the Gluetun port-map.** Orchestrator calls resolver at `127.0.0.1:3000` via Gluetun's loopback port-publish. Target state is unix-socket IPC, but the current TCP shape is operationally fine and "URLs never leave the bbc netns" is already satisfied.
 - **No wake-word loop.** `radiobox listen …` takes a WAV file, not a live mic.
 - **MCP server surface is implemented for the current six-tool contract.** Remaining work is around future auth/versioning hardening, not core endpoint coverage.
 - **Ollama OpenAI-compat endpoint reasoning:** no confirmed equivalent of `"think": false` from `/api/chat`. Reasoning tokens add ~150 tokens of generation per call, blowing the latency budget.
@@ -330,4 +330,4 @@ Specs are centralised in `openspec/specs/`, not colocated in service directories
 # Open Questions
 
 ### Q1 (spike) — Dev VM audio default and fallback
-Resolved. The Lima qemu audio spike validated guest-local ALSA in the canonical dev VM: QEMU's `audio.device: coreaudio` passthrough exposes a `snd_hda_intel` card to the guest, and `mpv --ao=alsa` plays audibly through the host's CoreAudio sink. Provisioning now (a) sets VM playback to local when ALSA is present, (b) wires `/dev/snd` into the orchestrator and resolver containers, and (c) adds the guest login user to the `audio` group so non-root processes can open `/dev/snd/*` (without this, `aplay -l` and `mpv --ao=alsa` fail with "cannot find card '0'" even though the kernel sees the device). For non-qemu guests that do not expose ALSA, provisioning falls back to `dry_run` so resolution and orchestration can still be exercised without speaker output.
+Resolved. The Lima QEMU dev VM (`radiobox-lima-validate-qemu`) exposes a `snd_hda_intel` card via QEMU's `audio.device: coreaudio` passthrough; `aplay` and `mpv --ao=alsa` play audibly through the host CoreAudio sink. Provisioning (a) detects `/dev/snd/controlC0` and sets `RADIOBOX_TTS_AUDIO_OUT=alsa` / `RADIOBOX_AUDIO_OUT=alsa`, (b) wires `/dev/snd` into the resolver and piper containers, and (c) adds the guest login user and the container user to the `audio` group so non-root processes can open `/dev/snd/*` (without this, `aplay -l` fails with "cannot find card '0'" even though the kernel sees the device). For guests without ALSA, provisioning sets `null` mode. Dev VM was migrated from multipass to Lima QEMU specifically for this audio passthrough — multipass hard-codes its QEMU args with no audio device.
