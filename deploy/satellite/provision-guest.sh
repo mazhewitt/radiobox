@@ -241,6 +241,7 @@ load_operator_env() {
   RADIOBOX_WAKE_CAPTURE_DEVICE="${RADIOBOX_WAKE_CAPTURE_DEVICE:-default}"
   RADIOBOX_WAKE_INPUT="${RADIOBOX_WAKE_INPUT:-alsa}"
   RADIOBOX_WAKE_FIXTURE_PATH="${RADIOBOX_WAKE_FIXTURE_PATH:-/opt/radiobox/fixtures/wake-play-radio4.wav}"
+  RADIOBOX_WAKE_STOP_FIXTURE_PATH="${RADIOBOX_WAKE_STOP_FIXTURE_PATH:-/opt/radiobox/fixtures/wake-stop.wav}"
   RADIOBOX_WAKE_ENABLED="${RADIOBOX_WAKE_ENABLED:-false}"
   RADIOBOX_WAKE_CONFIDENCE="${RADIOBOX_WAKE_CONFIDENCE:-0.5}"
   STORAGE_STATE_PATH="${STORAGE_STATE_PATH:-/app/bbc-storage-state.json}"
@@ -650,6 +651,7 @@ RADIOBOX_WAKE_CAPTURE_MS=${RADIOBOX_WAKE_CAPTURE_MS}
 RADIOBOX_WAKE_CAPTURE_DEVICE=${RADIOBOX_WAKE_CAPTURE_DEVICE}
 RADIOBOX_WAKE_INPUT=${RADIOBOX_WAKE_INPUT}
 RADIOBOX_WAKE_FIXTURE_PATH=${RADIOBOX_WAKE_FIXTURE_PATH}
+RADIOBOX_WAKE_STOP_FIXTURE_PATH=${RADIOBOX_WAKE_STOP_FIXTURE_PATH}
 RADIOBOX_WAKE_ENABLED=${RADIOBOX_WAKE_ENABLED}
 RADIOBOX_WAKE_CONFIDENCE=${RADIOBOX_WAKE_CONFIDENCE}
 EOF
@@ -695,22 +697,36 @@ ensure_wakeword_quadlet() {
 }
 
 ensure_wakeword_fixture() {
-  local stage_path="/tmp/radiobox-wake-play-radio4.wav"
-  local dest_path="/opt/radiobox/fixtures/wake-play-radio4.wav"
-
-  if [[ ! -f "$stage_path" ]]; then
-    skip "wakeword fixture not staged at $stage_path; fixture-mode probe will be skipped"
-    return 0
-  fi
+  local play_stage_path="/tmp/radiobox-wake-play-radio4.wav"
+  local play_dest_path="/opt/radiobox/fixtures/wake-play-radio4.wav"
+  local stop_stage_path="/tmp/radiobox-wake-stop.wav"
+  local stop_dest_path="${RADIOBOX_WAKE_STOP_FIXTURE_PATH}"
 
   install -d -m 755 /opt/radiobox/fixtures
-  if [[ -f "$dest_path" ]] && cmp -s "$stage_path" "$dest_path"; then
-    skip "wakeword fixture already current at $dest_path"
+
+  if [[ -f "$play_stage_path" ]]; then
+    if [[ -f "$play_dest_path" ]] && cmp -s "$play_stage_path" "$play_dest_path"; then
+      skip "wakeword fixture already current at $play_dest_path"
+    else
+      install -m 644 -o root -g root "$play_stage_path" "$play_dest_path"
+      ok "installed wakeword fixture at $play_dest_path"
+    fi
   else
-    install -m 644 -o root -g root "$stage_path" "$dest_path"
-    ok "installed wakeword fixture at $dest_path"
+    skip "wakeword fixture not staged at $play_stage_path; play-fixture probe will be skipped"
   fi
-  rm -f "$stage_path"
+
+  if [[ -f "$stop_stage_path" ]]; then
+    if [[ -f "$stop_dest_path" ]] && cmp -s "$stop_stage_path" "$stop_dest_path"; then
+      skip "wakeword stop fixture already current at $stop_dest_path"
+    else
+      install -m 644 -o root -g root "$stop_stage_path" "$stop_dest_path"
+      ok "installed wakeword stop fixture at $stop_dest_path"
+    fi
+  else
+    skip "wakeword stop fixture not staged at $stop_stage_path; stop-fixture e2e will be skipped"
+  fi
+
+  rm -f "$play_stage_path" "$stop_stage_path"
 }
 
 ensure_orchestrator_running() {

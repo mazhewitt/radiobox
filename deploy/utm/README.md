@@ -26,6 +26,7 @@ Fixture mode:
 RADIOBOX_WAKE_ENABLED=true
 RADIOBOX_WAKE_INPUT=fixture
 RADIOBOX_WAKE_FIXTURE_PATH=/opt/radiobox/fixtures/wake-play-radio4.wav
+RADIOBOX_WAKE_STOP_FIXTURE_PATH=/opt/radiobox/fixtures/wake-stop.wav
 RADIOBOX_WAKE_CONFIDENCE=0.5
 ```
 
@@ -51,9 +52,57 @@ From the laptop:
 
 ```bash
 curl http://<guest>:8080/health
-radiobox listen sounds/wake-play-radio4.wav
+bash deploy/satellite/tests/play-stop-fixture-e2e.sh
 deploy/satellite/tests/wakeword-fixture-e2e.sh
+bash deploy/satellite/tests/wakeword-stop-fixture-e2e.sh
 deploy/satellite/verify.sh
 ```
 
-Live path check: say "Hey Radiobox, play Radio 4" and verify wakeword logs, orchestrator `/listen` span, Piper confirmation, and resolver `/state` reporting `playing` for `bbc_radio_fourfm`.
+Expected fixture behavior:
+
+- `play-stop-fixture-e2e.sh`: should pass on a configured UTM guest.
+- `wakeword-stop-fixture-e2e.sh`: passes when `RADIOBOX_WAKE_STOP_FIXTURE_PATH` exists on guest, otherwise exits 0 with `skip: wake-stop fixture missing...`.
+
+## Manual "Hey Jarvis stop" checklist
+
+1. Start playback first:
+
+```bash
+bash deploy/satellite/tests/play-stop-fixture-e2e.sh
+```
+
+2. Switch back to live ALSA input in `/etc/radiobox/wakeword.env`:
+
+```dotenv
+RADIOBOX_WAKE_ENABLED=true
+RADIOBOX_WAKE_INPUT=alsa
+RADIOBOX_WAKE_CAPTURE_DEVICE=hw:0,0
+RADIOBOX_WAKE_CONFIDENCE=0.5
+```
+
+3. Restart wakeword and stream logs:
+
+```bash
+sudo systemctl restart radiobox-wakeword.service
+journalctl -u radiobox-wakeword.service -f
+```
+
+4. While audio is actively playing, say: `Hey Jarvis stop`.
+
+5. Check the following probes immediately after the utterance:
+
+```bash
+journalctl -u radiobox-wakeword.service -n 120 --no-pager
+journalctl -u radiobox-orchestrator.service -n 120 --no-pager
+journalctl -u radiobox-resolver.service -n 120 --no-pager
+curl -fsS http://127.0.0.1:3000/state
+sudo podman top radiobox-resolver -eo pid,comm,args | grep -E '[m]pv' || true
+```
+
+Failure classification:
+
+- No wake detection in wakeword logs: capture device/noise floor/wake confidence issue.
+- Wake detected but no `dispatch to .../listen ok`: wakeword dispatch/network/orchestrator reachability issue.
+- `/listen` logged but no `playback_control stop`: speech-understanding/intent issue.
+- `playback_control stop` present but `/state` stays `playing`: resolver `/stop` or mpv state transition issue.
+- `/state` is non-playing but mpv still running: resolver process cleanup issue.
