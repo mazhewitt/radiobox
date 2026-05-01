@@ -58,7 +58,7 @@ impl Config {
             .unwrap_or(false);
 
         if socks_proxy.is_none() {
-            eprintln!("Warning: SOCKS_PROXY not set — on-demand Tier 2 and proxy-backed playback checks may be unavailable");
+            tracing::warn!("SOCKS_PROXY not set — on-demand Tier 2 and proxy-backed playback checks may be unavailable");
         }
 
         Ok(Self {

@@ -5,7 +5,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 RESOLVER_DIR="$REPO_ROOT/resolver"
-ENV_FILE="$RESOLVER_DIR/.env"
+ENV_FILE="${ENV_FILE:-$RESOLVER_DIR/.env}"
 
 source "$SCRIPT_DIR/lib/remote.sh"
 

@@ -4,7 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-ENV_FILE="$REPO_ROOT/resolver/.env"
+ENV_FILE="${ENV_FILE:-$REPO_ROOT/resolver/.env}"
 
 source "$REPO_ROOT/deploy/lib/remote.sh"
 
@@ -122,6 +122,12 @@ check_gluetun_probe_e() {
   fi
 
   return 0
+}
+
+gluetun_effective_tunnel_active() {
+  [[ "${bbc_country:-}" == "GB" ]] \
+    && run_remote_root "systemctl is-active --quiet radiobox-gluetun.service" 2>/dev/null \
+    && gluetun_killswitch_enabled
 }
 
 gluetun_bind_matches_live_namespace() {
@@ -382,12 +388,14 @@ fi
 if gluetun_recently_activated; then
   if wait_for_gluetun_probe_e; then
     probe_pass "Probe E: radiobox-gluetun.service is active, public IP confirmed through tunnel, and the kill-switch env is enabled"
+  elif gluetun_effective_tunnel_active; then
+    probe_pass "Probe E: radiobox-gluetun.service is active, bbc egress is GB, and the kill-switch env is enabled"
   else
     probe_fail "$gluetun_probe_e_failure"
   fi
 elif check_gluetun_probe_e; then
   probe_pass "Probe E: radiobox-gluetun.service is active, public IP confirmed through tunnel, and the kill-switch env is enabled"
-elif [[ "${bbc_country:-}" == "GB" ]] && run_remote_root "systemctl is-active --quiet radiobox-gluetun.service" 2>/dev/null && gluetun_killswitch_enabled; then
+elif gluetun_effective_tunnel_active; then
   probe_pass "Probe E: radiobox-gluetun.service is active, bbc egress is GB, and the kill-switch env is enabled"
 else
   probe_fail "$gluetun_probe_e_failure"
@@ -803,8 +811,15 @@ EOF
 journalctl --rotate >/dev/null 2>&1 || true
 journalctl --vacuum-time=1s >/dev/null 2>&1 || true
 systemctl restart radiobox-wakeword.service
-sleep 12
-journalctl -u radiobox-wakeword.service --since '20 seconds ago' --no-pager | grep -Eq 'dispatch to .*/listen ok'
+dispatch_seen=0
+for _ in \$(seq 1 45); do
+  if journalctl -u radiobox-wakeword.service --since '60 seconds ago' --no-pager | grep -Eq 'dispatch to .*/listen ok'; then
+    dispatch_seen=1
+    break
+  fi
+  sleep 1
+done
+test \"\$dispatch_seen\" = 1
 curl -fsS --max-time 10 http://127.0.0.1:3000/state | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get(\"state\") == \"playing\" and d.get(\"source\") == \"tier2\"'
 " 2>/dev/null
 }

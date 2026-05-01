@@ -105,14 +105,21 @@ failure mode that bit Lima qemu in slice 8.
 
 ## Deploy entry point
 
-Slice 9.5 reuses the existing satellite deploy path; nothing is UTM-specific
-in the scripts:
+Slice 9.5 reuses the satellite deploy path through the UTM wrapper. Keep the
+UTM target in `resolver/.env`:
+
+```dotenv
+VM_PROVIDER=ssh
+VM_HOST=<utm-guest-ip-or-hostname>
+VM_USER=<guest-login>
+VM_DEPLOY_PATH=/home/<guest-login>/resolver
+OLLAMA_BASE_URL=http://<laptop-lan-ip>:11434
+```
+
+Then run:
 
 ```bash
-VM_PROVIDER=ssh \
-VM_HOST=<utm-guest-ip-or-hostname> \
-VM_USER=<guest-login> \
-deploy/satellite/setup.sh
+bash deploy/satellite/setup-utm.sh
 ```
 
 This installs all six Quadlet units (Gluetun, Chromium, resolver,

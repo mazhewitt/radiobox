@@ -4,7 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-ENV_FILE="$REPO_ROOT/resolver/.env"
+ENV_FILE="${ENV_FILE:-$REPO_ROOT/resolver/.env}"
 PROVISION_SCRIPT="$SCRIPT_DIR/provision-guest.sh"
 REMOTE_PROVISION_SCRIPT="/tmp/radiobox-provision-guest.sh"
 REMOTE_GLUETUN_ENV="/tmp/radiobox-gluetun.env"
@@ -18,6 +18,7 @@ DEFAULT_CHROMIUM_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
 DEFAULT_RESOLVER_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
 DEFAULT_ORCHESTRATOR_IMAGE_TAG="debian-bookworm-$(date +%Y%m%d)"
 DEFAULT_PIPER_IMAGE_TAG="v1.0.0-$(date +%Y%m%d)"
+DEFAULT_OLLAMA_PORT="11434"
 DEFAULT_OLLAMA_LAN_BRIDGE_PORT="11435"
 OLLAMA_LAN_BRIDGE_DIR="${HOME}/.cache/radiobox-agent"
 
@@ -199,6 +200,40 @@ ensure_ollama_lan_bridge_if_enabled() {
   log "using bridged OLLAMA_BASE_URL=$OLLAMA_BASE_URL_OVERRIDE"
 }
 
+configure_ollama_base_url() {
+  local direct_enabled
+  local direct_url
+  local direct_host
+  local direct_port
+
+  direct_url="${RADIOBOX_OLLAMA_BASE_URL:-}"
+  if [[ -n "$direct_url" ]]; then
+    OLLAMA_BASE_URL_OVERRIDE="$direct_url"
+    log "using explicit OLLAMA_BASE_URL=$OLLAMA_BASE_URL_OVERRIDE"
+    return 0
+  fi
+
+  direct_enabled="${RADIOBOX_OLLAMA_DIRECT:-}"
+  if is_truthy "$direct_enabled"; then
+    if [[ -z "${VM_HOST:-}" && "$VM_PROVIDER" == "lima" ]]; then
+      direct_host="host.lima.internal"
+    elif [[ -z "${VM_HOST:-}" ]]; then
+      die "RADIOBOX_OLLAMA_DIRECT requires VM_HOST so setup can derive a VM-reachable laptop endpoint"
+    else
+      direct_host="$(derive_laptop_ip_for_vm "$VM_HOST")"
+    fi
+
+    [[ -n "$direct_host" ]] || die "could not derive laptop endpoint for VM host $VM_HOST"
+
+    direct_port="${RADIOBOX_OLLAMA_PORT:-$DEFAULT_OLLAMA_PORT}"
+    OLLAMA_BASE_URL_OVERRIDE="http://${direct_host}:${direct_port}"
+    log "using direct OLLAMA_BASE_URL=$OLLAMA_BASE_URL_OVERRIDE"
+    return 0
+  fi
+
+  ensure_ollama_lan_bridge_if_enabled
+}
+
 require_satellite_env() {
   local nordlynx_credentials
   local wireguard_key
@@ -238,7 +273,7 @@ build_gluetun_env_file() {
 
   printf '%s=%q\n' 'GLUETUN_WIREGUARD_PRIVATE_KEY' "$wireguard_key" >> "$tmp"
 
-  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL CHROMIUM_IMAGE_TAG RESOLVER_IMAGE_TAG ORCHESTRATOR_IMAGE_TAG PIPER_IMAGE_TAG WAKEWORD_IMAGE_TAG BBC_ID_EMAIL BBC_ID_PASSWORD STORAGE_STATE_PATH BROWSER_BINARY_PATH CDP_URL PORT HOST CDP_PORT OLLAMA_BASE_URL RESOLVER_URL_FOR_ORCHESTRATOR RADIOBOX_TTS_URL RADIOBOX_TTS_ENABLED RADIOBOX_TTS_TIMEOUT_SECS RADIOBOX_TTS_AUDIO_OUT RADIOBOX_WAKE_STOP_FIXTURE_PATH; do
+  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL CHROMIUM_IMAGE_TAG RESOLVER_IMAGE_TAG ORCHESTRATOR_IMAGE_TAG PIPER_IMAGE_TAG WAKEWORD_IMAGE_TAG BBC_ID_EMAIL BBC_ID_PASSWORD STORAGE_STATE_PATH BROWSER_BINARY_PATH CDP_URL PORT HOST CDP_PORT RUST_LOG OLLAMA_BASE_URL RESOLVER_URL_FOR_ORCHESTRATOR RADIOBOX_TTS_URL RADIOBOX_TTS_ENABLED RADIOBOX_TTS_TIMEOUT_SECS RADIOBOX_TTS_AUDIO_OUT RADIOBOX_WAKE_STOP_FIXTURE_PATH; do
     if [[ "$key" == "OLLAMA_BASE_URL" && -n "${OLLAMA_BASE_URL_OVERRIDE:-}" ]]; then
       value="$OLLAMA_BASE_URL_OVERRIDE"
     else
@@ -351,6 +386,10 @@ build_gluetun_env_file() {
     printf '%s=%q\n' 'CDP_PORT' '9222' >> "$tmp"
   fi
 
+  if ! grep -q '^RUST_LOG=' "$tmp"; then
+    printf '%s=%q\n' 'RUST_LOG' 'info' >> "$tmp"
+  fi
+
   printf '%s\n' "$tmp"
 }
 
@@ -396,7 +435,7 @@ verify_guest() {
 }
 
 require_satellite_env
-ensure_ollama_lan_bridge_if_enabled
+configure_ollama_base_url
 
 log "Preparing Gluetun guest env"
 guest_env_file="$(build_gluetun_env_file)"

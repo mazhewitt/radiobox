@@ -106,7 +106,7 @@ impl ServerState {
 
 pub async fn run_server(config: Config) -> Result<()> {
     let listen_addr = config.listen_addr()?;
-    eprintln!("radiobox server listening on {}", listen_addr);
+    tracing::info!("radiobox server listening on {}", listen_addr);
 
     let state = ServerState::new(config)?;
     let router = crate::http::router(state);
