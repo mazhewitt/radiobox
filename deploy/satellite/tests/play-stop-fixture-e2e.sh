@@ -5,7 +5,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
-ENV_FILE="$REPO_ROOT/resolver/.env"
+ENV_FILE="${ENV_FILE:-$REPO_ROOT/resolver/.env}"
 PLAY_WAV_LOCAL="$REPO_ROOT/sounds/play-desert-island-discs.wav"
 STOP_WAV_LOCAL="$REPO_ROOT/sounds/stop.wav"
 PLAY_WAV_REMOTE="/tmp/radiobox-play-desert-island-discs.wav"

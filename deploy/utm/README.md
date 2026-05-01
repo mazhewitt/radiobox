@@ -8,11 +8,20 @@ Use [VM-REQUIREMENTS.md](./VM-REQUIREMENTS.md) for full prerequisites and VM set
 From the laptop:
 
 ```bash
-VM_PROVIDER=ssh \
-VM_HOST=<utm-guest-ip-or-hostname> \
-VM_USER=<guest-login> \
-deploy/satellite/setup.sh
+bash deploy/satellite/setup-utm.sh
 ```
+
+`setup-utm.sh` defaults to `ENV_FILE=resolver/.env`, which should contain the UTM target:
+
+```dotenv
+VM_PROVIDER=ssh
+VM_HOST=<utm-guest-ip-or-hostname>
+VM_USER=<guest-login>
+VM_DEPLOY_PATH=/home/<guest-login>/resolver
+OLLAMA_BASE_URL=http://<laptop-lan-ip>:11434
+```
+
+Use `RADIOBOX_OLLAMA_BASE_URL=http://<host>:11434 bash deploy/satellite/setup-utm.sh` only for a one-off endpoint override. Lima uses `resolver/.env.lima` through `setup-lima.sh`.
 
 Expected services: Gluetun, Chromium, resolver, orchestrator, Piper, wakeword.
 

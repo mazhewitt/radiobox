@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .env
+.env.lima
 bbc-storage-state.json
 
 # Playwright downloads its own browser binaries

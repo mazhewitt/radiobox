@@ -382,13 +382,13 @@ async fn post_listen(State(state): State<Arc<ServerState>>, mut multipart: Multi
         }
     };
 
-    eprintln!(
-        "[listen] source={} capture_ms={} wake_confidence={} wake_model={} wav_bytes={}",
-        source,
-        capture_ms.as_deref().unwrap_or("-"),
-        wake_confidence.as_deref().unwrap_or("-"),
-        wake_model.as_deref().unwrap_or("-"),
-        bytes.len()
+    tracing::info!(
+        source = %source,
+        capture_ms = %capture_ms.as_deref().unwrap_or("-"),
+        wake_confidence = %wake_confidence.as_deref().unwrap_or("-"),
+        wake_model = %wake_model.as_deref().unwrap_or("-"),
+        wav_bytes = bytes.len(),
+        "[listen] processing audio payload"
     );
 
     let voice_cfg = VoiceConfig::default();

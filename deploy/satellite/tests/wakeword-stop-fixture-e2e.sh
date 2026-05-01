@@ -5,7 +5,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
-ENV_FILE="$REPO_ROOT/resolver/.env"
+ENV_FILE="${ENV_FILE:-$REPO_ROOT/resolver/.env}"
 PLAY_WAV_LOCAL="$REPO_ROOT/sounds/play-desert-island-discs.wav"
 PLAY_WAV_REMOTE="/tmp/radiobox-play-desert-island-discs.wav"
 
@@ -140,10 +140,17 @@ WAKEEOF
 journalctl --rotate >/dev/null 2>&1 || true
 journalctl --vacuum-time=1s >/dev/null 2>&1 || true
 systemctl restart radiobox-wakeword.service
-sleep 12
+dispatch_seen=0
+for _ in \$(seq 1 45); do
+  if journalctl -u radiobox-wakeword.service --since '60 seconds ago' --no-pager | grep -Eq 'dispatch to .*/listen ok'; then
+    dispatch_seen=1
+    break
+  fi
+  sleep 1
+done
+test \"\$dispatch_seen\" = 1
 journalctl -u radiobox-wakeword.service --since '30 seconds ago' --no-pager | grep -Eq 'wake detected model='
-journalctl -u radiobox-wakeword.service --since '30 seconds ago' --no-pager | grep -Eq 'dispatch to .*/listen ok'
-journalctl -u radiobox-orchestrator.service --since '30 seconds ago' --no-pager | grep -Eq '\[listen\] source=wakeword'
+journalctl -u radiobox-orchestrator.service --since '30 seconds ago' --no-pager | grep -Eq '\[listen\].*source=wakeword'
 python3 - <<'PY'
 import json
 import time

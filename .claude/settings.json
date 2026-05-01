@@ -69,7 +69,8 @@
       "Bash(scp -o StrictHostKeyChecking=no /Users/mazdahewitt/projects/Radiobox/sounds/wake-stop.wav mazdahewitt@192.168.64.3:/tmp/wake-stop.wav.new)",
       "Bash(scp -o StrictHostKeyChecking=no /Users/mazdahewitt/projects/Radiobox/sounds/wake-stop.wav mazdahewitt@192.168.64.3:/home/mazdahewitt/wake-stop.wav.new)",
       "Bash(bash deploy/satellite/tests/wakeword-stop-fixture-e2e.sh)",
-      "Bash(limactl copy *)"
+      "Bash(limactl copy *)",
+      "Bash(bash /Users/mazdahewitt/projects/Radiobox/deploy/satellite/tests/wakeword-stop-fixture-e2e.sh)"
     ],
     "additionalDirectories": [
       "/private/tmp"

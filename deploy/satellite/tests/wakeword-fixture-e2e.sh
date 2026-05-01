@@ -21,7 +21,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
-ENV_FILE="$REPO_ROOT/resolver/.env"
+ENV_FILE="${ENV_FILE:-$REPO_ROOT/resolver/.env}"
 
 # shellcheck disable=SC1091
 source "$REPO_ROOT/deploy/lib/remote.sh"
@@ -75,8 +75,15 @@ EOF
 journalctl --rotate >/dev/null 2>&1 || true
 journalctl --vacuum-time=1s >/dev/null 2>&1 || true
 systemctl restart radiobox-wakeword.service
-sleep 12
-journalctl -u radiobox-wakeword.service --since '30 seconds ago' --no-pager | grep -Eq 'dispatch to .*/listen ok'
+dispatch_seen=0
+for _ in \$(seq 1 45); do
+  if journalctl -u radiobox-wakeword.service --since '60 seconds ago' --no-pager | grep -Eq 'dispatch to .*/listen ok'; then
+    dispatch_seen=1
+    break
+  fi
+  sleep 1
+done
+test \"\$dispatch_seen\" = 1
 curl -fsS --max-time 10 ${RESOLVER_URL}/state \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get(\"state\") == \"playing\" and d.get(\"source\") == \"${EXPECTED_RESOLVER_SOURCE}\", d'
 "

@@ -1,6 +1,22 @@
 # deploy/satellite
 
-Canonical deploy directory for the `bbc` network-isolation foundation. Run the laptop-side entrypoint from the repo root:
+Canonical deploy directory for the `bbc` network-isolation foundation. Run the provider-specific laptop-side entrypoint from the repo root.
+
+For the canonical Lima fixture-validation VM:
+
+```bash
+bash deploy/satellite/setup-lima.sh
+```
+
+For a UTM guest:
+
+```bash
+VM_HOST=<utm-guest-ip-or-hostname> \
+VM_USER=<guest-login> \
+bash deploy/satellite/setup-utm.sh
+```
+
+Both wrappers delegate to the shared implementation:
 
 ```bash
 bash deploy/satellite/setup.sh
@@ -18,16 +34,16 @@ The canonical laptop guest for this flow is now a Lima-managed Debian arm64 VM u
 
 ## Operator flow
 
-1. Fill in `resolver/.env` from `resolver/.env.example`.
+1. Keep `resolver/.env` as the UTM target and `resolver/.env.lima` as the Lima fixture-validation target.
 2. Supply a real `NORDVPN_ACCESS_TOKEN`.
 3. Keep `NORDVPN_CONNECT_GROUP=uk` unless you need a different CLI target.
 4. Keep `GLUETUN_VPN_COUNTRIES=United Kingdom`.
 5. Keep `GLUETUN_FIREWALL=on`.
-6. Choose one Ollama routing mode:
-	- Direct mode: set `OLLAMA_BASE_URL` in `resolver/.env` to a VM-reachable endpoint (prefer a LAN IP; avoid `.local` mDNS names).
-	- Bridge mode: set `OLLAMA_LAN_BRIDGE_ENABLED=1` (and optionally `OLLAMA_LAN_BRIDGE_PORT` / `OLLAMA_LAN_BRIDGE_TARGET_URL`) so `setup.sh` starts/reuses a laptop-side bridge and injects a VM-reachable `OLLAMA_BASE_URL` automatically.
-7. Run `bash deploy/satellite/setup.sh` from the laptop.
-8. Re-run `bash deploy/satellite/verify.sh` after any guest restart, VPN change, or provisioning retry.
+6. Use `setup-lima.sh` for Lima; it defaults `ENV_FILE=resolver/.env.lima` and injects `OLLAMA_BASE_URL=http://host.lima.internal:11434`.
+7. Use `setup-utm.sh` for UTM; it defaults `ENV_FILE=resolver/.env`, so set `OLLAMA_BASE_URL=http://<laptop-lan-ip>:11434` there.
+8. To override the Ollama endpoint for either provider, run with `RADIOBOX_OLLAMA_BASE_URL=http://<host>:11434`.
+9. Bridge mode remains available only through the shared `setup.sh`: set `OLLAMA_LAN_BRIDGE_ENABLED=1` and run `bash deploy/satellite/setup.sh`.
+10. Re-run `bash deploy/satellite/verify.sh` after any guest restart, VPN change, or provisioning retry.
 
 `deploy/vm/` remains in place until slice 10. It continues to own resolver provisioning and deployment; `deploy/satellite/` now owns the network-isolation foundation that resolver depends on.
 
@@ -53,7 +69,7 @@ What the helper does:
 
 - Builds `resolver/chromium/Containerfile` locally with Podman if `localhost/radiobox-bbc-chromium:$CHROMIUM_IMAGE_TAG` is not already present.
 - Defaults the tag to `debian-trixie-YYYYMMDD` when `CHROMIUM_IMAGE_TAG` is not already set.
-- Persists the chosen `CHROMIUM_IMAGE_TAG` back into `resolver/.env`.
+- Persists the chosen `CHROMIUM_IMAGE_TAG` back into the selected `ENV_FILE`.
 - Streams the image to the guest with `podman save | ssh ... sudo podman load` (or `limactl copy` during Lima bootstrap before steady-state SSH takes over).
 - Verifies the guest can see the same image tag before exiting.
 
@@ -75,7 +91,7 @@ What the helper does:
 
 - Builds `crates/radiobox-orchestrator/Containerfile` locally with Podman using the full repo root as the build context.
 - Defaults the tag to `debian-bookworm-YYYYMMDD` when `ORCHESTRATOR_IMAGE_TAG` is not already set.
-- Persists the chosen `ORCHESTRATOR_IMAGE_TAG` back into `resolver/.env`.
+- Persists the chosen `ORCHESTRATOR_IMAGE_TAG` back into the selected `ENV_FILE`.
 - Streams the image to the guest with `podman save | ssh ... sudo podman load`.
 - Verifies the guest can see the same image tag before exiting.
 
@@ -97,7 +113,7 @@ What the helper does:
 
 - Builds `tts/Containerfile` locally with Podman for `linux/arm64`.
 - Defaults the tag to `v1.0.0-YYYYMMDD` when `PIPER_IMAGE_TAG` is not already set.
-- Persists the chosen `PIPER_IMAGE_TAG` back into `resolver/.env`.
+- Persists the chosen `PIPER_IMAGE_TAG` back into the selected `ENV_FILE`.
 - Streams the image to the guest with `podman save | ssh ... sudo podman load` or the Lima copy/load path.
 - Verifies the guest can see the same image tag before exiting.
 
@@ -119,7 +135,7 @@ What the helper does:
 
 - Builds `satellite/Containerfile` locally with Podman for `linux/arm64`.
 - Defaults the tag to `v1.0.0-YYYYMMDD` when `WAKEWORD_IMAGE_TAG` is not already set.
-- Persists the chosen `WAKEWORD_IMAGE_TAG` back into `resolver/.env`.
+- Persists the chosen `WAKEWORD_IMAGE_TAG` back into the selected `ENV_FILE`.
 - Streams the image to the guest with `podman save | ssh ... sudo podman load` or the Lima copy/load path.
 - Restarts `radiobox-wakeword.service` on the guest.
 - Verifies the guest can see the same image tag before exiting.
@@ -166,7 +182,7 @@ What the helper does:
 
 - Builds `resolver/Containerfile` locally with Podman if `localhost/radiobox-resolver:$RESOLVER_IMAGE_TAG` is not already present.
 - Defaults the tag to `debian-trixie-YYYYMMDD` when `RESOLVER_IMAGE_TAG` is not already set.
-- Persists the chosen `RESOLVER_IMAGE_TAG` back into `resolver/.env`.
+- Persists the chosen `RESOLVER_IMAGE_TAG` back into the selected `ENV_FILE`.
 - Streams the image to the guest with `podman save | ssh ... sudo podman load` (or `limactl copy` during Lima bootstrap before steady-state SSH takes over).
 - Verifies the guest can see the same image tag before exiting.
 
@@ -207,17 +223,21 @@ Image tags are injected at install time via placeholder tokens in the source fil
 - `__PIPER_IMAGE_TAG__`
 - `__WAKEWORD_IMAGE_TAG__`
 
-After editing any `.container` source, re-run:
+After editing any `.container` source, re-run the provider wrapper, for example:
 
 ```bash
-bash deploy/satellite/setup.sh
+bash deploy/satellite/setup-lima.sh
 ```
 
 Do not hand-edit generated unit files under `/run/systemd/generator/`.
 
 ## Env keys
 
-The laptop-side source of truth remains `resolver/.env`.
+The laptop-side source of truth is provider-specific:
+
+- `resolver/.env`: UTM target.
+- `resolver/.env.lima`: Lima fixture-validation target.
+- Any deploy or test helper can be pointed at a different file with `ENV_FILE=/path/to/env`.
 
 Required for Gluetun-based provisioning:
 
