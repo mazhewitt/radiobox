@@ -57,7 +57,19 @@
       "Bash(RESOLVER_URL=http://192.168.1.87:3000 npm run test:integration)",
       "Bash(time ssh *)",
       "Bash(curl -sS -w \"\\\\nHTTP %{http_code}\\\\n\" -X POST http://192.168.1.87:3000/evaluate -H \"Content-Type: application/json\" -d '{\"script\":\"navigator.userAgent\"}')",
-      "Bash(curl -sS -u \"token:e9f2abca791f897c5756b0762d9129b85d283eab1950cc29788fd2f6b930742b\" https://api.nordvpn.com/v1/users/services/credentials)"
+      "Bash(curl -sS -u \"token:e9f2abca791f897c5756b0762d9129b85d283eab1950cc29788fd2f6b930742b\" https://api.nordvpn.com/v1/users/services/credentials)",
+      "Bash(ollama --version)",
+      "Bash(OLLAMA_HOST=127.0.0.1:11436 ollama list)",
+      "Bash(lsof -nP -iTCP:11436 -sTCP:LISTEN)",
+      "Read(//Users/mazdahewitt/.ollama/logs/**)",
+      "Read(//opt/homebrew/var/log/**)",
+      "Read(//Users/mazdahewitt/Library/Logs/**)",
+      "Bash(awk '/level=ERROR/ || /SIGSEGV/ || /SIGABRT/ || /GGML_ASSERT/ || /ggml_abort/ || /GGML\\\\[/' ~/.ollama/logs/server-1.log)",
+      "Bash(kill 63800)",
+      "Bash(scp -o StrictHostKeyChecking=no /Users/mazdahewitt/projects/Radiobox/sounds/wake-stop.wav mazdahewitt@192.168.64.3:/tmp/wake-stop.wav.new)",
+      "Bash(scp -o StrictHostKeyChecking=no /Users/mazdahewitt/projects/Radiobox/sounds/wake-stop.wav mazdahewitt@192.168.64.3:/home/mazdahewitt/wake-stop.wav.new)",
+      "Bash(bash deploy/satellite/tests/wakeword-stop-fixture-e2e.sh)",
+      "Bash(limactl copy *)"
     ],
     "additionalDirectories": [
       "/private/tmp"

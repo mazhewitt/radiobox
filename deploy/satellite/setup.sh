@@ -12,6 +12,8 @@ QUADLET_SOURCE_DIR="$SCRIPT_DIR/quadlets"
 REMOTE_QUADLET_DIR="/tmp/radiobox-quadlets"
 WAKE_FIXTURE_SOURCE="$REPO_ROOT/sounds/wake-play-radio4.wav"
 REMOTE_WAKE_FIXTURE_STAGE="/tmp/radiobox-wake-play-radio4.wav"
+WAKE_STOP_FIXTURE_SOURCE="$REPO_ROOT/sounds/wake-stop.wav"
+REMOTE_WAKE_STOP_FIXTURE_STAGE="/tmp/radiobox-wake-stop.wav"
 DEFAULT_CHROMIUM_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
 DEFAULT_RESOLVER_IMAGE_TAG="debian-trixie-$(date +%Y%m%d)"
 DEFAULT_ORCHESTRATOR_IMAGE_TAG="debian-bookworm-$(date +%Y%m%d)"
@@ -50,6 +52,12 @@ is_truthy() {
 
 derive_laptop_ip_for_vm() {
   local vm_host="$1"
+
+  if [[ "$VM_PROVIDER" == "lima" && ( "$vm_host" == "127.0.0.1" || "$vm_host" == "localhost" ) ]]; then
+    # Lima guests reach the macOS host via host.lima.internal, not 127.0.0.1.
+    printf 'host.lima.internal\n'
+    return 0
+  fi
 
   python3 - "$vm_host" <<'PY'
 import socket
@@ -230,7 +238,7 @@ build_gluetun_env_file() {
 
   printf '%s=%q\n' 'GLUETUN_WIREGUARD_PRIVATE_KEY' "$wireguard_key" >> "$tmp"
 
-  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL CHROMIUM_IMAGE_TAG RESOLVER_IMAGE_TAG ORCHESTRATOR_IMAGE_TAG PIPER_IMAGE_TAG WAKEWORD_IMAGE_TAG BBC_ID_EMAIL BBC_ID_PASSWORD STORAGE_STATE_PATH BROWSER_BINARY_PATH CDP_URL PORT HOST CDP_PORT OLLAMA_BASE_URL RESOLVER_URL_FOR_ORCHESTRATOR RADIOBOX_TTS_URL RADIOBOX_TTS_ENABLED RADIOBOX_TTS_TIMEOUT_SECS RADIOBOX_TTS_AUDIO_OUT; do
+  for key in GLUETUN_VPN_COUNTRIES GLUETUN_FIREWALL CHROMIUM_IMAGE_TAG RESOLVER_IMAGE_TAG ORCHESTRATOR_IMAGE_TAG PIPER_IMAGE_TAG WAKEWORD_IMAGE_TAG BBC_ID_EMAIL BBC_ID_PASSWORD STORAGE_STATE_PATH BROWSER_BINARY_PATH CDP_URL PORT HOST CDP_PORT OLLAMA_BASE_URL RESOLVER_URL_FOR_ORCHESTRATOR RADIOBOX_TTS_URL RADIOBOX_TTS_ENABLED RADIOBOX_TTS_TIMEOUT_SECS RADIOBOX_TTS_AUDIO_OUT RADIOBOX_WAKE_STOP_FIXTURE_PATH; do
     if [[ "$key" == "OLLAMA_BASE_URL" && -n "${OLLAMA_BASE_URL_OVERRIDE:-}" ]]; then
       value="$OLLAMA_BASE_URL_OVERRIDE"
     else
@@ -299,6 +307,10 @@ build_gluetun_env_file() {
     printf '%s=%q\n' 'RADIOBOX_WAKE_FIXTURE_PATH' '/opt/radiobox/fixtures/wake-play-radio4.wav' >> "$tmp"
   fi
 
+  if ! grep -q '^RADIOBOX_WAKE_STOP_FIXTURE_PATH=' "$tmp"; then
+    printf '%s=%q\n' 'RADIOBOX_WAKE_STOP_FIXTURE_PATH' '/opt/radiobox/fixtures/wake-stop.wav' >> "$tmp"
+  fi
+
   if ! grep -q '^RADIOBOX_WAKE_ENABLED=' "$tmp"; then
     printf '%s=%q\n' 'RADIOBOX_WAKE_ENABLED' 'false' >> "$tmp"
   fi
@@ -363,6 +375,10 @@ copy_wake_fixture() {
   if [[ -f "$WAKE_FIXTURE_SOURCE" ]]; then
     copy_guest_env_file "$WAKE_FIXTURE_SOURCE" "$REMOTE_WAKE_FIXTURE_STAGE" root
   fi
+
+  if [[ -f "$WAKE_STOP_FIXTURE_SOURCE" ]]; then
+    copy_guest_env_file "$WAKE_STOP_FIXTURE_SOURCE" "$REMOTE_WAKE_STOP_FIXTURE_STAGE" root
+  fi
 }
 
 run_guest_provisioner() {
@@ -370,7 +386,7 @@ run_guest_provisioner() {
 }
 
 cleanup_guest_temp_files() {
-  run_remote_root "rm -rf '$REMOTE_PROVISION_SCRIPT' '$REMOTE_GLUETUN_ENV' '$REMOTE_QUADLET_DIR' '$REMOTE_WAKE_FIXTURE_STAGE'"
+  run_remote_root "rm -rf '$REMOTE_PROVISION_SCRIPT' '$REMOTE_GLUETUN_ENV' '$REMOTE_QUADLET_DIR' '$REMOTE_WAKE_FIXTURE_STAGE' '$REMOTE_WAKE_STOP_FIXTURE_STAGE'"
 }
 
 verify_guest() {

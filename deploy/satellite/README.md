@@ -259,6 +259,7 @@ TTS-related keys also live in `resolver/.env` and are copied into the guest env 
 - `RADIOBOX_WAKE_CAPTURE_DEVICE`: ALSA capture device name (default `default`).
 - `RADIOBOX_WAKE_INPUT`: `alsa` or `fixture`.
 - `RADIOBOX_WAKE_FIXTURE_PATH`: guest path to fixture WAV used when `RADIOBOX_WAKE_INPUT=fixture`.
+- `RADIOBOX_WAKE_STOP_FIXTURE_PATH`: guest path to wake+stop fixture used by `wakeword-stop-fixture-e2e.sh`; default `/opt/radiobox/fixtures/wake-stop.wav`.
 - `RADIOBOX_WAKE_ENABLED`: set `true` to run detection loop, `false` for idle mode.
 - `RADIOBOX_WAKE_CONFIDENCE`: wake detection threshold in `[0,1]`.
 - `RADIOBOX_WAKE_VERIFY_FIXTURE_PATH`: optional guest path used by `verify.sh` round-trip probe.
@@ -285,6 +286,20 @@ This replaces the older `ssh -D 1080 -N ...` operator step. The forwarded port n
 - `deploy/satellite/setup.sh` is intended to be safe to re-run on an already-provisioned guest.
 - `deploy/satellite/verify.sh` is the standalone health check and should be the first thing to run when debugging guest network isolation. It also probes Piper `/health`, performs a short `/speak` smoke, reports wakeword Quadlet/service/device checks, and runs a fixture wakeword round-trip when a wake fixture is present on the guest.
 - If anything BBC-facing needs a UK IP during validation, ensure the guest can still reach NordVPN and that the VM-side environment points at the correct target.
+
+## Stop-command E2E diagnostics
+
+Use the two deploy-side E2E scripts for stop-path diagnostics:
+
+```bash
+bash deploy/satellite/tests/play-stop-fixture-e2e.sh
+bash deploy/satellite/tests/wakeword-stop-fixture-e2e.sh
+```
+
+Expected behavior by target:
+
+- Lima (`VM_PROVIDER=lima`): `play-stop-fixture-e2e.sh` currently depends on the Lima guest user having a writable staging home (`~/.cache/radiobox-agent` via `copy_guest_env_file`). If staging is not writable, the script fails with `Permission denied` while copying fixtures; fix VM user/deploy-path settings before retrying. `wakeword-stop-fixture-e2e.sh` passes only when `/opt/radiobox/fixtures/wake-stop.wav` exists; otherwise it exits `0` with `skip: wake-stop fixture missing...`.
+- UTM (`VM_PROVIDER=ssh`): run the same two scripts before live mic testing. If the direct play-stop script passes and wakeword-stop fails, the failure is in wake capture/dispatch, not resolver stop control.
 
 ## Manual idempotency check
 
