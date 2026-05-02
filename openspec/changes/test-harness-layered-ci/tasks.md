@@ -46,8 +46,8 @@
 - [x] 6.2 [laptop] Confirm `make test-all SKIP_UTM_E2E=1` runs local + Lima stages and tears down the dedicated Lima test instance on success.
 - [x] 6.3 [laptop] Inject or simulate a Lima-stage failure and confirm the dedicated Lima test instance is still torn down.
 - [x] 6.4 [laptop] Confirm `make test-all` fails clearly when UTM configuration is absent and `SKIP_UTM_E2E` is not set.
-- [ ] 6.5 [utm] Confirm `make test-all` runs full UTM e2e when the developer-managed UTM target is already running.
-- [ ] 6.6 [utm] Confirm the UTM VM remains running and is not lifecycle-mutated after success, failure, or interrupt.
+- [x] 6.5 [utm] Confirm `make test-all` runs full UTM e2e when the developer-managed UTM target is already running.
+- [x] 6.6 [utm] Confirm the UTM VM remains running and is not lifecycle-mutated after success, failure, or interrupt.
 - [x] 6.7 [repo] Confirm no GitHub Actions workflow is added or modified by this change.
 
 ## 7. Follow-ups (out of this change's scope)
