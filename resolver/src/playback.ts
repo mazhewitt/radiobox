@@ -1,7 +1,7 @@
 import { spawn, ChildProcess } from 'node:child_process'
 import { connect, Socket } from 'node:net'
 import { existsSync } from 'node:fs'
-import { getCookieHeader } from './cookieJar.js'
+import { getCookieHeader, isBbcRelatedUrl } from './cookieJar.js'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -84,6 +84,30 @@ function getAudioOut(): string {
     throw new Error('Audio output not initialized. Call initAudioOut() first.')
   }
   return validatedAudioOut
+}
+
+function shouldAttachCookieHeader(contentRef: ContentRef): boolean {
+  return Boolean(contentRef.cookieRequired) || isBbcRelatedUrl(contentRef.url)
+}
+
+export function buildMpvArgs(
+  contentRef: ContentRef,
+  audioOut: string,
+  cookieHeader?: string,
+): string[] {
+  const args = [
+    '--no-video',
+    '--idle=once',
+    `--input-ipc-server=${IPC_SOCKET_PATH}`,
+    `--ao=${audioOut}`,
+  ]
+
+  if (cookieHeader && shouldAttachCookieHeader(contentRef)) {
+    args.push(`--http-header-fields=Cookie: ${cookieHeader}`)
+  }
+
+  args.push(contentRef.url)
+  return args
 }
 
 // ── IPC Message Parsing ──────────────────────────────────────────────────────
@@ -430,23 +454,10 @@ export async function startPlayback(
 
   nullAudioPlaybackActive = false
 
-  // Build mpv args
-  const args = [
-    '--no-video',
-    '--idle=once',
-    `--input-ipc-server=${IPC_SOCKET_PATH}`,
-    `--ao=${effectiveAudioOut}`,
-  ]
-
-  // Add cookie header for tier-3 content
-  if (contentRef.cookieRequired) {
-    const cookieHeader = await getCookieHeader()
-    if (cookieHeader) {
-      args.push(`--http-header-fields=Cookie: ${cookieHeader}`)
-    }
-  }
-
-  args.push(contentRef.url)
+  const cookieHeader = shouldAttachCookieHeader(contentRef)
+    ? await getCookieHeader(contentRef.url)
+    : undefined
+  const args = buildMpvArgs(contentRef, effectiveAudioOut, cookieHeader)
 
   // Transition to loading
   currentState = {

@@ -156,6 +156,7 @@ async function resolveLiveRadio(name: string, tried: TriedTier[]): Promise<Conte
         title: resolved.title,
         source: resolved.tier,
         tier: resolved.tier,
+        cookieRequired: true,
       }
     } catch (error) {
       const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))
