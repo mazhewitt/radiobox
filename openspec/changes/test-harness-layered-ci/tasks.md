@@ -1,32 +1,56 @@
 ## 1. Resolver Test Gating
 
-- [ ] 1.1 [resolver] Add a `RADIOBOX_LIVE_INTEGRATION=1` gate to `resolver/tests/integration/bbc-sounds.integration.test.ts` matching the pattern in `resolver.integration.test.ts`, so the suite skips cleanly without a running resolver, VPN, or BBC session.
-- [ ] 1.2 [resolver] Split `resolver/package.json` scripts so `npm test` runs only offline unit and contract tests, and add `npm run test:integration:live` that sets `RADIOBOX_LIVE_INTEGRATION=1` and runs the gated live integration tests.
-- [ ] 1.3 [resolver] Verify on a clean clone with no VM/VPN/BBC that `npm install && npm test` passes inside `resolver/`.
+- [x] 1.1 [resolver] Add a `RADIOBOX_LIVE_INTEGRATION=1` gate to `resolver/tests/integration/bbc-sounds.integration.test.ts` matching the pattern in `resolver.integration.test.ts`, so the suite skips cleanly without a running resolver, VPN, BBC session, or Chromium.
+- [x] 1.2 [resolver] Split `resolver/package.json` scripts so `npm test` runs only offline unit/mocked tests, and add `npm run test:integration:live` for explicitly gated live resolver tests.
+- [x] 1.3 [resolver] Verify `cd resolver && npm test` passes with no VM, VPN, BBC session, running resolver, or Chromium.
 
-## 2. Top-Level Makefile
+## 2. Single Laptop Command
 
-- [ ] 2.1 [repo] Add a top-level `Makefile` with `test-all` target running, in order: cargo test for the workspace, resolver `npm install` (idempotent) plus `npm test`. The target must pass on a clean clone.
-- [ ] 2.2 [repo] Add a `test-live-vm` Make target that prints the documented Lane B invocation list and runs the live resolver and orchestrator integration commands gated by `RADIOBOX_LIVE_INTEGRATION` and `RESOLVER_URL`.
-- [ ] 2.3 [repo] Add `help` and `.PHONY` declarations so `make` with no arguments prints the available targets and short descriptions.
-- [ ] 2.4 [repo] Document the Make targets in the project `README.md` under a "Testing" section pointing to `TEST_STRATEGY.md` and `deploy/TESTING.md`.
+- [x] 2.1 [repo] Add or update a top-level `Makefile` so `make test-all` is the single laptop command for the layered suite.
+- [x] 2.2 [repo] Make `make test-all` run local isolated unit tests first, including `cargo test`, resolver build, and resolver offline tests.
+- [x] 2.3 [repo] Wire local mocked component tests into the local stage where they already exist.
+- [x] 2.4 [repo] Ensure local stages run before any Lima or UTM target is contacted.
+- [x] 2.5 [repo] Add `help` and `.PHONY` declarations so `make` with no arguments prints available targets and short descriptions.
 
-## 3. CI Lane A
+## 3. Lima Disposable Live Stages
 
-- [ ] 3.1 [ci] Update `.github/workflows/ci.yml` to invoke `make test-all` on every pull request and on pushes to `main`.
-- [ ] 3.2 [ci] Cache the resolver `node_modules` and the Rust target directory to keep PR feedback under a reasonable budget.
-- [ ] 3.3 [ci] Verify Lane A runs green on a representative PR before merging this change.
+- [x] 3.1 [repo/deploy] Add a Lima-backed stage to `make test-all` that uses a dedicated test instance name by default.
+- [x] 3.2 [repo/deploy] Provision the Lima test instance with the Radiobox services needed for Gluetun, Chromium, resolver, orchestrator, and Piper/null-audio live checks.
+- [x] 3.3 [repo/deploy] Run Gluetun/VPN/BBC readiness checks against Lima.
+- [x] 3.4 [repo/deploy] Run resolver live Tier 1, Tier 2, Tier 3, and non-real-audio playback checks against Lima with `RADIOBOX_LIVE_INTEGRATION=1`.
+- [x] 3.5 [repo/deploy] Run composed orchestrator live checks against Lima where real audio is not required.
+- [x] 3.6 [repo/deploy] Register cleanup so the dedicated Lima test instance is torn down on success, failure, or interrupt.
+- [x] 3.7 [repo/deploy] Guard cleanup so it does not stop or delete any Lima instance other than the dedicated test instance.
 
-## 4. Lane B Documentation
+## 4. UTM Developer-Managed Full E2E Stage
 
-- [ ] 4.1 [deploy] Add `deploy/TESTING.md` documenting Lane B invocation: live resolver integration, orchestrator live integration, deploy-side E2E scripts (`play-stop-fixture-e2e.sh`, `wakeword-stop-fixture-e2e.sh`), and verification scripts.
-- [ ] 4.2 [deploy] Cross-link `deploy/TESTING.md` from `TEST_STRATEGY.md` and from the `README.md` Testing section.
-- [ ] 4.3 [deploy] State the UK VPN, BBC session, Chromium, and Ollama preconditions explicitly in `deploy/TESTING.md`, with a note that `nordvpn_bbc_block` constraints apply to live BBC playback.
+- [x] 4.1 [repo/deploy] Add a UTM-backed stage to `make test-all` that connects through the existing remote/deploy provider variables.
+- [x] 4.2 [repo/deploy] Require the UTM target to already be running and reachable before the UTM stage begins.
+- [x] 4.3 [repo/deploy] Run full wake-word/audio end-to-end scripts against UTM, including `deploy/satellite/tests/wakeword-fixture-e2e.sh` and `deploy/satellite/tests/wakeword-stop-fixture-e2e.sh`.
+- [x] 4.4 [repo/deploy] Include `deploy/satellite/tests/play-stop-fixture-e2e.sh` in the UTM stage when real audio/playback validation is required.
+- [x] 4.5 [repo/deploy] Ensure the harness never starts, stops, deletes, snapshots, restores, or reconfigures the UTM VM.
+- [x] 4.6 [repo/deploy] Make missing UTM configuration fail clearly by default.
+- [x] 4.7 [repo/deploy] Add an explicit partial-run flag, such as `SKIP_UTM_E2E=1`, that skips UTM full e2e and prints that the run was partial.
 
-## 5. Verification
+## 5. Documentation
 
-- [ ] 5.1 [mac-studio] Confirm `make test-all` is green on a clean clone with no VM running.
-- [ ] 5.2 [mac-studio] Confirm `cd resolver && npm test` is green without `RADIOBOX_LIVE_INTEGRATION` set.
-- [ ] 5.3 [mac-studio] Confirm `cd resolver && RADIOBOX_LIVE_INTEGRATION=1 npm run test:integration:live` runs the gated suite when invoked explicitly with the documented preconditions.
-- [ ] 5.4 [vm] Confirm `make test-live-vm` against Lima exercises the documented live commands and skips paths that are not applicable.
-- [ ] 5.5 [ci] Confirm the updated `.github/workflows/ci.yml` runs `make test-all` and gates merging on its result.
+- [x] 5.1 [deploy] Add or update `deploy/TESTING.md` documenting `make test-all`, required local toolchains, Lima prerequisites, UTM prerequisites, BBC/VPN credentials, BBC session state, Ollama, Chromium, and audio assumptions.
+- [x] 5.2 [deploy] Document that Lima is disposable and torn down by the harness.
+- [x] 5.3 [deploy] Document that UTM is developer-managed and never lifecycle-managed by the harness.
+- [x] 5.4 [deploy] Document the partial-run UTM skip flag and how its result should be interpreted.
+- [x] 5.5 [repo] Cross-link `deploy/TESTING.md` from `TEST_STRATEGY.md` and the README Testing section.
+
+## 6. Verification
+
+- [x] 6.1 [laptop] Confirm `cd resolver && npm test` is green without `RADIOBOX_LIVE_INTEGRATION` set.
+- [x] 6.2 [laptop] Confirm `make test-all SKIP_UTM_E2E=1` runs local + Lima stages and tears down the dedicated Lima test instance on success.
+- [x] 6.3 [laptop] Inject or simulate a Lima-stage failure and confirm the dedicated Lima test instance is still torn down.
+- [x] 6.4 [laptop] Confirm `make test-all` fails clearly when UTM configuration is absent and `SKIP_UTM_E2E` is not set.
+- [ ] 6.5 [utm] Confirm `make test-all` runs full UTM e2e when the developer-managed UTM target is already running.
+- [ ] 6.6 [utm] Confirm the UTM VM remains running and is not lifecycle-mutated after success, failure, or interrupt.
+- [x] 6.7 [repo] Confirm no GitHub Actions workflow is added or modified by this change.
+
+## 7. Follow-ups (out of this change's scope)
+
+- [ ] 7.1 [resolver] BBC Sounds live integration tests (`bbc-sounds.integration.test.ts`, `resolver.integration.test.ts`) intermittently fail in the disposable Lima profile while passing on the long-lived UTM target. Symptoms during 6.2 verification: `POST /navigate` to `https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm` succeeds, but follow-up `POST /snapshot` returns `404 (no body)`, `POST /search "desert island discs"` renders BBC's "error 404 - oops" page, and `GET /resolve/on-demand` returns `502`. `POST /login` and `Session persistence` pass, so cookies and storage state are intact. Pattern matches the documented "NordVPN UK blocked by BBC Akamai" project memory; cold Lima exits trigger BBC's anti-scrape page where warmed-in UTM exits do not. Investigate either: (a) make the live integration tests robust to BBC challenge pages (retry/backoff, accept either content or known error template), (b) seed the Lima Chromium with a pre-warmed storage-state fixture so the first request is not a cold visit, or (c) document that the live BBC suite is a UTM-only gate.
+- [ ] 7.2 [repo/deploy] When the test harness is killed forcibly mid-run, `limactl hostagent` and the resolver SSH port-forwarder can survive as orphaned processes holding `127.0.0.1:3000/8080/9222`. Next run fails to set up Lima static port forwarding. Investigate adding a pre-flight check in `run_lima` that detects and clears stale forwarders, or registering a host-side cleanup that survives SIGKILL of the parent.

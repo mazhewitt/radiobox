@@ -1425,6 +1425,16 @@ disable_nord_services() {
   local unit
   local mutated=0
 
+  # nordvpnd installs iptables kill-switch rules and may rewrite
+  # /etc/resolv.conf at startup. systemctl stop/disable does not undo
+  # either, so without an explicit teardown apt traffic stays blocked
+  # after the daemon goes away. Clear client state via the CLI first.
+  if command -v nordvpn >/dev/null 2>&1 && service_active nordvpnd.service; then
+    log "clearing NordVPN client state before disable"
+    nordvpn set killswitch off >/dev/null 2>&1 || true
+    nordvpn disconnect >/dev/null 2>&1 || true
+  fi
+
   for unit in nordlynxd.service nordvpnd.service nordvpn.service; do
     if ! service_exists "$unit"; then
       skip "$unit not installed"
@@ -1445,6 +1455,10 @@ disable_nord_services() {
       skip "$unit already disabled"
     fi
   done
+
+  if [[ "$mutated" == "1" ]] && systemctl is-active --quiet systemd-resolved 2>/dev/null; then
+    systemctl restart systemd-resolved >/dev/null 2>&1 || true
+  fi
 
   if [[ "$mutated" == "0" ]]; then
     skip "root NordVPN services already disabled"
