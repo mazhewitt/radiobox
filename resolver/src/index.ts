@@ -14,6 +14,7 @@ import {
 import { resolveOnDemand, ResolveNotFoundError } from './resolver.js'
 import { registerResolveRoute } from './resolveRoute.js'
 import { registerPlayRoute } from './playRoute.js'
+import { gotoDomContentLoaded } from './navigation.js'
 
 const PORT = parseInt(process.env.PORT ?? '3000', 10)
 const HOST = process.env.HOST ?? '0.0.0.0'
@@ -43,7 +44,7 @@ app.post('/navigate', {
   const { url } = req.body as { url: string }
   try {
     const page = await getPage()
-    const response = await page.goto(url, { waitUntil: 'domcontentloaded' })
+    const response = await gotoDomContentLoaded(page, url)
     if (!response) throw new Error('Navigation returned no response')
 
     await handleLoginRedirect(page, url)
@@ -123,7 +124,7 @@ app.post('/search', {
   try {
     const page = await getPage()
     const searchUrl = BBC_SOUNDS_SEARCH + encodeURIComponent(query)
-    await page.goto(searchUrl, { waitUntil: 'domcontentloaded' })
+    await gotoDomContentLoaded(page, searchUrl)
     await handleLoginRedirect(page, searchUrl)
 
     // Prefer specific results region, then main, then body

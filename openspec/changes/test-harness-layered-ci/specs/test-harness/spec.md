@@ -1,94 +1,128 @@
 ## ADDED Requirements
 
-### Requirement: Default offline test entry point
+### Requirement: Single laptop test command
 
-The repository SHALL provide a single top-level command that runs the full offline test matrix (Rust workspace, resolver offline tests, future satellite unit tests) without requiring a VM, VPN, BBC session, running resolver, or other live infrastructure.
+The repository SHALL provide a single top-level laptop command that runs the layered Radiobox test suite in dependency order across local processes, Lima, and UTM.
 
-#### Scenario: Clean-clone offline run is green
+#### Scenario: Full laptop run executes layers in order
 
-- **WHEN** a contributor clones the repository on a supported developer machine
-- **AND** installs the documented local toolchains (Rust, Node, npm)
-- **AND** runs `make test-all`
-- **THEN** the command runs the Rust workspace tests
-- **AND** runs the resolver offline test suite via `npm test` inside `resolver/`
-- **AND** completes successfully with no live infrastructure available
-- **AND** does not invoke any test that requires `RADIOBOX_LIVE_INTEGRATION`, a deployed VM, the UK VPN, a BBC session, or live Ollama
+- **WHEN** a developer runs `make test-all` on a supported laptop
+- **AND** the documented local toolchains, Lima prerequisites, UTM target, BBC/VPN credentials, BBC session state, and Ollama endpoint are available
+- **THEN** the command first runs local isolated unit tests
+- **AND** then runs local mocked component tests
+- **AND** then runs Lima-backed single-layer live integration tests
+- **AND** then runs Lima-backed composed live integration tests where real audio is not required
+- **AND** then runs UTM-backed full wake-word/audio end-to-end tests
+- **AND** exits non-zero on the first failed layer
 
-#### Scenario: Resolver default test command is offline only
+#### Scenario: Local layers do not require VM infrastructure
 
-- **WHEN** a contributor runs `npm test` inside `resolver/`
-- **THEN** the command runs only offline unit and contract tests
-- **AND** the live integration tests in `tests/integration/resolver.integration.test.ts` and `tests/integration/bbc-sounds.integration.test.ts` are skipped because `RADIOBOX_LIVE_INTEGRATION` is not set
-- **AND** the command exits successfully with no running resolver or VPN
+- **WHEN** `make test-all` starts
+- **THEN** the local unit and mocked component stages run before Lima or UTM are contacted
+- **AND** those stages do not require a VM, VPN, BBC session, running resolver, live Chromium, live audio, or live BBC endpoint
 
-### Requirement: Live integration tests are opt-in only
+### Requirement: Resolver live tests are gated
 
-The resolver live integration tests SHALL be skipped by default and SHALL execute only when `RADIOBOX_LIVE_INTEGRATION=1` is set, with the documented VM, VPN, BBC session, and Chromium preconditions in place.
+Resolver live integration tests SHALL be skipped by default and SHALL execute only when the top-level harness explicitly opts into live execution.
 
-#### Scenario: Live BBC integration is gated by environment variable
+#### Scenario: Resolver default test command is offline
 
-- **WHEN** a contributor runs `npm test` inside `resolver/` without setting `RADIOBOX_LIVE_INTEGRATION`
-- **THEN** `tests/integration/bbc-sounds.integration.test.ts` is skipped using the same gate pattern as `tests/integration/resolver.integration.test.ts`
-- **AND** the test run does not attempt to contact a running resolver or BBC
+- **WHEN** a developer runs `npm test` inside `resolver/`
+- **THEN** the command runs offline unit and mocked component tests
+- **AND** `tests/integration/resolver.integration.test.ts` is skipped unless `RADIOBOX_LIVE_INTEGRATION=1` is set
+- **AND** `tests/integration/bbc-sounds.integration.test.ts` is skipped using the same gate pattern
+- **AND** the command exits successfully with no running resolver, VM, VPN, BBC session, or Chromium
 
-#### Scenario: Live BBC integration runs when explicitly opted in
+#### Scenario: Top-level harness opts into live resolver tests
 
-- **WHEN** a contributor runs `RADIOBOX_LIVE_INTEGRATION=1 RESOLVER_URL=<url> npm run test:integration:live` inside `resolver/`
-- **AND** the documented preconditions (running resolver, UK VPN, BBC session, Chromium) are in place
-- **THEN** `tests/integration/bbc-sounds.integration.test.ts` and `tests/integration/resolver.integration.test.ts` execute against the live resolver
-- **AND** failures surface BBC, VPN, or browser regressions in the dedicated live lane
+- **WHEN** `make test-all` reaches a Lima or UTM live resolver stage
+- **THEN** the harness sets `RADIOBOX_LIVE_INTEGRATION=1`
+- **AND** sets `RESOLVER_URL` to the target resolver endpoint
+- **AND** invokes the live resolver integration script explicitly
 
-### Requirement: Live VM test entry point
+### Requirement: Lima-backed stages are disposable and harness-owned
 
-The repository SHALL provide a single top-level command that documents and runs the live VM test invocations, including resolver live integration, orchestrator live integration, and deploy-side fixture E2E scripts.
+The laptop test harness SHALL use Lima for VM-backed tests that do not require real audio, and SHALL tear down the Lima test instance after the Lima-backed stages complete or fail.
 
-#### Scenario: Live VM target documents and runs Lane B commands
+#### Scenario: Lima target is created and cleaned up
 
-- **WHEN** an operator runs `make test-live-vm` with the live preconditions in place
-- **THEN** the target invokes the live resolver integration, orchestrator live integration, and deploy-side fixture E2E scripts in a documented order
-- **AND** the target's preconditions (running VM, UK VPN, BBC session, Chromium, Ollama) are documented in `deploy/TESTING.md`
-- **AND** the target is never invoked by `make test-all`
+- **WHEN** `make test-all` reaches the Lima-backed stages
+- **THEN** the harness creates or starts a dedicated Lima test instance
+- **AND** provisions the Radiobox services required for Gluetun, Chromium, resolver, orchestrator, Piper/null-audio where applicable, and live integration checks
+- **AND** runs the Lima-backed tests against that instance
+- **AND** tears down the dedicated Lima test instance after the Lima-backed stages finish
 
-### Requirement: CI Lane A gates every PR on the offline matrix
+#### Scenario: Lima cleanup runs on failure
 
-The CI configuration SHALL run `make test-all` on every pull request and push to the default branch, and PR merging SHALL be gated on its success.
+- **WHEN** any Lima-backed stage fails
+- **THEN** `make test-all` exits non-zero
+- **AND** still attempts to stop and delete the dedicated Lima test instance before exiting
+- **AND** does not delete or stop any Lima instance other than the dedicated test instance
 
-#### Scenario: Lane A runs the full offline matrix on PRs
+#### Scenario: Lima is not used for real-audio full e2e
 
-- **WHEN** a pull request is opened or updated
-- **THEN** the CI workflow runs `make test-all`
-- **AND** the workflow fails when any test in the offline matrix fails
-- **AND** the PR cannot be merged if Lane A fails
+- **WHEN** the suite reaches tests that require real microphone or speaker behaviour
+- **THEN** those tests are not run against Lima
+- **AND** they are reserved for the UTM-backed full e2e stage
 
-#### Scenario: Lane A does not invoke live tests
+### Requirement: UTM-backed full e2e is developer-managed
 
-- **WHEN** the CI workflow runs `make test-all`
-- **THEN** no test gated by `RADIOBOX_LIVE_INTEGRATION`, `--ignored`, or a deployed-VM precondition is invoked
-- **AND** the workflow does not require runner secrets for VPN, BBC session, or live Ollama
+The laptop test harness SHALL run full audio and wake-word end-to-end checks against an already-running developer-managed UTM target, and SHALL NOT manage the UTM VM lifecycle.
 
-### Requirement: Lane B is documented and operator-invoked
+#### Scenario: UTM full e2e uses existing target
 
-The repository SHALL document Lane B invocation in `deploy/TESTING.md`, including the live preconditions and the sequence of commands an operator runs to validate the deployed system.
+- **WHEN** `make test-all` reaches the UTM-backed full e2e stage
+- **AND** the documented UTM provider variables identify an already-running target
+- **THEN** the harness connects to that target through the existing remote/deploy abstraction
+- **AND** runs the full wake-word/audio end-to-end scripts against UTM
+- **AND** reports failures from those scripts as failures of `make test-all`
 
-#### Scenario: Operator follows documented Lane B steps
+#### Scenario: UTM is not mutated by harness lifecycle
 
-- **WHEN** an operator wants to validate live BBC, VPN, browser, or wake-word behavior
-- **THEN** `deploy/TESTING.md` describes the required preconditions (running VM, UK VPN, BBC session, Chromium, Ollama)
-- **AND** lists the exact commands for resolver live integration, orchestrator live integration, and the deploy-side fixture E2E scripts
-- **AND** is cross-linked from `TEST_STRATEGY.md` and the `README.md` Testing section
+- **WHEN** `make test-all` runs, fails, is interrupted, or completes successfully
+- **THEN** the harness does not start, stop, delete, recreate, snapshot, restore, or reconfigure the UTM VM
+- **AND** the UTM VM remains under developer control
 
-### Requirement: Lane C and satellite pytest are deferred but reserved
+#### Scenario: Missing UTM preconditions fail clearly
 
-The test harness SHALL leave room for a Lane C (Pi hardware-parity) suite and a satellite Python pytest harness without committing infrastructure for either until the supporting hardware or tests exist.
+- **WHEN** `make test-all` reaches the UTM-backed stage
+- **AND** the required UTM target configuration is missing or unreachable
+- **THEN** the command fails with an actionable precondition message
+- **AND** does not silently report the full suite as successful
 
-#### Scenario: No empty harness ships in the default lane
+#### Scenario: Partial run can skip UTM explicitly
 
-- **WHEN** `make test-all` runs on a clean clone
-- **THEN** it does not invoke a Python pytest harness for satellite, because no satellite Python tests are committed yet
-- **AND** the Makefile is structured so that adding `pytest` invocation in a future change is a localized edit, not a structural change
+- **WHEN** a developer runs `make test-all SKIP_UTM_E2E=1`
+- **THEN** the command runs local and Lima-backed stages
+- **AND** skips UTM-backed full e2e with an explicit message
+- **AND** reports that the run was partial and did not validate full audio/wake-word e2e
 
-#### Scenario: Lane C is documented as a future capability
+### Requirement: Test documentation describes target ownership
 
-- **WHEN** a contributor reads `TEST_STRATEGY.md` or `deploy/TESTING.md`
-- **THEN** Lane C (Pi hardware-parity) is described as a future capability that depends on deployed Pi hardware
-- **AND** no Lane C workflow, target, or stub is committed in this change
+The repository SHALL document how to run the single laptop test command, including local prerequisites, Lima lifecycle, UTM ownership rules, and partial-run flags.
+
+#### Scenario: Developer reads laptop test runbook
+
+- **WHEN** a developer opens `deploy/TESTING.md`
+- **THEN** it documents `make test-all`
+- **AND** lists the local, Lima, UTM, VPN/BBC, BBC session, Ollama, Chromium, and audio preconditions
+- **AND** states that Lima is disposable and torn down by the harness
+- **AND** states that UTM must already be running and is never lifecycle-managed by the harness
+- **AND** documents the explicit flag for skipping UTM full e2e
+- **AND** links back to `TEST_STRATEGY.md`
+
+### Requirement: CI and Pi automation are deferred
+
+The test harness change SHALL NOT add CI workflow wiring or Pi hardware-parity automation.
+
+#### Scenario: No CI workflow is changed for this command
+
+- **WHEN** this change is implemented
+- **THEN** it does not add or modify GitHub Actions workflows
+- **AND** it does not require CI runners to have Lima, UTM, VPN credentials, BBC credentials, or Ollama
+
+#### Scenario: Pi parity remains future work
+
+- **WHEN** this change is implemented
+- **THEN** no Pi hardware-parity target, workflow, or stub is added
+- **AND** Pi validation remains reserved for a future change once hardware is available

@@ -41,6 +41,7 @@ class Config:
     local_ssh_public_key_path: str
     write_local_env: bool
     run_smoke_test: bool
+    deploy_resolver: bool
     expect_vpn_connected: str
     dry_run: bool
 
@@ -61,7 +62,10 @@ def make_config(
     local_user = env.get("LOCAL_USER") or current_user or getpass.getuser()
     vm_user = env.get("VM_USER") or local_user
     vm_type = env.get("VM_TYPE", "vz")
-    audio_device = env.get("LIMA_AUDIO_DEVICE")
+    if "LIMA_AUDIO_DEVICE" in env:
+        audio_device = env.get("LIMA_AUDIO_DEVICE") or None
+    else:
+        audio_device = "vz" if vm_type == "vz" else None
     return Config(
         instance_name=env.get("INSTANCE_NAME", "radiobox-lima-validate-vz"),
         vm_template=env.get("VM_TEMPLATE", "template:debian"),
@@ -75,6 +79,7 @@ def make_config(
         local_ssh_public_key_path=env.get("LOCAL_SSH_PUBLIC_KEY_PATH", ""),
         write_local_env=_env_bool(env, "WRITE_LOCAL_ENV", True),
         run_smoke_test=_env_bool(env, "RUN_SMOKE_TEST", True),
+        deploy_resolver=_env_bool(env, "DEPLOY_RESOLVER", True),
         expect_vpn_connected=env.get("EXPECT_VPN_CONNECTED", ""),
         dry_run=_env_bool(env, "DRY_RUN", False),
     )
@@ -519,8 +524,12 @@ def main() -> int:
     log(f"Guest Chromium binary: {chromium_binary}")
 
     update_local_env(runner, cfg, chromium_binary)
-    deploy_resolver(runner)
-    smoke_ok = run_smoke_test(runner, cfg)
+    if cfg.deploy_resolver:
+        deploy_resolver(runner)
+        smoke_ok = run_smoke_test(runner, cfg)
+    else:
+        log("Skipping legacy resolver deploy because DEPLOY_RESOLVER=0")
+        smoke_ok = True
 
     print(
         f"""

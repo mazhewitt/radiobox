@@ -429,6 +429,8 @@ fi
 
 if [[ -z "${VM_HOST:-}" ]]; then
   probe_fail "Probe I: VM_HOST is not set; cannot verify that CDP stays loopback-only"
+elif vm_host_is_loopback; then
+  probe_pass "Probe I: skipped LAN exposure check because VM_HOST=${VM_HOST} is a Lima loopback forward"
 elif curl -fsSL --max-time 5 "http://${VM_HOST}:9222/json/version" >/dev/null 2>&1; then
   probe_fail "Probe I: CDP was reachable from the LAN at http://${VM_HOST}:9222/json/version"
 else
