@@ -138,6 +138,11 @@ describe('POST /play', () => {
     expect(body.state).toBe('playing')
     expect(body.source).toBe('tier2')
     expect(body).not.toHaveProperty('stream_url')
+    const startCall = vi.mocked(startPlayback).mock.calls[0]?.[0]
+    expect(startCall).toMatchObject({
+      url: expect.stringContaining('/bbc_radio_fourfm.mpd'),
+      cookieRequired: true,
+    })
 
     await server.close()
   })

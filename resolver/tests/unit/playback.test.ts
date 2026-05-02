@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  buildMpvArgs,
   getState,
   initAudioOut,
   stopPlayback,
@@ -86,6 +87,31 @@ describe('audio output validation', () => {
 
   it('rejects invalid values', () => {
     expect(() => validateAudioOut('invalid')).toThrow('Invalid RADIOBOX_AUDIO_OUT')
+  })
+})
+
+describe('mpv argument construction', () => {
+  it('passes BBC cookies to mpv for live Radio 4 DASH manifests', () => {
+    const contentRef: ContentRef = {
+      url: 'https://a.files.bbci.co.uk/ms6/live/example/aks/bbc_radio_fourfm.mpd',
+      title: 'radio4',
+      source: 'tier2',
+    }
+
+    const args = buildMpvArgs(contentRef, 'alsa', 'BBC-SESSION=abc123')
+
+    expect(args).toContain('--http-header-fields=Cookie: BBC-SESSION=abc123')
+    expect(args.at(-1)).toBe(contentRef.url)
+  })
+
+  it('does not send browser cookies to unrelated hosts unless explicitly required', () => {
+    const args = buildMpvArgs({
+      url: 'https://example.invalid/audio.mp3',
+      title: 'fixture',
+      source: 'tier1',
+    }, 'alsa', 'BBC-SESSION=abc123')
+
+    expect(args.some((arg) => arg.startsWith('--http-header-fields=Cookie:'))).toBe(false)
   })
 })
 
