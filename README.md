@@ -4,6 +4,16 @@ Voice-controlled BBC audio player running across a Mac Studio brain, Linux VM br
 
 See [DESIGN.md](DESIGN.md) for full architecture and [CLAUDE.md](CLAUDE.md) for project conventions.
 
+## Testing
+
+Run the layered laptop suite with:
+
+```bash
+make test-all
+```
+
+The command runs local tests first, then disposable Lima live checks, then developer-managed UTM full audio and wake-word e2e. For prerequisites, skip flags, and target ownership rules, see [deploy/TESTING.md](deploy/TESTING.md).
+
 ## VM Service Runbook
 
 This is the tested operational sequence for the Node browser-control service in [resolver](resolver).

@@ -12,6 +12,7 @@ import {
 } from './tiers/tier2MediaSelector.js'
 import { Resolved, ResolverError, ResolveKind, TriedTier } from './types.js'
 import { getCookieHeader } from './cookieJar.js'
+import { gotoDomContentLoaded } from './navigation.js'
 
 interface ResolveBody {
   kind: ResolveKind
@@ -107,7 +108,7 @@ async function resolveLiveRadio(name: string, tried: TriedTier[]): Promise<Resol
   try {
     const page = await getPage()
     const url = `https://www.bbc.co.uk/sounds/play/live/${stationId}`
-    await page.goto(url, { waitUntil: 'domcontentloaded' })
+    await gotoDomContentLoaded(page, url)
     await handleLoginRedirect(page, url)
 
     const cookieHeader = await getCookieHeader()

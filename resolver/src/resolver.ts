@@ -1,5 +1,6 @@
 import { Page } from 'playwright'
 import { handleLoginRedirect } from './auth.js'
+import { gotoDomContentLoaded } from './navigation.js'
 
 const BBC_SOUNDS_SEARCH = 'https://www.bbc.co.uk/sounds/search?q='
 
@@ -19,7 +20,7 @@ export class ResolveNotFoundError extends Error {
 
 async function findFirstAudioResult(page: Page, searchQuery: string) {
   const searchUrl = BBC_SOUNDS_SEARCH + encodeURIComponent(searchQuery)
-  await page.goto(searchUrl, { waitUntil: 'domcontentloaded' })
+  await gotoDomContentLoaded(page, searchUrl)
   await handleLoginRedirect(page, searchUrl)
 
   const result = await page.evaluate(() => {
@@ -70,7 +71,7 @@ export async function resolveOnDemand(page: Page, query: string): Promise<OnDema
   // Navigate to the programme page to extract the real VPID
   // This is more reliable than guessing from the search result URL
   await page.goto('about:blank', { waitUntil: 'load' }).catch(() => {})
-  await page.goto(result.absoluteUrl, { waitUntil: 'domcontentloaded' })
+  await gotoDomContentLoaded(page, result.absoluteUrl)
   await handleLoginRedirect(page, result.absoluteUrl)
   
   // The VPID is often in a JSON-LD block or inside a window.__INITIAL_DATA__ script

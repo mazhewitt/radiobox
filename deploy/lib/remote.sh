@@ -108,14 +108,15 @@ copy_guest_env_file() {
   local staging_dir
   local transfer_path
 
-  staging_dir="$(guest_home_dir)/.cache/radiobox-agent"
-  transfer_path="$staging_dir/radiobox-transfer-${RANDOM}-$(basename "$destination_path")"
-
-  run_remote "install -d -m 700 '$staging_dir'"
-
   if [[ "$VM_PROVIDER" == "lima" ]]; then
+    staging_dir="/tmp/radiobox-agent"
+    transfer_path="$staging_dir/radiobox-transfer-${RANDOM}-$(basename "$destination_path")"
+    run_remote_root "install -d -m 1777 '$staging_dir'"
     limactl copy "$source_file" "$VM_INSTANCE_NAME:$transfer_path"
   else
+    staging_dir="$(guest_home_dir)/.cache/radiobox-agent"
+    transfer_path="$staging_dir/radiobox-transfer-${RANDOM}-$(basename "$destination_path")"
+    run_remote "install -d -m 700 '$staging_dir'"
     scp "$source_file" "$(remote_target):$transfer_path"
   fi
 

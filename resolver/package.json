@@ -9,9 +9,12 @@
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
     "test:unit": "vitest run tests/unit",
+    "test:component": "vitest run tests/*.test.ts tests/tiers",
+    "test:offline": "vitest run tests/*.test.ts tests/unit tests/tiers",
     "test:integration": "vitest run tests/integration",
-    "test:local": "vitest run tests/integration",
-    "test": "vitest run",
+    "test:integration:live": "RADIOBOX_LIVE_INTEGRATION=1 vitest run tests/integration --no-file-parallelism --poolOptions.forks.singleFork",
+    "test:local": "npm run test:offline",
+    "test": "npm run test:offline",
     "deploy": "../deploy/push-resolver.sh"
   },
   "dependencies": {

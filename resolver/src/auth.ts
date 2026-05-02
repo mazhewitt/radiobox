@@ -1,6 +1,7 @@
 import { Page } from 'playwright'
 import fs from 'node:fs'
 import { getPage, getContext } from './browser.js'
+import { gotoDomContentLoaded } from './navigation.js'
 
 const STORAGE_STATE_PATH = process.env.STORAGE_STATE_PATH ?? '/app/bbc-storage-state.json'
 const BBC_ID_URL = 'https://account.bbc.com/signin'
@@ -27,7 +28,7 @@ export function isLoginPage(url: string): boolean {
 
 /** Perform the BBC ID login flow using a11y locators. */
 export async function login(page: Page, email: string, password: string): Promise<void> {
-  await page.goto(BBC_ID_URL, { waitUntil: 'domcontentloaded' })
+  await gotoDomContentLoaded(page, BBC_ID_URL)
 
   // Enter email/username
   await page.getByRole('textbox', { name: /email|username/i }).fill(email)
@@ -80,7 +81,7 @@ export async function handleLoginRedirect(page: Page, originalUrl: string): Prom
 
   await login(page, email, password)
   await saveStorageState()
-  await page.goto(originalUrl, { waitUntil: 'domcontentloaded' })
+  await gotoDomContentLoaded(page, originalUrl)
   return true
 }
 

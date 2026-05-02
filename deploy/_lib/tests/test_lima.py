@@ -76,6 +76,14 @@ class BootstrapLimaConfigTests(unittest.TestCase):
         self.assertEqual(cfg.vm_type, "qemu")
         self.assertIsNone(cfg.audio_device)
 
+    def test_deploy_resolver_defaults_to_true(self):
+        cfg = bootstrap_lima_vm.make_config(env={})
+        self.assertTrue(cfg.deploy_resolver)
+
+    def test_deploy_resolver_can_be_disabled_for_harness_bootstrap(self):
+        cfg = bootstrap_lima_vm.make_config(env={"DEPLOY_RESOLVER": "0"})
+        self.assertFalse(cfg.deploy_resolver)
+
     def test_build_lima_start_argv_omits_audio_when_unset(self):
         cfg = bootstrap_lima_vm.make_config(
             env={"INSTANCE_NAME": "vm", "VM_TYPE": "qemu"}
