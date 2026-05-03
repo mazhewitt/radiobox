@@ -18,6 +18,8 @@ LIMA_VM_MEMORY_GIB="${LIMA_VM_MEMORY_GIB:-8}"
 LIMA_KEEP_INSTANCE="${LIMA_KEEP_INSTANCE:-0}"
 LIMA_REBUILD_IMAGES="${LIMA_REBUILD_IMAGES-resolver,orchestrator,piper,wakeword}"
 LIMA_RESOLVER_HOST_PORT="${LIMA_RESOLVER_HOST_PORT:-13000}"
+LIMA_STATIC_FORWARD_PORTS="${LIMA_STATIC_FORWARD_PORTS:-3000,8080,9222}"
+LIMA_CLEAR_STALE_FORWARDERS="${LIMA_CLEAR_STALE_FORWARDERS:-1}"
 UTM_ENV_FILE="${UTM_ENV_FILE:-$REPO_ROOT/resolver/.env}"
 SKIP_UTM_E2E="${SKIP_UTM_E2E:-0}"
 LIMA_CLEANUP_NEEDED=0
@@ -146,6 +148,97 @@ service_for_image_label() {
     wakeword) printf 'radiobox-wakeword.service' ;;
     *) return 1 ;;
   esac
+}
+
+listening_pids_on_port() {
+  local port="$1"
+
+  lsof -nP -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null | sort -u || true
+}
+
+pid_command() {
+  local pid="$1"
+
+  ps -p "$pid" -o command= 2>/dev/null || true
+}
+
+is_lima_forwarder_command() {
+  local command="$1"
+  local instance_dir="$HOME/.lima/$LIMA_INSTANCE_NAME/"
+  local ssh_config="$HOME/.lima/$LIMA_INSTANCE_NAME/ssh.config"
+
+  [[ "$command" == *"$instance_dir"* ]] && return 0
+  [[ "$command" == *"$ssh_config"* ]] && return 0
+  [[ "$command" == *"lima-${LIMA_INSTANCE_NAME}"* ]] && return 0
+  [[ "$command" == *"hostagent"* && "$command" == *"$LIMA_INSTANCE_NAME"* ]] && return 0
+
+  return 1
+}
+
+terminate_pid() {
+  local pid="$1"
+
+  kill "$pid" >/dev/null 2>&1 || return 0
+  for _ in $(seq 1 20); do
+    if ! kill -0 "$pid" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  kill -9 "$pid" >/dev/null 2>&1 || true
+}
+
+clear_lima_forwarders_for_port() {
+  local port="$1"
+  local label="$2"
+  local pid
+  local command
+  local cleared=0
+
+  while IFS= read -r pid; do
+    [[ -n "$pid" ]] || continue
+    command="$(pid_command "$pid")"
+    if is_lima_forwarder_command "$command"; then
+      log "clearing stale $label listener on 127.0.0.1:$port (pid $pid)"
+      terminate_pid "$pid"
+      cleared=1
+      continue
+    fi
+
+    die "Port 127.0.0.1:$port is already held by pid $pid and does not look like a $LIMA_INSTANCE_NAME forwarder: ${command:-<unknown>}"
+  done < <(listening_pids_on_port "$port")
+
+  [[ "$cleared" == "0" ]] || ok "cleared stale $label listener on 127.0.0.1:$port"
+}
+
+clear_lima_static_forwarders() {
+  local status="$1"
+  local port
+  local -a ports
+
+  is_truthy "$LIMA_CLEAR_STALE_FORWARDERS" || return 0
+
+  if is_truthy "$LIMA_KEEP_INSTANCE" && [[ "$status" == "Running" ]]; then
+    return 0
+  fi
+
+  IFS=',' read -ra ports <<< "$LIMA_STATIC_FORWARD_PORTS"
+  for port in "${ports[@]}"; do
+    port="${port//[[:space:]]/}"
+    [[ -n "$port" ]] || continue
+    clear_lima_forwarders_for_port "$port" "Lima static port-forward"
+  done
+}
+
+clear_lima_resolver_tunnel_forwarder() {
+  local status="${1:-}"
+
+  is_truthy "$LIMA_CLEAR_STALE_FORWARDERS" || return 0
+  if is_truthy "$LIMA_KEEP_INSTANCE" && [[ "$status" == "Running" ]] && list_contains "$LIMA_RESOLVER_HOST_PORT" "$LIMA_STATIC_FORWARD_PORTS"; then
+    return 0
+  fi
+
+  clear_lima_forwarders_for_port "$LIMA_RESOLVER_HOST_PORT" "resolver SSH tunnel"
 }
 
 build_lima_image() {
@@ -319,22 +412,28 @@ run_lima() {
   local VM_INSTANCE_NAME="$LIMA_INSTANCE_NAME"
   local VM_USER="$LIMA_VM_USER"
   local VM_DEPLOY_PATH="$LIMA_VM_DEPLOY_PATH"
+  local lima_status
 
   validate_lima_instance_name
   require_command limactl
+  require_command lsof
   require_file "$LIMA_ENV_FILE" "$LIMA_ENV_FILE not found. Create it from resolver/.env with Lima-safe BBC/VPN/Ollama settings before running the Lima stage."
 
   section "Disposable Lima live integration stage"
   LIMA_CLEANUP_NEEDED=1
+  lima_status="$(lima_instance_status)"
+  clear_lima_resolver_tunnel_forwarder "$lima_status"
 
-  if is_truthy "$LIMA_KEEP_INSTANCE" && lima_instance_exists; then
+  if is_truthy "$LIMA_KEEP_INSTANCE" && [[ -n "$lima_status" ]]; then
+    clear_lima_static_forwarders "$lima_status"
     ensure_reusable_lima_running
   else
-    if lima_instance_exists; then
+    if [[ -n "$lima_status" ]]; then
       section "Removing stale disposable Lima instance before fresh run: $LIMA_INSTANCE_NAME"
       limactl stop -f "$LIMA_INSTANCE_NAME" >/dev/null 2>&1 || true
       limactl delete -f "$LIMA_INSTANCE_NAME" >/dev/null 2>&1 || true
     fi
+    clear_lima_static_forwarders ""
     (
       cd "$REPO_ROOT"
       INSTANCE_NAME="$LIMA_INSTANCE_NAME" \
@@ -414,6 +513,7 @@ run_utm() {
   ENV_FILE="$UTM_ENV_FILE" VM_PROVIDER="$VM_PROVIDER" VM_HOST="$VM_HOST" VM_USER="$VM_USER" VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-}" bash "$REPO_ROOT/deploy/satellite/tests/wakeword-fixture-e2e.sh"
   ENV_FILE="$UTM_ENV_FILE" VM_PROVIDER="$VM_PROVIDER" VM_HOST="$VM_HOST" VM_USER="$VM_USER" VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-}" bash "$REPO_ROOT/deploy/satellite/tests/wakeword-stop-fixture-e2e.sh"
   ENV_FILE="$UTM_ENV_FILE" VM_PROVIDER="$VM_PROVIDER" VM_HOST="$VM_HOST" VM_USER="$VM_USER" VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-}" bash "$REPO_ROOT/deploy/satellite/tests/play-stop-fixture-e2e.sh"
+  ENV_FILE="$UTM_ENV_FILE" VM_PROVIDER="$VM_PROVIDER" VM_HOST="$VM_HOST" VM_USER="$VM_USER" VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-}" bash "$REPO_ROOT/deploy/satellite/tests/play-stop-live-radio-fixture-e2e.sh"
 
   ok "UTM full audio/wake-word e2e stage passed"
 }

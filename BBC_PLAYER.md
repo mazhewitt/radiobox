@@ -3,6 +3,10 @@
 Observations from live diagnostics on 2026-04-18 against BBC Sounds live radio
 (Radio 4, `https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm`).
 
+> Companion: [BBC_LIVE_RADIO.md](BBC_LIVE_RADIO.md) covers the **direct stream
+> URL** path (MediaSelector, signed URLs, what mpv needs to play live radio
+> without the browser).
+
 ## URL pattern
 
 ```

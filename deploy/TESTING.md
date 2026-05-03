@@ -90,6 +90,8 @@ With `LIMA_KEEP_INSTANCE=1` set, the harness reuses the same Lima VM on the next
 
 `LIMA_REBUILD_IMAGES` controls forced rebuilds. `make test-all` defaults it to `resolver,orchestrator,piper,wakeword`; `make test-iter` defaults it to empty. Either way, set the variable explicitly to a comma-separated list (or `all`) to override.
 
+Before starting a Lima run, the harness checks for stale listeners left behind by a forcibly killed previous run. It clears only forwarders that match the dedicated Lima test instance or its SSH config, including the resolver live-test tunnel (`LIMA_RESOLVER_HOST_PORT`, default `13000`) and static Lima forwards (`LIMA_STATIC_FORWARD_PORTS`, default `3000,8080,9222`). If one of those ports is held by an unrelated process, the harness fails with the pid and command instead of killing it. Set `LIMA_CLEAR_STALE_FORWARDERS=0` to disable this preflight.
+
 `LIMA_VM_MEMORY_GIB` controls the Lima VM memory; default is 8 GiB. Building the chromium image is memory-heavy and can be OOM-killed below that. Bump higher for large parallel builds; lower at your own risk.
 
 Lima prerequisites:
