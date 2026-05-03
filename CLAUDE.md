@@ -35,3 +35,7 @@ Voice-controlled BBC audio player. See DESIGN.md for full architecture.
 
 Phase 3: Migration to on-VM containers (Podman/Quadlet).
 Slice 5 (Orchestrator container) and Slice 6 (Resolver consolidation) complete.
+
+## Bug Fixes
+
+When you see an issue or bug, fix it with TDD: find the right test surface, locate an existing test or write a failing test that reproduces the problem, then make that test pass.

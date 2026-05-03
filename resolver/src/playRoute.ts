@@ -192,6 +192,13 @@ async function resolvePodcast(name: string, tried: TriedTier[]): Promise<Content
       title: resolved.title,
       source: resolved.tier,
       tier: resolved.tier,
+      // Tier 1 RSS podcast URLs resolve to open.live.bbc.co.uk which
+      // isBbcRelatedUrl matches, so the default cookie-attachment path
+      // would hand mpv the full BBC cookie jar. That jar is large enough
+      // to trip ffmpeg's "overlong headers" guard (same issue as the
+      // unauthenticated Cloudfront live-radio URLs). The RSS MP3s don't
+      // need authentication — cookieRequired: false suppresses the header.
+      cookieRequired: false,
     }
   } catch (error) {
     const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))
