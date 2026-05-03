@@ -91,7 +91,7 @@ describe('audio output validation', () => {
 })
 
 describe('mpv argument construction', () => {
-  it('passes BBC cookies to mpv for live Radio 4 DASH manifests', () => {
+  it('passes BBC cookies to mpv for BBC URLs by default', () => {
     const contentRef: ContentRef = {
       url: 'https://a.files.bbci.co.uk/ms6/live/example/aks/bbc_radio_fourfm.mpd',
       title: 'radio4',
@@ -101,6 +101,20 @@ describe('mpv argument construction', () => {
     const args = buildMpvArgs(contentRef, 'alsa', 'BBC-SESSION=abc123')
 
     expect(args).toContain('--http-header-fields=Cookie: BBC-SESSION=abc123')
+    expect(args.at(-1)).toBe(contentRef.url)
+  })
+
+  it('honours explicit cookieRequired=false for the live-radio Cloudfront HLS path', () => {
+    const contentRef: ContentRef = {
+      url: 'https://a.files.bbci.co.uk/ms6/live/example/hls/nonuk/pc_hd_abr_v2/cfs/bbc_radio_fourfm.m3u8',
+      title: 'radio4',
+      source: 'tier2',
+      cookieRequired: false,
+    }
+
+    const args = buildMpvArgs(contentRef, 'alsa', 'BBC-SESSION=abc123')
+
+    expect(args.some((arg) => arg.startsWith('--http-header-fields=Cookie:'))).toBe(false)
     expect(args.at(-1)).toBe(contentRef.url)
   })
 

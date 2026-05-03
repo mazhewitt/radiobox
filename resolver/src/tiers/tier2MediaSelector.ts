@@ -59,9 +59,9 @@ function firstPlayableHlsUrl(payload: MediaSelectorResponse): string | null {
  * Pick the best live-stream connection from a MediaSelector response.
  *
  * BBC currently returns multiple supplier/protocol/format combinations all at
- * the same dpw (priority weight). The web player picks https + cloudfront +
- * dash when available. Akamai endpoints have intermittently 403'd segments
- * for non-browser clients in 2026, so we explicitly de-prioritise them.
+ * the same dpw (priority weight). We prefer https + cloudfront + HLS:
+ * Akamai endpoints have intermittently 403'd segments for non-browser clients
+ * in 2026, and ffmpeg's DASH demuxer can mis-target BBC live-edge fragments.
  */
 export function pickLiveStreamUrl(payload: MediaSelectorResponse): string | null {
   const connections: MediaSelectorConnection[] = []
@@ -81,10 +81,9 @@ export function pickLiveStreamUrl(payload: MediaSelectorResponse): string | null
     // don't reject it, just rank it lower.
     if (c.supplier?.includes('cloudfront')) s += 40
     else if (c.supplier?.includes('akamai')) s += 10
-    // Prefer DASH (matches the historical hardcoded URL and what mpv handles
-    // most cleanly for live radio); HLS is fine as fallback.
-    if (c.transferFormat === 'dash') s += 5
-    else if (c.transferFormat === 'hls') s += 4
+    // Prefer HLS because ffmpeg follows BBC's live segment timeline cleanly.
+    if (c.transferFormat === 'hls') s += 5
+    else if (c.transferFormat === 'dash') s += 4
     s += c.dpw ?? 0
     return s
   }
