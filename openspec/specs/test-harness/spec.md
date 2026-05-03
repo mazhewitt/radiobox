@@ -1,4 +1,4 @@
-## Purpose
+git stat## Purpose
 
 Defines how the Radiobox test suite is structured and executed from a developer laptop, including the single top-level command, resolver live-test gating, Lima-backed VM stage lifecycle, UTM-backed full end-to-end checks, and documentation requirements.
 
@@ -35,6 +35,7 @@ Resolver live integration tests SHALL be skipped by default and SHALL execute on
 - **THEN** the command runs offline unit and mocked component tests
 - **AND** `tests/integration/resolver.integration.test.ts` is skipped unless `RADIOBOX_LIVE_INTEGRATION=1` is set
 - **AND** `tests/integration/bbc-sounds.integration.test.ts` is skipped using the same gate pattern
+- **AND** `tests/integration/podcast.integration.test.ts` is skipped using the same gate pattern
 - **AND** the command exits successfully with no running resolver, VM, VPN, BBC session, or Chromium
 
 #### Scenario: Top-level harness opts into live resolver tests
@@ -113,6 +114,7 @@ The repository SHALL document how to run the single laptop test command, includi
 - **AND** states that Lima is disposable and torn down by the harness
 - **AND** states that UTM must already be running and is never lifecycle-managed by the harness
 - **AND** documents the explicit flag for skipping UTM full e2e
+- **AND** describes podcast live integration tests and their network requirements
 - **AND** links back to `TEST_STRATEGY.md`
 
 ### Requirement: CI and Pi automation are deferred
@@ -130,3 +132,18 @@ The test harness change SHALL NOT add CI workflow wiring or Pi hardware-parity a
 - **WHEN** this change is implemented
 - **THEN** no Pi hardware-parity target, workflow, or stub is added
 - **AND** Pi validation remains reserved for a future change once hardware is available
+
+### Requirement: Podcast fixture e2e runs in UTM stage
+The UTM e2e stage SHALL execute a podcast-specific fixture script that verifies full-stack podcast playback through the orchestrator voice pipeline.
+
+#### Scenario: UTM stage runs podcast fixture e2e
+- **WHEN** `make test-all` reaches the UTM e2e stage
+- **AND** the UTM target is reachable
+- **THEN** the harness executes `deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh`
+- **AND** reports the fixture result as part of the UTM stage pass/fail status
+
+#### Scenario: Podcast fixture skipped when WAV files missing
+- **WHEN** `make test-all` reaches the UTM e2e stage
+- **AND** the required podcast WAV fixture files are absent
+- **THEN** the podcast fixture script exits with code 0
+- **AND** the overall UTM stage continues to next fixture
