@@ -105,6 +105,7 @@ vi.mock('../../src/cookieJar.js', () => ({
 
 import { startPlayback, getState as mockGetState } from '../../src/playback.js'
 import { getCookieHeader } from '../../src/cookieJar.js'
+import { resolveLiveRadio as mockResolveLiveRadio } from '../../src/tiers/tier2MediaSelector.js'
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
 
@@ -147,6 +148,8 @@ describe('POST /play', () => {
       // mpv exits before any audio reaches ALSA.
       cookieRequired: false,
     })
+    expect(getCookieHeader).toHaveBeenCalledWith('https://www.bbc.co.uk')
+    expect(mockResolveLiveRadio).toHaveBeenCalledWith('bbc_radio_fourfm', 'radio4', 'BBC-SESSION=abc123')
 
     await server.close()
   })

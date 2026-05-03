@@ -57,9 +57,9 @@ describe('tier2MediaSelector', () => {
     )
   })
 
-  it('pickLiveStreamUrl prefers https + cloudfront + dash from the BBC live response', () => {
+  it('pickLiveStreamUrl prefers https + cloudfront + hls from the BBC live response', () => {
     expect(pickLiveStreamUrl(LIVE_MEDIA_SELECTOR_FIXTURE)).toBe(
-      'https://files.bbci.test/cfs/bbc_radio_one.mpd',
+      'https://files.bbci.test/cfs/bbc_radio_one.m3u8',
     )
   })
 
@@ -68,8 +68,8 @@ describe('tier2MediaSelector', () => {
       media: [
         {
           connection: [
-            { dpw: 50, protocol: 'https', supplier: 'akamai_audio_live_uk', href: 'https://files.bbci.test/aks/bbc_radio_one.mpd', transferFormat: 'dash' },
             { dpw: 50, protocol: 'http', supplier: 'akamai_audio_live_uk', href: 'http://files.bbci.test/ak/bbc_radio_one.m3u8', transferFormat: 'hls' },
+            { dpw: 50, protocol: 'https', supplier: 'akamai_audio_live_uk', href: 'https://files.bbci.test/aks/bbc_radio_one.mpd', transferFormat: 'dash' },
           ],
         },
       ],
@@ -77,14 +77,14 @@ describe('tier2MediaSelector', () => {
     expect(pickLiveStreamUrl(akamaiOnly)).toBe('https://files.bbci.test/aks/bbc_radio_one.mpd')
   })
 
-  it('resolveLiveRadio calls MediaSelector with colon-joined CVID and picks the cloudfront DASH URL', async () => {
+  it('resolveLiveRadio calls MediaSelector with colon-joined CVID and picks the cloudfront HLS URL', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(LIVE_MEDIA_SELECTOR_FIXTURE), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
     const resolved = await resolveLiveRadio('bbc_radio_one', 'BBC Radio 1', 'BBC-SESSION=abc')
 
     expect(resolved.tier).toBe('tier2')
-    expect(resolved.stream_url).toBe('https://files.bbci.test/cfs/bbc_radio_one.mpd')
+    expect(resolved.stream_url).toBe('https://files.bbci.test/cfs/bbc_radio_one.m3u8')
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(
