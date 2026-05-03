@@ -150,13 +150,23 @@ async function resolveLiveRadio(name: string, tried: TriedTier[]): Promise<Conte
   const vpn = await getVpnReadiness()
   if (vpn.connected && vpn.detected_country === 'GB') {
     try {
-      const resolved = await resolveLiveRadioTier2(stationId, name)
+      // Fetch BBC cookies before resolving — MediaSelector returns a
+      // supplier-rotated URL and a warm browser session keeps its response
+      // shape consistent with the web player.
+      const cookieHeader = await getCookieHeader('https://www.bbc.co.uk')
+      const resolved = await resolveLiveRadioTier2(stationId, name, cookieHeader)
       return {
         url: resolved.stream_url,
         title: resolved.title,
         source: resolved.tier,
         tier: resolved.tier,
-        cookieRequired: true,
+        // Live radio resolves to the unauthenticated nonuk Cloudfront
+        // manifest. Attaching the BBC cookie jar there is wasteful —
+        // Cloudfront ignores it — and is actively harmful: the full
+        // cookie header is large enough to trip ffmpeg's "overlong
+        // headers" guard, which then refuses to fetch the manifest and
+        // mpv exits with code 2 before any audio reaches ALSA.
+        cookieRequired: false,
       }
     } catch (error) {
       const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))

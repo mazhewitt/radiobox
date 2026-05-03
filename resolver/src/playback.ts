@@ -87,6 +87,12 @@ function getAudioOut(): string {
 }
 
 function shouldAttachCookieHeader(contentRef: ContentRef): boolean {
+  // Explicit opt-out wins. Some BBC streams (e.g. the unauthenticated
+  // nonuk live-radio Cloudfront manifest) don't need cookies and the full
+  // BBC cookie jar is large enough to trip ffmpeg's "overlong headers"
+  // guard — so the resolver path that picks those URLs sets
+  // cookieRequired:false to suppress the default BBC-host attach.
+  if (contentRef.cookieRequired === false) return false
   return Boolean(contentRef.cookieRequired) || isBbcRelatedUrl(contentRef.url)
 }
 

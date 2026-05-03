@@ -21,24 +21,70 @@ export function getSessionInfo(): { authenticated: boolean; email: string | null
   return { authenticated, email }
 }
 
-/** Detect whether the current page is a BBC ID login page. */
+/**
+ * Detect whether the current page is a BBC ID login page.
+ *
+ * BBC has rolled the sign-in flow through several URLs over time. The
+ * canonical entry-point is `/signin`, but it now 302-redirects to a
+ * single-page React app at `account.bbc.com/auth?...`. We accept any of
+ * the known sign-in surfaces.
+ */
 export function isLoginPage(url: string): boolean {
-  return url.includes('account.bbc.com/signin') || url.includes('ssl.bbc.com/id/signin')
+  return /\/signin(\b|\/)/.test(url)
+    || /account\.bbc\.com\/auth\b/.test(url)
+    || /ssl\.bbc\.com\/id\/signin/.test(url)
 }
 
-/** Perform the BBC ID login flow using a11y locators. */
+/**
+ * Perform the BBC ID login flow.
+ *
+ * BBC's sign-in page is a single-page React app whose form fields don't
+ * always have stable accessible names — the email input renders without a
+ * matching <label>, so `getByRole('textbox', { name: /email|username/i })`
+ * misses it. We fall back through known IDs (`user-identifier-input`,
+ * `username`, …) and a generic input[type=email|text] selector so the
+ * locator survives BBC's incremental page rewrites.
+ *
+ * If BBC has already authenticated this Chromium (existing cookies), the
+ * sign-in page redirects away before we can find the email field. We treat
+ * that as "already logged in" and return early.
+ */
 export async function login(page: Page, email: string, password: string): Promise<void> {
   await gotoDomContentLoaded(page, BBC_ID_URL)
 
-  // Enter email/username
-  await page.getByRole('textbox', { name: /email|username/i }).fill(email)
-  await page.getByRole('button', { name: /continue|next/i }).click()
+  if (!isLoginPage(page.url())) {
+    // Already authenticated — BBC redirected us away from /signin.
+    return
+  }
+
+  const emailField = page.locator(
+    [
+      '#user-identifier-input',
+      '#username',
+      'input[name="username"]',
+      'input[name="email"]',
+      'input[type="email"]',
+      'input[autocomplete="username"]',
+    ].join(', '),
+  ).first()
+  await emailField.waitFor({ state: 'visible', timeout: 10_000 })
+  await emailField.fill(email)
+  await page.getByRole('button', { name: /continue|next|sign in/i }).first().click()
   await page.waitForLoadState('domcontentloaded')
 
-  // Enter password
-  await page.getByRole('textbox', { name: /password/i }).fill(password)
-  await page.getByRole('button', { name: /^sign in$/i }).click()
-  await page.waitForURL((url) => !isLoginPage(url.toString()), { timeout: 15_000 })
+  const passwordField = page.locator(
+    [
+      '#password-input',
+      '#password',
+      'input[name="password"]',
+      'input[type="password"]',
+      'input[autocomplete="current-password"]',
+    ].join(', '),
+  ).first()
+  await passwordField.waitFor({ state: 'visible', timeout: 10_000 })
+  await passwordField.fill(password)
+  await page.getByRole('button', { name: /^sign in$|continue/i }).first().click()
+  await page.waitForURL((url) => !isLoginPage(url.toString()), { timeout: 20_000 })
 }
 
 /** Save browser storage state to disk. */
