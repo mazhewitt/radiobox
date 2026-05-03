@@ -248,7 +248,11 @@ def run_loop(cfg: Config) -> None:
             best_score,
             cfg.capture_ms,
         )
-        captured: list[np.ndarray] = list(pre_roll)
+        # Start *after* the wake-word trigger, not before it.
+        # Including pre-roll captures speaker audio that was playing
+        # before the user spoke, which confuses STT (especially when
+        # music/speech is already playing through the same device).
+        captured: list[np.ndarray] = []
         for _ in range(capture_frames):
             try:
                 captured.append(next(frames))

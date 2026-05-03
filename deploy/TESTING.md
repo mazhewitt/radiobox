@@ -50,7 +50,9 @@ Live resolver integration tests are explicit:
 RADIOBOX_LIVE_INTEGRATION=1 RESOLVER_URL=http://127.0.0.1:3000 npm run test:integration:live
 ```
 
-Both resolver live integration files skip unless `RADIOBOX_LIVE_INTEGRATION=1` is set. When the flag is set, `RESOLVER_URL` is required.
+All resolver live integration files (`tests/integration/resolver.integration.test.ts`, `tests/integration/bbc-sounds.integration.test.ts`, `tests/integration/podcast.integration.test.ts`) skip unless `RADIOBOX_LIVE_INTEGRATION=1` is set. When the flag is set, `RESOLVER_URL` is required.
+
+Podcast live integration tests (`podcast.integration.test.ts`) verify Tier 1 RSS resolution of known podcasts ("in our time", "more or less") against real BBC RSS feeds at `podcasts.files.bbci.co.uk`. No VPN is required for Tier 1 RSS; the Lima guest only needs network access to the BBC podcast CDN.
 
 ## Lima Stage
 

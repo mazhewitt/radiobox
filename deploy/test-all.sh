@@ -125,6 +125,9 @@ quote_args() {
 list_contains() {
   local needle="$1"
   local list="$2"
+
+  [[ -z "$list" ]] && return 1
+
   local item
   local -a items
 
@@ -514,6 +517,7 @@ run_utm() {
   ENV_FILE="$UTM_ENV_FILE" VM_PROVIDER="$VM_PROVIDER" VM_HOST="$VM_HOST" VM_USER="$VM_USER" VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-}" bash "$REPO_ROOT/deploy/satellite/tests/wakeword-stop-fixture-e2e.sh"
   ENV_FILE="$UTM_ENV_FILE" VM_PROVIDER="$VM_PROVIDER" VM_HOST="$VM_HOST" VM_USER="$VM_USER" VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-}" bash "$REPO_ROOT/deploy/satellite/tests/play-stop-fixture-e2e.sh"
   ENV_FILE="$UTM_ENV_FILE" VM_PROVIDER="$VM_PROVIDER" VM_HOST="$VM_HOST" VM_USER="$VM_USER" VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-}" bash "$REPO_ROOT/deploy/satellite/tests/play-stop-live-radio-fixture-e2e.sh"
+  ENV_FILE="$UTM_ENV_FILE" VM_PROVIDER="$VM_PROVIDER" VM_HOST="$VM_HOST" VM_USER="$VM_USER" VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-}" bash "$REPO_ROOT/deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh"
 
   ok "UTM full audio/wake-word e2e stage passed"
 }

@@ -163,7 +163,7 @@ async fn spawn_tracking_resolver() -> (TestServer, ResolverState) {
             post({
                 let st = router_state.clone();
                 move || async move {
-                    st.requests.lock().unwrap().push(json!({}));
+                    st.requests.lock().unwrap().push(json!({"stopped": true}));
                     let status = *st.next_status.lock().unwrap();
                     let resp = st.next_response.lock().unwrap().clone();
                     (status, Json(resp))
@@ -182,11 +182,12 @@ async fn spawn_tracking_resolver() -> (TestServer, ResolverState) {
             }),
         );
 
-    (spawn_server(router).await, state)
+    let server = spawn_server(router).await;
+    (server, state)
 }
 
 #[tokio::test]
-async fn outbound_resolve_body_shape() {
+async fn tracking_mcp_tools_to_resolver() {
     let (resolver, state) = spawn_tracking_resolver().await;
     let orchestrator = spawn_orchestrator(resolver.base_url.clone()).await;
 
@@ -261,7 +262,7 @@ async fn outbound_resolve_body_shape() {
     let req = { state.requests.lock().unwrap().pop().unwrap() };
     assert_eq!(req["query"], "news");
 
-    // test playback_control - hits /pause POST endpoint
+    // test playback_control pause - hits /pause POST endpoint
     *state.next_response.lock().unwrap() = json!({"state": "paused"});
     let (status, resp) = json_post(
         &orchestrator.base_url,
@@ -272,9 +273,31 @@ async fn outbound_resolve_body_shape() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(resp["ok"], true);
 
-    // Playback control hits /pause endpoint
+    // Playback control pause hits /pause endpoint
     let req = { state.requests.lock().unwrap().pop().unwrap() };
     assert_eq!(req, json!({}));
+
+    // test playback_control stop - hits /stop POST endpoint
+    *state.next_response.lock().unwrap() = json!({"state": "stopped"});
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/playback_control",
+        json!({"action": "stop", "heard_text": "stop the radio"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(resp["ok"], true);
+
+    // Playback control stop hits /stop endpoint
+    let req = { state.requests.lock().unwrap().pop().unwrap() };
+    assert_eq!(req, json!({"stopped": true}));
+
+    // Verify no lingering requests
+    assert!(
+        state.requests.lock().unwrap().is_empty(),
+        "unexpected requests left on resolver mock: {:?}",
+        state.requests.lock().unwrap()
+    );
 }
 
 #[tokio::test]

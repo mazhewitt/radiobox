@@ -30,3 +30,15 @@ async fn text_playback_control_pause() {
         ResolvedPlayable::Playback(radiobox_voice::PlaybackAction::Pause)
     ));
 }
+
+#[tokio::test]
+#[ignore = "requires Ollama daemon with gemma4:e4b pulled"]
+async fn text_playback_control_stop() {
+    let cfg = VoiceConfig::default();
+    let r = intent(Input::Text("stop".into()), &cfg).await.unwrap();
+    println!("heard: {}\nplayable: {:?}", r.heard_text, r.playable);
+    assert!(matches!(
+        r.playable,
+        ResolvedPlayable::Playback(radiobox_voice::PlaybackAction::Stop)
+    ));
+}
