@@ -96,7 +96,7 @@ function getAudioOut(): string {
 export function buildPauseIpcCommands(audioOut: string): Array<Array<string | boolean>> {
   const commands: Array<Array<string | boolean>> = [['set_property', 'pause', true]]
   if (audioOut === 'alsa') {
-    commands.push(['set_property', 'audio-device', 'null'])
+    commands.push(['set_property', 'ao', 'null'])
   }
   return commands
 }
@@ -104,7 +104,7 @@ export function buildPauseIpcCommands(audioOut: string): Array<Array<string | bo
 export function buildUnpauseIpcCommands(audioOut: string): Array<Array<string | boolean>> {
   const commands: Array<Array<string | boolean>> = []
   if (audioOut === 'alsa') {
-    commands.push(['set_property', 'audio-device', 'alsa'])
+    commands.push(['set_property', 'ao', 'alsa'])
   }
   commands.push(['set_property', 'pause', false])
   return commands

@@ -135,7 +135,7 @@ describe('pause/unpause IPC command construction', () => {
   it('releases the ALSA device after pause', () => {
     expect(buildPauseIpcCommands('alsa')).toEqual([
       ['set_property', 'pause', true],
-      ['set_property', 'audio-device', 'null'],
+      ['set_property', 'ao', 'null'],
     ])
   })
 
@@ -147,7 +147,7 @@ describe('pause/unpause IPC command construction', () => {
 
   it('restores the ALSA device before unpause', () => {
     expect(buildUnpauseIpcCommands('alsa')).toEqual([
-      ['set_property', 'audio-device', 'alsa'],
+      ['set_property', 'ao', 'alsa'],
       ['set_property', 'pause', false],
     ])
   })

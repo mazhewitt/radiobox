@@ -17,6 +17,24 @@ class WakewordDefaultTests(unittest.TestCase):
             script,
         )
 
+    def test_setup_forwards_wakeword_override_keys(self):
+        script = (REPO_ROOT / "deploy/satellite/setup.sh").read_text()
+        forwarding_block = next(
+            line for line in script.splitlines() if line.startswith("  for key in ")
+        )
+        for key in (
+            "RADIOBOX_WAKE_MODEL",
+            "RADIOBOX_WAKE_CAPTURE_MS",
+            "RADIOBOX_WAKE_CAPTURE_DEVICE",
+            "RADIOBOX_WAKE_INPUT",
+            "RADIOBOX_WAKE_FIXTURE_PATH",
+            "RADIOBOX_WAKE_STOP_FIXTURE_PATH",
+            "RADIOBOX_WAKE_EARCON_DEVICE",
+            "RADIOBOX_WAKE_ENABLED",
+            "RADIOBOX_WAKE_CONFIDENCE",
+        ):
+            self.assertIn(key, forwarding_block)
+
     def test_provision_defaults_enable_wakeword(self):
         script = (REPO_ROOT / "deploy/satellite/provision-guest.sh").read_text()
         self.assertIn(
