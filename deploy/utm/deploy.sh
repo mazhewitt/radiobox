@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+ANSIBLE_DIR="$REPO_ROOT/deploy/ansible"
+
+usage() {
+  cat <<'USAGE'
+Usage:
+  deploy/utm/deploy.sh [deploy|bootstrap|update|health|verify] [host]
+  deploy/utm/deploy.sh [host]
+
+Environment:
+  UTM_VM_HOST             UTM guest SSH host, if host arg is omitted
+  UTM_VM_USER             UTM guest SSH user (default: VM_USER or $USER)
+  UTM_VM_PORT             UTM guest SSH port (default: VM_PORT or 22)
+  UTM_ANSIBLE_LIMIT       Inventory host/limit to reuse (default: radiobox-lima)
+  UTM_OLLAMA_BASE_URL     Ollama URL reachable from UTM (default: http://192.168.64.1:11434)
+  DEPLOY_UTM_SKIP_HEALTH  Set to 1 to skip the fast health check after bootstrap/update/deploy
+  DEPLOY_UTM_RUN_VERIFY   Set to 1 to run slow verify.yml after the fast health check
+USAGE
+}
+
+is_mode() {
+  case "${1:-}" in
+    deploy|bootstrap|update|health|verify)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+is_truthy() {
+  case "${1:-}" in
+    1|true|TRUE|yes|YES|on|ON)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+die() {
+  echo "Error: $*" >&2
+  exit 1
+}
+
+mode="deploy"
+host="${UTM_VM_HOST:-${VM_HOST:-}}"
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  usage
+  exit 0
+fi
+
+if is_mode "${1:-}"; then
+  mode="$1"
+  shift
+fi
+
+if [[ -n "${1:-}" ]]; then
+  host="$1"
+  shift
+fi
+
+[[ $# -eq 0 ]] || die "unexpected argument(s): $*"
+[[ -n "$host" ]] || die "UTM host is required. Pass it as an argument or set UTM_VM_HOST."
+
+port="${UTM_VM_PORT:-${VM_PORT:-22}}"
+user="${UTM_VM_USER:-${VM_USER:-${USER:-}}}"
+limit="${UTM_ANSIBLE_LIMIT:-radiobox-lima}"
+ollama_base_url="${UTM_OLLAMA_BASE_URL:-${OLLAMA_BASE_URL:-http://192.168.64.1:11434}}"
+
+[[ -n "$user" ]] || die "UTM SSH user is required. Set UTM_VM_USER or VM_USER."
+
+export ANSIBLE_CONFIG="${ANSIBLE_CONFIG:-$ANSIBLE_DIR/ansible.cfg}"
+export ANSIBLE_LOCAL_TEMP="${ANSIBLE_LOCAL_TEMP:-/private/tmp/radiobox-ansible-local}"
+export ANSIBLE_REMOTE_TEMP="${ANSIBLE_REMOTE_TEMP:-/tmp/.radiobox-ansible-tmp}"
+export ANSIBLE_SSH_CONTROL_PATH_DIR="${ANSIBLE_SSH_CONTROL_PATH_DIR:-/private/tmp/radiobox-ansible-cp}"
+mkdir -p "$ANSIBLE_LOCAL_TEMP" "$ANSIBLE_SSH_CONTROL_PATH_DIR"
+
+# The current inventory has one reusable laptop VM host. Point it at UTM here
+# so callers do not need to remember the Lima-named environment variables.
+export RADIOBOX_LIMA_SSH_HOST="$host"
+export RADIOBOX_LIMA_SSH_PORT="$port"
+export RADIOBOX_LIMA_SSH_USER="$user"
+
+run_playbook() {
+  local playbook="$1"
+
+  (
+    cd "$ANSIBLE_DIR"
+    ansible-playbook "$playbook" --limit "$limit" -e "ollama_base_url=$ollama_base_url"
+  )
+}
+
+run_health_check() {
+  (
+    cd "$REPO_ROOT"
+    VM_PROVIDER=ssh \
+      VM_HOST="$host" \
+      VM_PORT="$port" \
+      VM_USER="$user" \
+      bash deploy/satellite/health-check.sh
+  )
+}
+
+post_deploy_checks() {
+  if ! is_truthy "${DEPLOY_UTM_SKIP_HEALTH:-0}"; then
+    run_health_check
+  fi
+
+  if is_truthy "${DEPLOY_UTM_RUN_VERIFY:-0}"; then
+    run_playbook verify.yml
+  fi
+}
+
+remote_has_radiobox_stack() {
+  ssh \
+    -o BatchMode=yes \
+    -o StrictHostKeyChecking=no \
+    -o UserKnownHostsFile=/dev/null \
+    -p "$port" \
+    "${user}@${host}" \
+    "sudo test -f /etc/containers/systemd/radiobox-resolver.container && sudo test -f /etc/containers/systemd/radiobox-gluetun.container && sudo test -f /etc/radiobox/resolver.env" \
+    >/dev/null 2>&1
+}
+
+echo "Deploying Radiobox to UTM target ${user}@${host}:${port} via Ansible limit ${limit}"
+echo "Using UTM Ollama endpoint ${ollama_base_url}"
+
+case "$mode" in
+  deploy)
+    selected_playbook="bootstrap.yml"
+    if remote_has_radiobox_stack; then
+      selected_playbook="update.yml"
+    fi
+    run_playbook "$selected_playbook"
+    post_deploy_checks
+    ;;
+  bootstrap)
+    run_playbook bootstrap.yml
+    post_deploy_checks
+    ;;
+  update)
+    run_playbook update.yml
+    post_deploy_checks
+    ;;
+  health)
+    run_health_check
+    ;;
+  verify)
+    run_playbook verify.yml
+    ;;
+esac

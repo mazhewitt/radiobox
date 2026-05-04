@@ -30,7 +30,7 @@ For subsequent updates:
 
 ```bash
 ansible-playbook deploy/ansible/update.yml --limit laptop_vms
-ansible-playbook deploy/ansible/verify.yml --limit laptop_vms
+bash deploy/satellite/health-check.sh
 ```
 
 The bootstrap helper stops at VM creation plus SSH reachability. Runtime provisioning, image archive delivery, env rendering, Quadlet installation, and service verification are all owned by the Ansible playbooks.
@@ -41,7 +41,20 @@ For fast operator checks after deployment:
 
 ```bash
 bash deploy/satellite/health-check.sh
+```
+
+Run the slower verification contract when you need regression confidence rather than routine deploy feedback:
+
+```bash
 bash deploy/satellite/verify.sh
+```
+
+For developer-managed UTM targets, use the convenience wrapper:
+
+```bash
+deploy/utm/deploy.sh <guest>          # auto bootstrap/update, then health
+deploy/utm/deploy.sh health <guest>   # health only
+deploy/utm/deploy.sh verify <guest>   # slow regression verify only
 ```
 
 For resolver live integration from the laptop:

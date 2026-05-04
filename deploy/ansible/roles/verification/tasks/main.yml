@@ -44,9 +44,9 @@
   register: orchestrator_status
   failed_when: orchestrator_status.status.ActiveState != 'active'
 
-- name: Check Gluetun health via podman logs
+- name: Check Gluetun health endpoint
   ansible.builtin.shell:
-    cmd: "set -o pipefail && podman logs radiobox-gluetun 2>&1 | grep -qF '[ip getter] Public IP address is'"
+    cmd: "podman exec radiobox-gluetun wget -qO- --timeout=5 http://127.0.0.1:9999/ >/dev/null"
     executable: /bin/bash
   changed_when: false
 

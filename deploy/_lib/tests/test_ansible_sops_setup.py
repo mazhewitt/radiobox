@@ -95,6 +95,14 @@ class AnsibleSopsSetupTests(unittest.TestCase):
             role_tasks,
         )
 
+    def test_image_delivery_archive_guards_do_not_force_changed(self):
+        role_tasks = (
+            REPO_ROOT / "deploy/ansible/roles/image_delivery/tasks/main.yml"
+        ).read_text()
+
+        self.assertIn("creates:", role_tasks)
+        self.assertNotIn("changed_when: true", role_tasks)
+
     def test_health_check_roles_use_shell_for_pipeline_commands(self):
         service_tasks = (
             REPO_ROOT / "deploy/ansible/roles/service_lifecycle/tasks/main.yml"
@@ -113,6 +121,51 @@ class AnsibleSopsSetupTests(unittest.TestCase):
             verification_tasks,
         )
         self.assertIn('ansible.builtin.shell:', verification_tasks)
+
+    def test_service_lifecycle_gluetun_readiness_uses_health_endpoint(self):
+        service_tasks = (
+            REPO_ROOT / "deploy/ansible/roles/service_lifecycle/tasks/main.yml"
+        ).read_text()
+        verification_tasks = (
+            REPO_ROOT / "deploy/ansible/roles/verification/tasks/main.yml"
+        ).read_text()
+
+        self.assertIn("podman exec radiobox-gluetun", service_tasks)
+        self.assertIn("http://127.0.0.1:9999", service_tasks)
+        self.assertNotIn("ifconfig.co/country-iso", service_tasks)
+        self.assertIn("podman exec radiobox-gluetun", verification_tasks)
+        self.assertIn("http://127.0.0.1:9999", verification_tasks)
+        self.assertNotIn("[ip getter] Public IP address is", verification_tasks)
+
+    def test_laptop_vm_base_packages_include_systemd_resolved_for_fresh_guests(self):
+        group_vars = (
+            REPO_ROOT / "deploy/ansible/inventory/group_vars/laptop_vms.yml"
+        ).read_text()
+
+        self.assertIn("systemd-resolved", group_vars)
+
+    def test_podman_systemd_configures_resolved_fallback_dns(self):
+        tasks = (
+            REPO_ROOT / "deploy/ansible/roles/podman_systemd/tasks/main.yml"
+        ).read_text()
+
+        self.assertIn("/etc/systemd/resolved.conf.d", tasks)
+        self.assertIn("DNS=1.1.1.1 8.8.8.8", tasks)
+        self.assertIn("FallbackDNS=1.0.0.1 8.8.4.4", tasks)
+        self.assertIn("restarted", tasks)
+
+    def test_base_packages_bootstraps_resolved_dns_before_apt_update(self):
+        tasks = (
+            REPO_ROOT / "deploy/ansible/roles/base_packages/tasks/main.yml"
+        ).read_text()
+
+        self.assertLess(
+            tasks.index("/etc/systemd/resolved.conf.d"),
+            tasks.index("Update apt cache"),
+        )
+        self.assertIn("DNS=1.1.1.1 8.8.8.8", tasks)
+        self.assertIn("systemctl restart systemd-resolved", tasks)
+        self.assertIn("failed_when: false", tasks)
 
     def test_wakeword_templates_and_tasks_use_provisioned_fixture_dir(self):
         wakeword_template = (
@@ -173,6 +226,12 @@ class AnsibleSopsSetupTests(unittest.TestCase):
         self.assertIn(r"/bbc_radio_fourfm\\.m3u8$", verify_script)
         self.assertIn("deterministic HLS URL", verify_script)
         self.assertNotIn(r"/bbc_radio_fourfm\\.mpd$", verify_script)
+
+    def test_wakeword_fixture_cleanup_is_best_effort_under_errexit(self):
+        verify_script = (REPO_ROOT / "deploy/satellite/verify.sh").read_text()
+
+        self.assertIn('best_effort_remote_stop_playback "http://127.0.0.1:3000" || true', verify_script)
+        self.assertIn('set +e\n  return "$status"', verify_script)
 
 
 if __name__ == "__main__":

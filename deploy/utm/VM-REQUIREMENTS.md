@@ -105,19 +105,22 @@ failure mode that bit Lima qemu in slice 8.
 
 ## Deploy entry point
 
-Slice 9.5 uses the same Ansible control plane as the Lima path. Add the UTM
-SSH target to `deploy/ansible/inventory/`, set a real `ollama_base_url`, and
-run:
+Slice 9.5 uses the same Ansible control plane as the Lima path. The convenience
+wrapper points the reusable laptop VM inventory entry at the UTM SSH target:
 
 ```bash
-ansible-playbook deploy/ansible/bootstrap.yml --limit <utm-host-or-group>
-ansible-playbook deploy/ansible/verify.yml --limit <utm-host-or-group>
+deploy/utm/deploy.sh <guest>
 ```
 
+The wrapper auto-runs `bootstrap.yml` for a fresh guest or `update.yml` for an
+existing stack, then runs the fast `deploy/satellite/health-check.sh` feedback
+path. Use `deploy/utm/deploy.sh verify <guest>` when you want the slower deep
+regression verification.
+
 This installs all six Quadlet units (Gluetun, Chromium, resolver,
-orchestrator, Piper, wakeword) just like the Lima target. The rendered
-Quadlets still detect `/dev/snd` and emit `AddDevice=/dev/snd` plus
-`GroupAdd=audio` only on audio-capable hosts.
+orchestrator, Piper, wakeword) just like the Lima target. The rendered Quadlets
+still detect `/dev/snd` and emit `AddDevice=/dev/snd` plus `GroupAdd=audio`
+only on audio-capable hosts.
 
 ## Wakeword configuration
 

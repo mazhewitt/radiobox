@@ -63,9 +63,9 @@
     state: started
   register: gluetun_start
 
-- name: Wait for Gluetun public IP confirmation
+- name: Wait for Gluetun health endpoint
   ansible.builtin.shell:
-    cmd: "set -o pipefail && podman logs radiobox-gluetun 2>&1 | grep -qF '[ip getter] Public IP address is'"
+    cmd: "podman exec radiobox-gluetun wget -qO- --timeout=5 http://127.0.0.1:9999/ >/dev/null"
     executable: /bin/bash
   register: gluetun_ready
   retries: 60

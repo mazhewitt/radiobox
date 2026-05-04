@@ -8,17 +8,53 @@ Use [VM-REQUIREMENTS.md](./VM-REQUIREMENTS.md) for full prerequisites and VM set
 From the laptop:
 
 ```bash
-ansible-playbook deploy/ansible/bootstrap.yml --limit <utm-host-or-group>
+deploy/utm/deploy.sh <guest>
 ```
 
-Add the UTM SSH target to the Ansible inventory and provide the same required secrets and `ollama_base_url` inputs as the Lima path.
+The wrapper reuses the canonical Ansible inventory and points it at the UTM SSH target. It is idempotent: it runs `bootstrap.yml` for a fresh guest and `update.yml` when the Radiobox Quadlets/env already exist. After a deploy/update/bootstrap it runs the fast runtime health check.
 
-For subsequent updates:
+For the normal dev loop after code or env changes:
 
 ```bash
-ansible-playbook deploy/ansible/update.yml --limit <utm-host-or-group>
-ansible-playbook deploy/ansible/verify.yml --limit <utm-host-or-group>
+deploy/utm/deploy.sh 192.168.64.5
 ```
+
+That command should be fast when image archives, Quadlets, and env files are already current. It checks service readiness through `deploy/satellite/health-check.sh`, not the slower deep verification suite.
+
+Run the full regression verification only when you need the deeper contract:
+
+```bash
+deploy/utm/deploy.sh verify 192.168.64.5
+```
+
+## Modes
+
+```bash
+deploy/utm/deploy.sh deploy <guest>     # auto bootstrap or update, then health check
+deploy/utm/deploy.sh bootstrap <guest>  # force first-time bootstrap, then health check
+deploy/utm/deploy.sh update <guest>     # force update path, then health check
+deploy/utm/deploy.sh health <guest>     # health check only
+deploy/utm/deploy.sh verify <guest>     # slow Ansible verify/deep regression only
+```
+
+Optional environment:
+
+```bash
+UTM_VM_USER=<user> UTM_VM_PORT=22 deploy/utm/deploy.sh <guest>
+UTM_OLLAMA_BASE_URL=http://192.168.64.1:11434 deploy/utm/deploy.sh <guest>
+DEPLOY_UTM_SKIP_HEALTH=1 deploy/utm/deploy.sh <guest>
+DEPLOY_UTM_RUN_VERIFY=1 deploy/utm/deploy.sh <guest>
+```
+
+Options:
+
+- `UTM_VM_HOST`: guest SSH host if the host argument is omitted.
+- `UTM_VM_USER`: guest SSH user; defaults to `VM_USER` or your local `$USER`.
+- `UTM_VM_PORT`: guest SSH port; defaults to `VM_PORT` or `22`.
+- `UTM_ANSIBLE_LIMIT`: inventory host to reuse; defaults to `radiobox-lima`.
+- `UTM_OLLAMA_BASE_URL`: Ollama URL reachable from the UTM guest; defaults to `http://192.168.64.1:11434`.
+- `DEPLOY_UTM_SKIP_HEALTH=1`: skip the post-deploy fast health check.
+- `DEPLOY_UTM_RUN_VERIFY=1`: run the slow `verify.yml` pass after the fast health check.
 
 Expected services: Gluetun, Chromium, resolver, orchestrator, Piper, wakeword.
 
@@ -58,11 +94,14 @@ From the laptop:
 
 ```bash
 curl http://<guest>:8080/health
+VM_PROVIDER=ssh VM_HOST=<guest> VM_USER=<user> bash deploy/satellite/health-check.sh
 VM_PROVIDER=ssh VM_HOST=<guest> VM_USER=<user> bash deploy/satellite/tests/play-stop-fixture-e2e.sh
 VM_PROVIDER=ssh VM_HOST=<guest> VM_USER=<user> bash deploy/satellite/tests/wakeword-fixture-e2e.sh
 VM_PROVIDER=ssh VM_HOST=<guest> VM_USER=<user> bash deploy/satellite/tests/wakeword-stop-fixture-e2e.sh
 VM_PROVIDER=ssh VM_HOST=<guest> VM_USER=<user> bash deploy/satellite/verify.sh
 ```
+
+Use `health-check.sh` for normal deploy feedback. Use `verify.sh` or `deploy/utm/deploy.sh verify <guest>` when you intentionally want the slower regression surface.
 
 Expected fixture behavior:
 

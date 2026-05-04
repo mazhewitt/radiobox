@@ -14,7 +14,10 @@ ansible-playbook deploy/ansible/bootstrap.yml --limit laptop_vms
 # 3. Update an already-provisioned target (idempotent, service-scoped)
 ansible-playbook deploy/ansible/update.yml --limit laptop_vms
 
-# 4. Verify the deployment
+# 4. Fast runtime health check for the normal dev loop
+VM_PROVIDER=lima VM_INSTANCE_NAME=<instance> bash deploy/satellite/health-check.sh
+
+# 5. Deep verification when you need the regression contract
 ansible-playbook deploy/ansible/verify.yml --limit laptop_vms
 ```
 
@@ -25,7 +28,7 @@ ansible-playbook deploy/ansible/verify.yml --limit laptop_vms
 - Builds arm64 container images on the control machine, exports them as archives, and copies them to the target only when changed (no registry required).
 - Installs Podman Quadlet units for Gluetun, Chromium, resolver, orchestrator, Piper, and wakeword.
 - Enables and health-checks all services in dependency order.
-- Runs `deploy/satellite/verify.sh` as the deep post-deploy verification contract.
+- Leaves `deploy/satellite/verify.sh` as the deep verification contract for explicit regression checks.
 
 ### Secrets (SOPS + age)
 
@@ -64,7 +67,7 @@ Image delivery is now owned by the Ansible `image_delivery` role. Per-service pu
 bash deploy/satellite/verify.sh
 ```
 
-Run after any guest restart, VPN change, or provisioning retry. The Ansible `verify.yml` playbook invokes this automatically.
+Run when you need the slower regression surface, such as after VPN/network changes, provisioning role changes, restart recovery work, or before declaring a deployment candidate good. The normal code-change loop should deploy/update, run `health-check.sh`, and then run only the targeted fixture or live test you are working on.
 
 ### Manual idempotency check
 
