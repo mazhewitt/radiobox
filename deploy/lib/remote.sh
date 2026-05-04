@@ -122,3 +122,36 @@ copy_guest_env_file() {
 
   run_remote_root "destination_dir=\$(dirname '$destination_path') && install -d -m 755 -o '$owner' -g '$owner' \"\$destination_dir\" && install -m 600 -o '$owner' -g '$owner' '$transfer_path' '$destination_path' && rm -f '$transfer_path'"
 }
+
+best_effort_remote_stop_playback() {
+  local resolver_url="${1:-http://127.0.0.1:3000}"
+
+  run_remote_root "python3 - <<'PY'
+import json
+import time
+import urllib.error
+import urllib.request
+
+base_url = '${resolver_url}'
+stop_request = urllib.request.Request(f'{base_url}/stop', method='POST')
+
+try:
+  with urllib.request.urlopen(stop_request, timeout=5) as response:
+    response.read()
+except Exception:
+  pass
+
+state_url = f'{base_url}/state'
+for _ in range(20):
+  try:
+    with urllib.request.urlopen(state_url, timeout=5) as response:
+      payload = json.loads(response.read().decode())
+  except Exception:
+    break
+
+  if payload.get('state') in {'idle', 'stopped'}:
+    break
+
+  time.sleep(0.5)
+PY" >/dev/null 2>&1 || true
+}

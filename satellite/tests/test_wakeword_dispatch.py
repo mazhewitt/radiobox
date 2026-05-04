@@ -141,6 +141,67 @@ def test_listening_start_failure_still_proceeds(base_config, tmp_path, monkeypat
     pass  # Structural placeholder — tested via mock assertion in live E2E.
 
 
+def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch, caplog):
+    """A non-2xx /listening/start response is treated as a pause failure, not success."""
+    cfg = Config(
+        enabled=True,
+        input_mode="alsa",
+        capture_device="default",
+        fixture_path=None,
+        model_name="hey_jarvis",
+        confidence=0.5,
+        capture_ms=80,
+        orchestrator_url="http://127.0.0.1:9999",
+        request_timeout_s=30,
+        listening_start_timeout_s=0.5,
+    )
+
+    frames = iter([
+        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16),
+        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16),
+    ])
+    events = []
+
+    class FakeModel:
+        def predict(self, frame):
+            return {"hey_jarvis": 0.9}
+
+        def reset(self):
+            events.append("reset")
+
+    class FakeResponse:
+        status_code = 404
+        text = "not found"
+
+        def raise_for_status(self):
+            raise wakeword.requests.HTTPError("404 Client Error: Not Found")
+
+    def fake_post(url, **kwargs):
+        events.append(("post", url, kwargs.get("timeout")))
+        return FakeResponse()
+
+    def fake_play_earcon(path):
+        events.append(("earcon", str(path)))
+
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence):
+        events.append(("dispatch_async", len(wav_bytes), confidence))
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "alsa_frames", lambda device: frames)
+        m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
+        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(wakeword, "play_earcon", fake_play_earcon)
+        m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
+
+        with caplog.at_level(logging.WARNING):
+            wakeword.run_loop(cfg)
+
+    assert "listening/start failed; proceeding without pause" in caplog.text
+    assert events[0] == ("post", "http://127.0.0.1:9999/listening/start", 0.5)
+    assert events[1][0] == "earcon"
+    assert events[2][0] == "dispatch_async"
+
+
 def test_earcon_path_is_respected(tmp_path, monkeypatch):
     """EARCON_PATH defaults to /opt/radiobox/assets/boop.wav but can be overridden."""
     custom_wav = tmp_path / "custom_boop.wav"

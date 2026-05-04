@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  buildPauseIpcCommands,
   buildMpvArgs,
+  buildUnpauseIpcCommands,
   getState,
   initAudioOut,
   stopPlayback,
@@ -126,6 +128,34 @@ describe('mpv argument construction', () => {
     }, 'alsa', 'BBC-SESSION=abc123')
 
     expect(args.some((arg) => arg.startsWith('--http-header-fields=Cookie:'))).toBe(false)
+  })
+})
+
+describe('pause/unpause IPC command construction', () => {
+  it('releases the ALSA device after pause', () => {
+    expect(buildPauseIpcCommands('alsa')).toEqual([
+      ['set_property', 'pause', true],
+      ['set_property', 'audio-device', 'null'],
+    ])
+  })
+
+  it('does not switch devices for null audio on pause', () => {
+    expect(buildPauseIpcCommands('null')).toEqual([
+      ['set_property', 'pause', true],
+    ])
+  })
+
+  it('restores the ALSA device before unpause', () => {
+    expect(buildUnpauseIpcCommands('alsa')).toEqual([
+      ['set_property', 'audio-device', 'alsa'],
+      ['set_property', 'pause', false],
+    ])
+  })
+
+  it('does not switch devices for null audio on unpause', () => {
+    expect(buildUnpauseIpcCommands('null')).toEqual([
+      ['set_property', 'pause', false],
+    ])
   })
 })
 

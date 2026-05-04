@@ -11,6 +11,7 @@ import io
 import logging
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -39,6 +40,7 @@ DEFAULT_LISTENING_START_TIMEOUT_S = 0.5
 EARCON_PATH = Path(
     os.environ.get("RADIOBOX_WAKE_EARCON_PATH", "/opt/radiobox/assets/boop.wav")
 )
+EARCON_DEVICE = os.environ.get("RADIOBOX_WAKE_EARCON_DEVICE")
 
 
 @dataclass(frozen=True)
@@ -224,8 +226,24 @@ def play_earcon(path: Path) -> None:
             samplerate = wf.getframerate()
         sd.play(arr, samplerate=samplerate)
         sd.wait()
+        return
     except Exception as err:
-        LOG.warning("earcon playback failed: %s", err)
+        LOG.warning("earcon playback via sounddevice failed: %s", err)
+
+    command = ["aplay", "-q"]
+    if EARCON_DEVICE:
+        command.extend(["-D", EARCON_DEVICE])
+    command.append(str(path))
+
+    try:
+        subprocess.run(
+            command,
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+    except (FileNotFoundError, subprocess.CalledProcessError) as err:
+        LOG.warning("earcon aplay fallback failed: %s", err)
 
 
 def dispatch_async(cfg: Config, wav_bytes: bytes, *, confidence: float) -> None:
@@ -281,10 +299,11 @@ def run_loop(cfg: Config) -> None:
         # Pause audio (alsa mode only), then play earcon
         if cfg.input_mode == "alsa":
             try:
-                requests.post(
+                response = requests.post(
                     f"{cfg.orchestrator_url}/listening/start",
                     timeout=cfg.listening_start_timeout_s,
                 )
+                response.raise_for_status()
             except requests.RequestException as err:
                 LOG.warning(
                     "listening/start failed; proceeding without pause: %s", err

@@ -5,6 +5,7 @@ from unittest import mock
 
 import pytest
 
+import wakeword
 from wakeword import play_earcon
 
 
@@ -36,11 +37,35 @@ def test_play_earcon_swallows_sd_errors(caplog, tmp_path):
     _write_minimal_wav(test_wav)
 
     with caplog.at_level(logging.WARNING):
-        with mock.patch("wakeword.sd.play", side_effect=OSError("PortAudioError")):
+        with mock.patch("wakeword.sd.play", side_effect=OSError("PortAudioError")), mock.patch(
+            "wakeword.subprocess.run",
+            side_effect=FileNotFoundError("aplay not found"),
+        ):
             # Must not raise
             play_earcon(test_wav)
 
-    assert "earcon playback failed" in caplog.text
+    assert "earcon playback via sounddevice failed" in caplog.text
+    assert "earcon aplay fallback failed" in caplog.text
+
+
+def test_play_earcon_falls_back_to_aplay_with_configured_device(tmp_path):
+    """When sounddevice fails, play_earcon falls back to aplay and honours EARCON_DEVICE."""
+    test_wav = tmp_path / "test_earcon.wav"
+    _write_minimal_wav(test_wav)
+
+    with mock.patch("wakeword.sd.play", side_effect=OSError("PortAudioError")), mock.patch(
+        "wakeword.subprocess.run"
+    ) as mock_run, mock.patch.object(wakeword, "EARCON_DEVICE", "plughw:0,0"):
+        play_earcon(test_wav)
+
+    mock_run.assert_called_once()
+    assert mock_run.call_args.args[0] == [
+        "aplay",
+        "-q",
+        "-D",
+        "plughw:0,0",
+        str(test_wav),
+    ]
 
 
 def test_play_earcon_missing_wav_logs_warning(caplog, tmp_path):
@@ -48,9 +73,11 @@ def test_play_earcon_missing_wav_logs_warning(caplog, tmp_path):
     missing = tmp_path / "does_not_exist.wav"
 
     with caplog.at_level(logging.WARNING):
-        play_earcon(missing)
+        with mock.patch("wakeword.subprocess.run", side_effect=FileNotFoundError("aplay not found")):
+            play_earcon(missing)
 
-    assert "earcon playback failed" in caplog.text
+    assert "earcon playback via sounddevice failed" in caplog.text
+    assert "earcon aplay fallback failed" in caplog.text
 
 
 def _write_minimal_wav(path: Path, duration_ms: int = 100):

@@ -51,6 +51,13 @@ WAKE_CAPTURE_MS="${RADIOBOX_WAKE_CAPTURE_MS:-4000}"
 WAKE_CONFIDENCE="${RADIOBOX_WAKE_CONFIDENCE:-0.5}"
 EXPECTED_RESOLVER_SOURCE="${RADIOBOX_WAKE_EXPECTED_RESOLVER_SOURCE:-tier2}"
 
+on_exit() {
+  best_effort_remote_stop_playback "$RESOLVER_URL"
+}
+trap on_exit EXIT
+
+best_effort_remote_stop_playback "$RESOLVER_URL"
+
 echo "→ checking fixture exists on guest at $FIXTURE_PATH"
 if ! run_remote_root "test -f '$FIXTURE_PATH'"; then
   echo "skip: fixture missing on guest at $FIXTURE_PATH — run deploy/satellite/setup.sh first" >&2

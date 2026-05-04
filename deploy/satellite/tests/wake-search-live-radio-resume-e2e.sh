@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
-# Live-radio resume regression test (gated on RADIOBOX_E2E_LIVE_AUDIO=1).
+# Live-radio interruption + replay regression test (gated on RADIOBOX_E2E_LIVE_AUDIO=1).
 #
-# This is the explicit guard against the live-radio-resume risk:
+# This is the explicit guard against the interrupted-live-radio replay risk:
 #  1. Start live radio playback
-#  2. Wake + Search utterance (NOT in the no-unpause guard set)
-#  3. Assert /unpause IS called by orchestrator
-#  4. Assert resolver returns to playing state within 5 s
+#  2. Interrupt the active stream via /listening/start
+#  3. Dispatch a wakeword-style play WAV
+#  4. Assert resolver returns to playing state after the replay command
 
 set -euo pipefail
 
@@ -46,6 +46,7 @@ RESOLVER_URL="${RADIOBOX_RESOLVER_URL:-http://127.0.0.1:3000}"
 PLAY_RADIO4_WAV_LOCAL="$REPO_ROOT/sounds/play-radio-4.wav"
 PLAY_RADIO4_WAV_REMOTE="/tmp/radiobox-play-radio4-resume.wav"
 WAKE_SEARCH_FIXTURE="$REPO_ROOT/sounds/wake-play-radio4.wav"
+WAKE_SEARCH_FIXTURE_REMOTE="/tmp/radiobox-wake-play-radio4-live.wav"
 
 if [[ ! -f "$PLAY_RADIO4_WAV_LOCAL" ]]; then
   echo "skip: missing local fixture $PLAY_RADIO4_WAV_LOCAL" >&2
@@ -79,13 +80,17 @@ on_exit() {
   if [[ $rc -ne 0 ]]; then
     emit_diagnostics
   fi
-  run_remote_root "rm -f '$PLAY_RADIO4_WAV_REMOTE'" >/dev/null 2>&1 || true
+  run_remote_root "rm -f '$PLAY_RADIO4_WAV_REMOTE' '$WAKE_SEARCH_FIXTURE_REMOTE'" >/dev/null 2>&1 || true
+  best_effort_remote_stop_playback "$RESOLVER_URL"
 }
 trap on_exit EXIT
+
+best_effort_remote_stop_playback "$RESOLVER_URL"
 
 # ─── Start live radio playback ────────────────────────────────────
 echo "→ posting play radio 4 command via /listen to start live playback"
 copy_guest_env_file "$PLAY_RADIO4_WAV_LOCAL" "$PLAY_RADIO4_WAV_REMOTE" root
+copy_guest_env_file "$WAKE_SEARCH_FIXTURE" "$WAKE_SEARCH_FIXTURE_REMOTE" root
 
 run_remote_root "
 set -euo pipefail
@@ -119,64 +124,41 @@ else:
 PY
 "
 
-# ─── Trigger wake + Search via ALSA loopback ──────────────────────
-echo "→ switching wakeword to ALSA mode, playing wake-search fixture"
+# ─── Interrupt playback and dispatch wake-search fixture ──────────
+echo "→ interrupting playback and dispatching wake-search fixture via /listen"
 run_remote_root "
 set -euo pipefail
-cp /etc/radiobox/wakeword.env /tmp/radiobox-wakeword.env.bak
-trap 'cp /tmp/radiobox-wakeword.env.bak /etc/radiobox/wakeword.env; systemctl restart radiobox-wakeword.service >/dev/null 2>&1 || true; rm -f /tmp/radiobox-wakeword.env.bak' EXIT
-
-cat > /etc/radiobox/wakeword.env <<WAKEEOF
-RADIOBOX_ORCHESTRATOR_URL=${ORCHESTRATOR_URL}
-RADIOBOX_WAKE_MODEL=hey_jarvis
-RADIOBOX_WAKE_CAPTURE_MS=4000
-RADIOBOX_WAKE_CAPTURE_DEVICE=default
-RADIOBOX_WAKE_INPUT=alsa
-RADIOBOX_WAKE_ENABLED=true
-RADIOBOX_WAKE_CONFIDENCE=0.5
-WAKEEOF
-
 journalctl --rotate >/dev/null 2>&1 || true
 journalctl --vacuum-time=1s >/dev/null 2>&1 || true
-systemctl restart radiobox-wakeword.service
+listening_resp=\"\$(curl -fsS --max-time 10 -X POST '$ORCHESTRATOR_URL/listening/start')\"
+python3 - \"\$listening_resp\" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+assert d.get('ok') is True, d
+assert d.get('tool') == 'listening_start', d
+result = d.get('result') or {}
+assert result.get('paused') is True, d
+assert result.get('state') == 'paused', d
+PY
+python3 - <<'PY'
+import json, urllib.request
+with urllib.request.urlopen('${RESOLVER_URL}/state', timeout=5) as resp:
+    payload = json.loads(resp.read().decode())
+assert payload.get('state') == 'paused', payload
+PY
 
-# Wait for wakeword to initialize
-sleep 2
-
-# Play wake-play-radio4.wav (\"Hey Jarvis play Radio 4\") into ALSA loopback
-# Since radio is already playing, orchestrator receives a play command
-# which is NOT in the unpause-skip guard set, so /unpause should be called
-aplay \"$WAKE_SEARCH_FIXTURE\" || true
+listen_resp=\"\$(curl -fsS --max-time 120 -F 'file=@$WAKE_SEARCH_FIXTURE_REMOTE;type=audio/wav' -F 'source=wakeword' '$ORCHESTRATOR_URL/listen')\"
+python3 - \"\$listen_resp\" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+assert d.get('ok') is True, d
+assert d.get('tool') == 'play_live_radio', d
+result = d.get('result') or {}
+assert result.get('state') == 'playing', d
+PY
 
 # ─── Assertions ───────────────────────────────────────────────────
-# 1. Orchestrator received /listen dispatch
-dispatch_seen=0
-for _ in \$(seq 1 30); do
-  if journalctl -u radiobox-wakeword.service --since '60 seconds ago' --no-pager | grep -Eq 'dispatch to .*/listen ok'; then
-    dispatch_seen=1
-    break
-  fi
-  sleep 1
-done
-test \"\$dispatch_seen\" = 1
-
-# 2. /unpause WAS called on resolver (play command is in the unpause-after guard set)
-unpause_seen=0
-for _ in \$(seq 1 10); do
-  if journalctl -u radiobox-orchestrator.service --since '60 seconds ago' --no-pager | grep -Eq 'POST.*unpause'; then
-    unpause_seen=1
-    break
-  fi
-  # Orchestrator log may not show the POST; also check resolver journal
-  if journalctl -u radiobox-resolver.service --since '60 seconds ago' --no-pager | grep -Eq 'POST /unpause'; then
-    unpause_seen=1
-    break
-  fi
-  sleep 1
-done
-test \"\$unpause_seen\" = 1
-
-# 3. Resolver returns to playing or stays playing
+# Resolver returns to playing or stays playing after the replay command.
 python3 - <<'PY'
 import json, time, urllib.request
 url = '${RESOLVER_URL}/state'
@@ -193,4 +175,4 @@ else:
 PY
 "
 
-echo "✓ wake-search live-radio resume e2e passed: unpause called, resolver playing"
+echo "✓ wake-search live-radio replay e2e passed: stream interrupted, replay dispatched, resolver playing"

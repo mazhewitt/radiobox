@@ -785,15 +785,33 @@ wakeword_container_sees_capture_device() {
   fi
 }
 
+wakeword_container_sees_playback_device() {
+  run_remote_root "podman exec ${WAKEWORD_CONTAINER_NAME} python -c 'import sounddevice as sd; devs = sd.query_devices(); raise SystemExit(0 if any(dev[\"max_output_channels\"] > 0 for dev in devs) else 1)'" 2>/dev/null
+}
+
+orchestrator_listening_start_ready() {
+  run_remote_root "curl -fsS --max-time 5 -X POST http://127.0.0.1:8080/listening/start" 2>/dev/null | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+payload = d.get("result") if isinstance(d.get("result"), dict) else d
+assert isinstance(payload.get("paused"), bool)
+assert isinstance(payload.get("state"), str)
+'
+}
+
 wakeword_fixture_roundtrip_probe() {
   local fixture_path
+  local status
+
   fixture_path="$(read_env_value "$ENV_FILE" RADIOBOX_WAKE_VERIFY_FIXTURE_PATH || true)"
   fixture_path="${fixture_path:-$(read_env_value "$ENV_FILE" RADIOBOX_WAKE_FIXTURE_PATH || true)}"
   fixture_path="${fixture_path:-/opt/radiobox/fixtures/wake-play-radio4.wav}"
 
   run_remote_root "test -f '$fixture_path'" || return 2
   wait_for_resolver_vpn_ready || return 1
+  best_effort_remote_stop_playback "http://127.0.0.1:3000"
 
+  set +e
   run_remote_root "
 set -euo pipefail
 cp /etc/radiobox/wakeword.env /tmp/radiobox-wakeword.env.bak
@@ -824,6 +842,11 @@ done
 test \"\$dispatch_seen\" = 1
 curl -fsS --max-time 10 http://127.0.0.1:3000/state | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get(\"state\") == \"playing\" and d.get(\"source\") == \"tier2\"'
 " 2>/dev/null
+  status=$?
+  set -e
+
+  best_effort_remote_stop_playback "http://127.0.0.1:3000"
+  return "$status"
 }
 
 if wakeword_quadlet_present; then
@@ -852,16 +875,32 @@ else
   fi
 fi
 
+if orchestrator_listening_start_ready; then
+  probe_pass "Probe ZW4: orchestrator POST /listening/start is reachable on guest loopback and returns the pause envelope"
+else
+  probe_fail "Probe ZW4: orchestrator POST /listening/start is unavailable or returned the wrong payload — check: $ORCHESTRATOR_LOG_HINT"
+fi
+
+if run_remote_root "test -c /dev/snd/controlC0" 2>/dev/null; then
+  if wakeword_container_sees_playback_device; then
+    probe_pass "Probe ZW5: wakeword container can see at least one output-capable audio device for boop playback"
+  else
+    probe_fail "Probe ZW5: wakeword container cannot see any output-capable audio device for boop playback — check: $WAKEWORD_LOG_HINT"
+  fi
+else
+  probe_pass "Probe ZW5: skipped on null-audio host (no /dev/snd); audible boop playback is not expected"
+fi
+
 set +e
 wakeword_fixture_roundtrip_probe
 wakeword_fixture_status=$?
 set -e
 if [[ "$wakeword_fixture_status" == "0" ]]; then
-  probe_pass "Probe ZW4: fixture-mode wakeword round-trip triggered /listen and reached resolver playing state"
+  probe_pass "Probe ZW6: fixture-mode wakeword round-trip triggered /listen and reached resolver playing state"
 elif [[ "$wakeword_fixture_status" == "2" ]]; then
-  probe_fail "Probe ZW4: fixture file missing for wakeword round-trip probe; set RADIOBOX_WAKE_VERIFY_FIXTURE_PATH (or RADIOBOX_WAKE_FIXTURE_PATH) to a wake+command WAV on the guest"
+  probe_fail "Probe ZW6: fixture file missing for wakeword round-trip probe; set RADIOBOX_WAKE_VERIFY_FIXTURE_PATH (or RADIOBOX_WAKE_FIXTURE_PATH) to a wake+command WAV on the guest"
 else
-  probe_fail "Probe ZW4: fixture-mode wakeword round-trip failed — check: $WAKEWORD_LOG_HINT"
+  probe_fail "Probe ZW6: fixture-mode wakeword round-trip failed — check: $WAKEWORD_LOG_HINT"
 fi
 
 if (( failures > 0 )); then
