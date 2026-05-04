@@ -87,11 +87,11 @@ fn play_podcast_schema() -> Value {
             "description": "Play any named BBC radio series, podcast, or regular programme the \
                             user asks for by name. Examples: In Our Time, Desert Island Discs, \
                             The Today programme, Today, Woman's Hour, More or Less, From Our Own \
-                            Correspondent, Start the Week, The News Quiz, The Archers, The Rest \
-                            is History. If the user says 'play X' or 'put on X' where X is the \
-                            name of a BBC show (not a live station), use this tool. Prefer this \
-                            over play_programme whenever the request could plausibly be a \
-                            recurring BBC series.",
+                            Correspondent, Start the Week, The News Quiz, The Archers, \
+                            The Food Programme, The Rest is History. If the user says 'play X' \
+                            or 'put on X' where X is the name of a BBC show (not a live \
+                            station), use this tool. Prefer this over play_programme whenever \
+                            the request could plausibly be a recurring BBC series.",
             "parameters": {
                 "type": "object",
                 "properties": {

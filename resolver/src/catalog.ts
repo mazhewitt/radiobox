@@ -55,6 +55,7 @@ const PODCASTS: Readonly<Record<string, string>> = {
   moreorless: 'b006qshd',
   fromourowncorrespondent: 'b006qjlq',
   fooc: 'b006qjlq',
+  food: 'b006qnx3',
   b006qykl: 'b006qykl',
   b006qnmr: 'b006qnmr',
   b006qpgr: 'b006qpgr',
@@ -62,6 +63,7 @@ const PODCASTS: Readonly<Record<string, string>> = {
   b006r4wl: 'b006r4wl',
   b006qshd: 'b006qshd',
   b006qjlq: 'b006qjlq',
+  b006qnx3: 'b006qnx3',
 }
 
 function normalizePodcast(name: string): string {
@@ -69,7 +71,7 @@ function normalizePodcast(name: string): string {
     .toLowerCase()
     .trim()
     .replace(/^the\s+/, '')
-    .replace(/\s+(programme|show)$/, '')
+    .replace(/\s+(programme|program|show)$/, '')
     .replace(/[\-\s_'’.,]/g, '')
 }
 
