@@ -82,8 +82,8 @@ of the slice will not work.
 
 `/dev/snd/*` is owned `root:audio`. The container user inside the wakeword
 and Piper images must be in the `audio` group, and so must the SSH login
-user used to drive `arecord`/`aplay` for diagnostics. `deploy/satellite/setup.sh`
-adds the container user automatically; for the SSH user:
+user used to drive `arecord`/`aplay` for diagnostics. The Ansible-rendered
+Quadlets add the container user automatically; for the SSH user:
 
 ```bash
 sudo usermod -aG audio "$USER"
@@ -105,28 +105,19 @@ failure mode that bit Lima qemu in slice 8.
 
 ## Deploy entry point
 
-Slice 9.5 reuses the satellite deploy path through the UTM wrapper. Keep the
-UTM target in `resolver/.env`:
-
-```dotenv
-VM_PROVIDER=ssh
-VM_HOST=<utm-guest-ip-or-hostname>
-VM_USER=<guest-login>
-VM_DEPLOY_PATH=/home/<guest-login>/resolver
-OLLAMA_BASE_URL=http://<laptop-lan-ip>:11434
-```
-
-Then run:
+Slice 9.5 uses the same Ansible control plane as the Lima path. Add the UTM
+SSH target to `deploy/ansible/inventory/`, set a real `ollama_base_url`, and
+run:
 
 ```bash
-bash deploy/satellite/setup-utm.sh
+ansible-playbook deploy/ansible/bootstrap.yml --limit <utm-host-or-group>
+ansible-playbook deploy/ansible/verify.yml --limit <utm-host-or-group>
 ```
 
 This installs all six Quadlet units (Gluetun, Chromium, resolver,
-orchestrator, Piper, wakeword) just like the Lima vz target. The
-provisioner detects `/dev/snd` and emits the Quadlets with `AddDevice=/dev/snd`
-+ `GroupAdd=audio` (the slice-9 conditional path), so on UTM you get the
-hardware-capable variant without manual edits.
+orchestrator, Piper, wakeword) just like the Lima target. The rendered
+Quadlets still detect `/dev/snd` and emit `AddDevice=/dev/snd` plus
+`GroupAdd=audio` only on audio-capable hosts.
 
 ## Wakeword configuration
 
@@ -151,7 +142,7 @@ journalctl -u radiobox-wakeword -f
 
 Same as the Lima path — UTM does not change the secret surface:
 
-- `resolver/.env`: `NORDVPN_ACCESS_TOKEN`, `BBC_ID_EMAIL`, `BBC_ID_PASSWORD`
+- SOPS-encrypted inventory or Ansible extra vars provide `gluetun_wireguard_private_key`, `BBC_ID_EMAIL`, and `BBC_ID_PASSWORD`.
 - `bbc-storage-state.json` is written by the resolver after the first BBC ID
   login and persists across restarts.
 

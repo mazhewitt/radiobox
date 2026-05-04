@@ -15,6 +15,10 @@ bbc-storage-state.json
 nordvpn-*.conf
 *-wireguard.conf
 gluetun.env
+deploy/ansible/inventory/**/*_unencrypted.yml
+deploy/ansible/inventory/**/*.decrypted.yml
+deploy/ansible/inventory/**/*.decrypted.yaml
+.cache
 
 # Rust
 target/

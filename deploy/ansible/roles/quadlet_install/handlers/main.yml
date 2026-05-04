@@ -1,0 +1,34 @@
+---
+- name: reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: restart gluetun
+  ansible.builtin.systemd_service:
+    name: radiobox-gluetun
+    state: restarted
+
+- name: restart chromium
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-chromium
+    state: restarted
+
+- name: restart resolver
+  ansible.builtin.systemd_service:
+    name: radiobox-resolver
+    state: restarted
+
+- name: restart orchestrator
+  ansible.builtin.systemd_service:
+    name: radiobox-orchestrator
+    state: restarted
+
+- name: restart piper
+  ansible.builtin.systemd_service:
+    name: radiobox-piper
+    state: restarted
+
+- name: restart wakeword
+  ansible.builtin.systemd_service:
+    name: radiobox-wakeword
+    state: restarted

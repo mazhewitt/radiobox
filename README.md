@@ -14,81 +14,47 @@ make test-all
 
 The command runs local tests first, then disposable Lima live checks, then developer-managed UTM full audio and wake-word e2e. For prerequisites, skip flags, and target ownership rules, see [deploy/TESTING.md](deploy/TESTING.md).
 
-## VM Service Runbook
+## Deployment Runbook
 
-This is the tested operational sequence for the Node browser-control service in [resolver](resolver).
+The canonical operator workflow is the Ansible surface under [deploy/ansible](deploy/ansible).
 
-### 1. VPN setup (required for UK-only BBC access)
-
-Run on the VM:
+For the laptop-managed Lima VM:
 
 ```bash
-nordvpn set lan-discovery enable
-nordvpn connect uk
-nordvpn status
+PYTHONPATH=. python3 deploy/vm/bootstrap_lima_vm.py
+ansible-playbook deploy/ansible/bootstrap.yml --limit laptop_vms
+ansible-playbook deploy/ansible/verify.yml --limit laptop_vms
 ```
 
-Why: `lan-discovery enable` preserves LAN/SSH reachability after VPN connect.
-
-### 2. Deploy service from laptop
-
-From [resolver](resolver):
+For subsequent updates:
 
 ```bash
-npm run deploy
+ansible-playbook deploy/ansible/update.yml --limit laptop_vms
+ansible-playbook deploy/ansible/verify.yml --limit laptop_vms
 ```
 
-The deploy script in [deploy/vm/deploy_vm.py](deploy/vm/deploy_vm.py):
-- Builds TypeScript locally
-- Syncs artifacts to VM (rsync, with scp fallback)
-- Installs production deps only when needed
-- Ensures VPN safety/connect step before restart
+The bootstrap helper stops at VM creation plus SSH reachability. Runtime provisioning, image archive delivery, env rendering, Quadlet installation, and service verification are all owned by the Ansible playbooks.
 
-### 3. Verify service health
+Before bootstrapping, replace the placeholder `ollama_base_url` in [deploy/ansible/inventory/host_vars/radiobox-lima.yml](deploy/ansible/inventory/host_vars/radiobox-lima.yml) and provide deployment secrets through SOPS-encrypted inventory or Ansible extra vars.
 
-From laptop:
+For fast operator checks after deployment:
 
 ```bash
-curl -sS http://<vm-ip>:3000/status
+bash deploy/satellite/health-check.sh
+bash deploy/satellite/verify.sh
 ```
 
-Expected: JSON containing `status: ok` and browser state.
-
-### 4. Trigger BBC ID login once
-
-From laptop:
+For resolver live integration from the laptop:
 
 ```bash
-curl -sS -X POST http://<vm-ip>:3000/login
+RESOLVER_URL=http://127.0.0.1:13000 RADIOBOX_LIVE_INTEGRATION=1 npm --prefix resolver run test:integration:live
 ```
 
-This persists storage state on the VM so subsequent runs can reuse session state.
-
-### 5. Run integration tests
-
-From [resolver](resolver) on laptop:
-
-```bash
-RESOLVER_URL=http://<vm-ip>:3000 npm run test:integration
-```
-
-Current expected result: integration suite passes.
-
-### 6. CDP access from macOS (for browser exploration)
-
-In a dedicated terminal, create SSH tunnel:
+If you need direct CDP access for browser exploration, tunnel guest loopback from the deployed target:
 
 ```bash
 ssh -L 9222:127.0.0.1:9222 <vm-user>@<vm-ip>
 ```
-
-Then connect Playwright locally to:
-
-```text
-http://127.0.0.1:9222
-```
-
-Note: CDP may bind to localhost inside the VM, so direct `http://<vm-ip>:9222` can fail.
 
 ## Orchestrator environment variables
 

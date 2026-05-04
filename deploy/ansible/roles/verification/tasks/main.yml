@@ -1,0 +1,114 @@
+---
+# Verification role: run post-deploy health checks including deploy/satellite/verify.sh
+# Fails on required verification errors.
+
+- name: Check Gluetun service is active
+  ansible.builtin.systemd_service:
+    name: radiobox-gluetun
+  register: gluetun_status
+  failed_when: gluetun_status.status.ActiveState != 'active'
+
+- name: Check bbc-netns service is active
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-netns
+  register: bbc_netns_status
+  failed_when: bbc_netns_status.status.ActiveState != 'active'
+
+- name: Check Chromium service is active
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-chromium
+  register: chromium_status
+  failed_when: chromium_status.status.ActiveState != 'active'
+
+- name: Check resolver service is active
+  ansible.builtin.systemd_service:
+    name: radiobox-resolver
+  register: resolver_status
+  failed_when: resolver_status.status.ActiveState != 'active'
+
+- name: Check Piper service is active
+  ansible.builtin.systemd_service:
+    name: radiobox-piper
+  register: piper_status
+  failed_when: piper_status.status.ActiveState != 'active'
+
+- name: Check wakeword service is active
+  ansible.builtin.systemd_service:
+    name: radiobox-wakeword
+  register: wakeword_status
+  failed_when: wakeword_status.status.ActiveState != 'active'
+
+- name: Check orchestrator service is active
+  ansible.builtin.systemd_service:
+    name: radiobox-orchestrator
+  register: orchestrator_status
+  failed_when: orchestrator_status.status.ActiveState != 'active'
+
+- name: Check Gluetun health via podman logs
+  ansible.builtin.shell:
+    cmd: "set -o pipefail && podman logs radiobox-gluetun 2>&1 | grep -qF '[ip getter] Public IP address is'"
+    executable: /bin/bash
+  changed_when: false
+
+- name: Check resolver /health endpoint
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ resolver_port }}/health"
+    method: GET
+    status_code: 200
+
+- name: Check orchestrator /health endpoint
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ orchestrator_port }}/health"
+    method: GET
+    status_code: 200
+
+- name: Check Piper /health endpoint
+  ansible.builtin.uri:
+    url: "http://{{ piper_listen_addr }}/health"
+    method: GET
+    status_code: 200
+
+- name: Run deploy/satellite/verify.sh from control machine against target
+  ansible.builtin.command:
+    cmd: /bin/bash "{{ playbook_dir }}/../satellite/verify.sh"
+  delegate_to: localhost
+  become: false
+  environment:
+    VM_PROVIDER: ssh
+    VM_HOST: "{{ ansible_host }}"
+    VM_PORT: "{{ ansible_port | default('22') }}"
+    VM_USER: "{{ ansible_user }}"
+  register: verify_result
+  failed_when: verify_result.rc != 0
+  changed_when: false
+
+- name: Display verify.sh output
+  ansible.builtin.debug:
+    var: verify_result.stdout_lines
+
+- name: Verify bbc netns is bound to live Gluetun container
+  ansible.builtin.shell: |
+    set -e
+    GLUETUN_PID=$(podman inspect -f '{% raw %}{{.State.Pid}}{% endraw %}' radiobox-gluetun)
+    BIND_INODE=$(stat -Lc '%i' /var/run/netns/bbc 2>/dev/null || echo '')
+    TARGET_INODE=$(stat -Lc '%i' "/proc/${GLUETUN_PID}/ns/net" 2>/dev/null || echo '')
+    [ -n "$BIND_INODE" ] && [ "$BIND_INODE" = "$TARGET_INODE" ]
+  register: netns_bind
+  changed_when: false
+  failed_when: netns_bind.rc != 0
+
+- name: Verify SOCKS relay is listening in root netns
+  ansible.builtin.shell:
+    cmd: "set -o pipefail && ss -ltn '( sport = :{{ bbc_socks_port }} )' | grep -q 127.0.0.1:{{ bbc_socks_port }}"
+    executable: /bin/bash
+  changed_when: false
+
+- name: Verify CDP relay is listening in root netns
+  ansible.builtin.shell:
+    cmd: "set -o pipefail && ss -ltn '( sport = :{{ bbc_cdp_port }} )' | grep -q 127.0.0.1:{{ bbc_cdp_port }}"
+    executable: /bin/bash
+  changed_when: false
+
+- name: Display verification summary
+  ansible.builtin.debug:
+    msg: "All services verified healthy on {{ inventory_hostname }}"

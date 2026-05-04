@@ -14,7 +14,7 @@ wakeword validation. Live mic/speaker validation is handled on UTM and Pi.
 - **Debian 13 / trixie** (arm64)
 - **VM driver:** `vz` (default and recommended)
 - Allocate at least 4 CPUs, 4GiB RAM, 100GiB disk for the current bootstrap defaults
-- Host-to-guest bootstrap uses `limactl shell` / `limactl copy`; steady-state deploys stay on SSH semantics through the existing deploy helpers
+- Host-to-guest bootstrap uses `limactl shell` / `limactl copy`; steady-state deploys use the Ansible inventory and SSH semantics
 
 For repeat rebuilds from the laptop, prefer the host-side wrapper script:
 
@@ -22,18 +22,21 @@ For repeat rebuilds from the laptop, prefer the host-side wrapper script:
 VM_TYPE=vz ./deploy/vm/bootstrap_lima_vm.py
 ```
 
-It launches or reuses the Lima guest, runs `deploy/vm/setup.sh` inside the
-guest, seeds the guest-side `.env`, builds and transfers `resolver`, and then
-runs `deploy/vm/smoke_test.py` against the loopback-forwarded guest service.
+It launches or reuses the Lima guest, ensures SSH reachability for the target
+user, and prints the endpoint details needed for the canonical Ansible flow:
+
+```bash
+ansible-playbook deploy/ansible/bootstrap.yml --limit laptop_vms
+ansible-playbook deploy/ansible/verify.yml --limit laptop_vms
+```
 
 Override defaults with env vars such as `INSTANCE_NAME`, `VM_CPUS`,
 `VM_MEMORY_GIB`, `VM_DISK_GIB`, `VM_DEPLOY_PATH`, `LOCAL_SSH_PUBLIC_KEY_PATH`,
 `WRITE_LOCAL_ENV=0`, `RUN_SMOKE_TEST=0`, `VM_TYPE=vz`, or `VM_TYPE=qemu`.
 
-Before the first live bootstrap on a fresh guest, add a real `NORDVPN_ACCESS_TOKEN`
-to `resolver/.env` if you want the scripts to install the NordVPN CLI, log in,
-and connect automatically.
-Add real `BBC_ID_EMAIL` / `BBC_ID_PASSWORD` before the first BBC login flow.
+Before the first live bootstrap on a fresh guest, provide real NordVPN and BBC
+credentials through SOPS-encrypted inventory or Ansible extra vars, and set a
+real `ollama_base_url` in `deploy/ansible/inventory/host_vars/radiobox-lima.yml`.
 
 ### Legacy reference host
 
@@ -73,9 +76,9 @@ Leave `CHROMIUM_BINARY` unset on the canonical Debian path if `/usr/bin/chromium
 - **LAN discovery enabled** before connecting: `nordvpn set lan-discovery enable`
   (without this, SSH/LAN access is lost after VPN connects)
 
-On the canonical Lima Debian guest, `deploy/vm/setup.sh` installs the NordVPN
-Linux client automatically if it is missing. The access token in `resolver/.env`
-is still required for the first non-interactive login.
+On the canonical Lima Debian guest, the Ansible bootstrap flow installs the
+NordVPN Linux client automatically if it is missing. A valid access token is
+still required for the first non-interactive login.
 
 ## Runtime contract
 

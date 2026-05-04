@@ -1,0 +1,27 @@
+---
+# Per-host overrides for the primary laptop Lima VM target
+# Non-secret overrides only; secrets in radiobox-lima.sops.yml
+
+# Override image tags if a specific build is pinned
+# chromium_image_tag: "debian-trixie-20250405"
+# resolver_image_tag: "debian-trixie-20250405"
+
+# Ollama LAN endpoint — REQUIRED for orchestrator LLM features.
+# Replace with the real IP of the host running Ollama on your LAN.
+# The orchestrator bootstrap will FAIL if this is still the placeholder.
+ollama_base_url: "http://192.168.5.2:11434"
+resolver_port: "3000"
+resolver_host: "0.0.0.0"
+bbc_cdp_port: "9222"
+resolver_storage_state_path: "/app/bbc-storage-state.json"
+gluetun_vpn_countries: "United Kingdom"
+gluetun_firewall: "on"
+nordvpn_connect_group: "uk"
+resolver_url_for_orchestrator: "http://127.0.0.1:3000"
+chromium_image_tag: "debian-trixie-20260427"
+resolver_image_tag: "debian-trixie-20260427"
+orchestrator_image_tag: "debian-bookworm-20260501-trace"
+piper_image_tag: "v1.0.0-20260428"
+wakeword_image_tag: "v1.0.0-20260430"
+wake_enabled: "true"
+wake_capture_device: "hw:0,0"

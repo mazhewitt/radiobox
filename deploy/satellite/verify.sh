@@ -4,7 +4,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-ENV_FILE="${ENV_FILE:-$REPO_ROOT/resolver/.env}"
 
 source "$REPO_ROOT/deploy/lib/remote.sh"
 
@@ -18,7 +17,12 @@ ORCHESTRATOR_CONTAINER_NAME="radiobox-orchestrator"
 PIPER_CONTAINER_NAME="radiobox-piper"
 WAKEWORD_CONTAINER_NAME="radiobox-wakeword"
 ORCHESTRATOR_LOG_HINT="For orchestrator-specific failures inspect 'journalctl -u radiobox-orchestrator.service -n 50 --no-pager' and 'podman logs radiobox-orchestrator'."
-GLUETUN_IMAGE_REF="localhost/radiobox-gluetun:v3.41.1"
+GLUETUN_IMAGE_PREFIX="localhost/radiobox-gluetun:"
+CHROMIUM_IMAGE_PREFIX="localhost/radiobox-bbc-chromium:"
+RESOLVER_IMAGE_PREFIX="localhost/radiobox-resolver:"
+ORCHESTRATOR_IMAGE_PREFIX="localhost/radiobox-orchestrator:"
+PIPER_IMAGE_PREFIX="localhost/radiobox-piper:"
+WAKEWORD_IMAGE_PREFIX="localhost/radiobox-wakeword:"
 CHROMIUM_LOG_HINT="For Chromium-specific failures inspect 'journalctl -u radiobox-bbc-chromium.service -n 50 --no-pager' and 'podman logs radiobox-bbc-chromium'."
 RESOLVER_LOG_HINT="For resolver-specific failures inspect 'journalctl -u radiobox-resolver.service -n 50 --no-pager' and 'podman logs radiobox-resolver'."
 PIPER_LOG_HINT="For Piper-specific failures inspect 'journalctl -u radiobox-piper.service -n 50 --no-pager' and 'podman logs radiobox-piper'."
@@ -28,29 +32,34 @@ GLUETUN_WARMUP_WINDOW_SECONDS=60
 GLUETUN_WARMUP_BACKOFF_SECONDS=5
 
 load_vm_target() {
-  VM_PROVIDER="${VM_PROVIDER:-$(read_env_value "$ENV_FILE" VM_PROVIDER || true)}"
-  VM_INSTANCE_NAME="${VM_INSTANCE_NAME:-$(read_env_value "$ENV_FILE" VM_INSTANCE_NAME || true)}"
-  VM_HOST="${VM_HOST:-$(read_env_value "$ENV_FILE" VM_HOST || true)}"
-  VM_USER="${VM_USER:-$(read_env_value "$ENV_FILE" VM_USER || true)}"
-  VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-$(read_env_value "$ENV_FILE" VM_DEPLOY_PATH || true)}"
+  load_vm_target_from_env
 
-  resolve_vm_provider
+  GLUETUN_IMAGE_REF="${GLUETUN_IMAGE_REF:-$(read_remote_quadlet_image_ref radiobox-gluetun)}"
+  CHROMIUM_IMAGE_REF="${CHROMIUM_IMAGE_REF:-$(read_remote_quadlet_image_ref radiobox-bbc-chromium)}"
+  RESOLVER_IMAGE_REF="${RESOLVER_IMAGE_REF:-$(read_remote_quadlet_image_ref radiobox-resolver)}"
+  ORCHESTRATOR_IMAGE_REF="${ORCHESTRATOR_IMAGE_REF:-$(read_remote_quadlet_image_ref radiobox-orchestrator)}"
+  PIPER_IMAGE_REF="${PIPER_IMAGE_REF:-$(read_remote_quadlet_image_ref radiobox-piper)}"
+  WAKEWORD_IMAGE_REF="${WAKEWORD_IMAGE_REF:-$(read_remote_quadlet_image_ref radiobox-wakeword)}"
+}
 
-  CHROMIUM_IMAGE_TAG="$(read_env_value "$ENV_FILE" CHROMIUM_IMAGE_TAG || true)"
-  RESOLVER_IMAGE_TAG="$(read_env_value "$ENV_FILE" RESOLVER_IMAGE_TAG || true)"
-  CHROMIUM_IMAGE_TAG="${CHROMIUM_IMAGE_TAG:-debian-trixie-$(date +%Y%m%d)}"
-  RESOLVER_IMAGE_TAG="${RESOLVER_IMAGE_TAG:-debian-trixie-$(date +%Y%m%d)}"
-  CHROMIUM_IMAGE_REF="localhost/radiobox-bbc-chromium:${CHROMIUM_IMAGE_TAG}"
-  RESOLVER_IMAGE_REF="localhost/radiobox-resolver:${RESOLVER_IMAGE_TAG}"
-  ORCHESTRATOR_IMAGE_TAG="$(read_env_value "$ENV_FILE" ORCHESTRATOR_IMAGE_TAG || true)"
-  ORCHESTRATOR_IMAGE_TAG="${ORCHESTRATOR_IMAGE_TAG:-debian-bookworm-$(date +%Y%m%d)}"
-  ORCHESTRATOR_IMAGE_REF="localhost/radiobox-orchestrator:${ORCHESTRATOR_IMAGE_TAG}"
-  PIPER_IMAGE_TAG="$(read_env_value "$ENV_FILE" PIPER_IMAGE_TAG || true)"
-  PIPER_IMAGE_TAG="${PIPER_IMAGE_TAG:-v1.0.0-$(date +%Y%m%d)}"
-  PIPER_IMAGE_REF="localhost/radiobox-piper:${PIPER_IMAGE_TAG}"
-  WAKEWORD_IMAGE_TAG="$(read_env_value "$ENV_FILE" WAKEWORD_IMAGE_TAG || true)"
-  WAKEWORD_IMAGE_TAG="${WAKEWORD_IMAGE_TAG:-v1.0.0-$(date +%Y%m%d)}"
-  WAKEWORD_IMAGE_REF="localhost/radiobox-wakeword:${WAKEWORD_IMAGE_TAG}"
+read_remote_env_value() {
+  local env_name="$1"
+  local key="$2"
+
+  run_remote_root "awk -F= -v key='$key' '\$1 == key { sub(/^[^=]*=/, \"\", \$0); print \$0; exit }' /etc/radiobox/${env_name}.env" 2>/dev/null | tr -d '\r\n'
+}
+
+read_remote_quadlet_image_ref() {
+  local unit_name="$1"
+
+  run_remote_root "awk -F= '/^Image=/{print \$2; exit}' /etc/containers/systemd/${unit_name}.container" 2>/dev/null | tr -d '\r\n'
+}
+
+remote_quadlet_has_image_prefix() {
+  local unit_name="$1"
+  local image_prefix="$2"
+
+  run_remote_root "grep -q '^Image=${image_prefix}' /etc/containers/systemd/${unit_name}.container" 2>/dev/null
 }
 
 probe_pass() {
@@ -204,7 +213,12 @@ chromium_container_count() {
 }
 
 quadlet_sources_are_canonical() {
-  run_remote_root "grep -qF 'Image=${GLUETUN_IMAGE_REF}' /etc/containers/systemd/radiobox-gluetun.container && grep -qF 'Image=${CHROMIUM_IMAGE_REF}' /etc/containers/systemd/radiobox-bbc-chromium.container && grep -qF 'Image=${RESOLVER_IMAGE_REF}' /etc/containers/systemd/radiobox-resolver.container && grep -qF 'Image=${ORCHESTRATOR_IMAGE_REF}' /etc/containers/systemd/radiobox-orchestrator.container && grep -qF 'Image=${PIPER_IMAGE_REF}' /etc/containers/systemd/radiobox-piper.container && grep -qF 'Image=${WAKEWORD_IMAGE_REF}' /etc/containers/systemd/radiobox-wakeword.container" 2>/dev/null
+  remote_quadlet_has_image_prefix radiobox-gluetun "$GLUETUN_IMAGE_PREFIX" \
+    && remote_quadlet_has_image_prefix radiobox-bbc-chromium "$CHROMIUM_IMAGE_PREFIX" \
+    && remote_quadlet_has_image_prefix radiobox-resolver "$RESOLVER_IMAGE_PREFIX" \
+    && remote_quadlet_has_image_prefix radiobox-orchestrator "$ORCHESTRATOR_IMAGE_PREFIX" \
+    && remote_quadlet_has_image_prefix radiobox-piper "$PIPER_IMAGE_PREFIX" \
+    && remote_quadlet_has_image_prefix radiobox-wakeword "$WAKEWORD_IMAGE_PREFIX"
 }
 
 orchestrator_health_reachable() {
@@ -286,7 +300,7 @@ resolver_live_radio_smoke() {
 
   for _ in $(seq 1 15); do
     if payload="$(run_remote_root "curl -fsS --max-time 10 -X POST http://127.0.0.1:3000/resolve -H 'content-type: application/json' -d '{\"kind\":\"live_radio\",\"name\":\"radio4\"}'" 2>/dev/null)"; then
-      if printf '%s' "$payload" | python3 -c "import re,sys,json; d=json.load(sys.stdin); assert d.get('tier') == 'tier2'; url=d.get('stream_url') or ''; assert re.search(r'/bbc_radio_fourfm\\.mpd$', url)" 2>/dev/null; then
+      if printf '%s' "$payload" | python3 -c "import re,sys,json; d=json.load(sys.stdin); assert d.get('tier') == 'tier2'; url=d.get('stream_url') or ''; assert re.search(r'/bbc_radio_fourfm\\.m3u8$', url)" 2>/dev/null; then
         return 0
       fi
     fi
@@ -296,8 +310,8 @@ resolver_live_radio_smoke() {
   return 1
 }
 
-if [[ ! -f "$ENV_FILE" ]]; then
-  die "$ENV_FILE not found. Reuse the same VM target env file as deploy/vm/deploy_vm.py."
+if ! vm_target_is_configured; then
+  die "No deployment target configured. Set VM_INSTANCE_NAME for Lima or VM_HOST/VM_USER[/VM_PORT] for SSH, or export RADIOBOX_LIMA_SSH_HOST/PORT/USER from deploy/vm/bootstrap_lima_vm.py."
 fi
 
 load_vm_target
@@ -503,7 +517,7 @@ fi
   fi
 
   if resolver_live_radio_smoke; then
-    probe_pass "Probe R2: POST /resolve live_radio smoke returns tier2 with deterministic DASH URL"
+    probe_pass "Probe R2: POST /resolve live_radio smoke returns tier2 with deterministic HLS URL"
   else
     probe_fail "Probe R2: resolver /resolve smoke failed (if this is a VPN readiness issue, ensure the VM tunnel is connected to UK) — check: $RESOLVER_LOG_HINT"
   fi
@@ -621,10 +635,10 @@ else
   probe_fail "Probe U: expected radiobox-orchestrator network mode to be host"
 fi
 
-if run_remote_root "grep -qF 'Image=${ORCHESTRATOR_IMAGE_REF}' /etc/containers/systemd/radiobox-orchestrator.container" 2>/dev/null; then
-  probe_pass "Probe V: orchestrator Quadlet source contains the expected image ref ${ORCHESTRATOR_IMAGE_REF}"
+if remote_quadlet_has_image_prefix radiobox-orchestrator "$ORCHESTRATOR_IMAGE_PREFIX"; then
+  probe_pass "Probe V: orchestrator Quadlet source contains the canonical localhost/radiobox-orchestrator image repository"
 else
-  probe_fail "Probe V: orchestrator Quadlet source does not reference the expected image ref ${ORCHESTRATOR_IMAGE_REF}"
+  probe_fail "Probe V: orchestrator Quadlet source does not reference the canonical localhost/radiobox-orchestrator image repository"
 fi
 
 # ── Piper TTS probes ──────────────────────────────────────────────────────────
@@ -767,7 +781,7 @@ wakeword_quadlet_present() {
 }
 
 wakeword_enabled_in_env() {
-  [[ "$(read_env_value "$ENV_FILE" RADIOBOX_WAKE_ENABLED || true)" == "true" ]]
+  [[ "$(read_remote_env_value wakeword RADIOBOX_WAKE_ENABLED || true)" == "true" ]]
 }
 
 wakeword_service_active() {
@@ -776,7 +790,7 @@ wakeword_service_active() {
 
 wakeword_container_sees_capture_device() {
   local device
-  device="$(read_env_value "$ENV_FILE" RADIOBOX_WAKE_CAPTURE_DEVICE || true)"
+  device="${RADIOBOX_WAKE_CAPTURE_DEVICE:-$(read_remote_env_value wakeword RADIOBOX_WAKE_CAPTURE_DEVICE || true)}"
   device="${device:-default}"
   if [[ "$device" == "default" ]]; then
     run_remote_root "podman exec ${WAKEWORD_CONTAINER_NAME} sh -lc 'arecord -l >/dev/null 2>&1 || [ -e /dev/snd/controlC0 ]'" 2>/dev/null
@@ -803,8 +817,9 @@ wakeword_fixture_roundtrip_probe() {
   local fixture_path
   local status
 
-  fixture_path="$(read_env_value "$ENV_FILE" RADIOBOX_WAKE_VERIFY_FIXTURE_PATH || true)"
-  fixture_path="${fixture_path:-$(read_env_value "$ENV_FILE" RADIOBOX_WAKE_FIXTURE_PATH || true)}"
+  fixture_path="${RADIOBOX_WAKE_VERIFY_FIXTURE_PATH:-${RADIOBOX_WAKE_FIXTURE_PATH:-}}"
+  fixture_path="${fixture_path:-$(read_remote_env_value wakeword RADIOBOX_WAKE_VERIFY_FIXTURE_PATH || true)}"
+  fixture_path="${fixture_path:-$(read_remote_env_value wakeword RADIOBOX_WAKE_FIXTURE_PATH || true)}"
   fixture_path="${fixture_path:-/opt/radiobox/fixtures/wake-play-radio4.wav}"
 
   run_remote_root "test -f '$fixture_path'" || return 2
@@ -852,7 +867,7 @@ curl -fsS --max-time 10 http://127.0.0.1:3000/state | python3 -c 'import json,sy
 if wakeword_quadlet_present; then
   probe_pass "Probe ZW1: wakeword Quadlet source exists at /etc/containers/systemd/radiobox-wakeword.container"
 else
-  probe_fail "Probe ZW1: wakeword Quadlet source missing — run deploy/satellite/provision-guest.sh"
+  probe_fail "Probe ZW1: wakeword Quadlet source missing — run the canonical Ansible bootstrap flow"
 fi
 
 if wakeword_enabled_in_env; then
@@ -862,7 +877,7 @@ if wakeword_enabled_in_env; then
     probe_fail "Probe ZW2: radiobox-wakeword.service is not active while RADIOBOX_WAKE_ENABLED=true — check: $WAKEWORD_LOG_HINT"
   fi
 else
-  probe_pass "Probe ZW2: RADIOBOX_WAKE_ENABLED is not true in resolver/.env; active-service assertion skipped"
+  probe_pass "Probe ZW2: RADIOBOX_WAKE_ENABLED is not true in /etc/radiobox/wakeword.env; active-service assertion skipped"
 fi
 
 if wakeword_container_sees_capture_device; then

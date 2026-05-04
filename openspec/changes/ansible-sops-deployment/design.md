@@ -1,6 +1,6 @@
 ## Context
 
-Radiobox's runtime shape has already converged on Podman plus Quadlets on the target host, with Gluetun owning the `bbc` namespace and the rest of the stack split between root netns and `bbc`. What has not converged is the operator surface: `deploy/vm/`, `deploy/satellite/`, per-service `build-and-push-*` and `push-*` helpers, and the shared `resolver/.env` model all still participate in deployment.
+Radiobox's runtime shape has already converged on Podman plus Quadlets on the target host, with Gluetun owning the `bbc` namespace and the rest of the stack split between root netns and `bbc`. What has not converged is the operator surface: the legacy VM/satellite shell helpers and the shared `resolver/.env` model still participate in deployment.
 
 That was an acceptable bridge while the stack was being containerised, but it is now the main source of operational complexity. The current VM already carries Gluetun, Chromium, resolver, orchestrator, Piper, and wakeword. The Pi target is meant to use the same shape later. The deployment model therefore needs to become inventory-driven and idempotent without adding more always-on infrastructure.
 
@@ -43,7 +43,7 @@ Why:
 
 Alternatives considered:
 
-- Keep extending `deploy/satellite/setup.sh`: rejected because it would continue to overload one script with transport, secrets, provisioning, image shipping, and verification concerns.
+- Keep extending the legacy shell installer: rejected because it would continue to overload one script with transport, secrets, provisioning, image shipping, and verification concerns.
 - Keep per-service push helpers as the main interface: rejected because they do not scale to whole-host convergence and encourage partial drift.
 
 ### 2. Use inventory plus SOPS-managed vars instead of a shared repo-local `.env`
@@ -91,7 +91,7 @@ Alternatives considered:
 
 ### 5. Migrate the current guest provisioner into Ansible roles, not wrappers around the old scripts
 
-The behavioural source of truth remains the current `deploy/satellite/provision-guest.sh`, but the new implementation will be Ansible roles for base packages, Podman/systemd, Gluetun/netns, env rendering, Quadlet installation, image load, and post-deploy verification.
+The behavioural source of truth remains the removed legacy guest provisioner, but the new implementation will be Ansible roles for base packages, Podman/systemd, Gluetun/netns, env rendering, Quadlet installation, image load, and post-deploy verification.
 
 Why:
 
@@ -116,18 +116,18 @@ Why:
 - [Image archive transfers are slower than registry pulls] → Acceptable at home scale; transfer only when digests change, and revisit a registry only if it becomes operationally painful.
 - [The laptop becomes the only live decryptor] → Keep the `age` private key on the laptop, back it up in encrypted form on the NAS, and document recovery steps.
 - [Transition period can leave two operator paths in play] → Mark the old scripts as migration or fast-path tools only and update docs so the Ansible path is unambiguous.
-- [Role migration could subtly change guest behaviour] → Use `deploy/satellite/provision-guest.sh` and `deploy/satellite/verify.sh` as the behavioural baseline and preserve existing Quadlet and env contracts.
+- [Role migration could subtly change guest behaviour] → Use the legacy guest provisioner and `deploy/satellite/verify.sh` as the behavioural baseline and preserve existing Quadlet and env contracts.
 - [Cross-architecture image builds remain a hard prerequisite] → Keep arm64 image builds on the laptop as an explicit deployment prerequisite and fail early when a build artefact is missing.
 
 ## Migration Plan
 
 1. Add `deploy/ansible/` with inventory, playbooks, roles, and SOPS configuration.
 2. Introduce encrypted group and host vars plus rendered `/etc/radiobox/*.env` templates.
-3. Port the Gluetun/netns, Quadlet, and env-generation logic from `deploy/satellite/provision-guest.sh` into Ansible roles.
+3. Port the Gluetun/netns, Quadlet, and env-generation logic from the legacy guest provisioner into Ansible roles.
 4. Add image-archive build, checksum, copy, and load steps for Chromium, resolver, orchestrator, Piper, and wakeword.
 5. Wire `deploy/satellite/verify.sh` into the Ansible verify flow and use it as the deep post-deploy contract.
 6. Reduce `deploy/vm/bootstrap_lima_vm.py` to VM creation plus SSH reachability.
-7. Demote `deploy/vm/setup.sh`, `deploy/vm/deploy_vm.py`, `deploy/satellite/setup.sh`, and the per-service `push-*` helpers to migration or fast-path status.
+7. Remove the legacy VM setup helper, legacy shell deploy helpers, and per-service fast paths from the canonical operator surface.
 
 Rollback is straightforward: the old scripts stay available during the migration window, and the runtime contract on the target remains Podman plus Quadlets with `/etc/radiobox/*.env` files. If the Ansible flow regresses, operators can temporarily fall back to the existing helper path while the change is corrected.
 

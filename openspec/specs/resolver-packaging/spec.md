@@ -9,7 +9,7 @@ The unified resolver service SHALL run inside a Podman container produced by `re
 
 #### Scenario: Image is built and loaded on the guest
 
-- **WHEN** the deploy pipeline runs `deploy/satellite/build-and-push-resolver.sh`
+- **WHEN** the canonical deployment automation runs the resolver image-delivery tasks
 - **THEN** an image tagged `localhost/radiobox-resolver:debian-trixie-<YYYYMMDD>` is built locally for `linux/arm64`
 - **AND** the image is loaded onto the guest via `podman save | ssh ... podman load`
 - **AND** `podman image exists localhost/radiobox-resolver:<tag>` returns 0 on the guest
@@ -22,32 +22,32 @@ The unified resolver service SHALL run inside a Podman container produced by `re
 
 #### Scenario: Image build is skipped if the dated tag already exists locally
 
-- **WHEN** an operator runs `deploy/satellite/build-and-push-resolver.sh` twice on the same calendar day with no changes to `resolver/`
+- **WHEN** an operator re-runs `ansible-playbook deploy/ansible/update.yml --limit <host>` with no resolver source changes on the same day
 - **THEN** the second invocation logs that the local image with the dated tag already exists
 - **AND** does not invoke `podman build`
 - **AND** still ensures the guest has the image (idempotent push)
 
 ### Requirement: Resolver is managed by a Quadlet `.container` unit
 
-The resolver container SHALL be lifecycle-managed by a Quadlet `.container` unit installed at `/etc/containers/systemd/radiobox-resolver.container`. The Quadlet source SHALL generate a systemd unit named `radiobox-resolver.service`. The provisioner (`deploy/satellite/provision-guest.sh`) SHALL copy the `.container` source into place, run `systemctl daemon-reload`, and `systemctl enable --now radiobox-resolver.service`.
+The resolver container SHALL be lifecycle-managed by a Quadlet `.container` unit installed at `/etc/containers/systemd/radiobox-resolver.container`. The Quadlet source SHALL generate a systemd unit named `radiobox-resolver.service`. The canonical deployment automation SHALL install the `.container` source, render `/etc/radiobox/resolver.env`, run `systemctl daemon-reload`, and `systemctl enable --now radiobox-resolver.service`.
 
 #### Scenario: Quadlet source is present and unit is generated
 
-- **WHEN** `deploy/satellite/setup.sh` has run successfully on the guest
+- **WHEN** `ansible-playbook deploy/ansible/update.yml --limit <host>` has run successfully on the guest
 - **THEN** `/etc/containers/systemd/radiobox-resolver.container` exists with the canonical content from this repository
 - **AND** `systemctl cat radiobox-resolver.service` reports the unit was generated from that Quadlet source (Quadlet's generator marker is visible in the unit header)
 - **AND** `systemctl is-active radiobox-resolver.service` reports `active`
 
 #### Scenario: Provisioning is idempotent for the resolver Quadlet
 
-- **WHEN** `deploy/satellite/setup.sh` is re-run on a guest where the Quadlet source is already canonical
+- **WHEN** an operator re-runs `ansible-playbook deploy/ansible/update.yml --limit <host>` on a guest where the Quadlet source is already canonical
 - **THEN** the provisioner reports the source as already current (no rewrite)
 - **AND** does not restart the unit
 - **AND** the running container's identity (creation timestamp) is unchanged
 
 #### Scenario: Legacy vm-service Quadlet and image are removed
 
-- **WHEN** `deploy/satellite/setup.sh` has run on a guest where the legacy `radiobox-vm-service.container` Quadlet source previously existed
+- **WHEN** the canonical deployment automation has run on a guest where the legacy `radiobox-vm-service.container` Quadlet source previously existed
 - **THEN** `/etc/containers/systemd/radiobox-vm-service.container` no longer exists
 - **AND** `systemctl cat radiobox-vm-service.service` returns "no such unit" (or equivalent)
 - **AND** `podman image exists localhost/radiobox-vm-service:<any-tag>` returns non-zero on the guest after the legacy image cleanup step
@@ -105,7 +105,7 @@ The resolver container SHALL mount the BBC ID storage state file (`bbc-storage-s
 
 #### Scenario: Storage state survives an image upgrade
 
-- **WHEN** an operator runs `deploy/push-resolver.sh` with a new image tag
+- **WHEN** an operator runs `ansible-playbook deploy/ansible/update.yml --limit <host>` with a new resolver image input
 - **AND** the prior session was authenticated
 - **THEN** after the upgrade, `/status` reports `session.authenticated: true`
 - **AND** the storage state file's mtime on the host is from before the upgrade
@@ -127,20 +127,20 @@ The Quadlet unit SHALL declare `After=radiobox-gluetun.service`, `Wants=radiobox
 - **THEN** after the tenth cycle, the resolver container reaches a healthy state with `/health` reachable from root
 - **AND** `podman ps -a --filter name=radiobox-resolver` shows exactly one container (no leaked stopped containers)
 
-### Requirement: deploy/push-resolver.sh is the dev-loop upgrade path
+### Requirement: Ansible update flow is the canonical resolver deployment path
 
-The repository SHALL ship a `deploy/push-resolver.sh` helper that builds the resolver image, loads it on the guest, and restarts `radiobox-resolver.service`. It SHALL replace the legacy `deploy/vm/deploy.sh` for resolver iteration and mirror the slice-5 `deploy/push-orchestrator.sh` shape.
+The repository SHALL ship an Ansible update flow under `deploy/ansible/` that renders `/etc/radiobox/resolver.env`, transfers and loads the resolver image archive when needed, and restarts `radiobox-resolver.service` only when resolver-specific inputs changed.
 
 #### Scenario: Upgrade path is image-build + image-load + restart
 
-- **WHEN** an operator runs `deploy/push-resolver.sh` against a provisioned guest
-- **THEN** the script (a) builds (or reuses) the dated resolver image, (b) loads it on the guest via `podman save | podman load`, (c) syncs `/etc/radiobox/resolver.env` if changed, (d) restarts `radiobox-resolver.service`
+- **WHEN** an operator runs `ansible-playbook deploy/ansible/update.yml --limit <host>` against a provisioned guest
+- **THEN** the flow (a) builds or reuses the dated resolver image, (b) loads it on the guest via an image archive, (c) renders `/etc/radiobox/resolver.env` if changed, and (d) restarts `radiobox-resolver.service` only when resolver inputs changed
 - **AND** completes successfully against a verifier-passing guest
 - **AND** the post-restart `/health` reports the new build's identifier (commit SHA or build timestamp)
 
 #### Scenario: Restart picks up the new image
 
-- **WHEN** `deploy/push-resolver.sh` completes
+- **WHEN** the resolver update flow completes
 - **THEN** `podman inspect radiobox-resolver --format '{{.Image}}'` reports the new image's digest
 - **AND** `GET /health` from the laptop's orchestrator path reports the post-upgrade resolver process
 
@@ -168,7 +168,7 @@ The Quadlet-generated `radiobox-resolver.service` SHALL guarantee that a restart
 
 #### Scenario: Verifier passes after a successful provision
 
-- **WHEN** `deploy/satellite/setup.sh` completes against the dev VM
+- **WHEN** the canonical deployment automation completes against the dev VM
 - **AND** the operator runs `bash deploy/satellite/verify.sh`
 - **THEN** all four resolver probes report PASS
 
@@ -184,7 +184,7 @@ The resolver image SHALL include the `mpv` binary on `$PATH`. The Containerfile 
 
 #### Scenario: Image build verifies mpv is on PATH
 
-- **WHEN** `deploy/satellite/build-and-push-resolver.sh` runs
+- **WHEN** the resolver image-delivery tasks run during the update flow
 - **THEN** an intermediate build step runs `mpv --version` inside the runtime stage
 - **AND** the build fails if the command exits non-zero or the binary is missing
 - **AND** the resulting image runs `command -v mpv` to a non-empty path
@@ -201,7 +201,7 @@ The resolver Quadlet (`deploy/satellite/quadlets/radiobox-resolver.container`) S
 
 #### Scenario: Quadlet source declares /dev/snd passthrough
 
-- **WHEN** an operator inspects `/etc/containers/systemd/radiobox-resolver.container` after `deploy/satellite/setup.sh`
+- **WHEN** an operator inspects `/etc/containers/systemd/radiobox-resolver.container` after the canonical deployment automation completes
 - **THEN** the file contains an `AddDevice=/dev/snd` directive
 - **AND** running `podman inspect radiobox-resolver --format '{{.HostConfig.Devices}}'` lists `/dev/snd`
 
@@ -225,13 +225,13 @@ The resolver Quadlet (`deploy/satellite/quadlets/radiobox-resolver.container`) S
 
 #### Scenario: Provisioner writes the audio-out env on the qemu dev VM
 
-- **WHEN** `deploy/satellite/setup.sh` runs against the qemu Lima dev VM
+- **WHEN** the canonical deployment automation runs against the qemu Lima dev VM
 - **THEN** `/etc/radiobox/resolver.env` contains `RADIOBOX_AUDIO_OUT=alsa`
 - **AND** restarting the resolver picks up the value without a rebuild
 
 #### Scenario: Provisioner falls back to `null` on guests without ALSA
 
-- **WHEN** `deploy/satellite/setup.sh` runs against a guest with no `/dev/snd/controlC*` (vz Lima, legacy SSH target)
+- **WHEN** the canonical deployment automation runs against a guest with no `/dev/snd/controlC*` (vz Lima, legacy SSH target)
 - **THEN** `/etc/radiobox/resolver.env` contains `RADIOBOX_AUDIO_OUT=null`
 - **AND** the resolver container still starts successfully
 
@@ -243,11 +243,11 @@ The resolver Quadlet (`deploy/satellite/quadlets/radiobox-resolver.container`) S
 
 ### Requirement: Guest login user is in the `audio` group on qemu hosts
 
-On qemu Lima guests where ALSA is the playback target, the bootstrap (`deploy/vm/setup.sh`) SHALL add the guest login user to the `audio` group. Without this, `/dev/snd/*`'s default `root:audio crw-rw----` permissions cause `mpv --ao=alsa` to fail with "cannot find card '0'" even though the kernel exposes the device. This step SHALL run on every qemu provision, not only on the cloud-kernel-replacement code path.
+On qemu Lima guests where ALSA is the playback target, the bootstrap flow (`deploy/vm/bootstrap_lima_vm.py` plus the deployment automation) SHALL ensure the guest login user can access the `audio` group. Without this, `/dev/snd/*`'s default `root:audio crw-rw----` permissions cause `mpv --ao=alsa` to fail with "cannot find card '0'" even though the kernel exposes the device.
 
 #### Scenario: Bootstrap adds the login user to `audio`
 
-- **WHEN** `deploy/vm/setup.sh` runs with `VM_TYPE=qemu`
+- **WHEN** `deploy/vm/bootstrap_lima_vm.py` runs with `VM_TYPE=qemu`
 - **THEN** the guest login user is a member of the `audio` group (`id` reports `audio` among supplementary groups in any new SSH session)
 - **AND** the user can run `aplay -l` and see the host's audio cards without `sudo`
 
@@ -257,7 +257,7 @@ On qemu Lima guests where ALSA is the playback target, the bootstrap (`deploy/vm
 
 #### Scenario: Verifier passes after a successful provision
 
-- **WHEN** `deploy/satellite/setup.sh` completes against the dev VM
+- **WHEN** the canonical deployment automation completes against the dev VM
 - **AND** the operator runs `bash deploy/satellite/verify.sh`
 - **THEN** all six playback probes report PASS
 

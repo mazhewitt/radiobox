@@ -4,10 +4,10 @@
 Describe the network-isolation capability for provisioning a `bbc` network namespace backed by Gluetun, preserving direct LAN access in the root namespace while routing BBC-sensitive traffic through a UK VPN path.
 ## Requirements
 ### Requirement: Provisioning yields a `bbc` named netns backed by a Gluetun container
-The provisioning script (`deploy/satellite/setup.sh`) SHALL leave the host with `/var/run/netns/bbc` bind-mounted from the network namespace of a long-running Gluetun container. The bind-mount SHALL be live (its inode matches the running Gluetun container's `/proc/<pid>/ns/net`) so `ip netns exec bbc …` and systemd's `NetworkNamespacePath=/var/run/netns/bbc` both target the same namespace.
+The canonical deployment automation (`ansible-playbook deploy/ansible/bootstrap.yml` and `update.yml`) SHALL leave the host with `/var/run/netns/bbc` bind-mounted from the network namespace of a long-running Gluetun container. The bind-mount SHALL be live (its inode matches the running Gluetun container's `/proc/<pid>/ns/net`) so `ip netns exec bbc …` and systemd's `NetworkNamespacePath=/var/run/netns/bbc` both target the same namespace.
 
 #### Scenario: Fresh dev VM is provisioned end-to-end
-- **WHEN** `deploy/satellite/setup.sh` is run from the MacBook laptop against a fresh Lima-managed Debian arm64 guest with valid NordVPN credentials supplied via the expected env file
+- **WHEN** an operator runs `ansible-playbook deploy/ansible/bootstrap.yml --limit <host>` from the MacBook laptop against a fresh Lima-managed Debian arm64 guest with valid NordVPN credentials supplied via inventory or extra vars
 - **THEN** Podman is installed on the guest
 - **AND** a Gluetun container is running, configured for NordVPN UK, with the in-container kill-switch enabled
 - **AND** `/var/run/netns/bbc` exists and is a bind-mount of the Gluetun container's network namespace
@@ -20,7 +20,7 @@ The provisioning script (`deploy/satellite/setup.sh`) SHALL leave the host with 
 - **AND** the bind-mount inode matches `/proc/$(podman inspect -f '{{.State.Pid}}' gluetun)/ns/net`
 
 #### Scenario: NordVPN credentials missing or invalid aborts early
-- **WHEN** `deploy/satellite/setup.sh` is run without valid NordVPN credentials in the expected env file
+- **WHEN** the canonical deployment automation is run without valid NordVPN credentials in inventory or extra vars
 - **THEN** the script exits non-zero before bind-mounting any netns or stopping `nordlynxd` in root
 - **AND** the error message names the expected env keys and points at `deploy/satellite/README.md`
 
@@ -28,7 +28,7 @@ The provisioning script (`deploy/satellite/setup.sh`) SHALL leave the host with 
 The provisioning script SHALL leave root netns with its existing LAN default route, MUST stop and disable `nordlynxd` (and its associated systemd services) so root has no on-device VPN, and MUST NOT modify the LAN interface, sshd, or mDNS configuration.
 
 #### Scenario: Root netns egress is direct LAN after provisioning
-- **WHEN** `deploy/satellite/setup.sh` has run successfully on a host whose root netns previously egressed via NordVPN
+- **WHEN** the canonical deployment automation has run successfully on a host whose root netns previously egressed via NordVPN
 - **THEN** `nordlynxd` is stopped and disabled in root netns
 - **AND** `ip route show default` in root reports the original LAN-facing interface as the default
 - **AND** SSH access to the VM and mDNS continue to work unchanged
@@ -71,10 +71,10 @@ The verifier SHALL assert that the Gluetun container is reporting a healthy Nord
 - **THEN** the verifier exits non-zero with a message identifying the kill-switch as the failed probe
 
 ### Requirement: CDP bridge from `bbc` into root via Gluetun port-map
-The provisioning script SHALL expose the Chromium container's CDP endpoint to the host's root netns at `127.0.0.1:9222` via a Gluetun port-map (`-p 127.0.0.1:9222:9222` on the Gluetun container's `podman run`). This bridge is the canonical mechanism for publishing a `bbc`-internal TCP port into root, and is the same mechanism slice 4's containerised resolver will use to publish its HTTP port. Containers joining Gluetun's netns via `--network=container:gluetun` cannot declare their own port maps; only the netns owner (Gluetun) can. Inside the Chromium container, Chromium MAY keep CDP bound on loopback (`127.0.0.1:9223`) and a co-located relay SHALL expose `0.0.0.0:9222` in the same netns. The provisioning script SHALL also keep Gluetun's firewall open for that listener via `FIREWALL_INPUT_PORTS=9222`.
+The canonical deployment automation SHALL expose the Chromium container's CDP endpoint to the host's root netns at `127.0.0.1:9222` via a Gluetun port-map (`-p 127.0.0.1:9222:9222` on the Gluetun container's `podman run`). This bridge is the canonical mechanism for publishing a `bbc`-internal TCP port into root, and is the same mechanism the containerised resolver uses to publish its HTTP port. Containers joining Gluetun's netns via `--network=container:gluetun` cannot declare their own port maps; only the netns owner (Gluetun) can. Inside the Chromium container, Chromium MAY keep CDP bound on loopback (`127.0.0.1:9223`) and a co-located relay SHALL expose `0.0.0.0:9222` in the same netns. The deployment automation SHALL also keep Gluetun's firewall open for that listener via `FIREWALL_INPUT_PORTS=9222`.
 
 #### Scenario: CDP is reachable from root after provisioning
-- **WHEN** `deploy/satellite/setup.sh` has provisioned the guest with the Chromium container running
+- **WHEN** the canonical deployment automation has provisioned the guest with the Chromium container running
 - **AND** an HTTP GET is made to `http://127.0.0.1:9222/json/version` from root netns on the guest
 - **THEN** the response is HTTP 200 with a JSON body containing the running Chromium version
 
@@ -104,10 +104,10 @@ The Chromium container's systemd unit SHALL be lifecycle-bound to the Gluetun un
 - **AND** no leaked port bindings hold port 9222 inside `bbc`
 
 ### Requirement: Provisioning is idempotent
-The provisioning script SHALL be safe to re-run. Re-running on an already-provisioned host SHALL NOT mutate Gluetun's state, the netns bind-mount, or root nordlynxd state, and SHALL exit 0.
+The update playbook SHALL be safe to re-run. Re-running on an already-provisioned host SHALL NOT mutate Gluetun's state, the netns bind-mount, or root nordlynxd state unless an input changed, and SHALL exit 0.
 
 #### Scenario: Second run on an already-provisioned host is a no-op
-- **WHEN** `deploy/satellite/setup.sh` is run a second time on a host where a previous run completed successfully
+- **WHEN** an operator runs `ansible-playbook deploy/ansible/update.yml --limit <host>` a second time on a host where a previous convergence completed successfully
 - **THEN** the script exits with status 0
 - **AND** the Gluetun container is still running with the same identity (no recreate)
 - **AND** `/var/run/netns/bbc` still exists with the same inode as before
@@ -115,7 +115,7 @@ The provisioning script SHALL be safe to re-run. Re-running on an already-provis
 - **AND** the script logs indicate each mutating step was skipped ("already present" / "already running" / "already disabled")
 
 #### Scenario: Partial prior state is detected and completed
-- **WHEN** `deploy/satellite/setup.sh` is run on a host where Podman is installed but the Gluetun container is not yet running
+- **WHEN** an operator runs the bootstrap or update playbook on a host where Podman is installed but the Gluetun container is not yet running
 - **THEN** the script completes the remaining steps (starts Gluetun, bind-mounts the netns, disables `nordlynxd`)
 - **AND** final state satisfies all other requirements in this capability
 
@@ -142,7 +142,7 @@ The container lifecycle for Gluetun, the Chromium container, and the resolver co
 
 #### Scenario: Quadlet sources exist for all three services
 
-- **WHEN** `deploy/satellite/setup.sh` completes
+- **WHEN** the canonical deployment automation completes
 - **THEN** `/etc/containers/systemd/radiobox-gluetun.container` exists
 - **AND** `/etc/containers/systemd/radiobox-bbc-chromium.container` exists
 - **AND** `/etc/containers/systemd/radiobox-resolver.container` exists

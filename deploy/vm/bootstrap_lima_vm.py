@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Create or refresh the laptop-hosted Lima VM and deploy resolver.
+"""Create or refresh the laptop-hosted Lima VM and ensure SSH reachability.
 
-It provisions a Debian guest, enables a guest login user + SSH key, runs deploy/vm/setup.sh,
-then deploys resolver via deploy_vm.py.
+Stops at VM creation and SSH setup. Runtime provisioning (packages,
+env files, images, Quadlets) is handled by the Ansible bootstrap
+playbook: ansible-playbook deploy/ansible/bootstrap.yml --limit laptop_vms
 """
 
 from __future__ import annotations
@@ -13,18 +14,15 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from deploy._lib import env_file, lima  # noqa: E402
+from deploy._lib import lima  # noqa: E402
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent.parent
-RESOLVER_DIR = REPO_ROOT / "resolver"
 
 
 @dataclass
@@ -37,12 +35,7 @@ class Config:
     vm_memory_gib: str
     vm_disk_gib: str
     vm_user: str
-    vm_deploy_path: str
     local_ssh_public_key_path: str
-    write_local_env: bool
-    run_smoke_test: bool
-    deploy_resolver: bool
-    expect_vpn_connected: str
     dry_run: bool
 
 
@@ -75,22 +68,13 @@ def make_config(
         vm_memory_gib=env.get("VM_MEMORY_GIB", "4"),
         vm_disk_gib=env.get("VM_DISK_GIB", "100"),
         vm_user=vm_user,
-        vm_deploy_path=env.get("VM_DEPLOY_PATH") or f"/home/{vm_user}/resolver",
         local_ssh_public_key_path=env.get("LOCAL_SSH_PUBLIC_KEY_PATH", ""),
-        write_local_env=_env_bool(env, "WRITE_LOCAL_ENV", True),
-        run_smoke_test=_env_bool(env, "RUN_SMOKE_TEST", True),
-        deploy_resolver=_env_bool(env, "DEPLOY_RESOLVER", True),
-        expect_vpn_connected=env.get("EXPECT_VPN_CONNECTED", ""),
         dry_run=_env_bool(env, "DRY_RUN", False),
     )
 
 
 def log(msg: str) -> None:
     print(f"→ {msg}")
-
-
-def warn(msg: str) -> None:
-    print(f"Warning: {msg}", file=sys.stderr)
 
 
 def die(msg: str) -> None:
@@ -186,40 +170,15 @@ def find_local_ssh_public_key(
     )
 
 
-SEED_ENV_KEYS_FROM_LOCAL = (
-    "BBC_ID_EMAIL",
-    "BBC_ID_PASSWORD",
-    "STORAGE_STATE_PATH",
-    "PORT",
-    "HOST",
-    "CDP_PORT",
-)
-SEED_ENV_DEFAULTS = {
-    "STORAGE_STATE_PATH": "bbc-storage-state.json",
-    "PORT": "3000",
-    "HOST": "0.0.0.0",
-    "CDP_PORT": "9222",
-}
+def find_matching_private_ssh_key(public_key_path: Path) -> Path | None:
+    if public_key_path.suffix != ".pub":
+        return None
 
+    private_key_path = public_key_path.with_suffix("")
+    if private_key_path.is_file():
+        return private_key_path
 
-def build_seed_env_contents(local_env_path: Path, chromium_binary: str) -> str:
-    out: list[tuple[str, str]] = []
-    seen: set[str] = set()
-
-    if local_env_path.exists():
-        for key in SEED_ENV_KEYS_FROM_LOCAL:
-            value = env_file.read_value(local_env_path, key)
-            if value:
-                out.append((key, value))
-                seen.add(key)
-
-    for key, default in SEED_ENV_DEFAULTS.items():
-        if key not in seen:
-            out.append((key, default))
-            seen.add(key)
-
-    out.append(("CHROMIUM_BINARY", chromium_binary))
-    return "".join(f"{k}={v}\n" for k, v in out)
+    return None
 
 
 def ensure_instance(runner: Runner, cfg: Config) -> None:
@@ -236,75 +195,116 @@ def ensure_instance(runner: Runner, cfg: Config) -> None:
     runner.run(build_lima_start_argv(cfg))
 
 
-def run_lima(runner: Runner, cfg: Config, script: str, *, as_root: bool = False) -> None:
-    if as_root:
-        runner.run(
-            [
-                "limactl",
-                "shell",
-                cfg.instance_name,
-                "--",
-                "sudo",
-                "bash",
-                "-lc",
-                script,
-            ]
-        )
-        return
+def build_guest_login_user_script(user: str, remote_key: str) -> str:
+    return f"""set -euo pipefail
+if ! id -u '{user}' >/dev/null 2>&1; then
+    sudo useradd -m -s /bin/bash -G sudo '{user}'
+fi
+sudo usermod -aG sudo '{user}'
+home_dir="$(getent passwd '{user}' | cut -d: -f6)"
+if [ -z "$home_dir" ]; then
+    echo 'Could not resolve home directory for {user}' >&2
+    exit 1
+fi
+sudo install -d -m 700 -o '{user}' -g '{user}' "$home_dir/.ssh"
+sudo touch "$home_dir/.ssh/authorized_keys"
+pubkey="$(cat '{remote_key}')"
+if ! sudo grep -Fqx "$pubkey" "$home_dir/.ssh/authorized_keys"; then
+    printf '%s\\n' "$pubkey" | sudo tee -a "$home_dir/.ssh/authorized_keys" >/dev/null
+fi
+sudo chown '{user}:{user}' "$home_dir/.ssh/authorized_keys"
+sudo chmod 600 "$home_dir/.ssh/authorized_keys"
+printf '%s\\n' '{user} ALL=(ALL) NOPASSWD:ALL' | sudo tee '/etc/sudoers.d/90-radiobox-{user}' >/dev/null
+sudo chmod 440 '/etc/sudoers.d/90-radiobox-{user}'
+sudo systemctl enable ssh >/dev/null 2>&1 || true
+sudo systemctl start ssh >/dev/null 2>&1 || true
+rm -f '{remote_key}'
+"""
 
-    guest_home = f"/home/{cfg.vm_user}"
+
+def ensure_guest_login_user(runner: Runner, cfg: Config, ssh_key_path: Path) -> None:
+    remote_key = "/tmp/radiobox-local-user-key.pub"
+    log(f"Ensuring guest login user '{cfg.vm_user}' exists and has your SSH key")
     runner.run(
         [
             "limactl",
-            "shell",
-            cfg.instance_name,
-            "--",
-            "sudo",
-            "-H",
-            "-u",
-            cfg.vm_user,
-            "env",
-            f"HOME={guest_home}",
-            "bash",
-            "-lc",
-            script,
+            "copy",
+            str(ssh_key_path),
+            f"{cfg.instance_name}:{remote_key}",
         ]
     )
 
+    script = build_guest_login_user_script(cfg.vm_user, remote_key)
+    runner.run(["limactl", "shell", cfg.instance_name, "--", "bash", "-lc", script])
 
-def build_guest_setup_script(cfg: Config, remote_setup: str) -> str:
-    return (
-        f"sudo -H -u '{cfg.vm_user}' env HOME='/home/{cfg.vm_user}' "
-        f"VM_TYPE='{cfg.vm_type}' bash '{remote_setup}' '{cfg.vm_deploy_path}'"
+
+def assert_ssh_reachable(
+    runner: Runner,
+    cfg: Config,
+    ssh_public_key_path: Path | None = None,
+) -> tuple[str, str]:
+    """Verify SSH is working and return (host, port)."""
+    ssh_addr = (
+        "127.0.0.1:0"
+        if runner.dry_run
+        else (lima.instance_ssh_address(cfg.instance_name) or "127.0.0.1:0")
     )
+    host = ssh_addr.split(":")[0]
+    port = ssh_addr.split(":")[1] if ":" in ssh_addr else "22"
 
-
-def guest_requests_reboot(runner: Runner, cfg: Config) -> bool:
     if runner.dry_run:
-        return cfg.vm_type == "qemu"
+        log(f"Dry-run: skipping SSH reachability check for {cfg.vm_user}@{host}:{port}")
+        return host, port
+
+    # Test SSH connection
+    ssh_argv = [
+        "ssh",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "BatchMode=yes",
+    ]
+    if ssh_public_key_path is not None:
+        ssh_private_key_path = find_matching_private_ssh_key(ssh_public_key_path)
+        if ssh_private_key_path is not None:
+            ssh_argv.extend(
+                [
+                    "-o",
+                    "IdentitiesOnly=yes",
+                    "-i",
+                    str(ssh_private_key_path),
+                ]
+            )
+    ssh_argv.extend(
+        [
+            "-p",
+            port,
+            f"{cfg.vm_user}@{host}",
+            "echo 'SSH reachable'",
+        ]
+    )
 
     result = runner.run(
-        [
-            "limactl",
-            "shell",
-            cfg.instance_name,
-            "--",
-            "bash",
-            "-lc",
-            "test -f /tmp/radiobox-reboot-required",
-        ],
+        ssh_argv,
         check=False,
+        capture_output=True,
     )
-    return result.returncode == 0
+    if result.returncode != 0:
+        details = (result.stderr or result.stdout).strip()
+        detail_suffix = f" SSH said: {details}" if details else ""
+        die(
+            f"SSH reachability check failed for {cfg.vm_user}@{host}:{port}. "
+            f"Check lima instance state and SSH keys.{detail_suffix}"
+        )
 
-
-def restart_instance(runner: Runner, cfg: Config) -> None:
-    log(f"Restarting Lima instance to activate guest kernel changes: {cfg.instance_name}")
-    runner.run(["limactl", "stop", cfg.instance_name])
-    runner.run(["limactl", "start", cfg.instance_name])
+    log(f"SSH reachable: {cfg.vm_user}@{host}:{port}")
+    return host, port
 
 
 def assert_qemu_audio_contract(runner: Runner, cfg: Config) -> None:
+    """If qemu, verify ALSA audio is available in the guest."""
     if cfg.vm_type != "qemu":
         return
 
@@ -330,206 +330,23 @@ def assert_qemu_audio_contract(runner: Runner, cfg: Config) -> None:
         )
 
 
-def run_guest_setup(runner: Runner, cfg: Config) -> bool:
-    remote_setup = "/tmp/radiobox-guest-setup.sh"
-    log("Copying guest provisioning script")
-    runner.run(
-        [
-            "limactl",
-            "copy",
-            str(SCRIPT_DIR / "setup.sh"),
-            f"{cfg.instance_name}:{remote_setup}",
-        ]
-    )
-
-    log("Running guest provisioning script")
-    inner = build_guest_setup_script(cfg, remote_setup)
-    result = runner.run(
-        ["limactl", "shell", cfg.instance_name, "--", "bash", "-lc", inner],
-        check=False,
-    )
-    if result.returncode != 0:
-        die(
-            "guest provisioning failed. Check deploy/vm/setup.sh output and "
-            "retry bootstrap."
-        )
-    return guest_requests_reboot(runner, cfg)
-
-
-def ensure_guest_login_user(runner: Runner, cfg: Config, ssh_key_path: Path) -> None:
-    remote_key = "/tmp/radiobox-local-user-key.pub"
-    log(f"Ensuring guest login user '{cfg.vm_user}' exists and has your SSH key")
-    runner.run(
-        [
-            "limactl",
-            "copy",
-            str(ssh_key_path),
-            f"{cfg.instance_name}:{remote_key}",
-        ]
-    )
-
-    user = cfg.vm_user
-    script = f"""set -euo pipefail
-if ! id -u '{user}' >/dev/null 2>&1; then
-  sudo useradd -m -s /bin/bash -G sudo '{user}'
-fi
-sudo usermod -aG sudo '{user}'
-sudo install -d -m 700 -o '{user}' -g '{user}' '/home/{user}/.ssh'
-sudo touch '/home/{user}/.ssh/authorized_keys'
-pubkey="$(cat '{remote_key}')"
-if ! sudo grep -Fqx "$pubkey" '/home/{user}/.ssh/authorized_keys'; then
-  printf '%s\\n' "$pubkey" | sudo tee -a '/home/{user}/.ssh/authorized_keys' >/dev/null
-fi
-sudo chown '{user}:{user}' '/home/{user}/.ssh/authorized_keys'
-sudo chmod 600 '/home/{user}/.ssh/authorized_keys'
-printf '%s\\n' '{user} ALL=(ALL) NOPASSWD:ALL' | sudo tee '/etc/sudoers.d/90-radiobox-{user}' >/dev/null
-sudo chmod 440 '/etc/sudoers.d/90-radiobox-{user}'
-sudo systemctl enable ssh >/dev/null 2>&1 || true
-sudo systemctl start ssh >/dev/null 2>&1 || true
-rm -f '{remote_key}'
-"""
-    runner.run(["limactl", "shell", cfg.instance_name, "--", "bash", "-lc", script])
-
-
-CHROMIUM_DETECT_CANDIDATES = (
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-    "/snap/chromium/current/usr/lib/chromium-browser/chrome",
-    "/snap/bin/chromium",
-)
-
-
-def detect_guest_chromium_binary(runner: Runner, cfg: Config) -> str:
-    if runner.dry_run:
-        return "/usr/bin/chromium"
-
-    script = (
-        "for candidate in "
-        + " ".join(CHROMIUM_DETECT_CANDIDATES)
-        + '; do [[ -x "$candidate" ]] && { echo "$candidate"; exit 0; }; done; exit 1'
-    )
-    result = subprocess.run(
-        ["limactl", "shell", cfg.instance_name, "--", "bash", "-lc", script],
-        capture_output=True,
-        text=True,
-    )
-    binary = result.stdout.strip()
-    if result.returncode != 0 or not binary:
-        die(f"could not detect Chromium binary inside {cfg.instance_name}")
-    return binary
-
-
-def update_local_env(
-    runner: Runner,
-    cfg: Config,
-    chromium_binary: str,
-) -> None:
-    if not cfg.write_local_env:
-        return
-
-    env_path = RESOLVER_DIR / ".env"
-    if not env_path.exists():
-        log("Creating local resolver/.env from .env.example")
-        if runner.dry_run:
-            print(f"+ cp {RESOLVER_DIR / '.env.example'} {env_path}")
-        else:
-            shutil.copy(RESOLVER_DIR / ".env.example", env_path)
-
-    if runner.dry_run:
-        print(
-            f"+ update {env_path} with VM_PROVIDER=lima VM_INSTANCE_NAME={cfg.instance_name} "
-            f"VM_HOST=127.0.0.1 VM_USER={cfg.vm_user} VM_DEPLOY_PATH={cfg.vm_deploy_path} "
-            f"RESOLVER_URL=http://127.0.0.1:3000 CHROMIUM_BINARY={chromium_binary}"
-        )
-        return
-
-    env_file.upsert_value(env_path, "VM_PROVIDER", "lima")
-    env_file.upsert_value(env_path, "VM_INSTANCE_NAME", cfg.instance_name)
-    env_file.upsert_value(env_path, "VM_HOST", "127.0.0.1")
-    env_file.upsert_value(env_path, "VM_USER", cfg.vm_user)
-    env_file.upsert_value(env_path, "VM_DEPLOY_PATH", cfg.vm_deploy_path)
-    env_file.upsert_value(env_path, "RESOLVER_URL", "http://127.0.0.1:3000")
-    env_file.upsert_value(env_path, "CHROMIUM_BINARY", chromium_binary)
-
-
-def deploy_resolver(runner: Runner) -> None:
-    log("Deploying resolver via deploy_vm.py")
-    runner.run([str(SCRIPT_DIR / "deploy_vm.py")])
-
-
-def run_smoke_test(runner: Runner, cfg: Config) -> bool:
-    if not cfg.run_smoke_test:
-        return True
-
-    url = "http://127.0.0.1:3000"
-    log(f"Running VM smoke test against {url}")
-
-    if runner.dry_run:
-        prefix = f"RESOLVER_URL={url} "
-        if cfg.expect_vpn_connected:
-            prefix += f"EXPECT_VPN_CONNECTED={cfg.expect_vpn_connected} "
-        print(f"+ {prefix}{shlex.quote(str(SCRIPT_DIR / 'smoke_test.py'))}")
-        return True
-
-    smoke_env = {**os.environ, "RESOLVER_URL": url}
-    if cfg.expect_vpn_connected:
-        smoke_env["EXPECT_VPN_CONNECTED"] = cfg.expect_vpn_connected
-
-    for attempt in range(1, 6):
-        result = subprocess.run([str(SCRIPT_DIR / "smoke_test.py")], env=smoke_env)
-        if result.returncode == 0:
-            return True
-        if attempt < 5:
-            warn(f"smoke test failed on attempt {attempt}; retrying in 3s")
-            time.sleep(3)
-
-    warn("smoke test did not pass; showing resolver status")
-    subprocess.run(
-        [
-            "limactl",
-            "shell",
-            cfg.instance_name,
-            "--",
-            "bash",
-            "-lc",
-            "sudo systemctl status resolver --no-pager || true",
-        ]
-    )
-    return False
-
-
 def main() -> int:
     cfg = make_config()
     runner = Runner(cfg.dry_run)
 
     validate_vm_driver(cfg)
     require_command("limactl")
-    require_command("npm")
 
     ensure_instance(runner, cfg)
-
-    ssh_addr = "127.0.0.1:0" if runner.dry_run else (lima.instance_ssh_address(cfg.instance_name) or "127.0.0.1:0")
-    log(f"Lima SSH endpoint: {ssh_addr}")
 
     ssh_key_path = find_local_ssh_public_key(cfg.local_ssh_public_key_path)
     log(f"Using local SSH public key: {ssh_key_path}")
 
     ensure_guest_login_user(runner, cfg, ssh_key_path)
-    reboot_required = run_guest_setup(runner, cfg)
-    if reboot_required:
-        restart_instance(runner, cfg)
+
+    host, port = assert_ssh_reachable(runner, cfg, ssh_key_path)
+
     assert_qemu_audio_contract(runner, cfg)
-
-    chromium_binary = detect_guest_chromium_binary(runner, cfg)
-    log(f"Guest Chromium binary: {chromium_binary}")
-
-    update_local_env(runner, cfg, chromium_binary)
-    if cfg.deploy_resolver:
-        deploy_resolver(runner)
-        smoke_ok = run_smoke_test(runner, cfg)
-    else:
-        log("Skipping legacy resolver deploy because DEPLOY_RESOLVER=0")
-        smoke_ok = True
 
     print(
         f"""
@@ -538,17 +355,18 @@ Bootstrap complete.
 Instance:        {cfg.instance_name}
 VM type:         {cfg.vm_type}
 Audio device:    {cfg.audio_device or '<unset>'}
-SSH endpoint:    {ssh_addr}
+SSH endpoint:    {host}:{port}
 Guest user:      {cfg.vm_user}
-Deploy path:     {cfg.vm_deploy_path}
-Chromium binary: {chromium_binary}
 
-If NordVPN or BBC credentials were missing during provisioning, fix them in
-resolver/.env and rerun this script.
+Next steps:
+  export RADIOBOX_LIMA_SSH_HOST={host}
+  export RADIOBOX_LIMA_SSH_PORT={port}
+  export RADIOBOX_LIMA_SSH_USER={cfg.vm_user}
+  ansible-playbook deploy/ansible/bootstrap.yml --limit laptop_vms
 """
     )
 
-    return 0 if smoke_ok else 1
+    return 0
 
 
 if __name__ == "__main__":

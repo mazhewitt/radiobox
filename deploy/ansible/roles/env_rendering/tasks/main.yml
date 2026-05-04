@@ -1,0 +1,106 @@
+---
+# Env rendering role: generate /etc/radiobox/*.env files from inventory vars and SOPS secrets
+# Rendered with root ownership and 0640 permissions. No age key copied to target.
+
+- name: Ensure /etc/radiobox directory exists
+  ansible.builtin.file:
+    path: "{{ radiobox_env_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Ensure wakeword fixture directory exists
+  ansible.builtin.file:
+    path: "{{ fixture_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Detect audio backend for rendered service envs
+  ansible.builtin.stat:
+    path: /dev/snd/controlC0
+  register: env_dev_snd
+  changed_when: false
+
+- name: Set rendered audio output mode
+  ansible.builtin.set_fact:
+    _radiobox_audio_out: "{{ 'alsa' if env_dev_snd.stat.exists else 'null' }}"
+
+- name: Copy wakeword play fixture
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../sounds/wake-play-radio4.wav"
+    dest: "{{ wake_fixture_path | default(fixture_dir + '/wake-play-radio4.wav') }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Copy wakeword stop fixture
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../sounds/wake-stop.wav"
+    dest: "{{ wake_stop_fixture_path | default(fixture_dir + '/wake-stop.wav') }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Render Gluetun env file
+  ansible.builtin.template:
+    src: gluetun.env.j2
+    dest: "{{ radiobox_env_dir }}/gluetun.env"
+    owner: root
+    group: root
+    mode: "0600"
+  notify: "restart gluetun"
+
+- name: Render resolver env file
+  ansible.builtin.template:
+    src: resolver.env.j2
+    dest: "{{ radiobox_env_dir }}/resolver.env"
+    owner: root
+    group: root
+    mode: "0640"
+  notify: "restart resolver"
+
+- name: Render orchestrator env file
+  ansible.builtin.template:
+    src: orchestrator.env.j2
+    dest: "{{ radiobox_env_dir }}/orchestrator.env"
+    owner: root
+    group: root
+    mode: "0640"
+  notify: "restart orchestrator"
+
+- name: Render Piper env file
+  ansible.builtin.template:
+    src: piper.env.j2
+    dest: "{{ radiobox_env_dir }}/piper.env"
+    owner: root
+    group: root
+    mode: "0640"
+  notify: "restart piper"
+
+- name: Render wakeword env file
+  ansible.builtin.template:
+    src: wakeword.env.j2
+    dest: "{{ radiobox_env_dir }}/wakeword.env"
+    owner: root
+    group: root
+    mode: "0640"
+  notify: "restart wakeword"
+
+- name: Initialize resolver storage state file if absent
+  ansible.builtin.copy:
+    dest: "{{ radiobox_lib_dir }}/bbc-storage-state.json"
+    content: '{"cookies":[],"origins":[]}'
+    owner: root
+    group: root
+    mode: "0640"
+    force: false
+
+- name: Ensure resolver storage state file has correct permissions
+  ansible.builtin.file:
+    path: "{{ radiobox_lib_dir }}/bbc-storage-state.json"
+    owner: root
+    group: root
+    mode: "0640"

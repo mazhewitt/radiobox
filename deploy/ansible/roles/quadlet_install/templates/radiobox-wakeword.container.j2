@@ -1,0 +1,29 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2
+# Generates: radiobox-wakeword.service
+# Rendered by Ansible from inventory vars
+
+[Unit]
+Description=Radiobox wake-word service
+After=network-online.target radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
+Wants=network-online.target radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
+
+[Container]
+Image=localhost/radiobox-wakeword:{{ wakeword_image_tag }}
+ContainerName=radiobox-wakeword
+Network=host
+EnvironmentFile=/etc/radiobox/wakeword.env
+{{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
+{{ _wake_audio_group_directive | default('# GroupAdd omitted: no capture hardware on this host') }}
+Volume={{ fixture_dir }}:{{ fixture_dir }}:ro
+Pull=never
+PodmanArgs=--replace
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+ExecStartPre=-/usr/bin/podman rm -f radiobox-wakeword
+
+[Install]
+WantedBy=multi-user.target

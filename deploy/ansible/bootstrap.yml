@@ -1,0 +1,34 @@
+---
+- name: Bootstrap Radiobox target from bare SSH-reachable host
+  hosts: "{{ target | default('laptop_vms') }}"
+  gather_facts: true
+  become: true
+
+  pre_tasks:
+    - name: Fail if target host is not reachable
+      ansible.builtin.wait_for_connection:
+        timeout: 30
+
+    - name: Fail fast if Ollama endpoint is still the placeholder
+      ansible.builtin.fail:
+        msg: |
+          ollama_base_url is still set to the placeholder "{{ ollama_base_url }}".
+          Set it to a real IP in deploy/ansible/inventory/host_vars/radiobox-lima.yml
+          (e.g., http://192.168.1.100:11434) or override with -e ollama_base_url=...
+      when: "'REPLACE_WITH_OLLAMA_LAN_IP' in ollama_base_url"
+
+  roles:
+    - role: base_packages
+    - role: podman_systemd
+    - role: gluetun_netns
+    - role: image_delivery
+    - role: env_rendering
+    - role: quadlet_install
+    - role: service_lifecycle
+
+  post_tasks:
+    - name: Display bootstrap summary
+      ansible.builtin.debug:
+        msg: |
+          Bootstrap complete for {{ inventory_hostname }}.
+          Run 'ansible-playbook deploy/ansible/verify.yml --limit {{ inventory_hostname }}' to validate.

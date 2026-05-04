@@ -60,12 +60,11 @@ The Lima stage is disposable and harness-owned. By default it uses:
 
 ```bash
 LIMA_INSTANCE_NAME=radiobox-test-harness-lima
-LIMA_ENV_FILE=resolver/.env.lima
-LIMA_VM_USER=ubuntu
+LIMA_VM_USER=$USER
 LIMA_VM_TYPE=vz
 ```
 
-The harness creates or starts that dedicated instance, provisions Radiobox services, runs live checks that do not require real audio, and then stops and deletes the dedicated Lima instance. Cleanup runs on success, failure, and interrupt.
+The harness creates or refreshes that dedicated instance with `deploy/vm/bootstrap_lima_vm.py`, applies the canonical Ansible playbooks, runs live checks that do not require real audio, and then stops and deletes the dedicated Lima instance. Cleanup runs on success, failure, and interrupt.
 
 The cleanup guard only targets test-named Lima instances such as `radiobox-test-*`, `radiobox-lima-test-*`, or `radiobox-test-harness-lima`. It will refuse an arbitrary instance name unless `ALLOW_CUSTOM_LIMA_CLEANUP=1` is set.
 
@@ -78,9 +77,9 @@ make test-iter REBUILD=resolver,orchestrator
 make test-iter REBUILD=all                  # rebuild every service image (incl. chromium)
 ```
 
-`test-iter` sets `LIMA_KEEP_INSTANCE=1`, defaults `LIMA_REBUILD_IMAGES` to empty (everything cached is kept), and sets `SKIP_UTM_E2E=1`. The local stage and the full Lima setup-and-verify pipeline still run, so changing code without setting `REBUILD=` will run against stale images — explicit is the contract.
+`test-iter` sets `LIMA_KEEP_INSTANCE=1`, defaults `LIMA_REBUILD_IMAGES` to empty (everything cached is kept), and sets `SKIP_UTM_E2E=1`. The local stage and the full Lima bootstrap/update/verify pipeline still run, so changing code without setting `REBUILD=` will run against stale image archives — explicit is the contract.
 
-`make test-all` remains the from-scratch gate: it tears down and re-provisions Lima from a clean Debian image, rebuilds the four Radiobox service images by default, and runs UTM. Use it before merging or when validating bootstrap/provisioning changes.
+`make test-all` remains the from-scratch gate: it tears down and re-provisions Lima from a clean Debian image, rebuilds the four Radiobox service archives by default, and runs UTM. Use it before merging or when validating bootstrap/provisioning changes.
 
 `LIMA_KEEP_INSTANCE=1` can also be passed manually to any other target:
 
@@ -88,23 +87,22 @@ make test-iter REBUILD=all                  # rebuild every service image (incl.
 LIMA_KEEP_INSTANCE=1 make test-lima
 ```
 
-With `LIMA_KEEP_INSTANCE=1` set, the harness reuses the same Lima VM on the next run and installs the current Radiobox software over the existing guest. Service images are built by Podman inside the Lima guest, so this path does not depend on the separate host Podman machine staying up. Omit the flag for the default disposable behaviour, or delete the test instance manually when you want a completely fresh guest.
+With `LIMA_KEEP_INSTANCE=1` set, the harness reuses the same Lima VM on the next run and applies `deploy/ansible/update.yml` over the existing guest. Omit the flag for the default disposable behaviour, or delete the test instance manually when you want a completely fresh guest.
 
 `LIMA_REBUILD_IMAGES` controls forced rebuilds. `make test-all` defaults it to `resolver,orchestrator,piper,wakeword`; `make test-iter` defaults it to empty. Either way, set the variable explicitly to a comma-separated list (or `all`) to override.
 
-Before starting a Lima run, the harness checks for stale listeners left behind by a forcibly killed previous run. It clears only forwarders that match the dedicated Lima test instance or its SSH config, including the resolver live-test tunnel (`LIMA_RESOLVER_HOST_PORT`, default `13000`) and static Lima forwards (`LIMA_STATIC_FORWARD_PORTS`, default `3000,8080,9222`). If one of those ports is held by an unrelated process, the harness fails with the pid and command instead of killing it. Set `LIMA_CLEAR_STALE_FORWARDERS=0` to disable this preflight.
-
-`LIMA_VM_MEMORY_GIB` controls the Lima VM memory; default is 8 GiB. Building the chromium image is memory-heavy and can be OOM-killed below that. Bump higher for large parallel builds; lower at your own risk.
+`LIMA_VM_MEMORY_GIB` controls the Lima VM memory; default is 8 GiB. Building the service archives on the control machine and importing them into the guest is still memory-heavy. Bump higher for large rebuilds; lower at your own risk.
 
 Lima prerequisites:
 
 - `limactl`
 - a local SSH public key for guest login setup
-- guest `podman`; the harness installs it in Lima when missing and uses it to build service images inside the guest
-- `resolver/.env.lima` containing BBC/VPN settings and any image tag overrides
+- `ansible-playbook`
+- `deploy/ansible/inventory/host_vars/radiobox-lima.yml` with a real `ollama_base_url`
+- SOPS-encrypted inventory or an extra-vars file supplying BBC/VPN secrets
 - NordVPN/Gluetun credentials, either `NORDLYNX_CREDENTIALS` or `GLUETUN_WIREGUARD_PRIVATE_KEY`
 - BBC session credentials or storage-state settings when the live BBC checks need them
-- a reachable Ollama endpoint; by default `setup-lima.sh` uses direct host access via `host.lima.internal`
+- a reachable Ollama endpoint; by default the harness passes `http://host.lima.internal:11434`
 - Chromium is installed and managed inside the provisioned service image
 - null-audio Lima hosts are acceptable; set `LIMA_AUDIO_DEVICE=''` to omit Lima audio device configuration when needed
 - real microphone/speaker validation is reserved for UTM
@@ -122,11 +120,10 @@ The UTM stage is developer-managed. The harness never starts, stops, deletes, sn
 By default it reads:
 
 ```bash
-UTM_ENV_FILE=resolver/.env
 VM_PROVIDER=ssh
-VM_HOST=<utm-ip-or-hostname>
-VM_USER=<utm-user>
-VM_DEPLOY_PATH=<optional-guest-deploy-path>
+UTM_VM_HOST=<utm-ip-or-hostname>
+UTM_VM_USER=<utm-user>
+UTM_VM_PORT=22
 ```
 
 The UTM target must already be running and reachable over SSH before the stage begins. Missing or unreachable UTM configuration is a hard precondition failure for `make test-all`.
@@ -143,7 +140,7 @@ UTM prerequisites:
 
 - an already-running UTM Linux guest
 - passwordless SSH and passwordless sudo for the configured user
-- Radiobox satellite services already provisioned on the guest
+- Radiobox services already provisioned on the guest by `deploy/ansible/bootstrap.yml`
 - BBC/VPN credentials and BBC session state suitable for live playback
 - Ollama reachable from the orchestrator
 - Chromium, resolver, orchestrator, Piper, and wake-word services healthy

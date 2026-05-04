@@ -1,0 +1,230 @@
+---
+# Image delivery role: build arm64 images on control machine, export as archives,
+# copy to target when changed (Ansible copy checksums), load into target Podman.
+# No registry required. Image archives are cached under .cache/radiobox/images/.
+#
+# Gluetun is the ONE explicit exception: it is pulled from a public registry on
+# the target because it is an upstream image (ghcr.io/qdm12/gluetun) that we
+# tag locally but do not rebuild. See the gluetun_netns role for the pull logic.
+
+- name: Ensure image cache directory on control machine
+  ansible.builtin.file:
+    path: "{{ playbook_dir }}/../../.cache/radiobox/images"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: Detect audio backend for conditional Quadlet directives
+  ansible.builtin.stat:
+    path: /dev/snd/controlC0
+  register: dev_snd
+  changed_when: false
+
+- name: Set audio device directive
+  ansible.builtin.set_fact:
+    _audio_device_directive: "{{ 'AddDevice=/dev/snd' if dev_snd.stat.exists else '# AddDevice omitted: host exposes no /dev/snd' }}"
+
+- name: Set wakeword audio group directive
+  ansible.builtin.set_fact:
+    _wake_audio_group_directive: "{{ 'GroupAdd=audio' if dev_snd.stat.exists else '# GroupAdd omitted: no capture hardware on this host' }}"
+
+# --- Build and export images on control machine ---
+
+- name: Build Chromium image (arm64)
+  ansible.builtin.command:
+    cmd: >
+      podman build
+      -t "localhost/radiobox-bbc-chromium:{{ chromium_image_tag }}"
+      -f resolver/chromium/Containerfile
+      resolver/chromium/
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-bbc-chromium-{{ chromium_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: true
+
+- name: Export Chromium image archive
+  ansible.builtin.command:
+    cmd: >
+      podman save -o "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-bbc-chromium-{{ chromium_image_tag }}.tar"
+      "localhost/radiobox-bbc-chromium:{{ chromium_image_tag }}"
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-bbc-chromium-{{ chromium_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: true
+
+- name: Build resolver image (arm64)
+  ansible.builtin.command:
+    cmd: >
+      bash -lc 'cd resolver && npm run build && cd .. &&
+      podman build --platform=linux/arm64
+      -t "localhost/radiobox-resolver:{{ resolver_image_tag }}"
+      -f resolver/Containerfile
+      resolver/'
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-resolver-{{ resolver_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: true
+
+- name: Export resolver image archive
+  ansible.builtin.command:
+    cmd: >
+      podman save -o "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-resolver-{{ resolver_image_tag }}.tar"
+      "localhost/radiobox-resolver:{{ resolver_image_tag }}"
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-resolver-{{ resolver_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: true
+
+- name: Build orchestrator image (arm64)
+  ansible.builtin.command:
+    cmd: >
+      podman build --platform=linux/arm64
+      --ignorefile crates/radiobox-orchestrator/.dockerignore
+      -t "localhost/radiobox-orchestrator:{{ orchestrator_image_tag }}"
+      -f crates/radiobox-orchestrator/Containerfile
+      .
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-orchestrator-{{ orchestrator_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: true
+
+- name: Export orchestrator image archive
+  ansible.builtin.command:
+    cmd: >
+      podman save -o "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-orchestrator-{{ orchestrator_image_tag }}.tar"
+      "localhost/radiobox-orchestrator:{{ orchestrator_image_tag }}"
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-orchestrator-{{ orchestrator_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: true
+
+- name: Build Piper image (arm64)
+  ansible.builtin.command:
+    cmd: >
+      podman build --platform=linux/arm64
+      -t "localhost/radiobox-piper:{{ piper_image_tag }}"
+      -f tts/Containerfile
+      tts/
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-piper-{{ piper_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: true
+
+- name: Export Piper image archive
+  ansible.builtin.command:
+    cmd: >
+      podman save -o "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-piper-{{ piper_image_tag }}.tar"
+      "localhost/radiobox-piper:{{ piper_image_tag }}"
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-piper-{{ piper_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: true
+
+- name: Build wakeword image (arm64)
+  ansible.builtin.command:
+    cmd: >
+      podman build --platform=linux/arm64
+      -t "localhost/radiobox-wakeword:{{ wakeword_image_tag }}"
+      -f satellite/Containerfile
+      satellite/
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-wakeword-{{ wakeword_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: true
+
+- name: Export wakeword image archive
+  ansible.builtin.command:
+    cmd: >
+      podman save -o "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-wakeword-{{ wakeword_image_tag }}.tar"
+      "localhost/radiobox-wakeword:{{ wakeword_image_tag }}"
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-wakeword-{{ wakeword_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: true
+
+# --- Transfer and load images on target ---
+
+- name: Ensure image cache directory on target
+  ansible.builtin.file:
+    path: /var/cache/radiobox/images
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Copy Chromium image archive to target (skipped if unchanged)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-bbc-chromium-{{ chromium_image_tag }}.tar"
+    dest: "/var/cache/radiobox/images/radiobox-bbc-chromium-{{ chromium_image_tag }}.tar"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: "load chromium image"
+
+- name: Copy resolver image archive to target (skipped if unchanged)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-resolver-{{ resolver_image_tag }}.tar"
+    dest: "/var/cache/radiobox/images/radiobox-resolver-{{ resolver_image_tag }}.tar"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: "load resolver image"
+
+- name: Copy orchestrator image archive to target (skipped if unchanged)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-orchestrator-{{ orchestrator_image_tag }}.tar"
+    dest: "/var/cache/radiobox/images/radiobox-orchestrator-{{ orchestrator_image_tag }}.tar"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: "load orchestrator image"
+
+- name: Copy Piper image archive to target (skipped if unchanged)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-piper-{{ piper_image_tag }}.tar"
+    dest: "/var/cache/radiobox/images/radiobox-piper-{{ piper_image_tag }}.tar"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: "load piper image"
+
+- name: Copy wakeword image archive to target (skipped if unchanged)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-wakeword-{{ wakeword_image_tag }}.tar"
+    dest: "/var/cache/radiobox/images/radiobox-wakeword-{{ wakeword_image_tag }}.tar"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: "load wakeword image"

@@ -1,0 +1,23 @@
+---
+# Laptop-managed Lima VM targets
+# These are non-secret defaults; secrets in laptop_vms.sops.yml
+
+ansible_user: "{{ lookup('env', 'RADIOBOX_LIMA_SSH_USER') | default(lookup('env', 'USER'), true) }}"
+ansible_become: true
+ansible_become_method: sudo
+
+# Audio: qemu Lima with audio.device: coreaudio exposes /dev/snd/controlC0
+radiobox_audio_out: "alsa"
+
+# Bridge packages needed on guest
+bbc_bridge_packages:
+  - microsocks
+  - socat
+
+# Base packages needed on guest
+base_packages:
+  - podman
+  - uidmap
+  - curl
+  - iproute2
+  - python3

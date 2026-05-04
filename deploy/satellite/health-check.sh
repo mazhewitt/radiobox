@@ -20,7 +20,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-ENV_FILE="${ENV_FILE:-$REPO_ROOT/resolver/.env}"
 
 source "$REPO_ROOT/deploy/lib/remote.sh"
 
@@ -88,13 +87,7 @@ WAKEWORD_DETAIL="{}"
 # ---------------------------------------------------------------------------
 
 load_vm_target() {
-    VM_PROVIDER="${VM_PROVIDER:-$(read_env_value "$ENV_FILE" VM_PROVIDER || true)}"
-    VM_INSTANCE_NAME="${VM_INSTANCE_NAME:-$(read_env_value "$ENV_FILE" VM_INSTANCE_NAME || true)}"
-    VM_HOST="${VM_HOST:-$(read_env_value "$ENV_FILE" VM_HOST || true)}"
-    VM_USER="${VM_USER:-$(read_env_value "$ENV_FILE" VM_USER || true)}"
-    VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-$(read_env_value "$ENV_FILE" VM_DEPLOY_PATH || true)}"
-
-    resolve_vm_provider
+    load_vm_target_from_env
 }
 
 # systemctl_is_active returns "active", "inactive", or "unknown" for a unit.

@@ -5,7 +5,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
-ENV_FILE="${ENV_FILE:-$REPO_ROOT/resolver/.env}"
 PLAY_IOT_WAV_LOCAL="$REPO_ROOT/sounds/play-in-our-time.wav"
 PLAY_WH_WAV_LOCAL="$REPO_ROOT/sounds/play-womens-hour.wav"
 STOP_WAV_LOCAL="$REPO_ROOT/sounds/stop.wav"
@@ -16,8 +15,8 @@ STOP_WAV_REMOTE="/tmp/radiobox-stop.wav"
 # shellcheck disable=SC1091
 source "$REPO_ROOT/deploy/lib/remote.sh"
 
-if [[ ! -f "$ENV_FILE" ]]; then
-  echo "skip: $ENV_FILE missing — set up the satellite env before running this test" >&2
+if ! vm_target_is_configured; then
+  echo "skip: no deployment target configured — set VM_INSTANCE_NAME for Lima or VM_HOST/VM_USER for SSH" >&2
   exit 0
 fi
 
@@ -43,18 +42,7 @@ if [[ "$MISSING_FIXTURES" == "1" ]]; then
   exit 0
 fi
 
-VM_PROVIDER="${VM_PROVIDER:-$(read_env_value "$ENV_FILE" VM_PROVIDER || true)}"
-VM_INSTANCE_NAME="${VM_INSTANCE_NAME:-$(read_env_value "$ENV_FILE" VM_INSTANCE_NAME || true)}"
-VM_HOST="${VM_HOST:-$(read_env_value "$ENV_FILE" VM_HOST || true)}"
-VM_USER="${VM_USER:-$(read_env_value "$ENV_FILE" VM_USER || true)}"
-VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-$(read_env_value "$ENV_FILE" VM_DEPLOY_PATH || true)}"
-
-if [[ -z "$VM_INSTANCE_NAME" && -z "$VM_HOST" ]]; then
-  echo "skip: VM_INSTANCE_NAME or VM_HOST must be set in $ENV_FILE to run this e2e" >&2
-  exit 0
-fi
-
-resolve_vm_provider
+load_vm_target_from_env
 
 ORCHESTRATOR_URL="${RADIOBOX_ORCHESTRATOR_URL:-http://127.0.0.1:8080}"
 RESOLVER_URL="${RADIOBOX_RESOLVER_URL:-http://127.0.0.1:3000}"

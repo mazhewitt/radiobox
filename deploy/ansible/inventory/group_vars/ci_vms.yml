@@ -1,0 +1,23 @@
+---
+# CI fixture VM targets
+# These are non-secret defaults; secrets in ci_vms.sops.yml
+
+ansible_user: "{{ lookup('env', 'RADIOBOX_CI_SSH_USER') | default('radiobox', true) }}"
+ansible_become: true
+ansible_become_method: sudo
+
+# Audio: vz Lima and CI fixtures have no /dev/snd
+radiobox_audio_out: "null"
+
+# Bridge packages needed on guest
+bbc_bridge_packages:
+  - microsocks
+  - socat
+
+# Base packages needed on guest
+base_packages:
+  - podman
+  - uidmap
+  - curl
+  - iproute2
+  - python3
