@@ -92,8 +92,11 @@ on_exit() {
     emit_diagnostics
   fi
   cleanup_remote_fixtures
+  best_effort_remote_stop_playback "$RESOLVER_URL"
 }
 trap on_exit EXIT
+
+best_effort_remote_stop_playback "$RESOLVER_URL"
 
 assert_play_response() {
   local remote_wav="$1"

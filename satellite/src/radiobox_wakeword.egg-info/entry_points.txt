@@ -1,0 +1,2 @@
+[console_scripts]
+radiobox-wakeword = wakeword:main

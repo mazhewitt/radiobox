@@ -75,8 +75,11 @@ on_exit() {
     emit_diagnostics
   fi
   cleanup_remote_fixtures
+  best_effort_remote_stop_playback "$RESOLVER_URL"
 }
 trap on_exit EXIT
+
+best_effort_remote_stop_playback "$RESOLVER_URL"
 
 if ! run_remote_root "test -f '$WAKE_STOP_FIXTURE_PATH'"; then
   echo "skip: wake-stop fixture missing on guest at $WAKE_STOP_FIXTURE_PATH" >&2

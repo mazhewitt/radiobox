@@ -513,6 +513,8 @@ run_utm() {
   section "Developer-managed UTM full e2e stage"
   load_utm_target
 
+  ENV_FILE="$UTM_ENV_FILE" VM_PROVIDER="$VM_PROVIDER" VM_HOST="$VM_HOST" VM_USER="$VM_USER" VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-}" bash "$REPO_ROOT/deploy/satellite/verify.sh"
+
   ENV_FILE="$UTM_ENV_FILE" VM_PROVIDER="$VM_PROVIDER" VM_HOST="$VM_HOST" VM_USER="$VM_USER" VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-}" bash "$REPO_ROOT/deploy/satellite/tests/wakeword-fixture-e2e.sh"
   ENV_FILE="$UTM_ENV_FILE" VM_PROVIDER="$VM_PROVIDER" VM_HOST="$VM_HOST" VM_USER="$VM_USER" VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-}" bash "$REPO_ROOT/deploy/satellite/tests/wakeword-stop-fixture-e2e.sh"
   ENV_FILE="$UTM_ENV_FILE" VM_PROVIDER="$VM_PROVIDER" VM_HOST="$VM_HOST" VM_USER="$VM_USER" VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-}" bash "$REPO_ROOT/deploy/satellite/tests/play-stop-fixture-e2e.sh"

@@ -42,6 +42,7 @@ const IPC_SOCKET_PATH = '/tmp/mpv-ipc.sock'
 const SPAWN_TO_PLAYING_TIMEOUT_MS = 15_000  // 15s
 const STALLED_STREAM_TIMEOUT_MS = 30_000    // 30s
 const KILL_GRACE_MS = 2_000                  // 2s grace before SIGKILL
+const IPC_COMMAND_TIMEOUT_MS = 1_000
 
 const VALID_AUDIO_OUT = new Set(['alsa', 'null'])
 
@@ -59,6 +60,12 @@ let spawnTimeoutTimer: ReturnType<typeof setTimeout> | null = null
 let ipcConnected = false
 let currentContentRef: ContentRef | null = null
 let nullAudioPlaybackActive = false
+let nextIpcRequestId = 0
+const pendingIpcResponses = new Map<number, {
+  resolve: () => void
+  reject: (error: Error) => void
+  timeout: ReturnType<typeof setTimeout>
+}>()
 
 // ── Validation ───────────────────────────────────────────────────────────────
 
@@ -84,6 +91,23 @@ function getAudioOut(): string {
     throw new Error('Audio output not initialized. Call initAudioOut() first.')
   }
   return validatedAudioOut
+}
+
+export function buildPauseIpcCommands(audioOut: string): Array<Array<string | boolean>> {
+  const commands: Array<Array<string | boolean>> = [['set_property', 'pause', true]]
+  if (audioOut === 'alsa') {
+    commands.push(['set_property', 'audio-device', 'null'])
+  }
+  return commands
+}
+
+export function buildUnpauseIpcCommands(audioOut: string): Array<Array<string | boolean>> {
+  const commands: Array<Array<string | boolean>> = []
+  if (audioOut === 'alsa') {
+    commands.push(['set_property', 'audio-device', 'alsa'])
+  }
+  commands.push(['set_property', 'pause', false])
+  return commands
 }
 
 function shouldAttachCookieHeader(contentRef: ContentRef): boolean {
@@ -122,6 +146,7 @@ interface MpvEvent {
   event?: string
   data?: Record<string, unknown>
   id?: number
+  request_id?: number
   error?: string
   [key: string]: unknown
 }
@@ -160,9 +185,33 @@ function handleMpvEvent(event: MpvEvent): void {
     }
   }
 
-  // Handle command responses (we track by id)
-  if (event.id !== undefined && event.event === undefined) {
-    // Response to a command — ignore for now
+  // Handle command responses.
+  const responseId = event.request_id ?? (event.event === undefined ? event.id : undefined)
+  if (responseId !== undefined && event.event === undefined) {
+    settlePendingIpcResponse(responseId, event.error)
+  }
+}
+
+function settlePendingIpcResponse(responseId: number, error?: string): void {
+  const pending = pendingIpcResponses.get(responseId)
+  if (!pending) return
+
+  pendingIpcResponses.delete(responseId)
+  clearTimeout(pending.timeout)
+
+  if (error && error !== 'success') {
+    pending.reject(new Error(`mpv IPC command failed: ${error}`))
+    return
+  }
+
+  pending.resolve()
+}
+
+function rejectPendingIpcResponses(reason: string): void {
+  for (const [responseId, pending] of pendingIpcResponses) {
+    pendingIpcResponses.delete(responseId)
+    clearTimeout(pending.timeout)
+    pending.reject(new Error(reason))
   }
 }
 
@@ -403,6 +452,7 @@ async function connectIpc(maxRetries = 10, retryDelayMs = 200): Promise<Socket> 
         resolve(socket)
       })
       socket.on('error', () => {
+        rejectPendingIpcResponses('mpv IPC socket error')
         setTimeout(tryConnect, retryDelayMs)
       })
     }
@@ -414,8 +464,27 @@ async function connectIpc(maxRetries = 10, retryDelayMs = 200): Promise<Socket> 
 async function sendIpcCommand(command: Record<string, unknown>): Promise<void> {
   if (!ipcSocket || !ipcConnected) return
 
-  const payload = JSON.stringify(command) + '\n'
-  ipcSocket.write(payload)
+  const socket = ipcSocket
+  nextIpcRequestId += 1
+  const requestId = nextIpcRequestId
+  const payload = JSON.stringify({ ...command, request_id: requestId }) + '\n'
+
+  await new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      pendingIpcResponses.delete(requestId)
+      reject(new Error('mpv IPC command timed out'))
+    }, IPC_COMMAND_TIMEOUT_MS)
+
+    pendingIpcResponses.set(requestId, { resolve, reject, timeout })
+
+    try {
+      socket.write(payload)
+    } catch (error) {
+      pendingIpcResponses.delete(requestId)
+      clearTimeout(timeout)
+      reject(error instanceof Error ? error : new Error(String(error)))
+    }
+  })
 }
 
 async function subscribeToProperties(): Promise<void> {
@@ -548,7 +617,16 @@ export async function pausePlayback(): Promise<PlaybackState> {
   }
 
   if (currentState.state === 'playing') {
-    await sendIpcCommand({ command: ['set_property', 'pause', true] })
+    const audioOut = getAudioOut()
+    const [pauseCommand, releaseCommand] = buildPauseIpcCommands(audioOut)
+    await sendIpcCommand({ command: pauseCommand })
+    if (releaseCommand) {
+      try {
+        await sendIpcCommand({ command: releaseCommand })
+      } catch {
+        // Preserve pause semantics even when mpv refuses to switch devices.
+      }
+    }
     // State will be updated via property change event
     // Brief wait for the event to arrive
     await new Promise((resolve) => setTimeout(resolve, 200))
@@ -568,7 +646,16 @@ export async function unpausePlayback(): Promise<PlaybackState> {
   }
 
   if (currentState.state === 'paused') {
-    await sendIpcCommand({ command: ['set_property', 'pause', false] })
+    const audioOut = getAudioOut()
+    const [restoreCommand, unpauseCommand] = buildUnpauseIpcCommands(audioOut)
+    if (restoreCommand) {
+      try {
+        await sendIpcCommand({ command: restoreCommand })
+      } catch {
+        // Fall back to unpausing on the existing device if restore fails.
+      }
+    }
+    await sendIpcCommand({ command: unpauseCommand })
     // State will be updated via property change event
     // Brief wait for the event to arrive
     await new Promise((resolve) => setTimeout(resolve, 200))

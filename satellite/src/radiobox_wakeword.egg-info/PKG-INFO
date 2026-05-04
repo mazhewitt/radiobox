@@ -1,0 +1,9 @@
+Metadata-Version: 2.4
+Name: radiobox-wakeword
+Version: 0.1.0
+Summary: Radiobox on-device wake-word service: continuous mic capture, OpenWakeWord detection, dispatch to orchestrator /listen.
+Requires-Python: >=3.10
+Requires-Dist: openwakeword<0.7,>=0.6
+Requires-Dist: sounddevice<0.5,>=0.4
+Requires-Dist: numpy<2,>=1.24
+Requires-Dist: requests<3,>=2.31
