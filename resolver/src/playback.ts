@@ -557,6 +557,26 @@ export async function pausePlayback(): Promise<PlaybackState> {
   return getState()
 }
 
+export async function unpausePlayback(): Promise<PlaybackState> {
+  if (nullAudioPlaybackActive) {
+    transitionTo('playing')
+    return getState()
+  }
+
+  if (!mpvProcess || mpvProcess.exitCode !== null) {
+    return { state: 'idle' }
+  }
+
+  if (currentState.state === 'paused') {
+    await sendIpcCommand({ command: ['set_property', 'pause', false] })
+    // State will be updated via property change event
+    // Brief wait for the event to arrive
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+
+  return getState()
+}
+
 export async function stopPlayback(): Promise<PlaybackState> {
   if (nullAudioPlaybackActive) {
     nullAudioPlaybackActive = false

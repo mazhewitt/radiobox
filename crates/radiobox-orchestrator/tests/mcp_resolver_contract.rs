@@ -62,6 +62,17 @@ async fn json_post(base_url: &str, path: &str, body: Value) -> (StatusCode, Valu
     (status, body)
 }
 
+async fn empty_post(base_url: &str, path: &str) -> (StatusCode, Value) {
+    let response = reqwest::Client::new()
+        .post(format!("{}{}", base_url, path))
+        .send()
+        .await
+        .expect("POST response");
+    let status = response.status();
+    let body = response.json::<Value>().await.expect("POST json body");
+    (status, body)
+}
+
 #[derive(Clone)]
 struct ResolverState {
     requests: Arc<Mutex<Vec<Value>>>,
@@ -414,5 +425,58 @@ async fn connection_level_resolver_unreachable() {
     )
     .await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(resp["error"]["kind"], "resolver_unreachable");
+}
+
+// ── /listening/start tests ─────────────────────────────────────────────────
+
+#[tokio::test]
+async fn listening_start_pauses_via_resolver() {
+    let (resolver, state) = spawn_tracking_resolver().await;
+    // Set pause response to indicate something was playing
+    *state.next_response.lock().unwrap() = json!({
+        "state": "paused",
+        "title": "Radio 4"
+    });
+    let orchestrator = spawn_orchestrator(resolver.base_url.clone()).await;
+
+    let (status, resp) = empty_post(&orchestrator.base_url, "/listening/start").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(resp["ok"], true);
+    assert_eq!(resp["result"]["paused"], true);
+    assert_eq!(resp["result"]["state"], "paused");
+
+    // Verify resolver recorded a POST /pause
+    let requests = state.requests.lock().unwrap();
+    assert!(
+        requests.iter().any(|r| r == &json!({})),
+        "expected a POST /pause recorded: {:?}",
+        *requests
+    );
+}
+
+#[tokio::test]
+async fn listening_start_returns_paused_false_when_idle() {
+    let (resolver, state) = spawn_tracking_resolver().await;
+    // Set pause response to indicate nothing was playing
+    *state.next_response.lock().unwrap() = json!({
+        "state": "idle"
+    });
+    let orchestrator = spawn_orchestrator(resolver.base_url.clone()).await;
+
+    let (status, resp) = empty_post(&orchestrator.base_url, "/listening/start").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(resp["ok"], true);
+    assert_eq!(resp["result"]["paused"], false);
+    assert_eq!(resp["result"]["state"], "idle");
+}
+
+#[tokio::test]
+async fn listening_start_propagates_resolver_unreachable() {
+    let orchestrator = spawn_orchestrator("http://127.0.0.1:1".to_string()).await;
+
+    let (status, resp) = empty_post(&orchestrator.base_url, "/listening/start").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(resp["ok"], false);
     assert_eq!(resp["error"]["kind"], "resolver_unreachable");
 }

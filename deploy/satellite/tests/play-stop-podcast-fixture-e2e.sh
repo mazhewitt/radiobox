@@ -191,6 +191,12 @@ if podman top radiobox-resolver -eo pid,comm,args 2>/dev/null | grep -Eq '[m]pv'
   echo 'expected no active mpv process in radiobox-resolver after stop' >&2
   exit 1
 fi
+
+# Assert no /unpause was called after a stop (the predicate excludes Stop from implicit unpause)
+if journalctl -u radiobox-resolver.service --since '30 seconds ago' --no-pager | grep -Eq 'POST /unpause'; then
+  echo 'expected no POST /unpause on resolver after stop command' >&2
+  exit 1
+fi
 "
 
 echo "✓ in our time play/stop fixture e2e passed"
@@ -215,6 +221,12 @@ run_remote_root "
 set -euo pipefail
 if podman top radiobox-resolver -eo pid,comm,args 2>/dev/null | grep -Eq '[m]pv'; then
   echo 'expected no active mpv process in radiobox-resolver after stop' >&2
+  exit 1
+fi
+
+# Assert no /unpause was called after a stop (the predicate excludes Stop from implicit unpause)
+if journalctl -u radiobox-resolver.service --since '30 seconds ago' --no-pager | grep -Eq 'POST /unpause'; then
+  echo 'expected no POST /unpause on resolver after stop command' >&2
   exit 1
 fi
 "

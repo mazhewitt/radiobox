@@ -17,6 +17,9 @@ WORKDIR /app
 COPY pyproject.toml /app/pyproject.toml
 COPY src /app/src
 
+RUN mkdir -p /opt/radiobox/assets
+COPY assets/boop.wav /opt/radiobox/assets/boop.wav
+
 RUN python -m pip install --upgrade pip setuptools wheel \
   && pip install .
 
