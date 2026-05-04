@@ -9,7 +9,7 @@ The Rust orchestrator binary SHALL run inside a Podman container produced by `cr
 
 #### Scenario: Image is built and loaded on the guest
 
-- **WHEN** the deploy/build pipeline runs `deploy/satellite/build-and-push-orchestrator.sh`
+- **WHEN** the canonical deployment automation runs the orchestrator image-delivery tasks
 - **THEN** an image tagged `localhost/radiobox-orchestrator:debian-trixie-<YYYYMMDD>` is built locally for `linux/arm64`
 - **AND** the image is loaded onto the guest via `podman save | ssh ... podman load`
 - **AND** `podman image exists localhost/radiobox-orchestrator:<tag>` returns 0 on the guest
@@ -22,25 +22,25 @@ The Rust orchestrator binary SHALL run inside a Podman container produced by `cr
 
 #### Scenario: Image build is skipped if the dated tag already exists locally
 
-- **WHEN** an operator runs `deploy/satellite/build-and-push-orchestrator.sh` twice on the same calendar day with no changes to `crates/radiobox-orchestrator/` or any of its workspace dependencies
+- **WHEN** an operator re-runs `ansible-playbook deploy/ansible/update.yml --limit <host>` twice on the same calendar day with no orchestrator source changes
 - **THEN** the second invocation logs that the local image with the dated tag already exists
 - **AND** does not invoke `podman build`
 - **AND** still ensures the guest has the image (idempotent push)
 
 ### Requirement: Orchestrator is managed by a Quadlet `.container` unit
 
-The orchestrator container SHALL be lifecycle-managed by a Quadlet `.container` unit installed at `/etc/containers/systemd/radiobox-orchestrator.container`. The Quadlet source SHALL generate a systemd unit named `radiobox-orchestrator.service`. The provisioner (`deploy/satellite/provision-guest.sh`) SHALL copy the `.container` source into place, run `systemctl daemon-reload`, and `systemctl enable --now radiobox-orchestrator.service`.
+The orchestrator container SHALL be lifecycle-managed by a Quadlet `.container` unit installed at `/etc/containers/systemd/radiobox-orchestrator.container`. The Quadlet source SHALL generate a systemd unit named `radiobox-orchestrator.service`. The canonical deployment automation SHALL install the `.container` source, render `/etc/radiobox/orchestrator.env`, run `systemctl daemon-reload`, and `systemctl enable --now radiobox-orchestrator.service`.
 
 #### Scenario: Quadlet source is present and unit is generated
 
-- **WHEN** `deploy/satellite/setup.sh` has run successfully on the guest
+- **WHEN** `ansible-playbook deploy/ansible/update.yml --limit <host>` has run successfully on the guest
 - **THEN** `/etc/containers/systemd/radiobox-orchestrator.container` exists with the canonical content from this repository
 - **AND** `systemctl cat radiobox-orchestrator.service` reports the unit was generated from that Quadlet source (Quadlet's generator marker is visible in the unit header)
 - **AND** `systemctl is-active radiobox-orchestrator.service` reports `active`
 
 #### Scenario: Provisioning is idempotent for the orchestrator Quadlet
 
-- **WHEN** `deploy/satellite/setup.sh` is re-run on a guest where the Quadlet source is already canonical
+- **WHEN** an operator re-runs `ansible-playbook deploy/ansible/update.yml --limit <host>` on a guest where the Quadlet source is already canonical
 - **THEN** the provisioner reports the source as already current (no rewrite)
 - **AND** does not restart the unit
 - **AND** the running container's identity (creation timestamp) is unchanged
@@ -101,20 +101,20 @@ The Quadlet unit SHALL declare `After=radiobox-resolver.service` and `Wants=radi
 - **THEN** `radiobox-resolver.service` starts before `radiobox-orchestrator.service`
 - **AND** both end up active without manual intervention
 
-### Requirement: deploy/push-orchestrator.sh is the dev-loop upgrade path
+### Requirement: Ansible update flow is the canonical orchestrator deployment path
 
-The repository SHALL ship a `deploy/push-orchestrator.sh` helper that builds the orchestrator image, loads it on the guest, and restarts `radiobox-orchestrator.service`. The helper SHALL be the canonical dev iteration command for orchestrator changes.
+The repository SHALL ship an Ansible update flow under `deploy/ansible/` that renders `/etc/radiobox/orchestrator.env`, transfers and loads the orchestrator image archive when needed, and restarts `radiobox-orchestrator.service` only when orchestrator-specific inputs changed.
 
 #### Scenario: Upgrade path is image-build + image-load + restart
 
-- **WHEN** an operator runs `deploy/push-orchestrator.sh` against a provisioned guest
-- **THEN** the script (a) builds (or reuses) the dated orchestrator image, (b) loads it on the guest via `podman save | podman load`, (c) restarts `radiobox-orchestrator.service`
+- **WHEN** an operator runs `ansible-playbook deploy/ansible/update.yml --limit <host>` against a provisioned guest
+- **THEN** the flow (a) builds or reuses the dated orchestrator image, (b) loads it on the guest via an image archive, and (c) restarts `radiobox-orchestrator.service` only when orchestrator-specific inputs changed
 - **AND** completes successfully against a verifier-passing guest
 - **AND** the post-restart `/health` reports the new build's identifier (commit SHA or build timestamp surfaced via `/health`)
 
 #### Scenario: Restart picks up the new image
 
-- **WHEN** `deploy/push-orchestrator.sh` completes
+- **WHEN** the orchestrator update flow completes
 - **THEN** `podman inspect radiobox-orchestrator --format '{{.Image}}'` reports the new image's digest
 - **AND** `GET /health` from the laptop reports the post-upgrade orchestrator process
 
@@ -142,7 +142,7 @@ The Quadlet-generated `radiobox-orchestrator.service` SHALL guarantee that a res
 
 #### Scenario: Verifier passes after a successful provision
 
-- **WHEN** `deploy/satellite/setup.sh` completes against the dev VM
+- **WHEN** the canonical deployment automation completes against the dev VM
 - **AND** the operator runs `bash deploy/satellite/verify.sh`
 - **THEN** the new probes report PASS for orchestrator Quadlet source presence
 - **AND** PASS for the unit being Quadlet-sourced

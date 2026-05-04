@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -76,13 +78,15 @@ class BootstrapLimaConfigTests(unittest.TestCase):
         self.assertEqual(cfg.vm_type, "qemu")
         self.assertIsNone(cfg.audio_device)
 
-    def test_deploy_resolver_defaults_to_true(self):
-        cfg = bootstrap_lima_vm.make_config(env={})
-        self.assertTrue(cfg.deploy_resolver)
+    def test_vm_user_defaults_to_current_user(self):
+        cfg = bootstrap_lima_vm.make_config(env={}, current_user="alice")
+        self.assertEqual(cfg.vm_user, "alice")
 
-    def test_deploy_resolver_can_be_disabled_for_harness_bootstrap(self):
-        cfg = bootstrap_lima_vm.make_config(env={"DEPLOY_RESOLVER": "0"})
-        self.assertFalse(cfg.deploy_resolver)
+    def test_vm_user_can_be_overridden(self):
+        cfg = bootstrap_lima_vm.make_config(
+            env={"VM_USER": "guest-user"}, current_user="alice"
+        )
+        self.assertEqual(cfg.vm_user, "guest-user")
 
     def test_build_lima_start_argv_omits_audio_when_unset(self):
         cfg = bootstrap_lima_vm.make_config(
@@ -101,22 +105,57 @@ class BootstrapLimaConfigTests(unittest.TestCase):
         self.assertIn("--set", argv)
         self.assertIn('.audio.device="alsa"', argv)
 
-    def test_build_guest_setup_script_passes_vm_type(self):
-        cfg = bootstrap_lima_vm.make_config(
-            env={"INSTANCE_NAME": "vm", "VM_TYPE": "qemu", "VM_USER": "alice"}
-        )
-        script = bootstrap_lima_vm.build_guest_setup_script(
-            cfg, "/tmp/radiobox-guest-setup.sh"
-        )
-        self.assertIn("VM_TYPE='qemu'", script)
-        self.assertIn("bash '/tmp/radiobox-guest-setup.sh'", script)
+    def test_find_local_ssh_public_key_prefers_explicit_path(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            key_path = Path(tmpdir) / "custom.pub"
+            key_path.write_text("ssh-ed25519 AAAA test")
+            found = bootstrap_lima_vm.find_local_ssh_public_key(str(key_path))
+        self.assertEqual(found, key_path)
 
-    def test_guest_requests_reboot_in_dry_run_for_qemu(self):
+    def test_assert_ssh_reachable_in_dry_run_uses_placeholder_endpoint(self):
         cfg = bootstrap_lima_vm.make_config(env={"INSTANCE_NAME": "vm", "VM_TYPE": "qemu"})
         runner = bootstrap_lima_vm.Runner(True)
-        self.assertTrue(bootstrap_lima_vm.guest_requests_reboot(runner, cfg))
+        self.assertEqual(
+            bootstrap_lima_vm.assert_ssh_reachable(runner, cfg),
+            ("127.0.0.1", "0"),
+        )
 
-    def test_guest_requests_reboot_in_dry_run_for_vz(self):
+    def test_assert_ssh_reachable_uses_matching_private_key(self):
         cfg = bootstrap_lima_vm.make_config(env={"INSTANCE_NAME": "vm", "VM_TYPE": "vz"})
-        runner = bootstrap_lima_vm.Runner(True)
-        self.assertFalse(bootstrap_lima_vm.guest_requests_reboot(runner, cfg))
+        with tempfile.TemporaryDirectory() as tmpdir:
+            public_key = Path(tmpdir) / "id_ed25519.pub"
+            private_key = Path(tmpdir) / "id_ed25519"
+            public_key.write_text("ssh-ed25519 AAAA test")
+            private_key.write_text("PRIVATE KEY")
+
+            class RecordingRunner(bootstrap_lima_vm.Runner):
+                def __init__(self) -> None:
+                    super().__init__(False)
+                    self.calls: list[list[str]] = []
+
+                def run(self, argv, *, check=True, capture_output=False):
+                    self.calls.append(argv)
+                    return subprocess.CompletedProcess(argv, 0, "", "")
+
+            runner = RecordingRunner()
+            original = lima.instance_ssh_address
+            try:
+                lima.instance_ssh_address = lambda _: "127.0.0.1:65022"  # type: ignore[assignment]
+                bootstrap_lima_vm.assert_ssh_reachable(runner, cfg, public_key)
+            finally:
+                lima.instance_ssh_address = original  # type: ignore[assignment]
+
+            self.assertEqual(len(runner.calls), 1)
+            argv = runner.calls[0]
+            self.assertIn("-i", argv)
+            self.assertEqual(argv[argv.index("-i") + 1], str(private_key))
+            self.assertIn("IdentitiesOnly=yes", argv)
+
+    def test_guest_login_setup_script_resolves_existing_home_directory(self):
+        script = bootstrap_lima_vm.build_guest_login_user_script(
+            "mazdahewitt",
+            "/tmp/radiobox-local-user-key.pub",
+        )
+
+        self.assertIn("home_dir=\"$(getent passwd 'mazdahewitt' | cut -d: -f6)\"", script)
+        self.assertNotIn("/home/mazdahewitt/.ssh", script)

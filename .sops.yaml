@@ -1,0 +1,23 @@
+# SOPS configuration for Radiobox deployment secrets.
+# Commit only encrypted *.sops.yml files under deploy/ansible/inventory/.
+# The age private key stays on the operator laptop at ~/.config/sops/age/keys.txt.
+
+creation_rules:
+  - path_regex: deploy/ansible/inventory/.*\.sops\.ya?ml$
+    age: >-
+      age1n8rmxzzerft4szql7rfn73jnl7zx595yj82c35at9za5jtlq6s4sr8ljkj
+
+# One-time operator setup:
+#   brew install sops age
+#   mkdir -p ~/.config/sops/age
+#   age-keygen -o ~/.config/sops/age/keys.txt
+#
+# Edit encrypted inventory in place:
+#   sops deploy/ansible/inventory/group_vars/laptop_vms.sops.yml
+#
+# Add another encrypted inventory file:
+#   sops deploy/ansible/inventory/host_vars/radiobox-lima.sops.yml
+#
+# Back up the private key outside git. A good default is an age passphrase-encrypted
+# copy stored on Synology or offline media:
+#   age -p -o ~/Downloads/radiobox-sops-age-key.txt.age ~/.config/sops/age/keys.txt

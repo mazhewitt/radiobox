@@ -1,0 +1,14 @@
+---
+- name: Verify Radiobox deployment health
+  hosts: "{{ target | default('laptop_vms') }}"
+  gather_facts: true
+  become: true
+
+  roles:
+    - role: verification
+
+  post_tasks:
+    - name: Display verification result
+      ansible.builtin.debug:
+        msg: |
+          Verification complete for {{ inventory_hostname }}.

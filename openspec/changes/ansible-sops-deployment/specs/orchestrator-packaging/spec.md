@@ -34,9 +34,9 @@ The orchestrator container SHALL be lifecycle-managed by a Quadlet `.container` 
 
 ## REMOVED Requirements
 
-### Requirement: deploy/push-orchestrator.sh is the dev-loop upgrade path
+### Requirement: Ansible update flow replaces the orchestrator fast path
 **Reason**: The canonical orchestrator deployment path moves to the inventory-driven Ansible update flow so image delivery, env rendering, and service restart semantics are handled consistently with the rest of the stack.
-**Migration**: Use `ansible-playbook deploy/ansible/update.yml --limit <host-or-group>` for canonical orchestrator deployment. `deploy/push-orchestrator.sh` may remain as an optional developer fast path but is no longer the required operator interface.
+**Migration**: Use `ansible-playbook deploy/ansible/update.yml --limit <host-or-group>` for orchestrator deployment. The legacy per-service fast path is removed from the repository.
 
 ## ADDED Requirements
 

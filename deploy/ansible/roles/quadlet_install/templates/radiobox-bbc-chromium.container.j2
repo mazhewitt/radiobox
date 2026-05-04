@@ -1,0 +1,28 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-bbc-chromium.container.j2
+# Generates: radiobox-bbc-chromium.service
+# Rendered by Ansible from inventory vars
+
+[Unit]
+Description=Radiobox Chromium in bbc netns
+After=radiobox-gluetun.service
+Requires=radiobox-gluetun.service
+BindsTo=radiobox-gluetun.service
+PartOf=radiobox-gluetun.service
+
+[Container]
+Image=localhost/radiobox-bbc-chromium:{{ chromium_image_tag }}
+ContainerName=radiobox-bbc-chromium
+Network=container:radiobox-gluetun
+Mount=type=tmpfs,destination=/data
+Pull=never
+PodmanArgs=--replace
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+ExecStartPre=-/usr/bin/podman rm -f radiobox-bbc-chromium
+
+[Install]
+WantedBy=multi-user.target

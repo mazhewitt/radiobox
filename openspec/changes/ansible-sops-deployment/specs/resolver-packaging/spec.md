@@ -34,9 +34,9 @@ The resolver container SHALL be lifecycle-managed by a Quadlet `.container` unit
 
 ## REMOVED Requirements
 
-### Requirement: deploy/push-resolver.sh is the dev-loop upgrade path
+### Requirement: Ansible update flow replaces the resolver fast path
 **Reason**: The canonical resolver deployment path moves to the inventory-driven Ansible update flow so whole-host convergence, secrets, and service-scoped restarts are managed in one place.
-**Migration**: Use `ansible-playbook deploy/ansible/update.yml --limit <host-or-group>` for canonical resolver deployment. `deploy/push-resolver.sh` may remain as an optional developer fast path but is no longer the required operator interface.
+**Migration**: Use `ansible-playbook deploy/ansible/update.yml --limit <host-or-group>` for resolver deployment. The legacy per-service fast path is removed from the repository.
 
 ## ADDED Requirements
 

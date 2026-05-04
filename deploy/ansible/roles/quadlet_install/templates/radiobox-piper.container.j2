@@ -1,0 +1,27 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-piper.container.j2
+# Generates: radiobox-piper.service
+# Rendered by Ansible from inventory vars
+
+[Unit]
+Description=Radiobox Piper TTS service
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=localhost/radiobox-piper:{{ piper_image_tag }}
+ContainerName=radiobox-piper
+Network=host
+EnvironmentFile=/etc/radiobox/piper.env
+{{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
+Pull=never
+PodmanArgs=--replace
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+ExecStartPre=-/usr/bin/podman rm -f radiobox-piper
+
+[Install]
+WantedBy=multi-user.target

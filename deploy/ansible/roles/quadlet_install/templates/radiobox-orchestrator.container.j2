@@ -1,0 +1,26 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2
+# Generates: radiobox-orchestrator.service
+# Rendered by Ansible from inventory vars
+
+[Unit]
+Description=Radiobox orchestrator (Rust + axum)
+After=radiobox-resolver.service radiobox-piper.service
+Wants=radiobox-resolver.service radiobox-piper.service
+
+[Container]
+Image=localhost/radiobox-orchestrator:{{ orchestrator_image_tag }}
+ContainerName=radiobox-orchestrator
+Network=host
+EnvironmentFile=/etc/radiobox/orchestrator.env
+Pull=never
+PodmanArgs=--replace
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+ExecStartPre=-/usr/bin/podman rm -f radiobox-orchestrator
+
+[Install]
+WantedBy=multi-user.target

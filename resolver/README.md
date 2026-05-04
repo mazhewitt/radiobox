@@ -133,7 +133,7 @@ The service loads `.env` automatically via `dotenv`.
 | `HOST` | `0.0.0.0` | No | HTTP bind host. |
 | `CDP_PORT` | `9222` | No | Chromium remote debugging port exposed by the VM browser process. |
 | `CHROMIUM_BINARY` | `/usr/bin/chromium` | No | Override the Chromium executable path used by Playwright. Leave unset on the canonical Debian/Lima path unless you need a non-default Chromium binary. |
-| `NORDVPN_ACCESS_TOKEN` | _(unset)_ | For automated VPN login | Token used by `deploy/vm/deploy_vm.py` and the guest systemd unit to log NordVPN into a headless Linux guest before `nordvpn connect`. Add a real token before the first live bootstrap/deploy run that needs VPN automation. |
+| `NORDVPN_ACCESS_TOKEN` | _(unset)_ | For automated VPN login | Token used by the Ansible-rendered guest environment to log NordVPN into a headless Linux guest before `nordvpn connect`. Add a real token before the first live bootstrap/deploy run that needs VPN automation. |
 | `NORDVPN_CONNECT_GROUP` | `uk` | No | NordVPN target used by deploy/setup automation when bringing the guest VPN up. |
 | `STORAGE_STATE_PATH` | `/app/bbc-storage-state.json` | No | Path to persisted Playwright storage state used for BBC login session restore. |
 | `BBC_ID_EMAIL` | _(unset)_ | Only for login flows | BBC account email used by `POST /login` and automatic login-redirect recovery. |
@@ -163,116 +163,43 @@ RADIOBOX_LIVE_INTEGRATION=1 RESOLVER_URL=http://<vm-ip>:3000 npx vitest run test
 
 ## Deploying to the VM
 
-The service runs on the Linux VM under systemd (unit `radiobox-resolver.service`, generated from Quadlet source). The current laptop validation path is a Lima-managed Debian arm64 guest, typically using `VM_TYPE=qemu` so the guest can expose a local ALSA backend. The VM's IP, user, and deploy path live in [`resolver/.env`](.env.example) — never hard-coded in this doc or the deploy scripts.
+The service runs on the Linux VM under systemd via the `radiobox-resolver.service` Quadlet generated from the canonical Ansible templates.
 
-First-time provisioning lives in [`deploy/satellite/setup.sh`](../deploy/satellite/setup.sh),
-which installs Quadlet sources and starts `radiobox-gluetun.service`,
-`radiobox-bbc-chromium.service`, and `radiobox-resolver.service`.
-
-### 1. Configure `.env`
-
-Copy [`.env.example`](.env.example) to `.env` and fill in the VM connection block:
+For the laptop-managed Lima path, the deploy workflow is:
 
 ```bash
-VM_PROVIDER=lima
-VM_INSTANCE_NAME=radiobox-vm
-VM_HOST=127.0.0.1
-VM_USER=<your-local-macos-username>
-VM_DEPLOY_PATH=/home/<your-local-macos-username>/resolver
-RESOLVER_URL=http://127.0.0.1:3000
+PYTHONPATH=. python3 deploy/vm/bootstrap_lima_vm.py
+ansible-playbook deploy/ansible/bootstrap.yml --limit laptop_vms
+ansible-playbook deploy/ansible/verify.yml --limit laptop_vms
 ```
 
-`.env` is gitignored. `BBC_ID_EMAIL` / `BBC_ID_PASSWORD` are only needed if you plan
-to trigger `/login` from the laptop; otherwise they can stay on the VM-side `.env`
-at `$VM_DEPLOY_PATH/.env`.
-
-Leave `CHROMIUM_BINARY` unset on the canonical Debian path if `/usr/bin/chromium` exists.
-
-Add a real `NORDVPN_ACCESS_TOKEN` before the first live `./deploy/vm/bootstrap_lima_vm.py` or `./deploy/vm/deploy_vm.py` run that needs the guest to authenticate NordVPN automatically. Add real `BBC_ID_EMAIL` / `BBC_ID_PASSWORD` before the first `/login` call or login-redirect recovery flow.
-
-The bootstrap script writes the Lima loopback endpoint into `.env`, creates a guest user matching the current macOS username, authorizes the local SSH public key, and keeps `VM_PROVIDER=lima` for the pre-SSH control path.
-
-For the inline shell examples below, export the values once so you don't need to
-hard-code them:
-
-```bash
-set -a; source .env; set +a
-```
-
-### 2. Bring the VPN up on the VM
-
-SSH in once and ensure NordVPN is connected to a UK server with LAN discovery on:
-
-```bash
-ssh "$VM_USER@$VM_HOST" 'nordvpn set lan-discovery enable && nordvpn connect uk && nordvpn status'
-```
-
-`lan-discovery enable` before `connect` is critical — without it your SSH session
-drops as soon as the VPN comes up.
-
-### 3. Deploy from the laptop
-
-From `resolver/`:
+For subsequent resolver updates from `resolver/` you can still use:
 
 ```bash
 npm run deploy
 ```
 
-[`deploy/vm/deploy_vm.py`](../deploy/vm/deploy_vm.py) reads `VM_HOST`, `VM_USER`, and
-`VM_DEPLOY_PATH` from `.env` and will:
+That now invokes `ansible-playbook deploy/ansible/update.yml` instead of the legacy shell deploy helper.
 
-1. Select the guest transport from `.env` (`VM_PROVIDER=lima` on the canonical laptop path; `VM_PROVIDER=ssh` for steady-state direct access).
-2. Sync the guest-side runtime `.env` so Chromium, BBC credentials, and NordVPN token settings are current.
-3. Verify a supported Chromium binary is installed on the VM.
-4. Build TypeScript locally (`tsc` → `dist/`).
-5. Transfer `dist/`, `package.json`, and `package-lock.json` to `$VM_DEPLOY_PATH` using either `limactl copy` or SSH-based copy.
-6. `npm install --production --ignore-scripts` on the VM **only** if `package-lock.json` changed or `node_modules` is missing.
-7. Re-assert NordVPN LAN discovery + UK connection, using `NORDVPN_ACCESS_TOKEN` if the guest needs headless login.
-8. `sudo systemctl restart resolver`.
+Deployment secrets and per-host overrides live under `deploy/ansible/inventory/`; see [deploy/satellite/README.md](../deploy/satellite/README.md) for the canonical control-plane details.
 
-The service restart requires passwordless `sudo systemctl` for your user on the VM
-(set up in [`deploy/vm/setup.sh`](../deploy/vm/setup.sh)).
-
-### 4. Verify the deploy
-
-From the laptop (assumes `$RESOLVER_URL` and `$VM_USER@$VM_HOST` are exported
-from `.env`):
-
-```bash
-# Smoke test: asserts /health shape and (optionally) VPN state.
-EXPECT_VPN_CONNECTED=true ../deploy/vm/smoke_test.py
-
-# Manual checks
-curl -sS "$RESOLVER_URL/health" | jq
-curl -sS "$RESOLVER_URL/status" | jq
-```
-
-Expected: `/health` returns `{ vpn.connected: true, vpn.detected_country: "GB", browser.running: true }`
-and `/status` includes a loaded page plus Chromium 147+ binary info.
-
-To tail server logs on the VM:
-
-```bash
-ssh "$VM_USER@$VM_HOST" 'journalctl -u resolver -f'
-```
-
-### 5. One-time BBC ID login (per VM, persists across restarts)
+### One-time BBC ID login (per VM, persists across restarts)
 
 ```bash
 curl -sS -X POST "$RESOLVER_URL/login"
 ```
 
 This persists `bbc-storage-state.json` on the VM; subsequent deploys keep the
-session (the rsync excludes that file).
+session via the mounted `/var/lib/radiobox/bbc-storage-state.json` volume.
 
 ## Testing against the deployed VM
 
 Integration tests run against a live resolver instance — they require UK VPN up
-and `RESOLVER_URL` pointing at the VM.
+and `RESOLVER_URL` pointing at the VM or an SSH tunnel.
 
 ```bash
-# Full integration suite against the VM referenced in .env
-npm run test:integration
+# Full integration suite against a live deployed target
+RADIOBOX_LIVE_INTEGRATION=1 RESOLVER_URL=http://127.0.0.1:13000 npm run test:integration:live
 
 # Against a locally-running dev instance (npm run dev)
 npm run test:local

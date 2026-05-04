@@ -1,0 +1,160 @@
+---
+# Service lifecycle role: enable, start, and health-check all Radiobox services
+# Only restarts services that changed (via handlers). Idempotent health checks.
+
+- name: Reload systemd if any units changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable radiobox-gluetun.service
+  ansible.builtin.systemd_service:
+    name: radiobox-gluetun
+    enabled: true
+
+- name: Enable radiobox-bbc-netns.service
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-netns
+    enabled: true
+
+- name: Enable radiobox-bbc-socks.service
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-socks
+    enabled: true
+
+- name: Enable radiobox-bbc-socks-relay.service
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-socks-relay
+    enabled: true
+
+- name: Enable radiobox-bbc-cdp-relay.service
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-cdp-relay
+    enabled: true
+
+- name: Enable radiobox-bbc-chromium.service
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-chromium
+    enabled: true
+
+- name: Enable radiobox-resolver.service
+  ansible.builtin.systemd_service:
+    name: radiobox-resolver
+    enabled: true
+
+- name: Enable radiobox-piper.service
+  ansible.builtin.systemd_service:
+    name: radiobox-piper
+    enabled: true
+
+- name: Enable radiobox-wakeword.service
+  ansible.builtin.systemd_service:
+    name: radiobox-wakeword
+    enabled: true
+
+- name: Enable radiobox-orchestrator.service
+  ansible.builtin.systemd_service:
+    name: radiobox-orchestrator
+    enabled: true
+
+# --- Start and health-check services in dependency order ---
+
+- name: Start Gluetun
+  ansible.builtin.systemd_service:
+    name: radiobox-gluetun
+    state: started
+  register: gluetun_start
+
+- name: Wait for Gluetun public IP confirmation
+  ansible.builtin.shell:
+    cmd: "set -o pipefail && podman logs radiobox-gluetun 2>&1 | grep -qF '[ip getter] Public IP address is'"
+    executable: /bin/bash
+  register: gluetun_ready
+  retries: 60
+  delay: 2
+  until: gluetun_ready.rc == 0
+  changed_when: false
+
+- name: Ensure bbc netns is bound to Gluetun container
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-netns
+    state: started
+
+- name: Start bbc SOCKS proxy inside netns
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-socks
+    state: started
+
+- name: Start root SOCKS relay
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-socks-relay
+    state: started
+
+- name: Start bbc Chromium container
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-chromium
+    state: started
+
+- name: Wait for Chromium CDP endpoint
+  ansible.builtin.shell:
+    cmd: "set -o pipefail && ip netns exec bbc curl -fsS --max-time 5 http://127.0.0.1:9222/json/version | grep -q 'webSocketDebuggerUrl'"
+    executable: /bin/bash
+  register: chromium_ready
+  retries: 30
+  delay: 1
+  until: chromium_ready.rc == 0
+  changed_when: false
+
+- name: Start root CDP relay
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-cdp-relay
+    state: started
+
+- name: Start resolver
+  ansible.builtin.systemd_service:
+    name: radiobox-resolver
+    state: started
+
+- name: Wait for resolver health endpoint
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ resolver_port }}/health"
+    method: GET
+    return_content: true
+  register: resolver_health
+  retries: 30
+  delay: 1
+  until: resolver_health.status == 200
+  changed_when: false
+
+- name: Start Piper
+  ansible.builtin.systemd_service:
+    name: radiobox-piper
+    state: started
+
+- name: Wait for Piper health endpoint
+  ansible.builtin.uri:
+    url: "http://{{ piper_listen_addr }}/health"
+    method: GET
+  register: piper_health
+  retries: 30
+  delay: 1
+  until: piper_health.status == 200
+  changed_when: false
+
+- name: Start wakeword service
+  ansible.builtin.systemd_service:
+    name: radiobox-wakeword
+    state: started
+
+- name: Start orchestrator
+  ansible.builtin.systemd_service:
+    name: radiobox-orchestrator
+    state: started
+
+- name: Wait for orchestrator health endpoint
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ orchestrator_port }}/health"
+    method: GET
+  register: orchestrator_health
+  retries: 30
+  delay: 1
+  until: orchestrator_health.status == 200
+  changed_when: false

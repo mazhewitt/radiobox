@@ -8,20 +8,17 @@ Use [VM-REQUIREMENTS.md](./VM-REQUIREMENTS.md) for full prerequisites and VM set
 From the laptop:
 
 ```bash
-bash deploy/satellite/setup-utm.sh
+ansible-playbook deploy/ansible/bootstrap.yml --limit <utm-host-or-group>
 ```
 
-`setup-utm.sh` defaults to `ENV_FILE=resolver/.env`, which should contain the UTM target:
+Add the UTM SSH target to the Ansible inventory and provide the same required secrets and `ollama_base_url` inputs as the Lima path.
 
-```dotenv
-VM_PROVIDER=ssh
-VM_HOST=<utm-guest-ip-or-hostname>
-VM_USER=<guest-login>
-VM_DEPLOY_PATH=/home/<guest-login>/resolver
-OLLAMA_BASE_URL=http://<laptop-lan-ip>:11434
+For subsequent updates:
+
+```bash
+ansible-playbook deploy/ansible/update.yml --limit <utm-host-or-group>
+ansible-playbook deploy/ansible/verify.yml --limit <utm-host-or-group>
 ```
-
-Use `RADIOBOX_OLLAMA_BASE_URL=http://<host>:11434 bash deploy/satellite/setup-utm.sh` only for a one-off endpoint override. Lima uses `resolver/.env.lima` through `setup-lima.sh`.
 
 Expected services: Gluetun, Chromium, resolver, orchestrator, Piper, wakeword.
 
@@ -61,10 +58,10 @@ From the laptop:
 
 ```bash
 curl http://<guest>:8080/health
-bash deploy/satellite/tests/play-stop-fixture-e2e.sh
-deploy/satellite/tests/wakeword-fixture-e2e.sh
-bash deploy/satellite/tests/wakeword-stop-fixture-e2e.sh
-deploy/satellite/verify.sh
+VM_PROVIDER=ssh VM_HOST=<guest> VM_USER=<user> bash deploy/satellite/tests/play-stop-fixture-e2e.sh
+VM_PROVIDER=ssh VM_HOST=<guest> VM_USER=<user> bash deploy/satellite/tests/wakeword-fixture-e2e.sh
+VM_PROVIDER=ssh VM_HOST=<guest> VM_USER=<user> bash deploy/satellite/tests/wakeword-stop-fixture-e2e.sh
+VM_PROVIDER=ssh VM_HOST=<guest> VM_USER=<user> bash deploy/satellite/verify.sh
 ```
 
 Expected fixture behavior:

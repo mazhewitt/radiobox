@@ -1,0 +1,219 @@
+---
+# Gluetun and BBC netns role: ported from provision-guest.sh
+# Sets up Gluetun VPN container, BBC network namespace, and relay services
+
+- name: Ensure /etc/radiobox directory exists
+  ansible.builtin.file:
+    path: "{{ radiobox_env_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Ensure /var/lib/radiobox directory exists
+  ansible.builtin.file:
+    path: "{{ radiobox_lib_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Ensure /usr/local/lib/radiobox-bbc-netns directory exists
+  ansible.builtin.file:
+    path: "{{ bbc_netns_helper_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Pull and tag Gluetun image from GHCR
+  containers.podman.podman_image:
+    name: "{{ gluetun_primary_image }}"
+  register: gluetun_pull
+  ignore_errors: true
+
+- name: Tag Gluetun image as local
+  ansible.builtin.command:
+    cmd: >
+      podman tag "{{ gluetun_primary_image }}" "{{ gluetun_local_image }}"
+  when: gluetun_pull is succeeded
+  changed_when: true
+
+- name: Pull Gluetun image from Docker Hub (fallback)
+  containers.podman.podman_image:
+    name: "{{ gluetun_fallback_image }}"
+  when: gluetun_pull is failed
+  register: gluetun_fallback_pull
+
+- name: Tag fallback Gluetun image as local
+  ansible.builtin.command:
+    cmd: >
+      podman tag "{{ gluetun_fallback_image }}" "{{ gluetun_local_image }}"
+  when: gluetun_pull is failed and gluetun_fallback_pull is succeeded
+  changed_when: true
+
+- name: Create BBC netns bind helper script
+  ansible.builtin.copy:
+    dest: "{{ bbc_netns_helper_dir }}/bind-bbc-netns.sh"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      GLUETUN_CONTAINER_NAME="radiobox-gluetun"
+
+      container_pid=""
+      target_inode=""
+
+      for _ in $(seq 1 20); do
+        container_pid="$(podman inspect -f '{% raw %}{{.State.Pid}}{% endraw %}' ${GLUETUN_CONTAINER_NAME} 2>/dev/null || true)"
+
+        if [[ -n "$container_pid" && "$container_pid" != "0" && -e "/proc/${container_pid}/ns/net" ]]; then
+          target_inode="$(stat -Lc '%i' "/proc/${container_pid}/ns/net" 2>/dev/null || true)"
+          if [[ -n "$target_inode" ]]; then
+            break
+          fi
+        fi
+
+        sleep 0.5
+      done
+
+      if [[ -z "$container_pid" || "$container_pid" == "0" || -z "$target_inode" ]]; then
+        echo "${GLUETUN_CONTAINER_NAME} replacement container did not expose a live network namespace within 10s" >&2
+        exit 1
+      fi
+
+      mkdir -p /var/run/netns
+
+      for _ in $(seq 1 20); do
+        current_inode="$(stat -Lc '%i' /var/run/netns/bbc 2>/dev/null || true)"
+
+        if [[ -n "$current_inode" && "$current_inode" == "$target_inode" ]]; then
+          exit 0
+        fi
+
+        if [[ -e /var/run/netns/bbc ]]; then
+          umount /var/run/netns/bbc 2>/dev/null || umount -l /var/run/netns/bbc 2>/dev/null || true
+          rm -f /var/run/netns/bbc
+        fi
+
+        if ip netns attach bbc "$container_pid" 2>/dev/null; then
+          current_inode="$(stat -Lc '%i' /var/run/netns/bbc 2>/dev/null || true)"
+          if [[ -n "$current_inode" && "$current_inode" == "$target_inode" ]]; then
+            exit 0
+          fi
+        fi
+
+        sleep 0.5
+      done
+
+      echo "bbc netns did not rebind to ${GLUETUN_CONTAINER_NAME} pid ${container_pid} within 10s" >&2
+      exit 1
+    mode: "0755"
+
+- name: Create BBC SOCKS helper script
+  ansible.builtin.copy:
+    dest: "{{ bbc_netns_helper_dir }}/bbc-socks.sh"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      exec ip netns exec bbc microsocks -i 127.0.0.1 -p {{ bbc_socks_port }}
+    mode: "0755"
+
+- name: Create BBC SOCKS relay helper script
+  ansible.builtin.copy:
+    dest: "{{ bbc_netns_helper_dir }}/bbc-socks-relay.sh"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      exec ip netns exec bbc socat STDIO TCP:127.0.0.1:{{ bbc_socks_port }}
+    mode: "0755"
+
+- name: Create BBC CDP relay helper script
+  ansible.builtin.copy:
+    dest: "{{ bbc_netns_helper_dir }}/bbc-cdp-relay.sh"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      exec ip netns exec bbc socat STDIO TCP:127.0.0.1:{{ bbc_cdp_port }}
+    mode: "0755"
+
+- name: Install radiobox-bbc-netns.service systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/radiobox-bbc-netns.service
+    content: |
+      [Unit]
+      Description=Radiobox helper to bind bbc netns to the live Gluetun container
+      After=radiobox-gluetun.service
+      Requires=radiobox-gluetun.service
+      BindsTo=radiobox-gluetun.service
+      PartOf=radiobox-gluetun.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart={{ bbc_netns_helper_dir }}/bind-bbc-netns.sh
+      ExecStop=/bin/bash -lc 'umount /var/run/netns/bbc 2>/dev/null || umount -l /var/run/netns/bbc 2>/dev/null || true; rm -f /var/run/netns/bbc'
+
+      [Install]
+      WantedBy=multi-user.target
+    mode: "0644"
+  notify: reload systemd
+
+- name: Install radiobox-bbc-socks.service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/radiobox-bbc-socks.service
+    content: |
+      [Unit]
+      Description=Radiobox bbc netns SOCKS5 proxy
+      After=radiobox-bbc-netns.service
+      Requires=radiobox-bbc-netns.service
+      BindsTo=radiobox-bbc-netns.service
+      PartOf=radiobox-bbc-netns.service
+
+      [Service]
+      Type=simple
+      ExecStart=/bin/bash -lc 'exec ip netns exec bbc microsocks -i 127.0.0.1 -p {{ bbc_socks_port }}'
+      Restart=always
+      RestartSec=2
+
+      [Install]
+      WantedBy=multi-user.target
+    mode: "0644"
+  notify: reload systemd
+
+- name: Install radiobox-bbc-socks-relay.service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/radiobox-bbc-socks-relay.service
+    content: |
+      [Unit]
+      Description=Radiobox root-netns relay to bbc SOCKS proxy
+      After=radiobox-bbc-socks.service
+      Requires=radiobox-bbc-socks.service
+      BindsTo=radiobox-bbc-socks.service
+      PartOf=radiobox-bbc-socks.service
+
+      [Service]
+      Type=simple
+      ExecStart=/usr/bin/socat TCP-LISTEN:{{ bbc_socks_port }},bind=127.0.0.1,reuseaddr,fork EXEC:{{ bbc_netns_helper_dir }}/bbc-socks-relay.sh
+      Restart=always
+      RestartSec=2
+
+      [Install]
+      WantedBy=multi-user.target
+    mode: "0644"
+  notify: reload systemd
+
+- name: Install radiobox-bbc-cdp-relay.service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/radiobox-bbc-cdp-relay.service
+    content: |
+      [Unit]
+      Description=Radiobox root-netns relay to bbc CDP endpoint
+      After=radiobox-bbc-netns.service radiobox-bbc-chromium.service
+      Requires=radiobox-bbc-netns.service radiobox-bbc-chromium.service
+      BindsTo=radiobox-bbc-netns.service radiobox-bbc-chromium.service
+      PartOf=radiobox-bbc-netns.service radiobox-bbc-chromium.service
+
+      [Service]
+      Type=simple
+      ExecStart=/usr/bin/socat TCP-LISTEN:{{ bbc_cdp_port }},bind=127.0.0.1,reuseaddr,fork EXEC:{{ bbc_netns_helper_dir }}/bbc-cdp-relay.sh
+      Restart=always
+      RestartSec=2
+
+      [Install]
+      WantedBy=multi-user.target
+    mode: "0644"
+  notify: reload systemd

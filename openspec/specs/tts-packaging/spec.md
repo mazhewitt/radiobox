@@ -12,7 +12,7 @@ The system SHALL run Piper as a Podman container managed by a Quadlet source ins
 
 #### Scenario: Piper Quadlet is installed and active
 
-- **WHEN** `deploy/satellite/setup.sh` has run successfully
+- **WHEN** `ansible-playbook deploy/ansible/bootstrap.yml --limit <host>` has run successfully
 - **THEN** `/etc/containers/systemd/radiobox-piper.container` exists with the canonical repository content
 - **AND** `systemctl cat radiobox-piper.service` reports Quadlet generator output
 - **AND** `systemctl is-active radiobox-piper.service` reports `active`
@@ -31,14 +31,14 @@ The Piper Quadlet SHALL include `AddDevice=/dev/snd` so the container can play s
 #### Scenario: ALSA guest configures real audio output
 
 - **WHEN** the guest exposes `/dev/snd/controlC0`
-- **AND** `deploy/satellite/setup.sh` writes `/etc/radiobox/piper.env`
+- **AND** the canonical deployment automation writes `/etc/radiobox/piper.env`
 - **THEN** the env file contains `RADIOBOX_TTS_AUDIO_OUT=alsa`
 - **AND** `podman inspect radiobox-piper` shows `/dev/snd` passed into the container
 
 #### Scenario: Non-ALSA guest configures null audio output
 
 - **WHEN** the guest does not expose `/dev/snd/controlC0`
-- **AND** `deploy/satellite/setup.sh` writes `/etc/radiobox/piper.env`
+- **AND** the canonical deployment automation writes `/etc/radiobox/piper.env`
 - **THEN** the env file contains `RADIOBOX_TTS_AUDIO_OUT=null`
 - **AND** synthesis can still be smoke-tested without audible output
 
@@ -48,7 +48,7 @@ The repository SHALL build a Piper image that contains the Piper runtime, a smal
 
 #### Scenario: Image contains Piper runtime and voice model
 
-- **WHEN** `deploy/satellite/build-and-push-piper.sh` builds the Piper image
+- **WHEN** the Ansible image-delivery tasks build or reuse the Piper image
 - **THEN** the image contains a runnable Piper binary or equivalent runtime
 - **AND** the configured default model file exists at `${PIPER_MODEL_PATH}`
 - **AND** `GET /health` reports the selected voice and model path

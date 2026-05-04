@@ -1,0 +1,60 @@
+---
+- name: load chromium image
+  ansible.builtin.command:
+    cmd: "podman load -i /var/cache/radiobox/images/radiobox-bbc-chromium-{{ chromium_image_tag }}.tar"
+  register: chromium_load
+  changed_when: "'Loaded image' in chromium_load.stdout"
+  notify: "restart chromium"
+
+- name: load resolver image
+  ansible.builtin.command:
+    cmd: "podman load -i /var/cache/radiobox/images/radiobox-resolver-{{ resolver_image_tag }}.tar"
+  register: resolver_load
+  changed_when: "'Loaded image' in resolver_load.stdout"
+  notify: "restart resolver"
+
+- name: load orchestrator image
+  ansible.builtin.command:
+    cmd: "podman load -i /var/cache/radiobox/images/radiobox-orchestrator-{{ orchestrator_image_tag }}.tar"
+  register: orchestrator_load
+  changed_when: "'Loaded image' in orchestrator_load.stdout"
+  notify: "restart orchestrator"
+
+- name: load piper image
+  ansible.builtin.command:
+    cmd: "podman load -i /var/cache/radiobox/images/radiobox-piper-{{ piper_image_tag }}.tar"
+  register: piper_load
+  changed_when: "'Loaded image' in piper_load.stdout"
+  notify: "restart piper"
+
+- name: load wakeword image
+  ansible.builtin.command:
+    cmd: "podman load -i /var/cache/radiobox/images/radiobox-wakeword-{{ wakeword_image_tag }}.tar"
+  register: wakeword_load
+  changed_when: "'Loaded image' in wakeword_load.stdout"
+  notify: "restart wakeword"
+
+- name: restart chromium
+  ansible.builtin.systemd_service:
+    name: radiobox-bbc-chromium
+    state: restarted
+
+- name: restart resolver
+  ansible.builtin.systemd_service:
+    name: radiobox-resolver
+    state: restarted
+
+- name: restart orchestrator
+  ansible.builtin.systemd_service:
+    name: radiobox-orchestrator
+    state: restarted
+
+- name: restart piper
+  ansible.builtin.systemd_service:
+    name: radiobox-piper
+    state: restarted
+
+- name: restart wakeword
+  ansible.builtin.systemd_service:
+    name: radiobox-wakeword
+    state: restarted

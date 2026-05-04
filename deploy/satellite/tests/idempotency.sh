@@ -4,23 +4,41 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
 LOG_DIR="$(mktemp -d)"
-FIRST_LOG="$LOG_DIR/setup-first.log"
-SECOND_LOG="$LOG_DIR/setup-second.log"
+FIRST_LOG="$LOG_DIR/update-first.log"
+SECOND_LOG="$LOG_DIR/update-second.log"
 
-echo "→ Running first setup pass..."
-bash "$SATELLITE_DIR/setup.sh" | tee "$FIRST_LOG"
+# shellcheck disable=SC1091
+source "$REPO_ROOT/deploy/lib/remote.sh"
 
-echo "→ Running second setup pass..."
-bash "$SATELLITE_DIR/setup.sh" | tee "$SECOND_LOG"
+if ! vm_target_is_configured; then
+  echo "skip: no deployment target configured — set VM_INSTANCE_NAME for Lima or VM_HOST/VM_USER for SSH" >&2
+  exit 0
+fi
 
-if grep -Eq '^→ (installing|pulling|writing|reloading|starting|restarting|binding|disabling|capturing)' "$SECOND_LOG"; then
-  echo "Error: second setup pass still performed guest mutations. See $SECOND_LOG" >&2
+PLAYBOOK_LIMIT="${RADIOBOX_DEPLOY_LIMIT:-laptop_vms}"
+
+run_update() {
+  (
+    cd "$REPO_ROOT/deploy/ansible"
+    ANSIBLE_CONFIG=ansible.cfg ansible-playbook update.yml --limit "$PLAYBOOK_LIMIT"
+  )
+}
+
+echo "→ Running first update pass..."
+run_update | tee "$FIRST_LOG"
+
+echo "→ Running second update pass..."
+run_update | tee "$SECOND_LOG"
+
+if grep -Eq 'changed=[1-9]' "$SECOND_LOG"; then
+  echo "Error: second update pass still reported changed tasks. See $SECOND_LOG" >&2
   exit 1
 fi
 
-if ! grep -q '^✓ skipped' "$SECOND_LOG"; then
-  echo "Error: second setup pass did not report any skipped guest steps. See $SECOND_LOG" >&2
+if ! grep -q 'changed=0' "$SECOND_LOG"; then
+  echo "Error: second update pass did not reach a changed=0 recap. See $SECOND_LOG" >&2
   exit 1
 fi
 

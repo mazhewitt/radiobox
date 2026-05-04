@@ -87,14 +87,14 @@ An optional `resolve(content_ref) → url` side door exists on the resolver for 
 - **Orchestrator stays thin.** It speaks in logical references (`play(content_ref)`), not URLs. No knowledge of BBC URL shapes, token TTLs, or tier selection leaks into the control plane.
 - **Piper next to the speaker.** TTS output is an in-process ALSA write, not a LAN audio stream.
 - **The inference dependency is a single contract.** "Expose Ollama at `http://host:11434`." Replaceable with a Jetson, a mini-PC with an NPU, or a hosted model.
-- **One deploy recipe.** A single `deploy/setup.sh` provisions the whole system.
+- **One deploy recipe.** A single Ansible control plane under `deploy/ansible/` provisions the whole system.
 
 ## Dev parity — VM mirrors the Pi
 
 Iteration targets a laptop-hosted VM that is meant to converge on the Pi shape as closely as practical:
 
 - Target dev shape: Debian ARM64, matching the Pi image as closely as practical. The active daily-driver VM is now the Lima qemu guest with guest-local ALSA available.
-- **Same `deploy/setup.sh`** runs on both. Hardware-specific steps (audio HAT overlays, GPIO) sit behind capability checks inside the script, not in a separate recipe.
+- **Same Ansible control plane** runs on both. Hardware-specific steps (audio HAT overlays, GPIO) sit behind inventory- or capability-driven branches, not in a separate recipe.
 - Same netns layout (`bbc` netns provided by the Gluetun container, no LAN reachability), same systemd unit files, same container images, same service topology.
 - Same inference target — the VM points at the same Ollama host the Pi does. (Laptop-local Ollama is a supported variant for offline iteration.)
 

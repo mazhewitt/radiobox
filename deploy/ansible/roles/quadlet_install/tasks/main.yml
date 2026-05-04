@@ -1,0 +1,78 @@
+---
+# Quadlet install role: install Podman Quadlet container unit files from templates
+# Each Quadlet is rendered from a Jinja2 template so image tags and audio directives are resolved
+# at deploy time without sed-based substitution.
+
+- name: Ensure Quadlet destination directory exists
+  ansible.builtin.file:
+    path: "{{ quadlet_dest_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install Gluetun Quadlet
+  ansible.builtin.template:
+    src: radiobox-gluetun.container.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-gluetun.container"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart gluetun
+
+- name: Install BBC Chromium Quadlet
+  ansible.builtin.template:
+    src: radiobox-bbc-chromium.container.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-bbc-chromium.container"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart chromium
+
+- name: Install resolver Quadlet
+  ansible.builtin.template:
+    src: radiobox-resolver.container.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-resolver.container"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart resolver
+
+- name: Install orchestrator Quadlet
+  ansible.builtin.template:
+    src: radiobox-orchestrator.container.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-orchestrator.container"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart orchestrator
+
+- name: Install Piper Quadlet
+  ansible.builtin.template:
+    src: radiobox-piper.container.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-piper.container"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart piper
+
+- name: Install wakeword Quadlet
+  ansible.builtin.template:
+    src: radiobox-wakeword.container.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-wakeword.container"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart wakeword

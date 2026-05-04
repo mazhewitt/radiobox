@@ -273,7 +273,7 @@ The systemd unit that runs the Chromium-in-`bbc` container SHALL have its source
 
 #### Scenario: Quadlet source is present and references Gluetun by container name
 
-- **WHEN** `deploy/satellite/setup.sh` has run successfully on the guest
+- **WHEN** `ansible-playbook deploy/ansible/bootstrap.yml --limit <host>` has converged successfully on the guest
 - **THEN** `/etc/containers/systemd/radiobox-bbc-chromium.container` exists
 - **AND** the file contains `Network=container:radiobox-gluetun` (or the canonical Quadlet form for joining the Gluetun container's netns)
 - **AND** `systemctl cat radiobox-bbc-chromium.service` reports the unit was generated from that Quadlet source
@@ -287,7 +287,7 @@ The systemd unit that runs the Chromium-in-`bbc` container SHALL have its source
 
 #### Scenario: Hand-written legacy `radiobox-bbc-chromium.service` is removed
 
-- **WHEN** `deploy/satellite/setup.sh` has run on a guest where the legacy `/etc/systemd/system/radiobox-bbc-chromium.service` previously existed
+- **WHEN** the canonical deployment automation runs on a guest where the legacy `/etc/systemd/system/radiobox-bbc-chromium.service` previously existed
 - **THEN** the legacy file no longer exists at that path
 - **AND** the only unit source for Chromium is the Quadlet `.container` file
 
@@ -352,8 +352,8 @@ Both the Fastify (root) and Chromium (container) systemd units SHALL guarantee t
 - **AND** the new instance binds the port cleanly
 
 #### Scenario: Deploy script never starts the service outside systemd
-- **WHEN** `deploy/vm/deploy_vm.py` pushes a new build to the VM
-- **THEN** it restarts the service only via `sudo systemctl restart resolver`
+- **WHEN** the canonical deployment automation updates the resolver on the VM
+- **THEN** it restarts the service only via the Quadlet-managed `radiobox-resolver.service`
 - **AND** it does not fall back to a `nohup`-spawned `node index.js` that would escape the unit's control group
 
 ### Requirement: Runtime binary metadata is visible via /status

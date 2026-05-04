@@ -10,37 +10,33 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 class WakewordDefaultTests(unittest.TestCase):
-    def test_setup_defaults_enable_wakeword(self):
-        script = (REPO_ROOT / "deploy/satellite/setup.sh").read_text()
+    def test_ansible_template_defaults_enable_wakeword(self):
+        script = (
+            REPO_ROOT
+            / "deploy/ansible/roles/env_rendering/templates/wakeword.env.j2"
+        ).read_text()
         self.assertIn(
-            "printf '%s=%q\\n' 'RADIOBOX_WAKE_ENABLED' 'true' >> \"$tmp\"",
+            "RADIOBOX_WAKE_ENABLED={{ wake_enabled | default('true') }}",
             script,
         )
 
-    def test_setup_forwards_wakeword_override_keys(self):
-        script = (REPO_ROOT / "deploy/satellite/setup.sh").read_text()
-        forwarding_block = next(
-            line for line in script.splitlines() if line.startswith("  for key in ")
-        )
+    def test_ansible_template_contains_all_wakeword_keys(self):
+        script = (
+            REPO_ROOT
+            / "deploy/ansible/roles/env_rendering/templates/wakeword.env.j2"
+        ).read_text()
         for key in (
-            "RADIOBOX_WAKE_MODEL",
-            "RADIOBOX_WAKE_CAPTURE_MS",
-            "RADIOBOX_WAKE_CAPTURE_DEVICE",
-            "RADIOBOX_WAKE_INPUT",
-            "RADIOBOX_WAKE_FIXTURE_PATH",
-            "RADIOBOX_WAKE_STOP_FIXTURE_PATH",
-            "RADIOBOX_WAKE_EARCON_DEVICE",
-            "RADIOBOX_WAKE_ENABLED",
-            "RADIOBOX_WAKE_CONFIDENCE",
+            "RADIOBOX_WAKE_MODEL=",
+            "RADIOBOX_WAKE_CAPTURE_MS=",
+            "RADIOBOX_WAKE_CAPTURE_DEVICE=",
+            "RADIOBOX_WAKE_INPUT=",
+            "RADIOBOX_WAKE_FIXTURE_PATH=",
+            "RADIOBOX_WAKE_STOP_FIXTURE_PATH=",
+            "RADIOBOX_WAKE_EARCON_DEVICE=",
+            "RADIOBOX_WAKE_ENABLED=",
+            "RADIOBOX_WAKE_CONFIDENCE=",
         ):
-            self.assertIn(key, forwarding_block)
-
-    def test_provision_defaults_enable_wakeword(self):
-        script = (REPO_ROOT / "deploy/satellite/provision-guest.sh").read_text()
-        self.assertIn(
-            'RADIOBOX_WAKE_ENABLED="${RADIOBOX_WAKE_ENABLED:-true}"',
-            script,
-        )
+            self.assertIn(key, script)
 
 
 if __name__ == "__main__":

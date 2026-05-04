@@ -1,0 +1,53 @@
+---
+# Shared defaults for all Radiobox targets
+# These are non-secret tunables; secrets live in SOPS-encrypted group/host vars
+
+# Image repositories and default tags (control machine builds these)
+gluetun_image_tag: "v3.41.1"
+gluetun_primary_image: "ghcr.io/qdm12/gluetun:{{ gluetun_image_tag }}"
+gluetun_fallback_image: "docker.io/qmcgaw/gluetun:{{ gluetun_image_tag }}"
+gluetun_local_image: "localhost/radiobox-gluetun:{{ gluetun_image_tag }}"
+
+chromium_image_repository: "localhost/radiobox-bbc-chromium"
+chromium_image_tag: "debian-trixie-{{ ansible_date_time.date | replace('-', '') }}"
+resolver_image_tag: "debian-trixie-{{ ansible_date_time.date | replace('-', '') }}"
+orchestrator_image_tag: "debian-bookworm-{{ ansible_date_time.date | replace('-', '') }}"
+piper_image_tag: "v1.0.0-{{ ansible_date_time.date | replace('-', '') }}"
+piper_image_repository: "localhost/radiobox-piper"
+wakeword_image_tag: "v1.0.0-{{ ansible_date_time.date | replace('-', '') }}"
+wakeword_image_repository: "localhost/radiobox-wakeword"
+
+# Paths
+quadlet_dest_dir: "/etc/containers/systemd"
+radiobox_env_dir: "/etc/radiobox"
+radiobox_lib_dir: "/var/lib/radiobox"
+bbc_netns_helper_dir: "/usr/local/lib/radiobox-bbc-netns"
+fixture_dir: "/opt/radiobox/fixtures"
+
+# Network
+bbc_cdp_port: "9222"
+bbc_socks_port: "1080"
+resolver_port: "3000"
+orchestrator_port: "8080"
+piper_listen_addr: "127.0.0.1:8091"
+
+# Wakeword defaults
+wake_model: "hey_jarvis"
+wake_capture_ms: "4000"
+wake_capture_device: "default"
+wake_input: "alsa"
+wake_enabled: "true"
+wake_confidence: "0.5"
+
+# TTS defaults
+tts_enabled: "true"
+tts_timeout_secs: "10"
+
+# Orchestrator
+rust_log: "info"
+ollama_base_url: "http://REPLACE_WITH_OLLAMA_LAN_IP:11434"
+
+# Resolver
+resolver_host: "0.0.0.0"
+resolver_storage_state_path: "/app/bbc-storage-state.json"
+browser_binary_path: "/usr/bin/chromium"

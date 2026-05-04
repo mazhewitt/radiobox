@@ -1,0 +1,23 @@
+---
+# Raspberry Pi targets
+# These are non-secret defaults; secrets in pi.sops.yml
+
+ansible_user: "{{ lookup('env', 'RADIOBOX_PI_SSH_USER') | default('radiobox', true) }}"
+ansible_become: true
+ansible_become_method: sudo
+
+# Audio: Pi exposes /dev/snd/controlC0 via onboard audio or USB sound card
+radiobox_audio_out: "alsa"
+
+# Bridge packages needed on guest
+bbc_bridge_packages:
+  - microsocks
+  - socat
+
+# Base packages needed on guest
+base_packages:
+  - podman
+  - uidmap
+  - curl
+  - iproute2
+  - python3

@@ -10,38 +10,26 @@
 # This is a more thorough check than verify.sh's Probe ZW4 in that it leaves
 # clear pass/fail output and is runnable independently of full verification.
 #
-# Gating (task 5.3): the test is gated by the presence of resolver/.env and
-# its VM target variables, which is the same gate every other deploy-side
-# live-pipeline tool uses. When the satellite environment is not configured,
-# the test exits 0 with a "skip:" message so CI without an attached deploy
-# target never fails it.
+# Gating (task 5.3): the test is gated by explicit runtime target variables,
+# which is the same gate every other deploy-side live-pipeline tool uses.
+# When no deployment target is configured, the test exits 0 with a "skip:"
+# message so CI without an attached deploy target never fails it.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
-ENV_FILE="${ENV_FILE:-$REPO_ROOT/resolver/.env}"
 
 # shellcheck disable=SC1091
 source "$REPO_ROOT/deploy/lib/remote.sh"
 
-if [[ ! -f "$ENV_FILE" ]]; then
-  echo "skip: $ENV_FILE missing — set up the satellite env before running this test" >&2
+if ! vm_target_is_configured; then
+  echo "skip: no deployment target configured — set VM_INSTANCE_NAME for Lima or VM_HOST/VM_USER for SSH" >&2
   exit 0
 fi
 
-VM_PROVIDER="$(read_env_value "$ENV_FILE" VM_PROVIDER || true)"
-VM_INSTANCE_NAME="$(read_env_value "$ENV_FILE" VM_INSTANCE_NAME || true)"
-VM_HOST="$(read_env_value "$ENV_FILE" VM_HOST || true)"
-VM_USER="$(read_env_value "$ENV_FILE" VM_USER || true)"
-
-if [[ -z "$VM_INSTANCE_NAME" && -z "$VM_HOST" ]]; then
-  echo "skip: VM_INSTANCE_NAME or VM_HOST must be set in $ENV_FILE to run the wake-word fixture e2e" >&2
-  exit 0
-fi
-
-resolve_vm_provider
+load_vm_target_from_env
 
 FIXTURE_PATH="${RADIOBOX_WAKE_VERIFY_FIXTURE_PATH:-${RADIOBOX_WAKE_FIXTURE_PATH:-/opt/radiobox/fixtures/wake-play-radio4.wav}}"
 ORCHESTRATOR_URL="${RADIOBOX_ORCHESTRATOR_URL:-http://127.0.0.1:8080}"
@@ -60,7 +48,7 @@ best_effort_remote_stop_playback "$RESOLVER_URL"
 
 echo "→ checking fixture exists on guest at $FIXTURE_PATH"
 if ! run_remote_root "test -f '$FIXTURE_PATH'"; then
-  echo "skip: fixture missing on guest at $FIXTURE_PATH — run deploy/satellite/setup.sh first" >&2
+  echo "skip: fixture missing on guest at $FIXTURE_PATH — run ansible-playbook deploy/ansible/bootstrap.yml first" >&2
   exit 0
 fi
 
