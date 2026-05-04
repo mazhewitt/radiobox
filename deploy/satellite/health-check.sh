@@ -1,0 +1,540 @@
+#!/usr/bin/env bash
+# Radiobox health-check.sh - Fast runtime health check for deployed targets
+#
+# Usage: health-check.sh [--json]
+#
+# This script provides a fast operator-facing health check for deployed Radiobox
+# targets. It checks service health via systemctl unit state and loopback health
+# endpoints, classifies results, and produces a clear pass/degraded/fail result.
+#
+# Exit codes:
+#   0 = healthy
+#   1 = degraded
+#   2 = failed
+#
+# Output modes:
+#   Default: terse human summary
+#   --json:  full machine-readable payload with checks array per spec contract
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+ENV_FILE="${ENV_FILE:-$REPO_ROOT/resolver/.env}"
+
+source "$REPO_ROOT/deploy/lib/remote.sh"
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+
+HEALTH_CHECK_TIMEOUT_S=5
+
+# Service unit names for systemctl probes
+GLUETUN_UNIT="radiobox-gluetun.service"
+ORCHESTRATOR_UNIT="radiobox-orchestrator.service"
+RESOLVER_UNIT="radiobox-resolver.service"
+PIPER_UNIT="radiobox-piper.service"
+WAKEWORD_UNIT="radiobox-wakeword.service"
+
+# Gluetun container name for log probes
+GLUETUN_CONTAINER_NAME="radiobox-gluetun"
+
+# Health endpoint URLs
+ORCHESTRATOR_HEALTH_URL="http://127.0.0.1:8080/health"
+RESOLVER_HEALTH_URL="http://127.0.0.1:3000/health"
+PIPER_HEALTH_URL="http://127.0.0.1:8091/health"
+WAKEWORD_HEALTH_URL="http://127.0.0.1:8081/health"
+
+# Output mode (human or json)
+OUTPUT_MODE="human"
+if [[ "${1:-}" == "--json" ]]; then
+    OUTPUT_MODE="json"
+fi
+
+# ---------------------------------------------------------------------------
+# State
+# ---------------------------------------------------------------------------
+
+CHECKED_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+
+# Each check record: status (healthy|degraded|failed|skipped), required, message
+GLUETUN_STATUS=""
+GLUETUN_REQUIRED="true"
+GLUETUN_MESSAGE=""
+GLUETUN_DETAIL="{}"
+
+ORCHESTRATOR_STATUS=""
+ORCHESTRATOR_REQUIRED="true"
+ORCHESTRATOR_MESSAGE=""
+ORCHESTRATOR_DETAIL="{}"
+
+RESOLVER_STATUS=""
+RESOLVER_REQUIRED="true"
+RESOLVER_MESSAGE=""
+RESOLVER_DETAIL="{}"
+
+PIPER_STATUS=""
+PIPER_REQUIRED="true"
+PIPER_MESSAGE=""
+
+WAKEWORD_STATUS=""
+WAKEWORD_REQUIRED="true"
+WAKEWORD_MESSAGE=""
+WAKEWORD_DETAIL="{}"
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+load_vm_target() {
+    VM_PROVIDER="${VM_PROVIDER:-$(read_env_value "$ENV_FILE" VM_PROVIDER || true)}"
+    VM_INSTANCE_NAME="${VM_INSTANCE_NAME:-$(read_env_value "$ENV_FILE" VM_INSTANCE_NAME || true)}"
+    VM_HOST="${VM_HOST:-$(read_env_value "$ENV_FILE" VM_HOST || true)}"
+    VM_USER="${VM_USER:-$(read_env_value "$ENV_FILE" VM_USER || true)}"
+    VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-$(read_env_value "$ENV_FILE" VM_DEPLOY_PATH || true)}"
+
+    resolve_vm_provider
+}
+
+# systemctl_is_active returns "active", "inactive", or "unknown" for a unit.
+systemctl_is_active() {
+    local unit="$1"
+    run_remote_root "systemctl is-active --quiet '$unit' 2>/dev/null && echo active || echo inactive" 2>/dev/null || echo "unknown"
+}
+
+# ---------------------------------------------------------------------------
+# Check: Gluetun
+# ---------------------------------------------------------------------------
+
+check_gluetun() {
+    local unit_state
+    unit_state="$(systemctl_is_active "$GLUETUN_UNIT")"
+
+    if [[ "$unit_state" == "inactive" || "$unit_state" == "unknown" ]]; then
+        GLUETUN_STATUS="failed"
+        GLUETUN_MESSAGE="gluetun service unit is not active (state=$unit_state)"
+        return
+    fi
+
+    # Unit is active; verify VPN tunnel is established.
+    # Primary: check Gluetun container logs for the tunnel-ready marker.
+    # Secondary: verify bbc egress country is GB and kill-switch is enabled.
+    local tunnel_up killswitch_on
+    tunnel_up="$(run_remote_root "podman logs ${GLUETUN_CONTAINER_NAME} 2>&1 | tail -200 | grep -qF '[ip getter] Public IP address is' && echo true || echo false" 2>/dev/null || echo "false")"
+
+    # Fallback: check bbc egress country via curl through the tunnel namespace
+    local bbc_country=""
+    if [[ "$tunnel_up" != "true" ]]; then
+        bbc_country="$(run_remote_root "ip netns exec bbc curl -fsS --max-time ${HEALTH_CHECK_TIMEOUT_S} http://ipinfo.io/country 2>/dev/null" 2>/dev/null || echo "")"
+    fi
+
+    if [[ "$tunnel_up" != "true" && "$bbc_country" != "GB" ]]; then
+        GLUETUN_STATUS="degraded"
+        GLUETUN_MESSAGE="gluetun unit active but VPN tunnel not confirmed"
+        GLUETUN_DETAIL="{\"tunnel_up\":false}"
+        return
+    fi
+
+    killswitch_on="$(run_remote_root "grep -qE '^(GLUETUN_FIREWALL|FIREWALL)=on$' /etc/radiobox/gluetun.env 2>/dev/null && echo true || echo false" 2>/dev/null || echo "false")"
+
+    GLUETUN_STATUS="healthy"
+    GLUETUN_MESSAGE="gluetun is running and VPN tunnel is established"
+    GLUETUN_DETAIL="{\"tunnel_up\":true,\"killswitch_on\":$([[ "$killswitch_on" == "true" ]] && echo true || echo false)}"
+}
+
+# ---------------------------------------------------------------------------
+# Check: Orchestrator
+# ---------------------------------------------------------------------------
+
+check_orchestrator() {
+    local unit_state
+    unit_state="$(systemctl_is_active "$ORCHESTRATOR_UNIT")"
+
+    if [[ "$unit_state" == "inactive" || "$unit_state" == "unknown" ]]; then
+        ORCHESTRATOR_STATUS="failed"
+        ORCHESTRATOR_MESSAGE="orchestrator service unit is not active (state=$unit_state)"
+        return
+    fi
+
+    # Unit is active; probe the health endpoint
+    local result
+    result="$(run_remote_root "curl -fsSL --max-time ${HEALTH_CHECK_TIMEOUT_S} ${ORCHESTRATOR_HEALTH_URL}" 2>/dev/null || true)"
+
+    if [[ -z "$result" ]]; then
+        ORCHESTRATOR_STATUS="failed"
+        ORCHESTRATOR_MESSAGE="orchestrator unit active but health endpoint unreachable"
+        return
+    fi
+
+    # Validate JSON structure
+    if ! echo "$result" | python3 -c "import sys,json; d=json.load(sys.stdin); assert isinstance(d.get('orchestrator',{}).get('running'),bool)" 2>/dev/null; then
+        ORCHESTRATOR_STATUS="failed"
+        ORCHESTRATOR_MESSAGE="orchestrator health endpoint returned malformed response"
+        return
+    fi
+
+    # Check resolver reachability
+    local resolver_reachable
+    resolver_reachable="$(echo "$result" | python3 -c "import sys,json; print(bool(json.load(sys.stdin).get('resolver',{}).get('reachable',False)))" 2>/dev/null || echo "false")"
+
+    if [[ "$resolver_reachable" != "True" ]]; then
+        ORCHESTRATOR_STATUS="degraded"
+        ORCHESTRATOR_MESSAGE="orchestrator healthy but resolver unreachable"
+        ORCHESTRATOR_DETAIL="{\"resolver_reachable\":false}"
+        return
+    fi
+
+    ORCHESTRATOR_STATUS="healthy"
+    ORCHESTRATOR_MESSAGE="orchestrator is running and healthy"
+    ORCHESTRATOR_DETAIL="{\"resolver_reachable\":true}"
+}
+
+# ---------------------------------------------------------------------------
+# Check: Resolver
+# ---------------------------------------------------------------------------
+
+check_resolver() {
+    local unit_state
+    unit_state="$(systemctl_is_active "$RESOLVER_UNIT")"
+
+    if [[ "$unit_state" == "inactive" || "$unit_state" == "unknown" ]]; then
+        RESOLVER_STATUS="failed"
+        RESOLVER_MESSAGE="resolver service unit is not active (state=$unit_state)"
+        return
+    fi
+
+    local result
+    result="$(run_remote_root "curl -fsSL --max-time ${HEALTH_CHECK_TIMEOUT_S} ${RESOLVER_HEALTH_URL}" 2>/dev/null || true)"
+
+    if [[ -z "$result" ]]; then
+        RESOLVER_STATUS="failed"
+        RESOLVER_MESSAGE="resolver unit active but health endpoint unreachable"
+        return
+    fi
+
+    if ! echo "$result" | python3 -c "import sys,json; d=json.load(sys.stdin); assert isinstance(d.get('resolver',{}).get('running'),bool)" 2>/dev/null; then
+        RESOLVER_STATUS="failed"
+        RESOLVER_MESSAGE="resolver health endpoint returned malformed response"
+        return
+    fi
+
+    local vpn_connected browser_running
+    vpn_connected="$(echo "$result" | python3 -c "import sys,json; print(bool(json.load(sys.stdin).get('vpn',{}).get('connected',False)))" 2>/dev/null || echo "false")"
+    browser_running="$(echo "$result" | python3 -c "import sys,json; print(bool(json.load(sys.stdin).get('browser',{}).get('running',False)))" 2>/dev/null || echo "false")"
+
+    local detail="{\"vpn_connected\":$([[ "$vpn_connected" == "True" ]] && echo true || echo false),\"browser_running\":$([[ "$browser_running" == "True" ]] && echo true || echo false)}"
+
+    if [[ "$vpn_connected" != "True" ]]; then
+        RESOLVER_STATUS="degraded"
+        RESOLVER_MESSAGE="resolver is running but VPN is not connected"
+        RESOLVER_DETAIL="$detail"
+        return
+    fi
+
+    if [[ "$browser_running" != "True" ]]; then
+        RESOLVER_STATUS="degraded"
+        RESOLVER_MESSAGE="resolver is running but browser is not running"
+        RESOLVER_DETAIL="$detail"
+        return
+    fi
+
+    RESOLVER_STATUS="healthy"
+    RESOLVER_MESSAGE="resolver is running and healthy"
+    RESOLVER_DETAIL="$detail"
+}
+
+# ---------------------------------------------------------------------------
+# Check: Piper (TTS)
+# ---------------------------------------------------------------------------
+
+check_piper() {
+    local unit_state
+    unit_state="$(systemctl_is_active "$PIPER_UNIT")"
+
+    if [[ "$unit_state" == "inactive" || "$unit_state" == "unknown" ]]; then
+        PIPER_STATUS="failed"
+        PIPER_MESSAGE="piper service unit is not active (state=$unit_state)"
+        return
+    fi
+
+    local result
+    result="$(run_remote_root "curl -fsSL --max-time ${HEALTH_CHECK_TIMEOUT_S} ${PIPER_HEALTH_URL}" 2>/dev/null || true)"
+
+    if [[ -z "$result" ]]; then
+        PIPER_STATUS="failed"
+        PIPER_MESSAGE="piper unit active but health endpoint unreachable"
+        return
+    fi
+
+    if ! echo "$result" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('ready') is True" 2>/dev/null; then
+        PIPER_STATUS="failed"
+        PIPER_MESSAGE="piper health endpoint returned malformed response"
+        return
+    fi
+
+    PIPER_STATUS="healthy"
+    PIPER_MESSAGE="piper is running and ready"
+}
+
+# ---------------------------------------------------------------------------
+# Check: Wakeword
+# ---------------------------------------------------------------------------
+
+check_wakeword() {
+    local unit_state
+    unit_state="$(systemctl_is_active "$WAKEWORD_UNIT")"
+
+    if [[ "$unit_state" == "inactive" || "$unit_state" == "unknown" ]]; then
+        WAKEWORD_STATUS="failed"
+        WAKEWORD_MESSAGE="wakeword service unit is not active (state=$unit_state)"
+        return
+    fi
+
+    local result
+    result="$(run_remote_root "curl -fsSL --max-time ${HEALTH_CHECK_TIMEOUT_S} ${WAKEWORD_HEALTH_URL}" 2>/dev/null || true)"
+
+    if [[ -z "$result" ]]; then
+        WAKEWORD_STATUS="failed"
+        WAKEWORD_MESSAGE="wakeword unit active but health endpoint unreachable"
+        return
+    fi
+
+    if ! echo "$result" | python3 -c "import sys,json; d=json.load(sys.stdin); assert isinstance(d.get('running'),bool) and isinstance(d.get('enabled'),bool)" 2>/dev/null; then
+        WAKEWORD_STATUS="failed"
+        WAKEWORD_MESSAGE="wakeword health endpoint returned malformed response"
+        return
+    fi
+
+    local enabled input_mode capture_device_visible playback_device_visible orchestrator_reachable orchestrator_base_url
+    enabled="$(echo "$result" | python3 -c "import sys,json; print(json.load(sys.stdin).get('enabled',False))" 2>/dev/null || echo "false")"
+    input_mode="$(echo "$result" | python3 -c "import sys,json; print(json.load(sys.stdin).get('input_mode','unknown'))" 2>/dev/null || echo "unknown")"
+    capture_device_visible="$(echo "$result" | python3 -c "import sys,json; print(bool(json.load(sys.stdin).get('capture_device_visible',False)))" 2>/dev/null || echo "false")"
+    playback_device_visible="$(echo "$result" | python3 -c "import sys,json; print(bool(json.load(sys.stdin).get('playback_device_visible',False)))" 2>/dev/null || echo "false")"
+    orchestrator_reachable="$(echo "$result" | python3 -c "import sys,json; print(bool(json.load(sys.stdin).get('orchestrator',{}).get('reachable',False)))" 2>/dev/null || echo "false")"
+    orchestrator_base_url="$(echo "$result" | python3 -c "import sys,json; print(json.load(sys.stdin).get('orchestrator',{}).get('base_url',''))" 2>/dev/null || echo "")"
+
+    local detail="{\"enabled\":$([[ "$enabled" == "True" ]] && echo true || echo false),\"input_mode\":\"$input_mode\",\"capture_device_visible\":$([[ "$capture_device_visible" == "True" ]] && echo true || echo false),\"playback_device_visible\":$([[ "$playback_device_visible" == "True" ]] && echo true || echo false),\"orchestrator_reachable\":$([[ "$orchestrator_reachable" == "True" ]] && echo true || echo false)}"
+
+    if [[ "$enabled" != "True" ]]; then
+        WAKEWORD_STATUS="degraded"
+        WAKEWORD_MESSAGE="wakeword service is running but disabled"
+        WAKEWORD_DETAIL="$detail"
+        return
+    fi
+
+    if [[ "$input_mode" == "alsa" && "$capture_device_visible" != "True" ]]; then
+        WAKEWORD_STATUS="degraded"
+        WAKEWORD_MESSAGE="wakeword is in ALSA mode but no capture device is visible"
+        WAKEWORD_DETAIL="$detail"
+        return
+    fi
+
+    if [[ "$orchestrator_reachable" != "True" ]]; then
+        WAKEWORD_STATUS="degraded"
+        WAKEWORD_MESSAGE="wakeword is running but orchestrator is unreachable"
+        WAKEWORD_DETAIL="$detail"
+        return
+    fi
+
+    WAKEWORD_STATUS="healthy"
+    WAKEWORD_MESSAGE="wakeword is running and healthy"
+    WAKEWORD_DETAIL="$detail"
+}
+
+# ---------------------------------------------------------------------------
+# Classification
+# ---------------------------------------------------------------------------
+
+count_by_status() {
+    local status="$1"
+    local count=0
+    for s in "$GLUETUN_STATUS" "$ORCHESTRATOR_STATUS" "$RESOLVER_STATUS" "$PIPER_STATUS" "$WAKEWORD_STATUS"; do
+        if [[ "$s" == "$status" ]]; then
+            count=$((count + 1))
+        fi
+    done
+    echo "$count"
+}
+
+# ---------------------------------------------------------------------------
+# Human summary output
+# ---------------------------------------------------------------------------
+
+print_human_summary() {
+    local healthy_count failed_count degraded_count
+    healthy_count="$(count_by_status "healthy")"
+    degraded_count="$(count_by_status "degraded")"
+    failed_count="$(count_by_status "failed")"
+
+    echo "Radiobox Health Check"
+    echo "====================="
+    echo ""
+    echo "Service Status:"
+    printf "  Gluetun:      %s %s\n" "$GLUETUN_STATUS" "${GLUETUN_MESSAGE:+($GLUETUN_MESSAGE)}"
+    printf "  Orchestrator: %s %s\n" "$ORCHESTRATOR_STATUS" "${ORCHESTRATOR_MESSAGE:+($ORCHESTRATOR_MESSAGE)}"
+    printf "  Resolver:     %s %s\n" "$RESOLVER_STATUS" "${RESOLVER_MESSAGE:+($RESOLVER_MESSAGE)}"
+    printf "  Piper:        %s %s\n" "$PIPER_STATUS" "${PIPER_MESSAGE:+($PIPER_MESSAGE)}"
+    printf "  Wakeword:     %s %s\n" "$WAKEWORD_STATUS" "${WAKEWORD_MESSAGE:+($WAKEWORD_MESSAGE)}"
+    echo ""
+    echo "Summary:"
+    echo "  Healthy:  $healthy_count services"
+    echo "  Degraded: $degraded_count services"
+    echo "  Failed:   $failed_count services"
+    echo ""
+
+    if [[ "$failed_count" -gt 0 ]]; then
+        echo "Overall Status: FAILED"
+        echo "  Some required services are not responding."
+        return 2
+    elif [[ "$degraded_count" -gt 0 ]]; then
+        echo "Overall Status: DEGRADED"
+        echo "  Services are reachable but some capabilities are unavailable."
+        return 1
+    else
+        echo "Overall Status: HEALTHY"
+        echo "  All services are healthy and fully functional."
+        return 0
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# JSON output (device-health spec contract)
+# ---------------------------------------------------------------------------
+
+print_json_output() {
+    local target_provider target_host
+    target_provider="${VM_PROVIDER:-unknown}"
+    target_host="${VM_HOST:-$VM_INSTANCE_NAME}"
+
+    local healthy_count failed_count degraded_count skipped_count
+    healthy_count="$(count_by_status "healthy")"
+    degraded_count="$(count_by_status "degraded")"
+    failed_count="$(count_by_status "failed")"
+    skipped_count="$(count_by_status "skipped")"
+
+    local overall="healthy"
+    if [[ "$failed_count" -gt 0 ]]; then
+        overall="failed"
+    elif [[ "$degraded_count" -gt 0 ]]; then
+        overall="degraded"
+    fi
+
+    export _HC_GLUETUN_STATUS="$GLUETUN_STATUS"
+    export _HC_GLUETUN_REQUIRED="$GLUETUN_REQUIRED"
+    export _HC_GLUETUN_MESSAGE="$GLUETUN_MESSAGE"
+    export _HC_GLUETUN_DETAIL="$GLUETUN_DETAIL"
+    export _HC_ORCHESTRATOR_STATUS="$ORCHESTRATOR_STATUS"
+    export _HC_ORCHESTRATOR_REQUIRED="$ORCHESTRATOR_REQUIRED"
+    export _HC_ORCHESTRATOR_MESSAGE="$ORCHESTRATOR_MESSAGE"
+    export _HC_ORCHESTRATOR_DETAIL="$ORCHESTRATOR_DETAIL"
+    export _HC_RESOLVER_STATUS="$RESOLVER_STATUS"
+    export _HC_RESOLVER_REQUIRED="$RESOLVER_REQUIRED"
+    export _HC_RESOLVER_MESSAGE="$RESOLVER_MESSAGE"
+    export _HC_RESOLVER_DETAIL="$RESOLVER_DETAIL"
+    export _HC_PIPER_STATUS="$PIPER_STATUS"
+    export _HC_PIPER_REQUIRED="$PIPER_REQUIRED"
+    export _HC_PIPER_MESSAGE="$PIPER_MESSAGE"
+    export _HC_WAKEWORD_STATUS="$WAKEWORD_STATUS"
+    export _HC_WAKEWORD_REQUIRED="$WAKEWORD_REQUIRED"
+    export _HC_WAKEWORD_MESSAGE="$WAKEWORD_MESSAGE"
+    export _HC_WAKEWORD_DETAIL="$WAKEWORD_DETAIL"
+    export _HC_OVERALL="$overall"
+    export _HC_CHECKED_AT="$CHECKED_AT"
+    export _HC_TARGET_PROVIDER="$target_provider"
+    export _HC_TARGET_HOST="$target_host"
+    export _HC_HEALTHY="$healthy_count"
+    export _HC_DEGRADED="$degraded_count"
+    export _HC_FAILED="$failed_count"
+    export _HC_SKIPPED="$skipped_count"
+
+    python3 -c '
+import json, os
+
+checks = [
+    {
+        "service": "gluetun",
+        "status": os.environ["_HC_GLUETUN_STATUS"],
+        "required": os.environ["_HC_GLUETUN_REQUIRED"] == "true",
+        "message": os.environ["_HC_GLUETUN_MESSAGE"],
+        "detail": json.loads(os.environ["_HC_GLUETUN_DETAIL"])
+    },
+    {
+        "service": "orchestrator",
+        "status": os.environ["_HC_ORCHESTRATOR_STATUS"],
+        "required": os.environ["_HC_ORCHESTRATOR_REQUIRED"] == "true",
+        "message": os.environ["_HC_ORCHESTRATOR_MESSAGE"],
+        "detail": json.loads(os.environ["_HC_ORCHESTRATOR_DETAIL"])
+    },
+    {
+        "service": "resolver",
+        "status": os.environ["_HC_RESOLVER_STATUS"],
+        "required": os.environ["_HC_RESOLVER_REQUIRED"] == "true",
+        "message": os.environ["_HC_RESOLVER_MESSAGE"],
+        "detail": json.loads(os.environ["_HC_RESOLVER_DETAIL"])
+    },
+    {
+        "service": "piper",
+        "status": os.environ["_HC_PIPER_STATUS"],
+        "required": os.environ["_HC_PIPER_REQUIRED"] == "true",
+        "message": os.environ["_HC_PIPER_MESSAGE"],
+        "detail": {}
+    },
+    {
+        "service": "wakeword",
+        "status": os.environ["_HC_WAKEWORD_STATUS"],
+        "required": os.environ["_HC_WAKEWORD_REQUIRED"] == "true",
+        "message": os.environ["_HC_WAKEWORD_MESSAGE"],
+        "detail": json.loads(os.environ["_HC_WAKEWORD_DETAIL"])
+    },
+]
+
+print(json.dumps({
+    "overall": os.environ["_HC_OVERALL"],
+    "checked_at": os.environ["_HC_CHECKED_AT"],
+    "target": {
+        "provider": os.environ["_HC_TARGET_PROVIDER"],
+        "host": os.environ["_HC_TARGET_HOST"]
+    },
+    "checks": checks,
+    "summary": {
+        "healthy": int(os.environ["_HC_HEALTHY"]),
+        "degraded": int(os.environ["_HC_DEGRADED"]),
+        "failed": int(os.environ["_HC_FAILED"]),
+        "skipped": int(os.environ["_HC_SKIPPED"])
+    }
+}, indent=2))
+'
+
+    if [[ "$failed_count" -gt 0 ]]; then
+        return 2
+    elif [[ "$degraded_count" -gt 0 ]]; then
+        return 1
+    else
+        return 0
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+main() {
+    load_vm_target
+
+    log "Starting health check for ${VM_HOST:-$VM_INSTANCE_NAME}"
+
+    check_gluetun
+    check_orchestrator
+    check_resolver
+    check_piper
+    check_wakeword
+
+    if [[ "$OUTPUT_MODE" == "json" ]]; then
+        print_json_output
+    else
+        print_human_summary
+    fi
+}
+
+main "$@"

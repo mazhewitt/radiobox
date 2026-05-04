@@ -8,16 +8,18 @@ stream, and on detection POSTs a fixed-window utterance WAV to the orchestrator
 from __future__ import annotations
 
 import io
+import json
 import logging
 import os
 import queue
+import socket
 import subprocess
 import sys
 import threading
 import time
 import wave
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Iterator
 
@@ -341,6 +343,112 @@ def idle_forever() -> None:
         time.sleep(3600)
 
 
+def get_health_snapshot(cfg: Config) -> dict:
+    """Return a runtime health snapshot for the wakeword service.
+    
+    This is a shared snapshot used by both the loopback /health endpoint
+    and the health-check.sh checker. The payload matches the
+    wake-word-loop spec contract with a nested orchestrator object.
+    """
+    orchestrator = {
+        "reachable": False,
+        "base_url": cfg.orchestrator_url,
+    }
+    
+    result = {
+        "running": True,
+        "enabled": cfg.enabled,
+        "input_mode": cfg.input_mode,
+        "model": cfg.model_name,
+        "confidence": cfg.confidence,
+        "capture_ms": cfg.capture_ms,
+        "capture_device": cfg.capture_device,
+        "capture_device_visible": False,
+        "playback_device_visible": False,
+        "orchestrator": orchestrator,
+        "last_check": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    
+    # Check capture device visibility (only for alsa mode)
+    if cfg.input_mode == "alsa":
+        try:
+            import sounddevice as sd
+            devices = sd.query_devices()
+            result["capture_device_visible"] = any(
+                dev.get("max_input_channels", 0) > 0 
+                for dev in devices
+            )
+        except Exception as err:
+            LOG.debug("failed to query capture devices: %s", err)
+    
+    # Check playback device visibility
+    try:
+        import sounddevice as sd
+        devices = sd.query_devices()
+        result["playback_device_visible"] = any(
+            dev.get("max_output_channels", 0) > 0 
+            for dev in devices
+        )
+    except Exception as err:
+        LOG.debug("failed to query playback devices: %s", err)
+    
+    # Check orchestrator reachability
+    try:
+        resp = requests.get(f"{cfg.orchestrator_url}/health", timeout=2)
+        orchestrator["reachable"] = resp.status_code == 200
+    except requests.RequestException as err:
+        LOG.debug("orchestrator health check failed: %s", err)
+    
+    return result
+
+
+def health_handler(cfg: Config):
+    """Handle loopback /health requests."""
+    snapshot = get_health_snapshot(cfg)
+    return json.dumps(snapshot, indent=2)
+
+
+def run_health_server(cfg: Config, port: int = 8081) -> None:
+    """Run a loopback-only HTTP server for health checks.
+    
+    This server only binds to 127.0.0.1 and exposes a single /health endpoint.
+    It does not require any new runtime dependencies beyond what's already used.
+    """
+    import http.server
+    import socketserver
+    
+    class HealthHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            # Suppress default logging
+            pass
+        
+        def do_GET(self):
+            if self.path == "/health":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                response = health_handler(cfg)
+                self.wfile.write(response.encode("utf-8"))
+            else:
+                self.send_response(404)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(b"Not Found")
+    
+    class LoopbackTCPServer(socketserver.TCPServer):
+        allow_reuse_address = True
+    
+    server = LoopbackTCPServer(("127.0.0.1", port), HealthHandler)
+    LOG.info("wakeword /health server listening on 127.0.0.1:%d", port)
+    
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        LOG.info("health server interrupted")
+    finally:
+        server.shutdown()
+
+
 def main() -> int:
     logging.basicConfig(
         level=os.environ.get("RADIOBOX_WAKE_LOG_LEVEL", "INFO").upper(),
@@ -364,6 +472,15 @@ def main() -> int:
     if not cfg.enabled:
         idle_forever()
         return 0
+
+    # Start health server in a background thread
+    health_thread = threading.Thread(
+        target=run_health_server,
+        args=(cfg,),
+        daemon=True,
+        name="wakeword-health-server"
+    )
+    health_thread.start()
 
     try:
         run_loop(cfg)

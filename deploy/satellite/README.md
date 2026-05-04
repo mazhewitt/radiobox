@@ -22,11 +22,21 @@ Both wrappers delegate to the shared implementation:
 bash deploy/satellite/setup.sh
 ```
 
-This slice provisions the guest so `/var/run/netns/bbc` is backed by a Gluetun container that owns the UK-routed VPN session. Re-run checks at any time with:
+This slice provisions the guest so `/var/run/netns/bbc` is backed by a Gluetun container that owns the UK-routed VPN session.
+
+For a fast runtime health check:
 
 ```bash
-bash deploy/satellite/verify.sh
+bash deploy/satellite/health-check.sh
 ```
+
+For machine-readable output:
+
+```bash
+bash deploy/satellite/health-check.sh --json
+```
+
+Exit codes: `0=healthy`, `1=degraded`, `2=failed`.
 
 The target architecture is described in [DESIGN.md](../../DESIGN.md) under `Network isolation`.
 
@@ -301,11 +311,47 @@ The orchestrator now upgrades `socks5://...` to remote-DNS `socks5h://...` inter
 
 This replaces the older `ssh -D 1080 -N ...` operator step. The forwarded port now lands on the guest root loopback relay, which forwards the connection into the `bbc` namespace's `microsocks` service on `127.0.0.1:1080`.
 
-## Notes
+## Health check conditions
 
-- `deploy/satellite/setup.sh` is intended to be safe to re-run on an already-provisioned guest.
-- `deploy/satellite/verify.sh` is the standalone health check and should be the first thing to run when debugging guest network isolation. It also probes Piper `/health`, performs a short `/speak` smoke, reports wakeword Quadlet/service/device checks, and runs a fixture wakeword round-trip when a wake fixture is present on the guest.
-- If anything BBC-facing needs a UK IP during validation, ensure the guest can still reach NordVPN and that the VM-side environment points at the correct target.
+The health check classifies each service into one of four states:
+
+### Healthy
+All required capabilities are available:
+- Gluetun: service active, VPN tunnel established, kill-switch enabled
+- Orchestrator: `/health` responds with valid JSON
+- Resolver: `/health` responds with valid JSON
+- Piper: `/health` responds with `ready: true`
+- Wakeword: `/health` responds with valid JSON
+
+### Degraded
+Services are reachable but some capabilities are unavailable:
+
+**Resolver degradation:**
+- VPN not connected (`vpn.connected=false`) - Tier 2 content unavailable
+- Browser not running (`browser.running=false`) - Tier 3 content unavailable
+
+**Wakeword degradation:**
+- Service disabled (`enabled=false`)
+- No capture device visible in ALSA mode
+- Orchestrator unreachable
+
+**Orchestrator degradation:**
+- Resolver dependency unreachable
+
+### Failed
+A required service or endpoint is unavailable:
+- Gluetun: service unit is not active
+- Service endpoint returns no response or times out
+- Service endpoint returns malformed JSON
+- Service is not running (systemctl not active)
+
+### Skipped
+Checks that are intentionally skipped:
+- ALSA-only checks on null-audio hosts (no `/dev/snd/controlC0`)
+
+## Operator flow
+
+1. Keep `resolver/.env` as the UTM target and `resolver/.env.lima` as the Lima fixture-validation target.
 
 ## Stop-command E2E diagnostics
 

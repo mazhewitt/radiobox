@@ -8,3 +8,4 @@ src/radiobox_wakeword.egg-info/requires.txt
 src/radiobox_wakeword.egg-info/top_level.txt
 tests/test_wakeword_dispatch.py
 tests/test_wakeword_earcon.py
+tests/test_wakeword_health.py
