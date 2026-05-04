@@ -83,13 +83,16 @@ class TestHealthCheckServiceSpecificRules:
     """Tests for service-specific classification."""
 
     def test_gluetun_classification(self):
-        """Gluetun uses systemctl is-active + container log probes."""
+        """Gluetun uses systemctl is-active + Gluetun health endpoint."""
         script_path = Path(__file__).parent.parent / "health-check.sh"
         content = script_path.read_text()
         assert "check_gluetun" in content, "Should have gluetun check"
         assert "GLUETUN_UNIT" in content, "Should define gluetun unit"
         assert "GLUETUN_CONTAINER_NAME" in content, "Should define gluetun container name"
+        assert "GLUETUN_HEALTH_URL" in content, "Should define Gluetun health URL"
+        assert "http://127.0.0.1:9999" in content, "Should probe Gluetun health server"
         assert "tunnel_up" in content, "Should check VPN tunnel status"
+        assert "[ip getter] Public IP address is" not in content, "Should not depend on rotated logs"
 
     def test_orchestrator_classification(self):
         """Orchestrator uses systemctl is-active + /health endpoint."""

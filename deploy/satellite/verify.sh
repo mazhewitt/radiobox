@@ -11,6 +11,7 @@ failures=0
 PRIMARY_COUNTRY_ENDPOINT="https://ifconfig.co/country-iso"
 FALLBACK_COUNTRY_ENDPOINT="https://ipinfo.io/country"
 GLUETUN_CONTAINER_NAME="radiobox-gluetun"
+GLUETUN_HEALTH_URL="http://127.0.0.1:9999/"
 CHROMIUM_CONTAINER_NAME="radiobox-bbc-chromium"
 RESOLVER_CONTAINER_NAME="radiobox-resolver"
 ORCHESTRATOR_CONTAINER_NAME="radiobox-orchestrator"
@@ -92,7 +93,7 @@ fetch_cdp_version_json() {
 }
 
 gluetun_ready() {
-  run_remote_root "systemctl is-active --quiet radiobox-gluetun.service && podman logs ${GLUETUN_CONTAINER_NAME} 2>&1 | grep -qF '[ip getter] Public IP address is'" 2>/dev/null
+  run_remote_root "systemctl is-active --quiet radiobox-gluetun.service && podman exec ${GLUETUN_CONTAINER_NAME} wget -qO- --timeout=5 ${GLUETUN_HEALTH_URL} >/dev/null" 2>/dev/null
 }
 
 gluetun_killswitch_enabled() {
@@ -117,11 +118,8 @@ check_gluetun_probe_e() {
     return 1
   fi
 
-  # Gluetun's "VPN is up" line requires its ICMP healthcheck to pass, which
-  # needs NET_RAW (we only grant NET_ADMIN). Probe instead for the public-IP
-  # line, which Gluetun emits only after fetching its IP through the tunnel.
-  if ! run_remote_root "podman logs ${GLUETUN_CONTAINER_NAME} 2>&1 | grep -qF '[ip getter] Public IP address is'"; then
-    gluetun_probe_e_failure="Probe E: gluetun logs do not show a public IP confirmed through the tunnel"
+  if ! run_remote_root "podman exec ${GLUETUN_CONTAINER_NAME} wget -qO- --timeout=5 ${GLUETUN_HEALTH_URL} >/dev/null"; then
+    gluetun_probe_e_failure="Probe E: gluetun health endpoint is not ready"
     return 1
   fi
 
@@ -401,14 +399,14 @@ fi
 
 if gluetun_recently_activated; then
   if wait_for_gluetun_probe_e; then
-    probe_pass "Probe E: radiobox-gluetun.service is active, public IP confirmed through tunnel, and the kill-switch env is enabled"
+    probe_pass "Probe E: radiobox-gluetun.service is active, health endpoint is ready, and the kill-switch env is enabled"
   elif gluetun_effective_tunnel_active; then
     probe_pass "Probe E: radiobox-gluetun.service is active, bbc egress is GB, and the kill-switch env is enabled"
   else
     probe_fail "$gluetun_probe_e_failure"
   fi
 elif check_gluetun_probe_e; then
-  probe_pass "Probe E: radiobox-gluetun.service is active, public IP confirmed through tunnel, and the kill-switch env is enabled"
+  probe_pass "Probe E: radiobox-gluetun.service is active, health endpoint is ready, and the kill-switch env is enabled"
 elif gluetun_effective_tunnel_active; then
   probe_pass "Probe E: radiobox-gluetun.service is active, bbc egress is GB, and the kill-switch env is enabled"
 else
@@ -824,7 +822,7 @@ wakeword_fixture_roundtrip_probe() {
 
   run_remote_root "test -f '$fixture_path'" || return 2
   wait_for_resolver_vpn_ready || return 1
-  best_effort_remote_stop_playback "http://127.0.0.1:3000"
+  best_effort_remote_stop_playback "http://127.0.0.1:3000" || true
 
   set +e
   run_remote_root "
@@ -860,7 +858,8 @@ curl -fsS --max-time 10 http://127.0.0.1:3000/state | python3 -c 'import json,sy
   status=$?
   set -e
 
-  best_effort_remote_stop_playback "http://127.0.0.1:3000"
+  best_effort_remote_stop_playback "http://127.0.0.1:3000" || true
+  set +e
   return "$status"
 }
 

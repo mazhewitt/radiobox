@@ -107,6 +107,15 @@ class TestHealthCheckDegradationRules:
         assert "vpn" in content.lower(), "Should check VPN status"
         assert "browser" in content.lower(), "Should check browser status"
 
+    def test_gluetun_uses_health_endpoint_not_logs(self):
+        """Gluetun readiness uses the health endpoint instead of log scraping."""
+        script_path = Path(__file__).parent.parent / "health-check.sh"
+        content = script_path.read_text()
+
+        assert "GLUETUN_HEALTH_URL" in content, "Should define Gluetun health URL"
+        assert "http://127.0.0.1:9999" in content, "Should probe Gluetun health server"
+        assert "[ip getter] Public IP address is" not in content, "Should not scrape Gluetun logs"
+
     def test_wakeword_degradation_detection(self):
         """Script detects wakeword degradation (disabled, no device, orchestrator)."""
         script_path = Path(__file__).parent.parent / "health-check.sh"

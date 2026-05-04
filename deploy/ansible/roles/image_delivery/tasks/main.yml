@@ -45,7 +45,6 @@
   delegate_to: localhost
   become: false
   run_once: true
-  changed_when: true
 
 - name: Export Chromium image archive
   ansible.builtin.command:
@@ -58,7 +57,6 @@
   delegate_to: localhost
   become: false
   run_once: true
-  changed_when: true
 
 - name: Build resolver image (arm64)
   ansible.builtin.command:
@@ -74,7 +72,6 @@
   delegate_to: localhost
   become: false
   run_once: true
-  changed_when: true
 
 - name: Export resolver image archive
   ansible.builtin.command:
@@ -87,7 +84,6 @@
   delegate_to: localhost
   become: false
   run_once: true
-  changed_when: true
 
 - name: Build orchestrator image (arm64)
   ansible.builtin.command:
@@ -103,7 +99,6 @@
   delegate_to: localhost
   become: false
   run_once: true
-  changed_when: true
 
 - name: Export orchestrator image archive
   ansible.builtin.command:
@@ -116,7 +111,6 @@
   delegate_to: localhost
   become: false
   run_once: true
-  changed_when: true
 
 - name: Build Piper image (arm64)
   ansible.builtin.command:
@@ -131,7 +125,6 @@
   delegate_to: localhost
   become: false
   run_once: true
-  changed_when: true
 
 - name: Export Piper image archive
   ansible.builtin.command:
@@ -144,7 +137,6 @@
   delegate_to: localhost
   become: false
   run_once: true
-  changed_when: true
 
 - name: Build wakeword image (arm64)
   ansible.builtin.command:
@@ -159,7 +151,6 @@
   delegate_to: localhost
   become: false
   run_once: true
-  changed_when: true
 
 - name: Export wakeword image archive
   ansible.builtin.command:
@@ -172,7 +163,6 @@
   delegate_to: localhost
   become: false
   run_once: true
-  changed_when: true
 
 # --- Transfer and load images on target ---
 

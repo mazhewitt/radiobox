@@ -14,8 +14,34 @@
     enabled: true
     state: started
 
+- name: Ensure systemd-resolved drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/resolved.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure systemd-resolved fallback DNS
+  ansible.builtin.copy:
+    dest: /etc/systemd/resolved.conf.d/radiobox.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Resolve]
+      DNS=1.1.1.1 8.8.8.8
+      FallbackDNS=1.0.0.1 8.8.4.4
+  register: resolved_config
+
 - name: Ensure systemd-resolved is active for DNS reliability
   ansible.builtin.systemd_service:
     name: systemd-resolved
     enabled: true
     state: started
+
+- name: Restart systemd-resolved when DNS config changes
+  ansible.builtin.systemd_service:
+    name: systemd-resolved
+    state: restarted
+  when: resolved_config.changed

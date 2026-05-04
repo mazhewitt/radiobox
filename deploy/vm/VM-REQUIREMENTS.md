@@ -27,8 +27,11 @@ user, and prints the endpoint details needed for the canonical Ansible flow:
 
 ```bash
 ansible-playbook deploy/ansible/bootstrap.yml --limit laptop_vms
-ansible-playbook deploy/ansible/verify.yml --limit laptop_vms
+bash deploy/satellite/health-check.sh
 ```
+
+Run `ansible-playbook deploy/ansible/verify.yml --limit laptop_vms` when you
+need the slower deep regression contract.
 
 Override defaults with env vars such as `INSTANCE_NAME`, `VM_CPUS`,
 `VM_MEMORY_GIB`, `VM_DISK_GIB`, `VM_DEPLOY_PATH`, `LOCAL_SSH_PUBLIC_KEY_PATH`,

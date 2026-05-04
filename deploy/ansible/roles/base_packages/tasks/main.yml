@@ -1,6 +1,31 @@
 ---
 # Base packages role: install apt packages required on the target
 
+- name: Ensure systemd-resolved drop-in directory exists before apt
+  ansible.builtin.file:
+    path: /etc/systemd/resolved.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure fallback DNS before apt cache refresh
+  ansible.builtin.copy:
+    dest: /etc/systemd/resolved.conf.d/radiobox.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Resolve]
+      DNS=1.1.1.1 8.8.8.8
+      FallbackDNS=1.0.0.1 8.8.4.4
+
+- name: Restart systemd-resolved before apt when available
+  ansible.builtin.command:
+    cmd: systemctl restart systemd-resolved
+  changed_when: false
+  failed_when: false
+
 - name: Update apt cache
   ansible.builtin.apt:
     update_cache: true

@@ -21,3 +21,4 @@ base_packages:
   - curl
   - iproute2
   - python3
+  - systemd-resolved

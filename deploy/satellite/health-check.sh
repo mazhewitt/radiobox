@@ -36,10 +36,11 @@ RESOLVER_UNIT="radiobox-resolver.service"
 PIPER_UNIT="radiobox-piper.service"
 WAKEWORD_UNIT="radiobox-wakeword.service"
 
-# Gluetun container name for log probes
+# Gluetun container name for health endpoint probes
 GLUETUN_CONTAINER_NAME="radiobox-gluetun"
 
 # Health endpoint URLs
+GLUETUN_HEALTH_URL="http://127.0.0.1:9999/"
 ORCHESTRATOR_HEALTH_URL="http://127.0.0.1:8080/health"
 RESOLVER_HEALTH_URL="http://127.0.0.1:3000/health"
 PIPER_HEALTH_URL="http://127.0.0.1:8091/health"
@@ -110,21 +111,13 @@ check_gluetun() {
         return
     fi
 
-    # Unit is active; verify VPN tunnel is established.
-    # Primary: check Gluetun container logs for the tunnel-ready marker.
-    # Secondary: verify bbc egress country is GB and kill-switch is enabled.
+    # Unit is active; verify Gluetun's container-local health endpoint.
     local tunnel_up killswitch_on
-    tunnel_up="$(run_remote_root "podman logs ${GLUETUN_CONTAINER_NAME} 2>&1 | tail -200 | grep -qF '[ip getter] Public IP address is' && echo true || echo false" 2>/dev/null || echo "false")"
+    tunnel_up="$(run_remote_root "podman exec ${GLUETUN_CONTAINER_NAME} wget -qO- --timeout=${HEALTH_CHECK_TIMEOUT_S} ${GLUETUN_HEALTH_URL} >/dev/null && echo true || echo false" 2>/dev/null || echo "false")"
 
-    # Fallback: check bbc egress country via curl through the tunnel namespace
-    local bbc_country=""
     if [[ "$tunnel_up" != "true" ]]; then
-        bbc_country="$(run_remote_root "ip netns exec bbc curl -fsS --max-time ${HEALTH_CHECK_TIMEOUT_S} http://ipinfo.io/country 2>/dev/null" 2>/dev/null || echo "")"
-    fi
-
-    if [[ "$tunnel_up" != "true" && "$bbc_country" != "GB" ]]; then
         GLUETUN_STATUS="degraded"
-        GLUETUN_MESSAGE="gluetun unit active but VPN tunnel not confirmed"
+        GLUETUN_MESSAGE="gluetun unit active but health endpoint is not ready"
         GLUETUN_DETAIL="{\"tunnel_up\":false}"
         return
     fi
