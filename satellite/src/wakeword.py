@@ -34,6 +34,11 @@ FRAME_BYTES = FRAME_SAMPLES * 2
 DEFAULT_CONFIDENCE = 0.5
 DEFAULT_CAPTURE_MS = 4000
 DEFAULT_MODEL = "hey_jarvis"
+DEFAULT_LISTENING_START_TIMEOUT_S = 0.5
+
+EARCON_PATH = Path(
+    os.environ.get("RADIOBOX_WAKE_EARCON_PATH", "/opt/radiobox/assets/boop.wav")
+)
 
 
 @dataclass(frozen=True)
@@ -47,6 +52,7 @@ class Config:
     capture_ms: int
     orchestrator_url: str
     request_timeout_s: float
+    listening_start_timeout_s: float
 
 
 def load_config() -> Config:
@@ -86,6 +92,12 @@ def load_config() -> Config:
         ),
         orchestrator_url=_required("RADIOBOX_ORCHESTRATOR_URL").rstrip("/"),
         request_timeout_s=float(os.environ.get("RADIOBOX_WAKE_TIMEOUT_S", "30")),
+        listening_start_timeout_s=float(
+            os.environ.get(
+                "RADIOBOX_WAKE_LISTENING_START_TIMEOUT_S",
+                str(DEFAULT_LISTENING_START_TIMEOUT_S),
+            )
+        ),
     )
 
 
@@ -199,6 +211,23 @@ def dispatch(cfg: Config, wav_bytes: bytes, *, confidence: float) -> None:
     LOG.info("dispatch to %s ok in %d ms", url, elapsed_ms)
 
 
+def play_earcon(path: Path) -> None:
+    """Play a brief earcon WAV, blocking until finished.
+
+    On any error (missing file, PortAudio failure, etc.) a warning is logged
+    and the function returns without raising.
+    """
+    try:
+        with wave.open(str(path), "rb") as wf:
+            frames = wf.readframes(wf.getnframes())
+            arr = np.frombuffer(frames, dtype=np.int16)
+            samplerate = wf.getframerate()
+        sd.play(arr, samplerate=samplerate)
+        sd.wait()
+    except Exception as err:
+        LOG.warning("earcon playback failed: %s", err)
+
+
 def dispatch_async(cfg: Config, wav_bytes: bytes, *, confidence: float) -> None:
     # Run dispatch off-thread so the capture loop is never blocked while the
     # orchestrator runs the voice pipeline (which can take several seconds).
@@ -248,6 +277,20 @@ def run_loop(cfg: Config) -> None:
             best_score,
             cfg.capture_ms,
         )
+
+        # Pause audio (alsa mode only), then play earcon
+        if cfg.input_mode == "alsa":
+            try:
+                requests.post(
+                    f"{cfg.orchestrator_url}/listening/start",
+                    timeout=cfg.listening_start_timeout_s,
+                )
+            except requests.RequestException as err:
+                LOG.warning(
+                    "listening/start failed; proceeding without pause: %s", err
+                )
+        play_earcon(EARCON_PATH)
+
         # Start *after* the wake-word trigger, not before it.
         # Including pre-roll captures speaker audio that was playing
         # before the user spoke, which confuses STT (especially when

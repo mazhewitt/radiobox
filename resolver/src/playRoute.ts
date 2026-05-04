@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { startPlayback, stopPlayback, pausePlayback, getState, initAudioOut, ContentRef } from './playback.js'
+import { startPlayback, stopPlayback, pausePlayback, unpausePlayback, getState, initAudioOut, ContentRef } from './playback.js'
 import { resolveLiveRadio as resolveLiveRadioTier2, resolveOnDemand as resolveOnDemandTier2 } from './tiers/tier2MediaSelector.js'
 import { resolvePodcast as resolvePodcastRss } from './tiers/tier1Rss.js'
 import { ResolveNotFoundError } from './resolver.js'
@@ -86,6 +86,16 @@ export function registerPlayRoute(app: FastifyInstance): void {
   app.post('/pause', async (_req, reply) => {
     try {
       const state = await pausePlayback()
+      return reply.status(200).send({ state: state.state, title: state.title, started_at: state.startedAt })
+    } catch (err) {
+      return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })
+    }
+  })
+
+  // POST /unpause
+  app.post('/unpause', async (_req, reply) => {
+    try {
+      const state = await unpausePlayback()
       return reply.status(200).send({ state: state.state, title: state.title, started_at: state.startedAt })
     } catch (err) {
       return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })

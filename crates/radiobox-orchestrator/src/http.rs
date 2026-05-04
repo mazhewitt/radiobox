@@ -28,6 +28,7 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/mcp/tools", get(get_tool_schemas))
         .route("/mcp/tools/now_playing", get(get_now_playing))
         .route("/mcp/tools/:tool", post(post_tool))
+        .route("/listening/start", post(post_listening_start))
         .route("/listen", post(post_listen))
         .route("/say", post(post_say))
         .route("/voice/warmup", post(post_voice_warmup))
@@ -324,11 +325,7 @@ async fn post_say(
             return voice_error_response(&state, error, None).await;
         }
     };
-    let tool = resolved_tool_name(&resolved);
-    match execute_voice_resolved_command(&state, &resolved).await {
-        Ok(result) => ok(Some(tool), result).into_response(),
-        Err(error) => voice_error_response(&state, error.source, error.tts).await,
-    }
+    process_resolved_listen(&state, resolved).await
 }
 
 async fn post_listen(State(state): State<Arc<ServerState>>, mut multipart: Multipart) -> Response {
@@ -399,11 +396,7 @@ async fn post_listen(State(state): State<Arc<ServerState>>, mut multipart: Multi
             return voice_error_response(&state, error, None).await;
         }
     };
-    let tool = resolved_tool_name(&resolved);
-    match execute_voice_resolved_command(&state, &resolved).await {
-        Ok(result) => ok(Some(tool), result).into_response(),
-        Err(error) => voice_error_response(&state, error.source, error.tts).await,
-    }
+    process_resolved_listen(&state, resolved).await
 }
 
 async fn post_voice_warmup(
@@ -421,6 +414,59 @@ async fn post_voice_warmup(
             "duration_ms": started.elapsed().as_millis(),
         }),
     ))
+}
+
+async fn post_listening_start(
+    State(state): State<Arc<ServerState>>,
+) -> Result<impl IntoResponse, AppError> {
+    let envelope = resolve::pause(state.config.as_ref())
+        .await
+        .map_err(|err| map_resolve_error("listening_start", err))?;
+    let paused = envelope.state == "paused";
+    Ok(ok(
+        Some("listening_start"),
+        json!({
+            "paused": paused,
+            "state": envelope.state,
+            "title": envelope.title,
+        }),
+    ))
+}
+
+/// Should the orchestrator attempt an implicit unpause after executing a resolved command?
+pub(crate) fn should_unpause_after(playable: &ResolvedPlayable) -> bool {
+    use radiobox_voice::PlaybackAction;
+    !matches!(
+        playable,
+        ResolvedPlayable::LiveStation(_)
+            | ResolvedPlayable::Podcast(_)
+            | ResolvedPlayable::Programme(_)
+            | ResolvedPlayable::Playback(PlaybackAction::Stop)
+            | ResolvedPlayable::Playback(PlaybackAction::Pause)
+            | ResolvedPlayable::Playback(PlaybackAction::Resume)
+    )
+}
+
+/// Process a resolved command (from voice intent) and return the `/listen` response.
+/// This is the seam extracted from `post_listen` so implicit-unpause logic can be
+/// tested without requiring a real Ollama or audio WAV.
+pub(crate) async fn process_resolved_listen(
+    state: &Arc<ServerState>,
+    resolved: ResolvedCommand,
+) -> Response {
+    let tool = resolved_tool_name(&resolved);
+    let result = execute_voice_resolved_command(state, &resolved).await;
+
+    if should_unpause_after(&resolved.playable) {
+        if let Err(err) = resolve::unpause(state.config.as_ref()).await {
+            tracing::warn!(error = %err, "implicit unpause failed; audio may remain paused");
+        }
+    }
+
+    match result {
+        Ok(result) => ok(Some(tool), result).into_response(),
+        Err(error) => voice_error_response(state, error.source, error.tts).await,
+    }
 }
 
 async fn execute_resolve_and_play(

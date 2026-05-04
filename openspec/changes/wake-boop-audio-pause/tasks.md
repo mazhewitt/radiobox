@@ -12,37 +12,37 @@ The implementation agent should follow these tasks in order. Each task is self-c
 
 ## 1. Resolver: `POST /unpause` endpoint
 
-- [ ] **1.1 Write the failing tests** in `resolver/tests/playback.unpause.test.ts` (new file). Use vitest, follow the pattern of existing `resolver/tests/playback.*.test.ts` files. Cover:
+- [x] **1.1 Write the failing tests** in `resolver/tests/playback.unpause.test.ts` (new file). Use vitest, follow the pattern of existing `resolver/tests/playback.*.test.ts` files. Cover:
   - `POST /unpause` returns HTTP 200 with `{state: "playing", title: ...}` when mpv is paused, and the next `set_property pause` IPC call is sent with `false`
   - `POST /unpause` returns HTTP 200 with `{state: "idle"}` when no mpv process is alive, and NO IPC command is sent
   - `POST /unpause` returns HTTP 200 with `{state: "playing", ...}` when mpv is already playing, and NO redundant IPC command is sent
   - Run: `npx vitest run resolver/tests/playback.unpause.test.ts` — confirm tests fail because `/unpause` does not exist yet.
 
-- [ ] **1.2 Implement `unpausePlayback()`** in `resolver/src/playback.ts`. Mirror `pausePlayback()` (currently at line 540). Send `set_property pause false` via `sendIpcCommand` only when current state is `paused`. Wait the same 200 ms for the property-change event. Return `getState()`. Handle the no-op cases (`!mpvProcess || mpvProcess.exitCode !== null` → return `{state: 'idle'}`; already playing → just return `getState()`). Mirror the `nullAudioPlaybackActive` branch (transition from `paused` → `playing`).
+- [x] **1.2 Implement `unpausePlayback()`** in `resolver/src/playback.ts`. Mirror `pausePlayback()` (currently at line 540). Send `set_property pause false` via `sendIpcCommand` only when current state is `paused`. Wait the same 200 ms for the property-change event. Return `getState()`. Handle the no-op cases (`!mpvProcess || mpvProcess.exitCode !== null` → return `{state: 'idle'}`; already playing → just return `getState()`). Mirror the `nullAudioPlaybackActive` branch (transition from `paused` → `playing`).
 
-- [ ] **1.3 Add `POST /unpause` route** in `resolver/src/playRoute.ts`. Import `unpausePlayback` alongside the existing `pausePlayback` import (line 2). Register the route in the same place `/pause` is registered. Return the same envelope shape `{state, title?, source?, tier?, position_s?, duration_s?}`.
+- [x] **1.3 Add `POST /unpause` route** in `resolver/src/playRoute.ts`. Import `unpausePlayback` alongside the existing `pausePlayback` import (line 2). Register the route in the same place `/pause` is registered. Return the same envelope shape `{state, title?, source?, tier?, position_s?, duration_s?}`.
 
-- [ ] **1.4 Verify** all resolver tests pass: `npx vitest run resolver/`. Specifically the new file from 1.1 should be green.
+- [x] **1.4 Verify** all resolver tests pass: `npx vitest run resolver/`. Specifically the new file from 1.1 should be green.
 
 ---
 
 ## 2. Orchestrator: `resolve::unpause()` client
 
-- [ ] **2.1 Write the failing unit test** in `crates/radiobox-orchestrator/tests/resolve_unpause.rs` (new file; integration tests in `tests/` can call any `pub` function in the crate). Spawn a tracking resolver (extract or re-use the helper from `mcp_resolver_contract.rs` — duplicate it locally if extraction is heavy) with a `POST /unpause` route that records the request and returns `{state: "playing"}`. Build a `Config` pointing at the spawned resolver. Call `radiobox_orchestrator::resolve::unpause(&cfg).await` directly and assert:
+- [x] **2.1 Write the failing unit test** in `crates/radiobox-orchestrator/tests/resolve_unpause.rs` (new file; integration tests in `tests/` can call any `pub` function in the crate). Spawn a tracking resolver (extract or re-use the helper from `mcp_resolver_contract.rs` — duplicate it locally if extraction is heavy) with a `POST /unpause` route that records the request and returns `{state: "playing"}`. Build a `Config` pointing at the spawned resolver. Call `radiobox_orchestrator::resolve::unpause(&cfg).await` directly and assert:
   - The call returns `Ok(value)` where `value["state"] == "playing"`
   - The resolver mock recorded exactly one `POST /unpause`
   - Also add a `dry_run` test: build a Config with `dry_run: true`, call `unpause()`, assert it returns `Ok(...)` *without* hitting the network (verify by pointing the config at an unreachable URL like `http://127.0.0.1:1`).
   - Run: `cargo test -p radiobox-orchestrator --test resolve_unpause` — confirm it fails to compile because `resolve::unpause` does not exist yet.
 
-- [ ] **2.2 Implement `unpause()`** in `crates/radiobox-orchestrator/src/resolve.rs`. Mirror the existing `pause()` function (find via `grep -n 'pub async fn pause' crates/radiobox-orchestrator/src/resolve.rs`). POST to `{resolver_url}/unpause` with no body. Honour `cfg.dry_run` the same way `pause()` does (return a stub envelope if dry-run). Return the same `Result<Value, ResolveError>` shape. Add a `pub use` if needed so it is callable from `http.rs`.
+- [x] **2.2 Implement `unpause()`** in `crates/radiobox-orchestrator/src/resolve.rs`. Mirror the existing `pause()` function (find via `grep -n 'pub async fn pause' crates/radiobox-orchestrator/src/resolve.rs`). POST to `{resolver_url}/unpause` with no body. Honour `cfg.dry_run` the same way `pause()` does (return a stub envelope if dry-run). Return the same `Result<Value, ResolveError>` shape. Add a `pub use` if needed so it is callable from `http.rs`.
 
-- [ ] **2.3 Verify** the §2.1 test passes: `cargo test -p radiobox-orchestrator --test mcp_resolver_contract`.
+- [x] **2.3 Verify** the §2.1 test passes: `cargo test -p radiobox-orchestrator --test mcp_resolver_contract`.
 
 ---
 
 ## 3. Orchestrator: `POST /listening/start` route
 
-- [ ] **3.1 Write the failing test** in `crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs`. Add a test `listening_start_pauses_via_resolver` that:
+- [x] **3.1 Write the failing test** in `crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs`. Add a test `listening_start_pauses_via_resolver` that:
   - Sets the resolver mock to return `{state: "playing", ...}` on `/pause`
   - POSTs to `{orchestrator}/listening/start` with empty body
   - Asserts response is HTTP 200, body is `{ok: true, paused: true, state: "paused", ...}` (paused: true derived from the resolver having been previously playing — see §3.3 for derivation rule)
@@ -60,19 +60,19 @@ The implementation agent should follow these tasks in order. Each task is self-c
 
   Run all three: `cargo test -p radiobox-orchestrator --test mcp_resolver_contract -- listening_start` — confirm they fail.
 
-- [ ] **3.2 Add the route** in `crates/radiobox-orchestrator/src/http.rs`. Register `.route("/listening/start", post(post_listening_start))` in the router builder near `/listen` (around line 31). Implement `post_listening_start(State<Arc<ServerState>>) -> Response` that:
+- [x] **3.2 Add the route** in `crates/radiobox-orchestrator/src/http.rs`. Register `.route("/listening/start", post(post_listening_start))` in the router builder near `/listen` (around line 31). Implement `post_listening_start(State<Arc<ServerState>>) -> Response` that:
   - Calls `resolve::pause(state.config.as_ref()).await`
   - On success, derives `paused` from the returned envelope: `paused = (envelope["state"] == "paused")` (true if the resolver just transitioned to paused; false if it returned `idle` because there was nothing to pause)
   - Returns `Json(json!({"ok": true, "paused": paused, ...envelope}))` with status 200
   - On error, maps via `map_resolve_error("listening_start", err)` (use the existing helper) so resolver-unreachable yields HTTP 503 with `{kind: "resolver_unreachable"}` matching existing `playback_control/pause` error mapping
 
-- [ ] **3.3 Verify** §3.1 tests pass: `cargo test -p radiobox-orchestrator --test mcp_resolver_contract -- listening_start`.
+- [x] **3.3 Verify** §3.1 tests pass: `cargo test -p radiobox-orchestrator --test mcp_resolver_contract -- listening_start`.
 
 ---
 
 ## 4. Orchestrator: implicit unpause inside `/listen`
 
-- [ ] **4.1 Write the failing tests.** `/listen` needs a real WAV + Ollama to resolve, so the implicit-unpause logic must be testable by a seam that takes an already-`ResolvedCommand` rather than raw audio. Two test files:
+- [x] **4.1 Write the failing tests.** `/listen` needs a real WAV + Ollama to resolve, so the implicit-unpause logic must be testable by a seam that takes an already-`ResolvedCommand` rather than raw audio. Two test files:
 
   **(a) Decision-helper unit test** — in `crates/radiobox-orchestrator/src/http.rs`, expose `pub(crate) fn should_unpause_after(playable: &ResolvedPlayable) -> bool` per §4.2. Add `#[cfg(test)] mod tests { ... }` covering every variant of `ResolvedPlayable`:
   - `LiveStation`, `Podcast`, `Programme` → `false`
@@ -95,7 +95,7 @@ The implementation agent should follow these tasks in order. Each task is self-c
 
   Run: `cargo test -p radiobox-orchestrator --test listen_unpause_wiring` — confirm tests fail because the seam and the implicit unpause do not exist yet.
 
-- [ ] **4.2 Implement the seam, the helper, and the implicit unpause** in `crates/radiobox-orchestrator/src/http.rs`.
+- [x] **4.2 Implement the seam, the helper, and the implicit unpause** in `crates/radiobox-orchestrator/src/http.rs`.
 
   First, add the predicate:
   ```rust
@@ -144,21 +144,21 @@ The implementation agent should follow these tasks in order. Each task is self-c
 
   Note: the unpause runs whether `execute_voice_resolved_command` returned `Ok` or `Err` — in the error branch the user's listening intent is over either way, so we still want background audio restored. The seam intentionally runs the unpause *between* execute and response shaping so both arms get the same treatment.
 
-- [ ] **4.3 Verify** §4.1 tests pass: `cargo test -p radiobox-orchestrator`.
+- [x] **4.3 Verify** §4.1 tests pass: `cargo test -p radiobox-orchestrator`.
 
 ---
 
 ## 5. Satellite: earcon asset
 
-- [ ] **5.1 Generate `boop.wav`**. Create a ~250 ms mono 16 kHz 16-bit PCM WAV with a clean, single-tone "boop" (sine wave at ~600–800 Hz with short attack/release envelope). Place at `satellite/assets/boop.wav`. Verify with `file satellite/assets/boop.wav` — must report `Microsoft PCM, 16 bit, mono 16000 Hz`. Verify duration with `soxi satellite/assets/boop.wav` (or `python -c "import wave; w=wave.open('satellite/assets/boop.wav'); print(w.getnframes()/w.getframerate())"`) — must be 0.20–0.30 s.
+- [x] **5.1 Generate `boop.wav`**. Create a ~250 ms mono 16 kHz 16-bit PCM WAV with a clean, single-tone "boop" (sine wave at ~600–800 Hz with short attack/release envelope). Place at `satellite/assets/boop.wav`. Verify with `file satellite/assets/boop.wav` — must report `Microsoft PCM, 16 bit, mono 16000 Hz`. Verify duration with `soxi satellite/assets/boop.wav` (or `python -c "import wave; w=wave.open('satellite/assets/boop.wav'); print(w.getnframes()/w.getframerate())"`) — must be 0.20–0.30 s.
 
-- [ ] **5.2 Update `satellite/Containerfile`** to copy the asset into the image at the runtime path. Add (in the COPY-asset section of the file):
+- [x] **5.2 Update `satellite/Containerfile`** to copy the asset into the image at the runtime path. Add (in the COPY-asset section of the file):
   ```dockerfile
   RUN mkdir -p /opt/radiobox/assets
   COPY assets/boop.wav /opt/radiobox/assets/boop.wav
   ```
 
-- [ ] **5.3 Expose `EARCON_PATH` constant** in `satellite/src/wakeword.py`. Add near the other module-level constants (around line 30):
+- [x] **5.3 Expose `EARCON_PATH` constant** in `satellite/src/wakeword.py`. Add near the other module-level constants (around line 30):
   ```python
   EARCON_PATH = Path(os.environ.get("RADIOBOX_WAKE_EARCON_PATH", "/opt/radiobox/assets/boop.wav"))
   ```
@@ -168,22 +168,22 @@ The implementation agent should follow these tasks in order. Each task is self-c
 
 ## 6. Satellite: blocking earcon helper
 
-- [ ] **6.1 Write the failing unit test** in `satellite/tests/test_wakeword_earcon.py` (new file; create `satellite/tests/__init__.py` if absent). Use pytest. Cover:
+- [x] **6.1 Write the failing unit test** in `satellite/tests/test_wakeword_earcon.py` (new file; create `satellite/tests/__init__.py` if absent). Use pytest. Cover:
   - `play_earcon` reads the configured WAV and calls `sounddevice.play` then `sounddevice.wait` (in that order). Use `unittest.mock.patch` on `sounddevice.play` and `sounddevice.wait` and assert `wait` was called.
   - `play_earcon` swallows `sounddevice` errors (e.g. `PortAudioError("no output device")`) — patch `sd.play` to raise, call `play_earcon`, assert no exception bubbles up and a WARN is logged.
   - `play_earcon` does not raise if the WAV file is missing — log warning, return.
 
   Run: `cd satellite && python -m pytest tests/test_wakeword_earcon.py` — confirm it fails because `play_earcon` does not exist.
 
-- [ ] **6.2 Implement `play_earcon(path: Path) -> None`** in `satellite/src/wakeword.py`. Use `wave.open(path, 'rb')` to read frames, `numpy.frombuffer(...)` to decode int16, then `sounddevice.play(arr, samplerate=...)` followed by `sounddevice.wait()`. Wrap in `try / except Exception` — on any error, `LOG.warning("earcon playback failed: %s", err)` and return. The blocking `sd.wait()` is critical: without it the earcon overlaps the capture window.
+- [x] **6.2 Implement `play_earcon(path: Path) -> None`** in `satellite/src/wakeword.py`. Use `wave.open(path, 'rb')` to read frames, `numpy.frombuffer(...)` to decode int16, then `sounddevice.play(arr, samplerate=...)` followed by `sounddevice.wait()`. Wrap in `try / except Exception` — on any error, `LOG.warning("earcon playback failed: %s", err)` and return. The blocking `sd.wait()` is critical: without it the earcon overlaps the capture window.
 
-- [ ] **6.3 Verify** §6.1 tests pass: `cd satellite && python -m pytest tests/test_wakeword_earcon.py`.
+- [x] **6.3 Verify** §6.1 tests pass: `cd satellite && python -m pytest tests/test_wakeword_earcon.py`.
 
 ---
 
 ## 7. Satellite: wake-loop dispatch sequence
 
-- [ ] **7.1 Write the failing unit test** in `satellite/tests/test_wakeword_dispatch.py` (new file). Cover the `alsa`-mode and `fixture`-mode call sequences. Use a fixture WAV and the existing `fixture_frames` helper to drive `run_loop`. Mock `requests.post` (the satellite uses `requests` for orchestrator calls) and `play_earcon`. Assert:
+- [x] **7.1 Write the failing unit test** in `satellite/tests/test_wakeword_dispatch.py` (new file). Cover the `alsa`-mode and `fixture`-mode call sequences. Use a fixture WAV and the existing `fixture_frames` helper to drive `run_loop`. Mock `requests.post` (the satellite uses `requests` for orchestrator calls) and `play_earcon`. Assert:
 
   - **alsa mode + wake detected** (use a `Config` with `input_mode='alsa'` and inject frames via monkeypatch):
     1. First call to `requests.post` is to `{orchestrator_url}/listening/start` (no body, default 500 ms timeout)
@@ -204,7 +204,7 @@ The implementation agent should follow these tasks in order. Each task is self-c
 
   Run: `cd satellite && python -m pytest tests/test_wakeword_dispatch.py` — confirm tests fail.
 
-- [ ] **7.2 Implement the new dispatch sequence** in `satellite/src/wakeword.py`. Modify `run_loop()` (currently around line 213). After the wake detection block (line 245-250 area: the `LOG.info("wake detected ...")` line), insert:
+- [x] **7.2 Implement the new dispatch sequence** in `satellite/src/wakeword.py`. Modify `run_loop()` (currently around line 213). After the wake detection block (line 245-250 area: the `LOG.info("wake detected ...")` line), insert:
 
   ```python
   # New: pause audio (alsa mode only), then play earcon, then capture
@@ -221,18 +221,18 @@ The implementation agent should follow these tasks in order. Each task is self-c
 
   Place this BEFORE the existing `captured: list[np.ndarray] = []` line (currently 255). Add `listening_start_timeout_s: float` to the `Config` dataclass (default 0.5; env var `RADIOBOX_WAKE_LISTENING_START_TIMEOUT_S`). Update `load_config()` to read it.
 
-- [ ] **7.3 Verify** §7.1 tests pass: `cd satellite && python -m pytest tests/test_wakeword_dispatch.py`. Also re-run any pre-existing satellite unit tests to confirm no regression.
+- [x] **7.3 Verify** §7.1 tests pass: `cd satellite && python -m pytest tests/test_wakeword_dispatch.py`. Also re-run any pre-existing satellite unit tests to confirm no regression.
 
 ---
 
 ## 8. End-to-end validation
 
-- [ ] **8.1 Update fixture stop E2E** in `deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh` (or whichever file currently runs the wake-stop fixture). Add assertions:
+- [x] **8.1 Update fixture stop E2E** in `deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh` (or whichever file currently runs the wake-stop fixture). Add assertions:
   - After the fixture runs, query the orchestrator log for `/listen` with `source=wakeword` (existing assertion if present)
   - Confirm `/unpause` was NOT called on the resolver after the stop. Either grep the resolver log for `POST /unpause` (should be absent) or query the resolver state and confirm `state == "stopped"` rather than `state == "playing"`.
   - In fixture mode this only validates the implicit-unpause-skip-on-stop path; the pause/earcon path is not exercised because fixture mode skips `/listening/start`.
 
-- [ ] **8.2 Add a live-mode E2E** in `deploy/satellite/tests/wake-stop-live-e2e.sh` (new file; mirror the structure of the existing fixture E2E). This SHALL run only when an audio loopback or a real mic is available; gate on env var (e.g. `RADIOBOX_E2E_LIVE_AUDIO=1`) and skip otherwise with a clear `skip:` message. The test:
+- [x] **8.2 Add a live-mode E2E** in `deploy/satellite/tests/wake-stop-live-e2e.sh` (new file; mirror the structure of the existing fixture E2E). This SHALL run only when an audio loopback or a real mic is available; gate on env var (e.g. `RADIOBOX_E2E_LIVE_AUDIO=1`) and skip otherwise with a clear `skip:` message. The test:
   1. Starts playback (e.g. play Radio 4)
   2. Triggers a wake event in `alsa` mode (via ALSA loopback playing `sounds/wake-stop.wav` into the capture device, or by other live-injection means)
   3. Asserts wakeword logs include `listening/start` call and `paused: true` response
@@ -241,7 +241,7 @@ The implementation agent should follow these tasks in order. Each task is self-c
   6. Asserts resolver state ends as `stopped`
   7. Asserts no `POST /unpause` was made on the resolver
 
-- [ ] **8.3 Add a live-radio resume regression test**. In a new test file (e.g. `deploy/satellite/tests/wake-search-live-radio-resume-e2e.sh`, gated on the same `RADIOBOX_E2E_LIVE_AUDIO=1`):
+- [x] **8.3 Add a live-radio resume regression test**. In a new test file (e.g. `deploy/satellite/tests/wake-search-live-radio-resume-e2e.sh`, gated on the same `RADIOBOX_E2E_LIVE_AUDIO=1`):
   1. Start live radio (Radio 4)
   2. Trigger a wake event followed by a `Search` utterance (so the resolved command is NOT in the no-unpause guard set)
   3. Assert `/unpause` IS called by the orchestrator
@@ -249,7 +249,7 @@ The implementation agent should follow these tasks in order. Each task is self-c
 
   This test is the explicit guard against the live-radio-resume risk called out in `design.md`.
 
-- [ ] **8.4 Run the full test suite**: `bash deploy/test-all.sh`. Confirm no regressions. The new live-mode E2Es will skip on CI without `RADIOBOX_E2E_LIVE_AUDIO=1` set; that is expected.
+- [x] **8.4 Run the full test suite**: `bash deploy/test-all.sh`. Confirm no regressions. The new live-mode E2Es will skip on CI without `RADIOBOX_E2E_LIVE_AUDIO=1` set; that is expected.
 
 - [ ] **8.5 Manual smoke test on UTM/Pi** (operator-driven; not scriptable here):
   1. Start playback: "Hey Jarvis, play Radio 4"

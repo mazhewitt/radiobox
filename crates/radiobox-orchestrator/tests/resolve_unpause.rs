@@ -1,0 +1,115 @@
+use axum::routing::post;
+use axum::{Json, Router};
+use radiobox_orchestrator::config::Config;
+use radiobox_orchestrator::resolve;
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone)]
+struct TestServer {
+    base_url: String,
+    task: std::sync::Arc<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+#[derive(Clone)]
+struct ResolverState {
+    requests: Arc<Mutex<Vec<Value>>>,
+    next_response: Arc<Mutex<Value>>,
+}
+
+async fn spawn_tracking_resolver() -> (TestServer, ResolverState) {
+    let state = ResolverState {
+        requests: Arc::new(Mutex::new(Vec::new())),
+        next_response: Arc::new(Mutex::new(json!({
+            "state": "playing"
+        }))),
+    };
+
+    let router_state = state.clone();
+    let router = Router::new()
+        .route(
+            "/health",
+            axum::routing::get(|| async { (axum::http::StatusCode::OK, Json(json!({}))) }),
+        )
+        .route(
+            "/unpause",
+            post({
+                let st = router_state.clone();
+                move || async move {
+                    st.requests.lock().unwrap().push(json!({"unpause": true}));
+                    let resp = st.next_response.lock().unwrap().clone();
+                    (axum::http::StatusCode::OK, Json(resp))
+                }
+            }),
+        );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind listener");
+    let addr = listener.local_addr().expect("listener addr");
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router).await.expect("serve router");
+    });
+
+    (
+        TestServer {
+            base_url: format!("http://{}", addr),
+            task: std::sync::Arc::new(task),
+        },
+        state,
+    )
+}
+
+#[tokio::test]
+async fn resolve_unpause_returns_playing_envelope() {
+    let (resolver, state) = spawn_tracking_resolver().await;
+
+    *state.next_response.lock().unwrap() = json!({
+        "state": "playing",
+        "title": "Radio 4"
+    });
+
+    let cfg = Config {
+        http_listen: "127.0.0.1:0".to_string(),
+        resolver_url: resolver.base_url.clone(),
+        socks_proxy: None,
+        vm_ssh: None,
+        dry_run: false,
+        tts_url: "http://127.0.0.1:8091".to_string(),
+        tts_enabled: false,
+        tts_timeout_secs: 10,
+    };
+
+    let result = resolve::unpause(&cfg).await;
+    assert!(result.is_ok(), "unpause should succeed: {:?}", result.err());
+    let value = result.unwrap();
+    assert_eq!(value["state"], "playing");
+
+    let requests = state.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1, "should have recorded exactly one POST /unpause");
+}
+
+#[tokio::test]
+async fn resolve_unpause_dry_run_skips_network() {
+    let cfg = Config {
+        http_listen: "127.0.0.1:0".to_string(),
+        resolver_url: "http://127.0.0.1:1".to_string(), // unreachable
+        socks_proxy: None,
+        vm_ssh: None,
+        dry_run: true,
+        tts_url: "http://127.0.0.1:8091".to_string(),
+        tts_enabled: false,
+        tts_timeout_secs: 10,
+    };
+
+    let result = resolve::unpause(&cfg).await;
+    assert!(result.is_ok(), "dry-run unpause should succeed: {:?}", result.err());
+    let value = result.unwrap();
+    assert_eq!(value["state"], "playing");
+}
