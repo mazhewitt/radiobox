@@ -34,6 +34,10 @@ vi.mock('../../src/browser.js', () => ({
   scheduleBrowserRecoveryExit: vi.fn(() => {}),
 }))
 
+vi.mock('../../src/navigation.js', () => ({
+  gotoDomContentLoaded: vi.fn(async () => ({ status: () => 200 })),
+}))
+
 vi.mock('../../src/auth.js', () => ({
   handleLoginRedirect: vi.fn(async () => false),
   loginWithEnvCredentials: vi.fn(async () => {}),
@@ -183,6 +187,37 @@ async function buildApp() {
         return reply.status(404).send({ error: err.message })
       }
       return browserFailureResponse(reply, err)
+    }
+  })
+
+  app.post('/search', {
+    schema: {
+      body: { type: 'object', required: ['query'], properties: { query: { type: 'string' } } },
+    },
+  }, async (req, reply) => {
+    const { query } = req.body as { query: string }
+    try {
+      const { gotoDomContentLoaded } = await import('../../src/navigation.js')
+      const page = await getPage()
+      const searchUrl = `https://www.bbc.co.uk/sounds/search?q=${encodeURIComponent(query)}`
+      await gotoDomContentLoaded(page as any, searchUrl)
+      await handleLoginRedirect(page as any, searchUrl)
+
+      // Prefer specific results region, then main, then body
+      const resultsLocator = page.locator('[data-testid="search-results"], [role="list"]')
+      const resultsCount = await resultsLocator.count()
+      let snapshot: string
+      if (resultsCount > 0) {
+        snapshot = await resultsLocator.first().ariaSnapshot()
+      } else {
+        const mainLocator = page.locator('main')
+        snapshot = (await mainLocator.count()) > 0
+          ? await mainLocator.first().ariaSnapshot()
+          : await page.locator('body').ariaSnapshot()
+      }
+      return { query, url: page.url(), snapshot }
+    } catch (err: any) {
+      return reply.status(502).send({ error: err.message })
     }
   })
 
@@ -546,4 +581,100 @@ describe('/playback/state', () => {
       expect(res.json().state).toBe(state)
     },
   )
+})
+
+describe('POST /search', () => {
+  it('navigates to the search URL with encoded query', async () => {
+    const { gotoDomContentLoaded } = await import('../../src/navigation.js')
+    const app = await buildApp()
+    const res = await app.inject({ method: 'POST', url: '/search', payload: { query: 'desert island discs' } })
+    expect(res.statusCode).toBe(200)
+    expect(gotoDomContentLoaded).toHaveBeenCalledWith(
+      expect.anything(),
+      'https://www.bbc.co.uk/sounds/search?q=desert%20island%20discs',
+    )
+    expect(res.json().query).toBe('desert island discs')
+  })
+
+  it('returns snapshot from [data-testid="search-results"] when present', async () => {
+    const app = await buildApp()
+    const res = await app.inject({ method: 'POST', url: '/search', payload: { query: 'test' } })
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.url).toBe('https://www.bbc.co.uk/sounds')
+    expect(body.snapshot).toContain('heading')
+  })
+
+  it('falls back to [role="list"] when data-testid returns 0 results', async () => {
+    const { getPage } = await import('../../src/browser.js')
+    // First locator call (data-testid+role=list) returns 0, second (role=list) returns 1
+    let callCount = 0
+    vi.mocked(getPage).mockResolvedValueOnce({
+      ...mockPage,
+      url: vi.fn(() => 'https://www.bbc.co.uk/sounds/search?q=test'),
+      locator: vi.fn(() => {
+        callCount++
+        // data-testid=search-results, [role=list] -> count 0 (first call for the combined selector)
+        // then the fallback main checks
+        if (callCount === 1) {
+          return { count: vi.fn(async () => 0), first: vi.fn(() => ({ ariaSnapshot: vi.fn(async () => '') })) }
+        }
+        // main locator
+        return { count: vi.fn(async () => 1), first: vi.fn(() => ({ ariaSnapshot: vi.fn(async () => '- list\n  - listitem "Desert Island Discs"') })) }
+      }),
+    } as any)
+    const app = await buildApp()
+    const res = await app.inject({ method: 'POST', url: '/search', payload: { query: 'test' } })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().snapshot).toContain('Desert Island Discs')
+  })
+
+  it('falls back to body when no search containers or main exist', async () => {
+    const { getPage } = await import('../../src/browser.js')
+    // All selectors return 0 except body; body uses .ariaSnapshot() directly (not .first())
+    let callCount = 0
+    vi.mocked(getPage).mockResolvedValueOnce({
+      ...mockPage,
+      url: vi.fn(() => 'https://www.bbc.co.uk/sounds/search?q=test'),
+      locator: vi.fn(() => {
+        callCount++
+        const isBody = callCount === 3 // 1=results, 2=main, 3=body
+        return {
+          count: vi.fn(async () => isBody ? 1 : 0),
+          first: vi.fn(() => ({ ariaSnapshot: vi.fn(async () => '- body') })),
+          ariaSnapshot: vi.fn(async () => '- body'),
+        }
+      }),
+    } as any)
+    const app = await buildApp()
+    const res = await app.inject({ method: 'POST', url: '/search', payload: { query: 'test' } })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().snapshot).toContain('body')
+  })
+
+  it('calls handleLoginRedirect after navigation', async () => {
+    const { handleLoginRedirect } = await import('../../src/auth.js')
+    const app = await buildApp()
+    const res = await app.inject({ method: 'POST', url: '/search', payload: { query: 'desert island discs' } })
+    expect(res.statusCode).toBe(200)
+    expect(handleLoginRedirect).toHaveBeenCalledWith(
+      expect.anything(),
+      'https://www.bbc.co.uk/sounds/search?q=desert%20island%20discs',
+    )
+  })
+
+  it('returns 400 when query is missing', async () => {
+    const app = await buildApp()
+    const res = await app.inject({ method: 'POST', url: '/search', payload: {} })
+    expect(res.statusCode).toBe(400)
+  })
+
+  it('returns 502 when navigation fails', async () => {
+    const { gotoDomContentLoaded } = await import('../../src/navigation.js')
+    vi.mocked(gotoDomContentLoaded).mockRejectedValueOnce(new Error('page.goto: net::ERR_NAME_NOT_RESOLVED'))
+    const app = await buildApp()
+    const res = await app.inject({ method: 'POST', url: '/search', payload: { query: 'test' } })
+    expect(res.statusCode).toBe(502)
+    expect(res.json().error).toMatch(/ERR_NAME_NOT_RESOLVED/)
+  })
 })

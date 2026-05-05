@@ -44,6 +44,23 @@
     group: root
     mode: "0644"
 
+- name: Ensure Gluetun OpenVPN config directory exists
+  ansible.builtin.file:
+    path: "{{ radiobox_env_dir }}/openvpn"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Copy Gluetun OpenVPN config
+  ansible.builtin.copy:
+    src: "{{ gluetun_openvpn_config_filename }}"
+    dest: "{{ radiobox_env_dir }}/openvpn/{{ gluetun_openvpn_config_filename }}"
+    owner: root
+    group: root
+    mode: "0640"
+  notify: "restart gluetun"
+
 - name: Render Gluetun env file
   ansible.builtin.template:
     src: gluetun.env.j2

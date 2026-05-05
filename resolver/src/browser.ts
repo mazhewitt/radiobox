@@ -146,6 +146,8 @@ async function createBrowserHandle(onDisconnected: () => void): Promise<BrowserH
   const context = await browser.newContext({
     storageState,
     viewport: { width: 1280, height: 720 },
+    locale: 'en-GB',
+    timezoneId: 'Europe/London',
   })
   const page = await context.newPage()
 

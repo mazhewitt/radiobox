@@ -17,6 +17,7 @@ PublishPort=127.0.0.1:3000:3000
 AddCapability=NET_ADMIN
 AddDevice=/dev/net/tun
 Volume=/var/run/netns/bbc:/var/run/netns/bbc:rshared
+Volume={{ radiobox_env_dir }}/openvpn:/gluetun/openvpn:ro,Z
 PodmanArgs=--replace
 
 [Service]

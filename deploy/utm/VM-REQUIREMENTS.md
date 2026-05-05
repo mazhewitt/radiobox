@@ -145,7 +145,7 @@ journalctl -u radiobox-wakeword -f
 
 Same as the Lima path — UTM does not change the secret surface:
 
-- SOPS-encrypted inventory or Ansible extra vars provide `gluetun_wireguard_private_key`, `BBC_ID_EMAIL`, and `BBC_ID_PASSWORD`.
+- SOPS-encrypted inventory or Ansible extra vars provide `nordvpn_openvpn_user`, `nordvpn_openvpn_password`, `BBC_ID_EMAIL`, and `BBC_ID_PASSWORD`.
 - `bbc-storage-state.json` is written by the resolver after the first BBC ID
   login and persists across restarts.
 

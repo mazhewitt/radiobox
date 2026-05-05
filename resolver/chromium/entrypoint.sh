@@ -14,10 +14,16 @@ cleanup() {
 
 trap cleanup EXIT INT TERM
 
+export LANG="${LANG:-en_GB.UTF-8}"
+export LANGUAGE="${LANGUAGE:-en_GB:en}"
+export TZ="${TZ:-Europe/London}"
+
 xvfb-run -a /usr/bin/chromium \
   --remote-debugging-port=9223 \
   --remote-debugging-address=127.0.0.1 \
   --remote-allow-origins=* \
+  --lang=en-GB \
+  '--accept-lang=en-GB,en;q=0.9' \
   "$@" &
 chromium_pid=$!
 
