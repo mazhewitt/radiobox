@@ -2,7 +2,7 @@
 
 Slice 9 landed the wake-word service architecture but validated only the fixture-mode round-trip on Lima vz (no audio HW). The end-to-end claim — "Hey Radiobox, play Radio 4" producing audible Radio 4 — is therefore unproven. Pi hardware is the next deploy target, and bringing it up against an unproven live-audio loop conflates two risk sources (Pi I/O quirks vs. our own audio plumbing). UTM is the only laptop-native VM platform that exposes bidirectional CoreAudio passthrough, so it is the right place to retire the audio-stack risk before slice 10.
 
-This is Phase C / Slice 9.5 from `TODO.md`. The UTM VM is already provisioned at `192.168.64.3` (Debian 13 trixie, arm64); `deploy/utm/VM-REQUIREMENTS.md` is the standing runbook for the VM itself. Tiers involved: T1/T2/T3 (the resolver runs unchanged inside the bbc netns, behind Gluetun→NordVPN UK). Deployment target: `vm` (UTM laptop guest).
+This is Phase C / Slice 9.5 from `TODO.md`. The UTM VM is already provisioned at `192.168.64.5` (Debian 13 trixie, arm64); `deploy/utm/VM-REQUIREMENTS.md` is the standing runbook for the VM itself. Tiers involved: T1/T2/T3 (the resolver runs unchanged inside the bbc netns, behind Gluetun→NordVPN UK). Deployment target: `vm` (UTM laptop guest).
 
 ## What Changes
 
@@ -31,7 +31,7 @@ Out of scope (explicit hand-off to slice 10): Pi I2S, GPIO, audio HAT overlays, 
 ## Impact
 
 - **Code:** No expected changes to `crates/` or `resolver/`. The slice is `deploy/`-shaped: `deploy/utm/README.md` (new operator runbook), `deploy/satellite/verify.sh` (probe ZW3 / ZW4 tightening), and `sounds/wake-play-radio4.wav` (replaced with a real-voice capture). `satellite/` Python may take small config-handling tweaks if the live-ALSA path surfaces any rough edges, but no architectural changes.
-- **Deploy:** Reuses `deploy/satellite/setup.sh` with `VM_PROVIDER=ssh VM_HOST=192.168.64.3` against the UTM guest. No UTM-specific deploy script — the host already detects `/dev/snd` and conditions Quadlets accordingly. Adds an operator runbook covering UTM Sound device toggle, TCC mic permission, and `audio` group membership.
+- **Deploy:** Reuses `deploy/satellite/setup.sh` with `VM_PROVIDER=ssh VM_HOST=192.168.64.5` against the UTM guest. No UTM-specific deploy script — the host already detects `/dev/snd` and conditions Quadlets accordingly. Adds an operator runbook covering UTM Sound device toggle, TCC mic permission, and `audio` group membership.
 - **Dependencies:** None new. UTM ≥ 4.5 and a Debian 13 arm64 base image are operator prerequisites, documented in the existing `deploy/utm/VM-REQUIREMENTS.md`.
 - **Runtime:** Wakeword runs in root netns with live ALSA capture; resolver/Chromium remain in the bbc netns behind Gluetun→NordVPN UK; orchestrator and Piper remain in root netns. No netns or VPN topology changes.
 - **Tests:** Verifier probe ZW3 (capture device visibility) is now expected to pass on UTM (it correctly skips on Lima vz). Probe ZW4 confidence threshold tightens once the real-voice fixture lands. No new CI coverage — UTM is not added to CI in this slice; CI keeps running on Lima vz.

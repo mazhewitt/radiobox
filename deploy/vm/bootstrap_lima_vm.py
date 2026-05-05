@@ -223,8 +223,23 @@ rm -f '{remote_key}'
 
 
 def ensure_guest_login_user(runner: Runner, cfg: Config, ssh_key_path: Path) -> None:
-    remote_key = "/tmp/radiobox-local-user-key.pub"
+    staging_dir = "/tmp/radiobox-agent"
+    remote_key = f"{staging_dir}/radiobox-local-user-key.pub"
     log(f"Ensuring guest login user '{cfg.vm_user}' exists and has your SSH key")
+    runner.run(
+        [
+            "limactl",
+            "shell",
+            cfg.instance_name,
+            "--",
+            "sudo",
+            "install",
+            "-d",
+            "-m",
+            "1777",
+            staging_dir,
+        ]
+    )
     runner.run(
         [
             "limactl",

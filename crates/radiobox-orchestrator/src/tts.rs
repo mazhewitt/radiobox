@@ -72,6 +72,16 @@ pub struct TtsDiagnosticError {
     pub message: String,
 }
 
+/// Additive diagnostic shape for requests that make multiple TTS attempts.
+/// Populated only when more than one speech call occurred in a single request.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TtsAttempts {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirmation: Option<TtsDiagnostic>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<TtsDiagnostic>,
+}
+
 impl TtsDiagnostic {
     pub fn success(response: SpeakResponse) -> Self {
         Self {
