@@ -1,6 +1,6 @@
 # Catalog & resolution UX — slice plan
 
-Three near-term slices come out of the "food programme returns the wrong show / play PM is silent" investigation, plus one larger architectural follow-up. They are mostly independent; an order is suggested at the end.
+Near-term slices coming out of the "food programme returns the wrong show / play PM is silent" investigation, plus one larger architectural follow-up.
 
 These are working notes, not formal `openspec/changes/` proposals. To promote a slice to a real OpenSpec change, run `/opsx:propose` against that slice's section.
 
@@ -63,106 +63,74 @@ Implemented in OpenSpec change [`on-demand-candidate-ranking`](openspec/changes/
 
 ---
 
-## Slice 3 — Resolver no longer gates podcasts on the curated catalog
+## Slice 3 — Unify `play_podcast` and `play_programme` into one tool
 
 ### Why
-`resolver/src/resolveRoute.ts::resolvePodcast` 404s immediately if `resolvePodcastId(name)` misses the TS catalog. The Rust voice side already does the right thing — when its catalog misses, it falls through to `ResolvedPlayable::Programme(name)` and routes via the on-demand path. But if anything calls `/resolve { kind: "podcast" }` directly with a name *not* in the TS catalog (which today is the same 8 entries as Rust, but doesn't have to be), it gets a 404 even though browser search would have found the show.
+Today the voice LLM is asked to choose between two tools that are really the same intent at different latencies:
+- `play_podcast(name)` — fast (Tier 1 RSS) but only works for the curated catalog
+- `play_programme(name)` — slower (Tier 3 browser search) but works for anything
 
-This also creates a maintenance trap: two catalogs in two languages with the same data, drifting independently.
+The LLM has to predict which catalog the user's request lives in. It gets this wrong in both directions:
+
+- **Short or generic queries skew toward `play_podcast` and over-match the catalog.** Surfaced 2026-05-05: "hey Jarvis, play the food chain" routed via `play_podcast`; the Ollama tool-call layer auto-corrected to `play_podcast(name="the food programme")` → `b006qnx3`, and the system played "A life through food" — a confident wrong answer the Slice 2 ranker never got a chance to catch.
+- **Even when the user works around tool selection** by saying "play the BBC programme called the kitchen cabinet" (forcing `play_programme`), the resolver navigates to `/sounds/brand/<id>` for a VPID and hits MediaSelector `selectionunavailable` (auth required) — when the same brand has a Tier 1 RSS feed (`https://podcasts.files.bbci.co.uk/b01klvhq.rss`) that plays without auth.
+- **The TS catalog acts as a hard gate** — `resolveRoute.ts::resolvePodcast` 404s on TS-catalog miss even when browser search would have found the show. Two catalogs in two languages drift independently.
+
+All three symptoms have the same root cause: an artificial `podcast` vs `programme` split in the tool surface and the resolver.
+
+### Idea
+Give the LLM **one** play-an-audio tool (e.g. `play_audio(name)`). Behind it:
+
+1. **Try Tier 1 first** against the curated catalog. If a deterministic-clear match exists (single candidate well above the ranker's clear-win threshold), play it and skip Tier 3 entirely — preserves today's Chromium-free fast path for curated podcasts and keeps UK-egress requirements unchanged for those queries.
+2. **Otherwise** run Tier 1 + Tier 3 in parallel, merge candidates by `programme_id`, and hand the merged list to the on-demand ranker (Slice 2). When the same programme appears via both tiers, prefer the Tier 1 entry — RSS plays without auth and without MediaSelector's `selectionunavailable` quirks.
+
+The chosen candidate carries its tier annotation through to playback, so the resolver doesn't need a separate post-hoc Tier 1 fallback for chosen candidates — if RSS exists for the brand, Tier 1 was in the merged list and won the duplicate-resolution.
 
 ### What Changes
-- In `resolvePodcast` (TS): on TS catalog miss, fall through to the Tier 3 browser-search path (same flow already used in `resolveOnDemand`) instead of throwing `unknown_entity`.
-- The TS `catalog.ts` becomes an *optimisation* (fast Tier 1 RSS via known PID) rather than a *gate*.
-- Log when the fallthrough happens so we can see how often the curated catalog actually short-circuits real traffic.
-- Drop the `catalog.ts` PID-self-mapping pass-through (`b006qykl: 'b006qykl'`, etc.) once the gate is gone; canonical-ID inputs can be detected by regex if needed.
+- **Voice layer**: replace `play_podcast` and `play_programme` with a single `play_audio(name)` tool. Update `SYSTEM_PROMPT` and tool descriptions in `crates/radiobox-voice/`.
+- **Resolver**: new merged-search endpoint that runs Tier 1 (catalog RSS) and Tier 3 (ARIA browser search) in parallel, dedupes by `programme_id`, returns a unified `Candidate[]`. Tier annotation is carried on each candidate but hidden from the ranker prompt (titles are titles).
+- **Resolver**: short-circuit Tier 3 when Tier 1 returns a deterministic-clear hit.
+- **Resolver**: chosen candidate carries its tier; playback uses the carried tier directly. No more `selectionunavailable` after a confident pick.
+- **Catalog**: `resolver/src/catalog.ts` becomes pure optimisation (fast Tier 1 RSS via known PID), not a gate. Drop the PID-self-mapping pass-through (`b006qykl: 'b006qykl'`) — canonical-ID inputs detected by regex if needed.
+- **Tier 1 helper**: confirm `tier1Rss.ts` returns "no items" gracefully on missing feed rather than throwing — needed because the merged path may probe RSS for brand IDs that don't have one.
+- **Logging**: log when curated catalog short-circuits vs. when the merged path runs, so we can see how often the catalog actually saves a Tier 3 round-trip (useful input for the catalog-retirement future thread).
+- **Eval corpus**: extend `crates/radiobox-voice/tests/eval_corpus.rs` with cases like "play the food chain", "play the kitchen cabinet", "play the food program", "play in our time" — assert each reaches the ranker with the right candidate.
 
 ### Capabilities affected
-- `content-resolution` (modify): "Podcast tier order" scenario adds — "Tier 1 RSS is attempted only when the catalog has a known PID; otherwise fall straight through to Tier 3."
+- `voice-intent` (modify): replace dual-tool selection with a single `play_audio` tool.
+- `content-resolution` (modify): on-demand contract gains a "merged Tier 1 + Tier 3 candidate list" scenario; Tier 1 RSS becomes the catalog optimisation rather than the gate.
 - `podcasts` (potentially modify, depending on what the spec says about catalog membership).
 
 ### Impact (files / areas)
-- `resolver/src/resolveRoute.ts::resolvePodcast` — replace the 404 throw with a fallthrough to the browser-search path.
-- `resolver/src/catalog.ts` — possible simplification; no longer used as a hard filter.
-- `resolver/tests/unit/routes.test.ts` — new test: unknown-name podcast request triggers Tier 3 path (mocked) rather than 404.
+- `crates/radiobox-voice/src/lib.rs` — `SYSTEM_PROMPT`, single-tool flow.
+- `crates/radiobox-voice/src/tools.rs` — replace tool definitions.
+- `crates/radiobox-voice/src/resolve.rs` — collapse `Podcast` / `Programme` branches to one `Audio` path.
+- `resolver/src/resolveRoute.ts` — new merged-search path; `resolveChosenCandidate` honours carried tier.
+- `resolver/src/catalog.ts` — drop PID self-mapping; demote to optimisation.
+- `resolver/src/tiers/tier1Rss.ts` — confirm graceful "no items" on missing feed.
+- `crates/radiobox-orchestrator/src/http.rs` — voice → resolver wiring for the unified tool.
+- Tests: orchestrator + resolver unit tests for the merged path; voice eval corpus additions.
 
 ### Done when
-- `POST /resolve { kind: "podcast", name: "The Archers" }` (not in TS catalog) goes through Tier 3 instead of 404.
-- The two catalogs stop drifting because only one of them (Rust) is authoritative for tool-selection; the TS one is a cache.
+- "play the kitchen cabinet" via voice plays the show end-to-end with `tier: "tier1"` on the resolved envelope.
+- "play the food chain" no longer coerces to "the food programme" — either reaches the right candidate or returns `unknown_entity`.
+- "play in our time" still hits the Tier 1 fast path with no Chromium round-trip (verified by the short-circuit log).
+- `POST /resolve { kind: "audio", name }` (or whatever the unified shape is) handles names not in the TS catalog without 404, going through Tier 3 instead.
+- The eval corpus covers ambiguous-name cases without ceremonial prefixes ("the BBC programme called …").
+
+### Resolved decisions
+- **Short-circuit on high-confidence Tier 1 hit.** When the curated catalog returns a deterministic-clear match, skip Tier 3 entirely. Preserves today's Chromium-free fast path for curated podcasts and keeps UK-egress requirements unchanged for those queries.
+
+### Open questions
+- Does the merged-then-rank flow change the ranker's prompt? Probably not — titles are still titles — but the tier annotation should be hidden from the LLM so it doesn't bias the choice.
 
 ### Dependencies
-- **Should ship after Slice 2.** Without confidence scoring, a Tier-3 fallthrough for "PM" would confidently play the wrong thing — which is worse than today's 404. Slice 2 makes the fallthrough path safe to expose.
+- Builds on Slice 2 (the ranker consumes the merged list).
+- Independent of Slice 4.
 
 ---
 
-## Slice 4 — Tier 1 RSS fallback for chosen on-demand candidates
-
-### Why
-Surfaced 2026-05-05 testing the Slice 2 ranker against UTM: "play the BBC programme called the kitchen cabinet" reached `play_programme`, the LLM ranker correctly picked `b01klvhq` (`rank_path=llm_ranked chosen_title=The Kitchen Cabinet`), but the resolver then failed at the next step:
-
-```
-resolve_failed: MediaSelector returned selectionunavailable for <vpid>
-```
-
-For brand-level candidates, `resolver/src/resolveRoute.ts::resolveChosenCandidate` navigates to `/sounds/brand/<id>`, extracts a VPID from the page, and asks MediaSelector for a stream — but BBC requires a Bearer JWT for many on-demand VPIDs and the resolver doesn't carry one. The result is a confident "we found it" followed by an unplayable stream.
-
-The Kitchen Cabinet (`b01klvhq`), like most BBC brands, has a Tier 1 RSS feed (`https://podcasts.files.bbci.co.uk/b01klvhq.rss`) which doesn't need MediaSelector at all. The ranker has done the hard part — naming the right brand — so the resolution layer should use the cheapest tier that can serve it.
-
-### What Changes
-- In `resolveChosenCandidate` (TS): once a candidate is chosen, attempt Tier 1 RSS by `programme_id` first (the same `tier1Rss.ts` helper used by `resolvePodcast`). Only fall through to Tier 3 MediaSelector if RSS returns no usable item or the feed doesn't exist.
-- The chosen-candidate path becomes Tier 1 → Tier 3, mirroring the catalog-driven path. The difference is that the candidate's `programme_id` was discovered (via search + ranking) rather than known a priori.
-- Treat MediaSelector `selectionunavailable` as a hard error after the fallback — no need to keep retrying with login, since RSS would have caught the auth-free case.
-
-### Capabilities affected
-- `content-resolution` (modify): the on-demand chosen-candidate flow gains a "Tier 1 RSS attempt for chosen candidate" scenario. The single-call `/resolve { kind: "on_demand", name }` path already has fallback logic; this slice extends the same logic to the orchestrator-driven `/play/chosen` path.
-
-### Impact (files / areas)
-- `resolver/src/resolveRoute.ts::resolveChosenCandidate` — try RSS by `candidate.programme_id` before navigating for VPID.
-- `resolver/src/tiers/tier1Rss.ts` — minor: confirm it gracefully returns "no items" rather than throwing on a missing feed.
-- Tests: new unit case for `/play/chosen` returning a Tier 1 envelope when RSS has the feed; existing Tier 3 path remains for VPIDs without RSS.
-
-### Done when
-- `play_programme(programme: "the kitchen cabinet", heard_text: ...)` against a UK-egress resolver returns `tier: "tier1"` with a playable stream URL.
-- The orchestrator's resolved tracking shows `source: "tier1"` for that case.
-- "play the BBC programme called the kitchen cabinet" produces audible playback end-to-end.
-
-### Dependencies
-- Builds on Slice 2 (the ranker's `chosen_programme_id` is the input).
-- Independent of Slice 3, but together they collapse the gap between "podcast" and "programme" — both sides of the catalog become RSS-first when RSS exists.
-
----
-
-## Slice 5 — Voice intent prefers `play_programme` for unknown names
-
-### Why
-Surfaced 2026-05-05: saying "hey Jarvis, play the food chain" (or "the kitchen cabinet") routed via `play_podcast` rather than `play_programme`. The Rust fallthrough in `resolve_podcast` then aggressively normalised "food chain" toward catalog entries — `normalise("the food chain") = "foodchain"` doesn't match `"food"` directly, but the Ollama LLM tool-call layer was emitting `play_podcast(name="the food programme")` (auto-correcting "food chain" to a podcast it thought was canonical), which mapped to `b006qnx3` (The Food Programme) and then played "A life through food" — a spectacularly wrong-but-confident match. The Slice 2 ranker never got a chance because the request never reached the on-demand path.
-
-The diagnostic-confirmed workaround was to say "play the BBC programme called the kitchen cabinet", which forces the LLM to emit `play_programme` directly. That's a great accidental probe but a poor user experience.
-
-### What Changes
-- Tune the voice `SYSTEM_PROMPT` in `crates/radiobox-voice/src/lib.rs` and/or the tool descriptions in `crates/radiobox-voice/src/tools.rs` so the model is biased to emit `play_programme` for any name the user gives that isn't a station or one of the small set of curated podcast aliases. The cost of false-positives on `play_programme` is small (the ranker will return `unknown_entity` for nonsense); the cost of false-positives on `play_podcast` is the wrong-show problem.
-- Optionally tighten `resolve_podcast` normalisation so transcribed near-misses don't silently coerce into canonical IDs.
-- Eval: extend `crates/radiobox-voice/tests/eval_corpus.rs` with cases like "play the food chain", "play the kitchen cabinet", "play the food program", "play in our time" and assert tool selection (programme vs podcast) is correct.
-
-### Capabilities affected
-- `voice-intent` (modify): "Tool selection prefers programme for unknown names" — make this explicit.
-
-### Impact (files / areas)
-- `crates/radiobox-voice/src/lib.rs` — `SYSTEM_PROMPT`.
-- `crates/radiobox-voice/src/tools.rs` — `tool_definitions` descriptions.
-- `crates/radiobox-voice/src/resolve.rs` — possibly tighten the `play_podcast` → `Programme` fallthrough so it triggers more eagerly.
-- `crates/radiobox-voice/tests/eval_corpus.rs` — new ambiguous-name cases.
-
-### Done when
-- "play the kitchen cabinet" routes through `play_programme` and reaches the ranker (verified by `[listen] voice intent resolved tool=play_programme` log).
-- "play in our time" still routes through `play_podcast` (canonical match, fast Tier 1 RSS).
-- The eval corpus covers both directions.
-
-### Dependencies
-- Independent of Slice 4. Together they make the voice→ranker→play loop honest end-to-end without requiring users to add ceremonial prefixes.
-
----
-
-## Slice 6 — Voice audio refusals (gemma4:e4b returning prose instead of tool_call)
+## Slice 4 — Voice audio refusals (gemma4:e4b returning prose instead of tool_call)
 
 ### Why
 Surfaced 2026-05-05 once `[listen]` error logging was added: `gemma4:e4b` periodically returns the stock string `"I cannot help with that."` in `choices[0].message.content` instead of emitting a tool_call, despite receiving valid audio + tool definitions. The orchestrator maps this to `VoiceError::NoToolCall`, and `suppress_wakeword_no_toolcall_error_tts` swallows it silently for the `wakeword` source — so the user observes "Jarvis isn't listening" with no audible explanation. Verified intermittent across reboots; not introduced by Slice 2.
@@ -189,13 +157,13 @@ Investigation slice — outcomes drive the actual change. Likely sub-options:
 - When the model genuinely can't pick a tool, the user hears a recognisable prompt to retry rather than silence.
 
 ### Dependencies
-- Independent of Slices 4 and 5. Worth doing after them because the success criterion ("voice flow plays the right thing") only becomes verifiable once the rest of the pipeline is honest.
+- Independent of Slice 3. Worth doing after it because the success criterion ("voice flow plays the right thing") only becomes verifiable once the rest of the pipeline is honest.
 
 ---
 
 ## Future thread — Demote / retire the curated catalog entirely
 
-Not a slice yet. Worth revisiting after Slices 1–3 have been live for a bit.
+Not a slice yet. Worth revisiting after Slice 3 has been live for a bit.
 
 The curated catalog (8 podcasts) is a hand-rolled allowlist. Once the Tier 3 search-and-score path is reliable enough to be the trusted path:
 
@@ -204,7 +172,7 @@ The curated catalog (8 podcasts) is a hand-rolled allowlist. Once the Tier 3 sea
 - Or: build it dynamically from BBC Sounds' "schedule" / "popular" feeds rather than hand-curating.
 
 Open questions to revisit:
-1. How often does the curated catalog actually short-circuit real traffic vs. how often does Tier 3 handle it? (Slice 3 logs answer this.)
+1. How often does the curated catalog actually short-circuit real traffic vs. how often does the merged path handle it? (Slice 3's short-circuit logging answers this.)
 2. Is the latency of Tier 3 acceptable for every podcast request, or do we need at least a small hot cache?
 3. What's the right way to warm the cache — periodic crawl, on-demand-with-TTL, or static config?
 
@@ -214,23 +182,18 @@ Open questions to revisit:
 
 ```
    Slice 1 ──┐
-             ├──► shipped together (UX)
+             ├──► shipped together (UX + ranker)
    Slice 2 ──┘   (Slice 2 = on-demand-candidate-ranking, completed)
         │
         ▼
-   Slice 4  ◄── unblocks brand candidates with RSS feeds (today's gap)
-        │
+   Slice 3  ◄── unify play_podcast/play_programme; collapses tool selection,
+        │         chosen-candidate playback, and catalog gating into one
+        │         architectural change
         ▼
-   Slice 5  ◄── voice intent picks play_programme more often
-        │
-        ▼
-   Slice 3  ◄── safe to ship once Slices 2 + 4 + 5 are reliable
-        │
-        ▼
-   Slice 6  ◄── audio-refusal investigation (deeper)
-        │
+   Slice 4  ◄── audio-refusal investigation; success measurable once the
+        │         rest of the pipeline is honest
         ▼
    Future thread (catalog retirement) — gather data first
 ```
 
-Slice 1 and Slice 2 shipped together so users hear honest "not found" answers. Slices 4 and 5 close the gap discovered in Slice 2 testing — without them the ranker is correct but the end-to-end "hey Jarvis play X" loop still fails on common queries. Slice 3 needs Slices 2/4/5's safety net before it can ship. Slice 6 is investigation-shaped — its scope is determined by what the audio refusal experiments find. The future thread is intentionally not scoped.
+Slices 1 + 2 shipped together so users hear honest "not found" answers. Slice 3 is the architectural move that makes the voice→ranker→play loop reliable end-to-end without ceremonial prefixes — one unified `play_audio` tool with a resolver that merges Tier 1 + Tier 3 candidates and short-circuits on high-confidence catalog hits. Slice 4 is investigation-shaped — its scope is determined by what the audio refusal experiments find. The future thread (catalog retirement) is intentionally not scoped; gather telemetry from Slice 3's short-circuit logging first.
