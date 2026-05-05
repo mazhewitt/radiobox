@@ -1,16 +1,16 @@
 ## 1. Pre-flight smoke against UTM (laptop)
 
-- [ ] 1.1 [laptop] SSH into `192.168.64.3` as the guest login user; confirm `arecord -l` and `aplay -l` both list the UTM Sound device's HDA codec. If either is empty, fix UTM Sound settings or macOS TCC mic permission per `deploy/utm/VM-REQUIREMENTS.md` before continuing.
+- [ ] 1.1 [laptop] SSH into `192.168.64.5` as the guest login user; confirm `arecord -l` and `aplay -l` both list the UTM Sound device's HDA codec. If either is empty, fix UTM Sound settings or macOS TCC mic permission per `deploy/utm/VM-REQUIREMENTS.md` before continuing.
 - [ ] 1.2 [vm] Verify the guest login user is in the `audio` group (`groups`); if not, `sudo usermod -aG audio "$USER"` and re-login. Without this, non-root `arecord`/`aplay` fail with "cannot find card '0'" even though the kernel sees the device.
 - [ ] 1.3 [vm] As the guest user, capture five seconds of mic audio (`arecord -d 5 -f cd /tmp/mic-test.wav`) and play it back (`aplay /tmp/mic-test.wav`). Round-trip should be audible from the laptop speakers. Resolve any silence or distortion before deploying.
 
 ## 2. First deploy of the satellite stack onto UTM (laptop)
 
-- [ ] 2.1 [laptop] Run `VM_PROVIDER=ssh VM_HOST=192.168.64.3 VM_USER=<guest-login> deploy/satellite/setup.sh`. Expect all six Quadlets to install and start: Gluetun, Chromium, resolver, orchestrator, Piper, wakeword.
+- [ ] 2.1 [laptop] Run `VM_PROVIDER=ssh VM_HOST=192.168.64.5 VM_USER=<guest-login> deploy/satellite/setup.sh`. Expect all six Quadlets to install and start: Gluetun, Chromium, resolver, orchestrator, Piper, wakeword.
 - [ ] 2.2 [vm] On the guest, inspect `/etc/containers/systemd/radiobox-wakeword.container` and confirm it includes `AddDevice=/dev/snd` and `GroupAdd=audio` (slice-9 conditional path). If the provisioner emitted the no-audio variant despite UTM exposing `/dev/snd`, fix the detection logic in `deploy/satellite/provision-guest.sh` inside this slice — do not patch the Quadlet by hand.
 - [ ] 2.3 [vm] Repeat task 2.2 for `radiobox-resolver.container` and `radiobox-piper.container` — both should also have the audio passthrough variant on UTM.
 - [ ] 2.4 [vm] `systemctl is-active` returns `active` for all six units. `journalctl -u radiobox-gluetun -n 50` shows VPN Connected and kill-switch on.
-- [ ] 2.5 [laptop] `curl http://192.168.64.3:8080/health` reports orchestrator + resolver healthy.
+- [ ] 2.5 [laptop] `curl http://192.168.64.5:8080/health` reports orchestrator + resolver healthy.
 
 ## 3. Verifier run on UTM (laptop)
 
@@ -35,7 +35,7 @@
   - `journalctl -u radiobox-orchestrator` shows a `/listen` span with `source=wakeword`,
   - Piper "playing Radio 4" (or equivalent) is audible from the laptop speakers,
   - Radio 4 audio is audible from the laptop speakers,
-  - `curl http://192.168.64.3:3000/state` (or via orchestrator MCP) reports `playing` for `bbc_radio_fourfm`.
+  - `curl http://192.168.64.5:3000/state` (or via orchestrator MCP) reports `playing` for `bbc_radio_fourfm`.
 - [ ] 6.2 [laptop] Repeat 6.1 three times to confirm reliability is not a one-off success. If any of the five gates fail intermittently, capture the failing condition (no wake / wake but no Piper / Piper but no Radio 4 / etc.) for the slice notes.
 
 ## 7. Real-voice fixture replacement and verifier threshold tightening

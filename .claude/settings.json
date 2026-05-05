@@ -66,8 +66,8 @@
       "Read(//Users/mazdahewitt/Library/Logs/**)",
       "Bash(awk '/level=ERROR/ || /SIGSEGV/ || /SIGABRT/ || /GGML_ASSERT/ || /ggml_abort/ || /GGML\\\\[/' ~/.ollama/logs/server-1.log)",
       "Bash(kill 63800)",
-      "Bash(scp -o StrictHostKeyChecking=no /Users/mazdahewitt/projects/Radiobox/sounds/wake-stop.wav mazdahewitt@192.168.64.3:/tmp/wake-stop.wav.new)",
-      "Bash(scp -o StrictHostKeyChecking=no /Users/mazdahewitt/projects/Radiobox/sounds/wake-stop.wav mazdahewitt@192.168.64.3:/home/mazdahewitt/wake-stop.wav.new)",
+      "Bash(scp -o StrictHostKeyChecking=no /Users/mazdahewitt/projects/Radiobox/sounds/wake-stop.wav mazdahewitt@192.168.64.5:/tmp/wake-stop.wav.new)",
+      "Bash(scp -o StrictHostKeyChecking=no /Users/mazdahewitt/projects/Radiobox/sounds/wake-stop.wav mazdahewitt@192.168.64.5:/home/mazdahewitt/wake-stop.wav.new)",
       "Bash(bash deploy/satellite/tests/wakeword-stop-fixture-e2e.sh)",
       "Bash(limactl copy *)",
       "Bash(bash /Users/mazdahewitt/projects/Radiobox/deploy/satellite/tests/wakeword-stop-fixture-e2e.sh)"

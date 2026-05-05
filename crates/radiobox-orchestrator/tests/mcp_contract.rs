@@ -250,6 +250,31 @@ async fn spawn_ollama_tool_stub(name: &'static str, arguments: Value) -> TestSer
     spawn_server(router).await
 }
 
+async fn spawn_ollama_prose_stub(reply: &'static str) -> TestServer {
+    let router = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/v1/chat/completions",
+            post(move || async move {
+                Json(json!({
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": reply
+                            }
+                        }
+                    ]
+                }))
+            }),
+        );
+
+    spawn_server(router).await
+}
+
 type EventLog = Arc<Mutex<Vec<String>>>;
 
 fn event_log() -> EventLog {
@@ -462,6 +487,101 @@ async fn spawn_rss_stub() -> TestServer {
     }
 }
 
+/// Voice resolver stub that returns 404 for a specific failing programme name.
+async fn spawn_conditional_voice_resolver_stub(
+    events: EventLog,
+    fail_name: String,
+) -> TestServer {
+    let fail_name = Arc::new(fail_name);
+    let router = Router::new()
+        .route(
+            "/health",
+            get(|| async { (StatusCode::OK, Json(json!({ "ok": true }))) }),
+        )
+        .route(
+            "/play",
+            post({
+                let events = events.clone();
+                let fail_name = fail_name.clone();
+                move |Json(body): Json<Value>| {
+                    let events = events.clone();
+                    let fail_name = fail_name.clone();
+                    async move {
+                        let name = body.get("name").and_then(Value::as_str).unwrap_or("");
+                        events
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .push(format!("resolver:play:{}", name));
+                        if name == *fail_name {
+                            (
+                                StatusCode::NOT_FOUND,
+                                Json(json!({
+                                    "error": {
+                                        "kind": "unknown_entity",
+                                        "message": format!("Unknown programme '{}'", name)
+                                    }
+                                })),
+                            )
+                        } else {
+                            (
+                                StatusCode::OK,
+                                Json(json!({
+                                    "state": "playing",
+                                    "title": name,
+                                    "tier": "tier2",
+                                    "source": "resolver-owned-playback"
+                                })),
+                            )
+                        }
+                    }
+                }
+            }),
+        )
+        .route("/pause", post(|| async { (StatusCode::OK, Json(json!({ "state": "paused" }))) }))
+        .route("/stop", post(|| async { (StatusCode::OK, Json(json!({ "state": "stopped" }))) }))
+        .route(
+            "/state",
+            get({
+                let events = events.clone();
+                move || {
+                    let events = events.clone();
+                    async move {
+                        events
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .push("resolver:state".to_string());
+                        (
+                            StatusCode::OK,
+                            Json(json!({
+                                "state": "playing",
+                                "title": "Radio 4",
+                                "source": "resolver-owned-playback"
+                            })),
+                        )
+                    }
+                }
+            }),
+        )
+        .route(
+            "/resolve",
+            get({
+                let events = events.clone();
+                move || {
+                    let events = events.clone();
+                    async move {
+                        events
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .push("resolver:search".to_string());
+                        (StatusCode::OK, "1. In Our Time\n2. More or Less\n")
+                    }
+                }
+            }),
+        );
+
+    spawn_server(router).await
+}
+
 async fn spawn_orchestrator_with_options(
     resolver_url: String,
     dry_run: bool,
@@ -526,6 +646,26 @@ async fn multipart_listen(base_url: &str, wav: &[u8]) -> (StatusCode, Value) {
         .mime_str("audio/wav")
         .expect("wav mime");
     let form = reqwest::multipart::Form::new().part("file", part);
+
+    let response = reqwest::Client::new()
+        .post(format!("{}/listen", base_url))
+        .multipart(form)
+        .send()
+        .await
+        .expect("listen response");
+    let status = response.status();
+    let body = response.json::<Value>().await.expect("listen json body");
+    (status, body)
+}
+
+async fn multipart_listen_with_source(base_url: &str, wav: &[u8], source: &str) -> (StatusCode, Value) {
+    let part = reqwest::multipart::Part::bytes(wav.to_vec())
+        .file_name("sample.wav")
+        .mime_str("audio/wav")
+        .expect("wav mime");
+    let form = reqwest::multipart::Form::new()
+        .part("file", part)
+        .text("source", source.to_string());
 
     let response = reqwest::Client::new()
         .post(format!("{}/listen", base_url))
@@ -859,6 +999,44 @@ async fn say_post_action_and_typed_error_paths_speak_when_enabled() {
 }
 
 #[tokio::test]
+async fn listen_wakeword_no_toolcall_stays_silent_even_when_tts_is_enabled() {
+    let _guard = lock_env();
+
+    let log = event_log();
+    let tts = spawn_tts_stub(log.clone(), StatusCode::OK).await;
+    let resolver = spawn_voice_resolver_stub(log.clone()).await;
+    let ollama = spawn_ollama_prose_stub("Sorry, something went wrong.").await;
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_orchestrator_with_options(
+        resolver.base_url.clone(),
+        true,
+        tts.base_url.clone(),
+        true,
+    )
+    .await;
+
+    let (status, body) = multipart_listen_with_source(
+        &orchestrator.base_url,
+        b"RIFFfakeWAVE",
+        "wakeword",
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(body["ok"], Value::Bool(false));
+    assert_eq!(body["tool"], Value::Null);
+    assert_eq!(body["result"], Value::Null);
+    assert_eq!(body["error"]["kind"], Value::String("internal".to_string()));
+    assert!(body["error"]["message"]
+        .as_str()
+        .expect("error message")
+        .contains("model did not pick any tool"));
+    assert!(events(&log).is_empty());
+}
+
+#[tokio::test]
 async fn mcp_validation_errors_return_400() {
     let _guard = lock_env();
 
@@ -946,7 +1124,6 @@ async fn upstream_unreachable_errors_are_typed_and_server_stays_alive() {
     let mut env = EnvGuard::default();
     env.set("OLLAMA_BASE_URL", "http://127.0.0.1:1");
 
-    // Use dry_run=false so the orchestrator actually hits the unreachable resolver
     let orchestrator = spawn_orchestrator_with_dry_run(vm, false).await;
 
     let (status, vm_down) = json_post(
@@ -1011,4 +1188,155 @@ async fn health_reports_dependency_reachability_without_failing_http() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["ollama"]["reachable"], Value::Bool(true));
     assert_eq!(body["resolver"]["reachable"], Value::Bool(false));
+}
+
+/// 1.1 Programme(_) failure: no optimistic TTS, safe error speech, 404 unknown_entity
+#[tokio::test]
+async fn say_programme_failure_speaks_error_not_confirmation() {
+    let _guard = lock_env();
+
+    let log = event_log();
+    let tts = spawn_tts_stub(log.clone(), StatusCode::OK).await;
+    let resolver = spawn_conditional_voice_resolver_stub(
+        log.clone(),
+        "Unknown Podcast".to_string(),
+    )
+    .await;
+    let ollama = spawn_ollama_tool_stub(
+        "play_programme",
+        json!({ "programme": "Unknown Podcast", "heard_text": "play unknown podcast" }),
+    )
+    .await;
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_orchestrator_with_options(
+        resolver.base_url.clone(),
+        false,
+        tts.base_url.clone(),
+        true,
+    )
+    .await;
+
+    let (status, body) = json_post(
+        &orchestrator.base_url,
+        "/say",
+        json!({ "text": "play unknown podcast" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["ok"], Value::Bool(false));
+    assert_eq!(
+        body["error"]["kind"],
+        Value::String("unknown_entity".to_string())
+    );
+    assert_eq!(body["tool"], Value::String("play_programme".to_string()));
+    assert_eq!(body["result"]["tts"]["attempted"], Value::Bool(true));
+    assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
+    assert!(body["result"].get("tts_attempts").is_none());
+    assert_eq!(
+        events(&log),
+        vec![
+            "resolver:play:Unknown Podcast".to_string(),
+            "tts:Sorry, I could not find that BBC audio.".to_string()
+        ]
+    );
+}
+
+/// 1.2 Optimistic live-radio failure: confirmation + error TTS, both diagnostics present
+///
+/// Uses a canonical station ID (bbc_radio_fourfm) that the voice library
+/// resolves successfully, but the resolver /play endpoint returns 404.
+#[tokio::test]
+async fn say_live_radio_failure_speaks_both_confirmation_and_error() {
+    let _guard = lock_env();
+
+    let log = event_log();
+    let tts = spawn_tts_stub(log.clone(), StatusCode::OK).await;
+    // Fail for bbc_radio_fourfm — a canonical station the voice layer can resolve
+    let resolver = spawn_conditional_voice_resolver_stub(
+        log.clone(),
+        "bbc_radio_fourfm".to_string(),
+    )
+    .await;
+    let ollama = spawn_ollama_tool_stub(
+        "play_live_radio",
+        json!({ "station": "bbc_radio_fourfm", "heard_text": "play bbc radio 4" }),
+    )
+    .await;
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_orchestrator_with_options(
+        resolver.base_url.clone(),
+        false,
+        tts.base_url.clone(),
+        true,
+    )
+    .await;
+
+    let (status, body) = json_post(
+        &orchestrator.base_url,
+        "/say",
+        json!({ "text": "play BBC Radio 4" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["ok"], Value::Bool(false));
+    assert_eq!(
+        body["error"]["kind"],
+        Value::String("unknown_entity".to_string())
+    );
+    assert_eq!(body["tool"], Value::String("play_live_radio".to_string()));
+    assert_eq!(body["result"]["tts"]["attempted"], Value::Bool(true));
+    assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
+    assert!(body["result"]["tts_attempts"]["confirmation"]["success"] == Value::Bool(true));
+    assert!(body["result"]["tts_attempts"]["error"]["success"] == Value::Bool(true));
+    assert_eq!(
+        events(&log),
+        vec![
+            "tts:Playing BBC Radio 4".to_string(),
+            "resolver:play:bbc_radio_fourfm".to_string(),
+            "tts:Sorry, I could not find that BBC audio.".to_string()
+        ]
+    );
+}
+
+/// 1.3 Backward-compatible: no tts_attempts on single-attempt success
+#[tokio::test]
+async fn say_success_has_no_tts_attempts_only_tts_diagnostic() {
+    let _guard = lock_env();
+
+    let log = event_log();
+    let tts = spawn_tts_stub(log.clone(), StatusCode::OK).await;
+    let resolver = spawn_voice_resolver_stub(log.clone()).await;
+    let ollama = spawn_ollama_tool_stub(
+        "play_live_radio",
+        json!({ "station": "Radio 4", "heard_text": "play radio 4" }),
+    )
+    .await;
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_orchestrator_with_options(
+        resolver.base_url.clone(),
+        false,
+        tts.base_url.clone(),
+        true,
+    )
+    .await;
+
+    let (status, body) = json_post(
+        &orchestrator.base_url,
+        "/say",
+        json!({ "text": "play Radio 4" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ok"], Value::Bool(true));
+    assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
+    assert!(body["result"].get("tts_attempts").is_none());
 }

@@ -20,7 +20,7 @@ use crate::server::{
     now_rfc3339, CachedDependencyHealth, DependencyHealth, HealthResponse, NowPlayingState,
     OrchestratorHealth, ServerState,
 };
-use crate::tts::TtsDiagnostic;
+use crate::tts::{TtsAttempts, TtsDiagnostic};
 
 pub fn router(state: Arc<ServerState>) -> Router {
     Router::new()
@@ -314,7 +314,7 @@ async fn post_say(
         Ok(payload) => payload.0,
         Err(err) => {
             let error = AppError::validation(None, err.body_text());
-            return voice_error_response(&state, error, None).await;
+            return voice_error_response(&state, error, None, None).await;
         }
     };
     let voice_cfg = VoiceConfig::default();
@@ -322,7 +322,7 @@ async fn post_say(
         Ok(resolved) => resolved,
         Err(err) => {
             let error = map_voice_error(err, None);
-            return voice_error_response(&state, error, None).await;
+            return voice_error_response(&state, error, None, None).await;
         }
     };
     process_resolved_listen(&state, resolved).await
@@ -340,7 +340,7 @@ async fn post_listen(State(state): State<Arc<ServerState>>, mut multipart: Multi
             Ok(None) => break,
             Err(err) => {
                 let error = AppError::validation(None, err.to_string());
-                return voice_error_response(&state, error, None).await;
+                return finalize_listen_error(&state, error, None, None, true).await;
             }
         };
         let field_name = field.name().map(ToString::to_string);
@@ -348,7 +348,7 @@ async fn post_listen(State(state): State<Arc<ServerState>>, mut multipart: Multi
             Ok(data) => data,
             Err(err) => {
                 let error = AppError::validation(None, err.to_string());
-                return voice_error_response(&state, error, None).await;
+                return finalize_listen_error(&state, error, None, None, true).await;
             }
         };
         match field_name.as_deref() {
@@ -375,7 +375,7 @@ async fn post_listen(State(state): State<Arc<ServerState>>, mut multipart: Multi
         Some(bytes) => bytes,
         None => {
             let error = AppError::validation(None, "multipart body must include a WAV file");
-            return voice_error_response(&state, error, None).await;
+            return finalize_listen_error(&state, error, None, None, true).await;
         }
     };
 
@@ -392,8 +392,10 @@ async fn post_listen(State(state): State<Arc<ServerState>>, mut multipart: Multi
     let resolved = match radiobox_voice::intent(Input::Audio(bytes), &voice_cfg).await {
         Ok(resolved) => resolved,
         Err(err) => {
+            let should_speak_error_tts = !suppress_wakeword_no_toolcall_error_tts(&source, &err);
             let error = map_voice_error(err, None);
-            return voice_error_response(&state, error, None).await;
+            return finalize_listen_error(&state, error, None, None, should_speak_error_tts)
+                .await;
         }
     };
     process_resolved_listen(&state, resolved).await
@@ -458,15 +460,49 @@ pub(crate) async fn process_resolved_listen(
     let result = execute_voice_resolved_command(state, &resolved).await;
 
     if should_unpause_after(&resolved.playable) {
-        if let Err(err) = resolve::unpause(state.config.as_ref()).await {
-            tracing::warn!(error = %err, "implicit unpause failed; audio may remain paused");
-        }
+        attempt_implicit_unpause(state).await;
     }
 
     match result {
         Ok(result) => ok(Some(tool), result).into_response(),
-        Err(error) => voice_error_response(state, error.source, error.tts).await,
+        Err(error) => {
+            voice_error_response(state, error.source, error.confirmation_tts, error.error_tts)
+                .await
+        }
     }
+}
+
+async fn attempt_implicit_unpause(state: &Arc<ServerState>) {
+    if let Err(err) = resolve::unpause(state.config.as_ref()).await {
+        tracing::warn!(error = %err, "implicit unpause failed; audio may remain paused");
+    }
+}
+
+// Early `/listen` failures still need to release any prior `/listening/start` pause.
+async fn finalize_listen_error(
+    state: &Arc<ServerState>,
+    error: AppError,
+    confirmation_tts: Option<TtsDiagnostic>,
+    existing_error_tts: Option<TtsDiagnostic>,
+    should_speak_error_tts: bool,
+) -> Response {
+    let response = voice_error_response_with_policy(
+        state,
+        error,
+        confirmation_tts,
+        existing_error_tts,
+        should_speak_error_tts,
+    )
+    .await;
+    attempt_implicit_unpause(state).await;
+    response
+}
+
+fn suppress_wakeword_no_toolcall_error_tts(source: &str, err: &anyhow::Error) -> bool {
+    source == "wakeword"
+        && err
+            .downcast_ref::<VoiceError>()
+            .is_some_and(|voice_error| matches!(voice_error, VoiceError::NoToolCall { .. }))
 }
 
 async fn execute_resolve_and_play(
@@ -496,7 +532,8 @@ async fn execute_resolve_and_play(
 
 struct VoiceExecutionError {
     source: AppError,
-    tts: Option<TtsDiagnostic>,
+    confirmation_tts: Option<TtsDiagnostic>,
+    error_tts: Option<TtsDiagnostic>,
 }
 
 async fn execute_voice_resolved_command(
@@ -527,7 +564,7 @@ async fn execute_voice_resolved_command(
             .await
         }
         ResolvedPlayable::Programme(name) => {
-            execute_voice_play(
+            execute_voice_play_deferred(
                 state,
                 "play_programme",
                 ContentType::OnDemand,
@@ -560,7 +597,11 @@ async fn execute_voice_resolved_command(
         ResolvedPlayable::NowPlaying => {
             let mut result = execute_resolved_command(state, resolved)
                 .await
-                .map_err(|source| VoiceExecutionError { source, tts: None })?;
+                .map_err(|source| VoiceExecutionError {
+                    source,
+                    confirmation_tts: None,
+                    error_tts: None,
+                })?;
             let confirmation = now_playing_confirmation_text(&result);
             let tts = speak_for_voice(state, &confirmation).await;
             attach_tts_diagnostic(&mut result, tts);
@@ -569,6 +610,8 @@ async fn execute_voice_resolved_command(
     }
 }
 
+/// Optimistic play: speak confirmation first, then invoke resolver /play.
+/// Used for LiveStation and canonical Podcast where canonical IDs exist.
 async fn execute_voice_play(
     state: &Arc<ServerState>,
     tool: &str,
@@ -577,13 +620,44 @@ async fn execute_voice_play(
     heard_text: Option<String>,
     confirmation: String,
 ) -> Result<Value, VoiceExecutionError> {
-    let tts = speak_for_voice(state, &confirmation).await;
+    let confirmation_tts = speak_for_voice(state, &confirmation).await;
     match execute_resolve_and_play(state, tool, content_type, name, heard_text).await {
         Ok(mut result) => {
-            attach_tts_diagnostic(&mut result, tts);
+            attach_tts_diagnostic(&mut result, confirmation_tts);
             Ok(result)
         }
-        Err(source) => Err(VoiceExecutionError { source, tts }),
+        Err(source) => Err(VoiceExecutionError {
+            source,
+            confirmation_tts,
+            error_tts: None,
+        }),
+    }
+}
+
+/// Deferred play for Programme(_): invoke resolver /play first, speak confirmation
+/// only if playback succeeds. On failure, speak error message.
+async fn execute_voice_play_deferred(
+    state: &Arc<ServerState>,
+    tool: &str,
+    content_type: ContentType,
+    name: &str,
+    heard_text: Option<String>,
+    confirmation: String,
+) -> Result<Value, VoiceExecutionError> {
+    match execute_resolve_and_play(state, tool, content_type, name, heard_text).await {
+        Ok(mut result) => {
+            let confirmation_tts = speak_for_voice(state, &confirmation).await;
+            attach_tts_diagnostic(&mut result, confirmation_tts);
+            Ok(result)
+        }
+        Err(source) => {
+            let error_tts = speak_for_voice(state, spoken_error_message(&source)).await;
+            Err(VoiceExecutionError {
+                source,
+                confirmation_tts: None,
+                error_tts,
+            })
+        }
     }
 }
 
@@ -598,10 +672,11 @@ async fn execute_voice_post_action(
             attach_tts_diagnostic(&mut result, tts);
             Ok(result)
         }
-        Err(source) => {
-            let tts = speak_for_voice(state, spoken_error_message(&source)).await;
-            Err(VoiceExecutionError { source, tts })
-        }
+        Err(source) => Err(VoiceExecutionError {
+            source,
+            confirmation_tts: None,
+            error_tts: None,
+        }),
     }
 }
 
@@ -796,20 +871,90 @@ fn attach_tts_diagnostic(result: &mut Value, tts: Option<TtsDiagnostic>) {
     }
 }
 
+fn attach_tts_attempts(result: &mut Value, attempts: TtsAttempts) {
+    let diagnostic =
+        serde_json::to_value(attempts).expect("TTS attempts diagnostic should serialize");
+    match result {
+        Value::Object(map) => {
+            map.insert("tts_attempts".to_string(), diagnostic);
+        }
+        _ => {
+            let value = std::mem::take(result);
+            *result = json!({
+                "value": value,
+                "tts_attempts": diagnostic,
+            });
+        }
+    }
+}
+
+/// Build an error response for voice-command failures.
+///
+/// Always attempts a safe spoken error message when TTS is enabled, even if
+/// `confirmation_tts` indicates an earlier confirmation attempt already occurred.
+/// This replaces the old behaviour where a prior confirmation diagnostic
+/// suppressed the error utterance entirely.
+///
+/// When both confirmation and error speech are present, the response includes
+/// an additive `tts_attempts` diagnostic while keeping `result.tts` as the
+/// final TTS attempt for backward compatibility.
 async fn voice_error_response(
     state: &Arc<ServerState>,
     error: AppError,
-    tts: Option<TtsDiagnostic>,
+    confirmation_tts: Option<TtsDiagnostic>,
+    existing_error_tts: Option<TtsDiagnostic>,
 ) -> Response {
-    let tts = match tts {
+    voice_error_response_with_policy(state, error, confirmation_tts, existing_error_tts, true)
+        .await
+}
+
+async fn voice_error_response_with_policy(
+    state: &Arc<ServerState>,
+    error: AppError,
+    confirmation_tts: Option<TtsDiagnostic>,
+    existing_error_tts: Option<TtsDiagnostic>,
+    should_speak_error_tts: bool,
+) -> Response {
+    let error_tts = match existing_error_tts {
         Some(tts) => Some(tts),
-        None => speak_for_voice(state, spoken_error_message(&error)).await,
+        None if should_speak_error_tts => speak_for_voice(state, spoken_error_message(&error)).await,
+        None => None,
     };
-    let result = tts.map(|tts| {
-        json!({
-            "tts": tts,
-        })
-    });
+
+    let has_both = confirmation_tts.is_some() && error_tts.is_some();
+    let result = if confirmation_tts.is_some() || error_tts.is_some() {
+        let mut map = serde_json::Map::new();
+
+        // Always include tts as the last-attempt diagnostic for backward compatibility
+        if let Some(ref tts) = error_tts {
+            map.insert(
+                "tts".to_string(),
+                serde_json::to_value(tts).expect("tts diagnostic should serialize"),
+            );
+        } else if let Some(ref tts) = confirmation_tts {
+            map.insert(
+                "tts".to_string(),
+                serde_json::to_value(tts).expect("tts diagnostic should serialize"),
+            );
+        }
+
+        // Add tts_attempts when both confirmation and error speech occurred
+        if has_both {
+            let attempts = TtsAttempts {
+                confirmation: confirmation_tts,
+                error: error_tts,
+            };
+            map.insert(
+                "tts_attempts".to_string(),
+                serde_json::to_value(attempts).expect("tts_attempts should serialize"),
+            );
+        }
+
+        Some(Value::Object(map))
+    } else {
+        None
+    };
+
     let status = error.status();
     let body = Envelope::<Value> {
         ok: false,
@@ -1130,10 +1275,90 @@ mod tests {
     use super::*;
     use axum::body::{to_bytes, Body};
     use axum::http::Request;
-    use std::sync::{Mutex, OnceLock};
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+    use serde_json::json;
+    use std::sync::{Arc, Mutex, OnceLock};
     use tower::util::ServiceExt;
 
     use crate::config::Config;
+
+    struct TestServer {
+        base_url: String,
+        task: tokio::task::JoinHandle<()>,
+    }
+
+    impl Drop for TestServer {
+        fn drop(&mut self) {
+            self.task.abort();
+        }
+    }
+
+    async fn spawn_server(router: Router) -> TestServer {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind listener");
+        let addr = listener.local_addr().expect("listener addr");
+        let task = tokio::spawn(async move {
+            axum::serve(listener, router).await.expect("serve router");
+        });
+
+        TestServer {
+            base_url: format!("http://{}", addr),
+            task,
+        }
+    }
+
+    async fn spawn_prose_ollama_stub() -> TestServer {
+        let router = Router::new()
+            .route(
+                "/api/tags",
+                get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+            )
+            .route(
+                "/v1/chat/completions",
+                post(|| async {
+                    Json(json!({
+                        "choices": [
+                            {
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "Sorry, something went wrong."
+                                }
+                            }
+                        ]
+                    }))
+                }),
+            );
+
+        spawn_server(router).await
+    }
+
+    async fn spawn_unpause_tracking_resolver() -> (TestServer, Arc<Mutex<Vec<String>>>) {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let tracked = requests.clone();
+
+        let router = Router::new()
+            .route(
+                "/health",
+                get(|| async { (StatusCode::OK, Json(json!({ "ok": true }))) }),
+            )
+            .route(
+                "/unpause",
+                post(move || {
+                    let tracked = tracked.clone();
+                    async move {
+                        tracked
+                            .lock()
+                            .expect("unpause tracker lock")
+                            .push("unpause".to_string());
+                        (StatusCode::OK, Json(json!({ "state": "playing" })))
+                    }
+                }),
+            );
+
+        (spawn_server(router).await, requests)
+    }
 
     fn env_lock() -> &'static Mutex<()> {
         static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -1386,6 +1611,57 @@ mod tests {
 
         assert_eq!(status_cli, status_wakeword);
         assert_eq!(body_cli, body_wakeword);
+
+        if let Some(previous) = previous {
+            std::env::set_var("OLLAMA_BASE_URL", previous);
+        } else {
+            std::env::remove_var("OLLAMA_BASE_URL");
+        }
+    }
+
+    #[tokio::test]
+    async fn listen_no_toolcall_attempts_implicit_unpause_and_keeps_error_response() {
+        let _guard = env_lock().lock().expect("env lock");
+        let previous = std::env::var("OLLAMA_BASE_URL").ok();
+        let ollama = spawn_prose_ollama_stub().await;
+        std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
+
+        let (resolver, requests) = spawn_unpause_tracking_resolver().await;
+        let mut cfg = test_config();
+        cfg.dry_run = false;
+        cfg.resolver_url = resolver.base_url.clone();
+
+        let app = router(ServerState::new(cfg).expect("server state"));
+
+        let response = app
+            .oneshot(multipart_listen_request(
+                "radiobox-boundary-6",
+                "RIFFfakeWAVE",
+                Some("wakeword"),
+                Some("4000"),
+                Some("0.88"),
+                Some("hey_jarvis"),
+            ))
+            .await
+            .expect("listen wakeword response");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("listen wakeword body");
+        let json: Value = serde_json::from_slice(&body).expect("listen wakeword JSON");
+
+        assert_eq!(json["ok"], Value::Bool(false));
+        assert_eq!(json["tool"], Value::Null);
+        assert_eq!(json["result"], Value::Null);
+        assert_eq!(json["error"]["kind"], Value::String("internal".to_string()));
+        assert!(json["error"]["message"]
+            .as_str()
+            .expect("error message")
+            .contains("model did not pick any tool"));
+
+        let requests = requests.lock().expect("tracked requests lock");
+        assert_eq!(requests.as_slice(), ["unpause"]);
 
         if let Some(previous) = previous {
             std::env::set_var("OLLAMA_BASE_URL", previous);

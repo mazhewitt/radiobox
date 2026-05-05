@@ -59,7 +59,7 @@ class BuildMigrationPlanTests(unittest.TestCase):
                 "RADIOBOX_WAKE_ENABLED": "true",
                 "RADIOBOX_WAKE_CAPTURE_DEVICE": "hw:0,0",
                 "RESOLVER_URL": "http://127.0.0.1:3000",
-                "VM_HOST": "192.168.64.3",
+                "VM_HOST": "192.168.64.5",
             }
         )
 

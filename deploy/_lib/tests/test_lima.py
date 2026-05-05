@@ -159,3 +159,56 @@ class BootstrapLimaConfigTests(unittest.TestCase):
 
         self.assertIn("home_dir=\"$(getent passwd 'mazdahewitt' | cut -d: -f6)\"", script)
         self.assertNotIn("/home/mazdahewitt/.ssh", script)
+
+    def test_ensure_guest_login_user_creates_writable_staging_dir_before_copy(self):
+        cfg = bootstrap_lima_vm.make_config(
+            env={"INSTANCE_NAME": "radiobox-lima-test", "VM_USER": "mazdahewitt"}
+        )
+
+        class RecordingRunner(bootstrap_lima_vm.Runner):
+            def __init__(self) -> None:
+                super().__init__(False)
+                self.calls: list[list[str]] = []
+
+            def run(self, argv, *, check=True, capture_output=False):
+                self.calls.append(argv)
+                return subprocess.CompletedProcess(argv, 0, "", "")
+
+        runner = RecordingRunner()
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ssh_key_path = Path(tmpdir) / "id_ed25519.pub"
+            ssh_key_path.write_text("ssh-ed25519 AAAA test")
+
+            bootstrap_lima_vm.ensure_guest_login_user(runner, cfg, ssh_key_path)
+
+        self.assertEqual(len(runner.calls), 3)
+        self.assertEqual(
+            runner.calls[0],
+            [
+                "limactl",
+                "shell",
+                "radiobox-lima-test",
+                "--",
+                "sudo",
+                "install",
+                "-d",
+                "-m",
+                "1777",
+                "/tmp/radiobox-agent",
+            ],
+        )
+        self.assertEqual(
+            runner.calls[1],
+            [
+                "limactl",
+                "copy",
+                str(ssh_key_path),
+                "radiobox-lima-test:/tmp/radiobox-agent/radiobox-local-user-key.pub",
+            ],
+        )
+        self.assertEqual(runner.calls[2][0:4], ["limactl", "shell", "radiobox-lima-test", "--"])
+        self.assertIn(
+            "cat '/tmp/radiobox-agent/radiobox-local-user-key.pub'",
+            runner.calls[2][-1],
+        )

@@ -2,7 +2,7 @@
 
 Slice 9 shipped wake-word service code and Quadlets but only validated the fixture-mode round-trip on Lima vz (no audio HW). The architecture was deliberately written symmetric — same image, same env file, same Quadlet shape on hosts with and without `/dev/snd` — but the live-ALSA path has not actually been exercised end-to-end against a real microphone.
 
-The UTM VM is the platform for that exercise. Empirical context: Homebrew's QEMU 11 (which Lima qemu uses) compiles `coreaudio` as play-only and ships no `pa`/`jack`/`sdl` backends, so it cannot deliver mic into the guest at all; Lima vz is null-audio by design. UTM uses its own QEMU integration with bidirectional CoreAudio passthrough — the only laptop-native path that produces a working `arecord` inside the guest. The VM is provisioned at `192.168.64.3` (Debian 13 trixie, arm64), and `deploy/utm/VM-REQUIREMENTS.md` is the standing host runbook.
+The UTM VM is the platform for that exercise. Empirical context: Homebrew's QEMU 11 (which Lima qemu uses) compiles `coreaudio` as play-only and ships no `pa`/`jack`/`sdl` backends, so it cannot deliver mic into the guest at all; Lima vz is null-audio by design. UTM uses its own QEMU integration with bidirectional CoreAudio passthrough — the only laptop-native path that produces a working `arecord` inside the guest. The VM is provisioned at `192.168.64.5` (Debian 13 trixie, arm64), and `deploy/utm/VM-REQUIREMENTS.md` is the standing host runbook.
 
 Affected directories: `deploy/satellite/` (verifier probes only), `deploy/utm/` (new operator runbook), `sounds/` (fixture replacement). No expected changes to `crates/`, `resolver/`, or `satellite/`.
 
@@ -27,7 +27,7 @@ Affected directories: `deploy/satellite/` (verifier probes only), `deploy/utm/` 
 
 ### D1: Reuse `deploy/satellite/setup.sh` with `VM_PROVIDER=ssh`, no UTM-specific deploy script
 
-Slice 9 deliberately built the conditional `/dev/snd` detection into `deploy/satellite/provision-guest.sh` so any guest with a real ALSA card gets the hardware-capable Quadlet variant automatically. UTM is exactly that case. The right call is to invoke the existing setup pipeline against `VM_HOST=192.168.64.3 VM_USER=<guest-login>` — and if the provisioner does the right thing, no script needs to know about UTM.
+Slice 9 deliberately built the conditional `/dev/snd` detection into `deploy/satellite/provision-guest.sh` so any guest with a real ALSA card gets the hardware-capable Quadlet variant automatically. UTM is exactly that case. The right call is to invoke the existing setup pipeline against `VM_HOST=192.168.64.5 VM_USER=<guest-login>` — and if the provisioner does the right thing, no script needs to know about UTM.
 
 **Alternatives considered:**
 - *A dedicated `deploy/utm/setup.sh` wrapper.* Rejected — it would either be a one-line passthrough (pointless) or carry a divergent codepath (drift risk). The point of slice 9's symmetric architecture was to avoid this exact branching.
@@ -69,8 +69,8 @@ If observations turn out to be benign (e.g. the laptop's speakers are too quiet 
 
 This is a deploy/integration slice — there is no legacy state to migrate. Order of operations:
 
-1. UTM VM is provisioned per `deploy/utm/VM-REQUIREMENTS.md` (already done — `192.168.64.3`).
-2. From the laptop, run `VM_PROVIDER=ssh VM_HOST=192.168.64.3 VM_USER=<guest> deploy/satellite/setup.sh`.
+1. UTM VM is provisioned per `deploy/utm/VM-REQUIREMENTS.md` (already done — `192.168.64.5`).
+2. From the laptop, run `VM_PROVIDER=ssh VM_HOST=192.168.64.5 VM_USER=<guest> deploy/satellite/setup.sh`.
 3. Switch wakeword to live ALSA via `/etc/radiobox/wakeword.env` and restart the unit.
 4. Run live validation; record latency, fixture, reliability observations.
 5. Commit the new fixture and tightened verifier threshold; archive the change.
