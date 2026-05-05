@@ -8,3 +8,4 @@ bbc-storage-state.json
 /playwright-browsers/
 
 bbc-netns-radiobox-vm.conf
+*.ovpn

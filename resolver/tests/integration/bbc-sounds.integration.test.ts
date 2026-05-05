@@ -78,7 +78,7 @@ describeLive('POST /login', () => {
 // 8.3 — Navigate
 describeLive('POST /navigate', () => {
   it('loads BBC Sounds live radio page behind VPN', async () => {
-    const { status, body } = await post('/navigate', { url: 'https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm' })
+    const { status, body } = await post('/navigate', { url: 'https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm' })
     expect(status).toBe(200)
     expect(body.url).toContain('bbc.co.uk')
     expect(body.title).toBeTruthy()
@@ -88,7 +88,7 @@ describeLive('POST /navigate', () => {
 // 8.4 — Snapshot
 describeLive('POST /snapshot', () => {
   it('returns a11y tree snapshot containing expected BBC Sounds ARIA roles', async () => {
-    await post('/navigate', { url: 'https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm' })
+    await post('/navigate', { url: 'https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm' })
     const { status, body } = await post('/snapshot', { selector: 'body' })
     expect(status).toBe(200)
     expect(body.snapshot).toBeTruthy()
@@ -115,7 +115,7 @@ describeLive('POST /playback/*', () => {
     // a play control, accepts the click, and returns one of the canonical
     // states. The browser-driven full cycle (play → pause → stop with state
     // transitions) is tracked as a separate follow-up.
-    await post('/navigate', { url: 'https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm' })
+    await post('/navigate', { url: 'https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm' })
 
     const played = await post('/playback/play')
     expect(played.status).toBe(200)
@@ -174,7 +174,7 @@ describeLive('Session persistence', () => {
 
     // Restart the service on the VM via SSH (uses passwordless sudo for systemctl)
     const vmHost = process.env.VM_HOST
-    const vmUser = process.env.VM_USER ?? 'mazhewitt'
+    const vmUser = process.env.VM_USER ?? 'mazdahewitt'
     if (!vmHost || process.env.VM_PROVIDER === 'lima') {
       console.log('Skipping SSH restart persistence check; this live run is not using a direct SSH VM target')
       return

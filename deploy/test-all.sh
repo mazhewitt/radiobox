@@ -93,8 +93,9 @@ build_ansible_extra_vars_file() {
   append_yaml_var "$file" "ollama_base_url" "$RADIOBOX_TEST_OLLAMA_URL"
   append_yaml_var "$file" "wake_enabled" "false"
 
-  [[ -n "${GLUETUN_WIREGUARD_PRIVATE_KEY:-}" ]] && append_yaml_var "$file" "gluetun_wireguard_private_key" "$GLUETUN_WIREGUARD_PRIVATE_KEY"
-  [[ -n "${GLUETUN_VPN_COUNTRIES:-}" ]] && append_yaml_var "$file" "gluetun_vpn_countries" "$GLUETUN_VPN_COUNTRIES"
+  [[ -n "${NORDVPN_OPENVPN_USER:-}" ]] && append_yaml_var "$file" "nordvpn_openvpn_user" "$NORDVPN_OPENVPN_USER"
+  [[ -n "${NORDVPN_OPENVPN_PASSWORD:-}" ]] && append_yaml_var "$file" "nordvpn_openvpn_password" "$NORDVPN_OPENVPN_PASSWORD"
+  [[ -n "${GLUETUN_OPENVPN_CONFIG_FILENAME:-}" ]] && append_yaml_var "$file" "gluetun_openvpn_config_filename" "$GLUETUN_OPENVPN_CONFIG_FILENAME"
   [[ -n "${GLUETUN_FIREWALL:-}" ]] && append_yaml_var "$file" "gluetun_firewall" "$GLUETUN_FIREWALL"
   [[ -n "${GLUETUN_FIREWALL_INPUT_PORTS:-}" ]] && append_yaml_var "$file" "gluetun_firewall_input_ports" "$GLUETUN_FIREWALL_INPUT_PORTS"
   [[ -n "${BBC_ID_EMAIL:-}" ]] && append_yaml_var "$file" "bbc_id_email" "$BBC_ID_EMAIL"

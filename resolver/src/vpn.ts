@@ -1,15 +1,22 @@
 const CACHE_TTL_MS = 10_000
-const COUNTRY_PROBE_TIMEOUT_MS = 5_000
-const COUNTRY_ENDPOINTS = [
-  'https://ifconfig.co/country-iso',
-  'https://ipinfo.io/country',
-] as const
+const PROBE_TIMEOUT_MS = 5_000
+
+// BBC userinfo is the load-bearing signal: X-Ip_is_uk_combined === "yes" is what
+// the Sounds SPA itself uses to decide whether to serve UK content. A pure
+// GeoIP check (ifconfig.co etc.) can disagree with BBC's combined IP score and
+// mislead the operator about whether playback will actually work.
+const USERINFO_ENDPOINT = 'https://www.bbc.co.uk/userinfo'
 
 export interface VpnReadiness {
   connected: boolean
   detected_country: string | null
   last_check: string
   reason?: 'check_timeout' | 'check_failed'
+}
+
+interface UserInfoResponse {
+  'X-Country'?: string
+  'X-Ip_is_uk_combined'?: string
 }
 
 interface CacheEntry {
@@ -19,37 +26,24 @@ interface CacheEntry {
 
 let cache: CacheEntry | null = null
 
-function normalizeCountry(raw: string | null): string | null {
-  if (!raw) return null
-  const normalized = raw.trim().toLowerCase()
-  if (!normalized) return null
-
-  if (normalized === 'united kingdom' || normalized === 'great britain' || normalized === 'uk') {
-    return 'GB'
-  }
-  if (normalized.length === 2) {
-    return normalized.toUpperCase()
-  }
-
-  return raw.trim()
-}
-
-async function fetchCountryCode(endpoint: string): Promise<string | null> {
+async function fetchUserInfo(): Promise<UserInfoResponse | null> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), COUNTRY_PROBE_TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
 
   try {
-    const response = await fetch(endpoint, {
+    const response = await fetch(USERINFO_ENDPOINT, {
       signal: controller.signal,
-      headers: { 'user-agent': 'radiobox-resolver/0.1' },
+      headers: {
+        'accept-language': 'en-GB,en;q=0.9',
+        'user-agent': 'radiobox-resolver/0.1',
+      },
     })
 
     if (!response.ok) {
       return null
     }
 
-    const raw = await response.text()
-    return normalizeCountry(raw)
+    return (await response.json()) as UserInfoResponse
   } finally {
     clearTimeout(timer)
   }
@@ -57,36 +51,20 @@ async function fetchCountryCode(endpoint: string): Promise<string | null> {
 
 async function checkVpnReadiness(nowMs: number): Promise<VpnReadiness> {
   const checkedAtIso = new Date(nowMs).toISOString()
-  for (const endpoint of COUNTRY_ENDPOINTS) {
-    try {
-      const country = await fetchCountryCode(endpoint)
-      if (!country) {
-        continue
-      }
 
-      return {
-        connected: country === 'GB',
-        detected_country: country,
-        last_check: checkedAtIso,
-      }
-    } catch (error: any) {
-      const timeout = error?.name === 'AbortError'
-      if (timeout) {
-        return {
-          connected: false,
-          detected_country: null,
-          last_check: checkedAtIso,
-          reason: 'check_timeout',
-        }
-      }
+  try {
+    const userinfo = await fetchUserInfo()
+    if (!userinfo) {
+      return { connected: false, detected_country: null, last_check: checkedAtIso, reason: 'check_failed' }
     }
-  }
 
-  return {
-    connected: false,
-    detected_country: null,
-    last_check: checkedAtIso,
-    reason: 'check_failed',
+    const detected_country = userinfo['X-Country']?.toUpperCase() ?? null
+    const connected = userinfo['X-Ip_is_uk_combined']?.toLowerCase() === 'yes'
+
+    return { connected, detected_country, last_check: checkedAtIso }
+  } catch (error: any) {
+    const reason = error?.name === 'AbortError' ? 'check_timeout' : 'check_failed'
+    return { connected: false, detected_country: null, last_check: checkedAtIso, reason }
   }
 }
 

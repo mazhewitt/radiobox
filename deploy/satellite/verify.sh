@@ -88,6 +88,18 @@ fetch_country_code() {
   return 1
 }
 
+# Query BBC's userinfo endpoint from inside the bbc netns and extract the
+# X-Ip_is_uk_combined value. This is the field BBC's Sounds SPA actually uses
+# to decide UK-content eligibility — a stricter and more useful signal than a
+# pure GeoIP lookup (which can disagree with BBC's combined IP score).
+fetch_bbc_uk_eligibility() {
+  local command_prefix="$1"
+  local response
+
+  response="$(run_remote_root "${command_prefix}curl -fsSL --max-time 10 -H 'Accept-Language: en-GB' https://www.bbc.co.uk/userinfo" 2>/dev/null)" || return 1
+  python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d.get('X-Ip_is_uk_combined','')+'\t'+d.get('X-Country',''))" "$response" 2>/dev/null
+}
+
 fetch_cdp_version_json() {
   run_remote_root "curl -fsSL --max-time 5 http://127.0.0.1:9222/json/version" 2>/dev/null
 }
@@ -365,15 +377,15 @@ else
 fi
 
 if [[ "$namespace_present" == true ]]; then
-  if bbc_probe="$(fetch_country_code "ip netns exec bbc ")"; then
-    IFS=$'\t' read -r bbc_country bbc_endpoint <<< "$bbc_probe"
-    if [[ "$bbc_country" == "GB" ]]; then
-      probe_pass "Probe A: bbc egress country is GB via ${bbc_endpoint#https://}"
+  if bbc_probe="$(fetch_bbc_uk_eligibility "ip netns exec bbc ")"; then
+    IFS=$'\t' read -r bbc_uk_combined bbc_country <<< "$bbc_probe"
+    if [[ "$bbc_uk_combined" == "yes" ]]; then
+      probe_pass "Probe A: bbc egress is UK-eligible via bbc.co.uk/userinfo (X-Country=$bbc_country, X-Ip_is_uk_combined=yes)"
     else
-      probe_fail "Probe A: expected GB from bbc egress, got ${bbc_country:-<empty>} via ${bbc_endpoint#https://}"
+      probe_fail "Probe A: bbc egress is not UK-eligible (X-Country=${bbc_country:-<empty>}, X-Ip_is_uk_combined=${bbc_uk_combined:-<empty>}); BBC's Akamai feed has flagged this VPN exit"
     fi
   else
-    probe_fail "Probe A: both country-code endpoints failed from bbc namespace"
+    probe_fail "Probe A: bbc.co.uk/userinfo unreachable from bbc namespace"
   fi
 else
   probe_fail "Probe A: skipped because bbc namespace is missing"
