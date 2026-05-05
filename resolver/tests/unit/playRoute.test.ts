@@ -72,7 +72,7 @@ vi.mock('../../src/tiers/tier2MediaSelector.js', () => ({
   resolveLiveRadio: vi.fn(async () => ({
     tier: 'tier2',
     title: 'radio4',
-    stream_url: 'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/nonuk/pc_hd_abr_v2/cfs/bbc_radio_fourfm.m3u8',
+    stream_url: 'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/uk/pc_hd_abr_v2/aks/bbc_radio_fourfm.m3u8',
     programme_id: null,
     vpid: null,
     expires_at: null,
@@ -141,11 +141,10 @@ describe('POST /play', () => {
     expect(body).not.toHaveProperty('stream_url')
     const startCall = vi.mocked(startPlayback).mock.calls[0]?.[0]
     expect(startCall).toMatchObject({
-      url: expect.stringContaining('/bbc_radio_fourfm.m3u8'),
-      // Live radio routes through the unauthenticated nonuk Cloudfront
-      // manifest, so we explicitly opt out of the cookie attach — the
-      // full BBC cookie jar trips ffmpeg's "overlong headers" guard and
-      // mpv exits before any audio reaches ALSA.
+      url: expect.stringContaining('/hls/uk/'),
+      // Live radio uses the UK Akamai HLS feed; IP eligibility alone is
+      // sufficient — no Bearer JWT needed. We skip the cookie attach so
+      // the full BBC cookie jar doesn't trip ffmpeg's overlong-headers guard.
       cookieRequired: false,
     })
     expect(getCookieHeader).toHaveBeenCalledWith('https://www.bbc.co.uk')

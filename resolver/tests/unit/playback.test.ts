@@ -106,9 +106,9 @@ describe('mpv argument construction', () => {
     expect(args.at(-1)).toBe(contentRef.url)
   })
 
-  it('honours explicit cookieRequired=false for the live-radio Cloudfront HLS path', () => {
+  it('honours explicit cookieRequired=false for the live-radio UK Akamai HLS path', () => {
     const contentRef: ContentRef = {
-      url: 'https://a.files.bbci.co.uk/ms6/live/example/hls/nonuk/pc_hd_abr_v2/cfs/bbc_radio_fourfm.m3u8',
+      url: 'https://a.files.bbci.co.uk/ms6/live/example/hls/uk/pc_hd_abr_v2/aks/bbc_radio_fourfm.m3u8',
       title: 'radio4',
       source: 'tier2',
       cookieRequired: false,
