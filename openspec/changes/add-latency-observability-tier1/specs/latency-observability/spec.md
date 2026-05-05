@@ -1,0 +1,234 @@
+## ADDED Requirements
+
+### Requirement: Turn ID propagation
+
+The system SHALL generate a single `turn_id` (UUID v4) per user voice utterance and propagate it across every cross-component HTTP call in the voice→audio pipeline via the `X-Radiobox-Turn` request header.
+
+The satellite SHALL generate the `turn_id` at wake-word detection. Every receiving component SHALL read `X-Radiobox-Turn` from inbound requests and forward it on outbound HTTP calls made while handling that request. If a receiving component finds the header absent, it SHALL generate its own UUID v4 and tag subsequent spans with `attrs.turn_id_origin = "self"` so the missing-header case is observable.
+
+#### Scenario: Satellite generates and forwards turn_id
+
+- **WHEN** the satellite detects the wake word and POSTs to the orchestrator's `/listen`
+- **THEN** the request carries an `X-Radiobox-Turn` header containing a fresh UUID v4
+- **AND** the satellite emits spans tagged with that same `turn_id`
+
+#### Scenario: Orchestrator inherits turn_id and forwards downstream
+
+- **WHEN** the orchestrator receives `/listen` with `X-Radiobox-Turn: <uuid>`
+- **THEN** every outbound HTTP call it makes (resolver `/play`, resolver `/stop`, resolver `/resolve`, Piper TTS) carries the same `X-Radiobox-Turn: <uuid>` header
+- **AND** every span the orchestrator emits while handling that request uses the same `turn_id`
+
+#### Scenario: Resolver inherits turn_id from orchestrator
+
+- **WHEN** the resolver receives `/play`, `/stop`, or `/resolve` with `X-Radiobox-Turn: <uuid>`
+- **THEN** every span the resolver emits while handling that request uses the same `turn_id`
+
+#### Scenario: Missing header is tolerated, not rejected
+
+- **WHEN** any component receives a request without `X-Radiobox-Turn`
+- **THEN** the component SHALL accept the request normally
+- **AND** generate a fresh UUID v4 for use as the `turn_id` for that request
+- **AND** include `turn_id_origin = "self"` in the `attrs` field of every span emitted for that request
+
+### Requirement: Span schema v1
+
+Each component SHALL emit one structured JSON span object per measured stage on its existing log stream. Each span object MUST conform to the `radiobox.span/v1` schema and contain the following fields:
+
+- `schema`: string, exactly `"radiobox.span/v1"`
+- `turn_id`: string, UUID v4
+- `component`: string, one of `"satellite"`, `"orchestrator"`, `"resolver"`
+- `stage`: string, one of the named stages defined by this spec
+- `t_start_unix_ns`: integer, wall-clock nanoseconds since the Unix epoch when the stage began
+- `dur_ms`: integer, milliseconds elapsed measured from the component's monotonic clock
+- `ok`: boolean, whether the stage completed successfully
+- `attrs`: object, flat map of bounded scalars (string, number, boolean) — MUST NOT contain user audio, transcripts, or other free user text
+
+Each span object SHALL be serialised as a single line of JSON (newline-delimited). Each component SHALL prefix its existing log format unchanged; the span line is identifiable by the `"schema":"radiobox.span/v1"` substring.
+
+#### Scenario: Span line is parseable JSON
+
+- **WHEN** any component emits a span
+- **THEN** the line contains a JSON object that parses successfully
+- **AND** all required fields are present with the documented types
+- **AND** `schema` equals `"radiobox.span/v1"`
+
+#### Scenario: attrs contains only bounded scalars
+
+- **WHEN** a component emits a span with `attrs`
+- **THEN** every value in `attrs` SHALL be a string, number, or boolean
+- **AND** no value SHALL contain raw audio bytes, base64 audio, or the user's spoken transcript
+
+#### Scenario: dur_ms uses monotonic clock
+
+- **WHEN** a component measures stage duration
+- **THEN** `dur_ms` SHALL be derived from the component's monotonic clock (Rust `Instant`, Python `time.monotonic`, Node `performance.now`)
+- **AND** SHALL NOT be derived from wall-clock subtraction
+
+### Requirement: Satellite stages
+
+The satellite component SHALL emit spans for the following stages on every wake-word turn:
+
+- `wake.capture` — covers the interval from wake-word detection to end of audio buffer capture.
+- `wake.dispatch` — covers the HTTP POST to the orchestrator's `/listen`, from request start to response received.
+
+#### Scenario: Capture span emitted on every wake
+
+- **WHEN** the wake-word model fires
+- **THEN** the satellite emits exactly one `wake.capture` span with `ok=true` if the buffer flushed cleanly
+- **AND** `attrs` includes `wake_confidence` and `wake_model`
+
+#### Scenario: Dispatch span captures network round-trip
+
+- **WHEN** the satellite POSTs the captured WAV to `/listen`
+- **THEN** the satellite emits exactly one `wake.dispatch` span
+- **AND** `dur_ms` reflects the wall-clock between POST start and response received
+- **AND** `ok` is true on HTTP 2xx, false otherwise
+
+### Requirement: Orchestrator stages
+
+The orchestrator component SHALL emit spans for the following stages while handling a `/listen` request:
+
+- `orch.recv` — outer span covering the entire `/listen` handler.
+- `voice.intent` — covers the call to Ollama returning `ResolvedPlayable`.
+- `orch.tts.confirm` — covers the optimistic confirmation TTS call (Play flow only).
+- `orch.resolve` — covers the HTTP call to the resolver (`/play`, `/stop`, or `/resolve`).
+- `orch.tts.error` — covers the error-message TTS call when a flow fails.
+
+#### Scenario: Outer recv span wraps every /listen request
+
+- **WHEN** the orchestrator receives `/listen`
+- **THEN** an `orch.recv` span is emitted with `dur_ms` equal to the handler's total wall time
+- **AND** `attrs` includes the resolved intent kind (e.g., `live_radio`, `programme`, `stop`) when known
+
+#### Scenario: Voice intent span emitted on Ollama call
+
+- **WHEN** the orchestrator calls Ollama for intent inference
+- **THEN** a `voice.intent` span is emitted with `dur_ms` reflecting the Ollama round-trip
+- **AND** `attrs.model` records the Ollama model name
+
+#### Scenario: Optimistic confirm TTS span emitted on Play flow
+
+- **WHEN** the orchestrator executes the optimistic Play flow
+- **THEN** an `orch.tts.confirm` span is emitted before `orch.resolve`
+- **AND** `dur_ms` reflects the Piper round-trip for the confirmation utterance
+
+#### Scenario: Resolve span emitted on every resolver call
+
+- **WHEN** the orchestrator calls the resolver
+- **THEN** an `orch.resolve` span is emitted with `attrs.endpoint` set to the called path
+
+#### Scenario: Error TTS span emitted on failure paths only
+
+- **WHEN** a flow fails in a way that triggers an error utterance (e.g., resolver failure on Play, unknown entity on Programme)
+- **THEN** an `orch.tts.error` span is emitted
+
+#### Scenario: Stop failure path emits no error TTS span
+
+- **WHEN** the Stop flow fails (per `design/sequence-diagrams.md`, Stop is silent on failure)
+- **THEN** no `orch.tts.error` span is emitted
+- **AND** `orch.recv.attrs.outcome` records the failure kind
+
+### Requirement: Resolver stages
+
+The resolver component SHALL emit spans for the following stages while handling a `/play`, `/stop`, or `/resolve` request:
+
+- `resolver.tier1` — RSS attempt.
+- `resolver.tier2` — BBC API attempt.
+- `resolver.tier3` — Playwright browser attempt.
+- `resolver.mpv.first_playing` — interval from mpv launch to mpv state == `playing`.
+
+For each tier span, `attrs.outcome` SHALL be one of `"win"` (this tier produced the result), `"miss"` (tried but did not produce a result), or `"skip"` (not attempted, e.g., because a higher-priority tier already won).
+
+#### Scenario: Tier spans emitted with outcome
+
+- **WHEN** the resolver handles a content-resolution request
+- **THEN** spans `resolver.tier1`, `resolver.tier2`, `resolver.tier3` are emitted as appropriate
+- **AND** each span's `attrs.outcome` is `"win"`, `"miss"`, or `"skip"`
+- **AND** exactly one tier span per request has `attrs.outcome = "win"` on a successful resolution
+
+#### Scenario: VPN-required tier is skipped without VPN
+
+- **WHEN** VPN is not active and the resolver attempts a content-resolution request
+- **THEN** `resolver.tier2` and `resolver.tier3` spans (if emitted) record `attrs.outcome = "skip"` with `attrs.skip_reason = "vpn_inactive"`
+- **AND** `resolver.tier1` may still be attempted normally
+
+#### Scenario: First-playing span captures playback start latency
+
+- **WHEN** mpv is launched for a successful resolution
+- **THEN** a `resolver.mpv.first_playing` span is emitted
+- **AND** `dur_ms` reflects the interval from mpv spawn to observed `playing` state
+- **AND** `ok` is false if the playback-start poll loop times out
+
+### Requirement: Offline collector and waterfall report
+
+The repository SHALL provide an offline collector script at `scripts/latency-waterfall.py` that reads JSON span lines from one or more sources, joins them by `turn_id`, and produces:
+
+- A per-turn ASCII waterfall view showing each stage as a horizontal bar with name and duration.
+- A summary table over the input window showing, per stage: count, p50 (ms), p95 (ms), success rate.
+- A line for the two derived headline numbers per turn: `wake → confirmation TTS audible` and `wake → first audio byte`.
+
+The collector SHALL accept input via file paths or stdin, SHALL ignore non-span log lines without error, and SHALL use only Python's standard library (no third-party dependencies).
+
+#### Scenario: Collector parses mixed log streams
+
+- **WHEN** the collector is given an input stream containing both `radiobox.span/v1` JSON lines and unrelated log lines
+- **THEN** the collector successfully extracts the span lines and ignores the rest
+- **AND** does not raise an error on malformed or non-JSON lines
+
+#### Scenario: Collector renders per-turn waterfall
+
+- **WHEN** the collector is given spans for at least one complete turn
+- **THEN** it prints a waterfall view labelled with the `turn_id` and each stage name
+- **AND** total derived `wake → first audio byte` is shown for that turn
+
+#### Scenario: Collector reports per-stage percentiles
+
+- **WHEN** the collector is given spans for multiple turns
+- **THEN** it prints a summary table with one row per stage showing count, p50, p95, and success rate
+- **AND** percentiles are computed in milliseconds
+
+### Requirement: Test coverage for header propagation and span emission
+
+Each component SHALL include at least one automated test that verifies:
+
+- The component reads `X-Radiobox-Turn` from inbound requests and uses that value in emitted spans.
+- The component forwards `X-Radiobox-Turn` on every outbound HTTP call it makes while handling a request.
+- At least one stage span is emitted with the documented schema fields populated.
+
+#### Scenario: Satellite test asserts outbound header present
+
+- **WHEN** the satellite test simulates a wake-word event with a stub orchestrator
+- **THEN** the test asserts the outbound POST to `/listen` carries an `X-Radiobox-Turn` header
+- **AND** asserts at least one span line was emitted matching `radiobox.span/v1`
+
+#### Scenario: Orchestrator test asserts header inheritance and forwarding
+
+- **WHEN** the orchestrator test sends `/listen` with a fixed `X-Radiobox-Turn` value to a handler with stubbed downstreams
+- **THEN** the stub resolver and stub TTS receive `X-Radiobox-Turn` with the same value
+- **AND** emitted orchestrator spans use that same `turn_id`
+
+#### Scenario: Resolver test asserts inbound header is honoured
+
+- **WHEN** the resolver test sends `/play` with a fixed `X-Radiobox-Turn` value
+- **THEN** emitted resolver spans use that same `turn_id`
+
+### Requirement: Tier 2 and Tier 3 extensibility
+
+The `radiobox.span/v1` schema and `X-Radiobox-Turn` propagation SHALL be the integration contract such that future Tier 2 (Prometheus) and Tier 3 (OpenTelemetry) implementations can be introduced without modifying instrumented components.
+
+Specifically:
+
+- A Tier 2 Prometheus exporter MUST be able to derive `radiobox_stage_duration_ms` histograms keyed by `component`, `stage`, and `ok` purely by reading the same span lines emitted by Tier 1.
+- A Tier 3 OpenTelemetry tracer MUST be able to use `turn_id` as the OTel `trace_id` and `stage` as the OTel span name without redefining stage names or adding fields to inbound HTTP requests.
+
+#### Scenario: Schema fields cover Prometheus exporter needs
+
+- **WHEN** the Tier 2 design is reviewed against a Tier 1 span line
+- **THEN** the line contains all fields needed to construct a `radiobox_stage_duration_ms_bucket{component, stage, ok}` histogram observation
+- **AND** no additional component-side instrumentation is required
+
+#### Scenario: turn_id maps cleanly to OTel trace_id
+
+- **WHEN** the Tier 3 design is reviewed against the Tier 1 contract
+- **THEN** `turn_id` (UUID v4) is convertible to a valid 128-bit OTel `trace_id`
+- **AND** stage names from this spec are usable verbatim as OTel span names
