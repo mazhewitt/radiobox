@@ -1323,7 +1323,7 @@ mod tests {
                             {
                                 "message": {
                                     "role": "assistant",
-                                    "content": "Sorry, something went wrong."
+                                    "content": "Sorry, I didn\'t understand that."
                                 }
                             }
                         ]

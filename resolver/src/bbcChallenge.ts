@@ -14,8 +14,9 @@ import type { Page } from 'playwright'
  *
  * We can't tell them apart from response status (BBC serves the challenge
  * with 200), but we can detect the challenge text in the rendered DOM and
- * retry. This module is pure UTF text matching — fast, allocation-free,
- * and safe to call after every navigation.
+ * retry. Detection uses the accessibility snapshot (ariaSnapshot) so we
+ * don't rely on brittle CSS selectors like `h1, main h1, main h2` that
+ * miss headings rendered outside `<main>` by BBC's anti-scrape React tree.
  */
 
 // Heading text BBC uses on the challenge page. Lowercased for case-insensitive
@@ -35,17 +36,39 @@ export function looksLikeBbcChallenge(text: string | null | undefined): boolean 
 }
 
 /**
- * Cheap DOM probe: read main/h1 text content. The challenge page renders
- * its message in the first heading, so this catches it without a full
- * snapshot.
+ * Check whether an aria snapshot (YAML-like string from Playwright's
+ * {@link Page#ariaSnapshot}) contains a known BBC anti-scrape challenge
+ * heading. The snapshot is DOM-structure-agnostic — it works regardless of
+ * whether the heading sits inside or outside `<main>`.
+ */
+export function ariaSnapshotContainsChallenge(snapshot: string | null | undefined): boolean {
+  if (!snapshot) return false
+
+  // Aria snapshots list headings as lines like:
+  //   - heading "error 404 - oops, the page you're looking for is no longer here" [level=2]
+  // Extract the quoted heading text from each such line and test it.
+  const headingPattern = /^\s*- heading "([^"]+)"/gm
+
+  for (const match of snapshot.matchAll(headingPattern)) {
+    if (looksLikeBbcChallenge(match[1])) {
+      return true
+    }
+  }
+
+  return false
+}
+
+/**
+ * Detect whether the current page is the BBC anti-scrape challenge page
+ * by taking an accessibility snapshot and scanning headings. This is more
+ * reliable than a CSS-selector-based probe because the snapshot captures
+ * every heading in the accessibility tree, regardless of where it sits in
+ * the DOM.
  */
 export async function pageLooksLikeBbcChallenge(page: Page): Promise<boolean> {
   try {
-    const headingText = await page.evaluate(() => {
-      const h = document.querySelector('h1, main h1, main h2')
-      return h ? (h.textContent || '').trim() : ''
-    })
-    return looksLikeBbcChallenge(headingText)
+    const snapshot = await page.locator('body').ariaSnapshot()
+    return ariaSnapshotContainsChallenge(snapshot)
   } catch {
     // If the page is in a transient state that breaks evaluation, treat as
     // not-a-challenge; the caller's normal error path will surface real

@@ -1005,7 +1005,7 @@ async fn listen_wakeword_no_toolcall_stays_silent_even_when_tts_is_enabled() {
     let log = event_log();
     let tts = spawn_tts_stub(log.clone(), StatusCode::OK).await;
     let resolver = spawn_voice_resolver_stub(log.clone()).await;
-    let ollama = spawn_ollama_prose_stub("Sorry, something went wrong.").await;
+    let ollama = spawn_ollama_prose_stub("Sorry, I didn\'t understand that.").await;
     let mut env = EnvGuard::default();
     env.set("OLLAMA_BASE_URL", &ollama.base_url);
 
