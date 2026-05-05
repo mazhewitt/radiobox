@@ -1,0 +1,159 @@
+- main:
+  - heading "BBC Sounds - Search results for food programme" [level=1]
+  - text: Showing search results for food programme
+  - region "Shows":
+    - heading "Shows" [level=2]
+    - list:
+      - listitem:
+        - link "The Kitchen Cabinet, Jay Rayner hosts a culinary panel show packed full of tasty titbits.":
+          - /url: /sounds/brand/b01klvhq
+          - text: The Kitchen Cabinet
+          - paragraph: Jay Rayner hosts a culinary panel show packed full of tasty titbits.
+      - listitem:
+        - link "The Food Programme, Investigating every aspect of the food we eat":
+          - /url: /sounds/brand/b006qnx3
+          - text: The Food Programme
+          - paragraph: Investigating every aspect of the food we eat
+      - listitem:
+        - link "The Food Chain, Examining what it takes to put food on your plate":
+          - /url: /sounds/brand/p028z2z0
+          - text: The Food Chain
+          - paragraph: Examining what it takes to put food on your plate
+      - listitem:
+        - link "John Finnemore's Souvenir Programme, Sketch show from the writer of Radio 4's Cabin Pressure, John Finnemore":
+          - /url: /sounds/brand/b01mk97n
+          - text: John Finnemore's Souvenir Programme
+          - paragraph: Sketch show from the writer of Radio 4's Cabin Pressure, John Finnemore
+      - listitem:
+        - link "The Film Programme, The latest releases, the hottest stars and the leading directors, plus news and insights":
+          - /url: /sounds/brand/b006r5jt
+          - text: The Film Programme
+          - paragraph: The latest releases, the hottest stars and the leading directors, plus news and insights
+      - listitem:
+        - link "The Medical Programme, Medical issues and emerging treatments across the developing world":
+          - /url: /sounds/brand/p0344x3k
+          - text: The Medical Programme
+          - paragraph: Medical issues and emerging treatments across the developing world
+      - listitem:
+        - link "Tim Key's Poetry Programme, Tim Key presents a selection of poems that explore a different theme each week":
+          - /url: /sounds/brand/b03pn5pl
+          - text: Tim Key's Poetry Programme
+          - paragraph: Tim Key presents a selection of poems that explore a different theme each week
+      - listitem:
+        - link "Food Plants, Edible plants - production, uses and nutritional value":
+          - /url: /sounds/brand/p034df6w
+          - text: Food Plants
+          - paragraph: Edible plants - production, uses and nutritional value
+      - listitem:
+        - link "Food Britannia, Max Cotton finds out if we could feed ourselves entirely from what we could grow in the UK":
+          - /url: /sounds/brand/m002k38m
+          - text: Food Britannia
+          - paragraph: Max Cotton finds out if we could feed ourselves entirely from what we could grow in the UK
+      - listitem:
+        - link "Food and Drink, Series exploring all that is excellent in food and drink":
+          - /url: /sounds/brand/p0344skw
+          - text: Food and Drink
+          - paragraph: Series exploring all that is excellent in food and drink
+  - region "Episodes":
+    - heading "Episodes" [level=2]
+    - list:
+      - listitem:
+        - 'link "The Food Programme, Food Stories of Roots and Roads, Dan Saladino hears stories from Parabere Forum, a gathering of chefs and storytellers., release date: 01 May 2026, duration: 41 mins"':
+          - /url: /sounds/play/m002v04z
+          - text: The Food Programme
+          - paragraph: Food Stories of Roots and Roads
+          - paragraph: Dan Saladino hears stories from Parabere Forum, a gathering of chefs and storytellers.
+          - paragraph: 01 May 2026 , 41 mins
+        - link "More episodes of The Food Programme":
+          - /url: /sounds/brand/b006qnx3
+          - text: More episodes
+      - listitem:
+        - 'link "The Food Programme, A Life Through Food: Matt Tebbutt, Jaega Wise spends an afternoon with chef and broadcaster Matt Tebbutt., release date: 01 May 2026, duration: 42 mins"':
+          - /url: /sounds/play/m002vf5v
+          - text: The Food Programme
+          - paragraph: "A Life Through Food: Matt Tebbutt"
+          - paragraph: Jaega Wise spends an afternoon with chef and broadcaster Matt Tebbutt.
+          - paragraph: 01 May 2026 , 42 mins
+        - link "More episodes of The Food Programme":
+          - /url: /sounds/brand/b006qnx3
+          - text: More episodes
+      - listitem:
+        - 'link "Feedback, Surviving Politics with Michael Gove. A Point of View. The Food Programme., Andrea Catherwood with listeners'' views on Surviving Politics with Michael Gove., release date: 31 Oct 2024, duration: 28 mins"':
+          - /url: /sounds/play/m0023x9n
+          - text: Feedback
+          - paragraph: Surviving Politics with Michael Gove. A Point of View. The Food Programme.
+          - paragraph: Andrea Catherwood with listeners' views on Surviving Politics with Michael Gove.
+          - paragraph: 31 Oct 2024 , 28 mins
+        - link "More episodes of Feedback":
+          - /url: /sounds/brand/b006slnx
+          - text: More episodes
+      - listitem:
+        - 'link "Feedback, Today and the Chancellor Statement. Listeners on Jonathan Pie, and a Radical VoxBox, An entirely listener-led programme on Today, Call Jonathan Pie and Amol Rajan''s Radical., release date: 06 Nov 2025, duration: 28 mins"':
+          - /url: /sounds/play/m002lpkc
+          - text: Feedback
+          - paragraph: Today and the Chancellor Statement. Listeners on Jonathan Pie, and a Radical VoxBox
+          - paragraph: An entirely listener-led programme on Today, Call Jonathan Pie and Amol Rajan's Radical.
+          - paragraph: 06 Nov 2025 , 28 mins
+        - link "More episodes of Feedback":
+          - /url: /sounds/brand/b006slnx
+          - text: More episodes
+      - listitem:
+        - 'link "Woman''s Hour, Who was Ellen Wilkinson? Mary-Ellen McGroarty from the UN World Food Programme, Nazanin Zaghari-Ratcliffe speaks out., Who was Ellen Wilkinson? And Mary-Ellen McGroarty from the UN’s World Food Programme., release date: 22 Mar 2022, duration: 56 mins"':
+          - /url: /sounds/play/m0015lsd
+          - text: Woman's Hour
+          - paragraph: Who was Ellen Wilkinson? Mary-Ellen McGroarty from the UN World Food Programme, Nazanin Zaghari-Ratcliffe speaks out.
+          - paragraph: Who was Ellen Wilkinson? And Mary-Ellen McGroarty from the UN’s World Food Programme.
+          - paragraph: 22 Mar 2022 , 56 mins
+        - link "More episodes of Woman's Hour":
+          - /url: /sounds/brand/b007qlvb
+          - text: More episodes
+      - listitem:
+        - 'link "Woman''s Hour, IVF clinic license suspended, Porn series, ''Queens'' wildlife programme, A fertility clinic in London has recently had its licence suspended, we hear the latest., release date: 13 Mar 2024, duration: 57 mins"':
+          - /url: /sounds/play/m001x4wg
+          - text: Woman's Hour
+          - paragraph: IVF clinic license suspended, Porn series, 'Queens' wildlife programme
+          - paragraph: A fertility clinic in London has recently had its licence suspended, we hear the latest.
+          - paragraph: 13 Mar 2024 , 57 mins
+        - link "More episodes of Woman's Hour":
+          - /url: /sounds/brand/b007qlvb
+          - text: More episodes
+      - listitem:
+        - 'link "The Interview, David Beasley of the World Food Programme: Is the world set for new famines?, Will 2021 be even worse than 2020 for those experiencing extreme hunger?, release date: 11 Dec 2020, duration: 23 mins"':
+          - /url: /sounds/play/w3cszbyc
+          - text: The Interview
+          - paragraph: "David Beasley of the World Food Programme: Is the world set for new famines?"
+          - paragraph: Will 2021 be even worse than 2020 for those experiencing extreme hunger?
+          - paragraph: 11 Dec 2020 , 23 mins
+        - link "More episodes of The Interview":
+          - /url: /sounds/brand/p004t1s0
+          - text: More episodes
+      - listitem:
+        - 'link "The Interview, Yuli Edelstein: Israel''s Covid-19 vaccination programme leads the world, Why isn''t Israel''s speedy roll-out of the vaccine having more impact on infection rates?, release date: 27 Jan 2021, duration: 23 mins"':
+          - /url: /sounds/play/w3cszc7m
+          - text: The Interview
+          - paragraph: "Yuli Edelstein: Israel's Covid-19 vaccination programme leads the world"
+          - paragraph: Why isn't Israel's speedy roll-out of the vaccine having more impact on infection rates?
+          - paragraph: 27 Jan 2021 , 23 mins
+        - link "More episodes of The Interview":
+          - /url: /sounds/brand/p004t1s0
+          - text: More episodes
+      - listitem:
+        - 'link "Go Wild, The Food Programme - Outdoor Cooking, Sheila Dillon looks at the ups and downs of Outdoor Cooking., release date: 14 Jun 2019, duration: 30 mins"':
+          - /url: /sounds/play/p07d4jlk
+          - text: Go Wild
+          - paragraph: The Food Programme - Outdoor Cooking
+          - paragraph: Sheila Dillon looks at the ups and downs of Outdoor Cooking.
+          - paragraph: 14 Jun 2019 , 30 mins
+        - link "More episodes of Go Wild":
+          - /url: /sounds/brand/p07cqngh
+          - text: More episodes
+      - listitem:
+        - 'link "Go Wild, Nature - Emma Turner; a life in the reeds, This programme tells the remarkable story of Emma Turner, a pioneer of bird photography., release date: 14 Jun 2019, duration: 28 mins"':
+          - /url: /sounds/play/p07d3y3l
+          - text: Go Wild
+          - paragraph: Nature - Emma Turner; a life in the reeds
+          - paragraph: This programme tells the remarkable story of Emma Turner, a pioneer of bird photography.
+          - paragraph: 14 Jun 2019 , 28 mins
+        - link "More episodes of Go Wild":
+          - /url: /sounds/brand/p07cqngh
+          - text: More episodes

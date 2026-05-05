@@ -64,6 +64,11 @@ vi.mock('../src/tiers/tier2MediaSelector.js', () => ({
 }))
 
 vi.mock('../src/resolver.js', () => ({
+  searchCandidates: vi.fn(async () => ([{
+    programme_id: 'm0028y0m',
+    title: 'Desert Island Discs',
+    href: '/sounds/play/m0028y0m',
+  }])),
   resolveOnDemand: vi.fn(async () => ({
     title: 'Desert Island Discs',
     id: 'm0028y0m',
@@ -190,5 +195,84 @@ describe('POST /resolve', () => {
     expect(handleLoginRedirect).toHaveBeenCalled()
 
     await server.close()
+  })
+})
+
+describe('POST /resolve/candidates', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  async function makeServer() {
+    const app = Fastify()
+    registerResolveRoute(app)
+    return startTestServer(app)
+  }
+
+  it('returns candidate list from searchCandidates without driving a real browser', async () => {
+    const server = await makeServer()
+    const response = await fetch(`${server.baseUrl}/resolve/candidates`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Desert Island Discs' }),
+    })
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.query).toBe('Desert Island Discs')
+    expect(Array.isArray(body.candidates)).toBe(true)
+    expect(body.candidates[0]).toMatchObject({
+      programme_id: 'm0028y0m',
+      title: 'Desert Island Discs',
+      href: '/sounds/play/m0028y0m',
+    })
+
+    await server.close()
+  })
+
+  it('returns 400 when name is missing', async () => {
+    const server = await makeServer()
+    const response = await fetch(`${server.baseUrl}/resolve/candidates`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+
+    expect(response.status).toBe(400)
+    await server.close()
+  })
+})
+
+describe('scoreTitle', () => {
+  // Import the helper directly to unit-test it
+  let scoreTitle: (query: string, title: string) => number
+
+  beforeEach(async () => {
+    const mod = await import('../src/resolveRoute.js')
+    scoreTitle = mod.scoreTitle
+  })
+
+  it('returns 1.0 for identical normalised strings', () => {
+    expect(scoreTitle('Desert Island Discs', 'Desert Island Discs')).toBe(1)
+  })
+
+  it('matches "the archers" against "The Archers" after stripping "the"', () => {
+    // "the" is a stop word, leaving "archers" vs "archers" → 1.0
+    expect(scoreTitle('the archers', 'The Archers')).toBe(1)
+  })
+
+  it('returns 0 for completely non-overlapping tokens', () => {
+    expect(scoreTitle('in our time', 'Saturday Kitchen')).toBe(0)
+  })
+
+  it('partial overlap returns value between 0 and 1', () => {
+    // Query has 3 tokens ("desert", "island", "music"); title only contains 2 of them
+    const s = scoreTitle('desert island music', 'Desert Island Discs')
+    expect(s).toBeGreaterThan(0)
+    expect(s).toBeLessThan(1)
+  })
+
+  it('short single-token query "pm" matches "PM"', () => {
+    expect(scoreTitle('pm', 'PM')).toBe(1)
   })
 })

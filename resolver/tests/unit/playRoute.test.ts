@@ -88,6 +88,11 @@ vi.mock('../../src/tiers/tier2MediaSelector.js', () => ({
 }))
 
 vi.mock('../../src/resolver.js', () => ({
+  searchCandidates: vi.fn(async () => ([{
+    programme_id: 'm0028y0m',
+    title: 'Desert Island Discs',
+    href: '/sounds/play/m0028y0m',
+  }])),
   resolveOnDemand: vi.fn(async () => ({
     title: 'Desert Island Discs',
     id: 'm0028y0m',

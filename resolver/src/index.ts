@@ -11,7 +11,7 @@ import {
   PlaybackControlNotFoundError,
   NoMediaOnPageError,
 } from './playback.js'
-import { resolveOnDemand, ResolveNotFoundError } from './resolver.js'
+import { searchCandidates, resolveOnDemand, ResolveNotFoundError } from './resolver.js'
 import { registerResolveRoute } from './resolveRoute.js'
 import { registerPlayRoute } from './playRoute.js'
 import { gotoDomContentLoaded } from './navigation.js'
@@ -163,7 +163,10 @@ app.get('/resolve/on-demand', {
   const { query } = req.query as { query: string }
   try {
     const page = await getPage()
-    return await resolveOnDemand(page, query)
+    const candidates = await searchCandidates(page, query)
+    const chosen = candidates[0]
+    if (!chosen) throw new ResolveNotFoundError(`No matching programme found for query: ${query}`)
+    return await resolveOnDemand(page, chosen)
   } catch (err: any) {
     if (err instanceof ResolveNotFoundError) {
       return reply.status(404).send({ error: err.message })

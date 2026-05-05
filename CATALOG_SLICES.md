@@ -36,32 +36,27 @@ Reproducer: say "play PM". "PM" is not in the curated catalog, the Rust voice re
 
 ## Slice 2 — Confidence-scored on-demand match (no more "first audio link wins")
 
-### Why
-`resolver/src/resolver.ts::findFirstAudioResult` treats the first audio result on the BBC search page as the answer. For a short or generic query like "PM", "food programme", or "today", the first result is often related but wrong. The system then plays that show with high confidence and announces it as the requested one.
+Implemented in OpenSpec change [`on-demand-candidate-ranking`](openspec/changes/on-demand-candidate-ranking/).
 
-### What Changes
-- Search orchestration is moved from the resolver to the orchestrator - this opens up agentic search capabilites and higher reasoning
-- Resolver will read search results from the ARIA/accessibility tree rather than CSS selectors, following the same browser-control pattern already used elsewhere in the resolver.
-- Extract multiple audio candidates from the search results instead of trusting the first hit. For each candidate, capture the playable BBC audio link plus the nearby programme/show label from the ARIA snapshot.
-- Use deterministic matching first: normalise the spoken query and candidate show title, remove low-value words, and prefer clear exact or near-exact matches when one exists.
-- When multiple candidates remain plausible, send a single constrained ranking prompt to the existing Ollama-hosted `gemma4:e4b` model asking it to choose the best matching candidate or `none`.
-- when an LLM call is needed an audio note is sent to piper to say "
-- If the selected candidate is still low-confidence, return `ResolveNotFoundError` (→ `unknown_entity` 404) instead of confidently playing the wrong thing.
-- If Ollama is unreachable from the resolver, fall back to deterministic first-pick behavior so the resolver still functions, but treat LLM ranking as an enhancement rather than a hard dependency.
+### Why
+`resolver/src/resolver.ts::findFirstAudioResult` treated the first audio result on the BBC search page as the answer. For a short or generic query like "PM", "food programme", or "today", the first result was often related but wrong. The system then played that show with high confidence and announced it as the requested one.
+
+### What Changed
+- Resolver reads search results from the ARIA/accessibility tree (`ariaSnapshot`) rather than CSS selectors, returning a typed `Candidate[]` list (programme ID, title, href) via `POST /resolve/candidates`.
+- Orchestrator (root netns) applies deterministic token-overlap scoring (`ranking::select`) first.
+- When the top candidates are too close to call, orchestrator calls Ollama (`gemma4:e4b`) to rank them — the LLM call stays in root netns, never crosses into `bbc` netns.
+- Low-confidence results (no candidate above `MIN_PLAUSIBLE`) return `unknown_entity` 404 rather than confidently playing the wrong thing.
+- Ollama-unreachable fallback: falls back to highest deterministic candidate above `MIN_PLAUSIBLE` so on-demand still functions without the LLM.
+- Gated by `RADIOBOX_ON_DEMAND_RANKING` env var (default off).
 
 ### Capabilities affected
 - `content-resolution` (modify): the on-demand Tier 3 contract's "Content not found does not trigger fallback" scenario gains a sibling — "Low-confidence match is treated as not-found."
 
-### Impact (files / areas)
-- `resolver/src/resolver.ts` — replace `findFirstAudioResult` with candidate extraction plus ranking/selection logic; add helpers for ARIA parsing, title normalisation, and confidence assessment.
-- `resolver/tests/unit/` — unit tests for title normalisation / deterministic scoring, ARIA fixture parsing, and ambiguous-query selection cases.
-- Possibly `resolver/src/resolveRoute.ts` if logging needs to surface the chosen candidate, confidence, or ranking path in the `tried` field on tier exhaustion.
-
 ### Done when
-- "play PM" no longer blindly plays the first audio result; it either selects the actual `PM` programme from the candidate set or returns `unknown_entity` when no candidate is trustworthy enough.
-- "play food programme" reliably returns The Food Programme, never an unrelated show that happened to rank first.
-- The resolver can explain its selection path in logs: deterministic exact/near-exact match, LLM-ranked match, or low-confidence not-found.
-- A sample of ambiguous queries is covered by fixtures so candidate extraction and ranking behavior stay stable as the BBC search page evolves.
+- ✅ "play PM" no longer blindly plays the first audio result; it either selects the actual `PM` programme from the candidate set or returns `unknown_entity` when no candidate is trustworthy enough.
+- ✅ "play food programme" reliably returns The Food Programme, never an unrelated show that happened to rank first.
+- ✅ The orchestrator logs the selection path: `rank_path` ∈ {`deterministic_clear`, `llm_ranked`, `llm_none`, `fallback_deterministic`, `low_confidence`}.
+- ✅ Ambiguous-query ARIA fixture set covers `PM`, `food programme`, `today`, `the archers`, `desert island discs`.
 
 ### Dependencies
 - Independent of Slice 1, but Slice 1 makes the failure case audible. Worth shipping together so the user actually hears the new "not found" answers.
@@ -99,6 +94,105 @@ This also creates a maintenance trap: two catalogs in two languages with the sam
 
 ---
 
+## Slice 4 — Tier 1 RSS fallback for chosen on-demand candidates
+
+### Why
+Surfaced 2026-05-05 testing the Slice 2 ranker against UTM: "play the BBC programme called the kitchen cabinet" reached `play_programme`, the LLM ranker correctly picked `b01klvhq` (`rank_path=llm_ranked chosen_title=The Kitchen Cabinet`), but the resolver then failed at the next step:
+
+```
+resolve_failed: MediaSelector returned selectionunavailable for <vpid>
+```
+
+For brand-level candidates, `resolver/src/resolveRoute.ts::resolveChosenCandidate` navigates to `/sounds/brand/<id>`, extracts a VPID from the page, and asks MediaSelector for a stream — but BBC requires a Bearer JWT for many on-demand VPIDs and the resolver doesn't carry one. The result is a confident "we found it" followed by an unplayable stream.
+
+The Kitchen Cabinet (`b01klvhq`), like most BBC brands, has a Tier 1 RSS feed (`https://podcasts.files.bbci.co.uk/b01klvhq.rss`) which doesn't need MediaSelector at all. The ranker has done the hard part — naming the right brand — so the resolution layer should use the cheapest tier that can serve it.
+
+### What Changes
+- In `resolveChosenCandidate` (TS): once a candidate is chosen, attempt Tier 1 RSS by `programme_id` first (the same `tier1Rss.ts` helper used by `resolvePodcast`). Only fall through to Tier 3 MediaSelector if RSS returns no usable item or the feed doesn't exist.
+- The chosen-candidate path becomes Tier 1 → Tier 3, mirroring the catalog-driven path. The difference is that the candidate's `programme_id` was discovered (via search + ranking) rather than known a priori.
+- Treat MediaSelector `selectionunavailable` as a hard error after the fallback — no need to keep retrying with login, since RSS would have caught the auth-free case.
+
+### Capabilities affected
+- `content-resolution` (modify): the on-demand chosen-candidate flow gains a "Tier 1 RSS attempt for chosen candidate" scenario. The single-call `/resolve { kind: "on_demand", name }` path already has fallback logic; this slice extends the same logic to the orchestrator-driven `/play/chosen` path.
+
+### Impact (files / areas)
+- `resolver/src/resolveRoute.ts::resolveChosenCandidate` — try RSS by `candidate.programme_id` before navigating for VPID.
+- `resolver/src/tiers/tier1Rss.ts` — minor: confirm it gracefully returns "no items" rather than throwing on a missing feed.
+- Tests: new unit case for `/play/chosen` returning a Tier 1 envelope when RSS has the feed; existing Tier 3 path remains for VPIDs without RSS.
+
+### Done when
+- `play_programme(programme: "the kitchen cabinet", heard_text: ...)` against a UK-egress resolver returns `tier: "tier1"` with a playable stream URL.
+- The orchestrator's resolved tracking shows `source: "tier1"` for that case.
+- "play the BBC programme called the kitchen cabinet" produces audible playback end-to-end.
+
+### Dependencies
+- Builds on Slice 2 (the ranker's `chosen_programme_id` is the input).
+- Independent of Slice 3, but together they collapse the gap between "podcast" and "programme" — both sides of the catalog become RSS-first when RSS exists.
+
+---
+
+## Slice 5 — Voice intent prefers `play_programme` for unknown names
+
+### Why
+Surfaced 2026-05-05: saying "hey Jarvis, play the food chain" (or "the kitchen cabinet") routed via `play_podcast` rather than `play_programme`. The Rust fallthrough in `resolve_podcast` then aggressively normalised "food chain" toward catalog entries — `normalise("the food chain") = "foodchain"` doesn't match `"food"` directly, but the Ollama LLM tool-call layer was emitting `play_podcast(name="the food programme")` (auto-correcting "food chain" to a podcast it thought was canonical), which mapped to `b006qnx3` (The Food Programme) and then played "A life through food" — a spectacularly wrong-but-confident match. The Slice 2 ranker never got a chance because the request never reached the on-demand path.
+
+The diagnostic-confirmed workaround was to say "play the BBC programme called the kitchen cabinet", which forces the LLM to emit `play_programme` directly. That's a great accidental probe but a poor user experience.
+
+### What Changes
+- Tune the voice `SYSTEM_PROMPT` in `crates/radiobox-voice/src/lib.rs` and/or the tool descriptions in `crates/radiobox-voice/src/tools.rs` so the model is biased to emit `play_programme` for any name the user gives that isn't a station or one of the small set of curated podcast aliases. The cost of false-positives on `play_programme` is small (the ranker will return `unknown_entity` for nonsense); the cost of false-positives on `play_podcast` is the wrong-show problem.
+- Optionally tighten `resolve_podcast` normalisation so transcribed near-misses don't silently coerce into canonical IDs.
+- Eval: extend `crates/radiobox-voice/tests/eval_corpus.rs` with cases like "play the food chain", "play the kitchen cabinet", "play the food program", "play in our time" and assert tool selection (programme vs podcast) is correct.
+
+### Capabilities affected
+- `voice-intent` (modify): "Tool selection prefers programme for unknown names" — make this explicit.
+
+### Impact (files / areas)
+- `crates/radiobox-voice/src/lib.rs` — `SYSTEM_PROMPT`.
+- `crates/radiobox-voice/src/tools.rs` — `tool_definitions` descriptions.
+- `crates/radiobox-voice/src/resolve.rs` — possibly tighten the `play_podcast` → `Programme` fallthrough so it triggers more eagerly.
+- `crates/radiobox-voice/tests/eval_corpus.rs` — new ambiguous-name cases.
+
+### Done when
+- "play the kitchen cabinet" routes through `play_programme` and reaches the ranker (verified by `[listen] voice intent resolved tool=play_programme` log).
+- "play in our time" still routes through `play_podcast` (canonical match, fast Tier 1 RSS).
+- The eval corpus covers both directions.
+
+### Dependencies
+- Independent of Slice 4. Together they make the voice→ranker→play loop honest end-to-end without requiring users to add ceremonial prefixes.
+
+---
+
+## Slice 6 — Voice audio refusals (gemma4:e4b returning prose instead of tool_call)
+
+### Why
+Surfaced 2026-05-05 once `[listen]` error logging was added: `gemma4:e4b` periodically returns the stock string `"I cannot help with that."` in `choices[0].message.content` instead of emitting a tool_call, despite receiving valid audio + tool definitions. The orchestrator maps this to `VoiceError::NoToolCall`, and `suppress_wakeword_no_toolcall_error_tts` swallows it silently for the `wakeword` source — so the user observes "Jarvis isn't listening" with no audible explanation. Verified intermittent across reboots; not introduced by Slice 2.
+
+This is a Gemma audio-mode quirk, not a Radiobox bug, but it materially breaks the voice flow. The choice is between investigating the model (prompt tuning, tool-choice forcing, alternate model) and replumbing the pipeline (separate STT → text-mode tool call) so the audio path stops being a single opaque LLM call.
+
+### What Changes
+Investigation slice — outcomes drive the actual change. Likely sub-options:
+- **Prompt tuning**: rephrase `SYSTEM_PROMPT` and/or the tool descriptions to reduce the model's tendency to refuse (e.g. add explicit "you must call a tool; never reply with prose" framing, leaving the existing `tool_choice: auto`).
+- **Force tool selection**: set `tool_choice: "required"` (OpenAI-compat) or equivalent so the model can't return content-only responses.
+- **Audible failure**: stop suppressing `NoToolCall` for `wakeword` source, or speak a different short prompt ("I didn't catch that, try again") so the user knows to retry.
+- **Architectural**: replace the audio-LLM call with separate STT (e.g. whisper.cpp container in the satellite or VM) → text into the existing tool-selection prompt. Removes Gemma audio-mode entirely; cost is another moving piece.
+
+### Capabilities affected
+- `voice-intent` (modify): the "model fails to pick a tool" case becomes explicit and audible.
+
+### Impact (files / areas)
+- `crates/radiobox-voice/src/lib.rs` and `ollama.rs` — prompt + tool_choice changes.
+- `crates/radiobox-orchestrator/src/http.rs::suppress_wakeword_no_toolcall_error_tts` — relax suppression once the underlying issue is reduced.
+- Possibly: new STT container under `deploy/ansible/roles/`.
+
+### Done when
+- "play the kitchen cabinet" via wakeword reliably reaches `[listen] voice intent resolved` rather than `voice intent failed` — measured against a small repeatable utterance set.
+- When the model genuinely can't pick a tool, the user hears a recognisable prompt to retry rather than silence.
+
+### Dependencies
+- Independent of Slices 4 and 5. Worth doing after them because the success criterion ("voice flow plays the right thing") only becomes verifiable once the rest of the pipeline is honest.
+
+---
+
 ## Future thread — Demote / retire the curated catalog entirely
 
 Not a slice yet. Worth revisiting after Slices 1–3 have been live for a bit.
@@ -120,14 +214,23 @@ Open questions to revisit:
 
 ```
    Slice 1 ──┐
-             ├──► ship together (UX)
-   Slice 2 ──┘
+             ├──► shipped together (UX)
+   Slice 2 ──┘   (Slice 2 = on-demand-candidate-ranking, completed)
         │
         ▼
-   Slice 3  (depends on Slice 2's confidence scoring)
+   Slice 4  ◄── unblocks brand candidates with RSS feeds (today's gap)
+        │
+        ▼
+   Slice 5  ◄── voice intent picks play_programme more often
+        │
+        ▼
+   Slice 3  ◄── safe to ship once Slices 2 + 4 + 5 are reliable
+        │
+        ▼
+   Slice 6  ◄── audio-refusal investigation (deeper)
         │
         ▼
    Future thread (catalog retirement) — gather data first
 ```
 
-Slice 1 and Slice 2 are independent and can be done in parallel; ship them together so users hear honest "not found" answers. Slice 3 needs Slice 2's safety net before it can ship. The future thread is intentionally not scoped — it's a re-evaluation, not a known piece of work.
+Slice 1 and Slice 2 shipped together so users hear honest "not found" answers. Slices 4 and 5 close the gap discovered in Slice 2 testing — without them the ranker is correct but the end-to-end "hey Jarvis play X" loop still fails on common queries. Slice 3 needs Slices 2/4/5's safety net before it can ship. Slice 6 is investigation-shaped — its scope is determined by what the audio refusal experiments find. The future thread is intentionally not scoped.

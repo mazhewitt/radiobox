@@ -57,3 +57,50 @@ fn manifest_loads_when_present() {
     }
     eval::load_manifest(&path).expect("manifest loads");
 }
+
+// ── Ambiguous-query ranking corpus (task 6.3) ─────────────────────────────────
+//
+// These tests exercise rank_candidates directly against live Ollama.
+// Gated with #[ignore] — run with:
+//   cargo test -p radiobox-voice --test eval_corpus -- --ignored --nocapture
+
+#[tokio::test]
+#[ignore = "requires live Ollama with gemma4:e4b"]
+async fn ambiguous_query_pm_picks_pm_programme() {
+    let cfg = VoiceConfig::default();
+    let candidates = ["PM", "PM with Eddie Mair", "Today", "World at One"];
+    let result = radiobox_voice::ranker::rank_candidates("pm", &candidates, &cfg)
+        .await
+        .expect("rank call should not error");
+    assert!(
+        result.is_some(),
+        "expected LLM to pick a candidate for 'pm', got None"
+    );
+    let idx = result.unwrap();
+    assert!(idx < candidates.len(), "index {idx} out of range");
+    eprintln!("LLM picked: {} (index {idx})", candidates[idx]);
+}
+
+#[tokio::test]
+#[ignore = "requires live Ollama with gemma4:e4b"]
+async fn ambiguous_query_today_picks_today_programme() {
+    let cfg = VoiceConfig::default();
+    let candidates = ["Today", "Today in Parliament", "Today's Tracks", "PM"];
+    let result = radiobox_voice::ranker::rank_candidates("today", &candidates, &cfg)
+        .await
+        .expect("rank call should not error");
+    assert!(result.is_some(), "expected a pick for 'today'");
+    eprintln!("LLM picked: {} (index {})", candidates[result.unwrap()], result.unwrap());
+}
+
+#[tokio::test]
+#[ignore = "requires live Ollama with gemma4:e4b"]
+async fn ambiguous_query_food_programme_picks_correctly() {
+    let cfg = VoiceConfig::default();
+    let candidates = ["The Food Programme", "Food and Drink", "Saturday Kitchen", "The Great British Bake Off"];
+    let result = radiobox_voice::ranker::rank_candidates("food programme", &candidates, &cfg)
+        .await
+        .expect("rank call should not error");
+    assert!(result.is_some(), "expected a pick for 'food programme'");
+    eprintln!("LLM picked: {} (index {})", candidates[result.unwrap()], result.unwrap());
+}

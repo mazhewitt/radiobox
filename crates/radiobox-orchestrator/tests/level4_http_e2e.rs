@@ -535,3 +535,290 @@ async fn assert_one_fixture(
 
     Ok(())
 }
+
+// ── Ranked on-demand tests ────────────────────────────────────────────────────
+
+/// Spawn a resolver stub that handles the ranked on-demand endpoints.
+/// `candidates_response` is what `/resolve/candidates` returns.
+/// `play_chosen_status` controls whether `/play/chosen` succeeds.
+async fn spawn_ranking_resolver_stub(
+    candidates: Vec<Value>,
+    play_chosen_ok: bool,
+) -> TestServer {
+    let candidates = std::sync::Arc::new(candidates);
+    let router = Router::new()
+        .route(
+            "/health",
+            get(|| async {
+                Json(json!({
+                    "vpn": { "connected": true, "detected_country": "GB", "last_check": "2026-04-27T12:00:00Z" },
+                    "browser": { "running": true }
+                }))
+            }),
+        )
+        .route(
+            "/resolve/candidates",
+            post(move |Json(_body): Json<Value>| {
+                let c = candidates.clone();
+                async move {
+                    Json(json!({ "query": "test", "candidates": *c }))
+                }
+            }),
+        )
+        .route(
+            "/play/chosen",
+            post(move || async move {
+                if play_chosen_ok {
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "state": "playing",
+                            "title": "Desert Island Discs",
+                            "source": "tier3",
+                            "started_at": "2026-05-05T12:00:00Z"
+                        })),
+                    )
+                } else {
+                    (
+                        StatusCode::NOT_FOUND,
+                        Json(json!({ "error": { "kind": "unknown_entity", "message": "not found" } })),
+                    )
+                }
+            }),
+        )
+        // Keep the existing /resolve endpoint for non-on-demand calls
+        .route(
+            "/resolve",
+            post(|| async {
+                (StatusCode::OK, Json(json!({ "tier": "tier3", "title": "Fallback", "stream_url": "https://example.invalid/audio.m3u8" })))
+            }),
+        )
+        .route("/play", post(|| async { Json(json!({ "state": "playing", "title": "Fallback", "source": "tier3" })) }))
+        .route("/state", get(|| async { Json(json!({ "state": "playing" })) }));
+
+    spawn_server(router).await
+}
+
+/// Spawn an Ollama stub for ranking (no audio required, returns JSON index response).
+async fn spawn_ranking_ollama_stub(ranking_response: Value) -> TestServer {
+    let ranking_response = std::sync::Arc::new(ranking_response);
+    let voice_queue = std::sync::Arc::new(Mutex::new(VecDeque::<StubOutcome>::new()));
+
+    let router = Router::new()
+        .route(
+            "/v1/chat/completions",
+            post(move |Json(payload): Json<Value>| {
+                let rr = ranking_response.clone();
+                let vq = voice_queue.clone();
+                async move {
+                    let has_audio = payload
+                        .get("messages")
+                        .and_then(|v| v.get(1))
+                        .and_then(|v| v.get("content"))
+                        .and_then(|v| v.get(0))
+                        .and_then(|v| v.get("input_audio"))
+                        .is_some();
+
+                    if has_audio {
+                        // voice path — dequeue outcome
+                        let outcome = vq.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+                        match outcome {
+                            Some(StubOutcome::ToolCall { name, arguments }) => {
+                                let arguments = serde_json::to_string(&arguments).unwrap();
+                                (StatusCode::OK, Json(json!({
+                                    "choices": [{"message": {"tool_calls": [{"type": "function", "function": {"name": name, "arguments": arguments}}]}}]
+                                })))
+                            }
+                            _ => (StatusCode::BAD_REQUEST, Json(json!({"error": "no voice outcome queued"}))),
+                        }
+                    } else {
+                        // ranking path — return pre-configured response
+                        (StatusCode::OK, Json((*rr).clone()))
+                    }
+                }
+            }),
+        )
+        .route("/api/tags", get(|| async { Json(json!({ "models": [] })) }));
+
+    spawn_server(router).await
+}
+
+async fn spawn_ranking_orchestrator(resolver_url: String) -> TestServer {
+    let cfg = Config {
+        http_listen: "127.0.0.1:0".to_string(),
+        resolver_url,
+        socks_proxy: None,
+        vm_ssh: None,
+        dry_run: false,
+        tts_url: "http://127.0.0.1:8091".to_string(),
+        tts_enabled: false,
+        tts_timeout_secs: 10,
+    };
+    let state = ServerState::new(cfg).expect("server state");
+    let router = http::router(state);
+    spawn_server(router).await
+}
+
+async fn post_mcp_play_programme(base_url: &str, programme: &str) -> (StatusCode, Value) {
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("{base_url}/mcp/tools/play_programme"))
+        .json(&json!({ "programme": programme, "heard_text": format!("play {programme}") }))
+        .send()
+        .await
+        .expect("mcp request");
+    let status = resp.status();
+    let body = resp.json::<Value>().await.expect("mcp json body");
+    (status, body)
+}
+
+#[tokio::test]
+async fn ranking_deterministic_clear_picks_without_llm() {
+    let _guard = lock_env();
+
+    let candidates = vec![
+        json!({ "programme_id": "b006qnmr", "title": "Desert Island Discs", "href": "/sounds/series/b006qnmr" }),
+        json!({ "programme_id": "b006qptc", "title": "Today", "href": "/sounds/series/b006qptc" }),
+    ];
+    let resolver = spawn_ranking_resolver_stub(candidates, true).await;
+    // Ollama stub should NOT be called for a clear deterministic match
+    // We use a ranking stub that would fail if called
+    let ollama = spawn_ranking_ollama_stub(json!({"choices": [{"message": {"content": "{\"index\": null, \"reason\": \"should not be called\"}"}}]})).await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    let (status, body) = post_mcp_play_programme(&orchestrator.base_url, "Desert Island Discs").await;
+
+    assert_eq!(status, StatusCode::OK, "expected 200, got {status}: {body}");
+    assert_eq!(body.get("ok"), Some(&Value::Bool(true)), "body: {body}");
+    let result = body.get("result").expect("result field");
+    assert_eq!(result.get("programme").and_then(Value::as_str), Some("Desert Island Discs"));
+}
+
+#[tokio::test]
+async fn ranking_ambiguous_resolved_by_llm() {
+    let _guard = lock_env();
+
+    // "PM" is ambiguous — two candidates score equally
+    let candidates = vec![
+        json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3" }),
+        json!({ "programme_id": "m001n2p4", "title": "PM with Eddie Mair", "href": "/sounds/play/m001n2p4" }),
+    ];
+    let resolver = spawn_ranking_resolver_stub(candidates, true).await;
+    // LLM picks index 0
+    let ollama = spawn_ranking_ollama_stub(json!({
+        "choices": [{"message": {"content": "{\"index\": 0, \"reason\": \"PM is the main programme\"}"}}]
+    })).await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("RADIOBOX_RANK_HIGH_CONFIDENCE", "0.99"); // force LLM path
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    let (status, body) = post_mcp_play_programme(&orchestrator.base_url, "PM").await;
+
+    assert_eq!(status, StatusCode::OK, "expected 200, got {status}: {body}");
+    assert_eq!(body.get("ok"), Some(&Value::Bool(true)));
+}
+
+#[tokio::test]
+async fn ranking_llm_returns_none_gives_404() {
+    let _guard = lock_env();
+
+    let candidates = vec![
+        json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3" }),
+        json!({ "programme_id": "b000yyyy", "title": "PM Classics", "href": "/sounds/series/b000yyyy" }),
+    ];
+    let resolver = spawn_ranking_resolver_stub(candidates, true).await;
+    // LLM says null
+    let ollama = spawn_ranking_ollama_stub(json!({
+        "choices": [{"message": {"content": "{\"index\": null, \"reason\": \"none match\"}"}}]
+    })).await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("RADIOBOX_RANK_HIGH_CONFIDENCE", "0.99");
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    let (status, body) = post_mcp_play_programme(&orchestrator.base_url, "definitely not a show").await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "expected 404, got {status}: {body}");
+    assert_eq!(body.get("ok"), Some(&Value::Bool(false)));
+}
+
+#[tokio::test]
+async fn ranking_ollama_unreachable_falls_back_to_deterministic() {
+    let _guard = lock_env();
+
+    // Two candidates both scoring plausibly for "pm"
+    let candidates = vec![
+        json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3" }),
+        json!({ "programme_id": "b000yyyy", "title": "PM News", "href": "/sounds/series/b000yyyy" }),
+    ];
+    let resolver = spawn_ranking_resolver_stub(candidates, true).await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("RADIOBOX_RANK_HIGH_CONFIDENCE", "0.99");
+    // Point at an unreachable Ollama
+    env.set("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    let (status, body) = post_mcp_play_programme(&orchestrator.base_url, "pm").await;
+
+    // Should succeed via deterministic fallback
+    assert_eq!(status, StatusCode::OK, "expected 200 (fallback), got {status}: {body}");
+    assert_eq!(body.get("ok"), Some(&Value::Bool(true)));
+}
+
+#[tokio::test]
+async fn ranking_low_confidence_returns_404() {
+    let _guard = lock_env();
+
+    // Candidates completely unrelated to the query
+    let candidates = vec![
+        json!({ "programme_id": "b000aaaa", "title": "Saturday Kitchen", "href": "/sounds/play/b000aaaa" }),
+        json!({ "programme_id": "b000bbbb", "title": "Gardeners Question Time", "href": "/sounds/play/b000bbbb" }),
+    ];
+    let resolver = spawn_ranking_resolver_stub(candidates, true).await;
+    let ollama = spawn_ranking_ollama_stub(json!({"choices": [{"message": {"content": "{\"index\": null}"}}]})).await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    // Query "pm" has no token overlap with the candidates
+    let (status, body) = post_mcp_play_programme(&orchestrator.base_url, "pm").await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "expected 404, got {status}: {body}");
+    assert_eq!(body.get("ok"), Some(&Value::Bool(false)));
+}
+
+#[tokio::test]
+async fn ranking_flag_off_uses_existing_path() {
+    // When RADIOBOX_ON_DEMAND_RANKING is not set, the old path should be used
+    let _guard = lock_env();
+    // Ensure ranking is off
+    std::env::remove_var("RADIOBOX_ON_DEMAND_RANKING");
+
+    let candidates = vec![
+        json!({ "programme_id": "b006qnmr", "title": "Desert Island Discs", "href": "/sounds/series/b006qnmr" }),
+    ];
+    let resolver = spawn_ranking_resolver_stub(candidates, true).await;
+    let ollama = spawn_ranking_ollama_stub(json!({})).await;
+
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    // dry_run orchestrator uses existing path — just test it doesn't crash
+    let orchestrator = spawn_orchestrator(resolver.base_url.clone()).await;
+    let (status, _body) = post_mcp_play_programme(&orchestrator.base_url, "Desert Island Discs").await;
+    // dry_run always succeeds for on_demand
+    assert_eq!(status, StatusCode::OK);
+}

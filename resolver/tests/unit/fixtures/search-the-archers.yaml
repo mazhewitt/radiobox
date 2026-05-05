@@ -1,0 +1,151 @@
+- main:
+  - heading "BBC Sounds - Search results for the archers" [level=1]
+  - text: Showing search results for the archers
+  - region "Shows":
+    - heading "Shows" [level=2]
+    - list:
+      - listitem:
+        - link "The Archers, Contemporary drama in a rural setting.":
+          - /url: /sounds/brand/b006qpgr
+          - text: The Archers
+          - paragraph: Contemporary drama in a rural setting.
+      - listitem:
+        - link "The Archers Omnibus, The week's events in Ambridge":
+          - /url: /sounds/brand/b006qnkc
+          - text: The Archers Omnibus
+          - paragraph: The week's events in Ambridge
+      - listitem:
+        - link "The Archers Podcast, Celebrating everything you love about the Archers. With Emma Freud.":
+          - /url: /sounds/brand/p0jt4npn
+          - text: The Archers Podcast
+          - paragraph: Celebrating everything you love about the Archers. With Emma Freud.
+      - listitem:
+        - 'link "The Apprentice: Unfinished Business, Angela Scanlon goes behind the curtain to analyse every task and tactic in detail."':
+          - /url: /sounds/brand/p0mxsvgc
+          - text: "The Apprentice: Unfinished Business"
+          - paragraph: Angela Scanlon goes behind the curtain to analyse every task and tactic in detail.
+      - listitem:
+        - link "The Planet Earth Podcast, Go behind-the-scenes of the making of the acclaimed series with Sir David Attenborough.":
+          - /url: /sounds/brand/m001rzf2
+          - text: The Planet Earth Podcast
+          - paragraph: Go behind-the-scenes of the making of the acclaimed series with Sir David Attenborough.
+      - listitem:
+        - link "Understand, Tim Hayward looks at the science, culture, history - and future - of psychedelics.":
+          - /url: /sounds/brand/m002h37b
+          - text: Understand
+          - paragraph: Tim Hayward looks at the science, culture, history - and future - of psychedelics.
+      - listitem:
+        - link "Understand, Tim Harford cuts through the jargon of the economic terms and ideas dominating the news.":
+          - /url: /sounds/brand/m001dzmd
+          - text: Understand
+          - paragraph: Tim Harford cuts through the jargon of the economic terms and ideas dominating the news.
+      - listitem:
+        - link "Understand, The inside story behind HS2. Has a high speed dream become an almighty mess?":
+          - /url: /sounds/brand/m002fv8b
+          - text: Understand
+          - paragraph: The inside story behind HS2. Has a high speed dream become an almighty mess?
+      - listitem:
+        - link "The Wayne Rooney Show, Wayne Rooney dives into football's biggest stories, career moments & legends of the game.":
+          - /url: /sounds/brand/p0lwvsnc
+          - text: The Wayne Rooney Show
+          - paragraph: Wayne Rooney dives into football's biggest stories, career moments & legends of the game.
+      - listitem:
+        - link "The Waterside Ape, Sir David Attenborough examines new evidence on a controversial theory of human origins.":
+          - /url: /sounds/brand/b07w4y98
+          - text: The Waterside Ape
+          - paragraph: Sir David Attenborough examines new evidence on a controversial theory of human origins.
+  - region "Episodes":
+    - heading "Episodes" [level=2]
+    - list:
+      - listitem:
+        - 'link "The Archers, 05/05/2026, Ruth has a lot to think about., release date: 05 May 2026, duration: 12 mins"':
+          - /url: /sounds/play/m002vycy
+          - text: The Archers
+          - paragraph: 05/05/2026
+          - paragraph: Ruth has a lot to think about.
+          - paragraph: 05 May 2026 , 12 mins
+        - link "More episodes of The Archers":
+          - /url: /sounds/brand/b006qpgr
+          - text: More episodes
+      - listitem:
+        - 'link "The Archers, 04/05/2026, Leonard has a proposition for Carol., release date: 04 May 2026, duration: 13 mins"':
+          - /url: /sounds/play/m002vx48
+          - text: The Archers
+          - paragraph: 04/05/2026
+          - paragraph: Leonard has a proposition for Carol.
+          - paragraph: 04 May 2026 , 13 mins
+        - link "More episodes of The Archers":
+          - /url: /sounds/brand/b006qpgr
+          - text: More episodes
+      - listitem:
+        - 'link "The Archers Omnibus, 03/05/2026, Kirsty steels herself, while Adam presses for answers., release date: 03 May 2026, duration: 72 mins"':
+          - /url: /sounds/play/m002vy93
+          - text: The Archers Omnibus
+          - paragraph: 03/05/2026
+          - paragraph: Kirsty steels herself, while Adam presses for answers.
+          - paragraph: 03 May 2026 , 72 mins
+        - link "More episodes of The Archers Omnibus":
+          - /url: /sounds/brand/b006qnkc
+          - text: More episodes
+      - listitem:
+        - 'link "The Archers Omnibus, 26/04/2026, Lilian tries to reassure Alice, and Rex tries to put things right., release date: 26 Apr 2026, duration: 72 mins"':
+          - /url: /sounds/play/m002vm96
+          - text: The Archers Omnibus
+          - paragraph: 26/04/2026
+          - paragraph: Lilian tries to reassure Alice, and Rex tries to put things right.
+          - paragraph: 26 Apr 2026 , 72 mins
+        - link "More episodes of The Archers Omnibus":
+          - /url: /sounds/brand/b006qnkc
+          - text: More episodes
+      - listitem:
+        - 'link "The Archers Podcast, 82. Fashion and body image with Susan and Tracy, Emma Freud and guests discuss the body image and fashion choices of Ambridge''s residents., release date: 01 May 2026, duration: 35 mins"':
+          - /url: /sounds/play/p0nd912s
+          - text: The Archers Podcast
+          - paragraph: 82. Fashion and body image with Susan and Tracy
+          - paragraph: Emma Freud and guests discuss the body image and fashion choices of Ambridge's residents.
+          - paragraph: 01 May 2026 , 35 mins
+        - link "More episodes of The Archers Podcast":
+          - /url: /sounds/brand/p0jt4npn
+          - text: More episodes
+      - listitem:
+        - 'link "The Archers Podcast, 81. Kirsty''s big news and alcohol in Ambridge, Annabelle Dowler, who plays Kirsty Miller, discusses the big news of this week., release date: 24 Apr 2026, duration: 35 mins"':
+          - /url: /sounds/play/p0n8pr3f
+          - text: The Archers Podcast
+          - paragraph: 81. Kirsty's big news and alcohol in Ambridge
+          - paragraph: Annabelle Dowler, who plays Kirsty Miller, discusses the big news of this week.
+          - paragraph: 24 Apr 2026 , 35 mins
+        - link "More episodes of The Archers Podcast":
+          - /url: /sounds/brand/p0jt4npn
+          - text: More episodes
+      - listitem:
+        - 'link "The Archers: Truth and Lies, Claire Skinner stars in a new drama written to mark the 75th anniversary of The Archers., release date: 01 Jan 2026, duration: 41 mins"':
+          - /url: /sounds/play/m002p0ds
+          - text: "The Archers: Truth and Lies"
+          - paragraph: Claire Skinner stars in a new drama written to mark the 75th anniversary of The Archers.
+          - paragraph: 01 Jan 2026 , 41 mins
+      - listitem:
+        - 'link "A Social History of The Archers, David Kynaston on the changing face of Ambridge., release date: 02 Jan 2021, duration: 57 mins"':
+          - /url: /sounds/play/m000qxd4
+          - text: A Social History of The Archers
+          - paragraph: David Kynaston on the changing face of Ambridge.
+          - paragraph: 02 Jan 2021 , 57 mins
+      - listitem:
+        - 'link "Gardeners'' Question Time, GQT at Home: Biodiversity Starters and Tips from The Archers, Horticultural programme featuring a group of gardening experts., release date: 25 Feb 2022, duration: 42 mins"':
+          - /url: /sounds/play/m0014qdg
+          - text: Gardeners' Question Time
+          - paragraph: "GQT at Home: Biodiversity Starters and Tips from The Archers"
+          - paragraph: Horticultural programme featuring a group of gardening experts.
+          - paragraph: 25 Feb 2022 , 42 mins
+        - link "More episodes of Gardeners' Question Time":
+          - /url: /sounds/brand/b006qp2f
+          - text: More episodes
+      - listitem:
+        - 'link "Gardeners'' Question Time, From The Archives: Summer Colour, A look back through the GQT archives on how to deliver dazzling displays of summer colour., release date: 01 May 2026, duration: 42 mins"':
+          - /url: /sounds/play/m002vng7
+          - text: Gardeners' Question Time
+          - paragraph: "From The Archives: Summer Colour"
+          - paragraph: A look back through the GQT archives on how to deliver dazzling displays of summer colour.
+          - paragraph: 01 May 2026 , 42 mins
+        - link "More episodes of Gardeners' Question Time":
+          - /url: /sounds/brand/b006qp2f
+          - text: More episodes

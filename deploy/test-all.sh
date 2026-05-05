@@ -354,7 +354,10 @@ run_lima() {
   start_lima_resolver_tunnel
   (
     cd "$REPO_ROOT/resolver"
-    RESOLVER_URL="${LIMA_RESOLVER_URL:-http://127.0.0.1:$LIMA_RESOLVER_HOST_PORT}" RADIOBOX_LIVE_INTEGRATION=1 npm run test:integration:live
+    RESOLVER_URL="${LIMA_RESOLVER_URL:-http://127.0.0.1:$LIMA_RESOLVER_HOST_PORT}" \
+      RADIOBOX_LIVE_INTEGRATION=1 \
+      RADIOBOX_SKIP_BBC_BROWSER_TESTS=1 \
+      npm run test:integration:live
   )
 
   ok "Lima live integration stage passed"

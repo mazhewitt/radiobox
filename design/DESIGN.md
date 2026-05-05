@@ -50,6 +50,8 @@ The Pi runs two Linux network namespaces so that UK-routed traffic is structural
 
 Cross-netns IPC is a unix socket on the shared filesystem. The orchestrator asks the resolver for a URL, tells it to play, and reads back status. No IP traffic crosses the boundary.
 
+**Candidate ranking stays in root netns.** When the orchestrator needs to rank search candidates (on-demand programme resolution), it calls `POST /resolve/candidates` in the resolver to retrieve the candidate list, then performs ranking entirely in root netns — deterministic scoring first, Ollama call if still ambiguous. The Ollama traffic never crosses into `bbc` netns and never egresses through the UK VPN. Once a candidate is selected, the orchestrator calls `POST /play/chosen` in the resolver to complete VPID resolution and playback.
+
 **Why Gluetun in `bbc`, not on-device WireGuard or upstream-router VPN:**
 - A single mature container handles NordVPN auth, server selection, key rotation, and the kill-switch — provider concerns become a few env vars instead of bespoke scripting.
 - The setup is **network-independent**: the Pi works on any internet-connected network (home, mobile hotspot, friend's house), no household-router configuration required. Slice 10 deployment is a `podman pull` + Quadlet, not a router-side ceremony.
@@ -112,11 +114,11 @@ The resolver tries tiers in order, preferring the simplest that works.
 |------|--------|-------|------------|
 | 1 | Podcast RSS (`podcasts.files.bbci.co.uk/{id}.rss`) | None | Rust HTTP client in resolver |
 | 2 | BBC RMS / MediaSelector JSON APIs | UK IP; sometimes BBC ID session cookies | Rust HTTP client in resolver; cookies read from local browser storage state |
-| 3 | BBC Sounds web | UK IP + authenticated browser | Playwright/Chromium in resolver, driven via accessibility tree (`ariaSnapshot`, `getByRole`). Extracts a VPID, which feeds back into Tier 2 for the final stream URL. |
+| 3 | BBC Sounds web | UK IP + authenticated browser | Playwright/Chromium in resolver, driven via accessibility tree (`ariaSnapshot`, `getByRole`). Extracts multiple audio candidates from search results (programme ID, title, href). The orchestrator (root netns) applies deterministic token-overlap scoring and, when ambiguous, calls Ollama to rank candidates. The chosen candidate's VPID feeds back into Tier 2 for the final stream URL. Low-confidence queries return `unknown_entity` rather than playing the wrong show. |
 
 Tier 3 is URL-resolution only. The browser never plays audio; mpv does.
 
-**Why the accessibility tree for Tier 3.** The BBC has legal obligations (Equality Act 2010, WCAG 2.1 AA) to maintain a robust accessibility layer. ARIA roles and accessible names are far more stable than CSS selectors, the tree is compact enough to pass to a local LLM for novel cases, and Playwright has first-class support for it.
+**Why the accessibility tree for Tier 3.** The BBC has legal obligations (Equality Act 2010, WCAG 2.1 AA) to maintain a robust accessibility layer. ARIA roles and accessible names are far more stable than CSS selectors, and Playwright has first-class support for it. Concretely: when a search returns multiple audio candidates (e.g. "PM", "Today"), the orchestrator parses the ARIA snapshot into a typed candidate list and calls the local Ollama-hosted Gemma model to rank them — the accessibility tree is compact enough to fit in a single ranking prompt alongside the spoken query.
 
 ## Voice pipeline
 
