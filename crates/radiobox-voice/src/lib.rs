@@ -8,6 +8,7 @@
 
 pub mod eval;
 pub mod ollama;
+pub mod ranker;
 pub mod resolve;
 pub mod tools;
 pub mod types;

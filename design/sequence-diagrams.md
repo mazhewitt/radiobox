@@ -98,3 +98,68 @@ sequenceDiagram
         T-->>O: error TTS diagnostic
         O-->>W: { ok: false, error: { kind: "unknown_entity" }, result: { tts } }
     end
+```
+
+## Programme — search and rank (RADIOBOX_ON_DEMAND_RANKING=on)
+
+When the ranking flag is enabled, on-demand resolution splits into two resolver calls
+with orchestrator-side scoring between them. Ollama is only called when the deterministic
+score is ambiguous; low-confidence results return `unknown_entity` rather than playing
+the wrong show.
+
+```mermaid
+sequenceDiagram
+    participant W as Wakeword
+    participant O as Orchestrator (root netns)
+    participant R as Resolver (bbc netns)
+    participant L as Ollama (LAN)
+    participant T as Piper (TTS)
+
+    W->>O: POST /listen (WAV)
+    O->>O: intent(audio) → Programme("PM")
+
+    O->>R: POST /resolve/candidates { name: "PM" }
+    R-->>O: { candidates: [{ programme_id, title, href }, ...] }
+
+    Note over O: ranking::select(candidates, "pm")
+
+    alt DeterministicClear — one candidate clearly wins
+        Note over O: rank_path="deterministic_clear"
+        O->>R: POST /play/chosen { programme_id, title, href }
+        R-->>O: { state: "playing", title: "PM" }
+        O->>T: speak("Playing PM")
+        T-->>O: TTS diagnostic
+        O-->>W: { ok: true, result: { tts, state, title } }
+
+    else LlmNeeded — top candidates are too close to call
+        O->>L: POST /v1/chat/completions (rank prompt, JSON mode)
+        alt Ollama returns valid index
+            L-->>O: { index: 0, reason: "..." }
+            Note over O: rank_path="llm_ranked"
+            O->>R: POST /play/chosen { programme_id, title, href }
+            R-->>O: { state: "playing", title: "PM" }
+            O->>T: speak("Playing PM")
+            T-->>O: TTS diagnostic
+            O-->>W: { ok: true, result: { tts, state, title } }
+        else Ollama returns null / malformed
+            L-->>O: { index: null }
+            Note over O: rank_path="llm_none"
+            O->>T: speak("Sorry, I could not find that BBC audio.")
+            T-->>O: TTS diagnostic
+            O-->>W: { ok: false, error: { kind: "unknown_entity" }, result: { tts } }
+        else Ollama unreachable
+            Note over O: rank_path="fallback_deterministic" — use highest deterministic candidate
+            O->>R: POST /play/chosen { programme_id, title, href }
+            R-->>O: { state: "playing", title: "PM" }
+            O->>T: speak("Playing PM")
+            T-->>O: TTS diagnostic
+            O-->>W: { ok: true, result: { tts, state, title } }
+        end
+
+    else LowConfidence — no candidate above MIN_PLAUSIBLE
+        Note over O: rank_path="low_confidence"
+        O->>T: speak("Sorry, I could not find that BBC audio.")
+        T-->>O: TTS diagnostic
+        O-->>W: { ok: false, error: { kind: "unknown_entity" }, result: { tts } }
+    end
+```

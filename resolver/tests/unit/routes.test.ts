@@ -75,6 +75,11 @@ class MockResolveNotFoundError extends Error {
 }
 
 vi.mock('../../src/resolver.js', () => ({
+  searchCandidates: vi.fn(async () => ([{
+    programme_id: 'm0028y0m',
+    title: 'Desert Island Discs',
+    href: '/sounds/play/m0028y0m',
+  }])),
   resolveOnDemand: vi.fn(async () => ({
     title: 'Desert Island Discs',
     id: 'm0028y0m',
@@ -94,7 +99,7 @@ async function buildApp() {
   const { getPage, maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } = await import('../../src/browser.js')
   const { handleLoginRedirect, loginWithEnvCredentials, getSessionInfo } = await import('../../src/auth.js')
   const { getServiceHealth } = await import('../../src/health.js')
-  const { resolveOnDemand, ResolveNotFoundError } = await import('../../src/resolver.js')
+  const { searchCandidates, resolveOnDemand, ResolveNotFoundError } = await import('../../src/resolver.js')
   const {
     getPlaybackState,
     playbackPlay,
@@ -181,7 +186,10 @@ async function buildApp() {
     const { query } = req.query as { query: string }
     try {
       const page = await getPage()
-      return await resolveOnDemand(page as any, query)
+      const candidates = await searchCandidates(page as any, query)
+      const chosen = candidates[0]
+      if (!chosen) throw new ResolveNotFoundError(`No matching programme found for query: ${query}`)
+      return await resolveOnDemand(page as any, chosen)
     } catch (err: any) {
       if (err instanceof ResolveNotFoundError) {
         return reply.status(404).send({ error: err.message })

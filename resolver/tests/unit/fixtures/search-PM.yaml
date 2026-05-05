@@ -1,0 +1,124 @@
+- main:
+  - heading "BBC Sounds - Search results for PM" [level=1]
+  - text: Showing search results for PM
+  - region "Shows":
+    - heading "Shows" [level=2]
+    - list:
+      - listitem:
+        - link "PM, Afternoon news and current affairs programme":
+          - /url: /sounds/brand/b006qskw
+          - text: PM
+          - paragraph: Afternoon news and current affairs programme
+      - listitem:
+        - link "PM Highlights, The best of PM, our afternoon news and currents affairs programme.":
+          - /url: /sounds/brand/p09cvw4c
+          - text: PM Highlights
+          - paragraph: The best of PM, our afternoon news and currents affairs programme.
+      - listitem:
+        - link "The Eddie Mair Interview, Eddie Mair speaks at length to people with interesting things to say, for Radio 4's PM.":
+          - /url: /sounds/brand/p03m4q5s
+          - text: The Eddie Mair Interview
+          - paragraph: Eddie Mair speaks at length to people with interesting things to say, for Radio 4's PM.
+  - region "Episodes":
+    - heading "Episodes" [level=2]
+    - list:
+      - listitem:
+        - 'link "PM, US says the ceasefire with Iran is still holding despite yesterday''s skirmishes, US Defence Secretary Pete Hegseth says Iran ceasefire still holds despite clashes., release date: 05 May 2026, duration: 59 mins"':
+          - /url: /sounds/play/m002vycr
+          - text: PM
+          - paragraph: US says the ceasefire with Iran is still holding despite yesterday's skirmishes
+          - paragraph: US Defence Secretary Pete Hegseth says Iran ceasefire still holds despite clashes.
+          - paragraph: 05 May 2026 , 59 mins
+        - link "More episodes of PM":
+          - /url: /sounds/brand/b006qskw
+          - text: More episodes
+      - listitem:
+        - 'link "PM, Can the US escort ships safely through the Strait of Hormuz?, Confusion in the Gulf as the US and Iran release opposing reports on the Strait of Hormuz., release date: 04 May 2026, duration: 59 mins"':
+          - /url: /sounds/play/m002vx42
+          - text: PM
+          - paragraph: Can the US escort ships safely through the Strait of Hormuz?
+          - paragraph: Confusion in the Gulf as the US and Iran release opposing reports on the Strait of Hormuz.
+          - paragraph: 04 May 2026 , 59 mins
+        - link "More episodes of PM":
+          - /url: /sounds/brand/b006qskw
+          - text: More episodes
+      - listitem:
+        - 'link "PM Highlights, Piers Morgan on the viral Russell Brand Bible interview, The broadcaster talks to PM''s Evan Davis., release date: 27 Apr 2026, duration: 5 mins"':
+          - /url: /sounds/play/p0ngxd42
+          - text: PM Highlights
+          - paragraph: Piers Morgan on the viral Russell Brand Bible interview
+          - paragraph: The broadcaster talks to PM's Evan Davis.
+          - paragraph: 27 Apr 2026 , 5 mins
+        - link "More episodes of PM Highlights":
+          - /url: /sounds/brand/p09cvw4c
+          - text: More episodes
+      - listitem:
+        - 'link "PM Highlights, Beckham rift: How families fall apart, Sali Hughes, who cut off her mother, and psychologist Dr Joshua Coleman on estrangement., release date: 09 Jan 2026, duration: 9 mins"':
+          - /url: /sounds/play/p0mw0hvp
+          - text: PM Highlights
+          - paragraph: "Beckham rift: How families fall apart"
+          - paragraph: Sali Hughes, who cut off her mother, and psychologist Dr Joshua Coleman on estrangement.
+          - paragraph: 09 Jan 2026 , 9 mins
+        - link "More episodes of PM Highlights":
+          - /url: /sounds/brand/p09cvw4c
+          - text: More episodes
+      - listitem:
+        - 'link "Newscast, Manchester Synagogue Attack: PM Tells Protesters To ‘Respect Grief Of British Jews’, And Kemi Badenoch arrives in Manchester for Conservative conference., release date: 04 Oct 2025, duration: 33 mins"':
+          - /url: /sounds/play/p0m6sthm
+          - text: Newscast
+          - paragraph: "Manchester Synagogue Attack: PM Tells Protesters To ‘Respect Grief Of British Jews’"
+          - paragraph: And Kemi Badenoch arrives in Manchester for Conservative conference.
+          - paragraph: 04 Oct 2025 , 33 mins
+        - link "More episodes of Newscast":
+          - /url: /sounds/series/p05299nl
+          - text: More episodes
+      - listitem:
+        - 'link "Newscast, AI, Musk + Will the PM Sack Tulip Siddiq?, Kemi Badenoch calls for Labour minister to go over corruption claims, release date: 12 Jan 2025, duration: 29 mins"':
+          - /url: /sounds/play/p0kj6dms
+          - text: Newscast
+          - paragraph: AI, Musk + Will the PM Sack Tulip Siddiq?
+          - paragraph: Kemi Badenoch calls for Labour minister to go over corruption claims
+          - paragraph: 12 Jan 2025 , 29 mins
+        - link "More episodes of Newscast":
+          - /url: /sounds/series/p05299nl
+          - text: More episodes
+      - listitem:
+        - 'link "Scotcast, What happens to Scottish Labour if PM clings on?, How party insiders are feeling about Sir Keir Starmer., release date: 22 Apr 2026, duration: 22 mins"':
+          - /url: /sounds/play/m002v9ck
+          - text: Scotcast
+          - paragraph: What happens to Scottish Labour if PM clings on?
+          - paragraph: How party insiders are feeling about Sir Keir Starmer.
+          - paragraph: 22 Apr 2026 , 22 mins
+        - link "More episodes of Scotcast":
+          - /url: /sounds/brand/m00272kp
+          - text: More episodes
+      - listitem:
+        - 'link "Scotcast, PM plots and the promise stoking a teacher strike, Wes Streeting, ‘The Faithful’, and the gossip surrounding Starmer., release date: 12 Nov 2025, duration: 31 mins"':
+          - /url: /sounds/play/m002lzt6
+          - text: Scotcast
+          - paragraph: PM plots and the promise stoking a teacher strike
+          - paragraph: Wes Streeting, ‘The Faithful’, and the gossip surrounding Starmer.
+          - paragraph: 12 Nov 2025 , 31 mins
+        - link "More episodes of Scotcast":
+          - /url: /sounds/brand/m00272kp
+          - text: More episodes
+      - listitem:
+        - 'link "Global News Podcast, Israeli PM''s home targeted by Hezbollah drone, Benjamin Netanyahu accuses the Iran-backed group of trying to assassinate him, release date: 19 Oct 2024, duration: 34 mins"':
+          - /url: /sounds/play/p0jyy40z
+          - text: Global News Podcast
+          - paragraph: Israeli PM's home targeted by Hezbollah drone
+          - paragraph: Benjamin Netanyahu accuses the Iran-backed group of trying to assassinate him
+          - paragraph: 19 Oct 2024 , 34 mins
+        - link "More episodes of Global News Podcast":
+          - /url: /sounds/series/p02nq0gn
+          - text: More episodes
+      - listitem:
+        - 'link "Global News Podcast, The Global Story: How Canada''s Mark Carney is taking on Trump, Canada’s PM Mark Carney says “the old world order is not coming back”., release date: 25 Jan 2026, duration: 28 mins"':
+          - /url: /sounds/play/p0mwrljr
+          - text: Global News Podcast
+          - paragraph: "The Global Story: How Canada's Mark Carney is taking on Trump"
+          - paragraph: Canada’s PM Mark Carney says “the old world order is not coming back”.
+          - paragraph: 25 Jan 2026 , 28 mins
+        - link "More episodes of Global News Podcast":
+          - /url: /sounds/series/p02nq0gn
+          - text: More episodes

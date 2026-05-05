@@ -14,19 +14,22 @@ import { describe, it, expect } from 'vitest'
 import { execSync } from 'node:child_process'
 
 const RUN_LIVE = process.env.RADIOBOX_LIVE_INTEGRATION === '1'
+const SKIP_BBC_BROWSER = process.env.RADIOBOX_SKIP_BBC_BROWSER_TESTS === '1'
 const BASE_URL = process.env.RESOLVER_URL
 
 if (RUN_LIVE && !BASE_URL) {
   throw new Error('RESOLVER_URL must be set when RADIOBOX_LIVE_INTEGRATION=1')
 }
 
-if (RUN_LIVE) {
+if (RUN_LIVE && SKIP_BBC_BROWSER) {
+  console.log('Skipping BBC Sounds browser-backed tests (RADIOBOX_SKIP_BBC_BROWSER_TESTS=1); these are validated on UTM, not Lima')
+} else if (RUN_LIVE) {
   console.log(`Running BBC Sounds live integration tests against: ${BASE_URL}`)
 } else {
   console.log('Skipping BBC Sounds live integration tests; set RADIOBOX_LIVE_INTEGRATION=1 and RESOLVER_URL to enable')
 }
 
-const describeLive = RUN_LIVE ? describe : describe.skip
+const describeLive = (RUN_LIVE && !SKIP_BBC_BROWSER) ? describe : describe.skip
 
 async function post(path: string, body?: object) {
   const headers: Record<string, string> = {}

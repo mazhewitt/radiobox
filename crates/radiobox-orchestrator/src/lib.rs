@@ -1,5 +1,8 @@
 pub mod config;
+pub mod health;
 pub mod http;
+pub mod on_demand;
+pub mod ranking;
 pub mod resolve;
 pub mod server;
 pub mod tts;

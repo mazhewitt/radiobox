@@ -18,8 +18,9 @@ gluetun_firewall: "on"
 gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 resolver_url_for_orchestrator: "http://127.0.0.1:3000"
 chromium_image_tag: "debian-trixie-20260505-en-gb"
-resolver_image_tag: "debian-trixie-20260505-vpn-userinfo"
-orchestrator_image_tag: "debian-bookworm-20260501-trace"
+# resolver_image_tag and orchestrator_image_tag intentionally unset —
+# fall through to the date-based default in group_vars/all.yml so dev VMs
+# always pick up today's build.
 piper_image_tag: "v1.0.0-20260428"
 wakeword_image_tag: "v1.0.0-20260430"
 wake_enabled: "true"

@@ -1,0 +1,161 @@
+- main:
+  - heading "BBC Sounds - Search results for desert island discs" [level=1]
+  - text: Showing search results for desert island discs
+  - region "Shows":
+    - heading "Shows" [level=2]
+    - list:
+      - listitem:
+        - link "Desert Island Discs, Castaway guests share the soundtrack of their lives.":
+          - /url: /sounds/brand/b006qnmr
+          - text: Desert Island Discs
+          - paragraph: Castaway guests share the soundtrack of their lives.
+      - listitem:
+        - link "Desert Island Discs Revisited, Selected castaway gems from the BBC Desert Island Discs archive.":
+          - /url: /sounds/brand/b00zwlh8
+          - text: Desert Island Discs Revisited
+          - paragraph: Selected castaway gems from the BBC Desert Island Discs archive.
+      - listitem:
+        - link "Your Desert Island Discs, Kirsty Young presents tracks that listeners have chosen to take to a desert island":
+          - /url: /sounds/brand/b0187y77
+          - text: Your Desert Island Discs
+          - paragraph: Kirsty Young presents tracks that listeners have chosen to take to a desert island
+      - listitem:
+        - link "Barry Island Discs, Alex Jones relives some of the key musical moments of Gavin and Stacey.":
+          - /url: /sounds/brand/m0025n5c
+          - text: Barry Island Discs
+          - paragraph: Alex Jones relives some of the key musical moments of Gavin and Stacey.
+      - listitem:
+        - link "The Greening of the Deserts, Ayisha Yahya explores warnings that some deserts could turn greener in the future":
+          - /url: /sounds/brand/b00l5j3s
+          - text: The Greening of the Deserts
+          - paragraph: Ayisha Yahya explores warnings that some deserts could turn greener in the future
+      - listitem:
+        - 'link "MF DOOM: Long Island to Leeds, How reclusive rap icon MF DOOM came to live in obscurity in the north of England."':
+          - /url: /sounds/brand/m002rkh9
+          - text: "MF DOOM: Long Island to Leeds"
+          - paragraph: How reclusive rap icon MF DOOM came to live in obscurity in the north of England.
+      - listitem:
+        - link "The Island, Stephen Mangan washes up on the actual island from Desert Island Discs. He is not alone.":
+          - /url: /sounds/brand/m00282hl
+          - text: The Island
+          - paragraph: Stephen Mangan washes up on the actual island from Desert Island Discs. He is not alone.
+      - listitem:
+        - link "These Islands Now, Looking back over island life with Richard Forbes.":
+          - /url: /sounds/brand/b09m1j5r
+          - text: These Islands Now
+          - paragraph: Looking back over island life with Richard Forbes.
+      - listitem:
+        - link "BBC News Highlands and Islands, The latest news for the Highlands and Islands from the BBC.":
+          - /url: /sounds/brand/p0dvbq8q
+          - text: BBC News Highlands and Islands
+          - paragraph: The latest news for the Highlands and Islands from the BBC.
+      - listitem:
+        - link "Small Island or Global Britain?, Nick Robinson considers our place in the world in the run up to the G7 summit in Cornwall.":
+          - /url: /sounds/brand/m000wrkl
+          - text: Small Island or Global Britain?
+          - paragraph: Nick Robinson considers our place in the world in the run up to the G7 summit in Cornwall.
+  - region "Episodes":
+    - heading "Episodes" [level=2]
+    - list:
+      - listitem:
+        - 'link "Desert Island Discs, Sir David Attenborough, Sir David Attenborough is interviewed by Kirsty Young for Desert Island Discs., release date: 29 Jan 2012, duration: 42 mins"':
+          - /url: /sounds/play/b01b8yy0
+          - text: Desert Island Discs
+          - paragraph: Sir David Attenborough
+          - paragraph: Sir David Attenborough is interviewed by Kirsty Young for Desert Island Discs.
+          - paragraph: 29 Jan 2012 , 42 mins
+        - link "More episodes of Desert Island Discs":
+          - /url: /sounds/brand/b006qnmr
+          - text: More episodes
+      - listitem:
+        - 'link "Desert Island Discs, David Attenborough, Sue Lawley''s castaway is naturalist David Attenborough, release date: 25 Dec 1998, duration: 45 mins"':
+          - /url: /sounds/play/p00942qy
+          - text: Desert Island Discs
+          - paragraph: David Attenborough
+          - paragraph: Sue Lawley's castaway is naturalist David Attenborough
+          - paragraph: 25 Dec 1998 , 45 mins
+        - link "More episodes of Desert Island Discs":
+          - /url: /sounds/brand/b006qnmr
+          - text: More episodes
+      - listitem:
+        - 'link "Desert Island Discs Revisited, Naturalist Castaways, Sir David Attenborough, Naturalist Sir David Attenborough is castaway by Kirsty Young., release date: 03 May 2026, duration: 45 mins"':
+          - /url: /sounds/play/m002vx04
+          - text: Desert Island Discs Revisited
+          - paragraph: Naturalist Castaways
+          - paragraph: Sir David Attenborough
+          - paragraph: Naturalist Sir David Attenborough is castaway by Kirsty Young.
+          - paragraph: 03 May 2026 , 45 mins
+        - link "More episodes of Desert Island Discs Revisited":
+          - /url: /sounds/brand/b00zwlh8
+          - text: More episodes
+      - listitem:
+        - 'link "Desert Island Discs Revisited, Sporting Champions, Dame Tanni Grey-Thompson, Paralympian Dame Tanni Grey-Thompson is castaway by Sue Lawley., release date: 26 Apr 2026, duration: 45 mins"':
+          - /url: /sounds/play/m002vksz
+          - text: Desert Island Discs Revisited
+          - paragraph: Sporting Champions
+          - paragraph: Dame Tanni Grey-Thompson
+          - paragraph: Paralympian Dame Tanni Grey-Thompson is castaway by Sue Lawley.
+          - paragraph: 26 Apr 2026 , 45 mins
+        - link "More episodes of Desert Island Discs Revisited":
+          - /url: /sounds/brand/b00zwlh8
+          - text: More episodes
+      - listitem:
+        - 'link "Your Desert Island Discs, 25/12/2011, Kirsty Young presents listeners'' castaway choices. With Bill Bailey and Jo Whiley., release date: 25 Dec 2011, duration: 56 mins"':
+          - /url: /sounds/play/b018g15j
+          - text: Your Desert Island Discs
+          - paragraph: 25/12/2011
+          - paragraph: Kirsty Young presents listeners' castaway choices. With Bill Bailey and Jo Whiley.
+          - paragraph: 25 Dec 2011 , 56 mins
+        - link "More episodes of Your Desert Island Discs":
+          - /url: /sounds/series/b0187y77
+          - text: More episodes
+      - listitem:
+        - 'link "Your Desert Island Discs, 11/06/2011, In a special celebration, Kirsty Young reveals your Desert Island Disc choices., release date: 11 Jun 2011, duration: 90 mins"':
+          - /url: /sounds/play/b011ttf5
+          - text: Your Desert Island Discs
+          - paragraph: 11/06/2011
+          - paragraph: In a special celebration, Kirsty Young reveals your Desert Island Disc choices.
+          - paragraph: 11 Jun 2011 , 90 mins
+        - link "More episodes of Your Desert Island Discs":
+          - /url: /sounds/series/b0187y77
+          - text: More episodes
+      - listitem:
+        - 'link "Feedback, Woman''s Hour, Liza Tarbuck and Desert Island Discs, Andrea Catherwood discusses a recent episode of Woman''s Hour., release date: 26 Mar 2026, duration: 28 mins"':
+          - /url: /sounds/play/m002t2vs
+          - text: Feedback
+          - paragraph: Woman's Hour, Liza Tarbuck and Desert Island Discs
+          - paragraph: Andrea Catherwood discusses a recent episode of Woman's Hour.
+          - paragraph: 26 Mar 2026 , 28 mins
+        - link "More episodes of Feedback":
+          - /url: /sounds/brand/b006slnx
+          - text: More episodes
+      - listitem:
+        - 'link "Feedback, Politics Editor Chris Mason. Interview of the Year. Desert Island Discs with Ronnie Wood, Andrea Catherwood talks to Chris Mason about political coverage on BBC audio., release date: 16 Oct 2025, duration: 28 mins"':
+          - /url: /sounds/play/m002kq3m
+          - text: Feedback
+          - paragraph: Politics Editor Chris Mason. Interview of the Year. Desert Island Discs with Ronnie Wood
+          - paragraph: Andrea Catherwood talks to Chris Mason about political coverage on BBC audio.
+          - paragraph: 16 Oct 2025 , 28 mins
+        - link "More episodes of Feedback":
+          - /url: /sounds/brand/b006slnx
+          - text: More episodes
+      - listitem:
+        - 'link "Latest News Picks, Desert Island Discs - the lost recordings, Bing Crosby, Dame Margot Fonteyn and Noel Coward - among the audio treasures recovered., release date: 13 Oct 2022, duration: 5 mins"':
+          - /url: /sounds/play/p0d6tc04
+          - text: Latest News Picks
+          - paragraph: Desert Island Discs - the lost recordings
+          - paragraph: Bing Crosby, Dame Margot Fonteyn and Noel Coward - among the audio treasures recovered.
+          - paragraph: 13 Oct 2022 , 5 mins
+        - link "More episodes of Latest News Picks":
+          - /url: /sounds/brand/p09qfyrl
+          - text: More episodes
+      - listitem:
+        - 'link "Latest News Picks, Making my Dad''s Desert Island Discs - \"it''s emotional, but really special\", The BBC''s Dan Johnson shares why the recording has been such a comfort., release date: 17 Jan 2022, duration: 5 mins"':
+          - /url: /sounds/play/p0bhqs2r
+          - text: Latest News Picks
+          - paragraph: Making my Dad's Desert Island Discs - "it's emotional, but really special"
+          - paragraph: The BBC's Dan Johnson shares why the recording has been such a comfort.
+          - paragraph: 17 Jan 2022 , 5 mins
+        - link "More episodes of Latest News Picks":
+          - /url: /sounds/brand/p09qfyrl
+          - text: More episodes

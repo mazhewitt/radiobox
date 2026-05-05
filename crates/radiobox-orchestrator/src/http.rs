@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::extract::{Multipart, Path, State};
 use axum::http::StatusCode;
@@ -15,11 +14,9 @@ use radiobox_voice::{Input, ResolvedCommand, ResolvedPlayable, VoiceConfig, Voic
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::health::{dependency_health, dependency_health_tts, DependencyKey};
 use crate::resolve::{self, PlaybackEnvelope};
-use crate::server::{
-    now_rfc3339, CachedDependencyHealth, DependencyHealth, HealthResponse, NowPlayingState,
-    OrchestratorHealth, ServerState,
-};
+use crate::server::{HealthResponse, NowPlayingState, OrchestratorHealth, ServerState};
 use crate::tts::{TtsAttempts, TtsDiagnostic};
 
 pub fn router(state: Arc<ServerState>) -> Router {
@@ -53,7 +50,7 @@ struct ErrorBody {
 }
 
 #[derive(Debug)]
-enum AppError {
+pub(crate) enum AppError {
     Validation {
         tool: Option<String>,
         message: String,
@@ -390,8 +387,21 @@ async fn post_listen(State(state): State<Arc<ServerState>>, mut multipart: Multi
 
     let voice_cfg = VoiceConfig::default();
     let resolved = match radiobox_voice::intent(Input::Audio(bytes), &voice_cfg).await {
-        Ok(resolved) => resolved,
+        Ok(resolved) => {
+            tracing::info!(
+                tool = %resolved_tool_name(&resolved),
+                heard_text = %resolved.heard_text,
+                "[listen] voice intent resolved"
+            );
+            resolved
+        }
         Err(err) => {
+            tracing::warn!(
+                source = %source,
+                error = %err,
+                error_chain = ?err,
+                "[listen] voice intent failed"
+            );
             let should_speak_error_tts = !suppress_wakeword_no_toolcall_error_tts(&source, &err);
             let error = map_voice_error(err, None);
             return finalize_listen_error(&state, error, None, None, should_speak_error_tts)
@@ -512,6 +522,10 @@ async fn execute_resolve_and_play(
     name: &str,
     heard_text: Option<String>,
 ) -> Result<Value, AppError> {
+    if content_type == ContentType::OnDemand && crate::on_demand::ranking_enabled() {
+        return crate::on_demand::execute(state, tool, name, heard_text).await;
+    }
+
     let envelope = resolve::play(state.config.as_ref(), content_type.clone(), name)
         .await
         .map_err(|err| map_resolve_error(tool, err))?;
@@ -819,7 +833,7 @@ async fn execute_playback_control(
     Ok(serde_json::to_value(envelope).expect("envelope should serialize"))
 }
 
-async fn record_playback_envelope(
+pub(crate) async fn record_playback_envelope(
     state: &Arc<ServerState>,
     tool: &str,
     envelope: &PlaybackEnvelope,
@@ -1048,140 +1062,6 @@ fn playback_action_label(action: radiobox_voice::PlaybackAction) -> &'static str
     }
 }
 
-#[derive(Clone, Copy)]
-enum DependencyKey {
-    Ollama,
-    Resolver,
-}
-
-async fn dependency_health(state: &Arc<ServerState>, key: DependencyKey) -> DependencyHealth {
-    {
-        let cache = state.health_cache.read().await;
-        let cached = match key {
-            DependencyKey::Ollama => cache.ollama.as_ref(),
-            DependencyKey::Resolver => cache.resolver.as_ref(),
-        };
-        if let Some(cached) = cached {
-            if cached.cached_at.elapsed() < Duration::from_secs(5) {
-                return cached.health.clone();
-            }
-        }
-    }
-
-    let health = match key {
-        DependencyKey::Ollama => probe_ollama(state).await,
-        DependencyKey::Resolver => probe_resolver(state).await,
-    };
-
-    let mut cache = state.health_cache.write().await;
-    let entry = CachedDependencyHealth {
-        cached_at: std::time::Instant::now(),
-        health: health.clone(),
-    };
-    match key {
-        DependencyKey::Ollama => cache.ollama = Some(entry),
-        DependencyKey::Resolver => cache.resolver = Some(entry),
-    }
-
-    health
-}
-
-async fn probe_ollama(state: &Arc<ServerState>) -> DependencyHealth {
-    let base_url =
-        std::env::var("OLLAMA_BASE_URL").unwrap_or_else(|_| "http://localhost:11434".to_string());
-    let url = format!("{}/api/tags", base_url.trim_end_matches('/'));
-    match state.client.get(&url).send().await {
-        Ok(resp) => DependencyHealth {
-            reachable: resp.status().is_success(),
-            base_url,
-            last_check: now_rfc3339(),
-            enabled: None,
-            reason: (!resp.status().is_success()).then(|| format!("HTTP {}", resp.status())),
-        },
-        Err(err) => DependencyHealth {
-            reachable: false,
-            base_url,
-            last_check: now_rfc3339(),
-            enabled: None,
-            reason: Some(err.to_string()),
-        },
-    }
-}
-
-async fn probe_resolver(state: &Arc<ServerState>) -> DependencyHealth {
-    let base_url = state.config.resolver_url.clone();
-    let url = format!("{}/health", base_url.trim_end_matches('/'));
-    match state.client.get(&url).send().await {
-        Ok(resp) => DependencyHealth {
-            reachable: resp.status().is_success(),
-            base_url,
-            last_check: now_rfc3339(),
-            enabled: None,
-            reason: (!resp.status().is_success()).then(|| format!("HTTP {}", resp.status())),
-        },
-        Err(err) => DependencyHealth {
-            reachable: false,
-            base_url,
-            last_check: now_rfc3339(),
-            enabled: None,
-            reason: Some(err.to_string()),
-        },
-    }
-}
-
-async fn dependency_health_tts(state: &Arc<ServerState>) -> DependencyHealth {
-    // Check cache first
-    {
-        let cache = state.health_cache.read().await;
-        if let Some(cached) = cache.tts.as_ref() {
-            if cached.cached_at.elapsed() < Duration::from_secs(5) {
-                return cached.health.clone();
-            }
-        }
-    }
-
-    let health = if let Some(tts_client) = state.tts_client.as_ref() {
-        // Probe the TTS service
-        let base_url = tts_client.base_url().to_string();
-        let enabled = tts_client.is_enabled();
-        match tts_client.health().await {
-            Ok(_) => DependencyHealth {
-                reachable: true,
-                base_url,
-                last_check: now_rfc3339(),
-                enabled: Some(enabled),
-                reason: None,
-            },
-            Err(_) => DependencyHealth {
-                reachable: false,
-                base_url,
-                last_check: now_rfc3339(),
-                enabled: Some(enabled),
-                reason: Some("TTS service unreachable".to_string()),
-            },
-        }
-    } else {
-        // TTS not enabled
-        DependencyHealth {
-            reachable: false,
-            base_url: state.config.tts_url.clone(),
-            last_check: now_rfc3339(),
-            enabled: Some(false),
-            reason: Some("TTS disabled".to_string()),
-        }
-    };
-
-    // Update cache
-    let mut cache = state.health_cache.write().await;
-    let entry = CachedDependencyHealth {
-        cached_at: std::time::Instant::now(),
-        health: health.clone(),
-    };
-    cache.tts = Some(entry);
-
-    health
-}
-
 fn map_voice_error(err: anyhow::Error, tool: Option<String>) -> AppError {
     if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
         return match voice_error {
@@ -1208,7 +1088,7 @@ fn map_voice_error(err: anyhow::Error, tool: Option<String>) -> AppError {
     }
 }
 
-fn map_resolve_error(tool: &str, error: crate::resolve::ResolverError) -> AppError {
+pub(crate) fn map_resolve_error(tool: &str, error: crate::resolve::ResolverError) -> AppError {
     use crate::resolve::ResolverError;
     match error {
         ResolverError::UnknownEntity(message) => AppError::UnknownEntity {

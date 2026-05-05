@@ -6,6 +6,11 @@ ansible_user: "{{ lookup('env', 'RADIOBOX_LIMA_SSH_USER') | default(lookup('env'
 ansible_become: true
 ansible_become_method: sudo
 
+# Dev-VM behavior: enable the on-demand candidate ranker (resolver-side
+# candidate fetch + orchestrator-side LLM tie-break). Production stays off
+# until the path is rolled out (see openspec/changes/on-demand-candidate-ranking).
+radiobox_on_demand_ranking: "on"
+
 # Audio: qemu Lima with audio.device: coreaudio exposes /dev/snd/controlC0
 radiobox_audio_out: "alsa"
 

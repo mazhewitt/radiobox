@@ -1,10 +1,10 @@
 /**
- * Unit tests for findFirstAudioResult and resolveOnDemand.
- * Both are exercised through the public resolveOnDemand export.
- * No real browser — Playwright Page.evaluate is mocked to return fake DOM content.
+ * Unit tests for parseSearchCandidates, searchCandidates, and resolveOnDemand.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { resolveOnDemand, ResolveNotFoundError } from '../../src/resolver.js'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { parseSearchCandidates, searchCandidates, resolveOnDemand } from '../../src/resolver.js'
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
@@ -22,54 +22,161 @@ beforeEach(() => {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-/**
- * Build a mock Playwright Page whose evaluate() returns the given
- * results in order. Each item can be a value or a Page.evaluate function
- * (the real evaluate receives a function, so we dispatch based on args).
- */
-function buildMockPage(evaluateResults: any[]) {
-  let callIdx = 0
+function fixtureYaml(name: string): string {
+  return readFileSync(
+    join(__dirname, 'fixtures', name),
+    'utf8',
+  )
+}
+
+function buildMockPage(snapshot: string, evaluateResults: any[] = []) {
+  let evalIdx = 0
+  const locatorMock = () => ({
+    count: vi.fn(async () => 1),
+    first: () => ({
+      ariaSnapshot: vi.fn(async () => snapshot),
+    }),
+  })
   return {
-    evaluate: vi.fn(async (fnOrString: any) => {
-      const result = evaluateResults[callIdx++] ?? null
-      // If result is a function, call it (real Page.evaluate calls the fn in the browser)
+    evaluate: vi.fn(async () => {
+      const result = evaluateResults[evalIdx++] ?? null
       if (typeof result === 'function') return result()
       return result
     }),
     goto: vi.fn(async () => ({ status: () => 200 })),
     url: vi.fn(() => 'https://www.bbc.co.uk/sounds/search?q=test'),
-    locator: vi.fn(() => ({
-      count: vi.fn(async () => 0),
-    })),
+    locator: vi.fn(() => locatorMock()),
     waitForTimeout: vi.fn(async () => {}),
   }
 }
 
-// Simulates what the browser DOM would return for evaluate:
-// - First call (findFirstAudioResult): returns a result object or null
-// - Second call (VPID extraction on programme page): returns the vpid string or null
-function searchResultEval(returnValue: any) {
-  return async (_fn: any) => returnValue
-}
+// ── parseSearchCandidates ─────────────────────────────────────────────────────
 
-// ── Tests ─────────────────────────────────────────────────────────────────────
+describe('parseSearchCandidates — fixture-based candidate extraction', () => {
+  it('extracts PM candidates from fixture', () => {
+    const snapshot = fixtureYaml('search-PM.yaml')
+    const candidates = parseSearchCandidates(snapshot)
+    expect(candidates.length).toBeGreaterThanOrEqual(1)
+    const pm = candidates.find(c => c.title === 'PM')
+    expect(pm).toBeDefined()
+    expect(pm!.programme_id).toBe('b006qskw')
+    expect(pm!.href).toBe('/sounds/brand/b006qskw')
+  })
 
-describe('resolveOnDemand — findFirstAudioResult (search result extraction)', () => {
-  it('extracts from a[href*="/sounds/play/"] (primary selector)', async () => {
-    // The page.evaluate in findFirstAudioResult runs an extract function.
-    // We simulate the DOM returning a valid play link.
-    const page = buildMockPage([
-      // Call 1: findFirstAudioResult evaluate
-      () => ({
-        title: 'Desert Island Discs',
-        href: '/sounds/play/m0028y0m',
-        id: 'm0028y0m',
-      }),
-      // Call 2: resolveOnDemand VPID evaluate on programme page
-      'b01b8xkp',
+  it('extracts food programme candidates from fixture', () => {
+    const snapshot = fixtureYaml('search-food-programme.yaml')
+    const candidates = parseSearchCandidates(snapshot)
+    const foodProg = candidates.find(c => c.title === 'The Food Programme')
+    expect(foodProg).toBeDefined()
+    expect(foodProg!.programme_id).toBe('b006qnx3')
+  })
+
+  it('extracts today candidates from fixture', () => {
+    const snapshot = fixtureYaml('search-today.yaml')
+    const candidates = parseSearchCandidates(snapshot)
+    const today = candidates.find(c => c.title === 'Today')
+    expect(today).toBeDefined()
+    expect(today!.programme_id).toBe('b006qj9z')
+  })
+
+  it('drops live-station hrefs from today fixture (Tier 2 territory, not on-demand)', () => {
+    const snapshot = fixtureYaml('search-today.yaml')
+    const candidates = parseSearchCandidates(snapshot)
+    expect(candidates.every(c => !c.href.includes('/sounds/play/live/'))).toBe(true)
+  })
+
+  it('extracts the archers candidates from fixture', () => {
+    const snapshot = fixtureYaml('search-the-archers.yaml')
+    const candidates = parseSearchCandidates(snapshot)
+    const archers = candidates.find(c => c.title === 'The Archers')
+    expect(archers).toBeDefined()
+    expect(archers!.programme_id).toBe('b006qpgr')
+  })
+
+  it('extracts desert island discs candidates from fixture', () => {
+    const snapshot = fixtureYaml('search-desert-island-discs.yaml')
+    const candidates = parseSearchCandidates(snapshot)
+    const did = candidates.find(c => c.title === 'Desert Island Discs')
+    expect(did).toBeDefined()
+    expect(did!.programme_id).toBe('b006qnmr')
+  })
+
+  it('extracts the food chain (the bug that motivated this fix) from food programme fixture', () => {
+    const snapshot = fixtureYaml('search-food-programme.yaml')
+    const candidates = parseSearchCandidates(snapshot)
+    const foodChain = candidates.find(c => c.title === 'The Food Chain')
+    expect(foodChain).toBeDefined()
+    expect(foodChain!.programme_id).toBe('p028z2z0')
+  })
+
+  it('returns empty array when no audio links in snapshot', () => {
+    const snapshot = '- text: No results found'
+    expect(parseSearchCandidates(snapshot)).toEqual([])
+  })
+
+  it('drops non-audio hrefs', () => {
+    const snapshot = `- link "Homepage" [href="/"]
+- link "News" [href="/news"]
+- link "Desert Island Discs" [href="/sounds/series/b006qnmr"]`
+    const candidates = parseSearchCandidates(snapshot)
+    expect(candidates).toHaveLength(1)
+    expect(candidates[0].title).toBe('Desert Island Discs')
+  })
+
+  it('handles /sounds/play/, /sounds/series/, and /sounds/brand/ hrefs', () => {
+    const snapshot = `- link "Episode" [href="/sounds/play/m001xxxx"]
+- link "Series" [href="/sounds/series/b000yyyy"]
+- link "Brand" [href="/sounds/brand/p000zzzz"]`
+    const candidates = parseSearchCandidates(snapshot)
+    expect(candidates).toHaveLength(3)
+    expect(candidates[0].programme_id).toBe('m001xxxx')
+    expect(candidates[1].programme_id).toBe('b000yyyy')
+    expect(candidates[2].programme_id).toBe('p000zzzz')
+  })
+})
+
+// ── searchCandidates ──────────────────────────────────────────────────────────
+
+describe('searchCandidates — navigation + snapshot + parse', () => {
+  it('returns parsed candidates from the page snapshot', async () => {
+    const snapshot = `- link "In Our Time" [href="/sounds/series/b006qykl"]`
+    const page = buildMockPage(snapshot) as any
+
+    const candidates = await searchCandidates(page, 'in our time')
+    expect(candidates).toHaveLength(1)
+    expect(candidates[0].title).toBe('In Our Time')
+    expect(candidates[0].programme_id).toBe('b006qykl')
+  })
+
+  it('returns empty array when results region has no audio links', async () => {
+    const page = buildMockPage('- text: No results') as any
+    const candidates = await searchCandidates(page, 'zzznoresults')
+    expect(candidates).toEqual([])
+  })
+})
+
+// ── resolveOnDemand ───────────────────────────────────────────────────────────
+
+describe('resolveOnDemand — VPID extraction from chosen candidate', () => {
+  const candidate = {
+    programme_id: 'm0028y0m',
+    title: 'Desert Island Discs',
+    href: '/sounds/play/m0028y0m',
+  }
+
+  it('extracts VPID via Strategy 1 (playable_item pattern)', async () => {
+    const page = buildMockPage('', [
+      () => {
+        const scripts = [{ textContent: '{"type":"playable_item","id":"b01b8xkp"}' }]
+        for (const s of scripts) {
+          const m = s.textContent.match(/"type"\s*:\s*"playable_item"\s*,\s*"id"\s*:\s*"([a-zA-Z0-9]+)"/)
+          if (m) return m[1]
+        }
+        return null
+      },
     ]) as any
 
-    const result = await resolveOnDemand(page, 'desert island discs')
+    const result = await resolveOnDemand(page, candidate)
     expect(result).toEqual({
       title: 'Desert Island Discs',
       id: 'm0028y0m',
@@ -78,190 +185,46 @@ describe('resolveOnDemand — findFirstAudioResult (search result extraction)', 
     })
   })
 
-  it('falls back to a[href*="/sounds/series/"] when no play link found', async () => {
-    // DOM evaluation returns a series link when no play link exists
-    const page = buildMockPage([
-      () => ({
-        title: 'In Our Time',
-        href: '/sounds/series/b006qykl',
-        id: 'b006qykl',
-      }),
-      'b01b8xkp',
-    ]) as any
-
-    const result = await resolveOnDemand(page, 'in our time')
-    expect(result.id).toBe('b006qykl')
-    expect(result.url).toBe('https://www.bbc.co.uk/sounds/series/b006qykl')
-  })
-
-  it('falls back to a[href*="/sounds/brand/"] when neither play nor series found', async () => {
-    const page = buildMockPage([
-      () => ({
-        title: 'BBC Brand',
-        href: '/sounds/brand/b0000000',
-        id: 'b0000000',
-      }),
-      'vpid123',
-    ]) as any
-
-    const result = await resolveOnDemand(page, 'some brand')
-    expect(result.id).toBe('b0000000')
-    expect(result.url).toBe('https://www.bbc.co.uk/sounds/brand/b0000000')
-  })
-
-  it('throws ResolveNotFoundError when no result links match', async () => {
-    // Both extract attempts return null
-    const page = buildMockPage([
-      () => null,
-    ]) as any
-
-    await expect(resolveOnDemand(page, 'nonexistent show')).rejects.toThrow(ResolveNotFoundError)
-  })
-
-  it('throws when search result has an empty id', async () => {
-    const page = buildMockPage([
-      () => ({
-        title: 'Some Show',
-        href: '/sounds/play/',
-        id: '',
-      }),
-    ]) as any
-
-    await expect(resolveOnDemand(page, 'some show')).rejects.toThrow(/Could not extract ID/)
-  })
-})
-
-describe('resolveOnDemand — VPID extraction strategies', () => {
-  it('Strategy 1: extracts VPID from "type":"playable_item","id":"..." in script tags', async () => {
-    const page = buildMockPage([
-      // findFirstAudioResult
-      () => ({
-        title: 'Desert Island Discs',
-        href: '/sounds/play/m0028y0m',
-        id: 'm0028y0m',
-      }),
-      // VPID extraction: simulate strategy 1 match in script tag
+  it('extracts VPID via Strategy 2 (vpid field)', async () => {
+    const page = buildMockPage('', [
       () => {
-        // The real evaluate runs in the browser; we simulate document.querySelectorAll('script')
-        // returning scripts whose textContent contains the playable_item pattern
-        const scripts = [
-          { textContent: '{"type":"playable_item","id":"b01b8xkp","someOther":"data"}' },
-        ]
-        for (const script of scripts) {
-          const content = script.textContent || ''
-          const match = content.match(/"type"\s*:\s*"playable_item"\s*,\s*"id"\s*:\s*"([a-zA-Z0-9]+)"/)
-          if (match) return match[1]
+        const scripts = [{ textContent: '{"vpid":"vpid00002"}' }]
+        for (const s of scripts) {
+          const m = s.textContent.match(/"type"\s*:\s*"playable_item"\s*,\s*"id"\s*:\s*"([a-zA-Z0-9]+)"/)
+          if (m) return m[1]
+        }
+        for (const s of scripts) {
+          const m = s.textContent.match(/"vpid"\s*:\s*"([a-zA-Z0-9]+)"/)
+          if (m) return m[1]
         }
         return null
       },
     ]) as any
 
-    const result = await resolveOnDemand(page, 'desert island discs')
-    expect(result.vpid).toBe('b01b8xkp')
-  })
-
-  it('Strategy 2: extracts VPID from "vpid":"..." in script tags (no playable_item wrapper)', async () => {
-    const page = buildMockPage([
-      () => ({
-        title: 'Show',
-        href: '/sounds/play/p0000001',
-        id: 'p0000001',
-      }),
-      () => {
-        // Strategy 1 fails (no playable_item), strategy 2 matches
-        const scripts = [
-          { textContent: '{"vpid":"vpid00002"}' },
-        ]
-        // Strategy 1 scan
-        for (const script of scripts) {
-          const match = (script.textContent || '').match(/"type"\s*:\s*"playable_item"\s*,\s*"id"\s*:\s*"([a-zA-Z0-9]+)"/)
-          if (match) return match[1]
-        }
-        // Strategy 2 scan
-        for (const script of scripts) {
-          const match = (script.textContent || '').match(/"vpid"\s*:\s*"([a-zA-Z0-9]+)"/)
-          if (match) return match[1]
-        }
-        return null
-      },
-    ]) as any
-
-    const result = await resolveOnDemand(page, 'show')
+    const result = await resolveOnDemand(page, candidate)
     expect(result.vpid).toBe('vpid00002')
   })
 
-  it('Strategy 3: extracts VPID from innerHTML regex', async () => {
-    const page = buildMockPage([
-      () => ({
-        title: 'Show',
-        href: '/sounds/play/p0000003',
-        id: 'p0000003',
-      }),
-      () => {
-        // Strategies 1-2 fail, strategy 3 matches from innerHTML
-        const scripts = [{ textContent: '' }]
-        for (const script of scripts) {
-          const match = (script.textContent || '').match(/"type"\s*:\s*"playable_item"\s*,\s*"id"\s*:\s*"([a-zA-Z0-9]+)"/)
-          if (match) return match[1]
-        }
-        for (const script of scripts) {
-          const match = (script.textContent || '').match(/"vpid"\s*:\s*"([a-zA-Z0-9]+)"/)
-          if (match) return match[1]
-        }
-        // Strategy 3: innerHTML match
-        const pageContent = '<script>{"vpid":"innerVpid"}</script>'
-        const match = pageContent.match(/"vpid"\s*:\s*"([a-zA-Z0-9]+)"/)
-        if (match) return match[1]
-        return null
-      },
-    ]) as any
-
-    const result = await resolveOnDemand(page, 'show')
-    expect(result.vpid).toBe('innerVpid')
-  })
-
-  it('Strategy 4: extracts VPID from [data-vpid] attribute fallback', async () => {
-    const page = buildMockPage([
-      () => ({
-        title: 'Last Resort Show',
-        href: '/sounds/play/p0000004',
-        id: 'p0000004',
-      }),
-      () => {
-        // Strategies 1-3 all fail
-        const scripts = [{ textContent: 'no vpid here' }]
-        for (const script of scripts) {
-          const match = (script.textContent || '').match(/"type"\s*:\s*"playable_item"\s*,\s*"id"\s*:\s*"([a-zA-Z0-9]+)"/)
-          if (match) return match[1]
-        }
-        for (const script of scripts) {
-          const match = (script.textContent || '').match(/"vpid"\s*:\s*"([a-zA-Z0-9]+)"/)
-          if (match) return match[1]
-        }
-        const pageContent = '<div>nothing</div>'
-        const contentMatch = pageContent.match(/"vpid"\s*:\s*"([a-zA-Z0-9]+)"/) ||
-                            pageContent.match(/"type"\s*:\s*"playable_item"\s*,\s*"id"\s*:\s*"([a-zA-Z0-9]+)"/)
-        if (contentMatch) return contentMatch[1]
-        // Strategy 4: [data-vpid] attribute
-        // In real code this would be querySelector; we simulate the browser returning the attr
-        return 'dataVpidFallback'
-      },
-    ]) as any
-
-    const result = await resolveOnDemand(page, 'last resort show')
-    expect(result.vpid).toBe('dataVpidFallback')
+  it('extracts VPID via data-vpid attribute fallback', async () => {
+    const page = buildMockPage('', [() => 'dataVpid']) as any
+    const result = await resolveOnDemand(page, candidate)
+    expect(result.vpid).toBe('dataVpid')
   })
 
   it('throws when no VPID extraction strategy succeeds', async () => {
-    const page = buildMockPage([
-      () => ({
-        title: 'No VPID Show',
-        href: '/sounds/play/p0000005',
-        id: 'p0000005',
-      }),
-      () => null, // All strategies fail
-    ]) as any
+    const page = buildMockPage('', [() => null]) as any
+    await expect(resolveOnDemand(page, candidate)).rejects.toThrow(/Could not extract VPID/)
+  })
 
-    await expect(resolveOnDemand(page, 'no vpid show')).rejects.toThrow(/Could not extract VPID/)
+  it('returns correct url derived from candidate href for series links', async () => {
+    const seriesCandidate = {
+      programme_id: 'b006qykl',
+      title: 'In Our Time',
+      href: '/sounds/series/b006qykl',
+    }
+    const page = buildMockPage('', [() => 'somevpid']) as any
+    const result = await resolveOnDemand(page, seriesCandidate)
+    expect(result.url).toBe('https://www.bbc.co.uk/sounds/series/b006qykl')
+    expect(result.id).toBe('b006qykl')
   })
 })

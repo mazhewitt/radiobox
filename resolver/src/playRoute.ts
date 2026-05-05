@@ -2,15 +2,29 @@ import type { FastifyInstance } from 'fastify'
 import { startPlayback, stopPlayback, pausePlayback, unpausePlayback, getState, initAudioOut, ContentRef } from './playback.js'
 import { resolveLiveRadio as resolveLiveRadioTier2, resolveOnDemand as resolveOnDemandTier2 } from './tiers/tier2MediaSelector.js'
 import { resolvePodcast as resolvePodcastRss } from './tiers/tier1Rss.js'
-import { ResolveNotFoundError } from './resolver.js'
+import { searchCandidates, resolveOnDemand as resolveOnDemandCandidate, ResolveNotFoundError } from './resolver.js'
+import { scoreTitle } from './resolveRoute.js'
 import { ResolverError, ResolveKind, TriedTier } from './types.js'
 import { getVpnReadiness } from './vpn.js'
 import { getCookieHeader } from './cookieJar.js'
 import { getPage } from './browser.js'
-import { resolveOnDemand as resolveMetadata } from './resolver.js'
 import { resolvePodcastId, resolveStationId } from './catalog.js'
 import { handleLoginRedirect } from './auth.js'
 import { ensureVpnReady } from './resolveRoute.js'
+
+function pickBestCandidate(query: string, candidates: { programme_id: string; title: string; href: string }[]) {
+  if (candidates.length === 0) return null
+  let best = candidates[0]
+  let bestScore = -1
+  for (const c of candidates) {
+    const s = scoreTitle(query, c.title)
+    if (s > bestScore) {
+      bestScore = s
+      best = c
+    }
+  }
+  return best
+}
 
 interface PlayBody {
   kind: ResolveKind
@@ -70,6 +84,63 @@ export function registerPlayRoute(app: FastifyInstance): void {
       // Wait briefly for mpv to move from loading to playing
       const playingState = await waitForPlayingOrError(5000)
 
+      return reply.status(200).send({
+        state: playingState.state,
+        title: playingState.title ?? contentRef.title,
+        source: contentRef.source,
+        started_at: playingState.startedAt,
+      })
+    } catch (err) {
+      const mapped = mapPlaybackError(reply, err, tried)
+      return reply.status(mapped.status).send(mapped.payload)
+    }
+  })
+
+  // POST /play/chosen — orchestrator-driven ranked flow: pre-selected candidate → resolve + play
+  app.post('/play/chosen', {
+    schema: {
+      body: {
+        type: 'object',
+        required: ['programme_id', 'title', 'href'],
+        additionalProperties: false,
+        properties: {
+          programme_id: { type: 'string', minLength: 1 },
+          title: { type: 'string', minLength: 1 },
+          href: { type: 'string', minLength: 1 },
+        },
+      },
+    },
+  }, async (req, reply) => {
+    const candidate = req.body as { programme_id: string; title: string; href: string }
+    const tried: TriedTier[] = []
+    try {
+      await ensureVpnReady('on_demand')
+      const page = await getPage()
+      const metadata = await resolveOnDemandCandidate(page, candidate)
+      const cookieHeader = await getCookieHeader()
+      let resolved
+      try {
+        resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title, cookieHeader)
+      } catch (error) {
+        const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))
+        if (mapped.kind === 'upstream_bad' && mapped.message.includes('selectionunavailable')) {
+          await handleLoginRedirect(page, metadata.url)
+          const refreshedCookies = await getCookieHeader()
+          resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title, refreshedCookies)
+        } else {
+          tried.push({ tier: 'tier3', reason: mapped.message })
+          throw new ResolverError('tier_exhausted', 422, `Candidate resolution failed for '${candidate.title}'`, tried)
+        }
+      }
+      const contentRef: import('./playback.js').ContentRef = {
+        url: resolved.stream_url,
+        title: resolved.title,
+        source: 'tier3',
+        tier: 'tier3',
+        cookieRequired: true,
+      }
+      await startPlayback(contentRef)
+      const playingState = await waitForPlayingOrError(5000)
       return reply.status(200).send({
         state: playingState.state,
         title: playingState.title ?? contentRef.title,
@@ -217,7 +288,10 @@ async function resolvePodcast(name: string, tried: TriedTier[]): Promise<Content
 
   // Fall back to tier3 (browser)
   const page = await getPage()
-  const metadata = await resolveMetadata(page, name)
+  const candidates = await searchCandidates(page, name)
+  const chosen = pickBestCandidate(name, candidates)
+  if (!chosen) throw new ResolveNotFoundError(`No matching programme found for query: ${name}`)
+  const metadata = await resolveOnDemandCandidate(page, chosen)
   const cookieHeader = await getCookieHeader()
   const resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title, cookieHeader)
   return {
@@ -233,7 +307,10 @@ async function resolveOnDemand(name: string, tried: TriedTier[]): Promise<Conten
   await ensureVpnReady('on_demand')
 
   const page = await getPage()
-  const metadata = await resolveMetadata(page, name)
+  const candidates = await searchCandidates(page, name)
+  const chosen = pickBestCandidate(name, candidates)
+  if (!chosen) throw new ResolveNotFoundError(`No matching programme found for query: ${name}`)
+  const metadata = await resolveOnDemandCandidate(page, chosen)
   const cookieHeader = await getCookieHeader()
 
   try {
