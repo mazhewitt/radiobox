@@ -224,7 +224,8 @@ class AnsibleSopsSetupTests(unittest.TestCase):
         verify_script = (REPO_ROOT / "deploy/satellite/verify.sh").read_text()
 
         self.assertIn(r"/bbc_radio_fourfm\\.m3u8$", verify_script)
-        self.assertIn("deterministic HLS URL", verify_script)
+        self.assertIn("UK Akamai HLS URL", verify_script)
+        self.assertIn(r"/hls/uk/.+/aks/", verify_script)
         self.assertNotIn(r"/bbc_radio_fourfm\\.mpd$", verify_script)
 
     def test_wakeword_fixture_cleanup_is_best_effort_under_errexit(self):

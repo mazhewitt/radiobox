@@ -46,45 +46,46 @@ describe('tier2MediaSelector', () => {
     vi.restoreAllMocks()
   })
 
-  it('builds deterministic HLS manifest URL byte-for-byte using the unauthenticated nonuk + Cloudfront path', () => {
-    // We deliberately route to nonuk + cfs (Cloudfront) and use HLS:
-    //   - uk + aks (Akamai) needs a Bearer JWT we can't mint server-side
+  it('builds deterministic HLS manifest URL byte-for-byte using the UK Akamai path', () => {
+    // We use uk + aks (Akamai) and HLS:
+    //   - With a UK-eligible dedicated IP, Akamai serves segments 200 with no
+    //     Bearer JWT. The earlier belief that a JWT was required was wrong —
+    //     the 403s were caused by Akamai-flagged NordVPN pool exits, not auth.
     //   - HLS over DASH because ffmpeg's DASH demuxer 404s on live-edge
-    //     fragments while its HLS demuxer follows BBC's segment timeline
-    //     cleanly. Same audio bytes either way.
+    //     fragments while its HLS demuxer follows BBC's segment timeline cleanly.
     expect(deterministicLiveDashUrl('bbc_radio_fourfm')).toBe(
-      'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/nonuk/pc_hd_abr_v2/cfs/bbc_radio_fourfm.m3u8',
+      'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/uk/pc_hd_abr_v2/aks/bbc_radio_fourfm.m3u8',
     )
   })
 
-  it('pickLiveStreamUrl prefers https + cloudfront + hls from the BBC live response', () => {
+  it('pickLiveStreamUrl prefers https + akamai + hls from the BBC live response', () => {
     expect(pickLiveStreamUrl(LIVE_MEDIA_SELECTOR_FIXTURE)).toBe(
-      'https://files.bbci.test/cfs/bbc_radio_one.m3u8',
+      'https://files.bbci.test/aks/bbc_radio_one.m3u8',
     )
   })
 
-  it('pickLiveStreamUrl falls back to akamai when cloudfront is absent', () => {
-    const akamaiOnly = {
+  it('pickLiveStreamUrl ranks cloudfront second when akamai is absent', () => {
+    const cloudfrontOnly = {
       media: [
         {
           connection: [
-            { dpw: 50, protocol: 'http', supplier: 'akamai_audio_live_uk', href: 'http://files.bbci.test/ak/bbc_radio_one.m3u8', transferFormat: 'hls' },
-            { dpw: 50, protocol: 'https', supplier: 'akamai_audio_live_uk', href: 'https://files.bbci.test/aks/bbc_radio_one.mpd', transferFormat: 'dash' },
+            { dpw: 50, protocol: 'http', supplier: 'cloudfront_audio_live_uk', href: 'http://files.bbci.test/cf/bbc_radio_one.m3u8', transferFormat: 'hls' },
+            { dpw: 50, protocol: 'https', supplier: 'cloudfront_audio_live_uk', href: 'https://files.bbci.test/cfs/bbc_radio_one.mpd', transferFormat: 'dash' },
           ],
         },
       ],
     }
-    expect(pickLiveStreamUrl(akamaiOnly)).toBe('https://files.bbci.test/aks/bbc_radio_one.mpd')
+    expect(pickLiveStreamUrl(cloudfrontOnly)).toBe('https://files.bbci.test/cfs/bbc_radio_one.mpd')
   })
 
-  it('resolveLiveRadio calls MediaSelector with colon-joined CVID and picks the cloudfront HLS URL', async () => {
+  it('resolveLiveRadio calls MediaSelector with colon-joined CVID and picks the akamai HLS URL', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(LIVE_MEDIA_SELECTOR_FIXTURE), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
     const resolved = await resolveLiveRadio('bbc_radio_one', 'BBC Radio 1', 'BBC-SESSION=abc')
 
     expect(resolved.tier).toBe('tier2')
-    expect(resolved.stream_url).toBe('https://files.bbci.test/cfs/bbc_radio_one.m3u8')
+    expect(resolved.stream_url).toBe('https://files.bbci.test/aks/bbc_radio_one.m3u8')
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(
@@ -93,18 +94,19 @@ describe('tier2MediaSelector', () => {
     expect((init.headers as Record<string, string>).Cookie).toBe('BBC-SESSION=abc')
   })
 
-  it('resolveLiveRadio falls back to the deterministic nonuk URL when MediaSelector returns selectionunavailable', async () => {
+  it('resolveLiveRadio falls back to the deterministic UK Akamai URL when MediaSelector returns selectionunavailable', async () => {
     // BBC's MediaSelector returns selectionunavailable for UK clients
     // that don't carry a BBC Sounds Bearer JWT (and we can't mint one
     // server-side). resolveLiveRadio should swallow that specific error
-    // and hand back the deterministic nonuk URL so mpv can still play.
+    // and hand back the deterministic UK Akamai URL so mpv can still play
+    // using IP eligibility alone.
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ result: 'selectionunavailable', errors: [{ id: 'selectionunavailable' }] }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
     const resolved = await resolveLiveRadio('bbc_radio_one', 'BBC Radio 1')
     expect(resolved.tier).toBe('tier2')
     expect(resolved.stream_url).toBe(
-      'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/nonuk/pc_hd_abr_v2/cfs/bbc_radio_one.m3u8',
+      'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/uk/pc_hd_abr_v2/aks/bbc_radio_one.m3u8',
     )
   })
 

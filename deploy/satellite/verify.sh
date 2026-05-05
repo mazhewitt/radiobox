@@ -307,16 +307,25 @@ lima_container_audio_backend_ready() {
 
 resolver_live_radio_smoke() {
   local payload
+  local observed_url
 
   for _ in $(seq 1 15); do
     if payload="$(run_remote_root "curl -fsS --max-time 10 -X POST http://127.0.0.1:3000/resolve -H 'content-type: application/json' -d '{\"kind\":\"live_radio\",\"name\":\"radio4\"}'" 2>/dev/null)"; then
-      if printf '%s' "$payload" | python3 -c "import re,sys,json; d=json.load(sys.stdin); assert d.get('tier') == 'tier2'; url=d.get('stream_url') or ''; assert re.search(r'/bbc_radio_fourfm\\.m3u8$', url)" 2>/dev/null; then
+      observed_url="$(printf '%s' "$payload" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('stream_url') or '')" 2>/dev/null || true)"
+      if printf '%s' "$payload" | python3 -c "
+import re, sys, json
+d = json.load(sys.stdin)
+assert d.get('tier') == 'tier2', f'unexpected tier: {d.get(\"tier\")}'
+url = d.get('stream_url') or ''
+assert re.search(r'/hls/uk/.+/aks/bbc_radio_fourfm\\.m3u8$', url), f'stream_url does not match UK Akamai pattern: {url!r}'
+" 2>/dev/null; then
         return 0
       fi
     fi
     sleep 2
   done
 
+  printf 'Probe R2 failed: observed stream_url=%s\n' "${observed_url:-<no response>}" >&2
   return 1
 }
 
@@ -527,9 +536,52 @@ fi
   fi
 
   if resolver_live_radio_smoke; then
-    probe_pass "Probe R2: POST /resolve live_radio smoke returns tier2 with deterministic HLS URL"
+    probe_pass "Probe R2: POST /resolve live_radio smoke returns tier2 with UK Akamai HLS URL (hls/uk/.../aks/bbc_radio_fourfm.m3u8)"
   else
-    probe_fail "Probe R2: resolver /resolve smoke failed (if this is a VPN readiness issue, ensure the VM tunnel is connected to UK) — check: $RESOLVER_LOG_HINT"
+    probe_fail "Probe R2: resolver /resolve smoke failed — stream_url must match hls/uk/.+/aks/bbc_radio_fourfm.m3u8; if VPN is not UK-eligible Probe A will also fail — check: $RESOLVER_LOG_HINT"
+  fi
+
+  # R3: segment reachability — resolve the URL, follow master→child manifest,
+  # HEAD the first .ts segment from inside bbc netns. Catches the silent-failure
+  # mode where the manifest is reachable but Akamai is 403'ing segments due to
+  # IP ineligibility (X-Ip_is_uk_combined: no).
+  resolver_live_radio_segment_smoke() {
+    local master_url child_url segment_url
+    local master_body child_body
+
+    master_url="$(run_remote_root "curl -fsS --max-time 10 -X POST http://127.0.0.1:3000/resolve -H 'content-type: application/json' -d '{\"kind\":\"live_radio\",\"name\":\"radio4\"}'" 2>/dev/null \
+      | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('stream_url') or '')" 2>/dev/null || true)"
+    [[ -n "$master_url" ]] || return 1
+
+    # Fetch master manifest from bbc netns; must be 200.
+    master_body="$(run_remote_root "ip netns exec bbc curl -fsSL --max-time 10 -H 'Accept-Language: en-GB' '$master_url'" 2>/dev/null)" || return 1
+
+    # Extract first child manifest URL (lines starting with https://).
+    child_url="$(printf '%s\n' "$master_body" | grep -m1 '^https://' || true)"
+    [[ -n "$child_url" ]] || return 1
+
+    # Fetch child manifest from bbc netns; must be 200.
+    child_body="$(run_remote_root "ip netns exec bbc curl -fsSL --max-time 10 '$child_url'" 2>/dev/null)" || return 1
+
+    # Extract first .ts segment URI; resolve against child manifest base URL.
+    local segment_path child_base
+    segment_path="$(printf '%s\n' "$child_body" | grep -m1 '\.ts$' || true)"
+    [[ -n "$segment_path" ]] || return 1
+    child_base="${child_url%/*}"
+    segment_url="${child_base}/${segment_path}"
+
+    # HEAD the segment; must return 200.
+    run_remote_root "ip netns exec bbc curl -fsS --max-time 10 -I '$segment_url'" >/dev/null 2>&1 || return 1
+  }
+
+  if [[ "$namespace_present" == true ]]; then
+    if resolver_live_radio_segment_smoke; then
+      probe_pass "Probe R3: UK Akamai HLS master manifest, child manifest, and first segment all return 200 from bbc netns"
+    else
+      probe_fail "Probe R3: UK Akamai HLS segment reachability check failed — master or child manifest returned non-200, or Akamai is 403'ing segments (check Probe A: X-Ip_is_uk_combined) — check: $RESOLVER_LOG_HINT"
+    fi
+  else
+    probe_fail "Probe R3: skipped because bbc namespace is missing"
   fi
 
   # S9: POST /play smoke — returns 200 with state field, no stream_url

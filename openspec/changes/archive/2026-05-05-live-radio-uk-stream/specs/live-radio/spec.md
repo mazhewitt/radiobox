@@ -1,0 +1,49 @@
+## MODIFIED Requirements
+
+### Requirement: Play a live radio station by name
+The orchestrator SHALL resolve a human-friendly station name to a playable stream and deliver it to the configured playback target (see the `playback` capability for target semantics and selection). The resolved Tier 2 stream URL SHALL target BBC's UK-rights HLS feed (`hls/uk/.../aks`, served by Akamai), not the international Cloudfront WW feed (`hls/nonuk/.../cfs`), so that rights-restricted UK content (Radio 1 chart shows, 5 Live cricket and football, F1 sessions, etc.) plays as broadcast rather than being silently substituted.
+
+#### Scenario: Play a station via deterministic Tier 2 URL (happy path)
+- **WHEN** the user runs `radiobox play radio4`
+- **THEN** the orchestrator resolves "radio4" to BBC ID `bbc_radio_fourfm`
+- **AND** the resolver returns a Tier 2 stream URL whose path matches `hls/uk/.+/aks/bbc_radio_fourfm\.m3u8`
+- **AND** delegates playback of that URL to the configured playback target (default `VmMpv`; `LocalMpv` when `RADIOBOX_PLAYBACK_TARGET=local`)
+
+#### Scenario: Rights-restricted UK content plays instead of being silenced
+- **WHEN** the user runs `radiobox play radio1` during a chart show or other UK-rights-restricted slot
+- **AND** the bbc-netns egress passes `X-Ip_is_uk_combined: "yes"` per BBC's userinfo endpoint
+- **THEN** the audio delivered to the playback target carries the UK-broadcast content
+- **AND** does not carry the international substitute or silence
+
+#### Scenario: Tier 2 fails, fall back to Tier 3 browser
+- **WHEN** the user runs `radiobox play radio4`
+- **AND** the Tier 2 API call fails (network error, geo-block, or unexpected response)
+- **THEN** the orchestrator falls back to Tier 3
+- **AND** calls the resolver to navigate to `https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm`
+- **AND** calls the resolver `POST /playback/play` endpoint (not raw `/action` button clicking)
+- **AND** reports playback started based on resolver playback contract state
+
+#### Scenario: UK-rights regression surfaces loudly
+- **WHEN** the bbc-netns egress regresses to `X-Ip_is_uk_combined: "no"` (Akamai re-flagged the VPN exit, dedicated IP rotated, etc.)
+- **AND** Tier 2 returns the UK Akamai URL
+- **THEN** mpv segment fetches return 403 and the playback contract reports `error` rather than `playing`
+- **AND** the failure mode is observable in resolver logs and in the playback state, not silently masked by international-catalog substitution
+
+#### Scenario: Unknown station name
+- **WHEN** the user runs `radiobox play radio99`
+- **AND** "radio99" does not match any known station mapping
+- **THEN** the orchestrator returns an error listing available station names
+
+#### Scenario: SOCKS proxy absence does not block live-radio resolution
+- **WHEN** the user runs `radiobox play radio4`
+- **AND** the SSH SOCKS tunnel is not running
+- **THEN** the orchestrator still resolves "radio4" to BBC ID `bbc_radio_fourfm`
+- **AND** derives the live UK HLS manifest URL without requiring the SOCKS tunnel
+- **AND** does not fail the live-radio command with a "SOCKS proxy not reachable" resolution error
+
+#### Scenario: Laptop-local target plays the resolved stream on the dev host
+- **WHEN** the user runs `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4`
+- **AND** Tier 2 resolves successfully to a UK HLS manifest URL
+- **THEN** the orchestrator spawns `mpv --no-video <url>` on the dev host (with `--http-proxy=$SOCKS_PROXY` if and only if a direct HEAD on the URL returns 403)
+- **AND** the developer hears Radio 4 from the host's audio output
+- **AND** the played audio is the UK-broadcast feed
