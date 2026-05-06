@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use radiobox_voice::ranker::rank_candidates;
 use radiobox_voice::VoiceConfig;
@@ -8,6 +9,8 @@ use crate::http::{map_resolve_error, record_playback_envelope, AppError};
 use crate::ranking::{select, Candidate, RankDecision, Thresholds};
 use crate::resolve;
 use crate::server::ServerState;
+
+const SEARCHING_ANNOUNCE_AFTER: Duration = Duration::from_millis(1500);
 
 pub(crate) fn ranking_enabled() -> bool {
     std::env::var("RADIOBOX_ON_DEMAND_RANKING")
@@ -23,9 +26,25 @@ pub(crate) async fn execute(
 ) -> Result<Value, AppError> {
     let cfg = state.config.as_ref();
 
-    let candidates = resolve::fetch_candidates(cfg, name)
-        .await
-        .map_err(|err| map_resolve_error(tool, err))?;
+    // Race the resolver fetch against a short timer. Catalog short-circuit lands in
+    // ~1s; the merged Tier 1 + Tier 3 path takes 5–15s. If the timer fires first,
+    // announce "Searching" so the user knows the slow path is running.
+    let fetch = resolve::fetch_candidates(cfg, name);
+    tokio::pin!(fetch);
+    let candidates = tokio::select! {
+        result = &mut fetch => result,
+        _ = tokio::time::sleep(SEARCHING_ANNOUNCE_AFTER) => {
+            if let Some(tts) = state.tts_client.clone() {
+                tokio::spawn(async move {
+                    if let Err(err) = tts.speak("Searching").await {
+                        tracing::debug!(?err, "TTS searching announcement failed");
+                    }
+                });
+            }
+            fetch.await
+        }
+    }
+    .map_err(|err| map_resolve_error(tool, err))?;
 
     let thresholds = Thresholds::default();
     let decision = select(&candidates, name, &thresholds);
