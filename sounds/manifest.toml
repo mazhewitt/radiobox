@@ -218,6 +218,15 @@ file = "play-the-kitchen-cabinet.wav"
 tool = "play_audio"
 entity = "The Kitchen Cabinet"
 transcript = "Play the kitchen cabinet"
+# b01klvhq has a public RSS feed; promoted to tier1 at merge by RSS probe.
+expected_tier = "tier1"
+
+[[entry]]
+file = "play-pm.wav"
+tool = "play_audio"
+entity = "PM"
+transcript = "Play PM"
+# b006qskw has no public RSS feed (404); resolved via Tier 3 MediaSelector pc/cvid.
 expected_tier = "tier3"
 
 # Verifies the voice layer does NOT auto-correct "food program" to

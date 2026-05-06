@@ -148,6 +148,8 @@ async function resolveOnDemandSingleCall(
     rank_path_pre: result.rankPathPre,
     tier1_count: result.tier1Count,
     tier3_count: result.tier3Count,
+    tier3_brands_probed: result.tier3BrandsProbed,
+    tier3_brands_promoted: result.tier3BrandsPromoted,
     merged_count: result.candidates.length,
     short_circuited_tier3: result.shortCircuitedTier3,
     chosen_programme_id: result.chosenProgrammeId,
@@ -190,29 +192,15 @@ async function resolveChosenCandidate(candidate: Candidate, tried: TriedTier[]):
 
   const page = await getPage()
   const metadata = await resolveOnDemand(page, candidate)
-  const cookieHeader = await getCookieHeader()
 
   try {
-    const resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title, cookieHeader)
+    const resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title)
     return {
       ...resolved,
       programme_id: metadata.id,
     }
   } catch (error) {
     const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))
-    if (mapped.kind === 'upstream_bad' && mapped.message.includes('selectionunavailable')) {
-      // Cookie refresh on auth-related selectionunavailable. This is NOT a Tier 1
-      // fallback (which Decision 3 prohibits) — it's a same-tier re-attempt with
-      // refreshed BBC session cookies.
-      await handleLoginRedirect(page, metadata.url)
-      const refreshedCookies = await getCookieHeader()
-      const retried = await resolveOnDemandTier2(metadata.vpid, metadata.title, refreshedCookies)
-      return {
-        ...retried,
-        programme_id: metadata.id,
-      }
-    }
-
     tried.push({ tier: 'tier3', reason: mapped.message })
     throw new ResolverError('tier_exhausted', 422, `Candidate resolution failed for '${candidate.title}'`, tried)
   }
@@ -246,6 +234,8 @@ export function registerResolveRoute(app: FastifyInstance): void {
         rank_path_pre: result.rankPathPre,
         tier1_count: result.tier1Count,
         tier3_count: result.tier3Count,
+        tier3_brands_probed: result.tier3BrandsProbed,
+        tier3_brands_promoted: result.tier3BrandsPromoted,
         merged_count: result.candidates.length,
         short_circuited_tier3: result.shortCircuitedTier3,
         chosen_programme_id: result.chosenProgrammeId,

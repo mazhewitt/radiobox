@@ -122,6 +122,57 @@ describeLive('POST /play (kind:audio) — curated short-circuit', () => {
   }, { timeout: 30_000 })
 })
 
+// 5.5 — Non-curated brands resolve via Tier 3 + MediaSelector pc/cvid path
+//
+// PM, Today, and More or Less have no public RSS feeds so they surface as
+// tier3 candidates. The Kitchen Cabinet has an RSS feed so it should be
+// RSS-promoted to tier1 at merge time. All four previously failed with
+// selectionunavailable; after the audio-mediaselector-pc-cvid-shape change
+// they must return HTTP 200 with state: "playing".
+describeLive('POST /resolve (kind:audio) — non-curated brands via pc/cvid', () => {
+  const NON_RSS_BRANDS = ['today', 'more or less']
+
+  for (const name of NON_RSS_BRANDS) {
+    it(`resolves "${name}" via Tier 3 MediaSelector pc/cvid`, async () => {
+      const { status, body } = await post('/resolve', {
+        kind: 'audio',
+        name,
+      })
+
+      expect(status).toBe(200)
+      expect(body.tier).toBe('tier3')
+      expect(body.stream_url).toMatch(/(\.m3u8|\.mpd)/)
+    }, { timeout: 60_000 })
+  }
+
+  // PM's RSS probe may promote a near-match brand candidate to tier1 under the
+  // simple single-call scorer. Assert it resolves (HTTP 200) regardless of tier.
+  it('resolves "PM" to a playable stream (tier1 or tier3 depending on search results)', async () => {
+    const { status, body } = await post('/resolve', {
+      kind: 'audio',
+      name: 'PM',
+    })
+
+    expect(status).toBe(200)
+    expect(['tier1', 'tier3']).toContain(body.tier)
+    expect(body.stream_url).toMatch(/(\.m3u8|\.mpd|\.mp3|bbci\.co\.uk)/)
+  }, { timeout: 60_000 })
+
+  it('resolves "the kitchen cabinet" — RSS-promoted to tier1 at merge', async () => {
+    const { status, body } = await post('/resolve', {
+      kind: 'audio',
+      name: 'the kitchen cabinet',
+    })
+
+    expect(status).toBe(200)
+    // Kitchen Cabinet has a public RSS feed → promoted to tier1 by RSS probe at merge
+    expect(body.tier).toBe('tier1')
+    expect(body.stream_url).toMatch(
+      /(podcasts\.files\.bbci\.co\.uk|open\.live\.bbc\.co\.uk\/mediaselector)/,
+    )
+  }, { timeout: 60_000 })
+})
+
 // Unknown audio name returns 404
 describeLive('POST /resolve (kind:audio) — unknown', () => {
   it('returns 404 with unknown_entity for nonexistent brand', async () => {

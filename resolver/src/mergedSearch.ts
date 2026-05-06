@@ -7,11 +7,18 @@ const HIGH_CONFIDENCE = parseFloat(
   process.env.RADIOBOX_RESOLVER_HIGH_CONFIDENCE ?? '0.9',
 )
 
+const RSS_BASE_URL = (process.env.RADIOBOX_RSS_BASE_URL ?? 'https://podcasts.files.bbci.co.uk').replace(/\/$/, '')
+const RSS_PROBE_TIMEOUT_MS = 5_000
+
+const BRAND_HREF_RE = /^\/sounds\/brand\/([a-zA-Z0-9]+)$/
+
 export interface MergedResult {
   candidates: Candidate[]
   rankPathPre: 'catalog_short_circuit' | 'merged'
   tier1Count: number
   tier3Count: number
+  tier3BrandsProbed: number
+  tier3BrandsPromoted: number
   shortCircuitedTier3: boolean
   chosenProgrammeId: string | null
 }
@@ -63,6 +70,45 @@ function mergeAndDedupe(tier1: Candidate[], tier3: Candidate[]): Candidate[] {
 }
 
 /**
+ * Probe RSS HEAD for Tier 3 /sounds/brand/<id> candidates not already in Tier 1.
+ * Candidates whose feed returns HTTP 200 are promoted to source:'tier1' so the
+ * play path uses the cheaper RSS route instead of MediaSelector + VPID extraction.
+ * Probes that timeout, 404, or error leave the candidate as tier3.
+ */
+async function probeBrandRssFeeds(
+  tier3: Candidate[],
+  tier1Pids: Set<string>,
+): Promise<{ promoted: Candidate[]; probed: number; promoted_count: number }> {
+  const brandCandidates = tier3.filter(c => BRAND_HREF_RE.test(c.href) && !tier1Pids.has(c.programme_id))
+  if (brandCandidates.length === 0) {
+    return { promoted: tier3, probed: 0, promoted_count: 0 }
+  }
+
+  const promotedSet = new Set<string>()
+  await Promise.all(
+    brandCandidates.map(async (c) => {
+      try {
+        const ac = new AbortController()
+        const timer = setTimeout(() => ac.abort(), RSS_PROBE_TIMEOUT_MS)
+        const res = await fetch(`${RSS_BASE_URL}/${c.programme_id}.rss`, {
+          method: 'HEAD',
+          signal: ac.signal,
+        })
+        clearTimeout(timer)
+        if (res.ok) promotedSet.add(c.programme_id)
+      } catch {
+        // timeout or network error — leave as tier3
+      }
+    }),
+  )
+
+  const promoted = tier3.map(c =>
+    promotedSet.has(c.programme_id) ? { ...c, source: 'tier1' as const } : c,
+  )
+  return { promoted, probed: brandCandidates.length, promoted_count: promotedSet.size }
+}
+
+/**
  * Run Tier 1 (curated catalog) and Tier 3 (BBC Sounds ARIA search) concurrently
  * and return the merged candidate list.
  *
@@ -71,7 +117,8 @@ function mergeAndDedupe(tier1: Candidate[], tier3: Candidate[]): Candidate[] {
  * candidate immediately and let the in-flight Tier 3 search complete in the
  * background (no result awaited).
  *
- * Otherwise wait for both legs and return a deduped, Tier-1-priority list.
+ * Otherwise wait for both legs, run a parallel RSS probe on Tier 3 brand
+ * candidates to promote any with public RSS feeds to tier1, then merge.
  */
 export async function mergedAudioSearch(page: Page, name: string): Promise<MergedResult> {
   // Start both legs concurrently. Wrap tier3 in a swallowed catch so a Tier 3
@@ -88,19 +135,25 @@ export async function mergedAudioSearch(page: Page, name: string): Promise<Merge
         rankPathPre: 'catalog_short_circuit',
         tier1Count: 1,
         tier3Count: 0,
+        tier3BrandsProbed: 0,
+        tier3BrandsPromoted: 0,
         shortCircuitedTier3: true,
         chosenProgrammeId: tier1[0].programme_id,
       }
     }
   }
 
-  const tier3 = await tier3Promise
+  const tier3Raw = await tier3Promise
+  const tier1Pids = new Set(tier1.map(c => c.programme_id))
+  const { promoted: tier3, probed, promoted_count } = await probeBrandRssFeeds(tier3Raw, tier1Pids)
   const merged = mergeAndDedupe(tier1, tier3)
   return {
     candidates: merged,
     rankPathPre: 'merged',
     tier1Count: tier1.length,
-    tier3Count: tier3.length,
+    tier3Count: tier3Raw.length,
+    tier3BrandsProbed: probed,
+    tier3BrandsPromoted: promoted_count,
     shortCircuitedTier3: false,
     chosenProgrammeId: null,
   }

@@ -117,19 +117,22 @@ describe('tier2MediaSelector', () => {
     await expect(resolveLiveRadio('bbc_radio_one', 'BBC Radio 1')).rejects.toBeInstanceOf(ResolverError)
   })
 
-  it('resolves on-demand media selector payload to first playable HLS URL', async () => {
+  it('resolves on-demand media selector payload to first playable HLS URL (pc/cvid shape, no cookies)', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(MEDIA_SELECTOR_FIXTURE), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
-    const resolved = await resolveOnDemand('b01b8xkp', 'desert island discs', 'BBC-SESSION=abc')
+    const resolved = await resolveOnDemand('b01b8xkp', 'desert island discs')
 
     expect(resolved.tier).toBe('tier3')
     expect(resolved.stream_url).toBe('https://example.invalid/live/master.m3u8')
     expect(resolved.vpid).toBe('b01b8xkp')
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(url).toContain('/vpid/b01b8xkp')
-    expect((init.headers as Record<string, string>).Cookie).toBe('BBC-SESSION=abc')
+    // New pc/cvid URL shape — no legacy apple-ipad-hls/vpid
+    expect(url).toContain('/cvid/urn:bbc:pips:pid:b01b8xkp/')
+    expect(url).not.toContain('apple-ipad-hls')
+    // No Cookie header — on-demand path is anonymous
+    expect((init.headers as Record<string, string>).Cookie).toBeUndefined()
   })
 
   it('maps selectionunavailable response to upstream_bad for retry handling', async () => {

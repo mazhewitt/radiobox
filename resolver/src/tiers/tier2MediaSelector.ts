@@ -25,14 +25,18 @@ const LIVE_HLS_BASE_URL = process.env.RADIOBOX_LIVE_HLS_BASE_URL
   ?? process.env.RADIOBOX_LIVE_DASH_BASE_URL
   ?? 'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/uk/pc_hd_abr_v2/aks'
 
+// Both live-radio and on-demand use the same pc/cvid URL shape. The whole
+// CVID is one path segment — note urn:bbc:pips:pid: is the prefix, not a
+// separate segment; BBC returns selectionunavailable if split incorrectly.
+// The pc/cvid shape works anonymously to UK-eligible IPs and returns signed
+// time-limited HLS/DASH URLs (Akamai __gda__ or Cloudfront Expires/Signature).
+// The legacy mediaset/apple-ipad-hls/vpid shape was auth-gated and returned
+// selectionunavailable for nearly all on-demand brand episodes. See the
+// audio-mediaselector-pc-cvid-shape OpenSpec change for the discovery details.
 const MEDIA_SELECTOR_BASE_URL =
-  'https://open.live.bbc.co.uk/mediaselector/6/select/version/2.0/format/json/mediaset/apple-ipad-hls/vpid'
-
-// Live-radio CVID format: urn:bbc:pips:pid:<station>. The whole CVID is one
-// path segment in the MediaSelector URL — note the trailing colon, not a
-// slash; BBC returns selectionunavailable if you separate the CVID parts.
-const LIVE_MEDIA_SELECTOR_URL =
   'https://open.live.bbc.co.uk/mediaselector/6/select/version/3.0/mediaset/pc/cvid/urn:bbc:pips:pid:'
+
+const LIVE_MEDIA_SELECTOR_URL = MEDIA_SELECTOR_BASE_URL
 
 interface MediaSelectorConnection {
   href?: string
@@ -143,22 +147,26 @@ export async function resolveLiveViaMediaSelector(
   cookieHeader?: string,
 ): Promise<Resolved> {
   const url = `${LIVE_MEDIA_SELECTOR_URL}${stationId}/format/json/cors/1`
-  return resolveFromMediaSelector(url, label, stationId, cookieHeader, 'live')
+  return resolveFromMediaSelector(url, label, stationId, 'pc', cookieHeader, 'live')
 }
 
+// page_vpid (the URL slug on /sounds/play/<vpid>) differs from media_vpid (the
+// VPID embedded in the play page's playable_item JSON). Only media_vpid works
+// in MediaSelector; callers must extract it via the playable_item regex before
+// calling here. Do NOT collapse the two — they are distinct for many programmes.
 export async function resolveOnDemand(
   vpid: string,
   label: string,
-  cookieHeader?: string,
 ): Promise<Resolved> {
-  const url = `${MEDIA_SELECTOR_BASE_URL}/${vpid}`
-  return resolveFromMediaSelector(url, label, vpid, cookieHeader, 'on-demand')
+  const url = `${MEDIA_SELECTOR_BASE_URL}${vpid}/format/json/cors/1`
+  return resolveFromMediaSelector(url, label, vpid, 'pc', undefined, 'on-demand')
 }
 
 async function resolveFromMediaSelector(
   url: string,
   label: string,
   id: string,
+  mediaset: string,
   cookieHeader: string | undefined,
   kind: 'live' | 'on-demand',
 ): Promise<Resolved> {
@@ -167,7 +175,9 @@ async function resolveFromMediaSelector(
     headers.Cookie = cookieHeader
   }
 
+  const startMs = Date.now()
   const response = await fetch(url, { headers })
+  const durationMs = Date.now() - startMs
 
   if (!response.ok && response.status !== 404) {
     throw new ResolverError('upstream_bad', 502, `MediaSelector returned HTTP ${response.status} for ${id}`)
@@ -183,16 +193,25 @@ async function resolveFromMediaSelector(
     throw new ResolverError('upstream_bad', 502, `MediaSelector returned malformed JSON for ${id}: ${error instanceof Error ? error.message : String(error)}`)
   }
 
-  // BBC returns 404 with body `{"result":"selectionunavailable"}` for live
-  // radio when the client doesn't carry a Bearer JWT (typical for our
-  // server-side resolver). Surface that as the dedicated error string so
-  // resolveLiveRadio can fall back to the deterministic UK Akamai URL.
-  // A 404 without that body (genuinely unknown station) still surfaces as
-  // unknown_entity.
+  // BBC returns a top-level `result` field (e.g. "selectionunavailable",
+  // "tokeninvalid") instead of `media` when the request fails. Log the fields
+  // so the next BBC API change is observable without re-running the spike.
+  // For live radio, resolveLiveRadio catches selectionunavailable and falls
+  // back to the deterministic UK Akamai URL.
   const resultField = (payload as { result?: string }).result
-  if (resultField === 'selectionunavailable'
-      || (payload as MediaSelectorResponse).errors?.some((entry) => entry?.id === 'selectionunavailable')) {
-    throw new ResolverError('upstream_bad', 502, `MediaSelector returned selectionunavailable for ${id}`)
+    ?? (payload as MediaSelectorResponse).errors?.find(e => e?.id)?.id
+  if (resultField) {
+    const reason = `MediaSelector(mediaset=${mediaset},result=${resultField}) for vpid=${id}`
+    console.warn(JSON.stringify({
+      level: 'warn',
+      msg: 'MediaSelector returned non-success',
+      mediaset,
+      vpid: id,
+      bbc_result: resultField,
+      request_url: url,
+      duration_ms: durationMs,
+    }))
+    throw new ResolverError('upstream_bad', 502, reason)
   }
 
   if (response.status === 404) {

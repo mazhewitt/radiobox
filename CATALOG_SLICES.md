@@ -120,6 +120,10 @@ The chosen candidate carries its tier annotation through to playback, so the res
 - `POST /resolve { kind: "audio", name }` (or whatever the unified shape is) handles names not in the TS catalog without 404, going through Tier 3 instead.
 - The eval corpus covers ambiguous-name cases without ceremonial prefixes ("the BBC programme called …").
 
+### Follow-on: non-RSS brand playback via `pc/cvid` (shipped)
+
+The Tier 3 → MediaSelector path in Slice 3 used `mediaset/apple-ipad-hls/vpid` which returned `selectionunavailable` for nearly all non-catalog brand episodes (PM, Today, More or Less, etc.). Resolved by OpenSpec change [`audio-mediaselector-pc-cvid-shape`](openspec/changes/archive/) — switched to the `pc/cvid/urn:bbc:pips:pid:` shape that BBC's own web player uses. Works anonymously to UK-eligible IPs; no Bearer JWT or cookie needed. Also added parallel RSS HEAD probe at merge time so non-catalog brands with public RSS feeds (The Kitchen Cabinet) are promoted to Tier 1 automatically.
+
 ### Resolved decisions
 - **Short-circuit on high-confidence Tier 1 hit.** When the curated catalog returns a deterministic-clear match, skip Tier 3 entirely. Preserves today's Chromium-free fast path for curated podcasts and keeps UK-egress requirements unchanged for those queries.
 

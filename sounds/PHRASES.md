@@ -71,7 +71,8 @@ outcome that the merged search should produce given today's curated catalog.
 | `play-start-the-week.wav` | "Play Start the Week" | `play_audio` | `Start the Week` | `tier3` |
 | `play-the-archers.wav` | "Play The Archers" | `play_audio` | `The Archers` | `tier3` |
 | `play-the-food-chain.wav` | "Play the food chain" | `play_audio` | `The Food Chain` | `tier3` |
-| `play-the-kitchen-cabinet.wav` | "Play the kitchen cabinet" | `play_audio` | `The Kitchen Cabinet` | `tier3` |
+| `play-the-kitchen-cabinet.wav` | "Play the kitchen cabinet" | `play_audio` | `The Kitchen Cabinet` | `tier1` (RSS-promoted at merge) |
+| `play-pm.wav` | "Play PM" | `play_audio` | `PM` | `tier3` (no RSS feed) |
 | `play-the-food-program.wav` | "Play the food program" | `play_audio` | `The Food Program` | `tier3` |
 
 ## Playback control (`sounds/playback-control/`)

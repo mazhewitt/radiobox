@@ -40,6 +40,9 @@ export async function resolvePodcast(programmeId: string, label: string): Promis
 
   const channel = parsed?.rss?.channel
   const items = toArray(channel?.item)
+  // Graceful empty-feed contract: a 200 with no <item> elements throws a typed
+  // ResolverError (upstream_bad), not an unhandled exception. The merge step's
+  // RSS-probe caller treats any thrown ResolverError as a non-promotion signal.
   if (items.length === 0) {
     throw new ResolverError('upstream_bad', 502, `RSS feed for ${programmeId} had no items`)
   }
