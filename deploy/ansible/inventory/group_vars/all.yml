@@ -9,12 +9,17 @@ gluetun_fallback_image: "docker.io/qmcgaw/gluetun:{{ gluetun_image_tag }}"
 gluetun_local_image: "localhost/radiobox-gluetun:{{ gluetun_image_tag }}"
 
 chromium_image_repository: "localhost/radiobox-bbc-chromium"
-chromium_image_tag: "debian-trixie-{{ ansible_date_time.date | replace('-', '') }}"
-resolver_image_tag: "debian-trixie-{{ ansible_date_time.date | replace('-', '') }}"
-orchestrator_image_tag: "debian-bookworm-{{ ansible_date_time.date | replace('-', '') }}"
-piper_image_tag: "v1.0.0-{{ ansible_date_time.date | replace('-', '') }}"
+# Image tags are suffixed with the git short SHA (plus -dirty-<epoch> if the
+# working tree is dirty). The image_delivery role computes `radiobox_source_rev`
+# in pre-tasks. This makes the .cache/.../*.tar `creates:` guard correctly
+# invalidate on every commit and on every dirty deploy, so source changes always
+# ship through to the VM. See image_delivery/tasks/main.yml for the computation.
+chromium_image_tag: "debian-trixie-{{ radiobox_source_rev }}"
+resolver_image_tag: "debian-trixie-{{ radiobox_source_rev }}"
+orchestrator_image_tag: "debian-bookworm-{{ radiobox_source_rev }}"
+piper_image_tag: "v1.0.0-{{ radiobox_source_rev }}"
 piper_image_repository: "localhost/radiobox-piper"
-wakeword_image_tag: "v1.0.0-{{ ansible_date_time.date | replace('-', '') }}"
+wakeword_image_tag: "v1.0.0-{{ radiobox_source_rev }}"
 wakeword_image_repository: "localhost/radiobox-wakeword"
 
 # Paths
