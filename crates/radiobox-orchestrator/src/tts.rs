@@ -1,4 +1,6 @@
 use anyhow::Result;
+use radiobox_common::span::current_turn_id;
+use radiobox_common::TURN_ID_HEADER;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -211,15 +213,16 @@ impl TtsClient {
 
         let url = format!("{}/speak", self.base_url.trim_end_matches('/'));
 
-        let response = self
+        let mut req = self
             .client
             .post(&url)
-            .json(&serde_json::json!({ "text": text }))
-            .send()
-            .await
-            .map_err(|_err| TtsError::Unreachable {
-                base_url: self.base_url.clone(),
-            })?;
+            .json(&serde_json::json!({ "text": text }));
+        if let Some(id) = current_turn_id() {
+            req = req.header(TURN_ID_HEADER, id.to_string());
+        }
+        let response = req.send().await.map_err(|_err| TtsError::Unreachable {
+            base_url: self.base_url.clone(),
+        })?;
 
         let status = response.status();
         if !status.is_success() {

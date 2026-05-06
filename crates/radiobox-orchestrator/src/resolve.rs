@@ -1,8 +1,11 @@
 use anyhow::Result;
+use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_common::types::{ContentType, ResolvedContent};
+use radiobox_common::TURN_ID_HEADER;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
+use uuid::Uuid;
 
 use crate::config::Config;
 
@@ -102,6 +105,14 @@ fn vm_client(cfg: &Config) -> Result<reqwest::Client> {
 
 fn resolver_base(cfg: &Config) -> String {
     cfg.resolver_url.trim_end_matches('/').to_string()
+}
+
+fn with_turn_id_header(builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+    if let Some(id) = current_turn_id() {
+        builder.header(TURN_ID_HEADER, id.to_string())
+    } else {
+        builder
+    }
 }
 
 fn map_resolver_error(status: reqwest::StatusCode, body: &str) -> ResolverError {
@@ -226,9 +237,11 @@ pub async fn play(
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/play", resolver_base(cfg));
 
-    let resp = client
-        .post(&url)
-        .json(&body)
+    let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
+    let span = SpanGuard::start("orchestrator", "orch.resolve", turn_id)
+        .attr("endpoint", "/play");
+
+    let resp = with_turn_id_header(client.post(&url).json(&body))
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
@@ -240,6 +253,7 @@ pub async fn play(
         return Err(map_resolver_error(status, &body));
     }
 
+    span.end(true);
     serde_json::from_str(&body)
         .map_err(|e| ResolverError::UpstreamBad(format!("failed to parse play response: {e}")))
 }
@@ -262,8 +276,7 @@ pub async fn pause(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/pause", resolver_base(cfg));
 
-    let resp = client
-        .post(&url)
+    let resp = with_turn_id_header(client.post(&url))
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
@@ -291,8 +304,7 @@ pub async fn unpause(cfg: &Config) -> Result<Value, ResolverError> {
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/unpause", resolver_base(cfg));
 
-    let resp = client
-        .post(&url)
+    let resp = with_turn_id_header(client.post(&url))
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
@@ -326,8 +338,11 @@ pub async fn stop(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/stop", resolver_base(cfg));
 
-    let resp = client
-        .post(&url)
+    let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
+    let span = SpanGuard::start("orchestrator", "orch.resolve", turn_id)
+        .attr("endpoint", "/stop");
+
+    let resp = with_turn_id_header(client.post(&url))
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
@@ -339,6 +354,7 @@ pub async fn stop(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
         return Err(map_resolver_error(status, &body));
     }
 
+    span.end(true);
     serde_json::from_str(&body)
         .map_err(|e| ResolverError::UpstreamBad(format!("failed to parse stop response: {e}")))
 }

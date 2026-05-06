@@ -1,0 +1,442 @@
+/// Integration tests for turn_id propagation and span emission (tasks 2.8 & 2.9).
+///
+/// Uses an explicit current_thread runtime + `tracing::subscriber::with_default` so
+/// span events emitted during the request can be captured in a thread-local buffer.
+use std::sync::{Arc, Mutex, OnceLock};
+
+use axum::extract::Request;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use radiobox_common::TURN_ID_HEADER;
+use radiobox_orchestrator::config::Config;
+use radiobox_orchestrator::http::router;
+use radiobox_orchestrator::server::ServerState;
+use serde_json::{json, Value};
+use tower::util::ServiceExt;
+use tracing::subscriber::with_default;
+use tracing_subscriber::layer::SubscriberExt;
+use uuid::Uuid;
+
+// ── helpers ──────────────────────────────────────────────────────────────────
+
+#[derive(Clone)]
+struct CapturedHeaders(Arc<Mutex<Vec<String>>>);
+
+impl CapturedHeaders {
+    fn new() -> Self {
+        CapturedHeaders(Arc::new(Mutex::new(Vec::new())))
+    }
+    fn push(&self, val: String) {
+        self.0.lock().unwrap().push(val);
+    }
+    fn values(&self) -> Vec<String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+struct SpanCapture(Arc<Mutex<Vec<String>>>);
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for SpanCapture {
+    fn on_event(
+        &self,
+        event: &tracing::Event<'_>,
+        _ctx: tracing_subscriber::layer::Context<'_, S>,
+    ) {
+        if event.metadata().target() == "radiobox.span" {
+            let mut visitor = MsgVisitor(String::new());
+            event.record(&mut visitor);
+            self.0.lock().unwrap().push(visitor.0);
+        }
+    }
+}
+
+struct MsgVisitor(String);
+impl tracing::field::Visit for MsgVisitor {
+    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+        if field.name() == "message" {
+            self.0 = value.to_string();
+        }
+    }
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        if field.name() == "message" {
+            self.0 = format!("{value:?}");
+        }
+    }
+}
+
+fn make_capture() -> (impl tracing::Subscriber + Send + Sync, Arc<Mutex<Vec<String>>>) {
+    let buf = Arc::new(Mutex::new(Vec::<String>::new()));
+    let layer = SpanCapture(buf.clone());
+    let sub = tracing_subscriber::registry().with(layer);
+    (sub, buf)
+}
+
+fn env_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn base_config() -> Config {
+    Config {
+        http_listen: "127.0.0.1:0".to_string(),
+        resolver_url: "http://127.0.0.1:9".to_string(),
+        socks_proxy: None,
+        vm_ssh: None,
+        dry_run: true,
+        tts_url: "http://127.0.0.1:8091".to_string(),
+        tts_enabled: false,
+        tts_timeout_secs: 10,
+    }
+}
+
+/// Build a multipart /listen body with a fixed turn_id header.
+fn listen_request_with_turn_id(boundary: &str, turn_id: &str) -> axum::http::Request<axum::body::Body> {
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFFfakeWAVE\r\n--{boundary}--\r\n"
+    );
+    axum::http::Request::builder()
+        .method("POST")
+        .uri("/listen")
+        .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+        .header(TURN_ID_HEADER, turn_id)
+        .body(axum::body::Body::from(body))
+        .expect("listen request")
+}
+
+fn listen_request_no_turn_id(boundary: &str) -> axum::http::Request<axum::body::Body> {
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFFfakeWAVE\r\n--{boundary}--\r\n"
+    );
+    axum::http::Request::builder()
+        .method("POST")
+        .uri("/listen")
+        .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+        .body(axum::body::Body::from(body))
+        .expect("listen request no turn_id")
+}
+
+// ── stub servers ─────────────────────────────────────────────────────────────
+
+async fn spawn_ollama_play_live_radio(station: &'static str) -> (String, tokio::task::JoinHandle<()>) {
+    let args = json!({ "station": station, "heard_text": "play radio 4" });
+    let args = Arc::new(args);
+    let router = Router::new()
+        .route("/api/tags", get(|| async { Json(json!({ "models": [] })) }))
+        .route("/v1/chat/completions", post(move || {
+            let args = args.clone();
+            async move {
+                let args_str = serde_json::to_string(args.as_ref()).unwrap();
+                Json(json!({
+                    "choices": [{
+                        "message": {
+                            "tool_calls": [{
+                                "type": "function",
+                                "function": {
+                                    "name": "play_live_radio",
+                                    "arguments": args_str
+                                }
+                            }]
+                        }
+                    }]
+                }))
+            }
+        }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (format!("http://{addr}"), task)
+}
+
+async fn spawn_resolver_header_recorder() -> (String, CapturedHeaders, tokio::task::JoinHandle<()>) {
+    let captured = CapturedHeaders::new();
+    let captured_clone = captured.clone();
+    let router = Router::new()
+        .route("/health", get(|| async { Json(json!({ "ok": true })) }))
+        .route("/play", post(move |req: Request| {
+            let captured = captured_clone.clone();
+            async move {
+                if let Some(hdr) = req.headers().get(TURN_ID_HEADER) {
+                    captured.push(hdr.to_str().unwrap_or("").to_string());
+                }
+                (StatusCode::OK, Json(json!({
+                    "state": "playing",
+                    "title": "BBC Radio 4",
+                    "tier": "tier2",
+                    "source": "tier2",
+                    "started_at": "2026-05-06T12:00:00Z"
+                })))
+            }
+        }))
+        .route("/stop", post(|| async {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
+                "error": { "kind": "internal", "message": "playback stop failed" }
+            })))
+        }))
+        .route("/unpause", post(|| async {
+            (StatusCode::OK, Json(json!({ "state": "playing" })))
+        }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (format!("http://{addr}"), captured, task)
+}
+
+// ── tests ─────────────────────────────────────────────────────────────────────
+
+/// 2.8 — inbound X-Radiobox-Turn is forwarded to resolver; spans share the same turn_id.
+#[test]
+fn inbound_turn_id_forwarded_to_resolver_and_spans_share_it() {
+    let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let (ollama_url, ollama_task) =
+        rt.block_on(spawn_ollama_play_live_radio("bbc_radio_fourfm"));
+    let (resolver_url, resolver_headers, resolver_task) =
+        rt.block_on(spawn_resolver_header_recorder());
+
+    let prev_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", &ollama_url);
+
+    let mut cfg = base_config();
+    cfg.dry_run = false;
+    cfg.resolver_url = resolver_url;
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+
+    let turn_id = Uuid::new_v4().to_string();
+    let (sub, span_buf) = make_capture();
+
+    let _response = with_default(sub, || {
+        rt.block_on(async {
+            app.oneshot(listen_request_with_turn_id("sp28-boundary", &turn_id))
+                .await
+                .expect("response")
+        })
+    });
+
+    // (a) resolver received the turn_id header
+    let forwarded = resolver_headers.values();
+    assert!(
+        forwarded.iter().any(|v| v == &turn_id),
+        "resolver must receive X-Radiobox-Turn={turn_id}, got: {forwarded:?}"
+    );
+
+    // (b)+(c) spans were emitted and all share the same turn_id
+    let lines = span_buf.lock().unwrap();
+    let spans: Vec<Value> = lines
+        .iter()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+
+    let stages: Vec<&str> = spans
+        .iter()
+        .filter_map(|v| v["stage"].as_str())
+        .collect();
+
+    assert!(
+        stages.contains(&"orch.recv"),
+        "orch.recv span missing; got: {stages:?}"
+    );
+    assert!(
+        stages.contains(&"voice.intent"),
+        "voice.intent span missing; got: {stages:?}"
+    );
+    assert!(
+        stages.contains(&"orch.resolve"),
+        "orch.resolve span missing; got: {stages:?}"
+    );
+    assert!(
+        stages.contains(&"orch.tts.confirm"),
+        "orch.tts.confirm span missing (live-radio is optimistic play); got: {stages:?}"
+    );
+
+    for span in &spans {
+        assert_eq!(
+            span["turn_id"].as_str(),
+            Some(turn_id.as_str()),
+            "all spans must carry the inbound turn_id; span: {span}"
+        );
+    }
+
+    // cleanup
+    if let Some(prev) = prev_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", prev);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+    ollama_task.abort();
+    resolver_task.abort();
+}
+
+/// 2.9 — Stop failure path emits no orch.tts.error span.
+#[test]
+fn stop_failure_emits_no_tts_error_span() {
+    let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    // Ollama stub that returns playback_control stop
+    let args = Arc::new(json!({ "action": "stop", "heard_text": "stop" }));
+    let args_clone = args.clone();
+    let ollama_router = Router::new()
+        .route("/api/tags", get(|| async { Json(json!({ "models": [] })) }))
+        .route("/v1/chat/completions", post(move || {
+            let args = args_clone.clone();
+            async move {
+                let args_str = serde_json::to_string(args.as_ref()).unwrap();
+                Json(json!({
+                    "choices": [{
+                        "message": {
+                            "tool_calls": [{
+                                "type": "function",
+                                "function": {
+                                    "name": "playback_control",
+                                    "arguments": args_str
+                                }
+                            }]
+                        }
+                    }]
+                }))
+            }
+        }));
+    let (ollama_url, ollama_task) = rt.block_on(async {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            axum::serve(listener, ollama_router).await.unwrap()
+        });
+        (format!("http://{addr}"), task)
+    });
+
+    // Resolver stub: /stop returns 500
+    let resolver_router = Router::new()
+        .route("/health", get(|| async { Json(json!({ "ok": true })) }))
+        .route("/stop", post(|| async {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
+                "error": { "kind": "internal", "message": "stop failed" }
+            })))
+        }))
+        .route("/unpause", post(|| async {
+            (StatusCode::OK, Json(json!({ "state": "playing" })))
+        }));
+    let (resolver_url, resolver_task) = rt.block_on(async {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            axum::serve(listener, resolver_router).await.unwrap()
+        });
+        (format!("http://{addr}"), task)
+    });
+
+    let prev_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", &ollama_url);
+
+    let mut cfg = base_config();
+    cfg.dry_run = false;
+    cfg.resolver_url = resolver_url;
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+
+    let turn_id = Uuid::new_v4().to_string();
+    let (sub, span_buf) = make_capture();
+
+    let _response = with_default(sub, || {
+        rt.block_on(async {
+            app.oneshot(listen_request_with_turn_id("sp29-boundary", &turn_id))
+                .await
+                .expect("response")
+        })
+    });
+
+    let lines = span_buf.lock().unwrap();
+    let spans: Vec<Value> = lines
+        .iter()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+
+    let stages: Vec<&str> = spans
+        .iter()
+        .filter_map(|v| v["stage"].as_str())
+        .collect();
+
+    assert!(
+        !stages.contains(&"orch.tts.error"),
+        "Stop failure must not emit orch.tts.error; got stages: {stages:?}"
+    );
+
+    // orch.resolve should be present (the stop call was made)
+    assert!(
+        stages.contains(&"orch.resolve"),
+        "orch.resolve must be emitted on stop; got: {stages:?}"
+    );
+
+    // cleanup
+    if let Some(prev) = prev_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", prev);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+    ollama_task.abort();
+    resolver_task.abort();
+}
+
+/// Missing X-Radiobox-Turn header: orchestrator generates one and tags turn_id_origin=self.
+#[test]
+fn missing_turn_id_header_is_generated_and_tagged() {
+    let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let prev_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let cfg = base_config();
+    let app = router(ServerState::new(cfg).expect("server state"));
+
+    let (sub, span_buf) = make_capture();
+    let _response = with_default(sub, || {
+        rt.block_on(async {
+            app.oneshot(listen_request_no_turn_id("sp-noturnid"))
+                .await
+                .expect("response")
+        })
+    });
+
+    let lines = span_buf.lock().unwrap();
+    let spans: Vec<Value> = lines
+        .iter()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+
+    // At minimum orch.recv should have been emitted
+    let recv_span = spans.iter().find(|v| v["stage"] == "orch.recv");
+    assert!(recv_span.is_some(), "orch.recv must be emitted even without inbound turn_id");
+
+    // turn_id should be a valid UUID
+    if let Some(span) = recv_span {
+        let tid = span["turn_id"].as_str().expect("turn_id field");
+        tid.parse::<Uuid>().expect("turn_id must be a valid UUID");
+        assert_eq!(
+            span["attrs"]["turn_id_origin"].as_str(),
+            Some("self"),
+            "self-generated turn_id must be tagged turn_id_origin=self"
+        );
+    }
+
+    if let Some(prev) = prev_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", prev);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}

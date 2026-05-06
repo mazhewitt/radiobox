@@ -1,5 +1,7 @@
 import 'dotenv/config'
+import { randomUUID } from 'node:crypto'
 import Fastify from 'fastify'
+import { runWithTurnId } from './span.js'
 import { launchBrowser, getPage, maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } from './browser.js'
 import { loginWithEnvCredentials, handleLoginRedirect, initAuthState, getSessionInfo } from './auth.js'
 import { getServiceHealth } from './health.js'
@@ -24,6 +26,13 @@ const HOST = process.env.HOST ?? '0.0.0.0'
 const BBC_SOUNDS_SEARCH = 'https://www.bbc.co.uk/sounds/search?q='
 
 const app = Fastify({ logger: true })
+
+app.addHook('onRequest', (req, _reply, done) => {
+  const headerTurnId = req.headers['x-radiobox-turn'] as string | undefined
+  const turnId = headerTurnId ?? randomUUID()
+  const origin: 'inherited' | 'self' = headerTurnId ? 'inherited' : 'self'
+  runWithTurnId(turnId, origin, req.log, done)
+})
 
 function browserErrorResponse(reply: any, err: unknown) {
   const recoveryMessage = maybeScheduleBrowserRecovery(err)

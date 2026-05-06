@@ -18,6 +18,8 @@ pub use types::{
 };
 
 use anyhow::Result;
+use radiobox_common::span::{current_turn_id, SpanGuard};
+use uuid::Uuid;
 
 /// System prompt pinned to the five supported tools and the `heard_text` contract.
 const SYSTEM_PROMPT: &str = concat!(
@@ -48,8 +50,33 @@ const SYSTEM_PROMPT: &str = concat!(
 
 /// Run the full pipeline: utterance → model tool call → resolved command.
 pub async fn intent(input: Input, cfg: &VoiceConfig) -> Result<ResolvedCommand> {
-    let tool_call = ollama::chat(&input, cfg, SYSTEM_PROMPT).await?;
-    let command = tools::tool_call_to_command(&tool_call)?;
-    let resolved = resolve::resolve(command)?;
-    Ok(resolved)
+    let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
+    let span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
+        .attr("model", cfg.model.as_str());
+
+    let result = async {
+        let tool_call = ollama::chat(&input, cfg, SYSTEM_PROMPT).await?;
+        let command = tools::tool_call_to_command(&tool_call)?;
+        let resolved = resolve::resolve(command)?;
+        Ok::<_, anyhow::Error>(resolved)
+    }
+    .await;
+
+    match result {
+        Ok(resolved) => {
+            let intent_kind = match &resolved.playable {
+                ResolvedPlayable::LiveStation(_) => "live_radio",
+                ResolvedPlayable::Audio(_) => "programme",
+                ResolvedPlayable::Playback(_) => "stop",
+                ResolvedPlayable::Search(_) => "search",
+                ResolvedPlayable::NowPlaying => "now_playing",
+            };
+            span.attr("intent", intent_kind).end(true);
+            Ok(resolved)
+        }
+        Err(e) => {
+            span.end(false);
+            Err(e)
+        }
+    }
 }

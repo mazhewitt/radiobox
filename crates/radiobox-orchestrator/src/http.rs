@@ -1,18 +1,21 @@
 use std::sync::Arc;
 
 use axum::extract::{Multipart, Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use radiobox_common::span::{current_turn_id, run_with_turn_id, SpanGuard};
 use radiobox_common::tool_schemas::{
     tool_definitions, PlayAudioArgs, PlayLiveRadioArgs, PlaybackControlArgs,
     PlaybackControlRequestAction, SearchBbcSoundsArgs,
 };
 use radiobox_common::types::ContentType;
+use radiobox_common::TURN_ID_HEADER;
 use radiobox_voice::{Input, ResolvedCommand, ResolvedPlayable, VoiceConfig, VoiceError};
 use serde::Serialize;
 use serde_json::{json, Value};
+use uuid::Uuid;
 
 use crate::health::{dependency_health, dependency_health_tts, DependencyKey};
 use crate::resolve::{self, PlaybackEnvelope};
@@ -291,111 +294,160 @@ struct SayRequest {
 }
 
 async fn post_say(
+    headers: HeaderMap,
     State(state): State<Arc<ServerState>>,
     payload: Result<Json<SayRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
-    let request = match payload {
-        Ok(payload) => payload.0,
-        Err(err) => {
-            let error = AppError::validation(None, err.body_text());
-            return voice_error_response(&state, error, None, None).await;
+    let (turn_id, origin) = extract_turn_id(&headers);
+    run_with_turn_id(turn_id, async move {
+        let mut recv_span = SpanGuard::start("orchestrator", "orch.recv", turn_id);
+        if origin == "self" {
+            recv_span.set_attr("turn_id_origin", "self");
         }
-    };
-    let voice_cfg = VoiceConfig::default();
-    let resolved = match radiobox_voice::intent(Input::Text(request.text), &voice_cfg).await {
-        Ok(resolved) => resolved,
-        Err(err) => {
-            let error = map_voice_error(err, None);
-            return voice_error_response(&state, error, None, None).await;
-        }
-    };
-    process_resolved_listen(&state, resolved).await
+        let request = match payload {
+            Ok(payload) => payload.0,
+            Err(err) => {
+                recv_span.set_attr("ok", false);
+                recv_span.end(false);
+                let error = AppError::validation(None, err.body_text());
+                return voice_error_response(&state, error, None, None).await;
+            }
+        };
+        let voice_cfg = VoiceConfig::default();
+        let resolved =
+            match radiobox_voice::intent(Input::Text(request.text), &voice_cfg).await {
+                Ok(resolved) => resolved,
+                Err(err) => {
+                    recv_span.set_attr("outcome", err.to_string().as_str());
+                    recv_span.end(false);
+                    let error = map_voice_error(err, None);
+                    return voice_error_response(&state, error, None, None).await;
+                }
+            };
+        let intent_kind = resolved_playable_kind(&resolved.playable);
+        recv_span.set_attr("intent", intent_kind);
+        let response = process_resolved_listen(&state, resolved).await;
+        recv_span.end(response.status().is_success());
+        response
+    })
+    .await
 }
 
-async fn post_listen(State(state): State<Arc<ServerState>>, mut multipart: Multipart) -> Response {
-    let mut source = "cli".to_string();
-    let mut capture_ms: Option<String> = None;
-    let mut wake_confidence: Option<String> = None;
-    let mut wake_model: Option<String> = None;
-    let mut bytes = None;
-    loop {
-        let field = match multipart.next_field().await {
-            Ok(Some(field)) => field,
-            Ok(None) => break,
-            Err(err) => {
-                let error = AppError::validation(None, err.to_string());
+async fn post_listen(
+    headers: HeaderMap,
+    State(state): State<Arc<ServerState>>,
+    mut multipart: Multipart,
+) -> Response {
+    let (turn_id, origin) = extract_turn_id(&headers);
+    run_with_turn_id(turn_id, async move {
+        let mut recv_span = SpanGuard::start("orchestrator", "orch.recv", turn_id);
+        if origin == "self" {
+            recv_span.set_attr("turn_id_origin", "self");
+        }
+
+        let mut source = "cli".to_string();
+        let mut capture_ms: Option<String> = None;
+        let mut wake_confidence: Option<String> = None;
+        let mut wake_model: Option<String> = None;
+        let mut bytes = None;
+        loop {
+            let field = match multipart.next_field().await {
+                Ok(Some(field)) => field,
+                Ok(None) => break,
+                Err(err) => {
+                    recv_span.end(false);
+                    let error = AppError::validation(None, err.to_string());
+                    return finalize_listen_error(&state, error, None, None, true).await;
+                }
+            };
+            let field_name = field.name().map(ToString::to_string);
+            let data = match field.bytes().await {
+                Ok(data) => data,
+                Err(err) => {
+                    recv_span.end(false);
+                    let error = AppError::validation(None, err.to_string());
+                    return finalize_listen_error(&state, error, None, None, true).await;
+                }
+            };
+            match field_name.as_deref() {
+                Some("file") => bytes = Some(data.to_vec()),
+                Some("source") => source = String::from_utf8_lossy(&data).trim().to_string(),
+                Some("capture_ms") => {
+                    capture_ms = Some(String::from_utf8_lossy(&data).trim().to_string())
+                }
+                Some("wake_confidence") => {
+                    wake_confidence = Some(String::from_utf8_lossy(&data).trim().to_string())
+                }
+                Some("wake_model") => {
+                    wake_model = Some(String::from_utf8_lossy(&data).trim().to_string())
+                }
+                _ => {}
+            }
+        }
+
+        if source.is_empty() {
+            source = "cli".to_string();
+        }
+
+        let bytes = match bytes {
+            Some(bytes) => bytes,
+            None => {
+                recv_span.end(false);
+                let error =
+                    AppError::validation(None, "multipart body must include a WAV file");
                 return finalize_listen_error(&state, error, None, None, true).await;
             }
         };
-        let field_name = field.name().map(ToString::to_string);
-        let data = match field.bytes().await {
-            Ok(data) => data,
+
+        tracing::info!(
+            source = %source,
+            capture_ms = %capture_ms.as_deref().unwrap_or("-"),
+            wake_confidence = %wake_confidence.as_deref().unwrap_or("-"),
+            wake_model = %wake_model.as_deref().unwrap_or("-"),
+            wav_bytes = bytes.len(),
+            "[listen] processing audio payload"
+        );
+
+        let voice_cfg = VoiceConfig::default();
+        let resolved = match radiobox_voice::intent(Input::Audio(bytes), &voice_cfg).await {
+            Ok(resolved) => {
+                tracing::info!(
+                    tool = %resolved_tool_name(&resolved),
+                    heard_text = %resolved.heard_text,
+                    "[listen] voice intent resolved"
+                );
+                resolved
+            }
             Err(err) => {
-                let error = AppError::validation(None, err.to_string());
-                return finalize_listen_error(&state, error, None, None, true).await;
-            }
-        };
-        match field_name.as_deref() {
-            Some("file") => bytes = Some(data.to_vec()),
-            Some("source") => source = String::from_utf8_lossy(&data).trim().to_string(),
-            Some("capture_ms") => {
-                capture_ms = Some(String::from_utf8_lossy(&data).trim().to_string())
-            }
-            Some("wake_confidence") => {
-                wake_confidence = Some(String::from_utf8_lossy(&data).trim().to_string())
-            }
-            Some("wake_model") => {
-                wake_model = Some(String::from_utf8_lossy(&data).trim().to_string())
-            }
-            _ => {}
-        }
-    }
-
-    if source.is_empty() {
-        source = "cli".to_string();
-    }
-
-    let bytes = match bytes {
-        Some(bytes) => bytes,
-        None => {
-            let error = AppError::validation(None, "multipart body must include a WAV file");
-            return finalize_listen_error(&state, error, None, None, true).await;
-        }
-    };
-
-    tracing::info!(
-        source = %source,
-        capture_ms = %capture_ms.as_deref().unwrap_or("-"),
-        wake_confidence = %wake_confidence.as_deref().unwrap_or("-"),
-        wake_model = %wake_model.as_deref().unwrap_or("-"),
-        wav_bytes = bytes.len(),
-        "[listen] processing audio payload"
-    );
-
-    let voice_cfg = VoiceConfig::default();
-    let resolved = match radiobox_voice::intent(Input::Audio(bytes), &voice_cfg).await {
-        Ok(resolved) => {
-            tracing::info!(
-                tool = %resolved_tool_name(&resolved),
-                heard_text = %resolved.heard_text,
-                "[listen] voice intent resolved"
-            );
-            resolved
-        }
-        Err(err) => {
-            tracing::warn!(
-                source = %source,
-                error = %err,
-                error_chain = ?err,
-                "[listen] voice intent failed"
-            );
-            let should_speak_error_tts = !suppress_wakeword_no_toolcall_error_tts(&source, &err);
-            let error = map_voice_error(err, None);
-            return finalize_listen_error(&state, error, None, None, should_speak_error_tts)
+                tracing::warn!(
+                    source = %source,
+                    error = %err,
+                    error_chain = ?err,
+                    "[listen] voice intent failed"
+                );
+                let should_speak_error_tts =
+                    !suppress_wakeword_no_toolcall_error_tts(&source, &err);
+                recv_span.set_attr("outcome", err.to_string().as_str());
+                recv_span.end(false);
+                let error = map_voice_error(err, None);
+                return finalize_listen_error(
+                    &state,
+                    error,
+                    None,
+                    None,
+                    should_speak_error_tts,
+                )
                 .await;
-        }
-    };
-    process_resolved_listen(&state, resolved).await
+            }
+        };
+
+        let intent_kind = resolved_playable_kind(&resolved.playable);
+        recv_span.set_attr("intent", intent_kind);
+        let response = process_resolved_listen(&state, resolved).await;
+        recv_span.end(response.status().is_success());
+        response
+    })
+    .await
 }
 
 async fn post_voice_warmup(
@@ -462,8 +514,14 @@ pub(crate) async fn process_resolved_listen(
     match result {
         Ok(result) => ok(Some(tool), result).into_response(),
         Err(error) => {
-            voice_error_response(state, error.source, error.confirmation_tts, error.error_tts)
-                .await
+            voice_error_response_with_policy(
+                state,
+                error.source,
+                error.confirmation_tts,
+                error.error_tts,
+                error.speak_error_on_failure,
+            )
+            .await
         }
     }
 }
@@ -533,6 +591,8 @@ struct VoiceExecutionError {
     source: AppError,
     confirmation_tts: Option<TtsDiagnostic>,
     error_tts: Option<TtsDiagnostic>,
+    /// Whether to speak an error utterance on failure. Stop is silent on failure.
+    speak_error_on_failure: bool,
 }
 
 async fn execute_voice_resolved_command(
@@ -567,10 +627,12 @@ async fn execute_voice_resolved_command(
                 state,
                 resolved,
                 format!("I found BBC Sounds results for {query}"),
+                true,
             )
             .await
         }
         ResolvedPlayable::Playback(action) => {
+            let is_stop = matches!(action, radiobox_voice::PlaybackAction::Stop);
             let confirmation = match action {
                 radiobox_voice::PlaybackAction::Pause => "Paused".to_string(),
                 radiobox_voice::PlaybackAction::Stop => "Stopped".to_string(),
@@ -580,7 +642,7 @@ async fn execute_voice_resolved_command(
                     playback_action_label(*other)
                 ),
             };
-            execute_voice_post_action(state, resolved, confirmation).await
+            execute_voice_post_action(state, resolved, confirmation, !is_stop).await
         }
         ResolvedPlayable::NowPlaying => {
             let mut result = execute_resolved_command(state, resolved)
@@ -589,9 +651,10 @@ async fn execute_voice_resolved_command(
                     source,
                     confirmation_tts: None,
                     error_tts: None,
+                    speak_error_on_failure: true,
                 })?;
             let confirmation = now_playing_confirmation_text(&result);
-            let tts = speak_for_voice(state, &confirmation).await;
+            let tts = speak_confirm(state, &confirmation).await;
             attach_tts_diagnostic(&mut result, tts);
             Ok(result)
         }
@@ -608,7 +671,7 @@ async fn execute_voice_play(
     heard_text: Option<String>,
     confirmation: String,
 ) -> Result<Value, VoiceExecutionError> {
-    let confirmation_tts = speak_for_voice(state, &confirmation).await;
+    let confirmation_tts = speak_confirm(state, &confirmation).await;
     match execute_resolve_and_play(state, tool, content_type, name, heard_text).await {
         Ok(mut result) => {
             attach_tts_diagnostic(&mut result, confirmation_tts);
@@ -618,6 +681,7 @@ async fn execute_voice_play(
             source,
             confirmation_tts,
             error_tts: None,
+            speak_error_on_failure: true,
         }),
     }
 }
@@ -634,16 +698,17 @@ async fn execute_voice_play_deferred(
 ) -> Result<Value, VoiceExecutionError> {
     match execute_resolve_and_play(state, tool, content_type, name, heard_text).await {
         Ok(mut result) => {
-            let confirmation_tts = speak_for_voice(state, &confirmation).await;
+            let confirmation_tts = speak_confirm(state, &confirmation).await;
             attach_tts_diagnostic(&mut result, confirmation_tts);
             Ok(result)
         }
         Err(source) => {
-            let error_tts = speak_for_voice(state, spoken_error_message(&source)).await;
+            let error_tts = speak_error(state, spoken_error_message(&source)).await;
             Err(VoiceExecutionError {
                 source,
                 confirmation_tts: None,
                 error_tts,
+                speak_error_on_failure: true,
             })
         }
     }
@@ -653,10 +718,11 @@ async fn execute_voice_post_action(
     state: &Arc<ServerState>,
     resolved: &ResolvedCommand,
     confirmation: String,
+    speak_error_on_failure: bool,
 ) -> Result<Value, VoiceExecutionError> {
     match execute_resolved_command(state, resolved).await {
         Ok(mut result) => {
-            let tts = speak_for_voice(state, &confirmation).await;
+            let tts = speak_confirm(state, &confirmation).await;
             attach_tts_diagnostic(&mut result, tts);
             Ok(result)
         }
@@ -664,6 +730,7 @@ async fn execute_voice_post_action(
             source,
             confirmation_tts: None,
             error_tts: None,
+            speak_error_on_failure,
         }),
     }
 }
@@ -821,12 +888,59 @@ fn update_state_from_envelope(current: &mut NowPlayingState, envelope: &Playback
     current.tier = envelope.tier.clone();
 }
 
+/// Extract turn_id from `X-Radiobox-Turn` header, or generate a new one.
+/// Returns `(turn_id, "inherited")` or `(new_uuid, "self")`.
+pub(crate) fn extract_turn_id(headers: &HeaderMap) -> (Uuid, &'static str) {
+    if let Some(val) = headers.get(TURN_ID_HEADER) {
+        if let Ok(s) = val.to_str() {
+            if let Ok(id) = s.parse::<Uuid>() {
+                return (id, "inherited");
+            }
+        }
+    }
+    (Uuid::new_v4(), "self")
+}
+
+fn resolved_playable_kind(playable: &ResolvedPlayable) -> &'static str {
+    match playable {
+        ResolvedPlayable::LiveStation(_) => "live_radio",
+        ResolvedPlayable::Audio(_) => "programme",
+        ResolvedPlayable::Playback(_) => "stop",
+        ResolvedPlayable::Search(_) => "search",
+        ResolvedPlayable::NowPlaying => "now_playing",
+    }
+}
+
 async fn speak_for_voice(state: &Arc<ServerState>, text: &str) -> Option<TtsDiagnostic> {
     let tts_client = state.tts_client.as_ref()?;
     Some(match tts_client.speak(text).await {
         Ok(response) => TtsDiagnostic::success(response),
         Err(error) => TtsDiagnostic::failure(error),
     })
+}
+
+/// Speak `text` and emit an `orch.tts.confirm` span around the call.
+pub(crate) async fn speak_confirm(
+    state: &Arc<ServerState>,
+    text: &str,
+) -> Option<TtsDiagnostic> {
+    let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
+    let span = SpanGuard::start("orchestrator", "orch.tts.confirm", turn_id);
+    let result = speak_for_voice(state, text).await;
+    span.end(result.as_ref().map_or(false, |d| d.success));
+    result
+}
+
+/// Speak `text` and emit an `orch.tts.error` span around the call.
+pub(crate) async fn speak_error(
+    state: &Arc<ServerState>,
+    text: &str,
+) -> Option<TtsDiagnostic> {
+    let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
+    let span = SpanGuard::start("orchestrator", "orch.tts.error", turn_id);
+    let result = speak_for_voice(state, text).await;
+    span.end(result.as_ref().map_or(false, |d| d.success));
+    result
 }
 
 fn attach_tts_diagnostic(result: &mut Value, tts: Option<TtsDiagnostic>) {
@@ -894,7 +1008,9 @@ async fn voice_error_response_with_policy(
 ) -> Response {
     let error_tts = match existing_error_tts {
         Some(tts) => Some(tts),
-        None if should_speak_error_tts => speak_for_voice(state, spoken_error_message(&error)).await,
+        None if should_speak_error_tts => {
+            speak_error(state, spoken_error_message(&error)).await
+        }
         None => None,
     };
 

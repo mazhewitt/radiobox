@@ -1,5 +1,6 @@
 import { XMLParser } from 'fast-xml-parser'
 import { Resolved, ResolverError } from '../types.js'
+import { currentTurnId } from '../span.js'
 
 const RSS_BASE_URL = process.env.RADIOBOX_RSS_BASE_URL ?? 'https://podcasts.files.bbci.co.uk'
 
@@ -21,7 +22,10 @@ function rssUrl(programmeId: string): string {
 
 export async function resolvePodcast(programmeId: string, label: string): Promise<Resolved> {
   const url = rssUrl(programmeId)
-  const response = await fetch(url)
+  const turnId = currentTurnId()
+  const fetchHeaders: Record<string, string> = {}
+  if (turnId) fetchHeaders['X-Radiobox-Turn'] = turnId
+  const response = await fetch(url, { headers: fetchHeaders })
 
   if (response.status === 404) {
     throw new ResolverError('unknown_entity', 404, `No RSS feed found for programme ${programmeId}`)
