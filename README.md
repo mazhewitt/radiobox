@@ -100,6 +100,16 @@ direct. If you hit a 403 (UK geo-gating), start the SSH SOCKS tunnel
 `SOCKS_PROXY=socks5://localhost:1080`, and re-run — `LocalMpv` will pass
 `--http-proxy=$SOCKS_PROXY` to mpv automatically.
 
+## Latency observability
+
+Every user-facing turn emits `radiobox.span/v1` JSON lines from all three components (satellite, orchestrator, resolver). Spans share a `turn_id` (UUID v4) propagated via the `X-Radiobox-Turn` HTTP header so the full pipeline is traceable end-to-end. Run the offline collector to render a per-turn ASCII waterfall and a summary table:
+
+```bash
+python3 scripts/latency-waterfall.py /path/to/spans.log
+```
+
+See [scripts/README.md](scripts/README.md) for log-capture commands, CLI options, and output format. The span schema and stage names are defined in `design/design.md` (Decision 2) and `design/sequence-diagrams.md`.
+
 ## Useful Paths
 
 - VM service code: [resolver/src](resolver/src)

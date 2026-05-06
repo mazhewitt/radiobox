@@ -28,6 +28,11 @@ import requests
 import sounddevice as sd
 from openwakeword.model import Model
 
+try:
+    from span import new_turn_id, set_turn_id, span as trace_span
+except ImportError:
+    from src.span import new_turn_id, set_turn_id, span as trace_span
+
 LOG = logging.getLogger("radiobox.wakeword")
 
 SAMPLE_RATE = 16000
@@ -186,7 +191,7 @@ def encode_wav(samples_int16: np.ndarray) -> bytes:
     return buf.getvalue()
 
 
-def dispatch(cfg: Config, wav_bytes: bytes, *, confidence: float) -> None:
+def dispatch(cfg: Config, wav_bytes: bytes, *, confidence: float, turn_id: str = "") -> None:
     """POST a captured WAV to the orchestrator. Failures are logged and dropped."""
     url = f"{cfg.orchestrator_url}/listen"
     files = [
@@ -196,23 +201,27 @@ def dispatch(cfg: Config, wav_bytes: bytes, *, confidence: float) -> None:
         ("wake_confidence", (None, f"{confidence:.4f}")),
         ("wake_model", (None, cfg.model_name)),
     ]
-    started = time.monotonic()
-    try:
-        resp = requests.post(url, files=files, timeout=cfg.request_timeout_s)
-    except requests.RequestException as err:
-        LOG.warning("dispatch to %s failed: %s", url, err)
-        return
-    elapsed_ms = int((time.monotonic() - started) * 1000)
-    if resp.status_code >= 400:
-        LOG.warning(
-            "dispatch to %s returned HTTP %d in %d ms: %s",
-            url,
-            resp.status_code,
-            elapsed_ms,
-            resp.text[:200],
-        )
-        return
-    LOG.info("dispatch to %s ok in %d ms", url, elapsed_ms)
+    headers = {}
+    if turn_id:
+        headers["X-Radiobox-Turn"] = turn_id
+
+    with trace_span("wake.dispatch", {"endpoint": "/listen"}):
+        try:
+            resp = requests.post(
+                url, files=files, headers=headers, timeout=cfg.request_timeout_s
+            )
+        except requests.RequestException as err:
+            LOG.warning("dispatch to %s failed: %s", url, err)
+            return
+        if resp.status_code >= 400:
+            LOG.warning(
+                "dispatch to %s returned HTTP %d: %s",
+                url,
+                resp.status_code,
+                resp.text[:200],
+            )
+            return
+        LOG.info("dispatch to %s ok (HTTP %d)", url, resp.status_code)
 
 
 def play_earcon(path: Path) -> None:
@@ -248,13 +257,13 @@ def play_earcon(path: Path) -> None:
         LOG.warning("earcon aplay fallback failed: %s", err)
 
 
-def dispatch_async(cfg: Config, wav_bytes: bytes, *, confidence: float) -> None:
+def dispatch_async(cfg: Config, wav_bytes: bytes, *, confidence: float, turn_id: str = "") -> None:
     # Run dispatch off-thread so the capture loop is never blocked while the
     # orchestrator runs the voice pipeline (which can take several seconds).
     threading.Thread(
         target=dispatch,
         args=(cfg, wav_bytes),
-        kwargs={"confidence": confidence},
+        kwargs={"confidence": confidence, "turn_id": turn_id},
         daemon=True,
     ).start()
 
@@ -298,6 +307,10 @@ def run_loop(cfg: Config) -> None:
             cfg.capture_ms,
         )
 
+        # Generate a fresh turn ID for this utterance.
+        turn_id = new_turn_id()
+        set_turn_id(turn_id)
+
         # Pause audio (alsa mode only), then play earcon
         if cfg.input_mode == "alsa":
             try:
@@ -316,22 +329,27 @@ def run_loop(cfg: Config) -> None:
         # Including pre-roll captures speaker audio that was playing
         # before the user spoke, which confuses STT (especially when
         # music/speech is already playing through the same device).
-        captured: list[np.ndarray] = []
-        for _ in range(capture_frames):
-            try:
-                captured.append(next(frames))
-            except StopIteration:
-                LOG.warning("stream ended mid-capture, dispatching partial window")
-                break
+        with trace_span(
+            "wake.capture",
+            {"wake_confidence": round(best_score, 4), "wake_model": cfg.model_name},
+        ):
+            captured: list[np.ndarray] = []
+            for _ in range(capture_frames):
+                try:
+                    captured.append(next(frames))
+                except StopIteration:
+                    LOG.warning("stream ended mid-capture, dispatching partial window")
+                    break
+
         if not captured:
             continue
         if cfg.input_mode == "fixture":
             assert cfg.fixture_path is not None
             wav_bytes = cfg.fixture_path.read_bytes()
-            dispatch(cfg, wav_bytes, confidence=best_score)
+            dispatch(cfg, wav_bytes, confidence=best_score, turn_id=turn_id)
         else:
             wav_bytes = encode_wav(np.concatenate(captured))
-            dispatch_async(cfg, wav_bytes, confidence=best_score)
+            dispatch_async(cfg, wav_bytes, confidence=best_score, turn_id=turn_id)
         # Reset model state so the captured tail doesn't immediately re-trigger.
         if hasattr(model, "reset"):
             model.reset()

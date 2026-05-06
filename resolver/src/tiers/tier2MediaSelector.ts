@@ -1,4 +1,5 @@
 import { Resolved, ResolverError } from '../types.js'
+import { currentTurnId } from '../span.js'
 
 // Default live-radio manifest base. We use the UK Akamai HLS path:
 //   - hls/uk/.../aks (Akamai) requires the bbc-netns egress to be
@@ -174,6 +175,8 @@ async function resolveFromMediaSelector(
   if (cookieHeader) {
     headers.Cookie = cookieHeader
   }
+  const turnId = currentTurnId()
+  if (turnId) headers['X-Radiobox-Turn'] = turnId
 
   const startMs = Date.now()
   const response = await fetch(url, { headers })

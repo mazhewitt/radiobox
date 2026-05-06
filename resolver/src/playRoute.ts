@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { withSpan } from './span.js'
 import { startPlayback, stopPlayback, pausePlayback, unpausePlayback, getState, initAudioOut, ContentRef } from './playback.js'
 import { resolveLiveRadio as resolveLiveRadioTier2, resolveOnDemand as resolveOnDemandTier2 } from './tiers/tier2MediaSelector.js'
 import { resolvePodcast as resolveTier1Rss } from './tiers/tier1Rss.js'
@@ -204,35 +205,37 @@ async function resolveLiveRadio(name: string, tried: TriedTier[]): Promise<Conte
     throw new ResolverError('unknown_entity', 404, `Unknown station '${name}'`)
   }
 
-  // Try tier2 first
+  await withSpan('resolver.tier1', { outcome: 'skip', skip_reason: 'live_radio' }, async () => {})
+
+  const tier2Attrs: Record<string, unknown> = { outcome: 'miss' }
+  let result: ContentRef | undefined
+
   const vpn = await getVpnReadiness()
   if (vpn.connected && vpn.detected_country === 'GB') {
     try {
-      // Fetch BBC cookies before resolving — MediaSelector returns a
-      // supplier-rotated URL and a warm browser session keeps its response
-      // shape consistent with the web player.
-      const cookieHeader = await getCookieHeader('https://www.bbc.co.uk')
-      const resolved = await resolveLiveRadioTier2(stationId, name, cookieHeader)
-      return {
-        url: resolved.stream_url,
-        title: resolved.title,
-        source: resolved.tier,
-        tier: resolved.tier,
-        // Live radio resolves to the unauthenticated nonuk Cloudfront
-        // manifest. Attaching the BBC cookie jar there is wasteful —
-        // Cloudfront ignores it — and is actively harmful: the full
-        // cookie header is large enough to trip ffmpeg's "overlong
-        // headers" guard, which then refuses to fetch the manifest and
-        // mpv exits with code 2 before any audio reaches ALSA.
-        cookieRequired: false,
-      }
+      result = await withSpan('resolver.tier2', tier2Attrs, async () => {
+        const cookieHeader = await getCookieHeader('https://www.bbc.co.uk')
+        const resolved = await resolveLiveRadioTier2(stationId, name, cookieHeader)
+        tier2Attrs.outcome = 'win'
+        return {
+          url: resolved.stream_url,
+          title: resolved.title,
+          source: resolved.tier,
+          tier: resolved.tier,
+          cookieRequired: false,
+        }
+      })
     } catch (error) {
       const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))
       tried.push({ tier: 'tier2', reason: mapped.message })
     }
+  } else {
+    await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'vpn_unavailable' }, async () => {})
   }
 
-  // Fall back to tier3 (browser)
+  await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: 'live_radio_no_tier3' }, async () => {})
+
+  if (result) return result
   throw new ResolverError('tier_exhausted', 422, `All live-radio tiers failed for '${name}' — tier3 via browser requires MediaSelector and is not directly available from playRoute`, tried)
 }
 
@@ -256,39 +259,72 @@ async function resolveOnDemand(name: string, tried: TriedTier[]): Promise<Conten
  * Per design Decision 3 there is no second-chance Tier 1 lookup after a Tier 3
  * candidate fails MediaSelector — the merge step has already had its chance to
  * surface a Tier 1 candidate for any brand with a public RSS feed.
+ *
+ * Always emits resolver.tier1, resolver.tier2, and resolver.tier3 spans
+ * (skipped tiers carry outcome: 'skip').
  */
 async function resolveChosenToContentRef(candidate: Candidate, tried: TriedTier[]): Promise<ContentRef> {
   if (candidate.source === 'tier1') {
+    const tier1Attrs: Record<string, unknown> = { outcome: 'miss' }
+    let result: ContentRef | undefined
     try {
-      const resolved = await resolveTier1Rss(candidate.programme_id, candidate.title)
-      return {
-        url: resolved.stream_url,
-        title: resolved.title,
-        source: 'tier1',
-        tier: 'tier1',
-        cookieRequired: false,
-      }
+      result = await withSpan('resolver.tier1', tier1Attrs, async () => {
+        const resolved = await resolveTier1Rss(candidate.programme_id, candidate.title)
+        tier1Attrs.outcome = 'win'
+        return {
+          url: resolved.stream_url,
+          title: resolved.title,
+          source: 'tier1' as const,
+          tier: 'tier1' as const,
+          cookieRequired: false,
+        }
+      })
     } catch (error) {
       const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))
       tried.push({ tier: 'tier1', reason: mapped.message })
+      await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
+      await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
       throw new ResolverError('tier_exhausted', 422, `Tier 1 RSS resolution failed for '${candidate.title}'`, tried)
     }
+    await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
+    await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
+    return result!
   }
 
+  // tier3 candidate: browser resolution + MediaSelector (tier2)
+  await withSpan('resolver.tier1', { outcome: 'skip', skip_reason: 'tier3_candidate' }, async () => {})
   await ensureVpnReady('audio')
   const page = await getPage()
-  const metadata = await resolveOnDemandCandidate(page, candidate)
 
+  const tier3Attrs: Record<string, unknown> = { outcome: 'miss' }
+  let metadata: { vpid: string; title: string }
   try {
-    const resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title)
-    return {
-      url: resolved.stream_url,
-      title: resolved.title,
-      source: 'tier3',
-      tier: 'tier3',
-      // pc/cvid signed URLs are anonymous — no cookies needed for mpv
-      cookieRequired: false,
-    }
+    metadata = await withSpan('resolver.tier3', tier3Attrs, async () => {
+      const m = await resolveOnDemandCandidate(page, candidate)
+      tier3Attrs.outcome = 'win'
+      return m
+    })
+  } catch (error) {
+    const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))
+    tried.push({ tier: 'tier3', reason: mapped.message })
+    await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'tier3_browser_failed' }, async () => {})
+    throw new ResolverError('tier_exhausted', 422, `Candidate resolution failed for '${candidate.title}'`, tried)
+  }
+
+  const tier2Attrs: Record<string, unknown> = { outcome: 'miss' }
+  try {
+    return await withSpan('resolver.tier2', tier2Attrs, async () => {
+      const resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title)
+      tier2Attrs.outcome = 'win'
+      return {
+        url: resolved.stream_url,
+        title: resolved.title,
+        source: 'tier3' as const,
+        tier: 'tier3' as const,
+        // pc/cvid signed URLs are anonymous — no cookies needed for mpv
+        cookieRequired: false,
+      }
+    })
   } catch (error) {
     const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))
     tried.push({ tier: 'tier3', reason: mapped.message })
@@ -298,18 +334,26 @@ async function resolveChosenToContentRef(candidate: Candidate, tried: TriedTier[
 
 /**
  * Wait for the playback state to be 'playing' or 'error', or timeout.
+ * Emits a resolver.mpv.first_playing span with timeout_ms and poll_count.
  */
 async function waitForPlayingOrError(timeoutMs: number): Promise<{ state: string; title?: string; startedAt?: string }> {
-  const start = Date.now()
-  while (Date.now() - start < timeoutMs) {
-    const state = getState()
-    if (state.state === 'playing' || state.state === 'error' || state.state === 'idle') {
-      return { state: state.state, title: state.title, startedAt: state.startedAt }
+  const spanAttrs: Record<string, unknown> = { timeout_ms: timeoutMs, poll_count: 0 }
+  return withSpan('resolver.mpv.first_playing', spanAttrs, async () => {
+    let pollCount = 0
+    const start = Date.now()
+    while (Date.now() - start < timeoutMs) {
+      const state = getState()
+      if (state.state === 'playing' || state.state === 'error' || state.state === 'idle') {
+        spanAttrs.poll_count = pollCount
+        return { state: state.state, title: state.title, startedAt: state.startedAt }
+      }
+      await new Promise(r => setTimeout(r, 100))
+      pollCount++
     }
-    await new Promise(r => setTimeout(r, 100))
-  }
-  // Timeout — return whatever state we have
-  return { state: getState().state, title: getState().title, startedAt: getState().startedAt }
+    spanAttrs.poll_count = pollCount
+    const s = getState()
+    return { state: s.state, title: s.title, startedAt: s.startedAt }
+  })
 }
 
 function mapPlaybackError(reply: any, err: unknown, tried: TriedTier[]): { status: number; payload: any } {
