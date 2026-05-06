@@ -26,6 +26,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 
 COPY --from=builder /app/dist ./dist
+COPY podcasts.yaml ./
 
 # Build-time check: confirm mpv is on PATH
 RUN mpv --version

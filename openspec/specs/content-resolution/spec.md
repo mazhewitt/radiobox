@@ -17,8 +17,9 @@ The resolver SHALL try tiers in order of simplicity for each content type. For o
 #### Scenario: On-demand audio runs Tier 1 and Tier 3 in parallel and merges candidates
 
 - **WHEN** the resolver receives `POST /resolve { kind: "audio", name: "..." }`
-- **THEN** the resolver runs the Tier 1 curated-catalog lookup (name → PID → RSS metadata) and the Tier 3 ARIA browser search concurrently
-- **AND** waits for both legs (subject to the deterministic-clear short-circuit below)
+- **THEN** the resolver matches the heard name against the in-memory YAML-warmed catalog (Tier 1 leg) and runs the Tier 3 ARIA browser search concurrently
+- **AND** the Tier 1 leg consults pre-warmed cached entries — it does not perform a name→PID lookup followed by a request-time RSS fetch
+- **AND** the resolver waits for both legs (subject to the deterministic-clear short-circuit below)
 - **AND** merges results into a single candidate list of `[{ programme_id, title, href }]`, deduped by `programme_id`
 - **AND** when the same `programme_id` appears via both tiers, the Tier 1 candidate SHALL be the surviving entry
 - **AND** each candidate carries a server-side tier annotation (`tier1` or `tier3`) that is NOT serialised into the orchestrator's ranker prompt
@@ -27,7 +28,7 @@ The resolver SHALL try tiers in order of simplicity for each content type. For o
 #### Scenario: Deterministic-clear Tier 1 hit short-circuits Tier 3
 
 - **WHEN** the resolver runs the merged on-demand path
-- **AND** the Tier 1 leg returns exactly one curated-catalog candidate whose normalised-title score against the heard query exceeds the `HIGH_CONFIDENCE` threshold by at least `MARGIN`
+- **AND** the Tier 1 leg returns exactly one cached candidate whose `scoreTitle` against the heard query exceeds the `HIGH_CONFIDENCE` threshold by at least `MARGIN`
 - **THEN** the resolver returns the single Tier 1 candidate without waiting for the Tier 3 leg
 - **AND** logs `catalog_short_circuit: true` together with the chosen `programme_id`
 - **AND** any in-flight Tier 3 work SHALL be cancelled or otherwise prevented from holding the response

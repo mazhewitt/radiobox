@@ -1,0 +1,12 @@
+# Curated podcast PIDs for the Tier 1 RSS short-circuit.
+#
+# Each entry is a BBC programme ID (format: b followed by 7 alphanumeric chars).
+# On startup the resolver fetches the RSS feed for each ID, caches the brand title
+# and latest episode, and uses that cache for fast-path name matching.
+#
+# Changes take effect on the next resolver restart.
+podcasts:
+  - b006qykl   # In Our Time
+  - b006qnmr   # Desert Island Discs
+  - b006qpgr   # Woman's Hour
+  - b006qnx3   # The Food Programme
