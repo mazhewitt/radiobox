@@ -62,5 +62,5 @@ Check that Ansible can read encrypted inventory from the repo root:
 
 ```sh
 cd deploy/ansible
-ansible-inventory --host radiobox-lima
+ansible-inventory --host radiobox-vm
 ```

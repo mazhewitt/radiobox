@@ -3,7 +3,10 @@
 
 Stops at VM creation and SSH setup. Runtime provisioning (packages,
 env files, images, Quadlets) is handled by the Ansible bootstrap
-playbook: ansible-playbook deploy/ansible/bootstrap.yml --limit laptop_vms
+playbook: ansible-playbook deploy/ansible/bootstrap.yml --limit radiobox-lima
+
+Lima instances created here use null audio only; real audio is exercised
+exclusively on the UTM target.
 """
 
 from __future__ import annotations
@@ -30,7 +33,6 @@ class Config:
     instance_name: str
     vm_template: str
     vm_type: str
-    audio_device: str | None
     vm_cpus: str
     vm_memory_gib: str
     vm_disk_gib: str
@@ -55,15 +57,10 @@ def make_config(
     local_user = env.get("LOCAL_USER") or current_user or getpass.getuser()
     vm_user = env.get("VM_USER") or local_user
     vm_type = env.get("VM_TYPE", "vz")
-    if "LIMA_AUDIO_DEVICE" in env:
-        audio_device = env.get("LIMA_AUDIO_DEVICE") or None
-    else:
-        audio_device = "vz" if vm_type == "vz" else None
     return Config(
         instance_name=env.get("INSTANCE_NAME", "radiobox-lima-validate-vz"),
         vm_template=env.get("VM_TEMPLATE", "template:debian"),
         vm_type=vm_type,
-        audio_device=audio_device,
         vm_cpus=env.get("VM_CPUS", "4"),
         vm_memory_gib=env.get("VM_MEMORY_GIB", "4"),
         vm_disk_gib=env.get("VM_DISK_GIB", "100"),
@@ -119,8 +116,6 @@ def build_lima_start_argv(cfg: Config) -> list[str]:
     ]
     if cfg.vm_type == "qemu":
         argv.append("--mount-none")
-    if cfg.audio_device:
-        argv.extend(["--set", f'.audio.device="{cfg.audio_device}"'])
     argv.append(cfg.vm_template)
     return argv
 
@@ -271,7 +266,6 @@ def assert_ssh_reachable(
         log(f"Dry-run: skipping SSH reachability check for {cfg.vm_user}@{host}:{port}")
         return host, port
 
-    # Test SSH connection
     ssh_argv = [
         "ssh",
         "-o",
@@ -318,33 +312,6 @@ def assert_ssh_reachable(
     return host, port
 
 
-def assert_qemu_audio_contract(runner: Runner, cfg: Config) -> None:
-    """If qemu, verify ALSA audio is available in the guest."""
-    if cfg.vm_type != "qemu":
-        return
-
-    if runner.dry_run:
-        log("Dry-run: skipping qemu audio contract assertion")
-        return
-
-    check_script = (
-        "set -euo pipefail; "
-        "uname -r; "
-        "sudo modinfo snd_hda_intel >/dev/null 2>&1; "
-        "test -c /dev/snd/controlC0; "
-        "sudo aplay -l >/dev/null 2>&1"
-    )
-    result = runner.run(
-        ["limactl", "shell", cfg.instance_name, "--", "bash", "-lc", check_script],
-        check=False,
-    )
-    if result.returncode != 0:
-        die(
-            "qemu guest did not expose the expected ALSA contract after bootstrap "
-            "(snd_hda_intel + /dev/snd/controlC0 + aplay -l)."
-        )
-
-
 def main() -> int:
     cfg = make_config()
     runner = Runner(cfg.dry_run)
@@ -361,15 +328,12 @@ def main() -> int:
 
     host, port = assert_ssh_reachable(runner, cfg, ssh_key_path)
 
-    assert_qemu_audio_contract(runner, cfg)
-
     print(
         f"""
 Bootstrap complete.
 
 Instance:        {cfg.instance_name}
 VM type:         {cfg.vm_type}
-Audio device:    {cfg.audio_device or '<unset>'}
 SSH endpoint:    {host}:{port}
 Guest user:      {cfg.vm_user}
 
@@ -377,7 +341,7 @@ Next steps:
   export RADIOBOX_LIMA_SSH_HOST={host}
   export RADIOBOX_LIMA_SSH_PORT={port}
   export RADIOBOX_LIMA_SSH_USER={cfg.vm_user}
-  ansible-playbook deploy/ansible/bootstrap.yml --limit laptop_vms
+  ansible-playbook deploy/ansible/bootstrap.yml --limit radiobox-lima
 """
     )
 

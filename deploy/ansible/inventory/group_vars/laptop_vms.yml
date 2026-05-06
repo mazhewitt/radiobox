@@ -1,8 +1,7 @@
 ---
-# Laptop-managed Lima VM targets
+# Laptop-managed VM targets (radiobox-vm / radiobox-lima)
 # These are non-secret defaults; secrets in laptop_vms.sops.yml
 
-ansible_user: "{{ lookup('env', 'RADIOBOX_LIMA_SSH_USER') | default(lookup('env', 'USER'), true) }}"
 ansible_become: true
 ansible_become_method: sudo
 
@@ -10,9 +9,6 @@ ansible_become_method: sudo
 # candidate fetch + orchestrator-side LLM tie-break). Production stays off
 # until the path is rolled out (see openspec/changes/on-demand-candidate-ranking).
 radiobox_on_demand_ranking: "on"
-
-# Audio: qemu Lima with audio.device: coreaudio exposes /dev/snd/controlC0
-radiobox_audio_out: "alsa"
 
 # Bridge packages needed on guest
 bbc_bridge_packages:
@@ -27,3 +23,21 @@ base_packages:
   - iproute2
   - python3
   - systemd-resolved
+
+# Resolver/Chromium runtime ports and paths shared by both UTM and from-scratch Lima.
+resolver_port: "3000"
+resolver_host: "0.0.0.0"
+bbc_cdp_port: "9222"
+resolver_storage_state_path: "/app/bbc-storage-state.json"
+resolver_url_for_orchestrator: "http://127.0.0.1:3000"
+
+# Gluetun: shared firewall posture and OpenVPN config filename. NordVPN ovpn file
+# is bundled in the build context; the secret credentials come from laptop_vms.sops.yml.
+gluetun_firewall: "on"
+gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
+
+# Image tags pinned for laptop VMs. Resolver/orchestrator fall through to the
+# date-based default in all.yml so dev VMs always pick up today's build.
+chromium_image_tag: "debian-trixie-20260505-en-gb"
+piper_image_tag: "v1.0.0-20260428"
+wakeword_image_tag: "v1.0.0-20260430"

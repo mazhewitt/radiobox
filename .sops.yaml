@@ -16,7 +16,7 @@ creation_rules:
 #   sops deploy/ansible/inventory/group_vars/laptop_vms.sops.yml
 #
 # Add another encrypted inventory file:
-#   sops deploy/ansible/inventory/host_vars/radiobox-lima.sops.yml
+#   sops deploy/ansible/inventory/host_vars/radiobox-vm.sops.yml
 #
 # Back up the private key outside git. A good default is an age passphrase-encrypted
 # copy stored on Synology or offline media:

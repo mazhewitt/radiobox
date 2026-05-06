@@ -68,15 +68,9 @@ if __name__ == "__main__":
 
 
 class BootstrapLimaConfigTests(unittest.TestCase):
-    def test_defaults_to_vz_audio_for_vz_vm(self):
+    def test_vm_type_defaults_to_vz(self):
         cfg = bootstrap_lima_vm.make_config(env={})
         self.assertEqual(cfg.vm_type, "vz")
-        self.assertEqual(cfg.audio_device, "vz")
-
-    def test_qemu_does_not_force_vz_audio(self):
-        cfg = bootstrap_lima_vm.make_config(env={"VM_TYPE": "qemu"})
-        self.assertEqual(cfg.vm_type, "qemu")
-        self.assertIsNone(cfg.audio_device)
 
     def test_vm_user_defaults_to_current_user(self):
         cfg = bootstrap_lima_vm.make_config(env={}, current_user="alice")
@@ -88,22 +82,22 @@ class BootstrapLimaConfigTests(unittest.TestCase):
         )
         self.assertEqual(cfg.vm_user, "guest-user")
 
-    def test_build_lima_start_argv_omits_audio_when_unset(self):
+    def test_build_lima_start_argv_omits_audio_for_qemu(self):
         cfg = bootstrap_lima_vm.make_config(
             env={"INSTANCE_NAME": "vm", "VM_TYPE": "qemu"}
         )
         argv = bootstrap_lima_vm.build_lima_start_argv(cfg)
         self.assertIn("qemu", argv)
         self.assertIn("--mount-none", argv)
-        self.assertNotIn('.audio.device="vz"', argv)
+        self.assertNotIn("--set", argv)
 
-    def test_build_lima_start_argv_includes_audio_when_set(self):
+    def test_build_lima_start_argv_omits_audio_for_vz(self):
         cfg = bootstrap_lima_vm.make_config(
-            env={"INSTANCE_NAME": "vm", "VM_TYPE": "qemu", "LIMA_AUDIO_DEVICE": "alsa"}
+            env={"INSTANCE_NAME": "vm", "VM_TYPE": "vz"}
         )
         argv = bootstrap_lima_vm.build_lima_start_argv(cfg)
-        self.assertIn("--set", argv)
-        self.assertIn('.audio.device="alsa"', argv)
+        self.assertNotIn("--set", argv)
+        self.assertNotIn(".audio.device", " ".join(argv))
 
     def test_find_local_ssh_public_key_prefers_explicit_path(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -162,7 +156,7 @@ class BootstrapLimaConfigTests(unittest.TestCase):
 
     def test_ensure_guest_login_user_creates_writable_staging_dir_before_copy(self):
         cfg = bootstrap_lima_vm.make_config(
-            env={"INSTANCE_NAME": "radiobox-lima-test", "VM_USER": "mazdahewitt"}
+            env={"INSTANCE_NAME": "radiobox-test-from-scratch-lima", "VM_USER": "mazdahewitt"}
         )
 
         class RecordingRunner(bootstrap_lima_vm.Runner):
@@ -188,7 +182,7 @@ class BootstrapLimaConfigTests(unittest.TestCase):
             [
                 "limactl",
                 "shell",
-                "radiobox-lima-test",
+                "radiobox-test-from-scratch-lima",
                 "--",
                 "sudo",
                 "install",
@@ -204,10 +198,10 @@ class BootstrapLimaConfigTests(unittest.TestCase):
                 "limactl",
                 "copy",
                 str(ssh_key_path),
-                "radiobox-lima-test:/tmp/radiobox-agent/radiobox-local-user-key.pub",
+                "radiobox-test-from-scratch-lima:/tmp/radiobox-agent/radiobox-local-user-key.pub",
             ],
         )
-        self.assertEqual(runner.calls[2][0:4], ["limactl", "shell", "radiobox-lima-test", "--"])
+        self.assertEqual(runner.calls[2][0:4], ["limactl", "shell", "radiobox-test-from-scratch-lima", "--"])
         self.assertIn(
             "cat '/tmp/radiobox-agent/radiobox-local-user-key.pub'",
             runner.calls[2][-1],

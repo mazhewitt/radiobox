@@ -42,7 +42,7 @@ Gluetun (`ghcr.io/qdm12/gluetun`) is the one explicit exception to the controlle
 
 ### Ollama endpoint
 
-The orchestrator requires a real Ollama LAN endpoint. Set `ollama_base_url` in `deploy/ansible/inventory/host_vars/radiobox-lima.yml` before bootstrapping. The playbooks will fail fast if the placeholder is still present.
+The orchestrator requires a real Ollama LAN endpoint. Set `ollama_base_url` in `deploy/ansible/inventory/host_vars/radiobox-vm.yml` before bootstrapping. The playbooks will fail fast if the placeholder is still present.
 
 ---
 
@@ -134,7 +134,7 @@ bash deploy/satellite/tests/wakeword-stop-fixture-e2e.sh
 2. Open the SSH local forward from the laptop:
 
 ```bash
-ssh -L 1080:localhost:1080 -N "$RADIOBOX_LIMA_SSH_USER@$RADIOBOX_LIMA_SSH_HOST" -p "$RADIOBOX_LIMA_SSH_PORT"
+ssh -L 1080:localhost:1080 -N "$UTM_VM_USER@$UTM_VM_HOST" -p "${UTM_VM_PORT:-22}"
 ```
 
 3. Leave `SOCKS_PROXY=socks5://localhost:1080` unchanged for LocalMpv and Tier 2 probes.

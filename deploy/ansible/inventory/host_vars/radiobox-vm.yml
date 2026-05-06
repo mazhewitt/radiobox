@@ -1,0 +1,13 @@
+---
+# Per-host overrides for the primary developer VM target (radiobox-vm / UTM).
+# Shared laptop-VM defaults live in group_vars/laptop_vms.yml.
+# Secrets live in group_vars/laptop_vms.sops.yml.
+
+# Ollama LAN endpoint — REQUIRED for orchestrator LLM features.
+# Replace with the real IP of the host running Ollama on your LAN.
+# The orchestrator bootstrap will FAIL if this is still the placeholder.
+ollama_base_url: "http://192.168.5.2:11434"
+
+# UTM exposes a real ALSA capture device through the host audio stack.
+wake_enabled: "true"
+wake_capture_device: "hw:0,0"

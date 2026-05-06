@@ -106,10 +106,9 @@ result = d.get('result') or {}
 state = result.get('state')
 title = result.get('title') or ''
 assert state == 'playing', f'{label}: expected state=playing, got={d}'
-# Curated brands resolve via Tier 1 RSS — title comes from the RSS feed and
-# typically includes the brand name. The expected_id is informational; the
-# audio result no longer carries a top-level podcast_id field.
-assert label.replace('-', ' ') in title.lower() or expected_id in title.lower(), f'{label}: expected title to mention {label}, got={d}'
+chosen_id = result.get('chosen_programme_id')
+assert chosen_id == expected_id, f'{label}: expected chosen_programme_id={expected_id}, got chosen={chosen_id}, full={d}'
+assert title, f'{label}: expected non-empty title from RSS, got={d}'
 PY
 "
 }
