@@ -16,6 +16,47 @@
   become: false
   run_once: true
 
+# --- Resolve image revision tag from git state ---
+# Tag layout: <git-short-sha>           when working tree is clean
+#             <git-short-sha>-dirty-<epoch> when working tree has uncommitted changes
+# This makes image_tag content-derived: any commit (or dirty deploy) produces a
+# new tag, which invalidates the .cache/radiobox/images/*.tar `creates:` guard
+# and forces rebuild + redeploy. The date-based scheme it replaces would only
+# bump once per UTC day, silently shipping stale images on second-deploy-of-day.
+
+- name: Get git short SHA
+  ansible.builtin.command:
+    cmd: git rev-parse --short HEAD
+    chdir: "{{ playbook_dir }}/../.."
+  register: _git_short_sha
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: false
+
+- name: Check git working tree dirty status
+  ansible.builtin.command:
+    cmd: git status --porcelain
+    chdir: "{{ playbook_dir }}/../.."
+  register: _git_status
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: false
+
+- name: Set image revision fact
+  ansible.builtin.set_fact:
+    radiobox_source_rev: >-
+      {{ _git_short_sha.stdout.strip() }}{{
+        '-dirty-' ~ ansible_date_time.epoch if _git_status.stdout | length > 0 else ''
+      }}
+  run_once: true
+
+- name: Announce image revision
+  ansible.builtin.debug:
+    msg: "Building images with revision tag: {{ radiobox_source_rev }}"
+  run_once: true
+
 - name: Detect audio backend for conditional Quadlet directives
   ansible.builtin.stat:
     path: /dev/snd/controlC0

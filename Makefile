@@ -19,5 +19,5 @@ test-utm: ## Run developer-managed UTM full audio/wake-word e2e only.
 test-from-scratch-deployment: ## Validate bootstrap path: create disposable Lima instance, apply bootstrap.yml, verify Quadlet stack, tear down. Run when deploy/ansible/**, bootstrap_lima_vm.py, or Quadlet units change.
 	@./deploy/test-from-scratch.sh
 
-deploy-utm: ## Deploy latest local build to the UTM dev VM. Pass REBUILD=all to rebuild every image, REBUILD=orchestrator,resolver (default) to rebuild just those.
-	@$(if $(REBUILD),REBUILD="$(REBUILD)") ./deploy/utm/deploy.sh
+deploy-utm: ## Deploy latest local build to the UTM dev VM. Image tags include the git short SHA (and -dirty-<epoch> on a dirty tree), so any commit auto-invalidates the build cache and ships fresh.
+	@./deploy/utm/deploy.sh
