@@ -75,7 +75,7 @@ Today the voice LLM is asked to choose between two tools that are really the sam
 The LLM has to predict which catalog the user's request lives in. It gets this wrong in both directions:
 
 - **Short or generic queries skew toward `play_podcast` and over-match the catalog.** Surfaced 2026-05-05: "hey Jarvis, play the food chain" routed via `play_podcast`; the Ollama tool-call layer auto-corrected to `play_podcast(name="the food programme")` → `b006qnx3`, and the system played "A life through food" — a confident wrong answer the Slice 2 ranker never got a chance to catch.
-- **Even when the user works around tool selection** by saying "play the BBC programme called the kitchen cabinet" (forcing `play_programme`), the resolver navigates to `/sounds/brand/<id>` for a VPID and hits MediaSelector `selectionunavailable` (auth required) — when the same brand has a Tier 1 RSS feed (`https://podcasts.files.bbci.co.uk/b01klvhq.rss`) that plays without auth.
+- **Even when the user works around tool selection** by saying "play the BBC programme called the kitchen cabinet" (forcing `play_programme`), the resolver used to navigate to `/sounds/brand/<id>` and hit MediaSelector `selectionunavailable` (legacy `apple-ipad-hls` auth required) — when the same brand has a Tier 1 RSS feed (`https://podcasts.files.bbci.co.uk/b01klvhq.rss`) that plays without auth. **Now resolved**: the `audio-mediaselector-pc-cvid-shape` change switches to the anonymous `pc/cvid` shape and adds RSS-promote-at-merge, so Kitchen Cabinet is found via RSS and plays directly.
 - **The TS catalog acts as a hard gate** — `resolveRoute.ts::resolvePodcast` 404s on TS-catalog miss even when browser search would have found the show. Two catalogs in two languages drift independently.
 
 All three symptoms have the same root cause: an artificial `podcast` vs `programme` split in the tool surface and the resolver.
@@ -120,9 +120,19 @@ The chosen candidate carries its tier annotation through to playback, so the res
 - `POST /resolve { kind: "audio", name }` (or whatever the unified shape is) handles names not in the TS catalog without 404, going through Tier 3 instead.
 - The eval corpus covers ambiguous-name cases without ceremonial prefixes ("the BBC programme called …").
 
-### Follow-on: non-RSS brand playback via `pc/cvid` (shipped)
+### Follow-on: non-RSS brand playback via `pc/cvid` (shipped 2026-05-06)
 
-The Tier 3 → MediaSelector path in Slice 3 used `mediaset/apple-ipad-hls/vpid` which returned `selectionunavailable` for nearly all non-catalog brand episodes (PM, Today, More or Less, etc.). Resolved by OpenSpec change [`audio-mediaselector-pc-cvid-shape`](openspec/changes/archive/) — switched to the `pc/cvid/urn:bbc:pips:pid:` shape that BBC's own web player uses. Works anonymously to UK-eligible IPs; no Bearer JWT or cookie needed. Also added parallel RSS HEAD probe at merge time so non-catalog brands with public RSS feeds (The Kitchen Cabinet) are promoted to Tier 1 automatically.
+The Tier 3 → MediaSelector path in Slice 3 used `mediaset/apple-ipad-hls/vpid` which returned `selectionunavailable` for nearly all non-catalog brand episodes (PM, Today, More or Less, The Kitchen Cabinet, etc.). Root cause: the legacy shape required BBC session authentication.
+
+**Resolved by OpenSpec change [`audio-mediaselector-pc-cvid-shape`](openspec/changes/archive/2026-05-06-audio-mediaselector-pc-cvid-shape/)** with three key changes:
+
+1. **MediaSelector shape**: Switched from `mediaset/apple-ipad-hls/vpid` (auth-gated, returns selectionunavailable) to `mediaset/pc/cvid/urn:bbc:pips:pid:` (anonymous, signed-URL geo-gated by UK IP only). This is the shape BBC's own web player uses; no Bearer JWT or cookies needed.
+
+2. **RSS-promote-at-merge**: After Tier 3 search returns candidates, resolver issues parallel `HEAD` requests (5s timeout) to `podcasts.files.bbci.co.uk/<programme_id>.rss` for each `/sounds/brand/<id>` candidate. Any 200 response is promoted to Tier 1, so brands like The Kitchen Cabinet that have public RSS feeds are served via Tier 1 instead of browser automation. Non-200 (404, timeout, network error) remain Tier 3.
+
+3. **Observability**: Added structured logging for MediaSelector failures (mediaset, vpid, result code, URL, duration) so operators can see why a candidate failed instead of guessing from silence.
+
+**Effect**: "play today" (Tier 3, no RSS), "play PM" (Tier 3, no RSS), "play more or less" (Tier 3, no RSS), and "play the kitchen cabinet" (Tier 3 search → RSS-promoted to Tier 1) all now play end-to-end instead of hanging on `selectionunavailable`. Tested live on UTM: all four resolve and play within 60s.
 
 ### Resolved decisions
 - **Short-circuit on high-confidence Tier 1 hit.** When the curated catalog returns a deterministic-clear match, skip Tier 3 entirely. Preserves today's Chromium-free fast path for curated podcasts and keeps UK-egress requirements unchanged for those queries.
