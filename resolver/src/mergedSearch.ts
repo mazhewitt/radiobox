@@ -1,7 +1,7 @@
 import type { Page } from 'playwright'
 import { Candidate, searchCandidates } from './resolver.js'
-import { getBrandLabel, resolvePodcastId } from './catalog.js'
 import { scoreTitle } from './resolveRoute.js'
+import type { CatalogEntry } from './catalog/refresher.js'
 
 const HIGH_CONFIDENCE = parseFloat(
   process.env.RADIOBOX_RESOLVER_HIGH_CONFIDENCE ?? '0.9',
@@ -25,26 +25,53 @@ export interface MergedResult {
 
 const PID_RE = /^b[0-9a-z]{7}$/
 
+let catalogCache: ReadonlyMap<string, CatalogEntry> = new Map()
+
+export function setCatalogCache(cache: ReadonlyMap<string, CatalogEntry>): void {
+  catalogCache = cache
+}
+
 /**
- * Tier 1 leg: catalog name → PID → labelled candidate.
- * Returns at most one candidate (the catalog is a 1:1 name→PID map).
+ * Tier 1 leg: match heard name against the in-memory YAML-warmed catalog.
+ * Scores each entry's brand_title against the query using scoreTitle and
+ * returns at most one candidate (the highest scorer above HIGH_CONFIDENCE).
  *
- * Accepts raw PIDs (regex /^b[0-9a-z]{7}$/) directly without catalog lookup,
- * so the catalog self-mapping entries are not needed.
- *
- * NOTE: this does not probe RSS at search time. The catalog is hand-curated and
- * Slice 1 verified all entries have RSS feeds. RSS fetch happens at play time;
- * any feed failure surfaces there.
+ * Raw PIDs (regex /^b[0-9a-z]{7}$/) are accepted directly without catalog
+ * lookup — catalog self-mapping entries are not needed.
  */
 function tier1Search(name: string): Candidate[] {
-  const pid = PID_RE.test(name) ? name : resolvePodcastId(name)
-  if (!pid) return []
-  const label = getBrandLabel(pid)
-  if (!label) return []
+  if (PID_RE.test(name)) {
+    const entry = catalogCache.get(name)
+    if (entry) {
+      return [{
+        programme_id: entry.programme_id,
+        title: entry.brand_title,
+        href: `/sounds/brand/${entry.programme_id}`,
+        source: 'tier1',
+      }]
+    }
+    return [{
+      programme_id: name,
+      title: name,
+      href: `/sounds/brand/${name}`,
+      source: 'tier1',
+    }]
+  }
+
+  let best: { entry: CatalogEntry; score: number } | null = null
+  for (const entry of catalogCache.values()) {
+    const score = scoreTitle(name, entry.brand_title)
+    if (best === null || score > best.score) {
+      best = { entry, score }
+    }
+  }
+
+  if (!best || best.score < HIGH_CONFIDENCE) return []
+
   return [{
-    programme_id: pid,
-    title: label,
-    href: `/sounds/brand/${pid}`,
+    programme_id: best.entry.programme_id,
+    title: best.entry.brand_title,
+    href: `/sounds/brand/${best.entry.programme_id}`,
     source: 'tier1',
   }]
 }
@@ -109,7 +136,7 @@ async function probeBrandRssFeeds(
 }
 
 /**
- * Run Tier 1 (curated catalog) and Tier 3 (BBC Sounds ARIA search) concurrently
+ * Run Tier 1 (YAML-warmed catalog) and Tier 3 (BBC Sounds ARIA search) concurrently
  * and return the merged candidate list.
  *
  * Short-circuit: if Tier 1 returns a single candidate whose normalised-title
@@ -127,7 +154,7 @@ export async function mergedAudioSearch(page: Page, name: string): Promise<Merge
   const tier3Promise: Promise<Candidate[]> = tier3Search(page, name).catch(() => [])
 
   if (tier1.length === 1) {
-    const score = scoreTitle(name, tier1[0].title)
+    const score = PID_RE.test(name) ? HIGH_CONFIDENCE : scoreTitle(name, tier1[0].title)
     if (score >= HIGH_CONFIDENCE) {
       // Fire-and-forget: don't await Tier 3. Already attached a .catch above.
       return {

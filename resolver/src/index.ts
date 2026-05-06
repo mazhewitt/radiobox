@@ -15,6 +15,8 @@ import { searchCandidates, resolveOnDemand, ResolveNotFoundError } from './resol
 import { registerResolveRoute } from './resolveRoute.js'
 import { registerPlayRoute } from './playRoute.js'
 import { gotoDomContentLoaded } from './navigation.js'
+import { createRefresher } from './catalog/refresher.js'
+import { setCatalogCache } from './mergedSearch.js'
 
 const PORT = parseInt(process.env.PORT ?? '3000', 10)
 const HOST = process.env.HOST ?? '0.0.0.0'
@@ -281,6 +283,15 @@ async function start() {
   // 8.6 deploy canary: no-op source change to validate image rebuild/reload path.
   initAuthState()
   await launchBrowser()
+
+  const refresher = createRefresher({
+    warn: (msg) => app.log.warn(msg),
+    info: (msg) => app.log.info(msg),
+  })
+  await refresher.warm()
+  setCatalogCache(refresher.entries())
+  refresher.start()
+
   await app.listen({ port: PORT, host: HOST })
   app.log.info(`resolver listening on ${HOST}:${PORT}`)
 }
