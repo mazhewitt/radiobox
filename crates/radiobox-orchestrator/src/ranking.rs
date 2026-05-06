@@ -2,11 +2,19 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 /// A search result candidate returned by the resolver.
+///
+/// `source` is a server-side tier annotation set by the resolver's merged path
+/// (Tier 1 catalog vs Tier 3 ARIA search). The orchestrator passes it back to
+/// the resolver in /resolve/chosen and /play/chosen so playback can branch on
+/// it (RSS for tier1, MediaSelector for tier3). It is intentionally NOT
+/// surfaced to the ranker prompt — titles are titles.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Candidate {
     pub programme_id: String,
     pub title: String,
     pub href: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// Thresholds controlling ranking behaviour. Sourced from env vars at startup.
@@ -181,6 +189,7 @@ mod tests {
             programme_id: id.to_string(),
             title: title.to_string(),
             href: format!("/sounds/play/{id}"),
+            source: None,
         }
     }
 

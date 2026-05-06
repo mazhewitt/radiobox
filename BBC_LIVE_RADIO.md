@@ -163,5 +163,5 @@ almost certainly a header or env attached by the resolver code path.
    long-term resolver — it gives BBC the real geo signal and rotates
    suppliers — and the deterministic URL should become the fallback only.
 3. **UK-only embargoes.** No live-radio station has hit this so far; it
-   would matter for on-demand `play_programme`. Document specific embargoed
+   would matter for on-demand `play_audio`. Document specific embargoed
    programmes if/when one is observed via the WW path.

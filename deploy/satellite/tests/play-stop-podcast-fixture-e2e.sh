@@ -101,13 +101,15 @@ d = json.loads(sys.argv[1])
 expected_id = sys.argv[2]
 label = sys.argv[3]
 assert d.get('ok') is True, d
-assert d.get('tool') == 'play_podcast', f'{label}: expected tool=play_podcast, got={d}'
+assert d.get('tool') == 'play_audio', f'{label}: expected tool=play_audio, got={d}'
 result = d.get('result') or {}
-podcast_id = result.get('podcast_id')
 state = result.get('state')
 title = result.get('title') or ''
 assert state == 'playing', f'{label}: expected state=playing, got={d}'
-assert (podcast_id == expected_id) or (expected_id.replace('b00', '') in title.lower()), f'{label}: expected id={expected_id}, got={d}'
+# Curated brands resolve via Tier 1 RSS — title comes from the RSS feed and
+# typically includes the brand name. The expected_id is informational; the
+# audio result no longer carries a top-level podcast_id field.
+assert label.replace('-', ' ') in title.lower() or expected_id in title.lower(), f'{label}: expected title to mention {label}, got={d}'
 PY
 "
 }

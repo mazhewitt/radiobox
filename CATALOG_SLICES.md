@@ -65,6 +65,8 @@ Implemented in OpenSpec change [`on-demand-candidate-ranking`](openspec/changes/
 
 ## Slice 3 — Unify `play_podcast` and `play_programme` into one tool
 
+Shipped via OpenSpec change [`unify-play-tools`](openspec/changes/unify-play-tools/).
+
 ### Why
 Today the voice LLM is asked to choose between two tools that are really the same intent at different latencies:
 - `play_podcast(name)` — fast (Tier 1 RSS) but only works for the curated catalog

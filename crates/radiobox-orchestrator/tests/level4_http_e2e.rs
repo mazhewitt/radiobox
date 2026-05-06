@@ -373,16 +373,16 @@ fn expected_stub_outcome(wav: &str) -> StubOutcome {
             }),
         },
         "put-on-in-our-time.wav" => StubOutcome::ToolCall {
-            name: "play_podcast",
+            name: "play_audio",
             arguments: json!({
-                "podcast": "in our time",
+                "name": "in our time",
                 "heard_text": "put on in our time"
             }),
         },
         "play-desert-island-discs.wav" => StubOutcome::ToolCall {
-            name: "play_programme",
+            name: "play_audio",
             arguments: json!({
-                "programme": "Desert Island Discs",
+                "name": "Desert Island Discs",
                 "heard_text": "play desert island discs"
             }),
         },
@@ -512,16 +512,9 @@ async fn assert_one_fixture(
                 ));
             }
         }
-        "play_podcast" => {
-            if result.get("podcast_id") != Some(&Value::String(expected_entity.to_string())) {
-                return Err(format!(
-                    "podcast_id mismatch for {wav_name}: expected {expected_entity:?}, got {:?}",
-                    result.get("podcast_id")
-                ));
-            }
-        }
-        "play_programme" => {
-            if result.get("programme") != Some(&Value::String(expected_entity.to_string())) {
+        "play_audio" => {
+            let programme = result.get("programme").and_then(Value::as_str).unwrap_or("");
+            if !programme.eq_ignore_ascii_case(expected_entity) {
                 return Err(format!(
                     "programme mismatch for {wav_name}: expected {expected_entity:?}, got {:?}",
                     result.get("programme")
@@ -659,11 +652,11 @@ async fn spawn_ranking_orchestrator(resolver_url: String) -> TestServer {
     spawn_server(router).await
 }
 
-async fn post_mcp_play_programme(base_url: &str, programme: &str) -> (StatusCode, Value) {
+async fn post_mcp_play_audio(base_url: &str, programme: &str) -> (StatusCode, Value) {
     let client = reqwest::Client::new();
     let resp = client
-        .post(format!("{base_url}/mcp/tools/play_programme"))
-        .json(&json!({ "programme": programme, "heard_text": format!("play {programme}") }))
+        .post(format!("{base_url}/mcp/tools/play_audio"))
+        .json(&json!({ "name": programme, "heard_text": format!("play {programme}") }))
         .send()
         .await
         .expect("mcp request");
@@ -690,7 +683,7 @@ async fn ranking_deterministic_clear_picks_without_llm() {
     env.set("OLLAMA_BASE_URL", &ollama.base_url);
 
     let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
-    let (status, body) = post_mcp_play_programme(&orchestrator.base_url, "Desert Island Discs").await;
+    let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "Desert Island Discs").await;
 
     assert_eq!(status, StatusCode::OK, "expected 200, got {status}: {body}");
     assert_eq!(body.get("ok"), Some(&Value::Bool(true)), "body: {body}");
@@ -719,7 +712,7 @@ async fn ranking_ambiguous_resolved_by_llm() {
     env.set("OLLAMA_BASE_URL", &ollama.base_url);
 
     let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
-    let (status, body) = post_mcp_play_programme(&orchestrator.base_url, "PM").await;
+    let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "PM").await;
 
     assert_eq!(status, StatusCode::OK, "expected 200, got {status}: {body}");
     assert_eq!(body.get("ok"), Some(&Value::Bool(true)));
@@ -745,7 +738,7 @@ async fn ranking_llm_returns_none_gives_404() {
     env.set("OLLAMA_BASE_URL", &ollama.base_url);
 
     let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
-    let (status, body) = post_mcp_play_programme(&orchestrator.base_url, "definitely not a show").await;
+    let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "definitely not a show").await;
 
     assert_eq!(status, StatusCode::NOT_FOUND, "expected 404, got {status}: {body}");
     assert_eq!(body.get("ok"), Some(&Value::Bool(false)));
@@ -769,7 +762,7 @@ async fn ranking_ollama_unreachable_falls_back_to_deterministic() {
     env.set("OLLAMA_BASE_URL", "http://127.0.0.1:1");
 
     let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
-    let (status, body) = post_mcp_play_programme(&orchestrator.base_url, "pm").await;
+    let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "pm").await;
 
     // Should succeed via deterministic fallback
     assert_eq!(status, StatusCode::OK, "expected 200 (fallback), got {status}: {body}");
@@ -794,7 +787,7 @@ async fn ranking_low_confidence_returns_404() {
 
     let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
     // Query "pm" has no token overlap with the candidates
-    let (status, body) = post_mcp_play_programme(&orchestrator.base_url, "pm").await;
+    let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "pm").await;
 
     assert_eq!(status, StatusCode::NOT_FOUND, "expected 404, got {status}: {body}");
     assert_eq!(body.get("ok"), Some(&Value::Bool(false)));
@@ -818,7 +811,7 @@ async fn ranking_flag_off_uses_existing_path() {
 
     // dry_run orchestrator uses existing path — just test it doesn't crash
     let orchestrator = spawn_orchestrator(resolver.base_url.clone()).await;
-    let (status, _body) = post_mcp_play_programme(&orchestrator.base_url, "Desert Island Discs").await;
+    let (status, _body) = post_mcp_play_audio(&orchestrator.base_url, "Desert Island Discs").await;
     // dry_run always succeeds for on_demand
     assert_eq!(status, StatusCode::OK);
 }

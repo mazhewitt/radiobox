@@ -85,7 +85,7 @@ import sys
 
 d = json.loads(sys.argv[1])
 assert d.get('ok') is True, d
-assert d.get('tool') == 'play_podcast', d
+assert d.get('tool') == 'play_audio', d
 result = d.get('result') or {}
 assert result.get('state') == 'playing', d
 PY

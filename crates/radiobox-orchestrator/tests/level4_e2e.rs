@@ -274,8 +274,7 @@ mod live {
     fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
         match p {
             ResolvedPlayable::LiveStation(id) => ("play_live_radio".into(), Some(id.clone())),
-            ResolvedPlayable::Podcast(id) => ("play_podcast".into(), Some(id.clone())),
-            ResolvedPlayable::Programme(name) => ("play_programme".into(), Some(name.clone())),
+            ResolvedPlayable::Audio(name) => ("play_audio".into(), Some(name.clone())),
             ResolvedPlayable::Search(q) => ("search".into(), Some(q.clone())),
             ResolvedPlayable::Playback(_) => ("playback_control".into(), None),
             ResolvedPlayable::NowPlaying => ("now_playing".into(), None),

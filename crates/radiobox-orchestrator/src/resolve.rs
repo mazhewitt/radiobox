@@ -154,8 +154,7 @@ pub async fn resolve(
     let body = serde_json::json!({
         "kind": match content_type {
             ContentType::LiveRadio => "live_radio",
-            ContentType::Podcast => "podcast",
-            ContentType::OnDemand => "on_demand",
+            ContentType::Audio => "audio",
         },
         "name": name,
     });
@@ -207,8 +206,7 @@ pub async fn play(
             tier: None,
             source: match content_type {
                 ContentType::LiveRadio => Some("tier2".to_string()),
-                ContentType::Podcast => Some("tier1".to_string()),
-                ContentType::OnDemand => Some("tier3".to_string()),
+                ContentType::Audio => Some("tier3".to_string()),
             },
             position_s: None,
             duration_s: None,
@@ -220,8 +218,7 @@ pub async fn play(
     let body = serde_json::json!({
         "kind": match content_type {
             ContentType::LiveRadio => "live_radio",
-            ContentType::Podcast => "podcast",
-            ContentType::OnDemand => "on_demand",
+            ContentType::Audio => "audio",
         },
         "name": name,
     });
@@ -387,6 +384,7 @@ pub async fn fetch_candidates(
             programme_id: "dry-run-id".to_string(),
             title: name.to_string(),
             href: format!("/sounds/play/dry-run-id"),
+            source: None,
         }]);
     }
 
@@ -428,7 +426,7 @@ pub async fn resolve_chosen(
 ) -> Result<ResolvedContent, ResolverError> {
     if cfg.dry_run {
         return Ok(ResolvedContent {
-            content_type: radiobox_common::types::ContentType::OnDemand,
+            content_type: radiobox_common::types::ContentType::Audio,
             title: candidate.title.clone(),
             stream_url: format!("http://dry-run.invalid/{}", candidate.programme_id),
             tier: radiobox_common::types::Tier::Browser,
@@ -457,7 +455,7 @@ pub async fn resolve_chosen(
     })?;
 
     Ok(ResolvedContent {
-        content_type: radiobox_common::types::ContentType::OnDemand,
+        content_type: radiobox_common::types::ContentType::Audio,
         title: resp_body.title,
         stream_url: resp_body.stream_url,
         tier: match resp_body.tier.as_str() {

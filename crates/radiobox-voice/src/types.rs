@@ -56,12 +56,8 @@ pub enum Command {
         station: String,
         heard_text: String,
     },
-    PlayPodcast {
-        podcast: String,
-        heard_text: String,
-    },
-    PlayProgramme {
-        programme: String,
+    PlayAudio {
+        name: String,
         heard_text: String,
     },
     Search {
@@ -81,8 +77,7 @@ impl Command {
     pub fn tool_name(&self) -> &'static str {
         match self {
             Command::PlayLiveRadio { .. } => "play_live_radio",
-            Command::PlayPodcast { .. } => "play_podcast",
-            Command::PlayProgramme { .. } => "play_programme",
+            Command::PlayAudio { .. } => "play_audio",
             Command::Search { .. } => "search_bbc_sounds",
             Command::PlaybackControl { .. } => "playback_control",
             Command::NowPlaying { .. } => "now_playing",
@@ -92,8 +87,7 @@ impl Command {
     pub fn heard_text(&self) -> &str {
         match self {
             Command::PlayLiveRadio { heard_text, .. }
-            | Command::PlayPodcast { heard_text, .. }
-            | Command::PlayProgramme { heard_text, .. }
+            | Command::PlayAudio { heard_text, .. }
             | Command::Search { heard_text, .. }
             | Command::PlaybackControl { heard_text, .. }
             | Command::NowPlaying { heard_text } => heard_text,
@@ -101,16 +95,13 @@ impl Command {
     }
 }
 
-/// A resolved playable entity — free-text name swapped for a canonical ID.
+/// A resolved playable entity — free-text name swapped for a canonical ID where possible.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ResolvedPlayable {
     /// Canonical station ID e.g. `bbc_radio_fourfm`.
     LiveStation(String),
-    /// Canonical programme ID e.g. `b006qykl`.
-    Podcast(String),
-    /// Programme name left unresolved — the orchestrator's Tier-3 search will
-    /// handle it.
-    Programme(String),
+    /// On-demand audio name as the user said it — resolver runs the merged Tier 1 + Tier 3 path.
+    Audio(String),
     /// Free-text search query.
     Search(String),
     Playback(PlaybackAction),

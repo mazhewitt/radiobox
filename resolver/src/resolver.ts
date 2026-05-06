@@ -13,6 +13,7 @@ export interface Candidate {
   programme_id: string
   title: string
   href: string
+  source?: 'tier1' | 'tier3'
 }
 
 export interface OnDemandMetadata {

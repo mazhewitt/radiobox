@@ -82,13 +82,12 @@ import sys
 
 d = json.loads(sys.argv[1])
 assert d.get('ok') is True, d
-assert d.get('tool') == 'play_podcast', d
+assert d.get('tool') == 'play_audio', d
 result = d.get('result') or {}
-podcast_id = result.get('podcast_id')
 state = result.get('state')
 title = result.get('title') or ''
 assert state == 'playing', d
-assert (podcast_id == 'b006qnmr') or ('desert island' in title.lower()), d
+assert 'desert island' in title.lower(), d
 PY
 "
 }

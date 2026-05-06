@@ -1,10 +1,11 @@
-//! Entity resolution: map model-emitted human names (e.g. "Radio Four",
-//! "Desert Island Disks") to canonical IDs via `radiobox-common`, with
-//! enough tolerance for transcription noise.
+//! Entity resolution: map model-emitted human names (e.g. "Radio Four") to
+//! canonical IDs via `radiobox-common`, with enough tolerance for transcription
+//! noise. On-demand audio names pass through to the resolver's merged Tier 1 +
+//! Tier 3 path without any local catalog gate.
 
 use crate::types::{Command, ResolvedCommand, ResolvedPlayable, VoiceError};
 use anyhow::Result;
-use radiobox_common::{podcasts, stations};
+use radiobox_common::stations;
 
 /// Resolve a model-emitted station name to a canonical station ID.
 ///
@@ -13,22 +14,6 @@ use radiobox_common::{podcasts, stations};
 pub fn resolve_station(name: &str) -> Option<&'static str> {
     let normalised = normalise_station(name);
     stations::resolve_station(&normalised).or_else(|| stations::resolve_station(name))
-}
-
-/// Resolve a model-emitted podcast name to a canonical programme ID.
-pub fn resolve_podcast(name: &str) -> Option<&'static str> {
-    // First try the common mapping's own normalisation.
-    if let Some(id) = podcasts::resolve_podcast(name) {
-        return Some(id);
-    }
-    // Common mis-transcription: "Desert Island Disks" (with a k) → "Discs".
-    let patched = name.replace("Disks", "Discs").replace("disks", "discs");
-    if patched != name {
-        if let Some(id) = podcasts::resolve_podcast(&patched) {
-            return Some(id);
-        }
-    }
-    None
 }
 
 fn normalise_station(name: &str) -> String {
@@ -72,20 +57,9 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
             })?;
             ResolvedPlayable::LiveStation(id.to_string())
         }
-        Command::PlayPodcast { podcast, .. } => {
-            // If we have a canonical ID for this podcast, use it. Otherwise
-            // fall through to the free-text programme path — the user
-            // doesn't know (or care about) our internal podcast/programme
-            // distinction, so "Play The Archers" shouldn't error just
-            // because we haven't added The Archers to the mapping yet.
-            match resolve_podcast(&podcast) {
-                Some(id) => ResolvedPlayable::Podcast(id.to_string()),
-                None => ResolvedPlayable::Programme(podcast),
-            }
-        }
-        // On-demand programmes: we don't have a canonical mapping yet — the
-        // orchestrator's Tier-3 search handles it. Pass the name through.
-        Command::PlayProgramme { programme, .. } => ResolvedPlayable::Programme(programme),
+        // On-demand audio: pass name through unchanged to the resolver's merged
+        // Tier 1 + Tier 3 path; no local catalog gate here.
+        Command::PlayAudio { name, .. } => ResolvedPlayable::Audio(name),
         Command::Search { query, .. } => ResolvedPlayable::Search(query),
         Command::PlaybackControl { action, .. } => ResolvedPlayable::Playback(action),
         Command::NowPlaying { .. } => ResolvedPlayable::NowPlaying,
@@ -130,23 +104,6 @@ mod tests {
     }
 
     #[test]
-    fn podcast_known_variant() {
-        assert_eq!(resolve_podcast("In Our Time"), Some("b006qykl"));
-        assert_eq!(resolve_podcast("Desert Island Discs"), Some("b006qnmr"));
-    }
-
-    #[test]
-    fn podcast_known_misspelling_disks() {
-        assert_eq!(resolve_podcast("Desert Island Disks"), Some("b006qnmr"));
-        assert_eq!(resolve_podcast("desert island disks"), Some("b006qnmr"));
-    }
-
-    #[test]
-    fn podcast_unknown() {
-        assert_eq!(resolve_podcast("Unknown Podcast"), None);
-    }
-
-    #[test]
     fn resolve_command_play_live_radio() {
         let cmd = Command::PlayLiveRadio {
             station: "Radio Four".to_string(),
@@ -173,15 +130,30 @@ mod tests {
     }
 
     #[test]
-    fn resolve_programme_passes_through() {
-        let cmd = Command::PlayProgramme {
-            programme: "Start the Week".to_string(),
-            heard_text: "play Start the Week".to_string(),
+    fn resolve_audio_passes_name_through() {
+        let cmd = Command::PlayAudio {
+            name: "the kitchen cabinet".to_string(),
+            heard_text: "play the kitchen cabinet".to_string(),
         };
         let r = resolve(cmd).unwrap();
         assert_eq!(
             r.playable,
-            ResolvedPlayable::Programme("Start the Week".to_string())
+            ResolvedPlayable::Audio("the kitchen cabinet".to_string())
+        );
+    }
+
+    #[test]
+    fn resolve_audio_curated_brand_passes_through_without_catalog_lookup() {
+        // Curated brands (e.g. In Our Time) must no longer be gated by the
+        // local catalog — the resolver's Tier 1 leg handles them.
+        let cmd = Command::PlayAudio {
+            name: "In Our Time".to_string(),
+            heard_text: "play In Our Time".to_string(),
+        };
+        let r = resolve(cmd).unwrap();
+        assert_eq!(
+            r.playable,
+            ResolvedPlayable::Audio("In Our Time".to_string())
         );
     }
 }
