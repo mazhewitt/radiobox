@@ -98,7 +98,7 @@ class BuildMigrationPlanTests(unittest.TestCase):
 class UpdateYamlFileTests(unittest.TestCase):
     def test_updates_existing_scalar_and_appends_missing_one(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            path = Path(tmpdir) / "radiobox-lima.yml"
+            path = Path(tmpdir) / "radiobox-vm.yml"
             path.write_text(
                 "---\n"
                 "# comment\n"

@@ -36,6 +36,12 @@ Voice-controlled BBC audio player. See DESIGN.md for full architecture.
 Phase 3: Migration to on-VM containers (Podman/Quadlet).
 Slice 5 (Orchestrator container) and Slice 6 (Resolver consolidation) complete.
 
+## Testing
+
+`make test-all` = local + UTM. `make test-local` for offline-only iteration.
+
+Run `make test-from-scratch-deployment` before merging changes under `deploy/ansible/**`, `deploy/vm/bootstrap_lima_vm.py`, or any Quadlet unit files (`.container`, `.network`, `.volume` templates). UTM never re-bootstraps, so this is the only gate for provisioning regressions.
+
 ## Bug Fixes
 
 When you see an issue or bug, fix it with TDD: find the right test surface, locate an existing test or write a failing test that reproduces the problem, then make that test pass.

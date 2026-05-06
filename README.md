@@ -12,30 +12,36 @@ Run the layered laptop suite with:
 make test-all
 ```
 
-The command runs local tests first, then disposable Lima live checks, then developer-managed UTM full audio and wake-word e2e. For prerequisites, skip flags, and target ownership rules, see [deploy/TESTING.md](deploy/TESTING.md).
+The command runs local tests first, then developer-managed UTM full audio, wake-word, and live integration e2e. For prerequisites, skip flags, and target ownership rules, see [deploy/TESTING.md](deploy/TESTING.md).
+
+To validate the full bootstrap path against a fresh Lima instance (run when Ansible roles or Quadlet units change):
+
+```bash
+make test-from-scratch-deployment
+```
 
 ## Deployment Runbook
 
 The canonical operator workflow is the Ansible surface under [deploy/ansible](deploy/ansible).
 
-For the laptop-managed Lima VM:
+For initial bootstrap of the UTM dev VM:
 
 ```bash
 PYTHONPATH=. python3 deploy/vm/bootstrap_lima_vm.py
-ansible-playbook deploy/ansible/bootstrap.yml --limit laptop_vms
-ansible-playbook deploy/ansible/verify.yml --limit laptop_vms
+ansible-playbook deploy/ansible/bootstrap.yml --limit radiobox-vm
+ansible-playbook deploy/ansible/verify.yml --limit radiobox-vm
 ```
 
 For subsequent updates:
 
 ```bash
-ansible-playbook deploy/ansible/update.yml --limit laptop_vms
+ansible-playbook deploy/ansible/update.yml --limit radiobox-vm
 bash deploy/satellite/health-check.sh
 ```
 
 The bootstrap helper stops at VM creation plus SSH reachability. Runtime provisioning, image archive delivery, env rendering, Quadlet installation, and service verification are all owned by the Ansible playbooks.
 
-Before bootstrapping, replace the placeholder `ollama_base_url` in [deploy/ansible/inventory/host_vars/radiobox-lima.yml](deploy/ansible/inventory/host_vars/radiobox-lima.yml) and provide deployment secrets through SOPS-encrypted inventory or Ansible extra vars.
+Before bootstrapping, replace the placeholder `ollama_base_url` in [deploy/ansible/inventory/host_vars/radiobox-vm.yml](deploy/ansible/inventory/host_vars/radiobox-vm.yml) and provide deployment secrets through SOPS-encrypted inventory or Ansible extra vars.
 
 For fast operator checks after deployment:
 

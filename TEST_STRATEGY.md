@@ -57,9 +57,18 @@ The test strategy must validate both the **logical contract boundaries** and the
 - **CI coverage is narrow.**
   - `.github/workflows/ci.yml` currently runs only `cargo test -p radiobox-orchestrator --test level4_e2e`.
 
+### Current laptop pipeline
+
+`make test-all` = **local + UTM**. Local runs `cargo test`, `npm run build`, `npm test`, and Python deploy tests. UTM runs the full wake-word/audio fixture suite, playback end-to-end scripts, and resolver Tier 1 RSS live integration against the UTM resolver.
+
+`make test-from-scratch-deployment` is a separate, explicit target that provisions a disposable Lima instance from scratch, applies `bootstrap.yml`, verifies the Quadlet stack, and tears down. Run it when `deploy/ansible/**`, `deploy/vm/bootstrap_lima_vm.py`, or Quadlet unit files change.
+
+UTM is developer-managed and never re-bootstrapped by the harness. Lima is used only for the from-scratch deployment validation target.
+
+For the full runbook, see [deploy/TESTING.md](./deploy/TESTING.md).
+
 ### Current-state problems
 
-- There is **no single command** that a contributor can run to get a reliable answer from unit through end-to-end.
 - The default resolver test entry point mixes **offline** and **live** concerns.
 - The suite does not yet reflect the full architecture in `DESIGN.md`: root netns, `bbc` netns, resolver playback ownership, wake-word dispatch, and deploy shape are tested in separate, inconsistent ways.
 - Feature work is not driven by a shared scenario model, so extending Tier 2/Tier 3 behaviours risks adding one-off tests instead of reusable coverage.

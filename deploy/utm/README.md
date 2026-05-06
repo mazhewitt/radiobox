@@ -51,7 +51,7 @@ Options:
 - `UTM_VM_HOST`: guest SSH host if the host argument is omitted.
 - `UTM_VM_USER`: guest SSH user; defaults to `VM_USER` or your local `$USER`.
 - `UTM_VM_PORT`: guest SSH port; defaults to `VM_PORT` or `22`.
-- `UTM_ANSIBLE_LIMIT`: inventory host to reuse; defaults to `radiobox-lima`.
+- `UTM_ANSIBLE_LIMIT`: inventory host to use; defaults to `radiobox-vm`.
 - `UTM_OLLAMA_BASE_URL`: Ollama URL reachable from the UTM guest; defaults to `http://192.168.64.1:11434`.
 - `DEPLOY_UTM_SKIP_HEALTH=1`: skip the post-deploy fast health check.
 - `DEPLOY_UTM_RUN_VERIFY=1`: run the slow `verify.yml` pass after the fast health check.

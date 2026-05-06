@@ -13,7 +13,7 @@ from typing import Callable, Mapping
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ENV_FILE = REPO_ROOT / "resolver/.env"
 DEFAULT_SOPS_FILE = REPO_ROOT / "deploy/ansible/inventory/group_vars/laptop_vms.sops.yml"
-DEFAULT_HOST_VARS_FILE = REPO_ROOT / "deploy/ansible/inventory/host_vars/radiobox-lima.yml"
+DEFAULT_HOST_VARS_FILE = REPO_ROOT / "deploy/ansible/inventory/host_vars/radiobox-vm.yml"
 DEFAULT_AGE_KEY_FILE = Path.home() / ".config/sops/age/keys.txt"
 
 SECRET_ENV_TO_INVENTORY = {
@@ -250,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
         description=(
             "Migrate legacy resolver/.env values into the current Ansible inventory. "
             "Secrets are written into the encrypted laptop_vms.sops.yml file via sops; "
-            "non-secret per-target overrides are written into host_vars/radiobox-lima.yml."
+            "non-secret per-target overrides are written into host_vars/radiobox-vm.yml."
         )
     )
     parser.add_argument(

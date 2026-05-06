@@ -16,7 +16,7 @@ Environment:
   UTM_VM_HOST             UTM guest SSH host, if host arg is omitted
   UTM_VM_USER             UTM guest SSH user (default: VM_USER or $USER)
   UTM_VM_PORT             UTM guest SSH port (default: VM_PORT or 22)
-  UTM_ANSIBLE_LIMIT       Inventory host/limit to reuse (default: radiobox-lima)
+  UTM_ANSIBLE_LIMIT       Inventory host/limit to use (default: radiobox-vm)
   UTM_OLLAMA_BASE_URL     Ollama URL reachable from UTM (default: http://192.168.64.1:11434)
   DEPLOY_UTM_SKIP_HEALTH  Set to 1 to skip the fast health check after bootstrap/update/deploy
   DEPLOY_UTM_RUN_VERIFY   Set to 1 to run slow verify.yml after the fast health check
@@ -73,7 +73,7 @@ fi
 
 port="${UTM_VM_PORT:-${VM_PORT:-22}}"
 user="${UTM_VM_USER:-${VM_USER:-${USER:-}}}"
-limit="${UTM_ANSIBLE_LIMIT:-radiobox-lima}"
+limit="${UTM_ANSIBLE_LIMIT:-radiobox-vm}"
 ollama_base_url="${UTM_OLLAMA_BASE_URL:-${OLLAMA_BASE_URL:-http://192.168.64.1:11434}}"
 
 [[ -n "$user" ]] || die "UTM SSH user is required. Set UTM_VM_USER or VM_USER."
@@ -84,11 +84,9 @@ export ANSIBLE_REMOTE_TEMP="${ANSIBLE_REMOTE_TEMP:-/tmp/.radiobox-ansible-tmp}"
 export ANSIBLE_SSH_CONTROL_PATH_DIR="${ANSIBLE_SSH_CONTROL_PATH_DIR:-/private/tmp/radiobox-ansible-cp}"
 mkdir -p "$ANSIBLE_LOCAL_TEMP" "$ANSIBLE_SSH_CONTROL_PATH_DIR"
 
-# The current inventory has one reusable laptop VM host. Point it at UTM here
-# so callers do not need to remember the Lima-named environment variables.
-export RADIOBOX_LIMA_SSH_HOST="$host"
-export RADIOBOX_LIMA_SSH_PORT="$port"
-export RADIOBOX_LIMA_SSH_USER="$user"
+export UTM_VM_HOST="$host"
+export UTM_VM_PORT="$port"
+export UTM_VM_USER="$user"
 
 run_playbook() {
   local playbook="$1"

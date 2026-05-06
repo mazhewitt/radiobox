@@ -39,7 +39,7 @@ Override defaults with env vars such as `INSTANCE_NAME`, `VM_CPUS`,
 
 Before the first live bootstrap on a fresh guest, provide real NordVPN and BBC
 credentials through SOPS-encrypted inventory or Ansible extra vars, and set a
-real `ollama_base_url` in `deploy/ansible/inventory/host_vars/radiobox-lima.yml`.
+real `ollama_base_url` in `deploy/ansible/inventory/host_vars/radiobox-vm.yml`.
 
 ### Legacy reference host
 

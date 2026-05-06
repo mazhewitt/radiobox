@@ -1,6 +1,7 @@
 import { spawn, ChildProcess } from 'node:child_process'
 import { connect, Socket } from 'node:net'
-import { existsSync } from 'node:fs'
+import { existsSync, unlinkSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
 import { getCookieHeader, isBbcRelatedUrl } from './cookieJar.js'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -42,6 +43,11 @@ const IPC_SOCKET_PATH = '/tmp/mpv-ipc.sock'
 const SPAWN_TO_PLAYING_TIMEOUT_MS = 15_000  // 15s
 const STALLED_STREAM_TIMEOUT_MS = 30_000    // 30s
 const KILL_GRACE_MS = 2_000                  // 2s grace before SIGKILL
+// Brief settle window after killing the prior mpv before spawning a new one,
+// so ALSA hw devices fully release. Without this, back-to-back play requests
+// (e.g. live HLS → on-demand podcast) can race and crash the new mpv at
+// audio init with exit code 2.
+const RESPAWN_SETTLE_MS = 300
 const IPC_COMMAND_TIMEOUT_MS = 1_000
 
 const VALID_AUDIO_OUT = new Set(['alsa', 'null'])
@@ -420,13 +426,11 @@ function cleanupIpc(): void {
   }
   ipcMessageBuffer = ''
 
-  // Clean up socket file if it exists
-  try {
-    if (existsSync(IPC_SOCKET_PATH)) {
-      // Node's fs.unlink is async but this is cleanup — sync is fine
-      import('node:fs').then(fs => { fs.unlinkSync(IPC_SOCKET_PATH) }).catch(() => {})
-    }
-  } catch { /* ignore */ }
+  // Remove the stale socket file synchronously; otherwise the next mpv spawn
+  // can race against a still-bound socket and exit at init.
+  if (existsSync(IPC_SOCKET_PATH)) {
+    try { unlinkSync(IPC_SOCKET_PATH) } catch { /* ignore */ }
+  }
 }
 
 async function connectIpc(maxRetries = 10, retryDelayMs = 200): Promise<Socket> {
@@ -504,8 +508,10 @@ export async function startPlayback(
   contentRef: ContentRef,
   audioOut?: string,
 ): Promise<PlaybackState> {
-  // Enforce single-instance: kill existing mpv if alive
-  if (mpvProcess && mpvProcess.exitCode === null) {
+  // Enforce single-instance: kill existing mpv if alive, then briefly let
+  // ALSA release the device before the next spawn (see RESPAWN_SETTLE_MS).
+  const wasPlaying = mpvProcess !== null && mpvProcess.exitCode === null
+  if (wasPlaying) {
     await killMpv('SIGTERM')
   }
 
@@ -528,6 +534,10 @@ export async function startPlayback(
   }
 
   nullAudioPlaybackActive = false
+
+  if (wasPlaying && effectiveAudioOut !== 'null') {
+    await delay(RESPAWN_SETTLE_MS)
+  }
 
   const cookieHeader = shouldAttachCookieHeader(contentRef)
     ? await getCookieHeader(contentRef.url)
