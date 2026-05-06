@@ -112,13 +112,15 @@ The resolver tries tiers in order, preferring the simplest that works.
 
 | Tier | Source | Needs | Handled by |
 |------|--------|-------|------------|
-| 1 | Podcast RSS (`podcasts.files.bbci.co.uk/{id}.rss`) | None | Rust HTTP client in resolver |
-| 2 | BBC RMS / MediaSelector JSON APIs | UK IP; sometimes BBC ID session cookies | Rust HTTP client in resolver; cookies read from local browser storage state |
-| 3 | BBC Sounds web | UK IP + authenticated browser | Playwright/Chromium in resolver, driven via accessibility tree (`ariaSnapshot`, `getByRole`). Extracts multiple audio candidates from search results (programme ID, title, href). The orchestrator (root netns) applies deterministic token-overlap scoring and, when ambiguous, calls Ollama to rank candidates. The chosen candidate's VPID feeds back into Tier 2 for the final stream URL. Low-confidence queries return `unknown_entity` rather than playing the wrong show. |
+| 1 | Podcast RSS (`podcasts.files.bbci.co.uk/{id}.rss`) | UK IP; hand-curated catalogue entry | Rust HTTP client in resolver inside `bbc` netns |
+| 2 | BBC MediaSelector `pc/cvid` JSON API | UK IP only (geo-gated by BBC's X-Ip_is_uk_combined header) | Rust HTTP client in resolver; anonymous, no session cookies; signed URLs kept inside resolver |
+| 3 | BBC Sounds web search + MediaSelector | UK IP + headless Chromium session in `bbc` netns | Playwright/Chromium in resolver, driven via accessibility tree (`ariaSnapshot`, `getByRole`). Searches `www.bbc.co.uk/sounds` for programme candidates. **RSS-promote-at-merge**: parallel HEAD probes against `podcasts.files.bbci.co.uk/{id}.rss` for brand candidates (5s timeout); 200 responses promoted to Tier 1. The orchestrator (root netns) applies deterministic title-overlap scoring and, when ambiguous, calls Ollama to rank remaining candidates. The chosen candidate's playable-item ID feeds back into Tier 2 for the final stream URL. Low-confidence queries return `unknown_entity` rather than playing the wrong show. |
 
-Tier 3 is URL-resolution only. The browser never plays audio; mpv does.
+Tier 3 is search and resolution only. The browser never plays audio; mpv does.
 
 **Why the accessibility tree for Tier 3.** The BBC has legal obligations (Equality Act 2010, WCAG 2.1 AA) to maintain a robust accessibility layer. ARIA roles and accessible names are far more stable than CSS selectors, and Playwright has first-class support for it. Concretely: when a search returns multiple audio candidates (e.g. "PM", "Today"), the orchestrator parses the ARIA snapshot into a typed candidate list and calls the local Ollama-hosted Gemma model to rank them — the accessibility tree is compact enough to fit in a single ranking prompt alongside the spoken query.
+
+**Why RSS-promote-at-merge.** Many BBC brand podcasts have public RSS feeds but do not appear in BBC's Sounds search results (or appear below less-relevant results). RSS feeds are lightweight and stable; for brands like Kitchen Cabinet that have both RSS and Sounds pages, RSS is preferred because it avoids browser automation. Brands without RSS (like daily news programmes "PM" and "Today") fall through to Tier 3 browser search and the anonymous `pc/cvid` MediaSelector shape.
 
 ## Voice pipeline
 
@@ -267,9 +269,98 @@ POST /speak    → { success, duration_ms, audio_out, voice, chars }
 
 ## Content tiers — current status
 
-- **Tier 1 (RSS)** — working. TypeScript client inside resolver fetches and parses `podcasts.files.bbci.co.uk/{id}.rss` inside the `bbc` netns.
-- **Tier 2** — working. TypeScript MediaSelector client inside resolver fetches `version/3.0/mediaset/pc/cvid/urn:bbc:pips:pid:{playable_item_id}/format/json/cors/1` from inside the `bbc` netns with UK egress. Live radio uses the deterministic BBC DASH MPD URL; on-demand uses the same `pc/cvid` shape anonymously — no Bearer JWT or cookie needed, geo-gated by UK egress IP alone. (The legacy `apple-ipad-hls/vpid` shape required auth and returned `selectionunavailable` for nearly all brand episodes; see the `audio-mediaselector-pc-cvid-shape` OpenSpec change for the discovery details.)
-- **Tier 3 (browser)** — working. resolver searches `www.bbc.co.uk/sounds`, navigates to the Sounds play page inside the Chromium-in-`bbc` session, extracts the playable-item ID from the page's `playable_item` JSON (distinct from the URL slug VPID), and feeds it back into the Tier 2 MediaSelector `pc/cvid` client. The browser is a control/resolution surface; mpv (also inside the resolver process group) is the player. Tier 3 brand candidates whose `programme_id` has a public RSS feed are promoted to Tier 1 at merge time (parallel HEAD probe against `podcasts.files.bbci.co.uk`).
+- **Tier 1 (RSS)** — working. TypeScript client inside resolver fetches and parses `podcasts.files.bbci.co.uk/{id}.rss` inside the `bbc` netns. Direct enclosure URLs or `open.live.bbc.co.uk/mediaselector` redirector URLs. Curated brand-specific feeds (hand-maintained in `resolver/src/catalog.ts`); includes both live-radio brand feeds and podcast feeds.
+- **Tier 2 (MediaSelector)** — working. TypeScript client inside resolver fetches from `https://open.live.bbc.co.uk/mediaselector/6/select/version/3.0/mediaset/pc/cvid/urn:bbc:pips:pid:{vpid}/format/json/cors/1`. Works anonymously — no Bearer JWT or cookies; geo-gated by UK egress IP alone (`X-Ip_is_uk_combined` header verified by BBC). Signed URLs carry short-lived origin-bound tokens; kept inside resolver to avoid cross-boundary refresh. Returns a prioritised connection list (`media[].connection[]`) that the resolver scores for playable codec/protocol (HLS/MPD, akamai_nonbidi + https preferred). Live radio supplies the DASH MPD URL directly; on-demand cases use the page's playable item ID (distinct from the URL slug). The legacy `apple-ipad-hls/vpid` shape required auth, returned `selectionunavailable` for most episodes, and is no longer used.
+- **Tier 3 (Browser search)** — working. resolver searches `www.bbc.co.uk/sounds` inside a Chromium session running in `bbc` netns, navigates to candidate play pages, and extracts the playable-item ID from the embedded `playable_item` JSON. Returns a list of candidates with programme ID, title, and href; the orchestrator (running in root netns) ranks them deterministically or via Ollama if ambiguous. **RSS-promote-at-merge:** after Tier 3 search returns, resolver probes each `/sounds/brand/<id>` candidate with a parallel `HEAD` request to `podcasts.files.bbci.co.uk/<id>.rss` (5s timeout). Any 200 response is promoted to Tier 1, so brands like Kitchen Cabinet that have public RSS feeds are served via Tier 1 instead of Tier 3. Non-200 (404, timeout, network error) remain Tier 3. This avoids browser automation for brands where simple RSS exists. The chosen candidate's playable-item ID feeds back into Tier 2 for the final stream URL. The browser is a search/resolution surface only; mpv (also inside the resolver) is the player.
+
+## Content resolution sequences
+
+### Tier 1: Curated podcast (e.g. "In Our Time")
+```
+orchestrator       resolver          Playwright       MediaSelector    BBC CDN
+     │                │                  │                 │              │
+     │──play(audio)──▶│                  │                 │              │
+     │                │ catalog lookup   │                 │              │
+     │                │ (programme_id)   │                 │              │
+     │                │ resolve RSS feed │                 │              │
+     │                ├────────────────▶│─┐                │              │
+     │                │◀────────────────┤ fetch & parse    │              │
+     │                │  enclosure URL  │◀┤ .rss           │              │
+     │                │                  │                 │              │
+     │                │ start mpv        │                 │              │
+     │                │  ↓               │                 │              │
+     │◀──playing──────┤ (direct-to-CDN)  │                 │              │
+     │                │                  │                 │    stream ◀──┤
+```
+
+### Tier 3: Non-curated brand with RSS ("The Kitchen Cabinet")
+```
+orchestrator       resolver          Playwright       MediaSelector    BBC CDN
+     │                │                  │                 │              │
+     │──play(audio)──▶│                  │                 │              │
+     │                │                  │                 │              │
+     │                │ search /sounds   │                 │              │
+     │                ├────────────────▶│ (navigate)       │              │
+     │                │ (ARIA snapshot)  │  find candidate  │              │
+     │                │◀────────────────┤  /sounds/brand/X │              │
+     │                │ [candidates]    │◀─┘                │              │
+     │                │                  │                 │              │
+     │                │ RSS-promote probe│                 │              │
+     │                │ (parallel HEAD)  │                 │              │
+     │                ├──────────────────────────────────▶ (200 OK)       │
+     │                │ promote to tier1 │                 │              │
+     │                │ (has public RSS) │                 │              │
+     │                │                  │                 │              │
+     │                │ resolve RSS feed │                 │              │
+     │                ├────────────────▶│ (fetch podcast)  │              │
+     │                │ enclosure URL    │◀─┘               │              │
+     │                │                  │                 │              │
+     │                │ start mpv        │                 │              │
+     │                │  ↓               │                 │              │
+     │◀──playing──────┤                  │                 │              │
+     │                │                  │                 │    stream ◀──┤
+```
+
+### Tier 3: Non-curated brand without RSS ("Today", "PM", "More or Less")
+```
+orchestrator       resolver          Playwright       MediaSelector    BBC CDN
+     │                │                  │                 │              │
+     │──play(audio)──▶│                  │                 │              │
+     │                │                  │                 │              │
+     │                │ search /sounds   │                 │              │
+     │                ├────────────────▶│ (navigate)       │              │
+     │                │ (ARIA snapshot)  │  find candidate  │              │
+     │                │◀────────────────┤  /sounds/play/Y  │              │
+     │                │ [candidates]    │◀─┘                │              │
+     │                │                  │                 │              │
+     │                │ RSS-promote probe│                 │              │
+     │                │ (parallel HEAD)  │                 │              │
+     │                ├──────────────────────────────────▶ (404 or timeout)
+     │                │ NO promotion     │                 │              │
+     │                │ (no public RSS)  │                 │              │
+     │                │                  │                 │              │
+     │                │ orchestrator rank candidates       │              │
+     │                │ (deterministic or Ollama)         │              │
+     │                │ chose "Today" (tier3)             │              │
+     │                │                  │                 │              │
+     │                │ extract playable_item_id          │              │
+     │                ├────────────────▶│ (navigate page)  │              │
+     │                │ page's playable  │                 │              │
+     │                │ _item JSON       │◀─┘               │              │
+     │                │                  │                 │              │
+     │                │ MediaSelector    │                 │              │
+     │                │ pc/cvid request  │                 │              │
+     │                │                  │                 │──────────────┤
+     │                │                  │                 │ signed URL   │
+     │                │                  │                 │◀──────────────┤
+     │                │                  │                 │              │
+     │                │ start mpv        │                 │              │
+     │                │  ↓               │                 │              │
+     │◀──playing──────┤                  │                 │              │
+     │                │                  │                 │    stream ◀──┤
+```
+
+---
 
 ## Repository structure
 
@@ -295,6 +386,10 @@ radiobox/
 │   │   ├── playback.ts                # Playback verbs + canonical state mapping
 │   │   ├── auth.ts                    # BBC ID session storage
 │   │   ├── health.ts                  # Status/health
+│   │   ├── tiers/
+│   │   │   ├── tier1Rss.ts            # RSS feed fetching and parsing
+│   │   │   └── tier2MediaSelector.ts  # MediaSelector pc/cvid queries
+│   │   ├── mergedSearch.ts            # Tier 3 search + RSS-promote-at-merge
 │   │   └── resolver.ts                # BBC Sounds search + on-demand metadata resolution
 │   ├── chromium/                      # Chromium runtime image + entrypoint
 │   └── tests/
