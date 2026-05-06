@@ -224,39 +224,19 @@ async fn tracking_mcp_tools_to_resolver() {
     assert_eq!(req["kind"], "live_radio");
     assert_eq!(req["name"], "Radio 4");
 
-    // test play_podcast
+    // test play_audio (curated brand — resolves via single kind:"audio" POST)
     let (status, resp) = json_post(
         &orchestrator.base_url,
-        "/mcp/tools/play_podcast",
-        json!({"podcast": "In Our Time", "heard_text": "play"}),
+        "/mcp/tools/play_audio",
+        json!({"name": "In Our Time", "heard_text": "play"}),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(resp["ok"], true);
 
     let req = { state.requests.lock().unwrap().pop().unwrap() };
-    assert_eq!(req["kind"], "podcast");
+    assert_eq!(req["kind"], "audio");
     assert_eq!(req["name"], "In Our Time");
-
-    // test play_programme
-    *state.next_response.lock().unwrap() = json!({
-        "state": "playing",
-        "title": "Dummy",
-        "tier": "tier3",
-        "source": format!("{}/stream.m3u8", resolver.base_url)
-    });
-    let (status, resp) = json_post(
-        &orchestrator.base_url,
-        "/mcp/tools/play_programme",
-        json!({"programme": "Desert Island Discs", "heard_text": "play"}),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(resp["ok"], true);
-
-    let req = { state.requests.lock().unwrap().pop().unwrap() };
-    assert_eq!(req["kind"], "on_demand");
-    assert_eq!(req["name"], "Desert Island Discs");
 
     // test search_bbc_sounds - search uses GET /resolve?q=...
     *state.next_response.lock().unwrap() = json!({"snapshot": "1. Test"});

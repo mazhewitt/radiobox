@@ -49,6 +49,14 @@ pub struct Entry {
     /// When true, the entry is expected to fail resolution (negative case).
     #[serde(default)]
     pub expect_unresolved: bool,
+    /// Documents the expected resolver tier outcome for `play_audio` entries
+    /// ("tier1" if the curated catalog should short-circuit, "tier3" if the
+    /// merged search should fall through to ARIA, or "unknown_entity"). The
+    /// eval harness records this in the manifest so adding/removing a curated
+    /// brand later flips the assertion deliberately. Currently informational —
+    /// the harness exercises voice intent only, not the resolver call chain.
+    #[serde(default)]
+    pub expected_tier: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -314,8 +322,7 @@ async fn run_one(file: &Path, entry: &Entry, cfg: &VoiceConfig) -> FileResult {
 fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
     match p {
         ResolvedPlayable::LiveStation(id) => ("play_live_radio".into(), Some(id.clone())),
-        ResolvedPlayable::Podcast(id) => ("play_podcast".into(), Some(id.clone())),
-        ResolvedPlayable::Programme(name) => ("play_programme".into(), Some(name.clone())),
+        ResolvedPlayable::Audio(name) => ("play_audio".into(), Some(name.clone())),
         ResolvedPlayable::Search(q) => ("search_bbc_sounds".into(), Some(q.clone())),
         ResolvedPlayable::Playback(a) => ("playback_control".into(), Some(action_str(*a).into())),
         ResolvedPlayable::NowPlaying => ("now_playing".into(), None),

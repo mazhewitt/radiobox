@@ -82,22 +82,24 @@ async fn cmd_server() -> Result<()> {
 
 async fn cmd_play(args: Vec<String>) -> Result<()> {
     if args.is_empty() {
-        bail!("Usage: radiobox play <station> or radiobox play podcast <name>");
+        bail!("Usage: radiobox play <station> or radiobox play audio <name>");
     }
 
     let client = client::OrchestratorClient::from_env()?;
 
-    let (is_podcast, name) = if args[0].eq_ignore_ascii_case("podcast") {
+    let (is_audio, name) = if args[0].eq_ignore_ascii_case("audio")
+        || args[0].eq_ignore_ascii_case("podcast")
+    {
         if args.len() < 2 {
-            bail!("Usage: radiobox play podcast <name>");
+            bail!("Usage: radiobox play audio <name>");
         }
         (true, args[1..].join(" "))
     } else {
         (false, args.join(" "))
     };
 
-    let result = if is_podcast {
-        client.play_podcast(&name).await?
+    let result = if is_audio {
+        client.play_audio(&name).await?
     } else {
         client.play_live_radio(&name).await?
     };
@@ -265,8 +267,7 @@ fn expected_entity(entry: &Entry) -> Option<String> {
 fn actual_entity_for_tool(tool: &str, result: &serde_json::Value) -> Option<String> {
     let key = match tool {
         "play_live_radio" => "station_id",
-        "play_podcast" => "podcast_id",
-        "play_programme" => "programme",
+        "play_audio" => "programme",
         "search_bbc_sounds" => "query",
         "playback_control" => "action",
         "now_playing" => return None,

@@ -23,6 +23,7 @@ vi.mock('../src/auth.js', () => ({
 vi.mock('../src/catalog.js', () => ({
   resolveStationId: vi.fn((name: string) => name === 'radio4' ? 'bbc_radio_fourfm' : null),
   resolvePodcastId: vi.fn((name: string) => name === 'in our time' ? 'b006qykl' : null),
+  getBrandLabel: vi.fn((pid: string) => pid === 'b006qykl' ? 'In Our Time' : null),
 }))
 
 vi.mock('../src/tiers/tier1Rss.js', () => ({
@@ -120,25 +121,27 @@ describe('POST /resolve', () => {
     await server.close()
   })
 
-  it('returns tier_exhausted with tried array when podcast tiers fail', async () => {
+  it('returns tier_exhausted with tried array when Tier 1 RSS fails for a chosen candidate', async () => {
     const { resolvePodcast } = await import('../src/tiers/tier1Rss.js')
     vi.mocked(resolvePodcast).mockRejectedValueOnce(new ResolverError('upstream_bad', 502, 'rss failed'))
 
-    const { resolveOnDemand } = await import('../src/tiers/tier2MediaSelector.js')
-    vi.mocked(resolveOnDemand).mockRejectedValueOnce(new ResolverError('upstream_bad', 502, 'tier3 failed'))
-
     const server = await makeServer()
-    const response = await fetch(`${server.baseUrl}/resolve`, {
+    const response = await fetch(`${server.baseUrl}/resolve/chosen`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind: 'podcast', name: 'in our time' }),
+      body: JSON.stringify({
+        programme_id: 'b006qykl',
+        title: 'In Our Time',
+        href: '/sounds/brand/b006qykl',
+        source: 'tier1',
+      }),
     })
 
     expect(response.status).toBe(422)
     const body = await response.json()
     expect(body.error.kind).toBe('tier_exhausted')
     expect(Array.isArray(body.error.tried)).toBe(true)
-    expect(body.error.tried.length).toBeGreaterThanOrEqual(2)
+    expect(body.error.tried.length).toBeGreaterThanOrEqual(1)
 
     await server.close()
   })
@@ -166,9 +169,10 @@ describe('POST /resolve', () => {
     await server.close()
   })
 
-  it('retries on selectionunavailable after a session refresh', async () => {
-    const { resolveOnDemand } = await import('../src/tiers/tier2MediaSelector.js')
-    vi.mocked(resolveOnDemand)
+  // 9.4a — Tier 3 selectionunavailable triggers cookie-refresh retry (same tier, NOT Tier 1 fallback)
+  it('9.4a: retries Tier 3 on selectionunavailable after cookie refresh — does NOT re-attempt Tier 1', async () => {
+    const { resolveOnDemand: resolveOnDemandTier2 } = await import('../src/tiers/tier2MediaSelector.js')
+    vi.mocked(resolveOnDemandTier2)
       .mockRejectedValueOnce(new ResolverError('upstream_bad', 502, 'MediaSelector returned selectionunavailable for b01b8xkp'))
       .mockResolvedValueOnce({
         tier: 'tier3',
@@ -179,20 +183,57 @@ describe('POST /resolve', () => {
         expires_at: null,
       })
 
+    const { resolvePodcast } = await import('../src/tiers/tier1Rss.js')
     const { handleLoginRedirect } = await import('../src/auth.js')
 
     const server = await makeServer()
-    const response = await fetch(`${server.baseUrl}/resolve`, {
+    const response = await fetch(`${server.baseUrl}/resolve/chosen`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind: 'on_demand', name: 'Desert Island Discs' }),
+      body: JSON.stringify({
+        programme_id: 'm0028y0m',
+        title: 'Desert Island Discs',
+        href: '/sounds/play/m0028y0m',
+        source: 'tier3',
+      }),
     })
 
     expect(response.status).toBe(200)
     const body = await response.json()
     expect(body.stream_url).toContain('ondemand-retry.m3u8')
-    expect(resolveOnDemand).toHaveBeenCalledTimes(2)
+    // Cookie refresh triggered a same-tier second attempt
+    expect(resolveOnDemandTier2).toHaveBeenCalledTimes(2)
     expect(handleLoginRedirect).toHaveBeenCalled()
+    // Decision 3: Tier 1 RSS was NOT invoked as a fallback
+    expect(resolvePodcast).not.toHaveBeenCalled()
+
+    await server.close()
+  })
+
+  // 9.4b — Tier 1 chosen candidate uses RSS path and never calls MediaSelector
+  it('9.4b: Tier 1 chosen candidate resolves via RSS and never calls MediaSelector', async () => {
+    const { resolveOnDemand: resolveOnDemandTier2 } = await import('../src/tiers/tier2MediaSelector.js')
+    const { resolvePodcast } = await import('../src/tiers/tier1Rss.js')
+
+    const server = await makeServer()
+    const response = await fetch(`${server.baseUrl}/resolve/chosen`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        programme_id: 'b006qykl',
+        title: 'In Our Time',
+        href: '/sounds/brand/b006qykl',
+        source: 'tier1',
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.tier).toBe('tier1')
+    // RSS path was used
+    expect(resolvePodcast).toHaveBeenCalledWith('b006qykl', 'In Our Time')
+    // MediaSelector was never called
+    expect(resolveOnDemandTier2).not.toHaveBeenCalled()
 
     await server.close()
   })

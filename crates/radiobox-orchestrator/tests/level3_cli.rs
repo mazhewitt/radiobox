@@ -164,11 +164,11 @@ fn cli_status_reports_services() {
 }
 
 #[test]
-fn cli_play_podcast_resolves_via_rss() {
+fn cli_play_audio_resolves_via_rss() {
     common::skip_if_no_infra!();
     // This test doesn't need VPN — RSS is public
     let output = radiobox_cmd()
-        .args(["play", "podcast", "in-our-time"])
+        .args(["play", "audio", "in-our-time"])
         .output()
         .expect("failed to run radiobox");
 

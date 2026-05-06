@@ -3,8 +3,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ContentType {
     LiveRadio,
-    Podcast,
-    OnDemand,
+    Audio,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -39,18 +39,8 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
             println!("State: {}", envelope.state);
             Ok(())
         }
-        ResolvedPlayable::Podcast(id) => {
-            let envelope = resolve::play(cfg, ContentType::Podcast, id).await?;
-            println!(
-                "Playing via {}: {}",
-                envelope.source.as_deref().unwrap_or("unknown"),
-                envelope.title.as_deref().unwrap_or("unknown")
-            );
-            println!("State: {}", envelope.state);
-            Ok(())
-        }
-        ResolvedPlayable::Programme(name) => {
-            let envelope = resolve::play(cfg, ContentType::OnDemand, name).await?;
+        ResolvedPlayable::Audio(name) => {
+            let envelope = resolve::play(cfg, ContentType::Audio, name).await?;
             println!(
                 "Playing via {}: {}",
                 envelope.source.as_deref().unwrap_or("unknown"),

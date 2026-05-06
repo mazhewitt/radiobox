@@ -1,4 +1,4 @@
-export type ResolveKind = 'live_radio' | 'podcast' | 'on_demand'
+export type ResolveKind = 'live_radio' | 'audio'
 
 export interface Resolved {
   tier: 'tier1' | 'tier2' | 'tier3'

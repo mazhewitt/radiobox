@@ -136,8 +136,7 @@ The orchestrator exposes the same tool surface Gemma sees, served from the Pi ov
 | Tool | Description |
 |------|-------------|
 | `play_live_radio` | Play a BBC live radio station by name or ID |
-| `play_podcast` | Play the latest (or a specific) episode of a BBC podcast |
-| `play_programme` | Play an on-demand programme by name or ID |
+| `play_audio` | Play any on-demand audio (podcast or programme) by name; resolver picks Tier 1 RSS or Tier 3 search |
 | `search_bbc_sounds` | Search the BBC Sounds catalogue |
 | `playback_control` | Pause, resume, stop, adjust volume |
 | `now_playing` | Return current playback status |
@@ -248,7 +247,7 @@ The Quadlet-managed `radiobox-resolver.container` is ordered after Chromium but 
 **MCP HTTP surface (canonical)**
 - `GET /health` → orchestrator + dependency health (`ollama`, `resolver`), always HTTP 200.
 - `GET /mcp/tools` and `GET /mcp/tools/now_playing`.
-- `POST /mcp/tools/play_live_radio`, `POST /mcp/tools/play_podcast`, `POST /mcp/tools/play_programme`, `POST /mcp/tools/search_bbc_sounds`, `POST /mcp/tools/playback_control`.
+- `POST /mcp/tools/play_live_radio`, `POST /mcp/tools/play_audio`, `POST /mcp/tools/search_bbc_sounds`, `POST /mcp/tools/playback_control`.
 - `POST /listen`, `POST /say`, `POST /voice/warmup`.
 - Tool/voice endpoints use a uniform envelope: `{ ok, tool, result, error }`.
 

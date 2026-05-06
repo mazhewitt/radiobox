@@ -720,28 +720,15 @@ async fn mcp_tool_happy_paths_return_ok_envelopes() {
     assert_eq!(live["ok"], Value::Bool(true));
     assert_eq!(live["tool"], Value::String("play_live_radio".to_string()));
 
-    let (status, podcast) = json_post(
+    let (status, audio) = json_post(
         &orchestrator.base_url,
-        "/mcp/tools/play_podcast",
-        json!({ "podcast": "in our time", "heard_text": "play in our time" }),
+        "/mcp/tools/play_audio",
+        json!({ "name": "in our time", "heard_text": "play in our time" }),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(podcast["ok"], Value::Bool(true));
-    assert_eq!(podcast["tool"], Value::String("play_podcast".to_string()));
-
-    let (status, programme) = json_post(
-        &orchestrator.base_url,
-        "/mcp/tools/play_programme",
-        json!({ "programme": "Example Programme", "heard_text": "play example programme" }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(programme["ok"], Value::Bool(true));
-    assert_eq!(
-        programme["tool"],
-        Value::String("play_programme".to_string())
-    );
+    assert_eq!(audio["ok"], Value::Bool(true));
+    assert_eq!(audio["tool"], Value::String("play_audio".to_string()));
 
     let (status, search) = json_post(
         &orchestrator.base_url,
@@ -1128,8 +1115,8 @@ async fn upstream_unreachable_errors_are_typed_and_server_stays_alive() {
 
     let (status, vm_down) = json_post(
         &orchestrator.base_url,
-        "/mcp/tools/play_programme",
-        json!({ "programme": "Example Programme", "heard_text": "play example programme" }),
+        "/mcp/tools/play_audio",
+        json!({ "name": "Example Programme", "heard_text": "play example programme" }),
     )
     .await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
@@ -1203,8 +1190,8 @@ async fn say_programme_failure_speaks_error_not_confirmation() {
     )
     .await;
     let ollama = spawn_ollama_tool_stub(
-        "play_programme",
-        json!({ "programme": "Unknown Podcast", "heard_text": "play unknown podcast" }),
+        "play_audio",
+        json!({ "name": "Unknown Podcast", "heard_text": "play unknown podcast" }),
     )
     .await;
     let mut env = EnvGuard::default();
@@ -1231,7 +1218,7 @@ async fn say_programme_failure_speaks_error_not_confirmation() {
         body["error"]["kind"],
         Value::String("unknown_entity".to_string())
     );
-    assert_eq!(body["tool"], Value::String("play_programme".to_string()));
+    assert_eq!(body["tool"], Value::String("play_audio".to_string()));
     assert_eq!(body["result"]["tts"]["attempted"], Value::Bool(true));
     assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
     assert!(body["result"].get("tts_attempts").is_none());
@@ -1339,4 +1326,33 @@ async fn say_success_has_no_tts_attempts_only_tts_diagnostic() {
     assert_eq!(body["ok"], Value::Bool(true));
     assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
     assert!(body["result"].get("tts_attempts").is_none());
+}
+
+/// 8.5 play_audio for a non-curated brand resolves via Tier 3
+///
+/// Uses dry_run=true so the orchestrator exercises its routing logic without
+/// hitting a real resolver. Asserts that a brand NOT in the curated catalog
+/// (e.g. "Saturday Kitchen") is accepted by `play_audio` and returns ok: true,
+/// confirming the tool is not restricted to catalog-only brands.
+#[tokio::test]
+async fn play_audio_non_curated_brand_resolves_via_tier3() {
+    let _guard = lock_env();
+
+    let vm = spawn_resolver_stub(true).await;
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_RSS_BASE_URL", "http://127.0.0.1:9");
+
+    // dry_run=true: routing logic runs; actual resolver HTTP is skipped
+    let orchestrator = spawn_orchestrator(vm.base_url.clone()).await;
+
+    let (status, body) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/play_audio",
+        json!({ "name": "Saturday Kitchen", "heard_text": "play saturday kitchen" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "non-curated brand should be accepted by play_audio: {body}");
+    assert_eq!(body["ok"], Value::Bool(true));
+    assert_eq!(body["tool"], Value::String("play_audio".to_string()));
 }

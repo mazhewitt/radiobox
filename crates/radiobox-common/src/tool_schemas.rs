@@ -8,14 +8,8 @@ pub struct PlayLiveRadioArgs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PlayPodcastArgs {
-    pub podcast: String,
-    pub heard_text: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PlayProgrammeArgs {
-    pub programme: String,
+pub struct PlayAudioArgs {
+    pub name: String,
     pub heard_text: String,
 }
 
@@ -39,13 +33,12 @@ pub struct PlaybackControlArgs {
     pub heard_text: String,
 }
 
-/// All six tool definitions, ready to be serialised into the
+/// All five tool definitions, ready to be serialised into the
 /// `tools` array of an OpenAI-compat chat request.
 pub fn tool_definitions() -> Vec<Value> {
     vec![
         play_live_radio_schema(),
-        play_podcast_schema(),
-        play_programme_schema(),
+        play_audio_schema(),
         search_bbc_sounds_schema(),
         playback_control_schema(),
         now_playing_schema(),
@@ -79,58 +72,29 @@ fn play_live_radio_schema() -> Value {
     })
 }
 
-fn play_podcast_schema() -> Value {
+fn play_audio_schema() -> Value {
     json!({
         "type": "function",
         "function": {
-            "name": "play_podcast",
-            "description": "Play any named BBC radio series, podcast, or regular programme the \
-                            user asks for by name. Examples: In Our Time, Desert Island Discs, \
-                            The Today programme, Today, Woman's Hour, More or Less, From Our Own \
-                            Correspondent, Start the Week, The News Quiz, The Archers, \
-                            The Food Programme, The Rest is History. If the user says 'play X' \
-                            or 'put on X' where X is the name of a BBC show (not a live \
-                            station), use this tool. Prefer this over play_programme whenever \
-                            the request could plausibly be a recurring BBC series.",
+            "name": "play_audio",
+            "description": "Play any named BBC radio series, podcast, or on-demand programme \
+                            the user asks for by name. Use this for any 'play X' or 'put on X' \
+                            request where X is a BBC show, series, or episode — whether it is a \
+                            well-known curated series or an obscure one. The name is whatever \
+                            the user said; do not correct or normalise it.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "podcast": {
+                    "name": {
                         "type": "string",
-                        "description": "Human-readable podcast name as the user said it."
+                        "description": "The name of the show, series, or episode as the user said it."
                     },
                     "heard_text": {
                         "type": "string",
                         "description": "Your verbatim transcription of the user's utterance."
                     }
                 },
-                "required": ["podcast", "heard_text"]
-            }
-        }
-    })
-}
-
-fn play_programme_schema() -> Value {
-    json!({
-        "type": "function",
-        "function": {
-            "name": "play_programme",
-            "description": "Play a specific one-off BBC episode or special — only when the user \
-                            names something that is clearly NOT a recurring series. If the \
-                            request could be a regular BBC show, use play_podcast instead.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "programme": {
-                        "type": "string",
-                        "description": "Human-readable programme name as the user said it."
-                    },
-                    "heard_text": {
-                        "type": "string",
-                        "description": "Your verbatim transcription of the user's utterance."
-                    }
-                },
-                "required": ["programme", "heard_text"]
+                "required": ["name", "heard_text"]
             }
         }
     })
@@ -235,8 +199,7 @@ mod tests {
             names,
             vec![
                 "play_live_radio",
-                "play_podcast",
-                "play_programme",
+                "play_audio",
                 "search_bbc_sounds",
                 "playback_control",
                 "now_playing",

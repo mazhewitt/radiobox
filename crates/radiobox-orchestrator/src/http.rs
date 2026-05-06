@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use radiobox_common::tool_schemas::{
-    tool_definitions, PlayLiveRadioArgs, PlayPodcastArgs, PlayProgrammeArgs, PlaybackControlArgs,
+    tool_definitions, PlayAudioArgs, PlayLiveRadioArgs, PlaybackControlArgs,
     PlaybackControlRequestAction, SearchBbcSoundsArgs,
 };
 use radiobox_common::types::ContentType;
@@ -237,31 +237,18 @@ async fn post_tool(
             .await?;
             Ok(ok(Some("play_live_radio"), result))
         }
-        "play_podcast" => {
-            let args: PlayPodcastArgs = serde_json::from_value(body)
+        "play_audio" => {
+            let args: PlayAudioArgs = serde_json::from_value(body)
                 .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
             let result = execute_resolve_and_play(
                 &state,
-                "play_podcast",
-                ContentType::Podcast,
-                &args.podcast,
+                "play_audio",
+                ContentType::Audio,
+                &args.name,
                 Some(args.heard_text),
             )
             .await?;
-            Ok(ok(Some("play_podcast"), result))
-        }
-        "play_programme" => {
-            let args: PlayProgrammeArgs = serde_json::from_value(body)
-                .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
-            let result = execute_resolve_and_play(
-                &state,
-                "play_programme",
-                ContentType::OnDemand,
-                &args.programme,
-                Some(args.heard_text),
-            )
-            .await?;
-            Ok(ok(Some("play_programme"), result))
+            Ok(ok(Some("play_audio"), result))
         }
         "search_bbc_sounds" => {
             let args: SearchBbcSoundsArgs = serde_json::from_value(body)
@@ -451,8 +438,7 @@ pub(crate) fn should_unpause_after(playable: &ResolvedPlayable) -> bool {
     !matches!(
         playable,
         ResolvedPlayable::LiveStation(_)
-            | ResolvedPlayable::Podcast(_)
-            | ResolvedPlayable::Programme(_)
+            | ResolvedPlayable::Audio(_)
             | ResolvedPlayable::Playback(PlaybackAction::Stop)
             | ResolvedPlayable::Playback(PlaybackAction::Pause)
             | ResolvedPlayable::Playback(PlaybackAction::Resume)
@@ -522,7 +508,7 @@ async fn execute_resolve_and_play(
     name: &str,
     heard_text: Option<String>,
 ) -> Result<Value, AppError> {
-    if content_type == ContentType::OnDemand && crate::on_demand::ranking_enabled() {
+    if content_type == ContentType::Audio && crate::on_demand::ranking_enabled() {
         return crate::on_demand::execute(state, tool, name, heard_text).await;
     }
 
@@ -539,8 +525,7 @@ async fn execute_resolve_and_play(
         "source": envelope.source,
         "state": envelope.state,
         "station_id": (content_type == ContentType::LiveRadio).then_some(name),
-        "podcast_id": (content_type == ContentType::Podcast).then_some(name),
-        "programme": (content_type == ContentType::OnDemand).then_some(name),
+        "programme": (content_type == ContentType::Audio).then_some(name),
     }))
 }
 
@@ -566,22 +551,11 @@ async fn execute_voice_resolved_command(
             )
             .await
         }
-        ResolvedPlayable::Podcast(id) => {
-            execute_voice_play(
-                state,
-                "play_podcast",
-                ContentType::Podcast,
-                id,
-                Some(resolved.heard_text.clone()),
-                play_confirmation_text(&resolved.playable),
-            )
-            .await
-        }
-        ResolvedPlayable::Programme(name) => {
+        ResolvedPlayable::Audio(name) => {
             execute_voice_play_deferred(
                 state,
-                "play_programme",
-                ContentType::OnDemand,
+                "play_audio",
+                ContentType::Audio,
                 name,
                 Some(resolved.heard_text.clone()),
                 play_confirmation_text(&resolved.playable),
@@ -709,21 +683,11 @@ async fn execute_resolved_command(
             )
             .await
         }
-        ResolvedPlayable::Podcast(id) => {
+        ResolvedPlayable::Audio(name) => {
             execute_resolve_and_play(
                 state,
-                "play_podcast",
-                ContentType::Podcast,
-                id,
-                Some(resolved.heard_text.clone()),
-            )
-            .await
-        }
-        ResolvedPlayable::Programme(name) => {
-            execute_resolve_and_play(
-                state,
-                "play_programme",
-                ContentType::OnDemand,
+                "play_audio",
+                ContentType::Audio,
                 name,
                 Some(resolved.heard_text.clone()),
             )
@@ -812,8 +776,7 @@ async fn execute_playback_control(
             if let Some(title) = last.title.as_deref() {
                 let name = title;
                 let content_type = match last.tier.as_deref() {
-                    Some("tier1") => ContentType::Podcast,
-                    Some("tier3") => ContentType::OnDemand,
+                    Some("tier1") | Some("tier3") => ContentType::Audio,
                     _ => ContentType::LiveRadio,
                 };
                 resolve::play(state.config.as_ref(), content_type, name)
@@ -985,8 +948,7 @@ async fn voice_error_response_with_policy(
 fn play_confirmation_text(playable: &ResolvedPlayable) -> String {
     match playable {
         ResolvedPlayable::LiveStation(id) => format!("Playing {}", station_label(id)),
-        ResolvedPlayable::Podcast(id) => format!("Playing {}", podcast_label(id)),
-        ResolvedPlayable::Programme(name) => format!("Playing {name}"),
+        ResolvedPlayable::Audio(name) => format!("Playing {name}"),
         _ => "Playing".to_string(),
     }
 }
@@ -1034,19 +996,6 @@ fn station_label(id: &str) -> &'static str {
         "bbc_world_service" => "BBC World Service",
         "bbc_1xtra" => "BBC Radio 1Xtra",
         _ => "BBC radio",
-    }
-}
-
-fn podcast_label(id: &str) -> &'static str {
-    match id {
-        "b006qykl" => "In Our Time",
-        "b006qnmr" => "Desert Island Discs",
-        "b006qpgr" => "Woman's Hour",
-        "b006qj9z" => "Today",
-        "b006r4wl" => "The Rest Hour",
-        "b006qshd" => "More or Less",
-        "b006qjlq" => "From Our Own Correspondent",
-        _ => "that BBC programme",
     }
 }
 
@@ -1142,8 +1091,7 @@ fn looks_unreachable(message: &str) -> bool {
 fn resolved_tool_name(resolved: &ResolvedCommand) -> &'static str {
     match &resolved.playable {
         ResolvedPlayable::LiveStation(_) => "play_live_radio",
-        ResolvedPlayable::Podcast(_) => "play_podcast",
-        ResolvedPlayable::Programme(_) => "play_programme",
+        ResolvedPlayable::Audio(_) => "play_audio",
         ResolvedPlayable::Search(_) => "search_bbc_sounds",
         ResolvedPlayable::Playback(_) => "playback_control",
         ResolvedPlayable::NowPlaying => "now_playing",
@@ -1303,7 +1251,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_tool_schemas_returns_six_contract_names() {
+    async fn get_tool_schemas_returns_five_contract_names() {
         let app = router(ServerState::new(test_config()).expect("server state"));
 
         let response = app
@@ -1331,8 +1279,7 @@ mod tests {
             names,
             vec![
                 "play_live_radio",
-                "play_podcast",
-                "play_programme",
+                "play_audio",
                 "search_bbc_sounds",
                 "playback_control",
                 "now_playing",

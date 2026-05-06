@@ -1,13 +1,24 @@
 /**
- * Integration tests for podcast resolution against a real running resolver.
+ * Integration tests for unified `kind: "audio"` resolution against a real running resolver.
+ *
+ * These exercise the merged Tier 1 + Tier 3 path. For curated brands ("in our time",
+ * "more or less"), the catalog short-circuit must fire and the response must carry
+ * `tier: "tier1"` — verifying both the merged path and the RSS fast lane end to end.
  *
  * Prerequisites:
- *   - Resolver is running (via Lima or direct VM)
- *   - Network access to podcasts.files.bbci.co.uk (no VPN required for Tier 1)
+ *   - Resolver is running on the UTM VM
+ *   - Network access to podcasts.files.bbci.co.uk (no VPN required for Tier 1 hit)
  *   - RESOLVER_URL is set in environment
  *
  * Run with:
  *   RADIOBOX_LIVE_INTEGRATION=1 RESOLVER_URL=http://<ip>:3000 npm run test:integration:live
+ *
+ * Note on `rank_path_pre: "catalog_short_circuit"` log assertion (task 9.5): the
+ * structured log line is emitted by `resolveOnDemandSingleCall` but live capture
+ * from the resolver journal is out of scope for this Vitest harness. Verify the
+ * log line by tailing `journalctl -u radiobox-resolver.service` while running
+ * this suite — `rank_path_pre` should equal `catalog_short_circuit` for both
+ * curated brands.
  */
 import { describe, it, expect } from 'vitest'
 
@@ -19,9 +30,9 @@ if (RUN_LIVE && !BASE_URL) {
 }
 
 if (RUN_LIVE) {
-  console.log(`Running podcast live integration tests against: ${BASE_URL}`)
+  console.log(`Running audio live integration tests against: ${BASE_URL}`)
 } else {
-  console.log('Skipping podcast live integration tests; set RADIOBOX_LIVE_INTEGRATION=1 and RESOLVER_URL to enable')
+  console.log('Skipping audio live integration tests; set RADIOBOX_LIVE_INTEGRATION=1 and RESOLVER_URL to enable')
 }
 
 const describeLive = RUN_LIVE ? describe : describe.skip
@@ -59,110 +70,94 @@ async function waitFor(
   return false
 }
 
-// 9.1 — Tier 1 RSS resolution for known podcasts
-describeLive('POST /play (podcast)', () => {
-  const KNOWN_PODCASTS = [
+// 9.5 — Curated brands resolve via Tier 1 short-circuit
+//
+// Both names below are entries in `resolver/src/catalog.ts` whose RSS feeds at
+// `https://podcasts.files.bbci.co.uk/<pid>.rss` are verified live. If a PID's
+// RSS feed disappears, drop it from the catalog rather than weakening this test
+// — the catalog is supposed to be a hand-curated allowlist of brands with
+// reliable RSS.
+describeLive('POST /resolve (kind:audio) — curated short-circuit', () => {
+  const CURATED = [
     { name: 'in our time', programme_id: 'b006qykl' },
-    { name: 'womens hour', programme_id: 'b006qpgr' },
+    { name: 'desert island discs', programme_id: 'b006qnmr' },
   ]
 
-  for (const podcast of KNOWN_PODCASTS) {
-    it(`resolves "${podcast.name}" via Tier 1 RSS`, async () => {
-      const { status, body } = await post('/play', {
-        kind: 'podcast',
-        name: podcast.name,
+  for (const brand of CURATED) {
+    it(`resolves "${brand.name}" via Tier 1 short-circuit`, async () => {
+      const { status, body } = await post('/resolve', {
+        kind: 'audio',
+        name: brand.name,
       })
 
       expect(status).toBe(200)
-      // The response may contain source or state, depending on whether mpv is available.
-      // In Lima with null-audio, we get a state back. Accept either shape.
-      if (body.source) {
-        expect(body.source).toBe('tier1')
-      }
-      if (body.state) {
-        expect(body.state).toMatch(/playing|loading/)
-      }
-      // Response must reference the correct podcast name or programme ID.
-      // BBC RSS titles include spaces (e.g. "in our time — Episode Name").
-      const title = (body.title ?? '').toLowerCase()
-      const nameLower = podcast.name.toLowerCase()
-      expect(
-        title.includes(nameLower) ||
-          title.includes(podcast.programme_id),
-      ).toBe(true)
+      expect(body.tier).toBe('tier1')
+      // Tier 1 RSS enclosure URLs may be either direct podcasts.files.bbci.co.uk
+      // links or open.live.bbc.co.uk/mediaselector redirector URLs depending on
+      // the brand's RSS configuration — both are valid Tier 1 outputs.
+      expect(body.stream_url).toMatch(
+        /(podcasts\.files\.bbci\.co\.uk|open\.live\.bbc\.co\.uk\/mediaselector)/,
+      )
+      // Title comes from the RSS enclosure metadata; it is brand- and
+      // episode-specific and not asserted here.
     }, { timeout: 30_000 })
   }
 })
 
-// 9.2 — Unknown podcast returns 404
-describeLive('POST /play (podcast) — unknown', () => {
-  it('returns 404 with unknown_entity for unknown podcast name', async () => {
+// 9.5 — End-to-end /play with kind:audio for curated brand
+describeLive('POST /play (kind:audio) — curated short-circuit', () => {
+  it('plays "in our time" via Tier 1 RSS', async () => {
     const { status, body } = await post('/play', {
-      kind: 'podcast',
-      name: 'nonexistent-podcast-12345',
+      kind: 'audio',
+      name: 'in our time',
+    })
+
+    expect(status).toBe(200)
+    if (body.source) {
+      expect(body.source).toBe('tier1')
+    }
+    if (body.state) {
+      expect(body.state).toMatch(/playing|loading/)
+    }
+  }, { timeout: 30_000 })
+})
+
+// Unknown audio name returns 404
+describeLive('POST /resolve (kind:audio) — unknown', () => {
+  it('returns 404 with unknown_entity for nonexistent brand', async () => {
+    const { status, body } = await post('/resolve', {
+      kind: 'audio',
+      name: 'nonexistent-brand-12345-xyzzy',
     })
 
     expect(status).toBe(404)
     expect(body.error).toBeDefined()
     expect(body.error.kind).toBe('unknown_entity')
-  }, { timeout: 10_000 })
-})
-
-// 9.3 — Tier 1 success does not trigger Tier 3 fallback
-describeLive('POST /play (podcast) — no spurious fallback', () => {
-  it('does not include tier3 in tried when Tier 1 succeeds', async () => {
-    const resp = await post('/play', {
-      kind: 'podcast',
-      name: 'womens hour',
-    })
-
-    expect(resp.status).toBe(200)
-
-    // Tier 1 RSS must be the source
-    if (resp.body.source) {
-      expect(resp.body.source).toBe('tier1')
-    }
-
-    // A successful response must NOT include a tried array with tier3 entries.
-    // tier_exhausted errors include `tried`; successful responses should not.
-    if (resp.body.error) {
-      if (resp.body.error.kind === 'tier_exhausted') {
-        const tried: Array<{ tier: string }> = resp.body.error.tried ?? []
-        const tier3Tried = tried.filter((t) => t.tier === 'tier3')
-        expect(tier3Tried.length).toBe(0)
-      }
-    }
   }, { timeout: 30_000 })
 })
 
-// 9.4 — Stop podcast after playing (cleanup)
-describeLive('POST /stop after podcast play', () => {
-  it('transitions to idle after stopping a playing podcast', async () => {
-    // Start playback
+// Stop after audio play (cleanup)
+describeLive('POST /stop after audio play', () => {
+  it('transitions to idle after stopping a playing audio', async () => {
     await post('/play', {
-      kind: 'podcast',
-      name: 'womens hour',
+      kind: 'audio',
+      name: 'in our time',
     })
 
-    // Wait for playing state (or at least not idle)
     const started = await waitFor(async () => {
       const { body } = await get('/state')
       return body.state !== 'idle'
     }, 15_000)
 
     if (started) {
-      // Stop playback
       const stopResp = await post('/stop')
       expect(stopResp.status).toBe(200)
 
-      // Wait for idle/stopped
       const stopped = await waitFor(async () => {
         const { body } = await get('/state')
         return body.state === 'idle' || body.state === 'stopped'
       }, 10_000)
       expect(stopped).toBe(true)
     }
-    // If we never left idle, the resolver may not have mpv (null-audio Lima).
-    // That's fine — the play/stop contract still holds.
   }, { timeout: 45_000 })
 })

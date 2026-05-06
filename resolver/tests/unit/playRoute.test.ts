@@ -199,7 +199,7 @@ describe('POST /play', () => {
     await server.close()
   })
 
-  it('calls getCookieHeader for on_demand exclusive', async () => {
+  it('calls getCookieHeader for tier3 chosen candidate', async () => {
     vi.mocked(startPlayback).mockResolvedValueOnce({
       state: 'playing' as const,
       title: 'Desert Island Discs',
@@ -208,10 +208,15 @@ describe('POST /play', () => {
     })
 
     const server = await makeServer()
-    const response = await fetch(`${server.baseUrl}/play`, {
+    const response = await fetch(`${server.baseUrl}/play/chosen`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind: 'on_demand', name: 'Desert Island Discs' }),
+      body: JSON.stringify({
+        programme_id: 'm0028y0m',
+        title: 'Desert Island Discs',
+        href: '/sounds/play/m0028y0m',
+        source: 'tier3',
+      }),
     })
 
     expect(response.status).toBe(200)

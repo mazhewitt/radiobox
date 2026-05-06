@@ -5,13 +5,12 @@ TBD - created by archiving change orchestrator-container-on-vm. Update Purpose a
 ## Requirements
 ### Requirement: Orchestrator exposes the six MCP tools over HTTP
 
-The orchestrator SHALL serve a complete MCP tool surface over HTTP at the following paths. Each `POST` endpoint accepts a JSON body whose shape matches the corresponding tool-call argument schema, and returns a uniform envelope.
+The orchestrator SHALL serve a complete MCP tool surface over HTTP at the following paths. The on-demand intent collapses to a single tool, so the surface is now five tools rather than the previous six. Each `POST` endpoint accepts a JSON body whose shape matches the corresponding tool-call argument schema, and returns a uniform envelope.
 
 | Path | Method | Body |
 |------|--------|------|
 | `/mcp/tools/play_live_radio` | POST | `{ "station": string, "heard_text": string }` |
-| `/mcp/tools/play_podcast` | POST | `{ "podcast": string, "heard_text": string }` |
-| `/mcp/tools/play_programme` | POST | `{ "programme": string, "heard_text": string }` |
+| `/mcp/tools/play_audio` | POST | `{ "name": string, "heard_text": string }` |
 | `/mcp/tools/search_bbc_sounds` | POST | `{ "query": string, "heard_text": string }` |
 | `/mcp/tools/playback_control` | POST | `{ "action": "pause"\|"resume"\|"stop", "heard_text": string }` |
 | `/mcp/tools/now_playing` | GET | (none) |
@@ -30,7 +29,7 @@ The response envelope SHALL be:
 
 …on failure.
 
-The `result` object for the `play_*` and `now_playing` tools SHALL NOT contain a `stream_url` field. Playback ownership has moved to the resolver; the orchestrator forwards resolver `/play`/`/state` responses into the envelope and never carries URLs.
+The `result` object for the `play_*` and `now_playing` tools SHALL NOT contain a `stream_url` field. Playback ownership lives in the resolver; the orchestrator forwards resolver `/play`/`/state` responses into the envelope and never carries URLs.
 
 #### Scenario: play_live_radio forwards to resolver /play and returns no stream_url
 
@@ -39,6 +38,21 @@ The `result` object for the `play_*` and `now_playing` tools SHALL NOT contain a
 - **AND** POSTs `{ "kind": "live_radio", "name": "bbc_radio_fourfm" }` to the resolver's `/play` endpoint
 - **AND** returns `{ "ok": true, "tool": "play_live_radio", "result": { "station_id": "bbc_radio_fourfm", "tier": "tier2", "state": "playing", "title": "Radio 4", ... }, "error": null }` with HTTP 200
 - **AND** no field at any nesting level of the envelope contains a stream URL
+
+#### Scenario: play_audio forwards to resolver and returns no stream_url
+
+- **WHEN** an MCP client POSTs `{ "name": "in our time", "heard_text": "play in our time" }` to `/mcp/tools/play_audio`
+- **THEN** the orchestrator POSTs `{ "kind": "audio", "name": "in our time" }` to the resolver's `/play` endpoint (or the equivalent unified resolve+play flow)
+- **AND** returns `{ "ok": true, "tool": "play_audio", "result": { "programme_id": "b006qykl", "tier": "tier1"|"tier3", "state": "playing", "title": ..., ... }, "error": null }` with HTTP 200
+- **AND** no field at any nesting level of the envelope contains a stream URL
+
+#### Scenario: play_audio for a non-curated brand still resolves via Tier 3
+
+- **WHEN** an MCP client POSTs `{ "name": "the kitchen cabinet", "heard_text": "play the kitchen cabinet" }` to `/mcp/tools/play_audio`
+- **AND** "the kitchen cabinet" is not in the curated catalog
+- **THEN** the orchestrator delegates to the resolver, which runs the merged Tier 1 + Tier 3 path
+- **AND** the response envelope has `ok: true` with `tool: "play_audio"` and a non-null `result.programme_id`
+- **AND** the response is NOT HTTP 404 `unknown_entity` solely because the name is missing from the curated catalog
 
 #### Scenario: search_bbc_sounds returns a result list without playback
 
@@ -71,12 +85,12 @@ The `result` object for the `play_*` and `now_playing` tools SHALL NOT contain a
 
 The orchestrator SHALL serve `GET /mcp/tools` returning the canonical tool-schema array. The JSON returned SHALL be byte-identical (after deterministic field ordering) to the schemas shipped to the Gemma function-calling adapter in the voice bridge.
 
-#### Scenario: GET /mcp/tools returns all six schemas
+#### Scenario: GET /mcp/tools returns all five schemas
 
 - **WHEN** an MCP client GETs `/mcp/tools`
-- **THEN** the response is HTTP 200 with a JSON array of six tool-definition objects
+- **THEN** the response is HTTP 200 with a JSON array of five tool-definition objects
 - **AND** each object has the OpenAI-compat `{ "type": "function", "function": { "name": ..., "description": ..., "parameters": ... } }` shape
-- **AND** the names are exactly `play_live_radio`, `play_podcast`, `play_programme`, `search_bbc_sounds`, `playback_control`, `now_playing`
+- **AND** the names are exactly `play_live_radio`, `play_audio`, `search_bbc_sounds`, `playback_control`, `now_playing`
 
 #### Scenario: Schemas served match the schemas shipped to Gemma
 
@@ -108,14 +122,20 @@ When an upstream dependency (Ollama, resolver, the resolver pipeline, the playba
 #### Scenario: resolver is unreachable when a Tier 3 path is needed
 
 - **WHEN** resolver is not reachable at `${RESOLVER_URL}` (e.g. its container was stopped)
-- **AND** an MCP client POSTs to `/mcp/tools/play_programme` for a programme that requires Tier 3
-- **THEN** the response is HTTP 503 with `{ "ok": false, "tool": "play_programme", "error": { "kind": "resolver_unreachable", ... } }`
+- **AND** an MCP client POSTs to `/mcp/tools/play_audio` for a name that requires Tier 3
+- **THEN** the response is HTTP 503 with `{ "ok": false, "tool": "play_audio", "error": { "kind": "resolver_unreachable", ... } }`
 - **AND** the orchestrator process remains running
 
 #### Scenario: Unknown station name
 
 - **WHEN** an MCP client POSTs `{ "station": "Station Xyzzy", "heard_text": "play xyzzy" }` to `/mcp/tools/play_live_radio`
 - **THEN** the response is HTTP 404 with `{ "ok": false, "tool": "play_live_radio", "error": { "kind": "unknown_entity", "message": "..." } }`
+
+#### Scenario: Unknown audio name (no candidate scores above MIN_PLAUSIBLE)
+
+- **WHEN** an MCP client POSTs `{ "name": "totally fictional show", "heard_text": "..." }` to `/mcp/tools/play_audio`
+- **AND** the merged Tier 1 + Tier 3 candidate set yields no candidate above `MIN_PLAUSIBLE`
+- **THEN** the response is HTTP 404 with `{ "ok": false, "tool": "play_audio", "error": { "kind": "unknown_entity", ... } }`
 
 ### Requirement: Health endpoint reports dependency state without gating on it
 
@@ -230,11 +250,11 @@ In this slice, the orchestrator SHALL source `now_playing` data from the resolve
 
 The orchestrator SHALL keep `/mcp/tools/*` endpoints free of TTS side effects by default. Spoken responses are attached to voice bridge endpoints (`/listen`, `/say`) so MCP clients can call tools without causing unexpected audible output.
 
-#### Scenario: MCP play call remains JSON-only
+#### Scenario: MCP play_audio call remains JSON-only
 
-- **WHEN** an MCP client POSTs `{ "station": "Radio 4", "heard_text": "play radio four" }` to `/mcp/tools/play_live_radio`
+- **WHEN** an MCP client POSTs `{ "name": "in our time", "heard_text": "play in our time" }` to `/mcp/tools/play_audio`
 - **AND** `RADIOBOX_TTS_ENABLED=true`
-- **THEN** the orchestrator delegates playback to resolver `/play`
+- **THEN** the orchestrator delegates to the resolver
 - **AND** it returns the standard JSON envelope
 - **AND** it does not call the TTS service
 

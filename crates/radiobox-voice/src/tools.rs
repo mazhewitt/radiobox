@@ -28,12 +28,8 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
             station: str_arg(&call.name, args, "station")?.to_string(),
             heard_text,
         },
-        "play_podcast" => Command::PlayPodcast {
-            podcast: str_arg(&call.name, args, "podcast")?.to_string(),
-            heard_text,
-        },
-        "play_programme" => Command::PlayProgramme {
-            programme: str_arg(&call.name, args, "programme")?.to_string(),
+        "play_audio" => Command::PlayAudio {
+            name: str_arg(&call.name, args, "name")?.to_string(),
             heard_text,
         },
         "search_bbc_sounds" => Command::Search {
@@ -108,25 +104,15 @@ mod tests {
     }
 
     #[test]
-    fn play_podcast_parses() {
+    fn play_audio_parses() {
         let c = tool_call_to_command(&call(
-            "play_podcast",
-            json!({"podcast": "Desert Island Discs", "heard_text": "play Desert Island Discs"}),
+            "play_audio",
+            json!({"name": "Desert Island Discs", "heard_text": "play Desert Island Discs"}),
         ))
         .unwrap();
         assert!(
-            matches!(c, Command::PlayPodcast { ref podcast, .. } if podcast == "Desert Island Discs")
+            matches!(c, Command::PlayAudio { ref name, .. } if name == "Desert Island Discs")
         );
-    }
-
-    #[test]
-    fn play_programme_parses() {
-        let c = tool_call_to_command(&call(
-            "play_programme",
-            json!({"programme": "Start the Week", "heard_text": "play Start the Week"}),
-        ))
-        .unwrap();
-        assert!(matches!(c, Command::PlayProgramme { .. }));
     }
 
     #[test]
@@ -216,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn tool_definitions_has_six() {
-        assert_eq!(tool_definitions().len(), 6);
+    fn tool_definitions_has_five() {
+        assert_eq!(tool_definitions().len(), 5);
     }
 }

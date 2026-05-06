@@ -164,7 +164,7 @@ Each slice below is sized to fit a single openspec proposal. They are ordered so
 - `Containerfile` for the Rust orchestrator (statically linked, axum).
 - Quadlet unit in root netns on the VM; service talks to Ollama on the Mac Studio over LAN, following the same `deploy/satellite/quadlets/*.container` install pattern established in slice 4.
 - Laptop CLI (`radiobox play …`, `radiobox listen …`) becomes a thin HTTP client pointing at `http://vm:port`.
-- Complete MCP tools: `play_live_radio`, `play_podcast`, `play_programme`, `search_bbc_sounds`, `playback_control`, `now_playing` — bound to the same schema Gemma sees.
+- Complete MCP tools: `play_live_radio`, `play_audio`, `search_bbc_sounds`, `playback_control`, `now_playing` — bound to the same schema Gemma sees.
 - Dev workflow documented: laptop builds the image, `podman save | ssh vm podman load`, `systemctl reload`.
 
 **Done when.**

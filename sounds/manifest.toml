@@ -121,57 +121,113 @@ tool = "play_live_radio"
 entity = "bbc_6music"
 transcript = "Six Music"
 
-# ---------- Podcasts ----------
+# ---------- Audio (unified play_audio tool) ----------
+#
+# Slice 3 unified play_podcast + play_programme into a single play_audio tool.
+# `entity` is now the heard name string (whatever the user said), not a PID —
+# tier selection is the resolver's job, not the voice layer's.
+#
+# `expected_tier` documents the expected resolver outcome per task 10.2.
+# It is informational at the eval-harness level today (the harness exercises
+# the voice intent, not the resolver). When a curated brand is added or removed,
+# update the value here so the deliberate flip is auditable in PR diff.
+
+# Curated brands — expected to short-circuit on Tier 1 RSS
 
 [[entry]]
 file = "play-desert-island-discs.wav"
-tool = "play_podcast"
-entity = "b006qnmr"
+tool = "play_audio"
+entity = "Desert Island Discs"
 transcript = "Play Desert Island Discs"
+expected_tier = "tier1"
 
 [[entry]]
 file = "put-on-in-our-time.wav"
-tool = "play_podcast"
-entity = "b006qykl"
+tool = "play_audio"
+entity = "In Our Time"
 transcript = "Put on In Our Time"
+expected_tier = "tier1"
+
+[[entry]]
+file = "play-in-our-time.wav"
+tool = "play_audio"
+entity = "In Our Time"
+transcript = "Play In Our Time"
+expected_tier = "tier1"
 
 [[entry]]
 file = "play-womens-hour.wav"
-tool = "play_podcast"
-entity = "b006qpgr"
+tool = "play_audio"
+entity = "Woman's Hour"
 transcript = "Play Woman's Hour"
+expected_tier = "tier1"
 
 [[entry]]
 file = "play-today.wav"
-tool = "play_podcast"
-entity = "b006qj9z"
+tool = "play_audio"
+entity = "Today"
 transcript = "Play the Today programme"
+# b006qj9z RSS feed 404s as of 2026-05-06 — dropped from the curated catalog.
+expected_tier = "tier3"
 
 [[entry]]
 file = "play-more-or-less.wav"
-tool = "play_podcast"
-entity = "b006qshd"
+tool = "play_audio"
+entity = "More or Less"
 transcript = "Play More or Less"
+# b006qshd RSS feed 404s as of 2026-05-06 — dropped from the curated catalog.
+expected_tier = "tier3"
 
 [[entry]]
 file = "play-from-our-own-correspondent.wav"
-tool = "play_podcast"
-entity = "b006qjlq"
+tool = "play_audio"
+entity = "From Our Own Correspondent"
 transcript = "Play From Our Own Correspondent"
+# b006qjlq RSS feed 404s as of 2026-05-06 — dropped from the curated catalog.
+expected_tier = "tier3"
 
-# ---------- Programmes — on-demand, free-text ----------
+# Non-curated brands — expected to fall through to Tier 3 ARIA browser search
 
 [[entry]]
 file = "play-start-the-week.wav"
-tool = "play_programme"
+tool = "play_audio"
 entity = "Start the Week"
 transcript = "Play Start the Week"
+expected_tier = "tier3"
 
 [[entry]]
 file = "play-the-archers.wav"
-tool = "play_programme"
+tool = "play_audio"
 entity = "The Archers"
 transcript = "Play The Archers"
+expected_tier = "tier3"
+
+# Slice 3 regression cases — these uncovered the play_podcast / play_programme
+# split. WAV files need to be recorded; entries are present so the assertions
+# are encoded ahead of the recordings.
+
+[[entry]]
+file = "play-the-food-chain.wav"
+tool = "play_audio"
+entity = "The Food Chain"
+transcript = "Play the food chain"
+expected_tier = "tier3"
+
+[[entry]]
+file = "play-the-kitchen-cabinet.wav"
+tool = "play_audio"
+entity = "The Kitchen Cabinet"
+transcript = "Play the kitchen cabinet"
+expected_tier = "tier3"
+
+# Verifies the voice layer does NOT auto-correct "food program" to
+# "food programme" (the b006qnx3 catalog entry); resolver decides.
+[[entry]]
+file = "play-the-food-program.wav"
+tool = "play_audio"
+entity = "The Food Program"
+transcript = "Play the food program"
+expected_tier = "tier3"
 
 # ---------- Playback control ----------
 

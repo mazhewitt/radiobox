@@ -1,18 +1,19 @@
 import type { FastifyInstance } from 'fastify'
 import { startPlayback, stopPlayback, pausePlayback, unpausePlayback, getState, initAudioOut, ContentRef } from './playback.js'
 import { resolveLiveRadio as resolveLiveRadioTier2, resolveOnDemand as resolveOnDemandTier2 } from './tiers/tier2MediaSelector.js'
-import { resolvePodcast as resolvePodcastRss } from './tiers/tier1Rss.js'
-import { searchCandidates, resolveOnDemand as resolveOnDemandCandidate, ResolveNotFoundError } from './resolver.js'
+import { resolvePodcast as resolveTier1Rss } from './tiers/tier1Rss.js'
+import { mergedAudioSearch } from './mergedSearch.js'
+import { Candidate, resolveOnDemand as resolveOnDemandCandidate, ResolveNotFoundError } from './resolver.js'
 import { scoreTitle } from './resolveRoute.js'
 import { ResolverError, ResolveKind, TriedTier } from './types.js'
 import { getVpnReadiness } from './vpn.js'
 import { getCookieHeader } from './cookieJar.js'
 import { getPage } from './browser.js'
-import { resolvePodcastId, resolveStationId } from './catalog.js'
+import { resolveStationId } from './catalog.js'
 import { handleLoginRedirect } from './auth.js'
 import { ensureVpnReady } from './resolveRoute.js'
 
-function pickBestCandidate(query: string, candidates: { programme_id: string; title: string; href: string }[]) {
+function pickBestCandidate(query: string, candidates: Candidate[]): Candidate | null {
   if (candidates.length === 0) return null
   let best = candidates[0]
   let bestScore = -1
@@ -64,7 +65,7 @@ export function registerPlayRoute(app: FastifyInstance): void {
         required: ['kind', 'name'],
         additionalProperties: false,
         properties: {
-          kind: { type: 'string', enum: ['live_radio', 'podcast', 'on_demand'] },
+          kind: { type: 'string', enum: ['live_radio', 'audio'] },
           name: { type: 'string', minLength: 1 },
         },
       },
@@ -107,38 +108,15 @@ export function registerPlayRoute(app: FastifyInstance): void {
           programme_id: { type: 'string', minLength: 1 },
           title: { type: 'string', minLength: 1 },
           href: { type: 'string', minLength: 1 },
+          source: { type: 'string', enum: ['tier1', 'tier3'] },
         },
       },
     },
   }, async (req, reply) => {
-    const candidate = req.body as { programme_id: string; title: string; href: string }
+    const candidate = req.body as Candidate
     const tried: TriedTier[] = []
     try {
-      await ensureVpnReady('on_demand')
-      const page = await getPage()
-      const metadata = await resolveOnDemandCandidate(page, candidate)
-      const cookieHeader = await getCookieHeader()
-      let resolved
-      try {
-        resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title, cookieHeader)
-      } catch (error) {
-        const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))
-        if (mapped.kind === 'upstream_bad' && mapped.message.includes('selectionunavailable')) {
-          await handleLoginRedirect(page, metadata.url)
-          const refreshedCookies = await getCookieHeader()
-          resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title, refreshedCookies)
-        } else {
-          tried.push({ tier: 'tier3', reason: mapped.message })
-          throw new ResolverError('tier_exhausted', 422, `Candidate resolution failed for '${candidate.title}'`, tried)
-        }
-      }
-      const contentRef: import('./playback.js').ContentRef = {
-        url: resolved.stream_url,
-        title: resolved.title,
-        source: 'tier3',
-        tier: 'tier3',
-        cookieRequired: true,
-      }
+      const contentRef = await resolveChosenToContentRef(candidate, tried)
       await startPlayback(contentRef)
       const playingState = await waitForPlayingOrError(5000)
       return reply.status(200).send({
@@ -216,8 +194,7 @@ function stripStreamUrl(obj: unknown): void {
 async function resolveToContentRef(kind: ResolveKind, name: string, tried: TriedTier[]): Promise<ContentRef> {
   switch (kind) {
     case 'live_radio': return await resolveLiveRadio(name, tried)
-    case 'podcast': return await resolvePodcast(name, tried)
-    case 'on_demand': return await resolveOnDemand(name, tried)
+    case 'audio': return await resolveOnDemand(name, tried)
   }
 }
 
@@ -259,58 +236,48 @@ async function resolveLiveRadio(name: string, tried: TriedTier[]): Promise<Conte
   throw new ResolverError('tier_exhausted', 422, `All live-radio tiers failed for '${name}' — tier3 via browser requires MediaSelector and is not directly available from playRoute`, tried)
 }
 
-async function resolvePodcast(name: string, tried: TriedTier[]): Promise<ContentRef> {
-  const programmeId = resolvePodcastId(name)
-  if (!programmeId) {
-    throw new ResolverError('unknown_entity', 404, `Unknown podcast '${name}'`)
-  }
+async function resolveOnDemand(name: string, tried: TriedTier[]): Promise<ContentRef> {
+  await ensureVpnReady('audio')
 
-  // Try tier1 first
-  try {
-    const resolved = await resolvePodcastRss(programmeId, name)
-    return {
-      url: resolved.stream_url,
-      title: resolved.title,
-      source: resolved.tier,
-      tier: resolved.tier,
-      // Tier 1 RSS podcast URLs resolve to open.live.bbc.co.uk which
-      // isBbcRelatedUrl matches, so the default cookie-attachment path
-      // would hand mpv the full BBC cookie jar. That jar is large enough
-      // to trip ffmpeg's "overlong headers" guard (same issue as the
-      // unauthenticated Cloudfront live-radio URLs). The RSS MP3s don't
-      // need authentication — cookieRequired: false suppresses the header.
-      cookieRequired: false,
-    }
-  } catch (error) {
-    const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))
-    tried.push({ tier: 'tier1', reason: mapped.message })
-  }
-
-  // Fall back to tier3 (browser)
   const page = await getPage()
-  const candidates = await searchCandidates(page, name)
-  const chosen = pickBestCandidate(name, candidates)
+  const result = await mergedAudioSearch(page, name)
+  const chosen = pickBestCandidate(name, result.candidates)
   if (!chosen) throw new ResolveNotFoundError(`No matching programme found for query: ${name}`)
-  const metadata = await resolveOnDemandCandidate(page, chosen)
-  const cookieHeader = await getCookieHeader()
-  const resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title, cookieHeader)
-  return {
-    url: resolved.stream_url,
-    title: resolved.title,
-    source: 'tier3',
-    tier: 'tier3',
-    cookieRequired: true,
-  }
+
+  return await resolveChosenToContentRef(chosen, tried)
 }
 
-async function resolveOnDemand(name: string, tried: TriedTier[]): Promise<ContentRef> {
-  await ensureVpnReady('on_demand')
+/**
+ * Resolve a pre-selected candidate to a playable ContentRef, branching on the
+ * carried `source` annotation:
+ *   - tier1: RSS path (most recent enclosure URL, no MediaSelector, no VPN/browser)
+ *   - tier3 (default): VPID extraction + MediaSelector
+ *
+ * Per design Decision 3 there is no second-chance Tier 1 lookup after a Tier 3
+ * candidate fails MediaSelector — the merge step has already had its chance to
+ * surface a Tier 1 candidate for any brand with a public RSS feed.
+ */
+async function resolveChosenToContentRef(candidate: Candidate, tried: TriedTier[]): Promise<ContentRef> {
+  if (candidate.source === 'tier1') {
+    try {
+      const resolved = await resolveTier1Rss(candidate.programme_id, candidate.title)
+      return {
+        url: resolved.stream_url,
+        title: resolved.title,
+        source: 'tier1',
+        tier: 'tier1',
+        cookieRequired: false,
+      }
+    } catch (error) {
+      const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))
+      tried.push({ tier: 'tier1', reason: mapped.message })
+      throw new ResolverError('tier_exhausted', 422, `Tier 1 RSS resolution failed for '${candidate.title}'`, tried)
+    }
+  }
 
+  await ensureVpnReady('audio')
   const page = await getPage()
-  const candidates = await searchCandidates(page, name)
-  const chosen = pickBestCandidate(name, candidates)
-  if (!chosen) throw new ResolveNotFoundError(`No matching programme found for query: ${name}`)
-  const metadata = await resolveOnDemandCandidate(page, chosen)
+  const metadata = await resolveOnDemandCandidate(page, candidate)
   const cookieHeader = await getCookieHeader()
 
   try {
@@ -325,6 +292,8 @@ async function resolveOnDemand(name: string, tried: TriedTier[]): Promise<Conten
   } catch (error) {
     const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))
     if (mapped.kind === 'upstream_bad' && mapped.message.includes('selectionunavailable')) {
+      // Cookie refresh on auth-related selectionunavailable — same-tier re-attempt
+      // (NOT a Tier 1 fallback, which Decision 3 prohibits).
       await handleLoginRedirect(page, metadata.url)
       const refreshedCookies = await getCookieHeader()
       const retried = await resolveOnDemandTier2(metadata.vpid, metadata.title, refreshedCookies)
@@ -336,9 +305,8 @@ async function resolveOnDemand(name: string, tried: TriedTier[]): Promise<Conten
         cookieRequired: true,
       }
     }
-
     tried.push({ tier: 'tier3', reason: mapped.message })
-    throw new ResolverError('tier_exhausted', 422, `All on-demand tiers failed for '${name}'`, tried)
+    throw new ResolverError('tier_exhausted', 422, `Candidate resolution failed for '${candidate.title}'`, tried)
   }
 }
 

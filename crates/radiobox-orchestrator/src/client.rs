@@ -43,12 +43,12 @@ impl OrchestratorClient {
         .await
     }
 
-    pub async fn play_podcast(&self, podcast: &str) -> Result<Value> {
+    pub async fn play_audio(&self, name: &str) -> Result<Value> {
         self.post_json(
-            "/mcp/tools/play_podcast",
+            "/mcp/tools/play_audio",
             &serde_json::json!({
-                "podcast": podcast,
-                "heard_text": format!("play {podcast}"),
+                "name": name,
+                "heard_text": format!("play {name}"),
             }),
         )
         .await

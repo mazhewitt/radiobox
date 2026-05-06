@@ -42,27 +42,37 @@ Recording notes:
 | `radio-one.wav` | "Radio One" | `play_live_radio` | `bbc_radio_one` |
 | `six-music.wav` | "Six Music" | `play_live_radio` | `bbc_6music` |
 
-## Podcasts (`sounds/podcasts/`)
+## Audio (`sounds/`)
 
-| File | Utterance | Expected tool | Expected entity |
-|------|-----------|---------------|-----------------|
-| `play-desert-island-discs.wav` | "Play Desert Island Discs" | `play_podcast` | `b006qnmr` |
-| `put-on-in-our-time.wav` | "Put on In Our Time" | `play_podcast` | `b006qykl` |
-| `play-womens-hour.wav` | "Play Woman's Hour" | `play_podcast` | `b006qpgr` |
-| `play-today.wav` | "Play the Today programme" | `play_podcast` | `b006qj9z` |
-| `play-more-or-less.wav` | "Play More or Less" | `play_podcast` | `b006qshd` |
-| `play-fooc.wav` | "Play From Our Own Correspondent" | `play_podcast` | `b006qjlq` |
+Slice 3 unified `play_podcast` and `play_programme` into a single `play_audio`
+tool. The voice layer no longer picks a tier — `entity` is the heard name
+string and the resolver decides whether the request short-circuits on Tier 1
+or falls through to Tier 3.
 
-## Programmes — on-demand, non-podcast (`sounds/programmes/`)
+`expected_tier` is informational at the manifest level; it is the resolver
+outcome that the merged search should produce given today's curated catalog.
 
-These currently resolve as free-text programme requests — the orchestrator
-falls through to Tier-3 search. Canonical IDs TBD when programme mappings are
-added.
+### Curated brands — expected to short-circuit on Tier 1 RSS
 
-| File | Utterance | Expected tool | Expected entity |
-|------|-----------|---------------|-----------------|
-| `play-start-the-week.wav` | "Play Start the Week" | `play_programme` | (free text) `Start the Week` |
-| `play-the-archers.wav` | "Play The Archers" | `play_programme` | (free text) `The Archers` |
+| File | Utterance | Expected tool | Expected entity | Expected tier |
+|------|-----------|---------------|-----------------|---------------|
+| `play-desert-island-discs.wav` | "Play Desert Island Discs" | `play_audio` | `Desert Island Discs` | `tier1` |
+| `put-on-in-our-time.wav` | "Put on In Our Time" | `play_audio` | `In Our Time` | `tier1` |
+| `play-in-our-time.wav` | "Play In Our Time" | `play_audio` | `In Our Time` | `tier1` |
+| `play-womens-hour.wav` | "Play Woman's Hour" | `play_audio` | `Woman's Hour` | `tier1` |
+| `play-today.wav` | "Play the Today programme" | `play_audio` | `Today` | `tier3` (RSS removed 2026-05-06) |
+| `play-more-or-less.wav` | "Play More or Less" | `play_audio` | `More or Less` | `tier3` (RSS removed 2026-05-06) |
+| `play-from-our-own-correspondent.wav` | "Play From Our Own Correspondent" | `play_audio` | `From Our Own Correspondent` | `tier3` (RSS removed 2026-05-06) |
+
+### Non-curated brands — expected to fall through to Tier 3 ARIA browser search
+
+| File | Utterance | Expected tool | Expected entity | Expected tier |
+|------|-----------|---------------|-----------------|---------------|
+| `play-start-the-week.wav` | "Play Start the Week" | `play_audio` | `Start the Week` | `tier3` |
+| `play-the-archers.wav` | "Play The Archers" | `play_audio` | `The Archers` | `tier3` |
+| `play-the-food-chain.wav` | "Play the food chain" | `play_audio` | `The Food Chain` | `tier3` |
+| `play-the-kitchen-cabinet.wav` | "Play the kitchen cabinet" | `play_audio` | `The Kitchen Cabinet` | `tier3` |
+| `play-the-food-program.wav` | "Play the food program" | `play_audio` | `The Food Program` | `tier3` |
 
 ## Playback control (`sounds/playback-control/`)
 

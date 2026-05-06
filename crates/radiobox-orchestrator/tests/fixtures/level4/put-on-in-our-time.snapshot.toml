@@ -1,6 +1,6 @@
 # Snapshot for level4_e2e regression test. Regenerate with:
 #   RADIOBOX_UPDATE_SNAPSHOTS=1 cargo test -p radiobox-orchestrator --test level4_e2e --features live-pipeline -- --ignored
-expected_tool = "play_podcast"
-expected_entity = "b006qykl"
+expected_tool = "play_audio"
+expected_entity = "in our time"
 expects_stream_url = true
 expect_refusal = false
