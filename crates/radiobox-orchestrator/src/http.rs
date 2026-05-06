@@ -408,6 +408,18 @@ async fn post_listen(
             "[listen] processing audio payload"
         );
 
+        // Immediate acknowledgment so the user hears something within ~500ms while Ollama runs.
+        const ACK_PHRASES: &[&str] = &["OK", "Sure", "On it", "Right", "Yep"];
+        if let Some(tts) = state.tts_client.clone() {
+            let phrase = ACK_PHRASES[Uuid::new_v4().as_bytes()[0] as usize % ACK_PHRASES.len()];
+            let phrase = phrase.to_string();
+            tokio::spawn(async move {
+                if let Err(err) = tts.speak(&phrase).await {
+                    tracing::debug!(?err, "TTS acknowledgment failed");
+                }
+            });
+        }
+
         let voice_cfg = VoiceConfig::default();
         let resolved = match radiobox_voice::intent(Input::Audio(bytes), &voice_cfg).await {
             Ok(resolved) => {
