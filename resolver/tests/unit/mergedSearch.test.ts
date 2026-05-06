@@ -1,8 +1,8 @@
 /**
  * Unit tests for the merged Tier 1 + Tier 3 candidate path.
- * Tasks 9.1–9.4.
+ * Tasks 9.1–9.4 (original merge tests) + tasks 5.2 (RSS-probe-at-merge tests).
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { Page } from 'playwright'
 
 // ── Mocks ──────────────────────────────────────────────────────────────────────
@@ -115,5 +115,102 @@ describe('mergedAudioSearch', () => {
     expect(result.candidates).toHaveLength(2)
     expect(result.candidates.every(c => c.source === 'tier3')).toBe(true)
     expect(result.shortCircuitedTier3).toBe(false)
+  })
+})
+
+// ── 5.2 — RSS-probe-at-merge ──────────────────────────────────────────────────
+
+describe('mergedAudioSearch — RSS probe at merge (task 5.2)', () => {
+  let fetchSpy: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(searchCandidates).mockResolvedValue([])
+    vi.mocked(scoreTitle).mockReturnValue(0) // always below threshold → merge path
+    vi.mocked(resolvePodcastId).mockReturnValue(null)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('5.2a: promotes /sounds/brand/<id> Tier 3 candidate to tier1 when RSS probe returns 200', async () => {
+    vi.mocked(searchCandidates).mockResolvedValue([
+      { programme_id: 'b01klvhq', title: 'The Kitchen Cabinet', href: '/sounds/brand/b01klvhq' },
+    ])
+
+    fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValueOnce(new Response('', { status: 200 }))
+
+    const result = await mergedAudioSearch(mockPage, 'the kitchen cabinet')
+
+    expect(result.tier3BrandsProbed).toBe(1)
+    expect(result.tier3BrandsPromoted).toBe(1)
+    expect(result.candidates[0].source).toBe('tier1')
+    expect(result.candidates[0].programme_id).toBe('b01klvhq')
+  })
+
+  it('5.2b: leaves /sounds/brand/<id> candidate as tier3 when RSS probe returns 404', async () => {
+    vi.mocked(searchCandidates).mockResolvedValue([
+      { programme_id: 'b006qskw', title: 'PM', href: '/sounds/brand/b006qskw' },
+    ])
+
+    fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValueOnce(new Response('', { status: 404 }))
+
+    const result = await mergedAudioSearch(mockPage, 'pm')
+
+    expect(result.tier3BrandsProbed).toBe(1)
+    expect(result.tier3BrandsPromoted).toBe(0)
+    expect(result.candidates[0].source).toBe('tier3')
+  })
+
+  it('5.2c: does NOT probe /sounds/play/<id> candidates regardless of RSS response', async () => {
+    vi.mocked(searchCandidates).mockResolvedValue([
+      { programme_id: 'b006qskw', title: 'PM episode', href: '/sounds/play/m002vycq' },
+    ])
+
+    fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValueOnce(new Response('', { status: 200 }))
+
+    const result = await mergedAudioSearch(mockPage, 'pm')
+
+    // No probe issued — fetch should not have been called
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(result.tier3BrandsProbed).toBe(0)
+    expect(result.tier3BrandsPromoted).toBe(0)
+    expect(result.candidates[0].source).toBe('tier3')
+  })
+
+  it('5.2d: does NOT probe candidate whose programme_id is already in Tier 1 results', async () => {
+    // Tier 1 has b006qykl; Tier 3 also returns it with a brand href
+    vi.mocked(resolvePodcastId).mockReturnValue('b006qykl')
+    vi.mocked(getBrandLabel).mockReturnValue('In Our Time')
+    vi.mocked(scoreTitle).mockReturnValue(0) // below threshold → merge path
+
+    vi.mocked(searchCandidates).mockResolvedValue([
+      { programme_id: 'b006qykl', title: 'In Our Time', href: '/sounds/brand/b006qykl' },
+    ])
+
+    fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValueOnce(new Response('', { status: 200 }))
+
+    const result = await mergedAudioSearch(mockPage, 'in our time')
+
+    // b006qykl already in Tier 1 → no probe
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(result.tier3BrandsProbed).toBe(0)
+    // The candidate should carry tier1 source (from the Tier 1 leg, not promotion)
+    expect(result.candidates[0].source).toBe('tier1')
+  })
+
+  it('5.2e: probe failure (timeout/network error) leaves candidate as tier3', async () => {
+    vi.mocked(searchCandidates).mockResolvedValue([
+      { programme_id: 'b006qskw', title: 'PM', href: '/sounds/brand/b006qskw' },
+    ])
+
+    fetchSpy = vi.spyOn(global, 'fetch').mockRejectedValueOnce(new Error('AbortError'))
+
+    const result = await mergedAudioSearch(mockPage, 'pm')
+
+    expect(result.tier3BrandsProbed).toBe(1)
+    expect(result.tier3BrandsPromoted).toBe(0)
+    expect(result.candidates[0].source).toBe('tier3')
   })
 })

@@ -278,33 +278,19 @@ async function resolveChosenToContentRef(candidate: Candidate, tried: TriedTier[
   await ensureVpnReady('audio')
   const page = await getPage()
   const metadata = await resolveOnDemandCandidate(page, candidate)
-  const cookieHeader = await getCookieHeader()
 
   try {
-    const resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title, cookieHeader)
+    const resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title)
     return {
       url: resolved.stream_url,
       title: resolved.title,
       source: 'tier3',
       tier: 'tier3',
-      cookieRequired: true,
+      // pc/cvid signed URLs are anonymous — no cookies needed for mpv
+      cookieRequired: false,
     }
   } catch (error) {
     const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, String(error))
-    if (mapped.kind === 'upstream_bad' && mapped.message.includes('selectionunavailable')) {
-      // Cookie refresh on auth-related selectionunavailable — same-tier re-attempt
-      // (NOT a Tier 1 fallback, which Decision 3 prohibits).
-      await handleLoginRedirect(page, metadata.url)
-      const refreshedCookies = await getCookieHeader()
-      const retried = await resolveOnDemandTier2(metadata.vpid, metadata.title, refreshedCookies)
-      return {
-        url: retried.stream_url,
-        title: retried.title,
-        source: 'tier3',
-        tier: 'tier3',
-        cookieRequired: true,
-      }
-    }
     tried.push({ tier: 'tier3', reason: mapped.message })
     throw new ResolverError('tier_exhausted', 422, `Candidate resolution failed for '${candidate.title}'`, tried)
   }

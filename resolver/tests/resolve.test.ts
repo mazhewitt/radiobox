@@ -169,22 +169,14 @@ describe('POST /resolve', () => {
     await server.close()
   })
 
-  // 9.4a — Tier 3 selectionunavailable triggers cookie-refresh retry (same tier, NOT Tier 1 fallback)
-  it('9.4a: retries Tier 3 on selectionunavailable after cookie refresh — does NOT re-attempt Tier 1', async () => {
+  // 9.4a — Tier 3 MediaSelector failure surfaces as tier_exhausted (no cookie-refresh retry)
+  it('9.4a: Tier 3 MediaSelector failure returns tier_exhausted — no retry, no Tier 1 fallback', async () => {
     const { resolveOnDemand: resolveOnDemandTier2 } = await import('../src/tiers/tier2MediaSelector.js')
-    vi.mocked(resolveOnDemandTier2)
-      .mockRejectedValueOnce(new ResolverError('upstream_bad', 502, 'MediaSelector returned selectionunavailable for b01b8xkp'))
-      .mockResolvedValueOnce({
-        tier: 'tier3',
-        title: 'Desert Island Discs',
-        stream_url: 'https://example.invalid/ondemand-retry.m3u8',
-        programme_id: null,
-        vpid: 'b01b8xkp',
-        expires_at: null,
-      })
+    vi.mocked(resolveOnDemandTier2).mockRejectedValueOnce(
+      new ResolverError('upstream_bad', 502, 'MediaSelector(mediaset=pc,result=selectionunavailable) for vpid=b01b8xkp'),
+    )
 
     const { resolvePodcast } = await import('../src/tiers/tier1Rss.js')
-    const { handleLoginRedirect } = await import('../src/auth.js')
 
     const server = await makeServer()
     const response = await fetch(`${server.baseUrl}/resolve/chosen`, {
@@ -198,12 +190,12 @@ describe('POST /resolve', () => {
       }),
     })
 
-    expect(response.status).toBe(200)
+    expect(response.status).toBe(422)
     const body = await response.json()
-    expect(body.stream_url).toContain('ondemand-retry.m3u8')
-    // Cookie refresh triggered a same-tier second attempt
-    expect(resolveOnDemandTier2).toHaveBeenCalledTimes(2)
-    expect(handleLoginRedirect).toHaveBeenCalled()
+    expect(body.error.kind).toBe('tier_exhausted')
+    expect(body.error.tried[0].reason).toContain('selectionunavailable')
+    // Exactly one call — no retry
+    expect(resolveOnDemandTier2).toHaveBeenCalledTimes(1)
     // Decision 3: Tier 1 RSS was NOT invoked as a fallback
     expect(resolvePodcast).not.toHaveBeenCalled()
 

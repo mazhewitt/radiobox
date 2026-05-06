@@ -199,7 +199,7 @@ describe('POST /play', () => {
     await server.close()
   })
 
-  it('calls getCookieHeader for tier3 chosen candidate', async () => {
+  it('does NOT attach cookies for tier3 chosen candidate (pc/cvid signed URLs are anonymous)', async () => {
     vi.mocked(startPlayback).mockResolvedValueOnce({
       state: 'playing' as const,
       title: 'Desert Island Discs',
@@ -220,10 +220,10 @@ describe('POST /play', () => {
     })
 
     expect(response.status).toBe(200)
-    expect(getCookieHeader).toHaveBeenCalled()
-
+    // pc/cvid signed URLs are anonymous — cookieRequired must be false so mpv
+    // doesn't get the BBC cookie jar (which the spec explicitly prohibits here).
     const startCall = vi.mocked(startPlayback).mock.calls[0]?.[0]
-    expect(startCall).toHaveProperty('cookieRequired', true)
+    expect(startCall).toHaveProperty('cookieRequired', false)
 
     await server.close()
   })
