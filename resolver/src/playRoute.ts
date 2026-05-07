@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { withSpan } from './span.js'
-import { startPlayback, stopPlayback, pausePlayback, unpausePlayback, getState, initAudioOut, ContentRef } from './playback.js'
+import { startPlayback, stopPlayback, pausePlayback, unpausePlayback, getState, initAudioOut, initPlaybackDevice, ContentRef } from './playback.js'
 import { resolveLiveRadio as resolveLiveRadioTier2, resolveOnDemand as resolveOnDemandTier2 } from './tiers/tier2MediaSelector.js'
 import { resolvePodcast as resolveTier1Rss } from './tiers/tier1Rss.js'
 import { mergedAudioSearch } from './mergedSearch.js'
@@ -40,6 +40,7 @@ export function registerPlayRoute(app: FastifyInstance): void {
   // Initialize audio output on startup
   const audioOut = process.env.RADIOBOX_AUDIO_OUT ?? 'null'
   initAudioOut(audioOut)
+  initPlaybackDevice(process.env.RADIOBOX_PLAYBACK_DEVICE)
 
   // Install response-validation hook: strip stream_url from playback responses
   app.addHook('onSend', async (_req, reply, payload) => {

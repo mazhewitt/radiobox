@@ -76,6 +76,7 @@ const pendingIpcResponses = new Map<number, {
 // ── Validation ───────────────────────────────────────────────────────────────
 
 let validatedAudioOut: string | null = null
+let configuredPlaybackDevice: string | null = null
 
 export function validateAudioOut(audioOut: string): string {
   if (!VALID_AUDIO_OUT.has(audioOut)) {
@@ -97,6 +98,15 @@ function getAudioOut(): string {
     throw new Error('Audio output not initialized. Call initAudioOut() first.')
   }
   return validatedAudioOut
+}
+
+export function initPlaybackDevice(device: string | undefined): void {
+  const trimmed = (device ?? '').trim()
+  configuredPlaybackDevice = trimmed.length > 0 ? trimmed : null
+}
+
+export function getPlaybackDevice(): string | null {
+  return configuredPlaybackDevice
 }
 
 export function buildPauseIpcCommands(audioOut: string): Array<Array<string | boolean>> {
@@ -130,6 +140,7 @@ export function buildMpvArgs(
   contentRef: ContentRef,
   audioOut: string,
   cookieHeader?: string,
+  audioDevice?: string | null,
 ): string[] {
   const args = [
     '--no-video',
@@ -137,6 +148,10 @@ export function buildMpvArgs(
     `--input-ipc-server=${IPC_SOCKET_PATH}`,
     `--ao=${audioOut}`,
   ]
+
+  if (audioOut === 'alsa' && audioDevice && audioDevice.length > 0) {
+    args.push(`--audio-device=alsa/${audioDevice}`)
+  }
 
   if (cookieHeader && shouldAttachCookieHeader(contentRef)) {
     args.push(`--http-header-fields=Cookie: ${cookieHeader}`)
@@ -542,7 +557,7 @@ export async function startPlayback(
   const cookieHeader = shouldAttachCookieHeader(contentRef)
     ? await getCookieHeader(contentRef.url)
     : undefined
-  const args = buildMpvArgs(contentRef, effectiveAudioOut, cookieHeader)
+  const args = buildMpvArgs(contentRef, effectiveAudioOut, cookieHeader, getPlaybackDevice())
 
   // Transition to loading
   currentState = {
