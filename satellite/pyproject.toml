@@ -19,4 +19,4 @@ radiobox-wakeword = "wakeword:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-py-modules = ["wakeword"]
+py-modules = ["wakeword", "span"]

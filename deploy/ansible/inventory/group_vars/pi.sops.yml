@@ -1,0 +1,21 @@
+gluetun_wireguard_private_key: ENC[AES256_GCM,data:2cNVkAdE/T8K9t0zFlZjFxpvrt3x2lfT29N+Oclgzm60gDvfOA1K3T1W6MM=,iv:9kYwy/xS/u5N1U+NdVJvXcEC+Sf7feGNT+mlVcITygk=,tag:+AgmxAQkNfGaHcT9IWOaRg==,type:str]
+bbc_id_email: ENC[AES256_GCM,data:T/rwcv6/2T7bRWwpqKNA3b4=,iv:DF/PMOpeVky/Zqdxz2E0wmE8poITgkPCqEkyI3ZuuLU=,tag:m0gJzrRR4QQ5kQ1P35M/pQ==,type:str]
+bbc_id_password: ENC[AES256_GCM,data:PyOhFXUPn6Y=,iv:v7Dw9w79SMUv6+Eheb4Eqn7edbdsKslQ3uT+hGSyca8=,tag:BzQWrX65b0H5kSmZWH7UkQ==,type:str]
+nordvpn_access_token: ENC[AES256_GCM,data:/LtWfafcRssEd6J57Jv76swrXAFdrGHAs6EboQBowXFv6OZWKwRXR8YrX3S8kQaj0aKBtHdfvWG2Ntkyp9jYiQ==,iv:UO1MFs4AP64fnHJU9h4SqEpt1KMFpXCsUCoSY6qn4a8=,tag:8ZplU6ZL5sNo51NHb99tDg==,type:str]
+nordvpn_openvpn_user: ENC[AES256_GCM,data:4x1SAxDpDtDLkSKoTwcWQoN5k+q/Ty/L,iv:VQ8WfxMRjhHLMARfArwrLw73hBtbjr8qVwSdeJ+xdw0=,tag:e+oTcdx64Cv343hJe98X9g==,type:str]
+nordvpn_openvpn_password: ENC[AES256_GCM,data:a+y6QaL1Y3YYjkOig9c+evtrRXXNuvHG,iv:pBt9WrOJnGDwqb8YI6OtvNfuowmhP+Sg4KoNWdY64eY=,tag:0wTpMSexhmEe5XkfOJWV9g==,type:str]
+sops:
+    age:
+        - recipient: age1n8rmxzzerft4szql7rfn73jnl7zx595yj82c35at9za5jtlq6s4sr8ljkj
+          enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBMOVRhcm5BUTA1QlpLU0do
+            L084eVdiRTZ2bjk2MnF2dmJ5T3AzcXZBN0VRCnJvYVdXVUIrdlVPSWNVaXZRbVdJ
+            cTRxc3M3YTBVZitaTVFITlZrOEUwaGMKLS0tIFdnVXF6R3QxUmZpUnNTYUVFT1Nm
+            N3lrUkk5ekd2NlpCd3g1NG9WODBoZm8KXnoas7BmbOtEHc2jFunUe8ORlq7sMZ3c
+            OdJPL3MUYbBwfX6G1CuOBIfuCZfpgJC+y/vs81lBYYuSNlczBGSwXw==
+            -----END AGE ENCRYPTED FILE-----
+    lastmodified: "2026-05-05T14:43:45Z"
+    mac: ENC[AES256_GCM,data:4a4P9d0MbfSneetQjFZs5vArwL8F6v/ZwHf+KIlqT+t2nL6GayV+FwsczcEuCEvx01QvFTmt/s0RPmnKUd9FMuLV6dS8AmBcGdTzxp1yGkiUhiRKgjYjq6zYl3qlO+FcQXrqSMwZxIxWNc+JqGWavxaXc8fZmP4shRYGHWdS96o=,iv:3SCo+7mB1Y1FHWw0hRm/An3syHpl3sbfMVByVUn33Gw=,tag:kgoyvETEe87crKvZHQotOQ==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.12.2
