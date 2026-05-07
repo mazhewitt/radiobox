@@ -149,13 +149,13 @@ Each component ships as a container image. A fixed set of images deploys identic
 
 - **Runtime: Podman + systemd (Quadlets).** Rootless where possible, but the VPN/netns owner remains rootful where its capabilities demand it. systemd `.container` units drive lifecycle. The canonical container-network pattern is now explicit: Gluetun owns the `bbc` netns, and every other `bbc`-resident container joins it with `--network=container:gluetun`.
 - **Images**:
-  - `gluetun` — VPN container that owns the `bbc` netns; terminates a single WireGuard session to NordVPN UK; in-container kill-switch firewall. Started first; other `bbc`-attached containers depend on it.
+  - `gluetun` — VPN container that owns the `bbc` netns; terminates a single WireGuard or OpenVPN session to NordVPN UK; in-container kill-switch firewall. Started first; other `bbc`-attached containers depend on it.
   - `orchestrator` — Rust; root netns.
-  - `resolver` — Rust + Node tier clients, session/auth handling, and the browser-control surface that drives Tier 3; joins `bbc` via `--network=container:gluetun`.
+  - `resolver` — Rust + Node tier clients, session/auth handling, the browser-control surface that drives Tier 3, **and the bundled `mpv` player** (no separate `mpv` container); joins `bbc` via `--network=container:gluetun`. `/dev/snd` is passed through; mpv targets `--audio-device=alsa/<RADIOBOX_PLAYBACK_DEVICE>` so stream playback hits the operator-selected USB output (not the ALSA `default` PCM, which on the Pi is HDMI).
   - `chromium` — pinned Chromium runtime image plus the in-netns CDP relay; joins `bbc` via `--network=container:gluetun`.
-  - `mpv` — player; joins `bbc` via `--network=container:gluetun`; `/dev/snd` passthrough.
-  - `piper` — TTS; root netns; `/dev/snd` passthrough.
-  - `wakeword` — Python + OpenWakeWord; root netns; mic device passthrough.
+  - `piper` — TTS; root netns; `/dev/snd` passthrough; `aplay -D <RADIOBOX_TTS_OUTPUT_DEVICE>` selects the playback device.
+  - `wakeword` — Python + OpenWakeWord; root netns; mic device passthrough; `RADIOBOX_WAKE_CAPTURE_DEVICE` selects the capture device, `RADIOBOX_WAKE_EARCON_DEVICE` selects the boop output device.
+- **In-container ALSA configuration is baked, not host-mounted.** The `wakeword` and `piper` images ship a small `/etc/asound.conf` that defines a `default` PCM (plug → `hw:0,0` HDMI fallback) plus symbolic aliases for the current USB capture/output device. Without this, `aplay`/PortAudio in slim images fall back to a non-existent dmix slave (`pcm_dmix.c: unable to open slave`). The aliases also give PortAudio names it can match — it does **not** parse the standard `hw:CARD=name,DEV=n` symbolic syntax, so the wakeword's capture device must be one of the baked alias names (`plug_C50` for the Chat 50). `aplay`/`mpv` accept the standard ALSA syntax and use `plughw:CARD=…,DEV=…` for software rate/channel conversion.
 - **`bbc` netns is the Gluetun container's netns.** It is still bind-mounted into `/var/run/netns/bbc` so it shows up as a named netns to the host for verifier probes and any transitional bare-metal services. The long-term container pattern is `--network=container:gluetun`, not direct `--network=ns:/var/run/netns/bbc` joins.
 - **Cross-netns TCP is exceptional, not the target contract.** During the current VM transition, Gluetun's loopback port-publish is the canonical way to expose a `bbc`-internal TCP port back into root (today: CDP on `127.0.0.1:9222`). The end-state contract still prefers logical IPC and playback control over stream URLs or raw browser sockets crossing the boundary.
 - **Same images on VM and Pi.** The deploy script installs Podman, starts the Gluetun container with NordVPN credentials, and `systemctl enable --now` the Quadlet units. Image tags are the unit of deploy; an upgrade is a pull plus a restart.
@@ -178,10 +178,10 @@ Each component ships as a container image. A fixed set of images deploys identic
 | Component | Purpose | Est. CHF |
 |-----------|---------|----------|
 | Raspberry Pi 5 (4 GB) + PSU + case + SD | Compute | 80–100 |
-| ReSpeaker USB 4-Mic Array | Far-field voice pickup | 45–55 |
-| Small powered speaker (I2S DAC or USB) | Audio output | 20–30 |
+| Jabra Chat 50 (USB) — current device | Far-field mic + speaker in one USB enclosure | 130–160 |
+| ReSpeaker XVF3800 (ordered, future swap) | Far-field mic with hardware AEC; replaces Chat 50 mic path once delivered | 70–90 |
 | Cabling, connectors, misc | — | 15–20 |
-| **Total** | | **160–205** |
+| **Total** (current Chat 50 build) | | **225–280** |
 
 ## Key technical decisions
 
@@ -199,7 +199,7 @@ Each component ships as a container image. A fixed set of images deploys identic
 | Speech understanding | Gemma 4 E4B-it via Ollama | Collapses STT + intent into one forward pass |
 | Wake word | OpenWakeWord | Open source, trainable, low CPU |
 | TTS | Piper | Fast, local, decent quality |
-| Audio output | Local ALSA on Pi | No cross-host audio streaming; mpv and Piper decode next to the speaker |
+| Audio output | Local ALSA on Pi, per-container device selection | No cross-host audio streaming; mpv (in resolver), Piper, and the wakeword earcon each take their own `RADIOBOX_*_DEVICE` env var so `default` PCM fallback never silently routes to HDMI |
 | Packaging | Podman + systemd Quadlets | Joins named netns natively; same images on dev VM and Pi |
 | Dev environment | Debian ARM VM configured as Pi | Same OS, same setup script, same container images — delta only where hardware differs |
 
@@ -211,12 +211,12 @@ Each component ships as a container image. A fixed set of images deploys identic
 
 ## Physical layout
 
-- Development happens on a MacBook laptop. The Mac Studio remains the planned inference/deployment host for the brain, but the active daily-driver runtime now centres on the VM-hosted orchestrator.
-- A UTM (Apple Virtualization.framework) Debian arm64 VM is the active daily-driver dev target (`make test-all`, `deploy/utm/deploy.sh`). Gluetun owns the `bbc` namespace; `radiobox-bbc-chromium.service` joins it; resolver (with mpv as a child process) runs inside `bbc`; `radiobox-orchestrator.service` and `radiobox-piper.service` run as Quadlet-managed containers in root netns with host networking. Lima is retained only for from-scratch bootstrap validation (`make test-from-scratch-deployment`); Lima instances run null audio only.
-- **No Pi hardware yet.** The VM now mirrors the target split more closely, but the orchestrator and the final audio output still live on the laptop side.
-- The laptop CLI is now a thin HTTP client (`RADIOBOX_ORCHESTRATOR_URL`), while orchestration runs in the VM container. Provisioning detects `/dev/snd/controlC0` at runtime and sets `RADIOBOX_TTS_AUDIO_OUT=alsa`/`RADIOBOX_AUDIO_OUT=alsa` if present; `null` mode is the fallback for guests without ALSA hardware (including Lima).
-- **Piper TTS is live.** `radiobox-piper.service` (Quadlet) runs the Rust HTTP wrapper around the Piper binary inside the VM. Voice endpoints (`/listen`, `/say`) speak spoken confirmations and error messages over ALSA when `RADIOBOX_TTS_ENABLED=true`; JSON responses remain the primary interface.
-- Slices 3 and 4 are archived. Fastify, Chromium, Gluetun, and orchestrator are all Podman/Quadlet-managed; the Quadlet `.container` files in `deploy/satellite/quadlets/` are the canonical deploy unit.
+- Development happens on a MacBook laptop. The Mac Studio runs the inference host (Ollama, currently `gemma4:latest`).
+- **The Pi 5 satellite is live.** A Raspberry Pi 5 with a Jabra Chat 50 USB mic+speaker runs the full six-container Podman/Quadlet stack (`gluetun`, `bbc-chromium`, `resolver`+`mpv`, `orchestrator`, `piper`, `wakeword`). `make deploy-pi` ships images, `make verify-pi` runs the 50-probe verification suite (idempotent rerun, post-reboot recovery, fixture-mode wake → /listen → resolver-playing all pass).
+- The UTM (Apple Virtualization.framework) Debian arm64 VM remains the daily-driver dev mirror (`make test-all`, `make deploy-utm`, `make verify-utm`). Lima is retained only for from-scratch bootstrap validation (`make test-from-scratch-deployment`); Lima instances run null audio only.
+- The laptop CLI is a thin HTTP client (`RADIOBOX_ORCHESTRATOR_URL`); orchestration runs in the orchestrator container on the Pi (and on the VM). Provisioning detects `/dev/snd/controlC0` at runtime and sets `RADIOBOX_TTS_AUDIO_OUT=alsa`/`RADIOBOX_AUDIO_OUT=alsa` if present; `null` mode is the fallback for guests without ALSA hardware (including Lima).
+- **Piper TTS, wakeword, and stream playback are live on the Pi.** Piper synthesises confirmations/errors via `aplay -D <RADIOBOX_TTS_OUTPUT_DEVICE>`; OpenWakeWord captures from `RADIOBOX_WAKE_CAPTURE_DEVICE` (a baked PortAudio alias, e.g. `plug_C50`) and plays the boop earcon via `RADIOBOX_WAKE_EARCON_DEVICE`; mpv inside the resolver streams via `--audio-device=alsa/<RADIOBOX_PLAYBACK_DEVICE>`. All four sinks land on the same Chat 50 USB device.
+- Slices 3 and 4 are archived. Fastify, Chromium, Gluetun, orchestrator, piper, and wakeword are all Podman/Quadlet-managed; the Quadlet `.container` files in `deploy/ansible/roles/quadlet_install/templates/` are the canonical deploy unit (was `deploy/satellite/quadlets/` pre-Slice 5).
 
 ## Running services
 
@@ -410,11 +410,10 @@ Specs are centralised in `openspec/specs/`, not colocated in service directories
 
 ## Gaps between current and target
 
-- **No Pi.** The active runtime is VM-centric, but still operated from the laptop CLI rather than collapsed onto a single Pi device.
-- **Orchestrator host-placement gap (VM vs Pi) remains only at hardware level.** The orchestrator now runs on the VM alongside resolver; the remaining move is VM → Pi.
-- **Fastify, browser, orchestrator, and Piper TTS runtimes are all containerised.** The remaining topology delta versus target is hardware (VM instead of Pi) plus final playback-device alignment.
+- **Pi target deployed and operator-verified end-to-end** (live wake → /listen → piper TTS + radio stream both audible on the Chat 50, May 2026). Topology gap closed; the laptop CLI remains a supported control surface but is no longer required.
 - **Cross-netns control is still TCP/HTTP over the Gluetun port-map.** Orchestrator calls resolver at `127.0.0.1:3000` via Gluetun's loopback port-publish. Target state is unix-socket IPC, but the current TCP shape is operationally fine and "URLs never leave the bbc netns" is already satisfied.
-- **Wake-word architecture is live; live mic input is not yet exercised on the laptop.** `radiobox-wakeword.service` runs as a Quadlet on the VM, OpenWakeWord drives the detection loop, and on detection the service POSTs the captured WAV to the orchestrator's `/listen` (with `source=wakeword` metadata). Validated end-to-end on UTM in fixture mode (`deploy/satellite/tests/wakeword-fixture-e2e.sh`); live mic + speaker validation is owned by Slice 9.5 (UTM with macOS audio passthrough) and Slice 10 (Pi). `radiobox listen <wav>` remains the dev/replay path.
+- **Wake-word live mic loop validated on the Pi** (Chat 50 USB capture via PortAudio + `plug_C50` alias). UTM still uses fixture mode (`deploy/satellite/tests/wakeword-fixture-e2e.sh`) because emulated audio doesn't exercise the same hw path.
+- **ReSpeaker XVF3800 mic swap pending.** Hardware ordered; once delivered, add a `pcm.plug_ReSpeaker` alias to `satellite/etc/asound.conf` and flip `wake_capture_device` in `host_vars/radiobox-pi.yml` — no code change otherwise.
 - **MCP server surface is implemented for the current six-tool contract.** Remaining work is around future auth/versioning hardening, not core endpoint coverage.
 - **Ollama OpenAI-compat endpoint reasoning:** no confirmed equivalent of `"think": false` from `/api/chat`. Reasoning tokens add ~150 tokens of generation per call, blowing the latency budget.
 - **Gemma 4 audio-encoder accuracy** on real mic input (room noise, accents, far-field) untested; only clean macOS `say` TTS has been smoke-tested.
