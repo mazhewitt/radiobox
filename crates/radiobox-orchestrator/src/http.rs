@@ -409,7 +409,7 @@ async fn post_listen(
         );
 
         // Immediate acknowledgment so the user hears something within ~500ms while Ollama runs.
-        const ACK_PHRASES: &[&str] = &["OK", "Sure", "On it", "Right", "Yep"];
+        const ACK_PHRASES: &[&str] = &["Aye, alright", "Will do", "Right you are"];
         if let Some(tts) = state.tts_client.clone() {
             let phrase = ACK_PHRASES[Uuid::new_v4().as_bytes()[0] as usize % ACK_PHRASES.len()];
             let phrase = phrase.to_string();

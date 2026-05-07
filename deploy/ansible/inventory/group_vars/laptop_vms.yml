@@ -39,5 +39,5 @@ gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 # Image tags pinned for laptop VMs. Resolver/orchestrator fall through to the
 # date-based default in all.yml so dev VMs always pick up today's build.
 chromium_image_tag: "debian-trixie-20260505-en-gb"
-piper_image_tag: "v1.0.0-20260428"
+piper_image_tag: "v1.0.0-20260507"
 wakeword_image_tag: "v1.0.0-20260430"
