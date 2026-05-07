@@ -1,10 +1,9 @@
 # TTS Service Containerfile
 # This container runs the Piper TTS service with HTTP wrapper
 # 
-# Voice model: en_US-amy-low
-# Source: https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/en/en_US/amy/low
-# Size: ~63MB
-# Path in container: /piper/en_US-amy-low.onnx
+# Voice model: en_GB-northern_english_male-medium
+# Source: https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/en/en_GB/northern_english_male/medium
+# Path in container: /piper/en_GB-northern_english_male-medium.onnx
 
 FROM ubuntu:22.04 AS builder
 
@@ -58,10 +57,10 @@ COPY --from=builder /tts-source/target/release/radiobox-tts /usr/local/bin/radio
 
 # Download the pinned default voice model and config.
 RUN mkdir -p /piper /tmp/radiobox-tts \
-    && curl -fL -o /piper/en_US-amy-low.onnx "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/amy/low/en_US-amy-low.onnx?download=true" \
-    && curl -fL -o /piper/en_US-amy-low.onnx.json "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/amy/low/en_US-amy-low.onnx.json?download=true" \
-    && test -s /piper/en_US-amy-low.onnx \
-    && test -s /piper/en_US-amy-low.onnx.json \
+    && curl -fL -o /piper/en_GB-northern_english_male-medium.onnx "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_GB/northern_english_male/medium/en_GB-northern_english_male-medium.onnx?download=true" \
+    && curl -fL -o /piper/en_GB-northern_english_male-medium.onnx.json "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_GB/northern_english_male/medium/en_GB-northern_english_male-medium.onnx.json?download=true" \
+    && test -s /piper/en_GB-northern_english_male-medium.onnx \
+    && test -s /piper/en_GB-northern_english_male-medium.onnx.json \
     && piper --help >/dev/null \
     && chown -R radiobox:radiobox /piper /tmp/radiobox-tts
 
@@ -73,8 +72,8 @@ WORKDIR /app
 
 # Default environment
 ENV RADIOBOX_TTS_AUDIO_OUT=null
-ENV PIPER_MODEL_PATH=/piper/en_US-amy-low.onnx
-ENV PIPER_VOICE=en_US-amy-low
+ENV PIPER_MODEL_PATH=/piper/en_GB-northern_english_male-medium.onnx
+ENV PIPER_VOICE=en_GB-northern_english_male-medium
 ENV RADIOBOX_TTS_LISTEN=127.0.0.1:8091
 ENV LD_LIBRARY_PATH=/opt/piper
 
