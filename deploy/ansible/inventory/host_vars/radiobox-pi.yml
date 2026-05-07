@@ -3,16 +3,38 @@
 # Shared Pi defaults live in group_vars/pi.yml.
 # Secrets (VPN credentials) live in group_vars/pi.sops.yml.
 
-ansible_host: "{{ lookup('env', 'RADIOBOX_PI_HOST') | default('radiobox-pi.local', true) }}"
+ansible_host: "{{ lookup('env', 'RADIOBOX_PI_HOST') | default('radiobox-pi', true) }}"
 ansible_user: "{{ lookup('env', 'RADIOBOX_PI_SSH_USER') | default('mazhewitt', true) }}"
 
 # Ollama LAN endpoint — REQUIRED for orchestrator LLM features.
 # Mac Studio is the only off-Pi runtime dependency.
 ollama_base_url: "http://192.168.1.117:11434"
+# Voice intent model. Mac Studio currently has `gemma4:latest` installed
+# (8B Q4_K_M); the canonical project default `gemma4:e4b` is not present
+# there yet. Override here so the Pi orchestrator hits a model that exists.
+radiobox_voice_model: "gemma4:latest"
 
 # Wakeword: USB capture device on the Pi.
 # Default targets the Jabra Chat 50 (CARD=C50). When the ReSpeaker XVF3800
-# is connected, override via host_vars or `-e wake_capture_device=plughw:CARD=ReSpeaker,DEV=0`
-# (or use a /etc/udev/rules.d symlink such as `plughw:CARD=mic,DEV=0`).
+# is connected, define an additional alias in satellite/etc/asound.conf and
+# override via host_vars or `-e wake_capture_device=plug_ReSpeaker`.
+#
+# IMPORTANT: PortAudio (sounddevice) does NOT parse ALSA `hw:CARD=name,DEV=n`
+# syntax — it does substring matching against PCM names enumerated from
+# /etc/asound.conf. The wakeword image bakes in `hw_C50` and `plug_C50`
+# aliases (see satellite/etc/asound.conf); the value here MUST be one of
+# those alias names (not the raw `hw:CARD=...` form).
 wake_enabled: "true"
-wake_capture_device: "plughw:CARD=C50,DEV=0"
+wake_capture_device: "plug_C50"
+# Wakeword "boop" earcon and piper TTS both target the Jabra Chat 50.
+# Use `plughw:` (or the baked `plug_C50` alias) so ALSA inserts a software
+# rate/channel converter — Chat 50 does not natively accept arbitrary rates,
+# and `hw:` (direct, no conversion) returns "Channels count non available"
+# for piper's 22050Hz mono and the boop's 16-bit stereo CD format.
+wake_earcon_device: "plughw:CARD=C50,DEV=0"
+piper_output_device: "plughw:CARD=C50,DEV=0"
+
+# Resolver/mpv stream playback device on the Pi. mpv accepts ALSA names via
+# `--audio-device=alsa/<name>`. Without this override mpv defaults to the
+# ALSA `default` PCM (HDMI on this Pi), so you'd hear piper TTS but no stream.
+resolver_playback_device: "plughw:CARD=C50,DEV=0"

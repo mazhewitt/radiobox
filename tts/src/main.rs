@@ -24,6 +24,7 @@ pub struct AppState {
     pub audio_out: String,
     pub model_path: String,
     pub voice: String,
+    pub output_device: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -60,6 +61,10 @@ async fn main() -> anyhow::Result<()> {
     let model_path = std::env::var("PIPER_MODEL_PATH").unwrap_or_else(|_| "/piper/en_US-amy-low.onnx".to_string());
     let voice = std::env::var("PIPER_VOICE").unwrap_or_else(|_| "en_US-amy-low".to_string());
     let listen_addr = std::env::var("RADIOBOX_TTS_LISTEN").unwrap_or_else(|_| "127.0.0.1:8091".to_string());
+    let output_device = std::env::var("RADIOBOX_TTS_OUTPUT_DEVICE")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
 
     // Validate the configured model before accepting requests.
     if !Path::new(&model_path).exists() {
@@ -71,6 +76,7 @@ async fn main() -> anyhow::Result<()> {
         audio_out,
         model_path,
         voice,
+        output_device,
     };
 
     let app = build_router(state);
@@ -211,8 +217,15 @@ async fn run_speak(state: &AppState, text: &str) -> Result<(), String> {
     }
 
     if state.audio_out == "alsa" {
+        let mut aplay_args: Vec<String> = vec!["-q".to_string()];
+        if let Some(device) = &state.output_device {
+            aplay_args.push("-D".to_string());
+            aplay_args.push(device.clone());
+        }
+        aplay_args.push(wav_path.clone());
+
         let aplay_output = Command::new("aplay")
-            .args(["-q", &wav_path])
+            .args(&aplay_args)
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .output()
@@ -223,8 +236,13 @@ async fn run_speak(state: &AppState, text: &str) -> Result<(), String> {
 
         if !aplay_output.status.success() {
             let stderr = String::from_utf8_lossy(&aplay_output.stderr);
+            let device_hint = state
+                .output_device
+                .as_deref()
+                .unwrap_or("default");
             return Err(format!(
-                "aplay playback failed (status {}): {}",
+                "aplay playback failed on device '{}' (status {}): {}",
+                device_hint,
                 aplay_output.status,
                 stderr.trim()
             ));
@@ -250,6 +268,7 @@ mod tests {
             audio_out: audio_out.to_string(),
             model_path: "/nonexistent/model.onnx".to_string(),
             voice: "test-voice".to_string(),
+            output_device: None,
         }
     }
 
@@ -369,6 +388,7 @@ mod tests {
             audio_out: "null".to_string(),
             model_path: sentinel.to_str().unwrap().to_string(),
             voice: "test-voice".to_string(),
+            output_device: None,
         });
 
         // We can only assert shape here; piper won't run in CI.

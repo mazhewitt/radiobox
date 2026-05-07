@@ -112,3 +112,63 @@
 - name: Display verification summary
   ansible.builtin.debug:
     msg: "All services verified healthy on {{ inventory_hostname }}"
+
+# ---------------------------------------------------------------------------
+# Pi-only audio loop assertions.
+#
+# These checks target the in-container ALSA / USB audio passthrough that only
+# applies on the satellite host. They are gated on `inventory_hostname in
+# groups['pi']` so UTM verify is unaffected.
+# ---------------------------------------------------------------------------
+
+- name: "Pi: arecord -l inside wakeword container lists the USB capture device"
+  ansible.builtin.shell:
+    cmd: "podman exec radiobox-wakeword arecord -l"
+    executable: /bin/bash
+  register: pi_wake_arecord
+  changed_when: false
+  failed_when: pi_wake_arecord.rc != 0 or 'card' not in pi_wake_arecord.stdout
+  when: inventory_hostname in groups['pi'] | default([])
+
+- name: "Pi: wakeword container has the audio GID in supplementary groups"
+  ansible.builtin.shell:
+    cmd: "podman inspect radiobox-wakeword --format '{% raw %}{{ range .HostConfig.GroupAdd }}{{ . }} {{ end }}{{ .Config.User }}{% endraw %}'"
+    executable: /bin/bash
+  register: pi_wake_inspect
+  changed_when: false
+  failed_when: pi_wake_inspect.rc != 0 or 'audio' not in pi_wake_inspect.stdout
+  when: inventory_hostname in groups['pi'] | default([])
+
+- name: "Pi: piper /speak returns 2xx for a probe request"
+  ansible.builtin.uri:
+    url: "http://{{ piper_listen_addr }}/speak"
+    method: POST
+    body_format: json
+    body:
+      text: "verify"
+    status_code: 200
+  register: pi_piper_speak
+  when: inventory_hostname in groups['pi'] | default([])
+
+- name: "Pi: piper journal has no pcm_dmix slave errors since last service start"
+  ansible.builtin.shell:
+    cmd: "journalctl -u radiobox-piper.service --since '5 minutes ago' --no-pager | grep -E 'pcm_dmix.*unable to open slave' || true"
+    executable: /bin/bash
+  register: pi_piper_dmix
+  changed_when: false
+  failed_when: pi_piper_dmix.stdout | length > 0
+  when: inventory_hostname in groups['pi'] | default([])
+
+- name: "Pi: orchestrator span pipeline has emitted radiobox.span/v1 entries"
+  ansible.builtin.shell:
+    cmd: "journalctl -u radiobox-orchestrator.service -n 2000 --no-pager | grep -c 'radiobox.span/v1' || echo 0"
+    executable: /bin/bash
+  register: pi_orch_spans
+  changed_when: false
+  failed_when: (pi_orch_spans.stdout | trim | int) == 0
+  when: inventory_hostname in groups['pi'] | default([])
+
+- name: "Pi: audio loop verification summary"
+  ansible.builtin.debug:
+    msg: "Pi audio loop checks passed: arecord/audio-GID/piper-2xx/no-dmix/span-pipeline-active"
+  when: inventory_hostname in groups['pi'] | default([])

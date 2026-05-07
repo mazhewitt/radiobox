@@ -91,6 +91,7 @@ vi.mock('../src/resolveRoute.js', () => ({
 
 vi.mock('../src/playback.js', () => ({
   initAudioOut: vi.fn(),
+  initPlaybackDevice: vi.fn(),
   startPlayback: vi.fn(async () => {}),
   stopPlayback: vi.fn(async () => ({ state: 'idle' as const })),
   pausePlayback: vi.fn(async () => ({ state: 'paused' as const })),

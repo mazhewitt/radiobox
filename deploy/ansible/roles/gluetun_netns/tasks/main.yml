@@ -31,7 +31,7 @@
     cmd: >
       podman tag "{{ gluetun_primary_image }}" "{{ gluetun_local_image }}"
   when: gluetun_pull is succeeded
-  changed_when: true
+  changed_when: false
 
 - name: Pull Gluetun image from Docker Hub (fallback)
   containers.podman.podman_image:
@@ -44,7 +44,7 @@
     cmd: >
       podman tag "{{ gluetun_fallback_image }}" "{{ gluetun_local_image }}"
   when: gluetun_pull is failed and gluetun_fallback_pull is succeeded
-  changed_when: true
+  changed_when: false
 
 - name: Create BBC netns bind helper script
   ansible.builtin.copy:

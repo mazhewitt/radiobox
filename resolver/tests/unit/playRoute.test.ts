@@ -29,6 +29,7 @@ vi.mock('../../src/playback.js', () => ({
     startedAt: new Date().toISOString(),
   })),
   initAudioOut: vi.fn(),
+  initPlaybackDevice: vi.fn(),
 }))
 
 // Mock VPN

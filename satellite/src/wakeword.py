@@ -331,7 +331,7 @@ def run_loop(cfg: Config) -> None:
         # music/speech is already playing through the same device).
         with trace_span(
             "wake.capture",
-            {"wake_confidence": round(best_score, 4), "wake_model": cfg.model_name},
+            {"wake_confidence": round(float(best_score), 4), "wake_model": cfg.model_name},
         ):
             captured: list[np.ndarray] = []
             for _ in range(capture_frames):
