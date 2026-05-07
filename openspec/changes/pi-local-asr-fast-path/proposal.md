@@ -39,7 +39,7 @@ This change pulls that documented fallback forward and adds a deterministic rege
 ### Modified Capabilities
 
 - `speech-understanding` — Gains a "deterministic fast path" scenario, a "transcript-only intent" scenario, and an "audio + transcript intent" scenario alongside the existing audio-only scenario (now demoted to crash fallback). Routing rules added: confident transcript + regex match → fast path; confident transcript + regex miss → text-only Gemma; low-confidence transcript OR text-only Gemma null/refusal → multimodal Gemma with transcript hint; Moonshine unavailable → audio-only Gemma (today's path).
-- `wake-word-and-capture` (or whatever the current satellite spec is named) — Capture window changes from fixed-duration to VAD-endpointed. Service responsibilities expand from "capture WAV, POST /listen" to "capture, transcribe, attempt fast-path match, dispatch to the correct orchestrator endpoint."
+- `wake-word-loop` — Capture window changes from fixed-duration to VAD-endpointed. Service responsibilities expand from "capture WAV, POST /listen" to "capture, transcribe, attempt fast-path match, dispatch to the correct orchestrator endpoint."
 - `latency-observability` — New span types added; `rank_path` enum extended.
 
 ## Impact
