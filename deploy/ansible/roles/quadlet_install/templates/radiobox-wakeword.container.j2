@@ -16,7 +16,12 @@ EnvironmentFile=/etc/radiobox/wakeword.env
 {{ _wake_audio_group_directive | default('# GroupAdd omitted: no capture hardware on this host') }}
 Volume={{ fixture_dir }}:{{ fixture_dir }}:ro
 Pull=never
-PodmanArgs=--replace
+# --ipc=host lets the wake earcon share ALSA dmix shared memory with piper TTS
+# and resolver mpv so all three can write to the Chat 50 concurrently. Podman
+# defaults to a private IPC namespace; dmix uses SysV SHM, so without ipc=host
+# each container creates its own dmix instance and they contend for the
+# exclusive USB Audio device. Must match piper and resolver units.
+PodmanArgs=--replace --ipc=host
 
 [Service]
 Restart=on-failure

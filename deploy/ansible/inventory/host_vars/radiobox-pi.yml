@@ -26,15 +26,18 @@ radiobox_voice_model: "gemma4:latest"
 # those alias names (not the raw `hw:CARD=...` form).
 wake_enabled: "true"
 wake_capture_device: "plug_C50"
-# Wakeword "boop" earcon and piper TTS both target the Jabra Chat 50.
-# Use `plughw:` (or the baked `plug_C50` alias) so ALSA inserts a software
-# rate/channel converter — Chat 50 does not natively accept arbitrary rates,
-# and `hw:` (direct, no conversion) returns "Channels count non available"
-# for piper's 22050Hz mono and the boop's 16-bit stereo CD format.
-wake_earcon_device: "plughw:CARD=C50,DEV=0"
-piper_output_device: "plughw:CARD=C50,DEV=0"
+# Wakeword "boop" earcon, piper TTS, and resolver mpv all target the Jabra
+# Chat 50. The `plug_C50` alias is defined in each container's bundled
+# asound.conf and routes through a shared dmix slave (`dmix_C50`) — the USB
+# Audio class device is exclusive-open, so without dmix the second opener
+# either fails or kicks the first off (mpv exits code 2 mid-stream when piper
+# starts speaking the confirmation). plug wraps dmix so callers can submit
+# any rate/channel layout (piper 22050 mono, mpv 48k stereo, boop 44.1
+# stereo) and ALSA converts to the shared S16_LE/48k/2ch dmix slave.
+wake_earcon_device: "plug_C50"
+piper_output_device: "plug_C50"
 
 # Resolver/mpv stream playback device on the Pi. mpv accepts ALSA names via
 # `--audio-device=alsa/<name>`. Without this override mpv defaults to the
 # ALSA `default` PCM (HDMI on this Pi), so you'd hear piper TTS but no stream.
-resolver_playback_device: "plughw:CARD=C50,DEV=0"
+resolver_playback_device: "plug_C50"

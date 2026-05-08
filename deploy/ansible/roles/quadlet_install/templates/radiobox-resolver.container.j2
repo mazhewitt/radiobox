@@ -17,7 +17,12 @@ EnvironmentFile=/etc/radiobox/resolver.env
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
 Volume=/var/lib/radiobox/bbc-storage-state.json:/app/bbc-storage-state.json:Z
 Pull=never
-PodmanArgs=--replace
+# --ipc=host lets resolver mpv share ALSA dmix shared memory with piper TTS
+# and the wakeword earcon so all three can write to the Chat 50 concurrently.
+# Podman defaults to a private IPC namespace; dmix uses SysV SHM, so without
+# ipc=host each container creates its own dmix instance and they contend for
+# the exclusive USB Audio device. Must match piper and wakeword units.
+PodmanArgs=--replace --ipc=host
 
 [Service]
 Restart=on-failure
