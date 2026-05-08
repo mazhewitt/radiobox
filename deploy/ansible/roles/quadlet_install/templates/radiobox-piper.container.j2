@@ -14,7 +14,13 @@ Network=host
 EnvironmentFile=/etc/radiobox/piper.env
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
 Pull=never
-PodmanArgs=--replace
+# --ipc=host lets piper share ALSA dmix shared memory with resolver mpv and the
+# wakeword earcon so all three can write to the Chat 50 concurrently. Podman
+# defaults to a private IPC namespace per container; dmix uses SysV SHM, so
+# without ipc=host each container creates its own dmix instance and they
+# contend for the exclusive USB Audio device (mpv exits with code 2 mid-stream
+# when piper opens it). Must match resolver and wakeword units.
+PodmanArgs=--replace --ipc=host
 
 [Service]
 Restart=on-failure
