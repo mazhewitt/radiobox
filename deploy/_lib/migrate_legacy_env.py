@@ -47,7 +47,7 @@ HOST_ENV_TO_INVENTORY = {
     "RADIOBOX_WAKE_INPUT": "wake_input",
     "RADIOBOX_WAKE_FIXTURE_PATH": "wake_fixture_path",
     "RADIOBOX_WAKE_STOP_FIXTURE_PATH": "wake_stop_fixture_path",
-    "RADIOBOX_WAKE_EARCON_DEVICE": "wake_earcon_device",
+    "RADIOBOX_ACK_DEVICE": "wake_ack_device",
     "RADIOBOX_WAKE_CONFIDENCE": "wake_confidence",
     "RADIOBOX_TTS_URL": "tts_url",
     "RADIOBOX_TTS_ENABLED": "tts_enabled",

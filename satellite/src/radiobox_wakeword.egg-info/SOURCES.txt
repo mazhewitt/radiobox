@@ -1,4 +1,5 @@
 pyproject.toml
+src/span.py
 src/wakeword.py
 src/radiobox_wakeword.egg-info/PKG-INFO
 src/radiobox_wakeword.egg-info/SOURCES.txt
@@ -6,6 +7,7 @@ src/radiobox_wakeword.egg-info/dependency_links.txt
 src/radiobox_wakeword.egg-info/entry_points.txt
 src/radiobox_wakeword.egg-info/requires.txt
 src/radiobox_wakeword.egg-info/top_level.txt
+tests/test_span_propagation.py
 tests/test_wakeword_dispatch.py
 tests/test_wakeword_earcon.py
 tests/test_wakeword_health.py

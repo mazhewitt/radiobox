@@ -70,7 +70,22 @@
       "Bash(scp -o StrictHostKeyChecking=no /Users/mazdahewitt/projects/Radiobox/sounds/wake-stop.wav mazdahewitt@192.168.64.5:/home/mazdahewitt/wake-stop.wav.new)",
       "Bash(bash deploy/satellite/tests/wakeword-stop-fixture-e2e.sh)",
       "Bash(limactl copy *)",
-      "Bash(bash /Users/mazdahewitt/projects/Radiobox/deploy/satellite/tests/wakeword-stop-fixture-e2e.sh)"
+      "Bash(bash /Users/mazdahewitt/projects/Radiobox/deploy/satellite/tests/wakeword-stop-fixture-e2e.sh)",
+      "Bash(ssh mazhewitt@radiobox-pi \"systemctl --user list-units --type=service --no-pager 2>/dev/null | head -30; sudo systemctl list-units --type=service --no-pager 2>/dev/null | grep -iE 'radio|wake|satel|podman' | head -20\")",
+      "Bash(ssh mazhewitt@radiobox-pi \"sudo journalctl -u radiobox-wakeword.service -u radiobox-orchestrator.service -u radiobox-resolver.service --since '2 hours ago' --no-pager 2>/dev/null | grep -E 'radiobox.span/v1' | wc -l\")",
+      "Bash(ssh mazhewitt@radiobox-pi \"sudo journalctl -u radiobox-wakeword.service -u radiobox-orchestrator.service -u radiobox-resolver.service --since '6 hours ago' --no-pager 2>/dev/null | grep -E 'radiobox.span/v1'\")",
+      "Bash(ssh mazhewitt@radiobox-pi \"sudo systemctl show radiobox-orchestrator -p Environment --no-pager 2>/dev/null; echo '---'; sudo journalctl -u radiobox-orchestrator --since '6 hours ago' --no-pager 2>/dev/null | grep -iE 'ollama|model|gemma|llama|keep_alive' | head -20\")",
+      "Bash(ssh mazhewitt@radiobox-pi \"sudo cat /etc/containers/systemd/radiobox-orchestrator.container 2>/dev/null | grep -iE 'ollama|env|model' ; echo '---' ; sudo journalctl -u radiobox-orchestrator --since '6 hours ago' --no-pager 2>/dev/null | grep -iE 'OLLAMA|ranker' | head -10\")",
+      "Bash(ssh mazhewitt@radiobox-pi \"sudo cat /etc/radiobox/orchestrator.env 2>/dev/null\")",
+      "Bash(curl -s http://192.168.1.117:11434/api/tags)",
+      "Bash(curl -s http://192.168.1.117:11434/api/ps)",
+      "Bash(time curl -s http://192.168.1.117:11434/api/chat -d '{\"model\":\"gemma4:latest\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with just: OK\"}],\"stream\":false,\"keep_alive\":\"24h\"}')",
+      "Bash(time curl -s http://192.168.1.117:11434/api/chat -d '{\"model\":\"gemma4:latest\",\"messages\":[{\"role\":\"system\",\"content\":\"You classify a short voice command into one of these intents: live_radio, programme, stop, now_playing, unknown. Reply only with the intent name.\"},{\"role\":\"user\",\"content\":\"play radio four\"}],\"stream\":false,\"keep_alive\":\"24h\"}')",
+      "Bash(ssh mazhewitt@radiobox-pi \"sudo journalctl -u radiobox-orchestrator --since '6 hours ago' --no-pager 2>/dev/null | grep -iE 'voice intent failed|voice_error|VoiceError|SilentRefusal|refus|tool_call_to_command' | head -20\")",
+      "Bash(ssh mazhewitt@radiobox-pi \"sudo journalctl -u radiobox-orchestrator -u radiobox-piper --since '6 hours ago' --no-pager 2>/dev/null | grep -E 'orch.tts|piper|Right' | head -20\")",
+      "Bash(find . -path ./node_modules -prune -o -path ./target -prune -o -path ./.cache -prune -o -type d -name piper* -print -o -type f -name \"Containerfile*piper*\" -print)",
+      "Bash(sed -n '40,75p' openspec/specs/wake-word-loop/spec.md)",
+      "Bash(sed -n '95,130p' openspec/specs/wake-word-loop/spec.md)"
     ],
     "additionalDirectories": [
       "/private/tmp"

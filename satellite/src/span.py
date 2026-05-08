@@ -45,9 +45,11 @@ def with_turn_id(turn_id: str) -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def span(stage: str, attrs: dict[str, Any] | None = None) -> Iterator[None]:
+def span(stage: str, attrs: dict[str, Any] | None = None) -> Iterator[dict[str, Any]]:
     """Context manager that emits a radiobox.span/v1 JSON line on exit.
 
+    Yields the mutable attrs dict so callers can record measurements taken
+    during the timed block (e.g. ``with span("x") as a: a["k"] = v``).
     ``ok`` is ``True`` if the block completes without raising; ``False``
     if an exception propagates out.
     """
@@ -57,7 +59,7 @@ def span(stage: str, attrs: dict[str, Any] | None = None) -> Iterator[None]:
     ok = False
     extra_attrs: dict[str, Any] = dict(attrs or {})
     try:
-        yield
+        yield extra_attrs
         ok = True
     except Exception:
         ok = False

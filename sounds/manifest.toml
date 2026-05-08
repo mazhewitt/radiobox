@@ -69,6 +69,18 @@ tool = "play_live_radio"
 entity = "bbc_asian_network"
 transcript = "Play the Asian Network"
 
+[[entry]]
+file = "play-1xtra.wav"
+tool = "play_live_radio"
+entity = "bbc_1xtra"
+transcript = "Play 1Xtra"
+
+[[entry]]
+file = "play-radio-1xtra.wav"
+tool = "play_live_radio"
+entity = "bbc_1xtra"
+transcript = "Play Radio 1Xtra"
+
 # ---------- Live radio — conversational wrappings ----------
 
 [[entry]]
@@ -339,3 +351,47 @@ file = "set-a-timer-for-10-minutes.wav"
 tool = "now_playing"
 transcript = "Set a timer for 10 minutes"
 expect_unresolved = true
+
+# Near-miss: utterance extends past the 6 Music trigger. A whole-utterance
+# regex fast path must NOT false-match this onto the live station.
+[[entry]]
+file = "play-six-music-album.wav"
+tool = "play_audio"
+entity = "Six Music album"
+transcript = "Play Six Music album"
+expect_unresolved = true
+
+# ---------- Hey Jarvis prefix ----------
+#
+# Wake-word prefix variants — the recogniser (and downstream regex) must
+# tolerate the "Hey Jarvis" prefix without losing the trailing command.
+
+[[entry]]
+file = "wake-play-radio4.wav"
+tool = "play_live_radio"
+entity = "bbc_radio_fourfm"
+transcript = "Hey Jarvis, play Radio 4"
+
+[[entry]]
+file = "wake-play-6-music.wav"
+tool = "play_live_radio"
+entity = "bbc_6music"
+transcript = "Hey Jarvis, play 6 Music"
+
+[[entry]]
+file = "wake-stop.wav"
+tool = "playback_control"
+action = "stop"
+transcript = "Hey Jarvis, stop"
+
+[[entry]]
+file = "wake-pause.wav"
+tool = "playback_control"
+action = "pause"
+transcript = "Hey Jarvis, pause"
+
+[[entry]]
+file = "wake-louder.wav"
+tool = "playback_control"
+action = "volume_up"
+transcript = "Hey Jarvis, louder"

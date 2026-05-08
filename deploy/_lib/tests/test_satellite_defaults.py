@@ -32,7 +32,7 @@ class WakewordDefaultTests(unittest.TestCase):
             "RADIOBOX_WAKE_INPUT=",
             "RADIOBOX_WAKE_FIXTURE_PATH=",
             "RADIOBOX_WAKE_STOP_FIXTURE_PATH=",
-            "RADIOBOX_WAKE_EARCON_DEVICE=",
+            "RADIOBOX_ACK_DEVICE=",
             "RADIOBOX_WAKE_ENABLED=",
             "RADIOBOX_WAKE_CONFIDENCE=",
         ):

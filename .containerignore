@@ -1,0 +1,37 @@
+# Build context exclusions for `podman build -f <Containerfile> .` from the
+# repo root (used by the satellite image so it can COPY sounds/canned/).
+# Keep this list aggressive — the build context is tarred and sent to the
+# build daemon for every invocation.
+
+.git/
+.cache/
+target/
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+*.egg-info/
+.DS_Store
+
+# Other service trees we don't need in the satellite build context. Each
+# service's own image is built with -f <its>/Containerfile and pulls just
+# the files it needs via explicit COPY lines.
+crates/
+resolver/
+tts/
+deploy/
+docs/
+openspec/
+scripts/
+tests/
+
+# Everything under sounds/ except the canned/ subdir is fixtures or
+# experimental audio that shouldn't bloat the satellite image.
+sounds/*.wav
+
+# Don't ship intermediate bake outputs.
+sounds/canned/.tmp*
