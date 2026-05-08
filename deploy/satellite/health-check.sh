@@ -286,7 +286,7 @@ check_wakeword() {
         return
     fi
 
-    if ! echo "$result" | python3 -c "import sys,json; d=json.load(sys.stdin); assert isinstance(d.get('running'),bool) and isinstance(d.get('enabled'),bool)" 2>/dev/null; then
+    if ! echo "$result" | python3 -c "import sys,json; d=json.load(sys.stdin); assert isinstance(d.get('running'),bool) and isinstance(d.get('enabled'),bool) and isinstance(d.get('capture_ms'),int) and isinstance(d.get('vad_tail_ms'),int) and isinstance(d.get('vad_no_speech_ms'),int)" 2>/dev/null; then
         WAKEWORD_STATUS="failed"
         WAKEWORD_MESSAGE="wakeword health endpoint returned malformed response"
         return

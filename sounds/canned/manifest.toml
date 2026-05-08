@@ -1,0 +1,38 @@
+# Canned phrase manifest.
+#
+# Each section maps a phrase id to its text. The bake step
+# (`scripts/bake-canned.sh`, invoked via `make canned`) renders
+# each entry to `sounds/canned/<id>.wav` using the same Piper
+# voice that ships in the runtime image (en_GB-northern_english_male-medium
+# from tts/Containerfile), so baked WAVs and runtime Piper output stay
+# in lockstep.
+#
+# Sections give a coarse grouping for human readers; the satellite loader
+# flattens them and indexes by phrase id.
+#
+# Adding a phrase: add a line here, run `make canned`, commit the new WAV.
+
+[acks]
+right_you_are = "Right you are."
+aye_alright   = "Aye, alright."
+will_do       = "Will do."
+
+[markers]
+searching = "Searching."
+
+[playback]
+stopped = "Stopped."
+paused  = "Paused."
+resumed = "Resumed."
+
+[live_radio]
+playing_radio_1                   = "Playing Radio 1."
+playing_radio_2                   = "Playing Radio 2."
+playing_radio_3                   = "Playing Radio 3."
+playing_radio_4                   = "Playing Radio 4."
+playing_radio_4_extra             = "Playing Radio 4 Extra."
+playing_radio_5_live              = "Playing Radio 5 Live."
+playing_radio_5_live_sports_extra = "Playing Radio 5 Live Sports Extra."
+playing_radio_6_music             = "Playing Radio 6 Music."
+playing_asian_network             = "Playing the Asian Network."
+playing_1xtra                     = "Playing 1Xtra."

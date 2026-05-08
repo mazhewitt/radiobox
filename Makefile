@@ -2,7 +2,7 @@ SHELL := /usr/bin/env bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help test-all test-local test-utm test-from-scratch-deployment deploy-utm verify-utm test-pi-connection deploy-pi update-pi verify-pi
+.PHONY: help test-all test-local test-utm test-from-scratch-deployment deploy-utm verify-utm test-pi-connection deploy-pi update-pi verify-pi canned
 
 help: ## Show available targets.
 	@awk 'BEGIN { FS = ":.*##"; printf "Radiobox test targets:\n" } /^[a-zA-Z0-9_-]+:.*##/ { printf "  %-24s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -36,3 +36,6 @@ update-pi: ## Push the latest local build to the Pi 5 satellite (skips bootstrap
 
 verify-pi: ## Verify the Radiobox stack on the Pi 5 satellite (all six containers healthy).
 	@cd deploy/ansible && ansible-playbook verify.yml -e target=pi --limit pi
+
+canned: ## Re-bake sounds/canned/*.wav from sounds/canned/manifest.toml via the tts/Containerfile Piper image. Run after editing the manifest, then commit the produced WAVs.
+	@./scripts/bake-canned.sh

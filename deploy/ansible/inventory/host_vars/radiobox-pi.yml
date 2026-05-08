@@ -32,9 +32,9 @@ wake_capture_device: "plug_C50"
 # Audio class device is exclusive-open, so without dmix the second opener
 # either fails or kicks the first off (mpv exits code 2 mid-stream when piper
 # starts speaking the confirmation). plug wraps dmix so callers can submit
-# any rate/channel layout (piper 22050 mono, mpv 48k stereo, boop 44.1
-# stereo) and ALSA converts to the shared S16_LE/48k/2ch dmix slave.
-wake_earcon_device: "plug_C50"
+# any rate/channel layout (piper 22050 mono, mpv 48k stereo, canned ack
+# 22050 mono) and ALSA converts to the shared S16_LE/48k/2ch dmix slave.
+wake_ack_device: "plug_C50"
 piper_output_device: "plug_C50"
 
 # Resolver/mpv stream playback device on the Pi. mpv accepts ALSA names via

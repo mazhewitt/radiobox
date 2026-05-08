@@ -13,7 +13,7 @@ use radiobox_common::tool_schemas::{
 use radiobox_common::types::ContentType;
 use radiobox_common::TURN_ID_HEADER;
 use radiobox_voice::{Input, ResolvedCommand, ResolvedPlayable, VoiceConfig, VoiceError};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -407,18 +407,6 @@ async fn post_listen(
             wav_bytes = bytes.len(),
             "[listen] processing audio payload"
         );
-
-        // Immediate acknowledgment so the user hears something within ~500ms while Ollama runs.
-        const ACK_PHRASES: &[&str] = &["Aye, alright", "Will do", "Right you are"];
-        if let Some(tts) = state.tts_client.clone() {
-            let phrase = ACK_PHRASES[Uuid::new_v4().as_bytes()[0] as usize % ACK_PHRASES.len()];
-            let phrase = phrase.to_string();
-            tokio::spawn(async move {
-                if let Err(err) = tts.speak(&phrase).await {
-                    tracing::debug!(?err, "TTS acknowledgment failed");
-                }
-            });
-        }
 
         let voice_cfg = VoiceConfig::default();
         let resolved = match radiobox_voice::intent(Input::Audio(bytes), &voice_cfg).await {

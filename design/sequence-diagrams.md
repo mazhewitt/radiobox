@@ -1,5 +1,40 @@
 # Sequence Diagrams
 
+## Wake → capture → satellite-local ack → dispatch
+
+The satellite owns wake-detect and the immediate "I heard you" ack. On wake-detect
+it pauses active playback (alsa mode only) and opens a VAD-endpointed capture
+window. Only when the VAD reports speech does the satellite play a random
+pre-rendered ack from `/opt/radiobox/canned/` (the `[acks]` section of the
+manifest) and dispatch the captured WAV to `/listen` in parallel. On no-speech
+bail-out neither the ack nor the dispatch fires. There is no wake-detect earcon.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant W as Wakeword (satellite)
+    participant Snd as ALSA (plug_C50)
+    participant O as Orchestrator (/listen)
+
+    U->>W: "Hey Jarvis, play Radio 4"
+    Note over W: OpenWakeWord fires<br/>turn_id = new_turn_id()
+    W->>O: POST /listening/start (alsa mode only)
+    O-->>W: 200 paused
+    Note over W: VAD-endpointed capture<br/>(tail 300 ms / no-speech 1500 ms)
+
+    alt speech detected
+        Note over W: pick random ack from [acks]
+        par non-blocking ack
+            W->>Snd: aplay /opt/radiobox/canned/<ack>.wav
+        and dispatch
+            W->>O: POST /listen (WAV, X-Radiobox-Turn)
+            O-->>W: { ok, result }
+        end
+    else no speech (VAD bail)
+        Note over W: log wake.no_speech;<br/>no ack, no /listen
+    end
+```
+
 ## Play ("play Radio 4") — optimistic confirmation
 
 Play speaks the confirmation *before* calling the resolver. If the resolver fails, a

@@ -185,7 +185,7 @@
       podman build --platform=linux/arm64
       -t "localhost/radiobox-wakeword:{{ wakeword_image_tag }}"
       -f satellite/Containerfile
-      satellite/
+      .
   args:
     chdir: "{{ playbook_dir }}/../.."
     creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-wakeword-{{ wakeword_image_tag }}.tar"

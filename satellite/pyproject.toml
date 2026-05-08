@@ -12,6 +12,7 @@ dependencies = [
     "sounddevice>=0.4,<0.5",
     "numpy>=1.24,<2",
     "requests>=2.31,<3",
+    "pysilero-vad>=2.1,<3",
 ]
 
 [project.scripts]
@@ -20,3 +21,9 @@ radiobox-wakeword = "wakeword:main"
 [tool.setuptools]
 package-dir = {"" = "src"}
 py-modules = ["wakeword", "span"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+    "pytest-httpserver>=1.1.5",
+]

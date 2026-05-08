@@ -42,3 +42,6 @@ venv/
 .env
 # CocoIndex Code (ccc)
 /.cocoindex_code/
+
+# Bake-canned tmp output (the rendered .wav files ARE committed)
+sounds/canned/.tmp*

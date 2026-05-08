@@ -12,11 +12,13 @@ import json
 import logging
 import os
 import queue
+import random
 import socket
 import subprocess
 import sys
 import threading
 import time
+import tomllib
 import wave
 from collections import deque
 from dataclasses import dataclass, asdict
@@ -27,6 +29,7 @@ import numpy as np
 import requests
 import sounddevice as sd
 from openwakeword.model import Model
+from pysilero_vad import SileroVoiceActivityDetector
 
 try:
     from span import new_turn_id, set_turn_id, span as trace_span
@@ -43,11 +46,59 @@ DEFAULT_CONFIDENCE = 0.5
 DEFAULT_CAPTURE_MS = 4000
 DEFAULT_MODEL = "hey_jarvis"
 DEFAULT_LISTENING_START_TIMEOUT_S = 0.5
+DEFAULT_VAD_TAIL_MS = 300
+DEFAULT_VAD_NO_SPEECH_MS = 1500
+DEFAULT_VAD_THRESHOLD = 0.5
+# Require sustained continuous speech before the silence-tail endpoint can
+# trigger. Filters out brief noise (music fade-out leaking through the mic
+# during /listening/start audio duck, throat clearing, breath) so the loop
+# doesn't endpoint on a 32-ms blip before the user has actually started
+# speaking the command. Set to 0 to restore the old "any chunk counts"
+# behaviour.
+DEFAULT_VAD_MIN_SPEECH_MS = 200
+# silero v5 is fixed at 512 samples per chunk at 16 kHz (32 ms).
+VAD_CHUNK_SAMPLES = 512
+VAD_CHUNK_MS = (VAD_CHUNK_SAMPLES * 1000) // SAMPLE_RATE  # 32
 
-EARCON_PATH = Path(
-    os.environ.get("RADIOBOX_WAKE_EARCON_PATH", "/opt/radiobox/assets/boop.wav")
-)
-EARCON_DEVICE = os.environ.get("RADIOBOX_WAKE_EARCON_DEVICE")
+CANNED_DIR = Path(os.environ.get("RADIOBOX_CANNED_DIR", "/opt/radiobox/canned"))
+ACK_DEVICE = os.environ.get("RADIOBOX_ACK_DEVICE")
+
+
+def load_canned_manifest(canned_dir: Path = CANNED_DIR) -> dict[str, list[Path]]:
+    """Load `manifest.toml` and resolve each phrase id to its WAV path.
+
+    Sections (e.g. ``[acks]``, ``[markers]``) become keys mapped to lists of
+    existing WAV paths. Missing WAVs trigger a WARN diagnostic and are
+    skipped so the loop never crashes on a half-baked image.
+    """
+    manifest_path = canned_dir / "manifest.toml"
+    try:
+        with open(manifest_path, "rb") as f:
+            data = tomllib.load(f)
+    except FileNotFoundError:
+        LOG.warning("canned manifest missing at %s; ack disabled", manifest_path)
+        return {}
+    except Exception as err:  # pragma: no cover - defensive
+        LOG.warning("failed to parse canned manifest %s: %s", manifest_path, err)
+        return {}
+
+    out: dict[str, list[Path]] = {}
+    for section, entries in data.items():
+        if not isinstance(entries, dict):
+            continue
+        paths: list[Path] = []
+        for phrase_id in entries:
+            wav = canned_dir / f"{phrase_id}.wav"
+            if wav.exists():
+                paths.append(wav)
+            else:
+                LOG.warning("canned phrase %s missing at %s", phrase_id, wav)
+        out[section] = paths
+    return out
+
+
+_CANNED_PHRASES = load_canned_manifest()
+_ACK_PATHS = _CANNED_PHRASES.get("acks", [])
 
 
 @dataclass(frozen=True)
@@ -62,6 +113,10 @@ class Config:
     orchestrator_url: str
     request_timeout_s: float
     listening_start_timeout_s: float
+    vad_tail_ms: int = DEFAULT_VAD_TAIL_MS
+    vad_no_speech_ms: int = DEFAULT_VAD_NO_SPEECH_MS
+    vad_threshold: float = DEFAULT_VAD_THRESHOLD
+    vad_min_speech_ms: int = DEFAULT_VAD_MIN_SPEECH_MS
 
 
 def load_config() -> Config:
@@ -105,6 +160,22 @@ def load_config() -> Config:
             os.environ.get(
                 "RADIOBOX_WAKE_LISTENING_START_TIMEOUT_S",
                 str(DEFAULT_LISTENING_START_TIMEOUT_S),
+            )
+        ),
+        vad_tail_ms=int(
+            os.environ.get("RADIOBOX_WAKE_VAD_TAIL_MS", str(DEFAULT_VAD_TAIL_MS))
+        ),
+        vad_no_speech_ms=int(
+            os.environ.get(
+                "RADIOBOX_WAKE_VAD_NO_SPEECH_MS", str(DEFAULT_VAD_NO_SPEECH_MS)
+            )
+        ),
+        vad_threshold=float(
+            os.environ.get("RADIOBOX_WAKE_VAD_THRESHOLD", str(DEFAULT_VAD_THRESHOLD))
+        ),
+        vad_min_speech_ms=int(
+            os.environ.get(
+                "RADIOBOX_WAKE_VAD_MIN_SPEECH_MS", str(DEFAULT_VAD_MIN_SPEECH_MS)
             )
         ),
     )
@@ -224,12 +295,7 @@ def dispatch(cfg: Config, wav_bytes: bytes, *, confidence: float, turn_id: str =
         LOG.info("dispatch to %s ok (HTTP %d)", url, resp.status_code)
 
 
-def play_earcon(path: Path) -> None:
-    """Play a brief earcon WAV, blocking until finished.
-
-    On any error (missing file, PortAudio failure, etc.) a warning is logged
-    and the function returns without raising.
-    """
+def _play_wav_blocking(path: Path) -> None:
     try:
         with wave.open(str(path), "rb") as wf:
             frames = wf.readframes(wf.getnframes())
@@ -239,11 +305,11 @@ def play_earcon(path: Path) -> None:
         sd.wait()
         return
     except Exception as err:
-        LOG.warning("earcon playback via sounddevice failed: %s", err)
+        LOG.warning("canned-ack playback via sounddevice failed: %s", err)
 
     command = ["aplay", "-q"]
-    if EARCON_DEVICE:
-        command.extend(["-D", EARCON_DEVICE])
+    if ACK_DEVICE:
+        command.extend(["-D", ACK_DEVICE])
     command.append(str(path))
 
     try:
@@ -254,7 +320,104 @@ def play_earcon(path: Path) -> None:
             stderr=subprocess.PIPE,
         )
     except (FileNotFoundError, subprocess.CalledProcessError) as err:
-        LOG.warning("earcon aplay fallback failed: %s", err)
+        LOG.warning("canned-ack aplay fallback failed: %s", err)
+
+
+def play_canned_ack() -> None:
+    """Play a random canned ack WAV in a background thread.
+
+    Non-blocking: returns immediately so the caller can dispatch ``/listen``
+    in parallel with playback. If the manifest is empty or no ack WAVs are
+    available, this is a no-op.
+    """
+    if not _ACK_PATHS:
+        return
+    path = random.choice(_ACK_PATHS)
+    threading.Thread(
+        target=_play_wav_blocking,
+        args=(path,),
+        daemon=True,
+        name="radiobox-canned-ack",
+    ).start()
+
+
+def vad_endpointed_capture(
+    frames_iter: Iterator[np.ndarray],
+    vad: SileroVoiceActivityDetector,
+    *,
+    max_frames: int,
+    tail_ms: int,
+    no_speech_ms: int,
+    threshold: float,
+    min_speech_ms: int = 0,
+) -> tuple[list[np.ndarray], bool, int, bool]:
+    """Capture frames from `frames_iter` until VAD endpoints, hard cap is hit, or no speech is detected.
+
+    Returns ``(captured_frames, speech_seen, speech_ms, no_speech_bailed)``.
+    Caller dispatches when ``speech_seen`` is true; otherwise logs a diagnostic
+    and returns to the listening loop.
+
+    ``min_speech_ms`` requires that many milliseconds of *consecutive* speech
+    chunks before the silence-tail endpoint will fire. Brief blips (mic clicks,
+    music fade-out leaking during the audio duck, breath noise) reset the
+    consecutive counter and don't qualify as a real utterance — so the loop
+    keeps listening through a natural pause between "Hey Jarvis" and the
+    command. ``min_speech_ms=0`` restores the old "any chunk counts" behaviour.
+    """
+    sub_chunk = VAD_CHUNK_SAMPLES
+    tail_chunks = max(1, (tail_ms + VAD_CHUNK_MS - 1) // VAD_CHUNK_MS)
+    no_speech_chunks = max(1, (no_speech_ms + VAD_CHUNK_MS - 1) // VAD_CHUNK_MS)
+    min_speech_chunks = (
+        max(1, (min_speech_ms + VAD_CHUNK_MS - 1) // VAD_CHUNK_MS)
+        if min_speech_ms > 0
+        else 0
+    )
+
+    captured: list[np.ndarray] = []
+    pending = np.empty(0, dtype=np.int16)
+    silence_run = 0
+    speech_seen = False
+    speech_chunks = 0
+    consecutive_speech = 0
+    chunks_seen = 0
+
+    for _ in range(max_frames):
+        try:
+            frame = next(frames_iter)
+        except StopIteration:
+            break
+        captured.append(frame.copy())
+        pending = np.concatenate([pending, frame]) if pending.size else frame.copy()
+
+        while pending.size >= sub_chunk:
+            sub = pending[:sub_chunk].astype(np.float32) / 32768.0
+            pending = pending[sub_chunk:]
+            chunks_seen += 1
+            try:
+                prob = float(vad.process_array(sub))
+            except Exception as err:  # pragma: no cover - defensive
+                LOG.warning("VAD process failed; falling back to hard-cap: %s", err)
+                return captured, speech_seen, speech_chunks * VAD_CHUNK_MS, False
+
+            if prob >= threshold:
+                speech_chunks += 1
+                consecutive_speech += 1
+                silence_run = 0
+                # speech_seen latches once the consecutive run crosses the gate.
+                if consecutive_speech >= min_speech_chunks:
+                    speech_seen = True
+            else:
+                consecutive_speech = 0
+                if speech_seen:
+                    silence_run += 1
+                    if silence_run >= tail_chunks:
+                        return captured, True, speech_chunks * VAD_CHUNK_MS, False
+                else:
+                    if chunks_seen >= no_speech_chunks:
+                        return captured, False, 0, True
+
+    # End-of-stream or hard cap.
+    return captured, speech_seen, speech_chunks * VAD_CHUNK_MS, False
 
 
 def dispatch_async(cfg: Config, wav_bytes: bytes, *, confidence: float, turn_id: str = "") -> None:
@@ -270,13 +433,20 @@ def dispatch_async(cfg: Config, wav_bytes: bytes, *, confidence: float, turn_id:
 
 def run_loop(cfg: Config) -> None:
     LOG.info(
-        "starting detector model=%s confidence=%.2f capture_ms=%d input=%s",
+        "starting detector model=%s confidence=%.2f capture_ms=%d "
+        "vad_tail_ms=%d vad_no_speech_ms=%d input=%s",
         cfg.model_name,
         cfg.confidence,
         cfg.capture_ms,
+        cfg.vad_tail_ms,
+        cfg.vad_no_speech_ms,
         cfg.input_mode,
     )
     model = Model(wakeword_models=[cfg.model_name])
+    vad = SileroVoiceActivityDetector()
+    # Warm the ONNX session so the first wake event isn't penalised by cold load.
+    vad.process_array(np.zeros(VAD_CHUNK_SAMPLES, dtype=np.float32))
+    vad.reset()
 
     if cfg.input_mode == "alsa":
         frames = alsa_frames(cfg.capture_device)
@@ -311,7 +481,8 @@ def run_loop(cfg: Config) -> None:
         turn_id = new_turn_id()
         set_turn_id(turn_id)
 
-        # Pause audio (alsa mode only), then play earcon
+        # Pause active audio playback (alsa mode only) so capture isn't
+        # contaminated by music/speech leaking through the same device.
         if cfg.input_mode == "alsa":
             try:
                 response = requests.post(
@@ -323,7 +494,6 @@ def run_loop(cfg: Config) -> None:
                 LOG.warning(
                     "listening/start failed; proceeding without pause: %s", err
                 )
-        play_earcon(EARCON_PATH)
 
         # Start *after* the wake-word trigger, not before it.
         # Including pre-roll captures speaker audio that was playing
@@ -332,17 +502,42 @@ def run_loop(cfg: Config) -> None:
         with trace_span(
             "wake.capture",
             {"wake_confidence": round(float(best_score), 4), "wake_model": cfg.model_name},
-        ):
-            captured: list[np.ndarray] = []
-            for _ in range(capture_frames):
-                try:
-                    captured.append(next(frames))
-                except StopIteration:
-                    LOG.warning("stream ended mid-capture, dispatching partial window")
-                    break
+        ) as span_attrs:
+            captured, speech_seen, speech_ms, no_speech_bailed = vad_endpointed_capture(
+                frames,
+                vad,
+                max_frames=capture_frames,
+                tail_ms=cfg.vad_tail_ms,
+                no_speech_ms=cfg.vad_no_speech_ms,
+                threshold=cfg.vad_threshold,
+                min_speech_ms=cfg.vad_min_speech_ms,
+            )
+            span_attrs["vad_endpointed"] = bool(speech_seen and not no_speech_bailed)
+            span_attrs["vad_speech_ms"] = int(speech_ms)
+            span_attrs["vad_no_speech_bailed"] = bool(no_speech_bailed)
+
+        # Reset VAD state so the next utterance starts fresh.
+        vad.reset()
+
+        if no_speech_bailed or not speech_seen:
+            LOG.info(
+                "wake.no_speech model=%s confidence=%.3f no_speech_ms=%d",
+                cfg.model_name,
+                best_score,
+                cfg.vad_no_speech_ms,
+            )
+            if hasattr(model, "reset"):
+                model.reset()
+            continue
 
         if not captured:
             continue
+
+        # Speech was detected and we are about to dispatch — fire the canned
+        # ack so the user gets local feedback within ~200 ms of speech-end.
+        # Playback is non-blocking; dispatch proceeds in parallel.
+        play_canned_ack()
+
         if cfg.input_mode == "fixture":
             assert cfg.fixture_path is not None
             wav_bytes = cfg.fixture_path.read_bytes()
@@ -380,6 +575,8 @@ def get_health_snapshot(cfg: Config) -> dict:
         "model": cfg.model_name,
         "confidence": cfg.confidence,
         "capture_ms": cfg.capture_ms,
+        "vad_tail_ms": cfg.vad_tail_ms,
+        "vad_no_speech_ms": cfg.vad_no_speech_ms,
         "capture_device": cfg.capture_device,
         "capture_device_visible": False,
         "playback_device_visible": False,
