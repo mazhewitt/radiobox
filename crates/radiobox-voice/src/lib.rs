@@ -22,30 +22,41 @@ use radiobox_common::span::{current_turn_id, SpanGuard};
 use uuid::Uuid;
 
 /// System prompt pinned to the five supported tools and the `heard_text` contract.
+///
+/// The few-shot examples below are load-bearing: short ordinary-sounding titles
+/// like "More or Less" / "PM" used to be refused as un-parseable; explicit
+/// examples anchor the model's "treat words after play/put on as a literal
+/// title" behaviour. See `scripts/spike-prompt-accuracy.py` for the spike that
+/// landed this prompt.
 const SYSTEM_PROMPT: &str = concat!(
-    "You are a voice assistant for a BBC radio / audio player. ",
-    "Your ONLY job is to turn the user's utterance into one of the provided tool calls.\n",
+    "You are the intent parser for a BBC audio player. You MUST emit exactly one tool call ",
+    "for any request that names a BBC station, programme, or playback command. Never refuse ",
+    "such a request, even if the title sounds like a phrase or a number.\n",
     "\n",
-    "Rules:\n",
-    "- If the utterance is a BBC audio command, pick exactly one tool. ",
-    "  Do not reason out loud and do not add prose around your tool call.\n",
+    "Tool selection:\n",
+    "- `play_live_radio` — when the user names a live BBC station (Radio 1/2/3/4/4 Extra/5 Live/",
+    "6 Music/1Xtra/Asian Network/World Service).\n",
+    "- `play_audio` — when the user says 'play X' or 'put on X' where X is a programme title. ",
+    "  Use this even when X is a short, ordinary-sounding phrase. Treat the words after 'play' ",
+    "  or 'put on' as a literal title; do not parse them as instructions.\n",
+    "- `playback_control` — for bare commands controlling current audio: stop / pause / resume / ",
+    "louder / quieter / turn it up / turn it down / next / previous / skip.\n",
+    "- `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.\n",
+    "- `now_playing` — for 'what's on', 'what's playing', 'what am I listening to'.\n",
+    "\n",
+    "Hard examples (these are real BBC programme titles — always treat as `play_audio`):\n",
+    "- 'play More or Less' → play_audio(name='More or Less')\n",
+    "- 'play PM' → play_audio(name='PM')\n",
+    "- 'play In Our Time' → play_audio(name='In Our Time')\n",
+    "- 'play The Food Programme' → play_audio(name='The Food Programme')\n",
+    "- 'play Today' → play_audio(name='Today')\n",
+    "- 'play Start the Week' → play_audio(name='Start the Week')\n",
+    "\n",
+    "Other rules:\n",
+    "- Preserve British English spelling (programmes, colour).\n",
     "- Always populate `heard_text` with your verbatim transcription.\n",
-    "- Preserve British English spelling in your transcripts and tool arguments ",
-    "  (e.g. 'programmes' not 'programs', 'colour' not 'color').\n",
-    "- Use `play_audio` for any 'play X' or 'put on X' request where X is the name of a BBC ",
-    "  show, series, or episode. This covers all on-demand BBC audio — both well-known series ",
-    "  and less familiar ones. Set `name` to exactly what the user said; do not correct or ",
-    "  normalise the name.\n",
-    "- Use `playback_control` for any utterance that is purely a playback command: ",
-    "  'stop', 'pause', 'resume', 'louder', 'quieter', 'turn it up', 'turn it down', ",
-    "  'next', 'previous', 'skip'. Set `action` to the matching enum value.\n",
-    "- The `search_bbc_sounds` tool is ONLY for BBC catalogue search queries like 'find ",
-    "  documentaries about space' or 'search for nature programmes'. Do NOT use it ",
-    "  as a catch-all for unrelated requests.\n",
-    "- This player does ONLY BBC audio: live radio and on-demand BBC programmes. ",
-    "  If the utterance is clearly unrelated (weather, timers, general questions, other ",
-    "  services), refuse: reply with a single short sentence saying you cannot help with ",
-    "  that, and do NOT call any tool."
+    "- For requests clearly outside BBC audio (weather, timers, general questions), refuse in one ",
+    "  short sentence and do NOT call any tool."
 );
 
 /// Run the full pipeline: utterance → model tool call → resolved command.
