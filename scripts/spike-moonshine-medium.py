@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """
-DISPOSABLE spike — Phase 0 of openspec/changes/voice-tiered-asr/.
+Phase 0 spike for openspec/changes/archive/2026-05-09-voice-tiered-asr/.
 
-Loads `mlx-community/moonshine-medium-streaming-fp16` via the upstream
-`useful-moonshine-mlx` Python package and runs every entry in
-`sounds/manifest.toml` through it. Produces:
+Originally disposable. Kept post-archive because the change is parked, not
+abandoned — the report references this script as the way to re-measure
+Moonshine Medium on a fresh host before re-opening.
+
+Loads `mlx-community/moonshine-medium-streaming-fp16` via the
+`moonshine-voice` PyPI package (replaces the never-published
+`useful-moonshine-mlx` referenced in the original proposal) and runs every
+entry in `sounds/manifest.toml` through it. Produces:
 
   - per-utterance heard_text + closed-set WER + warm-inference latency
   - aggregates: closed-set WER, p50/p95 latency
@@ -21,10 +26,13 @@ Gate criteria:
 
 Install (Apple Silicon Mac):
 
-    uv pip install useful-moonshine-mlx
-    # weights are downloaded on first use via the upstream loader;
-    # see https://github.com/usefulsensors/moonshine for the canonical
-    # install steps if the package name has changed.
+    # Recommended: one-shot via uv, no global env pollution.
+    uv run --with moonshine-voice --python 3.12 -- \\
+        python3 scripts/spike-moonshine-medium.py --runs 3 --verbose
+
+    # Or install the package directly:
+    uv pip install moonshine-voice
+    # Weights download on first run; cache lives at ~/.cache/moonshine/.
 
 Usage:
 
@@ -99,23 +107,55 @@ def wer(reference: str, hypothesis: str) -> tuple[float, int, int]:
 # ---------- Model loader ----------------------------------------------------
 
 def load_model(model_id: str):
-    """Load the MLX Moonshine model. Returns a callable `transcribe(wav_path) -> str`.
+    """Load Moonshine Medium and return a callable `transcribe(wav_path) -> str`.
 
-    The upstream package API has shifted across releases; we try the known
-    entry points in turn and surface a clear error if none work. Adapt
-    `_call` if your installed package version differs.
+    Tries backends in order:
+
+    1. ``moonshine_voice`` (current upstream PyPI package, on-device C bindings) —
+       maps the ``mlx-community/moonshine-medium-streaming-fp16`` request to
+       ``ModelArch.MEDIUM_STREAMING``. The mlx-community model is the same
+       Medium-streaming architecture; only the runtime differs.
+    2. Legacy ``useful_moonshine_mlx`` / ``moonshine_mlx`` / class-based API —
+       kept for hypothetical historical installs.
+
+    Install: ``uv pip install moonshine-voice``
     """
+    # ---- Backend 1: moonshine_voice (current PyPI package) -----------------
     try:
-        # Canonical upstream package as of 2026.
+        from moonshine_voice import Transcriber, ModelArch
+        from moonshine_voice.download import get_model_for_language
+        from moonshine_voice.utils import load_wav_file
+    except ImportError:
+        pass
+    else:
+        # The mlx-community/<...>-medium-streaming-fp16 model corresponds to
+        # ModelArch.MEDIUM_STREAMING. Only English models are published, so
+        # we hardcode 'en' rather than infer from model_id.
+        model_path, model_arch = get_model_for_language(
+            "en", ModelArch.MEDIUM_STREAMING
+        )
+        transcriber = Transcriber(model_path, model_arch)
+
+        def _call(wav_path: Path) -> str:
+            audio, sample_rate = load_wav_file(str(wav_path))
+            transcript = transcriber.transcribe_without_streaming(
+                audio, sample_rate=sample_rate
+            )
+            return " ".join(line.text for line in transcript.lines).strip()
+
+        return _call
+
+    # ---- Backend 2: legacy useful_moonshine_mlx (never published) ----------
+    try:
         import useful_moonshine_mlx as moonshine_mlx
     except ImportError:
         try:
             import moonshine_mlx  # type: ignore
         except ImportError as exc:
             print(
-                "ERROR: cannot import useful_moonshine_mlx (or moonshine_mlx).\n"
-                "  Install: uv pip install useful-moonshine-mlx\n"
-                "  See: https://github.com/usefulsensors/moonshine",
+                "ERROR: cannot import moonshine_voice or any legacy moonshine_mlx package.\n"
+                "  Install: uv pip install moonshine-voice\n"
+                "  Or:      uv run --with moonshine-voice scripts/spike-moonshine-medium.py ...",
                 file=sys.stderr,
             )
             raise SystemExit(2) from exc
@@ -124,13 +164,8 @@ def load_model(model_id: str):
     else:
         mod = moonshine_mlx
 
-    # Most upstream forks expose either:
-    #   transcribe(audio: str | np.ndarray, model: str = ...) -> str | dict
-    # or a class-based API:
-    #   m = Moonshine.from_pretrained(model_id); m.transcribe(audio)
     transcribe_fn = getattr(mod, "transcribe", None)
     if callable(transcribe_fn):
-        # First call may trigger a download; let the caller time it as warmup.
         def _call(wav_path: Path) -> str:
             out = transcribe_fn(str(wav_path), model=model_id)
             if isinstance(out, dict):

@@ -106,12 +106,13 @@ changes to this script are required.
 
 ## spike-moonshine-medium.py
 
-Disposable Phase-0 harness for [`openspec/changes/voice-tiered-asr/`](../openspec/changes/voice-tiered-asr/).
-Loads `mlx-community/moonshine-medium-streaming-fp16` via the upstream
-`useful-moonshine-mlx` package (Apple Silicon only) and runs every entry in
+Phase-0 harness for [archived change `voice-tiered-asr`](../openspec/changes/archive/2026-05-09-voice-tiered-asr/).
+Loads `mlx-community/moonshine-medium-streaming-fp16` via the
+[`moonshine-voice`](https://pypi.org/project/moonshine-voice/) PyPI package
+(Apple Silicon native, ONNX-Runtime backend) and runs every entry in
 [`sounds/manifest.toml`](../sounds/manifest.toml). Reports closed-set WER,
-warm p50/p95 latency, and explicit pass/fail flags for the failure modes
-that killed the prior Tiny ONNX spike (`Resume`, `Quieter`, `1Xtra`).
+warm p50/p95 latency, and explicit pass/fail flags for the Tiny-ONNX
+failure modes (`Resume`, `Quieter`, `1Xtra`).
 
 Gates encoded in the script (exit non-zero on any failure):
 
@@ -119,11 +120,14 @@ Gates encoded in the script (exit non-zero on any failure):
 - p50 warm latency ≤ 200 ms
 - Tiny-killer fixtures all transcribe non-empty
 
+Kept post-archive because the change is parked, not abandoned — re-run this
+before re-opening to refresh the baseline against your current hardware.
+
 ```bash
-uv pip install useful-moonshine-mlx
-./scripts/spike-moonshine-medium.py --runs 3 \
-    --output openspec/changes/voice-tiered-asr/results/medium-$(hostname)-$(date -u +%Y%m%dT%H%M%SZ).json
+uv run --with moonshine-voice --python 3.12 -- \
+    python3 scripts/spike-moonshine-medium.py --runs 3 --verbose
 ```
 
-Delete after the spike resolves.
+The 2026-05-09 baseline run lives at
+[`openspec/changes/archive/2026-05-09-voice-tiered-asr/results/`](../openspec/changes/archive/2026-05-09-voice-tiered-asr/results/).
 

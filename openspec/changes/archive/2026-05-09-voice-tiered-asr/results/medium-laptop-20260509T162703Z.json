@@ -1,0 +1,884 @@
+{
+  "model": "mlx-community/moonshine-medium-streaming-fp16",
+  "manifest": "sounds/manifest.toml",
+  "entries": [
+    {
+      "file": "play-radio-1.wav",
+      "tool": "play_live_radio",
+      "transcript": "Play Radio 1",
+      "heard_text": "Play Radio 1.",
+      "elapsed_ms_warm": [
+        97.4895829858724,
+        96.07066700118594,
+        96.29924999899231
+      ],
+      "elapsed_ms_median": 96.29924999899231,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "play-radio-2.wav",
+      "tool": "play_live_radio",
+      "transcript": "Play Radio 2",
+      "heard_text": "Play radio 2",
+      "elapsed_ms_warm": [
+        87.97854202566668,
+        87.13770800386555,
+        87.73558301618323
+      ],
+      "elapsed_ms_median": 87.73558301618323,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "play-radio-3.wav",
+      "tool": "play_live_radio",
+      "transcript": "Play Radio 3",
+      "heard_text": "Play radio 3",
+      "elapsed_ms_warm": [
+        95.86308299913071,
+        95.56016599526629,
+        93.93658299813978
+      ],
+      "elapsed_ms_median": 95.56016599526629,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "play-radio-4.wav",
+      "tool": "play_live_radio",
+      "transcript": "Play Radio 4",
+      "heard_text": "Hey, Radio 4.",
+      "elapsed_ms_warm": [
+        83.69387499988079,
+        79.47379199322313,
+        79.66791599756107
+      ],
+      "elapsed_ms_median": 79.66791599756107,
+      "wer": 0.3333333333333333,
+      "edits": 1,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "play-radio-4-extra.wav",
+      "tool": "play_live_radio",
+      "transcript": "Play Radio 4 Extra",
+      "heard_text": "Play radio 4 extra",
+      "elapsed_ms_warm": [
+        122.47937501524575,
+        100.45950001222081,
+        102.03766700578853
+      ],
+      "elapsed_ms_median": 102.03766700578853,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 4,
+      "error": null
+    },
+    {
+      "file": "play-5-live.wav",
+      "tool": "play_live_radio",
+      "transcript": "Play 5 Live",
+      "heard_text": "Play five live",
+      "elapsed_ms_warm": [
+        78.75125002465211,
+        99.70291602076031,
+        100.05637499853037
+      ],
+      "elapsed_ms_median": 99.70291602076031,
+      "wer": 0.3333333333333333,
+      "edits": 1,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "play-6-music.wav",
+      "tool": "play_live_radio",
+      "transcript": "Play 6 Music",
+      "heard_text": "Play six music",
+      "elapsed_ms_warm": [
+        109.69087498961017,
+        85.43674999964423,
+        85.67720800056122
+      ],
+      "elapsed_ms_median": 85.67720800056122,
+      "wer": 0.3333333333333333,
+      "edits": 1,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "play-world-service.wav",
+      "tool": "play_live_radio",
+      "transcript": "Play the World Service",
+      "heard_text": "Play the world service",
+      "elapsed_ms_warm": [
+        99.26995798014104,
+        90.78025000053458,
+        90.52029100712389
+      ],
+      "elapsed_ms_median": 90.78025000053458,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 4,
+      "error": null
+    },
+    {
+      "file": "play-asian-network.wav",
+      "tool": "play_live_radio",
+      "transcript": "Play the Asian Network",
+      "heard_text": "Play the Asian network",
+      "elapsed_ms_warm": [
+        92.72645800956525,
+        91.086208994966,
+        91.066791996127
+      ],
+      "elapsed_ms_median": 91.086208994966,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 4,
+      "error": null
+    },
+    {
+      "file": "play-1xtra.wav",
+      "tool": "play_live_radio",
+      "transcript": "Play 1Xtra",
+      "heard_text": "Play one extra",
+      "elapsed_ms_warm": [
+        80.60674997977912,
+        96.5759170067031,
+        83.60212499974295
+      ],
+      "elapsed_ms_median": 83.60212499974295,
+      "wer": 1.0,
+      "edits": 2,
+      "ref_tokens": 2,
+      "error": null
+    },
+    {
+      "file": "play-radio-1xtra.wav",
+      "tool": "play_live_radio",
+      "transcript": "Play Radio 1Xtra",
+      "heard_text": "Play radio one extra",
+      "elapsed_ms_warm": [
+        111.48995801340789,
+        105.9728330001235,
+        104.95416598860174
+      ],
+      "elapsed_ms_median": 105.9728330001235,
+      "wer": 0.6666666666666666,
+      "edits": 2,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "can-you-put-on-radio-4.wav",
+      "tool": "play_live_radio",
+      "transcript": "Can you put on Radio 4, please",
+      "heard_text": "Can you put on Radio 4, please?",
+      "elapsed_ms_warm": [
+        131.7495420225896,
+        137.76954199420288,
+        138.6601249978412
+      ],
+      "elapsed_ms_median": 137.76954199420288,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 7,
+      "error": null
+    },
+    {
+      "file": "i-want-to-listen-to-6-music.wav",
+      "tool": "play_live_radio",
+      "transcript": "I want to listen to 6 Music",
+      "heard_text": "I want to listen to six music",
+      "elapsed_ms_warm": [
+        134.54279099823907,
+        134.46583299082704,
+        134.0618749964051
+      ],
+      "elapsed_ms_median": 134.46583299082704,
+      "wer": 0.14285714285714285,
+      "edits": 1,
+      "ref_tokens": 7,
+      "error": null
+    },
+    {
+      "file": "stick-on-radio-2.wav",
+      "tool": "play_live_radio",
+      "transcript": "Stick on Radio 2",
+      "heard_text": "Stick on radio 2",
+      "elapsed_ms_warm": [
+        110.1116249919869,
+        106.47441699984483,
+        106.93570799776353
+      ],
+      "elapsed_ms_median": 106.93570799776353,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 4,
+      "error": null
+    },
+    {
+      "file": "put-the-world-service-on.wav",
+      "tool": "play_live_radio",
+      "transcript": "Put the World Service on",
+      "heard_text": "Put the world service on.",
+      "elapsed_ms_warm": [
+        113.67316599353217,
+        113.2309999957215,
+        113.14975001732819
+      ],
+      "elapsed_ms_median": 113.2309999957215,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 5,
+      "error": null
+    },
+    {
+      "file": "radio-four.wav",
+      "tool": "play_live_radio",
+      "transcript": "Radio Four",
+      "heard_text": "Radio 4.",
+      "elapsed_ms_warm": [
+        84.7606250026729,
+        81.50225001736544,
+        81.05858298949897
+      ],
+      "elapsed_ms_median": 81.50225001736544,
+      "wer": 0.5,
+      "edits": 1,
+      "ref_tokens": 2,
+      "error": null
+    },
+    {
+      "file": "bbc-radio-4.wav",
+      "tool": "play_live_radio",
+      "transcript": "BBC Radio 4",
+      "heard_text": "Bbc radio 4.",
+      "elapsed_ms_warm": [
+        108.78541701822542,
+        108.03141602082178,
+        111.0956670017913
+      ],
+      "elapsed_ms_median": 108.78541701822542,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "radio-one.wav",
+      "tool": "play_live_radio",
+      "transcript": "Radio One",
+      "heard_text": "Radio 1.",
+      "elapsed_ms_warm": [
+        88.59374999883585,
+        85.7657499727793,
+        84.35175000340678
+      ],
+      "elapsed_ms_median": 85.7657499727793,
+      "wer": 0.5,
+      "edits": 1,
+      "ref_tokens": 2,
+      "error": null
+    },
+    {
+      "file": "six-music.wav",
+      "tool": "play_live_radio",
+      "transcript": "Six Music",
+      "heard_text": "Yeah. Six music.",
+      "elapsed_ms_warm": [
+        73.914499982493,
+        95.29779199510813,
+        97.4905829934869
+      ],
+      "elapsed_ms_median": 95.29779199510813,
+      "wer": 0.5,
+      "edits": 1,
+      "ref_tokens": 2,
+      "error": null
+    },
+    {
+      "file": "play-desert-island-discs.wav",
+      "tool": "play_audio",
+      "transcript": "Play Desert Island Discs",
+      "heard_text": "Play desert island discs",
+      "elapsed_ms_warm": [
+        147.56124999257736,
+        124.3249170074705,
+        123.9579159882851
+      ],
+      "elapsed_ms_median": 124.3249170074705,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 4,
+      "error": null
+    },
+    {
+      "file": "put-on-in-our-time.wav",
+      "tool": "play_audio",
+      "transcript": "Put on In Our Time",
+      "heard_text": "Put on in our time.",
+      "elapsed_ms_warm": [
+        124.24341699806973,
+        123.07141700875945,
+        123.38679100503214
+      ],
+      "elapsed_ms_median": 123.38679100503214,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 5,
+      "error": null
+    },
+    {
+      "file": "play-in-our-time.wav",
+      "tool": "play_audio",
+      "transcript": "Play In Our Time",
+      "heard_text": "Play in our time.",
+      "elapsed_ms_warm": [
+        108.48166700452566,
+        105.22216599201784,
+        103.61424999427982
+      ],
+      "elapsed_ms_median": 105.22216599201784,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 4,
+      "error": null
+    },
+    {
+      "file": "play-womens-hour.wav",
+      "tool": "play_audio",
+      "transcript": "Play Woman's Hour",
+      "heard_text": "Play woman's hour.",
+      "elapsed_ms_warm": [
+        104.83312499127351,
+        102.62020898517221,
+        103.29333299887367
+      ],
+      "elapsed_ms_median": 103.29333299887367,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "play-today.wav",
+      "tool": "play_audio",
+      "transcript": "Play the Today programme",
+      "heard_text": "Play the Today program.",
+      "elapsed_ms_warm": [
+        103.9653749903664,
+        105.10145899024792,
+        104.42175000207499
+      ],
+      "elapsed_ms_median": 104.42175000207499,
+      "wer": 0.25,
+      "edits": 1,
+      "ref_tokens": 4,
+      "error": null
+    },
+    {
+      "file": "play-more-or-less.wav",
+      "tool": "play_audio",
+      "transcript": "Play More or Less",
+      "heard_text": "Play more or less",
+      "elapsed_ms_warm": [
+        97.42216698941775,
+        93.9467909920495,
+        101.29350001807325
+      ],
+      "elapsed_ms_median": 97.42216698941775,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 4,
+      "error": null
+    },
+    {
+      "file": "play-from-our-own-correspondent.wav",
+      "tool": "play_audio",
+      "transcript": "Play From Our Own Correspondent",
+      "heard_text": "Play from our own correspondent.",
+      "elapsed_ms_warm": [
+        138.23345900163986,
+        139.4897080026567,
+        138.50995898246765
+      ],
+      "elapsed_ms_median": 138.50995898246765,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 5,
+      "error": null
+    },
+    {
+      "file": "play-start-the-week.wav",
+      "tool": "play_audio",
+      "transcript": "Play Start the Week",
+      "heard_text": "Play start the week.",
+      "elapsed_ms_warm": [
+        99.32091701193713,
+        100.84541598916985,
+        94.29454102064483
+      ],
+      "elapsed_ms_median": 99.32091701193713,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 4,
+      "error": null
+    },
+    {
+      "file": "play-the-archers.wav",
+      "tool": "play_audio",
+      "transcript": "Play The Archers",
+      "heard_text": "Play the archers",
+      "elapsed_ms_warm": [
+        93.14854198601097,
+        92.18366700224578,
+        91.78666700609028
+      ],
+      "elapsed_ms_median": 92.18366700224578,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "play-pm.wav",
+      "tool": "play_audio",
+      "transcript": "Play PM",
+      "heard_text": "Play p.m.",
+      "elapsed_ms_warm": [
+        91.56875000917353,
+        97.63025000574999,
+        97.82287498819642
+      ],
+      "elapsed_ms_median": 97.63025000574999,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 2,
+      "error": null
+    },
+    {
+      "file": "pause.wav",
+      "tool": "playback_control",
+      "transcript": "Pause",
+      "heard_text": "Pause.",
+      "elapsed_ms_warm": [
+        69.24487499054521,
+        66.56612499500625,
+        65.87991601554677
+      ],
+      "elapsed_ms_median": 66.56612499500625,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 1,
+      "error": null
+    },
+    {
+      "file": "stop.wav",
+      "tool": "playback_control",
+      "transcript": "Stop",
+      "heard_text": "Stop!",
+      "elapsed_ms_warm": [
+        54.55858400091529,
+        55.456125002820045,
+        54.69479100429453
+      ],
+      "elapsed_ms_median": 54.69479100429453,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 1,
+      "error": null
+    },
+    {
+      "file": "resume.wav",
+      "tool": "playback_control",
+      "transcript": "Resume",
+      "heard_text": "Resume.",
+      "elapsed_ms_warm": [
+        70.32120900112204,
+        70.74670799192972,
+        71.45666700671427
+      ],
+      "elapsed_ms_median": 70.74670799192972,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 1,
+      "error": null
+    },
+    {
+      "file": "louder.wav",
+      "tool": "playback_control",
+      "transcript": "Louder",
+      "heard_text": "Louder",
+      "elapsed_ms_warm": [
+        64.61704202229157,
+        63.31879098434001,
+        63.500999996904284
+      ],
+      "elapsed_ms_median": 63.500999996904284,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 1,
+      "error": null
+    },
+    {
+      "file": "turn-it-up.wav",
+      "tool": "playback_control",
+      "transcript": "Turn it up",
+      "heard_text": "Turn it up",
+      "elapsed_ms_warm": [
+        72.82395800575614,
+        72.2571250225883,
+        71.9297909818124
+      ],
+      "elapsed_ms_median": 72.2571250225883,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "turn-it-down.wav",
+      "tool": "playback_control",
+      "transcript": "Turn it down",
+      "heard_text": "Turn it down.",
+      "elapsed_ms_warm": [
+        82.4117909942288,
+        79.91491697612219,
+        79.18950001476333
+      ],
+      "elapsed_ms_median": 79.91491697612219,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "quieter.wav",
+      "tool": "playback_control",
+      "transcript": "Quieter",
+      "heard_text": "Quieter",
+      "elapsed_ms_warm": [
+        71.52012499864213,
+        68.82700001006015,
+        69.17920798878185
+      ],
+      "elapsed_ms_median": 69.17920798878185,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 1,
+      "error": null
+    },
+    {
+      "file": "next.wav",
+      "tool": "playback_control",
+      "transcript": "Next",
+      "heard_text": "Next",
+      "elapsed_ms_warm": [
+        58.609875006368384,
+        57.74858299992047,
+        57.541957998182625
+      ],
+      "elapsed_ms_median": 57.74858299992047,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 1,
+      "error": null
+    },
+    {
+      "file": "whats-playing.wav",
+      "tool": "now_playing",
+      "transcript": "What's playing",
+      "heard_text": "What's playing?",
+      "elapsed_ms_warm": [
+        87.07116599543951,
+        87.425167002948,
+        87.35895800055005
+      ],
+      "elapsed_ms_median": 87.35895800055005,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 2,
+      "error": null
+    },
+    {
+      "file": "what-am-i-listening-to.wav",
+      "tool": "now_playing",
+      "transcript": "What am I listening to",
+      "heard_text": "What am I listening to?",
+      "elapsed_ms_warm": [
+        106.412499997532,
+        104.18495899648406,
+        105.41245801141486
+      ],
+      "elapsed_ms_median": 105.41245801141486,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 5,
+      "error": null
+    },
+    {
+      "file": "whats-on.wav",
+      "tool": "now_playing",
+      "transcript": "What's on",
+      "heard_text": "What's on?",
+      "elapsed_ms_warm": [
+        87.11270900676027,
+        83.53479197830893,
+        83.6311670136638
+      ],
+      "elapsed_ms_median": 83.6311670136638,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 2,
+      "error": null
+    },
+    {
+      "file": "search-for-nature-programmes.wav",
+      "tool": "search_bbc_sounds",
+      "transcript": "Search for nature programmes",
+      "heard_text": "Search for nature programs.",
+      "elapsed_ms_warm": [
+        111.11062500276603,
+        112.61933299829252,
+        111.87012499431148
+      ],
+      "elapsed_ms_median": 111.87012499431148,
+      "wer": 0.25,
+      "edits": 1,
+      "ref_tokens": 4,
+      "error": null
+    },
+    {
+      "file": "find-documentaries-about-space.wav",
+      "tool": "search_bbc_sounds",
+      "transcript": "Find documentaries about space",
+      "heard_text": "Find documentaries about space.",
+      "elapsed_ms_warm": [
+        129.31941598071717,
+        128.88395797926933,
+        130.153041012818
+      ],
+      "elapsed_ms_median": 129.31941598071717,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 4,
+      "error": null
+    },
+    {
+      "file": "play-station-xyzzy.wav",
+      "tool": "play_live_radio",
+      "transcript": "Play Station Xyzzy",
+      "heard_text": "Playstation",
+      "elapsed_ms_warm": [
+        97.45162501349114,
+        92.8662920196075,
+        92.28679098305292
+      ],
+      "elapsed_ms_median": 92.8662920196075,
+      "wer": 1.0,
+      "edits": 3,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "whats-the-weather-tomorrow.wav",
+      "tool": "now_playing",
+      "transcript": "What's the weather tomorrow",
+      "heard_text": "What's the weather to-morrow?",
+      "elapsed_ms_warm": [
+        122.25145800039172,
+        123.34791698958725,
+        124.25079199601896
+      ],
+      "elapsed_ms_median": 123.34791698958725,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 4,
+      "error": null
+    },
+    {
+      "file": "set-a-timer-for-10-minutes.wav",
+      "tool": "now_playing",
+      "transcript": "Set a timer for 10 minutes",
+      "heard_text": "Set a timer for 10 minutes",
+      "elapsed_ms_warm": [
+        129.00854100007564,
+        129.82750000082888,
+        129.3548749818001
+      ],
+      "elapsed_ms_median": 129.3548749818001,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 6,
+      "error": null
+    },
+    {
+      "file": "play-six-music-album.wav",
+      "tool": "play_audio",
+      "transcript": "Play Six Music album",
+      "heard_text": "Play six music album",
+      "elapsed_ms_warm": [
+        125.15179099864326,
+        122.02591702225618,
+        122.6765829778742
+      ],
+      "elapsed_ms_median": 122.6765829778742,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 4,
+      "error": null
+    },
+    {
+      "file": "wake-play-radio4.wav",
+      "tool": "play_live_radio",
+      "transcript": "Hey Jarvis, play Radio 4",
+      "heard_text": "Hey Jarvis Radio 4",
+      "elapsed_ms_warm": [
+        141.3492079882417,
+        136.044499988202,
+        138.3273750252556
+      ],
+      "elapsed_ms_median": 138.3273750252556,
+      "wer": 0.2,
+      "edits": 1,
+      "ref_tokens": 5,
+      "error": null
+    },
+    {
+      "file": "wake-play-6-music.wav",
+      "tool": "play_live_radio",
+      "transcript": "Hey Jarvis, play 6 Music",
+      "heard_text": "Hey Jarvis. Play six music.",
+      "elapsed_ms_warm": [
+        190.90245800907724,
+        170.19470801460557,
+        168.3529999863822
+      ],
+      "elapsed_ms_median": 170.19470801460557,
+      "wer": 0.2,
+      "edits": 1,
+      "ref_tokens": 5,
+      "error": null
+    },
+    {
+      "file": "wake-stop.wav",
+      "tool": "playback_control",
+      "transcript": "Hey Jarvis, stop",
+      "heard_text": "Hey Jarvis, stop.",
+      "elapsed_ms_warm": [
+        103.26179099502042,
+        102.9844580043573,
+        101.50841600261629
+      ],
+      "elapsed_ms_median": 102.9844580043573,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "wake-pause.wav",
+      "tool": "playback_control",
+      "transcript": "Hey Jarvis, pause",
+      "heard_text": "Hey, Jarvis. Pause.",
+      "elapsed_ms_warm": [
+        143.1130840210244,
+        160.01866600709036,
+        161.46225002012216
+      ],
+      "elapsed_ms_median": 160.01866600709036,
+      "wer": 0.0,
+      "edits": 0,
+      "ref_tokens": 3,
+      "error": null
+    },
+    {
+      "file": "wake-louder.wav",
+      "tool": "playback_control",
+      "transcript": "Hey Jarvis, louder",
+      "heard_text": "Yeah. Hey Jarvis Louder.",
+      "elapsed_ms_warm": [
+        166.44900001119822,
+        168.6189580068458,
+        170.69845800870098
+      ],
+      "elapsed_ms_median": 168.6189580068458,
+      "wer": 0.3333333333333333,
+      "edits": 1,
+      "ref_tokens": 3,
+      "error": null
+    }
+  ],
+  "aggregates": {
+    "closed_set_wer": 0.14166666666666666,
+    "closed_set_edits": 17,
+    "closed_set_ref_tokens": 120,
+    "latency_ms": {
+      "min": 54.55858400091529,
+      "p50": 99.70291602076031,
+      "p95": 160.01866600709036,
+      "max": 190.90245800907724,
+      "n": 153
+    },
+    "errors": 0
+  },
+  "tiny_killers": {
+    "Resume": {
+      "present": true,
+      "files": [
+        {
+          "file": "resume.wav",
+          "heard": "Resume.",
+          "wer": 0.0,
+          "non_empty": true
+        }
+      ],
+      "all_non_empty": true
+    },
+    "Quieter": {
+      "present": true,
+      "files": [
+        {
+          "file": "quieter.wav",
+          "heard": "Quieter",
+          "wer": 0.0,
+          "non_empty": true
+        }
+      ],
+      "all_non_empty": true
+    },
+    "1Xtra": {
+      "present": true,
+      "files": [
+        {
+          "file": "play-1xtra.wav",
+          "heard": "Play one extra",
+          "wer": 1.0,
+          "non_empty": true
+        },
+        {
+          "file": "play-radio-1xtra.wav",
+          "heard": "Play radio one extra",
+          "wer": 0.6666666666666666,
+          "non_empty": true
+        }
+      ],
+      "all_non_empty": true
+    }
+  },
+  "gates": {
+    "closed_set_wer_5pct": false,
+    "p50_latency_200ms": true,
+    "tiny_killers_pass": true
+  }
+}
