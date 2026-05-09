@@ -84,8 +84,11 @@ export function registerPlayRoute(app: FastifyInstance): void {
       const contentRef = await resolveToContentRef(body.kind, body.name, tried)
       const state = await startPlayback(contentRef)
 
-      // Wait briefly for mpv to move from loading to playing
-      const playingState = await waitForPlayingOrError(5000)
+      // Wait for mpv to actually start advancing playback-time. 10 s budget
+      // covers cold-start HLS handshake + first-segment fetch with the
+      // ffmpeg reconnect flag set; tighter (e.g. 5 s) was tripping a false
+      // `no_playback_time_advance` even when playback subsequently started fine.
+      const playingState = await waitForPlayingOrError(FIRST_PLAYING_TIMEOUT_MS)
 
       return reply.status(200).send({
         state: playingState.state,
@@ -120,7 +123,7 @@ export function registerPlayRoute(app: FastifyInstance): void {
     try {
       const contentRef = await resolveChosenToContentRef(candidate, tried)
       await startPlayback(contentRef)
-      const playingState = await waitForPlayingOrError(5000)
+      const playingState = await waitForPlayingOrError(FIRST_PLAYING_TIMEOUT_MS)
       return reply.status(200).send({
         state: playingState.state,
         title: playingState.title ?? contentRef.title,
@@ -334,26 +337,80 @@ async function resolveChosenToContentRef(candidate: Candidate, tried: TriedTier[
 }
 
 /**
- * Wait for the playback state to be 'playing' or 'error', or timeout.
- * Emits a resolver.mpv.first_playing span with timeout_ms and poll_count.
+ * Wait for mpv to actually advance `playback-time`, not just go non-idle.
+ *
+ * The gate succeeds when we observe two cached `mediaTime` samples that are
+ * ≥ 0.5s apart within `timeoutMs` of wall clock; sampled at 100 ms.
+ * On timeout we emit `attrs.reason: "no_playback_time_advance"` and treat it
+ * as an `error` state for the caller. State-side terminals (`error`, `idle`)
+ * short-circuit immediately as they did before.
  */
+export const FIRST_PLAYING_POLL_MS = 100
+export const FIRST_PLAYING_MIN_DELTA = 0.5
+export const FIRST_PLAYING_TIMEOUT_MS = 10_000
+
+export interface FirstPlayingSnapshotInput {
+  state: string
+  mediaTime?: number | null
+  title?: string
+  startedAt?: string
+}
+
+export type FirstPlayingDecision =
+  | { kind: 'terminal'; state: string; title?: string; startedAt?: string }
+  | { kind: 'pending' }
+  | { kind: 'satisfied'; title?: string; startedAt?: string }
+
+/**
+ * Pure decision step for one polling tick of the first-playing gate. Tracks
+ * the first observed mediaTime via `tracker.firstSample`; returns 'satisfied'
+ * once a later sample is ≥ FIRST_PLAYING_MIN_DELTA past the first.
+ */
+export function evaluateFirstPlayingSnapshot(
+  snapshot: FirstPlayingSnapshotInput,
+  tracker: { firstSample: number | null },
+): FirstPlayingDecision {
+  if (snapshot.state === 'error' || snapshot.state === 'idle') {
+    return { kind: 'terminal', state: snapshot.state, title: snapshot.title, startedAt: snapshot.startedAt }
+  }
+  const mediaTime = typeof snapshot.mediaTime === 'number' ? snapshot.mediaTime : null
+  if (mediaTime !== null) {
+    if (tracker.firstSample === null) {
+      tracker.firstSample = mediaTime
+    } else if (mediaTime - tracker.firstSample >= FIRST_PLAYING_MIN_DELTA) {
+      return { kind: 'satisfied', title: snapshot.title, startedAt: snapshot.startedAt }
+    }
+  }
+  return { kind: 'pending' }
+}
+
 async function waitForPlayingOrError(timeoutMs: number): Promise<{ state: string; title?: string; startedAt?: string }> {
   const spanAttrs: Record<string, unknown> = { timeout_ms: timeoutMs, poll_count: 0 }
   return withSpan('resolver.mpv.first_playing', spanAttrs, async () => {
     let pollCount = 0
+    const tracker = { firstSample: null as number | null }
     const start = Date.now()
     while (Date.now() - start < timeoutMs) {
       const state = getState()
-      if (state.state === 'playing' || state.state === 'error' || state.state === 'idle') {
+      const decision = evaluateFirstPlayingSnapshot(state, tracker)
+      if (decision.kind === 'terminal') {
         spanAttrs.poll_count = pollCount
-        return { state: state.state, title: state.title, startedAt: state.startedAt }
+        return { state: decision.state, title: decision.title, startedAt: decision.startedAt }
       }
-      await new Promise(r => setTimeout(r, 100))
+      if (decision.kind === 'satisfied') {
+        spanAttrs.poll_count = pollCount
+        return { state: 'playing', title: decision.title, startedAt: decision.startedAt }
+      }
+
+      await new Promise(r => setTimeout(r, FIRST_PLAYING_POLL_MS))
       pollCount++
     }
     spanAttrs.poll_count = pollCount
+    spanAttrs.reason = 'no_playback_time_advance'
     const s = getState()
-    return { state: s.state, title: s.title, startedAt: s.startedAt }
+    // Timed out without observing real playback-time advance. Treat as error so
+    // /play surfaces this rather than reporting a misleading 200 OK.
+    return { state: 'error', title: s.title, startedAt: s.startedAt }
   })
 }
 

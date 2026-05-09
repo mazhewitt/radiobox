@@ -138,11 +138,13 @@ The service loads `.env` automatically via `dotenv`.
 | `STORAGE_STATE_PATH` | `/app/bbc-storage-state.json` | No | Path to persisted Playwright storage state used for BBC login session restore. |
 | `BBC_ID_EMAIL` | _(unset)_ | Only for login flows | BBC account email used by `POST /login` and automatic login-redirect recovery. |
 | `BBC_ID_PASSWORD` | _(unset)_ | Only for login flows | BBC account password used by `POST /login` and automatic login-redirect recovery. |
+| `RADIOBOX_PLAYBACK_STALL_MS` | `6000` | No | Wall-clock milliseconds the live-radio playback watchdog waits without `playback-time` advancing before it kills mpv and respawns it on the same URL. Set to `0` to disable the watchdog (legacy behaviour, useful as an opt-out if it misbehaves in the field). |
 
 Notes:
 
 - `BBC_ID_EMAIL` and `BBC_ID_PASSWORD` are required only when calling `/login` or when auto-recovering from a BBC login redirect.
 - If credentials are unset, auth state remains unauthenticated and protected content flows may fail until login is completed.
+- The playback watchdog is rate-limited to one respawn per 30 seconds per `ContentRef.url`. A second stall on the same URL inside that window transitions `/state` to `error` with `error.message` containing `"playback_stalled_repeatedly"` rather than spawning a third mpv. Every respawn (and every repeat-stall failure) emits a `resolver.mpv.respawn` span on the structured log stream.
 
 ## Development
 

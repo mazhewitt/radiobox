@@ -118,12 +118,16 @@ import { resolveLiveRadio as mockResolveLiveRadio } from '../../src/tiers/tier2M
 describe('POST /play', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(mockGetState).mockReturnValue({
-      state: 'playing',
+    // The first-playing gate requires advancing playback-time, so each
+    // getState() call returns a mediaTime that's bumped past the 0.5s threshold.
+    let t = 0
+    vi.mocked(mockGetState).mockImplementation(() => ({
+      state: 'playing' as const,
       title: 'Radio 4',
       source: 'tier2',
+      mediaTime: t += 1,
       startedAt: new Date().toISOString(),
-    })
+    }))
   })
 
   async function makeServer() {

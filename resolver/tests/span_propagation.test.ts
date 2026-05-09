@@ -89,6 +89,7 @@ vi.mock('../src/resolveRoute.js', () => ({
   registerResolveRoute: vi.fn(),
 }))
 
+let mockMediaTime = 0
 vi.mock('../src/playback.js', () => ({
   initAudioOut: vi.fn(),
   initPlaybackDevice: vi.fn(),
@@ -96,9 +97,12 @@ vi.mock('../src/playback.js', () => ({
   stopPlayback: vi.fn(async () => ({ state: 'idle' as const })),
   pausePlayback: vi.fn(async () => ({ state: 'paused' as const })),
   unpausePlayback: vi.fn(async () => ({ state: 'playing' as const })),
+  // The first-playing gate now requires advancing playback-time. Each call
+  // bumps mediaTime past the 0.5s delta so the gate is satisfied on tick 2.
   getState: vi.fn(() => ({
     state: 'playing' as const,
     title: 'Radio 4',
+    mediaTime: mockMediaTime += 1,
     startedAt: new Date().toISOString(),
   })),
 }))
