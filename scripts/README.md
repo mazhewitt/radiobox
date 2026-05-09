@@ -101,3 +101,29 @@ emitted with `resolver.tier2` / `resolver.tier3` stage names and will appear
 automatically in the waterfall as they are exercised. Future tiers only need
 to emit a `radiobox.span/v1` line with the appropriate `stage` name — no
 changes to this script are required.
+
+---
+
+## spike-moonshine-medium.py
+
+Disposable Phase-0 harness for [`openspec/changes/voice-tiered-asr/`](../openspec/changes/voice-tiered-asr/).
+Loads `mlx-community/moonshine-medium-streaming-fp16` via the upstream
+`useful-moonshine-mlx` package (Apple Silicon only) and runs every entry in
+[`sounds/manifest.toml`](../sounds/manifest.toml). Reports closed-set WER,
+warm p50/p95 latency, and explicit pass/fail flags for the failure modes
+that killed the prior Tiny ONNX spike (`Resume`, `Quieter`, `1Xtra`).
+
+Gates encoded in the script (exit non-zero on any failure):
+
+- closed-set WER ≤ 5% (live-radio + playback-control entries)
+- p50 warm latency ≤ 200 ms
+- Tiny-killer fixtures all transcribe non-empty
+
+```bash
+uv pip install useful-moonshine-mlx
+./scripts/spike-moonshine-medium.py --runs 3 \
+    --output openspec/changes/voice-tiered-asr/results/medium-$(hostname)-$(date -u +%Y%m%dT%H%M%SZ).json
+```
+
+Delete after the spike resolves.
+
