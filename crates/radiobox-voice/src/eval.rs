@@ -326,6 +326,9 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
         ResolvedPlayable::Search(q) => ("search_bbc_sounds".into(), Some(q.clone())),
         ResolvedPlayable::Playback(a) => ("playback_control".into(), Some(action_str(*a).into())),
         ResolvedPlayable::NowPlaying => ("now_playing".into(), None),
+        ResolvedPlayable::AddToShoppingList(item) => {
+            ("add_to_shopping_list".into(), Some(item.clone()))
+        }
     }
 }
 

@@ -1,0 +1,41 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-whatsapp.container.j2
+# Generates: radiobox-whatsapp.service
+# Rendered by Ansible from inventory vars
+#
+# WhatsApp bridge — verygoodplugins/whatsapp-mcp Go bridge.
+# Exposes a small REST API: GET /api/health, POST /api/send,
+# POST /api/download, POST /api/typing on 127.0.0.1:{{ whatsapp_bridge_port }}.
+# Group enumeration is via the SQLite store at /app/store/messages.db
+# (no HTTP endpoint) — the operator-facing list-groups script reads it via
+# `podman exec radiobox-whatsapp sqlite3`.
+#
+# The bridge runs OUTSIDE gluetun: WhatsApp Web is geo-neutral and routing it
+# through the UK VPN would couple bridge availability to VPN session health.
+
+[Unit]
+Description=Radiobox WhatsApp bridge (whatsmeow)
+After=network-online.target radiobox-whatsapp-data-volume.service
+Wants=network-online.target
+Requires=radiobox-whatsapp-data-volume.service
+
+[Container]
+Image=localhost/radiobox-whatsapp:{{ whatsapp_image_tag }}
+ContainerName=radiobox-whatsapp
+Network=host
+Environment=WHATSAPP_BRIDGE_PORT={{ whatsapp_bridge_port }}
+# Bind the named volume into /app/store so whatsmeow's session DB and the
+# message store survive container restarts and image upgrades. SELinux relabel
+# (:Z) keeps this safe on the Pi.
+Volume=radiobox-whatsapp-data.volume:/app/store:Z
+Pull=never
+PodmanArgs=--replace
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+ExecStartPre=-/usr/bin/podman rm -f radiobox-whatsapp
+
+[Install]
+WantedBy=multi-user.target

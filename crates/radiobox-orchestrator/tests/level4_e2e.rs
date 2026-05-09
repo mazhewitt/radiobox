@@ -88,6 +88,8 @@ fn dry_run_config() -> Config {
         tts_url: "http://127.0.0.1:8091".to_string(),
         tts_enabled: false,
         tts_timeout_secs: 10,
+        whatsapp_bridge_url: "http://127.0.0.1:8092".to_string(),
+        shopping_list_group_jid: String::new(),
     }
 }
 

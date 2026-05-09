@@ -135,6 +135,74 @@ sequenceDiagram
     end
 ```
 
+## Add to shopping list — deferred confirmation, post-action
+
+`add_to_shopping_list` ("Hey Jarvis, add spaghetti to the shopping list") wraps
+the `verygoodplugins/whatsapp-mcp` Go bridge's `POST /api/send` behind a
+purpose-bound MCP tool. Confirmation is deferred: the orchestrator only speaks
+"added &lt;item&gt;" *after* the bridge acknowledges the send, so a failed
+delivery never produces a misleading success utterance. Failures speak a
+kind-specific message ("I couldn't reach WhatsApp" / "WhatsApp didn't accept
+that") with no retries — at-most-once delivery is intentional, since a retry
+on a "lost response" would post the same item twice.
+
+The bridge runs outside the VPN — WhatsApp Web is geo-neutral and routing it
+through gluetun would couple bridge availability to VPN session health. The
+group JID is per-host config (`RADIOBOX_SHOPPING_LIST_GROUP_JID`); Pi prod
+points at the family chat, UTM dev points at a separate test group. The Go
+bridge has no HTTP `list_chats`, so misconfigured JIDs surface on the first
+send (not at startup) — see [openspec/changes/shopping-list-add/design.md](../openspec/changes/shopping-list-add/design.md) D6.
+
+```mermaid
+sequenceDiagram
+    participant W as Wakeword
+    participant O as Orchestrator (/listen)
+    participant V as Voice (Ollama)
+    participant B as WhatsApp bridge<br/>(127.0.0.1:8092)
+    participant T as Piper (TTS)
+    participant WA as WhatsApp servers
+
+    W->>O: POST /listen (WAV)
+    O->>V: intent(audio)
+    V-->>O: ResolvedPlayable::AddToShoppingList("Spaghetti")
+
+    Note over O: normalize_item:<br/>lowercase, trim, strip courtesy prefixes,<br/>"Could you Spaghetti " → "spaghetti"
+    Note over O: execute_add_to_shopping_list<br/>(deferred confirmation)
+    O->>B: POST /api/send<br/>{ recipient: $JID, message: "spaghetti" }<br/>(3s timeout)
+
+    alt bridge accepts (success: true)
+        B->>WA: whatsmeow Web protocol
+        WA-->>B: message id
+        B-->>O: { success: true, message: "Message sent to ..." }
+        O->>T: speak("added spaghetti")
+        T-->>O: TTS diagnostic
+        O-->>W: { ok: true, tool: "add_to_shopping_list",<br/>result: { item, group_jid, wa_message_id, tier: "wa_send", tts } }
+
+    else bridge reports send failure (success: false / 4xx)
+        B-->>O: { success: false, message: "group not found" }
+        O->>T: speak("WhatsApp didn't accept that, please try again.")
+        T-->>O: TTS diagnostic
+        O-->>W: HTTP 502<br/>{ ok: false, error: { kind: "whatsapp_send_failed" }, result: { tts } }
+
+    else bridge unreachable (timeout / 5xx / connection refused)
+        Note over B: container stopped<br/>or whatsmeow disconnected
+        O->>T: speak("I couldn't reach WhatsApp, please try again.")
+        T-->>O: TTS diagnostic
+        O-->>W: HTTP 503<br/>{ ok: false, error: { kind: "whatsapp_unreachable" }, result: { tts } }
+
+    else item normalizes to empty
+        Note over O: validation: item < 2 chars after normalize
+        O->>T: speak("I didn't catch what to add.")
+        T-->>O: TTS diagnostic
+        O-->>W: HTTP 400<br/>{ ok: false, error: { kind: "validation" }, result: { tts } }
+        Note over B: bridge NOT contacted
+    end
+```
+
+Direct `POST /mcp/tools/add_to_shopping_list` skips Piper entirely (per the
+existing rule that direct MCP tools are JSON-only); the same bridge call runs
+but no TTS is invoked.
+
 ## Programme — search and rank (RADIOBOX_ON_DEMAND_RANKING=on)
 
 When the ranking flag is enabled, on-demand resolution splits into two resolver calls

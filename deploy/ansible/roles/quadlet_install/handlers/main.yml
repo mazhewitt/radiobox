@@ -32,3 +32,8 @@
   ansible.builtin.systemd_service:
     name: radiobox-wakeword
     state: restarted
+
+- name: restart whatsapp
+  ansible.builtin.systemd_service:
+    name: radiobox-whatsapp
+    state: restarted

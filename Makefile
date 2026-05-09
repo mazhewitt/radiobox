@@ -2,7 +2,7 @@ SHELL := /usr/bin/env bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help test-all test-local test-utm test-from-scratch-deployment deploy-utm verify-utm test-pi-connection deploy-pi update-pi verify-pi canned
+.PHONY: help test-all test-local test-utm test-from-scratch-deployment deploy-utm verify-utm test-pi-connection deploy-pi update-pi verify-pi canned list-whatsapp-groups-pi list-whatsapp-groups-utm pair-whatsapp-pi pair-whatsapp-utm stop-whatsapp-pi stop-whatsapp-utm
 
 help: ## Show available targets.
 	@awk 'BEGIN { FS = ":.*##"; printf "Radiobox test targets:\n" } /^[a-zA-Z0-9_-]+:.*##/ { printf "  %-24s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -39,3 +39,37 @@ verify-pi: ## Verify the Radiobox stack on the Pi 5 satellite (all six container
 
 canned: ## Re-bake sounds/canned/*.wav from sounds/canned/manifest.toml via the tts/Containerfile Piper image. Run after editing the manifest, then commit the produced WAVs.
 	@./scripts/bake-canned.sh
+
+# Bridge runs sudo because podman exec needs root in the rootful Quadlet setup.
+# Hosts: PI uses RADIOBOX_PI_HOST (default radiobox-pi) + RADIOBOX_PI_SSH_USER (default mazhewitt).
+#        UTM uses UTM_VM_HOST + UTM_VM_USER (no defaults — set them in your shell).
+list-whatsapp-groups-pi: ## List WhatsApp group JIDs known to the Pi bridge (reads SQLite via podman exec).
+	@PI_HOST="$${RADIOBOX_PI_HOST:-radiobox-pi}"; \
+	 PI_USER="$${RADIOBOX_PI_SSH_USER:-mazhewitt}"; \
+	 ssh "$$PI_USER@$$PI_HOST" "sudo bash -s" < deploy/scripts/whatsapp-list-groups.sh
+
+list-whatsapp-groups-utm: ## List WhatsApp group JIDs known to the UTM bridge (reads SQLite via podman exec).
+	@: $${UTM_VM_HOST:?set UTM_VM_HOST}; : $${UTM_VM_USER:?set UTM_VM_USER}; \
+	 ssh "$$UTM_VM_USER@$$UTM_VM_HOST" "sudo bash -s" < deploy/scripts/whatsapp-list-groups.sh
+
+# Pair targets start the bridge (idempotent), grab the latest QR from the
+# journal, and render it as a PNG locally so you can scan it from the Jarvis
+# iPhone. Run again to refresh. Run `stop-whatsapp-…` to halt cycling QRs
+# between attempts (e.g., to wait out a WhatsApp rate-limit cooldown).
+pair-whatsapp-pi: ## Start Pi bridge and render its current QR locally for scanning.
+	@PI_HOST="$${RADIOBOX_PI_HOST:-radiobox-pi}"; \
+	 PI_USER="$${RADIOBOX_PI_SSH_USER:-mazhewitt}"; \
+	 ./deploy/scripts/whatsapp-pair.sh "$$PI_USER@$$PI_HOST"
+
+pair-whatsapp-utm: ## Start UTM bridge and render its current QR locally for scanning.
+	@: $${UTM_VM_HOST:?set UTM_VM_HOST}; : $${UTM_VM_USER:?set UTM_VM_USER}; \
+	 ./deploy/scripts/whatsapp-pair.sh "$$UTM_VM_USER@$$UTM_VM_HOST"
+
+stop-whatsapp-pi: ## Stop the Pi bridge (no QR cycling, no pairing attempts).
+	@PI_HOST="$${RADIOBOX_PI_HOST:-radiobox-pi}"; \
+	 PI_USER="$${RADIOBOX_PI_SSH_USER:-mazhewitt}"; \
+	 ssh "$$PI_USER@$$PI_HOST" 'sudo systemctl stop radiobox-whatsapp.service'
+
+stop-whatsapp-utm: ## Stop the UTM bridge (no QR cycling, no pairing attempts).
+	@: $${UTM_VM_HOST:?set UTM_VM_HOST}; : $${UTM_VM_USER:?set UTM_VM_USER}; \
+	 ssh "$$UTM_VM_USER@$$UTM_VM_HOST" 'sudo systemctl stop radiobox-whatsapp.service'

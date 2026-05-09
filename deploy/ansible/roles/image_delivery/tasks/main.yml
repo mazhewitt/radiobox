@@ -179,6 +179,33 @@
   become: false
   run_once: true
 
+- name: Build WhatsApp bridge image (arm64)
+  ansible.builtin.command:
+    cmd: >
+      podman build --platform=linux/arm64
+      --build-arg "WHATSAPP_BRIDGE_COMMIT={{ whatsapp_bridge_commit_sha }}"
+      -t "localhost/radiobox-whatsapp:{{ whatsapp_image_tag }}"
+      -f deploy/whatsapp/Containerfile
+      deploy/whatsapp/
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-whatsapp-{{ whatsapp_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: Export WhatsApp bridge image archive
+  ansible.builtin.command:
+    cmd: >
+      podman save -o "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-whatsapp-{{ whatsapp_image_tag }}.tar"
+      "localhost/radiobox-whatsapp:{{ whatsapp_image_tag }}"
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-whatsapp-{{ whatsapp_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+
 - name: Build wakeword image (arm64)
   ansible.builtin.command:
     cmd: >
@@ -250,6 +277,15 @@
     group: root
     mode: "0644"
   notify: "load piper image"
+
+- name: Copy WhatsApp bridge image archive to target (skipped if unchanged)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-whatsapp-{{ whatsapp_image_tag }}.tar"
+    dest: "/var/cache/radiobox/images/radiobox-whatsapp-{{ whatsapp_image_tag }}.tar"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: "load whatsapp image"
 
 - name: Copy wakeword image archive to target (skipped if unchanged)
   ansible.builtin.copy:

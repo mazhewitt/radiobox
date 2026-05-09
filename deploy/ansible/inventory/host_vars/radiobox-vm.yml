@@ -11,3 +11,9 @@ ollama_base_url: "http://192.168.5.2:11434"
 # UTM exposes a real ALSA capture device through the host audio stack.
 wake_enabled: "true"
 wake_capture_device: "hw:0,0"
+
+# Shopping-list dev target: the "Test shopping list" group containing only the
+# operator + Jarvis. Pi (prod) points at the real family group via a separate
+# host_vars file. See deploy/whatsapp/README.md for how to discover this JID
+# (`make list-whatsapp-groups-utm` once the bridge is paired).
+radiobox_shopping_list_group_jid: "120363408803741496@g.us"

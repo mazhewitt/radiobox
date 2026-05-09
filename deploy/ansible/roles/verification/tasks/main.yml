@@ -38,6 +38,12 @@
   register: wakeword_status
   failed_when: wakeword_status.status.ActiveState != 'active'
 
+- name: Check WhatsApp bridge service is active
+  ansible.builtin.systemd_service:
+    name: radiobox-whatsapp
+  register: whatsapp_status
+  failed_when: whatsapp_status.status.ActiveState != 'active'
+
 - name: Check orchestrator service is active
   ansible.builtin.systemd_service:
     name: radiobox-orchestrator
@@ -67,6 +73,18 @@
     url: "http://{{ piper_listen_addr }}/health"
     method: GET
     status_code: 200
+
+# WhatsApp bridge: 200 once whatsmeow is authenticated, 503 otherwise. Either
+# proves the HTTP listener is up. Pre-pair the listener is dormant, so this
+# probe is best-effort — the systemd ActiveState check above is the gating
+# assertion. Once the operator scans the first QR this becomes a real check.
+- name: Check WhatsApp bridge /api/health endpoint (best-effort — dormant pre-pair)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ whatsapp_bridge_port }}/api/health"
+    method: GET
+    status_code: [200, 503]
+  failed_when: false
+  changed_when: false
 
 - name: Run deploy/satellite/verify.sh from control machine against target
   ansible.builtin.command:

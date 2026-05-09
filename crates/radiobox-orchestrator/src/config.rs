@@ -12,6 +12,11 @@ pub struct Config {
     pub tts_url: String,
     pub tts_enabled: bool,
     pub tts_timeout_secs: u64,
+    pub whatsapp_bridge_url: String,
+    /// Per-host JID for the shopping-list group. Empty if unset — the
+    /// `add_to_shopping_list` handler returns a typed validation error in
+    /// that case, surfaced via spoken TTS.
+    pub shopping_list_group_jid: String,
 }
 
 impl Config {
@@ -61,6 +66,26 @@ impl Config {
             tracing::warn!("SOCKS_PROXY not set — on-demand Tier 2 and proxy-backed playback checks may be unavailable");
         }
 
+        let whatsapp_bridge_url = std::env::var("RADIOBOX_WHATSAPP_BRIDGE_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:8092".to_string());
+
+        // Misconfig surfaces on first send (bridge has no HTTP list_chats —
+        // see design.md D6). We just log the value here so operators see it
+        // in the journal; an empty value is a typed validation error per call.
+        let shopping_list_group_jid =
+            std::env::var("RADIOBOX_SHOPPING_LIST_GROUP_JID").unwrap_or_default();
+        if shopping_list_group_jid.is_empty() {
+            tracing::warn!(
+                "RADIOBOX_SHOPPING_LIST_GROUP_JID is empty — add_to_shopping_list calls will fail \
+                 with validation errors until a per-host JID is configured"
+            );
+        } else {
+            tracing::info!(
+                jid = %shopping_list_group_jid,
+                "shopping-list group JID configured"
+            );
+        }
+
         Ok(Self {
             http_listen,
             resolver_url,
@@ -70,6 +95,8 @@ impl Config {
             tts_url,
             tts_enabled,
             tts_timeout_secs,
+            whatsapp_bridge_url,
+            shopping_list_group_jid,
         })
     }
 

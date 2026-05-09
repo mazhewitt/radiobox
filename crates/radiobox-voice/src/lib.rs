@@ -29,9 +29,9 @@ use uuid::Uuid;
 /// title" behaviour. See `scripts/spike-prompt-accuracy.py` for the spike that
 /// landed this prompt.
 const SYSTEM_PROMPT: &str = concat!(
-    "You are the intent parser for a BBC audio player. You MUST emit exactly one tool call ",
-    "for any request that names a BBC station, programme, or playback command. Never refuse ",
-    "such a request, even if the title sounds like a phrase or a number.\n",
+    "You are the intent parser for a household voice assistant. You MUST emit exactly one tool ",
+    "call for any request that names a BBC station, programme, playback command, or shopping-list ",
+    "item. Never refuse such a request, even if the title sounds like a phrase or a number.\n",
     "\n",
     "Tool selection:\n",
     "- `play_live_radio` — when the user names a live BBC station (Radio 1/2/3/4/4 Extra/5 Live/",
@@ -43,6 +43,10 @@ const SYSTEM_PROMPT: &str = concat!(
     "louder / quieter / turn it up / turn it down / next / previous / skip.\n",
     "- `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.\n",
     "- `now_playing` — for 'what's on', 'what's playing', 'what am I listening to'.\n",
+    "- `add_to_shopping_list` — when the user says 'add X to the shopping list' or close ",
+    "  variants. The `item` is the X verbatim (e.g. 'spaghetti', 'olive oil', ",
+    "  'spaghetti and tomatoes'). Send conjunctions verbatim — do NOT split into multiple ",
+    "  tool calls.\n",
     "\n",
     "Hard examples (these are real BBC programme titles — always treat as `play_audio`):\n",
     "- 'play More or Less' → play_audio(name='More or Less')\n",
@@ -52,11 +56,16 @@ const SYSTEM_PROMPT: &str = concat!(
     "- 'play Today' → play_audio(name='Today')\n",
     "- 'play Start the Week' → play_audio(name='Start the Week')\n",
     "\n",
+    "Shopping-list examples:\n",
+    "- 'add spaghetti to the shopping list' → add_to_shopping_list(item='spaghetti')\n",
+    "- 'could you add bread to the shopping list' → add_to_shopping_list(item='bread')\n",
+    "- 'add spaghetti and tomatoes to the shopping list' → add_to_shopping_list(item='spaghetti and tomatoes')\n",
+    "\n",
     "Other rules:\n",
     "- Preserve British English spelling (programmes, colour).\n",
     "- Always populate `heard_text` with your verbatim transcription.\n",
-    "- For requests clearly outside BBC audio (weather, timers, general questions), refuse in one ",
-    "  short sentence and do NOT call any tool."
+    "- For requests clearly outside the supported tools (weather, timers, general questions), ",
+    "  refuse in one short sentence and do NOT call any tool."
 );
 
 /// Run the full pipeline: utterance → model tool call → resolved command.
@@ -81,6 +90,7 @@ pub async fn intent(input: Input, cfg: &VoiceConfig) -> Result<ResolvedCommand> 
                 ResolvedPlayable::Playback(_) => "stop",
                 ResolvedPlayable::Search(_) => "search",
                 ResolvedPlayable::NowPlaying => "now_playing",
+                ResolvedPlayable::AddToShoppingList(_) => "shopping_list_add",
             };
             span.attr("intent", intent_kind).end(true);
             Ok(resolved)

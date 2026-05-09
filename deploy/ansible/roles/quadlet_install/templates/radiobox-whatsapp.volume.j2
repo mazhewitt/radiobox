@@ -1,0 +1,11 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-whatsapp.volume.j2
+# Generates: radiobox-whatsapp-data-volume.service (a oneshot that creates a podman volume)
+#
+# The bridge persists its WhatsApp Web session (whatsmeow auth) and message
+# history into this named volume. Removing it forces a fresh QR-pair ceremony.
+
+[Unit]
+Description=Radiobox WhatsApp bridge persistent state volume
+
+[Volume]
+VolumeName=radiobox-whatsapp-data

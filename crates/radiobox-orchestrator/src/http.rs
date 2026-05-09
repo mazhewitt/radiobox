@@ -7,8 +7,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use radiobox_common::span::{current_turn_id, run_with_turn_id, SpanGuard};
 use radiobox_common::tool_schemas::{
-    tool_definitions, PlayAudioArgs, PlayLiveRadioArgs, PlaybackControlArgs,
-    PlaybackControlRequestAction, SearchBbcSoundsArgs,
+    tool_definitions, AddToShoppingListArgs, PlayAudioArgs, PlayLiveRadioArgs,
+    PlaybackControlArgs, PlaybackControlRequestAction, SearchBbcSoundsArgs,
 };
 use radiobox_common::types::ContentType;
 use radiobox_common::TURN_ID_HEADER;
@@ -17,10 +17,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::health::{dependency_health, dependency_health_tts, DependencyKey};
+use crate::health::{
+    dependency_health, dependency_health_tts, dependency_health_whatsapp, DependencyKey,
+};
 use crate::resolve::{self, PlaybackEnvelope};
 use crate::server::{HealthResponse, NowPlayingState, OrchestratorHealth, ServerState};
 use crate::tts::{TtsAttempts, TtsDiagnostic};
+use crate::whatsapp::{normalize_item, BridgeError};
 
 pub fn router(state: Arc<ServerState>) -> Router {
     Router::new()
@@ -82,6 +85,14 @@ pub(crate) enum AppError {
         tool: Option<String>,
         message: String,
     },
+    WhatsAppUnreachable {
+        tool: Option<String>,
+        message: String,
+    },
+    WhatsAppSendFailed {
+        tool: Option<String>,
+        message: String,
+    },
 }
 
 impl AppError {
@@ -101,6 +112,8 @@ impl AppError {
             AppError::ResolveFailed { .. } => "resolve_failed",
             AppError::PlaybackFailed { .. } => "playback_failed",
             AppError::Internal { .. } => "internal",
+            AppError::WhatsAppUnreachable { .. } => "whatsapp_unreachable",
+            AppError::WhatsAppSendFailed { .. } => "whatsapp_send_failed",
         }
     }
 
@@ -112,7 +125,9 @@ impl AppError {
             | AppError::OllamaUnreachable { message, .. }
             | AppError::ResolveFailed { message, .. }
             | AppError::PlaybackFailed { message, .. }
-            | AppError::Internal { message, .. } => message,
+            | AppError::Internal { message, .. }
+            | AppError::WhatsAppUnreachable { message, .. }
+            | AppError::WhatsAppSendFailed { message, .. } => message,
         }
     }
 
@@ -123,7 +138,9 @@ impl AppError {
             | AppError::OllamaUnreachable { tool, .. }
             | AppError::ResolveFailed { tool, .. }
             | AppError::PlaybackFailed { tool, .. }
-            | AppError::Internal { tool, .. } => tool.clone(),
+            | AppError::Internal { tool, .. }
+            | AppError::WhatsAppUnreachable { tool, .. }
+            | AppError::WhatsAppSendFailed { tool, .. } => tool.clone(),
             AppError::UnknownEntity { tool, .. } => Some(tool.clone()),
         }
     }
@@ -132,12 +149,12 @@ impl AppError {
         match self {
             AppError::Validation { .. } => StatusCode::BAD_REQUEST,
             AppError::UnknownEntity { .. } => StatusCode::NOT_FOUND,
-            AppError::ResolverUnreachable { .. } | AppError::OllamaUnreachable { .. } => {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
-            AppError::ResolveFailed { .. } | AppError::PlaybackFailed { .. } => {
-                StatusCode::BAD_GATEWAY
-            }
+            AppError::ResolverUnreachable { .. }
+            | AppError::OllamaUnreachable { .. }
+            | AppError::WhatsAppUnreachable { .. } => StatusCode::SERVICE_UNAVAILABLE,
+            AppError::ResolveFailed { .. }
+            | AppError::PlaybackFailed { .. }
+            | AppError::WhatsAppSendFailed { .. } => StatusCode::BAD_GATEWAY,
             AppError::Internal { .. } => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -180,6 +197,7 @@ async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthRespons
     let ollama = dependency_health(&state, DependencyKey::Ollama).await;
     let resolver = dependency_health(&state, DependencyKey::Resolver).await;
     let tts = dependency_health_tts(&state).await;
+    let whatsapp = dependency_health_whatsapp(&state).await;
 
     Json(HealthResponse {
         orchestrator: OrchestratorHealth {
@@ -190,6 +208,7 @@ async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthRespons
         ollama,
         resolver,
         tts,
+        whatsapp,
     })
 }
 
@@ -280,6 +299,12 @@ async fn post_tool(
                 .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
             let result = execute_playback_control(&state, args.action).await?;
             Ok(ok(Some("playback_control"), result))
+        }
+        "add_to_shopping_list" => {
+            let args: AddToShoppingListArgs = serde_json::from_value(body)
+                .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
+            let result = execute_add_to_shopping_list(&state, &args.item).await?;
+            Ok(ok(Some("add_to_shopping_list"), result))
         }
         other => Err(AppError::Validation {
             tool: Some(other.to_string()),
@@ -494,6 +519,8 @@ pub(crate) fn should_unpause_after(playable: &ResolvedPlayable) -> bool {
             | ResolvedPlayable::Playback(PlaybackAction::Stop)
             | ResolvedPlayable::Playback(PlaybackAction::Pause)
             | ResolvedPlayable::Playback(PlaybackAction::Resume)
+            // Shopping-list adds don't touch playback at all; nothing to unpause.
+            | ResolvedPlayable::AddToShoppingList(_)
     )
 }
 
@@ -657,6 +684,32 @@ async fn execute_voice_resolved_command(
             let tts = speak_confirm(state, &confirmation).await;
             attach_tts_diagnostic(&mut result, tts);
             Ok(result)
+        }
+        ResolvedPlayable::AddToShoppingList(raw_item) => {
+            // Deferred speech (D4): only speak success once the bridge has
+            // acknowledged. On failure, speak the kind-specific error.
+            match execute_add_to_shopping_list(state, raw_item).await {
+                Ok(mut result) => {
+                    let item = result
+                        .get("item")
+                        .and_then(Value::as_str)
+                        .unwrap_or(raw_item.as_str());
+                    let confirmation = format!("added {item}");
+                    let tts = speak_confirm(state, &confirmation).await;
+                    attach_tts_diagnostic(&mut result, tts);
+                    Ok(result)
+                }
+                Err(source) => {
+                    let error_tts =
+                        speak_error(state, spoken_error_message(&source)).await;
+                    Err(VoiceExecutionError {
+                        source,
+                        confirmation_tts: None,
+                        error_tts,
+                        speak_error_on_failure: true,
+                    })
+                }
+            }
         }
     }
 }
@@ -824,6 +877,9 @@ async fn execute_resolved_command(
             current.duration = envelope.get("duration_s").and_then(Value::as_f64);
             Ok(serde_json::to_value(current.clone()).expect("now playing state should serialize"))
         }
+        ResolvedPlayable::AddToShoppingList(item) => {
+            execute_add_to_shopping_list(state, item).await
+        }
     }
 }
 
@@ -861,6 +917,52 @@ async fn execute_playback_control(
     let mut current = state.last_playback.write().await;
     update_state_from_envelope(&mut current, &envelope);
     Ok(serde_json::to_value(envelope).expect("envelope should serialize"))
+}
+
+/// Normalize an item, validate the configured group JID is set, and POST to
+/// the WhatsApp bridge. Returns the JSON `result` payload on success; maps
+/// bridge errors per design.md D10.
+async fn execute_add_to_shopping_list(
+    state: &Arc<ServerState>,
+    raw_item: &str,
+) -> Result<Value, AppError> {
+    let normalized = normalize_item(raw_item).ok_or_else(|| AppError::Validation {
+        tool: Some("add_to_shopping_list".to_string()),
+        message: "item is empty after normalization".to_string(),
+    })?;
+
+    let jid = state.config.shopping_list_group_jid.as_str();
+    if jid.is_empty() {
+        return Err(AppError::Validation {
+            tool: Some("add_to_shopping_list".to_string()),
+            message: "RADIOBOX_SHOPPING_LIST_GROUP_JID is not configured".to_string(),
+        });
+    }
+
+    match state.whatsapp_client.send(jid, &normalized).await {
+        Ok(send) => {
+            tracing::info!(
+                jid = %jid,
+                item = %normalized,
+                bridge_message = %send.bridge_message,
+                "shopping-list item sent to WhatsApp",
+            );
+            Ok(json!({
+                "item": normalized,
+                "group_jid": jid,
+                "wa_message_id": send.bridge_message,
+                "tier": "wa_send",
+            }))
+        }
+        Err(BridgeError::Unreachable(msg)) => Err(AppError::WhatsAppUnreachable {
+            tool: Some("add_to_shopping_list".to_string()),
+            message: msg,
+        }),
+        Err(BridgeError::SendFailed(msg)) => Err(AppError::WhatsAppSendFailed {
+            tool: Some("add_to_shopping_list".to_string()),
+            message: msg,
+        }),
+    }
 }
 
 pub(crate) async fn record_playback_envelope(
@@ -908,6 +1010,7 @@ fn resolved_playable_kind(playable: &ResolvedPlayable) -> &'static str {
         ResolvedPlayable::Playback(_) => "stop",
         ResolvedPlayable::Search(_) => "search",
         ResolvedPlayable::NowPlaying => "now_playing",
+        ResolvedPlayable::AddToShoppingList(_) => "shopping_list_add",
     }
 }
 
@@ -1088,7 +1191,12 @@ fn now_playing_confirmation_text(result: &Value) -> String {
 }
 
 fn spoken_error_message(error: &AppError) -> &'static str {
+    let is_shopping_list = matches!(
+        error.tool().as_deref(),
+        Some("add_to_shopping_list")
+    );
     match error {
+        AppError::Validation { .. } if is_shopping_list => "I didn't catch what to add.",
         AppError::Validation { .. } => "Sorry, I could not use that request.",
         AppError::UnknownEntity { .. } => "Sorry, I could not find that BBC audio.",
         AppError::ResolverUnreachable { .. } => "Sorry, I cannot reach playback right now.",
@@ -1096,6 +1204,8 @@ fn spoken_error_message(error: &AppError) -> &'static str {
         AppError::ResolveFailed { .. } => "Sorry, I could not resolve that BBC audio.",
         AppError::PlaybackFailed { .. } => "Sorry, I could not control playback.",
         AppError::Internal { .. } => "Sorry, something went wrong.",
+        AppError::WhatsAppUnreachable { .. } => "I couldn't reach WhatsApp, please try again.",
+        AppError::WhatsAppSendFailed { .. } => "WhatsApp didn't accept that, please try again.",
     }
 }
 
@@ -1211,6 +1321,7 @@ fn resolved_tool_name(resolved: &ResolvedCommand) -> &'static str {
         ResolvedPlayable::Search(_) => "search_bbc_sounds",
         ResolvedPlayable::Playback(_) => "playback_control",
         ResolvedPlayable::NowPlaying => "now_playing",
+        ResolvedPlayable::AddToShoppingList(_) => "add_to_shopping_list",
     }
 }
 
@@ -1319,6 +1430,8 @@ mod tests {
             tts_url: "http://127.0.0.1:8091".to_string(),
             tts_enabled: false,
             tts_timeout_secs: 10,
+            whatsapp_bridge_url: "http://127.0.0.1:8092".to_string(),
+            shopping_list_group_jid: String::new(),
         }
     }
 
@@ -1367,7 +1480,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_tool_schemas_returns_five_contract_names() {
+    async fn get_tool_schemas_returns_contract_names() {
         let app = router(ServerState::new(test_config()).expect("server state"));
 
         let response = app
@@ -1399,6 +1512,7 @@ mod tests {
                 "search_bbc_sounds",
                 "playback_control",
                 "now_playing",
+                "add_to_shopping_list",
             ]
         );
     }
@@ -1611,5 +1725,268 @@ mod tests {
         } else {
             std::env::remove_var("OLLAMA_BASE_URL");
         }
+    }
+
+    // ----- shopping-list / WhatsApp bridge tests -----
+
+    /// Spawn a stub WhatsApp bridge that records send calls and replies per the
+    /// behaviour configured by `mode`. Returns base_url + a counter handle.
+    #[derive(Clone, Copy)]
+    enum BridgeMode {
+        Success,
+        SendFailedSuccessFalse,
+        Unreachable5xx,
+    }
+
+    async fn spawn_whatsapp_bridge_stub(
+        mode: BridgeMode,
+    ) -> (TestServer, Arc<Mutex<Vec<Value>>>) {
+        let calls: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+        let calls_clone = calls.clone();
+
+        let send_handler = move |Json(body): Json<Value>| {
+            let calls = calls_clone.clone();
+            async move {
+                calls.lock().expect("calls lock").push(body);
+                match mode {
+                    BridgeMode::Success => (
+                        StatusCode::OK,
+                        Json(json!({ "success": true, "message": "ok" })),
+                    )
+                        .into_response(),
+                    BridgeMode::SendFailedSuccessFalse => (
+                        StatusCode::OK,
+                        Json(json!({ "success": false, "message": "group not found" })),
+                    )
+                        .into_response(),
+                    BridgeMode::Unreachable5xx => {
+                        (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response()
+                    }
+                }
+            }
+        };
+
+        let router = Router::new()
+            .route(
+                "/api/health",
+                get(|| async { Json(json!({ "status": "ok", "connected": true })) }),
+            )
+            .route("/api/send", post(send_handler));
+
+        (spawn_server(router).await, calls)
+    }
+
+    fn config_with_bridge(bridge_url: &str, jid: &str) -> Config {
+        let mut cfg = test_config();
+        cfg.whatsapp_bridge_url = bridge_url.to_string();
+        cfg.shopping_list_group_jid = jid.to_string();
+        cfg
+    }
+
+    #[tokio::test]
+    async fn add_to_shopping_list_returns_envelope_on_success() {
+        let (bridge, calls) = spawn_whatsapp_bridge_stub(BridgeMode::Success).await;
+        let cfg = config_with_bridge(&bridge.base_url, "fam-jid@g.us");
+        let app = router(ServerState::new(cfg).expect("server state"));
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/mcp/tools/add_to_shopping_list")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"item":"Could you Spaghetti  ","heard_text":"add spaghetti"}"#,
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&body).expect("json");
+
+        assert_eq!(json["ok"], Value::Bool(true));
+        assert_eq!(json["tool"], Value::String("add_to_shopping_list".into()));
+        assert_eq!(json["error"], Value::Null);
+        assert_eq!(json["result"]["item"], Value::String("spaghetti".into()));
+        assert_eq!(json["result"]["group_jid"], Value::String("fam-jid@g.us".into()));
+        assert_eq!(json["result"]["tier"], Value::String("wa_send".into()));
+        assert_eq!(json["result"]["wa_message_id"], Value::String("ok".into()));
+
+        let calls = calls.lock().expect("calls");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0]["recipient"], Value::String("fam-jid@g.us".into()));
+        assert_eq!(calls[0]["message"], Value::String("spaghetti".into()));
+    }
+
+    #[tokio::test]
+    async fn add_to_shopping_list_validation_for_empty_item() {
+        let (bridge, calls) = spawn_whatsapp_bridge_stub(BridgeMode::Success).await;
+        let cfg = config_with_bridge(&bridge.base_url, "fam-jid@g.us");
+        let app = router(ServerState::new(cfg).expect("server state"));
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/mcp/tools/add_to_shopping_list")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"item":"","heard_text":"add"}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let json: Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(json["ok"], Value::Bool(false));
+        assert_eq!(json["error"]["kind"], Value::String("validation".into()));
+
+        // Bridge should NOT have been contacted.
+        assert!(calls.lock().expect("calls").is_empty());
+    }
+
+    #[tokio::test]
+    async fn add_to_shopping_list_returns_send_failed_on_bridge_success_false() {
+        let (bridge, calls) =
+            spawn_whatsapp_bridge_stub(BridgeMode::SendFailedSuccessFalse).await;
+        let cfg = config_with_bridge(&bridge.base_url, "fam-jid@g.us");
+        let app = router(ServerState::new(cfg).expect("server state"));
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/mcp/tools/add_to_shopping_list")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"item":"bread","heard_text":"add bread"}"#,
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let json: Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(
+            json["error"]["kind"],
+            Value::String("whatsapp_send_failed".into())
+        );
+
+        // Exactly one call attempted (no retries).
+        assert_eq!(calls.lock().expect("calls").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn add_to_shopping_list_returns_unreachable_on_bridge_5xx_no_retry() {
+        let (bridge, calls) = spawn_whatsapp_bridge_stub(BridgeMode::Unreachable5xx).await;
+        let cfg = config_with_bridge(&bridge.base_url, "fam-jid@g.us");
+        let app = router(ServerState::new(cfg).expect("server state"));
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/mcp/tools/add_to_shopping_list")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"item":"milk","heard_text":"add milk"}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let json: Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(
+            json["error"]["kind"],
+            Value::String("whatsapp_unreachable".into())
+        );
+
+        // Exactly one call attempted (no retries — see design.md D10).
+        assert_eq!(calls.lock().expect("calls").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn health_includes_whatsapp_block() {
+        let _guard = env_lock().lock().expect("env lock");
+        let previous = std::env::var("OLLAMA_BASE_URL").ok();
+        std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+        let (bridge, _calls) = spawn_whatsapp_bridge_stub(BridgeMode::Success).await;
+        let cfg = config_with_bridge(&bridge.base_url, "fam-jid@g.us");
+        let app = router(ServerState::new(cfg).expect("server state"));
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let json: Value = serde_json::from_slice(&body).expect("json");
+
+        assert_eq!(json["whatsapp"]["reachable"], Value::Bool(true));
+        assert_eq!(
+            json["whatsapp"]["group_jid"],
+            Value::String("fam-jid@g.us".into())
+        );
+        assert!(json["whatsapp"]["base_url"].is_string());
+        assert!(json["whatsapp"]["last_check"].is_string());
+        // No `group_resolved` field — bridge has no list_chats over HTTP, see design.md D6.
+        assert!(json["whatsapp"].get("group_resolved").is_none());
+
+        if let Some(previous) = previous {
+            std::env::set_var("OLLAMA_BASE_URL", previous);
+        } else {
+            std::env::remove_var("OLLAMA_BASE_URL");
+        }
+    }
+
+    #[tokio::test]
+    async fn add_to_shopping_list_validation_when_jid_unset() {
+        // Default test_config has empty JID — calls should never reach the bridge.
+        let app = router(ServerState::new(test_config()).expect("server state"));
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/mcp/tools/add_to_shopping_list")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"item":"bread","heard_text":"add bread"}"#,
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let json: Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(json["error"]["kind"], Value::String("validation".into()));
     }
 }

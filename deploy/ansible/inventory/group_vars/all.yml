@@ -22,6 +22,14 @@ piper_image_repository: "localhost/radiobox-piper"
 wakeword_image_tag: "v1.0.0-{{ radiobox_source_rev }}"
 wakeword_image_repository: "localhost/radiobox-wakeword"
 
+# WhatsApp bridge: built from verygoodplugins/whatsapp-mcp at a pinned commit.
+# We do NOT use :latest — the Go bridge's HTTP API is undocumented and we want
+# explicit upgrade control. Bump whatsapp_bridge_commit_sha + the tag together.
+# v0.2.0 release commit (2026-04-22).
+whatsapp_bridge_commit_sha: "ba186471a057da8fa9c908e2e3edfcf9f483acc1"
+whatsapp_image_tag: "v0.2.0-ba18647"
+whatsapp_image_repository: "localhost/radiobox-whatsapp"
+
 # Paths
 quadlet_dest_dir: "/etc/containers/systemd"
 radiobox_env_dir: "/etc/radiobox"
@@ -35,6 +43,7 @@ bbc_socks_port: "1080"
 resolver_port: "3000"
 orchestrator_port: "8080"
 piper_listen_addr: "127.0.0.1:8091"
+whatsapp_bridge_port: "8092"
 
 # Wakeword defaults
 wake_model: "hey_jarvis"

@@ -1,0 +1,109 @@
+# Utility-domain corpus manifest — companion to manifest.toml.
+#
+# Owned by openspec/changes/utility-domains-spike. Held in a separate file
+# (rather than added to manifest.toml with a `domain` filter) so the existing
+# tests/eval_corpus.rs harness — which exercises the production tool surface
+# only — keeps loading manifest.toml unchanged.
+#
+# The spike runner (crates/radiobox-voice/examples/prompt_growth_smoke.rs and
+# crates/radiobox-voice/spike/router_race/) loads either or both manifests via
+# its --corpus flag.
+#
+# Kept in the repo regardless of spike outcome (per tasks.md §1.4).
+#
+# Schema additions vs manifest.toml:
+#   tool       — `set_timer` or `add_to_shopping_list` (not in production tool surface).
+#   entity     — for shopping: the item name as the user said it (e.g. "spaghetti").
+#                For timer: free-text (durations live in the structured fields below).
+#   duration_seconds — only for `set_timer`. Ground-truth duration in seconds.
+#   item       — only for `add_to_shopping_list`. Canonical item name.
+#   domain     — always "utility" here. Lets a future combined-manifest runner
+#                split utility from audio when computing per-domain latency.
+
+# ---------- Timers ----------
+
+[[entry]]
+file = "set-timer-1-minute.wav"
+tool = "set_timer"
+duration_seconds = 60
+transcript = "Set a timer for 1 minute"
+domain = "utility"
+
+[[entry]]
+file = "set-timer-5-minutes.wav"
+tool = "set_timer"
+duration_seconds = 300
+transcript = "Set a timer for 5 minutes"
+domain = "utility"
+
+[[entry]]
+file = "set-timer-10-minutes.wav"
+tool = "set_timer"
+duration_seconds = 600
+transcript = "Set a timer for 10 minutes"
+domain = "utility"
+
+[[entry]]
+file = "set-timer-30-minutes.wav"
+tool = "set_timer"
+duration_seconds = 1800
+transcript = "Set a timer for 30 minutes"
+domain = "utility"
+
+[[entry]]
+file = "set-timer-1-hour.wav"
+tool = "set_timer"
+duration_seconds = 3600
+transcript = "Set a timer for 1 hour"
+domain = "utility"
+
+# Stress case for word-number parsing — does Moonshine drop "two and a half"?
+# (Open question listed in design.md.)
+[[entry]]
+file = "set-timer-two-and-a-half-minutes.wav"
+tool = "set_timer"
+duration_seconds = 150
+transcript = "Set a timer for two and a half minutes"
+domain = "utility"
+
+# ---------- Shopping list ----------
+
+[[entry]]
+file = "add-spaghetti.wav"
+tool = "add_to_shopping_list"
+item = "spaghetti"
+transcript = "Add spaghetti to the shopping list"
+domain = "utility"
+
+# Multi-word item — does the regex grammar capture both words?
+[[entry]]
+file = "add-olive-oil.wav"
+tool = "add_to_shopping_list"
+item = "olive oil"
+transcript = "Add olive oil to the shopping list"
+domain = "utility"
+
+# Courtesy prefix — breaks first-word "add" routing?
+[[entry]]
+file = "could-you-add-bread.wav"
+tool = "add_to_shopping_list"
+item = "bread"
+transcript = "Could you add bread to the shopping list"
+domain = "utility"
+
+# Conjunction — does it parse as one item or two?
+# (Open question listed in design.md; both answers are recorded for the report.)
+[[entry]]
+file = "add-spaghetti-and-tomatoes.wav"
+tool = "add_to_shopping_list"
+item = "spaghetti and tomatoes"
+transcript = "Add spaghetti and tomatoes to the shopping list"
+domain = "utility"
+
+# Wake-prefixed variant — mirrors the wake-* fixtures in manifest.toml.
+[[entry]]
+file = "wake-add-milk.wav"
+tool = "add_to_shopping_list"
+item = "milk"
+transcript = "Hey Jarvis, add milk to the shopping list"
+domain = "utility"

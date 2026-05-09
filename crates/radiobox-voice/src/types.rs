@@ -71,6 +71,10 @@ pub enum Command {
     NowPlaying {
         heard_text: String,
     },
+    AddToShoppingList {
+        item: String,
+        heard_text: String,
+    },
 }
 
 impl Command {
@@ -81,6 +85,7 @@ impl Command {
             Command::Search { .. } => "search_bbc_sounds",
             Command::PlaybackControl { .. } => "playback_control",
             Command::NowPlaying { .. } => "now_playing",
+            Command::AddToShoppingList { .. } => "add_to_shopping_list",
         }
     }
 
@@ -90,7 +95,8 @@ impl Command {
             | Command::PlayAudio { heard_text, .. }
             | Command::Search { heard_text, .. }
             | Command::PlaybackControl { heard_text, .. }
-            | Command::NowPlaying { heard_text } => heard_text,
+            | Command::NowPlaying { heard_text }
+            | Command::AddToShoppingList { heard_text, .. } => heard_text,
         }
     }
 }
@@ -106,6 +112,8 @@ pub enum ResolvedPlayable {
     Search(String),
     Playback(PlaybackAction),
     NowPlaying,
+    /// Shopping-list item — orchestrator forwards to the WhatsApp bridge.
+    AddToShoppingList(String),
 }
 
 /// Command after entity resolution — ready for the orchestrator.

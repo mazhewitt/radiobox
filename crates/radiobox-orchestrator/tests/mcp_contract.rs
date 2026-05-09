@@ -597,6 +597,8 @@ async fn spawn_orchestrator_with_options(
         tts_url,
         tts_enabled,
         tts_timeout_secs: 2,
+        whatsapp_bridge_url: "http://127.0.0.1:8092".to_string(),
+        shopping_list_group_jid: String::new(),
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);

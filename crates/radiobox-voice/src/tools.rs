@@ -46,6 +46,10 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
             Command::PlaybackControl { action, heard_text }
         }
         "now_playing" => Command::NowPlaying { heard_text },
+        "add_to_shopping_list" => Command::AddToShoppingList {
+            item: str_arg(&call.name, args, "item")?.to_string(),
+            heard_text,
+        },
         other => {
             return Err(VoiceError::UnknownTool {
                 name: other.to_string(),
@@ -202,7 +206,27 @@ mod tests {
     }
 
     #[test]
-    fn tool_definitions_has_five() {
-        assert_eq!(tool_definitions().len(), 5);
+    fn tool_definitions_count() {
+        assert_eq!(tool_definitions().len(), 6);
+    }
+
+    #[test]
+    fn add_to_shopping_list_parses() {
+        let c = tool_call_to_command(&call(
+            "add_to_shopping_list",
+            json!({"item": "spaghetti", "heard_text": "add spaghetti to the shopping list"}),
+        ))
+        .unwrap();
+        assert!(matches!(c, Command::AddToShoppingList { ref item, .. } if item == "spaghetti"));
+    }
+
+    #[test]
+    fn missing_item_rejected() {
+        let err = tool_call_to_command(&call(
+            "add_to_shopping_list",
+            json!({"heard_text": "add the shopping list"}),
+        ))
+        .unwrap_err();
+        assert!(err.to_string().contains("item"));
     }
 }

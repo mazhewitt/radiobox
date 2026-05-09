@@ -1,0 +1,28 @@
+# Radiobox WhatsApp bridge image
+#
+# Builds the verygoodplugins/whatsapp-mcp Go bridge from a pinned commit.
+# Source: https://github.com/verygoodplugins/whatsapp-mcp (v0.2.0)
+# The bridge exposes a small REST API: GET /api/health, POST /api/send,
+# POST /api/download, POST /api/typing. Group enumeration is via the
+# bridge's SQLite store at $WORKDIR/store/messages.db (no HTTP endpoint).
+
+FROM docker.io/library/golang:1.24-bookworm AS build
+ARG WHATSAPP_BRIDGE_COMMIT
+WORKDIR /src
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN git clone https://github.com/verygoodplugins/whatsapp-mcp.git . \
+    && git checkout "$WHATSAPP_BRIDGE_COMMIT"
+WORKDIR /src/whatsapp-bridge
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/whatsapp-bridge .
+
+FROM docker.io/library/debian:bookworm-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates sqlite3 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/whatsapp-bridge /usr/local/bin/whatsapp-bridge
+WORKDIR /app
+# The bridge writes ./store/whatsapp.db (auth) and ./store/messages.db (chats).
+# Mount a named volume at /app/store so state persists across restarts.
+ENTRYPOINT ["/usr/local/bin/whatsapp-bridge"]

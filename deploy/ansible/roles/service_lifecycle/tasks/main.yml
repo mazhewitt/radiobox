@@ -50,6 +50,11 @@
     name: radiobox-wakeword
     enabled: true
 
+- name: Enable radiobox-whatsapp.service
+  ansible.builtin.systemd_service:
+    name: radiobox-whatsapp
+    enabled: true
+
 - name: Enable radiobox-orchestrator.service
   ansible.builtin.systemd_service:
     name: radiobox-orchestrator
@@ -143,6 +148,25 @@
   ansible.builtin.systemd_service:
     name: radiobox-wakeword
     state: started
+
+# Note: we deliberately do NOT actively start radiobox-whatsapp here.
+# The Quadlet's [Install] WantedBy=multi-user.target ensures it auto-starts
+# on the next host boot (so a paired session resumes after a reboot), but a
+# routine `make deploy-*` run does not start the bridge if it isn't already
+# running. Reason: when unpaired, the bridge cycles QR codes continuously,
+# which probes WhatsApp's anti-abuse throttle on the Jarvis phone and
+# eventually trips a "Can't link new devices right now" error. Pairing is
+# opt-in via `make pair-whatsapp-{pi,utm}`. If the bridge is already running
+# (post-pair), it stays running across deploys — image-change handlers
+# restart it as needed.
+- name: Probe WhatsApp bridge HTTP listener (informational; not a gate)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ whatsapp_bridge_port }}/api/health"
+    method: GET
+    status_code: [200, 503]
+  register: whatsapp_health
+  changed_when: false
+  failed_when: false
 
 - name: Start orchestrator
   ansible.builtin.systemd_service:
