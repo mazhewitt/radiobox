@@ -5,6 +5,7 @@ import {
   buildUnpauseIpcCommands,
   getState,
   initAudioOut,
+  isLiveRadioHls,
   stopPlayback,
   validateAudioOut,
   type ContentRef,
@@ -93,6 +94,20 @@ describe('audio output validation', () => {
 })
 
 describe('mpv argument construction', () => {
+  it('always passes --no-terminal to suppress stderr status-line spam', () => {
+    // Without this, mpv writes ~12 cache-status lines/sec to stderr; the OS
+    // pipe buffer fills in ~50 s, mpv blocks on write, and the demuxer
+    // freezes. Diagnosed during the 2026-05-09 Pi soak.
+    const args = buildMpvArgs({
+      url: 'https://a.files.bbci.co.uk/ms6/live/example/hls/uk/pc_hd_abr_v2/aks/bbc_radio_fourfm.m3u8',
+      title: 'radio4',
+      source: 'tier2',
+      tier: 'tier2',
+      cookieRequired: false,
+    }, 'alsa')
+    expect(args).toContain('--no-terminal')
+  })
+
   it('passes BBC cookies to mpv for BBC URLs by default', () => {
     const contentRef: ContentRef = {
       url: 'https://a.files.bbci.co.uk/ms6/live/example/aks/bbc_radio_fourfm.mpd',
@@ -128,6 +143,112 @@ describe('mpv argument construction', () => {
     }, 'alsa', 'BBC-SESSION=abc123')
 
     expect(args.some((arg) => arg.startsWith('--http-header-fields=Cookie:'))).toBe(false)
+  })
+})
+
+describe('isLiveRadioHls', () => {
+  it('returns true for tier2 .m3u8 URLs', () => {
+    expect(isLiveRadioHls({
+      url: 'https://a.files.bbci.co.uk/ms6/live/example/hls/uk/pc_hd_abr_v2/aks/bbc_radio_fourfm.m3u8',
+      title: 'radio4',
+      source: 'tier2',
+      tier: 'tier2',
+    })).toBe(true)
+  })
+
+  it('returns true even when the m3u8 has a query string', () => {
+    expect(isLiveRadioHls({
+      url: 'https://example.akamaized.net/path/manifest.m3u8?token=abc',
+      title: 'radio4',
+      source: 'tier2',
+      tier: 'tier2',
+    })).toBe(true)
+  })
+
+  it('returns false for tier1 podcast MP3s', () => {
+    expect(isLiveRadioHls({
+      url: 'https://podcasts.files.bbci.co.uk/foo.mp3',
+      title: 'pm',
+      source: 'tier1',
+      tier: 'tier1',
+    })).toBe(false)
+  })
+
+  it('returns false for tier3 mediaset URLs even if they end .m3u8', () => {
+    expect(isLiveRadioHls({
+      url: 'https://example/manifest.m3u8',
+      title: 'on demand',
+      source: 'tier3',
+      tier: 'tier3',
+    })).toBe(false)
+  })
+
+  it('returns false when tier is missing', () => {
+    expect(isLiveRadioHls({
+      url: 'https://example/manifest.m3u8',
+      title: 'unknown',
+      source: 'tier2',
+    })).toBe(false)
+  })
+
+  it('returns false for non-m3u8 tier2 URLs', () => {
+    expect(isLiveRadioHls({
+      url: 'https://a.files.bbci.co.uk/ms6/live/example/aks/bbc_radio_fourfm.mpd',
+      title: 'radio4',
+      source: 'tier2',
+      tier: 'tier2',
+    })).toBe(false)
+  })
+})
+
+describe('mpv argument construction (live-radio reconnect flag)', () => {
+  // mpv 0.35 splits --demuxer-lavf-o values at commas (the option-list separator),
+  // which breaks reconnect_on_http_error=4xx,5xx. We pass each AVOption as its
+  // own --demuxer-lavf-o-append=key=value flag instead.
+  const EXPECTED = [
+    '--demuxer-lavf-o-append=reconnect=1',
+    '--demuxer-lavf-o-append=reconnect_streamed=1',
+    '--demuxer-lavf-o-append=reconnect_delay_max=5',
+    '--demuxer-lavf-o-append=reconnect_on_network_error=1',
+    '--demuxer-lavf-o-append=reconnect_on_http_error=4xx,5xx',
+    '--demuxer-lavf-o-append=rw_timeout=4000000',
+    '--demuxer-lavf-o-append=multiple_requests=0',
+  ]
+
+  it('appends ffmpeg reconnect flags for tier2 live-radio HLS', () => {
+    const args = buildMpvArgs({
+      url: 'https://a.files.bbci.co.uk/ms6/live/example/hls/uk/pc_hd_abr_v2/aks/bbc_radio_fourfm.m3u8',
+      title: 'radio4',
+      source: 'tier2',
+      tier: 'tier2',
+      cookieRequired: false,
+    }, 'alsa')
+
+    for (const flag of EXPECTED) expect(args).toContain(flag)
+    expect(args.at(-1)).toMatch(/\.m3u8$/)
+  })
+
+  it('does NOT append reconnect flags for Tier 1 podcast playback', () => {
+    const args = buildMpvArgs({
+      url: 'https://podcasts.files.bbci.co.uk/p0gtxn0c.mp3',
+      title: 'PM 2026-05-08',
+      source: 'tier1',
+      tier: 'tier1',
+      cookieRequired: false,
+    }, 'alsa')
+
+    expect(args.some((a) => a.startsWith('--demuxer-lavf-o'))).toBe(false)
+  })
+
+  it('does NOT append reconnect flags for tier2 non-HLS (e.g. legacy MPD)', () => {
+    const args = buildMpvArgs({
+      url: 'https://a.files.bbci.co.uk/ms6/live/example/aks/bbc_radio_fourfm.mpd',
+      title: 'radio4',
+      source: 'tier2',
+      tier: 'tier2',
+    }, 'alsa', 'BBC-SESSION=abc')
+
+    expect(args.some((a) => a.startsWith('--demuxer-lavf-o'))).toBe(false)
   })
 })
 
