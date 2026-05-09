@@ -34,6 +34,13 @@
   changed_when: "'Loaded image' in wakeword_load.stdout"
   notify: "restart wakeword"
 
+- name: load whatsapp image
+  ansible.builtin.command:
+    cmd: "podman load -i /var/cache/radiobox/images/radiobox-whatsapp-{{ whatsapp_image_tag }}.tar"
+  register: whatsapp_load
+  changed_when: "'Loaded image' in whatsapp_load.stdout"
+  notify: "restart whatsapp"
+
 - name: restart chromium
   ansible.builtin.systemd_service:
     name: radiobox-bbc-chromium
@@ -57,4 +64,9 @@
 - name: restart wakeword
   ansible.builtin.systemd_service:
     name: radiobox-wakeword
+    state: restarted
+
+- name: restart whatsapp
+  ansible.builtin.systemd_service:
+    name: radiobox-whatsapp
     state: restarted

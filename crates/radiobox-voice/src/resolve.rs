@@ -63,6 +63,9 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
         Command::Search { query, .. } => ResolvedPlayable::Search(query),
         Command::PlaybackControl { action, .. } => ResolvedPlayable::Playback(action),
         Command::NowPlaying { .. } => ResolvedPlayable::NowPlaying,
+        // Shopping-list item passes through verbatim — orchestrator normalizes
+        // before sending to WhatsApp.
+        Command::AddToShoppingList { item, .. } => ResolvedPlayable::AddToShoppingList(item),
     };
 
     Ok(ResolvedCommand {

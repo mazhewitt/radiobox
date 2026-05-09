@@ -1,0 +1,5 @@
+=== Config A ===
+error: invalid value 'A' for '--config <CONFIG>'
+  [possible values: a, b, c]
+
+For more information, try '--help'.

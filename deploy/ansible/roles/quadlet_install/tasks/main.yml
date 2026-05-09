@@ -76,3 +76,24 @@
   notify:
     - reload systemd
     - restart wakeword
+
+- name: Install WhatsApp bridge Quadlet volume unit
+  ansible.builtin.template:
+    src: radiobox-whatsapp.volume.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-whatsapp-data.volume"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - reload systemd
+
+- name: Install WhatsApp bridge Quadlet
+  ansible.builtin.template:
+    src: radiobox-whatsapp.container.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-whatsapp.container"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart whatsapp

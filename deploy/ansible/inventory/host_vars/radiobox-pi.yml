@@ -41,3 +41,9 @@ piper_output_device: "plug_C50"
 # `--audio-device=alsa/<name>`. Without this override mpv defaults to the
 # ALSA `default` PCM (HDMI on this Pi), so you'd hear piper TTS but no stream.
 resolver_playback_device: "plug_C50"
+
+# Shopping-list prod target: the real family "Shopping list" WhatsApp group
+# (legacy Swiss-creator JID format from 2015). UTM (dev) points at a separate
+# "Test shopping list" group via host_vars/radiobox-vm.yml. See
+# deploy/whatsapp/README.md for how to discover JIDs after pairing.
+radiobox_shopping_list_group_jid: "41786744736-1449996279@g.us"

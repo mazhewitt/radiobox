@@ -7,3 +7,4 @@ pub mod resolve;
 pub mod server;
 pub mod tts;
 pub mod voice_bridge;
+pub mod whatsapp;

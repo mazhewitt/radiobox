@@ -1,7 +1,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::server::{now_rfc3339, CachedDependencyHealth, DependencyHealth, ServerState};
+use crate::server::{
+    now_rfc3339, CachedDependencyHealth, DependencyHealth, ServerState, WhatsAppHealth,
+};
 
 #[derive(Clone, Copy)]
 pub(crate) enum DependencyKey {
@@ -81,6 +83,63 @@ async fn probe_resolver(state: &Arc<ServerState>) -> DependencyHealth {
             enabled: None,
             reason: Some(err.to_string()),
         },
+    }
+}
+
+/// Probe the WhatsApp bridge's `/api/health` endpoint. Per design.md D6 we do
+/// NOT enumerate groups here — the Go bridge has no list_chats over HTTP, so
+/// a misconfigured `RADIOBOX_SHOPPING_LIST_GROUP_JID` only surfaces on the
+/// first send attempt. `reachable` here means the bridge HTTP server is up;
+/// 503 (= not yet authenticated) still counts as reachable.
+pub(crate) async fn dependency_health_whatsapp(state: &Arc<ServerState>) -> WhatsAppHealth {
+    {
+        let cache = state.health_cache.read().await;
+        if let Some(cached) = cache.whatsapp.as_ref() {
+            if cached.cached_at.elapsed() < Duration::from_secs(5) {
+                return whatsapp_health_from_dependency(state, &cached.health);
+            }
+        }
+    }
+
+    let dep = match state.whatsapp_client.health().await {
+        Ok(report) => DependencyHealth {
+            reachable: true,
+            base_url: state.whatsapp_client.base_url().to_string(),
+            last_check: now_rfc3339(),
+            enabled: None,
+            reason: (!report.connected).then(|| "bridge HTTP up but not authenticated".to_string()),
+        },
+        Err(err) => DependencyHealth {
+            reachable: false,
+            base_url: state.whatsapp_client.base_url().to_string(),
+            last_check: now_rfc3339(),
+            enabled: None,
+            reason: Some(match err {
+                crate::whatsapp::BridgeError::Unreachable(m) => m,
+                crate::whatsapp::BridgeError::SendFailed(m) => m,
+            }),
+        },
+    };
+
+    let mut cache = state.health_cache.write().await;
+    cache.whatsapp = Some(CachedDependencyHealth {
+        cached_at: std::time::Instant::now(),
+        health: dep.clone(),
+    });
+
+    whatsapp_health_from_dependency(state, &dep)
+}
+
+fn whatsapp_health_from_dependency(
+    state: &Arc<ServerState>,
+    dep: &DependencyHealth,
+) -> WhatsAppHealth {
+    WhatsAppHealth {
+        reachable: dep.reachable,
+        base_url: dep.base_url.clone(),
+        last_check: dep.last_check.clone(),
+        group_jid: state.config.shopping_list_group_jid.clone(),
+        reason: dep.reason.clone(),
     }
 }
 

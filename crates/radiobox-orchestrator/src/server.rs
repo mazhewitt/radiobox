@@ -9,6 +9,7 @@ use tokio::sync::RwLock;
 
 use crate::config::Config;
 use crate::tts::{self, TtsClient};
+use crate::whatsapp::BridgeClient;
 
 #[derive(Debug)]
 pub struct ServerState {
@@ -19,6 +20,7 @@ pub struct ServerState {
     pub health_cache: RwLock<HealthCache>,
     pub last_playback: RwLock<NowPlayingState>,
     pub tts_client: Option<Arc<TtsClient>>,
+    pub whatsapp_client: Arc<BridgeClient>,
 }
 
 #[derive(Debug, Default)]
@@ -26,6 +28,7 @@ pub struct HealthCache {
     pub ollama: Option<CachedDependencyHealth>,
     pub resolver: Option<CachedDependencyHealth>,
     pub tts: Option<CachedDependencyHealth>,
+    pub whatsapp: Option<CachedDependencyHealth>,
 }
 
 #[derive(Debug, Clone)]
@@ -40,6 +43,18 @@ pub struct HealthResponse {
     pub ollama: DependencyHealth,
     pub resolver: DependencyHealth,
     pub tts: DependencyHealth,
+    pub whatsapp: WhatsAppHealth,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WhatsAppHealth {
+    pub reachable: bool,
+    pub base_url: String,
+    pub last_check: String,
+    /// The configured group JID (empty if unset).
+    pub group_jid: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -89,6 +104,8 @@ impl ServerState {
             None
         };
 
+        let whatsapp_client = Arc::new(BridgeClient::new(config.whatsapp_bridge_url.clone()));
+
         Ok(Arc::new(Self {
             config: Arc::new(config),
             client,
@@ -100,6 +117,7 @@ impl ServerState {
                 ..NowPlayingState::default()
             }),
             tts_client,
+            whatsapp_client,
         }))
     }
 }

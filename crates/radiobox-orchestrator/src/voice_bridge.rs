@@ -99,6 +99,28 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
             );
             Ok(())
         }
+        ResolvedPlayable::AddToShoppingList(item) => {
+            // CLI mode: construct a one-shot bridge client from config.
+            let normalized = crate::whatsapp::normalize_item(item)
+                .ok_or_else(|| anyhow::anyhow!("item is empty after normalization"))?;
+            if cfg.shopping_list_group_jid.is_empty() {
+                bail!("RADIOBOX_SHOPPING_LIST_GROUP_JID is not configured");
+            }
+            let client = crate::whatsapp::BridgeClient::new(cfg.whatsapp_bridge_url.clone());
+            match client
+                .send(&cfg.shopping_list_group_jid, &normalized)
+                .await
+            {
+                Ok(send) => {
+                    println!(
+                        "Added '{normalized}' to shopping list (bridge: {})",
+                        send.bridge_message
+                    );
+                    Ok(())
+                }
+                Err(e) => bail!("WhatsApp send failed: {e:?}"),
+            }
+        }
     }
 }
 

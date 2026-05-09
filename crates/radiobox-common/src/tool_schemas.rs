@@ -33,7 +33,13 @@ pub struct PlaybackControlArgs {
     pub heard_text: String,
 }
 
-/// All five tool definitions, ready to be serialised into the
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AddToShoppingListArgs {
+    pub item: String,
+    pub heard_text: String,
+}
+
+/// All tool definitions, ready to be serialised into the
 /// `tools` array of an OpenAI-compat chat request.
 pub fn tool_definitions() -> Vec<Value> {
     vec![
@@ -42,6 +48,7 @@ pub fn tool_definitions() -> Vec<Value> {
         search_bbc_sounds_schema(),
         playback_control_schema(),
         now_playing_schema(),
+        add_to_shopping_list_schema(),
     ]
 }
 
@@ -158,6 +165,34 @@ fn playback_control_schema() -> Value {
     })
 }
 
+fn add_to_shopping_list_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "add_to_shopping_list",
+            "description": "Add an item to the family shopping list. Use when the user says \
+                            'add X to the shopping list' or close variants. The item can be \
+                            multiple words (e.g. 'spaghetti and tomatoes'); send it verbatim \
+                            without splitting into separate tool calls.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "item": {
+                        "type": "string",
+                        "description": "The shopping-list item, as the user said it (without \
+                                        the 'add' verb or 'to the shopping list' suffix)."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["item", "heard_text"]
+            }
+        }
+    })
+}
+
 fn now_playing_schema() -> Value {
     json!({
         "type": "function",
@@ -203,6 +238,7 @@ mod tests {
                 "search_bbc_sounds",
                 "playback_control",
                 "now_playing",
+                "add_to_shopping_list",
             ]
         );
     }

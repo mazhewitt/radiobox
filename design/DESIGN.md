@@ -142,6 +142,9 @@ The orchestrator exposes the same tool surface Gemma sees, served from the Pi ov
 | `search_bbc_sounds` | Search the BBC Sounds catalogue |
 | `playback_control` | Pause, resume, stop, adjust volume |
 | `now_playing` | Return current playback status |
+| `add_to_shopping_list` | Post one item to the per-host configured WhatsApp group via the bridged whatsmeow session |
+
+The `add_to_shopping_list` tool wraps the `verygoodplugins/whatsapp-mcp` Go bridge's `POST /api/send`. The bridge's other 13 MCP tools (`send_message`, `list_chats`, etc.) are deliberately NOT surfaced — the orchestrator wraps a strict subset behind purpose-bound tools to keep the LLM's surface minimal and prevent unintended WhatsApp operations.
 
 ## Packaging — containers
 
@@ -155,6 +158,7 @@ Each component ships as a container image. A fixed set of images deploys identic
   - `chromium` — pinned Chromium runtime image plus the in-netns CDP relay; joins `bbc` via `--network=container:gluetun`.
   - `piper` — TTS; root netns; `/dev/snd` passthrough; `aplay -D <RADIOBOX_TTS_OUTPUT_DEVICE>` selects the playback device.
   - `wakeword` — Python + OpenWakeWord; root netns; mic device passthrough; `RADIOBOX_WAKE_CAPTURE_DEVICE` selects the capture device, `RADIOBOX_ACK_DEVICE` selects the canned-ack output device. The image ships pre-rendered ack/marker/confirm WAVs at `/opt/radiobox/canned/` (baked at build time from `sounds/canned/manifest.toml` via the same Piper image stage that ships at runtime).
+  - `whatsapp` — Go bridge (`verygoodplugins/whatsapp-mcp`, pinned commit) wrapping `whatsmeow`; root netns, host networking, listener on `127.0.0.1:8092`. Persists its WhatsApp Web session DB and message store in the named volume `radiobox-whatsapp-data` (mounted at `/app/store`); session survives container restarts and image upgrades, only `podman volume rm` forces a fresh QR-pair. Runs **outside** gluetun — WhatsApp is geo-neutral and routing it through the UK VPN would couple bridge availability to VPN session health. Pairing is opt-in via `make pair-whatsapp-{pi,utm}`; the bridge is not actively started during routine deploys (unpaired bridges cycle QRs, which probes WhatsApp's link-rate-limit on the dedicated Jarvis phone).
 - **In-container ALSA configuration is baked, not host-mounted.** The `wakeword` and `piper` images ship a small `/etc/asound.conf` that defines a `default` PCM (plug → `hw:0,0` HDMI fallback) plus symbolic aliases for the current USB capture/output device. Without this, `aplay`/PortAudio in slim images fall back to a non-existent dmix slave (`pcm_dmix.c: unable to open slave`). The aliases also give PortAudio names it can match — it does **not** parse the standard `hw:CARD=name,DEV=n` symbolic syntax, so the wakeword's capture device must be one of the baked alias names (`plug_C50` for the Chat 50). `aplay`/`mpv` accept the standard ALSA syntax and use `plughw:CARD=…,DEV=…` for software rate/channel conversion.
 - **`bbc` netns is the Gluetun container's netns.** It is still bind-mounted into `/var/run/netns/bbc` so it shows up as a named netns to the host for verifier probes and any transitional bare-metal services. The long-term container pattern is `--network=container:gluetun`, not direct `--network=ns:/var/run/netns/bbc` joins.
 - **Cross-netns TCP is exceptional, not the target contract.** During the current VM transition, Gluetun's loopback port-publish is the canonical way to expose a `bbc`-internal TCP port back into root (today: CDP on `127.0.0.1:9222`). The end-state contract still prefers logical IPC and playback control over stream URLs or raw browser sockets crossing the boundary.
@@ -180,6 +184,7 @@ Each component ships as a container image. A fixed set of images deploys identic
 | Raspberry Pi 5 (4 GB) + PSU + case + SD | Compute | 80–100 |
 | Jabra Chat 50 (USB) — current device | Far-field mic + speaker in one USB enclosure | 130–160 |
 | ReSpeaker XVF3800 (ordered, future swap) | Far-field mic with hardware AEC; replaces Chat 50 mic path once delivered | 70–90 |
+| Dedicated Jarvis iPhone + PAYG SIM | Hosts the whatsmeow-paired WhatsApp account for `add_to_shopping_list`; one linked-device slot per host (Pi prod + UTM dev = 2 of ~4 slots) | re-used (sunk cost) |
 | Cabling, connectors, misc | — | 15–20 |
 | **Total** (current Chat 50 build) | | **225–280** |
 
@@ -202,6 +207,7 @@ Each component ships as a container image. A fixed set of images deploys identic
 | Audio output | Local ALSA on Pi, per-container device selection | No cross-host audio streaming; mpv (in resolver), Piper, and the wakeword canned ack each take their own `RADIOBOX_*_DEVICE` env var so `default` PCM fallback never silently routes to HDMI |
 | Packaging | Podman + systemd Quadlets | Joins named netns natively; same images on dev VM and Pi |
 | Dev environment | Debian ARM VM configured as Pi | Same OS, same setup script, same container images — delta only where hardware differs |
+| Shopping-list write | WhatsApp via the verygoodplugins/whatsapp-mcp Go bridge, authenticated against a dedicated Jarvis iPhone (PAYG SIM) | Reuses an existing family chat the household already maintains; whatsmeow is the actively maintained whatsapp-web library; per-host `RADIOBOX_SHOPPING_LIST_GROUP_JID` keeps Pi (prod, family group) and UTM (dev, separate test group) cleanly split with no hostname conditionals |
 
 ---
 
@@ -212,7 +218,7 @@ Each component ships as a container image. A fixed set of images deploys identic
 ## Physical layout
 
 - Development happens on a MacBook laptop. The Mac Studio runs the inference host (Ollama, currently `gemma4:latest`).
-- **The Pi 5 satellite is live.** A Raspberry Pi 5 with a Jabra Chat 50 USB mic+speaker runs the full six-container Podman/Quadlet stack (`gluetun`, `bbc-chromium`, `resolver`+`mpv`, `orchestrator`, `piper`, `wakeword`). `make deploy-pi` ships images, `make verify-pi` runs the 50-probe verification suite (idempotent rerun, post-reboot recovery, fixture-mode wake → /listen → resolver-playing all pass).
+- **The Pi 5 satellite is live.** A Raspberry Pi 5 with a Jabra Chat 50 USB mic+speaker runs the full seven-container Podman/Quadlet stack (`gluetun`, `bbc-chromium`, `resolver`+`mpv`, `orchestrator`, `piper`, `wakeword`, `whatsapp`). `make deploy-pi` ships images, `make verify-pi` runs the 50+probe verification suite (idempotent rerun, post-reboot recovery, fixture-mode wake → /listen → resolver-playing all pass).
 - The UTM (Apple Virtualization.framework) Debian arm64 VM remains the daily-driver dev mirror (`make test-all`, `make deploy-utm`, `make verify-utm`). Lima is retained only for from-scratch bootstrap validation (`make test-from-scratch-deployment`); Lima instances run null audio only.
 - The laptop CLI is a thin HTTP client (`RADIOBOX_ORCHESTRATOR_URL`); orchestration runs in the orchestrator container on the Pi (and on the VM). Provisioning detects `/dev/snd/controlC0` at runtime and sets `RADIOBOX_TTS_AUDIO_OUT=alsa`/`RADIOBOX_AUDIO_OUT=alsa` if present; `null` mode is the fallback for guests without ALSA hardware (including Lima).
 - **Piper TTS, wakeword, and stream playback are live on the Pi.** Piper synthesises confirmations/errors via `aplay -D <RADIOBOX_TTS_OUTPUT_DEVICE>`; OpenWakeWord captures from `RADIOBOX_WAKE_CAPTURE_DEVICE` (a baked PortAudio alias, e.g. `plug_C50`) and plays a satellite-local canned ack (one of three pre-rendered Piper WAVs from `[acks]` in the manifest) via `RADIOBOX_ACK_DEVICE` the moment VAD endpoints with speech; mpv inside the resolver streams via `--audio-device=alsa/<RADIOBOX_PLAYBACK_DEVICE>`. All four sinks land on the same Chat 50 USB device.
@@ -247,11 +253,12 @@ The Quadlet-managed `radiobox-resolver.container` is ordered after Chromium but 
 **radiobox-orchestrator (Rust, on the VM)** — axum HTTP server running as `radiobox-orchestrator.service` (Quadlet), in root netns. Holds no URLs, tier logic, or playback state — it dispatches `play/pause/stop/state` calls to the resolver over loopback HTTP and calls Ollama on the LAN for voice understanding. The laptop CLI calls this HTTP surface over LAN (`RADIOBOX_ORCHESTRATOR_URL`).
 
 **MCP HTTP surface (canonical)**
-- `GET /health` → orchestrator + dependency health (`ollama`, `resolver`), always HTTP 200.
+- `GET /health` → orchestrator + dependency health (`ollama`, `resolver`, `tts`, `whatsapp`), always HTTP 200. The `whatsapp` block reports `reachable, base_url, last_check, group_jid, reason?` (no `group_resolved` — the Go bridge has no `list_chats` over HTTP, so misconfigured JIDs surface on first send via spoken `whatsapp_send_failed` rather than at startup).
 - `GET /mcp/tools` and `GET /mcp/tools/now_playing`.
-- `POST /mcp/tools/play_live_radio`, `POST /mcp/tools/play_audio`, `POST /mcp/tools/search_bbc_sounds`, `POST /mcp/tools/playback_control`.
+- `POST /mcp/tools/play_live_radio`, `POST /mcp/tools/play_audio`, `POST /mcp/tools/search_bbc_sounds`, `POST /mcp/tools/playback_control`, `POST /mcp/tools/add_to_shopping_list`.
 - `POST /listen`, `POST /say`, `POST /voice/warmup`.
 - Tool/voice endpoints use a uniform envelope: `{ ok, tool, result, error }`.
+- Typed error kinds and HTTP statuses include `whatsapp_unreachable` (503) and `whatsapp_send_failed` (502) alongside the existing `validation` (400), `unknown_entity` (404), `resolver_unreachable` (503), `ollama_unreachable` (503), `resolve_failed` (502), `playback_failed` (502), `internal` (500).
 
 CLI commands still exposed by the same binary:
 - `radiobox play radio4`
@@ -266,6 +273,17 @@ POST /speak    → { success, duration_ms, audio_out, voice, chars }
 ```
 
 **radiobox-voice (Rust)** — thin wrapper over Ollama's OpenAI-compat endpoint. Audio is sent as an `input_audio` content part with base64-encoded WAV. Thinking mode is a known issue (see gaps below).
+
+**radiobox-whatsapp (Go, on the Pi and the VM)** — the `verygoodplugins/whatsapp-mcp` bridge built from a pinned commit, running as `radiobox-whatsapp.service` (Quadlet), root netns, host networking, listener on `127.0.0.1:8092` (env `WHATSAPP_BRIDGE_PORT`). Does **not** join the gluetun netns. Persists session state in the named volume `radiobox-whatsapp-data` (mounted at `/app/store`) so a paired session survives container restarts and image upgrades. The bridge auto-starts on host boot via `WantedBy=multi-user.target` (so a paired session resumes after a Pi reboot) but is NOT actively started by routine `make deploy-{pi,utm}` — pairing is operator-initiated via `make pair-whatsapp-{pi,utm}`. Endpoints used by the orchestrator:
+
+```
+GET  /api/health   → { status: "ok"|"disconnected", connected: bool, timestamp }
+                     200 = paired+connected, 503 = listener up but not authenticated
+POST /api/send     { recipient: "<jid>@g.us", message: "<text>" }
+                     → { success: bool, message: string }
+```
+
+Group enumeration (operator JID discovery) reads the bridge's SQLite (`messages.db` `chats` table) directly via `make list-whatsapp-groups-{pi,utm}` — the bridge has no `list_chats` HTTP endpoint, only the Python FastMCP layer (which we don't deploy) queries it.
 
 ## Content tiers — current status
 
