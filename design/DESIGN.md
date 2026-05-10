@@ -64,7 +64,9 @@ Split-tunnel `AllowedIPs` is rejected because BBC CDN IPs drift, making the allo
 ## Data flow
 
 1. **Wake** — OpenWakeWord (root netns) detects the wake word; mic capture begins.
-2. **Understand** — orchestrator posts the audio clip to the inference host over LAN; Gemma 4 E4B-it returns a tool call (one forward pass, collapsing STT and intent). `radiobox-common` fuzzy-matches station/programme names to canonical IDs.
+2. **Understand** — orchestrator runs a two-tier dispatch:
+   - **Fast path (closed-set, ~280 ms)**: orchestrator gRPC's the captured WAV to `radiobox-asr-server` on the Mac Studio (whisper.cpp via `whisper-rs` + Metal, base.en weights), gets back a transcript, runs it through a regex pre-parser (`crates/radiobox-orchestrator/src/intent_regex.rs`) covering live-radio + playback-control + timer commands. On a match, dispatches the tool directly. `voice.intent` is not emitted on this path — Gemma is fully bypassed.
+   - **Fallback (open-ended, ~1.8–2.4 s warm)**: on regex miss, or on any ASR failure (timeout / unreachable, controlled by `RADIOBOX_ASR_FALLBACK`), the orchestrator posts the original WAV to Gemma 4 E4B-it on Ollama for a tool call (one forward pass, collapsing STT and intent). `radiobox-common` fuzzy-matches station/programme names to canonical IDs.
 3. **Dispatch** — orchestrator sends a `play(content_ref)` command to the resolver over the unix socket. The content reference is a logical name (station ID, programme ID, podcast slug + episode), never a URL.
 4. **Resolve + play** — resolver picks the simplest tier that works, handles any session/auth concerns in-process, and hands the resulting URL to its co-resident mpv. mpv fetches over the VPN, decodes, and outputs to ALSA on the local speaker.
 5. **Respond (optional)** — Piper synthesises any spoken reply on the Pi; audio goes straight to the speaker.
@@ -125,11 +127,10 @@ Tier 3 is search and resolution only. The browser never plays audio; mpv does.
 ## Voice pipeline
 
 - **Wake word** — OpenWakeWord (Python) on the Pi; trainable, low CPU, sole long-running Python process on the device.
-- **Speech understanding** — Gemma 4 E4B-it served by Ollama on the inference host. Multimodal: audio in, tool call out in one forward pass. Native function calling. ~4 GB quantised. Every tool carries a `heard_text` argument so the ASR transcript is always recoverable for debugging. Entity resolution (name → canonical ID) happens on the Pi in Rust against `radiobox-common` mappings.
+- **Closed-set fast path (whisper-asr-server)** — `radiobox-asr-server` runs as a LaunchDaemon on the Mac Studio (`/Library/LaunchDaemons/co.radiobox.asr-server.plist`, deployed via `make deploy-macstudio`), exposing a tonic gRPC `Transcribe` RPC. Implementation: `whisper-rs` v0.16 (whisper.cpp FFI) with Metal + CoreML features, base.en weights (`ggml-base.en.bin`). Cold start ~60–120 s on first run while Metal kernels JIT-compile (then cached). Warm p50 server-side: ~159 ms on M1 Max. The Pi orchestrator gRPC's each captured WAV here first; on transcript success it runs `intent_regex::match_command` to map closed-set utterances (`stop`, `pause`, `play radio N`, `set a 10 minute timer`, etc.) directly to tool calls. On regex miss the orchestrator falls through to the Gemma audio path with the original WAV. Replaces gemma for the bulk of voice turns (~80% of real usage) at ~1.5–2 s saving each.
+- **Speech understanding (open-ended fallback)** — Gemma 4 E4B-it served by Ollama on the inference host. Multimodal: audio in, tool call out in one forward pass. Native function calling. ~4 GB quantised. Now invoked only when the regex pre-parser doesn't match (programme play, search, now-playing, shopping list adds, anything outside the closed set) or when the ASR call itself fails. Every tool carries a `heard_text` argument so the ASR transcript is always recoverable for debugging. Entity resolution (name → canonical ID) happens on the Pi in Rust against `radiobox-common` mappings.
 - **Tool schema is the single source of truth** — the same function definitions bound to Gemma are exposed by the MCP server.
 - **TTS** — Piper on the Pi, in-process ALSA write to the local speaker.
-
-If Gemma's audio encoder proves inadequate on real mic input, the fallback is to split into `whisper-rs` STT + text-only Gemma intent. `radiobox-voice`'s public boundary (`audio → Command`) is unchanged, so the swap is internal.
 
 ## MCP server
 

@@ -1,5 +1,54 @@
 # Sequence Diagrams
 
+## /listen dispatch: ASR fast path vs Gemma fallback
+
+The orchestrator's `/listen` handler runs a two-tier dispatch. When `RADIOBOX_ASR_ENABLED=true`,
+it gRPCs the captured WAV to the Mac Studio `radiobox-asr-server` first. On a transcript hit
+that the regex pre-parser can match (closed-set commands: `stop`, `pause`, `play radio N`,
+`set a 10 minute timer`, etc.), it dispatches the matching tool directly and skips Gemma
+entirely. On regex miss, or on any ASR failure (timeout, unreachable), it falls through to
+the existing audio→Gemma path with the original WAV. `RADIOBOX_ASR_FALLBACK` (default
+`gemma_audio`) controls the failure-path shape.
+
+```mermaid
+sequenceDiagram
+    participant W as Wakeword (satellite)
+    participant O as Orchestrator (/listen)
+    participant A as radiobox-asr-server (Mac Studio LaunchDaemon)
+    participant G as Ollama / Gemma 4 E4B-it
+    participant R as Resolver
+
+    W->>O: POST /listen (WAV, X-Radiobox-Turn)
+    Note over O: voice.asr span starts
+
+    alt ASR_ENABLED && reachable
+        O->>A: gRPC Transcribe(audio_wav, turn_id)
+        A-->>O: { transcript, dur_ms, model_id }
+        Note over O: voice.asr ok=true (~280 ms total)<br/>voice.regex_match span starts
+        O->>O: intent_regex::match_command(transcript)
+        alt regex matched
+            Note over O: voice.regex_match matched=true<br/>(no voice.intent emitted)
+            O->>R: dispatch tool directly<br/>(play_live_radio, playback_control, *_timer, ...)
+            R-->>O: result
+        else regex missed
+            Note over O: voice.regex_match matched=false
+            O->>G: POST /v1/chat/completions (audio input)
+            G-->>O: tool_call
+            Note over O: voice.intent ok=true (~1.8–2.4 s warm)
+            O->>R: dispatch resolved tool
+            R-->>O: result
+        end
+    else ASR unreachable / timeout
+        Note over O: voice.asr ok=false<br/>fallback per RADIOBOX_ASR_FALLBACK
+        O->>G: POST /v1/chat/completions (original WAV)
+        G-->>O: tool_call
+        O->>R: dispatch resolved tool
+        R-->>O: result
+    end
+
+    O-->>W: { ok, tool, result }
+```
+
 ## Wake → capture → satellite-local ack → dispatch
 
 The satellite owns wake-detect and the immediate "I heard you" ack. On wake-detect
