@@ -38,9 +38,10 @@ gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 
 # Image tags pinned for laptop VMs. Resolver/orchestrator fall through to the
 # date-based default in all.yml so dev VMs always pick up today's build.
-# Piper and wakeword are also bumped today (2026-05-08) because both shipped
-# new asound.conf (asym dmix C50) — the previous pins (20260507/20260508)
-# baked the pre-asym configs and would skip rebuild.
+# Piper and wakeword are bumped today (2026-05-09) because wakeword shipped
+# new asound.conf (added plug_C50_chime sink for voice-timers §6.1) and a
+# new HTTP handler (/chime/start, /chime/stop). The previous pin
+# (20260508a) baked the pre-chime config and would skip rebuild.
 chromium_image_tag: "debian-trixie-20260505-en-gb"
 piper_image_tag: "v1.0.0-20260508a"
-wakeword_image_tag: "v1.0.0-20260508a"
+wakeword_image_tag: "v1.0.0-20260510d"

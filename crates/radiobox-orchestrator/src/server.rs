@@ -5,13 +5,14 @@ use anyhow::Result;
 use reqwest::Client;
 use serde::Serialize;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
-use tokio::sync::RwLock;
+use tokio::sync::{mpsc, RwLock};
 
+use crate::chime::ChimeCoordinator;
 use crate::config::Config;
+use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
 use crate::whatsapp::BridgeClient;
 
-#[derive(Debug)]
 pub struct ServerState {
     pub config: Arc<Config>,
     pub client: Client,
@@ -21,6 +22,8 @@ pub struct ServerState {
     pub last_playback: RwLock<NowPlayingState>,
     pub tts_client: Option<Arc<TtsClient>>,
     pub whatsapp_client: Arc<BridgeClient>,
+    pub timer_service: Arc<TimerService>,
+    pub chime: Arc<ChimeCoordinator>,
 }
 
 #[derive(Debug, Default)]
@@ -106,8 +109,18 @@ impl ServerState {
 
         let whatsapp_client = Arc::new(BridgeClient::new(config.whatsapp_bridge_url.clone()));
 
+        let timer_service = Arc::new(TimerService::new(
+            config.timer_state_path.clone(),
+            Arc::new(SystemClock),
+        ));
+        // Defensive load: malformed file is logged + discarded, never crashes.
+        timer_service.load_from_disk();
+
+        let config = Arc::new(config);
+        let chime = Arc::new(ChimeCoordinator::new(config.clone()));
+
         Ok(Arc::new(Self {
-            config: Arc::new(config),
+            config,
             client,
             started_at: now_rfc3339(),
             version: env!("CARGO_PKG_VERSION"),
@@ -118,6 +131,8 @@ impl ServerState {
             }),
             tts_client,
             whatsapp_client,
+            timer_service,
+            chime,
         }))
     }
 }
@@ -127,6 +142,24 @@ pub async fn run_server(config: Config) -> Result<()> {
     tracing::info!("radiobox server listening on {}", listen_addr);
 
     let state = ServerState::new(config)?;
+
+    // Spawn the 1Hz timer poller. Fire events trigger the chime coordinator
+    // (voice-timers §4): duck radio → start chime on satellite → restore
+    // radio when the chime ends.
+    let (fire_tx, mut fire_rx) = mpsc::unbounded_channel::<TimerFireEvent>();
+    let _poller = spawn_poller(state.timer_service.clone(), fire_tx);
+    let chime = state.chime.clone();
+    tokio::spawn(async move {
+        while let Some(ev) = fire_rx.recv().await {
+            tracing::info!(
+                timer_id = %ev.timer.id,
+                duration_secs = ev.timer.duration.as_secs(),
+                "timer fired; firing chime"
+            );
+            chime.fire();
+        }
+    });
+
     let router = crate::http::router(state);
     let listener = tokio::net::TcpListener::bind(listen_addr).await?;
     axum::serve(listener, router).await?;

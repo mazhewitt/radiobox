@@ -329,6 +329,17 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
         ResolvedPlayable::AddToShoppingList(item) => {
             ("add_to_shopping_list".into(), Some(item.clone()))
         }
+        ResolvedPlayable::StartTimer { duration_secs } => {
+            ("start_timer".into(), Some(duration_secs.to_string()))
+        }
+        ResolvedPlayable::CancelTimer => ("cancel_timer".into(), None),
+        ResolvedPlayable::PauseTimer => ("pause_timer".into(), None),
+        ResolvedPlayable::ResumeTimer => ("resume_timer".into(), None),
+        ResolvedPlayable::ExtendTimer { delta_secs } => {
+            ("extend_timer".into(), Some(delta_secs.to_string()))
+        }
+        ResolvedPlayable::QueryTimer => ("query_timer".into(), None),
+        ResolvedPlayable::StopEverything => ("stop_everything".into(), None),
     }
 }
 

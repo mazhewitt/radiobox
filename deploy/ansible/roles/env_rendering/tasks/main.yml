@@ -97,6 +97,18 @@
     mode: "0640"
   notify: "restart piper"
 
+- name: voice-timers §6.4 — assert chime device alias is configured per host
+  ansible.builtin.assert:
+    that:
+      - wake_chime_device is defined
+      - wake_chime_device | length > 0
+    fail_msg: >-
+      `wake_chime_device` host_var is unset or empty for {{ inventory_hostname }}.
+      The timer chime would silently fall back to HDMI on the Pi
+      (project_pi_audio_three_sinks). Add `wake_chime_device: "plug_C50_chime"`
+      (Pi) or `wake_chime_device: "default"` (UTM) to the host_vars file.
+    success_msg: "wake_chime_device={{ wake_chime_device }}"
+
 - name: Render wakeword env file
   ansible.builtin.template:
     src: wakeword.env.j2

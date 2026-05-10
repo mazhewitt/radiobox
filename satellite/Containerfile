@@ -20,8 +20,17 @@ WORKDIR /app
 COPY satellite/pyproject.toml /app/pyproject.toml
 COPY satellite/src /app/src
 
-RUN mkdir -p /opt/radiobox/canned
+RUN mkdir -p /opt/radiobox/canned /usr/share/radiobox/chimes
 COPY sounds/canned/ /opt/radiobox/canned/
+# voice-timers §5.3 — chime WAVs played by /chime/start. Path matches
+# RADIOBOX_CHIME_DIR's default in satellite/src/wakeword.py.
+COPY sounds/chimes/ /usr/share/radiobox/chimes/
+
+# voice-timers §5.4 — fail the image build if the configured default chime
+# WAV is missing. Operator-overridable via RADIOBOX_CHIME_FILE at deploy
+# time, but the default MUST be present in the image.
+RUN test -f /usr/share/radiobox/chimes/timer-fire.wav \
+  || (echo "voice-timers §5.4: default chime WAV missing at /usr/share/radiobox/chimes/timer-fire.wav" >&2 && exit 1)
 
 RUN python -m pip install --upgrade pip setuptools wheel \
   && pip install .

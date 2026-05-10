@@ -66,6 +66,16 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
         // Shopping-list item passes through verbatim — orchestrator normalizes
         // before sending to WhatsApp.
         Command::AddToShoppingList { item, .. } => ResolvedPlayable::AddToShoppingList(item),
+        // voice-timers — pass through to TimerService dispatch in the
+        // orchestrator. No entity resolution needed: durations are
+        // numeric, the rest are zero-arg verbs.
+        Command::StartTimer { duration_secs, .. } => ResolvedPlayable::StartTimer { duration_secs },
+        Command::CancelTimer { .. } => ResolvedPlayable::CancelTimer,
+        Command::PauseTimer { .. } => ResolvedPlayable::PauseTimer,
+        Command::ResumeTimer { .. } => ResolvedPlayable::ResumeTimer,
+        Command::ExtendTimer { delta_secs, .. } => ResolvedPlayable::ExtendTimer { delta_secs },
+        Command::QueryTimer { .. } => ResolvedPlayable::QueryTimer,
+        Command::StopEverything { .. } => ResolvedPlayable::StopEverything,
     };
 
     Ok(ResolvedCommand {

@@ -11,6 +11,12 @@ ollama_base_url: "http://192.168.5.2:11434"
 # UTM exposes a real ALSA capture device through the host audio stack.
 wake_enabled: "true"
 wake_capture_device: "hw:0,0"
+# voice-timers §6.2 — chime sink. UTM doesn't ship the C50 dmix chain
+# (no Jabra hardware), so route through the system default PCM. This
+# still validates the env-var plumbing end-to-end on the dev mirror per
+# `feedback_pi_mirrors_utm`; production routes via `plug_C50_chime` on
+# the Pi (see radiobox-pi.yml).
+wake_chime_device: "default"
 
 # Shopping-list dev target: the "Test shopping list" group containing only the
 # operator + Jarvis. Pi (prod) points at the real family group via a separate

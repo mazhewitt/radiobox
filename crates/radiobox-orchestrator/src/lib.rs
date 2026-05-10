@@ -1,10 +1,13 @@
+pub mod chime;
 pub mod config;
 pub mod health;
 pub mod http;
 pub mod on_demand;
 pub mod ranking;
 pub mod resolve;
+pub mod satellite_client;
 pub mod server;
+pub mod timer;
 pub mod tts;
 pub mod voice_bridge;
 pub mod whatsapp;
