@@ -93,6 +93,61 @@ pub async fn chime_start(
     serde_json::from_str(&body).map_err(|e| SatelliteError::BadResponse(e.to_string()))
 }
 
+/// Outcome of a `/play-canned/<id>` call. Distinguishes "phrase id not in
+/// the satellite manifest" (404) — for which the orchestrator falls back to
+/// Piper — from transport-level errors.
+#[derive(Debug)]
+pub enum PlayCannedOutcome {
+    /// Satellite accepted the request and dispatched WAV playback in a
+    /// background thread. `duration_ms` is the round-trip RPC time.
+    Dispatched { duration_ms: u64 },
+    /// Satellite reports the manifest doesn't contain this id (HTTP 404)
+    /// or the manifest is empty (HTTP 503). Caller should fall back to Piper.
+    NotAvailable { reason: &'static str },
+}
+
+/// POST `/play-canned/<id>` — fire-and-forget request that dispatches a
+/// baked canned WAV on the satellite's canned-ack ALSA sink. Returns 202 on
+/// success, 404 on unknown id, 503 on empty manifest.
+pub async fn play_canned(
+    cfg: &Config,
+    phrase_id: &str,
+) -> Result<PlayCannedOutcome, SatelliteError> {
+    if cfg.dry_run {
+        return Ok(PlayCannedOutcome::Dispatched { duration_ms: 0 });
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
+
+    let url = format!(
+        "{}/play-canned/{}",
+        cfg.satellite_url.trim_end_matches('/'),
+        phrase_id
+    );
+    let started = std::time::Instant::now();
+    let resp = client
+        .post(&url)
+        .send()
+        .await
+        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
+    let duration_ms = started.elapsed().as_millis() as u64;
+
+    let status = resp.status();
+    if status == reqwest::StatusCode::ACCEPTED {
+        return Ok(PlayCannedOutcome::Dispatched { duration_ms });
+    }
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Ok(PlayCannedOutcome::NotAvailable { reason: "unknown_canned_id" });
+    }
+    if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+        return Ok(PlayCannedOutcome::NotAvailable { reason: "manifest_empty" });
+    }
+    let body = resp.text().await.unwrap_or_default();
+    Err(SatelliteError::HttpError { status: status.as_u16(), body })
+}
+
 /// POST `/chime/stop` — interrupt any in-flight chime playback. Returns
 /// 200 even if no chime was playing.
 pub async fn chime_stop(cfg: &Config) -> Result<(), SatelliteError> {

@@ -1,3 +1,4 @@
+pub mod canned_lookup;
 pub mod chime;
 pub mod config;
 pub mod health;

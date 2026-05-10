@@ -8,6 +8,9 @@ src/radiobox_wakeword.egg-info/entry_points.txt
 src/radiobox_wakeword.egg-info/requires.txt
 src/radiobox_wakeword.egg-info/top_level.txt
 tests/test_span_propagation.py
+tests/test_wakeword_canned.py
+tests/test_wakeword_chime.py
 tests/test_wakeword_dispatch.py
-tests/test_wakeword_earcon.py
 tests/test_wakeword_health.py
+tests/test_wakeword_play_canned.py
+tests/test_wakeword_vad.py

@@ -86,6 +86,9 @@ async fn resolve_unpause_returns_playing_envelope() {
         tts_timeout_secs: 10,
         whatsapp_bridge_url: "http://127.0.0.1:8092".to_string(),
         shopping_list_group_jid: String::new(),
+        timer_state_path: std::path::PathBuf::from("/tmp/radiobox-test-timer.json"),
+        satellite_url: "http://127.0.0.1:8081".to_string(),
+        chime_file: "timer-fire.wav".to_string(),
     };
 
     let result = resolve::unpause(&cfg).await;
@@ -110,6 +113,9 @@ async fn resolve_unpause_dry_run_skips_network() {
         tts_timeout_secs: 10,
         whatsapp_bridge_url: "http://127.0.0.1:8092".to_string(),
         shopping_list_group_jid: String::new(),
+        timer_state_path: std::path::PathBuf::from("/tmp/radiobox-test-timer.json"),
+        satellite_url: "http://127.0.0.1:8081".to_string(),
+        chime_file: "timer-fire.wav".to_string(),
     };
 
     let result = resolve::unpause(&cfg).await;
