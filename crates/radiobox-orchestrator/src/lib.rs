@@ -3,6 +3,7 @@ pub mod chime;
 pub mod config;
 pub mod health;
 pub mod http;
+pub mod intent_regex;
 pub mod on_demand;
 pub mod ranking;
 pub mod resolve;

@@ -12,14 +12,19 @@ use radiobox_common::tool_schemas::{
 };
 use radiobox_common::types::ContentType;
 use radiobox_common::TURN_ID_HEADER;
-use radiobox_voice::{Input, ResolvedCommand, ResolvedPlayable, VoiceConfig, VoiceError};
+use radiobox_voice::{
+    resolve::resolve as resolve_command, Command, Input, ResolvedCommand, ResolvedPlayable,
+    VoiceConfig, VoiceError,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use crate::config::AsrFallback;
 use crate::health::{
     dependency_health, dependency_health_tts, dependency_health_whatsapp, DependencyKey,
 };
+use crate::intent_regex;
 use crate::resolve::{self, PlaybackEnvelope};
 use crate::server::{HealthResponse, NowPlayingState, OrchestratorHealth, ServerState};
 use crate::tts::{TtsAttempts, TtsDiagnostic};
@@ -434,8 +439,35 @@ async fn post_listen(
             "[listen] processing audio payload"
         );
 
+        // ASR fast-path: transcribe → regex pre-parser → dispatch directly,
+        // skipping gemma. Outcomes:
+        //   - Dispatched: regex matched, run resolver + dispatch and return.
+        //   - FallThroughAudio: regex miss OR (ASR failed AND fallback=GemmaAudio).
+        //   - FallThroughText: ASR failed AND fallback=GemmaText (placeholder).
+        //   - ServeError: ASR failed AND fallback=Error (return 503).
+        let voice_input = if state.config.asr_enabled {
+            match try_asr_fast_path(&state, &bytes, turn_id).await {
+                AsrOutcome::Dispatched(resolved) => {
+                    let intent_kind = resolved_playable_kind(&resolved.playable);
+                    recv_span.set_attr("intent", intent_kind);
+                    recv_span.set_attr("path", "asr_regex");
+                    let response = process_resolved_listen(&state, resolved).await;
+                    recv_span.end(response.status().is_success());
+                    return response;
+                }
+                AsrOutcome::ServeError(response) => {
+                    recv_span.end(false);
+                    return response;
+                }
+                AsrOutcome::FallThroughText(text) => Input::Text(text),
+                AsrOutcome::FallThroughAudio => Input::Audio(bytes),
+            }
+        } else {
+            Input::Audio(bytes)
+        };
+
         let voice_cfg = VoiceConfig::default();
-        let resolved = match radiobox_voice::intent(Input::Audio(bytes), &voice_cfg).await {
+        let resolved = match radiobox_voice::intent(voice_input, &voice_cfg).await {
             Ok(resolved) => {
                 tracing::info!(
                     tool = %resolved_tool_name(&resolved),
@@ -474,6 +506,115 @@ async fn post_listen(
         response
     })
     .await
+}
+
+/// Outcome of the ASR fast-path attempt. See `post_listen` for how each is
+/// consumed.
+enum AsrOutcome {
+    /// Regex matched and the resolver succeeded — dispatch this command.
+    Dispatched(ResolvedCommand),
+    /// Continue to the existing audio→gemma path with the original WAV.
+    /// Triggered by a regex miss, or by an ASR failure under
+    /// `RADIOBOX_ASR_FALLBACK=gemma_audio` (the default).
+    FallThroughAudio,
+    /// Continue with a placeholder text input. Diagnostic; only emitted when
+    /// `RADIOBOX_ASR_FALLBACK=gemma_text`.
+    FallThroughText(String),
+    /// Return this 5xx response to the satellite. Only emitted when
+    /// `RADIOBOX_ASR_FALLBACK=error`.
+    ServeError(Response),
+}
+
+/// Run ASR + regex pre-parser. Emits `voice.asr` and `voice.regex_match` spans
+/// per the latency-observability delta.
+async fn try_asr_fast_path(
+    state: &Arc<ServerState>,
+    wav: &[u8],
+    turn_id: Uuid,
+) -> AsrOutcome {
+    let cfg = &state.config;
+    let mut asr_span = SpanGuard::start("orchestrator", "voice.asr", turn_id);
+    asr_span.set_attr("url", cfg.asr_url.clone());
+    asr_span.set_attr("timeout_ms", cfg.asr_timeout_ms as i64);
+
+    let resp = radiobox_asr_client::transcribe(
+        &cfg.asr_url,
+        wav,
+        &turn_id.to_string(),
+        cfg.asr_timeout_ms,
+    )
+    .await;
+
+    let transcript = match resp {
+        Ok(r) => {
+            asr_span.set_attr("transcript_len", r.transcript.len() as i64);
+            asr_span.set_attr("dur_ms_server", r.dur_ms as i64);
+            asr_span.set_attr("model_id", r.model_id);
+            asr_span.end(true);
+            r.transcript
+        }
+        Err(err) => {
+            tracing::warn!(error = %err, "[listen] ASR fast-path failed");
+            asr_span.set_attr("error", err.to_string());
+            asr_span.end(false);
+            return match cfg.asr_fallback {
+                AsrFallback::GemmaAudio => AsrOutcome::FallThroughAudio,
+                AsrFallback::GemmaText => {
+                    AsrOutcome::FallThroughText("audio transcription unavailable".to_string())
+                }
+                AsrFallback::Error => AsrOutcome::ServeError(
+                    AppError::Internal {
+                        tool: None,
+                        message: format!("ASR unavailable: {err}"),
+                    }
+                    .into_response(),
+                ),
+            };
+        }
+    };
+
+    // Regex pre-parser
+    let mut regex_span = SpanGuard::start("orchestrator", "voice.regex_match", turn_id);
+    let matched: Option<Command> = intent_regex::match_command(&transcript);
+    regex_span.set_attr("matched", matched.is_some());
+    regex_span.set_attr(
+        "tool",
+        matched
+            .as_ref()
+            .map(|c| c.tool_name())
+            .unwrap_or("none")
+            .to_string(),
+    );
+
+    let cmd = match matched {
+        Some(c) => c,
+        None => {
+            regex_span.end(true);
+            tracing::info!(
+                transcript_len = transcript.len(),
+                "[listen] regex pre-parser miss; falling through to gemma"
+            );
+            return AsrOutcome::FallThroughAudio;
+        }
+    };
+
+    // Resolve the matched Command into a ResolvedCommand. If the resolver fails
+    // (e.g. transcribed station name isn't in our alias table), fall through to
+    // gemma — its audio path may handle the utterance better.
+    match resolve_command(cmd) {
+        Ok(resolved) => {
+            regex_span.set_attr("resolved", true);
+            regex_span.end(true);
+            AsrOutcome::Dispatched(resolved)
+        }
+        Err(err) => {
+            regex_span.set_attr("resolved", false);
+            regex_span.set_attr("resolve_err", err.to_string());
+            regex_span.end(false);
+            tracing::warn!(error = %err, "[listen] regex match failed to resolve; falling through to gemma");
+            AsrOutcome::FallThroughAudio
+        }
+    }
 }
 
 async fn post_voice_warmup(
@@ -778,6 +919,25 @@ async fn execute_voice_resolved_command(
             }
         }
         // ---- voice-timers (Decision 1, revised) — atomic timer arms ----
+        // §8.2 — emergency disable: if RADIOBOX_TIMERS_ENABLED=false,
+        // every timer tool short-circuits to a structured response and
+        // never touches TimerService / chime / resolver. Single check
+        // covers all seven arms.
+        ResolvedPlayable::StartTimer { .. }
+        | ResolvedPlayable::CancelTimer
+        | ResolvedPlayable::PauseTimer
+        | ResolvedPlayable::ResumeTimer
+        | ResolvedPlayable::ExtendTimer { .. }
+        | ResolvedPlayable::QueryTimer
+        | ResolvedPlayable::StopEverything
+            if !state.config.timers_enabled =>
+        {
+            Ok(serde_json::json!({
+                "command": resolved_tool_name(resolved),
+                "state": "feature_disabled",
+                "reason": "RADIOBOX_TIMERS_ENABLED=false on this host",
+            }))
+        }
         ResolvedPlayable::StartTimer { duration_secs } => {
             Ok(execute_start_timer(state, *duration_secs))
         }
@@ -1806,6 +1966,11 @@ mod tests {
                 .join(format!("radiobox-test-timer-{}.json", uuid::Uuid::new_v4())),
             satellite_url: "http://127.0.0.1:1".to_string(),
             chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: true,
+            asr_enabled: false,
+            asr_url: "http://127.0.0.1:8645".to_string(),
+            asr_timeout_ms: 500,
+            asr_fallback: AsrFallback::GemmaAudio,
         }
     }
 
@@ -2643,6 +2808,65 @@ mod tests {
         assert_eq!(json["result"]["command"], Value::String("silence_chime".into()));
     }
 
+    /// voice-timers §7.4 — bare "stop" with NO chime active falls through
+    /// to the LLM's playback_control(stop) path unchanged. Regression
+    /// check: the chime-context override (§4.6) MUST NOT fire when the
+    /// chime is idle.
+    #[tokio::test]
+    async fn say_bare_stop_without_chime_falls_through_to_playback_control() {
+        let _guard = env_guard();
+        let ollama = spawn_ollama_returning_tool(
+            "playback_control",
+            json!({ "action": "stop", "heard_text": "stop" }),
+        )
+        .await;
+        std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+        let state = ServerState::new(test_config()).expect("server state");
+        // Chime MUST be idle for this regression check.
+        assert!(!state.chime.is_active());
+        let app = router(state.clone());
+
+        let (status, json) = post_say_text(app, "stop").await;
+        assert_eq!(status, StatusCode::OK);
+        // Tool stays as the LLM's playback_control choice — NOT silenced
+        // into silence_chime.
+        assert_eq!(json["tool"], Value::String("playback_control".into()));
+        assert_ne!(json["tool"], Value::String("silence_chime".into()));
+    }
+
+    /// voice-timers §8.2 — RADIOBOX_TIMERS_ENABLED=false short-circuits
+    /// all seven timer tools without touching TimerService / chime /
+    /// resolver. Verified by checking the response body and that the
+    /// timer service stays empty after a start_timer call.
+    #[tokio::test]
+    async fn say_start_timer_returns_feature_disabled_when_flag_off() {
+        let _guard = env_guard();
+        let ollama = spawn_ollama_returning_tool(
+            "start_timer",
+            json!({ "duration_secs": 600, "heard_text": "set a 10 minute timer" }),
+        )
+        .await;
+        std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+        let mut cfg = test_config();
+        cfg.timers_enabled = false;
+        let state = ServerState::new(cfg).expect("server state");
+        let app = router(state.clone());
+
+        let (status, json) = post_say_text(app, "set a 10 minute timer").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["tool"], Value::String("start_timer".into()));
+        assert_eq!(
+            json["result"]["state"],
+            Value::String("feature_disabled".into())
+        );
+        assert!(
+            state.timer_service.snapshot().is_none(),
+            "feature_disabled MUST NOT mutate timer state"
+        );
+    }
+
     #[tokio::test]
     async fn listen_start_timer_via_audio_round_trip() {
         let _guard = env_guard();
@@ -2747,6 +2971,11 @@ mod tests {
                     .join(format!("radiobox-test-timer-{}.json", uuid::Uuid::new_v4())),
                 satellite_url,
                 chime_file: "timer-fire.wav".to_string(),
+                timers_enabled: true,
+                asr_enabled: false,
+                asr_url: "http://127.0.0.1:8645".to_string(),
+                asr_timeout_ms: 500,
+                asr_fallback: crate::config::AsrFallback::GemmaAudio,
             }
         }
 

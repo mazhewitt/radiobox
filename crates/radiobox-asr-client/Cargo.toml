@@ -1,0 +1,21 @@
+[package]
+name = "radiobox-asr-client"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+prost = "0.13"
+thiserror = "1"
+tokio = { version = "1", features = ["rt", "macros"] }
+tonic = "0.12"
+tracing = "0.1"
+
+[build-dependencies]
+tonic-build = "0.12"
+
+[dev-dependencies]
+hound = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

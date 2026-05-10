@@ -2,7 +2,7 @@ SHELL := /usr/bin/env bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help test-all test-local test-utm test-from-scratch-deployment deploy-utm verify-utm test-pi-connection deploy-pi update-pi verify-pi canned list-whatsapp-groups-pi list-whatsapp-groups-utm pair-whatsapp-pi pair-whatsapp-utm stop-whatsapp-pi stop-whatsapp-utm
+.PHONY: help test-all test-local test-utm test-from-scratch-deployment deploy-utm verify-utm test-pi-connection deploy-pi update-pi verify-pi canned list-whatsapp-groups-pi list-whatsapp-groups-utm pair-whatsapp-pi pair-whatsapp-utm stop-whatsapp-pi stop-whatsapp-utm asr-server-dev
 
 help: ## Show available targets.
 	@awk 'BEGIN { FS = ":.*##"; printf "Radiobox test targets:\n" } /^[a-zA-Z0-9_-]+:.*##/ { printf "  %-24s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -73,3 +73,14 @@ stop-whatsapp-pi: ## Stop the Pi bridge (no QR cycling, no pairing attempts).
 stop-whatsapp-utm: ## Stop the UTM bridge (no QR cycling, no pairing attempts).
 	@: $${UTM_VM_HOST:?set UTM_VM_HOST}; : $${UTM_VM_USER:?set UTM_VM_USER}; \
 	 ssh "$$UTM_VM_USER@$$UTM_VM_HOST" 'sudo systemctl stop radiobox-whatsapp.service'
+
+asr-server-dev: ## Run the laptop ASR server in release mode for UTM clients to hit. Requires ggml-base.en.bin at $$HOME/.cache/radiobox/models (download once from huggingface.co/ggerganov/whisper.cpp).
+	@MODEL="$${RADIOBOX_ASR_MODEL_PATH:-$$HOME/.cache/radiobox/models/ggml-base.en.bin}"; \
+	 BIND="$${RADIOBOX_ASR_BIND_ADDR:-0.0.0.0:8645}"; \
+	 if [ ! -f "$$MODEL" ]; then \
+	   echo "missing model: $$MODEL"; \
+	   echo "download with: mkdir -p $$(dirname $$MODEL) && curl -L -o $$MODEL https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin"; \
+	   exit 1; \
+	 fi; \
+	 echo "asr-server: model=$$MODEL bind=$$BIND"; \
+	 RADIOBOX_ASR_MODEL_PATH="$$MODEL" RADIOBOX_ASR_BIND_ADDR="$$BIND" cargo run --release -p radiobox-asr-server

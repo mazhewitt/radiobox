@@ -1,0 +1,25 @@
+[package]
+name = "radiobox-asr-server"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "radiobox-asr-server"
+path = "src/bin/server.rs"
+
+[dependencies]
+anyhow = "1"
+hound = "3"
+prost = "0.13"
+thiserror = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync"] }
+tonic = "0.12"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+whisper-rs = { version = "0.16", default-features = false, features = ["metal"] }
+
+[build-dependencies]
+tonic-build = "0.12"
