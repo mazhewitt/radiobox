@@ -1,0 +1,29 @@
+---
+# whisper-asr-server: Mac Studio (MazdasMacStudio) hosts the LaunchDaemon-managed
+# ASR server that the Pi orchestrator targets in production. Deployed via
+# `make deploy-macstudio`. See openspec/changes/whisper-asr-server/design.md D6.
+
+radiobox_asr_bind_addr: "0.0.0.0:8645"
+radiobox_asr_model_id: "whisper.cpp/ggml-base.en"
+
+# Where the binary and model live on Mac Studio.
+radiobox_asr_binary_path: "/usr/local/bin/radiobox-asr-server"
+radiobox_asr_model_dir: "/usr/local/var/radiobox/models"
+radiobox_asr_model_filename: "ggml-base.en.bin"
+radiobox_asr_model_path: "{{ radiobox_asr_model_dir }}/{{ radiobox_asr_model_filename }}"
+radiobox_asr_log_dir: "/usr/local/var/log"
+
+# Model download (one-shot, idempotent — sha256-verified). The standard
+# whisper.cpp ggml-base.en weights from ggerganov/whisper.cpp on HuggingFace.
+radiobox_asr_model_url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin"
+radiobox_asr_model_sha256: "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"
+
+# Where the laptop's local cargo build deposits the macOS binary.
+# `make deploy-macstudio` runs `cargo build --release --target aarch64-apple-darwin`
+# and Ansible rsyncs from this path onto Mac Studio.
+radiobox_asr_binary_src: "{{ playbook_dir }}/../../target/aarch64-apple-darwin/release/radiobox-asr-server"
+
+# LaunchDaemon identity. Don't change without also rotating the plist filename
+# and the launchctl bootout/bootstrap targets in the role.
+radiobox_asr_launchd_label: "co.radiobox.asr-server"
+radiobox_asr_launchd_plist_path: "/Library/LaunchDaemons/{{ radiobox_asr_launchd_label }}.plist"

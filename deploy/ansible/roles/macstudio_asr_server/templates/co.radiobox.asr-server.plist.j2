@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Managed by deploy/ansible/roles/macstudio_asr_server/templates/co.radiobox.asr-server.plist.j2
+  See openspec/changes/whisper-asr-server/design.md D6 for the LaunchDaemon rationale.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>{{ radiobox_asr_launchd_label }}</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>{{ radiobox_asr_binary_path }}</string>
+    </array>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>RADIOBOX_ASR_BIND_ADDR</key>
+        <string>{{ radiobox_asr_bind_addr }}</string>
+        <key>RADIOBOX_ASR_MODEL_PATH</key>
+        <string>{{ radiobox_asr_model_path }}</string>
+        <key>RADIOBOX_ASR_MODEL_ID</key>
+        <string>{{ radiobox_asr_model_id }}</string>
+        <key>RUST_LOG</key>
+        <string>info</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <key>StandardOutPath</key>
+    <string>{{ radiobox_asr_log_dir }}/radiobox-asr-server.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>{{ radiobox_asr_log_dir }}/radiobox-asr-server.err.log</string>
+</dict>
+</plist>

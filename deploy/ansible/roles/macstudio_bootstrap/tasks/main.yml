@@ -1,0 +1,38 @@
+---
+# One-time bootstrap for the Mac Studio ASR host.
+#
+# Drops a tightly-scoped sudoers fragment so subsequent `make deploy-macstudio`
+# runs are non-interactive. Without this, every Ansible play would prompt for
+# the user's password (or rely on Touch ID, which Ansible can't drive).
+#
+# Run via: `make bootstrap-macstudio` (uses --ask-become-pass, since the
+# fragment isn't installed yet).
+
+- name: Validate sudoers fragment with visudo before installing
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/radiobox-asr
+    owner: root
+    group: wheel
+    mode: "0440"
+    content: |
+      # Managed by deploy/ansible/roles/macstudio_bootstrap.
+      # NOPASSWD: ALL — Mac Studio is single-user infrastructure managed
+      # exclusively by Ansible from the laptop. Same convention as Pi/UTM
+      # deploys (which the orchestrator role assumes). Scoped sudoers don't
+      # work because Ansible's `wait_for_connection`, `copy`, `template`,
+      # `get_url`, and `file` modules all execute Python as root, and
+      # whitelisting the python interpreter path is brittle (Homebrew
+      # version bumps move it).
+      {{ ansible_user }} ALL=(ALL) NOPASSWD: ALL
+    validate: "/usr/sbin/visudo -cf %s"
+
+- name: Ensure base directories exist (writable by root, no sudo prompt later)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+  loop:
+    - "{{ radiobox_asr_model_dir }}"
+    - "{{ radiobox_asr_log_dir }}"

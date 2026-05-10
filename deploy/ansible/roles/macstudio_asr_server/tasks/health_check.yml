@@ -1,0 +1,34 @@
+---
+# Wait for the bound port. The bind addr in group_vars is `0.0.0.0:8645`;
+# we extract the port for the local TCP probe.
+
+- name: Extract bind port from radiobox_asr_bind_addr
+  ansible.builtin.set_fact:
+    radiobox_asr_bind_port: "{{ radiobox_asr_bind_addr.split(':') | last | int }}"
+
+- name: Wait for ASR server to accept TCP on its bound port
+  # First-run init can take 60-120s on M1 Max while whisper.cpp compiles its
+  # Metal kernels (subsequent restarts are seconds — kernels are cached). We
+  # use a generous outer timeout so the cold-deploy case doesn't false-fail.
+  ansible.builtin.wait_for:
+    host: "127.0.0.1"
+    port: "{{ radiobox_asr_bind_port }}"
+    timeout: 180
+  register: asr_health
+  failed_when: asr_health.failed | default(false)
+
+- name: Confirm the LaunchDaemon is loaded and report its PID
+  ansible.builtin.shell: |
+    /bin/launchctl print system/{{ radiobox_asr_launchd_label }} | awk '/^\tpid =/ {print $3}'
+  register: asr_pid
+  changed_when: false
+  failed_when: asr_pid.stdout | trim | length == 0
+
+- name: ASR server health summary
+  ansible.builtin.debug:
+    msg: |
+      ASR server is up:
+        label  = {{ radiobox_asr_launchd_label }}
+        port   = {{ radiobox_asr_bind_port }}
+        pid    = {{ asr_pid.stdout | trim }}
+        binary = {{ radiobox_asr_binary_path }}

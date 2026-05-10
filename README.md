@@ -83,6 +83,61 @@ ssh -L 9222:127.0.0.1:9222 <vm-user>@<vm-ip>
 | `SOCKS_PROXY` | SOCKS5 tunnel for Tier 2 BBC API + UK-gated `LocalMpv` playback | unset |
 | `VM_SSH` | SSH target used by the `VmMpv` playback target | unset |
 | `RADIOBOX_PLAYBACK_TARGET` | Where to play resolved Tier 1/2 streams: `local` (laptop mpv), `vm` (legacy `ssh $VM_SSH mpv`), `dry_run` (HEAD-check only) | `vm` |
+| `RADIOBOX_TIMERS_ENABLED` | Master kill-switch for the voice-timers feature. `0`/`false`/`no`/`off` short-circuits all timer tool calls to a `feature_disabled` response without touching state. | `true` |
+| `RADIOBOX_TIMER_STATE_PATH` | JSON file used to persist single-timer state across orchestrator restarts. | `/var/lib/radiobox/timer.json` |
+| `RADIOBOX_SATELLITE_URL` | Loopback URL for the satellite's `/chime/start`, `/chime/stop`, `/play-canned/*` endpoints. | `http://127.0.0.1:8081` |
+| `RADIOBOX_CHIME_FILE` | Filename (within `RADIOBOX_CHIME_DIR` on the satellite) played when a timer fires. | `timer-fire.wav` |
+
+## Voice timers — supported phrasings
+
+The orchestrator exposes seven atomic timer tools to Gemma; the LLM picks the
+right one per utterance. The phrasings below are what the system prompt is
+calibrated for. Variants outside this list still usually work — Gemma is good
+at near-misses — but these are the canonical anchors. **Bare `stop` / `pause`
+/ `resume` always control the radio**, never the timer. The word `timer` (or
+the panic verbs) MUST be present for any timer-side action.
+
+| Intent | Tool | Example phrasings |
+| --- | --- | --- |
+| Set a timer | `start_timer` | "set a 10 minute timer", "set a timer for 10 minutes", "set a timer for ten minutes", "set a 30 second timer", "set a timer for an hour and a half" |
+| Cancel / stop the timer | `cancel_timer` | "cancel the timer", "stop the timer", "stop timer" — also silences a firing chime |
+| Pause the timer | `pause_timer` | "pause the timer" |
+| Resume the timer | `resume_timer` | "resume the timer" |
+| Add time | `extend_timer` | "add 5 minutes", "add 5 minutes to the timer", "give it another 10 minutes" |
+| How long is left | `query_timer` | "how long left", "how much time left", "how long left on the timer" |
+| Panic stop everything | `stop_everything` | "stop everything", "shut up", "cancel everything" — silences chime, cancels timer, stops radio in one go |
+| Silence a firing chime | (orchestrator override) | bare "stop" while the chime is sounding silences it without stopping the radio |
+
+When a timer fires:
+- Resolver receives `POST /volume/duck` (-20 dB attenuation; mpv keeps playing)
+- Satellite plays `RADIOBOX_CHIME_FILE` via `RADIOBOX_CHIME_DEVICE` (defaults
+  to a separate ALSA sink on the Pi, `plug_C50_chime`, sharing the same dmix
+  slave as the other playback sinks)
+- Chime auto-silences after 60 seconds, or sooner via `cancel_timer` /
+  `stop_everything` / bare "stop"
+- Resolver receives `POST /volume/restore` (radio returns to original volume)
+
+### Fixture revalidation per target
+
+`sounds/manifest.toml` carries one `[[entry]]` per recorded utterance, mapped
+to its expected tool + canonical entity. After deploying to a target, run the
+voice-eval against the live orchestrator to confirm Gemma + the dispatch path
+still pick the right tool for every fixture (timers, BBC stations, podcasts,
+playback control, panic verb, etc.):
+
+```bash
+# Local (laptop hits localhost orchestrator)
+cargo run -p radiobox-orchestrator --bin radiobox -- voice-eval --local
+
+# Against a remote orchestrator (point RADIOBOX_ORCHESTRATOR_URL at the host)
+RADIOBOX_ORCHESTRATOR_URL=http://192.168.2.159:8080 \
+  cargo run -p radiobox-orchestrator --bin radiobox -- voice-eval --remote
+```
+
+The harness runs each WAV through `/listen`, asserts tool + entity (or
+`expect_unresolved` for negative cases), and prints a per-entry pass/fail
+summary. Re-run after any prompt-tuning, ASR change, or deploy to catch
+regressions before they surface in real use.
 
 ## Dev: hearing audio on the laptop
 

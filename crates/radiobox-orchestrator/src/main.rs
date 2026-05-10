@@ -40,8 +40,13 @@ enum Command {
         #[arg(long)]
         local: bool,
         /// Run eval remotely through the orchestrator HTTP `/say` endpoint.
-        #[arg(long, conflicts_with = "local")]
+        #[arg(long, conflicts_with_all = ["local", "remote_listen"])]
         remote: bool,
+        /// Run eval remotely through the orchestrator HTTP `/listen` endpoint
+        /// — exercises the full ASR + regex fast-path / gemma fallback chain.
+        /// Use `RADIOBOX_ORCHESTRATOR_URL` to point at the target host.
+        #[arg(long, conflicts_with_all = ["local", "remote"])]
+        remote_listen: bool,
     },
     /// Run the orchestrator HTTP server
     Server,
@@ -69,7 +74,8 @@ async fn main() -> Result<()> {
             manifest,
             local,
             remote,
-        } => cmd_voice_eval(manifest, local, remote).await,
+            remote_listen,
+        } => cmd_voice_eval(manifest, local, remote, remote_listen).await,
         Command::Server => cmd_server().await,
         Command::Status => cmd_status().await,
     }
@@ -144,12 +150,21 @@ async fn cmd_voice_warmup() -> Result<()> {
     Ok(())
 }
 
-async fn cmd_voice_eval(manifest: std::path::PathBuf, local: bool, remote: bool) -> Result<()> {
+async fn cmd_voice_eval(
+    manifest: std::path::PathBuf,
+    local: bool,
+    remote: bool,
+    remote_listen: bool,
+) -> Result<()> {
     if !manifest.exists() {
         bail!(
             "manifest not found at {} — see sounds/README.md for corpus layout",
             manifest.display()
         );
+    }
+
+    if remote_listen {
+        return run_remote_listen_eval(manifest).await;
     }
 
     if remote {
@@ -160,6 +175,107 @@ async fn cmd_voice_eval(manifest: std::path::PathBuf, local: bool, remote: bool)
         let voice_cfg = radiobox_voice::VoiceConfig::default();
         let report = radiobox_voice::eval::run(&manifest, &voice_cfg).await?;
         report.print();
+    }
+
+    Ok(())
+}
+
+async fn run_remote_listen_eval(manifest_path: std::path::PathBuf) -> Result<()> {
+    let client = client::OrchestratorClient::from_env()?;
+    let manifest: Manifest = radiobox_voice::eval::load_manifest(&manifest_path)?;
+    let manifest_dir = manifest_path
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+
+    let mut passed = 0usize;
+    let mut failures = Vec::new();
+    let mut latencies_ms = Vec::new();
+
+    for entry in &manifest.entries {
+        let wav_path = manifest_dir.join(&entry.file);
+        let bytes = match tokio::fs::read(&wav_path).await {
+            Ok(b) => b,
+            Err(err) => {
+                failures.push(format!("{} — read failed: {err}", entry.file));
+                continue;
+            }
+        };
+
+        let start = std::time::Instant::now();
+        let outcome = client.listen(&wav_path, bytes).await;
+        let elapsed_ms = start.elapsed().as_millis();
+        latencies_ms.push(elapsed_ms);
+
+        match outcome {
+            Ok((tool, result)) => {
+                if entry.expect_unresolved {
+                    failures.push(format!(
+                        "{} — expected unresolved, got tool={tool} ({elapsed_ms}ms)",
+                        entry.file
+                    ));
+                    continue;
+                }
+
+                let expected_tool = normalize_tool_name(&entry.tool);
+                if tool != expected_tool {
+                    failures.push(format!(
+                        "{} — tool mismatch: expected {expected_tool}, got {tool} ({elapsed_ms}ms)",
+                        entry.file
+                    ));
+                    continue;
+                }
+
+                let expected_entity = expected_entity(entry);
+                let actual_entity = actual_entity_for_tool(&tool, &result);
+                if !entity_matches(expected_entity.as_deref(), actual_entity.as_deref()) {
+                    failures.push(format!(
+                        "{} — entity mismatch: expected {:?}, got {:?} ({elapsed_ms}ms)",
+                        entry.file, expected_entity, actual_entity
+                    ));
+                    continue;
+                }
+
+                passed += 1;
+                println!("PASS  {} ({elapsed_ms}ms)", entry.file);
+            }
+            Err(err) => {
+                if entry.expect_unresolved {
+                    passed += 1;
+                    println!("PASS  {} (unresolved as expected, {elapsed_ms}ms)", entry.file);
+                } else {
+                    failures.push(format!("{} — request failed: {err} ({elapsed_ms}ms)", entry.file));
+                }
+            }
+        }
+    }
+
+    let total = manifest.entries.len();
+    let pct = if total == 0 {
+        0.0
+    } else {
+        100.0 * passed as f64 / total as f64
+    };
+
+    let mut sorted = latencies_ms.clone();
+    sorted.sort_unstable();
+    let p50 = sorted.get(sorted.len() / 2).copied().unwrap_or(0);
+    let p95 = sorted.get(sorted.len() * 95 / 100).copied().unwrap_or(0);
+
+    println!("\n=== Voice eval report (remote-listen) ===");
+    println!("Total: {total}, Passed: {passed} ({pct:.1}%)");
+    println!("Wall-clock latency: p50={p50}ms p95={p95}ms");
+
+    if !failures.is_empty() {
+        println!("\nFailures:");
+        for failure in &failures {
+            println!("  {failure}");
+        }
+        bail!(
+            "remote-listen voice eval failed: {}/{} failed",
+            failures.len(),
+            total
+        );
     }
 
     Ok(())

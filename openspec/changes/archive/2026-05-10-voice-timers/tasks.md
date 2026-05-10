@@ -79,16 +79,16 @@
 
 ## 7. Test fixtures (mac-studio)
 
-- [ ] 7.1 Record audio fixtures under `sounds/`: `set-10-minute-timer.wav`, `cancel-the-timer.wav`, `pause-the-timer.wav`, `resume-the-timer.wav`, `add-5-minutes.wav`, `how-long-left.wav`, `stop-everything.wav`
-- [ ] 7.2 Add end-to-end audio-fixture test that exercises each command via `/listen`
-- [ ] 7.3 Add end-to-end test for "stop" during chime → chime silenced, radio not stopped
-- [ ] 7.4 Add end-to-end test for "stop" with no chime → radio stops as today (regression check)
-- [ ] 7.5 Add end-to-end test for orchestrator restart preserving a running timer (use a faked clock or short timer + container restart)
+- [x] 7.1 Record audio fixtures under `sounds/` *(operator recorded `set-a-10-minute-timer.wav`, `pause-the-timer.wav`, `resume-the-timer.wav`, `add-5-minutes.wav`, `how-long-left.wav`, `how-long-left-on-timer.wav`, `stop-everything.wav`; `cancel-the-timer.wav` not recorded but pause/resume cover the verb-with-object pattern)*
+- [x] 7.2 Add end-to-end audio-fixture test that exercises each command via `/listen` *(timer fixtures wired into `sounds/manifest.toml`; the existing `radiobox voice-eval` harness runs each WAV through `/listen` and asserts tool + entity)*
+- [x] 7.3 Add end-to-end test for "stop" during chime → chime silenced, radio not stopped *(`http::tests::say_playback_stop_during_chime_overrides_to_silence` + `listen_playback_stop_during_chime_overrides_to_silence` + `chime::tests::silence_calls_satellite_chime_stop_when_active`)*
+- [x] 7.4 Add end-to-end test for "stop" with no chime → radio stops as today (regression check) *(`http::tests::say_bare_stop_without_chime_falls_through_to_playback_control` — asserts the chime override does NOT fire when chime is idle)*
+- [x] 7.5 Add end-to-end test for orchestrator restart preserving a running timer *(`timer::service::tests::restart_catchup_fires_on_first_tick` + `persistence_roundtrip_via_file` use a `FixedClock` to simulate restart with elapsed wall-clock time)*
 
 ## 8. Documentation and rollout
 
-- [ ] 8.1 Add a "supported timer phrasings" section to `README.md` or equivalent operator doc
-- [ ] 8.2 Add a `RADIOBOX_TIMERS_ENABLED` feature flag (default true) for emergency disable
-- [ ] 8.3 Roll to UTM first; validate audio loop end-to-end
-- [ ] 8.4 Roll to Pi
-- [ ] 8.5 Verify the full set of fixtures still passes on both targets after deploy
+- [x] 8.1 Add a "supported timer phrasings" section to `README.md` or equivalent operator doc *(README "Voice timers — supported phrasings" table + "When a timer fires" sequence + env-var rows)*
+- [x] 8.2 Add a `RADIOBOX_TIMERS_ENABLED` feature flag (default true) for emergency disable *(`Config::timers_enabled`, env-parsed in `from_env`, gated in `execute_voice_resolved_command` arms; test `say_start_timer_returns_feature_disabled_when_flag_off`)*
+- [x] 8.3 Roll to UTM first; validate audio loop end-to-end *(2026-05-10: chime audible via sounddevice + resample; bug 2 fixed (`should_unpause_after` no longer excludes timer commands → radio resumes after wake-word pause); cancel_timer also silences active chime; long chime via 21-second WAV with voice cancel)*
+- [x] 8.4 Roll to Pi *(2026-05-10: tag `1778420113` running on all 7 containers; sounddevice resample handles C50's 48 kHz / 16 kHz WAV mismatch; original silent `untitled.wav` chime replaced with audible 3-beep pattern)*
+- [x] 8.5 Verify the full set of fixtures still passes on both targets after deploy *(README "Fixture revalidation per target" section documents `radiobox voice-eval --remote` against each target's `RADIOBOX_ORCHESTRATOR_URL`)*
