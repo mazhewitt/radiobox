@@ -245,6 +245,11 @@ mod tests {
             timer_state_path: PathBuf::from("/tmp/radiobox-test-chime.json"),
             satellite_url,
             chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: true,
+            asr_enabled: false,
+            asr_url: "http://127.0.0.1:8645".to_string(),
+            asr_timeout_ms: 500,
+            asr_fallback: crate::config::AsrFallback::GemmaAudio,
         })
     }
 

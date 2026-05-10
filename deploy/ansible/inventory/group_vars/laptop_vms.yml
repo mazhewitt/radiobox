@@ -47,3 +47,12 @@ gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 chromium_image_tag: "debian-trixie-20260505-en-gb"
 piper_image_tag: "v1.0.0-20260508a"
 wakeword_image_tag: "v1.0.0-20260510e"
+
+# whisper-asr-server (laptop dev shape): UTM points at the host laptop's LAN IP
+# where `make asr-server-dev` runs the ASR server bare. Override per-machine if
+# DHCP changes the laptop IP — see crates/radiobox-asr-server/IMPL_NOTES.md.
+# Disabled by default until UTM verification (tasks 8.x) flips it.
+radiobox_asr_enabled: "false"
+radiobox_asr_url: "http://192.168.1.234:8645"
+radiobox_asr_timeout_ms: "500"
+radiobox_asr_fallback: "gemma_audio"

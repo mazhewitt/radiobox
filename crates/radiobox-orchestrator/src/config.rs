@@ -29,6 +29,36 @@ pub struct Config {
     /// inside the satellite image, default `/usr/share/radiobox/chimes/`)
     /// played when a timer fires. Operator-overridable via env.
     pub chime_file: String,
+    /// Master kill-switch for the voice-timers feature. When false, all
+    /// timer tool calls (start/cancel/pause/resume/extend/query/
+    /// stop_everything) return a structured "feature_disabled" error
+    /// instead of mutating timer state — useful for emergency disable
+    /// without redeploying. Default true. See `voice-timers/tasks.md` 8.2.
+    pub timers_enabled: bool,
+    /// When true, `/listen` runs ASR + regex pre-parser before falling back
+    /// to gemma. When false (default), the existing audio→gemma path runs.
+    /// See `whisper-asr-server` change.
+    pub asr_enabled: bool,
+    /// Origin of the ASR gRPC server, e.g. `http://192.168.1.234:8645`.
+    pub asr_url: String,
+    /// Bound on the ASR gRPC call (connect + transcription). On timeout we
+    /// fall back per [`Self::asr_fallback`].
+    pub asr_timeout_ms: u64,
+    /// What to do when ASR fails (timeout, unreachable, server error) or
+    /// when the regex pre-parser doesn't match.
+    pub asr_fallback: AsrFallback,
+}
+
+/// Fallback strategy when the ASR fast path can't dispatch a tool call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AsrFallback {
+    /// Send the original WAV to gemma (the existing path). Default — no
+    /// regression vs today when ASR is down.
+    GemmaAudio,
+    /// Send a placeholder text to gemma. Diagnostic; useful only for tests.
+    GemmaText,
+    /// Return 503 to the satellite. Used by tests that assert ASR is required.
+    Error,
 }
 
 impl Config {
@@ -108,6 +138,50 @@ impl Config {
         let chime_file =
             std::env::var("RADIOBOX_CHIME_FILE").unwrap_or_else(|_| "timer-fire.wav".to_string());
 
+        // voice-timers §8.2 — emergency disable. Defaults to enabled;
+        // set to "0"/"false"/"no" to short-circuit all timer tool calls.
+        let timers_enabled = std::env::var("RADIOBOX_TIMERS_ENABLED")
+            .map(|v| !matches!(v.trim().to_lowercase().as_str(), "0" | "false" | "no" | "off"))
+            .unwrap_or(true);
+        if !timers_enabled {
+            tracing::warn!(
+                "RADIOBOX_TIMERS_ENABLED=false — all timer tool calls will return \
+                 feature_disabled until re-enabled"
+            );
+        }
+
+        let asr_enabled = std::env::var("RADIOBOX_ASR_ENABLED")
+            .map(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false);
+        let asr_url = std::env::var("RADIOBOX_ASR_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:8645".to_string());
+        let asr_timeout_ms = std::env::var("RADIOBOX_ASR_TIMEOUT_MS")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(500);
+        let asr_fallback = match std::env::var("RADIOBOX_ASR_FALLBACK")
+            .unwrap_or_default()
+            .trim()
+            .to_lowercase()
+            .as_str()
+        {
+            "" | "gemma_audio" => AsrFallback::GemmaAudio,
+            "gemma_text" => AsrFallback::GemmaText,
+            "error" => AsrFallback::Error,
+            other => bail!(
+                "RADIOBOX_ASR_FALLBACK='{other}' is not recognised (expected one of: \
+                 gemma_audio, gemma_text, error)"
+            ),
+        };
+        if asr_enabled {
+            tracing::info!(
+                url = %asr_url,
+                timeout_ms = asr_timeout_ms,
+                fallback = ?asr_fallback,
+                "ASR fast-path enabled"
+            );
+        }
+
         Ok(Self {
             http_listen,
             resolver_url,
@@ -122,6 +196,11 @@ impl Config {
             timer_state_path,
             satellite_url,
             chime_file,
+            timers_enabled,
+            asr_enabled,
+            asr_url,
+            asr_timeout_ms,
+            asr_fallback,
         })
     }
 

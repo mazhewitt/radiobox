@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package radiobox.asr.v1;
+
+service Asr {
+  rpc Transcribe(TranscribeRequest) returns (TranscribeResponse);
+}
+
+message TranscribeRequest {
+  // 16 kHz mono 16-bit PCM, complete WAV including the RIFF header.
+  bytes audio_wav = 1;
+  // X-Radiobox-Turn UUID for tracing; empty string allowed.
+  string turn_id = 2;
+}
+
+message TranscribeResponse {
+  // Lowercased, leading/trailing whitespace stripped.
+  string transcript = 1;
+  // Wall-clock from RPC entry to RPC exit, server-measured.
+  uint32 dur_ms = 2;
+  // e.g. "whisper.cpp/ggml-base.en"
+  string model_id = 3;
+}
