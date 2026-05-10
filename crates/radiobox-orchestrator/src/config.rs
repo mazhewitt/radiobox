@@ -1,6 +1,7 @@
 use anyhow::{bail, Result};
 use std::borrow::Cow;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -17,6 +18,17 @@ pub struct Config {
     /// `add_to_shopping_list` handler returns a typed validation error in
     /// that case, surfaced via spoken TTS.
     pub shopping_list_group_jid: String,
+    /// JSON file used to persist single-timer state across orchestrator
+    /// restarts. See `voice-timers/design.md` Decision 2.
+    pub timer_state_path: PathBuf,
+    /// Base URL of the satellite (wakeword) container's loopback HTTP
+    /// server (default `http://127.0.0.1:8081`). Used by the timer-chime
+    /// trigger to reach the satellite's `/chime/start` endpoint.
+    pub satellite_url: String,
+    /// WAV file (filename only — resolved relative to `RADIOBOX_CHIME_DIR`
+    /// inside the satellite image, default `/usr/share/radiobox/chimes/`)
+    /// played when a timer fires. Operator-overridable via env.
+    pub chime_file: String,
 }
 
 impl Config {
@@ -86,6 +98,16 @@ impl Config {
             );
         }
 
+        let timer_state_path = std::env::var("RADIOBOX_TIMER_STATE_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/timer.json"));
+
+        let satellite_url = std::env::var("RADIOBOX_SATELLITE_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:8081".to_string());
+
+        let chime_file =
+            std::env::var("RADIOBOX_CHIME_FILE").unwrap_or_else(|_| "timer-fire.wav".to_string());
+
         Ok(Self {
             http_listen,
             resolver_url,
@@ -97,6 +119,9 @@ impl Config {
             tts_timeout_secs,
             whatsapp_bridge_url,
             shopping_list_group_jid,
+            timer_state_path,
+            satellite_url,
+            chime_file,
         })
     }
 

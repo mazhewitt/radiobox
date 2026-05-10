@@ -1,0 +1,205 @@
+## ADDED Requirements
+
+### Requirement: Voice command starts a single timer
+
+The system SHALL accept voice utterances of the form "set a [N] [unit] timer" or "set a timer for [N] [unit]", where unit is `second(s)`, `minute(s)`, or `hour(s)`, and SHALL start a single in-memory countdown timer of duration N. Gemma SHALL convert the duration phrase to integer seconds and select the `start_timer` tool; the orchestrator SHALL dispatch directly to `TimerService` with no further parsing. The system SHALL play a canned-WAV confirmation ("Timer set for N minutes") for durations covered by the canned set, or a Piper-synthesised fallback otherwise. v1 SHALL support exactly one timer at a time.
+
+#### Scenario: Set a 10 minute timer from voice
+
+- **WHEN** the user says "Hey Jarvis, set a 10 minute timer"
+- **AND** no timer is currently running
+- **THEN** Gemma transcribes the utterance and emits `start_timer(duration_secs=600, heard_text="set a 10 minute timer")`
+- **AND** the orchestrator records a single Timer with duration=600s and started_at=now via `TimerService::set`
+- **AND** the response envelope includes `canned_ack: "timer-set-10-minutes.wav"` for satellite playback
+
+#### Scenario: Set a timer when one is already running
+
+- **WHEN** the user says "Hey Jarvis, set a 5 minute timer"
+- **AND** a timer is already running with 3 minutes left
+- **THEN** the orchestrator REPLACES the existing timer with a new 5-minute timer
+- **AND** the response envelope carries `canned_ack: "timer-set-5-minutes.wav"`
+- **AND** the previous timer is discarded with no firing event
+
+#### Scenario: Variant phrasings are accepted
+
+- **WHEN** the user says any of: "set a timer for 10 minutes" / "set a 10 minute timer" / "set a timer for ten minutes"
+- **THEN** Gemma converts each to `duration_secs=600` and emits `start_timer`
+- **AND** the orchestrator records a 600-second timer in all three cases
+- **AND** the same canned confirmation is returned
+
+### Requirement: Voice command cancels the running timer
+
+The system SHALL accept "cancel [the] timer" and stop the running timer if one exists. Gemma SHALL select the `cancel_timer` tool only when the user names the timer object explicitly — bare `cancel` SHALL NOT trigger `cancel_timer` (the system prompt enforces this). If no timer is running, the system SHALL play "No timer running" rather than silently doing nothing.
+
+#### Scenario: Cancel an active timer
+
+- **WHEN** the user says "Hey Jarvis, cancel the timer"
+- **AND** a timer is running
+- **THEN** Gemma emits `cancel_timer(heard_text="cancel the timer")`
+- **AND** the orchestrator removes the timer from state via `TimerService::cancel`
+- **AND** persists the empty state to disk
+- **AND** the response envelope carries `canned_ack: "timer-cancelled.wav"`
+
+#### Scenario: Cancel with no timer running
+
+- **WHEN** the user says "Hey Jarvis, cancel the timer"
+- **AND** no timer is running
+- **THEN** the orchestrator's `TimerService::cancel` returns `None`
+- **AND** the response envelope carries `canned_ack: "no-timer-running.wav"` and `had_timer: false`
+
+#### Scenario: Bare "cancel" is not a timer command (prompt-enforced)
+
+- **WHEN** the user says "Hey Jarvis, cancel"
+- **THEN** Gemma SHOULD NOT select `cancel_timer` (per the system prompt's disambiguation rules)
+- **AND** Gemma either selects another tool or refuses; the orchestrator dispatches whatever Gemma chose
+
+### Requirement: Voice commands pause and resume the running timer
+
+The system SHALL accept "pause [the] timer" and "resume [the] timer" and SHALL pause/resume the running timer accordingly. Gemma SHALL select `pause_timer` / `resume_timer` only when the user names the timer object explicitly — bare `pause` / `resume` are reserved for radio control via `playback_control` (the system prompt enforces this).
+
+#### Scenario: Pause an active timer
+
+- **WHEN** the user says "Hey Jarvis, pause the timer"
+- **AND** a timer is running with 240s remaining
+- **THEN** Gemma emits `pause_timer(heard_text="pause the timer")`
+- **AND** the orchestrator records paused_at=now on the timer via `TimerService::pause`
+- **AND** the timer no longer counts down toward firing
+- **AND** the response envelope carries `canned_ack: "timer-paused.wav"`
+
+#### Scenario: Resume a paused timer
+
+- **WHEN** the user says "Hey Jarvis, resume the timer"
+- **AND** a timer is paused with 240s remaining
+- **THEN** Gemma emits `resume_timer(heard_text="resume the timer")`
+- **AND** the orchestrator clears paused_at and adjusts started_at so 240s remain via `TimerService::resume`
+- **AND** the response envelope carries `canned_ack: "timer-resumed.wav"`
+
+#### Scenario: Bare "pause" routes to radio, not timer (prompt-enforced)
+
+- **WHEN** the user says "Hey Jarvis, pause"
+- **THEN** Gemma selects `playback_control(action="pause")`, NOT `pause_timer`
+- **AND** the orchestrator dispatches the radio pause path
+
+### Requirement: Voice command extends the running timer
+
+The system SHALL accept "add [N] [unit] [to the timer]" and SHALL extend the running timer's remaining duration by N. Gemma SHALL convert the delta to seconds and emit `extend_timer(delta_secs=…)`. If no timer is running, the system SHALL play "No timer running".
+
+#### Scenario: Extend an active timer
+
+- **WHEN** the user says "Hey Jarvis, add 5 minutes to the timer"
+- **AND** a timer is running with 60s remaining
+- **THEN** Gemma emits `extend_timer(delta_secs=300, heard_text="add 5 minutes to the timer")`
+- **AND** the orchestrator extends the timer to 360s remaining (60 + 300) via `TimerService::extend`
+- **AND** the response envelope carries `canned_ack: "added-5-minutes.wav"`
+
+### Requirement: Voice query reports remaining time
+
+The system SHALL accept "how long left [on the timer]" / "how much time [is] left" and SHALL respond with the remaining time. The response SHALL be Piper-synthesised speech (not a canned WAV) because the duration value varies. Gemma SHALL select `query_timer`. If no timer is running, the system SHALL play the canned "No timer running".
+
+#### Scenario: Query remaining time
+
+- **WHEN** the user says "Hey Jarvis, how long left"
+- **AND** a timer is running with 245s remaining
+- **THEN** Gemma emits `query_timer(heard_text="how long left")`
+- **AND** the orchestrator reads `TimerService::snapshot` + `Timer::remaining`
+- **AND** the response envelope carries `tts_fallback_phrase: "4 minutes and 5 seconds remaining."` and `canned_ack: null`
+- **AND** the orchestrator's `maybe_speak_tts_fallback` invokes Piper to synthesise the phrase
+
+### Requirement: Timer firing plays a chime that ducks the radio
+
+When a timer reaches zero, the system SHALL trigger a chime via the satellite's dedicated chime audio sink. If radio audio is currently playing, the chime SHALL duck the radio by attenuating the playback volume by approximately 20 dB for the duration of the chime, then restore the original volume. The chime SHALL repeat or loop for at most 60 seconds before auto-silencing if not acknowledged.
+
+#### Scenario: Chime fires while no audio is playing
+
+- **WHEN** a timer reaches zero
+- **AND** no audio is playing (resolver state is `idle`)
+- **THEN** the satellite plays the chime WAV via the dedicated chime sink
+- **AND** the chime plays through to completion without ducking anything
+
+#### Scenario: Chime fires while radio is playing
+
+- **WHEN** a timer reaches zero
+- **AND** live radio is playing on the resolver
+- **THEN** the orchestrator instructs the resolver to attenuate playback volume by ~20 dB
+- **AND** the satellite plays the chime WAV via the dedicated chime sink
+- **AND** when the chime completes (or is acknowledged), the orchestrator instructs the resolver to restore the original volume
+- **AND** the radio playback is uninterrupted (no pause/resume)
+
+#### Scenario: Chime auto-silences after 60 seconds
+
+- **WHEN** a chime has been playing for 60 seconds without acknowledgement
+- **THEN** the satellite stops the chime
+- **AND** the radio (if ducked) is restored to original volume
+- **AND** the orchestrator marks the timer as fired-and-unacked in state
+
+### Requirement: Bare "stop" silences a firing chime regardless of radio state
+
+While a timer chime is actively playing, the orchestrator SHALL interpret Gemma's `playback_control(action="stop")` (the tool selected for bare "stop") as "silence the chime" regardless of whether radio is also playing. The override is implemented as an inline check at the top of `process_resolved_listen` keyed on `chime.is_active()` — Gemma cannot observe runtime chime state, so the orchestrator owns the override.
+
+#### Scenario: Stop during chime silences only the chime
+
+- **WHEN** a chime is playing and the radio is also playing
+- **AND** the user says "Hey Jarvis, stop"
+- **AND** Gemma resolves the utterance to `playback_control(action="stop")`
+- **THEN** the orchestrator detects `chime.is_active()` is true
+- **AND** calls `chime.silence()` (which POSTs satellite `/chime/stop`) instead of `resolve::stop()`
+- **AND** the response envelope has `tool: "silence_chime"`
+- **AND** the radio (if ducked) keeps playing; the chime task's restore step un-ducks it
+
+#### Scenario: Stop with no chime stops the radio as today
+
+- **WHEN** no chime is playing
+- **AND** radio is playing
+- **AND** the user says "Hey Jarvis, stop"
+- **THEN** Gemma resolves to `playback_control(action="stop")`
+- **AND** the orchestrator skips the chime override and dispatches the existing playback-stop path
+- **AND** the timer state is unaffected
+
+### Requirement: Panic verb silences chime, cancels timer, and stops radio in one command
+
+The system SHALL accept "stop everything" / "shut up" / "cancel everything" as a panic verb. Gemma SHALL select the `stop_everything` tool for these utterances. The orchestrator SHALL cancel any running timer, silence any active chime, and stop radio playback in a single dispatch arm.
+
+#### Scenario: Panic verb during chime and radio
+
+- **WHEN** a chime is firing AND radio is playing AND a timer is set
+- **AND** the user says "Hey Jarvis, stop everything"
+- **THEN** Gemma emits `stop_everything(heard_text="stop everything")`
+- **AND** the orchestrator's `execute_stop_everything` calls `TimerService::cancel`, then `chime.silence()`, then `resolve::stop()`
+- **AND** the response envelope carries `cancelled_timer: true` and `canned_ack: "stopped-everything.wav"`
+
+### Requirement: Timer state persists across orchestrator restarts
+
+The orchestrator SHALL persist timer state to a JSON file on disk and SHALL reload it on startup. A timer that was running before a restart SHALL continue counting down toward its original target time after restart, accounting for elapsed wall-clock time during the restart. A timer whose target time has already passed during the restart SHALL fire immediately on reload.
+
+#### Scenario: Timer survives a Quadlet redeploy
+
+- **GIVEN** a timer is running with 120s remaining and 30s elapsed
+- **WHEN** the orchestrator container is restarted (e.g. `make deploy-pi`)
+- **AND** the restart takes 15 seconds wall-clock
+- **THEN** on startup, the orchestrator reloads the timer state
+- **AND** the timer reports 105s remaining (120 − 15)
+- **AND** the timer continues counting down
+
+#### Scenario: Timer fires on reload if target time passed during restart
+
+- **GIVEN** a timer is running with 5s remaining
+- **WHEN** the orchestrator is restarted and the restart takes 30 seconds wall-clock
+- **THEN** on startup, the orchestrator detects the timer should have fired
+- **AND** triggers the chime immediately
+- **AND** the timer transitions to fired state
+
+### Requirement: Non-timer utterances continue to use existing tool handlers
+
+Utterances that don't match a timer tool SHALL be dispatched by Gemma to the appropriate non-timer tool (`play_live_radio`, `play_audio`, `playback_control`, `search_bbc_sounds`, `now_playing`, `add_to_shopping_list`) and handled by the existing arms in `execute_voice_resolved_command`. No special "timer-vocab reject" path SHALL exist — the seven timer tools coexist with the six non-timer tools in Gemma's function-calling surface, and tool selection is Gemma's responsibility.
+
+#### Scenario: Non-timer utterance dispatches as today
+
+- **WHEN** the user says "Hey Jarvis, play Radio 4"
+- **THEN** Gemma selects `play_live_radio(station="Radio 4", heard_text=...)`
+- **AND** the orchestrator dispatches via the existing `execute_voice_play` arm
+
+#### Scenario: Out-of-scope utterance refuses (per system prompt)
+
+- **WHEN** the user says "Hey Jarvis, what's the weather"
+- **THEN** Gemma refuses in one short sentence per the system prompt's out-of-scope rule
+- **AND** the orchestrator returns an error response per the existing no-tool-call behaviour

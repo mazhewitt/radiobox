@@ -36,6 +36,12 @@ wake_capture_device: "plug_C50"
 # 22050 mono) and ALSA converts to the shared S16_LE/48k/2ch dmix slave.
 wake_ack_device: "plug_C50"
 piper_output_device: "plug_C50"
+# voice-timers §6.2 — dedicated chime sink (distinct ALSA alias, shared
+# dmix slave). Defined in satellite/etc/asound.conf alongside the other
+# C50 plugs; using a different alias name keeps the chime visibly
+# separable from the other playback sinks even though they all mix to
+# the same USB DAC.
+wake_chime_device: "plug_C50_chime"
 
 # Resolver/mpv stream playback device on the Pi. mpv accepts ALSA names via
 # `--audio-device=alsa/<name>`. Without this override mpv defaults to the

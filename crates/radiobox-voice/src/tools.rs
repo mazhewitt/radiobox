@@ -50,6 +50,19 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
             item: str_arg(&call.name, args, "item")?.to_string(),
             heard_text,
         },
+        "start_timer" => Command::StartTimer {
+            duration_secs: u64_arg(&call.name, args, "duration_secs")?,
+            heard_text,
+        },
+        "cancel_timer" => Command::CancelTimer { heard_text },
+        "pause_timer" => Command::PauseTimer { heard_text },
+        "resume_timer" => Command::ResumeTimer { heard_text },
+        "extend_timer" => Command::ExtendTimer {
+            delta_secs: u64_arg(&call.name, args, "delta_secs")?,
+            heard_text,
+        },
+        "query_timer" => Command::QueryTimer { heard_text },
+        "stop_everything" => Command::StopEverything { heard_text },
         other => {
             return Err(VoiceError::UnknownTool {
                 name: other.to_string(),
@@ -59,6 +72,21 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
     };
 
     Ok(cmd)
+}
+
+fn u64_arg(tool: &str, args: &Value, key: &str) -> Result<u64> {
+    let v = args.get(key).ok_or_else(|| VoiceError::MissingArgument {
+        tool: tool.to_string(),
+        arg: key.to_string(),
+    })?;
+    v.as_u64().ok_or_else(|| {
+        VoiceError::BadArgument {
+            tool: tool.to_string(),
+            arg: key.to_string(),
+            got: v.to_string(),
+        }
+        .into()
+    })
 }
 
 fn str_arg<'a>(tool: &str, args: &'a Value, key: &str) -> Result<&'a str> {
@@ -207,7 +235,61 @@ mod tests {
 
     #[test]
     fn tool_definitions_count() {
-        assert_eq!(tool_definitions().len(), 6);
+        // 6 original + 7 voice-timers tools.
+        assert_eq!(tool_definitions().len(), 13);
+    }
+
+    #[test]
+    fn start_timer_parses() {
+        let c = tool_call_to_command(&call(
+            "start_timer",
+            json!({"duration_secs": 600, "heard_text": "set a 10 minute timer"}),
+        ))
+        .unwrap();
+        assert!(matches!(
+            c,
+            Command::StartTimer { duration_secs: 600, .. }
+        ));
+    }
+
+    #[test]
+    fn start_timer_missing_duration_rejected() {
+        let err = tool_call_to_command(&call(
+            "start_timer",
+            json!({"heard_text": "set a timer"}),
+        ))
+        .unwrap_err();
+        assert!(err.to_string().contains("duration_secs"));
+    }
+
+    #[test]
+    fn cancel_timer_parses() {
+        let c = tool_call_to_command(&call(
+            "cancel_timer",
+            json!({"heard_text": "cancel the timer"}),
+        ))
+        .unwrap();
+        assert!(matches!(c, Command::CancelTimer { .. }));
+    }
+
+    #[test]
+    fn extend_timer_parses() {
+        let c = tool_call_to_command(&call(
+            "extend_timer",
+            json!({"delta_secs": 300, "heard_text": "add 5 minutes"}),
+        ))
+        .unwrap();
+        assert!(matches!(c, Command::ExtendTimer { delta_secs: 300, .. }));
+    }
+
+    #[test]
+    fn stop_everything_parses() {
+        let c = tool_call_to_command(&call(
+            "stop_everything",
+            json!({"heard_text": "stop everything"}),
+        ))
+        .unwrap();
+        assert!(matches!(c, Command::StopEverything { .. }));
     }
 
     #[test]

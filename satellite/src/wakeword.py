@@ -63,6 +63,15 @@ VAD_CHUNK_MS = (VAD_CHUNK_SAMPLES * 1000) // SAMPLE_RATE  # 32
 CANNED_DIR = Path(os.environ.get("RADIOBOX_CANNED_DIR", "/opt/radiobox/canned"))
 ACK_DEVICE = os.environ.get("RADIOBOX_ACK_DEVICE")
 
+# voice-timers §4: chime is played from a separate dir + ALSA sink so it
+# doesn't fall back to HDMI (project_pi_audio_three_sinks memory) and so
+# it can play concurrently with canned-ack/Piper/resolver sinks.
+CHIME_DIR = Path(os.environ.get("RADIOBOX_CHIME_DIR", "/usr/share/radiobox/chimes"))
+CHIME_DEVICE = os.environ.get("RADIOBOX_CHIME_DEVICE")
+# Auto-silence: cap chime playback at 60s so a forgotten timer can't
+# annoy indefinitely (voice-timers §4.3, design.md Risks).
+CHIME_AUTO_SILENCE_S = int(os.environ.get("RADIOBOX_CHIME_AUTO_SILENCE_S", "60"))
+
 
 def load_canned_manifest(canned_dir: Path = CANNED_DIR) -> dict[str, list[Path]]:
     """Load `manifest.toml` and resolve each phrase id to its WAV path.
@@ -300,8 +309,17 @@ def _play_wav_blocking(path: Path) -> None:
         with wave.open(str(path), "rb") as wf:
             frames = wf.readframes(wf.getnframes())
             arr = np.frombuffer(frames, dtype=np.int16)
-            samplerate = wf.getframerate()
-        sd.play(arr, samplerate=samplerate)
+            wav_rate = wf.getframerate()
+        # Match the device's native sample rate (see chime path for
+        # rationale). Without this, PortAudio refuses to open the C50's
+        # 48 kHz stream when the WAV is 16 kHz / 22 kHz.
+        device_rate = _device_default_samplerate()
+        play_arr = arr
+        play_rate = wav_rate
+        if device_rate and device_rate != wav_rate:
+            play_arr = _resample_to_int16(arr, wav_rate, device_rate)
+            play_rate = device_rate
+        sd.play(play_arr, samplerate=play_rate)
         sd.wait()
         return
     except Exception as err:
@@ -339,6 +357,256 @@ def play_canned_ack() -> None:
         daemon=True,
         name="radiobox-canned-ack",
     ).start()
+
+
+# voice-timers §4.2/4.3 — chime playback (interruptible, distinct sink) ----
+
+# State protecting the chime backend so /chime/stop can interrupt
+# /chime/start mid-playback. Two backends are tried in order:
+#  1. sounddevice (PortAudio) — matches the canned-ack working path on
+#     Pi (where dmix-via-aplay is silently broken — see voice-timers
+#     follow-up). Audible without going through the dmix layer.
+#  2. aplay subprocess (CHIME_DEVICE alias) — fallback for environments
+#     where PortAudio isn't available or fails to open the device.
+_chime_lock = threading.Lock()
+_chime_process: subprocess.Popen | None = None
+# True while sounddevice is mid-playback. stop_chime() calls sd.stop()
+# to interrupt; the watchdog Timer also flips it on auto-silence.
+_chime_sd_active: bool = False
+# Set to True by stop_chime() when sounddevice was the active backend,
+# so play_chime_blocking can mark `interrupted=True` in its return.
+_chime_sd_interrupted: bool = False
+
+
+def _device_default_samplerate() -> int | None:
+    """Best-effort lookup of PortAudio's default output device samplerate.
+    Returns None if the device can't be queried (no default device, no
+    PortAudio backend, etc.) — callers should then attempt the WAV's
+    native rate and accept any "Invalid sample rate" failure."""
+    try:
+        idx = sd.default.device[1]
+        if idx is None or idx == -1:
+            return None
+        info = sd.query_devices(idx)
+        rate = info.get("default_samplerate")
+        if rate is None:
+            return None
+        return int(rate)
+    except Exception:
+        return None
+
+
+def _resample_to_int16(arr: np.ndarray, src_rate: int, target_rate: int) -> np.ndarray:
+    """Linear-interpolation resample of int16 PCM samples. Used to bridge
+    the gap between WAV-file native rates (typically 16 kHz / 22 kHz from
+    the Piper voice) and the C50 USB DAC's PortAudio-default 48 kHz —
+    PortAudio's `OutputStream` does not auto-resample and refuses to open
+    when the requested rate isn't supported (`PaErrorCode -9997`).
+
+    Linear interpolation is adequate for chime/TTS use cases. Audio
+    quality is dominated by the source sample rate, not the resampler.
+    """
+    if src_rate == target_rate:
+        return arr
+    ratio = target_rate / src_rate
+    new_len = max(1, int(round(len(arr) * ratio)))
+    src_indices = np.arange(len(arr), dtype=np.float64)
+    new_indices = np.linspace(0, len(arr) - 1, new_len, dtype=np.float64)
+    resampled = np.interp(new_indices, src_indices, arr.astype(np.float32))
+    return np.clip(resampled, -32768, 32767).astype(np.int16)
+
+
+def _resolve_chime_path(wav_file: str) -> Path | None:
+    """Resolve a chime WAV filename to a path inside CHIME_DIR.
+
+    Filenames are restricted to a leaf name to defend against path traversal.
+    Returns None if the resolved path doesn't exist.
+    """
+    if not wav_file or "/" in wav_file or wav_file.startswith("."):
+        return None
+    candidate = CHIME_DIR / wav_file
+    if not candidate.exists():
+        return None
+    return candidate
+
+
+def _play_chime_via_sounddevice(path: Path) -> dict | None:
+    """Play `path` via PortAudio. Returns a diagnostic dict on success
+    (or interruption/auto-silence), or None if PortAudio failed and the
+    caller should fall back to aplay.
+    """
+    global _chime_sd_active, _chime_sd_interrupted
+    started = time.monotonic()
+    try:
+        with wave.open(str(path), "rb") as wf:
+            frames = wf.readframes(wf.getnframes())
+            arr = np.frombuffer(frames, dtype=np.int16)
+            wav_rate = wf.getframerate()
+    except Exception as err:
+        LOG.warning("chime: failed to read WAV %s: %s", path, err)
+        return None
+
+    # Resample to the device's native rate if known. The C50 USB DAC's
+    # PortAudio default is 48 kHz; chime WAVs are typically 16 kHz.
+    # PortAudio's `OutputStream` refuses to open at unsupported rates
+    # ("Invalid sample rate" PaErrorCode -9997), so we MUST match the
+    # device rate or accept that path's failure (caller falls back to
+    # aplay).
+    device_rate = _device_default_samplerate()
+    play_rate = wav_rate
+    play_arr = arr
+    if device_rate and device_rate != wav_rate:
+        play_arr = _resample_to_int16(arr, wav_rate, device_rate)
+        play_rate = device_rate
+
+    with _chime_lock:
+        _chime_sd_active = True
+        _chime_sd_interrupted = False
+
+    timed_out = False
+    auto_silence = threading.Timer(float(CHIME_AUTO_SILENCE_S), sd.stop)
+    auto_silence.daemon = True
+
+    try:
+        # Play the WAV once. The WAV itself is long enough (~20s of the
+        # 3-beep pattern repeated) to satisfy the kitchen-timer UX
+        # without us blocking the satellite's HTTP server for an
+        # unbounded duration. sd.stop() (called by the auto-silence
+        # watchdog or stop_chime() via /chime/stop) ends playback early.
+        # An earlier loop=True attempt held the request handler for up
+        # to 60s and triggered PortAudio state corruption after the
+        # satellite restart (UTM-specific quirk).
+        sd.play(play_arr, samplerate=play_rate)
+        auto_silence.start()
+        sd.wait()
+    except Exception as err:
+        LOG.warning("chime playback via sounddevice failed: %s", err)
+        with _chime_lock:
+            _chime_sd_active = False
+        auto_silence.cancel()
+        return None
+    finally:
+        # If the watchdog already fired, this is a no-op; if not, cancel it.
+        # `Timer.finished` is set after the callback runs.
+        if auto_silence.finished.is_set():
+            timed_out = True
+        else:
+            auto_silence.cancel()
+        with _chime_lock:
+            _chime_sd_active = False
+
+    played_ms = int((time.monotonic() - started) * 1000)
+    interrupted = _chime_sd_interrupted and not timed_out
+    return {
+        "completed": (not interrupted) and (not timed_out),
+        "interrupted": interrupted,
+        "auto_silenced": timed_out,
+        "played_ms": played_ms,
+    }
+
+
+def _play_chime_via_aplay(path: Path) -> dict:
+    """Fallback path: shell out to aplay. Used only when sounddevice
+    failed (e.g. no PortAudio backend reachable). Goes through the ALSA
+    `CHIME_DEVICE` alias which on Pi is `plug_C50_chime` (currently
+    silent due to dmix issue — see follow-up); on hosts where dmix
+    works, this is the canonical path."""
+    command = ["aplay", "-q"]
+    if CHIME_DEVICE:
+        command.extend(["-D", CHIME_DEVICE])
+    command.append(str(path))
+
+    started = time.monotonic()
+    try:
+        proc = subprocess.Popen(
+            command,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+    except FileNotFoundError as err:
+        LOG.warning("chime aplay launch failed: %s", err)
+        return {"completed": False, "interrupted": False, "played_ms": 0,
+                "error": "aplay_unavailable"}
+
+    with _chime_lock:
+        global _chime_process
+        if _chime_process is not None and _chime_process.poll() is None:
+            _chime_process.kill()
+        _chime_process = proc
+
+    interrupted = False
+    timed_out = False
+    try:
+        proc.wait(timeout=CHIME_AUTO_SILENCE_S)
+    except subprocess.TimeoutExpired:
+        LOG.warning("chime auto-silence after %ds; killing playback", CHIME_AUTO_SILENCE_S)
+        proc.kill()
+        proc.wait()
+        timed_out = True
+    finally:
+        with _chime_lock:
+            if _chime_process is proc:
+                _chime_process = None
+
+    played_ms = int((time.monotonic() - started) * 1000)
+    rc = proc.returncode
+    if rc is not None and rc < 0:
+        interrupted = True
+
+    return {
+        "completed": (not interrupted) and (not timed_out),
+        "interrupted": interrupted,
+        "auto_silenced": timed_out,
+        "played_ms": played_ms,
+    }
+
+
+def play_chime_blocking(wav_file: str) -> dict:
+    """Play `wav_file` from CHIME_DIR.
+
+    Blocks until the WAV ends, the auto-silence timeout (60s) elapses, or
+    a parallel call to :func:`stop_chime` interrupts playback. Returns a
+    diagnostic dict mirroring the orchestrator's ``ChimeStartResponse``
+    contract (see ``crates/radiobox-orchestrator/src/satellite_client.rs``).
+
+    Tries PortAudio (via sounddevice) first to match the canned-ack
+    working path; falls back to ``aplay -D $CHIME_DEVICE`` if PortAudio
+    fails to open or play. The PortAudio path bypasses the ALSA dmix
+    layer, so concurrent radio (mpv via dmix) on the same hardware
+    output may compete on USB-exclusive devices — acceptable trade-off
+    while the dmix issue is investigated separately.
+    """
+    path = _resolve_chime_path(wav_file)
+    if path is None:
+        LOG.warning("chime wav %r not found in %s", wav_file, CHIME_DIR)
+        return {"completed": False, "interrupted": False, "played_ms": 0,
+                "error": "chime_wav_not_found"}
+
+    sd_result = _play_chime_via_sounddevice(path)
+    if sd_result is not None:
+        return sd_result
+    return _play_chime_via_aplay(path)
+
+
+def stop_chime() -> bool:
+    """Interrupt any in-flight chime playback (either backend). Returns
+    True if a chime was actually running and got stopped; False if no
+    chime was active."""
+    global _chime_sd_interrupted
+    with _chime_lock:
+        sd_active = _chime_sd_active
+        proc = _chime_process
+
+    if sd_active:
+        with _chime_lock:
+            _chime_sd_interrupted = True
+        sd.stop()
+        return True
+
+    if proc is not None and proc.poll() is None:
+        proc.kill()
+        return True
+    return False
 
 
 def vad_endpointed_capture(
@@ -624,38 +892,84 @@ def health_handler(cfg: Config):
 
 
 def run_health_server(cfg: Config, port: int = 8081) -> None:
-    """Run a loopback-only HTTP server for health checks.
-    
-    This server only binds to 127.0.0.1 and exposes a single /health endpoint.
-    It does not require any new runtime dependencies beyond what's already used.
+    """Run a loopback-only HTTP server for health checks + the timer-chime
+    endpoints (voice-timers §4.1).
+
+    Bound to 127.0.0.1 only. Endpoints:
+    - GET  /health             — existing wakeword liveness probe
+    - POST /chime/start        — play `wav_file` from CHIME_DIR (blocks)
+    - POST /chime/stop         — interrupt any in-flight chime
     """
     import http.server
     import socketserver
-    
-    class HealthHandler(http.server.BaseHTTPRequestHandler):
-        def log_message(self, format, *args):
-            # Suppress default logging
-            pass
-        
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        # Use threading so /chime/stop can be served while /chime/start
+        # is blocked playing audio in another request thread.
+        def log_message(self, format, *args):  # pragma: no cover - noisy
+            return
+
+        def _send_json(self, status: int, body: dict) -> None:
+            payload = json.dumps(body).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def _read_json_body(self) -> dict:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+            if length == 0:
+                return {}
+            raw = self.rfile.read(length)
+            try:
+                return json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                return {}
+
         def do_GET(self):
             if self.path == "/health":
+                payload = health_handler(cfg).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
-                response = health_handler(cfg)
-                self.wfile.write(response.encode("utf-8"))
-            else:
-                self.send_response(404)
-                self.send_header("Content-Type", "text/plain")
-                self.end_headers()
-                self.wfile.write(b"Not Found")
-    
-    class LoopbackTCPServer(socketserver.TCPServer):
+                self.wfile.write(payload)
+                return
+            self.send_response(404)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(b"Not Found")
+
+        def do_POST(self):
+            if self.path == "/chime/start":
+                body = self._read_json_body()
+                wav = (body.get("wav_file") or "").strip()
+                if not wav:
+                    self._send_json(400, {"error": "missing_wav_file"})
+                    return
+                result = play_chime_blocking(wav)
+                # 200 even if the WAV wasn't found — the orchestrator side
+                # logs the error from the body. Surfacing as 4xx would
+                # block the post-chime restore step in the coordinator.
+                self._send_json(200, result)
+                return
+            if self.path == "/chime/stop":
+                stopped = stop_chime()
+                self._send_json(200, {"stopped": stopped})
+                return
+            self.send_response(404)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(b"Not Found")
+
+    class LoopbackThreadedServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
         allow_reuse_address = True
-    
-    server = LoopbackTCPServer(("127.0.0.1", port), HealthHandler)
-    LOG.info("wakeword /health server listening on 127.0.0.1:%d", port)
-    
+        daemon_threads = True
+
+    server = LoopbackThreadedServer(("127.0.0.1", port), Handler)
+    LOG.info("wakeword /health + /chime server listening on 127.0.0.1:%d", port)
+
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -683,6 +997,19 @@ def main() -> int:
         cfg.capture_ms,
         cfg.enabled,
     )
+
+    # voice-timers §5.4 — runtime check that the configured default chime
+    # file actually exists in the image. Image build also checks (in the
+    # Containerfile) but operators can override RADIOBOX_CHIME_FILE to a
+    # name that isn't shipped — this catches that misconfig at startup.
+    default_chime = os.environ.get("RADIOBOX_CHIME_FILE", "timer-fire.wav")
+    chime_path = CHIME_DIR / default_chime
+    if not chime_path.exists():
+        LOG.warning(
+            "voice-timers §5.4: configured chime %r not found at %s; "
+            "/chime/start will return chime_wav_not_found until fixed",
+            default_chime, CHIME_DIR,
+        )
 
     if not cfg.enabled:
         idle_forever()

@@ -75,6 +75,30 @@ pub enum Command {
         item: String,
         heard_text: String,
     },
+    // voice-timers — atomic timer commands selected directly by Gemma.
+    StartTimer {
+        duration_secs: u64,
+        heard_text: String,
+    },
+    CancelTimer {
+        heard_text: String,
+    },
+    PauseTimer {
+        heard_text: String,
+    },
+    ResumeTimer {
+        heard_text: String,
+    },
+    ExtendTimer {
+        delta_secs: u64,
+        heard_text: String,
+    },
+    QueryTimer {
+        heard_text: String,
+    },
+    StopEverything {
+        heard_text: String,
+    },
 }
 
 impl Command {
@@ -86,6 +110,13 @@ impl Command {
             Command::PlaybackControl { .. } => "playback_control",
             Command::NowPlaying { .. } => "now_playing",
             Command::AddToShoppingList { .. } => "add_to_shopping_list",
+            Command::StartTimer { .. } => "start_timer",
+            Command::CancelTimer { .. } => "cancel_timer",
+            Command::PauseTimer { .. } => "pause_timer",
+            Command::ResumeTimer { .. } => "resume_timer",
+            Command::ExtendTimer { .. } => "extend_timer",
+            Command::QueryTimer { .. } => "query_timer",
+            Command::StopEverything { .. } => "stop_everything",
         }
     }
 
@@ -96,7 +127,14 @@ impl Command {
             | Command::Search { heard_text, .. }
             | Command::PlaybackControl { heard_text, .. }
             | Command::NowPlaying { heard_text }
-            | Command::AddToShoppingList { heard_text, .. } => heard_text,
+            | Command::AddToShoppingList { heard_text, .. }
+            | Command::StartTimer { heard_text, .. }
+            | Command::CancelTimer { heard_text }
+            | Command::PauseTimer { heard_text }
+            | Command::ResumeTimer { heard_text }
+            | Command::ExtendTimer { heard_text, .. }
+            | Command::QueryTimer { heard_text }
+            | Command::StopEverything { heard_text } => heard_text,
         }
     }
 }
@@ -114,6 +152,16 @@ pub enum ResolvedPlayable {
     NowPlaying,
     /// Shopping-list item — orchestrator forwards to the WhatsApp bridge.
     AddToShoppingList(String),
+    // voice-timers — orchestrator dispatches directly to TimerService.
+    // No entity resolution is needed; the LLM has already converted the
+    // duration phrase to seconds.
+    StartTimer { duration_secs: u64 },
+    CancelTimer,
+    PauseTimer,
+    ResumeTimer,
+    ExtendTimer { delta_secs: u64 },
+    QueryTimer,
+    StopEverything,
 }
 
 /// Command after entity resolution — ready for the orchestrator.

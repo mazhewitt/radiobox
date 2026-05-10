@@ -9,7 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 radiobox-common = { path = "../radiobox-common" }
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "serde"] }
 radiobox-voice = { path = "../radiobox-voice" }
 anyhow = "1"
 axum = { version = "0.7", features = ["multipart"] }
@@ -30,6 +30,7 @@ toml = "0.8"
 tower = { version = "0.5", features = ["util"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
+tempfile = "3"
 
 [features]
 default = []

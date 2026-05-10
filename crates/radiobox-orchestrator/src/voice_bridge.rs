@@ -121,6 +121,22 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
                 Err(e) => bail!("WhatsApp send failed: {e:?}"),
             }
         }
+        // voice-timers — CLI bridge does not own a TimerService; refuse
+        // explicitly so adding a timer command via `radiobox say` doesn't
+        // silently no-op. The HTTP `/say` and `/listen` paths are the
+        // supported surface.
+        ResolvedPlayable::StartTimer { .. }
+        | ResolvedPlayable::CancelTimer
+        | ResolvedPlayable::PauseTimer
+        | ResolvedPlayable::ResumeTimer
+        | ResolvedPlayable::ExtendTimer { .. }
+        | ResolvedPlayable::QueryTimer
+        | ResolvedPlayable::StopEverything => {
+            bail!(
+                "timer commands are only supported via the HTTP server's /say and /listen \
+                 endpoints; use `radiobox server` and POST instead"
+            );
+        }
     }
 }
 

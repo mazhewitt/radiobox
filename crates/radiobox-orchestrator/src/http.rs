@@ -338,6 +338,7 @@ async fn post_say(
                 return voice_error_response(&state, error, None, None).await;
             }
         };
+
         let voice_cfg = VoiceConfig::default();
         let resolved =
             match radiobox_voice::intent(Input::Text(request.text), &voice_cfg).await {
@@ -510,6 +511,24 @@ async fn post_listening_start(
 }
 
 /// Should the orchestrator attempt an implicit unpause after executing a resolved command?
+///
+/// /listening/start always pauses mpv at wake-word time; the implicit
+/// unpause AFTER the dispatch is what resumes the radio for commands
+/// that don't manage playback state themselves.
+///
+/// Returns FALSE only for commands that already own the resulting mpv
+/// state — they would conflict with an unpause:
+/// - LiveStation / Audio: starts new content (replaces current playback)
+/// - Playback Stop/Pause/Resume: explicit playback control by the user
+/// - AddToShoppingList: pre-existing — shopping-list adds don't expect
+///   the radio to resume (kept for backwards compatibility; revisit if
+///   it surfaces as a bug)
+/// - StopEverything: panic verb deliberately stops the radio
+///
+/// Timer commands (set/cancel/pause/resume/extend/query) leave mpv state
+/// untouched and SHOULD resume the radio paused by /listening/start —
+/// the wake-word-pause + chime-fire-duck-restore chain only works if mpv
+/// is actually playing when the chime fires.
 pub(crate) fn should_unpause_after(playable: &ResolvedPlayable) -> bool {
     use radiobox_voice::PlaybackAction;
     !matches!(
@@ -521,6 +540,8 @@ pub(crate) fn should_unpause_after(playable: &ResolvedPlayable) -> bool {
             | ResolvedPlayable::Playback(PlaybackAction::Resume)
             // Shopping-list adds don't touch playback at all; nothing to unpause.
             | ResolvedPlayable::AddToShoppingList(_)
+            // Panic verb deliberately stops radio; no implicit unpause.
+            | ResolvedPlayable::StopEverything
     )
 }
 
@@ -531,6 +552,27 @@ pub(crate) async fn process_resolved_listen(
     state: &Arc<ServerState>,
     resolved: ResolvedCommand,
 ) -> Response {
+    // voice-timers §4.6 (chime context override, Decision 4): while a
+    // chime is firing, treat `playback_control(stop)` as silence-chime
+    // so the user's "stop" silences the alarm rather than the radio.
+    // Outside chime context, bare `stop` keeps its today behaviour.
+    if state.chime.is_active()
+        && matches!(
+            resolved.playable,
+            ResolvedPlayable::Playback(radiobox_voice::PlaybackAction::Stop)
+        )
+    {
+        state.chime.silence().await;
+        return ok(
+            Some("silence_chime"),
+            serde_json::json!({
+                "command": "silence_chime",
+                "heard_text": resolved.heard_text,
+            }),
+        )
+        .into_response();
+    }
+
     let tool = resolved_tool_name(&resolved);
     let result = execute_voice_resolved_command(state, &resolved).await;
 
@@ -539,7 +581,13 @@ pub(crate) async fn process_resolved_listen(
     }
 
     match result {
-        Ok(result) => ok(Some(tool), result).into_response(),
+        Ok(mut result) => {
+            // voice-timers §5.5 — timer responses with no canned WAV
+            // (unusual durations, query_timer) carry a `tts_fallback_phrase`
+            // for live Piper synthesis. Inert no-op for non-timer responses.
+            maybe_speak_tts_fallback(state, &mut result).await;
+            ok(Some(tool), result).into_response()
+        }
         Err(error) => {
             voice_error_response_with_policy(
                 state,
@@ -557,6 +605,23 @@ async fn attempt_implicit_unpause(state: &Arc<ServerState>) {
     if let Err(err) = resolve::unpause(state.config.as_ref()).await {
         tracing::warn!(error = %err, "implicit unpause failed; audio may remain paused");
     }
+}
+
+/// Speak the result's `tts_fallback_phrase` via Piper when no canned
+/// WAV was emitted. voice-timers §5.5: timer commands at unusual
+/// durations (e.g. 47-min) and `query_timer` ("4 minutes 5 seconds
+/// remaining") fall back to live Piper synthesis. Mutates `result` to
+/// attach the TTS diagnostic.
+async fn maybe_speak_tts_fallback(state: &Arc<ServerState>, result: &mut Value) {
+    let canned = result.get("canned_ack");
+    let phrase = result.get("tts_fallback_phrase").and_then(Value::as_str);
+    let needs_piper = matches!(canned, Some(Value::Null) | None) && phrase.is_some();
+    if !needs_piper {
+        return;
+    }
+    let text = phrase.unwrap().to_string();
+    let tts = speak_confirm(state, &text).await;
+    attach_tts_diagnostic(result, tts);
 }
 
 // Early `/listen` failures still need to release any prior `/listening/start` pause.
@@ -711,7 +776,156 @@ async fn execute_voice_resolved_command(
                 }
             }
         }
+        // ---- voice-timers (Decision 1, revised) — atomic timer arms ----
+        ResolvedPlayable::StartTimer { duration_secs } => {
+            Ok(execute_start_timer(state, *duration_secs))
+        }
+        ResolvedPlayable::CancelTimer => Ok(execute_cancel_timer(state).await),
+        ResolvedPlayable::PauseTimer => Ok(execute_pause_timer(state)),
+        ResolvedPlayable::ResumeTimer => Ok(execute_resume_timer(state)),
+        ResolvedPlayable::ExtendTimer { delta_secs } => {
+            Ok(execute_extend_timer(state, *delta_secs))
+        }
+        ResolvedPlayable::QueryTimer => Ok(execute_query_timer(state)),
+        ResolvedPlayable::StopEverything => Ok(execute_stop_everything(state).await),
     }
+}
+
+// ---- voice-timers — TimerService dispatch helpers -----------------------
+
+fn execute_start_timer(state: &Arc<ServerState>, duration_secs: u64) -> Value {
+    let dur = std::time::Duration::from_secs(duration_secs);
+    let timer = state.timer_service.set(dur);
+    let ack = crate::timer::ack_for_set(dur);
+    serde_json::json!({
+        "command": "start_timer",
+        "timer_id": timer.id.to_string(),
+        "duration_secs": duration_secs,
+        "canned_ack": ack.canned,
+        "tts_fallback_phrase": ack.fallback_phrase,
+    })
+}
+
+async fn execute_cancel_timer(state: &Arc<ServerState>) -> Value {
+    let prev = state.timer_service.cancel();
+    // If the chime is firing, "cancel timer" / "stop timer" should
+    // silence the alarm too — the user's intent is "I'm done with this
+    // timer", which clearly includes the audible alert. The chime task's
+    // restore step (in chime.rs::run_fire_sequence) will un-duck the
+    // radio after silence.
+    let silenced_chime = state.chime.is_active();
+    if silenced_chime {
+        state.chime.silence().await;
+    }
+    let (canned, st) = match &prev {
+        Some(_) => ("timer-cancelled.wav", "cancelled"),
+        None if silenced_chime => ("timer-cancelled.wav", "chime_silenced"),
+        None => ("no-timer-running.wav", "no_timer"),
+    };
+    serde_json::json!({
+        "command": "cancel_timer",
+        "state": st,
+        "canned_ack": canned,
+        "had_timer": prev.is_some(),
+        "silenced_chime": silenced_chime,
+    })
+}
+
+fn execute_pause_timer(state: &Arc<ServerState>) -> Value {
+    let snap = state.timer_service.pause();
+    let (canned, st, had) = match &snap {
+        Some(_) => ("timer-paused.wav", "paused", true),
+        None => ("no-timer-running.wav", "no_timer", false),
+    };
+    serde_json::json!({
+        "command": "pause_timer",
+        "state": st,
+        "canned_ack": canned,
+        "had_timer": had,
+    })
+}
+
+fn execute_resume_timer(state: &Arc<ServerState>) -> Value {
+    let snap = state.timer_service.resume();
+    let (canned, st, had) = match &snap {
+        Some(_) => ("timer-resumed.wav", "running", true),
+        None => ("no-timer-running.wav", "no_timer", false),
+    };
+    serde_json::json!({
+        "command": "resume_timer",
+        "state": st,
+        "canned_ack": canned,
+        "had_timer": had,
+    })
+}
+
+fn execute_extend_timer(state: &Arc<ServerState>, delta_secs: u64) -> Value {
+    let delta = std::time::Duration::from_secs(delta_secs);
+    let snap = state.timer_service.extend(delta);
+    match &snap {
+        Some(t) => {
+            let ack = crate::timer::ack_for_extend(delta);
+            let st = if t.is_paused() { "paused" } else { "running" };
+            serde_json::json!({
+                "command": "extend_timer",
+                "delta_secs": delta_secs,
+                "state": st,
+                "canned_ack": ack.canned,
+                "tts_fallback_phrase": ack.fallback_phrase,
+                "had_timer": true,
+            })
+        }
+        None => serde_json::json!({
+            "command": "extend_timer",
+            "delta_secs": delta_secs,
+            "state": "no_timer",
+            "canned_ack": "no-timer-running.wav",
+            "had_timer": false,
+        }),
+    }
+}
+
+fn execute_query_timer(state: &Arc<ServerState>) -> Value {
+    match state.timer_service.snapshot() {
+        Some(t) => {
+            let now = chrono::Utc::now();
+            let remaining = t.remaining(now).unwrap_or(std::time::Duration::ZERO);
+            let ack = crate::timer::ack_for_query(remaining, t.is_paused());
+            serde_json::json!({
+                "command": "query_timer",
+                "remaining_secs": remaining.as_secs(),
+                "paused": t.is_paused(),
+                "canned_ack": ack.canned,
+                "tts_fallback_phrase": ack.fallback_phrase,
+                "had_timer": true,
+            })
+        }
+        None => serde_json::json!({
+            "command": "query_timer",
+            "state": "no_timer",
+            "canned_ack": "no-timer-running.wav",
+            "had_timer": false,
+        }),
+    }
+}
+
+/// voice-timers §4.7 — panic verb. Cancels timer + silences any active
+/// chime + stops resolver playback. Side effects beyond TimerService
+/// (chime, resolver) live here rather than in a pure helper because
+/// they're inherently I/O-bound.
+async fn execute_stop_everything(state: &Arc<ServerState>) -> Value {
+    let prev = state.timer_service.cancel();
+    if state.chime.is_active() {
+        state.chime.silence().await;
+    }
+    if let Err(err) = resolve::stop(state.config.as_ref()).await {
+        tracing::warn!(error = %err, "panic verb: resolver stop failed");
+    }
+    serde_json::json!({
+        "command": "stop_everything",
+        "cancelled_timer": prev.is_some(),
+        "canned_ack": "stopped-everything.wav",
+    })
 }
 
 /// Optimistic play: speak confirmation first, then invoke resolver /play.
@@ -880,6 +1094,22 @@ async fn execute_resolved_command(
         ResolvedPlayable::AddToShoppingList(item) => {
             execute_add_to_shopping_list(state, item).await
         }
+        // voice-timers — these arms are unreachable here because all
+        // timer paths go through `execute_voice_resolved_command` which
+        // dispatches them BEFORE delegating to `execute_resolved_command`.
+        // We pattern-match exhaustively to keep adding a new variant from
+        // silently slipping into the wrong path.
+        ResolvedPlayable::StartTimer { .. }
+        | ResolvedPlayable::CancelTimer
+        | ResolvedPlayable::PauseTimer
+        | ResolvedPlayable::ResumeTimer
+        | ResolvedPlayable::ExtendTimer { .. }
+        | ResolvedPlayable::QueryTimer
+        | ResolvedPlayable::StopEverything => Err(AppError::Internal {
+            tool: Some(resolved_tool_name(resolved).to_string()),
+            message: "timer commands must dispatch via execute_voice_resolved_command, \
+                      not execute_resolved_command".to_string(),
+        }),
     }
 }
 
@@ -1011,6 +1241,13 @@ fn resolved_playable_kind(playable: &ResolvedPlayable) -> &'static str {
         ResolvedPlayable::Search(_) => "search",
         ResolvedPlayable::NowPlaying => "now_playing",
         ResolvedPlayable::AddToShoppingList(_) => "shopping_list_add",
+        ResolvedPlayable::StartTimer { .. } => "timer_set",
+        ResolvedPlayable::CancelTimer => "timer_cancel",
+        ResolvedPlayable::PauseTimer => "timer_pause",
+        ResolvedPlayable::ResumeTimer => "timer_resume",
+        ResolvedPlayable::ExtendTimer { .. } => "timer_extend",
+        ResolvedPlayable::QueryTimer => "timer_query",
+        ResolvedPlayable::StopEverything => "stop_everything",
     }
 }
 
@@ -1322,6 +1559,13 @@ fn resolved_tool_name(resolved: &ResolvedCommand) -> &'static str {
         ResolvedPlayable::Playback(_) => "playback_control",
         ResolvedPlayable::NowPlaying => "now_playing",
         ResolvedPlayable::AddToShoppingList(_) => "add_to_shopping_list",
+        ResolvedPlayable::StartTimer { .. } => "start_timer",
+        ResolvedPlayable::CancelTimer => "cancel_timer",
+        ResolvedPlayable::PauseTimer => "pause_timer",
+        ResolvedPlayable::ResumeTimer => "resume_timer",
+        ResolvedPlayable::ExtendTimer { .. } => "extend_timer",
+        ResolvedPlayable::QueryTimer => "query_timer",
+        ResolvedPlayable::StopEverything => "stop_everything",
     }
 }
 
@@ -1389,6 +1633,42 @@ mod tests {
         spawn_server(router).await
     }
 
+    /// Ollama stub that always returns a `now_playing` tool call with
+    /// the configured `heard_text`. Useful for /listen pre-parser tests
+    /// (voice-timers §3 / Option D): we can simulate any ASR transcript
+    /// without needing a real Gemma. The `now_playing` tool is chosen
+    /// because it has no entity fields to resolve — the `tools::tool_call_to_command`
+    /// path is happy with just `heard_text`.
+    async fn spawn_ollama_with_heard_text(heard_text: &'static str) -> TestServer {
+        let router = Router::new()
+            .route(
+                "/api/tags",
+                get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+            )
+            .route(
+                "/v1/chat/completions",
+                post(move || async move {
+                    let args = json!({ "heard_text": heard_text }).to_string();
+                    Json(json!({
+                        "choices": [{
+                            "message": {
+                                "role": "assistant",
+                                "tool_calls": [{
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "now_playing",
+                                        "arguments": args,
+                                    }
+                                }]
+                            }
+                        }]
+                    }))
+                }),
+            );
+        spawn_server(router).await
+    }
+
     async fn spawn_unpause_tracking_resolver() -> (TestServer, Arc<Mutex<Vec<String>>>) {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let tracked = requests.clone();
@@ -1420,6 +1700,15 @@ mod tests {
         LOCK.get_or_init(|| Mutex::new(()))
     }
 
+    /// Acquire the env_lock, recovering transparently from a prior
+    /// test's panic. Without this every test downstream of a single
+    /// panicked one would PoisonError-cascade — an unhelpful failure
+    /// mode given the lock guards a process-global env var, not state
+    /// the current test owns.
+    fn env_guard() -> std::sync::MutexGuard<'static, ()> {
+        env_lock().lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn test_config() -> Config {
         Config {
             http_listen: "127.0.0.1:0".to_string(),
@@ -1432,6 +1721,10 @@ mod tests {
             tts_timeout_secs: 10,
             whatsapp_bridge_url: "http://127.0.0.1:8092".to_string(),
             shopping_list_group_jid: String::new(),
+            timer_state_path: std::env::temp_dir()
+                .join(format!("radiobox-test-timer-{}.json", uuid::Uuid::new_v4())),
+            satellite_url: "http://127.0.0.1:1".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
         }
     }
 
@@ -1513,13 +1806,20 @@ mod tests {
                 "playback_control",
                 "now_playing",
                 "add_to_shopping_list",
+                "start_timer",
+                "cancel_timer",
+                "pause_timer",
+                "resume_timer",
+                "extend_timer",
+                "query_timer",
+                "stop_everything",
             ]
         );
     }
 
     #[tokio::test]
     async fn listen_returns_503_when_ollama_is_unreachable_and_health_stays_200() {
-        let _guard = env_lock().lock().expect("env lock");
+        let _guard = env_guard();
         let previous = std::env::var("OLLAMA_BASE_URL").ok();
         std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
 
@@ -1576,7 +1876,7 @@ mod tests {
 
     #[tokio::test]
     async fn listen_defaults_to_cli_source_when_source_field_is_absent() {
-        let _guard = env_lock().lock().expect("env lock");
+        let _guard = env_guard();
         let previous = std::env::var("OLLAMA_BASE_URL").ok();
         std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
 
@@ -1627,7 +1927,7 @@ mod tests {
 
     #[tokio::test]
     async fn listen_wakeword_metadata_keeps_response_envelope_unchanged_for_equivalent_wav() {
-        let _guard = env_lock().lock().expect("env lock");
+        let _guard = env_guard();
         let previous = std::env::var("OLLAMA_BASE_URL").ok();
         std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
 
@@ -1678,7 +1978,7 @@ mod tests {
 
     #[tokio::test]
     async fn listen_no_toolcall_attempts_implicit_unpause_and_keeps_error_response() {
-        let _guard = env_lock().lock().expect("env lock");
+        let _guard = env_guard();
         let previous = std::env::var("OLLAMA_BASE_URL").ok();
         let ollama = spawn_prose_ollama_stub().await;
         std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
@@ -1922,7 +2222,7 @@ mod tests {
 
     #[tokio::test]
     async fn health_includes_whatsapp_block() {
-        let _guard = env_lock().lock().expect("env lock");
+        let _guard = env_guard();
         let previous = std::env::var("OLLAMA_BASE_URL").ok();
         std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
 
@@ -1988,5 +2288,356 @@ mod tests {
             .expect("body");
         let json: Value = serde_json::from_slice(&body).expect("json");
         assert_eq!(json["error"]["kind"], Value::String("validation".into()));
+    }
+
+    // ==== voice-timers (Gemma-tool path, post-rework) ====================
+
+    async fn spawn_ollama_returning_tool(
+        name: &'static str,
+        arguments: Value,
+    ) -> TestServer {
+        let arg_str = arguments.to_string();
+        let router = Router::new()
+            .route(
+                "/api/tags",
+                get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+            )
+            .route(
+                "/v1/chat/completions",
+                post(move || async move {
+                    Json(json!({
+                        "choices": [{
+                            "message": {
+                                "role": "assistant",
+                                "tool_calls": [{
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": { "name": name, "arguments": arg_str }
+                                }]
+                            }
+                        }]
+                    }))
+                }),
+            );
+        spawn_server(router).await
+    }
+
+    /// Satellite stub whose `/chime/start` never returns — keeps
+    /// `chime.is_active()` true across the duration of a test request.
+    async fn spawn_hanging_satellite_stub() -> TestServer {
+        let router = Router::new()
+            .route(
+                "/chime/start",
+                post(|| async {
+                    std::future::pending::<()>().await;
+                    Json(json!({}))
+                }),
+            )
+            .route(
+                "/chime/stop",
+                post(|| async { Json(json!({ "stopped": true })) }),
+            );
+        spawn_server(router).await
+    }
+
+    async fn post_say_text(app: Router, text: &str) -> (StatusCode, Value) {
+        let body_str = serde_json::to_string(&json!({ "text": text })).unwrap();
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/say")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body_str))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let json: Value = serde_json::from_slice(&bytes).expect("json");
+        (status, json)
+    }
+
+    #[tokio::test]
+    async fn say_start_timer_dispatches_and_returns_canned_ack() {
+        let _guard = env_guard();
+        let ollama = spawn_ollama_returning_tool(
+            "start_timer",
+            json!({ "duration_secs": 600, "heard_text": "set a 10 minute timer" }),
+        )
+        .await;
+        std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+        let state = ServerState::new(test_config()).expect("server state");
+        let app = router(state.clone());
+        let (status, json) = post_say_text(app, "set a 10 minute timer").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["tool"], Value::String("start_timer".into()));
+        assert_eq!(json["result"]["command"], Value::String("start_timer".into()));
+        assert_eq!(json["result"]["duration_secs"], json!(600));
+        assert_eq!(
+            json["result"]["canned_ack"],
+            Value::String("timer-set-10-minutes.wav".into())
+        );
+        assert!(json["result"]["timer_id"].is_string());
+        assert!(state.timer_service.snapshot().is_some());
+    }
+
+    #[tokio::test]
+    async fn say_start_timer_unusual_duration_falls_back_to_piper_phrase() {
+        let _guard = env_guard();
+        let ollama = spawn_ollama_returning_tool(
+            "start_timer",
+            json!({ "duration_secs": 7, "heard_text": "set a 7 second timer" }),
+        )
+        .await;
+        std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+        let app = router(ServerState::new(test_config()).expect("server state"));
+        let (status, json) = post_say_text(app, "set a 7 second timer").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(json["result"]["canned_ack"].is_null());
+        let phrase = json["result"]["tts_fallback_phrase"].as_str().unwrap();
+        assert!(phrase.starts_with("Timer set for "), "got phrase: {phrase}");
+    }
+
+    #[tokio::test]
+    async fn say_cancel_timer_clears_running_timer() {
+        let _guard = env_guard();
+        let ollama = spawn_ollama_returning_tool(
+            "cancel_timer",
+            json!({ "heard_text": "cancel the timer" }),
+        )
+        .await;
+        std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+        let state = ServerState::new(test_config()).expect("server state");
+        state.timer_service.set(std::time::Duration::from_secs(60));
+        let app = router(state.clone());
+        let (status, json) = post_say_text(app, "cancel the timer").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["tool"], Value::String("cancel_timer".into()));
+        assert_eq!(
+            json["result"]["canned_ack"],
+            Value::String("timer-cancelled.wav".into())
+        );
+        assert_eq!(json["result"]["had_timer"], Value::Bool(true));
+        assert!(state.timer_service.snapshot().is_none());
+    }
+
+    #[tokio::test]
+    async fn say_cancel_timer_with_no_timer_returns_no_timer_ack() {
+        let _guard = env_guard();
+        let ollama = spawn_ollama_returning_tool(
+            "cancel_timer",
+            json!({ "heard_text": "cancel the timer" }),
+        )
+        .await;
+        std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+        let app = router(ServerState::new(test_config()).expect("server state"));
+        let (status, json) = post_say_text(app, "cancel the timer").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["result"]["had_timer"], Value::Bool(false));
+        assert_eq!(
+            json["result"]["canned_ack"],
+            Value::String("no-timer-running.wav".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn say_extend_timer_appends_to_running_timer() {
+        let _guard = env_guard();
+        let ollama = spawn_ollama_returning_tool(
+            "extend_timer",
+            json!({ "delta_secs": 300, "heard_text": "add 5 minutes" }),
+        )
+        .await;
+        std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+        let state = ServerState::new(test_config()).expect("server state");
+        state.timer_service.set(std::time::Duration::from_secs(600));
+        let app = router(state.clone());
+        let (status, json) = post_say_text(app, "add 5 minutes").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["tool"], Value::String("extend_timer".into()));
+        assert_eq!(
+            json["result"]["canned_ack"],
+            Value::String("added-5-minutes.wav".into())
+        );
+        assert_eq!(json["result"]["had_timer"], Value::Bool(true));
+        assert_eq!(
+            state.timer_service.snapshot().unwrap().duration,
+            std::time::Duration::from_secs(900)
+        );
+    }
+
+    #[tokio::test]
+    async fn say_query_timer_returns_piper_phrase_with_remaining() {
+        let _guard = env_guard();
+        let ollama = spawn_ollama_returning_tool(
+            "query_timer",
+            json!({ "heard_text": "how long left" }),
+        )
+        .await;
+        std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+        let state = ServerState::new(test_config()).expect("server state");
+        state.timer_service.set(std::time::Duration::from_secs(245));
+        let app = router(state.clone());
+        let (status, json) = post_say_text(app, "how long left").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["tool"], Value::String("query_timer".into()));
+        assert!(json["result"]["canned_ack"].is_null());
+        let phrase = json["result"]["tts_fallback_phrase"].as_str().unwrap();
+        assert!(phrase.contains("remaining"), "got phrase: {phrase}");
+    }
+
+    #[tokio::test]
+    async fn say_stop_everything_cancels_running_timer() {
+        let _guard = env_guard();
+        let ollama = spawn_ollama_returning_tool(
+            "stop_everything",
+            json!({ "heard_text": "stop everything" }),
+        )
+        .await;
+        std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+        let state = ServerState::new(test_config()).expect("server state");
+        state.timer_service.set(std::time::Duration::from_secs(60));
+        let app = router(state.clone());
+        let (status, json) = post_say_text(app, "stop everything").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["tool"], Value::String("stop_everything".into()));
+        assert_eq!(json["result"]["cancelled_timer"], Value::Bool(true));
+        assert_eq!(
+            json["result"]["canned_ack"],
+            Value::String("stopped-everything.wav".into())
+        );
+        assert!(state.timer_service.snapshot().is_none());
+    }
+
+    /// Chime context override (voice-timers §4.6, Decision 4): while a
+    /// chime is firing, Gemma's `playback_control(stop)` is intercepted
+    /// by the orchestrator and dispatched as silence_chime — NOT routed
+    /// to the resolver stop. Bare "stop" silences the alarm; the radio
+    /// keeps playing.
+    #[tokio::test]
+    async fn say_playback_stop_during_chime_overrides_to_silence() {
+        let _guard = env_guard();
+        let ollama = spawn_ollama_returning_tool(
+            "playback_control",
+            json!({ "action": "stop", "heard_text": "stop" }),
+        )
+        .await;
+        std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+        let satellite = spawn_hanging_satellite_stub().await;
+        let mut cfg = test_config();
+        cfg.dry_run = false;
+        cfg.satellite_url = satellite.base_url.clone();
+        let state = ServerState::new(cfg).expect("server state");
+
+        state.chime.fire();
+        let started = std::time::Instant::now();
+        while !state.chime.is_active() {
+            if started.elapsed() > std::time::Duration::from_millis(200) {
+                panic!("chime never went active");
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+
+        let app = router(state.clone());
+        let (status, json) = post_say_text(app, "stop").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["tool"], Value::String("silence_chime".into()));
+        assert_eq!(json["result"]["command"], Value::String("silence_chime".into()));
+    }
+
+    #[tokio::test]
+    async fn listen_start_timer_via_audio_round_trip() {
+        let _guard = env_guard();
+        let ollama = spawn_ollama_returning_tool(
+            "start_timer",
+            json!({ "duration_secs": 600, "heard_text": "set a 10 minute timer" }),
+        )
+        .await;
+        std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+        let state = ServerState::new(test_config()).expect("server state");
+        let app = router(state.clone());
+        let response = app
+            .oneshot(multipart_listen_request(
+                "radiobox-bdy-st",
+                "RIFFfakeWAVE",
+                None,
+                None,
+                None,
+                None,
+            ))
+            .await
+            .expect("listen response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["tool"], Value::String("start_timer".into()));
+        assert_eq!(
+            json["result"]["canned_ack"],
+            Value::String("timer-set-10-minutes.wav".into())
+        );
+        assert!(state.timer_service.snapshot().is_some());
+    }
+
+    #[tokio::test]
+    async fn listen_playback_stop_during_chime_overrides_to_silence() {
+        let _guard = env_guard();
+        let ollama = spawn_ollama_returning_tool(
+            "playback_control",
+            json!({ "action": "stop", "heard_text": "stop" }),
+        )
+        .await;
+        std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+        let satellite = spawn_hanging_satellite_stub().await;
+        let mut cfg = test_config();
+        cfg.dry_run = false;
+        cfg.satellite_url = satellite.base_url.clone();
+        let state = ServerState::new(cfg).expect("server state");
+
+        state.chime.fire();
+        let started = std::time::Instant::now();
+        while !state.chime.is_active() {
+            if started.elapsed() > std::time::Duration::from_millis(200) {
+                panic!("chime never went active");
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+
+        let app = router(state.clone());
+        let response = app
+            .oneshot(multipart_listen_request(
+                "radiobox-bdy-cs",
+                "RIFFfakeWAVE",
+                None,
+                None,
+                None,
+                None,
+            ))
+            .await
+            .expect("listen response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["tool"], Value::String("silence_chime".into()));
     }
 }
