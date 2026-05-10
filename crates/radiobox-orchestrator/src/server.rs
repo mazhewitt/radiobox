@@ -143,6 +143,29 @@ pub async fn run_server(config: Config) -> Result<()> {
 
     let state = ServerState::new(config)?;
 
+    // Keep the voice model resident in Ollama. Ollama's `/v1/chat/completions`
+    // (OpenAI-compat) endpoint silently drops the per-request `keep_alive`
+    // field, so the model gets unloaded after Ollama's 5-minute default.
+    // We refresh via the native `/api/generate` endpoint, which honors it.
+    // First refresh runs immediately (eliminates post-deploy cold-start),
+    // then every 4 minutes (under the 5-min default, with a safety margin).
+    tokio::spawn(async {
+        let voice_cfg = radiobox_voice::VoiceConfig::default();
+        if let Err(error) = radiobox_voice::ollama::refresh_keep_alive(&voice_cfg).await {
+            tracing::warn!(error = %error, "initial Ollama keep_alive refresh failed");
+        } else {
+            tracing::info!(model = %voice_cfg.model, "Ollama keep_alive primed");
+        }
+        let mut tick = tokio::time::interval(Duration::from_secs(240));
+        tick.tick().await; // first tick fires immediately; we just primed.
+        loop {
+            tick.tick().await;
+            if let Err(error) = radiobox_voice::ollama::refresh_keep_alive(&voice_cfg).await {
+                tracing::warn!(error = %error, "periodic Ollama keep_alive refresh failed");
+            }
+        }
+    });
+
     // Spawn the 1Hz timer poller. Fire events trigger the chime coordinator
     // (voice-timers §4): duck radio → start chime on satellite → restore
     // radio when the chime ends.
