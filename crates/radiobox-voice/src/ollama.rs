@@ -88,6 +88,45 @@ pub async fn chat(input: &Input, cfg: &VoiceConfig, system_prompt: &str) -> Resu
     parse_tool_call(&body)
 }
 
+/// Refresh Ollama's keep_alive window for the configured model using the
+/// **native** `/api/generate` endpoint.
+///
+/// We can't use `/v1/chat/completions` for this: empirically (Ollama 0.23.2,
+/// 2026-05-10), the OpenAI-compat endpoint silently drops the `keep_alive`
+/// body field and falls back to the server default (5 minutes), so the model
+/// gets unloaded after 5 min of idle. The native `/api/generate` endpoint
+/// honors `keep_alive` correctly.
+///
+/// Sends `prompt: ""` so Ollama only loads/refreshes the model — no inference.
+pub async fn refresh_keep_alive(cfg: &VoiceConfig) -> Result<()> {
+    let url = format!(
+        "{}/api/generate",
+        cfg.ollama_base_url.trim_end_matches('/')
+    );
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(cfg.request_timeout_secs))
+        .build()?;
+    let body = json!({
+        "model": cfg.model,
+        "prompt": "",
+        "stream": false,
+        "keep_alive": cfg.keep_alive,
+    });
+    let resp = client
+        .post(&url)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| map_ollama_send_error(&cfg.ollama_base_url, error))
+        .with_context(|| format!("POST {url}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        anyhow::bail!("keep_alive refresh returned {status}: {body}");
+    }
+    Ok(())
+}
+
 /// Issue a trivial "ping" text chat to ensure the model is resident in memory.
 /// Returns after the model replies (with any content — we don't care what).
 pub async fn warmup(cfg: &VoiceConfig) -> Result<()> {
@@ -225,6 +264,42 @@ mod tests {
         });
         let tc = parse_tool_call(&body).unwrap();
         assert_eq!(tc.name, "now_playing");
+    }
+
+    #[tokio::test]
+    async fn refresh_keep_alive_posts_to_native_api_with_keep_alive_field() {
+        use axum::{routing::post, Json, Router};
+        use std::sync::{Arc, Mutex};
+
+        let captured: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
+        let tracked = captured.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = Router::new().route(
+            "/api/generate",
+            post(move |Json(body): Json<Value>| {
+                let tracked = tracked.clone();
+                async move {
+                    *tracked.lock().unwrap() = Some(body);
+                    Json(json!({ "model": "gemma4:e4b", "done": true, "response": "" }))
+                }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let cfg = VoiceConfig {
+            ollama_base_url: format!("http://{}", addr),
+            model: "gemma4:e4b".to_string(),
+            keep_alive: "24h".to_string(),
+            request_timeout_secs: 5,
+        };
+        refresh_keep_alive(&cfg).await.expect("refresh ok");
+
+        let body = captured.lock().unwrap().clone().expect("server got a body");
+        assert_eq!(body["model"], json!("gemma4:e4b"));
+        assert_eq!(body["keep_alive"], json!("24h"));
+        assert_eq!(body["prompt"], json!(""));
+        assert_eq!(body["stream"], json!(false));
     }
 
     #[test]
