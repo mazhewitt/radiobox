@@ -1,0 +1,13 @@
+---
+- name: Template the LaunchDaemon plist
+  ansible.builtin.template:
+    src: co.radiobox.asr-server.plist.j2
+    dest: "{{ radiobox_asr_launchd_plist_path }}"
+    owner: root
+    group: wheel
+    mode: "0644"
+  register: asr_plist_install
+
+- name: Record whether the plist changed (drives reload_service)
+  ansible.builtin.set_fact:
+    radiobox_asr_plist_changed: "{{ asr_plist_install.changed }}"

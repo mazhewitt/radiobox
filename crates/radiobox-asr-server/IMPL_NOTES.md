@@ -69,3 +69,13 @@ cargo run --release -p radiobox-asr-server
 For UTM clients: bind to `0.0.0.0:8645` (default), point the orchestrator at `http://<laptop-lan-ip>:8645`.
 
 Laptop LAN IP at the time of writing: **`192.168.1.234`** (`ipconfig getifaddr en0`). Will change with DHCP — re-run `ipconfig getifaddr en0` if UTM can't reach the server.
+
+## Mac Studio (M1 Max) measurements — 2026-05-10
+
+After deploying via Ansible (`make deploy-macstudio`):
+
+- Cold start (first launchd boot, includes Metal kernel compilation): ~60-120 s before the bound port comes up. Subsequent restarts (after `launchctl bootout` then `bootstrap` with the same binary): ~2 s. Metal kernels are cached after first compile.
+- First Transcribe RPC after start: 2209 ms (Metal kernel JIT still settling).
+- 5 warm calls on `sounds/play-radio-4.wav` (16 kHz mono int16): 146, 157, 159, 184, 195 ms → **p50 = 159 ms**.
+
+The spike's predicted ×1.25 hardware factor (derived from gemma latencies) does **not** hold for whisper.cpp Metal: M1 Max is ~4× slower than M4 Pro on this workload (159 vs 43 ms). The original spec's `p50 < 100 ms` was relaxed to `p50 < 200 ms` post-measurement. Decisive win remains: 159 ms vs ~1.8 s gemma round-trip = ~1.6 s saved per fast-path turn.

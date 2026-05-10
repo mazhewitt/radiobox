@@ -85,13 +85,14 @@ It runs a fixed list of regex patterns in order; first match wins; no match retu
 
 - `stop` / `pause` / `resume` → `PlaybackControl(Stop|Pause|Resume)`
 - `play radio (one|two|three|four|...|six music|asian network|world service|...)` → `PlayLiveRadio(<canonical_id>)`
-- `play (the )?(news|pm|today|in our time|...)` → `PlayAudio(<name>)` for canonical programmes (small whitelist)
 - `set a (\d+|one|two|...|an?)\s*(minute|hour|second)\s*timer` → `StartTimer(secs)`
 - `cancel (the )?timer` / `pause (the )?timer` / `resume (the )?timer` → corresponding timer tools
 - `extend (the )?timer (by )?<duration>` → `ExtendTimer(secs)`
 - `stop everything` → `StopEverything`
 
 Plus the 6 hardenings the spike identified: `i want to listen to <station>`, `put the world service on`, word-form station numbers (`radio four`), prefix variants (`bbc radio 4`).
+
+**Programme play deliberately omitted.** Earlier drafts of D4 included a `play (the )?(news|pm|today|in our time|...)` regex for canonical programmes (small whitelist). Dropped during implementation (task 5.3): programme names are open-ended, the spike's gap analysis didn't flag programmes, and a "small whitelist" creates maintenance churn for very little win. Programmes stay on the gemma path.
 
 **Why not parser combinators / a proper grammar?** YAGNI. 30 regex entries are readable, debuggable, and fast. A parser would be more elegant and would also be 5× the LOC. If we ever need composability ("turn on radio 4 and set a 10 minute timer") we re-evaluate — that compound shape is currently a gemma case.
 
@@ -107,13 +108,25 @@ When the gRPC call to the ASR server fails (timeout, connection refused, server 
 
 Default = `gemma_audio` because the safest deploy is "if ASR is down, behave exactly like today".
 
-### D6: Separate launchd unit on Mac Studio, not a sidecar to Ollama
+### D6: LaunchDaemon on Mac Studio, deployed via Ansible (new `mac_studios` group)
 
-Mac Studio currently runs Ollama as a launchd unit. The ASR server gets its own plist file, its own log path, its own PID. They're independent services that happen to share a host.
+Mac Studio currently runs Ollama as a launchd unit. The ASR server gets its own plist, its own log path, its own PID — independent services that share a host. **LaunchDaemon, not LaunchAgent**: the Mac Studio is headless infrastructure; ASR availability must not depend on a user being logged in. LaunchDaemon runs as root from boot, regardless of session state. Plist lives at `/Library/LaunchDaemons/co.radiobox.asr-server.plist` with `RunAtLoad=true` and `KeepAlive=true`.
 
-**Why not bundle?** They have different lifecycles (Ollama loads a 3GB model and is sensitive to OOM; ASR loads a ~150MB model and is CPU-bound). They'd want different restart policies if one crashed. They use different toolchains (Ollama is a Go binary; ASR is a Rust binary + maybe a Swift sidecar). Bundling them adds nothing and couples failure modes.
+**Deployment is Ansible-driven, not script-driven.** The original "rsync + script" framing was rejected during section-9 planning — it works once but doesn't scale to "Pi and Mac Studio both kept current by the same operator workflow". A new Ansible group `mac_studios` (containing one host: `MazdasMacStudio`) gets a dedicated role `macstudio_asr_server` that:
 
-**Why not Quadlet/Podman like the Pi?** The Mac Studio doesn't run Podman (per `reference_mac_studio.md` — it hosts only Ollama, which is also a launchd unit, not containerised). Adding Podman to Mac Studio would be a bigger infrastructure shift than landing the actual ASR server. We follow the existing convention: launchd, plist, rsync deploy.
+1. Installs the cross-built `aarch64-apple-darwin` binary at `/usr/local/bin/radiobox-asr-server` (idempotent — re-rsynced only when the local hash changes).
+2. Installs the GGML model file at `/usr/local/var/radiobox/models/ggml-base.en.bin` (downloaded once, checksum-verified on every run).
+3. Templates the LaunchDaemon plist with the bind addr, model path, and log paths.
+4. On any change, runs `launchctl bootout system/co.radiobox.asr-server` then `launchctl bootstrap system /Library/LaunchDaemons/co.radiobox.asr-server.plist` (modern launchctl; the old `unload`/`load` is deprecated).
+5. Health-checks by waiting for the bound port to accept TCP — fails the play if it doesn't come up.
+
+**Sudoers fragment** (one-time bootstrap, also Ansible-managed): grants `NOPASSWD` for `/bin/launchctl` and the install paths so `make deploy-macstudio` is non-interactive. Same shape as the Pi has for `systemctl`.
+
+**Why not bundle with Ollama?** Different lifecycles (Ollama loads a 3GB model and is sensitive to OOM; ASR loads a ~150MB model and is CPU-bound). Different toolchains (Ollama is Go; ASR is Rust). Different restart policies on crash. Bundling adds nothing and couples failure modes.
+
+**Why not Quadlet/Podman like the Pi?** Mac Studio doesn't run Podman (per `reference_mac_studio.md` — Ollama itself runs as a launchd unit, not a container). Adding Podman to Mac Studio is a bigger infrastructure shift than landing the actual ASR server. We follow the existing macOS convention: launchd + Ansible.
+
+**Why not run Ansible directly on the Mac Studio (push from controller, target macOS)?** That *is* the plan — Ansible's `become: true` works fine over SSH against macOS hosts; the role is pure shell + `command`/`copy`/`template` tasks (no Linux-specific modules). The laptop runs the playbook via `make deploy-macstudio`, exactly mirroring `make deploy-pi` / `make deploy-utm`.
 
 ### D7: New observability spans, not a span-attribute extension
 
@@ -138,7 +151,7 @@ This shape lets us land Step A and Step B independently and roll back Step C wit
 
 ## Risks / Trade-offs
 
-- **[Risk]** `mlx-rs` doesn't expose whisper or its API is too thin for our needs. → **Mitigation**: D3's Path B/C fallbacks. The first implementation task is verifying `mlx-rs` whisper support before committing to it; if it doesn't pan out, the Swift sidecar route is well-trodden (WhisperKit is production code in many iOS apps).
+- **[Realised, mitigated 2026-05-10]** `mlx-rs` ships no whisper API. The 1-hour probe (task 1) confirmed this; pivoted to `whisper-rs` (whisper.cpp FFI, Metal + CoreML) per D3. WER and latency targets both validated post-pivot (task 3.1: 43 ms warm p50 on M4 Pro).
 - **[Risk]** Mac Studio launchd unit doesn't auto-restart on crash, leaving the orchestrator without ASR. → **Mitigation**: launchd plist sets `KeepAlive=true` and `RunAtLoad=true`. Document the recovery path. The fallback (`gemma_audio`) means orchestrator keeps working anyway; ASR going down is a latency regression, not an outage.
 - **[Risk]** gRPC adds a network hop on every voice turn. LAN RTT is ~1 ms but if Mac Studio is overloaded, hop time could spike. → **Mitigation**: client-side timeout (default 500 ms) bounds the worst case. On timeout, fall back to gemma. The `voice.asr.ok=false` span makes the failure visible in the waterfall.
 - **[Risk]** Regex pre-parser misroutes a closed-set utterance to the wrong tool (e.g. matches "stop the timer" as `PlaybackControl(Stop)` instead of `CancelTimer`). → **Mitigation**: the regex order matters — timer-specific patterns are checked before bare playback-control patterns. The `intent_regex.rs` test suite includes an adversarial corpus of phrases that *should not* match the simpler patterns. The existing 58-WAV eval corpus is the integration check.

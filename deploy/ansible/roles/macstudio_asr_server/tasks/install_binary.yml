@@ -1,0 +1,33 @@
+---
+- name: Fail if the local macOS binary has not been built
+  ansible.builtin.stat:
+    path: "{{ radiobox_asr_binary_src }}"
+  delegate_to: localhost
+  become: false
+  register: asr_binary_local
+
+- name: Abort if the binary is missing on the controller
+  ansible.builtin.fail:
+    msg: |
+      The asr-server binary was not found at:
+        {{ radiobox_asr_binary_src }}
+
+      Build it on the laptop first:
+        cargo build --release -p radiobox-asr-server --target aarch64-apple-darwin
+
+      `make deploy-macstudio` runs this build for you; if you're invoking the
+      playbook directly, run the cargo build first.
+  when: not asr_binary_local.stat.exists
+
+- name: Copy the asr-server binary to Mac Studio (idempotent — only on hash change)
+  ansible.builtin.copy:
+    src: "{{ radiobox_asr_binary_src }}"
+    dest: "{{ radiobox_asr_binary_path }}"
+    owner: root
+    group: wheel
+    mode: "0755"
+  register: asr_binary_install
+
+- name: Record whether the binary changed (drives reload_service)
+  ansible.builtin.set_fact:
+    radiobox_asr_binary_changed: "{{ asr_binary_install.changed }}"

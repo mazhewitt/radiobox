@@ -224,6 +224,72 @@ mod tests {
     }
 
     #[test]
+    fn rejects_non_wav_bytes() {
+        // Spec scenario "Server rejects unsupported audio formats": malformed header
+        // (here: not a RIFF container at all). Should surface as InvalidWav, mapped
+        // to gRPC INVALID_ARGUMENT.
+        let garbage = b"this is not a wav file";
+        let err = decode_wav_to_f32(garbage).unwrap_err();
+        assert!(matches!(err, TranscribeError::InvalidWav(_)));
+    }
+
+    #[test]
+    fn rejects_8bit_wav() {
+        let mut buf = Vec::new();
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 16_000,
+            bits_per_sample: 8,
+            sample_format: hound::SampleFormat::Int,
+        };
+        {
+            let mut writer = hound::WavWriter::new(Cursor::new(&mut buf), spec).unwrap();
+            for _ in 0..16_000 {
+                writer.write_sample(0i8).unwrap();
+            }
+            writer.finalize().unwrap();
+        }
+        let err = decode_wav_to_f32(&buf).unwrap_err();
+        match err {
+            TranscribeError::InvalidWav(msg) => {
+                assert!(msg.contains("16") || msg.contains("bits"), "got: {msg}");
+            }
+            other => panic!("expected InvalidWav, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rejects_float_wav() {
+        let mut buf = Vec::new();
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 16_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        {
+            let mut writer = hound::WavWriter::new(Cursor::new(&mut buf), spec).unwrap();
+            for _ in 0..16_000 {
+                writer.write_sample(0.0_f32).unwrap();
+            }
+            writer.finalize().unwrap();
+        }
+        let err = decode_wav_to_f32(&buf).unwrap_err();
+        assert!(matches!(err, TranscribeError::InvalidWav(_)));
+    }
+
+    #[test]
+    fn invalid_wav_maps_to_grpc_invalid_argument() {
+        // Locks the gRPC-layer contract from the asr-server spec scenario
+        // "Server rejects unsupported audio formats" — a TranscribeError::InvalidWav
+        // MUST surface to clients as gRPC INVALID_ARGUMENT, not INTERNAL.
+        let err = TranscribeError::InvalidWav("expected sample_rate=16000, got 48000".to_string());
+        let status: Status = err.into();
+        assert_eq!(status.code(), tonic::Code::InvalidArgument);
+        assert!(status.message().contains("16000"));
+    }
+
+    #[test]
     fn rejects_stereo() {
         let mut buf = Vec::new();
         let spec = hound::WavSpec {

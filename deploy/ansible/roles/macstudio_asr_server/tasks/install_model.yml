@@ -1,0 +1,25 @@
+---
+# Download the GGML weights once. Subsequent runs check the SHA256 and skip
+# the download if it already matches — keeps deploys fast and offline-friendly.
+
+- name: Check whether the model file already exists with the expected checksum
+  ansible.builtin.stat:
+    path: "{{ radiobox_asr_model_path }}"
+    checksum_algorithm: sha256
+  register: asr_model_stat
+
+- name: Download the GGML base.en weights (one-shot, ~150 MB)
+  ansible.builtin.get_url:
+    url: "{{ radiobox_asr_model_url }}"
+    dest: "{{ radiobox_asr_model_path }}"
+    checksum: "sha256:{{ radiobox_asr_model_sha256 }}"
+    owner: root
+    group: wheel
+    mode: "0644"
+    timeout: 300
+  when: not asr_model_stat.stat.exists or asr_model_stat.stat.checksum != radiobox_asr_model_sha256
+  register: asr_model_download
+
+- name: Record whether the model changed (drives reload_service)
+  ansible.builtin.set_fact:
+    radiobox_asr_model_changed: "{{ asr_model_download.changed | default(false) }}"

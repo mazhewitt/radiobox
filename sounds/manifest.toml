@@ -346,12 +346,6 @@ tool = "now_playing"
 transcript = "What's the weather tomorrow"
 expect_unresolved = true
 
-[[entry]]
-file = "set-a-timer-for-10-minutes.wav"
-tool = "now_playing"
-transcript = "Set a timer for 10 minutes"
-expect_unresolved = true
-
 # Near-miss: utterance extends past the 6 Music trigger. A whole-utterance
 # regex fast path must NOT false-match this onto the live station.
 [[entry]]
@@ -360,6 +354,56 @@ tool = "play_audio"
 entity = "Six Music album"
 transcript = "Play Six Music album"
 expect_unresolved = true
+
+# ---------- Voice timers (voice-timers change, §7) ----------
+#
+# Recorded utterances exercising each timer tool. Gemma converts duration
+# phrases to total seconds in the tool args; the entity column carries that
+# numeric duration as a string for the eval harness's ResolvedPlayable
+# comparison (see `crates/radiobox-voice/src/eval.rs::describe`).
+
+[[entry]]
+file = "set-a-10-minute-timer.wav"
+tool = "start_timer"
+entity = "600"
+transcript = "Set a 10 minute timer"
+
+[[entry]]
+file = "set-a-timer-for-10-minutes.wav"
+tool = "start_timer"
+entity = "600"
+transcript = "Set a timer for 10 minutes"
+
+[[entry]]
+file = "pause-the-timer.wav"
+tool = "pause_timer"
+transcript = "Pause the timer"
+
+[[entry]]
+file = "resume-the-timer.wav"
+tool = "resume_timer"
+transcript = "Resume the timer"
+
+[[entry]]
+file = "add-5-minutes.wav"
+tool = "extend_timer"
+entity = "300"
+transcript = "Add 5 minutes"
+
+[[entry]]
+file = "how-long-left.wav"
+tool = "query_timer"
+transcript = "How long left"
+
+[[entry]]
+file = "how-long-left-on-timer.wav"
+tool = "query_timer"
+transcript = "How long left on the timer"
+
+[[entry]]
+file = "stop-everything.wav"
+tool = "stop_everything"
+transcript = "Stop everything"
 
 # ---------- Hey Jarvis prefix ----------
 #

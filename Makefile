@@ -2,7 +2,7 @@ SHELL := /usr/bin/env bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help test-all test-local test-utm test-from-scratch-deployment deploy-utm verify-utm test-pi-connection deploy-pi update-pi verify-pi canned list-whatsapp-groups-pi list-whatsapp-groups-utm pair-whatsapp-pi pair-whatsapp-utm stop-whatsapp-pi stop-whatsapp-utm asr-server-dev
+.PHONY: help test-all test-local test-utm test-from-scratch-deployment deploy-utm verify-utm test-pi-connection deploy-pi update-pi verify-pi canned list-whatsapp-groups-pi list-whatsapp-groups-utm pair-whatsapp-pi pair-whatsapp-utm stop-whatsapp-pi stop-whatsapp-utm asr-server-dev bootstrap-macstudio deploy-macstudio
 
 help: ## Show available targets.
 	@awk 'BEGIN { FS = ":.*##"; printf "Radiobox test targets:\n" } /^[a-zA-Z0-9_-]+:.*##/ { printf "  %-24s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -84,3 +84,10 @@ asr-server-dev: ## Run the laptop ASR server in release mode for UTM clients to 
 	 fi; \
 	 echo "asr-server: model=$$MODEL bind=$$BIND"; \
 	 RADIOBOX_ASR_MODEL_PATH="$$MODEL" RADIOBOX_ASR_BIND_ADDR="$$BIND" cargo run --release -p radiobox-asr-server
+
+bootstrap-macstudio: ## One-shot: install the sudoers fragment on Mac Studio so subsequent `make deploy-macstudio` runs are non-interactive. Prompts once for the sudo password.
+	@cd deploy/ansible && ansible-playbook bootstrap_macstudio.yml -e target=mac_studios --limit MazdasMacStudio --ask-become-pass
+
+deploy-macstudio: ## Build the macOS asr-server binary and deploy it to Mac Studio (LaunchDaemon via Ansible). Idempotent — re-runs are no-ops when the binary, model, and plist are unchanged.
+	@cargo build --release -p radiobox-asr-server --target aarch64-apple-darwin
+	@cd deploy/ansible && ansible-playbook macstudio.yml -e target=mac_studios --limit MazdasMacStudio

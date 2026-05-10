@@ -1,0 +1,18 @@
+---
+# Mac Studio ASR server role. Idempotent: a second run with no source changes
+# is a no-op (changed=0, no service restart). See design.md D6.
+
+- name: Install or update the asr-server binary
+  ansible.builtin.import_tasks: install_binary.yml
+
+- name: Install or refresh the GGML model file
+  ansible.builtin.import_tasks: install_model.yml
+
+- name: Install or update the LaunchDaemon plist
+  ansible.builtin.import_tasks: install_plist.yml
+
+- name: Reload the LaunchDaemon if anything changed
+  ansible.builtin.import_tasks: reload_service.yml
+
+- name: Confirm the bound port is listening
+  ansible.builtin.import_tasks: health_check.yml
