@@ -599,6 +599,9 @@ async fn spawn_orchestrator_with_options(
         tts_timeout_secs: 2,
         whatsapp_bridge_url: "http://127.0.0.1:8092".to_string(),
         shopping_list_group_jid: String::new(),
+        timer_state_path: std::path::PathBuf::from("/tmp/radiobox-test-timer.json"),
+        satellite_url: "http://127.0.0.1:8081".to_string(),
+        chime_file: "timer-fire.wav".to_string(),
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);
@@ -804,7 +807,7 @@ async fn direct_mcp_tools_do_not_call_tts_when_enabled() {
 }
 
 #[tokio::test]
-async fn say_play_speaks_before_resolver_and_attaches_tts_diagnostic() {
+async fn say_play_speaks_concurrently_with_resolver_and_attaches_tts_diagnostic() {
     let _guard = lock_env();
 
     let log = event_log();
@@ -844,11 +847,17 @@ async fn say_play_speaks_before_resolver_and_attaches_tts_diagnostic() {
     );
     assert_eq!(body["result"]["tts"]["attempted"], Value::Bool(true));
     assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
+    // After concurrent-canned-confirm: TTS confirm and resolver /play run via
+    // tokio::join!, so the wire ordering is non-deterministic. Assert that
+    // both events occurred (the spec only requires `max(tts, resolve)` wall-
+    // clock and both arms running to completion).
+    let mut got = events(&log);
+    got.sort();
     assert_eq!(
-        events(&log),
+        got,
         vec![
+            "resolver:play".to_string(),
             "tts:Playing BBC Radio 4".to_string(),
-            "resolver:play".to_string()
         ]
     );
 }
@@ -895,11 +904,14 @@ async fn say_tts_failure_is_diagnostic_not_command_failure() {
         body["result"]["tts"]["error"]["kind"],
         Value::String("playback_failed".to_string())
     );
+    // Concurrent execution via tokio::join! — order is non-deterministic.
+    let mut got = events(&log);
+    got.sort();
     assert_eq!(
-        events(&log),
+        got,
         vec![
+            "resolver:play".to_string(),
             "tts:Playing BBC Radio 4".to_string(),
-            "resolver:play".to_string()
         ]
     );
 }
@@ -1283,12 +1295,22 @@ async fn say_live_radio_failure_speaks_both_confirmation_and_error() {
     assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
     assert!(body["result"]["tts_attempts"]["confirmation"]["success"] == Value::Bool(true));
     assert!(body["result"]["tts_attempts"]["error"]["success"] == Value::Bool(true));
+    // Concurrent confirm + resolver via tokio::join!; the error utterance
+    // happens strictly after both join arms return. Confirmation and resolver
+    // can interleave in either order, but the error speech is always last.
+    let got = events(&log);
+    let error_idx = got
+        .iter()
+        .position(|e| e == "tts:Sorry, I could not find that BBC audio.")
+        .expect("error utterance must be present");
+    assert_eq!(error_idx, got.len() - 1, "error utterance must be last: {got:?}");
+    let mut prefix: Vec<String> = got[..error_idx].to_vec();
+    prefix.sort();
     assert_eq!(
-        events(&log),
+        prefix,
         vec![
-            "tts:Playing BBC Radio 4".to_string(),
             "resolver:play:bbc_radio_fourfm".to_string(),
-            "tts:Sorry, I could not find that BBC audio.".to_string()
+            "tts:Playing BBC Radio 4".to_string(),
         ]
     );
 }

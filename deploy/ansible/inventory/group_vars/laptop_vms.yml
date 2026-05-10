@@ -42,6 +42,8 @@ gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 # new asound.conf (added plug_C50_chime sink for voice-timers §6.1) and a
 # new HTTP handler (/chime/start, /chime/stop). The previous pin
 # (20260508a) baked the pre-chime config and would skip rebuild.
+# Bumped 2026-05-10 to e: concurrent-canned-confirm change adds the
+# /play-canned/<id> endpoint and the _CANNED_BY_ID flat lookup.
 chromium_image_tag: "debian-trixie-20260505-en-gb"
 piper_image_tag: "v1.0.0-20260508a"
-wakeword_image_tag: "v1.0.0-20260510d"
+wakeword_image_tag: "v1.0.0-20260510e"

@@ -679,6 +679,7 @@ async fn execute_resolve_and_play(
     }))
 }
 
+#[derive(Debug)]
 struct VoiceExecutionError {
     source: AppError,
     confirmation_tts: Option<TtsDiagnostic>,
@@ -928,8 +929,33 @@ async fn execute_stop_everything(state: &Arc<ServerState>) -> Value {
     })
 }
 
-/// Optimistic play: speak confirmation first, then invoke resolver /play.
-/// Used for LiveStation and canonical Podcast where canonical IDs exist.
+/// Drive the confirmation TTS and the resolver `/play` arms concurrently via
+/// `tokio::join!`. Both arms always run to completion: a confirmation failure
+/// does not cancel the resolver, and a resolver failure does not cancel the
+/// confirmation (its diagnostic is preserved on the resulting error).
+pub(crate) async fn join_confirm_and_play<C, R>(
+    confirm: C,
+    resolve: R,
+) -> Result<(Value, Option<TtsDiagnostic>), VoiceExecutionError>
+where
+    C: std::future::Future<Output = Option<TtsDiagnostic>>,
+    R: std::future::Future<Output = Result<Value, AppError>>,
+{
+    let (confirmation_tts, resolve_result) = tokio::join!(confirm, resolve);
+    match resolve_result {
+        Ok(result) => Ok((result, confirmation_tts)),
+        Err(source) => Err(VoiceExecutionError {
+            source,
+            confirmation_tts,
+            error_tts: None,
+            speak_error_on_failure: true,
+        }),
+    }
+}
+
+/// Optimistic play: confirmation TTS and resolver `/play` run concurrently.
+/// Used for LiveStation and canonical Podcast where canonical IDs exist and
+/// the confirmation phrase ("Playing Radio 4.") cannot be wrong.
 async fn execute_voice_play(
     state: &Arc<ServerState>,
     tool: &str,
@@ -938,19 +964,13 @@ async fn execute_voice_play(
     heard_text: Option<String>,
     confirmation: String,
 ) -> Result<Value, VoiceExecutionError> {
-    let confirmation_tts = speak_confirm(state, &confirmation).await;
-    match execute_resolve_and_play(state, tool, content_type, name, heard_text).await {
-        Ok(mut result) => {
-            attach_tts_diagnostic(&mut result, confirmation_tts);
-            Ok(result)
-        }
-        Err(source) => Err(VoiceExecutionError {
-            source,
-            confirmation_tts,
-            error_tts: None,
-            speak_error_on_failure: true,
-        }),
-    }
+    let (mut result, confirmation_tts) = join_confirm_and_play(
+        speak_confirm(state, &confirmation),
+        execute_resolve_and_play(state, tool, content_type, name, heard_text),
+    )
+    .await?;
+    attach_tts_diagnostic(&mut result, confirmation_tts);
+    Ok(result)
 }
 
 /// Deferred play for Programme(_): invoke resolver /play first, speak confirmation
@@ -987,15 +1007,21 @@ async fn execute_voice_post_action(
     confirmation: String,
     speak_error_on_failure: bool,
 ) -> Result<Value, VoiceExecutionError> {
-    match execute_resolved_command(state, resolved).await {
+    // Same structured-concurrency rationale as `execute_voice_play`: the
+    // confirmation phrase ("Stopped", "Paused", "Resumed playback") is fixed
+    // and cannot be wrong, so we run it concurrently with the resolver call.
+    let (resolved_result, confirmation_tts) = tokio::join!(
+        execute_resolved_command(state, resolved),
+        speak_confirm(state, &confirmation),
+    );
+    match resolved_result {
         Ok(mut result) => {
-            let tts = speak_confirm(state, &confirmation).await;
-            attach_tts_diagnostic(&mut result, tts);
+            attach_tts_diagnostic(&mut result, confirmation_tts);
             Ok(result)
         }
         Err(source) => Err(VoiceExecutionError {
             source,
-            confirmation_tts: None,
+            confirmation_tts,
             error_tts: None,
             speak_error_on_failure,
         }),
@@ -1259,14 +1285,69 @@ async fn speak_for_voice(state: &Arc<ServerState>, text: &str) -> Option<TtsDiag
     })
 }
 
+/// If `text` matches a canned phrase id baked on the satellite, dispatch
+/// playback there and return a diagnostic with `voice="canned"`. On 404/503
+/// or transport error, log `tts.canned_fallback` and return None so the
+/// caller can fall through to the Piper TTS path.
+async fn try_canned_short_circuit(
+    state: &Arc<ServerState>,
+    text: &str,
+) -> Option<TtsDiagnostic> {
+    // Respect the global TTS disable flag — when TTS is off, neither Piper
+    // nor the canned short-circuit may emit a diagnostic.
+    state.tts_client.as_ref()?;
+    let id = crate::canned_lookup::canned_id_for(text)?;
+    match crate::satellite_client::play_canned(state.config.as_ref(), id).await {
+        Ok(crate::satellite_client::PlayCannedOutcome::Dispatched { duration_ms }) => {
+            Some(TtsDiagnostic {
+                attempted: true,
+                success: true,
+                duration_ms: Some(duration_ms),
+                audio_out: None,
+                voice: Some("canned".to_string()),
+                chars: None,
+                error: None,
+            })
+        }
+        Ok(crate::satellite_client::PlayCannedOutcome::NotAvailable { reason }) => {
+            tracing::warn!(
+                event = "tts.canned_fallback",
+                id = id,
+                reason = reason,
+                "satellite canned WAV unavailable; falling back to Piper"
+            );
+            None
+        }
+        Err(err) => {
+            tracing::warn!(
+                event = "tts.canned_fallback",
+                id = id,
+                reason = "satellite_rpc_error",
+                error = %err,
+                "satellite RPC failed; falling back to Piper"
+            );
+            None
+        }
+    }
+}
+
 /// Speak `text` and emit an `orch.tts.confirm` span around the call.
+///
+/// Confirmation phrases that match a baked canned WAV (see [`canned_lookup`])
+/// are dispatched satellite-side via `/play-canned/<id>` instead of going
+/// through Piper. On 404/503/RPC failure the caller falls back to Piper —
+/// the diagnostic shape is identical except `voice="canned"` for the
+/// short-circuit path.
 pub(crate) async fn speak_confirm(
     state: &Arc<ServerState>,
     text: &str,
 ) -> Option<TtsDiagnostic> {
     let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
     let span = SpanGuard::start("orchestrator", "orch.tts.confirm", turn_id);
-    let result = speak_for_voice(state, text).await;
+    let result = match try_canned_short_circuit(state, text).await {
+        Some(diag) => Some(diag),
+        None => speak_for_voice(state, text).await,
+    };
     span.end(result.as_ref().map_or(false, |d| d.success));
     result
 }
@@ -2639,5 +2720,316 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let json: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["tool"], Value::String("silence_chime".into()));
+    }
+
+    mod speak_confirm_canned_tests {
+        use super::super::speak_confirm;
+        use crate::config::Config;
+        use crate::server::ServerState;
+        use axum::routing::post;
+        use axum::{Json, Router};
+        use serde_json::{json, Value};
+        use std::sync::{Arc, Mutex};
+
+        fn cfg_with_satellite(satellite_url: String, tts_url: String) -> Config {
+            Config {
+                http_listen: "127.0.0.1:0".to_string(),
+                resolver_url: "http://127.0.0.1:9".to_string(),
+                socks_proxy: None,
+                vm_ssh: None,
+                dry_run: false, // real client paths
+                tts_url,
+                tts_enabled: true,
+                tts_timeout_secs: 5,
+                whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
+                shopping_list_group_jid: String::new(),
+                timer_state_path: std::env::temp_dir()
+                    .join(format!("radiobox-test-timer-{}.json", uuid::Uuid::new_v4())),
+                satellite_url,
+                chime_file: "timer-fire.wav".to_string(),
+            }
+        }
+
+        async fn spawn(router: Router) -> String {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+            format!("http://{}", addr)
+        }
+
+        async fn spawn_satellite_202() -> (String, Arc<Mutex<Vec<String>>>) {
+            let calls = Arc::new(Mutex::new(Vec::new()));
+            let tracked = calls.clone();
+            let router = Router::new().route(
+                "/play-canned/:id",
+                post(move |axum::extract::Path(id): axum::extract::Path<String>| {
+                    let tracked = tracked.clone();
+                    async move {
+                        tracked.lock().unwrap().push(id.clone());
+                        (
+                            axum::http::StatusCode::ACCEPTED,
+                            Json(json!({ "id": id, "dispatched": true })),
+                        )
+                    }
+                }),
+            );
+            (spawn(router).await, calls)
+        }
+
+        async fn spawn_satellite_404() -> String {
+            let router = Router::new().route(
+                "/play-canned/:id",
+                post(|axum::extract::Path(id): axum::extract::Path<String>| async move {
+                    (
+                        axum::http::StatusCode::NOT_FOUND,
+                        Json(json!({ "error": "unknown_canned_id", "id": id })),
+                    )
+                }),
+            );
+            spawn(router).await
+        }
+
+        async fn spawn_piper_stub() -> (String, Arc<Mutex<usize>>) {
+            let count = Arc::new(Mutex::new(0usize));
+            let tracked = count.clone();
+            let router = Router::new().route(
+                "/speak",
+                post(move |Json(_): Json<Value>| {
+                    let tracked = tracked.clone();
+                    async move {
+                        *tracked.lock().unwrap() += 1;
+                        Json(json!({
+                            "success": true,
+                            "duration_ms": 1234,
+                            "audio_out": "default",
+                            "voice": "en_GB-northern_english_male-medium",
+                            "chars": 18,
+                        }))
+                    }
+                }),
+            );
+            (spawn(router).await, count)
+        }
+
+        #[tokio::test]
+        async fn canned_match_skips_piper_and_calls_satellite() {
+            let (sat_url, sat_calls) = spawn_satellite_202().await;
+            let (piper_url, piper_count) = spawn_piper_stub().await;
+            let state =
+                Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+
+            let diag = speak_confirm(&state, "Playing BBC Radio 4")
+                .await
+                .expect("canned diagnostic");
+            assert!(diag.success);
+            assert_eq!(diag.voice.as_deref(), Some("canned"));
+            assert_eq!(*piper_count.lock().unwrap(), 0, "Piper must not be called");
+            assert_eq!(
+                sat_calls.lock().unwrap().as_slice(),
+                &["playing_radio_4".to_string()]
+            );
+        }
+
+        #[tokio::test]
+        async fn satellite_404_falls_back_to_piper() {
+            let sat_url = spawn_satellite_404().await;
+            let (piper_url, piper_count) = spawn_piper_stub().await;
+            let state =
+                Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+
+            let diag = speak_confirm(&state, "Playing BBC Radio 4")
+                .await
+                .expect("Piper diagnostic on fallback");
+            assert!(diag.success);
+            assert_eq!(
+                diag.voice.as_deref(),
+                Some("en_GB-northern_english_male-medium"),
+                "voice must be Piper, not canned"
+            );
+            assert_eq!(*piper_count.lock().unwrap(), 1, "Piper called exactly once");
+        }
+
+        #[tokio::test]
+        async fn non_canned_text_calls_piper_directly() {
+            let (sat_url, sat_calls) = spawn_satellite_202().await;
+            let (piper_url, piper_count) = spawn_piper_stub().await;
+            let state =
+                Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+
+            let diag = speak_confirm(&state, "Now playing Front Row")
+                .await
+                .expect("Piper diagnostic");
+            assert!(diag.success);
+            assert_eq!(
+                diag.voice.as_deref(),
+                Some("en_GB-northern_english_male-medium")
+            );
+            assert_eq!(*piper_count.lock().unwrap(), 1);
+            assert!(
+                sat_calls.lock().unwrap().is_empty(),
+                "satellite must not be called for non-canned text"
+            );
+        }
+    }
+
+    mod join_confirm_and_play_tests {
+        use super::super::{join_confirm_and_play, AppError};
+        use crate::tts::{TtsDiagnostic, TtsError};
+        use serde_json::json;
+        use std::time::Duration;
+        use tokio::time::Instant;
+
+        fn ok_diag() -> Option<TtsDiagnostic> {
+            Some(TtsDiagnostic::failure(TtsError::Internal {
+                message: "stub".to_string(),
+            }))
+        }
+
+        // Step A 1.1 — sequential baseline: assert that *without* join,
+        // wall-clock is the sum of the two arms. Sanity-check that the
+        // paused-time test surface is sensitive to ordering.
+        #[tokio::test(start_paused = true)]
+        async fn sequential_arms_take_sum_of_durations() {
+            let start = Instant::now();
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            let elapsed = start.elapsed();
+            assert!(
+                elapsed >= Duration::from_millis(7500),
+                "expected ≥ 7.5s sequential, got {:?}",
+                elapsed
+            );
+        }
+
+        // Step A 1.3 — concurrent: join_confirm_and_play runs both arms
+        // concurrently, so wall-clock is approximately max(arms), not sum.
+        #[tokio::test(start_paused = true)]
+        async fn join_runs_arms_concurrently() {
+            let start = Instant::now();
+            let confirm = async {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                ok_diag()
+            };
+            let resolve = async {
+                tokio::time::sleep(Duration::from_secs(6)).await;
+                Ok(json!({ "ok": true }))
+            };
+            let (result, tts) = join_confirm_and_play(confirm, resolve)
+                .await
+                .expect("join should succeed");
+            let elapsed = start.elapsed();
+            assert!(
+                elapsed <= Duration::from_millis(6500),
+                "expected ≤ 6.5s concurrent, got {:?}",
+                elapsed
+            );
+            assert_eq!(result["ok"], json!(true));
+            assert!(tts.is_some(), "confirmation diagnostic preserved");
+        }
+
+        // Step A 1.4 — confirm errors, resolve succeeds: outcome is Ok and
+        // the (failure) diagnostic is preserved for the caller to attach.
+        #[tokio::test(start_paused = true)]
+        async fn confirm_failure_does_not_override_resolver_success() {
+            let confirm = async {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                Some(TtsDiagnostic::failure(TtsError::Unreachable {
+                    base_url: "http://stub".to_string(),
+                }))
+            };
+            let resolve = async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                Ok(json!({ "tool": "play_live_radio", "ok": true }))
+            };
+            let (result, tts) = join_confirm_and_play(confirm, resolve)
+                .await
+                .expect("Ok preserved when only confirm fails");
+            assert_eq!(result["ok"], json!(true));
+            let tts = tts.expect("diagnostic present");
+            assert!(tts.attempted);
+            assert!(!tts.success);
+            assert_eq!(
+                tts.error.as_ref().map(|e| e.kind.as_str()),
+                Some("tts_unreachable")
+            );
+        }
+
+        // Step C 3.1 — post-action sequential baseline: with Piper-rendered
+        // confirmation (~800ms) AFTER the resolver call (~500ms), wall-clock
+        // is the sum (≥ 1.2s).
+        #[tokio::test(start_paused = true)]
+        async fn post_action_sequential_takes_sum() {
+            let start = Instant::now();
+            tokio::time::sleep(Duration::from_millis(500)).await; // resolver
+            tokio::time::sleep(Duration::from_millis(800)).await; // Piper
+            let elapsed = start.elapsed();
+            assert!(
+                elapsed >= Duration::from_millis(1200),
+                "expected ≥ 1.2s sequential, got {:?}",
+                elapsed
+            );
+        }
+
+        // Step C 3.3 — post-action concurrent: with the canned short-circuit
+        // (Step B) collapsing TTS to ~10ms RPC and `tokio::join!` running it
+        // alongside the resolver, wall-clock is dominated by the resolver
+        // arm and stays under 600ms.
+        #[tokio::test(start_paused = true)]
+        async fn post_action_join_with_canned_stays_under_600ms() {
+            let start = Instant::now();
+            let resolver = async {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                Ok(json!({ "command": "stop" }))
+            };
+            let confirm = async {
+                tokio::time::sleep(Duration::from_millis(10)).await; // canned
+                ok_diag()
+            };
+            let (result, _tts) = join_confirm_and_play(confirm, resolver)
+                .await
+                .expect("join should succeed");
+            let elapsed = start.elapsed();
+            assert!(
+                elapsed <= Duration::from_millis(600),
+                "expected ≤ 600ms, got {:?}",
+                elapsed
+            );
+            assert_eq!(result["command"], json!("stop"));
+        }
+
+        // Step A 1.5 — resolver errors: the in-flight confirmation is allowed
+        // to complete (tokio::join! has no cancellation), and its diagnostic
+        // is attached to the resulting VoiceExecutionError.
+        #[tokio::test(start_paused = true)]
+        async fn resolver_failure_preserves_in_flight_confirmation() {
+            let start = Instant::now();
+            let confirm = async {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                ok_diag()
+            };
+            let resolve = async {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                Err::<serde_json::Value, _>(AppError::ResolverUnreachable {
+                    tool: Some("play_live_radio".to_string()),
+                    message: "connection refused".to_string(),
+                })
+            };
+            let err = join_confirm_and_play(confirm, resolve)
+                .await
+                .expect_err("resolver error propagates");
+            let elapsed = start.elapsed();
+            // confirmation was not cancelled — wall-clock reflects the slower arm.
+            assert!(
+                elapsed >= Duration::from_millis(1900),
+                "confirm should run to completion (~2s), got {:?}",
+                elapsed
+            );
+            assert!(
+                err.confirmation_tts.is_some(),
+                "confirmation diagnostic preserved on resolver failure"
+            );
+            assert!(err.error_tts.is_none());
+            assert!(err.speak_error_on_failure);
+        }
     }
 }

@@ -27,18 +27,21 @@ The orchestrator SHALL provide a `tts.speak(text)` abstraction that calls a loca
 When `RADIOBOX_TTS_ENABLED=true`, `/listen` and `/say` voice-bridge flows SHALL use `tts.speak` for concise confirmations and error messages. The spoken text SHALL be derived from the resolved command or typed error; it SHALL NOT include stream URLs, credentials, tokens, or raw upstream debug output.
 
 Confirmation timing SHALL depend on the resolved playable:
-- for `ResolvedPlayable::LiveStation(_)` and canonical `ResolvedPlayable::Podcast(_)`, the orchestrator MAY speak a short confirmation before invoking resolver `/play`
-- for `ResolvedPlayable::Programme(_)`, the orchestrator SHALL invoke resolver `/play` first and SHALL speak the confirmation only if playback succeeds
+- for `ResolvedPlayable::LiveStation(_)` and canonical `ResolvedPlayable::Podcast(_)`, the orchestrator SHALL run the confirmation speech concurrently with the resolver `/play` invocation. The two stages SHALL be driven from the same task via structured concurrency (e.g. `tokio::join!`) so a TTS failure does not cancel the resolver call and the resolver's outcome remains authoritative for the response envelope.
+- for `ResolvedPlayable::Programme(_)`, the orchestrator SHALL invoke resolver `/play` first and SHALL speak the confirmation only if playback succeeds.
+- for post-action commands (`stop`, `pause`, `resume`, `stop_everything`), the orchestrator SHALL run the confirmation speech concurrently with the resolved command, on the same structured-concurrency basis as `LiveStation`. The post-action command's outcome remains authoritative.
 
-When command execution fails in `/listen` or `/say`, the orchestrator SHALL still attempt a short user-safe error message even if it already attempted a confirmation utterance earlier in the same request.
+When command execution fails in `/listen` or `/say`, the orchestrator SHALL still attempt a short user-safe error message even if it already attempted a confirmation utterance earlier in the same request. When a confirmation ran concurrently with a resolver/command call that subsequently failed, the orchestrator SHALL preserve the confirmation TTS diagnostic in addition to attempting the error speech.
 
-#### Scenario: Voice live-radio command speaks before playback starts
+#### Scenario: Voice live-radio command speaks concurrently with playback start
 
 - **WHEN** an operator POSTs `{ "text": "play Radio 4" }` to `/say`
 - **AND** `RADIOBOX_TTS_ENABLED=true`
 - **AND** the utterance resolves to `play_live_radio` for `bbc_radio_fourfm`
-- **THEN** the orchestrator asks TTS to speak a short confirmation before invoking resolver `/play`
-- **AND** the BBC stream starts only after the TTS call returns
+- **THEN** the orchestrator launches the TTS confirmation and the resolver `/play` call as a single structured-concurrency unit
+- **AND** the resolver `/play` call begins before the TTS confirmation has completed
+- **AND** the response is sent only after both arms complete (or the resolver arm fails)
+- **AND** the response wall-clock is approximately `max(tts_duration, resolve_duration)` rather than their sum
 
 #### Scenario: Voice programme fallback speaks only after playback succeeds
 
@@ -48,14 +51,24 @@ When command execution fails in `/listen` or `/say`, the orchestrator SHALL stil
 - **THEN** the orchestrator invokes resolver `/play` before asking TTS to speak the confirmation
 - **AND** the confirmation is only spoken after the successful playback result is known
 
+#### Scenario: Stop command speaks concurrently with the stop call
+
+- **WHEN** an operator POSTs `{ "text": "stop" }` to `/say`
+- **AND** `RADIOBOX_TTS_ENABLED=true`
+- **AND** the utterance resolves to `playback_control(stop)`
+- **THEN** the orchestrator launches the TTS confirmation ("Stopped.") and the resolver stop call as a single structured-concurrency unit
+- **AND** the resolver stop call begins before the TTS confirmation has completed
+- **AND** the response wall-clock is approximately `max(tts_duration, stop_duration)` rather than their sum
+
 #### Scenario: Voice failure still speaks a safe error after a prior confirmation attempt
 
 - **WHEN** an operator POSTs a voice request to `/say`
 - **AND** `RADIOBOX_TTS_ENABLED=true`
-- **AND** the orchestrator already attempted a confirmation utterance earlier in the same request
+- **AND** the orchestrator already attempted a confirmation utterance (concurrently with or before the resolver call)
 - **AND** command execution then fails with a typed error such as `unknown_entity` or `resolver_unreachable`
 - **THEN** the orchestrator returns the existing typed error JSON envelope
 - **AND** it asks TTS to speak a short user-safe error message that does not include stack traces or upstream internals
+- **AND** the response retains the prior confirmation TTS diagnostic in the additive diagnostic shape
 
 ### Requirement: TTS failures do not override command outcomes
 
@@ -98,4 +111,98 @@ Direct `/mcp/tools/*` calls SHALL NOT produce spoken side effects by default. Sp
 - **THEN** the orchestrator delegates playback to resolver `/play`
 - **AND** the orchestrator does not call `tts.speak`
 - **AND** the response is the standard JSON envelope
+
+### Requirement: Timer acknowledgements use canned WAVs, not Piper
+
+For timer acknowledgements where the spoken text is fully fixed at deploy time, the orchestrator SHALL use pre-generated canned WAV files instead of invoking Piper TTS. This SHALL provide instant acknowledgement (no Piper synthesis latency, no TTS-service round-trip) and SHALL work even if the Piper container is unavailable.
+
+The required canned WAVs SHALL be:
+- "Timer set for one minute" through "Timer set for sixty minutes" (and common longer durations: 90m, 2h)
+- "Timer cancelled"
+- "Timer paused"
+- "Timer resumed"
+- "Added one minute" through "Added thirty minutes" (extension acknowledgements)
+- "No timer running"
+- "Stopped everything"
+
+> The `i-didnt-catch-that.wav` asset was baked alongside the timer set above (it lived in `sounds/canned/manifest.toml` for the original pre-parser reject path). With the Gemma-tool dispatch (Decision 1, revised), no code path emits this WAV — the orchestrator returns whatever tool Gemma selected, including refusals via the existing no-tool-call error response. The WAV remains in the satellite image as a no-op; remove it from the manifest in a follow-up if it stays unreferenced.
+
+Canned WAVs SHALL be generated at image build time using the same Piper voice configured for the deployment, ensuring consistent vocal identity between canned and dynamic responses. They SHALL be served by the satellite's existing canned-ack playback handler (the same one used today for wake-word "I heard you" acks), with the WAV filename selected by the orchestrator's tool-dispatch arms in `execute_voice_resolved_command`.
+
+> **Implementation note (open follow-up):** today the satellite's canned-ack handler picks a *random* WAV from a manifest. For timer commands the orchestrator returns a *specific* `canned_ack` filename in the response (e.g. `timer-set-10-minutes.wav`). Wiring the satellite to play that named WAV on demand requires either a new `POST /canned/play { wav_file }` endpoint mirroring the chime pattern, or having the orchestrator drive the satellite via the existing pipeline. This is documented as a follow-up in `tasks.md`; the WAVs themselves ship in the satellite image regardless.
+
+#### Scenario: Timer set ack carries a canned WAV filename in the response
+
+- **WHEN** Gemma emits `start_timer(duration_secs=600)` and the orchestrator dispatches it
+- **THEN** the response envelope includes `canned_ack: "timer-set-10-minutes.wav"`
+- **AND** the orchestrator does NOT invoke Piper for this acknowledgement
+- **AND** the WAV is present at `/opt/radiobox/canned/timer-set-10-minutes.wav` inside the satellite image
+
+#### Scenario: Cancel ack with Piper container down
+
+- **GIVEN** the Piper container is stopped or unreachable
+- **WHEN** the orchestrator handles a `cancel_timer` tool call
+- **THEN** the response envelope carries `canned_ack: "timer-cancelled.wav"`
+- **AND** the operation completes successfully
+- **AND** no Piper-related error is logged (because Piper was never called for this command)
+
+### Requirement: Variable-duration timer responses use Piper synthesis
+
+For timer responses where the spoken text contains a variable duration that cannot be enumerated at build time (e.g. "4 minutes and 5 seconds remaining"), the orchestrator SHALL invoke the existing Piper TTS path. The TTS-failure handling defined elsewhere in this capability SHALL apply unchanged — a Piper failure SHALL NOT cause the underlying timer query to fail.
+
+#### Scenario: How-long-left query uses Piper
+
+- **WHEN** the user says "how long left" and a timer has 245s remaining
+- **THEN** the orchestrator computes the human-readable phrase "4 minutes and 5 seconds"
+- **AND** invokes Piper to speak the phrase
+- **AND** if Piper succeeds, the user hears the duration
+- **AND** if Piper fails, the response envelope includes the TTS diagnostic and the timer query is still considered successful
+
+### Requirement: Canned-WAV short-circuit for known confirmation phrases
+
+The orchestrator's `tts.speak` abstraction SHALL recognise a closed set of canonical confirmation phrases that have a corresponding pre-baked WAV in the satellite's `sounds/canned/` manifest, and SHALL trigger satellite-local canned playback (via the satellite's `POST /play-canned/<id>` endpoint) instead of invoking the live Piper TTS service for those phrases. The closed set SHALL include at minimum: every `playing_radio_*` and `playing_asian_network` phrase listed under `[live_radio]` in `sounds/canned/manifest.toml`, and every phrase under `[playback]` (`stopped`, `paused`, `resumed`).
+
+Phrase matching SHALL be exact (case- and punctuation-sensitive) against the strings produced by the orchestrator's `confirmation_for_*` builders. Drift between the lookup table and the manifest SHALL be detectable at test time: a build-time test SHALL assert that every short-circuit-enabled phrase id present in the lookup table also exists in the manifest (and conversely, that every `[live_radio]`/`[playback]` id in the manifest is either present in the table or explicitly excluded).
+
+When the satellite returns 404 (`unknown_canned_id`) or 503 (manifest empty), the orchestrator SHALL fall back to the live Piper `tts.speak` path and SHALL log a `tts.canned_fallback` warning identifying the id and the fallback reason. Satellite RPC failures (network errors, timeouts) SHALL be treated identically to a Piper failure for diagnostic purposes — best-effort, non-fatal to the primary command outcome.
+
+The TTS diagnostic returned for a successful canned short-circuit SHALL set `voice="canned"` so log-mining can distinguish canned from Piper rendering. `duration_ms` SHALL reflect the satellite RPC time (typically <20 ms), not the WAV playback duration.
+
+#### Scenario: Live-radio confirmation skips Piper when canned WAV exists
+
+- **WHEN** the orchestrator calls `tts.speak("Playing Radio 4.")`
+- **AND** `RADIOBOX_TTS_ENABLED=true`
+- **AND** the lookup table maps "Playing Radio 4." to canned id `playing_radio_4`
+- **AND** the satellite `/play-canned/playing_radio_4` endpoint returns 202
+- **THEN** the orchestrator does NOT call the Piper `/speak` endpoint
+- **AND** the call returns success with `voice="canned"` and `duration_ms` reflecting the RPC duration
+
+#### Scenario: Stop confirmation skips Piper when canned WAV exists
+
+- **WHEN** the orchestrator calls `tts.speak("Stopped.")` after a successful `playback_control(stop)`
+- **AND** the lookup table maps "Stopped." to canned id `stopped`
+- **THEN** the orchestrator POSTs to the satellite `/play-canned/stopped` endpoint
+- **AND** does NOT call the Piper `/speak` endpoint
+
+#### Scenario: Unknown canned id falls back to Piper
+
+- **WHEN** the orchestrator calls `tts.speak("Playing Some New Station.")` for which no canned WAV exists
+- **AND** the lookup table contains no entry for that text
+- **THEN** the orchestrator calls the Piper `/speak` endpoint as today
+- **AND** the TTS diagnostic reports `voice` from the Piper response (not `"canned"`)
+
+#### Scenario: Satellite returns 404 and orchestrator falls back to Piper
+
+- **WHEN** the orchestrator calls `tts.speak("Playing Radio 4.")`
+- **AND** the lookup table maps it to canned id `playing_radio_4`
+- **AND** the satellite returns 404 `{"error": "unknown_canned_id", "id": "playing_radio_4"}` (e.g. baked WAV missing from satellite image)
+- **THEN** the orchestrator falls back to calling Piper `/speak` with the original text
+- **AND** logs a `tts.canned_fallback` warning with id `playing_radio_4` and reason `unknown_canned_id`
+- **AND** returns the TTS diagnostic from the Piper attempt
+
+#### Scenario: Manifest drift is caught by a build-time test
+
+- **WHEN** the lookup table contains a phrase id (e.g. `playing_radio_4`) that does not appear in `sounds/canned/manifest.toml`
+- **THEN** the build-time test `tts_canned_lookup_matches_manifest` fails
+- **AND** the failure message names the offending id and which side of the drift it occurred on
 

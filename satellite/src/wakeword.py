@@ -110,6 +110,50 @@ _CANNED_PHRASES = load_canned_manifest()
 _ACK_PATHS = _CANNED_PHRASES.get("acks", [])
 
 
+def _build_canned_by_id(canned_dir: Path = CANNED_DIR) -> dict[str, Path]:
+    """Flat phrase-id → WAV path lookup, parallel to the section-keyed
+    `_CANNED_PHRASES`. Used by the loopback `/play-canned/<id>` endpoint
+    so the orchestrator can short-circuit Piper for canonical confirmation
+    phrases (e.g. "Playing Radio 4." → `playing_radio_4`).
+    """
+    manifest_path = canned_dir / "manifest.toml"
+    try:
+        with open(manifest_path, "rb") as f:
+            data = tomllib.load(f)
+    except (FileNotFoundError, Exception):
+        return {}
+    flat: dict[str, Path] = {}
+    for section, entries in data.items():
+        if not isinstance(entries, dict):
+            continue
+        for phrase_id in entries:
+            wav = canned_dir / f"{phrase_id}.wav"
+            if wav.exists():
+                flat[phrase_id] = wav
+    return flat
+
+
+_CANNED_BY_ID: dict[str, Path] = _build_canned_by_id()
+
+
+def play_canned_by_id(phrase_id: str) -> bool:
+    """Dispatch a canned WAV by id to a background thread on the canned-ack
+    sink. Returns True if the id resolved and a thread was spawned, False if
+    the id is unknown. Does NOT block on playback — callers (the loopback
+    `/play-canned/<id>` handler) must return 202 immediately.
+    """
+    path = _CANNED_BY_ID.get(phrase_id)
+    if path is None:
+        return False
+    threading.Thread(
+        target=_play_wav_blocking,
+        args=(path,),
+        daemon=True,
+        name=f"radiobox-canned-{phrase_id}",
+    ).start()
+    return True
+
+
 @dataclass(frozen=True)
 class Config:
     enabled: bool
@@ -899,6 +943,7 @@ def run_health_server(cfg: Config, port: int = 8081) -> None:
     - GET  /health             — existing wakeword liveness probe
     - POST /chime/start        — play `wav_file` from CHIME_DIR (blocks)
     - POST /chime/stop         — interrupt any in-flight chime
+    - POST /play-canned/<id>   — dispatch baked canned WAV (fire-and-forget)
     """
     import http.server
     import socketserver
@@ -957,6 +1002,16 @@ def run_health_server(cfg: Config, port: int = 8081) -> None:
             if self.path == "/chime/stop":
                 stopped = stop_chime()
                 self._send_json(200, {"stopped": stopped})
+                return
+            if self.path.startswith("/play-canned/"):
+                phrase_id = self.path[len("/play-canned/"):]
+                if not _CANNED_BY_ID:
+                    self._send_json(503, {"error": "manifest_empty"})
+                    return
+                if play_canned_by_id(phrase_id):
+                    self._send_json(202, {"id": phrase_id, "dispatched": True})
+                else:
+                    self._send_json(404, {"error": "unknown_canned_id", "id": phrase_id})
                 return
             self.send_response(404)
             self.send_header("Content-Type", "text/plain")
