@@ -1,7 +1,7 @@
 //! Lookup table from orchestrator confirmation strings to canned phrase ids
 //! baked into the satellite's `sounds/canned/` manifest.
 //!
-//! When the orchestrator's `speak_confirm` sees a string that maps here, it
+//! When the orchestrator's `dispatch_confirmation` sees a string that maps here, it
 //! short-circuits Piper rendering and POSTs to the satellite's
 //! `/play-canned/<id>` endpoint instead. The satellite plays the pre-baked
 //! WAV on its canned-ack ALSA sink in a background thread, returning 202
