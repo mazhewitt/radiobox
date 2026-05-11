@@ -4,6 +4,7 @@ import { existsSync, unlinkSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
 import { getCookieHeader, isBbcRelatedUrl } from './cookieJar.js'
+import { createSerial } from './serialize.js'
 import { withSpan } from './span.js'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -79,6 +80,14 @@ let ipcSocket: Socket | null = null
 let currentState: PlaybackState = { state: 'idle' }
 let ipcMessageBuffer = ''
 let stalledStreamTimer: ReturnType<typeof setTimeout> | null = null
+
+// Concurrent /play (or /play + /stop) calls race the `mpvProcess` reference
+// and can orphan a mpv child — observed 2026-05-11 on UTM when the
+// activations-buffer FIFO test sent 10 concurrent /listen calls. The
+// surviving mpv kept streaming after `/stop` returned `state=idle`. Both
+// `startPlayback` and `stopPlayback` run through this queue so the
+// kill-then-spawn critical section is atomic.
+const playbackSerial = createSerial()
 
 // voice-timers §4.4 — track current mpv volume so duck/restore can do
 // percent math without needing a get_property round-trip. Default 100
@@ -926,6 +935,13 @@ export async function startPlayback(
   contentRef: ContentRef,
   audioOut?: string,
 ): Promise<PlaybackState> {
+  return playbackSerial(() => startPlaybackBody(contentRef, audioOut))
+}
+
+async function startPlaybackBody(
+  contentRef: ContentRef,
+  audioOut?: string,
+): Promise<PlaybackState> {
   // Enforce single-instance: kill existing mpv if alive, then briefly let
   // ALSA release the device before the next spawn (see RESPAWN_SETTLE_MS).
   const wasPlaying = mpvProcess !== null && mpvProcess.exitCode === null
@@ -1210,6 +1226,10 @@ export function __resetVolumeStateForTests(): void {
 }
 
 export async function stopPlayback(): Promise<PlaybackState> {
+  return playbackSerial(() => stopPlaybackBody())
+}
+
+async function stopPlaybackBody(): Promise<PlaybackState> {
   if (nullAudioPlaybackActive) {
     nullAudioPlaybackActive = false
     transitionTo('idle')
