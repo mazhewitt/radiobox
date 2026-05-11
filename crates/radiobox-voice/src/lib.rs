@@ -10,9 +10,14 @@ pub mod eval;
 pub mod ollama;
 pub mod ranker;
 pub mod resolve;
+pub mod skill;
 pub mod tools;
 pub mod types;
 
+pub use skill::{
+    Confirmation, FallthroughMatch, IntentVia, Skill, SkillContext, SkillDispatchFuture,
+    SkillMatch, SkillOutcome, Utterance,
+};
 pub use types::{
     Command, Input, PlaybackAction, ResolvedCommand, ResolvedPlayable, VoiceConfig, VoiceError,
 };
