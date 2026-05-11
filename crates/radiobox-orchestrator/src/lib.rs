@@ -2,6 +2,7 @@ pub mod activations;
 pub mod canned_lookup;
 pub mod chime;
 pub mod config;
+pub mod confirmation;
 pub mod health;
 pub mod http;
 pub mod intent_regex;
