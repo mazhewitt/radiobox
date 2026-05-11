@@ -2,17 +2,21 @@
 
 Lift today's canned-vs-TTS decision into one module before any skill moves, so a regression bisects cleanly.
 
-- [ ] 1.1 Create `crates/radiobox-orchestrator/src/confirmation.rs` exposing `dispatch_confirmation(state: &Arc<ServerState>, hint: Option<Confirmation>) -> ConfirmationDiagnostic`. Move the bodies of `try_canned_short_circuit` and `speak_for_voice` from `http.rs` into this module.
-- [ ] 1.2 Move the `try_canned_short_circuit` test module (currently in `http.rs` if present, or `canned_lookup`) next to the new function and assert on its observable branches: canned-id found → satellite POST taken; no canned-id → TTS taken; both fail → error diagnostic.
-- [ ] 1.3 Update `http.rs` to call `dispatch_confirmation` at every site that today calls `try_canned_short_circuit` or `speak_for_voice` directly. The decision tree must not change shape yet — same canned-id lookup, same satellite-POST first, same TTS fallback.
-- [ ] 1.4 Run the existing 50-utterance eval corpus (`cargo test -p radiobox-voice eval -- --nocapture`) and confirm pass-rate is unchanged. Commit as `Extract confirmation dispatcher (S2 prep)`.
+- [x] 1.1 Create `crates/radiobox-orchestrator/src/confirmation.rs` exposing `dispatch_confirmation(state, text) -> Option<TtsDiagnostic>`. Bodies of `try_canned_short_circuit` and `speak_for_voice` moved in. (Signature deviates from the planned `hint: Option<Confirmation>` form — `Confirmation` lands in §2.1; this commit preserves the text-based call shape so http.rs callers change one line each. The hint form is wired up in §3 when the BBC skill produces it.)
+- [x] 1.2 `confirmation::tests` carries the three observable branches: canned-id match dispatches satellite POST, satellite-404 falls through to Piper, non-canned text calls Piper directly.
+- [x] 1.3 http.rs callers renamed `speak_confirm` → `confirmation::dispatch_confirmation`; `speak_error` re-exported from the new module. Decision tree unchanged.
+- [ ] 1.4 Run the 50-utterance eval corpus (`cargo test -p radiobox-voice eval -- --nocapture`) and confirm pass-rate unchanged. (Eval tests are `#[ignored]` and require live Ollama + recorded user audio — defer to S7 validation gate. Unit-test surface in `confirmation::tests` is green.)
+
+Committed as `cb94b05 Extract confirmation dispatcher (S2 prep)`.
 
 ## 2. Skill trait and router scaffold (mac-studio)
 
-- [ ] 2.1 Define `Skill` trait, `Utterance`, `SkillMatch`, `SkillContext`, `SkillOutcome`, `Confirmation`, and `IntentVia` in `crates/radiobox-voice/src/skill.rs`. Re-export from the crate root.
-- [ ] 2.2 Create `crates/radiobox-orchestrator/src/skills/mod.rs` declaring the per-skill submodules and exporting `SkillRouter`.
-- [ ] 2.3 Implement `SkillRouter::new(skills: Vec<Box<dyn Skill>>, fallthrough: Box<dyn Skill>)` and `SkillRouter::route(&self, ctx, utt) -> SkillOutcome` — walk in registration order, first match wins, fall through if no `try_match` returns `Some`.
-- [ ] 2.4 Add `crates/radiobox-orchestrator/src/skills/router_tests.rs` covering: (a) earlier skill shadows later; (b) no-match falls through; (c) `dispatch` is called with the matched skill's `SkillMatch`, not the fallthrough's.
+- [x] 2.1 `Skill` trait, `Utterance`, `SkillMatch`, `SkillContext`, `SkillOutcome`, `Confirmation`, `IntentVia`, plus `FallthroughMatch` and `SkillDispatchFuture` defined in `crates/radiobox-voice/src/skill.rs` and re-exported. `Skill<Ctx>` is generic over context so the trait can sit in `radiobox-voice` without pulling in `ServerState`; `SkillContext` is a marker trait the concrete `OrchestratorContext` (orchestrator crate) implements. Dispatch returns `Pin<Box<dyn Future>>` for dyn-safety — no `async-trait` dep.
+- [x] 2.2 `crates/radiobox-orchestrator/src/skills/mod.rs` declares the skills module and exports `SkillRouter` + `OrchestratorContext`.
+- [x] 2.3 `SkillRouter::new(skills, fallthrough)` and `SkillRouter::route(ctx, utt) -> SkillOutcome` walk skills in registration order; first regex match wins; no match → `fallthrough.dispatch(ctx, SkillMatch::fallthrough(utt))`.
+- [x] 2.4 `skills/router_tests.rs` covers the three invariants: (a) earlier skill shadows later, (b) no-match falls through, (c) dispatch receives the matched skill's own `SkillMatch`, not a `FallthroughMatch`.
+
+Committed as `5a658c4 Add Skill trait + SkillRouter scaffold (S2 part 2)`.
 
 ## 3. Migrate BBC skill (mac-studio)
 
@@ -35,8 +39,7 @@ This is the largest chunk — `BbcSkill` absorbs every `execute_voice_*` and `ex
 - [ ] 4.7 Update `post_listen` and `post_say` to route every utterance through `SkillRouter`. Remove the closed-vocab branch from `http.rs` entirely.
 - [ ] 4.8 Run the eval corpus and the new per-skill unit tests; pass-rate unchanged. Commit as `Migrate closed-vocab intents into skills router`.
 
-## 5. Remove the monolith (mac-studio)
-
+## 5. Remove the monolith
 - [ ] 5.1 Delete `crates/radiobox-orchestrator/src/intent_regex.rs`. Move any shared duration-grammar helpers to `crates/radiobox-voice/src/grammar.rs`.
 - [ ] 5.2 Delete the `execute_*` functions in `http.rs` whose bodies are now empty wrappers. Delete `execute_voice_resolved_command`, `execute_voice_play`, `execute_voice_play_deferred`, `execute_voice_post_action`, `execute_resolved_command`, `execute_playback_control`, `execute_start_timer`, `execute_cancel_timer`, `execute_pause_timer`, `execute_resume_timer`, `execute_extend_timer`, `execute_query_timer`, `execute_stop_everything`, `execute_add_to_shopping_list` once their final callers are gone.
 - [ ] 5.3 Confirm `http.rs` LOC is ≤ 1200. If higher, file a follow-up ticket against `.scratch/architecture-deepening/05` rather than expanding S2's scope.
