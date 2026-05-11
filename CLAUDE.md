@@ -45,3 +45,17 @@ Run `make test-from-scratch-deployment` before merging changes under `deploy/ans
 ## Bug Fixes
 
 When you see an issue or bug, fix it with TDD: find the right test surface, locate an existing test or write a failing test that reproduces the problem, then make that test pass.
+
+## Agent skills
+
+### Issue tracker
+
+Two-tier: informal incoming work (bug reports, half-formed ideas) lives as local markdown under `.scratch/<feature>/`; promoted work becomes an OpenSpec change under `openspec/changes/<name>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Canonical defaults (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) recorded as a `Status:` line in each `.scratch/` issue file. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Multi-context. `CONTEXT-MAP.md` at the root explains the relationship between `design/DESIGN.md` (architecture), `CONTEXT.md` (lazy cross-cutting glossary), and `openspec/specs/` (capability-specific terms). See `docs/agents/domain.md`.
