@@ -45,3 +45,9 @@ venv/
 
 # Bake-canned tmp output (the rendered .wav files ARE committed)
 sounds/canned/.tmp*
+
+# activations-buffer dev-default path (laptop bare-cargo runs).
+# Container deploys write to /var/lib/radiobox/activations inside the
+# named Podman volume `radiobox-activations`, never inside the repo.
+radiobox/activations/
+radiobox-activations/

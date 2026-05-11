@@ -64,9 +64,10 @@ Split-tunnel `AllowedIPs` is rejected because BBC CDN IPs drift, making the allo
 ## Data flow
 
 1. **Wake** — OpenWakeWord (root netns) detects the wake word; mic capture begins.
-2. **Understand** — orchestrator runs a two-tier dispatch:
-   - **Fast path (closed-set, ~280 ms)**: orchestrator gRPC's the captured WAV to `radiobox-asr-server` on the Mac Studio (whisper.cpp via `whisper-rs` + Metal, base.en weights), gets back a transcript, runs it through a regex pre-parser (`crates/radiobox-orchestrator/src/intent_regex.rs`) covering live-radio + playback-control + timer commands. On a match, dispatches the tool directly. `voice.intent` is not emitted on this path — Gemma is fully bypassed.
-   - **Fallback (open-ended, ~1.8–2.4 s warm)**: on regex miss, or on any ASR failure (timeout / unreachable, controlled by `RADIOBOX_ASR_FALLBACK`), the orchestrator posts the original WAV to Gemma 4 E4B-it on Ollama for a tool call (one forward pass, collapsing STT and intent). `radiobox-common` fuzzy-matches station/programme names to canonical IDs.
+2. **Understand** — orchestrator runs the **skills router**:
+   - ASR (`radiobox-asr-server` on the Mac Studio: whisper.cpp + Metal, base.en weights) transcribes the captured WAV to text; warm p50 ~280 ms.
+   - The router walks a registered list of **skills** (see "Skills" below). Each skill exposes regex routes and/or an LLM prompt + tool subset. The first skill whose regex matches handles the utterance with no LLM call. On regex miss, the utterance is dispatched to the configured fallthrough skill, which invokes Gemma 4 E4B-it on Ollama with that skill's prompt + tools (warm p50 ~1.8–2.4 s).
+   - The fallthrough skill's LLM call may optionally include the original audio alongside the ASR text (multimodal); pure-regex skills only see text. ASR failure (timeout / unreachable, `RADIOBOX_ASR_FALLBACK`) routes directly to fallthrough with audio only.
 3. **Dispatch** — orchestrator sends a `play(content_ref)` command to the resolver over the unix socket. The content reference is a logical name (station ID, programme ID, podcast slug + episode), never a URL.
 4. **Resolve + play** — resolver picks the simplest tier that works, handles any session/auth concerns in-process, and hands the resulting URL to its co-resident mpv. mpv fetches over the VPN, decodes, and outputs to ALSA on the local speaker.
 5. **Respond (optional)** — Piper synthesises any spoken reply on the Pi; audio goes straight to the speaker.
@@ -127,10 +128,48 @@ Tier 3 is search and resolution only. The browser never plays audio; mpv does.
 ## Voice pipeline
 
 - **Wake word** — OpenWakeWord (Python) on the Pi; trainable, low CPU, sole long-running Python process on the device.
-- **Closed-set fast path (whisper-asr-server)** — `radiobox-asr-server` runs as a LaunchDaemon on the Mac Studio (`/Library/LaunchDaemons/co.radiobox.asr-server.plist`, deployed via `make deploy-macstudio`), exposing a tonic gRPC `Transcribe` RPC. Implementation: `whisper-rs` v0.16 (whisper.cpp FFI) with Metal + CoreML features, base.en weights (`ggml-base.en.bin`). Cold start ~60–120 s on first run while Metal kernels JIT-compile (then cached). Warm p50 server-side: ~159 ms on M1 Max. The Pi orchestrator gRPC's each captured WAV here first; on transcript success it runs `intent_regex::match_command` to map closed-set utterances (`stop`, `pause`, `play radio N`, `set a 10 minute timer`, etc.) directly to tool calls. On regex miss the orchestrator falls through to the Gemma audio path with the original WAV. Replaces gemma for the bulk of voice turns (~80% of real usage) at ~1.5–2 s saving each.
-- **Speech understanding (open-ended fallback)** — Gemma 4 E4B-it served by Ollama on the inference host. Multimodal: audio in, tool call out in one forward pass. Native function calling. ~4 GB quantised. Now invoked only when the regex pre-parser doesn't match (programme play, search, now-playing, shopping list adds, anything outside the closed set) or when the ASR call itself fails. Every tool carries a `heard_text` argument so the ASR transcript is always recoverable for debugging. Entity resolution (name → canonical ID) happens on the Pi in Rust against `radiobox-common` mappings.
-- **Tool schema is the single source of truth** — the same function definitions bound to Gemma are exposed by the MCP server.
+- **ASR (whisper-asr-server)** — `radiobox-asr-server` runs as a LaunchDaemon on the Mac Studio (`/Library/LaunchDaemons/co.radiobox.asr-server.plist`, deployed via `make deploy-macstudio`), exposing a tonic gRPC `Transcribe` RPC. Implementation: `whisper-rs` v0.16 (whisper.cpp FFI) with Metal + CoreML features, base.en weights (`ggml-base.en.bin`). Cold start ~60–120 s on first run while Metal kernels JIT-compile (then cached); warm p50 server-side ~159 ms on M1 Max. Every captured WAV goes here first; the resulting transcript drives the skills router.
+- **Skills router** — see the "Skills" section. Replaces the previous monolithic Gemma-with-all-tools intent layer. Pure-regex skills handle the bulk of turns (~80% of real usage) at zero LLM cost; the residual falls through to a skill-scoped Gemma call.
+- **Speech understanding (fallthrough)** — Gemma 4 E4B-it served by Ollama on the inference host. Multimodal: text + optional audio in, tool call out. Native function calling. ~4 GB quantised. Invoked only by skills that declare an LLM prompt + tools; the prompt and toolset are scoped to that skill, not global. Entity resolution (name → canonical ID) happens on the Pi in Rust against `radiobox-common` mappings.
+- **Activations buffer** — the orchestrator writes the last 100 wake-triggered utterances to disk (audio WAV + ASR transcript + chosen skill + dispatched action + outcome). Local-only, FIFO eviction, capped at ~5 MB. Feeds offline evaluation: regex-coverage analysis, prompt regression tests, audio-vs-text accuracy spikes.
 - **TTS** — Piper on the Pi, in-process ALSA write to the local speaker.
+
+## Skills
+
+The orchestrator owns a registry of **skills**. A skill is the unit of intent handling; it bundles regex routes, optional LLM prompt + tools, and the action handlers that execute the resulting commands. Voice utterances and MCP tool calls are two front-ends to the same skill action surface — the same `dispatch` runs whether invoked by the router or by an external MCP client.
+
+```rust
+trait Skill {
+    fn name(&self) -> &str;
+
+    /// Try to handle the utterance via regex routes. Some(Command) = claimed.
+    fn try_route(&self, utt: &Utterance) -> Option<Command>;
+
+    /// LLM prompt for this skill. None = regex-only skill.
+    fn prompt(&self) -> Option<&str>;
+
+    /// Tools this skill exposes to the LLM. Empty = regex-only skill.
+    fn tools(&self) -> &[Tool];
+
+    /// Execute a named action with structured args. Called from either
+    /// regex match or LLM tool call dispatch.
+    fn dispatch(&self, action: &str, args: &Value) -> Result<Command>;
+}
+
+struct Utterance { text: String, audio: Option<Vec<u8>> }
+```
+
+A skill may be:
+
+- **Pure regex** (no LLM, no tools): `timer`, `playback_control`, `stop_everything`, `now_playing` — closed grammars handled deterministically. Free at runtime, unit-testable, no token cost.
+- **Mixed** (regex fast path + LLM fallback): the `bbc` skill regex-matches station names directly, falls through to Gemma for open programme titles.
+- **Pure LLM**: rare; reserved for skills whose entire surface is open-vocabulary.
+
+The router walks the skill list in registration order; first regex match wins. On no match, the utterance goes to the configured **fallthrough skill** (initially `bbc`). Each LLM-capable skill ships its own prompt and tool subset, so per-call payload is bounded and per-skill prompts contain no cross-skill disambiguation.
+
+**Provider routing** (e.g. BBC vs Spotify for `playback_control`) is a runtime parameter on the playback action, not a separate skill — the active provider is held in orchestrator state and consulted at dispatch time. With one provider today, this is a no-op hook.
+
+**Foreground modes** (recipe sessions, phone calls — interactions whose state changes how subsequent utterances are interpreted) are deferred. When introduced, modes will compose with the skill registry: an active mode overrides the skill list (its own skills first, plus a declared "bleed-through" subset of default skills like timers and playback control). No mode infrastructure exists today.
 
 ## MCP server
 
@@ -146,6 +185,8 @@ The orchestrator exposes the same tool surface Gemma sees, served from the Pi ov
 | `add_to_shopping_list` | Post one item to the per-host configured WhatsApp group via the bridged whatsmeow session |
 
 The `add_to_shopping_list` tool wraps the `verygoodplugins/whatsapp-mcp` Go bridge's `POST /api/send`. The bridge's other 13 MCP tools (`send_message`, `list_chats`, etc.) are deliberately NOT surfaced — the orchestrator wraps a strict subset behind purpose-bound tools to keep the LLM's surface minimal and prevent unintended WhatsApp operations.
+
+Each MCP tool is an alias for a skill action: the same `dispatch` handler runs whether invoked by voice (router → skill → dispatch) or by an external MCP client (HTTP → skill → dispatch). Adding a new MCP tool is the same operation as adding a new skill action.
 
 ## Packaging — containers
 
@@ -202,7 +243,9 @@ Each component ships as a container image. A fixed set of images deploys identic
 | Orchestrator language | Rust (axum) | Long-running reliability, single binary, no dependency rot |
 | Browser driver language | Node (Playwright) | Canonical binding, best a11y-tree support |
 | Browser automation strategy | Accessibility tree (ARIA roles) | Legally mandated stability, semantic, compact for LLM |
-| Speech understanding | Gemma 4 E4B-it via Ollama | Collapses STT + intent into one forward pass |
+| Speech understanding | Gemma 4 E4B-it via Ollama, only as skill fallthrough | Bulk of intents handled by deterministic per-skill regex; LLM reserved for open-vocabulary cases |
+| Voice intent dispatch | Skills router (regex-first per skill, LLM fallthrough per skill) | Closed-vocab intents handled deterministically; LLM only invoked for open-vocab; per-skill prompts stay minimal; new domains (Spotify, weather) ship as additive skills |
+| Activation observability | Local rolling buffer of last 100 wake-triggered utterances (audio + ASR + outcome) | Empirical evaluation of any pipeline change without curated test sets; regex-coverage analysis from real usage |
 | Wake word | OpenWakeWord | Open source, trainable, low CPU |
 | TTS | Piper | Fast, local, decent quality |
 | Audio output | Local ALSA on Pi, per-container device selection | No cross-host audio streaming; mpv (in resolver), Piper, and the wakeword canned ack each take their own `RADIOBOX_*_DEVICE` env var so `default` PCM fallback never silently routes to HDMI |

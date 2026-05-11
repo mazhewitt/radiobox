@@ -1,3 +1,4 @@
+pub mod activations;
 pub mod canned_lookup;
 pub mod chime;
 pub mod config;

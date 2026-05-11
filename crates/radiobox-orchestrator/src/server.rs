@@ -7,6 +7,7 @@ use serde::Serialize;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tokio::sync::{mpsc, RwLock};
 
+use crate::activations::{ActivationConfig, ActivationWriter};
 use crate::chime::ChimeCoordinator;
 use crate::config::Config;
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
@@ -24,6 +25,7 @@ pub struct ServerState {
     pub whatsapp_client: Arc<BridgeClient>,
     pub timer_service: Arc<TimerService>,
     pub chime: Arc<ChimeCoordinator>,
+    pub activation_writer: Arc<ActivationWriter>,
 }
 
 #[derive(Debug, Default)]
@@ -116,6 +118,13 @@ impl ServerState {
         // Defensive load: malformed file is logged + discarded, never crashes.
         timer_service.load_from_disk();
 
+        let activation_writer = Arc::new(ActivationWriter::new(ActivationConfig {
+            enabled: config.activations_enabled,
+            dir: config.activations_dir.clone(),
+            cap: config.activations_cap,
+            max_wav_bytes: config.activations_max_wav_bytes,
+        }));
+
         let config = Arc::new(config);
         let chime = Arc::new(ChimeCoordinator::new(config.clone()));
 
@@ -133,6 +142,7 @@ impl ServerState {
             whatsapp_client,
             timer_service,
             chime,
+            activation_writer,
         }))
     }
 }

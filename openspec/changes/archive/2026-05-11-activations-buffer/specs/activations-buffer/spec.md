@@ -1,0 +1,141 @@
+## ADDED Requirements
+
+### Requirement: Capture every wake-triggered utterance to disk when enabled
+
+When the activations buffer is enabled, the orchestrator SHALL persist a record of every `/listen` request (success and failure) to a configured local directory before the request handler returns. Each record SHALL consist of two files sharing a common stem: `<stem>.wav` carrying the original request audio, and `<stem>.json` carrying the structured metadata defined by the schema requirement below. The stem SHALL embed a sortable UTC timestamp and the first 8 characters of the turn UUID so two records produced in the same millisecond do not collide.
+
+The writer SHALL be fire-and-forget: queueing a record MUST NOT block the user-facing response or extend any latency span. If the underlying write or rename fails, the failure SHALL be logged at `warn` level and the request SHALL still complete normally.
+
+When the activations buffer is disabled (via explicit per-host opt-out), no records SHALL be written and no I/O SHALL be performed.
+
+#### Scenario: Enabled by default
+
+- **WHEN** the orchestrator starts with no `RADIOBOX_ACTIVATIONS_*` env vars set
+- **THEN** `RADIOBOX_ACTIVATIONS_ENABLED` defaults to `true`
+- **AND** records are written for every `/listen` request under the default directory
+
+#### Scenario: Per-host opt-out disables writes
+
+- **WHEN** the orchestrator starts with `RADIOBOX_ACTIVATIONS_ENABLED=false`
+- **THEN** no files are written under any activations directory regardless of `/listen` traffic
+- **AND** no startup log line claims activations are being captured
+
+#### Scenario: Enabled host writes a record per /listen
+
+- **WHEN** activations are enabled and a `/listen` request completes (success or error)
+- **THEN** exactly one stem appears under the configured directory
+- **AND** the stem has both a `.wav` file (the request audio bytes) and a `.json` file (the metadata)
+- **AND** the stem matches the pattern `YYYY-MM-DDTHH-MM-SS-mmmZ_<8-hex>` where the hex is the first 8 chars of the turn UUID
+
+#### Scenario: Writer failure does not break /listen
+
+- **WHEN** the configured activations directory is read-only or full
+- **AND** a `/listen` request completes
+- **THEN** the response is unchanged from the disabled case (correct status code, correct body)
+- **AND** a `warn`-level log line names the file that failed to write
+
+### Requirement: JSON schema for activation records
+
+Each `<stem>.json` SHALL conform to the `radiobox.activation/v1` schema below. Field names, casing, and nesting MUST match exactly so future replay tooling and S2's skill-router can read records produced by S1 without migration.
+
+```json
+{
+  "schema": "radiobox.activation/v1",
+  "turn_id": "<uuid v4>",
+  "recorded_at": "<RFC 3339 UTC, millisecond precision>",
+  "asr": {
+    "engine": "<model id, e.g. whisper.cpp/ggml-base.en>",
+    "transcript": "<lowercased, whitespace-stripped transcript>",
+    "dur_ms_server": 121
+  },
+  "intent": {
+    "skill": "monolithic",
+    "via": "regex" | "llm" | "none",
+    "command": "<tool name, e.g. play_live_radio>",
+    "args": { "<arg>": "<value>", "...": "..." }
+  },
+  "outcome": "success" | "error" | "refused",
+  "total_ms": 1843,
+  "error": "<short error message, present only when outcome != success>"
+}
+```
+
+The `asr` object SHALL be `null` when ASR did not run for the turn (e.g. `RADIOBOX_ASR_ENABLED=false`, or ASR failed and the request fell back to audio→gemma without producing a transcript). The `intent` object's `command` and `args` SHALL be `null` when no tool call was produced (e.g. validation failure before voice intent ran). `intent.skill` SHALL be the literal string `"monolithic"` until the skills router (roadmap S2) lands; consumers MUST treat any other value as a forward-compatible upgrade path.
+
+The schema field MUST be the literal string `"radiobox.activation/v1"` so a future v2 reader can branch on it.
+
+#### Scenario: ASR-regex fast-path record carries ASR + regex intent
+
+- **WHEN** a `/listen` for "play radio four" is dispatched via the ASR-regex fast path
+- **THEN** the record's `asr.transcript` contains `"play radio four"` (lowercased, no surrounding whitespace)
+- **AND** `asr.engine` is non-empty
+- **AND** `asr.dur_ms_server` is a positive integer
+- **AND** `intent.via` equals `"regex"`
+- **AND** `intent.command` equals `"play_live_radio"`
+- **AND** `intent.args.station` is the canonical station identifier
+- **AND** `outcome` equals `"success"`
+- **AND** `error` is absent
+
+#### Scenario: Gemma-fallback record carries intent only, asr null
+
+- **WHEN** ASR is disabled and a `/listen` is dispatched via the audio→gemma path
+- **THEN** the record's `asr` field is `null`
+- **AND** `intent.via` equals `"llm"`
+- **AND** `intent.command` and `intent.args` reflect the gemma tool call
+
+#### Scenario: Validation-failure record carries outcome=error and no intent
+
+- **WHEN** a `/listen` request has a malformed multipart body
+- **THEN** the record's `intent.command` and `intent.args` are `null`
+- **AND** `intent.via` equals `"none"`
+- **AND** `outcome` equals `"error"`
+- **AND** `error` carries a short non-empty string
+
+### Requirement: Rolling FIFO eviction with configurable cap
+
+The buffer SHALL maintain at most `RADIOBOX_ACTIVATIONS_CAP` stems on disk (default 100). After every successful write, the writer SHALL list the directory, group files by stem, sort stems descending by name (which is descending by timestamp because the timestamp is the first part of the stem), keep the newest `cap` stems, and delete every file belonging to any older stem. Eviction SHALL hold a per-writer mutex so two concurrent records cannot race the count.
+
+#### Scenario: Eviction enforces the cap
+
+- **WHEN** `cap = 100` and the writer has just persisted record number 105
+- **THEN** the directory contains exactly 100 stems
+- **AND** the 5 oldest-by-timestamp stems have been removed
+- **AND** every remaining stem has both its `.wav` and `.json` files intact
+
+#### Scenario: Cap is configurable at startup
+
+- **WHEN** the orchestrator starts with `RADIOBOX_ACTIVATIONS_CAP=20`
+- **THEN** the eviction policy keeps 20 stems instead of 100
+- **AND** the 21st write triggers deletion of the oldest stem
+
+### Requirement: Oversized WAVs are dropped, not truncated
+
+To prevent a stuck microphone or pathological client from filling local disk, the writer SHALL refuse to persist any record whose `wav` bytes exceed `RADIOBOX_ACTIVATIONS_MAX_WAV_BYTES` (default 400 000 bytes ≈ 12.5 s at 16 kHz mono 16-bit PCM). Refusal SHALL be a no-op for that record (no `.wav`, no `.json`) plus an `info`-level log line naming the byte count. The user-facing `/listen` response SHALL be unaffected.
+
+The writer SHALL NOT attempt to truncate or re-encode the audio — preserving original bytes is the whole point of the capture; a truncated record would lie about what the mic heard.
+
+#### Scenario: Oversized WAV is silently skipped
+
+- **WHEN** a `/listen` request carries 500 000 bytes of WAV data and `max_wav_bytes` is 400 000
+- **THEN** no `.wav` and no `.json` file is written for that turn
+- **AND** an `info` log line names the dropped byte count and the turn id
+- **AND** the `/listen` response itself is unchanged from a normal turn
+
+### Requirement: Records are local-only and never synced
+
+The buffer SHALL write to a host-local path. The default path on container deployments SHALL be `/var/lib/radiobox/activations`, mounted from a named Podman volume `radiobox-activations`. The default path on bare laptop dev runs SHALL be `~/radiobox/activations`. The directory SHALL NOT be on any cloud-synced location. The dev-default path SHALL appear in `.gitignore`.
+
+The orchestrator SHALL NOT expose any HTTP endpoint that reads, lists, or transmits activation data in this slice. Any future replay or eval tooling MUST be a separate proposal that explicitly extends this capability.
+
+#### Scenario: Container deploy mounts the named volume
+
+- **WHEN** the orchestrator container is started by its Quadlet unit
+- **THEN** `/var/lib/radiobox/activations` exists inside the container and is writable by the orchestrator process
+- **AND** `podman volume ls` on the host lists `radiobox-activations`
+- **AND** restarting the container preserves any files previously written under that path
+
+#### Scenario: No HTTP read surface
+
+- **WHEN** the orchestrator is running with activations enabled
+- **THEN** there is no route on the orchestrator that returns activation file contents, lists activation filenames, or streams the activations directory
+- **AND** retrieving captured data requires direct host filesystem access (e.g. `podman exec` or volume inspection)

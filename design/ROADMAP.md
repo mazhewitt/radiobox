@@ -1,0 +1,262 @@
+# Radiobox roadmap
+
+Slices to evolve the voice-intent layer from the current monolithic Gemma-with-13-tools shape to the skills-router target described in [DESIGN.md](DESIGN.md). Each slice is sized as a single OpenSpec proposal and ordered by dependency. The target is a moving description; this roadmap will be updated as slices land.
+
+Slices marked **MUST** are required to reach the target shape. Slices marked **OPTIONAL** are family feature requests; ship in any order once the foundation is in place.
+
+---
+
+## Status snapshot
+
+```
+Today                                     Target
+─────                                     ──────
+[ASR] ──┬─▶ regex pre-parser              [ASR] ──▶ Skills router ──┬─▶ pure-regex skills
+        └─▶ Gemma + 13 tools (flat)                                  └─▶ skill-scoped Gemma
+                                                                        + scoped tools
+
+intent_regex.rs covers timer +            Each closed-vocab intent owns a
+playback + live-radio.                    skill file (regex + dispatch).
+Everything else falls to one              Each LLM-using intent owns a
+big Gemma call with all tools.            skill file (prompt + tools + dispatch).
+
+No activation observability.              Last 100 activations on disk
+                                          (audio + ASR + outcome) for
+                                          empirical evaluation.
+
+Single content provider (BBC).            Provider hook on playback dispatch
+                                          (BBC today, Spotify additive).
+```
+
+---
+
+## Slice S1 — Activations buffer (MUST, no architectural risk)
+
+**Goal.** Capture every wake-triggered utterance to disk in a rolling 100-entry buffer so future pipeline changes can be measured against real usage.
+
+**Ships.**
+- New module on the orchestrator side that, after each `/listen` cycle, writes `<ts>.wav` + `<ts>.json` under `~/radiobox/activations/` (path configurable, default off-volume on Pi).
+- JSON schema: `ts`, `asr_text`, `asr_engine`, `asr_ms`, `intent.skill` (placeholder `"monolithic"` until S2), `intent.via` (`"regex"` | `"llm"`), `intent.command`, `intent.args`, `outcome`, `total_ms`.
+- FIFO eviction: on each write, count entries; delete oldest when over cap. Configurable cap, default 100.
+- WAV duration cap (default 10 s) so a stuck mic can't fill disk.
+- Async write — must not gate the user-facing ack.
+- `.gitignore` entry for the activations dir; data is local-only and never synced.
+- Container hardening: bind-mount the activations dir into the orchestrator container as a writable volume.
+
+**Does not ship.** Replay tooling (deferred — a script can be written ad-hoc when needed). Schema is forward-compatible so S2 can fill `intent.skill` properly without migration.
+
+**Depends on.** Nothing.
+
+**Risks / open questions.**
+- Disk location on Pi (named volume vs host bind mount) — mirror the WhatsApp pattern (named volume) for restart survival.
+- Privacy framing — confirm all family members are aware their kitchen utterances are being recorded locally. UX: maybe an opt-out env var.
+
+**Sizing.** Small proposal. ~1–2 days of work. ~200 lines of orchestrator code + tests + a Quadlet volume edit.
+
+---
+
+## Slice S2 — Skills router (MUST, refactor with no behavioural change)
+
+**Goal.** Reshape the orchestrator's voice-intent code as a registry of `Skill` implementations, each owning its regex routes and (optionally) prompt + tools + dispatch. Net behaviour identical to today.
+
+**Ships.**
+- New `Skill` trait + `Utterance { text, audio: Option<...> }` carrier in `crates/radiobox-voice` (or a new `crates/radiobox-skills` if it keeps things tidy).
+- `SkillRouter` that walks a `Vec<Box<dyn Skill>>` in registration order, returning the first regex match or invoking the configured fallthrough skill.
+- Migration of existing intent surface into skills:
+  - `PlaybackControlSkill` — pure regex (extracted from `intent_regex.rs`).
+  - `TimerSkill` — pure regex with duration grammar (extracted from `intent_regex.rs`).
+  - `StopEverythingSkill` — pure regex.
+  - `NowPlayingSkill` — pure regex.
+  - `ShoppingListSkill` — regex on `add X to the shopping list` plus an LLM fallback for ambiguous phrasings (kept only if eval shows the LLM fallback earns its keep).
+  - `BbcSkill` — regex for live stations + LLM fallback for open-vocab titles + search. Carries `play_live_radio`, `play_audio`, `search_bbc_sounds`. **Becomes the configured fallthrough skill.**
+- `intent.skill` and `intent.via` fields in the activations buffer (S1) are now populated truthfully.
+- All existing eval cases pass; same 50-utterance corpus, same accuracy.
+
+**Does not ship.** Per-skill prompt diet (S3). New skills (S4+). Provider routing (deferred). Mode infrastructure (deferred).
+
+**Depends on.** S1 (so the activations buffer captures the new `intent.skill` field from day one of the new shape; if S2 ships first, S1's placeholder stays a few days longer — non-blocking).
+
+**Risks / open questions.**
+- Action enum: keep the single shared `Command` enum, or per-skill action types? Default to keeping `Command` shared for less ceremony.
+- First-match-wins vs confidence-ranked: start with first-match-wins and carefully anchored regexes (`^...$`); revisit if a real collision appears.
+- Tool descriptions vs prompt — for S2 the tool descriptions stay as-is to avoid bundling S3 into the refactor.
+- `Input::Audio` legacy — keep the audio-only fallthrough path working for now (BBC skill accepts text + audio, falls through to audio-only on ASR failure).
+
+**Sizing.** Medium proposal. ~3–5 days. Largely a code-move refactor with new trait and dispatch glue. Eval matrix is the validation gate.
+
+---
+
+## Slice S3 — Per-skill prompt and schema diet (MUST, accuracy-eval-gated)
+
+**Goal.** Now that each LLM-using skill owns its own prompt + tool subset, slim both. Prompts contain only domain knowledge for that skill (no cross-skill disambiguation). Tool descriptions drop redundant prose.
+
+**Ships.**
+- `BbcSkill` prompt cut to ~5 lines: pick `play_live_radio` / `play_audio` / `search`; literal-title rule; British English. No timer rules, no playback disambiguation, no shopping rules — those skills no longer share a prompt.
+- `play_live_radio` / `play_audio` / `search_bbc_sounds` schemas trimmed: per-param descriptions one-line, downstream-implementation prose removed.
+- `playback_control` schema enum aligned with the runtime enum (add `louder`, `quieter`, `next`, `previous`).
+- `heard_text` decision: keep, drop, or make optional. Resolved by the audio-vs-text accuracy spike if needed (see S-A below).
+- Eval matrix run against:
+  - (P+S) new prompt + new schemas
+  - (P-only) prompt diet without schema diet
+  - (S-only) schema diet without prompt diet
+  - baseline current prompt + current schemas
+  - Pick the configuration that holds or improves accuracy.
+
+**Does not ship.** Mode infrastructure. New skills.
+
+**Depends on.** S2 (per-skill structure is the prerequisite for per-skill prompt diet).
+
+**Risks / open questions.**
+- `gemma4:e4b` is sensitive to phrasing; the few-shot anchors for short ordinary-sounding titles ("PM", "More or Less") are load-bearing per `crates/radiobox-voice/src/lib.rs:24-30`. Keep them in `BbcSkill`.
+- The existing "refuse for out-of-scope" prompt rule has been linked to the silent prose-refusal bug ([memory: gemma4:e4b refuses audio with "I cannot help with that"]); consider removing or rephrasing during this slice.
+
+**Sizing.** Small proposal. ~2 days. Eval-matrix execution is the bulk of the work.
+
+---
+
+## Slice S4 — Spotify skill (OPTIONAL, proves the modularity claim)
+
+**Goal.** Add Spotify as a new content provider, alongside BBC, by shipping a new skill and a resolver-side Spotify client. Validates that adding a domain is additive — no edits to BBC code.
+
+**Ships.**
+- New `SpotifySkill` in the orchestrator: regex routes for "play X on Spotify" / "play X" (when Spotify is the active provider); LLM fallback for open-vocab queries; tools `play_spotify`, `search_spotify`.
+- Resolver-side Spotify client: auth (Spotify Web API + OAuth refresh), search, playback dispatch (probably to a Spotify Connect device, or via librespot — design decision in the proposal).
+- Provider-state hook on `playback_control` and `now_playing`: dispatch consults `current_provider` and routes to the right resolver client. Default provider is BBC; switches to Spotify when Spotify is most recently activated.
+- New container in the deploy stack if librespot is the chosen approach; otherwise resolver gains the Spotify client in-process.
+
+**Does not ship.** Spotify as the default at boot. Cross-provider queue management.
+
+**Depends on.** S2 (skills router). S3 nice-to-have.
+
+**Risks / open questions.**
+- Auth model: Spotify Premium account credentials live where? Probably a long-lived refresh token in the resolver volume.
+- Playback transport: librespot (additional container, full audio path) vs Spotify Connect (cleaner but requires a Connect-able target on LAN).
+- "Play More or Less" — BBC programme or a Spotify song? Provider context is the disambiguator; design needs to spell out the rule (last-active-provider wins, with explicit "on Spotify" / "on the radio" overrides).
+- Does Spotify get its own MCP tool surface, or is it under the same `play_audio` umbrella? Suggest separate tools (`play_spotify`, `search_spotify`) for explicit caller intent.
+
+**Sizing.** Large proposal. ~1–2 weeks. Most of the work is resolver-side Spotify integration, not orchestrator-side skill code.
+
+---
+
+## Slice S5 — Weather skill (OPTIONAL, introduces the INFO pattern)
+
+**Goal.** Add weather forecasts. Introduces a new pattern — closed-intent + external API + LLM-generated prose response — that maths and recipe-side queries will reuse.
+
+**Ships.**
+- New `WeatherSkill`: regex routes for `what's the weather`, `is it going to rain`, `weather (today|tomorrow|this week)`. No LLM tools; the skill does its own work.
+- Skill `dispatch` calls a weather API (open-meteo? met office? — design decision), then either:
+  - returns a templated prose response (deterministic, no LLM), or
+  - calls a small LLM with the API JSON in context to generate a natural-sounding summary.
+- TTS pipeline change if needed: variable-length prose responses may benefit from streaming TTS rather than render-then-play.
+
+**Does not ship.** Multi-day forecast deep dive. Weather alerts. Air-quality.
+
+**Depends on.** S2 (skills router).
+
+**Risks / open questions.**
+- Location: hard-coded for the kitchen, or geolocated? Hard-code via config; revisit later.
+- Templated vs LLM-generated response: try templated first (faster, deterministic); upgrade to LLM-generated if responses sound robotic.
+- Picks the API — `open-meteo` is free, no key, decent UK coverage; default choice unless the user has a preference.
+
+**Sizing.** Small-to-medium proposal. ~3–4 days. Mostly API integration + prose generation.
+
+---
+
+## Slice S6 — Maths and conversions skill (OPTIONAL)
+
+**Goal.** Handle quick kitchen maths and unit conversions ("3/4 of 250 grams", "how many cups in 500ml").
+
+**Ships.**
+- New `MathsSkill`: probably mostly LLM-driven because phrasings are too varied to grammar-parse.
+- LLM tools: `calculate(expression: string)` (deterministic backend — `evalexpr` crate or similar, no `eval()`), `convert(value, from_unit, to_unit)` (backed by `uom` crate or a simple lookup).
+- Prompt: "Pick `calculate` for arithmetic, `convert` for unit conversions."
+- Response: prose summary of the result via TTS.
+
+**Does not ship.** Symbolic maths. Currency conversion (would need a live API).
+
+**Depends on.** S2 (skills router). S5 nice-to-have if the prose-generation pattern is reused.
+
+**Risks / open questions.**
+- "Three quarters of 250" vs "3/4 of 250" — does the LLM normalise the first to a parseable expression? Test in the proposal.
+- Imperial vs metric defaults — kitchen context is metric-leaning but recipes mix.
+
+**Sizing.** Small proposal. ~2 days. Tools are thin wrappers; LLM prompt is short.
+
+---
+
+## Slice S7 — Foreground mode framework (DEFERRED until S8)
+
+**Goal.** Add the infrastructure needed for a stateful foreground mode (recipe, phone call). Designed but not implemented until the first concrete mode demands it.
+
+**Ships (when triggered).**
+- `Mode` trait alongside `Skill`: a mode owns `(skill_subset, mode-specific prompt, context state, entry/exit triggers, bleed-through skills)`.
+- `ModeManager` on the orchestrator: tracks the active mode, routes utterances through the mode's skills first (with default skills available via bleed-through), handles entry/exit, persists mode state.
+- Mode timeout policy (probably idle-based, e.g. 30 min).
+- Audible mode-entry / mode-exit cues.
+- Mode-state persistence so a restart mid-mode survives.
+
+**Does not ship.** Multiple concurrent modes. Mode stacks.
+
+**Depends on.** S2 (skills router). S8's design must establish what a real mode actually needs.
+
+**Risks / open questions.**
+- Nothing concrete until a mode actually needs it; pre-building risks YAGNI.
+- Discoverability — voice has no UI, so mode-entry utterances need to be intuitive ("help me cook X").
+
+**Sizing.** Medium proposal. ~1 week. Co-shipped with S8 most likely.
+
+---
+
+## Slice S8 — Recipe mode (OPTIONAL, biggest single feature)
+
+**Goal.** Interactive cooking assistant. Multi-turn dialogue, recipe context, step navigation, substitution Q&A, mid-recipe action invocation.
+
+**Ships.**
+- S7's mode framework, applied.
+- Recipe source: chosen during proposal design (BBC Food via existing browser automation? curated user list? LLM improvisation? probably a tiered combination).
+- `RecipeMode` containing skills: `RecipeNavSkill` (next, previous, repeat, current step), `RecipeQaSkill` (substitutions, ingredient questions, scaling).
+- Bleed-through declared: timers, playback control, shopping list, stop_everything.
+- LLM choice: probably a larger or differently-prompted Gemma call — cookery Q&A is harder than intent parsing.
+- TTS handles longer prose responses.
+
+**Does not ship.** Recipe creation. Multi-recipe sessions. Voice-driven recipe browsing.
+
+**Depends on.** S2, S7 (or S8 brings S7 along).
+
+**Risks / open questions.**
+- Source of truth — biggest design decision, gets its own spike.
+- Cross-mode action invocation — "set a 20 minute timer for the rice" mid-recipe must work without exiting the mode.
+- LLM accuracy on substitutions — "can I use brown butter instead?" — gemma4:e4b's culinary knowledge is bounded; consider a knowledge-base layer.
+
+**Sizing.** Large proposal, possibly split into design + implementation. ~2–4 weeks.
+
+---
+
+## Cross-cutting: audio-vs-text accuracy spike (S-A)
+
+**Goal.** Decide whether `BbcSkill`'s LLM fallback should send `text + audio` or `text only`. Empirical question, decided from real activation data — not a slice in itself but a one-day investigation that informs S3 and may motivate retiring `Input::Audio` entirely.
+
+**Triggered when** S1 has accumulated 100+ activations and S2 has shipped (so we know which activations actually reached the LLM).
+
+**Ships.** A short report; possibly a one-line config change in `BbcSkill`.
+
+---
+
+## Sequencing summary
+
+```
+S1 (activations) ──┐
+                   ├──▶ S2 (skills router) ──▶ S3 (prompt + schema diet)
+                   │                                       │
+                   │                                       ├──▶ S4 (Spotify)
+                   │                                       ├──▶ S5 (Weather)
+                   │                                       └──▶ S6 (Maths)
+                   │                                       
+                   │                                       ┌──▶ S7 + S8 (Mode + Recipes)
+                   │                                       │   (deferred until family-ask materialises)
+                   │
+                   └──▶ S-A (audio-vs-text spike)
+                       (after ~weeks of S1 data)
+```
+
+**Recommended order to start.** S1 immediately (no risk, foundational). S2 next (refactor; no behaviour change but unlocks everything else). S3 once S2 is stable. After that, pick from S4/S5/S6 based on family demand. Defer S7/S8 until a concrete recipe-shaped need arrives — the design will be sharper after building one or two more skills.

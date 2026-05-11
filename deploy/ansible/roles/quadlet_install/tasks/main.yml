@@ -44,6 +44,16 @@
     - reload systemd
     - restart resolver
 
+- name: Install activations buffer Quadlet volume unit
+  ansible.builtin.template:
+    src: radiobox-activations.volume.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-activations.volume"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - reload systemd
+
 - name: Install orchestrator Quadlet
   ansible.builtin.template:
     src: radiobox-orchestrator.container.j2
