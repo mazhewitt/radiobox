@@ -61,6 +61,14 @@ tts_timeout_secs: "10"
 rust_log: "info"
 ollama_base_url: "http://REPLACE_WITH_OLLAMA_LAN_IP:11434"
 
+# Activations buffer (rolling /listen capture). Default on; per-host opt-out
+# via radiobox_activations_enabled: "false". Container deploys mount the
+# named Podman volume `radiobox-activations` at /var/lib/radiobox/activations.
+radiobox_activations_enabled: "true"
+radiobox_activations_dir: "/var/lib/radiobox/activations"
+radiobox_activations_cap: "100"
+radiobox_activations_max_wav_bytes: "400000"
+
 # Resolver
 resolver_host: "0.0.0.0"
 resolver_storage_state_path: "/app/bbc-storage-state.json"

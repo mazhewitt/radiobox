@@ -47,6 +47,20 @@ pub struct Config {
     /// What to do when ASR fails (timeout, unreachable, server error) or
     /// when the regex pre-parser doesn't match.
     pub asr_fallback: AsrFallback,
+    /// Master switch for the activations buffer (rolling on-disk capture
+    /// of `/listen` audio + ASR + intent + outcome). See
+    /// `openspec/changes/activations-buffer/`. Default `true`; flip to
+    /// `false` per host with `RADIOBOX_ACTIVATIONS_ENABLED=false`.
+    pub activations_enabled: bool,
+    /// Directory the writer persists records to. Default
+    /// `/var/lib/radiobox/activations` (Quadlet-mounted named volume).
+    pub activations_dir: PathBuf,
+    /// FIFO cap on the number of stems retained on disk.
+    pub activations_cap: usize,
+    /// Drop any record whose WAV exceeds this many bytes (default
+    /// 400 000 ≈ 12.5 s of 16 kHz mono 16-bit PCM). Prevents a stuck
+    /// mic from filling local disk.
+    pub activations_max_wav_bytes: usize,
 }
 
 /// Fallback strategy when the ASR fast path can't dispatch a tool call.
@@ -182,6 +196,41 @@ impl Config {
             );
         }
 
+        let activations_enabled = std::env::var("RADIOBOX_ACTIVATIONS_ENABLED")
+            .map(|v| !matches!(v.trim().to_lowercase().as_str(), "0" | "false" | "no" | "off"))
+            .unwrap_or(true);
+        let activations_dir = std::env::var("RADIOBOX_ACTIVATIONS_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/activations"));
+        let activations_cap = match std::env::var("RADIOBOX_ACTIVATIONS_CAP") {
+            Err(_) => 100,
+            Ok(raw) => match raw.trim().parse::<usize>() {
+                Ok(n) if n > 0 => n,
+                _ => bail!(
+                    "RADIOBOX_ACTIVATIONS_CAP='{raw}' is not a positive integer"
+                ),
+            },
+        };
+        let activations_max_wav_bytes = match std::env::var("RADIOBOX_ACTIVATIONS_MAX_WAV_BYTES") {
+            Err(_) => 400_000,
+            Ok(raw) => match raw.trim().parse::<usize>() {
+                Ok(n) if n > 0 => n,
+                _ => bail!(
+                    "RADIOBOX_ACTIVATIONS_MAX_WAV_BYTES='{raw}' is not a positive integer"
+                ),
+            },
+        };
+        if activations_enabled {
+            tracing::info!(
+                dir = %activations_dir.display(),
+                cap = activations_cap,
+                max_wav_bytes = activations_max_wav_bytes,
+                "activations buffer enabled"
+            );
+        } else {
+            tracing::info!("activations buffer disabled");
+        }
+
         Ok(Self {
             http_listen,
             resolver_url,
@@ -201,6 +250,10 @@ impl Config {
             asr_url,
             asr_timeout_ms,
             asr_fallback,
+            activations_enabled,
+            activations_dir,
+            activations_cap,
+            activations_max_wav_bytes,
         })
     }
 

@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::extract::{Multipart, Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -372,6 +373,7 @@ async fn post_listen(
 ) -> Response {
     let (turn_id, origin) = extract_turn_id(&headers);
     run_with_turn_id(turn_id, async move {
+        let started_at = Instant::now();
         let mut recv_span = SpanGuard::start("orchestrator", "orch.recv", turn_id);
         if origin == "self" {
             recv_span.set_attr("turn_id_origin", "self");
@@ -388,8 +390,23 @@ async fn post_listen(
                 Ok(None) => break,
                 Err(err) => {
                     recv_span.end(false);
-                    let error = AppError::validation(None, err.to_string());
-                    return finalize_listen_error(&state, error, None, None, true).await;
+                    let err_msg = err.to_string();
+                    let error = AppError::validation(None, err_msg.clone());
+                    let response =
+                        finalize_listen_error(&state, error, None, None, true).await;
+                    record_listen_activation(
+                        &state,
+                        turn_id,
+                        Some(Vec::new()),
+                        None,
+                        crate::activations::IntentVia::None,
+                        None,
+                        None,
+                        crate::activations::Outcome::Error,
+                        started_at,
+                        Some(err_msg),
+                    );
+                    return response;
                 }
             };
             let field_name = field.name().map(ToString::to_string);
@@ -397,8 +414,23 @@ async fn post_listen(
                 Ok(data) => data,
                 Err(err) => {
                     recv_span.end(false);
-                    let error = AppError::validation(None, err.to_string());
-                    return finalize_listen_error(&state, error, None, None, true).await;
+                    let err_msg = err.to_string();
+                    let error = AppError::validation(None, err_msg.clone());
+                    let response =
+                        finalize_listen_error(&state, error, None, None, true).await;
+                    record_listen_activation(
+                        &state,
+                        turn_id,
+                        Some(Vec::new()),
+                        None,
+                        crate::activations::IntentVia::None,
+                        None,
+                        None,
+                        crate::activations::Outcome::Error,
+                        started_at,
+                        Some(err_msg),
+                    );
+                    return response;
                 }
             };
             match field_name.as_deref() {
@@ -425,9 +457,23 @@ async fn post_listen(
             Some(bytes) => bytes,
             None => {
                 recv_span.end(false);
-                let error =
-                    AppError::validation(None, "multipart body must include a WAV file");
-                return finalize_listen_error(&state, error, None, None, true).await;
+                let err_msg = "multipart body must include a WAV file";
+                let error = AppError::validation(None, err_msg);
+                let response =
+                    finalize_listen_error(&state, error, None, None, true).await;
+                record_listen_activation(
+                    &state,
+                    turn_id,
+                    Some(Vec::new()),
+                    None,
+                    crate::activations::IntentVia::None,
+                    None,
+                    None,
+                    crate::activations::Outcome::Error,
+                    started_at,
+                    Some(err_msg.to_string()),
+                );
+                return response;
             }
         };
 
@@ -440,28 +486,66 @@ async fn post_listen(
             "[listen] processing audio payload"
         );
 
+        // Cheap clone only when capture is on; avoids paying the alloc for hosts
+        // that opted out. Bytes are typically ≤400 kB.
+        let wav_for_record = state
+            .activation_writer
+            .enabled()
+            .then(|| bytes.clone());
+
         // ASR fast-path: transcribe → regex pre-parser → dispatch directly,
         // skipping gemma. Outcomes:
         //   - Dispatched: regex matched, run resolver + dispatch and return.
         //   - FallThroughAudio: regex miss OR (ASR failed AND fallback=GemmaAudio).
         //   - FallThroughText: ASR failed AND fallback=GemmaText (placeholder).
         //   - ServeError: ASR failed AND fallback=Error (return 503).
+        let mut asr_info: Option<crate::activations::AsrInfo> = None;
         let voice_input = if state.config.asr_enabled {
             match try_asr_fast_path(&state, &bytes, turn_id).await {
-                AsrOutcome::Dispatched(resolved) => {
+                AsrOutcome::Dispatched(resolved, info) => {
                     let intent_kind = resolved_playable_kind(&resolved.playable);
                     recv_span.set_attr("intent", intent_kind);
                     recv_span.set_attr("path", "asr_regex");
+                    let tool = resolved_tool_name(&resolved).to_string();
+                    let args = activation_args_from_resolved(&resolved);
                     let response = process_resolved_listen(&state, resolved).await;
-                    recv_span.end(response.status().is_success());
+                    let success = response.status().is_success();
+                    recv_span.end(success);
+                    record_listen_activation(
+                        &state,
+                        turn_id,
+                        wav_for_record,
+                        Some(info),
+                        crate::activations::IntentVia::Regex,
+                        Some(tool),
+                        Some(args),
+                        outcome_for_status(response.status()),
+                        started_at,
+                        None,
+                    );
                     return response;
                 }
                 AsrOutcome::ServeError(response) => {
                     recv_span.end(false);
+                    record_listen_activation(
+                        &state,
+                        turn_id,
+                        wav_for_record,
+                        None,
+                        crate::activations::IntentVia::None,
+                        None,
+                        None,
+                        crate::activations::Outcome::Error,
+                        started_at,
+                        Some("asr unavailable".to_string()),
+                    );
                     return response;
                 }
                 AsrOutcome::FallThroughText(text) => Input::Text(text),
-                AsrOutcome::FallThroughAudio => Input::Audio(bytes),
+                AsrOutcome::FallThroughAudio(maybe_info) => {
+                    asr_info = maybe_info;
+                    Input::Audio(bytes)
+                }
             }
         } else {
             Input::Audio(bytes)
@@ -488,8 +572,9 @@ async fn post_listen(
                     !suppress_wakeword_no_toolcall_error_tts(&source, &err);
                 recv_span.set_attr("outcome", err.to_string().as_str());
                 recv_span.end(false);
+                let err_msg = err.to_string();
                 let error = map_voice_error(err, None);
-                return finalize_listen_error(
+                let response = finalize_listen_error(
                     &state,
                     error,
                     None,
@@ -497,29 +582,139 @@ async fn post_listen(
                     should_speak_error_tts,
                 )
                 .await;
+                record_listen_activation(
+                    &state,
+                    turn_id,
+                    wav_for_record,
+                    asr_info,
+                    crate::activations::IntentVia::None,
+                    None,
+                    None,
+                    crate::activations::Outcome::Error,
+                    started_at,
+                    Some(err_msg),
+                );
+                return response;
             }
         };
 
         let intent_kind = resolved_playable_kind(&resolved.playable);
         recv_span.set_attr("intent", intent_kind);
+        let tool = resolved_tool_name(&resolved).to_string();
+        let args = activation_args_from_resolved(&resolved);
         let response = process_resolved_listen(&state, resolved).await;
-        recv_span.end(response.status().is_success());
+        let success = response.status().is_success();
+        recv_span.end(success);
+        record_listen_activation(
+            &state,
+            turn_id,
+            wav_for_record,
+            asr_info,
+            crate::activations::IntentVia::Llm,
+            Some(tool),
+            Some(args),
+            outcome_for_status(response.status()),
+            started_at,
+            None,
+        );
         response
     })
     .await
 }
 
+fn outcome_for_status(status: StatusCode) -> crate::activations::Outcome {
+    if status.is_success() {
+        crate::activations::Outcome::Success
+    } else {
+        crate::activations::Outcome::Error
+    }
+}
+
+/// Build the structured `args` value for an activation record from a
+/// resolved voice command. Mirrors the MCP tool contract.
+fn activation_args_from_resolved(resolved: &ResolvedCommand) -> Value {
+    use radiobox_voice::PlaybackAction;
+    match &resolved.playable {
+        ResolvedPlayable::LiveStation(id) => json!({ "station": id }),
+        ResolvedPlayable::Audio(name) => json!({ "name": name }),
+        ResolvedPlayable::Search(query) => json!({ "query": query }),
+        ResolvedPlayable::Playback(action) => {
+            let s = match action {
+                PlaybackAction::Pause => "pause",
+                PlaybackAction::Resume => "resume",
+                PlaybackAction::Stop => "stop",
+                PlaybackAction::VolumeUp => "volume_up",
+                PlaybackAction::VolumeDown => "volume_down",
+                PlaybackAction::Next => "next",
+                PlaybackAction::Previous => "previous",
+            };
+            json!({ "action": s })
+        }
+        ResolvedPlayable::NowPlaying => json!({}),
+        ResolvedPlayable::AddToShoppingList(item) => json!({ "item": item }),
+        ResolvedPlayable::StartTimer { duration_secs } => json!({ "duration_secs": duration_secs }),
+        ResolvedPlayable::CancelTimer => json!({}),
+        ResolvedPlayable::PauseTimer => json!({}),
+        ResolvedPlayable::ResumeTimer => json!({}),
+        ResolvedPlayable::ExtendTimer { delta_secs } => json!({ "delta_secs": delta_secs }),
+        ResolvedPlayable::QueryTimer => json!({}),
+        ResolvedPlayable::StopEverything => json!({}),
+    }
+}
+
+/// Build and submit an activation event. Fire-and-forget. No-op when the
+/// writer is disabled or `wav` is `None` (e.g. capture opted out).
+#[allow(clippy::too_many_arguments)]
+fn record_listen_activation(
+    state: &Arc<ServerState>,
+    turn_id: Uuid,
+    wav: Option<Vec<u8>>,
+    asr: Option<crate::activations::AsrInfo>,
+    via: crate::activations::IntentVia,
+    command: Option<String>,
+    args: Option<Value>,
+    outcome: crate::activations::Outcome,
+    started_at: Instant,
+    error: Option<String>,
+) {
+    if !state.activation_writer.enabled() {
+        return;
+    }
+    let wav = match wav {
+        Some(w) => w,
+        None => return,
+    };
+    let event = crate::activations::ActivationEvent {
+        turn_id,
+        recorded_at: chrono::Utc::now(),
+        wav,
+        asr,
+        intent: crate::activations::IntentInfo {
+            skill: "monolithic".to_string(),
+            via,
+            command,
+            args,
+        },
+        outcome,
+        total_ms: started_at.elapsed().as_millis() as u64,
+        error,
+    };
+    state.activation_writer.record(event);
+}
+
 /// Outcome of the ASR fast-path attempt. See `post_listen` for how each is
-/// consumed.
+/// consumed. The activations buffer (`activations.rs`) reads back the ASR
+/// transcript via the embedded `AsrInfo` — `Dispatched` always carries it;
+/// `FallThroughAudio` carries it when ASR succeeded but regex missed.
 enum AsrOutcome {
     /// Regex matched and the resolver succeeded — dispatch this command.
-    Dispatched(ResolvedCommand),
+    Dispatched(ResolvedCommand, crate::activations::AsrInfo),
     /// Continue to the existing audio→gemma path with the original WAV.
-    /// Triggered by a regex miss, or by an ASR failure under
-    /// `RADIOBOX_ASR_FALLBACK=gemma_audio` (the default).
-    FallThroughAudio,
+    /// Triggered by a regex miss (carries `Some(AsrInfo)`) or by an ASR
+    /// failure under `RADIOBOX_ASR_FALLBACK=gemma_audio` (carries `None`).
+    FallThroughAudio(Option<crate::activations::AsrInfo>),
     /// Continue with a placeholder text input. Diagnostic; only emitted when
-    /// `RADIOBOX_ASR_FALLBACK=gemma_text`.
+    /// `RADIOBOX_ASR_FALLBACK=gemma_text` after an ASR failure.
     FallThroughText(String),
     /// Return this 5xx response to the satellite. Only emitted when
     /// `RADIOBOX_ASR_FALLBACK=error`.
@@ -546,13 +741,17 @@ async fn try_asr_fast_path(
     )
     .await;
 
-    let transcript = match resp {
+    let asr_info = match resp {
         Ok(r) => {
             asr_span.set_attr("transcript_len", r.transcript.len() as i64);
             asr_span.set_attr("dur_ms_server", r.dur_ms as i64);
-            asr_span.set_attr("model_id", r.model_id);
+            asr_span.set_attr("model_id", r.model_id.clone());
             asr_span.end(true);
-            r.transcript
+            crate::activations::AsrInfo {
+                engine: r.model_id,
+                transcript: r.transcript.trim().to_lowercase(),
+                dur_ms_server: r.dur_ms as u32,
+            }
         }
         Err(err) => {
             tracing::warn!(error = %err, "[listen] ASR fast-path failed");
@@ -561,6 +760,7 @@ async fn try_asr_fast_path(
             return outcome_for_asr_error(cfg.asr_fallback, &err);
         }
     };
+    let transcript = asr_info.transcript.clone();
 
     // Regex pre-parser + resolve. Span emission stays here; the dispatch
     // decision lives in `outcome_for_transcript` so tests can hit it directly.
@@ -581,14 +781,14 @@ async fn try_asr_fast_path(
             Ok(resolved) => {
                 regex_span.set_attr("resolved", true);
                 regex_span.end(true);
-                AsrOutcome::Dispatched(resolved)
+                AsrOutcome::Dispatched(resolved, asr_info)
             }
             Err(err) => {
                 regex_span.set_attr("resolved", false);
                 regex_span.set_attr("resolve_err", err.to_string());
                 regex_span.end(false);
                 tracing::warn!(error = %err, "[listen] regex match failed to resolve; falling through to gemma");
-                AsrOutcome::FallThroughAudio
+                AsrOutcome::FallThroughAudio(Some(asr_info))
             }
         },
         None => {
@@ -597,7 +797,7 @@ async fn try_asr_fast_path(
                 transcript_len = transcript.len(),
                 "[listen] regex pre-parser miss; falling through to gemma"
             );
-            AsrOutcome::FallThroughAudio
+            AsrOutcome::FallThroughAudio(Some(asr_info))
         }
     };
 
@@ -609,7 +809,7 @@ async fn try_asr_fast_path(
 /// Extracted so tests can lock the wiring without spinning up a server.
 fn outcome_for_asr_error(fallback: AsrFallback, err: &AsrClientError) -> AsrOutcome {
     match fallback {
-        AsrFallback::GemmaAudio => AsrOutcome::FallThroughAudio,
+        AsrFallback::GemmaAudio => AsrOutcome::FallThroughAudio(None),
         AsrFallback::GemmaText => {
             AsrOutcome::FallThroughText("audio transcription unavailable".to_string())
         }
@@ -632,13 +832,21 @@ mod asr_fast_path_tests {
     use super::*;
     use radiobox_voice::{Command, ResolvedPlayable};
 
+    fn stub_asr_info() -> crate::activations::AsrInfo {
+        crate::activations::AsrInfo {
+            engine: "test/stub".into(),
+            transcript: "stub".into(),
+            dur_ms_server: 0,
+        }
+    }
+
     fn matched_resolved(transcript: &str) -> AsrOutcome {
         match intent_regex::match_command(transcript) {
             Some(cmd) => match resolve_command(cmd) {
-                Ok(resolved) => AsrOutcome::Dispatched(resolved),
-                Err(_) => AsrOutcome::FallThroughAudio,
+                Ok(resolved) => AsrOutcome::Dispatched(resolved, stub_asr_info()),
+                Err(_) => AsrOutcome::FallThroughAudio(Some(stub_asr_info())),
             },
-            None => AsrOutcome::FallThroughAudio,
+            None => AsrOutcome::FallThroughAudio(Some(stub_asr_info())),
         }
     }
 
@@ -646,7 +854,7 @@ mod asr_fast_path_tests {
     fn closed_set_play_radio_dispatches() {
         // Mirrors the post-transcript half of try_asr_fast_path on the happy path.
         match matched_resolved("play radio four") {
-            AsrOutcome::Dispatched(resolved) => match &resolved.playable {
+            AsrOutcome::Dispatched(resolved, _) => match &resolved.playable {
                 ResolvedPlayable::LiveStation(id) => {
                     assert_eq!(id, "bbc_radio_fourfm");
                 }
@@ -659,7 +867,7 @@ mod asr_fast_path_tests {
     #[test]
     fn bare_stop_dispatches_to_playback_control() {
         match matched_resolved("stop") {
-            AsrOutcome::Dispatched(resolved) => {
+            AsrOutcome::Dispatched(resolved, _) => {
                 assert!(matches!(resolved.playable, ResolvedPlayable::Playback(_)));
             }
             other => panic!("expected Dispatched, got: {}", outcome_kind(&other)),
@@ -670,7 +878,7 @@ mod asr_fast_path_tests {
     fn open_ended_transcript_falls_through() {
         // No regex match → fall through to gemma audio path.
         let outcome = matched_resolved("find something funny on radio 4 for the drive home");
-        assert!(matches!(outcome, AsrOutcome::FallThroughAudio));
+        assert!(matches!(outcome, AsrOutcome::FallThroughAudio(_)));
     }
 
     #[test]
@@ -679,7 +887,7 @@ mod asr_fast_path_tests {
         // Locks the "regex matched but resolve failed" path.
         let outcome = matched_resolved("play radio xyzzy");
         assert!(
-            matches!(outcome, AsrOutcome::FallThroughAudio),
+            matches!(outcome, AsrOutcome::FallThroughAudio(_)),
             "expected fall-through on unresolvable station"
         );
     }
@@ -687,7 +895,7 @@ mod asr_fast_path_tests {
     #[test]
     fn timer_transcript_dispatches_to_start_timer() {
         match matched_resolved("set a 10 minute timer") {
-            AsrOutcome::Dispatched(resolved) => match resolved.playable {
+            AsrOutcome::Dispatched(resolved, _) => match resolved.playable {
                 ResolvedPlayable::StartTimer { duration_secs } => {
                     assert_eq!(duration_secs, 600);
                 }
@@ -701,7 +909,7 @@ mod asr_fast_path_tests {
     fn asr_failure_with_gemma_audio_falls_through_audio() {
         let err = AsrClientError::Timeout { timeout_ms: 500 };
         let outcome = outcome_for_asr_error(AsrFallback::GemmaAudio, &err);
-        assert!(matches!(outcome, AsrOutcome::FallThroughAudio));
+        assert!(matches!(outcome, AsrOutcome::FallThroughAudio(None)));
     }
 
     #[test]
@@ -733,8 +941,8 @@ mod asr_fast_path_tests {
 
     fn outcome_kind(o: &AsrOutcome) -> &'static str {
         match o {
-            AsrOutcome::Dispatched(_) => "Dispatched",
-            AsrOutcome::FallThroughAudio => "FallThroughAudio",
+            AsrOutcome::Dispatched(_, _) => "Dispatched",
+            AsrOutcome::FallThroughAudio(_) => "FallThroughAudio",
             AsrOutcome::FallThroughText(_) => "FallThroughText",
             AsrOutcome::ServeError(_) => "ServeError",
         }
@@ -2099,6 +2307,11 @@ mod tests {
             asr_url: "http://127.0.0.1:8645".to_string(),
             asr_timeout_ms: 500,
             asr_fallback: AsrFallback::GemmaAudio,
+            activations_enabled: false,
+            activations_dir: std::env::temp_dir()
+                .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),
+            activations_cap: 100,
+            activations_max_wav_bytes: 400_000,
         }
     }
 
@@ -2824,6 +3037,75 @@ mod tests {
         );
     }
 
+    /// activations-buffer §3.4 — drive `/listen` end-to-end with capture
+    /// enabled and verify both files land with the expected JSON payload.
+    #[tokio::test]
+    async fn listen_writes_activation_record_for_successful_turn() {
+        let _guard = env_guard();
+        let ollama = spawn_ollama_returning_tool(
+            "start_timer",
+            json!({ "duration_secs": 60, "heard_text": "set a one minute timer" }),
+        )
+        .await;
+        std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+        let tmp = tempfile::TempDir::new().expect("tempdir");
+        let mut cfg = test_config();
+        cfg.activations_enabled = true;
+        cfg.activations_dir = tmp.path().to_path_buf();
+        cfg.activations_cap = 100;
+        cfg.activations_max_wav_bytes = 400_000;
+
+        let state = ServerState::new(cfg).expect("server state");
+        let app = router(state);
+
+        let response = app
+            .oneshot(multipart_listen_request(
+                "radiobox-activation-bound",
+                "RIFFfakeWAVE-payload",
+                Some("wakeword"),
+                None,
+                None,
+                None,
+            ))
+            .await
+            .expect("listen response");
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // Fire-and-forget: spin briefly until the writer's spawned task lands.
+        let mut found_stem: Option<String> = None;
+        for _ in 0..100 {
+            let mut stems = std::collections::BTreeSet::new();
+            let mut rd = tokio::fs::read_dir(tmp.path()).await.expect("readdir");
+            while let Some(e) = rd.next_entry().await.expect("entry") {
+                let name = e.file_name().into_string().unwrap();
+                if name.ends_with(".tmp") {
+                    continue;
+                }
+                if let Some((stem, _)) = name.rsplit_once('.') {
+                    stems.insert(stem.to_string());
+                }
+            }
+            if let Some(s) = stems.into_iter().next() {
+                found_stem = Some(s);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let stem = found_stem.expect("activation stem written");
+
+        assert!(tmp.path().join(format!("{stem}.wav")).exists());
+        let json_path = tmp.path().join(format!("{stem}.json"));
+        let json_bytes = tokio::fs::read(&json_path).await.expect("read json");
+        let parsed: Value = serde_json::from_slice(&json_bytes).expect("parse json");
+        assert_eq!(parsed["schema"], json!("radiobox.activation/v1"));
+        assert_eq!(parsed["intent"]["skill"], json!("monolithic"));
+        assert_eq!(parsed["intent"]["via"], json!("llm"));
+        assert_eq!(parsed["intent"]["command"], json!("start_timer"));
+        assert_eq!(parsed["intent"]["args"]["duration_secs"], json!(60));
+        assert_eq!(parsed["outcome"], json!("success"));
+    }
+
     #[tokio::test]
     async fn say_extend_timer_appends_to_running_timer() {
         let _guard = env_guard();
@@ -3104,6 +3386,11 @@ mod tests {
                 asr_url: "http://127.0.0.1:8645".to_string(),
                 asr_timeout_ms: 500,
                 asr_fallback: crate::config::AsrFallback::GemmaAudio,
+                activations_enabled: false,
+                activations_dir: std::env::temp_dir()
+                    .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),
+                activations_cap: 100,
+                activations_max_wav_bytes: 400_000,
             }
         }
 

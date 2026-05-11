@@ -1,0 +1,12 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-activations.volume.j2
+# Generates: radiobox-activations-volume.service (a oneshot that creates a podman volume)
+#
+# Rolling on-disk capture of /listen audio + ASR + intent + outcome. Bound
+# by RADIOBOX_ACTIVATIONS_CAP (default 100 stems). Removing the volume
+# discards all captured audio. See `openspec/changes/activations-buffer/`.
+
+[Unit]
+Description=Radiobox activations buffer persistent state volume
+
+[Volume]
+VolumeName=radiobox-activations

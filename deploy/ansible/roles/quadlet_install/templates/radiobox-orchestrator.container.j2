@@ -12,6 +12,9 @@ Image=localhost/radiobox-orchestrator:{{ orchestrator_image_tag }}
 ContainerName=radiobox-orchestrator
 Network=host
 EnvironmentFile=/etc/radiobox/orchestrator.env
+# activations-buffer: rolling on-disk capture of /listen audio + intent.
+# Survives restarts; per-host opt-out via RADIOBOX_ACTIVATIONS_ENABLED=false.
+Volume=radiobox-activations.volume:/var/lib/radiobox/activations
 Pull=never
 PodmanArgs=--replace
 

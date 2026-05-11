@@ -250,6 +250,10 @@ mod tests {
             asr_url: "http://127.0.0.1:8645".to_string(),
             asr_timeout_ms: 500,
             asr_fallback: crate::config::AsrFallback::GemmaAudio,
+            activations_enabled: false,
+            activations_dir: PathBuf::from("/tmp/radiobox-test-activations"),
+            activations_cap: 100,
+            activations_max_wav_bytes: 400_000,
         })
     }
 
