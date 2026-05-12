@@ -228,7 +228,7 @@ async fn run_one(file: &Path, entry: &Entry, cfg: &VoiceConfig) -> FileResult {
         }
     };
 
-    let intent_result = crate::intent(Input::Audio(bytes), cfg).await;
+    let intent_result = crate::intent(Input::audio(bytes), cfg).await;
     let elapsed_ms = started.elapsed().as_millis();
 
     match intent_result {

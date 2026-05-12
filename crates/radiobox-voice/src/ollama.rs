@@ -41,9 +41,17 @@ pub async fn chat(input: &Input, cfg: &VoiceConfig, system_prompt: &str) -> Resu
         .timeout(Duration::from_secs(cfg.request_timeout_secs))
         .build()?;
 
-    let user_content = match input {
-        Input::Text(s) => Value::String(s.clone()),
-        Input::Audio(bytes) => json!([
+    // Multimodal content. The OpenAI chat API accepts either a plain
+    // string or an array of typed content parts. We use:
+    // - String when only text is present (cheaper to serialise; preserves
+    //   the warm-fast text-only path).
+    // - Array when only audio is present (single input_audio part).
+    // - Array when both are present — text part FIRST so the model sees
+    //   the ASR transcript as the primary signal, then the WAV as a
+    //   disambiguation channel for any mistranscriptions.
+    let user_content = match (&input.text, &input.audio) {
+        (Some(t), None) if !t.is_empty() => Value::String(t.clone()),
+        (None, Some(bytes)) => json!([
             {
                 "type": "input_audio",
                 "input_audio": {
@@ -52,6 +60,26 @@ pub async fn chat(input: &Input, cfg: &VoiceConfig, system_prompt: &str) -> Resu
                 }
             }
         ]),
+        (Some(t), Some(bytes)) if !t.is_empty() => json!([
+            { "type": "text", "text": t },
+            {
+                "type": "input_audio",
+                "input_audio": {
+                    "data": B64.encode(bytes),
+                    "format": "wav"
+                }
+            }
+        ]),
+        (Some(_t), Some(bytes)) => json!([
+            {
+                "type": "input_audio",
+                "input_audio": {
+                    "data": B64.encode(bytes),
+                    "format": "wav"
+                }
+            }
+        ]),
+        _ => anyhow::bail!("voice intent input is empty: no text and no audio"),
     };
 
     let body = json!({

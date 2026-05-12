@@ -1,11 +1,43 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// Utterance input — either typed text or raw WAV bytes.
-#[derive(Debug, Clone)]
-pub enum Input {
-    Text(String),
-    Audio(Vec<u8>),
+/// Utterance input to the voice intent pipeline. Either field may be set;
+/// at least one must be. When both are present (the ASR-success + audio
+/// case), the LLM receives both in one multimodal user message — the
+/// transcript as the primary signal, the WAV as a disambiguation channel
+/// (lets the model resolve ASR mistranscriptions like "oat milk" →
+/// "out of milk").
+#[derive(Debug, Clone, Default)]
+pub struct Input {
+    pub text: Option<String>,
+    pub audio: Option<Vec<u8>>,
+}
+
+impl Input {
+    pub fn text(text: impl Into<String>) -> Self {
+        Self {
+            text: Some(text.into()),
+            audio: None,
+        }
+    }
+
+    pub fn audio(audio: Vec<u8>) -> Self {
+        Self {
+            text: None,
+            audio: Some(audio),
+        }
+    }
+
+    pub fn text_with_audio(text: impl Into<String>, audio: Vec<u8>) -> Self {
+        Self {
+            text: Some(text.into()),
+            audio: Some(audio),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.as_deref().is_none_or(str::is_empty) && self.audio.is_none()
+    }
 }
 
 /// Runtime configuration for the voice pipeline.

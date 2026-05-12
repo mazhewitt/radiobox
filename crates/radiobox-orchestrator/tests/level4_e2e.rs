@@ -181,7 +181,7 @@ mod live {
         let bytes =
             std::fs::read(sounds_dir().join(g.wav)).map_err(|e| format!("read WAV: {e}"))?;
 
-        let intent_result = radiobox_voice::intent(Input::Audio(bytes), voice_cfg).await;
+        let intent_result = radiobox_voice::intent(Input::audio(bytes), voice_cfg).await;
 
         let snap = load_snapshot(g.wav);
 
@@ -241,7 +241,7 @@ mod live {
         let voice_cfg = VoiceConfig::default();
         let bytes = std::fs::read(sounds_dir().join("play-radio-4.wav"))
             .expect("failed to read play-radio-4.wav");
-        let intent = radiobox_voice::intent(Input::Audio(bytes), &voice_cfg)
+        let intent = radiobox_voice::intent(Input::audio(bytes), &voice_cfg)
             .await
             .expect("live intent failed");
 
