@@ -65,6 +65,17 @@ static TIMER_PATTERNS: LazyLock<Vec<TimerPattern>> = LazyLock::new(|| {
                 Some(ResolvedPlayable::StartTimer { duration_secs: secs })
             },
         ),
+        // Belt-and-braces: bare "<set|start> timer <duration>" without a
+        // linking "for"/"of". UTM smoke test surfaced this gap — "set
+        // timer 10 seconds" used to fall through to the LLM audio path.
+        mk(
+            r"^(?:set|start) (?:a |the )?timer (?P<dur>.+)$",
+            |c| {
+                let dur = c.name("dur")?.as_str();
+                let secs = parse_duration(dur)?;
+                Some(ResolvedPlayable::StartTimer { duration_secs: secs })
+            },
+        ),
     ]
 });
 
@@ -402,6 +413,32 @@ mod tests {
         assert!(matches!(
             payload.resolved.playable,
             ResolvedPlayable::StartTimer { duration_secs: 300 }
+        ));
+    }
+
+    #[test]
+    fn try_match_recognises_bare_set_timer_duration() {
+        let skill = TimerSkill::new();
+        let m = skill
+            .try_match(&Utterance::text("set timer 10 seconds"))
+            .expect("should match");
+        let payload = m.downcast_ref::<TimerMatch>().expect("payload");
+        assert!(matches!(
+            payload.resolved.playable,
+            ResolvedPlayable::StartTimer { duration_secs: 10 }
+        ));
+    }
+
+    #[test]
+    fn try_match_recognises_start_timer_30_secs() {
+        let skill = TimerSkill::new();
+        let m = skill
+            .try_match(&Utterance::text("start timer 30 secs"))
+            .expect("should match");
+        let payload = m.downcast_ref::<TimerMatch>().expect("payload");
+        assert!(matches!(
+            payload.resolved.playable,
+            ResolvedPlayable::StartTimer { duration_secs: 30 }
         ));
     }
 
