@@ -1,0 +1,31 @@
+# Pi deploy is slow, and ships unchanged containers when stale
+
+Status: needs-triage
+Reported: 2026-05-11
+Reporter: mazda
+
+## Symptom
+
+`make deploy-pi` is slow in the steady state. The pathological case is when we haven't released recently: in that case it re-ships **every** container image to the Pi, even containers whose source hasn't changed since the last deploy.
+
+## Why this matters
+
+- Slow inner loop on the Pi — every "just push that one fix" turns into a multi-image transfer over LAN.
+- Bandwidth/disk churn on the Pi for no behavioural change.
+- Obscures real diffs: if everything redeploys every time, we lose the signal of "what actually changed in this push".
+
+## Suspected area (not verified)
+
+The image-rev tagging / change-detection logic in the deploy role. There is a related-but-distinct issue already captured in memory ("Ansible fact cache stales image rev tag" — `ansible_date_time.epoch` cached 1h causes the *opposite* failure mode: reused tag → skipped rebuild). Worth checking whether the same tag-computation path is also responsible for the "everything looks new" case after a long gap.
+
+Candidates to look at on triage:
+
+- How `deploy/ansible/**` decides which images to (re)build vs (re)transfer
+- Whether transfer is gated on local image digest vs Pi-side digest, or just on tag string
+- Whether the tag includes a timestamp/epoch that drifts when the fact cache expires, making every image look "new" relative to whatever's on the Pi
+
+## Asks
+
+- Confirm root cause (is it the same tag-drift mechanism, or a separate "always rsync" path?)
+- Make the steady-state deploy only transfer images whose content actually changed
+- Bonus: surface a one-line summary at the end of `make deploy-pi` of which images were rebuilt vs reused vs skipped

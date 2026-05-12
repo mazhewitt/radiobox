@@ -1,6 +1,20 @@
 # Deepen: confirmation voice path (canned vs TTS dispatch)
 
-Status: needs-triage
+Status: ready-for-agent (decision tree consolidated; deeper module extraction remains)
+
+The decision tree now lives in one place: `confirmation::dispatch_confirmation`
+(crates/radiobox-orchestrator/src/confirmation.rs). The canned-vs-Piper
+seam is no longer fragmented across handler bodies. Closed by the
+skills-router slice (S1 §1, 2026-05-12).
+
+What remains for a follow-up: folding `canned_lookup` + `satellite_client` +
+the TTS sink into a single `Confirmation` module that owns the WAV
+manifest, satellite RPC, and TTS fallback behind one interface — that's
+the deeper deletion test the original ticket called for. With the
+current single-seam shape, the cost of doing that move is bounded
+(one module to edit, not three plus handler bodies).
+
+Original status: needs-triage
 Reported: 2026-05-11
 Reporter: mazda
 Source: /improve-codebase-architecture review

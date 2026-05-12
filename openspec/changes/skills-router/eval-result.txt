@@ -40,8 +40,38 @@ Notes:
 
 ## Post-S5/6 (monolith removal + activations wiring)
 
-(pending)
+Date: 2026-05-12
+Partial: dead helpers (process_resolved_listen, activation_args_from_resolved)
+deleted. `intent_regex.rs` and the `execute_*` helpers remain because
+shared::dispatch_via_legacy still delegates to them — moving that
+dispatch logic into each skill is the deeper §5 refactor and is its
+own commit. http.rs LOC: 3306 (down from 3398; target ≤1200 still
+deferred to the per-skill deepening).
 
-## Post-S7 (final validation gate)
+Activations buffer wiring (§6.1): record_listen_activation now takes
+the dispatching skill's id() as intent.skill, with intent.via from
+SkillOutcome.via. listen_writes_activation_record_for_successful_turn
+unit test asserts intent.skill == "bbc" for the LLM-fallthrough path.
 
-(pending)
+## Post-S7 (UTM smoke test)
+
+Date: 2026-05-12
+Target: UTM dev VM (mazdahewitt@192.168.64.5), full Quadlet stack
+re-deployed via `make deploy-utm`.
+
+All seven intent classes smoke-tested via /say:
+
+  skill            | utterance                              | result
+  -----------------|----------------------------------------|---------
+  timer            | "set a 5 minute timer"                 | ✓ start_timer, canned ack
+  timer            | "cancel the timer"                     | ✓ cancel_timer, canned ack
+  playback-control | "pause"                                | ✓ playback_control, canned ack
+  stop-everything  | "stop everything"                      | ✓ stop_everything, canned ack
+  now-playing      | "what is playing"                      | ✓ now_playing, Piper TTS
+  shopping-list    | "add oat milk to the shopping list"    | ✓ add_to_shopping_list, WA sent
+  bbc-live         | "play radio 4"                         | ✓ play_live_radio (Tier2), canned ack
+  bbc-vod (LLM)    | "play the archers"                     | ✓ play_audio (Tier1, b006qpgr)
+
+Deploy health: 5/5 services healthy after re-deploy. ASR-fast-path
+removed from try_asr_fast_path; transcription only. Skill-router
+dispatches all paths correctly.
