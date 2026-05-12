@@ -17,7 +17,18 @@ use radiobox_voice::skill::{Skill, SkillContext, SkillMatch, SkillOutcome, Utter
 use crate::server::ServerState;
 
 pub mod bbc;
+pub mod now_playing;
+pub mod playback_control;
+pub mod shopping_list;
+pub mod shared;
+pub mod stop_everything;
+pub mod timer;
 pub use bbc::BbcSkill;
+pub use now_playing::NowPlayingSkill;
+pub use playback_control::PlaybackControlSkill;
+pub use shopping_list::ShoppingListSkill;
+pub use stop_everything::StopEverythingSkill;
+pub use timer::TimerSkill;
 
 #[cfg(test)]
 mod router_tests;
