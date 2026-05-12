@@ -23,12 +23,14 @@ pub mod shopping_list;
 pub mod shared;
 pub mod stop_everything;
 pub mod timer;
+pub mod weather;
 pub use bbc::BbcSkill;
 pub use now_playing::NowPlayingSkill;
 pub use playback_control::PlaybackControlSkill;
 pub use shopping_list::ShoppingListSkill;
 pub use stop_everything::StopEverythingSkill;
 pub use timer::TimerSkill;
+pub use weather::WeatherSkill;
 
 #[cfg(test)]
 mod router_tests;

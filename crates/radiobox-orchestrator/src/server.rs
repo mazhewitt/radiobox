@@ -10,10 +10,13 @@ use tokio::sync::{mpsc, RwLock};
 use crate::activations::{ActivationConfig, ActivationWriter};
 use crate::chime::ChimeCoordinator;
 use crate::config::Config;
+use crate::preferences::Preferences;
 use crate::skills::{
     BbcSkill, NowPlayingSkill, PlaybackControlSkill, ShoppingListSkill, SkillRouter,
-    StopEverythingSkill, TimerSkill,
+    StopEverythingSkill, TimerSkill, WeatherSkill,
 };
+use crate::weather_client::WeatherClient;
+use radiobox_voice::VoiceConfig;
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
 use crate::whatsapp::BridgeClient;
@@ -31,6 +34,7 @@ pub struct ServerState {
     pub chime: Arc<ChimeCoordinator>,
     pub activation_writer: Arc<ActivationWriter>,
     pub skill_router: Arc<SkillRouter>,
+    pub preferences: Arc<Preferences>,
 }
 
 #[derive(Debug, Default)]
@@ -130,14 +134,21 @@ impl ServerState {
             max_wav_bytes: config.activations_max_wav_bytes,
         }));
 
+        let preferences = Arc::new(Preferences::load_or_default(&config.preferences_path));
+
         let config = Arc::new(config);
         let chime = Arc::new(ChimeCoordinator::new(config.clone()));
+
+        let weather_client = Arc::new(
+            WeatherClient::new().expect("building open-meteo weather client"),
+        );
+        let voice_config = Arc::new(VoiceConfig::default());
 
         // Skills router. Registration order is the policy:
         // - StopEverythingSkill first so "stop everything" never gets
         //   shadowed by "stop" matching playback or "stop the timer".
         // - Closed-vocab skills next (Timer, PlaybackControl, NowPlaying,
-        //   ShoppingList).
+        //   ShoppingList, Weather).
         // - BbcSkill is wired only as the fallthrough — its
         //   `try_dispatch` checks the live-station regex internally
         //   before driving the LLM, so a separate regular-list entry
@@ -149,6 +160,11 @@ impl ServerState {
                 Box::new(PlaybackControlSkill::new()),
                 Box::new(NowPlayingSkill::new()),
                 Box::new(ShoppingListSkill::new()),
+                Box::new(WeatherSkill::new(
+                    weather_client,
+                    preferences.clone(),
+                    voice_config,
+                )),
             ],
             Box::new(BbcSkill::new()),
         ));
@@ -169,6 +185,7 @@ impl ServerState {
             chime,
             activation_writer,
             skill_router,
+            preferences,
         }))
     }
 }

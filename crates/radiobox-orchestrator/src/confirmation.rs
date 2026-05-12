@@ -147,6 +147,8 @@ mod tests {
             activations_cap: 100,
             activations_max_wav_bytes: 400_000,
             wake_phrase_strip_regex: String::new(),
+            preferences_path: std::env::temp_dir()
+                .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
         }
     }
 

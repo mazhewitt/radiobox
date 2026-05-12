@@ -66,6 +66,11 @@ pub struct Config {
     /// before LLM invocation. Override via `RADIOBOX_WAKE_PHRASE_STRIP_REGEX`.
     /// See `unified-barge-in` change, `speech-understanding` spec.
     pub wake_phrase_strip_regex: String,
+    /// JSON file with user preferences (e.g. default weather location).
+    /// Loaded once at startup via [`crate::preferences::Preferences::load_or_default`];
+    /// missing/malformed files fall back to defaults without crashing.
+    /// Override via `RADIOBOX_PREFERENCES_PATH`.
+    pub preferences_path: PathBuf,
 }
 
 /// Fallback strategy when the ASR fast path can't dispatch a tool call.
@@ -250,6 +255,10 @@ impl Config {
                 r"((hey|hi|ok|okay|ay)[,.!?\s\-]+j\w+[,.!?\s\-]*)+".to_string()
             });
 
+        let preferences_path = std::env::var("RADIOBOX_PREFERENCES_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/preferences.json"));
+
         Ok(Self {
             http_listen,
             resolver_url,
@@ -274,6 +283,7 @@ impl Config {
             activations_cap,
             activations_max_wav_bytes,
             wake_phrase_strip_regex,
+            preferences_path,
         })
     }
 
