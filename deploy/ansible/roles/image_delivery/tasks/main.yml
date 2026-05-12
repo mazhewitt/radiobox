@@ -295,3 +295,13 @@
     group: root
     mode: "0644"
   notify: "load wakeword image"
+
+# Handlers (load → prune → restart) flush at end-of-play, in handler-file
+# declaration order. We intentionally do NOT `meta: flush_handlers` here —
+# an earlier flush would fire `restart <service>` before quadlet_install has
+# created the systemd unit files, leaving the play to fail with "Could not
+# find the requested service ...". Subsequent roles (env_rendering,
+# quadlet_install, service_lifecycle) read podman state and write modest
+# systemd journals; they do not produce disk pressure that would defeat the
+# end-of-play prune. The Copy → Load → Prune ordering is preserved by the
+# handler-file layout regardless of when the flush happens.

@@ -1,6 +1,20 @@
 # Pi image cache `/var/cache/radiobox/images/` grows unbounded
 
-Status: needs-triage
+Status: closed (openspec change `pi-image-cache-retention`, 2026-05-12)
+
+Promoted to openspec change `pi-image-cache-retention`. Implementation:
+prune handlers chained off each `load <service> image` in
+`deploy/ansible/roles/image_delivery/handlers/main.yml` keep current + 1
+rollback per service (`radiobox_image_cache_keep: 2`, configurable in
+`deploy/ansible/inventory/group_vars/all.yml`). `meta: flush_handlers`
+at end of role runs prune inside `image_delivery` so subsequent roles
+see a bounded cache. Notify chaining gives the "never leave zero
+usable images" invariant for free (load errors → no prune fires).
+
+Validation deferred to a real `make deploy-pi` cycle on the Pi 5 —
+captured in the openspec change's §3 + §4 tasks.
+
+Original status: needs-triage
 Reported: 2026-05-11
 Reporter: mazda
 

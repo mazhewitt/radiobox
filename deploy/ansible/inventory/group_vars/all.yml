@@ -73,3 +73,11 @@ radiobox_activations_max_wav_bytes: "400000"
 resolver_host: "0.0.0.0"
 resolver_storage_state_path: "/app/bbc-storage-state.json"
 browser_binary_path: "/usr/bin/chromium"
+
+# Image cache retention on the target's /var/cache/radiobox/images/.
+# Bound is per-service: current + (radiobox_image_cache_keep - 1) rollbacks.
+# Default 2 = current + 1 rollback. Pruning runs in image_delivery handlers,
+# AFTER `podman load` confirms the new image is in the local store. Raise this
+# for deeper rollback depth; 2 is the floor that survives a load failure
+# without leaving zero usable tarballs.
+radiobox_image_cache_keep: 2
