@@ -30,14 +30,16 @@ Landed as a **shadow implementation**: `BbcSkill` exists and is tested in isolat
 
 ## 4. Migrate closed-vocab skills (mac-studio)
 
-- [ ] 4.1 Create `crates/radiobox-orchestrator/src/skills/timer.rs`. `TimerSkill::try_match` carries the duration grammar from `intent_regex.rs`; `dispatch` subsumes `execute_start_timer`, `execute_cancel_timer`, `execute_pause_timer`, `execute_resume_timer`, `execute_extend_timer`, and `execute_query_timer`.
-- [ ] 4.2 Create `crates/radiobox-orchestrator/src/skills/playback_control.rs`. Subsumes `execute_playback_control`.
-- [ ] 4.3 Create `crates/radiobox-orchestrator/src/skills/stop_everything.rs`. Subsumes `execute_stop_everything`. Register **before** `TimerSkill` and `BbcSkill` so "stop" never shadows.
-- [ ] 4.4 Create `crates/radiobox-orchestrator/src/skills/now_playing.rs`. Owns the now-playing regex and reads from `ServerState`'s `NowPlayingState` via `SkillContext`.
-- [ ] 4.5 Create `crates/radiobox-orchestrator/src/skills/shopping_list.rs`. `try_match` handles the `add X to the shopping list` regex; `dispatch` either resolves the item directly or invokes the LLM fallback before calling the resolver. Subsumes `execute_add_to_shopping_list`.
-- [ ] 4.6 Move each skill's existing unit-test cases from `intent_regex.rs` and from `http.rs::tests` into the new per-skill module.
-- [ ] 4.7 Update `post_listen` and `post_say` to route every utterance through `SkillRouter`. Remove the closed-vocab branch from `http.rs` entirely.
-- [ ] 4.8 Run the eval corpus and the new per-skill unit tests; pass-rate unchanged. Commit as `Migrate closed-vocab intents into skills router`.
+Landed as shadow implementations (S2 §4 part a). Each skill exists, is tested in isolation through the router, and delegates to `http::execute_voice_resolved_command` via the shared `dispatch_via_legacy` helper. The post_listen / post_say rewire (§4.7) is broken out as a follow-up because it requires extending `SkillOutcome` with an error-shape adapter to map `AppError → SkillOutcome → Response`, and that's a design decision worth its own commit (and its own conversation about whether to add a `SkillResult { Success(Value), Failure(SkillFailure) }` field, vs. wedging error envelopes into `result`).
+
+- [x] 4.1 `crates/radiobox-orchestrator/src/skills/timer.rs` — `TimerSkill::try_match` filters `intent_regex::match_command` for timer variants; `dispatch` delegates via `shared::dispatch_via_legacy`. 6 unit tests.
+- [x] 4.2 `crates/radiobox-orchestrator/src/skills/playback_control.rs` — `PlaybackControlSkill` (id `"playback-control"`), regex via `intent_regex` filter. 4 unit tests covering pause/resume/stop, next/louder/quieter, and rejection.
+- [x] 4.3 `crates/radiobox-orchestrator/src/skills/stop_everything.rs` — `StopEverythingSkill` (id `"stop-everything"`). 4 tests covering "stop everything" match and "stop" / "stop the timer" rejection. Registration order to be enforced in §4.7 (must be before Timer + Bbc).
+- [x] 4.4 `crates/radiobox-orchestrator/src/skills/now_playing.rs` — `NowPlayingSkill` (id `"now-playing"`) owns a new regex covering "what's playing", "what's on", "what am I listening to", "now playing". The current voice path had no closed-vocab now-playing match — this is net-new and is the first slice's-worth of latency win for that intent. 3 unit tests.
+- [x] 4.5 `crates/radiobox-orchestrator/src/skills/shopping_list.rs` — `ShoppingListSkill` (id `"shopping-list"`) owns a new `add X to the [my] shopping list` regex. 5 unit tests. *Caveat*: the LLM-fallback branch (when the regex misses and the LLM produces `AddToShoppingList`) is still handled via `BbcSkill`'s fallthrough path delegating to `execute_add_to_shopping_list`. Per-skill LLM fallback is a follow-up.
+- [x] 4.6 New per-skill tests live alongside each skill module; no relocations from `intent_regex.rs` / `http.rs::tests` yet — those move with §5.1 / §5.2 when the legacy helpers are deleted.
+- [ ] 4.7 **DEFERRED** — `post_listen` / `post_say` rewire through `SkillRouter`. Requires SkillOutcome error-adapter design (see header note). Closed-vocab branch in `http.rs` stays in place until this lands.
+- [ ] 4.8 Eval corpus re-run — also deferred to §7.2.
 
 ## 5. Remove the monolith
 - [ ] 5.1 Delete `crates/radiobox-orchestrator/src/intent_regex.rs`. Move any shared duration-grammar helpers to `crates/radiobox-voice/src/grammar.rs`.
