@@ -1,0 +1,303 @@
+//! `/listen` end-to-end tests covering ASR-failure fallback shape,
+//! source-field defaulting, wakeword metadata pass-through, no-toolcall
+//! recovery, and the chime-override path on /listen (mirrors the /say
+//! test in http_say_playback).
+
+mod http_common;
+
+use axum::body::{to_bytes, Body};
+use axum::http::{Request, StatusCode};
+use http_common::*;
+use radiobox_orchestrator::http::router;
+use radiobox_orchestrator::server::ServerState;
+use serde_json::{json, Value};
+use tower::util::ServiceExt;
+
+#[tokio::test]
+async fn listen_returns_503_when_ollama_is_unreachable_and_health_stays_200() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let app = router(ServerState::new(test_config()).expect("server state"));
+
+    let listen_response = app
+        .clone()
+        .oneshot(multipart_listen_request(
+            "radiobox-boundary-1",
+            "RIFFfakeWAVE",
+            None,
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+
+    assert_eq!(listen_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let listen_body = to_bytes(listen_response.into_body(), usize::MAX)
+        .await
+        .expect("listen body bytes");
+    let listen_json: Value = serde_json::from_slice(&listen_body).expect("listen JSON");
+    assert_eq!(listen_json["ok"], Value::Bool(false));
+    assert_eq!(
+        listen_json["error"]["kind"],
+        Value::String("ollama_unreachable".to_string())
+    );
+
+    let health_response = app
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .body(Body::empty())
+                .expect("health request"),
+        )
+        .await
+        .expect("health response");
+
+    assert_eq!(health_response.status(), StatusCode::OK);
+    let health_body = to_bytes(health_response.into_body(), usize::MAX)
+        .await
+        .expect("health body bytes");
+    let health_json: Value = serde_json::from_slice(&health_body).expect("health JSON");
+    assert_eq!(health_json["orchestrator"]["running"], Value::Bool(true));
+    assert_eq!(health_json["ollama"]["reachable"], Value::Bool(false));
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
+
+#[tokio::test]
+async fn listen_defaults_to_cli_source_when_source_field_is_absent() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let app = router(ServerState::new(test_config()).expect("server state"));
+
+    let response_without_source = app
+        .clone()
+        .oneshot(multipart_listen_request(
+            "radiobox-boundary-2",
+            "RIFFfakeWAVE",
+            None,
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response without source");
+    let status_without_source = response_without_source.status();
+    let body_without_source = to_bytes(response_without_source.into_body(), usize::MAX)
+        .await
+        .expect("body without source");
+
+    let response_with_cli_source = app
+        .oneshot(multipart_listen_request(
+            "radiobox-boundary-3",
+            "RIFFfakeWAVE",
+            Some("cli"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response with source");
+    let status_with_cli_source = response_with_cli_source.status();
+    let body_with_cli_source = to_bytes(response_with_cli_source.into_body(), usize::MAX)
+        .await
+        .expect("body with source");
+
+    assert_eq!(status_without_source, status_with_cli_source);
+    assert_eq!(body_without_source, body_with_cli_source);
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
+
+#[tokio::test]
+async fn listen_wakeword_metadata_keeps_response_envelope_unchanged_for_equivalent_wav() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let app = router(ServerState::new(test_config()).expect("server state"));
+
+    let response_cli = app
+        .clone()
+        .oneshot(multipart_listen_request(
+            "radiobox-boundary-4",
+            "RIFFfakeWAVE",
+            Some("cli"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen cli response");
+    let status_cli = response_cli.status();
+    let body_cli = to_bytes(response_cli.into_body(), usize::MAX)
+        .await
+        .expect("listen cli body");
+
+    let response_wakeword = app
+        .oneshot(multipart_listen_request(
+            "radiobox-boundary-5",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            Some("4000"),
+            Some("0.88"),
+            Some("hey_jarvis"),
+        ))
+        .await
+        .expect("listen wakeword response");
+    let status_wakeword = response_wakeword.status();
+    let body_wakeword = to_bytes(response_wakeword.into_body(), usize::MAX)
+        .await
+        .expect("listen wakeword body");
+
+    assert_eq!(status_cli, status_wakeword);
+    assert_eq!(body_cli, body_wakeword);
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
+
+#[tokio::test]
+async fn listen_no_toolcall_attempts_implicit_unpause_and_keeps_error_response() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    let ollama = spawn_prose_ollama_stub().await;
+    std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let (resolver, requests) = spawn_unpause_tracking_resolver().await;
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.resolver_url = resolver.base_url.clone();
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+
+    let response = app
+        .oneshot(multipart_listen_request(
+            "radiobox-boundary-6",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            Some("4000"),
+            Some("0.88"),
+            Some("hey_jarvis"),
+        ))
+        .await
+        .expect("listen wakeword response");
+
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("listen wakeword body");
+    let json: Value = serde_json::from_slice(&body).expect("listen wakeword JSON");
+
+    assert_eq!(json["ok"], Value::Bool(false));
+    assert_eq!(json["tool"], Value::Null);
+    assert_eq!(json["result"], Value::Null);
+    assert_eq!(json["error"]["kind"], Value::String("internal".to_string()));
+    assert!(json["error"]["message"]
+        .as_str()
+        .expect("error message")
+        .contains("model did not pick any tool"));
+
+    let requests = requests.lock().expect("tracked requests lock");
+    assert_eq!(requests.as_slice(), ["unpause"]);
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
+
+#[tokio::test]
+async fn listen_start_timer_via_audio_round_trip() {
+    let _guard = env_guard();
+    let ollama = spawn_ollama_returning_tool(
+        "start_timer",
+        json!({ "duration_secs": 600, "heard_text": "set a 10 minute timer" }),
+    )
+    .await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+    let state = ServerState::new(test_config()).expect("server state");
+    let app = router(state.clone());
+    let response = app
+        .oneshot(multipart_listen_request(
+            "radiobox-bdy-st",
+            "RIFFfakeWAVE",
+            None,
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let json: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["tool"], Value::String("start_timer".into()));
+    assert_eq!(
+        json["result"]["canned_ack"],
+        Value::String("timer-set-10-minutes.wav".into())
+    );
+    assert!(state.timer_service.snapshot().is_some());
+}
+
+#[tokio::test]
+async fn listen_playback_stop_during_chime_overrides_to_silence() {
+    let _guard = env_guard();
+    let ollama = spawn_ollama_returning_tool(
+        "playback_control",
+        json!({ "action": "stop", "heard_text": "stop" }),
+    )
+    .await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+    let satellite = spawn_hanging_satellite_stub().await;
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.satellite_url = satellite.base_url.clone();
+    let state = ServerState::new(cfg).expect("server state");
+
+    state.chime.fire();
+    let started = std::time::Instant::now();
+    while !state.chime.is_active() {
+        if started.elapsed() > std::time::Duration::from_millis(200) {
+            panic!("chime never went active");
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+
+    let app = router(state.clone());
+    let response = app
+        .oneshot(multipart_listen_request(
+            "radiobox-bdy-cs",
+            "RIFFfakeWAVE",
+            None,
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let json: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["tool"], Value::String("silence_chime".into()));
+}

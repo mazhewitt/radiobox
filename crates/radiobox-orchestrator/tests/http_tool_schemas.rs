@@ -1,0 +1,100 @@
+//! /mcp/tools + /health snapshot tests. Lives at the integration-test
+//! level so http.rs doesn't need to re-export private surfaces.
+
+mod http_common;
+
+use axum::body::{to_bytes, Body};
+use axum::http::{Request, StatusCode};
+use http_common::*;
+use radiobox_orchestrator::http::router;
+use radiobox_orchestrator::server::ServerState;
+use serde_json::Value;
+use tower::util::ServiceExt;
+
+#[tokio::test]
+async fn get_tool_schemas_returns_contract_names() {
+    let app = router(ServerState::new(test_config()).expect("server state"));
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/mcp/tools")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body bytes");
+    let tools: Vec<Value> = serde_json::from_slice(&body).expect("tool schema JSON");
+    let names: Vec<_> = tools
+        .into_iter()
+        .map(|tool| tool["function"]["name"].as_str().unwrap().to_string())
+        .collect();
+
+    assert_eq!(
+        names,
+        vec![
+            "play_live_radio",
+            "play_audio",
+            "search_bbc_sounds",
+            "playback_control",
+            "now_playing",
+            "add_to_shopping_list",
+            "start_timer",
+            "cancel_timer",
+            "pause_timer",
+            "resume_timer",
+            "extend_timer",
+            "query_timer",
+            "stop_everything",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn health_includes_whatsapp_block() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let (bridge, _calls) = spawn_whatsapp_bridge_stub(BridgeMode::Success).await;
+    let cfg = config_with_bridge(&bridge.base_url, "fam-jid@g.us");
+    let app = router(ServerState::new(cfg).expect("server state"));
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    let json: Value = serde_json::from_slice(&body).expect("json");
+
+    assert_eq!(json["whatsapp"]["reachable"], Value::Bool(true));
+    assert_eq!(
+        json["whatsapp"]["group_jid"],
+        Value::String("fam-jid@g.us".into())
+    );
+    assert!(json["whatsapp"]["base_url"].is_string());
+    assert!(json["whatsapp"]["last_check"].is_string());
+    // No `group_resolved` field — bridge has no list_chats over HTTP, see design.md D6.
+    assert!(json["whatsapp"].get("group_resolved").is_none());
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
