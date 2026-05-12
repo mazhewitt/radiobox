@@ -10,6 +10,10 @@ use tokio::sync::{mpsc, RwLock};
 use crate::activations::{ActivationConfig, ActivationWriter};
 use crate::chime::ChimeCoordinator;
 use crate::config::Config;
+use crate::skills::{
+    BbcSkill, NowPlayingSkill, PlaybackControlSkill, ShoppingListSkill, SkillRouter,
+    StopEverythingSkill, TimerSkill,
+};
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
 use crate::whatsapp::BridgeClient;
@@ -26,6 +30,7 @@ pub struct ServerState {
     pub timer_service: Arc<TimerService>,
     pub chime: Arc<ChimeCoordinator>,
     pub activation_writer: Arc<ActivationWriter>,
+    pub skill_router: Arc<SkillRouter>,
 }
 
 #[derive(Debug, Default)]
@@ -128,6 +133,26 @@ impl ServerState {
         let config = Arc::new(config);
         let chime = Arc::new(ChimeCoordinator::new(config.clone()));
 
+        // Skills router. Registration order is the policy:
+        // - StopEverythingSkill first so "stop everything" never gets
+        //   shadowed by "stop" matching playback or "stop the timer".
+        // - Closed-vocab skills next (Timer, PlaybackControl, NowPlaying,
+        //   ShoppingList).
+        // - BbcSkill last as a normal entry (its live-station regex), and
+        //   also wired as the fallthrough so open-vocab utterances drive
+        //   the LLM through its dispatch.
+        let skill_router = Arc::new(SkillRouter::new(
+            vec![
+                Box::new(StopEverythingSkill::new()),
+                Box::new(TimerSkill::new()),
+                Box::new(PlaybackControlSkill::new()),
+                Box::new(NowPlayingSkill::new()),
+                Box::new(ShoppingListSkill::new()),
+                Box::new(BbcSkill::new()),
+            ],
+            Box::new(BbcSkill::new()),
+        ));
+
         Ok(Arc::new(Self {
             config,
             client,
@@ -143,6 +168,7 @@ impl ServerState {
             timer_service,
             chime,
             activation_writer,
+            skill_router,
         }))
     }
 }
