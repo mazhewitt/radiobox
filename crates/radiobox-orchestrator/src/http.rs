@@ -168,6 +168,50 @@ impl AppError {
     }
 }
 
+/// Map an `AppError` to the protocol-side `SkillFailure`. The reverse
+/// (`skill_failure_to_app_error`) reconstructs the same variant from the
+/// skill failure so the HTTP error mapping is exactly the same.
+pub(crate) fn app_error_to_skill_failure(err: AppError) -> radiobox_voice::SkillFailure {
+    use radiobox_voice::SkillFailureKind as K;
+    let kind = match &err {
+        AppError::Validation { .. } => K::Validation,
+        AppError::UnknownEntity { .. } => K::UnknownEntity,
+        AppError::ResolverUnreachable { .. } => K::ResolverUnreachable,
+        AppError::OllamaUnreachable { .. } => K::OllamaUnreachable,
+        AppError::ResolveFailed { .. } => K::ResolveFailed,
+        AppError::PlaybackFailed { .. } => K::PlaybackFailed,
+        AppError::Internal { .. } => K::Internal,
+        AppError::WhatsAppUnreachable { .. } => K::WhatsAppUnreachable,
+        AppError::WhatsAppSendFailed { .. } => K::WhatsAppSendFailed,
+    };
+    radiobox_voice::SkillFailure {
+        kind,
+        tool: err.tool(),
+        message: err.message().to_string(),
+        speak_error_on_failure: true,
+    }
+}
+
+pub(crate) fn skill_failure_to_app_error(f: radiobox_voice::SkillFailure) -> AppError {
+    use radiobox_voice::SkillFailureKind as K;
+    let tool = f.tool;
+    let message = f.message;
+    match f.kind {
+        K::Validation => AppError::Validation { tool, message },
+        K::UnknownEntity => AppError::UnknownEntity {
+            tool: tool.unwrap_or_default(),
+            message,
+        },
+        K::ResolverUnreachable => AppError::ResolverUnreachable { tool, message },
+        K::OllamaUnreachable => AppError::OllamaUnreachable { tool, message },
+        K::ResolveFailed => AppError::ResolveFailed { tool, message },
+        K::PlaybackFailed => AppError::PlaybackFailed { tool, message },
+        K::Internal => AppError::Internal { tool, message },
+        K::WhatsAppUnreachable => AppError::WhatsAppUnreachable { tool, message },
+        K::WhatsAppSendFailed => AppError::WhatsAppSendFailed { tool, message },
+    }
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let status = self.status();

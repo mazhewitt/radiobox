@@ -3,7 +3,7 @@
 //! with §4.7.
 
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillDispatchFuture, SkillMatch, SkillOutcome, Utterance,
+    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch, Utterance,
 };
 use radiobox_voice::{resolve::resolve as resolve_command, Command, ResolvedCommand};
 
@@ -53,16 +53,12 @@ impl Skill<OrchestratorContext> for PlaybackControlSkill {
         m: SkillMatch,
     ) -> SkillDispatchFuture<'a> {
         Box::pin(async move {
-            let Ok(payload) = m.downcast::<PlaybackMatch>() else {
-                return SkillOutcome {
-                    via: IntentVia::None,
-                    result: serde_json::json!({
-                        "error": "PlaybackControlSkill received an unexpected SkillMatch payload"
-                    }),
-                    confirmation: None,
-                    activation_args: serde_json::Value::Null,
-                };
-            };
+            let payload = m.downcast::<PlaybackMatch>().map_err(|_| {
+                SkillFailure::new(
+                    SkillFailureKind::Internal,
+                    "PlaybackControlSkill received an unexpected SkillMatch payload",
+                )
+            })?;
             dispatch_via_legacy(ctx, payload.resolved, IntentVia::Regex).await
         })
     }

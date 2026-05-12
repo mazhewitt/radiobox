@@ -12,7 +12,9 @@
 
 use std::sync::Arc;
 
-use radiobox_voice::skill::{Skill, SkillContext, SkillMatch, SkillOutcome, Utterance};
+use radiobox_voice::skill::{
+    Skill, SkillContext, SkillFailure, SkillMatch, SkillOutcome, Utterance,
+};
 
 use crate::server::ServerState;
 
@@ -73,15 +75,25 @@ impl SkillRouter {
 
     /// Walk the registry; first skill whose `try_match` returns `Some` runs
     /// its `dispatch`. If no skill matches, the fallthrough skill's
-    /// `dispatch` is called with `SkillMatch::fallthrough(utt)`.
-    pub async fn route(&self, ctx: &OrchestratorContext, utt: Utterance) -> SkillOutcome {
+    /// `dispatch` is called with `SkillMatch::fallthrough(utt)`. The result
+    /// carries either a successful `SkillOutcome` or a `SkillFailure` the
+    /// caller maps to an HTTP error response.
+    ///
+    /// Also returns the id of the skill that dispatched (for activation
+    /// records) — separate from the outcome because failures still need
+    /// to be attributed to the originating skill.
+    pub async fn route(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: Utterance,
+    ) -> (&'static str, Result<SkillOutcome, SkillFailure>) {
         for skill in &self.skills {
             if let Some(m) = skill.try_match(&utt) {
-                return skill.dispatch(ctx, m).await;
+                return (skill.id(), skill.dispatch(ctx, m).await);
             }
         }
         let m = SkillMatch::fallthrough(utt);
-        self.fallthrough.dispatch(ctx, m).await
+        (self.fallthrough.id(), self.fallthrough.dispatch(ctx, m).await)
     }
 
     /// Read-only access for diagnostics / tests.

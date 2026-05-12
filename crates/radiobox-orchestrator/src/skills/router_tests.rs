@@ -92,12 +92,12 @@ impl Skill<OrchestratorContext> for StubSkill {
         *self.last_match.lock().unwrap() = Some(captured.clone());
         let id = self.id;
         Box::pin(async move {
-            SkillOutcome {
+            Ok(SkillOutcome {
                 via: IntentVia::Regex,
                 result: json!({ "skill": id, "captured": captured }),
                 confirmation: None,
                 activation_args: json!({}),
-            }
+            })
         })
     }
 }
@@ -142,8 +142,10 @@ async fn earlier_skill_shadows_later() {
         Box::new(fallthrough),
     );
 
-    let outcome = router.route(&test_ctx(), Utterance::text("play radio 4")).await;
+    let (skill_id, result) = router.route(&test_ctx(), Utterance::text("play radio 4")).await;
+    let outcome = result.expect("ok outcome");
 
+    assert_eq!(skill_id, "early");
     assert_eq!(outcome.result["skill"], "early");
     assert_eq!(early_probe.dispatches(), 1);
     assert_eq!(late_probe.dispatches(), 0, "later skill must not run");
@@ -157,10 +159,12 @@ async fn no_match_falls_through() {
     let (fallthrough, fallthrough_probe) = StubSkill::new("bbc", "__never__");
     let router = SkillRouter::new(vec![Box::new(a), Box::new(b)], Box::new(fallthrough));
 
-    let outcome = router
+    let (skill_id, result) = router
         .route(&test_ctx(), Utterance::text("play the archers"))
         .await;
+    let outcome = result.expect("ok outcome");
 
+    assert_eq!(skill_id, "bbc");
     assert_eq!(outcome.result["skill"], "bbc");
     assert_eq!(a_probe.dispatches(), 0);
     assert_eq!(b_probe.dispatches(), 0);
@@ -178,10 +182,12 @@ async fn dispatch_receives_matched_skills_own_match_not_fallthroughs() {
     let (fallthrough_for_router, _) = StubSkill::new("bbc", "__never__");
     let router = SkillRouter::new(vec![Box::new(timer)], Box::new(fallthrough_for_router));
 
-    let outcome = router
+    let (skill_id, result) = router
         .route(&test_ctx(), Utterance::text("set a five minute timer"))
         .await;
+    let outcome = result.expect("ok outcome");
 
+    assert_eq!(skill_id, "timer");
     assert_eq!(outcome.result["skill"], "timer");
     assert_eq!(
         outcome.result["captured"], "five minute",
