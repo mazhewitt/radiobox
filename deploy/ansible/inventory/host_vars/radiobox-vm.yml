@@ -17,6 +17,13 @@ wake_capture_device: "hw:0,0"
 # `feedback_pi_mirrors_utm`; production routes via `plug_C50_chime` on
 # the Pi (see radiobox-pi.yml).
 wake_chime_device: "default"
+# Canned-ack sink (aye_alright, boop, stopped, etc.). UTM's `default`
+# PCM is `plug → hw:0,0` (single-stream): mpv's radio playback holds
+# it, so canned-ack sd.play()/aplay -D default silently no-op while
+# music is playing. `plug:dmix` mixes multiple PCM streams onto hw:0,0,
+# so the post-action confirmation ("stopped", "playing_radio_4")
+# remains audible alongside (or just after) the resolver's audio.
+wake_ack_device: "plug:dmix"
 
 # Shopping-list dev target: the "Test shopping list" group containing only the
 # operator + Jarvis. Pi (prod) points at the real family group via a separate

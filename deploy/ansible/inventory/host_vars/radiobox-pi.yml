@@ -26,6 +26,13 @@ radiobox_voice_model: "gemma4:latest"
 # those alias names (not the raw `hw:CARD=...` form).
 wake_enabled: "true"
 wake_capture_device: "plug_C50"
+# Jabra Chat 50 ships with built-in DSP including acoustic echo
+# cancellation — it's a USB conferencing speakerphone, AEC is core to
+# the product. The captured mic stream already has playback subtracted,
+# so the preroll-rescue path can dispatch the preroll even while music
+# is playing through the same C50 sink. UTM (no AEC, HDA Intel) keeps
+# this off — see host_vars/radiobox-vm.yml.
+wake_hardware_aec: "true"
 # Wakeword "boop" earcon, piper TTS, and resolver mpv all target the Jabra
 # Chat 50. The `plug_C50` alias is defined in each container's bundled
 # asound.conf and routes through a shared dmix slave (`dmix_C50`) — the USB

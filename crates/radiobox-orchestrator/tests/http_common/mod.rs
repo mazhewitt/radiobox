@@ -131,6 +131,7 @@ pub fn test_config() -> Config {
             .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),
         activations_cap: 100,
         activations_max_wav_bytes: 400_000,
+        wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
     }
 }
 

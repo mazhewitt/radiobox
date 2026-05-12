@@ -14,4 +14,5 @@ pub mod skills;
 pub mod timer;
 pub mod tts;
 pub mod voice_bridge;
+pub mod wake_phrase;
 pub mod whatsapp;

@@ -539,14 +539,84 @@ async fn post_listen(
         // decision now lives inside the skills router — each closed-vocab
         // skill's `try_dispatch` runs its regex internally, and BbcSkill's
         // fallthrough drives the LLM with audio.
+        //
+        // For `source=wakeword`, the dispatched WAV begins ~1500 ms before
+        // wake-detect (see preroll ring buffer in satellite/) so the wake
+        // phrase is present in the audio. We strip the wake phrase from
+        // the ASR transcript before LLM invocation per the
+        // `speech-understanding` capability's wake-phrase-strip requirement.
         let (asr_info, utterance) = if state.config.asr_enabled {
             match try_asr_fast_path(&state, &bytes, turn_id).await {
-                AsrOutcome::Transcribed(info) => {
-                    let transcript = info.transcript.clone();
+                AsrOutcome::Transcribed(mut info) => {
+                    let raw_transcript = info.transcript.clone();
+                    let stripped = if source == "wakeword" {
+                        match crate::wake_phrase::strip(
+                            &raw_transcript,
+                            &state.config.wake_phrase_strip_regex,
+                        ) {
+                            crate::wake_phrase::StripOutcome::Stripped(t) => Some(t),
+                            crate::wake_phrase::StripOutcome::StrippedEmpty => {
+                                tracing::info!(
+                                    raw_transcript = %raw_transcript,
+                                    "wake.stripped_empty: wake-phrase-only transcript — short-circuiting to late-boop"
+                                );
+                                if let Err(err) = crate::satellite_client::play_canned(
+                                    state.config.as_ref(),
+                                    "boop",
+                                )
+                                .await
+                                {
+                                    tracing::warn!(
+                                        error = %err,
+                                        "wake.stripped_empty: late-boop dispatch failed"
+                                    );
+                                }
+                                attempt_implicit_unpause(&state).await;
+                                state.chime.restore_after_listen().await;
+                                recv_span.set_attr("stripped_empty", true);
+                                recv_span.end(true);
+                                record_listen_activation(
+                                    &state,
+                                    turn_id,
+                                    wav_for_record,
+                                    Some(info),
+                                    None,
+                                    crate::activations::IntentVia::None,
+                                    None,
+                                    None,
+                                    crate::activations::Outcome::Success,
+                                    started_at,
+                                    None,
+                                );
+                                return ok(None, json!({"stripped_empty": true}))
+                                    .into_response();
+                            }
+                            crate::wake_phrase::StripOutcome::Missed => {
+                                let preview: String =
+                                    raw_transcript.chars().take(32).collect();
+                                tracing::debug!(
+                                    transcript_preview = %preview,
+                                    "wake.strip_miss: regex did not match start of transcript; falling through unstripped"
+                                );
+                                None
+                            }
+                        }
+                    } else {
+                        None
+                    };
+                    let final_text = stripped.clone().unwrap_or_else(|| raw_transcript.clone());
+                    tracing::info!(
+                        source = %source,
+                        raw_transcript = %raw_transcript,
+                        stripped_transcript = %final_text,
+                        stripped = stripped.is_some(),
+                        "[listen] post-ASR transcript ready"
+                    );
+                    info.transcript = final_text.clone();
                     (
                         Some(info),
                         radiobox_voice::Utterance {
-                            text: transcript,
+                            text: final_text,
                             audio: Some(bytes),
                         },
                     )
@@ -603,6 +673,11 @@ async fn post_listen(
                 if outcome.should_unpause_after {
                     attempt_implicit_unpause(&state).await;
                 }
+                // Unified-barge-in: restore the chime sink if /listening/start
+                // ducked it, regardless of unpause policy. No-op if the
+                // resolved command silenced the chime via the existing chime
+                // context override.
+                state.chime.restore_after_listen().await;
                 let mut result_value = outcome.result;
                 maybe_speak_tts_fallback(&state, &mut result_value).await;
                 let response = ok(outcome.tool.as_deref(), result_value).into_response();
@@ -885,6 +960,39 @@ async fn post_voice_warmup(
 async fn post_listening_start(
     State(state): State<Arc<ServerState>>,
 ) -> Result<impl IntoResponse, AppError> {
+    // Unified-barge-in: when a chime is active, attenuate the chime sink
+    // ~20 dB instead of pausing the resolver. The user's barge-in command
+    // would otherwise be drowned out. The chime context override that
+    // claims bare `stop` for chime silence is preserved (chime.silence()
+    // path), so `hey jarvis stop` while a chime fires still silences the
+    // chime via the existing handling — not via this branch.
+    if state.chime.is_active() {
+        match crate::satellite_client::chime_duck(state.config.as_ref(), 20).await {
+            Ok(ducked) => {
+                if ducked {
+                    state.chime.mark_ducked_for_listen();
+                } else {
+                    tracing::warn!(
+                        "listening/start: chime was active but satellite reports no chime to duck"
+                    );
+                }
+            }
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    "listening/start: chime_duck failed; capture will proceed with chime at full volume"
+                );
+            }
+        }
+        return Ok(ok(
+            Some("listening_start"),
+            json!({
+                "paused": false,
+                "chime_ducked": true,
+            }),
+        ));
+    }
+
     let envelope = resolve::pause(state.config.as_ref())
         .await
         .map_err(|err| map_resolve_error("listening_start", err))?;
@@ -939,6 +1047,8 @@ async fn finalize_listen_error(
     )
     .await;
     attempt_implicit_unpause(state).await;
+    // Unified-barge-in: same chime-restore policy on the error path.
+    state.chime.restore_after_listen().await;
     response
 }
 

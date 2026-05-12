@@ -1,0 +1,269 @@
+//! Wake-phrase strip applied to ASR transcripts before LLM dispatch.
+//!
+//! See `openspec/changes/unified-barge-in/specs/speech-understanding/spec.md`.
+//! The strip applies only to `/listen` requests with `source=wakeword` —
+//! the preroll ring buffer on the satellite causes the wake phrase
+//! ("hey jarvis") to be present in the dispatched WAV, and the LLM should
+//! see only the command.
+
+use regex::{Regex, RegexBuilder};
+
+/// Outcome of applying the wake-phrase strip to a transcript.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StripOutcome {
+    /// Regex matched and removed a prefix; the remaining non-whitespace
+    /// transcript is here.
+    Stripped(String),
+    /// Regex matched but the post-strip transcript is empty or
+    /// whitespace-only (the captured WAV held only the wake phrase).
+    StrippedEmpty,
+    /// Regex did not match the start of the transcript; caller should
+    /// fall through with the unstripped transcript.
+    Missed,
+}
+
+/// Policy gate around [`strip`]. Returns `StripOutcome::Missed` for any
+/// `source` other than `"wakeword"` (so the strip doesn't touch
+/// `radiobox listen <wav>` CLI flows or other non-satellite callers).
+pub fn maybe_strip(source: &str, transcript: &str, pattern: &str) -> StripOutcome {
+    if source != "wakeword" {
+        return StripOutcome::Missed;
+    }
+    strip(transcript, pattern)
+}
+
+/// Apply the wake-phrase strip to `transcript`.
+///
+/// Strategy: find the **last** match of the wake-phrase pattern anywhere in
+/// the transcript and return everything that comes after it. Live ASR output
+/// from Whisper-base.en often contains hallucinated dialogue noise before
+/// the wake phrase (e.g. `"- nothing. - hey, jarvis."`); a strict start-anchored
+/// match misses those, leaving the LLM to wrestle with the noise. Taking
+/// everything-after-last-wake-phrase eats the leading hallucination AND any
+/// repeated wake phrases.
+///
+/// `pattern` is a regex string; it is compiled case-insensitively. A
+/// malformed pattern is logged once and falls through as `Missed` —
+/// the wake-phrase strip is best-effort and never load-bearing.
+pub fn strip(transcript: &str, pattern: &str) -> StripOutcome {
+    let re = match compile(pattern) {
+        Ok(re) => re,
+        Err(err) => {
+            tracing::warn!(
+                pattern = %pattern,
+                error = %err,
+                "wake.strip_regex_invalid; falling through unstripped"
+            );
+            return StripOutcome::Missed;
+        }
+    };
+    let Some(last_match) = re.find_iter(transcript).last() else {
+        return StripOutcome::Missed;
+    };
+    let remainder = transcript[last_match.end()..].trim();
+    if remainder.is_empty() {
+        StripOutcome::StrippedEmpty
+    } else {
+        StripOutcome::Stripped(remainder.to_string())
+    }
+}
+
+fn compile(pattern: &str) -> Result<Regex, regex::Error> {
+    RegexBuilder::new(pattern).case_insensitive(true).build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Keep in sync with the default in `config.rs` (the source of truth at
+    // runtime). Strategy: "hey,"-style prefix followed by any j-word covers
+    // jarvis / java / javid / jevis / jarbis / jerves / etc. — every
+    // observed Whisper mis-hearing of "jarvis" starts with `j`.
+    const DEFAULT_PATTERN: &str = r"((hey|hi|ok|okay|ay)[,.!?\s\-]+j\w+[,.!?\s\-]*)+";
+
+    #[test]
+    fn default_strip_removes_hey_jarvis_prefix() {
+        let out = strip("hey jarvis play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("play radio 4".to_string()));
+    }
+
+    #[test]
+    fn default_strip_handles_ay_jarvis_mis_transcription() {
+        let out = strip("ay jarvis what's the time", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("what's the time".to_string()));
+    }
+
+    #[test]
+    fn default_strip_handles_hi_jarvis() {
+        let out = strip("hi jarvis stop", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("stop".to_string()));
+    }
+
+    #[test]
+    fn default_strip_is_case_insensitive() {
+        let out = strip("Hey Jarvis Play Radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("Play Radio 4".to_string()));
+    }
+
+    #[test]
+    fn default_strip_handles_punctuation_tail() {
+        let out = strip("hey jarvis, play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("play radio 4".to_string()));
+    }
+
+    #[test]
+    fn strip_misses_on_no_wake_prefix() {
+        // "play radio 4" alone — no wake phrase. The default pattern
+        // requires the literal "jarvis" so this is a miss.
+        let out = strip("play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Missed);
+    }
+
+    #[test]
+    fn strip_eats_garbage_before_wake_phrase() {
+        // New strategy (2026-05-12): take everything after the LAST wake-phrase
+        // match. ASR hallucinations like "- nothing. - hey, jarvis." appear
+        // before the real wake phrase; the strip should swallow them.
+        let out = strip("please hey jarvis do something", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("do something".to_string()));
+    }
+
+    #[test]
+    fn strip_handles_whisper_hallucinated_nothing_prefix() {
+        // Direct evidence from UTM 2026-05-12: whisper-base.en transcribed a
+        // captured "hey jarvis" as "- nothing. - hey, jarvis." (dialogue-mode
+        // hallucination on a mostly-silent WAV with the wake phrase).
+        let out = strip("- nothing. - hey, jarvis.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::StrippedEmpty);
+    }
+
+    #[test]
+    fn strip_empty_returns_stripped_empty_for_phrase_only() {
+        let out = strip("hey jarvis", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::StrippedEmpty);
+    }
+
+    #[test]
+    fn strip_empty_returns_stripped_empty_with_trailing_punctuation() {
+        let out = strip("hey jarvis.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::StrippedEmpty);
+    }
+
+    #[test]
+    fn strip_empty_returns_stripped_empty_with_trailing_whitespace() {
+        let out = strip("hey jarvis   ", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::StrippedEmpty);
+    }
+
+    #[test]
+    fn jarvis_without_hey_prefix_misses() {
+        // New design (2026-05-12): the strip requires a "hey,"-style prefix
+        // before the j-word. ASR rarely drops the "hey" entirely; requiring
+        // it bounds the false-positive radius of the j\w+ wildcard.
+        let out = strip("jarvis play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Missed);
+    }
+
+    #[test]
+    fn invalid_regex_falls_through_as_miss() {
+        let out = strip("hey jarvis play radio 4", "([invalid");
+        assert_eq!(out, StripOutcome::Missed);
+    }
+
+    #[test]
+    fn maybe_strip_bypasses_strip_for_non_wakeword_source() {
+        // `radiobox listen <wav>` (source=cli) MUST NOT strip — the WAV
+        // may contain "hey jarvis" but no satellite preroll prepended it.
+        let out = maybe_strip("cli", "hey jarvis play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Missed);
+    }
+
+    #[test]
+    fn maybe_strip_applies_strip_for_wakeword_source() {
+        let out = maybe_strip("wakeword", "hey jarvis play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("play radio 4".to_string()));
+    }
+
+    #[test]
+    fn maybe_strip_returns_empty_for_wake_phrase_only_via_wakeword() {
+        let out = maybe_strip("wakeword", "hey jarvis", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::StrippedEmpty);
+    }
+
+    // --- UTM-observed Whisper-base.en transcription noise -----------------
+
+    #[test]
+    fn strip_handles_leading_dash_from_whisper_dialogue_mode() {
+        // Whisper-base.en often prefixes utterances with "- " in dialogue
+        // mode. Without leading-punct tolerance the strip misses, the LLM
+        // sees raw wake-phrase text, and refuses → 500.
+        let out = strip("- hey, jarvis.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::StrippedEmpty);
+    }
+
+    #[test]
+    fn strip_handles_repeated_wake_phrases() {
+        // Live evidence: ASR transcribed a "hey jarvis stop" as "- hey,
+        // jarvis. - hey, jarvis." (no command captured, doubled phrase).
+        let out = strip("- hey, jarvis. - hey, jarvis.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::StrippedEmpty);
+    }
+
+    #[test]
+    fn strip_handles_jarvis_misheard_as_java() {
+        // "hey jarvis stop" → "hey, java stong" — jarvis→java, stop→stong.
+        // The "stong" garbage must not block stripping the wake phrase; the
+        // LLM is responsible for handling residual noise.
+        let out = strip("hey, java stong.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("stong.".to_string()));
+    }
+
+    #[test]
+    fn strip_handles_jarbis_mishearing() {
+        let out = strip("hey jarbis play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("play radio 4".to_string()));
+    }
+
+    #[test]
+    fn strip_accepts_hey_jarvis_with_or_without_comma() {
+        for sep in &[" ", ", ", ",", ", ", "-"] {
+            let input = format!("hey{sep}jarvis play radio 4");
+            let out = strip(&input, DEFAULT_PATTERN);
+            assert_eq!(
+                out,
+                StripOutcome::Stripped("play radio 4".to_string()),
+                "expected separator {sep:?} to match"
+            );
+        }
+    }
+
+    #[test]
+    fn strip_handles_arbitrary_j_word_mishearing() {
+        // The j\w+ heuristic covers javid, jevis, jarviss, jeremy, jericho
+        // — anything Whisper might invent that starts with j.
+        for v in &["javid", "jevis", "jeremy", "jericho", "jarviss", "jervais"] {
+            let input = format!("hey {v} play radio 4");
+            let out = strip(&input, DEFAULT_PATTERN);
+            assert_eq!(
+                out,
+                StripOutcome::Stripped("play radio 4".to_string()),
+                "expected strip to handle '{v}' as wake-phrase variant"
+            );
+        }
+    }
+
+    #[test]
+    fn strip_handles_command_after_doubled_wake() {
+        // "hey jarvis hey jarvis stop" or noise causing the wake phrase to
+        // repeat before the actual command.
+        let out = strip("hey jarvis hey jarvis stop", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("stop".to_string()));
+    }
+
+    #[test]
+    fn strip_handles_command_after_leading_dash_and_wake() {
+        let out = strip("- hey jarvis, stop", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("stop".to_string()));
+    }
+}

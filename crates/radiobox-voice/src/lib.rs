@@ -109,6 +109,9 @@ const SYSTEM_PROMPT: &str = concat!(
     "Other rules:\n",
     "- Preserve British English spelling (programmes, colour).\n",
     "- Always populate `heard_text` with your verbatim transcription.\n",
+    "- If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', \n",
+    "  'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase \n",
+    "  is the trigger — never refuse or call a tool because of it.\n",
     "- For requests clearly outside the supported tools (weather, general questions), refuse in ",
     "  one short sentence and do NOT call any tool."
 );

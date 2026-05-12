@@ -5,7 +5,13 @@ Defines the audio ducking behavior when wake-word detection triggers, including 
 ## Requirements
 ### Requirement: Wake-word detection triggers audio pause before utterance capture
 
-When the wake-word service detects a wake word above the configured confidence threshold while audio is playing, the service SHALL pause audio playback before capturing the utterance window. The pause SHALL be mediated through the orchestrator so the satellite maintains a single dependency.
+When the wake-word service detects a wake word above the configured confidence threshold, the service SHALL always POST `/listening/start` to the orchestrator (in `alsa` mode only), regardless of the resolver state. The orchestrator SHALL apply the duck mediation appropriate to the current playback state:
+
+- **Resolver playing media (live radio, podcast, programme)**: pause mpv via IPC and return `{paused: true}` to the satellite. The pause SHALL preserve playback position (for podcasts) or accept HLS edge-skip on resume (for live radio).
+- **Resolver idle or stopped**: return `{paused: false}` — pause is a no-op.
+- **A timer chime is currently firing**: attenuate the chime sink by approximately 20 dB for the duration of the wake-driven listening window, and return `{paused: false, chime_ducked: true}` to the satellite. The chime SHALL continue playing at the attenuated level so the user can still hear it; the attenuation makes the user's barge-in command audible to the mic. The orchestrator SHALL restore the chime's original level after `/listen` resolves, in the same way music playback is unpaused, UNLESS the resolved command silenced the chime via the chime context override. **Backend caveat**: on hardware where the chime backend is `aplay` (no live volume control — aplay can't seek or scale a playing stream), the "attenuate" SHALL degrade to a graceful silence-during-listen: the satellite SHALL stop the in-flight chime when ducking is requested, and SHALL NOT restart it on restore (aplay can only restart from the beginning, which is worse UX than letting the chime end early). On hardware where the backend is `sounddevice` (PortAudio with a writable PCM buffer — e.g. the Pi's `plug_C50_chime`), full live attenuation works and the chime continues playing at the reduced level. Both branches return `chime_ducked:true` and execute the restore-or-silence-aware unpause path; the difference is purely the audible chime envelope during the listen window.
+
+The single-dependency invariant on the satellite (only depends on orchestrator) is preserved.
 
 #### Scenario: Wake detection pauses active playback before capture
 
@@ -15,15 +21,46 @@ When the wake-word service detects a wake word above the configured confidence t
 - **AND** the orchestrator forwards a pause request to the resolver
 - **AND** the resolver pauses mpv playback via IPC
 - **AND** the orchestrator returns `{paused: true}` to the satellite
-- **AND** the satellite begins the earcon playback only after receiving the pause acknowledgement
+- **AND** the satellite opens the VAD-endpointed capture immediately after receiving the response
 
-#### Scenario: Wake detection when nothing is playing skips pause
+#### Scenario: Wake detection when nothing is playing returns paused:false
 
 - **WHEN** OpenWakeWord reports a detection above threshold
 - **AND** no audio is playing (resolver state is `idle` or `stopped`)
+- **AND** no chime is currently firing
 - **THEN** the satellite still POSTs to `/listening/start`
 - **AND** the orchestrator returns `{paused: false}` (the resolver's pause is a no-op on idle)
-- **AND** the satellite proceeds with the earcon and capture as normal
+- **AND** the satellite opens the VAD-endpointed capture immediately
+
+#### Scenario: Wake detection during a firing chime ducks the chime (sounddevice backend)
+
+- **WHEN** OpenWakeWord reports a detection above threshold
+- **AND** a timer chime is currently playing on the satellite's sounddevice backend (e.g. `plug_C50_chime` on Pi)
+- **THEN** the satellite POSTs to `/listening/start`
+- **AND** the orchestrator instructs the satellite to attenuate the chime by approximately 20 dB
+- **AND** the satellite stops the in-flight sd.play and replays the same PCM scaled down by the requested dB
+- **AND** the orchestrator returns `{paused: false, chime_ducked: true}` to the satellite
+- **AND** the chime continues playing at the attenuated level through the capture window
+- **AND** the satellite opens the VAD-endpointed capture immediately
+
+#### Scenario: Wake detection during a firing chime silences the chime (aplay backend)
+
+- **WHEN** OpenWakeWord reports a detection above threshold
+- **AND** a timer chime is currently playing on the satellite's aplay backend (e.g. UTM dev mirror, where sounddevice fails to open the chime device)
+- **THEN** the satellite POSTs to `/listening/start`
+- **AND** the orchestrator instructs the satellite to attenuate the chime
+- **AND** the satellite (lacking live volume control on aplay) silences the chime via the existing `/chime/stop` mechanism instead
+- **AND** the orchestrator returns `{paused: false, chime_ducked: true}` to the satellite (the differentiated response shape is preserved regardless of backend)
+- **AND** the satellite opens the VAD-endpointed capture immediately
+- **AND** the post-listen restore path detects the chime is no longer active (silenced, not paused) and is a no-op for the restore — the chime does NOT restart from the beginning
+
+#### Scenario: Chime attenuation is restored after the listening window completes
+
+- **WHEN** a wake-driven listening window has ducked an in-flight chime
+- **AND** the orchestrator's `/listen` pipeline resolves
+- **AND** the resolved command is NOT a chime-silencing command
+- **THEN** the orchestrator restores the chime sink to its pre-duck level
+- **AND** the chime continues playing audibly until its natural end
 
 #### Scenario: Pause preserves podcast playback position
 
@@ -42,33 +79,6 @@ When the wake-word service detects a wake word above the configured confidence t
 - **AND** mpv either resumes from the paused position or skips to the live edge if HLS segments have rotated
 - **AND** the user-perceived outcome is "audio comes back" rather than a permanent silence
 - **AND** if mpv cannot resume at all, the failure is logged and audio remains stopped (user can recover with a voice command)
-
-### Requirement: Earcon plays after pause to signal "speak now"
-
-After the pause is acknowledged (or after a short timeout if the pause request fails), the satellite SHALL play a short earcon WAV via its audio output to signal to the user that the system is ready for their command. The satellite SHALL block on the earcon completing (`sounddevice.wait()` or equivalent) before opening the capture window — otherwise the boop is recorded as the first ~250 ms of the dispatched WAV.
-
-#### Scenario: Boop plays to completion before capture starts
-
-- **WHEN** the satellite receives a 200 response from `/listening/start`
-- **THEN** the satellite plays the earcon WAV via `sounddevice.play()`
-- **AND** calls `sounddevice.wait()` to block until the earcon finishes
-- **AND** the user hears a short ~250 ms "boop" sound
-- **AND** the 4-second capture window begins strictly after the boop has finished playing
-
-#### Scenario: Boop plays even when pause fails or times out
-
-- **WHEN** the satellite's POST to `/listening/start` fails or exceeds the configured timeout
-- **THEN** the satellite logs a warning including the failure reason
-- **AND** still plays the earcon WAV to completion
-- **AND** proceeds with the capture window as normal
-- **AND** the capture may contain audio bleed (degraded but functional)
-
-#### Scenario: Boop failure does not crash the wake loop
-
-- **WHEN** `sounddevice.play()` fails (e.g. no output device in fixture/CI mode)
-- **THEN** the satellite logs the failure at WARN level
-- **AND** continues to the capture step without crashing
-- **AND** the wake loop remains running for subsequent detections
 
 ### Requirement: Audio automatically unpauses after voice pipeline completes
 
@@ -153,17 +163,4 @@ The wake-word ducking behaviour defined elsewhere in this capability SHALL remai
 - **THEN** the orchestrator logs a WARN-level diagnostic
 - **AND** the chime is reported as completed in the orchestrator's logs
 - **AND** the user-visible state is "audio is quieter than expected" (recoverable via voice command)
-
-### Requirement: Wake-word detection does not duck a firing chime
-
-If a wake-word detection occurs while a timer chime is firing, the orchestrator SHALL NOT pause the chime as part of the standard wake-word pause flow. The chime SHALL continue playing through wake-word capture so the user's "stop" utterance can silence it via the orchestrator's chime context override (a single inline check at the top of `process_resolved_listen` that swaps `playback_control(stop)` for chime silence whenever `chime.is_active()` is true).
-
-#### Scenario: Wake-word during chime preserves chime audibility
-
-- **WHEN** a chime is playing
-- **AND** the wake word is detected and `/listening/start` is called
-- **THEN** the orchestrator does NOT pause the chime
-- **AND** the radio (if ducked) remains ducked
-- **AND** the satellite still plays its earcon and opens the capture window
-- **AND** if Gemma resolves the captured utterance to `playback_control(action="stop")`, the orchestrator's chime context override silences the chime instead of stopping the radio
 
