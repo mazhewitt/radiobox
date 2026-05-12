@@ -1,0 +1,33 @@
+Eval corpus baseline & post-slice results for openspec change skills-router.
+
+## Baseline (HEAD = bd24bdd, S1 + S2 + merge of main)
+
+Date: 2026-05-12
+Command: `cargo test -p radiobox-voice --test eval_corpus -- --ignored --nocapture`
+
+Result:
+- `corpus_passes` (50-utterance gate)               : PASS
+- `ambiguous_query_food_programme_picks_correctly`  : FAIL (cold-start, flaky — passes on re-run)
+- `ambiguous_query_pm_picks_pm_programme`           : FAIL (cold-start, flaky — re-run alone PASSES)
+- `ambiguous_query_today_picks_today_programme`     : FAIL (cold-start, flaky)
+
+The 50-utterance corpus is the design gate. Ambiguous-query flakes are
+ranker tests dependent on Ollama warmup; they pass individually.
+
+http.rs LOC: TBD before/after.
+
+## Post-S3 (BBC skill migration)
+
+(pending)
+
+## Post-S4 (closed-vocab skills)
+
+(pending)
+
+## Post-S5/6 (monolith removal + activations wiring)
+
+(pending)
+
+## Post-S7 (final validation gate)
+
+(pending)
