@@ -20,8 +20,8 @@
 use std::pin::Pin;
 
 use radiobox_voice::skill::{
-    Confirmation, FallthroughMatch, IntentVia, Skill, SkillDispatchFuture, SkillMatch,
-    SkillOutcome, Utterance,
+    Confirmation, FallthroughMatch, IntentVia, Skill, SkillDispatchFuture, SkillFailure,
+    SkillFailureKind, SkillMatch, SkillOutcome, Utterance,
 };
 use radiobox_voice::{
     resolve::resolve as resolve_command, Command, Input, ResolvedCommand, ResolvedPlayable,
@@ -87,26 +87,34 @@ impl Skill<OrchestratorContext> for BbcSkill {
             // ResolvedCommand already and skip the LLM), or we're the
             // fallthrough and need to run the LLM.
             let (resolved, via) = if m.is::<LiveStationMatch>() {
-                let m: LiveStationMatch = match m.downcast::<LiveStationMatch>() {
-                    Ok(v) => v,
-                    Err(_) => unreachable!("already checked"),
-                };
+                let m: LiveStationMatch = m
+                    .downcast::<LiveStationMatch>()
+                    .map_err(|_| unreachable_payload())
+                    .expect("already checked is::<LiveStationMatch>");
                 (m.resolved, IntentVia::Regex)
             } else if let Ok(ft) = m.downcast::<FallthroughMatch>() {
-                match resolve_via_llm(ft.utterance).await {
-                    Ok(resolved) => (resolved, IntentVia::Llm),
-                    Err(err) => return error_outcome(IntentVia::Llm, err.to_string()),
-                }
+                let resolved = resolve_via_llm(ft.utterance).await.map_err(|err| {
+                    SkillFailure::new(SkillFailureKind::Internal, err.to_string())
+                        .with_tool("voice_intent")
+                })?;
+                (resolved, IntentVia::Llm)
             } else {
-                return error_outcome(
-                    IntentVia::None,
-                    "BbcSkill received an unknown SkillMatch payload".to_string(),
-                );
+                return Err(SkillFailure::new(
+                    SkillFailureKind::Internal,
+                    "BbcSkill received an unknown SkillMatch payload",
+                ));
             };
 
             dispatch_resolved(ctx, resolved, via).await
         })
     }
+}
+
+fn unreachable_payload() -> SkillFailure {
+    SkillFailure::new(
+        SkillFailureKind::Internal,
+        "downcast failed after is::<>() check",
+    )
 }
 
 async fn resolve_via_llm(utt: Utterance) -> anyhow::Result<ResolvedCommand> {
@@ -123,7 +131,7 @@ async fn dispatch_resolved(
     ctx: &OrchestratorContext,
     resolved: ResolvedCommand,
     via: IntentVia,
-) -> SkillOutcome {
+) -> Result<SkillOutcome, SkillFailure> {
     let activation_args = activation_args_for(&resolved);
     let confirmation_text = play_confirmation_text(&resolved.playable);
     let canned_hint = canned_id_for(&confirmation_text);
@@ -135,7 +143,7 @@ async fn dispatch_resolved(
     let result = execute_voice_resolved_command(&ctx.state, &resolved).await;
 
     match result {
-        Ok(value) => SkillOutcome {
+        Ok(value) => Ok(SkillOutcome {
             via,
             result: value,
             // None for now: the existing dispatcher already spoke. The
@@ -143,8 +151,12 @@ async fn dispatch_resolved(
             // honour once it owns the dispatch.
             confirmation: confirmation_hint(confirmation_text, canned_hint),
             activation_args,
-        },
-        Err(err) => error_outcome(via, format!("{:?}", err.source)),
+        }),
+        Err(err) => {
+            let mut failure = crate::http::app_error_to_skill_failure(err.source);
+            failure.speak_error_on_failure = err.speak_error_on_failure;
+            Err(failure)
+        }
     }
 }
 
@@ -159,15 +171,6 @@ fn confirmation_hint(text: String, canned_id_hint: Option<&'static str>) -> Opti
             text,
             canned_id_hint,
         })
-    }
-}
-
-fn error_outcome(via: IntentVia, message: String) -> SkillOutcome {
-    SkillOutcome {
-        via,
-        result: json!({ "error": message }),
-        confirmation: None,
-        activation_args: Value::Null,
     }
 }
 
@@ -279,15 +282,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dispatch_unknown_payload_returns_error_outcome() {
+    async fn dispatch_unknown_payload_returns_internal_failure() {
         let skill = BbcSkill::new();
         let ctx = test_ctx();
         // A SkillMatch holding a payload type neither BbcSkill nor the
-        // router expects — dispatch must return an error outcome rather
+        // router expects — dispatch must return a SkillFailure rather
         // than panic.
         let bogus = SkillMatch::new(42u32);
-        let outcome = skill.dispatch(&ctx, bogus).await;
-        assert_eq!(outcome.via, IntentVia::None);
-        assert!(outcome.result["error"].is_string());
+        let err = skill.dispatch(&ctx, bogus).await.expect_err("should fail");
+        assert_eq!(err.kind, SkillFailureKind::Internal);
+        assert!(err.message.contains("unknown SkillMatch payload"));
     }
 }

@@ -4,9 +4,8 @@
 //! branches via `dispatch_via_legacy`.
 
 use radiobox_voice::skill::{
-    Skill, SkillDispatchFuture, SkillMatch, SkillOutcome, Utterance,
+    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch, Utterance,
 };
-use radiobox_voice::skill::IntentVia;
 use radiobox_voice::{resolve::resolve as resolve_command, Command, ResolvedCommand};
 
 use super::shared::dispatch_via_legacy;
@@ -55,16 +54,12 @@ impl Skill<OrchestratorContext> for TimerSkill {
         m: SkillMatch,
     ) -> SkillDispatchFuture<'a> {
         Box::pin(async move {
-            let Ok(payload) = m.downcast::<TimerMatch>() else {
-                return SkillOutcome {
-                    via: IntentVia::None,
-                    result: serde_json::json!({
-                        "error": "TimerSkill received an unexpected SkillMatch payload"
-                    }),
-                    confirmation: None,
-                    activation_args: serde_json::Value::Null,
-                };
-            };
+            let payload = m.downcast::<TimerMatch>().map_err(|_| {
+                SkillFailure::new(
+                    SkillFailureKind::Internal,
+                    "TimerSkill received an unexpected SkillMatch payload",
+                )
+            })?;
             dispatch_via_legacy(ctx, payload.resolved, IntentVia::Regex).await
         })
     }

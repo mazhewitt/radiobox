@@ -6,7 +6,7 @@
 use std::sync::LazyLock;
 
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillDispatchFuture, SkillMatch, SkillOutcome, Utterance,
+    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch, Utterance,
 };
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
@@ -64,16 +64,12 @@ impl Skill<OrchestratorContext> for NowPlayingSkill {
         m: SkillMatch,
     ) -> SkillDispatchFuture<'a> {
         Box::pin(async move {
-            let Ok(payload) = m.downcast::<NowPlayingMatch>() else {
-                return SkillOutcome {
-                    via: IntentVia::None,
-                    result: serde_json::json!({
-                        "error": "NowPlayingSkill received an unexpected SkillMatch payload"
-                    }),
-                    confirmation: None,
-                    activation_args: serde_json::Value::Null,
-                };
-            };
+            let payload = m.downcast::<NowPlayingMatch>().map_err(|_| {
+                SkillFailure::new(
+                    SkillFailureKind::Internal,
+                    "NowPlayingSkill received an unexpected SkillMatch payload",
+                )
+            })?;
             dispatch_via_legacy(ctx, payload.resolved, IntentVia::Regex).await
         })
     }

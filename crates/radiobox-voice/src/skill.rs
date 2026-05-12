@@ -171,8 +171,63 @@ impl SkillOutcome {
 /// lives in the orchestrator crate.
 pub trait SkillContext: Send + Sync {}
 
-/// Boxed-future return type for trait-object dispatch.
-pub type SkillDispatchFuture<'a> = Pin<Box<dyn Future<Output = SkillOutcome> + Send + 'a>>;
+/// What a skill returns when dispatch fails. Mirrors the orchestrator's
+/// `AppError` enum shape — variant + tool + message — without pulling
+/// orchestrator-specific types into this crate. The orchestrator translates
+/// `SkillFailure → AppError → Response` at the post_listen / post_say
+/// boundary.
+#[derive(Debug, Clone)]
+pub struct SkillFailure {
+    pub kind: SkillFailureKind,
+    pub tool: Option<String>,
+    pub message: String,
+    /// Whether the orchestrator should speak an error TTS phrase. Skills
+    /// silence this for paths where speaking would be wrong (e.g. a failed
+    /// `stop` shouldn't announce its failure).
+    pub speak_error_on_failure: bool,
+}
+
+impl SkillFailure {
+    pub fn new(kind: SkillFailureKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            tool: None,
+            message: message.into(),
+            speak_error_on_failure: true,
+        }
+    }
+
+    pub fn with_tool(mut self, tool: impl Into<String>) -> Self {
+        self.tool = Some(tool.into());
+        self
+    }
+
+    pub fn silent(mut self) -> Self {
+        self.speak_error_on_failure = false;
+        self
+    }
+}
+
+/// Error kinds skills can produce. One-to-one with `AppError` in the
+/// orchestrator so the translation is mechanical.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkillFailureKind {
+    Validation,
+    UnknownEntity,
+    ResolverUnreachable,
+    OllamaUnreachable,
+    ResolveFailed,
+    PlaybackFailed,
+    Internal,
+    WhatsAppUnreachable,
+    WhatsAppSendFailed,
+}
+
+/// Boxed-future return type for trait-object dispatch. Dispatch may fail —
+/// `SkillFailure` carries enough to build an HTTP error response with the
+/// right status, body, and (optional) spoken error TTS.
+pub type SkillDispatchFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<SkillOutcome, SkillFailure>> + Send + 'a>>;
 
 /// One intent surface — regex routes, an optional LLM call, and the dispatch
 /// that runs the side effects.

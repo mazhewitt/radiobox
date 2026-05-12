@@ -5,7 +5,7 @@
 //! Shadow implementation (S2 §4); production wiring lands with §4.7.
 
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillDispatchFuture, SkillMatch, SkillOutcome, Utterance,
+    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch, Utterance,
 };
 use radiobox_voice::{resolve::resolve as resolve_command, Command, ResolvedCommand};
 
@@ -55,17 +55,16 @@ impl Skill<OrchestratorContext> for StopEverythingSkill {
         m: SkillMatch,
     ) -> SkillDispatchFuture<'a> {
         Box::pin(async move {
-            let Ok(payload) = m.downcast::<StopEverythingMatch>() else {
-                return SkillOutcome {
-                    via: IntentVia::None,
-                    result: serde_json::json!({
-                        "error": "StopEverythingSkill received an unexpected SkillMatch payload"
-                    }),
-                    confirmation: None,
-                    activation_args: serde_json::Value::Null,
-                };
-            };
-            dispatch_via_legacy(ctx, payload.resolved, IntentVia::Regex).await
+            let payload = m.downcast::<StopEverythingMatch>().map_err(|_| {
+                SkillFailure::new(
+                    SkillFailureKind::Internal,
+                    "StopEverythingSkill received an unexpected SkillMatch payload",
+                )
+            })?;
+            // Stop is silent on failure per the legacy contract.
+            dispatch_via_legacy(ctx, payload.resolved, IntentVia::Regex)
+                .await
+                .map_err(SkillFailure::silent)
         })
     }
 }

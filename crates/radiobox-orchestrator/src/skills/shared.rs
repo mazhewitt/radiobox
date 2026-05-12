@@ -5,36 +5,35 @@
 //! `Command`), delegate to `http::execute_voice_resolved_command`, and map
 //! the result into a `SkillOutcome`. This module factors out that boilerplate.
 
-use radiobox_voice::skill::{IntentVia, SkillOutcome};
+use radiobox_voice::skill::{IntentVia, SkillFailure, SkillOutcome};
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use serde_json::{json, Value};
 
 use super::OrchestratorContext;
-use crate::http::execute_voice_resolved_command;
+use crate::http::{app_error_to_skill_failure, execute_voice_resolved_command};
 
 /// Delegate to the legacy dispatcher and pack the result into a
-/// `SkillOutcome`. `confirmation` is `None` because the legacy path
-/// already spoke (this stays the case until §4.7 rewires `post_listen`
-/// to honour `SkillOutcome.confirmation`).
+/// `SkillOutcome` or `SkillFailure`. `confirmation` is `None` because the
+/// legacy path already spoke (this stays the case until §4.7 rewires
+/// `post_listen` to honour `SkillOutcome.confirmation`).
 pub(crate) async fn dispatch_via_legacy(
     ctx: &OrchestratorContext,
     resolved: ResolvedCommand,
     via: IntentVia,
-) -> SkillOutcome {
+) -> Result<SkillOutcome, SkillFailure> {
     let activation_args = activation_args_for(&resolved);
     match execute_voice_resolved_command(&ctx.state, &resolved).await {
-        Ok(result) => SkillOutcome {
+        Ok(result) => Ok(SkillOutcome {
             via,
             result,
             confirmation: None,
             activation_args,
-        },
-        Err(err) => SkillOutcome {
-            via,
-            result: json!({ "error": format!("{:?}", err.source) }),
-            confirmation: None,
-            activation_args,
-        },
+        }),
+        Err(err) => {
+            let mut failure = app_error_to_skill_failure(err.source);
+            failure.speak_error_on_failure = err.speak_error_on_failure;
+            Err(failure)
+        }
     }
 }
 
