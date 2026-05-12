@@ -1,6 +1,27 @@
 # Voice intent uses audio, not the ASR transcript, when regex misses
 
-Status: needs-triage
+Status: closed (fixed in commit d53b6bf, validated on UTM 2026-05-12)
+
+Closed by: skills-router branch commit `d53b6bf` ("Voice intent: send
+both transcript and audio when available").
+
+The fix went further than the original sketch (which proposed
+swapping `FallThroughAudio` for `FallThroughText`). Instead, the
+`Input` type is now a struct with both `text` and `audio` optional,
+and `ollama.rs::chat` packs the OpenAI multimodal user-content array
+with the text part first when both are present. Gemma sees the
+Whisper transcript as the primary signal and can still consult the
+WAV for disambiguation — so ASR mistranscriptions like "oat milk" →
+"out of milk" and audio-mode refusals like "set timer 10 seconds"
+both go away without losing the audio-as-backup signal.
+
+UTM validation: user re-tested wake-word "set timer 10 seconds" and
+it dispatched correctly through the LLM path with the transcript as
+primary input.
+
+Original status: needs-triage
+Reported: 2026-05-11
+Reporter: mazda
 Reported: 2026-05-11
 Reporter: mazda
 
