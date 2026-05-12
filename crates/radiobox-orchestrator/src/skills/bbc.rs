@@ -1,24 +1,21 @@
 //! BBC skill — owns live-radio + on-demand audio + search via the existing
 //! Gemma LLM tool call.
 //!
-//! Status: **shadow implementation** (S2 §3).
+//! `try_match` matches live-station phrases via `intent_regex::match_command`
+//! (filtered to `Command::PlayLiveRadio`). `dispatch` handles two entry
+//! points:
 //!
-//! This module exists to lock the trait shape and lets the router exercise
-//! the BBC path in isolation. It is NOT yet wired into `post_listen` /
-//! `post_say` — that rewire is task §4.7 in the openspec change, where every
-//! skill migrates and the router takes over the full LLM path in one place
-//! (so the `AppError → SkillOutcome` adapter only has to be designed once,
-//! rather than building it twice).
-//!
-//! Behaviour: dispatch delegates to `http::execute_voice_resolved_command`,
-//! preserving the existing canned-confirm-from-inside-dispatch path. The
-//! design's §3.2 ("stop calling dispatch_confirmation from inside dispatch —
-//! the router does it") lands with the §4.7 rewire — until then, BbcSkill's
-//! dispatch keeps the existing TTS choreography to avoid a double-spoken
-//! confirmation when the production code path bypasses the router.
+//! - **Regex match (`LiveStationMatch`)**: resolved already in `try_match`;
+//!   dispatch runs `execute_resolve_and_play` concurrently with the
+//!   canned-WAV confirmation TTS (`dispatch_confirmation`), preserving the
+//!   legacy `execute_voice_play` latency win.
+//! - **Fallthrough (`FallthroughMatch`)**: runs `radiobox_voice::intent`
+//!   (the LLM). The returned `ResolvedCommand` is dispatched by variant:
+//!   BBC variants (LiveStation/Audio/Search) inline; non-BBC variants
+//!   (Playback/NowPlaying/Shopping/Timer/Stop) delegate to the matching
+//!   skill's `dispatch_*` function — no duplication of logic.
 
-use std::pin::Pin;
-
+use radiobox_common::types::ContentType;
 use radiobox_voice::skill::{
     Confirmation, FallthroughMatch, IntentVia, Skill, SkillDispatchFuture, SkillFailure,
     SkillFailureKind, SkillMatch, SkillOutcome, Utterance,
@@ -29,12 +26,17 @@ use radiobox_voice::{
 };
 use serde_json::{json, Value};
 
+use super::shared::chime_override_for_stop;
 use super::OrchestratorContext;
 use crate::canned_lookup::canned_id_for;
-use crate::http::{execute_voice_resolved_command, play_confirmation_text};
+use crate::confirmation::{dispatch_confirmation, speak_error};
+use crate::http::{
+    app_error_to_skill_failure, execute_resolve_and_play, map_resolver_error_for_skill,
+    play_confirmation_text, resolved_tool_name, should_unpause_after, spoken_error_message,
+};
 use crate::intent_regex;
+use crate::resolve;
 
-/// Captured payload from `try_match`: the regex resolved a station already.
 #[derive(Debug, Clone)]
 pub struct LiveStationMatch {
     pub resolved: ResolvedCommand,
@@ -61,10 +63,6 @@ impl Skill<OrchestratorContext> for BbcSkill {
         self.id
     }
 
-    /// Match a live-station utterance via the existing closed-vocab regex,
-    /// filtered to `Command::PlayLiveRadio` only. The timer / playback /
-    /// stop variants are not BBC concerns — those will migrate to their
-    /// own skills in §4.
     fn try_match(&self, utt: &Utterance) -> Option<SkillMatch> {
         if utt.text.is_empty() {
             return None;
@@ -83,9 +81,6 @@ impl Skill<OrchestratorContext> for BbcSkill {
         m: SkillMatch,
     ) -> SkillDispatchFuture<'a> {
         Box::pin(async move {
-            // Two entry points: the live-station regex matched (we have a
-            // ResolvedCommand already and skip the LLM), or we're the
-            // fallthrough and need to run the LLM.
             let (resolved, via) = if m.is::<LiveStationMatch>() {
                 let m: LiveStationMatch = m
                     .downcast::<LiveStationMatch>()
@@ -110,6 +105,210 @@ impl Skill<OrchestratorContext> for BbcSkill {
     }
 }
 
+async fn resolve_via_llm(utt: Utterance) -> anyhow::Result<ResolvedCommand> {
+    let input = if let Some(audio) = utt.audio {
+        Input::Audio(audio)
+    } else {
+        Input::Text(utt.text)
+    };
+    let cfg = VoiceConfig::default();
+    radiobox_voice::intent(input, &cfg).await
+}
+
+/// Dispatch a `ResolvedCommand` arriving from either BbcSkill's regex
+/// match (LiveStation) or its LLM fallthrough (any variant). BBC variants
+/// are handled inline; non-BBC variants delegate to the matching skill's
+/// `dispatch_*` function so the logic lives in one place per skill.
+async fn dispatch_resolved(
+    ctx: &OrchestratorContext,
+    resolved: ResolvedCommand,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    if let Some(outcome) = chime_override_for_stop(ctx, &resolved).await {
+        return Ok(outcome);
+    }
+
+    match &resolved.playable {
+        ResolvedPlayable::LiveStation(_) => dispatch_live_station(ctx, &resolved, via).await,
+        ResolvedPlayable::Audio(_) => dispatch_audio(ctx, &resolved, via).await,
+        ResolvedPlayable::Search(_) => dispatch_search(ctx, &resolved, via).await,
+        ResolvedPlayable::Playback(_) => {
+            super::playback_control::dispatch_playback(ctx, &resolved, via).await
+        }
+        ResolvedPlayable::NowPlaying => {
+            super::now_playing::dispatch_now_playing(ctx, &resolved, via).await
+        }
+        ResolvedPlayable::AddToShoppingList(_) => {
+            super::shopping_list::dispatch_shopping_list(ctx, &resolved, via).await
+        }
+        ResolvedPlayable::StartTimer { .. }
+        | ResolvedPlayable::CancelTimer
+        | ResolvedPlayable::PauseTimer
+        | ResolvedPlayable::ResumeTimer
+        | ResolvedPlayable::ExtendTimer { .. }
+        | ResolvedPlayable::QueryTimer => {
+            super::timer::dispatch_timer(ctx, &resolved, via).await
+        }
+        ResolvedPlayable::StopEverything => {
+            super::stop_everything::dispatch_stop_everything(ctx, &resolved, via).await
+        }
+    }
+}
+
+async fn dispatch_live_station(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    let id = match &resolved.playable {
+        ResolvedPlayable::LiveStation(id) => id.clone(),
+        _ => unreachable!(),
+    };
+    let confirmation_text = play_confirmation_text(&resolved.playable);
+    let canned_hint = canned_id_for(&confirmation_text);
+
+    // Concurrent confirmation + resolver (canned WAV via satellite POST
+    // races against /play). Matches execute_voice_play's structured-
+    // concurrency choreography.
+    let (play_result, tts) = tokio::join!(
+        execute_resolve_and_play(
+            &ctx.state,
+            "play_live_radio",
+            ContentType::LiveRadio,
+            &id,
+            Some(resolved.heard_text.clone()),
+        ),
+        dispatch_confirmation(&ctx.state, &confirmation_text),
+    );
+
+    let mut result = play_result.map_err(app_error_to_skill_failure)?;
+    if let Some(tts) = tts {
+        attach_tts(&mut result, tts);
+    }
+
+    Ok(SkillOutcome {
+        via,
+        tool: Some("play_live_radio".to_string()),
+        result,
+        confirmation: confirmation_hint(confirmation_text, canned_hint),
+        activation_args: json!({ "station": id }),
+        should_unpause_after: should_unpause_after(&resolved.playable),
+    })
+}
+
+async fn dispatch_audio(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    let name = match &resolved.playable {
+        ResolvedPlayable::Audio(name) => name.clone(),
+        _ => unreachable!(),
+    };
+    // Deferred: resolve + play first, only speak the confirmation if play
+    // succeeded. On failure, speak the kind-specific error (post_listen
+    // does that via failure.speak_error_on_failure).
+    let play_result = execute_resolve_and_play(
+        &ctx.state,
+        "play_audio",
+        ContentType::Audio,
+        &name,
+        Some(resolved.heard_text.clone()),
+    )
+    .await;
+
+    match play_result {
+        Ok(mut result) => {
+            let confirmation_text = play_confirmation_text(&resolved.playable);
+            let canned_hint = canned_id_for(&confirmation_text);
+            let tts = dispatch_confirmation(&ctx.state, &confirmation_text).await;
+            if let Some(tts) = tts {
+                attach_tts(&mut result, tts);
+            }
+            Ok(SkillOutcome {
+                via,
+                tool: Some("play_audio".to_string()),
+                result,
+                confirmation: confirmation_hint(confirmation_text, canned_hint),
+                activation_args: json!({ "name": name }),
+                should_unpause_after: should_unpause_after(&resolved.playable),
+            })
+        }
+        Err(source) => {
+            // Speak the kind-specific error TTS now; failure carries the
+            // already-spoken flag so post_listen doesn't double-speak.
+            let _ = speak_error(&ctx.state, spoken_error_message(&source)).await;
+            let mut failure = app_error_to_skill_failure(source);
+            failure.speak_error_on_failure = false;
+            Err(failure)
+        }
+    }
+}
+
+async fn dispatch_search(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    let query = match &resolved.playable {
+        ResolvedPlayable::Search(query) => query.clone(),
+        _ => unreachable!(),
+    };
+    let confirmation_text = format!("I found BBC Sounds results for {query}");
+
+    // Concurrent confirmation + search.
+    let (search_result, tts) = tokio::join!(
+        resolve::search(ctx.state.config.as_ref(), &query),
+        dispatch_confirmation(&ctx.state, &confirmation_text),
+    );
+
+    let snapshot = search_result
+        .map_err(|err| map_resolver_error_for_skill("search_bbc_sounds", err.to_string()))?;
+
+    let lines: Vec<&str> = snapshot
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+
+    let mut result = json!({
+        "heard_text": resolved.heard_text,
+        "query": query,
+        "results": lines,
+        "snapshot": snapshot,
+    });
+    if let Some(tts) = tts {
+        attach_tts(&mut result, tts);
+    }
+
+    Ok(SkillOutcome {
+        via,
+        tool: Some("search_bbc_sounds".to_string()),
+        result,
+        confirmation: None,
+        activation_args: json!({ "query": query }),
+        should_unpause_after: should_unpause_after(&resolved.playable),
+    })
+}
+
+fn attach_tts(result: &mut Value, tts: crate::tts::TtsDiagnostic) {
+    let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
+    if let Value::Object(map) = result {
+        map.insert("tts".to_string(), diag);
+    }
+}
+
+fn confirmation_hint(text: String, canned_id_hint: Option<&'static str>) -> Option<Confirmation> {
+    if text.is_empty() {
+        None
+    } else {
+        Some(Confirmation {
+            text,
+            canned_id_hint,
+        })
+    }
+}
+
 fn unreachable_payload() -> SkillFailure {
     SkillFailure::new(
         SkillFailureKind::Internal,
@@ -117,9 +316,6 @@ fn unreachable_payload() -> SkillFailure {
     )
 }
 
-/// Map an `anyhow::Error` from `radiobox_voice::intent` onto a
-/// `SkillFailureKind`. Mirrors the legacy `map_voice_error` mapping so the
-/// HTTP error shape (status, kind, body) is unchanged.
 fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
     use radiobox_voice::VoiceError;
     if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
@@ -132,101 +328,12 @@ fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
     }
 }
 
-async fn resolve_via_llm(utt: Utterance) -> anyhow::Result<ResolvedCommand> {
-    let input = if let Some(audio) = utt.audio {
-        Input::Audio(audio)
-    } else {
-        Input::Text(utt.text)
-    };
-    let cfg = VoiceConfig::default();
-    radiobox_voice::intent(input, &cfg).await
-}
-
-async fn dispatch_resolved(
-    ctx: &OrchestratorContext,
-    resolved: ResolvedCommand,
-    via: IntentVia,
-) -> Result<SkillOutcome, SkillFailure> {
-    if let Some(outcome) = super::shared::chime_override_for_stop(ctx, &resolved).await {
-        return Ok(outcome);
-    }
-    let activation_args = activation_args_for(&resolved);
-    let tool = Some(crate::http::resolved_tool_name(&resolved).to_string());
-    let unpause = crate::http::should_unpause_after(&resolved.playable);
-    let confirmation_text = play_confirmation_text(&resolved.playable);
-    let canned_hint = canned_id_for(&confirmation_text);
-
-    // SHADOW IMPL: delegate to the existing dispatcher, which still runs
-    // dispatch_confirmation internally. When post_listen flips to honour
-    // SkillOutcome.confirmation, execute_voice_resolved_command stops
-    // calling dispatch_confirmation and the router runs it here instead.
-    let result = execute_voice_resolved_command(&ctx.state, &resolved).await;
-
-    match result {
-        Ok(value) => Ok(SkillOutcome {
-            via,
-            tool,
-            result: value,
-            confirmation: confirmation_hint(confirmation_text, canned_hint),
-            activation_args,
-            should_unpause_after: unpause,
-        }),
-        Err(err) => {
-            let mut failure = crate::http::app_error_to_skill_failure(err.source);
-            failure.speak_error_on_failure = err.speak_error_on_failure;
-            Err(failure)
-        }
-    }
-}
-
-/// Build a `Confirmation` hint for the router to honour post-§4.7. Today
-/// the wrapped dispatcher speaks; this field is informational until the
-/// rewire lands.
-fn confirmation_hint(text: String, canned_id_hint: Option<&'static str>) -> Option<Confirmation> {
-    if text.is_empty() {
-        None
-    } else {
-        Some(Confirmation {
-            text,
-            canned_id_hint,
-        })
-    }
-}
-
-fn activation_args_for(resolved: &ResolvedCommand) -> Value {
-    use radiobox_voice::PlaybackAction;
-    match &resolved.playable {
-        ResolvedPlayable::LiveStation(id) => json!({ "station": id }),
-        ResolvedPlayable::Audio(name) => json!({ "name": name }),
-        ResolvedPlayable::Search(query) => json!({ "query": query }),
-        ResolvedPlayable::Playback(action) => {
-            let s = match action {
-                PlaybackAction::Pause => "pause",
-                PlaybackAction::Resume => "resume",
-                PlaybackAction::Stop => "stop",
-                PlaybackAction::VolumeUp => "volume_up",
-                PlaybackAction::VolumeDown => "volume_down",
-                PlaybackAction::Next => "next",
-                PlaybackAction::Previous => "previous",
-            };
-            json!({ "action": s })
-        }
-        ResolvedPlayable::NowPlaying => json!({}),
-        ResolvedPlayable::AddToShoppingList(item) => json!({ "item": item }),
-        ResolvedPlayable::StartTimer { duration_secs } => json!({ "duration_secs": duration_secs }),
-        ResolvedPlayable::CancelTimer => json!({}),
-        ResolvedPlayable::PauseTimer => json!({}),
-        ResolvedPlayable::ResumeTimer => json!({}),
-        ResolvedPlayable::ExtendTimer { delta_secs } => json!({ "delta_secs": delta_secs }),
-        ResolvedPlayable::QueryTimer => json!({}),
-        ResolvedPlayable::StopEverything => json!({}),
-    }
-}
-
-// Silence unused-import warning when `Pin` is referenced only via
-// `SkillDispatchFuture` (which is `Pin<Box<...>>`).
+/// Re-export for tests. The `resolved_tool_name` helper used to live in
+/// http.rs; kept here so test code that imports `BbcSkill::*` can use it.
 #[allow(dead_code)]
-fn _pin_keepalive(_: Pin<Box<()>>) {}
+fn _tool_name(r: &ResolvedCommand) -> &'static str {
+    resolved_tool_name(r)
+}
 
 #[cfg(test)]
 mod tests {
@@ -304,9 +411,6 @@ mod tests {
     async fn dispatch_unknown_payload_returns_internal_failure() {
         let skill = BbcSkill::new();
         let ctx = test_ctx();
-        // A SkillMatch holding a payload type neither BbcSkill nor the
-        // router expects — dispatch must return a SkillFailure rather
-        // than panic.
         let bogus = SkillMatch::new(42u32);
         let err = skill.dispatch(&ctx, bogus).await.expect_err("should fail");
         assert_eq!(err.kind, SkillFailureKind::Internal);

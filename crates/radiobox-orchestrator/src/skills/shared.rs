@@ -1,19 +1,12 @@
-//! Shared helpers for shadow skill implementations.
-//!
-//! Each closed-vocab skill in S4 follows the same dispatch pattern: take a
-//! `ResolvedCommand` produced by `try_match` (or built from a parsed
-//! `Command`), delegate to `http::execute_voice_resolved_command`, and map
-//! the result into a `SkillOutcome`. This module factors out that boilerplate.
+//! Shared helpers across skill modules: chime override + activation-args
+//! formatter. Each skill owns its own dispatch; this module exists for the
+//! pieces that are genuinely cross-cutting.
 
-use radiobox_voice::skill::{IntentVia, SkillFailure, SkillOutcome};
+use radiobox_voice::skill::{IntentVia, SkillOutcome};
 use radiobox_voice::{PlaybackAction, ResolvedCommand, ResolvedPlayable};
 use serde_json::{json, Value};
 
 use super::OrchestratorContext;
-use crate::http::{
-    app_error_to_skill_failure, execute_voice_resolved_command, resolved_tool_name,
-    should_unpause_after,
-};
 
 /// voice-timers §4.6 (chime context override, Decision 4): while a chime
 /// is firing, "stop" silences the alarm rather than the radio. Both
@@ -47,41 +40,9 @@ pub(crate) async fn chime_override_for_stop(
     })
 }
 
-/// Delegate to the legacy dispatcher and pack the result into a
-/// `SkillOutcome` or `SkillFailure`. `confirmation` is `None` because the
-/// legacy path already spoke (this stays the case until `post_listen`'s
-/// rewire flips control to honour `SkillOutcome.confirmation`).
-pub(crate) async fn dispatch_via_legacy(
-    ctx: &OrchestratorContext,
-    resolved: ResolvedCommand,
-    via: IntentVia,
-) -> Result<SkillOutcome, SkillFailure> {
-    let activation_args = activation_args_for(&resolved);
-    let tool = Some(resolved_tool_name(&resolved).to_string());
-    let unpause = should_unpause_after(&resolved.playable);
-    match execute_voice_resolved_command(&ctx.state, &resolved).await {
-        Ok(result) => Ok(SkillOutcome {
-            via,
-            tool,
-            result,
-            confirmation: None,
-            activation_args,
-            should_unpause_after: unpause,
-        }),
-        Err(err) => {
-            let mut failure = app_error_to_skill_failure(err.source);
-            failure.speak_error_on_failure = err.speak_error_on_failure;
-            Err(failure)
-        }
-    }
-}
-
 /// Build the structured `args` value for an activation record. Mirrors the
-/// `activation_args_from_resolved` helper in `http.rs` — duplicated rather
-/// than re-exported because the http version stays tied to the legacy
-/// dispatch path until §4.7 consolidates both.
+/// MCP tool contract.
 pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
-    use radiobox_voice::PlaybackAction;
     match &resolved.playable {
         ResolvedPlayable::LiveStation(id) => json!({ "station": id }),
         ResolvedPlayable::Audio(name) => json!({ "name": name }),
