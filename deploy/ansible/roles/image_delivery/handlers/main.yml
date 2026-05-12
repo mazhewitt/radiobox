@@ -1,45 +1,249 @@
 ---
+# Load handlers chain to both "restart <service>" and "prune <service> tarballs".
+# Notify order matches handler-file declaration order: prune fires first, then
+# restart. This bounds /var/cache/radiobox/images/ before the new container picks
+# up the image, which is the order subsequent roles (service_lifecycle) assume.
+#
+# A load that errors out (cmd non-zero) raises and notifies nothing, so prune
+# is skipped and the prior tarballs remain — that is the "never leave zero
+# usable images" invariant from the pi-image-cache-retention spec.
+
 - name: load chromium image
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-bbc-chromium-{{ chromium_image_tag }}.tar"
   register: chromium_load
   changed_when: "'Loaded image' in chromium_load.stdout"
-  notify: "restart chromium"
+  notify:
+    - "prune chromium tarballs"
+    - "restart chromium"
 
 - name: load resolver image
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-resolver-{{ resolver_image_tag }}.tar"
   register: resolver_load
   changed_when: "'Loaded image' in resolver_load.stdout"
-  notify: "restart resolver"
+  notify:
+    - "prune resolver tarballs"
+    - "restart resolver"
 
 - name: load orchestrator image
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-orchestrator-{{ orchestrator_image_tag }}.tar"
   register: orchestrator_load
   changed_when: "'Loaded image' in orchestrator_load.stdout"
-  notify: "restart orchestrator"
+  notify:
+    - "prune orchestrator tarballs"
+    - "restart orchestrator"
 
 - name: load piper image
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-piper-{{ piper_image_tag }}.tar"
   register: piper_load
   changed_when: "'Loaded image' in piper_load.stdout"
-  notify: "restart piper"
+  notify:
+    - "prune piper tarballs"
+    - "restart piper"
 
 - name: load wakeword image
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-wakeword-{{ wakeword_image_tag }}.tar"
   register: wakeword_load
   changed_when: "'Loaded image' in wakeword_load.stdout"
-  notify: "restart wakeword"
+  notify:
+    - "prune wakeword tarballs"
+    - "restart wakeword"
 
 - name: load whatsapp image
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-whatsapp-{{ whatsapp_image_tag }}.tar"
   register: whatsapp_load
   changed_when: "'Loaded image' in whatsapp_load.stdout"
-  notify: "restart whatsapp"
+  notify:
+    - "prune whatsapp tarballs"
+    - "restart whatsapp"
+
+# --- Prune handlers ---
+#
+# Six service-symmetric clusters. Each cluster is four tasks that all share the
+# same `listen: prune <service> tarballs` event name — Ansible's idiomatic way
+# to group a multi-step handler is to make every step listen to one notify name.
+# (Using `block:` for the same shape doesn't register a notify-able handler at
+# the block level, so the load handlers' `notify: prune <service> tarballs`
+# wouldn't resolve. Listen pattern is what works.)
+#
+# Each cluster: enumerate tarballs matching radiobox-<service>-*.tar, decide
+# which to keep (top `radiobox_image_cache_keep` by mtime, default 2) and which
+# to remove, debug-log the decision, then delete the removed paths. Verbose
+# rather than templated so each service's tasks are independently grep-able in
+# the deploy log.
+
+# chromium
+- name: chromium tarballs — enumerate
+  ansible.builtin.find:
+    paths: /var/cache/radiobox/images
+    patterns: "radiobox-bbc-chromium-*.tar"
+    file_type: file
+  register: _chromium_tarballs
+  listen: "prune chromium tarballs"
+
+- name: chromium tarballs — decide
+  ansible.builtin.set_fact:
+    _chromium_keep: "{{ (_chromium_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
+    _chromium_remove: "{{ (_chromium_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  listen: "prune chromium tarballs"
+
+- name: chromium tarballs — log kept/removed
+  ansible.builtin.debug:
+    msg: "chromium — kept: {{ _chromium_keep | map('basename') | list }}, removed: {{ _chromium_remove | map('basename') | list }}"
+  listen: "prune chromium tarballs"
+
+- name: chromium tarballs — delete old
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ _chromium_remove }}"
+  listen: "prune chromium tarballs"
+
+# resolver
+- name: resolver tarballs — enumerate
+  ansible.builtin.find:
+    paths: /var/cache/radiobox/images
+    patterns: "radiobox-resolver-*.tar"
+    file_type: file
+  register: _resolver_tarballs
+  listen: "prune resolver tarballs"
+
+- name: resolver tarballs — decide
+  ansible.builtin.set_fact:
+    _resolver_keep: "{{ (_resolver_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
+    _resolver_remove: "{{ (_resolver_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  listen: "prune resolver tarballs"
+
+- name: resolver tarballs — log kept/removed
+  ansible.builtin.debug:
+    msg: "resolver — kept: {{ _resolver_keep | map('basename') | list }}, removed: {{ _resolver_remove | map('basename') | list }}"
+  listen: "prune resolver tarballs"
+
+- name: resolver tarballs — delete old
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ _resolver_remove }}"
+  listen: "prune resolver tarballs"
+
+# orchestrator
+- name: orchestrator tarballs — enumerate
+  ansible.builtin.find:
+    paths: /var/cache/radiobox/images
+    patterns: "radiobox-orchestrator-*.tar"
+    file_type: file
+  register: _orchestrator_tarballs
+  listen: "prune orchestrator tarballs"
+
+- name: orchestrator tarballs — decide
+  ansible.builtin.set_fact:
+    _orchestrator_keep: "{{ (_orchestrator_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
+    _orchestrator_remove: "{{ (_orchestrator_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  listen: "prune orchestrator tarballs"
+
+- name: orchestrator tarballs — log kept/removed
+  ansible.builtin.debug:
+    msg: "orchestrator — kept: {{ _orchestrator_keep | map('basename') | list }}, removed: {{ _orchestrator_remove | map('basename') | list }}"
+  listen: "prune orchestrator tarballs"
+
+- name: orchestrator tarballs — delete old
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ _orchestrator_remove }}"
+  listen: "prune orchestrator tarballs"
+
+# piper
+- name: piper tarballs — enumerate
+  ansible.builtin.find:
+    paths: /var/cache/radiobox/images
+    patterns: "radiobox-piper-*.tar"
+    file_type: file
+  register: _piper_tarballs
+  listen: "prune piper tarballs"
+
+- name: piper tarballs — decide
+  ansible.builtin.set_fact:
+    _piper_keep: "{{ (_piper_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
+    _piper_remove: "{{ (_piper_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  listen: "prune piper tarballs"
+
+- name: piper tarballs — log kept/removed
+  ansible.builtin.debug:
+    msg: "piper — kept: {{ _piper_keep | map('basename') | list }}, removed: {{ _piper_remove | map('basename') | list }}"
+  listen: "prune piper tarballs"
+
+- name: piper tarballs — delete old
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ _piper_remove }}"
+  listen: "prune piper tarballs"
+
+# wakeword
+- name: wakeword tarballs — enumerate
+  ansible.builtin.find:
+    paths: /var/cache/radiobox/images
+    patterns: "radiobox-wakeword-*.tar"
+    file_type: file
+  register: _wakeword_tarballs
+  listen: "prune wakeword tarballs"
+
+- name: wakeword tarballs — decide
+  ansible.builtin.set_fact:
+    _wakeword_keep: "{{ (_wakeword_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
+    _wakeword_remove: "{{ (_wakeword_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  listen: "prune wakeword tarballs"
+
+- name: wakeword tarballs — log kept/removed
+  ansible.builtin.debug:
+    msg: "wakeword — kept: {{ _wakeword_keep | map('basename') | list }}, removed: {{ _wakeword_remove | map('basename') | list }}"
+  listen: "prune wakeword tarballs"
+
+- name: wakeword tarballs — delete old
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ _wakeword_remove }}"
+  listen: "prune wakeword tarballs"
+
+# whatsapp
+- name: whatsapp tarballs — enumerate
+  ansible.builtin.find:
+    paths: /var/cache/radiobox/images
+    patterns: "radiobox-whatsapp-*.tar"
+    file_type: file
+  register: _whatsapp_tarballs
+  listen: "prune whatsapp tarballs"
+
+- name: whatsapp tarballs — decide
+  ansible.builtin.set_fact:
+    _whatsapp_keep: "{{ (_whatsapp_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
+    _whatsapp_remove: "{{ (_whatsapp_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  listen: "prune whatsapp tarballs"
+
+- name: whatsapp tarballs — log kept/removed
+  ansible.builtin.debug:
+    msg: "whatsapp — kept: {{ _whatsapp_keep | map('basename') | list }}, removed: {{ _whatsapp_remove | map('basename') | list }}"
+  listen: "prune whatsapp tarballs"
+
+- name: whatsapp tarballs — delete old
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ _whatsapp_remove }}"
+  listen: "prune whatsapp tarballs"
+
+# --- Restart handlers ---
+#
+# These run after the prune handlers for the same service (handler order in
+# this file is the firing order at flush). Restarting after prune means the
+# new container picks up its image with a bounded cache already on disk.
 
 - name: restart chromium
   ansible.builtin.systemd_service:

@@ -60,6 +60,11 @@ build_ansible_extra_vars_file() {
 
   append_yaml_var "$file" "ollama_base_url" "$RADIOBOX_TEST_OLLAMA_URL"
   append_yaml_var "$file" "wake_enabled" "false"
+  # env_rendering asserts wake_chime_device per host. The disposable Lima has
+  # no real audio hardware (same situation as UTM), so the UTM default is the
+  # right value here. Without this the bootstrap fails the §6.4 assert before
+  # image_delivery even runs.
+  append_yaml_var "$file" "wake_chime_device" "default"
 
   [[ -n "${NORDVPN_OPENVPN_USER:-}" ]] && append_yaml_var "$file" "nordvpn_openvpn_user" "$NORDVPN_OPENVPN_USER"
   [[ -n "${NORDVPN_OPENVPN_PASSWORD:-}" ]] && append_yaml_var "$file" "nordvpn_openvpn_password" "$NORDVPN_OPENVPN_PASSWORD"

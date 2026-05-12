@@ -1,6 +1,18 @@
 # Pi deploy is slow, and ships unchanged containers when stale
 
-Status: needs-triage
+Status: needs-triage (still open — distinct from cache retention)
+
+Sibling change `pi-image-cache-retention` (2026-05-12) bounds
+`/var/cache/radiobox/images/` to 2 tarballs per service but does **not**
+address this issue — that change is about retention after-the-fact, not
+about whether the transfer should fire in the first place. The
+"everything redeploys after a long gap" symptom is a tag-stability /
+transfer-gating question: whether the `copy:` task in `image_delivery`
+gates on local digest vs. target digest vs. just the tag string. The
+related memory entry "Ansible fact cache stales image rev tag" suggests
+the dirty-epoch in `<sha>-dirty-<epoch>` may be the culprit on at least
+one side of this.
+
 Reported: 2026-05-11
 Reporter: mazda
 
