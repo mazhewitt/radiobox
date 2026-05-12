@@ -12,6 +12,13 @@
 #
 # Adding a phrase: add a line here, run `make canned`, commit the new WAV.
 
+# Non-speech cue assets (e.g. the pre-capture boop tone). NOT Piper-rendered.
+# `scripts/bake-canned.sh` skips this section so committed tone WAVs are
+# preserved. Generators live under `scripts/gen-*.py`. The text value here
+# documents the asset's purpose; it is not used at runtime.
+[cues]
+boop = "Boop."
+
 [acks]
 right_you_are = "Right you are."
 aye_alright   = "Aye, alright."

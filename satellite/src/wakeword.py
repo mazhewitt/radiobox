@@ -385,6 +385,40 @@ def _play_wav_blocking(path: Path) -> None:
         LOG.warning("canned-ack aplay fallback failed: %s", err)
 
 
+_BOOP_MISSING_WARNED = False
+
+
+def play_boop_blocking() -> None:
+    """Play the pre-capture "boop" cue synchronously through the canned-ack sink.
+
+    Called between `/listening/start` and `vad_endpointed_capture` in alsa
+    mode so the user has an explicit "start speaking now" signal. Blocks
+    until the device buffer is fully drained — on host-passthrough audio
+    (UTM/macOS) PortAudio's stream-open latency is ~100-200 ms, so a
+    shorter wait would let capture open before the audible tone has
+    finished playing.
+
+    The boop WAV is padded with trailing silence so the audible portion
+    survives the buffer-fill latency. That silence is intentional cost;
+    the trade-off is paid in capture-open delay (~350-450 ms total wake
+    → capture) to keep the cue reliably audible.
+
+    If the manifest has no `boop` entry, logs WARN once and returns —
+    capture proceeds without the cue rather than crash.
+    """
+    global _BOOP_MISSING_WARNED
+    path = _CANNED_BY_ID.get("boop")
+    if path is None:
+        if not _BOOP_MISSING_WARNED:
+            LOG.warning(
+                "boop cue missing from canned manifest; "
+                "capture will open without an audible signal"
+            )
+            _BOOP_MISSING_WARNED = True
+        return
+    _play_wav_blocking(path)
+
+
 def play_canned_ack() -> None:
     """Play a random canned ack WAV in a background thread.
 
@@ -807,13 +841,27 @@ def run_loop(cfg: Config) -> None:
                     "listening/start failed; proceeding without pause: %s", err
                 )
 
+        # Pre-capture "start speaking now" cue (alsa mode only). Blocks
+        # until the device buffer drains so the tone never bleeds into
+        # the captured WAV. Closes the wake-detector latency window that
+        # otherwise clips the first word of the command. Fixture mode
+        # skips: tests run without a real audio device.
+        boop_played = False
+        if cfg.input_mode == "alsa":
+            play_boop_blocking()
+            boop_played = True
+
         # Start *after* the wake-word trigger, not before it.
         # Including pre-roll captures speaker audio that was playing
         # before the user spoke, which confuses STT (especially when
         # music/speech is already playing through the same device).
         with trace_span(
             "wake.capture",
-            {"wake_confidence": round(float(best_score), 4), "wake_model": cfg.model_name},
+            {
+                "wake_confidence": round(float(best_score), 4),
+                "wake_model": cfg.model_name,
+                "boop_played": boop_played,
+            },
         ) as span_attrs:
             captured, speech_seen, speech_ms, no_speech_bailed = vad_endpointed_capture(
                 frames,
