@@ -14,7 +14,7 @@ use radiobox_common::tool_schemas::{
 };
 use radiobox_common::types::ContentType;
 use radiobox_common::TURN_ID_HEADER;
-use radiobox_voice::{ResolvedCommand, ResolvedPlayable, VoiceConfig, VoiceError};
+use radiobox_voice::{VoiceConfig, VoiceError};
 use serde::Serialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -297,7 +297,7 @@ async fn post_tool(
         "play_live_radio" => {
             let args: PlayLiveRadioArgs = serde_json::from_value(body)
                 .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
-            let result = execute_resolve_and_play(
+            let result = crate::skills::bbc::execute_resolve_and_play(
                 &state,
                 "play_live_radio",
                 ContentType::LiveRadio,
@@ -310,7 +310,7 @@ async fn post_tool(
         "play_audio" => {
             let args: PlayAudioArgs = serde_json::from_value(body)
                 .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
-            let result = execute_resolve_and_play(
+            let result = crate::skills::bbc::execute_resolve_and_play(
                 &state,
                 "play_audio",
                 ContentType::Audio,
@@ -323,24 +323,10 @@ async fn post_tool(
         "search_bbc_sounds" => {
             let args: SearchBbcSoundsArgs = serde_json::from_value(body)
                 .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
-            let snapshot = resolve::search(state.config.as_ref(), &args.query)
-                .await
-                .map_err(|err| map_resolver_error(Some(tool.clone()), err.to_string()))?;
-            let results = snapshot
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(ToString::to_string)
-                .collect::<Vec<_>>();
-            Ok(ok(
-                Some("search_bbc_sounds"),
-                json!({
-                    "heard_text": args.heard_text,
-                    "query": args.query,
-                    "results": results,
-                    "snapshot": snapshot,
-                }),
-            ))
+            let result =
+                crate::skills::bbc::execute_search(&state, &args.query, Some(args.heard_text))
+                    .await?;
+            Ok(ok(Some("search_bbc_sounds"), result))
         }
         "playback_control" => {
             let args: PlaybackControlArgs = serde_json::from_value(body)
@@ -913,41 +899,6 @@ async fn post_listening_start(
     ))
 }
 
-/// Should the orchestrator attempt an implicit unpause after executing a resolved command?
-///
-/// /listening/start always pauses mpv at wake-word time; the implicit
-/// unpause AFTER the dispatch is what resumes the radio for commands
-/// that don't manage playback state themselves.
-///
-/// Returns FALSE only for commands that already own the resulting mpv
-/// state — they would conflict with an unpause:
-/// - LiveStation / Audio: starts new content (replaces current playback)
-/// - Playback Stop/Pause/Resume: explicit playback control by the user
-/// - AddToShoppingList: pre-existing — shopping-list adds don't expect
-///   the radio to resume (kept for backwards compatibility; revisit if
-///   it surfaces as a bug)
-/// - StopEverything: panic verb deliberately stops the radio
-///
-/// Timer commands (set/cancel/pause/resume/extend/query) leave mpv state
-/// untouched and SHOULD resume the radio paused by /listening/start —
-/// the wake-word-pause + chime-fire-duck-restore chain only works if mpv
-/// is actually playing when the chime fires.
-pub(crate) fn should_unpause_after(playable: &ResolvedPlayable) -> bool {
-    use radiobox_voice::PlaybackAction;
-    !matches!(
-        playable,
-        ResolvedPlayable::LiveStation(_)
-            | ResolvedPlayable::Audio(_)
-            | ResolvedPlayable::Playback(PlaybackAction::Stop)
-            | ResolvedPlayable::Playback(PlaybackAction::Pause)
-            | ResolvedPlayable::Playback(PlaybackAction::Resume)
-            // Shopping-list adds don't touch playback at all; nothing to unpause.
-            | ResolvedPlayable::AddToShoppingList(_)
-            // Panic verb deliberately stops radio; no implicit unpause.
-            | ResolvedPlayable::StopEverything
-    )
-}
-
 async fn attempt_implicit_unpause(state: &Arc<ServerState>) {
     if let Err(err) = resolve::unpause(state.config.as_ref()).await {
         tracing::warn!(error = %err, "implicit unpause failed; audio may remain paused");
@@ -990,35 +941,6 @@ async fn finalize_listen_error(
     attempt_implicit_unpause(state).await;
     response
 }
-
-pub(crate) async fn execute_resolve_and_play(
-    state: &Arc<ServerState>,
-    tool: &str,
-    content_type: ContentType,
-    name: &str,
-    heard_text: Option<String>,
-) -> Result<Value, AppError> {
-    if content_type == ContentType::Audio && crate::on_demand::ranking_enabled() {
-        return crate::on_demand::execute(state, tool, name, heard_text).await;
-    }
-
-    let envelope = resolve::play(state.config.as_ref(), content_type.clone(), name)
-        .await
-        .map_err(|err| map_resolve_error(tool, err))?;
-
-    record_playback_envelope(state, tool, &envelope).await;
-
-    Ok(json!({
-        "heard_text": heard_text,
-        "title": envelope.title,
-        "tier": envelope.tier,
-        "source": envelope.source,
-        "state": envelope.state,
-        "station_id": (content_type == ContentType::LiveRadio).then_some(name),
-        "programme": (content_type == ContentType::Audio).then_some(name),
-    }))
-}
-
 
 pub(crate) async fn execute_playback_control(
     state: &Arc<ServerState>,
@@ -1241,14 +1163,6 @@ async fn voice_error_response_with_policy(
     (status, Json(body)).into_response()
 }
 
-pub(crate) fn play_confirmation_text(playable: &ResolvedPlayable) -> String {
-    match playable {
-        ResolvedPlayable::LiveStation(id) => format!("Playing {}", station_label(id)),
-        ResolvedPlayable::Audio(name) => format!("Playing {name}"),
-        _ => "Playing".to_string(),
-    }
-}
-
 pub(crate) fn spoken_error_message(error: &AppError) -> &'static str {
     let is_shopping_list = matches!(
         error.tool().as_deref(),
@@ -1265,22 +1179,6 @@ pub(crate) fn spoken_error_message(error: &AppError) -> &'static str {
         AppError::Internal { .. } => "Sorry, something went wrong.",
         AppError::WhatsAppUnreachable { .. } => "I couldn't reach WhatsApp, please try again.",
         AppError::WhatsAppSendFailed { .. } => "WhatsApp didn't accept that, please try again.",
-    }
-}
-
-fn station_label(id: &str) -> &'static str {
-    match id {
-        "bbc_radio_one" => "BBC Radio 1",
-        "bbc_radio_two" => "BBC Radio 2",
-        "bbc_radio_three" => "BBC Radio 3",
-        "bbc_radio_fourfm" => "BBC Radio 4",
-        "bbc_radio_four_extra" => "BBC Radio 4 Extra",
-        "bbc_radio_five_live" => "BBC Radio 5 Live",
-        "bbc_6music" => "BBC 6 Music",
-        "bbc_asian_network" => "BBC Asian Network",
-        "bbc_world_service" => "BBC World Service",
-        "bbc_1xtra" => "BBC Radio 1Xtra",
-        _ => "BBC radio",
     }
 }
 
@@ -1350,7 +1248,7 @@ pub(crate) fn map_resolver_error_for_skill(
     app_error_to_skill_failure(err)
 }
 
-fn map_resolver_error(tool: Option<String>, message: String) -> AppError {
+pub(crate) fn map_resolver_error(tool: Option<String>, message: String) -> AppError {
     if looks_unreachable(&message) {
         return AppError::ResolverUnreachable { tool, message };
     }
@@ -1367,23 +1265,5 @@ fn looks_unreachable(message: &str) -> bool {
     ]
     .iter()
     .any(|needle| message.contains(needle))
-}
-
-pub(crate) fn resolved_tool_name(resolved: &ResolvedCommand) -> &'static str {
-    match &resolved.playable {
-        ResolvedPlayable::LiveStation(_) => "play_live_radio",
-        ResolvedPlayable::Audio(_) => "play_audio",
-        ResolvedPlayable::Search(_) => "search_bbc_sounds",
-        ResolvedPlayable::Playback(_) => "playback_control",
-        ResolvedPlayable::NowPlaying => "now_playing",
-        ResolvedPlayable::AddToShoppingList(_) => "add_to_shopping_list",
-        ResolvedPlayable::StartTimer { .. } => "start_timer",
-        ResolvedPlayable::CancelTimer => "cancel_timer",
-        ResolvedPlayable::PauseTimer => "pause_timer",
-        ResolvedPlayable::ResumeTimer => "resume_timer",
-        ResolvedPlayable::ExtendTimer { .. } => "extend_timer",
-        ResolvedPlayable::QueryTimer => "query_timer",
-        ResolvedPlayable::StopEverything => "stop_everything",
-    }
 }
 

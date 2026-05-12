@@ -12,7 +12,7 @@
 //! delegate to the matching skill's `dispatch_*` function — no
 //! duplication of logic.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use async_trait::async_trait;
 use radiobox_common::types::ContentType;
@@ -29,10 +29,11 @@ use super::OrchestratorContext;
 use crate::canned_lookup::canned_id_for;
 use crate::confirmation::{dispatch_confirmation, speak_error};
 use crate::http::{
-    app_error_to_skill_failure, execute_resolve_and_play, map_resolver_error_for_skill,
-    play_confirmation_text, resolved_tool_name, should_unpause_after, spoken_error_message,
+    app_error_to_skill_failure, map_resolve_error, record_playback_envelope, spoken_error_message,
+    AppError,
 };
 use crate::resolve;
+use crate::server::ServerState;
 
 /// Inner alternation for any station phrase. The `resolve_station` step
 /// in `match_regex` canonicalises whatever the regex captures (handling
@@ -214,7 +215,7 @@ async fn dispatch_live_station(
         result,
         confirmation: confirmation_hint(confirmation_text, canned_hint),
         activation_args: json!({ "station": id }),
-        should_unpause_after: should_unpause_after(&resolved.playable),
+        should_unpause_after: false,
     })
 }
 
@@ -253,7 +254,7 @@ async fn dispatch_audio(
                 result,
                 confirmation: confirmation_hint(confirmation_text, canned_hint),
                 activation_args: json!({ "name": name }),
-                should_unpause_after: should_unpause_after(&resolved.playable),
+                should_unpause_after: false,
             })
         }
         Err(source) => {
@@ -280,25 +281,11 @@ async fn dispatch_search(
 
     // Concurrent confirmation + search.
     let (search_result, tts) = tokio::join!(
-        resolve::search(ctx.state.config.as_ref(), &query),
+        execute_search(&ctx.state, &query, Some(resolved.heard_text.clone())),
         dispatch_confirmation(&ctx.state, &confirmation_text),
     );
 
-    let snapshot = search_result
-        .map_err(|err| map_resolver_error_for_skill("search_bbc_sounds", err.to_string()))?;
-
-    let lines: Vec<&str> = snapshot
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect();
-
-    let mut result = json!({
-        "heard_text": resolved.heard_text,
-        "query": query,
-        "results": lines,
-        "snapshot": snapshot,
-    });
+    let mut result = search_result.map_err(app_error_to_skill_failure)?;
     if let Some(tts) = tts {
         attach_tts(&mut result, tts);
     }
@@ -309,7 +296,9 @@ async fn dispatch_search(
         result,
         confirmation: None,
         activation_args: json!({ "query": query }),
-        should_unpause_after: should_unpause_after(&resolved.playable),
+        // Search returned results but didn't start playback — release
+        // any prior pause that came in with the wakeword listen.
+        should_unpause_after: true,
     })
 }
 
@@ -343,11 +332,95 @@ fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
     }
 }
 
-/// Re-export for tests. The `resolved_tool_name` helper used to live in
-/// http.rs; kept here so test code that imports `BbcSkill::*` can use it.
-#[allow(dead_code)]
-fn _tool_name(r: &ResolvedCommand) -> &'static str {
-    resolved_tool_name(r)
+/// Resolve the named entity through the resolver (live-radio or
+/// on-demand audio) and record the resulting playback envelope. This is
+/// the shared dispatch tail used by both the BbcSkill (`/say` / `/listen`)
+/// and the legacy `/mcp/tools/play_live_radio` + `/mcp/tools/play_audio`
+/// HTTP endpoints — that's why it stays at module-private scope here
+/// but is exposed `pub(crate)` so `post_tool` can reach it.
+pub(crate) async fn execute_resolve_and_play(
+    state: &Arc<ServerState>,
+    tool: &str,
+    content_type: ContentType,
+    name: &str,
+    heard_text: Option<String>,
+) -> Result<Value, AppError> {
+    if content_type == ContentType::Audio && crate::on_demand::ranking_enabled() {
+        return crate::on_demand::execute(state, tool, name, heard_text).await;
+    }
+
+    let envelope = resolve::play(state.config.as_ref(), content_type.clone(), name)
+        .await
+        .map_err(|err| map_resolve_error(tool, err))?;
+
+    record_playback_envelope(state, tool, &envelope).await;
+
+    Ok(json!({
+        "heard_text": heard_text,
+        "title": envelope.title,
+        "tier": envelope.tier,
+        "source": envelope.source,
+        "state": envelope.state,
+        "station_id": (content_type == ContentType::LiveRadio).then_some(name),
+        "programme": (content_type == ContentType::Audio).then_some(name),
+    }))
+}
+
+/// Hit the resolver's BBC Sounds search and shape its line-oriented
+/// snapshot into the response envelope. Shared between `BbcSkill`'s
+/// search dispatch and the `/mcp/tools/search_bbc_sounds` endpoint.
+pub(crate) async fn execute_search(
+    state: &Arc<ServerState>,
+    query: &str,
+    heard_text: Option<String>,
+) -> Result<Value, AppError> {
+    let snapshot = resolve::search(state.config.as_ref(), query)
+        .await
+        .map_err(|err| {
+            crate::http::map_resolver_error(Some("search_bbc_sounds".to_string()), err.to_string())
+        })?;
+
+    let results = snapshot
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+
+    Ok(json!({
+        "heard_text": heard_text,
+        "query": query,
+        "results": results,
+        "snapshot": snapshot,
+    }))
+}
+
+/// Speakable confirmation phrase for a successful BBC play. The
+/// canned-lookup table in `canned_lookup.rs` keys on these exact
+/// strings, so any wording change here must land in the manifest
+/// alongside it (or fall through to live Piper synthesis).
+fn play_confirmation_text(playable: &ResolvedPlayable) -> String {
+    match playable {
+        ResolvedPlayable::LiveStation(id) => format!("Playing {}", station_label(id)),
+        ResolvedPlayable::Audio(name) => format!("Playing {name}"),
+        _ => "Playing".to_string(),
+    }
+}
+
+fn station_label(id: &str) -> &'static str {
+    match id {
+        "bbc_radio_one" => "BBC Radio 1",
+        "bbc_radio_two" => "BBC Radio 2",
+        "bbc_radio_three" => "BBC Radio 3",
+        "bbc_radio_fourfm" => "BBC Radio 4",
+        "bbc_radio_four_extra" => "BBC Radio 4 Extra",
+        "bbc_radio_five_live" => "BBC Radio 5 Live",
+        "bbc_6music" => "BBC 6 Music",
+        "bbc_asian_network" => "BBC Asian Network",
+        "bbc_world_service" => "BBC World Service",
+        "bbc_1xtra" => "BBC Radio 1Xtra",
+        _ => "BBC radio",
+    }
 }
 
 #[cfg(test)]
