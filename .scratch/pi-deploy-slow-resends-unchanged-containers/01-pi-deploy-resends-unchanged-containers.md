@@ -1,6 +1,26 @@
 # Pi deploy is slow, and ships unchanged containers when stale
 
-Status: needs-triage (still open — distinct from cache retention)
+Status: closed (resolved 2026-05-12 by `pi-deploy-per-service-tags`,
+archived under `openspec/changes/archive/2026-05-12-pi-deploy-per-service-tags/`)
+
+## Resolution
+
+Root cause was the monorepo-wide `radiobox_source_rev` (`<git-short-sha>{-dirty-<epoch>}`)
+that fed every service's image tag. Any commit anywhere in the repo bumped
+all six tags, the `.cache/.../*.tar` `creates:` guards missed for every
+service, and every tarball was re-exported and re-copied to the Pi.
+
+Fix: per-service revs derived from `git log -1 --format=%h -- <paths>` (with
+per-service dirty detection appended via `lookup('pipe', 'date +%s')`, which
+sidesteps the cached `ansible_date_time.epoch` issue). Path map lives at
+`deploy/ansible/roles/image_delivery/vars/main.yml`. End-of-deploy summary
+prints one line per service with the resolved tag and `action=<built|reused>`.
+
+Pi validation: first deploy after the change rebuilt 5 services (one-time
+invalidation from the tag-scheme switch) and reused whatsapp (its tag layout
+was preserved). Second deploy against unchanged source: all six `reused`,
+PLAY RECAP `changed=0` for the entire play. The "everything redeploys after
+a long gap" symptom is gone.
 
 Sibling change `pi-image-cache-retention` (2026-05-12) bounds
 `/var/cache/radiobox/images/` to 2 tarballs per service but does **not**
