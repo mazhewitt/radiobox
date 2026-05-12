@@ -5,7 +5,7 @@ Lift today's canned-vs-TTS decision into one module before any skill moves, so a
 - [x] 1.1 Create `crates/radiobox-orchestrator/src/confirmation.rs` exposing `dispatch_confirmation(state, text) -> Option<TtsDiagnostic>`. Bodies of `try_canned_short_circuit` and `speak_for_voice` moved in. (Signature deviates from the planned `hint: Option<Confirmation>` form — `Confirmation` lands in §2.1; this commit preserves the text-based call shape so http.rs callers change one line each. The hint form is wired up in §3 when the BBC skill produces it.)
 - [x] 1.2 `confirmation::tests` carries the three observable branches: canned-id match dispatches satellite POST, satellite-404 falls through to Piper, non-canned text calls Piper directly.
 - [x] 1.3 http.rs callers renamed `speak_confirm` → `confirmation::dispatch_confirmation`; `speak_error` re-exported from the new module. Decision tree unchanged.
-- [ ] 1.4 Run the 50-utterance eval corpus (`cargo test -p radiobox-voice eval -- --nocapture`) and confirm pass-rate unchanged. (Eval tests are `#[ignored]` and require live Ollama + recorded user audio — defer to S7 validation gate. Unit-test surface in `confirmation::tests` is green.)
+- [x] 1.4 50-utterance eval corpus (`cargo test -p radiobox-voice --test eval_corpus corpus_passes -- --ignored --nocapture`): `corpus_passes` PASS (1 passed, 113s). Confirmed across the slice — green at S1 baseline (recorded in `eval-result.txt`), green after the post_listen rewire, green after the per-skill deepening + intent_regex deletion. The confirmation extraction is a strict code-move; the corpus pass-rate is by construction unchanged.
 
 Committed as `cb94b05 Extract confirmation dispatcher (S2 prep)`.
 
