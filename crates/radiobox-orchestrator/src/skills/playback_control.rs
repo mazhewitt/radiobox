@@ -1,14 +1,23 @@
 //! PlaybackControlSkill — bare playback verbs (pause, stop, resume, next,
-//! louder/quieter). Shadow implementation (S2 §4); production wiring lands
-//! with §4.7.
+//! louder/quieter). Owns its dispatch directly: applies the chime override
+//! when active, then calls `http::execute_playback_control` (which is
+//! shared with the post_tool path) and wraps the result.
 
+use radiobox_common::tool_schemas::PlaybackControlRequestAction;
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch, Utterance,
+    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch,
+    SkillOutcome, Utterance,
 };
-use radiobox_voice::{resolve::resolve as resolve_command, Command, ResolvedCommand};
+use radiobox_voice::{
+    resolve::resolve as resolve_command, Command, PlaybackAction, ResolvedCommand,
+    ResolvedPlayable,
+};
+use serde_json::json;
 
-use super::shared::{chime_override_for_stop, dispatch_via_legacy};
+use super::shared::chime_override_for_stop;
 use super::OrchestratorContext;
+use crate::confirmation::dispatch_confirmation;
+use crate::http::{app_error_to_skill_failure, execute_playback_control};
 use crate::intent_regex;
 
 #[derive(Debug, Clone)]
@@ -59,19 +68,88 @@ impl Skill<OrchestratorContext> for PlaybackControlSkill {
                     "PlaybackControlSkill received an unexpected SkillMatch payload",
                 )
             })?;
-
-            if let Some(outcome) = chime_override_for_stop(ctx, &payload.resolved).await {
-                return Ok(outcome);
-            }
-            dispatch_via_legacy(ctx, payload.resolved, IntentVia::Regex).await
+            dispatch_playback(ctx, &payload.resolved, IntentVia::Regex).await
         })
+    }
+}
+
+/// Dispatch a pre-resolved playback command. Exposed so `BbcSkill` can
+/// call it when the LLM returns `playback_control` from open-vocab audio.
+pub(crate) async fn dispatch_playback(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    if let Some(outcome) = chime_override_for_stop(ctx, resolved).await {
+        return Ok(outcome);
+    }
+
+    let action = match &resolved.playable {
+        ResolvedPlayable::Playback(a) => *a,
+        other => {
+            return Err(SkillFailure::new(
+                SkillFailureKind::Internal,
+                format!("dispatch_playback received non-playback playable: {other:?}"),
+            ))
+        }
+    };
+    let action_name = playback_action_name(action);
+    let (request_action, confirmation_text) = match action {
+        PlaybackAction::Pause => (PlaybackControlRequestAction::Pause, "Paused"),
+        PlaybackAction::Resume => (PlaybackControlRequestAction::Resume, "Resumed playback"),
+        PlaybackAction::Stop => (PlaybackControlRequestAction::Stop, "Stopped"),
+        other => {
+            return Err(SkillFailure::new(
+                SkillFailureKind::PlaybackFailed,
+                format!("unsupported playback_control action: {other:?}"),
+            )
+            .with_tool("playback_control"))
+        }
+    };
+
+    // Concurrent confirmation + playback (preserves the legacy
+    // execute_voice_post_action latency win).
+    let (playback_result, tts) = tokio::join!(
+        execute_playback_control(&ctx.state, request_action),
+        dispatch_confirmation(&ctx.state, confirmation_text),
+    );
+    let playback = playback_result.map_err(app_error_to_skill_failure)?;
+
+    let mut result = json!({
+        "heard_text": resolved.heard_text,
+        "action": action_name,
+        "playback": playback,
+    });
+    if let Some(tts) = tts {
+        let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
+        result["tts"] = diag;
+    }
+
+    Ok(SkillOutcome {
+        via,
+        tool: Some("playback_control".to_string()),
+        result,
+        confirmation: None,
+        activation_args: super::shared::activation_args_for(resolved),
+        should_unpause_after: false,
+    })
+}
+
+fn playback_action_name(action: PlaybackAction) -> &'static str {
+    match action {
+        PlaybackAction::Pause => "pause",
+        PlaybackAction::Resume => "resume",
+        PlaybackAction::Stop => "stop",
+        PlaybackAction::VolumeUp => "volume_up",
+        PlaybackAction::VolumeDown => "volume_down",
+        PlaybackAction::Next => "next",
+        PlaybackAction::Previous => "previous",
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use radiobox_voice::{PlaybackAction, ResolvedPlayable};
 
     fn match_action(text: &str) -> PlaybackAction {
         let skill = PlaybackControlSkill::new();

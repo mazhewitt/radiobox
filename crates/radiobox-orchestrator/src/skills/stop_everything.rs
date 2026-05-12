@@ -1,17 +1,21 @@
-//! StopEverythingSkill — `stop everything`. Register **before** any other
-//! skill so the phrase never gets shadowed by `stop` matching playback or
-//! `stop the timer` matching the timer regex.
+//! StopEverythingSkill — `stop everything`. Cancels any running timer,
+//! silences an active chime, stops resolver playback. Owns its dispatch
+//! directly. Failure is silent (`SkillFailure::silent()`).
 //!
-//! Shadow implementation (S2 §4); production wiring lands with §4.7.
+//! Register **before** any other skill so the phrase never gets shadowed
+//! by `stop` matching playback or `stop the timer` matching the timer
+//! regex.
 
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch, Utterance,
+    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch,
+    SkillOutcome, Utterance,
 };
 use radiobox_voice::{resolve::resolve as resolve_command, Command, ResolvedCommand};
+use serde_json::json;
 
-use super::shared::dispatch_via_legacy;
 use super::OrchestratorContext;
 use crate::intent_regex;
+use crate::resolve;
 
 #[derive(Debug, Clone)]
 pub struct StopEverythingMatch {
@@ -60,13 +64,60 @@ impl Skill<OrchestratorContext> for StopEverythingSkill {
                     SkillFailureKind::Internal,
                     "StopEverythingSkill received an unexpected SkillMatch payload",
                 )
+                .silent()
             })?;
-            // Stop is silent on failure per the legacy contract.
-            dispatch_via_legacy(ctx, payload.resolved, IntentVia::Regex)
-                .await
-                .map_err(SkillFailure::silent)
+            dispatch_stop_everything(ctx, &payload.resolved, IntentVia::Regex).await
         })
     }
+}
+
+/// Dispatch a pre-resolved stop-everything command. Exposed so `BbcSkill`
+/// can call it when the LLM returns `stop_everything` from open-vocab
+/// audio.
+pub(crate) async fn dispatch_stop_everything(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    // voice-timers §8.2 — emergency disable.
+    if !ctx.state.config.timers_enabled {
+        return Ok(SkillOutcome {
+            via,
+            tool: Some("stop_everything".to_string()),
+            result: json!({
+                "command": "stop_everything",
+                "state": "feature_disabled",
+                "reason": "RADIOBOX_TIMERS_ENABLED=false on this host",
+            }),
+            confirmation: None,
+            activation_args: super::shared::activation_args_for(resolved),
+            should_unpause_after: false,
+        });
+    }
+
+    // Cancel timer + silence chime + stop resolver. Failures of the
+    // resolver stop are logged but not surfaced — "stop" is silent on
+    // failure (the user wants a quiet outcome, not a complaint).
+    let prev = ctx.state.timer_service.cancel();
+    if ctx.state.chime.is_active() {
+        ctx.state.chime.silence().await;
+    }
+    if let Err(err) = resolve::stop(ctx.state.config.as_ref()).await {
+        tracing::warn!(error = %err, "panic verb: resolver stop failed");
+    }
+
+    Ok(SkillOutcome {
+        via,
+        tool: Some("stop_everything".to_string()),
+        result: json!({
+            "command": "stop_everything",
+            "cancelled_timer": prev.is_some(),
+            "canned_ack": "stopped-everything.wav",
+        }),
+        confirmation: None,
+        activation_args: super::shared::activation_args_for(resolved),
+        should_unpause_after: false,
+    })
 }
 
 #[cfg(test)]

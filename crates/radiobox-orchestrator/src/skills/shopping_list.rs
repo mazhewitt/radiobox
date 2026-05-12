@@ -1,22 +1,25 @@
 //! ShoppingListSkill — `add X to the shopping list` style phrases. Today
 //! the path is LLM-only; this regex fast-paths the obvious phrasing.
-//! Shadow implementation (S2 §4); production wiring lands with §4.7.
 //!
-//! The LLM fallback for items that don't match the regex stays in the
-//! `BbcSkill` (fallthrough) path for now — when the LLM produces
-//! `AddToShoppingList`, the legacy dispatcher handles it via
-//! `execute_add_to_shopping_list`. Per-skill LLM fallback is a follow-up.
+//! Owns its dispatch directly: normalises the item, sends to the
+//! WhatsApp bridge via `execute_add_to_shopping_list`, then speaks the
+//! confirmation after the bridge acknowledges. Failure is mapped to
+//! `SkillFailure` with `speak_error_on_failure = true` so post_listen
+//! speaks the kind-specific error TTS.
 
 use std::sync::LazyLock;
 
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch, Utterance,
+    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch,
+    SkillOutcome, Utterance,
 };
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
+use serde_json::Value;
 
-use super::shared::dispatch_via_legacy;
 use super::OrchestratorContext;
+use crate::confirmation::dispatch_confirmation;
+use crate::http::{app_error_to_skill_failure, execute_add_to_shopping_list};
 
 static ADD_TO_LIST_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^add (?P<item>.+?) to (?:the |my )?shopping list$").unwrap()
@@ -73,9 +76,56 @@ impl Skill<OrchestratorContext> for ShoppingListSkill {
                     "ShoppingListSkill received an unexpected SkillMatch payload",
                 )
             })?;
-            dispatch_via_legacy(ctx, payload.resolved, IntentVia::Regex).await
+            dispatch_shopping_list(ctx, &payload.resolved, IntentVia::Regex).await
         })
     }
+}
+
+/// Dispatch a pre-resolved shopping-list add. Exposed so `BbcSkill` can
+/// call it when the LLM returns `add_to_shopping_list` from open-vocab
+/// audio.
+pub(crate) async fn dispatch_shopping_list(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    let raw_item = match &resolved.playable {
+        ResolvedPlayable::AddToShoppingList(s) => s.clone(),
+        other => {
+            return Err(SkillFailure::new(
+                SkillFailureKind::Internal,
+                format!("dispatch_shopping_list received non-shopping playable: {other:?}"),
+            ))
+        }
+    };
+
+    let mut result = execute_add_to_shopping_list(&ctx.state, &raw_item)
+        .await
+        .map_err(app_error_to_skill_failure)?;
+
+    // Deferred speech: only speak success once the bridge has acknowledged.
+    let item = result
+        .get("item")
+        .and_then(Value::as_str)
+        .unwrap_or(raw_item.as_str())
+        .to_string();
+    let confirmation = format!("added {item}");
+    let tts = dispatch_confirmation(&ctx.state, &confirmation).await;
+    if let Some(tts) = tts {
+        let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
+        if let Value::Object(map) = &mut result {
+            map.insert("tts".to_string(), diag);
+        }
+    }
+
+    Ok(SkillOutcome {
+        via,
+        tool: Some("add_to_shopping_list".to_string()),
+        result,
+        confirmation: None,
+        activation_args: super::shared::activation_args_for(resolved),
+        should_unpause_after: false,
+    })
 }
 
 #[cfg(test)]
