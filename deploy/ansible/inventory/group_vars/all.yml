@@ -9,17 +9,19 @@ gluetun_fallback_image: "docker.io/qmcgaw/gluetun:{{ gluetun_image_tag }}"
 gluetun_local_image: "localhost/radiobox-gluetun:{{ gluetun_image_tag }}"
 
 chromium_image_repository: "localhost/radiobox-bbc-chromium"
-# Image tags are suffixed with the git short SHA (plus -dirty-<epoch> if the
-# working tree is dirty). The image_delivery role computes `radiobox_source_rev`
-# in pre-tasks. This makes the .cache/.../*.tar `creates:` guard correctly
-# invalidate on every commit and on every dirty deploy, so source changes always
-# ship through to the VM. See image_delivery/tasks/main.yml for the computation.
-chromium_image_tag: "debian-trixie-{{ radiobox_source_rev }}"
-resolver_image_tag: "debian-trixie-{{ radiobox_source_rev }}"
-orchestrator_image_tag: "debian-bookworm-{{ radiobox_source_rev }}"
-piper_image_tag: "v1.0.0-{{ radiobox_source_rev }}"
+# Image tags are per-service: each carries the short SHA of the commit that
+# last touched that service's build inputs (plus -dirty-<epoch> if those
+# paths are locally modified). Path map lives in
+# roles/image_delivery/vars/main.yml; rev computation in
+# roles/image_delivery/tasks/main.yml. A commit touching only one service
+# therefore bumps only that service's tag, so the .cache/.../*.tar `creates:`
+# guards on unchanged services hit and no rebuild/transfer happens for them.
+chromium_image_tag: "debian-trixie-{{ chromium_source_rev }}"
+resolver_image_tag: "debian-trixie-{{ resolver_source_rev }}"
+orchestrator_image_tag: "debian-bookworm-{{ orchestrator_source_rev }}"
+piper_image_tag: "v1.0.0-{{ piper_source_rev }}"
 piper_image_repository: "localhost/radiobox-piper"
-wakeword_image_tag: "v1.0.0-{{ radiobox_source_rev }}"
+wakeword_image_tag: "v1.0.0-{{ wakeword_source_rev }}"
 wakeword_image_repository: "localhost/radiobox-wakeword"
 
 # WhatsApp bridge: built from verygoodplugins/whatsapp-mcp at a pinned commit.
@@ -27,7 +29,11 @@ wakeword_image_repository: "localhost/radiobox-wakeword"
 # explicit upgrade control. Bump whatsapp_bridge_commit_sha + the tag together.
 # v0.2.0 release commit (2026-04-22).
 whatsapp_bridge_commit_sha: "ba186471a057da8fa9c908e2e3edfcf9f483acc1"
-whatsapp_image_tag: "v0.2.0-ba18647"
+# The whatsapp tag is pinned to the upstream bridge commit, not derived from
+# monorepo state. Per-service dirty detection still applies: edits under
+# deploy/whatsapp/ (e.g. Containerfile tweaks) append `-dirty-<epoch>` so the
+# `creates:` guard correctly invalidates the cached tarball.
+whatsapp_image_tag: "v0.2.0-ba18647{{ whatsapp_dirty_suffix | default('') }}"
 whatsapp_image_repository: "localhost/radiobox-whatsapp"
 
 # Paths

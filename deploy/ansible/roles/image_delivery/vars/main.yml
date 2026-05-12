@@ -1,0 +1,33 @@
+---
+# Per-service build-input paths. Each list is a set of git pathspecs that
+# fully covers the service's `podman build` context (Containerfile + source
+# + any build-arg-referenced files). The image_delivery role uses these to
+# compute a per-service revision tag via `git log -1 -- <paths>`, so a
+# commit touching only one service no longer invalidates all six image tags.
+#
+# Adding a new build input to a service MUST be paired with a corresponding
+# pathspec edit here, otherwise that service's tag will not flip when the
+# new input changes and stale code will silently ship to the target. The
+# `verify` role asserts the locally-tagged image's rev matches the current
+# `git log -1 -- <paths>` value, which surfaces drift.
+#
+# Resolver excludes resolver/chromium/ explicitly because the chromium
+# image is a sibling build under the same parent directory; without the
+# exclude a chromium-only commit would falsely invalidate the resolver tag.
+
+image_service_paths:
+  chromium:
+    - "resolver/chromium/"
+  resolver:
+    - "resolver/"
+    - ":(exclude)resolver/chromium/"
+  orchestrator:
+    - "crates/"
+    - "Cargo.toml"
+    - "Cargo.lock"
+  piper:
+    - "tts/"
+  wakeword:
+    - "satellite/"
+  whatsapp:
+    - "deploy/whatsapp/"

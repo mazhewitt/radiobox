@@ -16,15 +16,24 @@
   become: false
   run_once: true
 
-# --- Resolve image revision tag from git state ---
-# Tag layout: <git-short-sha>           when working tree is clean
-#             <git-short-sha>-dirty-<epoch> when working tree has uncommitted changes
-# This makes image_tag content-derived: any commit (or dirty deploy) produces a
-# new tag, which invalidates the .cache/radiobox/images/*.tar `creates:` guard
-# and forces rebuild + redeploy. The date-based scheme it replaces would only
-# bump once per UTC day, silently shipping stale images on second-deploy-of-day.
+# --- Resolve per-service image revision tags from git state ---
+#
+# Tag layout per service: <last-commit-short-sha>           when service paths are clean
+#                         <last-commit-short-sha>-dirty-<epoch> when service paths are dirty
+#
+# Each service's rev is computed from `git log -1 -- <paths>` for the path map
+# declared in vars/main.yml (`image_service_paths`). This is the commit that
+# last touched that service's build inputs; commits to unrelated services do
+# NOT bump it. Together with the per-service `creates:` guards below, the
+# effect is: a commit touching only one service rebuilds and re-transfers
+# only that service's image.
+#
+# The deploy epoch is evaluated via `lookup('pipe', ...)`, not `ansible_date_time.epoch`,
+# because the latter is cached for ~1h by gather_facts — two dirty deploys
+# from the same source within that hour would otherwise share the same
+# `-dirty-<epoch>` tag, defeating cache invalidation.
 
-- name: Get git short SHA
+- name: Get HEAD short SHA (fallback for new service paths)
   ansible.builtin.command:
     cmd: git rev-parse --short HEAD
     chdir: "{{ playbook_dir }}/../.."
@@ -34,27 +43,79 @@
   run_once: true
   changed_when: false
 
-- name: Check git working tree dirty status
+- name: Compute deploy epoch (uncached; used for per-service dirty suffix)
+  ansible.builtin.set_fact:
+    _radiobox_deploy_epoch: "{{ lookup('pipe', 'date +%s') }}"
+    _head_short_sha: "{{ _git_short_sha.stdout | trim }}"
+  run_once: true
+
+- name: Resolve last-touch commit per service
+  # argv (no shell): pathspecs like `:(exclude)resolver/chromium/` contain
+  # parens that /bin/sh would interpret as subshell syntax. Passing as argv
+  # bypasses shell entirely so git sees the token verbatim.
   ansible.builtin.command:
-    cmd: git status --porcelain
+    argv: "{{ ['git', 'log', '-1', '--format=%h', '--'] + item.value }}"
     chdir: "{{ playbook_dir }}/../.."
-  register: _git_status
+  loop: "{{ image_service_paths | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: _service_last_commits
   delegate_to: localhost
   become: false
   run_once: true
   changed_when: false
 
-- name: Set image revision fact
+- name: Resolve per-service dirty status
+  ansible.builtin.command:
+    argv: "{{ ['git', 'status', '--porcelain', '--'] + item.value }}"
+    chdir: "{{ playbook_dir }}/../.."
+  loop: "{{ image_service_paths | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: _service_dirty_status
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: false
+
+- name: Build per-service last-commit lookup table
   ansible.builtin.set_fact:
-    radiobox_source_rev: >-
-      {{ _git_short_sha.stdout.strip() }}{{
-        '-dirty-' ~ ansible_date_time.epoch if _git_status.stdout | length > 0 else ''
-      }}
+    _service_last_commit_map: "{{ _service_last_commit_map | default({}) | combine({item.item.key: item.stdout}) }}"
+  loop: "{{ _service_last_commits.results }}"
+  loop_control:
+    label: "{{ item.item.key }}"
   run_once: true
 
-- name: Announce image revision
+- name: Build per-service dirty lookup table
+  ansible.builtin.set_fact:
+    _service_dirty_map: "{{ _service_dirty_map | default({}) | combine({item.item.key: item.stdout}) }}"
+  loop: "{{ _service_dirty_status.results }}"
+  loop_control:
+    label: "{{ item.item.key }}"
+  run_once: true
+
+- name: Set per-service source revs
+  ansible.builtin.set_fact:
+    chromium_source_rev: "{{ (_service_last_commit_map['chromium'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['chromium'] | length > 0 else '' }}"
+    resolver_source_rev: "{{ (_service_last_commit_map['resolver'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['resolver'] | length > 0 else '' }}"
+    orchestrator_source_rev: "{{ (_service_last_commit_map['orchestrator'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['orchestrator'] | length > 0 else '' }}"
+    piper_source_rev: "{{ (_service_last_commit_map['piper'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['piper'] | length > 0 else '' }}"
+    wakeword_source_rev: "{{ (_service_last_commit_map['wakeword'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['wakeword'] | length > 0 else '' }}"
+    whatsapp_dirty_suffix: "{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['whatsapp'] | length > 0 else '' }}"
+  run_once: true
+
+- name: Announce per-service image revisions
   ansible.builtin.debug:
-    msg: "Building images with revision tag: {{ radiobox_source_rev }}"
+    msg: "{{ item.key }}: rev={{ item.value.rev }} (last-touch={{ item.value.commit | trim or _head_short_sha }}, dirty={{ 'yes' if item.value.dirty | length > 0 else 'no' }})"
+  loop:
+    - { key: chromium,     value: { rev: "{{ chromium_source_rev }}",     commit: "{{ _service_last_commit_map['chromium'] }}",     dirty: "{{ _service_dirty_map['chromium'] }}" } }
+    - { key: resolver,     value: { rev: "{{ resolver_source_rev }}",     commit: "{{ _service_last_commit_map['resolver'] }}",     dirty: "{{ _service_dirty_map['resolver'] }}" } }
+    - { key: orchestrator, value: { rev: "{{ orchestrator_source_rev }}", commit: "{{ _service_last_commit_map['orchestrator'] }}", dirty: "{{ _service_dirty_map['orchestrator'] }}" } }
+    - { key: piper,        value: { rev: "{{ piper_source_rev }}",        commit: "{{ _service_last_commit_map['piper'] }}",        dirty: "{{ _service_dirty_map['piper'] }}" } }
+    - { key: wakeword,     value: { rev: "{{ wakeword_source_rev }}",     commit: "{{ _service_last_commit_map['wakeword'] }}",     dirty: "{{ _service_dirty_map['wakeword'] }}" } }
+    - { key: whatsapp,     value: { rev: "v0.2.0-{{ whatsapp_bridge_commit_sha[:7] }}{{ whatsapp_dirty_suffix }}", commit: "{{ _service_last_commit_map['whatsapp'] }}", dirty: "{{ _service_dirty_map['whatsapp'] }}" } }
+  loop_control:
+    label: "{{ item.key }}"
   run_once: true
 
 - name: Detect audio backend for conditional Quadlet directives
@@ -249,6 +310,7 @@
     owner: root
     group: root
     mode: "0644"
+  register: _copy_chromium
   notify: "load chromium image"
 
 - name: Copy resolver image archive to target (skipped if unchanged)
@@ -258,6 +320,7 @@
     owner: root
     group: root
     mode: "0644"
+  register: _copy_resolver
   notify: "load resolver image"
 
 - name: Copy orchestrator image archive to target (skipped if unchanged)
@@ -267,6 +330,7 @@
     owner: root
     group: root
     mode: "0644"
+  register: _copy_orchestrator
   notify: "load orchestrator image"
 
 - name: Copy Piper image archive to target (skipped if unchanged)
@@ -276,6 +340,7 @@
     owner: root
     group: root
     mode: "0644"
+  register: _copy_piper
   notify: "load piper image"
 
 - name: Copy WhatsApp bridge image archive to target (skipped if unchanged)
@@ -285,6 +350,7 @@
     owner: root
     group: root
     mode: "0644"
+  register: _copy_whatsapp
   notify: "load whatsapp image"
 
 - name: Copy wakeword image archive to target (skipped if unchanged)
@@ -294,7 +360,29 @@
     owner: root
     group: root
     mode: "0644"
+  register: _copy_wakeword
   notify: "load wakeword image"
+
+# --- End-of-deploy summary ---
+#
+# One line per service showing the resolved tag and whether the tarball was
+# transferred this run (`built`) or already-present (`reused`). The signal
+# comes from the Copy task's `changed` attribute: `changed=true` means
+# Ansible's checksum saw a difference between local and target tarballs and
+# wrote the new one, which implies it was also built/exported locally
+# (the build/save `creates:` guard keys on the same filename).
+
+- name: Image delivery summary
+  ansible.builtin.debug:
+    msg: |-
+      Image delivery summary (action=built means transferred this run; reused = filename already on target):
+        chromium     tag={{ chromium_image_tag }}     action={{ 'built' if _copy_chromium.changed else 'reused' }}
+        resolver     tag={{ resolver_image_tag }}     action={{ 'built' if _copy_resolver.changed else 'reused' }}
+        orchestrator tag={{ orchestrator_image_tag }} action={{ 'built' if _copy_orchestrator.changed else 'reused' }}
+        piper        tag={{ piper_image_tag }}        action={{ 'built' if _copy_piper.changed else 'reused' }}
+        wakeword     tag={{ wakeword_image_tag }}     action={{ 'built' if _copy_wakeword.changed else 'reused' }}
+        whatsapp     tag={{ whatsapp_image_tag }}     action={{ 'built' if _copy_whatsapp.changed else 'reused' }}
+  run_once: true
 
 # Handlers (load → prune → restart) flush at end-of-play, in handler-file
 # declaration order. We intentionally do NOT `meta: flush_handlers` here —
