@@ -99,3 +99,26 @@ All seven intent classes smoke-tested via /say:
 Deploy health: 5/5 services healthy after re-deploy. ASR-fast-path
 removed from try_asr_fast_path; transcription only. Skill-router
 dispatches all paths correctly.
+
+## Post-trait-collapse follow-up (.scratch/skills-router-followups/01)
+
+Date: 2026-05-12
+Commits: 4b168ea (http.rs test split) + this commit (Skill trait collapse).
+
+Result:
+- `corpus_passes` (50-utterance gate): **PASS**, 123.54s, unchanged
+  from the post-deepening baseline. 1 expected mis-resolution
+  documented in the test ("Play 6 Music album" → live station, not
+  on-demand) — pre-existing, unrelated to this refactor.
+- Lib tests: 112 passed. radiobox-voice tests: 39 passed. Migrated
+  http_* integration tests: 24 passed.
+- `try_match` + `dispatch` collapsed into a single `try_dispatch`
+  method that returns `Option<Result<SkillOutcome, SkillFailure>>`.
+  `SkillMatch`, `FallthroughMatch`, `SkillDispatchFuture` and the
+  `Box<dyn Any>` downcast machinery deleted. async-trait added as a
+  workspace dep so each skill body is one contiguous async block.
+- `BbcSkill` dropped from the regular skill list — it now only sits
+  in the fallthrough slot. Its `try_dispatch` checks the live-station
+  regex first (regex match → concurrent confirmation + resolver play)
+  and falls to the LLM otherwise. Same observable behaviour; one
+  registration instead of two.

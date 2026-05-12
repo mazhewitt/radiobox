@@ -5,10 +5,10 @@
 
 use std::sync::LazyLock;
 
+use async_trait::async_trait;
 use radiobox_common::tool_schemas::PlaybackControlRequestAction;
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch,
-    SkillOutcome, Utterance,
+    IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
 use radiobox_voice::{PlaybackAction, ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
@@ -45,16 +45,27 @@ static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
     ]
 });
 
-#[derive(Debug, Clone)]
-pub struct PlaybackMatch {
-    pub resolved: ResolvedCommand,
-}
-
 pub struct PlaybackControlSkill;
 
 impl PlaybackControlSkill {
     pub fn new() -> Self {
         Self
+    }
+
+    fn match_regex(utt: &Utterance) -> Option<ResolvedCommand> {
+        if utt.text.is_empty() {
+            return None;
+        }
+        let normalised = normalise_utterance(&utt.text);
+        for entry in PLAYBACK_PATTERNS.iter() {
+            if entry.regex.is_match(&normalised) {
+                return Some(ResolvedCommand {
+                    playable: ResolvedPlayable::Playback(entry.action),
+                    heard_text: utt.text.trim().to_string(),
+                });
+            }
+        }
+        None
     }
 }
 
@@ -64,43 +75,19 @@ impl Default for PlaybackControlSkill {
     }
 }
 
+#[async_trait]
 impl Skill<OrchestratorContext> for PlaybackControlSkill {
     fn id(&self) -> &'static str {
         "playback-control"
     }
 
-    fn try_match(&self, utt: &Utterance) -> Option<SkillMatch> {
-        if utt.text.is_empty() {
-            return None;
-        }
-        let normalised = normalise_utterance(&utt.text);
-        for entry in PLAYBACK_PATTERNS.iter() {
-            if entry.regex.is_match(&normalised) {
-                return Some(SkillMatch::new(PlaybackMatch {
-                    resolved: ResolvedCommand {
-                        playable: ResolvedPlayable::Playback(entry.action),
-                        heard_text: utt.text.trim().to_string(),
-                    },
-                }));
-            }
-        }
-        None
-    }
-
-    fn dispatch<'a>(
-        &'a self,
-        ctx: &'a OrchestratorContext,
-        m: SkillMatch,
-    ) -> SkillDispatchFuture<'a> {
-        Box::pin(async move {
-            let payload = m.downcast::<PlaybackMatch>().map_err(|_| {
-                SkillFailure::new(
-                    SkillFailureKind::Internal,
-                    "PlaybackControlSkill received an unexpected SkillMatch payload",
-                )
-            })?;
-            dispatch_playback(ctx, &payload.resolved, IntentVia::Regex).await
-        })
+    async fn try_dispatch(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<Result<SkillOutcome, SkillFailure>> {
+        let resolved = Self::match_regex(utt)?;
+        Some(dispatch_playback(ctx, &resolved, IntentVia::Regex).await)
     }
 }
 
@@ -183,11 +170,9 @@ mod tests {
     use super::*;
 
     fn match_action(text: &str) -> PlaybackAction {
-        let skill = PlaybackControlSkill::new();
-        let m = skill.try_match(&Utterance::text(text)).expect("match");
-        let p = m.downcast_ref::<PlaybackMatch>().expect("payload");
-        match &p.resolved.playable {
-            ResolvedPlayable::Playback(a) => *a,
+        let resolved = PlaybackControlSkill::match_regex(&Utterance::text(text)).expect("match");
+        match resolved.playable {
+            ResolvedPlayable::Playback(a) => a,
             other => panic!("expected Playback, got {:?}", other),
         }
     }
@@ -208,14 +193,14 @@ mod tests {
 
     #[test]
     fn rejects_non_playback() {
-        let skill = PlaybackControlSkill::new();
-        assert!(skill.try_match(&Utterance::text("play radio 4")).is_none());
-        assert!(skill
-            .try_match(&Utterance::text("set a five minute timer"))
-            .is_none());
-        assert!(skill
-            .try_match(&Utterance::text("stop everything"))
-            .is_none());
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("play radio 4")).is_none());
+        assert!(
+            PlaybackControlSkill::match_regex(&Utterance::text("set a five minute timer"))
+                .is_none()
+        );
+        assert!(
+            PlaybackControlSkill::match_regex(&Utterance::text("stop everything")).is_none()
+        );
     }
 
     #[test]

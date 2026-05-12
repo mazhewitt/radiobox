@@ -138,9 +138,10 @@ impl ServerState {
         //   shadowed by "stop" matching playback or "stop the timer".
         // - Closed-vocab skills next (Timer, PlaybackControl, NowPlaying,
         //   ShoppingList).
-        // - BbcSkill last as a normal entry (its live-station regex), and
-        //   also wired as the fallthrough so open-vocab utterances drive
-        //   the LLM through its dispatch.
+        // - BbcSkill is wired only as the fallthrough — its
+        //   `try_dispatch` checks the live-station regex internally
+        //   before driving the LLM, so a separate regular-list entry
+        //   would just duplicate work.
         let skill_router = Arc::new(SkillRouter::new(
             vec![
                 Box::new(StopEverythingSkill::new()),
@@ -148,7 +149,6 @@ impl ServerState {
                 Box::new(PlaybackControlSkill::new()),
                 Box::new(NowPlayingSkill::new()),
                 Box::new(ShoppingListSkill::new()),
-                Box::new(BbcSkill::new()),
             ],
             Box::new(BbcSkill::new()),
         ));

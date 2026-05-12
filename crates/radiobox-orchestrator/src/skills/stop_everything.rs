@@ -8,10 +8,8 @@
 
 use std::sync::LazyLock;
 
-use radiobox_voice::skill::{
-    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch,
-    SkillOutcome, Utterance,
-};
+use async_trait::async_trait;
+use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillOutcome, Utterance};
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
 use serde_json::json;
@@ -23,16 +21,25 @@ use crate::resolve;
 static STOP_EVERYTHING_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^stop everything$").unwrap());
 
-#[derive(Debug, Clone)]
-pub struct StopEverythingMatch {
-    pub resolved: ResolvedCommand,
-}
-
 pub struct StopEverythingSkill;
 
 impl StopEverythingSkill {
     pub fn new() -> Self {
         Self
+    }
+
+    fn match_regex(utt: &Utterance) -> Option<ResolvedCommand> {
+        if utt.text.is_empty() {
+            return None;
+        }
+        let normalised = normalise_utterance(&utt.text);
+        if !STOP_EVERYTHING_RE.is_match(&normalised) {
+            return None;
+        }
+        Some(ResolvedCommand {
+            playable: ResolvedPlayable::StopEverything,
+            heard_text: utt.text.trim().to_string(),
+        })
     }
 }
 
@@ -42,42 +49,19 @@ impl Default for StopEverythingSkill {
     }
 }
 
+#[async_trait]
 impl Skill<OrchestratorContext> for StopEverythingSkill {
     fn id(&self) -> &'static str {
         "stop-everything"
     }
 
-    fn try_match(&self, utt: &Utterance) -> Option<SkillMatch> {
-        if utt.text.is_empty() {
-            return None;
-        }
-        let normalised = normalise_utterance(&utt.text);
-        if !STOP_EVERYTHING_RE.is_match(&normalised) {
-            return None;
-        }
-        Some(SkillMatch::new(StopEverythingMatch {
-            resolved: ResolvedCommand {
-                playable: ResolvedPlayable::StopEverything,
-                heard_text: utt.text.trim().to_string(),
-            },
-        }))
-    }
-
-    fn dispatch<'a>(
-        &'a self,
-        ctx: &'a OrchestratorContext,
-        m: SkillMatch,
-    ) -> SkillDispatchFuture<'a> {
-        Box::pin(async move {
-            let payload = m.downcast::<StopEverythingMatch>().map_err(|_| {
-                SkillFailure::new(
-                    SkillFailureKind::Internal,
-                    "StopEverythingSkill received an unexpected SkillMatch payload",
-                )
-                .silent()
-            })?;
-            dispatch_stop_everything(ctx, &payload.resolved, IntentVia::Regex).await
-        })
+    async fn try_dispatch(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<Result<SkillOutcome, SkillFailure>> {
+        let resolved = Self::match_regex(utt)?;
+        Some(dispatch_stop_everything(ctx, &resolved, IntentVia::Regex).await)
     }
 }
 
@@ -137,26 +121,19 @@ mod tests {
 
     #[test]
     fn matches_stop_everything() {
-        let skill = StopEverythingSkill::new();
-        let m = skill
-            .try_match(&Utterance::text("stop everything"))
-            .expect("match");
-        let p = m.downcast_ref::<StopEverythingMatch>().unwrap();
-        assert!(matches!(p.resolved.playable, ResolvedPlayable::StopEverything));
+        let resolved =
+            StopEverythingSkill::match_regex(&Utterance::text("stop everything")).expect("match");
+        assert!(matches!(resolved.playable, ResolvedPlayable::StopEverything));
     }
 
     #[test]
     fn does_not_match_bare_stop() {
-        let skill = StopEverythingSkill::new();
-        assert!(skill.try_match(&Utterance::text("stop")).is_none());
+        assert!(StopEverythingSkill::match_regex(&Utterance::text("stop")).is_none());
     }
 
     #[test]
     fn does_not_match_stop_the_timer() {
-        let skill = StopEverythingSkill::new();
-        assert!(skill
-            .try_match(&Utterance::text("stop the timer"))
-            .is_none());
+        assert!(StopEverythingSkill::match_regex(&Utterance::text("stop the timer")).is_none());
     }
 
     #[test]

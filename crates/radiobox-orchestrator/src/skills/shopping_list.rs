@@ -9,9 +9,9 @@
 
 use std::sync::LazyLock;
 
+use async_trait::async_trait;
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch,
-    SkillOutcome, Utterance,
+    IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
@@ -25,16 +25,24 @@ static ADD_TO_LIST_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^add (?P<item>.+?) to (?:the |my )?shopping list$").unwrap()
 });
 
-#[derive(Debug, Clone)]
-pub struct ShoppingListMatch {
-    pub resolved: ResolvedCommand,
-}
-
 pub struct ShoppingListSkill;
 
 impl ShoppingListSkill {
     pub fn new() -> Self {
         Self
+    }
+
+    fn match_regex(utt: &Utterance) -> Option<ResolvedCommand> {
+        let text = utt.text.trim();
+        let caps = ADD_TO_LIST_RE.captures(text)?;
+        let item = caps.name("item")?.as_str().trim().to_string();
+        if item.is_empty() {
+            return None;
+        }
+        Some(ResolvedCommand {
+            playable: ResolvedPlayable::AddToShoppingList(item),
+            heard_text: text.to_string(),
+        })
     }
 }
 
@@ -44,40 +52,19 @@ impl Default for ShoppingListSkill {
     }
 }
 
+#[async_trait]
 impl Skill<OrchestratorContext> for ShoppingListSkill {
     fn id(&self) -> &'static str {
         "shopping-list"
     }
 
-    fn try_match(&self, utt: &Utterance) -> Option<SkillMatch> {
-        let text = utt.text.trim();
-        let caps = ADD_TO_LIST_RE.captures(text)?;
-        let item = caps.name("item")?.as_str().trim().to_string();
-        if item.is_empty() {
-            return None;
-        }
-        Some(SkillMatch::new(ShoppingListMatch {
-            resolved: ResolvedCommand {
-                playable: ResolvedPlayable::AddToShoppingList(item),
-                heard_text: text.to_string(),
-            },
-        }))
-    }
-
-    fn dispatch<'a>(
-        &'a self,
-        ctx: &'a OrchestratorContext,
-        m: SkillMatch,
-    ) -> SkillDispatchFuture<'a> {
-        Box::pin(async move {
-            let payload = m.downcast::<ShoppingListMatch>().map_err(|_| {
-                SkillFailure::new(
-                    SkillFailureKind::Internal,
-                    "ShoppingListSkill received an unexpected SkillMatch payload",
-                )
-            })?;
-            dispatch_shopping_list(ctx, &payload.resolved, IntentVia::Regex).await
-        })
+    async fn try_dispatch(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<Result<SkillOutcome, SkillFailure>> {
+        let resolved = Self::match_regex(utt)?;
+        Some(dispatch_shopping_list(ctx, &resolved, IntentVia::Regex).await)
     }
 }
 
@@ -133,10 +120,9 @@ mod tests {
     use super::*;
 
     fn matched_item(text: &str) -> Option<String> {
-        let m = ShoppingListSkill::new().try_match(&Utterance::text(text))?;
-        let p = m.downcast_ref::<ShoppingListMatch>()?;
-        match &p.resolved.playable {
-            ResolvedPlayable::AddToShoppingList(item) => Some(item.clone()),
+        let resolved = ShoppingListSkill::match_regex(&Utterance::text(text))?;
+        match resolved.playable {
+            ResolvedPlayable::AddToShoppingList(item) => Some(item),
             _ => None,
         }
     }
