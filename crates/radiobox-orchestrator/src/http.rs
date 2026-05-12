@@ -391,22 +391,34 @@ async fn post_say(
             }
         };
 
-        let voice_cfg = VoiceConfig::default();
-        let resolved =
-            match radiobox_voice::intent(Input::Text(request.text), &voice_cfg).await {
-                Ok(resolved) => resolved,
-                Err(err) => {
-                    recv_span.set_attr("outcome", err.to_string().as_str());
-                    recv_span.end(false);
-                    let error = map_voice_error(err, None);
-                    return voice_error_response(&state, error, None, None).await;
+        let utterance = radiobox_voice::Utterance {
+            text: request.text,
+            audio: None,
+        };
+        let ctx = crate::skills::OrchestratorContext::new(state.clone());
+        let (skill_id, result) = state.skill_router.route(&ctx, utterance).await;
+
+        match result {
+            Ok(outcome) => {
+                recv_span.set_attr("skill", skill_id.to_string());
+                recv_span.set_attr("via", outcome.via.as_str().to_string());
+                if outcome.should_unpause_after {
+                    attempt_implicit_unpause(&state).await;
                 }
-            };
-        let intent_kind = resolved_playable_kind(&resolved.playable);
-        recv_span.set_attr("intent", intent_kind);
-        let response = process_resolved_listen(&state, resolved).await;
-        recv_span.end(response.status().is_success());
-        response
+                let mut result_value = outcome.result;
+                maybe_speak_tts_fallback(&state, &mut result_value).await;
+                let response = ok(outcome.tool.as_deref(), result_value).into_response();
+                recv_span.end(true);
+                response
+            }
+            Err(failure) => {
+                let should_speak = failure.speak_error_on_failure;
+                let app_error = skill_failure_to_app_error(failure);
+                recv_span.set_attr("outcome", app_error.kind().to_string());
+                recv_span.end(false);
+                voice_error_response_with_policy(&state, app_error, None, None, should_speak).await
+            }
+        }
     })
     .await
 }
@@ -444,6 +456,7 @@ async fn post_listen(
                         turn_id,
                         Some(Vec::new()),
                         None,
+                        None,
                         crate::activations::IntentVia::None,
                         None,
                         None,
@@ -467,6 +480,7 @@ async fn post_listen(
                         &state,
                         turn_id,
                         Some(Vec::new()),
+                        None,
                         None,
                         crate::activations::IntentVia::None,
                         None,
@@ -511,6 +525,7 @@ async fn post_listen(
                     turn_id,
                     Some(Vec::new()),
                     None,
+                    None,
                     crate::activations::IntentVia::None,
                     None,
                     None,
@@ -538,37 +553,21 @@ async fn post_listen(
             .enabled()
             .then(|| bytes.clone());
 
-        // ASR fast-path: transcribe → regex pre-parser → dispatch directly,
-        // skipping gemma. Outcomes:
-        //   - Dispatched: regex matched, run resolver + dispatch and return.
-        //   - FallThroughAudio: regex miss OR (ASR failed AND fallback=GemmaAudio).
-        //   - FallThroughText: ASR failed AND fallback=GemmaText (placeholder).
-        //   - ServeError: ASR failed AND fallback=Error (return 503).
-        let mut asr_info: Option<crate::activations::AsrInfo> = None;
-        let voice_input = if state.config.asr_enabled {
+        // ASR: transcribe (or fall back per config). The regex/dispatch
+        // decision now lives inside the skills router — each closed-vocab
+        // skill's `try_match` runs the regex internally, and BbcSkill's
+        // fallthrough drives the LLM with audio.
+        let (asr_info, utterance) = if state.config.asr_enabled {
             match try_asr_fast_path(&state, &bytes, turn_id).await {
-                AsrOutcome::Dispatched(resolved, info) => {
-                    let intent_kind = resolved_playable_kind(&resolved.playable);
-                    recv_span.set_attr("intent", intent_kind);
-                    recv_span.set_attr("path", "asr_regex");
-                    let tool = resolved_tool_name(&resolved).to_string();
-                    let args = activation_args_from_resolved(&resolved);
-                    let response = process_resolved_listen(&state, resolved).await;
-                    let success = response.status().is_success();
-                    recv_span.end(success);
-                    record_listen_activation(
-                        &state,
-                        turn_id,
-                        wav_for_record,
+                AsrOutcome::Transcribed(info) => {
+                    let transcript = info.transcript.clone();
+                    (
                         Some(info),
-                        crate::activations::IntentVia::Regex,
-                        Some(tool),
-                        Some(args),
-                        outcome_for_status(response.status()),
-                        started_at,
-                        None,
-                    );
-                    return response;
+                        radiobox_voice::Utterance {
+                            text: transcript,
+                            audio: Some(bytes),
+                        },
+                    )
                 }
                 AsrOutcome::ServeError(response) => {
                     recv_span.end(false);
@@ -576,6 +575,7 @@ async fn post_listen(
                         &state,
                         turn_id,
                         wav_for_record,
+                        None,
                         None,
                         crate::activations::IntentVia::None,
                         None,
@@ -586,45 +586,73 @@ async fn post_listen(
                     );
                     return response;
                 }
-                AsrOutcome::FallThroughText(text) => Input::Text(text),
-                AsrOutcome::FallThroughAudio(maybe_info) => {
-                    asr_info = maybe_info;
-                    Input::Audio(bytes)
-                }
+                AsrOutcome::FallThroughText(text) => (
+                    None,
+                    radiobox_voice::Utterance {
+                        text,
+                        audio: None,
+                    },
+                ),
+                AsrOutcome::FallThroughAudio => (
+                    None,
+                    radiobox_voice::Utterance {
+                        text: String::new(),
+                        audio: Some(bytes),
+                    },
+                ),
             }
         } else {
-            Input::Audio(bytes)
+            (
+                None,
+                radiobox_voice::Utterance {
+                    text: String::new(),
+                    audio: Some(bytes),
+                },
+            )
         };
 
-        let voice_cfg = VoiceConfig::default();
-        let resolved = match radiobox_voice::intent(voice_input, &voice_cfg).await {
-            Ok(resolved) => {
-                tracing::info!(
-                    tool = %resolved_tool_name(&resolved),
-                    heard_text = %resolved.heard_text,
-                    "[listen] voice intent resolved"
+        let ctx = crate::skills::OrchestratorContext::new(state.clone());
+        let (skill_id, result) = state.skill_router.route(&ctx, utterance).await;
+
+        match result {
+            Ok(outcome) => {
+                recv_span.set_attr("skill", skill_id.to_string());
+                recv_span.set_attr("via", outcome.via.as_str().to_string());
+                if outcome.should_unpause_after {
+                    attempt_implicit_unpause(&state).await;
+                }
+                let mut result_value = outcome.result;
+                maybe_speak_tts_fallback(&state, &mut result_value).await;
+                let response = ok(outcome.tool.as_deref(), result_value).into_response();
+                recv_span.end(true);
+                record_listen_activation(
+                    &state,
+                    turn_id,
+                    wav_for_record,
+                    asr_info,
+                    Some(skill_id),
+                    intent_via_for_skill(outcome.via),
+                    outcome.tool,
+                    Some(outcome.activation_args),
+                    outcome_for_status(response.status()),
+                    started_at,
+                    None,
                 );
-                resolved
+                response
             }
-            Err(err) => {
-                tracing::warn!(
-                    source = %source,
-                    error = %err,
-                    error_chain = ?err,
-                    "[listen] voice intent failed"
-                );
-                let should_speak_error_tts =
-                    !suppress_wakeword_no_toolcall_error_tts(&source, &err);
-                recv_span.set_attr("outcome", err.to_string().as_str());
+            Err(failure) => {
+                let should_speak = failure.speak_error_on_failure
+                    && !suppress_wakeword_no_toolcall_error_for_source(&source, &failure);
+                let err_msg = failure.message.clone();
+                let app_error = skill_failure_to_app_error(failure);
+                recv_span.set_attr("outcome", app_error.kind().to_string());
                 recv_span.end(false);
-                let err_msg = err.to_string();
-                let error = map_voice_error(err, None);
                 let response = finalize_listen_error(
                     &state,
-                    error,
+                    app_error,
                     None,
                     None,
-                    should_speak_error_tts,
+                    should_speak,
                 )
                 .await;
                 record_listen_activation(
@@ -632,6 +660,7 @@ async fn post_listen(
                     turn_id,
                     wav_for_record,
                     asr_info,
+                    Some(skill_id),
                     crate::activations::IntentVia::None,
                     None,
                     None,
@@ -639,32 +668,33 @@ async fn post_listen(
                     started_at,
                     Some(err_msg),
                 );
-                return response;
+                response
             }
-        };
-
-        let intent_kind = resolved_playable_kind(&resolved.playable);
-        recv_span.set_attr("intent", intent_kind);
-        let tool = resolved_tool_name(&resolved).to_string();
-        let args = activation_args_from_resolved(&resolved);
-        let response = process_resolved_listen(&state, resolved).await;
-        let success = response.status().is_success();
-        recv_span.end(success);
-        record_listen_activation(
-            &state,
-            turn_id,
-            wav_for_record,
-            asr_info,
-            crate::activations::IntentVia::Llm,
-            Some(tool),
-            Some(args),
-            outcome_for_status(response.status()),
-            started_at,
-            None,
-        );
-        response
+        }
     })
     .await
+}
+
+fn intent_via_for_skill(via: radiobox_voice::IntentVia) -> crate::activations::IntentVia {
+    use radiobox_voice::IntentVia as V;
+    match via {
+        V::Regex => crate::activations::IntentVia::Regex,
+        V::Llm => crate::activations::IntentVia::Llm,
+        V::None => crate::activations::IntentVia::None,
+    }
+}
+
+/// Wake-word-source-aware suppression for the post-router error path.
+/// Mirrors `suppress_wakeword_no_toolcall_error_tts` from the legacy path:
+/// when the LLM produced no tool call (e.g. gemma refused with prose) and
+/// the request came from the wake-word satellite, swallow the error TTS so
+/// the user doesn't hear "sorry, I cannot understand speech right now"
+/// every time a non-command utterance reaches the orchestrator.
+fn suppress_wakeword_no_toolcall_error_for_source(
+    source: &str,
+    failure: &radiobox_voice::SkillFailure,
+) -> bool {
+    source == "wakeword" && failure.message.to_lowercase().contains("no tool call")
 }
 
 fn outcome_for_status(status: StatusCode) -> crate::activations::Outcome {
@@ -709,12 +739,17 @@ fn activation_args_from_resolved(resolved: &ResolvedCommand) -> Value {
 
 /// Build and submit an activation event. Fire-and-forget. No-op when the
 /// writer is disabled or `wav` is `None` (e.g. capture opted out).
+///
+/// `skill` is the kebab-case id of the dispatching skill (e.g. `"timer"`,
+/// `"playback-control"`, `"bbc"`). `None` is only used for pre-router
+/// errors like multipart validation failures.
 #[allow(clippy::too_many_arguments)]
 fn record_listen_activation(
     state: &Arc<ServerState>,
     turn_id: Uuid,
     wav: Option<Vec<u8>>,
     asr: Option<crate::activations::AsrInfo>,
+    skill: Option<&'static str>,
     via: crate::activations::IntentVia,
     command: Option<String>,
     args: Option<Value>,
@@ -735,7 +770,7 @@ fn record_listen_activation(
         wav,
         asr,
         intent: crate::activations::IntentInfo {
-            skill: "monolithic".to_string(),
+            skill: skill.unwrap_or("monolithic").to_string(),
             via,
             command,
             args,
@@ -747,22 +782,22 @@ fn record_listen_activation(
     state.activation_writer.record(event);
 }
 
-/// Outcome of the ASR fast-path attempt. See `post_listen` for how each is
-/// consumed. The activations buffer (`activations.rs`) reads back the ASR
-/// transcript via the embedded `AsrInfo` — `Dispatched` always carries it;
-/// `FallThroughAudio` carries it when ASR succeeded but regex missed.
+/// Outcome of the ASR step. The router (in `post_listen`) walks the skills
+/// on the transcript text — the regex/LLM split lives inside each skill's
+/// `try_match` and `dispatch`. ASR's job here is just to get a transcript
+/// (or decide the fallback shape when transcription fails).
 enum AsrOutcome {
-    /// Regex matched and the resolver succeeded — dispatch this command.
-    Dispatched(ResolvedCommand, crate::activations::AsrInfo),
-    /// Continue to the existing audio→gemma path with the original WAV.
-    /// Triggered by a regex miss (carries `Some(AsrInfo)`) or by an ASR
-    /// failure under `RADIOBOX_ASR_FALLBACK=gemma_audio` (carries `None`).
-    FallThroughAudio(Option<crate::activations::AsrInfo>),
-    /// Continue with a placeholder text input. Diagnostic; only emitted when
-    /// `RADIOBOX_ASR_FALLBACK=gemma_text` after an ASR failure.
+    /// ASR succeeded — drive the router with this transcript text and the
+    /// original WAV (audio is preserved so BbcSkill's LLM fallthrough can
+    /// chew on it instead of the possibly-imperfect transcript).
+    Transcribed(crate::activations::AsrInfo),
+    /// ASR failed under `RADIOBOX_ASR_FALLBACK=gemma_audio` — no transcript,
+    /// route with audio only.
+    FallThroughAudio,
+    /// ASR failed under `RADIOBOX_ASR_FALLBACK=gemma_text` — route with a
+    /// placeholder text and no audio.
     FallThroughText(String),
-    /// Return this 5xx response to the satellite. Only emitted when
-    /// `RADIOBOX_ASR_FALLBACK=error`.
+    /// ASR failed under `RADIOBOX_ASR_FALLBACK=error` — return this 5xx.
     ServeError(Response),
 }
 
@@ -805,48 +840,7 @@ async fn try_asr_fast_path(
             return outcome_for_asr_error(cfg.asr_fallback, &err);
         }
     };
-    let transcript = asr_info.transcript.clone();
-
-    // Regex pre-parser + resolve. Span emission stays here; the dispatch
-    // decision lives in `outcome_for_transcript` so tests can hit it directly.
-    let mut regex_span = SpanGuard::start("orchestrator", "voice.regex_match", turn_id);
-    let matched: Option<Command> = intent_regex::match_command(&transcript);
-    regex_span.set_attr("matched", matched.is_some());
-    regex_span.set_attr(
-        "tool",
-        matched
-            .as_ref()
-            .map(|c| c.tool_name())
-            .unwrap_or("none")
-            .to_string(),
-    );
-
-    let outcome = match matched {
-        Some(cmd) => match resolve_command(cmd) {
-            Ok(resolved) => {
-                regex_span.set_attr("resolved", true);
-                regex_span.end(true);
-                AsrOutcome::Dispatched(resolved, asr_info)
-            }
-            Err(err) => {
-                regex_span.set_attr("resolved", false);
-                regex_span.set_attr("resolve_err", err.to_string());
-                regex_span.end(false);
-                tracing::warn!(error = %err, "[listen] regex match failed to resolve; falling through to gemma");
-                AsrOutcome::FallThroughAudio(Some(asr_info))
-            }
-        },
-        None => {
-            regex_span.end(true);
-            tracing::info!(
-                transcript_len = transcript.len(),
-                "[listen] regex pre-parser miss; falling through to gemma"
-            );
-            AsrOutcome::FallThroughAudio(Some(asr_info))
-        }
-    };
-
-    outcome
+    AsrOutcome::Transcribed(asr_info)
 }
 
 /// Pure mapping from `RADIOBOX_ASR_FALLBACK` config to the dispatch outcome
@@ -854,7 +848,7 @@ async fn try_asr_fast_path(
 /// Extracted so tests can lock the wiring without spinning up a server.
 fn outcome_for_asr_error(fallback: AsrFallback, err: &AsrClientError) -> AsrOutcome {
     match fallback {
-        AsrFallback::GemmaAudio => AsrOutcome::FallThroughAudio(None),
+        AsrFallback::GemmaAudio => AsrOutcome::FallThroughAudio,
         AsrFallback::GemmaText => {
             AsrOutcome::FallThroughText("audio transcription unavailable".to_string())
         }
@@ -870,91 +864,17 @@ fn outcome_for_asr_error(fallback: AsrFallback, err: &AsrClientError) -> AsrOutc
 
 #[cfg(test)]
 mod asr_fast_path_tests {
-    //! Lock the dispatch wiring of the ASR fast-path. The full async path
-    //! (`try_asr_fast_path`) needs a live gRPC server and is exercised by
-    //! task 8.x in production. These tests cover the pure-logic seams so a
-    //! refactor that breaks the join fails locally.
+    //! Lock the ASR failure-fallback wiring. The regex/dispatch coverage
+    //! that used to live here moved into the per-skill modules (each skill's
+    //! `try_match` is the regex surface now); this module retains only the
+    //! ASR-error → AsrOutcome mapping that's the orchestrator's concern.
     use super::*;
-    use radiobox_voice::{Command, ResolvedPlayable};
-
-    fn stub_asr_info() -> crate::activations::AsrInfo {
-        crate::activations::AsrInfo {
-            engine: "test/stub".into(),
-            transcript: "stub".into(),
-            dur_ms_server: 0,
-        }
-    }
-
-    fn matched_resolved(transcript: &str) -> AsrOutcome {
-        match intent_regex::match_command(transcript) {
-            Some(cmd) => match resolve_command(cmd) {
-                Ok(resolved) => AsrOutcome::Dispatched(resolved, stub_asr_info()),
-                Err(_) => AsrOutcome::FallThroughAudio(Some(stub_asr_info())),
-            },
-            None => AsrOutcome::FallThroughAudio(Some(stub_asr_info())),
-        }
-    }
-
-    #[test]
-    fn closed_set_play_radio_dispatches() {
-        // Mirrors the post-transcript half of try_asr_fast_path on the happy path.
-        match matched_resolved("play radio four") {
-            AsrOutcome::Dispatched(resolved, _) => match &resolved.playable {
-                ResolvedPlayable::LiveStation(id) => {
-                    assert_eq!(id, "bbc_radio_fourfm");
-                }
-                other => panic!("expected LiveStation, got {:?}", other),
-            },
-            other => panic!("expected Dispatched, got: {}", outcome_kind(&other)),
-        }
-    }
-
-    #[test]
-    fn bare_stop_dispatches_to_playback_control() {
-        match matched_resolved("stop") {
-            AsrOutcome::Dispatched(resolved, _) => {
-                assert!(matches!(resolved.playable, ResolvedPlayable::Playback(_)));
-            }
-            other => panic!("expected Dispatched, got: {}", outcome_kind(&other)),
-        }
-    }
-
-    #[test]
-    fn open_ended_transcript_falls_through() {
-        // No regex match → fall through to gemma audio path.
-        let outcome = matched_resolved("find something funny on radio 4 for the drive home");
-        assert!(matches!(outcome, AsrOutcome::FallThroughAudio(_)));
-    }
-
-    #[test]
-    fn unknown_station_after_match_falls_through() {
-        // The regex matches "play radio xyzzy" → resolve fails → fall through.
-        // Locks the "regex matched but resolve failed" path.
-        let outcome = matched_resolved("play radio xyzzy");
-        assert!(
-            matches!(outcome, AsrOutcome::FallThroughAudio(_)),
-            "expected fall-through on unresolvable station"
-        );
-    }
-
-    #[test]
-    fn timer_transcript_dispatches_to_start_timer() {
-        match matched_resolved("set a 10 minute timer") {
-            AsrOutcome::Dispatched(resolved, _) => match resolved.playable {
-                ResolvedPlayable::StartTimer { duration_secs } => {
-                    assert_eq!(duration_secs, 600);
-                }
-                other => panic!("expected StartTimer, got {:?}", other),
-            },
-            other => panic!("expected Dispatched, got: {}", outcome_kind(&other)),
-        }
-    }
 
     #[test]
     fn asr_failure_with_gemma_audio_falls_through_audio() {
         let err = AsrClientError::Timeout { timeout_ms: 500 };
         let outcome = outcome_for_asr_error(AsrFallback::GemmaAudio, &err);
-        assert!(matches!(outcome, AsrOutcome::FallThroughAudio(None)));
+        assert!(matches!(outcome, AsrOutcome::FallThroughAudio));
     }
 
     #[test]
@@ -986,16 +906,12 @@ mod asr_fast_path_tests {
 
     fn outcome_kind(o: &AsrOutcome) -> &'static str {
         match o {
-            AsrOutcome::Dispatched(_, _) => "Dispatched",
-            AsrOutcome::FallThroughAudio(_) => "FallThroughAudio",
+            AsrOutcome::Transcribed(_) => "Transcribed",
+            AsrOutcome::FallThroughAudio => "FallThroughAudio",
             AsrOutcome::FallThroughText(_) => "FallThroughText",
             AsrOutcome::ServeError(_) => "ServeError",
         }
     }
-
-    // Suppress unused-variable warning on `cmd` type if Command import shifts.
-    #[allow(dead_code)]
-    fn _command_marker(_c: Command) {}
 }
 
 async fn post_voice_warmup(
@@ -2086,7 +2002,7 @@ fn looks_unreachable(message: &str) -> bool {
     .any(|needle| message.contains(needle))
 }
 
-fn resolved_tool_name(resolved: &ResolvedCommand) -> &'static str {
+pub(crate) fn resolved_tool_name(resolved: &ResolvedCommand) -> &'static str {
     match &resolved.playable {
         ResolvedPlayable::LiveStation(_) => "play_live_radio",
         ResolvedPlayable::Audio(_) => "play_audio",
@@ -3057,7 +2973,11 @@ mod tests {
         let json_bytes = tokio::fs::read(&json_path).await.expect("read json");
         let parsed: Value = serde_json::from_slice(&json_bytes).expect("parse json");
         assert_eq!(parsed["schema"], json!("radiobox.activation/v1"));
-        assert_eq!(parsed["intent"]["skill"], json!("monolithic"));
+        // ASR disabled in tests → empty text → router falls through to
+        // BbcSkill which drives the LLM. The Ollama stub returns
+        // start_timer, so intent.skill = "bbc" (the dispatching skill)
+        // and intent.via = "llm".
+        assert_eq!(parsed["intent"]["skill"], json!("bbc"));
         assert_eq!(parsed["intent"]["via"], json!("llm"));
         assert_eq!(parsed["intent"]["command"], json!("start_timer"));
         assert_eq!(parsed["intent"]["args"]["duration_secs"], json!(60));

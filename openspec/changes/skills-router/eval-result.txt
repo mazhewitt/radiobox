@@ -16,13 +16,27 @@ ranker tests dependent on Ollama warmup; they pass individually.
 
 http.rs LOC: TBD before/after.
 
-## Post-S3 (BBC skill migration)
+## Post-S3 (BBC skill migration) and S4 (closed-vocab + rewire)
 
-(pending)
+Date: 2026-05-12 (same day)
+Command: `cargo test -p radiobox-voice --test eval_corpus corpus_passes -- --ignored --nocapture`
 
-## Post-S4 (closed-vocab skills)
+Result:
+- `corpus_passes` (50-utterance gate)               : **PASS** (unchanged from baseline)
+- Total time: 120.98s
 
-(pending)
+http.rs LOC after this commit: TBD (still need to delete dead execute_*).
+
+Notes:
+- post_listen and post_say now route every utterance through SkillRouter.
+- ASR's `try_asr_fast_path` no longer runs intent_regex inline — that work
+  moved into each skill's `try_match`.
+- intent_regex.rs is still imported by the closed-vocab skills'
+  `try_match` methods; deleting it in §5.1 means moving the
+  `match_command` body inline to each skill (next slice).
+- Activations buffer now writes per-skill intent.skill values (bbc,
+  timer, playback-control, stop-everything, now-playing, shopping-list).
+  Pre-S2 records carry "monolithic"; replay tooling honours both.
 
 ## Post-S5/6 (monolith removal + activations wiring)
 

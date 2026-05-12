@@ -7,7 +7,7 @@ use radiobox_voice::skill::{
 };
 use radiobox_voice::{resolve::resolve as resolve_command, Command, ResolvedCommand};
 
-use super::shared::dispatch_via_legacy;
+use super::shared::{chime_override_for_stop, dispatch_via_legacy};
 use super::OrchestratorContext;
 use crate::intent_regex;
 
@@ -59,6 +59,10 @@ impl Skill<OrchestratorContext> for PlaybackControlSkill {
                     "PlaybackControlSkill received an unexpected SkillMatch payload",
                 )
             })?;
+
+            if let Some(outcome) = chime_override_for_stop(ctx, &payload.resolved).await {
+                return Ok(outcome);
+            }
             dispatch_via_legacy(ctx, payload.resolved, IntentVia::Regex).await
         })
     }
