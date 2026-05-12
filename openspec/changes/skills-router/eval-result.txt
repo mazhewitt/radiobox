@@ -53,7 +53,31 @@ the dispatching skill's id() as intent.skill, with intent.via from
 SkillOutcome.via. listen_writes_activation_record_for_successful_turn
 unit test asserts intent.skill == "bbc" for the LLM-fallthrough path.
 
-## Post-S7 (UTM smoke test)
+## Post-deepening (skills self-owning; intent_regex deleted)
+
+Date: 2026-05-12
+Commits: eb0de19 (per-skill dispatch + legacy execute_* delete) +
+         e5cb7de (intent_regex distributed + deleted)
+
+Result:
+- `corpus_passes` (50-utterance gate): PASS, unchanged.
+- 135 orchestrator tests + 30 skill tests + 3 router tests pass.
+- 193 tests workspace-wide.
+- http.rs LOC: 2604 (down from 3306 after the basic rewire, and from
+  3679 at the start of the slice; total -29%).
+- intent_regex.rs deleted (-573 LOC); replaced by ~150 LOC of regex
+  patterns distributed across 4 skill modules + 30 LOC of
+  normalise_utterance in skills/shared.rs.
+- UTM smoke test: all 9 intent classes (timer set+cancel, playback
+  pause, stop everything, now playing, shopping list, bbc live,
+  bbc vod, final stop) dispatched correctly.
+
+Skills now have **complete ownership**: each skill module contains
+its regex, its dispatch logic, its tests, and its activation-args
+formatter call. Adding a new skill is one new file + one
+registration-line change.
+
+## Post-S7 (UTM smoke test, pre-deepening — historical)
 
 Date: 2026-05-12
 Target: UTM dev VM (mazdahewitt@192.168.64.5), full Quadlet stack
