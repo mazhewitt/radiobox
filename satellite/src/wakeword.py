@@ -47,8 +47,39 @@ DEFAULT_CAPTURE_MS = 4000
 DEFAULT_MODEL = "hey_jarvis"
 DEFAULT_LISTENING_START_TIMEOUT_S = 0.5
 DEFAULT_VAD_TAIL_MS = 300
-DEFAULT_VAD_NO_SPEECH_MS = 1500
+# Lowered 1500 → 1000 → 500: this threshold gates how fast the late-boop
+# fires after the user says only "hey jarvis". 500 ms keeps the "go ahead"
+# cue snappy; if it ever feels like users get cut off mid-thought, the
+# follow-up second-window VAD (DEFAULT_SECOND_WINDOW_NO_SPEECH_MS) gives
+# them ~3 s after the boop.
+DEFAULT_VAD_NO_SPEECH_MS = 500
+# After the late-boop fires, capture re-opens for a second window so the
+# user can speak their command in response. The user is explicitly waiting
+# for the boop cue here, so allow ~3s before giving up — vs the first
+# window's tighter 1s which is tuned to fire the boop quickly when nothing
+# follows the wake word.
+DEFAULT_SECOND_WINDOW_NO_SPEECH_MS = 3000
+# When the live capture bails on no-speech, the one-shot rescue runs
+# offline VAD on the POST-wake-detect portion of the preroll (the audio
+# AFTER the wake fired). If that portion has at least this much voiced
+# speech, the user must have said a short command right after the wake
+# phrase (which the late wake-detector caught entirely in the preroll) —
+# dispatch the preroll. The pre-wake portion is the wake phrase itself
+# and is ignored here, so "hey jarvis" alone (silent post-wake) does NOT
+# trigger the rescue, whereas "hey jarvis stop" (post-wake voiced
+# trailing into the preroll) does. 96 ms = 3 VAD chunks — short enough to
+# catch a fast "stop", long enough to filter brief mic blips.
+DEFAULT_PREROLL_DISPATCH_SPEECH_MS = 96
 DEFAULT_VAD_THRESHOLD = 0.5
+# Pre-capture ring buffer depth. Sized to fit the "hey jarvis" wake phrase
+# (~600 ms typical) so the dispatched WAV begins right before the wake
+# phrase. Trimmed from 1500 → 600 ms to reduce pre-wake radio/chime bleed
+# when audio is playing (see .scratch/preroll-radio-bleed-needs-aec — the
+# full fix is hardware AEC on the XVF3800). The orchestrator strips the
+# wake phrase from the ASR transcript before LLM invocation.
+DEFAULT_PREROLL_MS = 600
+# Frame duration in milliseconds (FRAME_SAMPLES / SAMPLE_RATE * 1000).
+FRAME_MS = (FRAME_SAMPLES * 1000) // SAMPLE_RATE  # 80
 # Require sustained continuous speech before the silence-tail endpoint can
 # trigger. Filters out brief noise (music fade-out leaking through the mic
 # during /listening/start audio duck, throat clearing, breath) so the loop
@@ -170,6 +201,15 @@ class Config:
     vad_no_speech_ms: int = DEFAULT_VAD_NO_SPEECH_MS
     vad_threshold: float = DEFAULT_VAD_THRESHOLD
     vad_min_speech_ms: int = DEFAULT_VAD_MIN_SPEECH_MS
+    preroll_ms: int = DEFAULT_PREROLL_MS
+    # When true, the preroll-rescue path is allowed to fire even when
+    # `/listening/start` reports that audio WAS playing. Set on hardware
+    # with reliable AEC (e.g. Jabra Chat 50, ReSpeaker XVF3800) where the
+    # mic-captured preroll is substantially cleaner than the raw playback
+    # signal — the post-wake portion can be trusted to contain only the
+    # user's command. Default false preserves UTM-safe behaviour (no AEC,
+    # preroll would be radio audio).
+    hardware_aec: bool = False
 
 
 def load_config() -> Config:
@@ -231,6 +271,10 @@ def load_config() -> Config:
                 "RADIOBOX_WAKE_VAD_MIN_SPEECH_MS", str(DEFAULT_VAD_MIN_SPEECH_MS)
             )
         ),
+        preroll_ms=int(
+            os.environ.get("RADIOBOX_WAKE_PREROLL_MS", str(DEFAULT_PREROLL_MS))
+        ),
+        hardware_aec=_bool("RADIOBOX_WAKE_HARDWARE_AEC", False),
     )
 
 
@@ -349,6 +393,26 @@ def dispatch(cfg: Config, wav_bytes: bytes, *, confidence: float, turn_id: str =
 
 
 def _play_wav_blocking(path: Path) -> None:
+    # When RADIOBOX_ACK_DEVICE is set, prefer aplay with the explicit
+    # ALSA alias (typically a dmix-backed PCM that can mix with the
+    # resolver's mpv stream). Sounddevice's default-device path can
+    # "succeed" without actually emitting audio when mpv is concurrently
+    # holding a single-stream PCM (UTM evidence, 2026-05-12). The Pi
+    # production path uses plug_C50 here and works either way.
+    if ACK_DEVICE:
+        command = ["aplay", "-q", "-D", ACK_DEVICE, str(path)]
+        try:
+            subprocess.run(
+                command,
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+            )
+            return
+        except (FileNotFoundError, subprocess.CalledProcessError) as err:
+            LOG.warning("canned-ack aplay (-D %s) failed: %s", ACK_DEVICE, err)
+            # Fall through to sounddevice as a last resort.
+
     try:
         with wave.open(str(path), "rb") as wf:
             frames = wf.readframes(wf.getnframes())
@@ -369,11 +433,8 @@ def _play_wav_blocking(path: Path) -> None:
     except Exception as err:
         LOG.warning("canned-ack playback via sounddevice failed: %s", err)
 
-    command = ["aplay", "-q"]
-    if ACK_DEVICE:
-        command.extend(["-D", ACK_DEVICE])
-    command.append(str(path))
-
+    # Final fallback: aplay with no -D (use ALSA default).
+    command = ["aplay", "-q", str(path)]
     try:
         subprocess.run(
             command,
@@ -382,29 +443,21 @@ def _play_wav_blocking(path: Path) -> None:
             stderr=subprocess.PIPE,
         )
     except (FileNotFoundError, subprocess.CalledProcessError) as err:
-        LOG.warning("canned-ack aplay fallback failed: %s", err)
+        LOG.warning("canned-ack aplay (default) fallback failed: %s", err)
 
 
 _BOOP_MISSING_WARNED = False
 
 
-def play_boop_blocking() -> None:
-    """Play the pre-capture "boop" cue synchronously through the canned-ack sink.
+def play_late_boop() -> None:
+    """Play the late-boop "still listening?" cue (unified-barge-in).
 
-    Called between `/listening/start` and `vad_endpointed_capture` in alsa
-    mode so the user has an explicit "start speaking now" signal. Blocks
-    until the device buffer is fully drained — on host-passthrough audio
-    (UTM/macOS) PortAudio's stream-open latency is ~100-200 ms, so a
-    shorter wait would let capture open before the audible tone has
-    finished playing.
-
-    The boop WAV is padded with trailing silence so the audible portion
-    survives the buffer-fill latency. That silence is intentional cost;
-    the trade-off is paid in capture-open delay (~350-450 ms total wake
-    → capture) to keep the cue reliably audible.
+    Fires on the no-speech bail branch — the user said the wake word but
+    nothing followed. Non-blocking: spawns a background thread so the loop
+    can re-arm the wake detector before the WAV drains.
 
     If the manifest has no `boop` entry, logs WARN once and returns —
-    capture proceeds without the cue rather than crash.
+    the no-speech bail proceeds without the cue rather than crash.
     """
     global _BOOP_MISSING_WARNED
     path = _CANNED_BY_ID.get("boop")
@@ -412,11 +465,16 @@ def play_boop_blocking() -> None:
         if not _BOOP_MISSING_WARNED:
             LOG.warning(
                 "boop cue missing from canned manifest; "
-                "capture will open without an audible signal"
+                "no-speech bail will return to listening without audible cue"
             )
             _BOOP_MISSING_WARNED = True
         return
-    _play_wav_blocking(path)
+    threading.Thread(
+        target=_play_wav_blocking,
+        args=(path,),
+        daemon=True,
+        name="radiobox-late-boop",
+    ).start()
 
 
 def play_canned_ack() -> None:
@@ -454,6 +512,14 @@ _chime_sd_active: bool = False
 # Set to True by stop_chime() when sounddevice was the active backend,
 # so play_chime_blocking can mark `interrupted=True` in its return.
 _chime_sd_interrupted: bool = False
+# unified-barge-in: hold the active chime's full-volume PCM + samplerate
+# so /chime/duck and /chime/restore can stop the in-flight playback and
+# replay a scaled (or un-scaled) version on the same sink. None when no
+# chime is active.
+_chime_sd_arr: np.ndarray | None = None
+_chime_sd_rate: int | None = None
+# Current attenuation in dB applied to the chime sink (0 = full volume).
+_chime_sd_attenuation_db: float = 0.0
 
 
 def _device_default_samplerate() -> int | None:
@@ -540,6 +606,11 @@ def _play_chime_via_sounddevice(path: Path) -> dict | None:
     with _chime_lock:
         _chime_sd_active = True
         _chime_sd_interrupted = False
+        # Stash the active chime's PCM so /chime/duck can re-play it scaled.
+        global _chime_sd_arr, _chime_sd_rate, _chime_sd_attenuation_db
+        _chime_sd_arr = play_arr
+        _chime_sd_rate = play_rate
+        _chime_sd_attenuation_db = 0.0
 
     timed_out = False
     auto_silence = threading.Timer(float(CHIME_AUTO_SILENCE_S), sd.stop)
@@ -572,6 +643,9 @@ def _play_chime_via_sounddevice(path: Path) -> dict | None:
             auto_silence.cancel()
         with _chime_lock:
             _chime_sd_active = False
+            _chime_sd_arr = None
+            _chime_sd_rate = None
+            _chime_sd_attenuation_db = 0.0
 
     played_ms = int((time.monotonic() - started) * 1000)
     interrupted = _chime_sd_interrupted and not timed_out
@@ -666,6 +740,96 @@ def play_chime_blocking(wav_file: str) -> dict:
     return _play_chime_via_aplay(path)
 
 
+def _scale_int16(arr: np.ndarray, delta_db: float) -> np.ndarray:
+    """Return arr scaled by 10**(-delta_db/20). Clipped to int16 range."""
+    if delta_db <= 0.0:
+        return arr
+    factor = 10.0 ** (-delta_db / 20.0)
+    scaled = arr.astype(np.float32) * factor
+    return np.clip(scaled, -32768, 32767).astype(np.int16)
+
+
+def attenuate_chime(delta_db: float) -> bool:
+    """Attenuate the in-flight chime by `delta_db` dB (unified-barge-in).
+
+    Backend-aware:
+    - sounddevice backend: stop current playback, replay same PCM scaled
+      down by `delta_db`. Best-effort attenuation (a brief restart blip
+      is audible but acceptable while the user is mid-wake).
+    - aplay backend: aplay has no live volume control, so "attenuate"
+      degrades to silencing the chime entirely for the remainder of the
+      WAV. This is the right behaviour on UTM where mic+speaker share a
+      device — the chime would drown the captured command otherwise.
+
+    Returns True if a chime was active and attenuated (or silenced as
+    the aplay-fallback equivalent), False if no chime is playing.
+
+    Hardware-AEC routing on the XVF3800 (Slice 9) will eventually let
+    the chime keep playing at a real attenuation level via the
+    sounddevice path.
+    """
+    global _chime_sd_attenuation_db
+    with _chime_lock:
+        sd_active = (
+            _chime_sd_active
+            and _chime_sd_arr is not None
+            and _chime_sd_rate is not None
+        )
+        aplay_active = _chime_process is not None and _chime_process.poll() is None
+        if not sd_active and not aplay_active:
+            return False
+        if sd_active:
+            arr = _chime_sd_arr
+            rate = _chime_sd_rate
+            _chime_sd_attenuation_db = float(delta_db)
+    if sd_active:
+        sd.stop()
+        scaled = _scale_int16(arr, float(delta_db))
+        try:
+            sd.play(scaled, samplerate=rate)
+            return True
+        except Exception as err:
+            LOG.warning("chime attenuate sounddevice replay failed: %s", err)
+            # Fall through to stop_chime() as a degraded duck.
+    # aplay backend (or sd replay failure): silence the chime for the
+    # rest of its run. The orchestrator's restore_after_listen will be a
+    # no-op for this case (chime is no longer active).
+    LOG.info("chime attenuate via stop (aplay backend has no live volume)")
+    stop_chime()
+    return True
+
+
+def restore_chime() -> bool:
+    """Restore the in-flight chime to full volume (unified-barge-in).
+
+    Sounddevice backend: stops the attenuated playback and replays the
+    original PCM at full volume.
+
+    Aplay backend: no-op. aplay was stopped by `attenuate_chime`; we do
+    not re-fire it because aplay cannot seek, so "restoring" would mean
+    restarting from the beginning — a worse UX than letting the chime
+    end early.
+
+    Returns True if a chime was restored to full volume, False otherwise.
+    """
+    global _chime_sd_attenuation_db
+    with _chime_lock:
+        if not _chime_sd_active or _chime_sd_arr is None or _chime_sd_rate is None:
+            return False
+        if _chime_sd_attenuation_db <= 0.0:
+            return False
+        arr = _chime_sd_arr
+        rate = _chime_sd_rate
+        _chime_sd_attenuation_db = 0.0
+    sd.stop()
+    try:
+        sd.play(arr, samplerate=rate)
+    except Exception as err:
+        LOG.warning("chime restore replay failed: %s", err)
+        return False
+    return True
+
+
 def stop_chime() -> bool:
     """Interrupt any in-flight chime playback (either backend). Returns
     True if a chime was actually running and got stopped; False if no
@@ -685,6 +849,79 @@ def stop_chime() -> bool:
         proc.kill()
         return True
     return False
+
+
+def count_speech_chunks_offline(
+    samples_int16: np.ndarray, threshold: float = DEFAULT_VAD_THRESHOLD
+) -> int:
+    """Run silero VAD over an offline int16 PCM array; return the count of
+    32-ms chunks that exceed `threshold`.
+
+    Used in the wake-loop's no-speech-bail branch to detect when a short
+    one-shot command ("hey jarvis stop") landed in the preroll because
+    OpenWakeWord fired late relative to the command onset. A fresh VAD
+    instance is created so this offline scan doesn't pollute the LSTM
+    state of the live VAD that endpointed the (silent) capture window.
+    """
+    if samples_int16.size < VAD_CHUNK_SAMPLES:
+        return 0
+    offline_vad = SileroVoiceActivityDetector()
+    count = 0
+    for i in range(0, samples_int16.size - VAD_CHUNK_SAMPLES + 1, VAD_CHUNK_SAMPLES):
+        sub = samples_int16[i : i + VAD_CHUNK_SAMPLES].astype(np.float32) / 32768.0
+        try:
+            prob = float(offline_vad.process_array(sub))
+        except Exception:  # pragma: no cover - defensive
+            continue
+        if prob >= threshold:
+            count += 1
+    return count
+
+
+class PrerollBuffer:
+    """Rolling ring buffer of recent mic frames stamped with monotonic_ns.
+
+    Holds at least ``preroll_ms`` worth of audio plus a small safety margin
+    so a slice from ``T - preroll_ms`` can be served without truncation.
+    Unified-barge-in uses this to prepend the wake phrase to the captured
+    WAV — the orchestrator strips the phrase post-ASR before invoking the LLM.
+    """
+
+    def __init__(self, preroll_ms: int, sample_rate: int = SAMPLE_RATE):
+        self._preroll_ms = preroll_ms
+        self._sample_rate = sample_rate
+        frame_ms = max(1, (FRAME_SAMPLES * 1000) // sample_rate)
+        # +4 frames of safety margin to absorb scheduling jitter between
+        # append() and slice_from() so the oldest in-range chunk is still
+        # present at slice time.
+        capacity = max(1, (preroll_ms // frame_ms) + 4)
+        self._chunks: deque[tuple[int, np.ndarray]] = deque(maxlen=capacity)
+
+    def append(self, frame: np.ndarray, timestamp_ns: int) -> None:
+        self._chunks.append((timestamp_ns, frame))
+
+    def slice_from(self, timestamp_ns: int) -> np.ndarray:
+        """Return concatenated int16 samples for all chunks whose timestamp
+        is >= ``timestamp_ns``. Empty if the buffer holds nothing in range.
+        Logs ``wake.preroll_partial`` at DEBUG when the buffer's oldest
+        chunk is later than the requested timestamp (cold-start case).
+        """
+        chunks = list(self._chunks)
+        if not chunks:
+            LOG.debug("wake.preroll_partial empty_buffer requested=%d", timestamp_ns)
+            return np.empty(0, dtype=np.int16)
+        oldest_ts = chunks[0][0]
+        if oldest_ts > timestamp_ns:
+            LOG.debug(
+                "wake.preroll_partial requested=%d oldest=%d gap_ms=%d",
+                timestamp_ns,
+                oldest_ts,
+                (oldest_ts - timestamp_ns) // 1_000_000,
+            )
+        selected = [arr for ts, arr in chunks if ts >= timestamp_ns]
+        if not selected:
+            return np.empty(0, dtype=np.int16)
+        return np.concatenate(selected)
 
 
 def vad_endpointed_capture(
@@ -801,7 +1038,7 @@ def run_loop(cfg: Config) -> None:
         frames = fixture_frames(cfg.fixture_path)
 
     capture_frames = max(1, (cfg.capture_ms * SAMPLE_RATE) // (FRAME_SAMPLES * 1000))
-    pre_roll: deque[np.ndarray] = deque(maxlen=capture_frames)
+    preroll = PrerollBuffer(cfg.preroll_ms)
 
     while True:
         try:
@@ -809,13 +1046,15 @@ def run_loop(cfg: Config) -> None:
         except StopIteration:
             LOG.info("input stream ended")
             return
-        pre_roll.append(frame.copy())
+        # Stamp each frame as it arrives so slice_from(T - PREROLL_MS) is precise.
+        preroll.append(frame.copy(), time.monotonic_ns())
 
         scores = model.predict(frame)
         best_score = max(scores.values()) if scores else 0.0
         if best_score < cfg.confidence:
             continue
 
+        wake_detect_ns = time.monotonic_ns()
         LOG.info(
             "wake detected model=%s confidence=%.3f capturing %d ms",
             cfg.model_name,
@@ -827,8 +1066,14 @@ def run_loop(cfg: Config) -> None:
         turn_id = new_turn_id()
         set_turn_id(turn_id)
 
-        # Pause active audio playback (alsa mode only) so capture isn't
-        # contaminated by music/speech leaking through the same device.
+        # Pause/duck active audio playback (alsa mode only) so capture isn't
+        # contaminated by music/speech leaking through the same device. The
+        # orchestrator decides between pause (resolver) and attenuate (chime).
+        # `was_playing` lets us suppress the preroll-rescue path below: when
+        # audio was playing, the preroll buffer is full of resolver/chime
+        # content, not the user's command — the offline-VAD speech-counter
+        # would fire on radio voiceovers and dispatch nonsense.
+        was_playing = False
         if cfg.input_mode == "alsa":
             try:
                 response = requests.post(
@@ -836,31 +1081,39 @@ def run_loop(cfg: Config) -> None:
                     timeout=cfg.listening_start_timeout_s,
                 )
                 response.raise_for_status()
+                try:
+                    payload = response.json()
+                    result = payload.get("result") or {}
+                    was_playing = bool(
+                        result.get("paused") or result.get("chime_ducked")
+                    )
+                except (ValueError, AttributeError):
+                    pass
             except requests.RequestException as err:
                 LOG.warning(
                     "listening/start failed; proceeding without pause: %s", err
                 )
 
-        # Pre-capture "start speaking now" cue (alsa mode only). Blocks
-        # until the device buffer drains so the tone never bleeds into
-        # the captured WAV. Closes the wake-detector latency window that
-        # otherwise clips the first word of the command. Fixture mode
-        # skips: tests run without a real audio device.
-        boop_played = False
-        if cfg.input_mode == "alsa":
-            play_boop_blocking()
-            boop_played = True
+        # Open capture immediately — no synchronous pre-capture cue. The
+        # preroll ring buffer carries the wake phrase plus any leading
+        # command audio into the dispatched WAV (orchestrator strips the
+        # wake phrase post-ASR).
+        preroll_slice = preroll.slice_from(
+            wake_detect_ns - cfg.preroll_ms * 1_000_000
+        )
+        capture_open_ns = time.monotonic_ns()
+        LOG.info(
+            "wake.capture_open t_since_detect_ms=%d preroll_bytes=%d",
+            (capture_open_ns - wake_detect_ns) // 1_000_000,
+            int(preroll_slice.nbytes),
+        )
 
-        # Start *after* the wake-word trigger, not before it.
-        # Including pre-roll captures speaker audio that was playing
-        # before the user spoke, which confuses STT (especially when
-        # music/speech is already playing through the same device).
         with trace_span(
             "wake.capture",
             {
                 "wake_confidence": round(float(best_score), 4),
                 "wake_model": cfg.model_name,
-                "boop_played": boop_played,
+                "preroll_bytes": int(preroll_slice.nbytes),
             },
         ) as span_attrs:
             captured, speech_seen, speech_ms, no_speech_bailed = vad_endpointed_capture(
@@ -886,6 +1139,125 @@ def run_loop(cfg: Config) -> None:
                 best_score,
                 cfg.vad_no_speech_ms,
             )
+            # One-shot rescue: when the wake detector fires late relative
+            # to a short command ("hey jarvis stop"), the command audio
+            # lives in the preroll AFTER the wake-detect moment, while the
+            # live capture sees only trailing silence and bails. We
+            # discriminate "user said only the wake phrase" from "user
+            # said wake + short command" by running offline VAD ONLY on
+            # the POST-wake portion of the preroll. Pre-wake audio is the
+            # wake phrase itself and is uninteresting here.
+            #
+            # Skip this when something WAS playing AND hardware AEC is
+            # NOT available: the raw preroll would be full of resolver
+            # /chime audio rather than the user's command, and offline
+            # VAD on radio voiceovers would dispatch "good job, man" or
+            # similar nonsense (live UTM evidence, 2026-05-12). With
+            # hardware AEC (Jabra C50, ReSpeaker XVF3800), the captured
+            # preroll is already cleaned — trust it and let the rescue
+            # fire through music.
+            allow_rescue_during_playback = cfg.hardware_aec
+            if (
+                cfg.input_mode == "alsa"
+                and preroll_slice.size > 0
+                and (allow_rescue_during_playback or not was_playing)
+            ):
+                post_wake_slice = preroll.slice_from(wake_detect_ns)
+                post_wake_chunks = count_speech_chunks_offline(
+                    post_wake_slice, threshold=cfg.vad_threshold
+                )
+                post_wake_speech_ms = post_wake_chunks * VAD_CHUNK_MS
+                if post_wake_speech_ms >= DEFAULT_PREROLL_DISPATCH_SPEECH_MS:
+                    LOG.info(
+                        "wake.preroll_dispatch post_wake_speech_ms=%d (one-shot rescue)",
+                        post_wake_speech_ms,
+                    )
+                    # No satellite-local canned ack on this fast path —
+                    # the orchestrator's post-action confirmation arrives
+                    # ~hundreds of ms later for regex-fast commands and
+                    # firing "will do" here would overlap with it.
+                    wav_bytes = encode_wav(preroll_slice)
+                    dispatch_async(
+                        cfg, wav_bytes, confidence=best_score, turn_id=turn_id
+                    )
+                    if hasattr(model, "reset"):
+                        model.reset()
+                    continue
+            # Option 2 (unified-barge-in follow-up, 2026-05-12): the late-boop
+            # is a "go ahead, I'm still listening" prompt, not a "gave up"
+            # cue. After firing the boop, re-open VAD capture for a second
+            # window so the user can speak their command. If the second
+            # window also no-speeches, then truly give up.
+            if cfg.input_mode == "alsa":
+                play_late_boop()
+                # Small grace for the boop to drain — on hardware with a
+                # separate canned-ack sink this is just a courtesy delay;
+                # on UTM where mic+speaker share the device, it stops the
+                # boop tone polluting the capture's leading edge.
+                time.sleep(0.25)
+                # Drain any audio captured during the boop so VAD starts
+                # fresh on post-boop frames.
+                vad.reset()
+                # Second window is more patient than the first: the user
+                # heard a "go ahead" prompt and now needs time to start
+                # speaking. The first window's tight 1000ms is tuned for
+                # "no-command-after-wake" detection; the second window is
+                # explicitly waiting for the user, so give it ~3s.
+                second_no_speech_ms = max(
+                    cfg.vad_no_speech_ms, DEFAULT_SECOND_WINDOW_NO_SPEECH_MS
+                )
+                with trace_span(
+                    "wake.capture_after_boop",
+                    {
+                        "wake_confidence": round(float(best_score), 4),
+                        "wake_model": cfg.model_name,
+                        "no_speech_ms": second_no_speech_ms,
+                    },
+                ) as span_attrs:
+                    captured2, speech_seen2, speech_ms2, no_speech_bailed2 = (
+                        vad_endpointed_capture(
+                            frames,
+                            vad,
+                            max_frames=capture_frames,
+                            tail_ms=cfg.vad_tail_ms,
+                            no_speech_ms=second_no_speech_ms,
+                            threshold=cfg.vad_threshold,
+                            min_speech_ms=cfg.vad_min_speech_ms,
+                        )
+                    )
+                    span_attrs["vad_endpointed"] = bool(
+                        speech_seen2 and not no_speech_bailed2
+                    )
+                    span_attrs["vad_speech_ms"] = int(speech_ms2)
+                    span_attrs["vad_no_speech_bailed"] = bool(no_speech_bailed2)
+                vad.reset()
+                if speech_seen2 and not no_speech_bailed2 and captured2:
+                    LOG.info(
+                        "wake.boop_then_listen_dispatch speech_ms=%d", speech_ms2
+                    )
+                    # No preroll for the second window — the wake phrase is
+                    # far in the past and the boop is just-played. The
+                    # dispatched WAV is the post-boop capture only; the
+                    # orchestrator strip will be a no-op miss and the LLM
+                    # gets the clean command text.
+                    #
+                    # No satellite-local canned ack on this path: the boop
+                    # already gave the user the "I'm listening" feedback,
+                    # and the orchestrator's post-action confirmation
+                    # ("stopped", "playing radio 4") will follow within a
+                    # few hundred ms for fast-path commands. Firing
+                    # `play_canned_ack()` here would overlap audibly with
+                    # the boop's trailing emission (Pi UTM evidence
+                    # 2026-05-12).
+                    wav_bytes = encode_wav(np.concatenate(captured2))
+                    dispatch_async(
+                        cfg, wav_bytes, confidence=best_score, turn_id=turn_id
+                    )
+                else:
+                    LOG.info(
+                        "wake.no_speech_after_boop model=%s — returning to listening",
+                        cfg.model_name,
+                    )
             if hasattr(model, "reset"):
                 model.reset()
             continue
@@ -903,7 +1275,11 @@ def run_loop(cfg: Config) -> None:
             wav_bytes = cfg.fixture_path.read_bytes()
             dispatch(cfg, wav_bytes, confidence=best_score, turn_id=turn_id)
         else:
-            wav_bytes = encode_wav(np.concatenate(captured))
+            # Prepend the preroll slice so the wake phrase is in the WAV.
+            all_samples = (
+                [preroll_slice] + captured if preroll_slice.size else captured
+            )
+            wav_bytes = encode_wav(np.concatenate(all_samples))
             dispatch_async(cfg, wav_bytes, confidence=best_score, turn_id=turn_id)
         # Reset model state so the captured tail doesn't immediately re-trigger.
         if hasattr(model, "reset"):
@@ -1050,6 +1426,20 @@ def run_health_server(cfg: Config, port: int = 8081) -> None:
             if self.path == "/chime/stop":
                 stopped = stop_chime()
                 self._send_json(200, {"stopped": stopped})
+                return
+            if self.path == "/chime/duck":
+                body = self._read_json_body()
+                try:
+                    delta_db = float(body.get("delta_db", 20))
+                except (TypeError, ValueError):
+                    self._send_json(400, {"error": "invalid_delta_db"})
+                    return
+                ducked = attenuate_chime(delta_db)
+                self._send_json(200, {"ducked": ducked, "delta_db": delta_db})
+                return
+            if self.path == "/chime/restore":
+                restored = restore_chime()
+                self._send_json(200, {"restored": restored})
                 return
             if self.path.startswith("/play-canned/"):
                 phrase_id = self.path[len("/play-canned/"):]

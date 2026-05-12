@@ -148,6 +148,66 @@ pub async fn play_canned(
     Err(SatelliteError::HttpError { status: status.as_u16(), body })
 }
 
+/// POST `/chime/duck` — attenuate the in-flight chime by `delta_db` dB.
+/// Returns `true` if a chime was active and attenuated, `false` if no
+/// chime was playing. Best-effort: a transport error is propagated; an
+/// empty/200-without-`ducked` body falls back to `false`.
+pub async fn chime_duck(cfg: &Config, delta_db: u32) -> Result<bool, SatelliteError> {
+    if cfg.dry_run {
+        return Ok(false);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
+
+    let url = format!("{}/chime/duck", cfg.satellite_url.trim_end_matches('/'));
+    let resp = client
+        .post(&url)
+        .json(&serde_json::json!({ "delta_db": delta_db }))
+        .send()
+        .await
+        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
+
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(SatelliteError::HttpError { status: status.as_u16(), body });
+    }
+    let parsed: serde_json::Value =
+        serde_json::from_str(&body).map_err(|e| SatelliteError::BadResponse(e.to_string()))?;
+    Ok(parsed.get("ducked").and_then(|v| v.as_bool()).unwrap_or(false))
+}
+
+/// POST `/chime/restore` — restore the in-flight chime to full volume.
+/// Returns `true` if a chime was active and restored, `false` if there
+/// was nothing to restore.
+pub async fn chime_restore(cfg: &Config) -> Result<bool, SatelliteError> {
+    if cfg.dry_run {
+        return Ok(false);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
+
+    let url = format!("{}/chime/restore", cfg.satellite_url.trim_end_matches('/'));
+    let resp = client
+        .post(&url)
+        .send()
+        .await
+        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
+
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(SatelliteError::HttpError { status: status.as_u16(), body });
+    }
+    let parsed: serde_json::Value =
+        serde_json::from_str(&body).map_err(|e| SatelliteError::BadResponse(e.to_string()))?;
+    Ok(parsed.get("restored").and_then(|v| v.as_bool()).unwrap_or(false))
+}
+
 /// POST `/chime/stop` — interrupt any in-flight chime playback. Returns
 /// 200 even if no chime was playing.
 pub async fn chime_stop(cfg: &Config) -> Result<(), SatelliteError> {

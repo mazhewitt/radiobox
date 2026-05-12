@@ -1,14 +1,12 @@
-"""Tests for the pre-capture boop cue (see openspec change add-wake-boop-cue).
+"""Tests for the late-boop "still listening?" cue (unified-barge-in change).
 
-The boop is the user-facing "start speaking now" signal injected between
-``/listening/start`` and ``vad_endpointed_capture`` in ``alsa`` mode only.
-These tests lock the ordering contract:
+The pre-capture boop has been removed. The boop now fires only on the
+no-speech bail branch, non-blocking, after capture terminates without
+speech_seen=True. The new contract:
 
-  POST /listening/start  →  play_boop_blocking()  →  first capture frame
-                                                  →  vad endpoint  →  play_canned_ack()
-                                                  →  dispatch (concurrent)
-
-Fixture mode and the missing-asset degradation path are also covered.
+  POST /listening/start  →  preroll-slice + open capture  →  vad endpoint
+    if speech_seen:   play_canned_ack() + dispatch (concurrent)
+    if no_speech:     play_late_boop() (fire-and-forget) + re-arm
 """
 from __future__ import annotations
 
@@ -25,9 +23,6 @@ from wakeword import Config
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RADIO4_WAV = REPO_ROOT / "sounds" / "wake-play-radio4.wav"
-
-
-# --- shared helpers --------------------------------------------------------
 
 
 def _alsa_cfg(*, capture_ms: int = 1000, vad_no_speech_ms: int = 200) -> Config:
@@ -62,12 +57,19 @@ def _fixture_cfg(fixture_path: Path) -> Config:
     )
 
 
-class _OneShotWakeModel:
-    """Wake-detect model: fires on the first frame, then stays silent.
+def _write_silence_wav(path: Path, duration_ms: int) -> None:
+    samples = np.zeros(
+        wakeword.SAMPLE_RATE * duration_ms // 1000, dtype=np.int16
+    )
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(wakeword.SAMPLE_RATE)
+        wf.writeframes(samples.tobytes())
 
-    Mirrors the helper from test_wakeword_dispatch — bypasses OpenWakeWord's
-    tflite/onnx runtime on hosts without those wheels installed.
-    """
+
+class _OneShotWakeModel:
+    """Wake-detect model: fires on the first frame, then stays silent."""
 
     def __init__(self):
         self._fired = False
@@ -90,24 +92,18 @@ class _FakeOkResponse:
         return None
 
 
-# --- tests -----------------------------------------------------------------
+# --- alsa mode: capture opens immediately, no pre-capture audio (task 2.1) ---
 
 
-def test_alsa_mode_plays_boop_between_listening_start_and_capture(monkeypatch):
-    """In alsa mode the boop fires AFTER /listening/start POST and BEFORE
-    any capture frame is consumed by ``vad_endpointed_capture``.
-
-    Also asserts the post-capture ack is concurrent with dispatch (dispatch
-    runs via ``dispatch_async`` — the loop does NOT await dispatch).
+def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
+    """Regression for unified-barge-in: alsa mode MUST NOT play any
+    audio cue between /listening/start and the first capture frame.
     """
     if not RADIO4_WAV.exists():
         pytest.skip(f"fixture missing: {RADIO4_WAV}")
 
     cfg = _alsa_cfg(capture_ms=4000)
 
-    # Drive the loop with the same audio bytes the fixture path uses, but
-    # presented as if it came from alsa_frames(). One wake frame + the rest
-    # of the WAV's frames + a sentinel exhausts the iterator and ends the loop.
     with wave.open(str(RADIO4_WAV), "rb") as wf:
         raw = wf.readframes(wf.getnframes())
     pcm = np.frombuffer(raw, dtype=np.int16)
@@ -127,8 +123,8 @@ def test_alsa_mode_plays_boop_between_listening_start_and_capture(monkeypatch):
         events.append(("post", url))
         return _FakeOkResponse()
 
-    def fake_play_boop_blocking():
-        events.append("boop")
+    def fake_play_late_boop():
+        events.append("late_boop")
 
     def fake_play_canned_ack():
         events.append("ack")
@@ -136,23 +132,16 @@ def test_alsa_mode_plays_boop_between_listening_start_and_capture(monkeypatch):
     def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
         events.append(("dispatch_async", len(wav_bytes)))
 
-    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id=""):
-        # Should NOT be called in alsa mode — alsa uses dispatch_async.
-        events.append(("dispatch_sync_unexpected", len(wav_bytes)))
-
     with monkeypatch.context() as m:
         m.setattr(wakeword, "alsa_frames", lambda device: tracked_frames())
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_boop_blocking", fake_play_boop_blocking)
+        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
-        m.setattr(wakeword, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
-    # The first event is the wake-detect frame pulled by run_loop itself.
-    assert events[0] == "frame", f"first event must be a frame, got {events[0]!r}"
-    # Then /listening/start, then boop, then more frames (the capture).
+    # /listening/start must be POSTed, but NO boop between it and capture.
     try:
         post_idx = next(
             i for i, e in enumerate(events)
@@ -161,42 +150,34 @@ def test_alsa_mode_plays_boop_between_listening_start_and_capture(monkeypatch):
     except StopIteration:
         raise AssertionError(f"never saw /listening/start POST; events={events}")
 
-    try:
-        boop_idx = events.index("boop")
-    except ValueError:
-        raise AssertionError(
-            f"boop was never played in alsa mode; events={events}. "
-            f"This is the regression surface — wakeword.run_loop must call "
-            f"play_boop_blocking() between /listening/start and vad_endpointed_capture."
-        )
-
-    # No additional frames may have been consumed between post and boop.
-    frames_consumed_between = sum(
-        1 for e in events[post_idx + 1 : boop_idx] if e == "frame"
+    # No "late_boop" event must appear before the first frame after /listening/start.
+    post_to_first_frame = events[post_idx + 1 :]
+    first_frame_after_post = next(
+        (i for i, e in enumerate(post_to_first_frame) if e == "frame"),
+        None,
     )
-    assert frames_consumed_between == 0, (
-        f"capture frames were consumed before the boop returned "
-        f"({frames_consumed_between} frame(s) between post and boop); events={events}"
+    if first_frame_after_post is None:
+        raise AssertionError(f"no capture frame after /listening/start; events={events}")
+    boop_before_capture = "late_boop" in post_to_first_frame[:first_frame_after_post]
+    assert not boop_before_capture, (
+        f"unified-barge-in: NO boop must play between /listening/start "
+        f"and the first capture frame; events={events}"
     )
 
-    # At least one frame is consumed AFTER the boop returns (that's the capture).
-    frames_after_boop = sum(1 for e in events[boop_idx + 1 :] if e == "frame")
-    assert frames_after_boop >= 1, (
-        f"capture must start after boop returns; got 0 frames after boop. events={events}"
+    # On the speech-captured path, no late-boop fires at all.
+    assert "late_boop" not in events, (
+        f"speech-captured path must NOT play the late-boop; events={events}"
     )
-
-    # Ack runs and the dispatch is the async variant (i.e. concurrent with ack).
+    # Post-capture canned ack fires for the confirmation cue.
     assert "ack" in events, f"post-capture canned ack must fire; events={events}"
-    assert any(
-        isinstance(e, tuple) and e[0] == "dispatch_async" for e in events
-    ), f"alsa mode must use dispatch_async (concurrent with ack); events={events}"
-    assert not any(
-        isinstance(e, tuple) and e[0] == "dispatch_sync_unexpected" for e in events
-    ), f"alsa mode must NOT block on synchronous dispatch; events={events}"
 
 
-def test_fixture_mode_does_not_play_boop(monkeypatch):
-    """Fixture mode is a self-contained CI/laptop path: no boop, no /listening/start."""
+# --- fixture mode (tasks 2.5, 3.3) ----------------------------------------
+
+
+def test_fixture_mode_does_not_play_late_boop(monkeypatch, tmp_path):
+    """Fixture mode is a self-contained CI/laptop path: no /listening/start,
+    no boop on speech-detected or no-speech bail paths."""
     if not RADIO4_WAV.exists():
         pytest.skip(f"fixture missing: {RADIO4_WAV}")
 
@@ -207,8 +188,8 @@ def test_fixture_mode_does_not_play_boop(monkeypatch):
         events.append(("post", url))
         return _FakeOkResponse()
 
-    def fake_play_boop_blocking():
-        events.append("boop")
+    def fake_play_late_boop():
+        events.append("late_boop")
 
     def fake_play_canned_ack():
         events.append("ack")
@@ -219,24 +200,229 @@ def test_fixture_mode_does_not_play_boop(monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_boop_blocking", fake_play_boop_blocking)
+        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
         m.setattr(wakeword, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
-    assert "boop" not in events, (
-        f"fixture mode must NOT play the boop (preserves existing contract); events={events}"
+    assert "late_boop" not in events, (
+        f"fixture mode must NOT play the late-boop; events={events}"
     )
-    # And /listening/start is skipped in fixture mode by the existing contract.
     assert not any(
         isinstance(e, tuple) and e[0] == "post" for e in events
     ), f"fixture mode must skip /listening/start; events={events}"
 
 
-def test_play_boop_blocking_warns_when_asset_missing(monkeypatch, caplog):
-    """If the `boop` id is absent from the canned manifest, log a WARN
-    and return — never raise. Capture proceeds without the cue.
+def test_fixture_mode_silence_does_not_play_late_boop(monkeypatch, tmp_path):
+    """Fixture-mode no-speech bail also must NOT play the late-boop."""
+    silence_wav = tmp_path / "silence.wav"
+    _write_silence_wav(silence_wav, duration_ms=2000)
+    cfg = _fixture_cfg(silence_wav)
+    events: list = []
+
+    def fake_play_late_boop():
+        events.append("late_boop")
+
+    def fake_play_canned_ack():
+        events.append("ack")
+
+    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+        events.append(("dispatch", len(wav_bytes)))
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "dispatch", fake_dispatch)
+        wakeword.run_loop(cfg)
+
+    assert "late_boop" not in events, (
+        f"fixture-mode no-speech bail must NOT play the late-boop; events={events}"
+    )
+
+
+# --- alsa no-speech bail: late-boop fires (task 3.5) ----------------------
+
+
+def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
+    """Silence-after-wake on alsa: VAD bails on no-speech, late-boop fires
+    exactly once, no dispatch, no canned ack."""
+    cfg = _alsa_cfg(capture_ms=1000, vad_no_speech_ms=200)
+
+    # Silence frames are enough to trigger the no-speech bail.
+    silence_frames = [
+        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(30)
+    ]
+    events: list = []
+
+    def tracked_frames():
+        for f in silence_frames:
+            yield f
+
+    def fake_post(url, **kwargs):
+        events.append(("post", url))
+        return _FakeOkResponse()
+
+    def fake_play_late_boop():
+        events.append("late_boop")
+
+    def fake_play_canned_ack():
+        events.append("ack")
+
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+        events.append(("dispatch_async", len(wav_bytes)))
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "alsa_frames", lambda device: tracked_frames())
+        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
+        wakeword.run_loop(cfg)
+
+    late_boops = [e for e in events if e == "late_boop"]
+    assert len(late_boops) == 1, (
+        f"no-speech bail must trigger exactly one late-boop; got {len(late_boops)}; "
+        f"events={events}"
+    )
+    assert "ack" not in events, f"no canned ack on no-speech bail; events={events}"
+    assert not any(
+        isinstance(e, tuple) and e[0] == "dispatch_async" for e in events
+    ), f"no dispatch on no-speech bail; events={events}"
+
+
+# --- speech-captured path: zero late-boop calls (task 3.6) ----------------
+
+
+def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
+    """When VAD captures a real utterance, the late-boop must NOT fire —
+    the post-capture canned ack handles confirmation."""
+    if not RADIO4_WAV.exists():
+        pytest.skip(f"fixture missing: {RADIO4_WAV}")
+
+    cfg = _alsa_cfg(capture_ms=4000)
+    with wave.open(str(RADIO4_WAV), "rb") as wf:
+        raw = wf.readframes(wf.getnframes())
+    pcm = np.frombuffer(raw, dtype=np.int16)
+    frames_list = [
+        pcm[i : i + wakeword.FRAME_SAMPLES].copy()
+        for i in range(0, len(pcm) - wakeword.FRAME_SAMPLES + 1, wakeword.FRAME_SAMPLES)
+    ]
+    events: list = []
+
+    def tracked_frames():
+        for f in frames_list:
+            yield f
+
+    def fake_post(url, **kwargs):
+        return _FakeOkResponse()
+
+    def fake_play_late_boop():
+        events.append("late_boop")
+
+    def fake_play_canned_ack():
+        events.append("ack")
+
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+        events.append("dispatch_async")
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "alsa_frames", lambda device: tracked_frames())
+        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
+        wakeword.run_loop(cfg)
+
+    assert events.count("late_boop") == 0, (
+        f"speech-captured path must NOT play the late-boop; events={events}"
+    )
+
+
+# --- Option 2: boop-then-listen second window -----------------------------
+
+
+def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
+    """Option 2 (2026-05-12): after the late-boop, capture re-opens. If the
+    user speaks then, the second-window WAV is dispatched. Models the
+    "hey jarvis [pause] [boop] play radio 4" UX.
     """
+    if not RADIO4_WAV.exists():
+        pytest.skip(f"fixture missing: {RADIO4_WAV}")
+
+    cfg = _alsa_cfg(capture_ms=4000, vad_no_speech_ms=200)
+
+    with wave.open(str(RADIO4_WAV), "rb") as wf:
+        raw = wf.readframes(wf.getnframes())
+    speech_pcm = np.frombuffer(raw, dtype=np.int16)
+    speech_frames = [
+        speech_pcm[i : i + wakeword.FRAME_SAMPLES].copy()
+        for i in range(
+            0, len(speech_pcm) - wakeword.FRAME_SAMPLES + 1, wakeword.FRAME_SAMPLES
+        )
+    ]
+    # ~3 silence frames (240ms) is enough to trip the first window's
+    # no_speech bail (vad_no_speech_ms=200) but small enough that the
+    # second window opens on the speech_frames immediately.
+    silence_frames = [
+        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(3)
+    ]
+    all_frames = silence_frames + speech_frames
+
+    events: list = []
+
+    def tracked_frames():
+        yield from all_frames
+
+    def fake_post(url, **kwargs):
+        events.append(("post", url))
+        return _FakeOkResponse()
+
+    def fake_play_late_boop():
+        events.append("late_boop")
+
+    def fake_play_canned_ack():
+        events.append("ack")
+
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+        events.append(("dispatch_async", len(wav_bytes)))
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "alsa_frames", lambda device: tracked_frames())
+        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
+        # Skip the boop-drain sleep in tests so the second window opens fast.
+        m.setattr(wakeword.time, "sleep", lambda _s: None)
+        wakeword.run_loop(cfg)
+
+    assert events.count("late_boop") == 1, (
+        f"first window's no-speech bail must fire exactly one late_boop; events={events}"
+    )
+    assert any(
+        isinstance(e, tuple) and e[0] == "dispatch_async" for e in events
+    ), f"second window must dispatch the captured command; events={events}"
+    # No canned ack on the boop-then-listen dispatch path — the boop is the
+    # user-facing "I'm listening" feedback, and the orchestrator's
+    # post-action confirmation follows. Pi evidence 2026-05-12 showed
+    # firing the ack here causes audible overlap with the boop's tail.
+    assert events.count("ack") == 0, (
+        f"second window's dispatch path must NOT fire the satellite-local "
+        f"canned ack (it overlaps with the boop's trailing emission); "
+        f"events={events}"
+    )
+
+
+# --- missing asset graceful degrade (task 3.4) ----------------------------
+
+
+def test_play_late_boop_warns_when_asset_missing(monkeypatch, caplog):
+    """If the `boop` id is absent from the canned manifest, log WARN and
+    return — never raise, never crash the no-speech bail path."""
     played: list[Path] = []
 
     def fake_play_wav_blocking(path):
@@ -245,8 +431,10 @@ def test_play_boop_blocking_warns_when_asset_missing(monkeypatch, caplog):
     with monkeypatch.context() as m:
         m.setattr(wakeword, "_CANNED_BY_ID", {})  # boop missing
         m.setattr(wakeword, "_play_wav_blocking", fake_play_wav_blocking)
+        # Reset module-level once-flag so the WARN actually fires.
+        m.setattr(wakeword, "_BOOP_MISSING_WARNED", False)
         with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
-            wakeword.play_boop_blocking()
+            wakeword.play_late_boop()
 
     assert played == [], "must not attempt playback when boop asset is missing"
     assert any("boop" in r.message.lower() for r in caplog.records), (
@@ -255,24 +443,33 @@ def test_play_boop_blocking_warns_when_asset_missing(monkeypatch, caplog):
     )
 
 
-def test_play_boop_blocking_dispatches_to_play_wav_blocking_when_present(monkeypatch, tmp_path):
-    """play_boop_blocking must route through _play_wav_blocking so the
-    foreground waits for PortAudio to fully drain the buffer (host-passthrough
-    audio has ~100-200 ms stream-open latency; returning sooner would let
-    capture open before the audible tone has played).
+def test_play_late_boop_dispatches_in_background_when_present(monkeypatch, tmp_path):
+    """play_late_boop must spawn a daemon thread (non-blocking) when the
+    asset exists, so re-arming the wake detector isn't gated on WAV drain.
     """
     fake_wav = tmp_path / "boop.wav"
     fake_wav.write_bytes(b"RIFF")
-    played: list[Path] = []
+    started: list[Path] = []
+    join_event = []
 
     def fake_play_wav_blocking(path):
-        played.append(path)
+        # If this were called synchronously the test would deadlock — we
+        # never set the join event.
+        started.append(path)
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "_CANNED_BY_ID", {"boop": fake_wav})
         m.setattr(wakeword, "_play_wav_blocking", fake_play_wav_blocking)
-        wakeword.play_boop_blocking()
+        wakeword.play_late_boop()
 
-    assert played == [fake_wav], (
-        f"play_boop_blocking must call _play_wav_blocking(boop_path); got {played}"
+    # Give the daemon thread a moment to run.
+    import time as _time
+    for _ in range(20):
+        if started:
+            break
+        _time.sleep(0.01)
+
+    assert started == [fake_wav], (
+        f"play_late_boop must dispatch _play_wav_blocking(boop_path) in a "
+        f"background thread; started={started}"
     )

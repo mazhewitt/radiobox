@@ -42,11 +42,13 @@ gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 # new asound.conf (added plug_C50_chime sink for voice-timers §6.1) and a
 # new HTTP handler (/chime/start, /chime/stop). The previous pin
 # (20260508a) baked the pre-chime config and would skip rebuild.
-# Bumped 2026-05-11 to v1.0.0-20260511a: add-wake-boop-cue ships boop.wav
-# in /opt/radiobox/canned/ and wires play_boop_blocking() into run_loop.
+# Bumped 2026-05-12 to v1.0.0-20260512a: unified-barge-in ships preroll
+# ring buffer, removes pre-capture boop, late-boop-then-listen second
+# window. Tag bump is required: ansible's `creates:` cache otherwise
+# reuses the previous tarball and Podman skips reloading the container.
 chromium_image_tag: "debian-trixie-20260505-en-gb"
 piper_image_tag: "v1.0.0-20260508a"
-wakeword_image_tag: "v1.0.0-20260511d"
+wakeword_image_tag: "v1.0.0-20260512g"
 
 # whisper-asr-server (laptop dev shape): UTM points at the host laptop via the
 # UTM shared-network gateway (192.168.64.1) where `make asr-server-dev` runs the

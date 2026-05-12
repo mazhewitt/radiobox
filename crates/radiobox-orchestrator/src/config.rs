@@ -61,6 +61,11 @@ pub struct Config {
     /// 400 000 ≈ 12.5 s of 16 kHz mono 16-bit PCM). Prevents a stuck
     /// mic from filling local disk.
     pub activations_max_wav_bytes: usize,
+    /// Regex (case-insensitive, anchored at start) used by `/listen` with
+    /// `source=wakeword` to strip the wake phrase from the ASR transcript
+    /// before LLM invocation. Override via `RADIOBOX_WAKE_PHRASE_STRIP_REGEX`.
+    /// See `unified-barge-in` change, `speech-understanding` spec.
+    pub wake_phrase_strip_regex: String,
 }
 
 /// Fallback strategy when the ASR fast path can't dispatch a tool call.
@@ -231,6 +236,20 @@ impl Config {
             tracing::info!("activations buffer disabled");
         }
 
+        // Live UTM evidence (2026-05-12) showed Whisper-base.en producing noisy
+        // wake-phrase transcripts: "- hey, jarvis." (leading dialogue dash),
+        // "hey, java stong" (jarvis→java), repeated phrases. Heuristic per
+        // user direction: treat ANY word starting with `j` after a "hey," (or
+        // common mis-transcription of "hey") as the wake word. Wide net OK
+        // because `source=wakeword` already means the satellite detector
+        // fired; the first j-token after "hey" is the wake phrase by
+        // construction. False positives (e.g. "hey jasmine") are bounded by
+        // the wake-source gate.
+        let wake_phrase_strip_regex = std::env::var("RADIOBOX_WAKE_PHRASE_STRIP_REGEX")
+            .unwrap_or_else(|_| {
+                r"((hey|hi|ok|okay|ay)[,.!?\s\-]+j\w+[,.!?\s\-]*)+".to_string()
+            });
+
         Ok(Self {
             http_listen,
             resolver_url,
@@ -254,6 +273,7 @@ impl Config {
             activations_dir,
             activations_cap,
             activations_max_wav_bytes,
+            wake_phrase_strip_regex,
         })
     }
 
