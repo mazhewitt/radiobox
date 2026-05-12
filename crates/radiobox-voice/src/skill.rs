@@ -146,6 +146,11 @@ impl Confirmation {
 #[derive(Debug)]
 pub struct SkillOutcome {
     pub via: IntentVia,
+    /// The tool name written to `intent.command` in activation records.
+    /// Skills produce a kebab-case or snake_case tool id matching what
+    /// the legacy MCP tool surface used (e.g. `"play_live_radio"`,
+    /// `"start_timer"`, `"silence_chime"`).
+    pub tool: Option<String>,
     /// The HTTP envelope payload that goes into the response body's
     /// `command`/`args` section. Shape is per-skill.
     pub result: Value,
@@ -153,15 +158,22 @@ pub struct SkillOutcome {
     pub confirmation: Option<Confirmation>,
     /// What gets serialised into `intent.args` in the activation record.
     pub activation_args: Value,
+    /// Whether the caller should run the implicit-unpause hook after this
+    /// dispatch. True for commands that didn't directly touch playback
+    /// (timer ops, now-playing, search, post-action arms). False for
+    /// commands that own the playback state themselves.
+    pub should_unpause_after: bool,
 }
 
 impl SkillOutcome {
     pub fn no_match() -> Self {
         Self {
             via: IntentVia::None,
+            tool: None,
             result: Value::Null,
             confirmation: None,
             activation_args: Value::Null,
+            should_unpause_after: false,
         }
     }
 }

@@ -94,8 +94,8 @@ impl Skill<OrchestratorContext> for BbcSkill {
                 (m.resolved, IntentVia::Regex)
             } else if let Ok(ft) = m.downcast::<FallthroughMatch>() {
                 let resolved = resolve_via_llm(ft.utterance).await.map_err(|err| {
-                    SkillFailure::new(SkillFailureKind::Internal, err.to_string())
-                        .with_tool("voice_intent")
+                    let kind = classify_voice_error(&err);
+                    SkillFailure::new(kind, err.to_string())
                 })?;
                 (resolved, IntentVia::Llm)
             } else {
@@ -117,6 +117,21 @@ fn unreachable_payload() -> SkillFailure {
     )
 }
 
+/// Map an `anyhow::Error` from `radiobox_voice::intent` onto a
+/// `SkillFailureKind`. Mirrors the legacy `map_voice_error` mapping so the
+/// HTTP error shape (status, kind, body) is unchanged.
+fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
+    use radiobox_voice::VoiceError;
+    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
+        match voice_error {
+            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
+            _ => SkillFailureKind::Internal,
+        }
+    } else {
+        SkillFailureKind::Internal
+    }
+}
+
 async fn resolve_via_llm(utt: Utterance) -> anyhow::Result<ResolvedCommand> {
     let input = if let Some(audio) = utt.audio {
         Input::Audio(audio)
@@ -132,25 +147,29 @@ async fn dispatch_resolved(
     resolved: ResolvedCommand,
     via: IntentVia,
 ) -> Result<SkillOutcome, SkillFailure> {
+    if let Some(outcome) = super::shared::chime_override_for_stop(ctx, &resolved).await {
+        return Ok(outcome);
+    }
     let activation_args = activation_args_for(&resolved);
+    let tool = Some(crate::http::resolved_tool_name(&resolved).to_string());
+    let unpause = crate::http::should_unpause_after(&resolved.playable);
     let confirmation_text = play_confirmation_text(&resolved.playable);
     let canned_hint = canned_id_for(&confirmation_text);
 
     // SHADOW IMPL: delegate to the existing dispatcher, which still runs
-    // dispatch_confirmation internally. When §4.7 rewires post_listen,
-    // execute_voice_resolved_command stops calling dispatch_confirmation
-    // and the router runs it on outcome.confirmation here instead.
+    // dispatch_confirmation internally. When post_listen flips to honour
+    // SkillOutcome.confirmation, execute_voice_resolved_command stops
+    // calling dispatch_confirmation and the router runs it here instead.
     let result = execute_voice_resolved_command(&ctx.state, &resolved).await;
 
     match result {
         Ok(value) => Ok(SkillOutcome {
             via,
+            tool,
             result: value,
-            // None for now: the existing dispatcher already spoke. The
-            // hint below carries the canned-id contract the router will
-            // honour once it owns the dispatch.
             confirmation: confirmation_hint(confirmation_text, canned_hint),
             activation_args,
+            should_unpause_after: unpause,
         }),
         Err(err) => {
             let mut failure = crate::http::app_error_to_skill_failure(err.source);

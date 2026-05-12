@@ -94,9 +94,11 @@ impl Skill<OrchestratorContext> for StubSkill {
         Box::pin(async move {
             Ok(SkillOutcome {
                 via: IntentVia::Regex,
+                tool: Some(id.to_string()),
                 result: json!({ "skill": id, "captured": captured }),
                 confirmation: None,
                 activation_args: json!({}),
+                should_unpause_after: false,
             })
         })
     }
