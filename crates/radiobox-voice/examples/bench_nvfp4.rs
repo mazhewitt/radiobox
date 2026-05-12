@@ -44,7 +44,7 @@ async fn main() -> anyhow::Result<()> {
         // Warm up: first call loads the model into VRAM/RAM.
         print!("  warmup... ");
         let t = Instant::now();
-        match intent(Input::Text("play Radio 4".into()), &cfg).await {
+        match intent(Input::text("play Radio 4".into()), &cfg).await {
             Ok(r) => println!("{}ms (heard: {})", t.elapsed().as_millis(), r.heard_text),
             Err(e) => {
                 println!("ERR: {e}");
@@ -55,7 +55,7 @@ async fn main() -> anyhow::Result<()> {
         let mut times = Vec::new();
         for (i, p) in PROMPTS.iter().take(ITERATIONS).enumerate() {
             let t = Instant::now();
-            let r = intent(Input::Text((*p).into()), &cfg).await;
+            let r = intent(Input::text((*p).into()), &cfg).await;
             let ms = t.elapsed().as_millis();
             match r {
                 Ok(r) => println!("  [{i}] {ms:>5} ms  '{}' → heard '{}'", p, r.heard_text),

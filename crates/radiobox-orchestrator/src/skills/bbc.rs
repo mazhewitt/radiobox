@@ -140,10 +140,14 @@ impl Skill<OrchestratorContext> for BbcSkill {
 }
 
 async fn resolve_via_llm(utt: Utterance) -> anyhow::Result<ResolvedCommand> {
-    let input = if let Some(audio) = utt.audio {
-        Input::Audio(audio)
-    } else {
-        Input::Text(utt.text)
+    // Prefer transcript over audio. When both are present we send both
+    // (text as primary signal, audio as a disambiguation channel for
+    // ASR mistranscriptions like "oat milk" → "out of milk"). Audio-only
+    // is the fallback for ASR-disabled or ASR-failure hosts.
+    let text = (!utt.text.trim().is_empty()).then(|| utt.text);
+    let input = Input {
+        text,
+        audio: utt.audio,
     };
     let cfg = VoiceConfig::default();
     radiobox_voice::intent(input, &cfg).await
