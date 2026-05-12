@@ -6,17 +6,148 @@
 //! `RADIOBOX_TIMERS_ENABLED=false` short-circuits every arm to a
 //! `feature_disabled` outcome before any side effect runs.
 
+use std::sync::LazyLock;
+
 use radiobox_voice::skill::{
     IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch,
     SkillOutcome, Utterance,
 };
-use radiobox_voice::{
-    resolve::resolve as resolve_command, Command, ResolvedCommand, ResolvedPlayable,
-};
+use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
+use regex::Regex;
 use serde_json::{json, Value};
 
+use super::shared::normalise_utterance;
 use super::OrchestratorContext;
-use crate::intent_regex;
+
+struct TimerPattern {
+    regex: Regex,
+    handler: fn(&regex::Captures<'_>) -> Option<ResolvedPlayable>,
+}
+
+static TIMER_PATTERNS: LazyLock<Vec<TimerPattern>> = LazyLock::new(|| {
+    let mk = |re: &str, handler: fn(&regex::Captures<'_>) -> Option<ResolvedPlayable>| {
+        TimerPattern {
+            regex: Regex::new(re).unwrap(),
+            handler,
+        }
+    };
+    // Order matters within a skill: more-specific patterns first so
+    // "cancel the timer" matches before any bare playback fallback (the
+    // bare playback patterns live in PlaybackControlSkill, registered
+    // after TimerSkill, so the router already prevents shadowing).
+    vec![
+        mk(r"^(?:cancel|stop) (?:the )?timer$", |_| {
+            Some(ResolvedPlayable::CancelTimer)
+        }),
+        mk(r"^pause (?:the )?timer$", |_| {
+            Some(ResolvedPlayable::PauseTimer)
+        }),
+        mk(r"^resume (?:the )?timer$", |_| {
+            Some(ResolvedPlayable::ResumeTimer)
+        }),
+        mk(
+            r"^(?:how long (?:left|until|is left|is there|to go)(?: on (?:the )?timer)?|check (?:the )?timer|time (?:left|remaining))(?: on (?:the )?timer)?$",
+            |_| Some(ResolvedPlayable::QueryTimer),
+        ),
+        mk(
+            r"^(?:add (?P<dur>.+?)(?: to (?:the )?timer)?|extend (?:the )?timer (?:by )?(?P<dur2>.+))$",
+            |c| {
+                let dur = c.name("dur").or_else(|| c.name("dur2"))?.as_str();
+                let secs = parse_duration(dur)?;
+                Some(ResolvedPlayable::ExtendTimer { delta_secs: secs })
+            },
+        ),
+        mk(
+            r"^(?:set|start) (?:a |the )?(?:(?P<dur1>.+?) timer|timer (?:for |of )(?P<dur2>.+))$",
+            |c| {
+                let dur = c.name("dur1").or_else(|| c.name("dur2"))?.as_str();
+                let secs = parse_duration(dur)?;
+                Some(ResolvedPlayable::StartTimer { duration_secs: secs })
+            },
+        ),
+    ]
+});
+
+/// Parse a duration phrase like "10 minutes", "an hour", "half an hour",
+/// "an hour and a half" into seconds. Returns `None` for unrecognised
+/// forms.
+pub(crate) fn parse_duration(s: &str) -> Option<u64> {
+    let s = s.trim();
+    match s {
+        "half an hour" | "half hour" | "a half hour" => return Some(1800),
+        "half a minute" => return Some(30),
+        "an hour and a half" | "a hour and a half" | "one and a half hours" => {
+            return Some(5400)
+        }
+        _ => {}
+    }
+    if let Some(caps) = HALF_RE.captures(s) {
+        let n_str = caps.name("n")?.as_str();
+        let unit = caps.name("u")?.as_str();
+        let n = word_to_int(n_str)?;
+        let unit_secs = unit_to_secs(unit)?;
+        return Some(n * unit_secs + unit_secs / 2);
+    }
+    let caps = NUMBER_UNIT_RE.captures(s)?;
+    let n_str = caps.name("n")?.as_str();
+    let unit = caps.name("u")?.as_str();
+    let n = word_to_int(n_str)?;
+    let unit_secs = unit_to_secs(unit)?;
+    Some(n * unit_secs)
+}
+
+static HALF_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?P<n>[a-z]+|\d+) and a half (?P<u>seconds?|minutes?|hours?)$").unwrap()
+});
+
+static NUMBER_UNIT_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?P<n>\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|ninety)\s+(?P<u>seconds?|minutes?|hours?|secs?|mins?|hrs?)$"
+    ).unwrap()
+});
+
+fn unit_to_secs(u: &str) -> Option<u64> {
+    Some(match u {
+        "second" | "seconds" | "sec" | "secs" => 1,
+        "minute" | "minutes" | "min" | "mins" => 60,
+        "hour" | "hours" | "hr" | "hrs" => 3600,
+        _ => return None,
+    })
+}
+
+fn word_to_int(s: &str) -> Option<u64> {
+    if let Ok(n) = s.parse::<u64>() {
+        return Some(n);
+    }
+    Some(match s {
+        "a" | "an" | "one" => 1,
+        "two" => 2,
+        "three" => 3,
+        "four" => 4,
+        "five" => 5,
+        "six" => 6,
+        "seven" => 7,
+        "eight" => 8,
+        "nine" => 9,
+        "ten" => 10,
+        "eleven" => 11,
+        "twelve" => 12,
+        "thirteen" => 13,
+        "fourteen" => 14,
+        "fifteen" => 15,
+        "sixteen" => 16,
+        "seventeen" => 17,
+        "eighteen" => 18,
+        "nineteen" => 19,
+        "twenty" => 20,
+        "thirty" => 30,
+        "forty" => 40,
+        "fifty" => 50,
+        "sixty" => 60,
+        "ninety" => 90,
+        _ => return None,
+    })
+}
 
 #[derive(Debug, Clone)]
 pub struct TimerMatch {
@@ -46,12 +177,20 @@ impl Skill<OrchestratorContext> for TimerSkill {
         if utt.text.is_empty() {
             return None;
         }
-        let cmd = intent_regex::match_command(&utt.text)?;
-        if !is_timer_command(&cmd) {
-            return None;
+        let normalised = normalise_utterance(&utt.text);
+        for entry in TIMER_PATTERNS.iter() {
+            if let Some(caps) = entry.regex.captures(&normalised) {
+                if let Some(playable) = (entry.handler)(&caps) {
+                    return Some(SkillMatch::new(TimerMatch {
+                        resolved: ResolvedCommand {
+                            playable,
+                            heard_text: utt.text.trim().to_string(),
+                        },
+                    }));
+                }
+            }
         }
-        let resolved = resolve_command(cmd).ok()?;
-        Some(SkillMatch::new(TimerMatch { resolved }))
+        None
     }
 
     fn dispatch<'a>(
@@ -122,18 +261,6 @@ pub(crate) async fn dispatch_timer(
         activation_args: super::shared::activation_args_for(resolved),
         should_unpause_after: true,
     })
-}
-
-fn is_timer_command(cmd: &Command) -> bool {
-    matches!(
-        cmd,
-        Command::StartTimer { .. }
-            | Command::CancelTimer { .. }
-            | Command::PauseTimer { .. }
-            | Command::ResumeTimer { .. }
-            | Command::ExtendTimer { .. }
-            | Command::QueryTimer { .. }
-    )
 }
 
 fn timer_tool_name(playable: &ResolvedPlayable) -> &'static str {

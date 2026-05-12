@@ -15,18 +15,19 @@
 //!   (Playback/NowPlaying/Shopping/Timer/Stop) delegate to the matching
 //!   skill's `dispatch_*` function — no duplication of logic.
 
+use std::sync::LazyLock;
+
 use radiobox_common::types::ContentType;
+use radiobox_voice::resolve::resolve_station;
 use radiobox_voice::skill::{
     Confirmation, FallthroughMatch, IntentVia, Skill, SkillDispatchFuture, SkillFailure,
     SkillFailureKind, SkillMatch, SkillOutcome, Utterance,
 };
-use radiobox_voice::{
-    resolve::resolve as resolve_command, Command, Input, ResolvedCommand, ResolvedPlayable,
-    VoiceConfig,
-};
+use radiobox_voice::{Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
+use regex::Regex;
 use serde_json::{json, Value};
 
-use super::shared::chime_override_for_stop;
+use super::shared::{chime_override_for_stop, normalise_utterance};
 use super::OrchestratorContext;
 use crate::canned_lookup::canned_id_for;
 use crate::confirmation::{dispatch_confirmation, speak_error};
@@ -34,8 +35,33 @@ use crate::http::{
     app_error_to_skill_failure, execute_resolve_and_play, map_resolver_error_for_skill,
     play_confirmation_text, resolved_tool_name, should_unpause_after, spoken_error_message,
 };
-use crate::intent_regex;
 use crate::resolve;
+
+/// Inner alternation for any station phrase. The `resolve_station` step
+/// in `try_match` canonicalises whatever the regex captures (handling
+/// "BBC", word-form digits, spacing).
+const STATION_PHRASE_INNER: &str = r"(?:bbc )?(?:radio (?:[1-6](?: ?xtra| extra)?|one(?: ?xtra)?|two|three|four(?: extra)?|five(?: live| sports? extra)?|six)|six music|6 music|asian network|world service|1 ?xtra|one ?xtra|five live|5 live)";
+
+static STATION_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    let s = STATION_PHRASE_INNER;
+    vec![
+        // "Play Radio 4", "Play 6 Music", "Play 1Xtra", "Play the World Service"
+        Regex::new(&format!(r"^play (?:the )?(?P<s>{s})$")).unwrap(),
+        // "Stick on Radio 2", "Put on Radio 4", "Put the World Service on",
+        // "Can you put on Radio 4 please"
+        Regex::new(&format!(
+            r"^(?:can you )?(?:put|stick) (?:on )?(?:the )?(?P<s>{s})(?: on)?(?: please)?$"
+        ))
+        .unwrap(),
+        // "I want to listen to 6 Music"
+        Regex::new(&format!(
+            r"^i (?:want to|wanna|would like to) listen to (?:the )?(?P<s>{s})$"
+        ))
+        .unwrap(),
+        // Bare station: "Radio 4", "BBC Radio 4", "6 Music", "World Service"
+        Regex::new(&format!(r"^(?P<s>{s})$")).unwrap(),
+    ]
+});
 
 #[derive(Debug, Clone)]
 pub struct LiveStationMatch {
@@ -67,12 +93,20 @@ impl Skill<OrchestratorContext> for BbcSkill {
         if utt.text.is_empty() {
             return None;
         }
-        let cmd = intent_regex::match_command(&utt.text)?;
-        if !matches!(cmd, Command::PlayLiveRadio { .. }) {
-            return None;
+        let normalised = normalise_utterance(&utt.text);
+        for re in STATION_PATTERNS.iter() {
+            if let Some(caps) = re.captures(&normalised) {
+                let station_phrase = caps.name("s")?.as_str();
+                let canonical = resolve_station(station_phrase)?;
+                return Some(SkillMatch::new(LiveStationMatch {
+                    resolved: ResolvedCommand {
+                        playable: ResolvedPlayable::LiveStation(canonical.to_string()),
+                        heard_text: utt.text.trim().to_string(),
+                    },
+                }));
+            }
         }
-        let resolved = resolve_command(cmd).ok()?;
-        Some(SkillMatch::new(LiveStationMatch { resolved }))
+        None
     }
 
     fn dispatch<'a>(

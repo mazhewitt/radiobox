@@ -1,12 +1,35 @@
-//! Shared helpers across skill modules: chime override + activation-args
-//! formatter. Each skill owns its own dispatch; this module exists for the
-//! pieces that are genuinely cross-cutting.
+//! Shared helpers across skill modules: chime override, activation-args
+//! formatter, and utterance normalisation. Each skill owns its own
+//! dispatch; this module exists for the pieces that are genuinely
+//! cross-cutting.
+
+use std::sync::LazyLock;
 
 use radiobox_voice::skill::{IntentVia, SkillOutcome};
 use radiobox_voice::{PlaybackAction, ResolvedCommand, ResolvedPlayable};
+use regex::Regex;
 use serde_json::{json, Value};
 
 use super::OrchestratorContext;
+
+/// Lowercase, strip punctuation, collapse internal whitespace, and drop a
+/// few utterance-edge fillers so per-skill patterns don't have to
+/// enumerate them.
+pub(crate) fn normalise_utterance(s: &str) -> String {
+    let lower = s.to_lowercase();
+    let no_punct = PUNCT_RE.replace_all(&lower, " ");
+    let no_lead_filler = FILLER_LEAD_RE.replace(&no_punct, "").into_owned();
+    WHITESPACE_RE
+        .replace_all(&no_lead_filler, " ")
+        .trim()
+        .to_string()
+}
+
+static FILLER_LEAD_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:please|okay|ok|yeah|yes|um|uh|er|hey)\s+").unwrap()
+});
+static WHITESPACE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
+static PUNCT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.,!?;:]").unwrap());
 
 /// voice-timers §4.6 (chime context override, Decision 4): while a chime
 /// is firing, "stop" silences the alarm rather than the radio. Both

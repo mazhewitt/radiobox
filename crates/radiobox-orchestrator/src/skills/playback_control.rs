@@ -3,22 +3,47 @@
 //! when active, then calls `http::execute_playback_control` (which is
 //! shared with the post_tool path) and wraps the result.
 
+use std::sync::LazyLock;
+
 use radiobox_common::tool_schemas::PlaybackControlRequestAction;
 use radiobox_voice::skill::{
     IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch,
     SkillOutcome, Utterance,
 };
-use radiobox_voice::{
-    resolve::resolve as resolve_command, Command, PlaybackAction, ResolvedCommand,
-    ResolvedPlayable,
-};
+use radiobox_voice::{PlaybackAction, ResolvedCommand, ResolvedPlayable};
+use regex::Regex;
 use serde_json::json;
 
-use super::shared::chime_override_for_stop;
+use super::shared::{chime_override_for_stop, normalise_utterance};
 use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
 use crate::http::{app_error_to_skill_failure, execute_playback_control};
-use crate::intent_regex;
+
+struct PlaybackPattern {
+    regex: Regex,
+    action: PlaybackAction,
+}
+
+static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
+    let mk = |re: &str, action: PlaybackAction| PlaybackPattern {
+        regex: Regex::new(re).unwrap(),
+        action,
+    };
+    vec![
+        mk(r"^stop$", PlaybackAction::Stop),
+        mk(r"^pause$", PlaybackAction::Pause),
+        mk(r"^resume$", PlaybackAction::Resume),
+        mk(r"^(?:next|skip)$", PlaybackAction::Next),
+        mk(
+            r"^(?:louder|turn (?:it|that) up|volume up)$",
+            PlaybackAction::VolumeUp,
+        ),
+        mk(
+            r"^(?:quieter|turn (?:it|that) down|volume down)$",
+            PlaybackAction::VolumeDown,
+        ),
+    ]
+});
 
 #[derive(Debug, Clone)]
 pub struct PlaybackMatch {
@@ -48,12 +73,18 @@ impl Skill<OrchestratorContext> for PlaybackControlSkill {
         if utt.text.is_empty() {
             return None;
         }
-        let cmd = intent_regex::match_command(&utt.text)?;
-        if !matches!(cmd, Command::PlaybackControl { .. }) {
-            return None;
+        let normalised = normalise_utterance(&utt.text);
+        for entry in PLAYBACK_PATTERNS.iter() {
+            if entry.regex.is_match(&normalised) {
+                return Some(SkillMatch::new(PlaybackMatch {
+                    resolved: ResolvedCommand {
+                        playable: ResolvedPlayable::Playback(entry.action),
+                        heard_text: utt.text.trim().to_string(),
+                    },
+                }));
+            }
         }
-        let resolved = resolve_command(cmd).ok()?;
-        Some(SkillMatch::new(PlaybackMatch { resolved }))
+        None
     }
 
     fn dispatch<'a>(

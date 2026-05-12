@@ -6,16 +6,22 @@
 //! by `stop` matching playback or `stop the timer` matching the timer
 //! regex.
 
+use std::sync::LazyLock;
+
 use radiobox_voice::skill::{
     IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch,
     SkillOutcome, Utterance,
 };
-use radiobox_voice::{resolve::resolve as resolve_command, Command, ResolvedCommand};
+use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
+use regex::Regex;
 use serde_json::json;
 
+use super::shared::normalise_utterance;
 use super::OrchestratorContext;
-use crate::intent_regex;
 use crate::resolve;
+
+static STOP_EVERYTHING_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^stop everything$").unwrap());
 
 #[derive(Debug, Clone)]
 pub struct StopEverythingMatch {
@@ -45,12 +51,16 @@ impl Skill<OrchestratorContext> for StopEverythingSkill {
         if utt.text.is_empty() {
             return None;
         }
-        let cmd = intent_regex::match_command(&utt.text)?;
-        if !matches!(cmd, Command::StopEverything { .. }) {
+        let normalised = normalise_utterance(&utt.text);
+        if !STOP_EVERYTHING_RE.is_match(&normalised) {
             return None;
         }
-        let resolved = resolve_command(cmd).ok()?;
-        Some(SkillMatch::new(StopEverythingMatch { resolved }))
+        Some(SkillMatch::new(StopEverythingMatch {
+            resolved: ResolvedCommand {
+                playable: ResolvedPlayable::StopEverything,
+                heard_text: utt.text.trim().to_string(),
+            },
+        }))
     }
 
     fn dispatch<'a>(
