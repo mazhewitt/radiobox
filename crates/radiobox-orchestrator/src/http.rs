@@ -14,10 +14,7 @@ use radiobox_common::tool_schemas::{
 };
 use radiobox_common::types::ContentType;
 use radiobox_common::TURN_ID_HEADER;
-use radiobox_voice::{
-    resolve::resolve as resolve_command, Command, Input, ResolvedCommand, ResolvedPlayable,
-    VoiceConfig, VoiceError,
-};
+use radiobox_voice::{ResolvedCommand, ResolvedPlayable, VoiceConfig, VoiceError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -27,7 +24,6 @@ use crate::confirmation::{dispatch_confirmation, speak_error};
 use crate::health::{
     dependency_health, dependency_health_tts, dependency_health_whatsapp, DependencyKey,
 };
-use crate::intent_regex;
 use crate::resolve::{self, PlaybackEnvelope};
 use crate::server::{HealthResponse, NowPlayingState, OrchestratorHealth, ServerState};
 use crate::tts::{TtsAttempts, TtsDiagnostic};
@@ -705,38 +701,6 @@ fn outcome_for_status(status: StatusCode) -> crate::activations::Outcome {
     }
 }
 
-/// Build the structured `args` value for an activation record from a
-/// resolved voice command. Mirrors the MCP tool contract.
-fn activation_args_from_resolved(resolved: &ResolvedCommand) -> Value {
-    use radiobox_voice::PlaybackAction;
-    match &resolved.playable {
-        ResolvedPlayable::LiveStation(id) => json!({ "station": id }),
-        ResolvedPlayable::Audio(name) => json!({ "name": name }),
-        ResolvedPlayable::Search(query) => json!({ "query": query }),
-        ResolvedPlayable::Playback(action) => {
-            let s = match action {
-                PlaybackAction::Pause => "pause",
-                PlaybackAction::Resume => "resume",
-                PlaybackAction::Stop => "stop",
-                PlaybackAction::VolumeUp => "volume_up",
-                PlaybackAction::VolumeDown => "volume_down",
-                PlaybackAction::Next => "next",
-                PlaybackAction::Previous => "previous",
-            };
-            json!({ "action": s })
-        }
-        ResolvedPlayable::NowPlaying => json!({}),
-        ResolvedPlayable::AddToShoppingList(item) => json!({ "item": item }),
-        ResolvedPlayable::StartTimer { duration_secs } => json!({ "duration_secs": duration_secs }),
-        ResolvedPlayable::CancelTimer => json!({}),
-        ResolvedPlayable::PauseTimer => json!({}),
-        ResolvedPlayable::ResumeTimer => json!({}),
-        ResolvedPlayable::ExtendTimer { delta_secs } => json!({ "delta_secs": delta_secs }),
-        ResolvedPlayable::QueryTimer => json!({}),
-        ResolvedPlayable::StopEverything => json!({}),
-    }
-}
-
 /// Build and submit an activation event. Fire-and-forget. No-op when the
 /// writer is disabled or `wav` is `None` (e.g. capture opted out).
 ///
@@ -981,62 +945,6 @@ pub(crate) fn should_unpause_after(playable: &ResolvedPlayable) -> bool {
             // Panic verb deliberately stops radio; no implicit unpause.
             | ResolvedPlayable::StopEverything
     )
-}
-
-/// Process a resolved command (from voice intent) and return the `/listen` response.
-/// This is the seam extracted from `post_listen` so implicit-unpause logic can be
-/// tested without requiring a real Ollama or audio WAV.
-pub(crate) async fn process_resolved_listen(
-    state: &Arc<ServerState>,
-    resolved: ResolvedCommand,
-) -> Response {
-    // voice-timers §4.6 (chime context override, Decision 4): while a
-    // chime is firing, treat `playback_control(stop)` as silence-chime
-    // so the user's "stop" silences the alarm rather than the radio.
-    // Outside chime context, bare `stop` keeps its today behaviour.
-    if state.chime.is_active()
-        && matches!(
-            resolved.playable,
-            ResolvedPlayable::Playback(radiobox_voice::PlaybackAction::Stop)
-        )
-    {
-        state.chime.silence().await;
-        return ok(
-            Some("silence_chime"),
-            serde_json::json!({
-                "command": "silence_chime",
-                "heard_text": resolved.heard_text,
-            }),
-        )
-        .into_response();
-    }
-
-    let tool = resolved_tool_name(&resolved);
-    let result = execute_voice_resolved_command(state, &resolved).await;
-
-    if should_unpause_after(&resolved.playable) {
-        attempt_implicit_unpause(state).await;
-    }
-
-    match result {
-        Ok(mut result) => {
-            // voice-timers §5.5 — timer responses with no canned WAV
-            // (unusual durations, query_timer) carry a `tts_fallback_phrase`
-            // for live Piper synthesis. Inert no-op for non-timer responses.
-            maybe_speak_tts_fallback(state, &mut result).await;
-            ok(Some(tool), result).into_response()
-        }
-        Err(error) => {
-            voice_error_response_with_policy(
-                state,
-                error.source,
-                error.confirmation_tts,
-                error.error_tts,
-                error.speak_error_on_failure,
-            )
-            .await
-        }
-    }
 }
 
 async fn attempt_implicit_unpause(state: &Arc<ServerState>) {
