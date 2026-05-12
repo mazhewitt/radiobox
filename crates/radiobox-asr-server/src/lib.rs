@@ -151,6 +151,7 @@ impl Asr for AsrService {
             turn_id,
             dur_ms,
             transcript_len = transcript.len(),
+            transcript = %transcript,
             "transcribe rpc complete"
         );
 
