@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use radiobox_asr_client::AsrClientError;
-use radiobox_common::span::{current_turn_id, run_with_turn_id, SpanGuard};
+use radiobox_common::span::{run_with_turn_id, SpanGuard};
 use radiobox_common::tool_schemas::{
     tool_definitions, AddToShoppingListArgs, PlayAudioArgs, PlayLiveRadioArgs,
     PlaybackControlArgs, PlaybackControlRequestAction, SearchBbcSoundsArgs,
@@ -1158,15 +1158,15 @@ async fn execute_resolve_and_play(
 }
 
 #[derive(Debug)]
-struct VoiceExecutionError {
-    source: AppError,
-    confirmation_tts: Option<TtsDiagnostic>,
-    error_tts: Option<TtsDiagnostic>,
+pub(crate) struct VoiceExecutionError {
+    pub(crate) source: AppError,
+    pub(crate) confirmation_tts: Option<TtsDiagnostic>,
+    pub(crate) error_tts: Option<TtsDiagnostic>,
     /// Whether to speak an error utterance on failure. Stop is silent on failure.
-    speak_error_on_failure: bool,
+    pub(crate) speak_error_on_failure: bool,
 }
 
-async fn execute_voice_resolved_command(
+pub(crate) async fn execute_voice_resolved_command(
     state: &Arc<ServerState>,
     resolved: &ResolvedCommand,
 ) -> Result<Value, VoiceExecutionError> {
@@ -1453,7 +1453,7 @@ where
 /// Optimistic play: confirmation TTS and resolver `/play` run concurrently.
 /// Used for LiveStation and canonical Podcast where canonical IDs exist and
 /// the confirmation phrase ("Playing Radio 4.") cannot be wrong.
-async fn execute_voice_play(
+pub(crate) async fn execute_voice_play(
     state: &Arc<ServerState>,
     tool: &str,
     content_type: ContentType,
@@ -1472,7 +1472,7 @@ async fn execute_voice_play(
 
 /// Deferred play for Programme(_): invoke resolver /play first, speak confirmation
 /// only if playback succeeds. On failure, speak error message.
-async fn execute_voice_play_deferred(
+pub(crate) async fn execute_voice_play_deferred(
     state: &Arc<ServerState>,
     tool: &str,
     content_type: ContentType,
@@ -1498,7 +1498,7 @@ async fn execute_voice_play_deferred(
     }
 }
 
-async fn execute_voice_post_action(
+pub(crate) async fn execute_voice_post_action(
     state: &Arc<ServerState>,
     resolved: &ResolvedCommand,
     confirmation: String,
@@ -1525,7 +1525,7 @@ async fn execute_voice_post_action(
     }
 }
 
-async fn execute_resolved_command(
+pub(crate) async fn execute_resolved_command(
     state: &Arc<ServerState>,
     resolved: &ResolvedCommand,
 ) -> Result<Value, AppError> {
@@ -1892,7 +1892,7 @@ async fn voice_error_response_with_policy(
     (status, Json(body)).into_response()
 }
 
-fn play_confirmation_text(playable: &ResolvedPlayable) -> String {
+pub(crate) fn play_confirmation_text(playable: &ResolvedPlayable) -> String {
     match playable {
         ResolvedPlayable::LiveStation(id) => format!("Playing {}", station_label(id)),
         ResolvedPlayable::Audio(name) => format!("Playing {name}"),

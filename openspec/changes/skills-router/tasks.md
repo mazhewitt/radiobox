@@ -20,13 +20,13 @@ Committed as `5a658c4 Add Skill trait + SkillRouter scaffold (S2 part 2)`.
 
 ## 3. Migrate BBC skill (mac-studio)
 
-This is the largest chunk — `BbcSkill` absorbs every `execute_voice_*` and `execute_resolved_command` path. Land it before the closed-vocab skills so the LLM path is exercised by the eval corpus on every subsequent commit.
+Landed as a **shadow implementation**: `BbcSkill` exists and is tested in isolation through `SkillRouter`, but `post_listen` / `post_say` still use the existing helpers. The post_listen rewire (§3.4) folds into §4.7 so the `AppError → SkillOutcome` adapter is designed once during the full router takeover rather than twice.
 
-- [ ] 3.1 Create `crates/radiobox-orchestrator/src/skills/bbc.rs`. `BbcSkill::try_match` does the live-station regex from `intent_regex.rs`; `dispatch` owns the LLM call + tool dispatch + post-action choreography that today lives across `execute_voice_play`, `execute_voice_play_deferred`, `execute_voice_post_action`, and `execute_resolved_command`.
-- [ ] 3.2 `BbcSkill::dispatch` returns a `SkillOutcome` whose `confirmation` carries the play-confirmation text from `play_confirmation_text` and the canned-id hint from `canned_lookup::canned_id_for`. Stop calling `dispatch_confirmation` from inside `dispatch` — the router does it.
-- [ ] 3.3 Wire `BbcSkill` as both a regular registry entry (so its regex wins fast) and as the router's fallthrough skill.
-- [ ] 3.4 Update `post_listen` and `post_say` in `http.rs` to route through `SkillRouter` for utterances the BBC skill would have handled. The closed-vocab paths still run their existing `execute_*` helpers in this commit — that migration is step 4.
-- [ ] 3.5 Re-run the eval corpus. Pass-rate must be unchanged. Commit as `Migrate BBC intent into skills router`.
+- [x] 3.1 `crates/radiobox-orchestrator/src/skills/bbc.rs` exists. `BbcSkill::try_match` matches live-station phrases via `intent_regex::match_command` (filtered to `Command::PlayLiveRadio`) and resolves to a `ResolvedCommand`. `dispatch` runs the LLM for `FallthroughMatch` and delegates to `http::execute_voice_resolved_command` for both regex- and LLM-derived `ResolvedCommand`s. The execute helpers (`execute_voice_play`, `execute_voice_play_deferred`, `execute_voice_post_action`, `execute_resolved_command`, `execute_voice_resolved_command`) are now `pub(crate)`.
+- [~] 3.2 `SkillOutcome.confirmation` carries the play-confirmation text + canned-id hint from `play_confirmation_text` + `canned_lookup::canned_id_for`. *Caveat*: while `post_listen` still uses the legacy path, `execute_voice_resolved_command` keeps dispatching the confirmation internally — so emitting `confirmation` from the router would speak twice. The hint is informational until §4.7 lands and the router becomes the only dispatch surface.
+- [~] 3.3 `BbcSkill::new()` is constructed and exercised in tests; it is *not* yet registered in a shared `SkillRouter` held by `ServerState`. The router instance + fallthrough wiring lands with §4.7.
+- [→ §4.7] 3.4 `post_listen` / `post_say` rewire deferred to §4.7.
+- [→ §7.2] 3.5 Eval corpus re-run deferred to §7.2 (no production path change in this commit, so the corpus is by-construction unchanged).
 
 ## 4. Migrate closed-vocab skills (mac-studio)
 
