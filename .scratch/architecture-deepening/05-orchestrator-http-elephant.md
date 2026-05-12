@@ -1,6 +1,23 @@
 # Deepen: orchestrator http.rs is 3679 lines and pulls everything inward
 
-Status: needs-triage
+Status: wontfix (partially addressed by skills-router slice)
+
+Closed by openspec change skills-router (2026-05-12). Intent dispatch
+and tool dispatch are now per-skill modules under
+`crates/radiobox-orchestrator/src/skills/`; `post_listen` and
+`post_say` route through `SkillRouter`. The confirmation voice
+choreography moved into a single `dispatch_confirmation` seam
+(addressing issue 01 partially — see that issue's note).
+
+http.rs LOC: 3306 (down from 3679). Below the design's ≤1200 target,
+there's more to do: each skill still delegates to the legacy
+`execute_voice_resolved_command` via `shared::dispatch_via_legacy`,
+and `intent_regex.rs` is still referenced from each skill's
+`try_match`. Folding those bodies into the skills themselves (and
+deleting `intent_regex.rs`) is a worthwhile follow-up but no longer
+gated on this issue's framing — the deeper structure is in place.
+
+Original status: needs-triage
 Reported: 2026-05-11
 Reporter: mazda
 Source: /improve-codebase-architecture review
