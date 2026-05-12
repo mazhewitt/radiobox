@@ -155,6 +155,72 @@ pub async fn refresh_keep_alive(cfg: &VoiceConfig) -> Result<()> {
     Ok(())
 }
 
+/// Send a plain text chat (no tools, no audio) and return the model's reply.
+///
+/// Used by skills that want Gemma to compose free-form prose from structured
+/// input — e.g. weather summarisation. Distinct from [`chat`] because that
+/// function is hard-coded to send `tool_definitions()` + `tool_choice: "auto"`
+/// and parse a tool call back; threading a "no tools" branch through it
+/// complicates the latency-sensitive intent path. The body shape mirrors
+/// [`warmup`].
+pub async fn chat_text(
+    system: &str,
+    user: &str,
+    cfg: &VoiceConfig,
+) -> Result<String> {
+    let url = format!(
+        "{}/v1/chat/completions",
+        cfg.ollama_base_url.trim_end_matches('/')
+    );
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(cfg.request_timeout_secs))
+        .build()?;
+
+    let body = json!({
+        "model": cfg.model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user}
+        ],
+        "keep_alive": cfg.keep_alive,
+        "max_tokens": 120,
+        "temperature": 0.2
+    });
+
+    let resp = client
+        .post(&url)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| map_ollama_send_error(&cfg.ollama_base_url, error))
+        .with_context(|| format!("POST {url}"))?;
+
+    let status = resp.status();
+    let body: Value = resp
+        .json()
+        .await
+        .with_context(|| format!("decoding JSON response (status {status})"))?;
+
+    if !status.is_success() {
+        anyhow::bail!("ollama returned {status}: {body}");
+    }
+
+    let content = body
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| anyhow::anyhow!("response has no choices[0].message.content: {body}"))?
+        .trim()
+        .to_string();
+
+    if content.is_empty() {
+        anyhow::bail!("ollama returned empty content");
+    }
+    Ok(content)
+}
+
 /// Issue a trivial "ping" text chat to ensure the model is resident in memory.
 /// Returns after the model replies (with any content — we don't care what).
 pub async fn warmup(cfg: &VoiceConfig) -> Result<()> {
@@ -344,5 +410,86 @@ mod tests {
         });
         let err = parse_tool_call(&body).unwrap_err();
         assert!(err.to_string().contains("did not pick any tool"));
+    }
+
+    #[tokio::test]
+    async fn chat_text_returns_content_and_sends_no_tools() {
+        use axum::{routing::post, Json, Router};
+        use std::sync::{Arc, Mutex};
+
+        let captured: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
+        let tracked = captured.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                let tracked = tracked.clone();
+                async move {
+                    *tracked.lock().unwrap() = Some(body);
+                    Json(json!({
+                        "choices": [{
+                            "message": {
+                                "role": "assistant",
+                                "content": "  It's sunny in Zürich, around 18 degrees.  "
+                            }
+                        }]
+                    }))
+                }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let cfg = VoiceConfig {
+            ollama_base_url: format!("http://{}", addr),
+            model: "gemma4:e4b".to_string(),
+            keep_alive: "24h".to_string(),
+            request_timeout_secs: 5,
+        };
+        let reply = chat_text("system msg", "user msg", &cfg).await.unwrap();
+        assert_eq!(reply, "It's sunny in Zürich, around 18 degrees.");
+
+        let body = captured.lock().unwrap().clone().expect("server got a body");
+        assert_eq!(body["model"], json!("gemma4:e4b"));
+        assert_eq!(body["keep_alive"], json!("24h"));
+        assert_eq!(body["temperature"], json!(0.2));
+        assert_eq!(body["max_tokens"], json!(120));
+        assert!(body.get("tools").is_none(), "chat_text must not send tools");
+        assert!(
+            body.get("tool_choice").is_none(),
+            "chat_text must not send tool_choice"
+        );
+        assert_eq!(body["messages"][0]["role"], json!("system"));
+        assert_eq!(body["messages"][0]["content"], json!("system msg"));
+        assert_eq!(body["messages"][1]["role"], json!("user"));
+        assert_eq!(body["messages"][1]["content"], json!("user msg"));
+    }
+
+    #[tokio::test]
+    async fn chat_text_errors_on_empty_content() {
+        use axum::{routing::post, Json, Router};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = Router::new().route(
+            "/v1/chat/completions",
+            post(|Json(_): Json<Value>| async {
+                Json(json!({
+                    "choices": [{
+                        "message": { "role": "assistant", "content": "" }
+                    }]
+                }))
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let cfg = VoiceConfig {
+            ollama_base_url: format!("http://{}", addr),
+            model: "gemma4:e4b".to_string(),
+            keep_alive: "24h".to_string(),
+            request_timeout_secs: 5,
+        };
+        let err = chat_text("s", "u", &cfg).await.unwrap_err();
+        assert!(err.to_string().contains("empty content"));
     }
 }
