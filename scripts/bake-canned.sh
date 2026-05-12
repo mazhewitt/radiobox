@@ -29,12 +29,19 @@ podman build -t "$IMAGE_TAG" -f "$REPO_ROOT/tts/Containerfile" "$REPO_ROOT/tts"
 PHRASES_TSV="$(mktemp -t radiobox-bake-canned.XXXXXX)"
 trap 'rm -f "$PHRASES_TSV"' EXIT
 
+# `[cues]` holds non-speech assets (e.g. the pre-capture boop tone) that
+# are produced by dedicated generators under scripts/gen-*.py. Piper-rendering
+# them from text would overwrite the committed tone WAVs with TTS output.
 python3 - "$MANIFEST" > "$PHRASES_TSV" <<'PY'
 import sys, tomllib
+SKIP_SECTIONS = {"cues"}
 with open(sys.argv[1], "rb") as f:
     data = tomllib.load(f)
 for section, entries in data.items():
     if not isinstance(entries, dict):
+        continue
+    if section in SKIP_SECTIONS:
+        print(f"[bake-canned] skipping non-Piper section [{section}]", file=sys.stderr)
         continue
     for phrase_id, phrase_text in entries.items():
         print(f"{phrase_id}\t{phrase_text}")
