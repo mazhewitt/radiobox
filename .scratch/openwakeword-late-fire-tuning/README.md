@@ -1,100 +1,110 @@
 # OpenWakeWord late-fire tuning — reduce post-wake preroll dependence
 
-Status: needs-triage
+Status: blocked-on-data (see [../wake-late-fire-instrument-gap/](../wake-late-fire-instrument-gap/))
 
 ## What
 
 OpenWakeWord (default `hey_jarvis` model) fires the detection event
 AFTER the wake phrase audio ends — typically 50-300 ms after the
-final phoneme. Sometimes considerably later, especially in noisy
-rooms. This means short trailing commands ("hey jarvis stop") can
-land entirely in the preroll window with the live capture seeing
-only silence.
+final phoneme, sometimes considerably later in noisy rooms. Observed
+range 96-700 ms on UTM/Pi (2026-05-12) for "hey jarvis stop".
 
-The unified-barge-in change shipped a "preroll-rescue" path
-specifically to handle this — but the rescue exists because the
-detector's latency is high. A wake model that fires within ~50 ms of
+This late-fire variance is why the `unified-barge-in` change shipped
+a "preroll-rescue" path. A wake model that fires within ~50 ms of
 phrase end would let the live capture catch the command directly,
-which simplifies the dispatch logic and reduces preroll-bleed
-dependence.
-
-Evidence (UTM and Pi, 2026-05-12): the rescue fired with
-`post_wake_speech_ms` between 96 and 700 ms for "hey jarvis stop"
-attempts, depending on speaking pace. That entire 96-700 ms range
-is OpenWakeWord's late-fire variance.
+which simplifies dispatch and reduces preroll-bleed dependence.
 
 ## Why this matters
 
-1. **Simpler dispatch**: the 4 dispatch paths exist partly to handle
-   late fires. A tighter wake model could collapse paths 1 and 2
-   (live-speech and preroll-rescue) into one.
-2. **Better far-field**: late firing is worse at low SNR. Better wake
+1. **Simpler dispatch**: a tighter wake model could let paths 2+3 of
+   the four-path dispatch collapse into one (see
+   [../wake-loop-four-dispatch-paths-refactor/](../wake-loop-four-dispatch-paths-refactor/)).
+2. **Better far-field**: late firing is worse at low SNR. A better
    model = more reliable trigger across the room.
-3. **Lower latency to user-audible action**: each ms saved on
-   wake-detect is a ms shaved off "wake → confirmation".
-4. **Fewer "hey jarvis" mis-fires** during music: a better-trained
-   model on your voice in your room would have lower false-positive
-   rate. We've already seen wake fires triggered by radio audio.
+3. **Lower wake-to-confirm latency**: every ms of detect latency is
+   a ms shaved off "wake → confirmation".
+4. **Fewer false fires during music playback**: already observed.
 
-## Investigation paths
+## Why this is "do later", not "do now"
 
-### A. Threshold tuning
+Two reasons to hold:
 
-Today: `RADIOBOX_WAKE_CONFIDENCE=0.5` (default). Lower = fires sooner
-but more false positives; higher = fires later but more reliable.
-Sweep 0.3-0.7 with a small fixed-utterance corpus on each value and
-measure (a) detect-to-phrase-end-ms and (b) false-positive rate over
-N minutes of music playback.
+1. **No data yet.** The 96-700 ms range above is from a handful of
+   manual UTM activations. We need the distribution from real use
+   before deciding whether the median justifies any action — let
+   alone which action. The instrumentation in
+   [../wake-late-fire-instrument-gap/](../wake-late-fire-instrument-gap/)
+   is the unblocker. A week of activations might say "median 60 ms,
+   nothing to do" and this issue gets closed.
 
-### B. OpenWakeWord model variant
+2. **The dispatch refactor doesn't need this.** The four-paths
+   collapse is gated on AEC (Slice 9 / XVF3800), not on wake model.
+   Even with a perfect wake detector, the refactor waits for the
+   hardware. A better wake model lets *more* of the refactor land
+   (path 2 can fully retire), but isn't on the critical path for any
+   of it.
 
-The default `hey_jarvis` model is the community-trained Mycroft Wake
-model. Possibilities:
+So the right sequencing is: instrument → measure → finish
+unified-barge-in → land XVF3800 → re-evaluate this issue with both
+the gap data and the AEC behavior in hand.
 
-- **Use a different community model** — OpenWakeWord ships several;
-  some are smaller/faster.
-- **Train a custom "hey jarvis" model** on the user's own voice in
-  the actual room. OpenWakeWord supports custom training via
-  https://github.com/dscripka/openWakeWord. A few hundred recorded
-  samples + augmentation typically produces a model that out-performs
-  the community version for that user.
-- **Switch wake detector entirely** — Picovoice Porcupine, Snowboy
-  (deprecated but accurate), or a homegrown Whisper-tiny wake check
-  (very accurate but ~100x the compute, probably overkill).
+## Investigation paths (when data justifies)
 
-### C. Picking a single wake word vs multiple
+### A. Threshold tuning (cheapest, reversible)
 
-Today we only have "hey jarvis". Adding "ok jarvis" / "computer" /
-"jarvis" alone would change the detector's confusion matrix in
-unpredictable ways — but might match more natural speech patterns.
-Not strictly a latency issue.
+Today: `RADIOBOX_WAKE_CONFIDENCE=0.5` (default). Lower fires sooner
+but adds false positives; higher fires later but more reliably.
+Sweep 0.3-0.7 with a small fixed-utterance corpus and measure
+(a) detect-to-phrase-end-ms and (b) false-positive rate over N
+minutes of music playback. Pick the knee.
 
-## Measurement plan
+### B. Custom OWW model on the user's voice in the room (highest leverage)
 
-Add a span attribute capturing the offset between OpenWakeWord's
-detect event and the actual end of the wake phrase in the captured
-audio. Today we have:
+OpenWakeWord supports custom training via
+https://github.com/dscripka/openWakeWord. A few hundred recorded
+samples + augmentation typically produces a model that out-performs
+the community version for that user.
 
-```
-wake.capture span attrs: wake_confidence, wake_model, preroll_bytes,
-  vad_endpointed, vad_speech_ms, vad_no_speech_bailed
-```
+Single-user device + single room + a wake phrase said daily is the
+textbook "personal model wins" scenario. It targets late-fire,
+false-fires-during-music, and far-field SNR simultaneously — three
+independent benefits from one piece of work.
 
-Add:
-- `wake_to_command_gap_ms` — time between wake-detect and the first
-  VAD speech chunk in the live capture (rough proxy for "how late
-  was the wake relative to phrase-end")
+Cost: sample-collection session (~30 min) + training (overnight on
+laptop, faster on Studio).
 
-Over a week of activations, that distribution tells us how often
-OpenWakeWord fires late enough to need the preroll-rescue. If the
-median is < 50 ms, leave it alone. If consistently > 200 ms, invest
-in tuning or a custom model.
+### C. Switch wake detector entirely
+
+Picovoice Porcupine, Sherpa-ONNX KWS, or homegrown. Only justified
+if A and B both fall short AND the data shows the gap is inherent
+to OWW's architecture rather than its training data.
+
+Sherpa-ONNX is the most interesting candidate here because its
+decoder can fire on partial-phrase match (earlier than a
+sliding-window classifier). But it's heavier compute and a bigger
+surgery — not the first choice.
+
+## My take
+
+**B is the lurking favourite.** A custom OWW model on Mazda's voice
+in the actual room is the highest-leverage option available, and
+the cost is genuinely small (one recording session + an overnight
+train). It would likely make A and C unnecessary.
+
+**A is the cheap warm-up.** Worth a sweep first just because it's
+free, and the data is informative even if the knee turns out to be
+0.5 (i.e. confirms the current default).
+
+**C** is what the earlier "swap to Rustpotter / Sherpa / LiveKit"
+prompt was reaching for, but the framing was wrong — the wins those
+crates offer are mostly on axes that don't bite us (binary size,
+GIL, GC). If we end up here, the right question is "do we want
+open-vocab KWS or earlier-fire decoding" — a *capability* decision,
+not a runtime decision.
 
 ## Related
 
-- `crates/radiobox-orchestrator/src/activations.rs` — the activations
-  buffer is where the `wake_to_command_gap_ms` attribute would live
-- `.scratch/wake-loop-four-dispatch-paths-refactor/` — better wake
-  model is the prerequisite for collapsing the dispatch paths
-- `.scratch/wake-to-confirmation-latency-observability/` — feeds the
-  data this issue needs to triage
+- [../wake-late-fire-instrument-gap/](../wake-late-fire-instrument-gap/) — DO NOW; unblocks this
+- [../wake-loop-four-dispatch-paths-refactor/](../wake-loop-four-dispatch-paths-refactor/) — downstream beneficiary
+- [../wake-to-confirmation-latency-observability/](../wake-to-confirmation-latency-observability/) — overlapping measurement family
+- [../preroll-radio-bleed-needs-aec/](../preroll-radio-bleed-needs-aec/) — AEC dependency for the dispatch-paths collapse
