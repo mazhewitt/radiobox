@@ -8,9 +8,9 @@
 
 use std::sync::LazyLock;
 
+use async_trait::async_trait;
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch,
-    SkillOutcome, Utterance,
+    IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
@@ -160,16 +160,29 @@ fn word_to_int(s: &str) -> Option<u64> {
     })
 }
 
-#[derive(Debug, Clone)]
-pub struct TimerMatch {
-    pub resolved: ResolvedCommand,
-}
-
 pub struct TimerSkill;
 
 impl TimerSkill {
     pub fn new() -> Self {
         Self
+    }
+
+    fn match_regex(utt: &Utterance) -> Option<ResolvedCommand> {
+        if utt.text.is_empty() {
+            return None;
+        }
+        let normalised = normalise_utterance(&utt.text);
+        for entry in TIMER_PATTERNS.iter() {
+            if let Some(caps) = entry.regex.captures(&normalised) {
+                if let Some(playable) = (entry.handler)(&caps) {
+                    return Some(ResolvedCommand {
+                        playable,
+                        heard_text: utt.text.trim().to_string(),
+                    });
+                }
+            }
+        }
+        None
     }
 }
 
@@ -179,45 +192,19 @@ impl Default for TimerSkill {
     }
 }
 
+#[async_trait]
 impl Skill<OrchestratorContext> for TimerSkill {
     fn id(&self) -> &'static str {
         "timer"
     }
 
-    fn try_match(&self, utt: &Utterance) -> Option<SkillMatch> {
-        if utt.text.is_empty() {
-            return None;
-        }
-        let normalised = normalise_utterance(&utt.text);
-        for entry in TIMER_PATTERNS.iter() {
-            if let Some(caps) = entry.regex.captures(&normalised) {
-                if let Some(playable) = (entry.handler)(&caps) {
-                    return Some(SkillMatch::new(TimerMatch {
-                        resolved: ResolvedCommand {
-                            playable,
-                            heard_text: utt.text.trim().to_string(),
-                        },
-                    }));
-                }
-            }
-        }
-        None
-    }
-
-    fn dispatch<'a>(
-        &'a self,
-        ctx: &'a OrchestratorContext,
-        m: SkillMatch,
-    ) -> SkillDispatchFuture<'a> {
-        Box::pin(async move {
-            let payload = m.downcast::<TimerMatch>().map_err(|_| {
-                SkillFailure::new(
-                    SkillFailureKind::Internal,
-                    "TimerSkill received an unexpected SkillMatch payload",
-                )
-            })?;
-            dispatch_timer(ctx, &payload.resolved, IntentVia::Regex).await
-        })
+    async fn try_dispatch(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<Result<SkillOutcome, SkillFailure>> {
+        let resolved = Self::match_regex(utt)?;
+        Some(dispatch_timer(ctx, &resolved, IntentVia::Regex).await)
     }
 }
 
@@ -404,91 +391,62 @@ mod tests {
     use super::*;
 
     #[test]
-    fn try_match_recognises_set_timer() {
-        let skill = TimerSkill::new();
-        let m = skill
-            .try_match(&Utterance::text("set a five minute timer"))
+    fn matches_set_timer() {
+        let r = TimerSkill::match_regex(&Utterance::text("set a five minute timer"))
             .expect("should match");
-        let payload = m.downcast_ref::<TimerMatch>().expect("payload");
         assert!(matches!(
-            payload.resolved.playable,
+            r.playable,
             ResolvedPlayable::StartTimer { duration_secs: 300 }
         ));
     }
 
     #[test]
-    fn try_match_recognises_bare_set_timer_duration() {
-        let skill = TimerSkill::new();
-        let m = skill
-            .try_match(&Utterance::text("set timer 10 seconds"))
+    fn matches_bare_set_timer_duration() {
+        let r = TimerSkill::match_regex(&Utterance::text("set timer 10 seconds"))
             .expect("should match");
-        let payload = m.downcast_ref::<TimerMatch>().expect("payload");
         assert!(matches!(
-            payload.resolved.playable,
+            r.playable,
             ResolvedPlayable::StartTimer { duration_secs: 10 }
         ));
     }
 
     #[test]
-    fn try_match_recognises_start_timer_30_secs() {
-        let skill = TimerSkill::new();
-        let m = skill
-            .try_match(&Utterance::text("start timer 30 secs"))
+    fn matches_start_timer_30_secs() {
+        let r = TimerSkill::match_regex(&Utterance::text("start timer 30 secs"))
             .expect("should match");
-        let payload = m.downcast_ref::<TimerMatch>().expect("payload");
         assert!(matches!(
-            payload.resolved.playable,
+            r.playable,
             ResolvedPlayable::StartTimer { duration_secs: 30 }
         ));
     }
 
     #[test]
-    fn try_match_recognises_cancel_timer() {
-        let skill = TimerSkill::new();
-        let m = skill
-            .try_match(&Utterance::text("cancel the timer"))
-            .expect("should match");
-        let payload = m.downcast_ref::<TimerMatch>().unwrap();
-        assert!(matches!(
-            payload.resolved.playable,
-            ResolvedPlayable::CancelTimer
-        ));
+    fn matches_cancel_timer() {
+        let r =
+            TimerSkill::match_regex(&Utterance::text("cancel the timer")).expect("should match");
+        assert!(matches!(r.playable, ResolvedPlayable::CancelTimer));
     }
 
     #[test]
-    fn try_match_recognises_query_timer() {
-        let skill = TimerSkill::new();
-        let m = skill
-            .try_match(&Utterance::text("how long left"))
-            .expect("should match");
-        let payload = m.downcast_ref::<TimerMatch>().unwrap();
-        assert!(matches!(
-            payload.resolved.playable,
-            ResolvedPlayable::QueryTimer
-        ));
+    fn matches_query_timer() {
+        let r = TimerSkill::match_regex(&Utterance::text("how long left")).expect("should match");
+        assert!(matches!(r.playable, ResolvedPlayable::QueryTimer));
     }
 
     #[test]
-    fn try_match_recognises_extend_timer() {
-        let skill = TimerSkill::new();
-        let m = skill
-            .try_match(&Utterance::text("add 5 minutes"))
-            .expect("should match");
-        let payload = m.downcast_ref::<TimerMatch>().unwrap();
+    fn matches_extend_timer() {
+        let r = TimerSkill::match_regex(&Utterance::text("add 5 minutes")).expect("should match");
         assert!(matches!(
-            payload.resolved.playable,
+            r.playable,
             ResolvedPlayable::ExtendTimer { delta_secs: 300 }
         ));
     }
 
     #[test]
-    fn try_match_rejects_non_timer() {
-        let skill = TimerSkill::new();
-        assert!(skill.try_match(&Utterance::text("play radio 4")).is_none());
-        assert!(skill.try_match(&Utterance::text("pause")).is_none());
-        assert!(skill
-            .try_match(&Utterance::text("stop everything"))
-            .is_none());
+    fn rejects_non_timer() {
+        assert!(TimerSkill::match_regex(&Utterance::text("play radio 4")).is_none());
+        assert!(TimerSkill::match_regex(&Utterance::text("pause")).is_none());
+        assert!(TimerSkill::match_regex(&Utterance::text("stop everything")).is_none());
     }
 
     #[test]

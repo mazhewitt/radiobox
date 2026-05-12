@@ -15,7 +15,7 @@ use radiobox_common::tool_schemas::{
 use radiobox_common::types::ContentType;
 use radiobox_common::TURN_ID_HEADER;
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable, VoiceConfig, VoiceError};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -551,7 +551,7 @@ async fn post_listen(
 
         // ASR: transcribe (or fall back per config). The regex/dispatch
         // decision now lives inside the skills router — each closed-vocab
-        // skill's `try_match` runs the regex internally, and BbcSkill's
+        // skill's `try_dispatch` runs its regex internally, and BbcSkill's
         // fallthrough drives the LLM with audio.
         let (asr_info, utterance) = if state.config.asr_enabled {
             match try_asr_fast_path(&state, &bytes, turn_id).await {
@@ -748,8 +748,8 @@ fn record_listen_activation(
 
 /// Outcome of the ASR step. The router (in `post_listen`) walks the skills
 /// on the transcript text — the regex/LLM split lives inside each skill's
-/// `try_match` and `dispatch`. ASR's job here is just to get a transcript
-/// (or decide the fallback shape when transcription fails).
+/// `try_dispatch`. ASR's job here is just to get a transcript (or decide
+/// the fallback shape when transcription fails).
 enum AsrOutcome {
     /// ASR succeeded — drive the router with this transcript text and the
     /// original WAV (audio is preserved so BbcSkill's LLM fallthrough can
@@ -829,9 +829,10 @@ fn outcome_for_asr_error(fallback: AsrFallback, err: &AsrClientError) -> AsrOutc
 #[cfg(test)]
 mod asr_fast_path_tests {
     //! Lock the ASR failure-fallback wiring. The regex/dispatch coverage
-    //! that used to live here moved into the per-skill modules (each skill's
-    //! `try_match` is the regex surface now); this module retains only the
-    //! ASR-error → AsrOutcome mapping that's the orchestrator's concern.
+    //! that used to live here moved into the per-skill modules (each
+    //! skill's `try_dispatch` is the regex surface now); this module
+    //! retains only the ASR-error → AsrOutcome mapping that's the
+    //! orchestrator's concern.
     use super::*;
 
     #[test]

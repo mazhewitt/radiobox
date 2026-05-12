@@ -4,9 +4,9 @@
 
 use std::sync::LazyLock;
 
+use async_trait::async_trait;
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillDispatchFuture, SkillFailure, SkillFailureKind, SkillMatch,
-    SkillOutcome, Utterance,
+    IntentVia, Skill, SkillFailure, SkillOutcome, Utterance,
 };
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
@@ -24,16 +24,22 @@ static NOW_PLAYING_RE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-#[derive(Debug, Clone)]
-pub struct NowPlayingMatch {
-    pub resolved: ResolvedCommand,
-}
-
 pub struct NowPlayingSkill;
 
 impl NowPlayingSkill {
     pub fn new() -> Self {
         Self
+    }
+
+    fn match_regex(utt: &Utterance) -> Option<ResolvedCommand> {
+        let text = utt.text.trim();
+        if !NOW_PLAYING_RE.is_match(text) {
+            return None;
+        }
+        Some(ResolvedCommand {
+            playable: ResolvedPlayable::NowPlaying,
+            heard_text: text.to_string(),
+        })
     }
 }
 
@@ -43,38 +49,19 @@ impl Default for NowPlayingSkill {
     }
 }
 
+#[async_trait]
 impl Skill<OrchestratorContext> for NowPlayingSkill {
     fn id(&self) -> &'static str {
         "now-playing"
     }
 
-    fn try_match(&self, utt: &Utterance) -> Option<SkillMatch> {
-        let text = utt.text.trim();
-        if !NOW_PLAYING_RE.is_match(text) {
-            return None;
-        }
-        Some(SkillMatch::new(NowPlayingMatch {
-            resolved: ResolvedCommand {
-                playable: ResolvedPlayable::NowPlaying,
-                heard_text: text.to_string(),
-            },
-        }))
-    }
-
-    fn dispatch<'a>(
-        &'a self,
-        ctx: &'a OrchestratorContext,
-        m: SkillMatch,
-    ) -> SkillDispatchFuture<'a> {
-        Box::pin(async move {
-            let payload = m.downcast::<NowPlayingMatch>().map_err(|_| {
-                SkillFailure::new(
-                    SkillFailureKind::Internal,
-                    "NowPlayingSkill received an unexpected SkillMatch payload",
-                )
-            })?;
-            dispatch_now_playing(ctx, &payload.resolved, IntentVia::Regex).await
-        })
+    async fn try_dispatch(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<Result<SkillOutcome, SkillFailure>> {
+        let resolved = Self::match_regex(utt)?;
+        Some(dispatch_now_playing(ctx, &resolved, IntentVia::Regex).await)
     }
 }
 
@@ -148,9 +135,7 @@ mod tests {
     use super::*;
 
     fn matches(text: &str) -> bool {
-        NowPlayingSkill::new()
-            .try_match(&Utterance::text(text))
-            .is_some()
+        NowPlayingSkill::match_regex(&Utterance::text(text)).is_some()
     }
 
     #[test]

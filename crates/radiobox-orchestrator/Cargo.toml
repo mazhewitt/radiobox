@@ -12,6 +12,7 @@ radiobox-common = { path = "../radiobox-common" }
 uuid = { version = "1", features = ["v4", "serde"] }
 radiobox-voice = { path = "../radiobox-voice" }
 anyhow = "1"
+async-trait = "0.1"
 axum = { version = "0.7", features = ["multipart"] }
 clap = { version = "4", features = ["derive"] }
 dotenvy = "0.15"

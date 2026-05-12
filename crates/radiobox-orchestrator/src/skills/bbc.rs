@@ -1,27 +1,24 @@
-//! BBC skill — owns live-radio + on-demand audio + search via the existing
-//! Gemma LLM tool call.
+//! BBC skill — owns live-radio + on-demand audio + search via the
+//! existing Gemma LLM tool call. Wired as the *fallthrough* slot in the
+//! `SkillRouter`: closed-vocab skills get first dibs; whatever they
+//! don't claim lands here.
 //!
-//! `try_match` matches live-station phrases via `intent_regex::match_command`
-//! (filtered to `Command::PlayLiveRadio`). `dispatch` handles two entry
-//! points:
-//!
-//! - **Regex match (`LiveStationMatch`)**: resolved already in `try_match`;
-//!   dispatch runs `execute_resolve_and_play` concurrently with the
-//!   canned-WAV confirmation TTS (`dispatch_confirmation`), preserving the
-//!   legacy `execute_voice_play` latency win.
-//! - **Fallthrough (`FallthroughMatch`)**: runs `radiobox_voice::intent`
-//!   (the LLM). The returned `ResolvedCommand` is dispatched by variant:
-//!   BBC variants (LiveStation/Audio/Search) inline; non-BBC variants
-//!   (Playback/NowPlaying/Shopping/Timer/Stop) delegate to the matching
-//!   skill's `dispatch_*` function — no duplication of logic.
+//! `try_dispatch` checks the live-station regex first (regex match →
+//! immediate concurrent confirmation + resolver play, preserving the
+//! `execute_voice_play` latency win). If no regex hits, it drives
+//! `radiobox_voice::intent` (the LLM). The returned `ResolvedCommand`
+//! is dispatched by variant: BBC variants (LiveStation/Audio/Search)
+//! inline; non-BBC variants (Playback/NowPlaying/Shopping/Timer/Stop)
+//! delegate to the matching skill's `dispatch_*` function — no
+//! duplication of logic.
 
 use std::sync::LazyLock;
 
+use async_trait::async_trait;
 use radiobox_common::types::ContentType;
 use radiobox_voice::resolve::resolve_station;
 use radiobox_voice::skill::{
-    Confirmation, FallthroughMatch, IntentVia, Skill, SkillDispatchFuture, SkillFailure,
-    SkillFailureKind, SkillMatch, SkillOutcome, Utterance,
+    Confirmation, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
 use radiobox_voice::{Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
@@ -38,7 +35,7 @@ use crate::http::{
 use crate::resolve;
 
 /// Inner alternation for any station phrase. The `resolve_station` step
-/// in `try_match` canonicalises whatever the regex captures (handling
+/// in `match_regex` canonicalises whatever the regex captures (handling
 /// "BBC", word-form digits, spacing).
 const STATION_PHRASE_INNER: &str = r"(?:bbc )?(?:radio (?:[1-6](?: ?xtra| extra)?|one(?: ?xtra)?|two|three|four(?: extra)?|five(?: live| sports? extra)?|six)|six music|6 music|asian network|world service|1 ?xtra|one ?xtra|five live|5 live)";
 
@@ -63,11 +60,6 @@ static STATION_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     ]
 });
 
-#[derive(Debug, Clone)]
-pub struct LiveStationMatch {
-    pub resolved: ResolvedCommand,
-}
-
 pub struct BbcSkill {
     id: &'static str,
 }
@@ -75,6 +67,24 @@ pub struct BbcSkill {
 impl BbcSkill {
     pub fn new() -> Self {
         Self { id: "bbc" }
+    }
+
+    fn match_regex(utt: &Utterance) -> Option<ResolvedCommand> {
+        if utt.text.is_empty() {
+            return None;
+        }
+        let normalised = normalise_utterance(&utt.text);
+        for re in STATION_PATTERNS.iter() {
+            if let Some(caps) = re.captures(&normalised) {
+                let station_phrase = caps.name("s")?.as_str();
+                let canonical = resolve_station(station_phrase)?;
+                return Some(ResolvedCommand {
+                    playable: ResolvedPlayable::LiveStation(canonical.to_string()),
+                    heard_text: utt.text.trim().to_string(),
+                });
+            }
+        }
+        None
     }
 }
 
@@ -84,58 +94,32 @@ impl Default for BbcSkill {
     }
 }
 
+#[async_trait]
 impl Skill<OrchestratorContext> for BbcSkill {
     fn id(&self) -> &'static str {
         self.id
     }
 
-    fn try_match(&self, utt: &Utterance) -> Option<SkillMatch> {
-        if utt.text.is_empty() {
-            return None;
-        }
-        let normalised = normalise_utterance(&utt.text);
-        for re in STATION_PATTERNS.iter() {
-            if let Some(caps) = re.captures(&normalised) {
-                let station_phrase = caps.name("s")?.as_str();
-                let canonical = resolve_station(station_phrase)?;
-                return Some(SkillMatch::new(LiveStationMatch {
-                    resolved: ResolvedCommand {
-                        playable: ResolvedPlayable::LiveStation(canonical.to_string()),
-                        heard_text: utt.text.trim().to_string(),
-                    },
-                }));
-            }
-        }
-        None
-    }
-
-    fn dispatch<'a>(
-        &'a self,
-        ctx: &'a OrchestratorContext,
-        m: SkillMatch,
-    ) -> SkillDispatchFuture<'a> {
-        Box::pin(async move {
-            let (resolved, via) = if m.is::<LiveStationMatch>() {
-                let m: LiveStationMatch = m
-                    .downcast::<LiveStationMatch>()
-                    .map_err(|_| unreachable_payload())
-                    .expect("already checked is::<LiveStationMatch>");
-                (m.resolved, IntentVia::Regex)
-            } else if let Ok(ft) = m.downcast::<FallthroughMatch>() {
-                let resolved = resolve_via_llm(ft.utterance).await.map_err(|err| {
+    /// Always returns `Some` — `BbcSkill` is the fallthrough slot and
+    /// either regex-matches a live station or drives the LLM. The router
+    /// invariant is that a fallthrough produces a result.
+    async fn try_dispatch(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<Result<SkillOutcome, SkillFailure>> {
+        let (resolved, via) = match Self::match_regex(utt) {
+            Some(resolved) => (resolved, IntentVia::Regex),
+            None => match resolve_via_llm(utt.clone()).await {
+                Ok(resolved) => (resolved, IntentVia::Llm),
+                Err(err) => {
                     let kind = classify_voice_error(&err);
-                    SkillFailure::new(kind, err.to_string())
-                })?;
-                (resolved, IntentVia::Llm)
-            } else {
-                return Err(SkillFailure::new(
-                    SkillFailureKind::Internal,
-                    "BbcSkill received an unknown SkillMatch payload",
-                ));
-            };
+                    return Some(Err(SkillFailure::new(kind, err.to_string())));
+                }
+            },
+        };
 
-            dispatch_resolved(ctx, resolved, via).await
-        })
+        Some(dispatch_resolved(ctx, resolved, via).await)
     }
 }
 
@@ -347,13 +331,6 @@ fn confirmation_hint(text: String, canned_id_hint: Option<&'static str>) -> Opti
     }
 }
 
-fn unreachable_payload() -> SkillFailure {
-    SkillFailure::new(
-        SkillFailureKind::Internal,
-        "downcast failed after is::<>() check",
-    )
-}
-
 fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
     use radiobox_voice::VoiceError;
     if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
@@ -376,68 +353,24 @@ fn _tool_name(r: &ResolvedCommand) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{AsrFallback, Config};
-    use crate::server::ServerState;
-
-    fn test_ctx() -> OrchestratorContext {
-        let cfg = Config {
-            http_listen: "127.0.0.1:0".to_string(),
-            resolver_url: "http://127.0.0.1:9".to_string(),
-            socks_proxy: None,
-            vm_ssh: None,
-            dry_run: true,
-            tts_url: "http://127.0.0.1:9".to_string(),
-            tts_enabled: false,
-            tts_timeout_secs: 1,
-            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
-            shopping_list_group_jid: String::new(),
-            timer_state_path: std::env::temp_dir()
-                .join(format!("radiobox-bbc-test-{}.json", uuid::Uuid::new_v4())),
-            satellite_url: "http://127.0.0.1:9".to_string(),
-            chime_file: "timer-fire.wav".to_string(),
-            timers_enabled: false,
-            asr_enabled: false,
-            asr_url: "http://127.0.0.1:9".to_string(),
-            asr_timeout_ms: 100,
-            asr_fallback: AsrFallback::GemmaAudio,
-            activations_enabled: false,
-            activations_dir: std::env::temp_dir()
-                .join(format!("radiobox-bbc-test-act-{}", uuid::Uuid::new_v4())),
-            activations_cap: 10,
-            activations_max_wav_bytes: 1024,
-        };
-        OrchestratorContext::new(ServerState::new(cfg).unwrap())
-    }
 
     #[test]
-    fn try_match_recognises_live_station_phrase() {
-        let skill = BbcSkill::new();
-        let m = skill
-            .try_match(&Utterance::text("play radio 4"))
+    fn match_regex_recognises_live_station_phrase() {
+        let resolved = BbcSkill::match_regex(&Utterance::text("play radio 4"))
             .expect("regex should match");
-        let payload = m
-            .downcast_ref::<LiveStationMatch>()
-            .expect("expected LiveStationMatch payload");
-        assert!(matches!(
-            payload.resolved.playable,
-            ResolvedPlayable::LiveStation(_)
-        ));
+        assert!(matches!(resolved.playable, ResolvedPlayable::LiveStation(_)));
     }
 
     #[test]
-    fn try_match_rejects_non_bbc_closed_vocab() {
-        let skill = BbcSkill::new();
-        assert!(skill
-            .try_match(&Utterance::text("set a five minute timer"))
-            .is_none());
-        assert!(skill.try_match(&Utterance::text("pause")).is_none());
-        assert!(skill.try_match(&Utterance::text("stop everything")).is_none());
+    fn match_regex_rejects_non_bbc_closed_vocab() {
+        assert!(BbcSkill::match_regex(&Utterance::text("set a five minute timer")).is_none());
+        assert!(BbcSkill::match_regex(&Utterance::text("pause")).is_none());
+        assert!(BbcSkill::match_regex(&Utterance::text("stop everything")).is_none());
     }
 
     #[test]
-    fn try_match_returns_none_on_empty_text() {
-        let skill = BbcSkill::new();
-        assert!(skill.try_match(&Utterance::default()).is_none());
+    fn match_regex_returns_none_on_empty_text() {
+        assert!(BbcSkill::match_regex(&Utterance::default()).is_none());
     }
 
     #[test]
@@ -445,13 +378,4 @@ mod tests {
         assert_eq!(BbcSkill::new().id(), "bbc");
     }
 
-    #[tokio::test]
-    async fn dispatch_unknown_payload_returns_internal_failure() {
-        let skill = BbcSkill::new();
-        let ctx = test_ctx();
-        let bogus = SkillMatch::new(42u32);
-        let err = skill.dispatch(&ctx, bogus).await.expect_err("should fail");
-        assert_eq!(err.kind, SkillFailureKind::Internal);
-        assert!(err.message.contains("unknown SkillMatch payload"));
-    }
 }

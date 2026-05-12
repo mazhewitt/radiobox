@@ -2,24 +2,23 @@
 //!
 //! A `Skill` owns one intent surface — its anchored regexes, its dispatch,
 //! and (optionally) its own LLM call. A `SkillRouter` (defined in the
-//! orchestrator crate) walks a `Vec<Box<dyn Skill<_>>>` in registration order,
-//! calling `try_match` on each. First match wins; if no skill matches, the
-//! router invokes a designated *fallthrough* skill with
-//! [`SkillMatch::fallthrough`].
+//! orchestrator crate) walks a `Vec<Box<dyn Skill<_>>>` in registration
+//! order, calling `try_dispatch` on each. First `Some` wins; if every
+//! skill returns `None`, the router invokes a designated *fallthrough*
+//! skill — its `try_dispatch` is contracted to always produce a result
+//! (typically by driving the LLM).
 //!
-//! Trait objects use `Pin<Box<dyn Future>>` (rather than `async fn` in the
-//! trait) because dispatch needs to be dyn-safe. The cost is one heap
-//! allocation per call, which is irrelevant on a path that calls Ollama.
+//! `try_dispatch` uses `async-trait` so each skill body is one
+//! contiguous async block. The opaque `SkillMatch`/`FallthroughMatch`
+//! handoff used to live here; collapsing the trait into one method
+//! removes that ceremony.
 //!
 //! `SkillContext` is a marker trait. The concrete type lives in the
-//! orchestrator (it carries `Arc<ServerState>` and the handles a skill needs
-//! at dispatch time); the trait sits here so this crate doesn't pull in
-//! orchestrator internals.
+//! orchestrator (it carries `Arc<ServerState>` and the handles a skill
+//! needs at dispatch time); the trait sits here so this crate doesn't
+//! pull in orchestrator internals.
 
-use std::any::Any;
-use std::future::Future;
-use std::pin::Pin;
-
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -47,56 +46,8 @@ impl Utterance {
     }
 }
 
-/// Opaque payload a skill produces in `try_match` and consumes in `dispatch`.
-/// Skills own both ends of the pipe, so downcasting is a local concern.
-///
-/// The router also constructs a [`SkillMatch::fallthrough`] when no skill's
-/// `try_match` returned `Some` — the fallthrough skill recognises this in
-/// `dispatch` and runs its default path (typically: drive the LLM).
-pub struct SkillMatch {
-    payload: Box<dyn Any + Send + Sync>,
-}
-
-impl SkillMatch {
-    pub fn new<T: Any + Send + Sync>(payload: T) -> Self {
-        Self {
-            payload: Box::new(payload),
-        }
-    }
-
-    /// Construct the synthetic match the router passes to the fallthrough
-    /// skill when no regex hit. The fallthrough skill's `dispatch` should
-    /// `downcast_ref::<FallthroughMatch>()` first to detect this case.
-    pub fn fallthrough(utt: Utterance) -> Self {
-        Self::new(FallthroughMatch { utterance: utt })
-    }
-
-    pub fn downcast<T: Any>(self) -> Result<T, Self> {
-        match self.payload.downcast::<T>() {
-            Ok(boxed) => Ok(*boxed),
-            Err(payload) => Err(Self { payload }),
-        }
-    }
-
-    pub fn downcast_ref<T: Any>(&self) -> Option<&T> {
-        self.payload.downcast_ref()
-    }
-
-    pub fn is<T: Any>(&self) -> bool {
-        self.payload.is::<T>()
-    }
-}
-
-/// Marker payload for fallthrough dispatch. The fallthrough skill receives
-/// this when no other skill matched; it should drive its default path
-/// (typically an LLM call) and produce a `SkillOutcome`.
-#[derive(Debug, Clone)]
-pub struct FallthroughMatch {
-    pub utterance: Utterance,
-}
-
-/// How a skill produced its command. Mirrors the `intent.via` field in the
-/// activations buffer spec.
+/// How a skill produced its command. Mirrors the `intent.via` field in
+/// the activations buffer spec.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum IntentVia {
@@ -115,9 +66,9 @@ impl IntentVia {
     }
 }
 
-/// Confirmation hint a skill emits alongside its result. The router runs the
-/// canned-WAV-via-satellite vs Piper-TTS decision on this; skills don't speak
-/// directly.
+/// Confirmation hint a skill emits alongside its result. The router runs
+/// the canned-WAV-via-satellite vs Piper-TTS decision on this; skills
+/// don't speak directly.
 #[derive(Debug, Clone)]
 pub struct Confirmation {
     pub text: String,
@@ -140,9 +91,10 @@ impl Confirmation {
     }
 }
 
-/// What a skill returns from `dispatch`. The router uses `result` to build
-/// the HTTP envelope, `confirmation` to drive the confirmation dispatcher,
-/// and `via` + `activation_args` to populate the activations buffer record.
+/// What a skill returns from `try_dispatch` on a successful claim. The
+/// router uses `result` to build the HTTP envelope, `confirmation` to
+/// drive the confirmation dispatcher, and `via` + `activation_args` to
+/// populate the activations buffer record.
 #[derive(Debug)]
 pub struct SkillOutcome {
     pub via: IntentVia,
@@ -179,23 +131,23 @@ impl SkillOutcome {
 }
 
 /// Marker trait for whatever orchestrator state a skill needs at dispatch
-/// time. The concrete type (carrying `Arc<ServerState>` and resolver handles)
-/// lives in the orchestrator crate.
+/// time. The concrete type (carrying `Arc<ServerState>` and resolver
+/// handles) lives in the orchestrator crate.
 pub trait SkillContext: Send + Sync {}
 
 /// What a skill returns when dispatch fails. Mirrors the orchestrator's
 /// `AppError` enum shape — variant + tool + message — without pulling
-/// orchestrator-specific types into this crate. The orchestrator translates
-/// `SkillFailure → AppError → Response` at the post_listen / post_say
-/// boundary.
+/// orchestrator-specific types into this crate. The orchestrator
+/// translates `SkillFailure → AppError → Response` at the
+/// post_listen / post_say boundary.
 #[derive(Debug, Clone)]
 pub struct SkillFailure {
     pub kind: SkillFailureKind,
     pub tool: Option<String>,
     pub message: String,
     /// Whether the orchestrator should speak an error TTS phrase. Skills
-    /// silence this for paths where speaking would be wrong (e.g. a failed
-    /// `stop` shouldn't announce its failure).
+    /// silence this for paths where speaking would be wrong (e.g. a
+    /// failed `stop` shouldn't announce its failure).
     pub speak_error_on_failure: bool,
 }
 
@@ -235,26 +187,24 @@ pub enum SkillFailureKind {
     WhatsAppSendFailed,
 }
 
-/// Boxed-future return type for trait-object dispatch. Dispatch may fail —
-/// `SkillFailure` carries enough to build an HTTP error response with the
-/// right status, body, and (optional) spoken error TTS.
-pub type SkillDispatchFuture<'a> =
-    Pin<Box<dyn Future<Output = Result<SkillOutcome, SkillFailure>> + Send + 'a>>;
-
-/// One intent surface — regex routes, an optional LLM call, and the dispatch
-/// that runs the side effects.
+/// One intent surface. `try_dispatch` returns `Some` when the skill
+/// claims the utterance — the inner `Result` carries the side-effect
+/// outcome. `None` means "pass to the next skill". The fallthrough slot
+/// is contracted to always return `Some`.
+#[async_trait]
 pub trait Skill<Ctx: SkillContext>: Send + Sync {
     /// Kebab-case id written to `intent.skill` in activation records.
     fn id(&self) -> &'static str;
 
-    /// Cheap synchronous match. Return `Some` to claim the utterance; the
-    /// router will then call `dispatch` on this skill.
-    fn try_match(&self, utt: &Utterance) -> Option<SkillMatch>;
-
-    /// Run the side effects (resolver call, state mutation, satellite POST)
-    /// and return a `SkillOutcome`. The router runs the confirmation
-    /// dispatcher on the outcome's `confirmation` after this returns.
-    fn dispatch<'a>(&'a self, ctx: &'a Ctx, m: SkillMatch) -> SkillDispatchFuture<'a>;
+    /// Claim or pass. On `Some(Ok(_))` the router records this skill's
+    /// id and returns the outcome; on `Some(Err(_))` the router records
+    /// the failure for HTTP error mapping. `None` lets the next skill
+    /// try.
+    async fn try_dispatch(
+        &self,
+        ctx: &Ctx,
+        utt: &Utterance,
+    ) -> Option<Result<SkillOutcome, SkillFailure>>;
 }
 
 #[cfg(test)]
@@ -262,34 +212,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn skill_match_roundtrips_via_downcast() {
-        let m = SkillMatch::new(("station".to_string(), 4u32));
-        let recovered: (String, u32) = match m.downcast() {
-            Ok(v) => v,
-            Err(_) => panic!("downcast failed"),
-        };
-        assert_eq!(recovered, ("station".to_string(), 4));
-    }
-
-    #[test]
-    fn skill_match_downcast_ref_does_not_consume() {
-        let m = SkillMatch::new(42u32);
-        assert_eq!(m.downcast_ref::<u32>().copied(), Some(42));
-        assert_eq!(m.downcast_ref::<u32>().copied(), Some(42));
-    }
-
-    #[test]
-    fn fallthrough_match_carries_utterance() {
-        let utt = Utterance::text("play radio 4");
-        let m = SkillMatch::fallthrough(utt.clone());
-        let f = m.downcast_ref::<FallthroughMatch>().expect("fallthrough");
-        assert_eq!(f.utterance.text, "play radio 4");
-    }
-
-    #[test]
     fn intent_via_serialises_lowercase() {
         assert_eq!(serde_json::to_string(&IntentVia::Regex).unwrap(), "\"regex\"");
         assert_eq!(serde_json::to_string(&IntentVia::Llm).unwrap(), "\"llm\"");
         assert_eq!(serde_json::to_string(&IntentVia::None).unwrap(), "\"none\"");
+    }
+
+    #[test]
+    fn utterance_with_audio_carries_both_text_and_bytes() {
+        let utt = Utterance::with_audio("hi", vec![1, 2, 3]);
+        assert_eq!(utt.text, "hi");
+        assert_eq!(utt.audio.as_deref(), Some(&[1u8, 2, 3][..]));
+    }
+
+    #[test]
+    fn skill_failure_silent_clears_speak_flag() {
+        let f = SkillFailure::new(SkillFailureKind::Internal, "x").silent();
+        assert!(!f.speak_error_on_failure);
     }
 }

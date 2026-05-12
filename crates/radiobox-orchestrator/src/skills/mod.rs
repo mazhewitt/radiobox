@@ -1,20 +1,18 @@
 //! Skills router and the orchestrator-side `SkillContext`.
 //!
 //! The router walks a `Vec<Box<dyn Skill<OrchestratorContext>>>` in
-//! registration order. First match wins. If no skill's `try_match` returns
-//! `Some`, the router falls through to a designated fallthrough skill,
-//! invoking its `dispatch` with [`radiobox_voice::SkillMatch::fallthrough`]
-//! so the skill can drive its default path (typically: run the LLM).
+//! registration order, calling `try_dispatch` on each. First `Some`
+//! wins. If every skill returns `None`, the router invokes a designated
+//! fallthrough skill — that skill is contracted to always produce a
+//! result (typically by driving the LLM).
 //!
-//! Per-skill modules are added by tasks 3 and 4 of openspec change
-//! `skills-router`. This file holds only the trait-object plumbing and the
-//! concrete `OrchestratorContext` that skills receive at dispatch time.
+//! This file holds only the trait-object plumbing and the concrete
+//! `OrchestratorContext` that skills receive at dispatch time. Per-skill
+//! bodies live in `skills/<name>.rs`.
 
 use std::sync::Arc;
 
-use radiobox_voice::skill::{
-    Skill, SkillContext, SkillFailure, SkillMatch, SkillOutcome, Utterance,
-};
+use radiobox_voice::skill::{Skill, SkillContext, SkillFailure, SkillOutcome, Utterance};
 
 use crate::server::ServerState;
 
@@ -73,27 +71,29 @@ impl SkillRouter {
         }
     }
 
-    /// Walk the registry; first skill whose `try_match` returns `Some` runs
-    /// its `dispatch`. If no skill matches, the fallthrough skill's
-    /// `dispatch` is called with `SkillMatch::fallthrough(utt)`. The result
-    /// carries either a successful `SkillOutcome` or a `SkillFailure` the
-    /// caller maps to an HTTP error response.
-    ///
-    /// Also returns the id of the skill that dispatched (for activation
-    /// records) — separate from the outcome because failures still need
-    /// to be attributed to the originating skill.
+    /// Walk the registry; first skill whose `try_dispatch` returns `Some`
+    /// wins. If every skill returns `None`, the fallthrough skill's
+    /// `try_dispatch` is called — it's contracted to always produce a
+    /// result (typically by driving the LLM). Returns the dispatching
+    /// skill's id alongside the outcome so failures still attribute
+    /// correctly.
     pub async fn route(
         &self,
         ctx: &OrchestratorContext,
         utt: Utterance,
     ) -> (&'static str, Result<SkillOutcome, SkillFailure>) {
         for skill in &self.skills {
-            if let Some(m) = skill.try_match(&utt) {
-                return (skill.id(), skill.dispatch(ctx, m).await);
+            if let Some(result) = skill.try_dispatch(ctx, &utt).await {
+                return (skill.id(), result);
             }
         }
-        let m = SkillMatch::fallthrough(utt);
-        (self.fallthrough.id(), self.fallthrough.dispatch(ctx, m).await)
+        let id = self.fallthrough.id();
+        let result = self
+            .fallthrough
+            .try_dispatch(ctx, &utt)
+            .await
+            .expect("fallthrough skill must always produce a result");
+        (id, result)
     }
 
     /// Read-only access for diagnostics / tests.

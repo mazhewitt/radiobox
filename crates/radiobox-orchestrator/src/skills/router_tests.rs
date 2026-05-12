@@ -1,11 +1,12 @@
-//! Router invariants — these tests run with stub skills so they exercise the
-//! router alone, independent of any real intent surface.
+//! Router invariants — these tests run with stub skills so they exercise
+//! the router alone, independent of any real intent surface.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use radiobox_voice::skill::{
-    FallthroughMatch, IntentVia, Skill, SkillDispatchFuture, SkillMatch, SkillOutcome, Utterance,
+    IntentVia, Skill, SkillFailure, SkillOutcome, Utterance,
 };
 use serde_json::json;
 
@@ -13,33 +14,41 @@ use super::{OrchestratorContext, SkillRouter};
 use crate::config::{AsrFallback, Config};
 use crate::server::ServerState;
 
-#[derive(Debug, Clone)]
-struct StubMatch {
-    captured: String,
-}
-
 /// A test skill that matches utterances containing `needle` and records
-/// whether `dispatch` was called.
+/// whether `try_dispatch` produced an outcome.
 struct StubSkill {
     id: &'static str,
     needle: &'static str,
+    /// When true, this skill is the fallthrough — it produces an outcome
+    /// even when the needle doesn't match (mirroring `BbcSkill`'s LLM
+    /// path).
+    fallthrough: bool,
     dispatch_count: Arc<AtomicUsize>,
-    last_match: Arc<std::sync::Mutex<Option<String>>>,
+    last_captured: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl StubSkill {
     fn new(id: &'static str, needle: &'static str) -> (Self, Probe) {
+        Self::with_role(id, needle, false)
+    }
+
+    fn fallthrough(id: &'static str) -> (Self, Probe) {
+        Self::with_role(id, "__never__", true)
+    }
+
+    fn with_role(id: &'static str, needle: &'static str, fallthrough: bool) -> (Self, Probe) {
         let dispatch_count = Arc::new(AtomicUsize::new(0));
-        let last_match = Arc::new(std::sync::Mutex::new(None));
+        let last_captured = Arc::new(std::sync::Mutex::new(None));
         let skill = Self {
             id,
             needle,
+            fallthrough,
             dispatch_count: dispatch_count.clone(),
-            last_match: last_match.clone(),
+            last_captured: last_captured.clone(),
         };
         let probe = Probe {
             dispatch_count,
-            last_match,
+            last_captured,
         };
         (skill, probe)
     }
@@ -48,7 +57,7 @@ impl StubSkill {
 #[derive(Clone)]
 struct Probe {
     dispatch_count: Arc<AtomicUsize>,
-    last_match: Arc<std::sync::Mutex<Option<String>>>,
+    last_captured: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl Probe {
@@ -57,50 +66,42 @@ impl Probe {
     }
 
     fn last_captured(&self) -> Option<String> {
-        self.last_match.lock().unwrap().clone()
+        self.last_captured.lock().unwrap().clone()
     }
 }
 
+#[async_trait]
 impl Skill<OrchestratorContext> for StubSkill {
     fn id(&self) -> &'static str {
         self.id
     }
 
-    fn try_match(&self, utt: &Utterance) -> Option<SkillMatch> {
-        if utt.text.contains(self.needle) {
-            Some(SkillMatch::new(StubMatch {
-                captured: self.needle.to_string(),
-            }))
+    async fn try_dispatch(
+        &self,
+        _ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<Result<SkillOutcome, SkillFailure>> {
+        let needle_hit = utt.text.contains(self.needle);
+        let captured = if needle_hit {
+            self.needle.to_string()
+        } else if self.fallthrough {
+            format!("fallthrough:{}", utt.text)
         } else {
-            None
-        }
-    }
-
-    fn dispatch<'a>(
-        &'a self,
-        _ctx: &'a OrchestratorContext,
-        m: SkillMatch,
-    ) -> SkillDispatchFuture<'a> {
-        self.dispatch_count.fetch_add(1, Ordering::SeqCst);
-        let captured = if let Some(stub) = m.downcast_ref::<StubMatch>() {
-            stub.captured.clone()
-        } else if let Some(fallthrough) = m.downcast_ref::<FallthroughMatch>() {
-            format!("fallthrough:{}", fallthrough.utterance.text)
-        } else {
-            "unknown".to_string()
+            return None;
         };
-        *self.last_match.lock().unwrap() = Some(captured.clone());
+
+        self.dispatch_count.fetch_add(1, Ordering::SeqCst);
+        *self.last_captured.lock().unwrap() = Some(captured.clone());
+
         let id = self.id;
-        Box::pin(async move {
-            Ok(SkillOutcome {
-                via: IntentVia::Regex,
-                tool: Some(id.to_string()),
-                result: json!({ "skill": id, "captured": captured }),
-                confirmation: None,
-                activation_args: json!({}),
-                should_unpause_after: false,
-            })
-        })
+        Some(Ok(SkillOutcome {
+            via: IntentVia::Regex,
+            tool: Some(id.to_string()),
+            result: json!({ "skill": id, "captured": captured }),
+            confirmation: None,
+            activation_args: json!({}),
+            should_unpause_after: false,
+        }))
     }
 }
 
@@ -138,7 +139,7 @@ fn test_ctx() -> OrchestratorContext {
 async fn earlier_skill_shadows_later() {
     let (early, early_probe) = StubSkill::new("early", "radio");
     let (late, late_probe) = StubSkill::new("late", "radio");
-    let (fallthrough, fallthrough_probe) = StubSkill::new("fallthrough", "__never__");
+    let (fallthrough, fallthrough_probe) = StubSkill::fallthrough("bbc");
     let router = SkillRouter::new(
         vec![Box::new(early), Box::new(late)],
         Box::new(fallthrough),
@@ -158,7 +159,7 @@ async fn earlier_skill_shadows_later() {
 async fn no_match_falls_through() {
     let (a, a_probe) = StubSkill::new("a", "timer");
     let (b, b_probe) = StubSkill::new("b", "pause");
-    let (fallthrough, fallthrough_probe) = StubSkill::new("bbc", "__never__");
+    let (fallthrough, fallthrough_probe) = StubSkill::fallthrough("bbc");
     let router = SkillRouter::new(vec![Box::new(a), Box::new(b)], Box::new(fallthrough));
 
     let (skill_id, result) = router
@@ -178,11 +179,10 @@ async fn no_match_falls_through() {
 }
 
 #[tokio::test]
-async fn dispatch_receives_matched_skills_own_match_not_fallthroughs() {
+async fn matched_skill_sees_its_own_utterance() {
     let (timer, timer_probe) = StubSkill::new("timer", "five minute");
-    let (_fallthrough, fallthrough_probe) = StubSkill::new("bbc", "__never__");
-    let (fallthrough_for_router, _) = StubSkill::new("bbc", "__never__");
-    let router = SkillRouter::new(vec![Box::new(timer)], Box::new(fallthrough_for_router));
+    let (fallthrough, fallthrough_probe) = StubSkill::fallthrough("bbc");
+    let router = SkillRouter::new(vec![Box::new(timer)], Box::new(fallthrough));
 
     let (skill_id, result) = router
         .route(&test_ctx(), Utterance::text("set a five minute timer"))
@@ -193,10 +193,8 @@ async fn dispatch_receives_matched_skills_own_match_not_fallthroughs() {
     assert_eq!(outcome.result["skill"], "timer");
     assert_eq!(
         outcome.result["captured"], "five minute",
-        "dispatch saw TimerSkill's own match, not a FallthroughMatch"
+        "timer skill claimed via its own needle, not a fallthrough capture"
     );
     assert_eq!(timer_probe.dispatches(), 1);
-    // The probe above belongs to a sibling StubSkill we didn't register; this
-    // assertion documents the lifetime of an unregistered probe.
     assert_eq!(fallthrough_probe.dispatches(), 0);
 }
