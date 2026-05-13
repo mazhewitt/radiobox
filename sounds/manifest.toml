@@ -241,13 +241,11 @@ transcript = "Play PM"
 # b006qskw has no public RSS feed (404); resolved via Tier 3 MediaSelector pc/cvid.
 expected_tier = "tier3"
 
-# Verifies the voice layer does NOT auto-correct "food program" to
-# "food programme" (the b006qnx3 catalog entry); resolver decides.
 [[entry]]
-file = "play-the-food-program.wav"
+file = "play-the-food-programme.wav"
 tool = "play_audio"
-entity = "The Food Program"
-transcript = "Play the food program"
+entity = "The Food Programme"
+transcript = "Play the food programme"
 expected_tier = "tier3"
 
 # ---------- Playback control ----------

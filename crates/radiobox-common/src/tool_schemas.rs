@@ -24,6 +24,10 @@ pub enum PlaybackControlRequestAction {
     Pause,
     Resume,
     Stop,
+    VolumeUp,
+    VolumeDown,
+    Next,
+    Previous,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
