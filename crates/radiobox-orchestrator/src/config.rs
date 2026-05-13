@@ -343,7 +343,51 @@ fn validate_listen_addr(raw: &str) -> Result<SocketAddr> {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_socks_proxy_url;
+    use super::{normalize_socks_proxy_url, Config};
+    use std::sync::Mutex;
+
+    /// Process-global guard for tests that mutate `RADIOBOX_*` env
+    /// vars. `Config::from_env` reads process env directly; without
+    /// serialisation, concurrent tests would race.
+    fn env_lock() -> &'static Mutex<()> {
+        static LOCK: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+    }
+
+    #[test]
+    fn preferences_path_defaults_when_env_unset() {
+        let _g = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let prev = std::env::var("RADIOBOX_PREFERENCES_PATH").ok();
+        std::env::remove_var("RADIOBOX_PREFERENCES_PATH");
+
+        let cfg = Config::from_env().expect("config from env");
+        assert_eq!(
+            cfg.preferences_path.to_string_lossy(),
+            "/var/lib/radiobox/preferences.json"
+        );
+
+        if let Some(v) = prev {
+            std::env::set_var("RADIOBOX_PREFERENCES_PATH", v);
+        }
+    }
+
+    #[test]
+    fn preferences_path_reads_from_env() {
+        let _g = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let prev = std::env::var("RADIOBOX_PREFERENCES_PATH").ok();
+        let custom = std::env::temp_dir()
+            .join(format!("rb-prefs-test-{}.json", uuid::Uuid::new_v4()));
+        std::env::set_var("RADIOBOX_PREFERENCES_PATH", &custom);
+
+        let cfg = Config::from_env().expect("config from env");
+        assert_eq!(cfg.preferences_path, custom);
+
+        if let Some(v) = prev {
+            std::env::set_var("RADIOBOX_PREFERENCES_PATH", v);
+        } else {
+            std::env::remove_var("RADIOBOX_PREFERENCES_PATH");
+        }
+    }
 
     #[test]
     fn upgrades_socks5_to_remote_dns() {
