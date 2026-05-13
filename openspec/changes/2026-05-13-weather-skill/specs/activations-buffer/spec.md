@@ -72,14 +72,15 @@ The schema field MUST be the literal string `"radiobox.activation/v1"` so a futu
 - **AND** `intent.via` equals `"llm"`
 - **AND** `intent.command` and `intent.args` reflect the Gemma tool call
 
-#### Scenario: Weather regex record carries per-skill intent
+#### Scenario: Weather LLM record carries per-skill intent
 
-- **WHEN** a `/listen` for "what's the weather today" matches the `WeatherSkill` regex
-- **THEN** `intent.skill` equals `"weather"`
-- **AND** `intent.via` equals `"regex"` (despite the skill invoking Gemma for prose composition — that is not a tool-selection call)
+- **WHEN** a `/listen` for "what's the weather today" routes through Gemma's `weather_query` tool call
+- **THEN** `intent.skill` equals `"weather"` (the `attributed_skill` set by `weather::dispatch_weather`, not the dispatching `"llm_fallthrough"` slot)
+- **AND** `intent.via` equals `"llm"` (Gemma selected the tool)
 - **AND** `intent.command` equals `"weather_query"`
 - **AND** `intent.args.horizon` is one of `"today"`, `"tomorrow"`, `"this_week"`
 - **AND** `intent.args.location` is the resolved location name
+- **AND** the subsequent Gemma prose-composition call SHALL NOT change `intent.via` — that is not a tool-selection call
 
 #### Scenario: Validation-failure record carries outcome=error and no intent
 

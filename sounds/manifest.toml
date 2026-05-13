@@ -340,11 +340,59 @@ entity = "Station Xyzzy"
 transcript = "Play Station Xyzzy"
 expect_unresolved = true
 
+# ---------- Weather ----------
+# Weather is a Gemma-routed tool (`weather_query`). The `entity` field
+# carries the horizon ("today" | "tomorrow" | "this_week") so the eval
+# framework can assert horizon resolution end-to-end. See
+# openspec/changes/2026-05-13-weather-skill/specs/weather-forecast/.
+
 [[entry]]
 file = "whats-the-weather-tomorrow.wav"
-tool = "now_playing"
+tool = "weather_query"
+entity = "tomorrow"
 transcript = "What's the weather tomorrow"
-expect_unresolved = true
+
+[[entry]]
+file = "whats-the-weather-like-today.wav"
+tool = "weather_query"
+entity = "today"
+transcript = "What's the weather like today"
+
+[[entry]]
+file = "whats-the-weather-forcast-today.wav"
+tool = "weather_query"
+entity = "today"
+transcript = "What's the weather forecast today"
+
+[[entry]]
+file = "can-you-tell-me-the-weather.wav"
+tool = "weather_query"
+entity = "today"
+transcript = "Can you tell me the weather"
+
+[[entry]]
+file = "give-me-the-weather-forecast-for-today.wav"
+tool = "weather_query"
+entity = "today"
+transcript = "Give me the weather forecast for today"
+
+[[entry]]
+file = "give-me-the-weather-forecast-for-tomorrow.wav"
+tool = "weather_query"
+entity = "tomorrow"
+transcript = "Give me the weather forecast for tomorrow"
+
+[[entry]]
+file = "whats-the-weather-like-this-week.wav"
+tool = "weather_query"
+entity = "this_week"
+transcript = "What's the weather like this week"
+
+[[entry]]
+file = "whats-this-weeks-weather-forecast.wav"
+tool = "weather_query"
+entity = "this_week"
+transcript = "What's this week's weather forecast"
 
 # Near-miss: utterance extends past the 6 Music trigger. A whole-utterance
 # regex fast path must NOT false-match this onto the live station.

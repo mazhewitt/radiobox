@@ -1,57 +1,43 @@
 ## ADDED Requirements
 
-### Requirement: Closed-vocab weather utterances are routed to the weather skill
+### Requirement: Weather queries are routed via the `weather_query` Gemma tool
 
-The orchestrator SHALL recognise a closed set of weather-question phrasings and route them to a dedicated `WeatherSkill` rather than to the BBC LLM fallthrough or the unresolvable-utterance error path. The skill SHALL be registered in the `SkillRouter` after the other closed-vocab skills (timer, playback control, stop-everything, now-playing, shopping-list) and before `BbcSkill`, so it claims well-formed weather questions but never shadows non-weather intents.
+Weather queries SHALL be routed through Gemma's tool-selection surface — `weather_query(horizon: "today" | "tomorrow" | "this_week", heard_text)` — and dispatched by [`skills::weather::dispatch_weather`](../../../../crates/radiobox-orchestrator/src/skills/weather.rs). There SHALL NOT be a closed-vocab regex pre-empt for weather phrasings; the LLM tool-selection path is the only route.
 
-The closed set covers three horizons — **today**, **tomorrow**, **this week** — across these phrasings (case-insensitive, optional leading wake-phrase strip already applied):
+The Gemma tool schema (in [`radiobox-common::tool_schemas`](../../../../crates/radiobox-common/src/tool_schemas.rs)) SHALL include `weather_query` as the 14th tool, with `horizon` constrained to the enum `["today", "tomorrow", "this_week"]`. The voice system prompt SHALL list weather alongside the other supported tools, with examples mapping common phrasings to the three horizons, and SHALL NOT carve weather out as a refused topic.
 
-- `what's the weather`, `what's the weather like`, `weather`, `weather today`, `weather right now`, `weather now`, `what's the weather today`, `what's the weather like today`
-- `what's the weather tomorrow`, `what's the weather like tomorrow`, `weather tomorrow`, `is it going to rain tomorrow`
-- `what's the weather this week`, `what's the weather like this week`, `weather this week`, `weather for the week`
-- `is it going to rain`, `is it going to rain today`, `how warm is it`, `how warm is it today`
-- `what's the forecast`, `what's the forecast today`, `what's the forecast for today`, `what's the forecast tomorrow`, `what's the forecast for tomorrow`, `what's the forecast this week`, `what's the forecast for this week`
-
-Phrasings outside this set SHALL fall through to `BbcSkill` — the weather skill SHALL NOT claim utterances that are not unambiguously weather questions. In particular, utterances such as `"play radio 4"`, `"stop everything"`, `"set a five minute timer"`, `"add bread to the shopping list"`, `"what's playing"`, and `"pause"` SHALL NOT match the weather skill.
+When Gemma emits a `weather_query` tool call, the voice pipeline SHALL produce a `Command::WeatherQuery { horizon, heard_text }` value, the `resolve` step SHALL pass it through as `ResolvedPlayable::WeatherQuery { horizon }`, and the orchestrator's LLM-fallthrough dispatch SHALL route it to `weather::dispatch_weather`.
 
 The matched horizon SHALL be recorded in the activation record's `intent.args.horizon` field as one of the literal strings `"today"`, `"tomorrow"`, or `"this_week"`.
 
-#### Scenario: "What's the weather" matches the today horizon
+#### Scenario: "What's the weather" routes to weather_query(today)
 
 - **WHEN** the user says "Hey Jarvis, what's the weather"
 - **AND** the wake-phrase strip yields `"what's the weather"`
-- **THEN** `WeatherSkill::try_dispatch` claims the utterance
-- **AND** the resolved horizon is `Horizon::Today`
+- **THEN** Gemma emits a tool call `weather_query(horizon="today")`
+- **AND** the orchestrator dispatches via `weather::dispatch_weather`
 - **AND** the activation record's `intent.skill` is `"weather"`
-- **AND** `intent.via` is `"regex"`
+- **AND** `intent.via` is `"llm"`
 - **AND** `intent.command` is `"weather_query"`
 - **AND** `intent.args.horizon` is `"today"`
 
-#### Scenario: "Is it going to rain tomorrow" matches the tomorrow horizon
+#### Scenario: "Is it going to rain tomorrow" routes to weather_query(tomorrow)
 
 - **WHEN** the user says "is it going to rain tomorrow"
-- **THEN** the weather skill claims the utterance
-- **AND** the resolved horizon is `Horizon::Tomorrow`
+- **THEN** Gemma emits `weather_query(horizon="tomorrow")`
 - **AND** the activation record's `intent.args.horizon` is `"tomorrow"`
 
-#### Scenario: "What's the forecast for the week" matches the this-week horizon
+#### Scenario: "What's the forecast for the week" routes to weather_query(this_week)
 
 - **WHEN** the user says "what's the forecast for this week"
-- **THEN** the weather skill claims the utterance
-- **AND** the resolved horizon is `Horizon::ThisWeek`
+- **THEN** Gemma emits `weather_query(horizon="this_week")`
 - **AND** the activation record's `intent.args.horizon` is `"this_week"`
 
-#### Scenario: Non-weather utterances fall through
+#### Scenario: Non-weather utterances do not invoke `weather_query`
 
-- **WHEN** the user says "play radio 4" / "stop everything" / "set a five minute timer" / "add bread to the shopping list"
-- **THEN** the weather skill returns `None` from `try_dispatch`
-- **AND** the router proceeds to evaluate the next skill in registration order
-
-#### Scenario: Empty or whitespace-only utterance is not claimed
-
-- **WHEN** the weather skill is asked to match an empty or whitespace-only utterance
-- **THEN** it returns `None`
-- **AND** does not call the open-meteo client
+- **WHEN** the user says "play radio 4" / "stop everything" / "set a five minute timer" / "add bread to the shopping list" / "what's playing" / "pause"
+- **THEN** Gemma SHALL emit the appropriate non-weather tool call (`play_live_radio`, `stop_everything`, `start_timer`, `add_to_shopping_list`, `now_playing`, `playback_control` respectively)
+- **AND** `weather::dispatch_weather` SHALL NOT be invoked
 
 ### Requirement: Forecast is fetched from open-meteo with a 3-second hard timeout
 

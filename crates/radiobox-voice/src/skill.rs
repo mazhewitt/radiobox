@@ -115,6 +115,13 @@ pub struct SkillOutcome {
     /// (timer ops, now-playing, search, post-action arms). False for
     /// commands that own the playback state themselves.
     pub should_unpause_after: bool,
+    /// Override for the skill id reported in spans and the activations
+    /// buffer's `intent.skill` field. `None` → the router uses the
+    /// dispatching skill's `id()`. Set this in per-variant `dispatch_*`
+    /// handlers so the activation record reflects the **functional**
+    /// skill (e.g. `"weather"`, `"timer"`, `"bbc"`) rather than the
+    /// routing mechanism (`"llm_fallthrough"`).
+    pub attributed_skill: Option<&'static str>,
 }
 
 impl SkillOutcome {
@@ -126,6 +133,7 @@ impl SkillOutcome {
             confirmation: None,
             activation_args: Value::Null,
             should_unpause_after: false,
+            attributed_skill: None,
         }
     }
 }

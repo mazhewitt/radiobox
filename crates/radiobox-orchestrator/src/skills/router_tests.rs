@@ -101,6 +101,7 @@ impl Skill<OrchestratorContext> for StubSkill {
             confirmation: None,
             activation_args: json!({}),
             should_unpause_after: false,
+            attributed_skill: None,
         }))
     }
 }

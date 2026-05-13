@@ -112,6 +112,7 @@ pub(crate) async fn dispatch_shopping_list(
         confirmation: None,
         activation_args: super::shared::activation_args_for(resolved),
         should_unpause_after: false,
+        attributed_skill: Some("shopping-list"),
     })
 }
 
