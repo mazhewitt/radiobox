@@ -110,31 +110,34 @@ Single content provider (BBC).            Provider hook on playback dispatch
 
 ---
 
-## Slice S3 — Per-skill prompt and schema diet (MUST, accuracy-eval-gated)
+## Slice S3 — Per-skill prompt and schema diet (DONE 2026-05-13; shipped P-mini)
 
-**Goal.** Now that each LLM-using skill owns its own prompt + tool subset, slim both. Prompts contain only domain knowledge for that skill (no cross-skill disambiguation). Tool descriptions drop redundant prose.
+**Goal (original).** Now that each LLM-using skill owns its own prompt + tool subset, slim both. Prompts contain only domain knowledge for that skill (no cross-skill disambiguation). Tool descriptions drop redundant prose.
 
-**Ships.**
-- `BbcSkill` prompt cut to ~5 lines: pick `play_live_radio` / `play_audio` / `search`; literal-title rule; British English. No timer rules, no playback disambiguation, no shopping rules — those skills no longer share a prompt.
-- `play_live_radio` / `play_audio` / `search_bbc_sounds` schemas trimmed: per-param descriptions one-line, downstream-implementation prose removed.
-- `playback_control` schema enum aligned with the runtime enum (add `louder`, `quieter`, `next`, `previous`).
-- `heard_text` decision: keep, drop, or make optional. Resolved by the audio-vs-text accuracy spike if needed (see S-A below).
-- Eval matrix run against:
-  - (P+S) new prompt + new schemas
-  - (P-only) prompt diet without schema diet
-  - (S-only) schema diet without prompt diet
-  - baseline current prompt + current schemas
-  - Pick the configuration that holds or improves accuracy.
+**Outcome.** The eval matrix (on laptop Ollama with warm `gemma4:e4b` at `temperature=0`) said the wholesale diet doesn't help:
 
-**Does not ship.** Mode infrastructure. New skills.
+| arm | passed/68 | vs baseline |
+| --- | --------- | ----------- |
+| baseline | 64 | — |
+| P-only | 61 | -3 (trimmed BBC and timer fragments regress entity resolution + bare-pause disambiguation) |
+| S-only | 60 | -4 (schema enum widening orphaned by baseline prompt → prose refusals on "pause"/"louder") |
+| P+S | 63 | -1 (ASR-side variance, not parser-side) |
 
-**Depends on.** S2 (per-skill structure is the prerequisite for per-skill prompt diet).
+Baseline edged P+S by 1 utterance. Per the decision rule, the wholesale diet drops.
 
-**Risks / open questions.**
-- `gemma4:e4b` is sensitive to phrasing; the few-shot anchors for short ordinary-sounding titles ("PM", "More or Less") are load-bearing per `crates/radiobox-voice/src/lib.rs:24-30`. Keep them in `BbcSkill`.
-- The existing "refuse for out-of-scope" prompt rule has been linked to the silent prose-refusal bug ([memory: gemma4:e4b refuses audio with "I cannot help with that"]); consider removing or rephrasing during this slice.
+**Actually shipped (P-mini).** The minimum needed to meet the spec's ADDED `Playback control action vocabulary covers the full runtime enum` requirement:
+- `playback_control` schema `action` enum widened 3 → 7 values (snake_case `PlaybackAction` wire form).
+- `PLAYBACK_CONTROL_PROMPT_FRAGMENT` rewritten as a bullet-list trigger-phrase → wire-value mapping (without it, S-only proved the schema widening alone causes prose refusals).
+- `PlaybackControlRequestAction` widened to 7 variants; orchestrator `dispatch_playback` short-circuits the 4 new actions to a `status: "unsupported"` outcome (resolver hooks for volume / next / previous are a follow-up slice).
+- `SHARED_FOOTER` refuse-on-out-of-scope rule removed (linked to the silent prose-refusal bug).
+- `heard_text` stays mandatory and is reframed as a parse-fidelity self-check (no spec change).
+- S2.5 snapshot tests deleted (S3 deliberately drifts the assembled prompt + tools).
 
-**Sizing.** Small proposal. ~2 days. Eval-matrix execution is the bulk of the work.
+**Did not ship.** Wholesale trimming of BBC/timer/shopping/weather fragments; tool-description trimming. The eval matrix said it was at best neutral, at worst negative on entity resolution.
+
+**Eval gate.** Final shipped pass rate: 63/68 = 92.6% (-1 vs baseline). The single regression is ASR-side on `play-from-our-own-correspondent.wav` (model heard "play our own correspondent" without "From"); the parser did the right thing given the input. Accepted in exchange for the playback_control vocabulary expansion.
+
+**Sizing (actual).** ~1 day proposal + eval matrix on laptop Ollama; ~half day collapse + UTM smoke.
 
 ---
 

@@ -32,30 +32,17 @@ The `playback_control` tool schema's `action` enum SHALL include all seven wire 
 - **THEN** the `action` field's `enum` list equals `["pause","resume","stop","volume_up","volume_down","next","previous"]` in some order
 - **AND** every value in that enum deserialises to a `PlaybackAction` runtime variant via the existing snake_case `serde` rename
 
-### Requirement: Per-skill prompt fragments carry no cross-skill rules
+### Requirement: Aggregator footer carries the cross-skill disambiguation rules
 
-Each per-skill `*_PROMPT_FRAGMENT` in `radiobox-common::skill_prompts` SHALL describe only that skill's own tool-selection rules and few-shot examples. Cross-skill disambiguation rules (e.g. "bare 'stop' is `playback_control`, NOT a timer command") SHALL live in the aggregator-owned SHARED_FOOTER, not in any per-skill fragment.
-
-#### Scenario: Timer fragment does not name stop_everything
-
-- **WHEN** the `TIMER_PROMPT_FRAGMENT` constant is inspected
-- **THEN** it contains no reference to the `stop_everything` tool, the phrase "shut up", or the phrase "stop everything"
-- **AND** the `stop_everything` examples live in the `STOP_EVERYTHING_PROMPT_FRAGMENT` instead
-
-#### Scenario: Playback fragment does not name timer tools
-
-- **WHEN** the `PLAYBACK_CONTROL_PROMPT_FRAGMENT` constant is inspected
-- **THEN** it contains no reference to `cancel_timer`, `pause_timer`, `resume_timer`, `start_timer`, `extend_timer`, or `query_timer`
+The aggregator's `SHARED_FOOTER` SHALL carry the cross-skill bare-verb disambiguation rules (`bare stop → playback_control(stop)`, `bare pause → playback_control(pause)`, `bare resume → playback_control(resume)`, `timer keyword required for *_timer tools`), the `heard_text` contract, and the wake-phrase rule. The footer SHALL NOT carry a refuse-on-out-of-scope rule; slice S3 removed it as a prompt-side change (it was linked to a silent prose-refusal failure mode and the wakeword satellite already suppresses empty / prose-only responses).
 
 #### Scenario: Aggregator footer carries the cross-skill bare-stop / bare-pause rules
 
 - **WHEN** the assembled system prompt is rendered
 - **THEN** the SHARED_FOOTER section contains the rules "bare 'stop' → `playback_control(stop)`", "bare 'pause' → `playback_control(pause)`", "bare 'resume' → `playback_control(resume)`", and "the word 'timer' MUST appear for any *_timer tool"
 
-## REMOVED Requirements
+#### Scenario: Aggregator footer does not carry an out-of-scope refusal rule
 
-### Requirement: Out-of-scope utterances must elicit a refusal sentence
-
-**Reason**: The SHARED_FOOTER instruction "For requests clearly outside the supported tools, refuse in one short sentence and do NOT call any tool." is linked to a silent prose-refusal failure mode where `gemma4:e4b` emits prose instead of a tool call even on in-scope utterances ([memory: gemma4:e4b refuses audio with "I cannot help with that"]). The wakeword satellite already suppresses empty / prose-only responses, so the user-facing behaviour for out-of-scope utterances is "nothing happens" with or without this rule. The existing `Graceful handling of unresolvable utterances` requirement continues to define the CLI/error-path behaviour for utterances that produce no tool call.
-
-**Migration**: Remove the refuse-rule sentence from `SHARED_FOOTER` in [crates/radiobox-common/src/skill_prompts.rs](crates/radiobox-common/src/skill_prompts.rs). No downstream consumer change — activations-buffer rows with `tool: null` already represent "no tool emitted" and the eval corpus's negative-case utterances (e.g. "tell me a joke") already assert `expect=null`. Re-run the corpus after removal; if negative-case pass rate regresses, restore as a sentinel-emitting rule rather than a prose-refusal rule.
+- **WHEN** the assembled `SHARED_FOOTER` is inspected
+- **THEN** it contains no instruction asking the model to "refuse" requests "clearly outside the supported tools"
+- **AND** out-of-scope utterances surface as `tool: null` activations rows rather than prose refusals
