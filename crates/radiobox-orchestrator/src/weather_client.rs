@@ -2,12 +2,18 @@
 //! ICON-CH model for Swiss locations).
 //!
 //! Open-meteo is a free public weather API with no key required. We ask it
-//! to use the MeteoSwiss `meteoswiss_icon_ch2` model (current ops) with
-//! `meteoswiss_icon_ch1` as a fallback — the comma-separated list lets
-//! open-meteo pick whichever is
-//! currently available. The skill always runs in the root netns (no UK
-//! VPN), so this client doesn't go through the SOCKS proxy or the
-//! resolver.
+//! to use the MeteoSwiss `meteoswiss_icon_ch2` model. The skill always
+//! runs in the root netns (no UK VPN), so this client doesn't go
+//! through the SOCKS proxy or the resolver.
+//!
+//! Note on model selection: open-meteo's multi-model request shape
+//! (`models=a,b`) does NOT mean "use a, fall back to b" — it returns
+//! both models' fields side-by-side as model-suffixed columns
+//! (`temperature_2m_max_meteoswiss_icon_ch1`, etc.). That breaks the
+//! un-suffixed deserialiser. We request exactly one model. If
+//! meteoswiss_icon_ch2 is ever unavailable, the response shape changes
+//! and `fetch` errors out — the orchestrator's existing fetch-failure
+//! path speaks the error template.
 
 use std::time::Duration;
 
@@ -108,13 +114,13 @@ impl WeatherClient {
         horizon: Horizon,
         location_name: &str,
     ) -> Result<Forecast> {
-        // open-meteo renamed the MeteoSwiss model identifiers around
-        // 2026-05 (verified on UTM 2026-05-13 against the live API).
-        // The previous `icon_ch2,icon_ch1` returns HTTP 400; the
-        // current names are `meteoswiss_icon_ch2,meteoswiss_icon_ch1`.
+        // Single MeteoSwiss model. open-meteo renamed `icon_ch2` →
+        // `meteoswiss_icon_ch2` around 2026-05 (verified on UTM
+        // 2026-05-13). Multi-model requests return suffixed field
+        // names — see the module doc for why we stay single-model.
         let url = format!(
             "{}/v1/forecast?latitude={lat}&longitude={lon}\
-             &models=meteoswiss_icon_ch2,meteoswiss_icon_ch1\
+             &models=meteoswiss_icon_ch2\
              &daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code\
              &forecast_days={days}&timezone=auto",
             self.base_url.trim_end_matches('/'),
@@ -246,10 +252,7 @@ mod tests {
 
         let qs = captured.lock().unwrap().clone().expect("query string");
         assert!(qs.contains("forecast_days=1"), "got: {qs}");
-        assert!(
-            qs.contains("models=meteoswiss_icon_ch2,meteoswiss_icon_ch1"),
-            "got: {qs}"
-        );
+        assert!(qs.contains("models=meteoswiss_icon_ch2"), "got: {qs}");
         assert!(qs.contains("latitude=47.3769"), "got: {qs}");
         assert!(qs.contains("longitude=8.5417"), "got: {qs}");
     }
