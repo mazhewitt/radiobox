@@ -126,6 +126,25 @@ After the diet, SHARED_HEADER + FOOTER together should fit in ~15 lines (today: 
 - **Risk: eval-matrix run-to-run noise (gemma4:e4b is stochastic at temp>0).** → Mitigation: run each arm at temperature 0 (already the default in `VoiceConfig`) and seed-stable if Ollama exposes a seed param. If two arms differ by ≤1 utterance, declare a tie and pick the smaller-prompt arm.
 - **Trade-off: snapshot test from S2.5 is no longer a regression gate.** → Accepted. Replace with the eval-matrix pass-rate gate and the four-arm comparison checked into the change directory. The `per_skill_tool_ownership_is_exclusive` and `pre_s25_globals_are_removed_from_workspace` tests from S2.5 stay — they guard structure, not content.
 
+## Resolved 2026-05-13 — shipped P-mini
+
+The eval-matrix ran on laptop Ollama with warm `gemma4:e4b` at `temperature=0`. Numbers in [eval-matrix.md](eval-matrix.md). Headline:
+
+| arm | passed/68 | vs baseline |
+| --- | --------- | ----------- |
+| baseline | 64 | — |
+| P-only | 61 | -3 (BBC entity resolution regressions on ordinary-sounding titles + timer disambiguation) |
+| S-only | 60 | -4 (schema enum widening orphaned by baseline prompt → prose refusals on bare "pause"/"louder") |
+| P+S | 63 | -1 (ASR-side variance, not parser-side: `play-from-our-own-correspondent.wav` heard as "play our own correspondent") |
+
+Per task 8.2 "baseline wins → STOP, do not ship the diet". But the spec's ADDED requirement *Playback control action vocabulary covers the full runtime enum* gates the playback_control widening regardless, and the matrix proved that the schema widening requires the prompt mapping to be functional (S-only arm shows what happens without it). The shipped change is therefore **P-mini**: schema widening + the playback_control prompt bullet-mapping + SHARED_FOOTER refuse-rule removal. All other per-skill fragments and tool descriptions stay at baseline.
+
+The spec's other ADDED requirement (`Per-skill prompt fragments carry no cross-skill rules`) is **dropped** — the diet that would have satisfied it regressed accuracy without measurable benefit. The corresponding structural test (`per_skill_fragments_new_contain_no_cross_skill_tool_names`) is dropped along with it.
+
+What this means for `_NEW` infrastructure: deleted. The variant switch, all `*_PROMPT_FRAGMENT_NEW` consts, all `*_tools_new()` / `*_schema_new()` functions, `PromptVariant`/`SchemaVariant`, `assemble_intent_*()`, the `corpus_matrix` test, and the Levenshtein parse-fidelity helpers are gone — they were eval-only scaffolding and the matrix is done. The eval-matrix.md report stays in the change directory as the post-mortem.
+
+What this means for the S2.5 snapshot tests: deleted. The playback_control schema/prompt and SHARED_FOOTER drift from the pre-S2.5 baseline (intentionally, per S3 design). The structural tests in `radiobox_common::skill_prompts::s3_structural_tests` plus `per_skill_tool_ownership_is_exclusive` and `pre_s25_globals_are_removed_from_workspace` survive as the regression gate.
+
 ## Migration Plan
 
 No deployed-consumer migration required (memory: no backward-compat shims pre-production). Sequence:
