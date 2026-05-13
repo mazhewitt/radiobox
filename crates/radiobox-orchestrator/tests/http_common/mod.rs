@@ -260,6 +260,170 @@ pub async fn spawn_ollama_returning_tool(name: &'static str, arguments: Value) -
     spawn_server(router).await
 }
 
+/// Stub open-meteo: returns a fixed one-day Zürich forecast for any
+/// `/v1/forecast` request. The body matches the shape `WeatherClient`
+/// parses (daily arrays of temperatures, precipitation, weather codes)
+/// and is tuned to render cleanly through the `template_summary`
+/// fallback path (mostly-sunny, 18°/9° highs/lows).
+pub async fn spawn_open_meteo_stub() -> TestServer {
+    let router = Router::new().route(
+        "/v1/forecast",
+        get(|| async {
+            Json(json!({
+                "daily": {
+                    "time": ["2026-05-13"],
+                    "temperature_2m_max": [18.4],
+                    "temperature_2m_min": [9.1],
+                    "precipitation_sum": [0.0],
+                    "weather_code": [1]
+                }
+            }))
+        }),
+    );
+    spawn_server(router).await
+}
+
+/// Stub open-meteo whose `/v1/forecast` returns HTTP 500. Use this for
+/// the fetch-failure test — `WeatherClient::fetch` should error.
+pub async fn spawn_open_meteo_500() -> TestServer {
+    let router = Router::new().route(
+        "/v1/forecast",
+        get(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "boom") }),
+    );
+    spawn_server(router).await
+}
+
+/// Smart Ollama stub for weather tests: branches on whether the request
+/// body carries a `tools` array.
+/// - **Tool-selection call** (chat with `tools`): returns a
+///   `weather_query` tool call with the supplied horizon.
+/// - **Prose-composition call** (chat_text, no `tools`): returns
+///   `prose_reply` as the assistant message content.
+///
+/// Both interactions counted on the returned `Arc<Mutex<Calls>>` so
+/// tests can assert the prose call happened (or didn't, in the
+/// fetch-failure case).
+pub async fn spawn_weather_ollama_stub(
+    horizon: &'static str,
+    prose_reply: &'static str,
+) -> (TestServer, Arc<Mutex<OllamaCalls>>) {
+    let calls = Arc::new(Mutex::new(OllamaCalls::default()));
+    let calls_clone = calls.clone();
+    let router = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/v1/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                let calls = calls_clone.clone();
+                async move {
+                    let has_tools = body
+                        .get("tools")
+                        .map(|v| v.is_array())
+                        .unwrap_or(false);
+                    let mut c = calls.lock().expect("ollama calls lock");
+                    if has_tools {
+                        c.tool_selection += 1;
+                        let args = json!({
+                            "horizon": horizon,
+                            "heard_text": "what's the weather"
+                        });
+                        Json(json!({
+                            "choices": [{
+                                "message": {
+                                    "role": "assistant",
+                                    "tool_calls": [{
+                                        "id": "call_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "weather_query",
+                                            "arguments": args.to_string()
+                                        }
+                                    }]
+                                }
+                            }]
+                        }))
+                    } else {
+                        c.prose += 1;
+                        Json(json!({
+                            "choices": [{
+                                "message": {
+                                    "role": "assistant",
+                                    "content": prose_reply
+                                }
+                            }]
+                        }))
+                    }
+                }
+            }),
+        );
+    (spawn_server(router).await, calls)
+}
+
+/// Variant of [`spawn_weather_ollama_stub`] whose prose-composition
+/// branch returns HTTP 500. The tool-selection branch still emits a
+/// valid `weather_query` tool call so the orchestrator reaches the
+/// prose call and exercises the template-fallback path.
+pub async fn spawn_weather_ollama_stub_prose_500(
+    horizon: &'static str,
+) -> (TestServer, Arc<Mutex<OllamaCalls>>) {
+    let calls = Arc::new(Mutex::new(OllamaCalls::default()));
+    let calls_clone = calls.clone();
+    let router = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/v1/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                let calls = calls_clone.clone();
+                async move {
+                    let has_tools = body
+                        .get("tools")
+                        .map(|v| v.is_array())
+                        .unwrap_or(false);
+                    let mut c = calls.lock().expect("ollama calls lock");
+                    if has_tools {
+                        c.tool_selection += 1;
+                        let args = json!({
+                            "horizon": horizon,
+                            "heard_text": "what's the weather"
+                        });
+                        Json(json!({
+                            "choices": [{
+                                "message": {
+                                    "role": "assistant",
+                                    "tool_calls": [{
+                                        "id": "call_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "weather_query",
+                                            "arguments": args.to_string()
+                                        }
+                                    }]
+                                }
+                            }]
+                        }))
+                        .into_response()
+                    } else {
+                        c.prose += 1;
+                        (StatusCode::INTERNAL_SERVER_ERROR, "boom").into_response()
+                    }
+                }
+            }),
+        );
+    (spawn_server(router).await, calls)
+}
+
+#[derive(Debug, Default)]
+pub struct OllamaCalls {
+    pub tool_selection: usize,
+    pub prose: usize,
+}
+
 /// Satellite stub whose `/chime/start` never returns — keeps
 /// `chime.is_active()` true across the duration of a test request.
 pub async fn spawn_hanging_satellite_stub() -> TestServer {

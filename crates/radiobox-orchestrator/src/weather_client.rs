@@ -82,8 +82,14 @@ impl WeatherClient {
     /// New client with a 3-second hard timeout. The orchestrator can't
     /// afford to block longer — see latency budget in the plan: the user
     /// is waiting for a spoken reply.
+    ///
+    /// The base URL defaults to open-meteo's public API; integration tests
+    /// override it via `OPEN_METEO_BASE_URL`, mirroring the
+    /// `OLLAMA_BASE_URL` convention used for the voice client.
     pub fn new() -> Result<Self> {
-        Self::with_base_url(DEFAULT_BASE_URL.to_string())
+        let base_url = std::env::var("OPEN_METEO_BASE_URL")
+            .unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
+        Self::with_base_url(base_url)
     }
 
     pub fn with_base_url(base_url: String) -> Result<Self> {
