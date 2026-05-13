@@ -283,6 +283,37 @@ pub async fn spawn_open_meteo_stub() -> TestServer {
     spawn_server(router).await
 }
 
+/// Like [`spawn_open_meteo_stub`] but records the inbound request's
+/// query string on the returned `Arc<Mutex<Option<String>>>`. Lets
+/// tests assert that the lat/lon (and other forecast params) reached
+/// open-meteo as expected — useful for the preferences-plumbing
+/// integration test.
+pub async fn spawn_open_meteo_stub_capturing()
+-> (TestServer, std::sync::Arc<std::sync::Mutex<Option<String>>>) {
+    let captured = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let captured_clone = captured.clone();
+    let router = Router::new().route(
+        "/v1/forecast",
+        get(move |req: axum::http::Request<axum::body::Body>| {
+            let captured = captured_clone.clone();
+            async move {
+                let qs = req.uri().query().unwrap_or("").to_string();
+                *captured.lock().expect("query string lock") = Some(qs);
+                Json(json!({
+                    "daily": {
+                        "time": ["2026-05-13"],
+                        "temperature_2m_max": [18.4],
+                        "temperature_2m_min": [9.1],
+                        "precipitation_sum": [0.0],
+                        "weather_code": [1]
+                    }
+                }))
+            }
+        }),
+    );
+    (spawn_server(router).await, captured)
+}
+
 /// Stub open-meteo whose `/v1/forecast` returns HTTP 500. Use this for
 /// the fetch-failure test — `WeatherClient::fetch` should error.
 pub async fn spawn_open_meteo_500() -> TestServer {

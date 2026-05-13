@@ -86,9 +86,9 @@ The `weather-forecast` capability's "Forecast is fetched from open-meteo" requir
 
 `preferences.rs` has good unit-test coverage of the file-reading edge cases. What's not covered: that `RADIOBOX_PREFERENCES_PATH` is actually read by config, that `ServerState::new` actually loads the file, and that the loaded `Preferences` reach `WeatherSkill`.
 
-- [ ] 5.1 Add a test to `crates/radiobox-orchestrator/src/config.rs::tests` (or wherever the env-var deserialisation tests live) that sets `RADIOBOX_PREFERENCES_PATH=/tmp/<uuid>.json` and asserts `Config::from_env().preferences_path` equals that path.
-- [ ] 5.2 Add a test that constructs a `ServerState` with a `preferences_path` pointing at a JSON file containing a non-default location (e.g. Bern). Reach into the constructed state — via a `pub(crate)` accessor if needed, or by issuing a `/say` weather call to a stubbed open-meteo and asserting the request URL carries Bern's coordinates. The latter is preferable because it tests the full plumbing.
-- [ ] 5.3 Add a test that `ServerState::new` succeeds when `preferences_path` points at a non-existent file (verifying the "missing file → defaults, no crash" guarantee survives the integration boundary).
+- [x] 5.1 Added `preferences_path_defaults_when_env_unset` + `preferences_path_reads_from_env` to `crates/radiobox-orchestrator/src/config.rs::tests`. Both use a process-global env-lock to serialise the `RADIOBOX_PREFERENCES_PATH` mutation against other env-var tests.
+- [x] 5.2 `crates/radiobox-orchestrator/tests/preferences_plumbing.rs::server_state_threads_non_default_location_into_open_meteo` — writes a Bern preferences JSON to a tempfile, points `cfg.preferences_path` at it, drives a `/say` weather call against a query-capturing open-meteo stub (new `spawn_open_meteo_stub_capturing` helper in `http_common`). Asserts `result.location == "Bern"` AND the captured open-meteo query string contains `latitude=46.9481` + `longitude=7.4474`. Tests the **full** plumbing through `ServerState` → `Preferences` → `WeatherClient::fetch`.
+- [x] 5.3 `crates/radiobox-orchestrator/tests/preferences_plumbing.rs::server_state_succeeds_when_preferences_path_missing` — points `cfg.preferences_path` at a non-existent tempfile path. Asserts `ServerState::new` succeeds and the loaded `Preferences` equals `Preferences::default()` (Zürich, 47.3769, 8.5417).
 
 ## 6. Router registration order regression test
 
