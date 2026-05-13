@@ -340,6 +340,9 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
         }
         ResolvedPlayable::QueryTimer => ("query_timer".into(), None),
         ResolvedPlayable::StopEverything => ("stop_everything".into(), None),
+        ResolvedPlayable::WeatherQuery { horizon } => {
+            ("weather_query".into(), Some(horizon.clone()))
+        }
     }
 }
 

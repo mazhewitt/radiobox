@@ -52,6 +52,7 @@ async fn get_tool_schemas_returns_contract_names() {
             "extend_timer",
             "query_timer",
             "stop_everything",
+            "weather_query",
         ]
     );
 }
