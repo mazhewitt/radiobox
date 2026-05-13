@@ -36,8 +36,8 @@ use uuid::Uuid;
 const SYSTEM_PROMPT: &str = concat!(
     "You are the intent parser for a household voice assistant. You MUST emit exactly one tool ",
     "call for any request that names a BBC station, programme, playback command, shopping-list ",
-    "item, or kitchen timer. Never refuse such a request, even if the title sounds like a phrase \
-    or a number.\n",
+    "item, kitchen timer, or weather forecast. Never refuse such a request, even if the title \
+    sounds like a phrase or a number.\n",
     "\n",
     "Tool selection:\n",
     "- `play_live_radio` — when the user names a live BBC station (Radio 1/2/3/4/4 Extra/5 Live/",
@@ -64,6 +64,10 @@ const SYSTEM_PROMPT: &str = concat!(
     "- `query_timer` — for 'how long left', 'how much time left', 'how much time on the timer'.\n",
     "- `stop_everything` — ONLY for the literal panic verbs 'stop everything' / 'shut up' / ",
     "  'cancel everything'. Bare 'stop' is `playback_control`, not this.\n",
+    "- `weather_query` — when the user asks about the weather, temperature, forecast, or rain. ",
+    "  Pick `horizon='today'` for 'today', 'right now', 'this morning', or when no horizon is ",
+    "  given. Pick `horizon='tomorrow'` for 'tomorrow'. Pick `horizon='this_week'` for 'this ",
+    "  week', 'for the week', 'this weekend', or any multi-day phrasing.\n",
     "\n",
     "Hard examples (these are real BBC programme titles — always treat as `play_audio`):\n",
     "- 'play More or Less' → play_audio(name='More or Less')\n",
@@ -99,6 +103,19 @@ const SYSTEM_PROMPT: &str = concat!(
     "- 'stop everything' → stop_everything()\n",
     "- 'shut up' → stop_everything()\n",
     "\n",
+    "Weather examples (always emit a tool call):\n",
+    "- 'what's the weather' → weather_query(horizon='today')\n",
+    "- 'what's the weather today' → weather_query(horizon='today')\n",
+    "- 'what's the weather like today' → weather_query(horizon='today')\n",
+    "- 'how warm is it' → weather_query(horizon='today')\n",
+    "- 'is it going to rain' → weather_query(horizon='today')\n",
+    "- 'what's the weather tomorrow' → weather_query(horizon='tomorrow')\n",
+    "- 'is it going to rain tomorrow' → weather_query(horizon='tomorrow')\n",
+    "- 'give me the weather forecast for tomorrow' → weather_query(horizon='tomorrow')\n",
+    "- 'what's the weather like this week' → weather_query(horizon='this_week')\n",
+    "- 'what's this week's weather forecast' → weather_query(horizon='this_week')\n",
+    "- 'what's the forecast for the week' → weather_query(horizon='this_week')\n",
+    "\n",
     "Critical disambiguation:\n",
     "- 'stop' (bare) → playback_control(action='stop'), NOT cancel_timer or stop_everything\n",
     "- 'pause' (bare) → playback_control(action='pause'), NOT pause_timer\n",
@@ -112,8 +129,8 @@ const SYSTEM_PROMPT: &str = concat!(
     "- If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', \n",
     "  'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase \n",
     "  is the trigger — never refuse or call a tool because of it.\n",
-    "- For requests clearly outside the supported tools (weather, general questions), refuse in ",
-    "  one short sentence and do NOT call any tool."
+    "- For requests clearly outside the supported tools (general questions, jokes, news), refuse ",
+    "  in one short sentence and do NOT call any tool."
 );
 
 /// Run the full pipeline: utterance → model tool call → resolved command.
@@ -146,6 +163,7 @@ pub async fn intent(input: Input, cfg: &VoiceConfig) -> Result<ResolvedCommand> 
                 ResolvedPlayable::ExtendTimer { .. } => "timer_extend",
                 ResolvedPlayable::QueryTimer => "timer_query",
                 ResolvedPlayable::StopEverything => "stop_everything",
+                ResolvedPlayable::WeatherQuery { .. } => "weather_query",
             };
             span.attr("intent", intent_kind).end(true);
             Ok(resolved)

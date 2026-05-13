@@ -101,6 +101,7 @@ impl Skill<OrchestratorContext> for StubSkill {
             confirmation: None,
             activation_args: json!({}),
             should_unpause_after: false,
+            attributed_skill: None,
         }))
     }
 }
@@ -132,6 +133,8 @@ fn test_ctx() -> OrchestratorContext {
         activations_cap: 10,
         activations_max_wav_bytes: 1024,
         wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+        preferences_path: std::env::temp_dir()
+            .join(format!("radiobox-router-test-prefs-{}.json", uuid::Uuid::new_v4())),
     };
     OrchestratorContext::new(ServerState::new(cfg).unwrap())
 }

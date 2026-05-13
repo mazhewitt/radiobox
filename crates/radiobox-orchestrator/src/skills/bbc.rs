@@ -1,16 +1,16 @@
-//! BBC skill — owns live-radio + on-demand audio + search via the
-//! existing Gemma LLM tool call. Wired as the *fallthrough* slot in the
-//! `SkillRouter`: closed-vocab skills get first dibs; whatever they
-//! don't claim lands here.
+//! BBC skill — closed-vocab live-radio fast path plus the per-variant
+//! dispatch handlers for live-radio / on-demand audio / search.
 //!
-//! `try_dispatch` checks the live-station regex first (regex match →
-//! immediate concurrent confirmation + resolver play, preserving the
-//! `execute_voice_play` latency win). If no regex hits, it drives
-//! `radiobox_voice::intent` (the LLM). The returned `ResolvedCommand`
-//! is dispatched by variant: BBC variants (LiveStation/Audio/Search)
-//! inline; non-BBC variants (Playback/NowPlaying/Shopping/Timer/Stop)
-//! delegate to the matching skill's `dispatch_*` function — no
-//! duplication of logic.
+//! Two roles in this file:
+//! 1. `BbcSkill::try_dispatch` is a regex-only closed-vocab skill: it
+//!    matches live-station phrasings ("play radio 4", "6 music", …),
+//!    resolves to a canonical station ID, and dispatches via
+//!    `dispatch_live_station` (preserving the concurrent
+//!    confirmation + resolver-play latency win). Non-matching utterances
+//!    return `None` and fall through to the LLM dispatcher.
+//! 2. `dispatch_live_station` / `dispatch_audio` / `dispatch_search` are
+//!    `pub(super)` so [`super::llm_fallthrough::dispatch_resolved`] can
+//!    invoke them when Gemma picks a BBC tool.
 
 use std::sync::{Arc, LazyLock};
 
@@ -18,13 +18,13 @@ use async_trait::async_trait;
 use radiobox_common::types::ContentType;
 use radiobox_voice::resolve::resolve_station;
 use radiobox_voice::skill::{
-    Confirmation, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+    Confirmation, IntentVia, Skill, SkillFailure, SkillOutcome, Utterance,
 };
-use radiobox_voice::{Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
+use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
 use serde_json::{json, Value};
 
-use super::shared::{chime_override_for_stop, normalise_utterance};
+use super::shared::normalise_utterance;
 use super::OrchestratorContext;
 use crate::canned_lookup::canned_id_for;
 use crate::confirmation::{dispatch_confirmation, speak_error};
@@ -101,84 +101,20 @@ impl Skill<OrchestratorContext> for BbcSkill {
         self.id
     }
 
-    /// Always returns `Some` — `BbcSkill` is the fallthrough slot and
-    /// either regex-matches a live station or drives the LLM. The router
-    /// invariant is that a fallthrough produces a result.
+    /// Regex-only closed-vocab match for live-station phrasings. Returns
+    /// `None` if the utterance isn't a live-station phrasing so the router
+    /// falls through to [`super::llm_fallthrough::LlmFallthroughSkill`].
     async fn try_dispatch(
         &self,
         ctx: &OrchestratorContext,
         utt: &Utterance,
     ) -> Option<Result<SkillOutcome, SkillFailure>> {
-        let (resolved, via) = match Self::match_regex(utt) {
-            Some(resolved) => (resolved, IntentVia::Regex),
-            None => match resolve_via_llm(utt.clone()).await {
-                Ok(resolved) => (resolved, IntentVia::Llm),
-                Err(err) => {
-                    let kind = classify_voice_error(&err);
-                    return Some(Err(SkillFailure::new(kind, err.to_string())));
-                }
-            },
-        };
-
-        Some(dispatch_resolved(ctx, resolved, via).await)
+        let resolved = Self::match_regex(utt)?;
+        Some(dispatch_live_station(ctx, &resolved, IntentVia::Regex).await)
     }
 }
 
-async fn resolve_via_llm(utt: Utterance) -> anyhow::Result<ResolvedCommand> {
-    // Prefer transcript over audio. When both are present we send both
-    // (text as primary signal, audio as a disambiguation channel for
-    // ASR mistranscriptions like "oat milk" → "out of milk"). Audio-only
-    // is the fallback for ASR-disabled or ASR-failure hosts.
-    let text = (!utt.text.trim().is_empty()).then(|| utt.text);
-    let input = Input {
-        text,
-        audio: utt.audio,
-    };
-    let cfg = VoiceConfig::default();
-    radiobox_voice::intent(input, &cfg).await
-}
-
-/// Dispatch a `ResolvedCommand` arriving from either BbcSkill's regex
-/// match (LiveStation) or its LLM fallthrough (any variant). BBC variants
-/// are handled inline; non-BBC variants delegate to the matching skill's
-/// `dispatch_*` function so the logic lives in one place per skill.
-async fn dispatch_resolved(
-    ctx: &OrchestratorContext,
-    resolved: ResolvedCommand,
-    via: IntentVia,
-) -> Result<SkillOutcome, SkillFailure> {
-    if let Some(outcome) = chime_override_for_stop(ctx, &resolved).await {
-        return Ok(outcome);
-    }
-
-    match &resolved.playable {
-        ResolvedPlayable::LiveStation(_) => dispatch_live_station(ctx, &resolved, via).await,
-        ResolvedPlayable::Audio(_) => dispatch_audio(ctx, &resolved, via).await,
-        ResolvedPlayable::Search(_) => dispatch_search(ctx, &resolved, via).await,
-        ResolvedPlayable::Playback(_) => {
-            super::playback_control::dispatch_playback(ctx, &resolved, via).await
-        }
-        ResolvedPlayable::NowPlaying => {
-            super::now_playing::dispatch_now_playing(ctx, &resolved, via).await
-        }
-        ResolvedPlayable::AddToShoppingList(_) => {
-            super::shopping_list::dispatch_shopping_list(ctx, &resolved, via).await
-        }
-        ResolvedPlayable::StartTimer { .. }
-        | ResolvedPlayable::CancelTimer
-        | ResolvedPlayable::PauseTimer
-        | ResolvedPlayable::ResumeTimer
-        | ResolvedPlayable::ExtendTimer { .. }
-        | ResolvedPlayable::QueryTimer => {
-            super::timer::dispatch_timer(ctx, &resolved, via).await
-        }
-        ResolvedPlayable::StopEverything => {
-            super::stop_everything::dispatch_stop_everything(ctx, &resolved, via).await
-        }
-    }
-}
-
-async fn dispatch_live_station(
+pub(super) async fn dispatch_live_station(
     ctx: &OrchestratorContext,
     resolved: &ResolvedCommand,
     via: IntentVia,
@@ -216,10 +152,11 @@ async fn dispatch_live_station(
         confirmation: confirmation_hint(confirmation_text, canned_hint),
         activation_args: json!({ "station": id }),
         should_unpause_after: false,
+        attributed_skill: Some("bbc"),
     })
 }
 
-async fn dispatch_audio(
+pub(super) async fn dispatch_audio(
     ctx: &OrchestratorContext,
     resolved: &ResolvedCommand,
     via: IntentVia,
@@ -255,6 +192,7 @@ async fn dispatch_audio(
                 confirmation: confirmation_hint(confirmation_text, canned_hint),
                 activation_args: json!({ "name": name }),
                 should_unpause_after: false,
+                attributed_skill: Some("bbc"),
             })
         }
         Err(source) => {
@@ -268,7 +206,7 @@ async fn dispatch_audio(
     }
 }
 
-async fn dispatch_search(
+pub(super) async fn dispatch_search(
     ctx: &OrchestratorContext,
     resolved: &ResolvedCommand,
     via: IntentVia,
@@ -299,6 +237,7 @@ async fn dispatch_search(
         // Search returned results but didn't start playback — release
         // any prior pause that came in with the wakeword listen.
         should_unpause_after: true,
+        attributed_skill: Some("bbc"),
     })
 }
 
@@ -317,18 +256,6 @@ fn confirmation_hint(text: String, canned_id_hint: Option<&'static str>) -> Opti
             text,
             canned_id_hint,
         })
-    }
-}
-
-fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
-    use radiobox_voice::VoiceError;
-    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
-        match voice_error {
-            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
-            _ => SkillFailureKind::Internal,
-        }
-    } else {
-        SkillFailureKind::Internal
     }
 }
 

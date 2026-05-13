@@ -63,6 +63,21 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
         },
         "query_timer" => Command::QueryTimer { heard_text },
         "stop_everything" => Command::StopEverything { heard_text },
+        "weather_query" => {
+            let raw = str_arg(&call.name, args, "horizon")?;
+            let horizon = match raw {
+                "today" | "tomorrow" | "this_week" => raw.to_string(),
+                _ => {
+                    return Err(VoiceError::BadArgument {
+                        tool: call.name.clone(),
+                        arg: "horizon".to_string(),
+                        got: raw.to_string(),
+                    }
+                    .into());
+                }
+            };
+            Command::WeatherQuery { horizon, heard_text }
+        }
         other => {
             return Err(VoiceError::UnknownTool {
                 name: other.to_string(),
@@ -235,8 +250,8 @@ mod tests {
 
     #[test]
     fn tool_definitions_count() {
-        // 6 original + 7 voice-timers tools.
-        assert_eq!(tool_definitions().len(), 13);
+        // 6 original + 7 voice-timers + 1 weather tool.
+        assert_eq!(tool_definitions().len(), 14);
     }
 
     #[test]
@@ -300,6 +315,56 @@ mod tests {
         ))
         .unwrap();
         assert!(matches!(c, Command::AddToShoppingList { ref item, .. } if item == "spaghetti"));
+    }
+
+    #[test]
+    fn weather_query_today_parses() {
+        let c = tool_call_to_command(&call(
+            "weather_query",
+            json!({"horizon": "today", "heard_text": "what's the weather"}),
+        ))
+        .unwrap();
+        assert!(matches!(c, Command::WeatherQuery { ref horizon, .. } if horizon == "today"));
+    }
+
+    #[test]
+    fn weather_query_tomorrow_parses() {
+        let c = tool_call_to_command(&call(
+            "weather_query",
+            json!({"horizon": "tomorrow", "heard_text": "what's the weather tomorrow"}),
+        ))
+        .unwrap();
+        assert!(matches!(c, Command::WeatherQuery { ref horizon, .. } if horizon == "tomorrow"));
+    }
+
+    #[test]
+    fn weather_query_this_week_parses() {
+        let c = tool_call_to_command(&call(
+            "weather_query",
+            json!({"horizon": "this_week", "heard_text": "what's the forecast for this week"}),
+        ))
+        .unwrap();
+        assert!(matches!(c, Command::WeatherQuery { ref horizon, .. } if horizon == "this_week"));
+    }
+
+    #[test]
+    fn weather_query_bad_horizon_rejected() {
+        let err = tool_call_to_command(&call(
+            "weather_query",
+            json!({"horizon": "next_year", "heard_text": "weather next year"}),
+        ))
+        .unwrap_err();
+        assert!(err.to_string().contains("horizon"));
+    }
+
+    #[test]
+    fn weather_query_missing_horizon_rejected() {
+        let err = tool_call_to_command(&call(
+            "weather_query",
+            json!({"heard_text": "what's the weather"}),
+        ))
+        .unwrap_err();
+        assert!(err.to_string().contains("horizon"));
     }
 
     #[test]
