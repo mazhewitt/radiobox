@@ -161,15 +161,24 @@ pub async fn refresh_keep_alive(cfg: &VoiceConfig) -> Result<()> {
 /// input — e.g. weather summarisation. Distinct from [`chat`] because that
 /// function is hard-coded to send `tool_definitions()` + `tool_choice: "auto"`
 /// and parse a tool call back; threading a "no tools" branch through it
-/// complicates the latency-sensitive intent path. The body shape mirrors
-/// [`warmup`].
+/// complicates the latency-sensitive intent path.
+///
+/// Targets Ollama's native `/api/chat` endpoint (not the OpenAI-compat
+/// `/v1/chat/completions`) so we can pass `think: false`. Gemma 4 emits
+/// reasoning into a separate `reasoning` field by default; under
+/// `/v1/chat/completions` with a 120-token budget that reasoning fills
+/// the entire window and `content` comes back empty (verified on UTM
+/// 2026-05-13). `think: false` is only honoured by the native endpoint,
+/// so the prose path uses it. The OpenAI-compat endpoint stays for
+/// tool-selection (where the response shape we need is `tool_calls`,
+/// not free-form prose).
 pub async fn chat_text(
     system: &str,
     user: &str,
     cfg: &VoiceConfig,
 ) -> Result<String> {
     let url = format!(
-        "{}/v1/chat/completions",
+        "{}/api/chat",
         cfg.ollama_base_url.trim_end_matches('/')
     );
     let client = reqwest::Client::builder()
@@ -182,9 +191,13 @@ pub async fn chat_text(
             {"role": "system", "content": system},
             {"role": "user", "content": user}
         ],
-        "keep_alive": cfg.keep_alive,
-        "max_tokens": 120,
-        "temperature": 0.2
+        "stream": false,
+        "think": false,
+        "options": {
+            "num_predict": 120,
+            "temperature": 0.2
+        },
+        "keep_alive": cfg.keep_alive
     });
 
     let resp = client
@@ -206,12 +219,10 @@ pub async fn chat_text(
     }
 
     let content = body
-        .get("choices")
-        .and_then(|c| c.get(0))
-        .and_then(|c| c.get("message"))
+        .get("message")
         .and_then(|m| m.get("content"))
         .and_then(|v| v.as_str())
-        .ok_or_else(|| anyhow::anyhow!("response has no choices[0].message.content: {body}"))?
+        .ok_or_else(|| anyhow::anyhow!("response has no message.content: {body}"))?
         .trim()
         .to_string();
 
@@ -413,7 +424,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn chat_text_returns_content_and_sends_no_tools() {
+    async fn chat_text_returns_content_and_targets_native_api() {
         use axum::{routing::post, Json, Router};
         use std::sync::{Arc, Mutex};
 
@@ -422,18 +433,18 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let router = Router::new().route(
-            "/v1/chat/completions",
+            "/api/chat",
             post(move |Json(body): Json<Value>| {
                 let tracked = tracked.clone();
                 async move {
                     *tracked.lock().unwrap() = Some(body);
                     Json(json!({
-                        "choices": [{
-                            "message": {
-                                "role": "assistant",
-                                "content": "  It's sunny in Zürich, around 18 degrees.  "
-                            }
-                        }]
+                        "message": {
+                            "role": "assistant",
+                            "content": "  It's sunny in Zürich, around 18 degrees.  "
+                        },
+                        "done": true,
+                        "done_reason": "stop"
                     }))
                 }
             }),
@@ -452,8 +463,13 @@ mod tests {
         let body = captured.lock().unwrap().clone().expect("server got a body");
         assert_eq!(body["model"], json!("gemma4:e4b"));
         assert_eq!(body["keep_alive"], json!("24h"));
-        assert_eq!(body["temperature"], json!(0.2));
-        assert_eq!(body["max_tokens"], json!(120));
+        assert_eq!(body["stream"], json!(false));
+        // think: false is the load-bearing field — without it gemma4
+        // burns the entire token budget on reasoning and returns empty
+        // content. See chat_text doc comment.
+        assert_eq!(body["think"], json!(false));
+        assert_eq!(body["options"]["num_predict"], json!(120));
+        assert_eq!(body["options"]["temperature"], json!(0.2));
         assert!(body.get("tools").is_none(), "chat_text must not send tools");
         assert!(
             body.get("tool_choice").is_none(),
@@ -472,12 +488,12 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let router = Router::new().route(
-            "/v1/chat/completions",
+            "/api/chat",
             post(|Json(_): Json<Value>| async {
                 Json(json!({
-                    "choices": [{
-                        "message": { "role": "assistant", "content": "" }
-                    }]
+                    "message": { "role": "assistant", "content": "" },
+                    "done": true,
+                    "done_reason": "stop"
                 }))
             }),
         );

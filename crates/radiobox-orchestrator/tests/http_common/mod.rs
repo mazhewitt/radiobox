@@ -324,22 +324,23 @@ pub async fn spawn_open_meteo_500() -> TestServer {
     spawn_server(router).await
 }
 
-/// Smart Ollama stub for weather tests: branches on whether the request
-/// body carries a `tools` array.
-/// - **Tool-selection call** (chat with `tools`): returns a
+/// Smart Ollama stub for weather tests. The two paths hit different
+/// endpoints since `chat_text` (prose) targets the native `/api/chat`
+/// (to pass `think: false`) and `chat` (tool selection) still targets
+/// the OpenAI-compat `/v1/chat/completions`.
+/// - **Tool-selection** (`/v1/chat/completions`): returns a
 ///   `weather_query` tool call with the supplied horizon.
-/// - **Prose-composition call** (chat_text, no `tools`): returns
-///   `prose_reply` as the assistant message content.
+/// - **Prose composition** (`/api/chat`): returns `prose_reply` as the
+///   assistant message content, in the native response shape.
 ///
-/// Both interactions counted on the returned `Arc<Mutex<Calls>>` so
-/// tests can assert the prose call happened (or didn't, in the
-/// fetch-failure case).
+/// Both interactions counted on the returned `Arc<Mutex<OllamaCalls>>`.
 pub async fn spawn_weather_ollama_stub(
     horizon: &'static str,
     prose_reply: &'static str,
 ) -> (TestServer, Arc<Mutex<OllamaCalls>>) {
     let calls = Arc::new(Mutex::new(OllamaCalls::default()));
-    let calls_clone = calls.clone();
+    let calls_tool = calls.clone();
+    let calls_prose = calls.clone();
     let router = Router::new()
         .route(
             "/api/tags",
@@ -347,46 +348,48 @@ pub async fn spawn_weather_ollama_stub(
         )
         .route(
             "/v1/chat/completions",
-            post(move |Json(body): Json<Value>| {
-                let calls = calls_clone.clone();
+            post(move |Json(_body): Json<Value>| {
+                let calls = calls_tool.clone();
                 async move {
-                    let has_tools = body
-                        .get("tools")
-                        .map(|v| v.is_array())
-                        .unwrap_or(false);
                     let mut c = calls.lock().expect("ollama calls lock");
-                    if has_tools {
-                        c.tool_selection += 1;
-                        let args = json!({
-                            "horizon": horizon,
-                            "heard_text": "what's the weather"
-                        });
-                        Json(json!({
-                            "choices": [{
-                                "message": {
-                                    "role": "assistant",
-                                    "tool_calls": [{
-                                        "id": "call_1",
-                                        "type": "function",
-                                        "function": {
-                                            "name": "weather_query",
-                                            "arguments": args.to_string()
-                                        }
-                                    }]
-                                }
-                            }]
-                        }))
-                    } else {
-                        c.prose += 1;
-                        Json(json!({
-                            "choices": [{
-                                "message": {
-                                    "role": "assistant",
-                                    "content": prose_reply
-                                }
-                            }]
-                        }))
-                    }
+                    c.tool_selection += 1;
+                    let args = json!({
+                        "horizon": horizon,
+                        "heard_text": "what's the weather"
+                    });
+                    Json(json!({
+                        "choices": [{
+                            "message": {
+                                "role": "assistant",
+                                "tool_calls": [{
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "weather_query",
+                                        "arguments": args.to_string()
+                                    }
+                                }]
+                            }
+                        }]
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/api/chat",
+            post(move |Json(_body): Json<Value>| {
+                let calls = calls_prose.clone();
+                async move {
+                    let mut c = calls.lock().expect("ollama calls lock");
+                    c.prose += 1;
+                    Json(json!({
+                        "message": {
+                            "role": "assistant",
+                            "content": prose_reply
+                        },
+                        "done": true,
+                        "done_reason": "stop"
+                    }))
                 }
             }),
         );
@@ -401,7 +404,8 @@ pub async fn spawn_weather_ollama_stub_prose_500(
     horizon: &'static str,
 ) -> (TestServer, Arc<Mutex<OllamaCalls>>) {
     let calls = Arc::new(Mutex::new(OllamaCalls::default()));
-    let calls_clone = calls.clone();
+    let calls_tool = calls.clone();
+    let calls_prose = calls.clone();
     let router = Router::new()
         .route(
             "/api/tags",
@@ -409,40 +413,42 @@ pub async fn spawn_weather_ollama_stub_prose_500(
         )
         .route(
             "/v1/chat/completions",
-            post(move |Json(body): Json<Value>| {
-                let calls = calls_clone.clone();
+            post(move |Json(_body): Json<Value>| {
+                let calls = calls_tool.clone();
                 async move {
-                    let has_tools = body
-                        .get("tools")
-                        .map(|v| v.is_array())
-                        .unwrap_or(false);
                     let mut c = calls.lock().expect("ollama calls lock");
-                    if has_tools {
-                        c.tool_selection += 1;
-                        let args = json!({
-                            "horizon": horizon,
-                            "heard_text": "what's the weather"
-                        });
-                        Json(json!({
-                            "choices": [{
-                                "message": {
-                                    "role": "assistant",
-                                    "tool_calls": [{
-                                        "id": "call_1",
-                                        "type": "function",
-                                        "function": {
-                                            "name": "weather_query",
-                                            "arguments": args.to_string()
-                                        }
-                                    }]
-                                }
-                            }]
-                        }))
-                        .into_response()
-                    } else {
-                        c.prose += 1;
-                        (StatusCode::INTERNAL_SERVER_ERROR, "boom").into_response()
-                    }
+                    c.tool_selection += 1;
+                    let args = json!({
+                        "horizon": horizon,
+                        "heard_text": "what's the weather"
+                    });
+                    Json(json!({
+                        "choices": [{
+                            "message": {
+                                "role": "assistant",
+                                "tool_calls": [{
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "weather_query",
+                                        "arguments": args.to_string()
+                                    }
+                                }]
+                            }
+                        }]
+                    }))
+                    .into_response()
+                }
+            }),
+        )
+        .route(
+            "/api/chat",
+            post(move || {
+                let calls = calls_prose.clone();
+                async move {
+                    let mut c = calls.lock().expect("ollama calls lock");
+                    c.prose += 1;
+                    (StatusCode::INTERNAL_SERVER_ERROR, "boom").into_response()
                 }
             }),
         );
