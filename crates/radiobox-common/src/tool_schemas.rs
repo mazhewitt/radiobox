@@ -82,6 +82,12 @@ pub struct StopEverythingArgs {
     pub heard_text: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WeatherQueryArgs {
+    pub horizon: String,
+    pub heard_text: String,
+}
+
 /// All tool definitions, ready to be serialised into the
 /// `tools` array of an OpenAI-compat chat request.
 pub fn tool_definitions() -> Vec<Value> {
@@ -99,6 +105,7 @@ pub fn tool_definitions() -> Vec<Value> {
         extend_timer_schema(),
         query_timer_schema(),
         stop_everything_schema(),
+        weather_query_schema(),
     ]
 }
 
@@ -413,6 +420,37 @@ fn query_timer_schema() -> Value {
     })
 }
 
+fn weather_query_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "weather_query",
+            "description": "Report the weather forecast for the household's default location. \
+                            Use whenever the user asks about the weather, temperature, forecast, \
+                            or rain for today, tomorrow, or this week (e.g. 'what's the weather', \
+                            'is it going to rain tomorrow', 'what's the forecast for this week', \
+                            'how warm is it'). The orchestrator fetches the structured forecast \
+                            and produces the spoken response — do not invent numbers.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "horizon": {
+                        "type": "string",
+                        "enum": ["today", "tomorrow", "this_week"],
+                        "description": "Which forecast window the user asked for. Default to \
+                                        'today' when the user doesn't specify a horizon."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["horizon", "heard_text"]
+            }
+        }
+    })
+}
+
 fn stop_everything_schema() -> Value {
     json!({
         "type": "function",
@@ -468,6 +506,7 @@ mod tests {
                 "extend_timer",
                 "query_timer",
                 "stop_everything",
+                "weather_query",
             ]
         );
     }

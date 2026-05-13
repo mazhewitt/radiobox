@@ -109,6 +109,7 @@ pub(crate) async fn dispatch_now_playing(
         confirmation: None,
         activation_args: super::shared::activation_args_for(resolved),
         should_unpause_after: true,
+        attributed_skill: Some("now-playing"),
     })
 }
 

@@ -10,10 +10,13 @@ use tokio::sync::{mpsc, RwLock};
 use crate::activations::{ActivationConfig, ActivationWriter};
 use crate::chime::ChimeCoordinator;
 use crate::config::Config;
+use crate::preferences::Preferences;
 use crate::skills::{
-    BbcSkill, NowPlayingSkill, PlaybackControlSkill, ShoppingListSkill, SkillRouter,
-    StopEverythingSkill, TimerSkill,
+    BbcSkill, LlmFallthroughSkill, NowPlayingSkill, PlaybackControlSkill, ShoppingListSkill,
+    SkillRouter, StopEverythingSkill, TimerSkill,
 };
+use crate::weather_client::WeatherClient;
+use radiobox_voice::VoiceConfig;
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
 use crate::whatsapp::BridgeClient;
@@ -31,6 +34,9 @@ pub struct ServerState {
     pub chime: Arc<ChimeCoordinator>,
     pub activation_writer: Arc<ActivationWriter>,
     pub skill_router: Arc<SkillRouter>,
+    pub preferences: Arc<Preferences>,
+    pub weather_client: Arc<WeatherClient>,
+    pub voice_config: Arc<VoiceConfig>,
 }
 
 #[derive(Debug, Default)]
@@ -130,18 +136,24 @@ impl ServerState {
             max_wav_bytes: config.activations_max_wav_bytes,
         }));
 
+        let preferences = Arc::new(Preferences::load_or_default(&config.preferences_path));
+
         let config = Arc::new(config);
         let chime = Arc::new(ChimeCoordinator::new(config.clone()));
+
+        let weather_client = Arc::new(
+            WeatherClient::new().expect("building open-meteo weather client"),
+        );
+        let voice_config = Arc::new(VoiceConfig::default());
 
         // Skills router. Registration order is the policy:
         // - StopEverythingSkill first so "stop everything" never gets
         //   shadowed by "stop" matching playback or "stop the timer".
-        // - Closed-vocab skills next (Timer, PlaybackControl, NowPlaying,
-        //   ShoppingList).
-        // - BbcSkill is wired only as the fallthrough — its
-        //   `try_dispatch` checks the live-station regex internally
-        //   before driving the LLM, so a separate regular-list entry
-        //   would just duplicate work.
+        // - Closed-vocab regex skills next (Timer, PlaybackControl,
+        //   NowPlaying, ShoppingList, Bbc live-station fast path).
+        // - LlmFallthroughSkill is the fallthrough: drives
+        //   `radiobox_voice::intent` (Gemma) and dispatches whatever tool
+        //   the model picks (including weather, which has no regex path).
         let skill_router = Arc::new(SkillRouter::new(
             vec![
                 Box::new(StopEverythingSkill::new()),
@@ -149,8 +161,9 @@ impl ServerState {
                 Box::new(PlaybackControlSkill::new()),
                 Box::new(NowPlayingSkill::new()),
                 Box::new(ShoppingListSkill::new()),
+                Box::new(BbcSkill::new()),
             ],
-            Box::new(BbcSkill::new()),
+            Box::new(LlmFallthroughSkill::new()),
         ));
 
         Ok(Arc::new(Self {
@@ -169,6 +182,9 @@ impl ServerState {
             chime,
             activation_writer,
             skill_router,
+            preferences,
+            weather_client,
+            voice_config,
         }))
     }
 }

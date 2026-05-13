@@ -13,7 +13,7 @@
 //! `RADIOBOX_UPDATE_SNAPSHOTS=1 cargo test -p radiobox-orchestrator --test
 //! level4_e2e --features live-pipeline`.
 
-use radiobox_orchestrator::config::Config;
+use radiobox_orchestrator::config::{AsrFallback, Config};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -93,6 +93,19 @@ fn dry_run_config() -> Config {
         timer_state_path: std::path::PathBuf::from("/tmp/radiobox-test-timer.json"),
         satellite_url: "http://127.0.0.1:8081".to_string(),
         chime_file: "timer-fire.wav".to_string(),
+        timers_enabled: true,
+        asr_enabled: false,
+        asr_url: "http://127.0.0.1:8645".to_string(),
+        asr_timeout_ms: 500,
+        asr_fallback: AsrFallback::GemmaAudio,
+        activations_enabled: false,
+        activations_dir: std::env::temp_dir()
+            .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),
+        activations_cap: 100,
+        activations_max_wav_bytes: 400_000,
+        wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+        preferences_path: std::env::temp_dir()
+            .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
     }
 }
 

@@ -17,13 +17,16 @@ use radiobox_voice::skill::{Skill, SkillContext, SkillFailure, SkillOutcome, Utt
 use crate::server::ServerState;
 
 pub mod bbc;
+pub mod llm_fallthrough;
 pub mod now_playing;
 pub mod playback_control;
 pub mod shopping_list;
 pub mod shared;
 pub mod stop_everything;
 pub mod timer;
+pub mod weather;
 pub use bbc::BbcSkill;
+pub use llm_fallthrough::LlmFallthroughSkill;
 pub use now_playing::NowPlayingSkill;
 pub use playback_control::PlaybackControlSkill;
 pub use shopping_list::ShoppingListSkill;
@@ -84,15 +87,16 @@ impl SkillRouter {
     ) -> (&'static str, Result<SkillOutcome, SkillFailure>) {
         for skill in &self.skills {
             if let Some(result) = skill.try_dispatch(ctx, &utt).await {
-                return (skill.id(), result);
+                let id = attributed_id(&result, skill.id());
+                return (id, result);
             }
         }
-        let id = self.fallthrough.id();
         let result = self
             .fallthrough
             .try_dispatch(ctx, &utt)
             .await
             .expect("fallthrough skill must always produce a result");
+        let id = attributed_id(&result, self.fallthrough.id());
         (id, result)
     }
 
@@ -103,5 +107,19 @@ impl SkillRouter {
 
     pub fn fallthrough_id(&self) -> &'static str {
         self.fallthrough.id()
+    }
+}
+
+/// Prefer an `attributed_skill` override from the outcome (the functional
+/// skill — e.g. `"weather"`, `"timer"`, `"bbc"`) over the dispatching
+/// skill's own id. Failures fall back to the dispatching skill's id since
+/// there's no outcome carrying an attribution.
+fn attributed_id(
+    result: &Result<SkillOutcome, SkillFailure>,
+    fallback: &'static str,
+) -> &'static str {
+    match result {
+        Ok(outcome) => outcome.attributed_skill.unwrap_or(fallback),
+        Err(_) => fallback,
     }
 }

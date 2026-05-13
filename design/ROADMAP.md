@@ -144,19 +144,20 @@ Single content provider (BBC).            Provider hook on playback dispatch
 
 **Ships.**
 - New `WeatherSkill`: regex routes for `what's the weather`, `is it going to rain`, `weather (today|tomorrow|this week)`. No LLM tools; the skill does its own work.
-- Skill `dispatch` calls a weather API (open-meteo? met office? — design decision), then either:
-  - returns a templated prose response (deterministic, no LLM), or
-  - calls a small LLM with the API JSON in context to generate a natural-sounding summary.
+- Skill `dispatch` calls open-meteo with the MeteoSwiss `icon_ch2,icon_ch1` model, then has Gemma compose a one-sentence English summary from the structured forecast (no extra tools). Deterministic English template kicks in as a fallback if open-meteo or Gemma errors/times out so the user always hears something.
+- Default location lives in a new `Preferences` JSON file at `$RADIOBOX_PREFERENCES_PATH` (default `/var/lib/radiobox/preferences.json`); ships pre-populated with Zürich.
 - TTS pipeline change if needed: variable-length prose responses may benefit from streaming TTS rather than render-then-play.
 
 **Does not ship.** Multi-day forecast deep dive. Weather alerts. Air-quality.
 
 **Depends on.** S2 (skills router).
 
+**Status (2026-05-12).** Shipping with LLM-prose composition rather than the originally planned template-only stub — that path is reserved as the deterministic fallback. First skill in Radiobox where Gemma generates free-form prose beyond canned confirmations; sets the pattern for future INFO skills.
+
 **Risks / open questions.**
 - Location: hard-coded for the kitchen, or geolocated? Hard-code via config; revisit later.
-- Templated vs LLM-generated response: try templated first (faster, deterministic); upgrade to LLM-generated if responses sound robotic.
-- Picks the API — `open-meteo` is free, no key, decent UK coverage; default choice unless the user has a preference.
+- ~~Templated vs LLM-generated response~~: resolved — LLM-generated, with template as the error fallback.
+- ~~Picks the API~~: resolved — open-meteo with the MeteoSwiss ICON-CH model.
 
 **Sizing.** Small-to-medium proposal. ~3–4 days. Mostly API integration + prose generation.
 

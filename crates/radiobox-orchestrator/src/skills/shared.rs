@@ -60,6 +60,7 @@ pub(crate) async fn chime_override_for_stop(
         confirmation: None,
         activation_args: json!({}),
         should_unpause_after: false,
+        attributed_skill: Some("stop-everything"),
     })
 }
 
@@ -91,5 +92,6 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
         ResolvedPlayable::ExtendTimer { delta_secs } => json!({ "delta_secs": delta_secs }),
         ResolvedPlayable::QueryTimer => json!({}),
         ResolvedPlayable::StopEverything => json!({}),
+        ResolvedPlayable::WeatherQuery { horizon } => json!({ "horizon": horizon }),
     }
 }

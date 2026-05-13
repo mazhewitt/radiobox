@@ -131,6 +131,14 @@ pub enum Command {
     StopEverything {
         heard_text: String,
     },
+    /// Weather forecast for the household's default location. The
+    /// orchestrator fetches the structured forecast and composes the
+    /// spoken reply — the model only picks the horizon. Wire-format
+    /// horizon string (`"today"`, `"tomorrow"`, `"this_week"`).
+    WeatherQuery {
+        horizon: String,
+        heard_text: String,
+    },
 }
 
 impl Command {
@@ -149,6 +157,7 @@ impl Command {
             Command::ExtendTimer { .. } => "extend_timer",
             Command::QueryTimer { .. } => "query_timer",
             Command::StopEverything { .. } => "stop_everything",
+            Command::WeatherQuery { .. } => "weather_query",
         }
     }
 
@@ -166,7 +175,8 @@ impl Command {
             | Command::ResumeTimer { heard_text }
             | Command::ExtendTimer { heard_text, .. }
             | Command::QueryTimer { heard_text }
-            | Command::StopEverything { heard_text } => heard_text,
+            | Command::StopEverything { heard_text }
+            | Command::WeatherQuery { heard_text, .. } => heard_text,
         }
     }
 }
@@ -194,6 +204,10 @@ pub enum ResolvedPlayable {
     ExtendTimer { delta_secs: u64 },
     QueryTimer,
     StopEverything,
+    /// Weather forecast — orchestrator does the open-meteo fetch and
+    /// composes the prose via Gemma. Horizon is in wire form
+    /// (`"today"` / `"tomorrow"` / `"this_week"`).
+    WeatherQuery { horizon: String },
 }
 
 /// Command after entity resolution — ready for the orchestrator.

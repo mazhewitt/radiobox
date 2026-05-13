@@ -76,6 +76,7 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
         Command::ExtendTimer { delta_secs, .. } => ResolvedPlayable::ExtendTimer { delta_secs },
         Command::QueryTimer { .. } => ResolvedPlayable::QueryTimer,
         Command::StopEverything { .. } => ResolvedPlayable::StopEverything,
+        Command::WeatherQuery { horizon, .. } => ResolvedPlayable::WeatherQuery { horizon },
     };
 
     Ok(ResolvedCommand {

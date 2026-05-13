@@ -71,10 +71,11 @@ async fn listen_writes_activation_record_for_successful_turn() {
     let parsed: Value = serde_json::from_slice(&json_bytes).expect("parse json");
     assert_eq!(parsed["schema"], json!("radiobox.activation/v1"));
     // ASR disabled in tests → empty text → router falls through to
-    // BbcSkill which drives the LLM. The Ollama stub returns
-    // start_timer, so intent.skill = "bbc" (the dispatching skill) and
-    // intent.via = "llm".
-    assert_eq!(parsed["intent"]["skill"], json!("bbc"));
+    // LlmFallthroughSkill which drives Gemma. The Ollama stub returns
+    // start_timer, so the dispatch routes through `timer::dispatch_timer`
+    // which sets `attributed_skill = "timer"`. intent.via = "llm" since
+    // Gemma picked it (vs. a closed-vocab regex match).
+    assert_eq!(parsed["intent"]["skill"], json!("timer"));
     assert_eq!(parsed["intent"]["via"], json!("llm"));
     assert_eq!(parsed["intent"]["command"], json!("start_timer"));
     assert_eq!(parsed["intent"]["args"]["duration_secs"], json!(60));

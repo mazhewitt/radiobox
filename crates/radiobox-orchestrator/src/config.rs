@@ -66,6 +66,11 @@ pub struct Config {
     /// before LLM invocation. Override via `RADIOBOX_WAKE_PHRASE_STRIP_REGEX`.
     /// See `unified-barge-in` change, `speech-understanding` spec.
     pub wake_phrase_strip_regex: String,
+    /// JSON file with user preferences (e.g. default weather location).
+    /// Loaded once at startup via [`crate::preferences::Preferences::load_or_default`];
+    /// missing/malformed files fall back to defaults without crashing.
+    /// Override via `RADIOBOX_PREFERENCES_PATH`.
+    pub preferences_path: PathBuf,
 }
 
 /// Fallback strategy when the ASR fast path can't dispatch a tool call.
@@ -250,6 +255,10 @@ impl Config {
                 r"((hey|hi|ok|okay|ay)[,.!?\s\-]+j\w+[,.!?\s\-]*)+".to_string()
             });
 
+        let preferences_path = std::env::var("RADIOBOX_PREFERENCES_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/preferences.json"));
+
         Ok(Self {
             http_listen,
             resolver_url,
@@ -274,6 +283,7 @@ impl Config {
             activations_cap,
             activations_max_wav_bytes,
             wake_phrase_strip_regex,
+            preferences_path,
         })
     }
 
@@ -333,7 +343,51 @@ fn validate_listen_addr(raw: &str) -> Result<SocketAddr> {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_socks_proxy_url;
+    use super::{normalize_socks_proxy_url, Config};
+    use std::sync::Mutex;
+
+    /// Process-global guard for tests that mutate `RADIOBOX_*` env
+    /// vars. `Config::from_env` reads process env directly; without
+    /// serialisation, concurrent tests would race.
+    fn env_lock() -> &'static Mutex<()> {
+        static LOCK: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+    }
+
+    #[test]
+    fn preferences_path_defaults_when_env_unset() {
+        let _g = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let prev = std::env::var("RADIOBOX_PREFERENCES_PATH").ok();
+        std::env::remove_var("RADIOBOX_PREFERENCES_PATH");
+
+        let cfg = Config::from_env().expect("config from env");
+        assert_eq!(
+            cfg.preferences_path.to_string_lossy(),
+            "/var/lib/radiobox/preferences.json"
+        );
+
+        if let Some(v) = prev {
+            std::env::set_var("RADIOBOX_PREFERENCES_PATH", v);
+        }
+    }
+
+    #[test]
+    fn preferences_path_reads_from_env() {
+        let _g = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let prev = std::env::var("RADIOBOX_PREFERENCES_PATH").ok();
+        let custom = std::env::temp_dir()
+            .join(format!("rb-prefs-test-{}.json", uuid::Uuid::new_v4()));
+        std::env::set_var("RADIOBOX_PREFERENCES_PATH", &custom);
+
+        let cfg = Config::from_env().expect("config from env");
+        assert_eq!(cfg.preferences_path, custom);
+
+        if let Some(v) = prev {
+            std::env::set_var("RADIOBOX_PREFERENCES_PATH", v);
+        } else {
+            std::env::remove_var("RADIOBOX_PREFERENCES_PATH");
+        }
+    }
 
     #[test]
     fn upgrades_socks5_to_remote_dns() {
