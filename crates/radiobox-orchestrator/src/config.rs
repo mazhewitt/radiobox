@@ -71,6 +71,12 @@ pub struct Config {
     /// missing/malformed files fall back to defaults without crashing.
     /// Override via `RADIOBOX_PREFERENCES_PATH`.
     pub preferences_path: PathBuf,
+    /// When true, unclaimed utterances flow through the skill-picker LLM
+    /// before reaching the aggregator. Flag-gated for the
+    /// `skill-claim-router-weather-spike` eval matrix. Default `false` —
+    /// off keeps today's pure-aggregator path. Override via
+    /// `RADIOBOX_SKILL_PICKER`.
+    pub skill_picker_enabled: bool,
 }
 
 /// Fallback strategy when the ASR fast path can't dispatch a tool call.
@@ -259,6 +265,16 @@ impl Config {
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/preferences.json"));
 
+        let skill_picker_enabled = std::env::var("RADIOBOX_SKILL_PICKER")
+            .map(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+            .unwrap_or(false);
+        if skill_picker_enabled {
+            tracing::info!(
+                "RADIOBOX_SKILL_PICKER=1 — unclaimed utterances will be routed via the \
+                 skill-picker LLM (spike: skill-claim-router-weather-spike)"
+            );
+        }
+
         Ok(Self {
             http_listen,
             resolver_url,
@@ -284,6 +300,7 @@ impl Config {
             activations_max_wav_bytes,
             wake_phrase_strip_regex,
             preferences_path,
+            skill_picker_enabled,
         })
     }
 

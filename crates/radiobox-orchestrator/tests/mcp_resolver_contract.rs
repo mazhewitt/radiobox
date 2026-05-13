@@ -62,6 +62,7 @@ async fn spawn_orchestrator(resolver_url: String) -> TestServer {
         wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
         preferences_path: std::env::temp_dir()
             .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
+        skill_picker_enabled: false,
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);

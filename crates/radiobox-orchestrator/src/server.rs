@@ -12,7 +12,7 @@ use crate::chime::ChimeCoordinator;
 use crate::config::Config;
 use crate::preferences::Preferences;
 use crate::skills::{
-    build_llm_aggregate, BbcSkill, LlmFallthroughSkill, NowPlayingSkill, PlaybackControlSkill,
+    BbcSkill, LlmFallthroughSkill, NowPlayingSkill, PlaybackControlSkill,
     ShoppingListSkill, SkillRouter, StopEverythingSkill, TimerSkill, WeatherSkill,
 };
 use crate::weather_client::WeatherClient;
@@ -164,19 +164,50 @@ impl ServerState {
         // StopEverything → Weather) so the assembled prompt matches the
         // pre-S2.5 baseline up to bullet-grouping. The snapshot test
         // `assembled_prompt_matches_pre_s25_baseline` enforces it.
-        let llm_aggregate = build_llm_aggregate();
-        let skill_router = Arc::new(SkillRouter::new(
-            vec![
-                Box::new(StopEverythingSkill::new()),
-                Box::new(TimerSkill::new()),
-                Box::new(PlaybackControlSkill::new()),
-                Box::new(NowPlayingSkill::new()),
-                Box::new(ShoppingListSkill::new()),
-                Box::new(BbcSkill::new()),
+        // The aggregator always contains every skill (including weather),
+        // regardless of the picker flag. With the picker on, the picker
+        // preempts the aggregator for picker-routable text utterances
+        // and routes weather to its scoped LLM call. Audio-only and
+        // picker-invalid-response paths fall through to the aggregator,
+        // which still needs weather as a safety net (see comment on
+        // `build_llm_aggregate`).
+        let llm_aggregate = crate::skills::build_llm_aggregate();
+
+        let skill_list: Vec<Box<dyn radiobox_voice::skill::Skill<crate::skills::OrchestratorContext>>> = vec![
+            Box::new(StopEverythingSkill::new()),
+            Box::new(TimerSkill::new()),
+            Box::new(PlaybackControlSkill::new()),
+            Box::new(NowPlayingSkill::new()),
+            Box::new(ShoppingListSkill::new()),
+            Box::new(BbcSkill::new()),
+            Box::new(WeatherSkill::new()),
+        ];
+        let fallthrough = LlmFallthroughSkill::new(llm_aggregate);
+        // Bring the Skill trait into local scope so we can call `.id()`
+        // without re-exporting it across the orchestrator surface.
+        use radiobox_voice::skill::Skill as _;
+        let fallthrough_id = fallthrough.id();
+
+        let mut router = SkillRouter::new(skill_list, Box::new(fallthrough));
+        if config.skill_picker_enabled {
+            // Only WeatherSkill has a scoped `dispatch` path wired up.
+            // Offering other skills to the picker would let it route
+            // utterances to skills whose default `dispatch` returns
+            // "claimed but no result" — empirically (eval-matrix.md
+            // 2026-05-13 first run) that regressed non-weather accuracy
+            // from 98.3% to 68.3%. Per design D3 the spike is weather
+            // only; the picker advertises only scoped-capable skills.
+            let scoped_skills: Vec<Box<dyn radiobox_voice::skill::Skill<crate::skills::OrchestratorContext>>> = vec![
                 Box::new(WeatherSkill::new()),
-            ],
-            Box::new(LlmFallthroughSkill::new(llm_aggregate)),
-        ));
+            ];
+            let picker = crate::skills::SkillPickerRouter::new(
+                &scoped_skills,
+                fallthrough_id,
+                VoiceConfig::default(),
+            );
+            router = router.with_picker(picker);
+        }
+        let skill_router = Arc::new(router);
 
         Ok(Arc::new(Self {
             config,

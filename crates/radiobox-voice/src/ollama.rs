@@ -237,6 +237,70 @@ pub async fn chat_text(
     Ok(content)
 }
 
+/// Short, single-token text chat for the skill-picker router. The caller
+/// builds a system prompt enumerating skill ids and one-line descriptions;
+/// the user message is the utterance. The model is expected to return a
+/// single skill id with no prose. `temperature=0` for determinism;
+/// `num_predict` capped low because the response is one token of meaning.
+/// Reuses the same `/api/chat` surface as `chat_text` — no new endpoint,
+/// no second resident model (per the skill-routing capability).
+pub async fn pick_skill(
+    system: &str,
+    user: &str,
+    cfg: &VoiceConfig,
+) -> Result<String> {
+    let url = format!(
+        "{}/api/chat",
+        cfg.ollama_base_url.trim_end_matches('/')
+    );
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(cfg.request_timeout_secs))
+        .build()?;
+
+    let body = json!({
+        "model": cfg.model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user}
+        ],
+        "stream": false,
+        "think": false,
+        "options": {
+            "num_predict": 16,
+            "temperature": 0.0
+        },
+        "keep_alive": cfg.keep_alive
+    });
+
+    let resp = client
+        .post(&url)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| map_ollama_send_error(&cfg.ollama_base_url, error))
+        .with_context(|| format!("POST {url}"))?;
+
+    let status = resp.status();
+    let body: Value = resp
+        .json()
+        .await
+        .with_context(|| format!("decoding JSON response (status {status})"))?;
+
+    if !status.is_success() {
+        anyhow::bail!("ollama returned {status}: {body}");
+    }
+
+    let content = body
+        .get("message")
+        .and_then(|m| m.get("content"))
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| anyhow::anyhow!("response has no message.content: {body}"))?
+        .trim()
+        .to_string();
+
+    Ok(content)
+}
+
 /// Issue a trivial "ping" text chat to ensure the model is resident in memory.
 /// Returns after the model replies (with any content — we don't care what).
 pub async fn warmup(cfg: &VoiceConfig) -> Result<()> {

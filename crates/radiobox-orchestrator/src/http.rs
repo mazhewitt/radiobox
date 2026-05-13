@@ -379,7 +379,18 @@ async fn post_say(
             audio: None,
         };
         let ctx = crate::skills::OrchestratorContext::new(state.clone());
-        let (skill_id, result) = state.skill_router.route(&ctx, utterance).await;
+        let route_result = state.skill_router.route(&ctx, utterance).await;
+        let crate::skills::RouteResult {
+            skill_id,
+            result,
+            // route_path/picker_pick are not surfaced through /say's
+            // activation record (this endpoint has no activations row),
+            // but we destructure the struct so future additions don't
+            // silently bypass the diagnostics here.
+            route_path: _,
+            picker_pick: _,
+            picker_invalid_response: _,
+        } = route_result;
 
         match result {
             Ok(outcome) => {
@@ -446,6 +457,9 @@ async fn post_listen(
                         crate::activations::Outcome::Error,
                         started_at,
                         Some(err_msg),
+                        crate::skills::RoutePath::AggregatorFallthrough,
+                        None,
+                        false,
                     );
                     return response;
                 }
@@ -471,6 +485,9 @@ async fn post_listen(
                         crate::activations::Outcome::Error,
                         started_at,
                         Some(err_msg),
+                        crate::skills::RoutePath::AggregatorFallthrough,
+                        None,
+                        false,
                     );
                     return response;
                 }
@@ -515,6 +532,9 @@ async fn post_listen(
                     crate::activations::Outcome::Error,
                     started_at,
                     Some(err_msg.to_string()),
+                    crate::skills::RoutePath::AggregatorFallthrough,
+                    None,
+                    false,
                 );
                 return response;
             }
@@ -588,6 +608,9 @@ async fn post_listen(
                                     crate::activations::Outcome::Success,
                                     started_at,
                                     None,
+                                    crate::skills::RoutePath::AggregatorFallthrough,
+                                    None,
+                                    false,
                                 );
                                 return ok(None, json!({"stripped_empty": true}))
                                     .into_response();
@@ -636,6 +659,9 @@ async fn post_listen(
                         crate::activations::Outcome::Error,
                         started_at,
                         Some("asr unavailable".to_string()),
+                        crate::skills::RoutePath::AggregatorFallthrough,
+                        None,
+                        false,
                     );
                     return response;
                 }
@@ -665,12 +691,20 @@ async fn post_listen(
         };
 
         let ctx = crate::skills::OrchestratorContext::new(state.clone());
-        let (skill_id, result) = state.skill_router.route(&ctx, utterance).await;
+        let route_result = state.skill_router.route(&ctx, utterance).await;
+        let crate::skills::RouteResult {
+            skill_id,
+            result,
+            route_path,
+            picker_pick,
+            picker_invalid_response,
+        } = route_result;
 
         match result {
             Ok(outcome) => {
                 recv_span.set_attr("skill", skill_id.to_string());
                 recv_span.set_attr("via", outcome.via.as_str().to_string());
+                recv_span.set_attr("route_path", route_path.as_str().to_string());
                 if outcome.should_unpause_after {
                     attempt_implicit_unpause(&state).await;
                 }
@@ -695,6 +729,9 @@ async fn post_listen(
                     outcome_for_status(response.status()),
                     started_at,
                     None,
+                    route_path,
+                    picker_pick,
+                    picker_invalid_response,
                 );
                 response
             }
@@ -704,6 +741,7 @@ async fn post_listen(
                 let err_msg = failure.message.clone();
                 let app_error = skill_failure_to_app_error(failure);
                 recv_span.set_attr("outcome", app_error.kind().to_string());
+                recv_span.set_attr("route_path", route_path.as_str().to_string());
                 recv_span.end(false);
                 let response = finalize_listen_error(
                     &state,
@@ -725,6 +763,9 @@ async fn post_listen(
                     crate::activations::Outcome::Error,
                     started_at,
                     Some(err_msg),
+                    route_path,
+                    picker_pick,
+                    picker_invalid_response,
                 );
                 response
             }
@@ -770,6 +811,7 @@ fn outcome_for_status(status: StatusCode) -> crate::activations::Outcome {
 /// `"playback-control"`, `"bbc"`). `None` is only used for pre-router
 /// errors like multipart validation failures.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn record_listen_activation(
     state: &Arc<ServerState>,
     turn_id: Uuid,
@@ -782,6 +824,9 @@ fn record_listen_activation(
     outcome: crate::activations::Outcome,
     started_at: Instant,
     error: Option<String>,
+    route_path: crate::skills::RoutePath,
+    picker_pick: Option<String>,
+    picker_invalid_response: bool,
 ) {
     if !state.activation_writer.enabled() {
         return;
@@ -804,6 +849,9 @@ fn record_listen_activation(
         outcome,
         total_ms: started_at.elapsed().as_millis() as u64,
         error,
+        route_path,
+        picker_pick,
+        picker_invalid_response,
     };
     state.activation_writer.record(event);
 }

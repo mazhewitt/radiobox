@@ -20,8 +20,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use radiobox_common::skill_prompts::{weather_tools, WEATHER_PROMPT_FRAGMENT};
 use radiobox_voice::ollama;
-use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillOutcome, Utterance};
-use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
+use radiobox_voice::skill::{Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance};
+use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use serde_json::{json, Value};
 use tracing::warn;
 
@@ -29,11 +29,18 @@ use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
 use crate::weather_client::{Forecast, Horizon};
 
-/// Weather is LLM-routed only — there is no closed-vocab regex path. This
-/// skill exists so the LLM aggregator can collect its prompt fragment +
-/// tool schema; `try_dispatch` always returns `None` and the LLM
-/// fallthrough picks up the utterance and dispatches via
-/// [`dispatch_weather`].
+/// Weather is LLM-routed only — there is no closed-vocab regex path.
+///
+/// With the skill-picker flag off, this skill participates in the
+/// aggregator through `system_prompt_fragment` + `tool_subset`, and its
+/// `try_dispatch` always returns `None` (the aggregator picks the tool
+/// and dispatches via the resolved-command demux).
+///
+/// With the flag on (per the `skill-claim-router-weather-spike` change),
+/// this skill is picker-selected: its `claim` returns `None` (no cheap
+/// match), and the picker routes weather-shaped utterances here. Its
+/// `dispatch` then issues a scoped LLM call with **only** the weather
+/// prompt fragment and **only** `tools=[weather_query]`.
 pub struct WeatherSkill;
 
 impl WeatherSkill {
@@ -48,12 +55,33 @@ impl Default for WeatherSkill {
     }
 }
 
+/// System prompt for the weather skill's scoped LLM call (picker-routed
+/// path). Carries the universal `heard_text` contract + wake-phrase rule
+/// from `SHARED_FOOTER`, but NOT the bare-stop / bare-pause cross-skill
+/// rules — they're irrelevant when `weather_query` is the only tool on
+/// offer.
+const WEATHER_SCOPED_SYSTEM_PROMPT: &str = "\
+You are the weather intent parser for a household voice assistant. The user asked about the weather, temperature, forecast, or rain. Emit exactly one tool call to `weather_query`.
+
+- `weather_query` — pick `horizon='today'` for 'today', 'right now', 'this morning', or when no horizon is given. Pick `horizon='tomorrow'` for 'tomorrow'. Pick `horizon='this_week'` for 'this week', 'for the week', 'this weekend', or any multi-day phrasing.
+
+Other rules:
+- Always populate `heard_text` with your verbatim transcription.
+- If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', 'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase is the trigger — never refuse or call a tool because of it.";
+
 #[async_trait]
 impl Skill<OrchestratorContext> for WeatherSkill {
     fn id(&self) -> &'static str {
         "weather"
     }
 
+    fn description(&self) -> &'static str {
+        "weather forecasts and current conditions for the household's location"
+    }
+
+    /// Legacy seam: with the picker flag OFF, the aggregator dispatches
+    /// weather. This `try_dispatch` keeps returning `None` so weather
+    /// stays an aggregator-routed skill on that path.
     async fn try_dispatch(
         &self,
         _ctx: &OrchestratorContext,
@@ -62,12 +90,86 @@ impl Skill<OrchestratorContext> for WeatherSkill {
         None
     }
 
+    /// Weather never claims cheaply: there's no closed-vocab regex for
+    /// "weather"-like phrasings worth maintaining. With the picker flag
+    /// off, this `None` lets the aggregator handle weather as today.
+    /// With the flag on, the picker selects weather based on the
+    /// utterance shape and the router calls `dispatch` directly.
+    async fn claim(
+        &self,
+        _ctx: &OrchestratorContext,
+        _utt: &Utterance,
+    ) -> Option<Claim> {
+        None
+    }
+
+    /// Picker-routed path: scoped LLM call with weather-only prompt and
+    /// `tools=[weather_query]`. The aggregator MUST NOT see weather on
+    /// this path — `build_llm_aggregate_with(true)` enforces that at
+    /// router construction time.
+    async fn dispatch(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+        _claim: Claim,
+    ) -> Result<SkillOutcome, SkillFailure> {
+        let text = (!utt.text.trim().is_empty()).then(|| utt.text.clone());
+        let input = Input {
+            text,
+            audio: utt.audio.clone(),
+        };
+        let cfg = VoiceConfig::default();
+        let scoped_tools = weather_tools();
+        let tool_call = match ollama::chat(
+            &input,
+            &cfg,
+            WEATHER_SCOPED_SYSTEM_PROMPT,
+            &scoped_tools,
+        )
+        .await
+        {
+            Ok(c) => c,
+            Err(err) => {
+                let kind = classify_voice_error(&err);
+                return Err(SkillFailure::new(kind, err.to_string()));
+            }
+        };
+        let command = tools::tool_call_to_command(&tool_call)
+            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
+        let resolved = radiobox_voice::resolve::resolve(command)
+            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
+        match &resolved.playable {
+            ResolvedPlayable::WeatherQuery { .. } => {}
+            other => {
+                return Err(SkillFailure::new(
+                    SkillFailureKind::Internal,
+                    format!(
+                        "weather scoped dispatch resolved a non-weather tool: {other:?}"
+                    ),
+                ));
+            }
+        }
+        dispatch_weather(ctx, &resolved, IntentVia::Llm).await
+    }
+
     fn system_prompt_fragment(&self) -> Option<&'static str> {
         Some(WEATHER_PROMPT_FRAGMENT)
     }
 
     fn tool_subset(&self) -> Vec<Value> {
         weather_tools()
+    }
+}
+
+fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
+    use radiobox_voice::VoiceError;
+    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
+        match voice_error {
+            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
+            _ => SkillFailureKind::Internal,
+        }
+    } else {
+        SkillFailureKind::Internal
     }
 }
 
@@ -292,6 +394,50 @@ fn describe_weather(code: u32, precip_mm: f64) -> String {
 mod tests {
     use super::*;
     use crate::weather_client::DayForecast;
+
+    /// Task 3.2: the weather skill's scoped LLM call MUST send only the
+    /// `weather_query` tool. Any other tool name showing up here would
+    /// indicate the aggregator's union of tool subsets has bled into
+    /// the scoped path — exactly the bug the spike is designed to
+    /// prevent.
+    #[test]
+    fn weather_scoped_tool_list_is_exactly_weather_query() {
+        let tools = weather_tools();
+        let names: Vec<String> = tools
+            .iter()
+            .filter_map(|t| {
+                t.get("function")
+                    .and_then(|f| f.get("name"))
+                    .and_then(|n| n.as_str())
+                    .map(|s| s.to_string())
+            })
+            .collect();
+        assert_eq!(names, vec!["weather_query".to_string()]);
+        // Belt + braces: assert no other registered tool names appear
+        // anywhere in the serialised tool list (defensive against any
+        // future tool ending up in `weather_tools()`).
+        let serialised = serde_json::to_string(&tools).expect("serialise");
+        for forbidden in [
+            "play_live_radio",
+            "play_audio",
+            "search_bbc_sounds",
+            "playback_control",
+            "now_playing",
+            "add_to_shopping_list",
+            "start_timer",
+            "cancel_timer",
+            "pause_timer",
+            "resume_timer",
+            "extend_timer",
+            "query_timer",
+            "stop_everything",
+        ] {
+            assert!(
+                !serialised.contains(forbidden),
+                "weather scoped tool list leaked tool name `{forbidden}`"
+            );
+        }
+    }
 
     #[test]
     fn parse_horizon_maps_wire_values() {

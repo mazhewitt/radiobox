@@ -195,10 +195,44 @@ pub enum SkillFailureKind {
     WhatsAppSendFailed,
 }
 
-/// One intent surface. `try_dispatch` returns `Some` when the skill
-/// claims the utterance — the inner `Result` carries the side-effect
-/// outcome. `None` means "pass to the next skill". The fallthrough slot
-/// is contracted to always return `Some`.
+/// What a skill returns from `claim` when it wants the turn. The router
+/// hands the `Claim` back to the skill's `dispatch` so the skill can
+/// produce the outcome.
+///
+/// The default `claim` impl (used by unmigrated skills) caches the
+/// `try_dispatch` result inside `stored_result` so `dispatch` can return
+/// it without re-running the work. Skills that own a custom `claim`
+/// (cheap, no I/O) leave `stored_result` empty and produce their result
+/// inside `dispatch`.
+#[derive(Debug)]
+pub struct Claim {
+    /// Optional diagnostic payload (e.g. matched keyword) for logs.
+    pub diagnostic: Option<String>,
+    /// Stored result from the default-impl path. `dispatch`'s default
+    /// impl consumes this; custom `dispatch` implementations ignore it.
+    pub stored_result: Option<Result<SkillOutcome, SkillFailure>>,
+}
+
+impl Claim {
+    /// A custom-`claim` skill builds an empty `Claim` to signal "this is
+    /// mine — call my `dispatch`."
+    pub fn empty() -> Self {
+        Self {
+            diagnostic: None,
+            stored_result: None,
+        }
+    }
+
+    pub fn with_diagnostic(mut self, diag: impl Into<String>) -> Self {
+        self.diagnostic = Some(diag.into());
+        self
+    }
+}
+
+/// One intent surface. `try_dispatch` is the legacy single-method seam;
+/// `claim` + `dispatch` is the two-phase seam introduced by the
+/// skill-claim-router-weather-spike change. Default impls preserve
+/// behaviour so unmigrated skills can ignore the new methods.
 ///
 /// `system_prompt_fragment` and `tool_subset` let each LLM-using skill
 /// own the slice of the intent prompt and the slice of the tool schema
@@ -211,6 +245,13 @@ pub trait Skill<Ctx: SkillContext>: Send + Sync {
     /// Kebab-case id written to `intent.skill` in activation records.
     fn id(&self) -> &'static str;
 
+    /// One-line description shown to the skill-picker LLM. Defaults to
+    /// `id()` so unmigrated skills work; migrated skills override with a
+    /// human-readable hint.
+    fn description(&self) -> &'static str {
+        self.id()
+    }
+
     /// Claim or pass. On `Some(Ok(_))` the router records this skill's
     /// id and returns the outcome; on `Some(Err(_))` the router records
     /// the failure for HTTP error mapping. `None` lets the next skill
@@ -220,6 +261,45 @@ pub trait Skill<Ctx: SkillContext>: Send + Sync {
         ctx: &Ctx,
         utt: &Utterance,
     ) -> Option<Result<SkillOutcome, SkillFailure>>;
+
+    /// Cheap "is this mine?" probe. Per the `skill-routing` capability:
+    /// MUST NOT call an LLM, MUST NOT perform network I/O, MUST be
+    /// deterministic. The default impl wraps `try_dispatch` and caches
+    /// its result so unmigrated skills behave identically; migrated
+    /// skills override this with a real cheap probe and leave `dispatch`
+    /// to produce the outcome.
+    async fn claim(&self, ctx: &Ctx, utt: &Utterance) -> Option<Claim> {
+        let res = self.try_dispatch(ctx, utt).await?;
+        Some(Claim {
+            diagnostic: None,
+            stored_result: Some(res),
+        })
+    }
+
+    /// Commit to handling. Default impl returns the result cached by the
+    /// default `claim` impl. Migrated skills override `dispatch` to do
+    /// the work (and may issue scoped LLM calls); the `Claim` carries
+    /// any payload the skill stashed during `claim`.
+    async fn dispatch(
+        &self,
+        ctx: &Ctx,
+        utt: &Utterance,
+        mut claim: Claim,
+    ) -> Result<SkillOutcome, SkillFailure> {
+        if let Some(res) = claim.stored_result.take() {
+            return res;
+        }
+        match self.try_dispatch(ctx, utt).await {
+            Some(res) => res,
+            None => Err(SkillFailure::new(
+                SkillFailureKind::Internal,
+                format!(
+                    "skill {} claimed but dispatch produced no result",
+                    self.id()
+                ),
+            )),
+        }
+    }
 
     /// Per-skill system-prompt fragment contributed to the LLM aggregator.
     /// `None` means "this skill does not participate in the LLM prompt".
