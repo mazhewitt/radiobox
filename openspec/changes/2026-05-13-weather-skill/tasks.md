@@ -76,11 +76,11 @@ Note on endpoint choice: `/say` does not write activation records — only `/lis
 
 The `weather-forecast` capability's "Forecast is fetched from open-meteo" requirement implies error handling that today has no automated test surface.
 
-- [ ] 4.1 Add to `crates/radiobox-orchestrator/src/weather_client.rs::tests`: a test that asserts `fetch` returns an error when open-meteo returns HTTP 500. Use an `axum::Router` stub returning `StatusCode::INTERNAL_SERVER_ERROR`.
-- [ ] 4.2 Add a test for malformed JSON: stub returns `200 OK` with body `"{not json"`. Assert `fetch` returns an error mentioning "decoding open-meteo response".
-- [ ] 4.3 Add a test for the array-length mismatch invariant: stub returns valid JSON but with `temperature_2m_max` shorter than `time`. Assert `fetch` returns an error mentioning "inconsistent lengths".
-- [ ] 4.4 Add a `this_week_returns_five_days` test analogous to the existing `today_returns_one_day` and `tomorrow_drops_today` tests. Stub returns 5 days; assert `forecast.days.len() == 5` and the URL contained `forecast_days=5`.
-- [ ] 4.5 Add an explicit timeout test: stub server sleeps 4 seconds before responding. Assert `WeatherClient::fetch` errors within ~3.5 seconds (the 3-second client timeout plus a small slack). Mark `#[ignore]` if it makes CI flaky on the laptop; keep it runnable via `make test-all`.
+- [x] 4.1 `http_error_bubbles_up` already exists in `weather_client::tests` (predates this task list). Verified — asserts the "open-meteo returned" error message on HTTP 500.
+- [x] 4.2 `malformed_json_errors_with_decoding_context` — stub returns `200 OK` with `"{not json"`. Asserts the formatted error chain (`format!("{err:#}")`) contains `"decoding open-meteo response"` (the `Context` wrapper applied at `weather_client.rs::fetch` around `resp.json()`).
+- [x] 4.3 `array_length_mismatch_errors_with_inconsistent_lengths` — stub returns `time` with 2 entries and `temperature_2m_max` with 1. Asserts the error message contains `"inconsistent lengths"`.
+- [x] 4.4 `this_week_returns_five_days` already exists in `weather_client::tests` (predates this task list). Verified — asserts `forecast.days.len() == 5` and `forecast_days=5` in the URL.
+- [x] 4.5 `fetch_errors_within_3_5_seconds_when_server_hangs` — server sleeps 4s, asserts `fetch` returns an error within `2.5s ≤ elapsed ≤ 3.5s` window (≥2.5s rules out a spurious early bail). Marked `#[ignore]`; run via `cargo test ... -- --ignored`.
 
 ## 5. Preferences plumbing — env var to ServerState
 

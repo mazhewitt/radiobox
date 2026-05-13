@@ -305,4 +305,104 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("open-meteo returned"));
     }
+
+    #[tokio::test]
+    async fn malformed_json_errors_with_decoding_context() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = Router::new().route(
+            "/v1/forecast",
+            get(|| async {
+                // 200 OK with body that isn't valid JSON.
+                (
+                    axum::http::StatusCode::OK,
+                    [("content-type", "application/json")],
+                    "{not json",
+                )
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let base = format!("http://{}", addr);
+
+        let client = WeatherClient::with_base_url(base).unwrap();
+        let err = client
+            .fetch(47.0, 8.0, Horizon::Today, "Zürich")
+            .await
+            .unwrap_err();
+        let chain = format!("{err:#}");
+        assert!(
+            chain.contains("decoding open-meteo response"),
+            "expected the decoding-context wrapper in the error chain; got: {chain}"
+        );
+    }
+
+    #[tokio::test]
+    async fn array_length_mismatch_errors_with_inconsistent_lengths() {
+        // `temperature_2m_max` is shorter than `time` — the invariant
+        // guard in fetch() must catch it before iterating.
+        let body = json!({
+            "daily": {
+                "time": ["2026-05-12", "2026-05-13"],
+                "temperature_2m_max": [18.5],
+                "temperature_2m_min": [9.1, 10.3],
+                "precipitation_sum": [0.0, 1.2],
+                "weather_code": [1, 80]
+            }
+        });
+        let captured = Arc::new(Mutex::new(None));
+        let base = spawn_open_meteo(body, captured.clone()).await;
+        let client = WeatherClient::with_base_url(base).unwrap();
+
+        let err = client
+            .fetch(47.0, 8.0, Horizon::Tomorrow, "Zürich")
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("inconsistent lengths"),
+            "expected inconsistent-lengths error; got: {err}"
+        );
+    }
+
+    /// Verifies the 3-second hard timeout on the HTTP client. Server
+    /// sleeps 4 seconds before responding; fetch must error within
+    /// ~3.5 seconds (3s reqwest timeout plus a small slack). Marked
+    /// `#[ignore]` so it doesn't slow `cargo test` on the laptop —
+    /// run manually with `--ignored`.
+    #[tokio::test]
+    #[ignore = "real-time test: sleeps ~3 seconds to verify the timeout fires"]
+    async fn fetch_errors_within_3_5_seconds_when_server_hangs() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = Router::new().route(
+            "/v1/forecast",
+            get(|| async {
+                tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                Json(json!({"daily": {
+                    "time": ["2026-05-12"],
+                    "temperature_2m_max": [18.0],
+                    "temperature_2m_min": [9.0],
+                    "precipitation_sum": [0.0],
+                    "weather_code": [1]
+                }}))
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let base = format!("http://{}", addr);
+
+        let client = WeatherClient::with_base_url(base).unwrap();
+        let started = std::time::Instant::now();
+        let err = client
+            .fetch(47.0, 8.0, Horizon::Today, "Zürich")
+            .await
+            .unwrap_err();
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed <= std::time::Duration::from_millis(3_500),
+            "fetch should bail within 3.5s; took {elapsed:?} (err: {err})"
+        );
+        assert!(
+            elapsed >= std::time::Duration::from_millis(2_500),
+            "fetch shouldn't bail before the 3s timeout; took {elapsed:?} (err: {err})"
+        );
+    }
 }
