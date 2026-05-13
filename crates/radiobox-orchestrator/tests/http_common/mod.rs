@@ -260,11 +260,12 @@ pub async fn spawn_ollama_returning_tool(name: &'static str, arguments: Value) -
     spawn_server(router).await
 }
 
-/// Stub open-meteo: returns a fixed one-day Zürich forecast for any
+/// Stub open-meteo: returns a fixed one-day forecast for any
 /// `/v1/forecast` request. The body matches the shape `WeatherClient`
 /// parses (daily arrays of temperatures, precipitation, weather codes)
 /// and is tuned to render cleanly through the `template_summary`
-/// fallback path (mostly-sunny, 18°/9° highs/lows).
+/// fallback path (mostly-sunny, 18°/9° highs/lows). Location label
+/// is decided by `Preferences`, not the stub.
 pub async fn spawn_open_meteo_stub() -> TestServer {
     let router = Router::new().route(
         "/v1/forecast",

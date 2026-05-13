@@ -6,8 +6,9 @@
 //! [`Preferences::default`] — the orchestrator SHALL NOT crash on a bad
 //! preferences file (same policy as the timer state file).
 //!
-//! Default location is Zürich (47.3769, 8.5417) — fits the current
-//! deployment target.
+//! Default location is Küsnacht ZH (47.31805, 8.58401) — the fixed
+//! single-household deployment lives in a kitchen there. See
+//! `project_deployment_single_household` in the agent's memory.
 //!
 //! Path is `RADIOBOX_PREFERENCES_PATH`, default
 //! `/var/lib/radiobox/preferences.json`.
@@ -41,9 +42,9 @@ impl Default for Preferences {
             version: 1,
             weather: WeatherPrefs {
                 location: Location {
-                    name: "Zürich".to_string(),
-                    lat: 47.3769,
-                    lon: 8.5417,
+                    name: "Küsnacht".to_string(),
+                    lat: 47.31805,
+                    lon: 8.58401,
                 },
             },
         }
@@ -108,12 +109,12 @@ mod tests {
     }
 
     #[test]
-    fn default_is_zurich() {
+    fn default_is_kusnacht() {
         let p = Preferences::default();
         assert_eq!(p.version, 1);
-        assert_eq!(p.weather.location.name, "Zürich");
-        assert!((p.weather.location.lat - 47.3769).abs() < 1e-6);
-        assert!((p.weather.location.lon - 8.5417).abs() < 1e-6);
+        assert_eq!(p.weather.location.name, "Küsnacht");
+        assert!((p.weather.location.lat - 47.31805).abs() < 1e-6);
+        assert!((p.weather.location.lon - 8.58401).abs() < 1e-6);
     }
 
     #[test]

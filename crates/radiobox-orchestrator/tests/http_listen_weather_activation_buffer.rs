@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use tower::util::ServiceExt;
 
 const PROSE: &str =
-    "In Zürich today, mostly sunny with a high of 18 degrees and a low of 9.";
+    "In Küsnacht today, mostly sunny with a high of 18 degrees and a low of 9.";
 
 /// Spin briefly until the activation writer's spawned task lands a
 /// `<stem>.json` file under `dir`. Returns the stem.
@@ -94,7 +94,7 @@ async fn weather_listen_writes_activation_record_with_per_skill_intent() {
     assert_eq!(parsed["intent"]["via"], json!("llm"));
     assert_eq!(parsed["intent"]["command"], json!("weather_query"));
     assert_eq!(parsed["intent"]["args"]["horizon"], json!("today"));
-    assert_eq!(parsed["intent"]["args"]["location"], json!("Zürich"));
+    assert_eq!(parsed["intent"]["args"]["location"], json!("Küsnacht"));
     assert_eq!(parsed["outcome"], json!("success"));
 }
 
@@ -141,7 +141,7 @@ async fn weather_fetch_failure_records_outcome_success_with_per_skill_intent() {
     assert_eq!(parsed["intent"]["via"], json!("llm"));
     assert_eq!(parsed["intent"]["command"], json!("weather_query"));
     assert_eq!(parsed["intent"]["args"]["horizon"], json!("today"));
-    assert_eq!(parsed["intent"]["args"]["location"], json!("Zürich"));
+    assert_eq!(parsed["intent"]["args"]["location"], json!("Küsnacht"));
     // Critical: orchestrator delivered a spoken reply (the error
     // template) — the turn outcome is "success" even though the
     // underlying open-meteo fetch failed.
