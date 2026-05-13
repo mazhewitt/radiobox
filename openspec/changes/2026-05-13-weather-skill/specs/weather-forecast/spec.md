@@ -41,7 +41,7 @@ The matched horizon SHALL be recorded in the activation record's `intent.args.ho
 
 ### Requirement: Forecast is fetched from open-meteo with a 3-second hard timeout
 
-The weather skill SHALL fetch the forecast from the open-meteo public API (`https://api.open-meteo.com/v1/forecast`) configured with `models=icon_ch2,icon_ch1` (MeteoSwiss ICON-CH, with the older variant as automatic fallback) and a 3-second HTTP timeout. The skill SHALL request exactly the number of forecast days needed for the matched horizon: 1 day for `Today`, 2 days for `Tomorrow` (so the response includes today + tomorrow, from which the skill picks day index 1), and 5 days for `ThisWeek`.
+The weather skill SHALL fetch the forecast from the open-meteo public API (`https://api.open-meteo.com/v1/forecast`) configured with `models=meteoswiss_icon_ch2,meteoswiss_icon_ch1` (MeteoSwiss ICON-CH, with the older variant as automatic fallback — note open-meteo renamed these from the legacy `icon_ch2`/`icon_ch1` around 2026-05; the legacy names now return HTTP 400) and a 3-second HTTP timeout. The skill SHALL request exactly the number of forecast days needed for the matched horizon: 1 day for `Today`, 2 days for `Tomorrow` (so the response includes today + tomorrow, from which the skill picks day index 1), and 5 days for `ThisWeek`.
 
 The skill SHALL NOT route the open-meteo request through the SOCKS proxy, the resolver, or any UK-egress path. open-meteo is reachable from the root netns directly; no VPN dependency exists.
 
