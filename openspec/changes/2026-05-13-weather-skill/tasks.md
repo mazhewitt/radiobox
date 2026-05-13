@@ -1,0 +1,107 @@
+## Scope
+
+Retroactive change. The feature work is already on `claude/add-weather-skill-SshUo`; this tasks list closes the **test automation gap** between what shipped and what the spec now requires. Each task is keyed to a spec requirement so it's clear what coverage is being added.
+
+Four layers are under-tested today:
+
+0. **Compile gap (BLOCKER)** — `02c76ef` added `preferences_path` to `Config` and updated the shared `tests/http_common/mod.rs` but missed eight `Config { ... }` literals across six standalone integration-test files. Those binaries fail to compile, so `make test-all` and CI go red. This is the only branch-introduced regression and must clear before anything else lands. The pre-existing `radiobox-voice` test/example breakage (`tests/live_ollama.rs`, `examples/bench_nvfp4.rs`) was already broken on `main` and is fixed there directly, then merged into this branch — it does not block this change but it does need clearing before the eval corpus run in §1 produces a trustworthy signal.
+1. **Eval corpus is stale** — `sounds/manifest.toml` still marks `whats-the-weather-tomorrow.wav` as `expect_unresolved = true`, so the existing corpus tests would now fail in a way that contradicts the new spec. Highest-priority post-compile gap because it's a behavioural regression in the eval signal, not just missing coverage.
+2. **No end-to-end HTTP test** — the weather skill is exercised through direct `try_dispatch` calls in `crates/radiobox-orchestrator/src/skills/weather.rs`. Nothing drives a request through `post_listen` / `post_say` → `SkillRouter` → confirmation seam → activations buffer. The activations-buffer scenario in the spec is currently unverified.
+3. **Open-meteo error paths and the preferences-file plumbing are unit-tested in isolation but not against the wire**. The 3-second timeout, the 5xx case, and the schema-mismatch case have no tests; the env-var → `ServerState` → `Arc<Preferences>` path has no test.
+
+## 0. Pre-merge compile gaps (must clear before §1)
+
+### 0a. Branch-introduced: missing `preferences_path` in test-file `Config` literals
+
+`02c76ef` added the `preferences_path` field to `Config` and patched the shared helper. The six standalone integration-test files that build their own `Config { ... }` literal need the same one-line addition. Pattern is `preferences_path: std::env::temp_dir().join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4()))` — copy from [tests/http_common/mod.rs](../../../crates/radiobox-orchestrator/tests/http_common/mod.rs).
+
+- [ ] 0a.1 [tests/resolve_unpause.rs:78](../../../crates/radiobox-orchestrator/tests/resolve_unpause.rs#L78) and [:105](../../../crates/radiobox-orchestrator/tests/resolve_unpause.rs#L105) — two sites.
+- [ ] 0a.2 [tests/mcp_contract.rs:591](../../../crates/radiobox-orchestrator/tests/mcp_contract.rs#L591).
+- [ ] 0a.3 [tests/mcp_resolver_contract.rs:38](../../../crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs#L38).
+- [ ] 0a.4 [tests/level4_e2e.rs:82](../../../crates/radiobox-orchestrator/tests/level4_e2e.rs#L82) (inside `dry_run_config()`).
+- [ ] 0a.5 [tests/level4_http_e2e.rs:326](../../../crates/radiobox-orchestrator/tests/level4_http_e2e.rs#L326) and [:645](../../../crates/radiobox-orchestrator/tests/level4_http_e2e.rs#L645) — two sites.
+- [ ] 0a.6 [tests/span_propagation.rs:81](../../../crates/radiobox-orchestrator/tests/span_propagation.rs#L81) (inside `base_config()`).
+- [ ] 0a.7 Verify with `cargo test -p radiobox-orchestrator --tests --no-run` — all six binaries must compile.
+
+### 0b. Pre-existing breakage on `main`, fixed there and merged back
+
+`crates/radiobox-voice/tests/live_ollama.rs` and `crates/radiobox-voice/examples/bench_nvfp4.rs` fail to compile against the current `Input::text` signature (`impl Into<String>`). The `Input::text("…".into())` form is ambiguous between several `From<&str>` impls in the dependency tree. Fix is to drop the inner `.into()` — `Input::text("…")` works directly because `&str: Into<String>`.
+
+Not introduced by this branch (confirmed by re-running the same `cargo check` against a clean `main` worktree). Fixed on `main` as a separate commit so this branch can merge it in cleanly.
+
+- [ ] 0b.1 On `main`: change five call sites to drop the inner `.into()`:
+  - `crates/radiobox-voice/examples/bench_nvfp4.rs:47` and `:58`
+  - `crates/radiobox-voice/tests/live_ollama.rs:12`, `:26`, `:38`
+- [ ] 0b.2 On `main`: `cargo check -p radiobox-voice --tests --examples` clean. Commit.
+- [ ] 0b.3 On this branch: `git merge main`; resolve nothing (the fix is in files this branch doesn't touch).
+
+## 1. Update the eval corpus to reflect the new behaviour
+
+The corpus manifest is the single source of truth for the 50-utterance eval (`cargo test -p radiobox-voice --test eval_corpus corpus_passes -- --ignored`). Leaving `whats-the-weather-tomorrow.wav` marked unresolved would either flip the eval result to FAIL (the regex now claims it) or silently mask a regression once we fix it.
+
+- [ ] 1.1 Update `sounds/manifest.toml` entry for `whats-the-weather-tomorrow.wav`: change `tool = "now_playing"` and `expect_unresolved = true` to `tool = "weather_query"`, set `expect_unresolved = false`, add a `transcript = "What's the weather tomorrow"` line (it already exists; verify). If the manifest schema doesn't carry per-skill arg expectations, add a comment pointing at the `weather-forecast` spec capability.
+- [ ] 1.2 Verify `crates/radiobox-voice/src/eval.rs` accepts `tool = "weather_query"` as a non-unresolved entry. The `expect_unresolved` branch and the success branch both touch `tool`; confirm the latter doesn't require `tool` to be one of the registered Gemma tool names (because `weather_query` is internal, not Gemma-registered).
+- [ ] 1.3 Add a positive-eval expectation: the corpus test SHALL pass when the orchestrator emits `tool: "weather_query"` for `whats-the-weather-tomorrow.wav`. If the eval framework needs a new helper for "skill-resolved, not LLM-resolved" entries, add it.
+- [ ] 1.4 Add two more weather corpus entries (recording WAVs on the laptop is cheap): `whats-the-weather-today.wav` and `whats-the-weather-this-week.wav`, both expected to resolve to `weather_query` with the appropriate horizon. This gives the eval a per-horizon signal rather than relying on the single tomorrow case.
+- [ ] 1.5 Run the eval (`cargo test -p radiobox-voice --test eval_corpus corpus_passes -- --ignored --nocapture`). Document the new pass rate in this tasks file. The bar is "no worse than before, plus three new passing weather entries".
+
+## 2. End-to-end HTTP coverage for the weather path
+
+The spec's scenarios on the `weather-forecast` capability claim `dispatch_confirmation` is called and the activations buffer carries `intent.skill: "weather"`. Today only `try_dispatch` is exercised directly. Add HTTP-level tests that drive `post_listen` / `post_say` through the live `SkillRouter`.
+
+- [ ] 2.1 New test file `crates/radiobox-orchestrator/tests/http_say_weather.rs` (mirrors the shape of `http_say_shopping_list.rs`). Driven via `axum::ServiceExt::oneshot` against the real `router(ServerState::new(cfg))` so it covers registration ordering, the prose-dispatch seam, and the activations-buffer write in one place.
+- [ ] 2.2 In `http_say_weather.rs`, add a happy-path test: POST `/say` with `{"text": "what's the weather today"}` against a stub open-meteo + stub Ollama (use the existing `spawn` / `spawn_open_meteo` helpers from `crates/radiobox-orchestrator/src/skills/weather.rs::tests::integration` — promote them to `http_common` if they're not already shared). Assert the response envelope's `tool` is `"weather_query"`, `result.state` is `"ok"`, `result.horizon` is `"today"`, `result.spoken` equals the stub Ollama reply verbatim.
+- [ ] 2.3 In the same file, add a Gemma-down test: stub open-meteo OK, stub Ollama returning 500. Assert the response envelope's `result.state` is `"ok"` and `result.spoken` matches the deterministic template shape (`In Zürich today, the high is …`). Assert the WARN log fires (use `tracing-test` or assert via a structured log capture — match the pattern used by existing orchestrator tests).
+- [ ] 2.4 In the same file, add an open-meteo-down test: stub open-meteo at a dead port (e.g. `http://127.0.0.1:1`). Assert `result.state` is `"fetch_failed"`, `result.error` is non-empty, `result.spoken` is the error template (`"I couldn't reach the weather service for Zürich just now."`), and no Ollama HTTP request is made (assert against the stub's call counter).
+- [ ] 2.5 Add a non-weather-falls-through test: POST `/say` with `{"text": "play radio 4"}` against the same configured server. Assert the response routes to `BbcSkill` (tool is `play_live_radio`), not weather. This verifies the registration order doesn't shadow other skills.
+- [ ] 2.6 Add a wake-phrase-strip × weather test: POST `/listen` with `source=wakeword` and an ASR-bypass body where the transcript is `"hey jarvis what's the weather"`. Assert the strip fires before routing and `WeatherSkill` claims the stripped utterance. (Lean on whichever existing test in `http_listen.rs` already wires up ASR-bypass for transcript injection; replicate that path.)
+
+## 3. Activations-buffer coverage for the weather skill
+
+The `activations-buffer` MODIFIED spec adds a "Weather regex record carries per-skill intent" scenario. Today there's no test asserting an activation record actually carries those fields after a weather turn.
+
+- [ ] 3.1 Extend `crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs` (or add `http_say_weather_activation_buffer.rs` if the file's getting cramped). After the happy-path `/say` weather turn from §2.2, read the resulting `.json` activation record and assert: `intent.skill == "weather"`, `intent.via == "regex"`, `intent.command == "weather_query"`, `intent.args.horizon == "today"`, `intent.args.location == "Zürich"`, `outcome == "success"`.
+- [ ] 3.2 Add a second activation assertion for the fetch-failure case from §2.4: same `intent.skill` and `intent.via`, but `outcome == "success"` (the user heard the error template — see the design note that fetch_failed is a `state` field, not an `outcome` field) — confirm this matches the implementation or fix one or the other. If the implementation writes `outcome: "error"` on fetch_failed, update the spec scenario; if the spec wins, update the skill.
+- [ ] 3.3 Assert the prose-LLM call does **not** promote `intent.via` to `"llm"` — this is the spec's explicit guarantee that prose composition is not a tool-selection LLM call. The happy-path test from §3.1 already asserts `intent.via == "regex"`; add a comment in the test pointing at the `activations-buffer` spec scenario it covers.
+
+## 4. WeatherClient: cover the failure modes
+
+The `weather-forecast` capability's "Forecast is fetched from open-meteo" requirement implies error handling that today has no automated test surface.
+
+- [ ] 4.1 Add to `crates/radiobox-orchestrator/src/weather_client.rs::tests`: a test that asserts `fetch` returns an error when open-meteo returns HTTP 500. Use an `axum::Router` stub returning `StatusCode::INTERNAL_SERVER_ERROR`.
+- [ ] 4.2 Add a test for malformed JSON: stub returns `200 OK` with body `"{not json"`. Assert `fetch` returns an error mentioning "decoding open-meteo response".
+- [ ] 4.3 Add a test for the array-length mismatch invariant: stub returns valid JSON but with `temperature_2m_max` shorter than `time`. Assert `fetch` returns an error mentioning "inconsistent lengths".
+- [ ] 4.4 Add a `this_week_returns_five_days` test analogous to the existing `today_returns_one_day` and `tomorrow_drops_today` tests. Stub returns 5 days; assert `forecast.days.len() == 5` and the URL contained `forecast_days=5`.
+- [ ] 4.5 Add an explicit timeout test: stub server sleeps 4 seconds before responding. Assert `WeatherClient::fetch` errors within ~3.5 seconds (the 3-second client timeout plus a small slack). Mark `#[ignore]` if it makes CI flaky on the laptop; keep it runnable via `make test-all`.
+
+## 5. Preferences plumbing — env var to ServerState
+
+`preferences.rs` has good unit-test coverage of the file-reading edge cases. What's not covered: that `RADIOBOX_PREFERENCES_PATH` is actually read by config, that `ServerState::new` actually loads the file, and that the loaded `Preferences` reach `WeatherSkill`.
+
+- [ ] 5.1 Add a test to `crates/radiobox-orchestrator/src/config.rs::tests` (or wherever the env-var deserialisation tests live) that sets `RADIOBOX_PREFERENCES_PATH=/tmp/<uuid>.json` and asserts `Config::from_env().preferences_path` equals that path.
+- [ ] 5.2 Add a test that constructs a `ServerState` with a `preferences_path` pointing at a JSON file containing a non-default location (e.g. Bern). Reach into the constructed state — via a `pub(crate)` accessor if needed, or by issuing a `/say` weather call to a stubbed open-meteo and asserting the request URL carries Bern's coordinates. The latter is preferable because it tests the full plumbing.
+- [ ] 5.3 Add a test that `ServerState::new` succeeds when `preferences_path` points at a non-existent file (verifying the "missing file → defaults, no crash" guarantee survives the integration boundary).
+
+## 6. Router registration order regression test
+
+The spec requires `WeatherSkill` to sit between the closed-vocab skills and `BbcSkill`. Today the only assertion is implicit (the registration list in `server.rs`). Add a test that fails if someone reorders the list.
+
+- [ ] 6.1 Add `crates/radiobox-orchestrator/src/skills/router_tests.rs::weather_does_not_shadow_bbc`: build the real router from `ServerState`, send `"play radio 4"`, assert the resolved outcome's `tool` is `play_live_radio`, not `weather_query`.
+- [ ] 6.2 Add `weather_claims_before_bbc_fallthrough`: send `"what's the weather today"`, assert the resolved outcome's `tool` is `weather_query`. Without the registration ordering, `BbcSkill`'s LLM fallthrough would catch it.
+- [ ] 6.3 Add `weather_rejects_non_weather_utterances`: parametrise over `["play radio 4", "stop everything", "set a five minute timer", "add bread to the shopping list", "what's playing", "pause"]` and assert `WeatherSkill::try_dispatch` returns `None` for each — this duplicates the existing `rejects_non_weather` unit test but at the router level so a future regression in router context propagation is caught.
+
+## 7. Manual validation (out of scope for automation, listed for closure)
+
+Not test automation, but worth recording so the change can be archived honestly:
+
+- [ ] 7.1 Deploy to UTM (`make deploy-utm`); issue `/say` with `"what's the weather today"`; confirm Piper speaks the Gemma-composed prose.
+- [ ] 7.2 Deploy to Pi (`make deploy-pi`); issue a wake-word capture saying `"hey jarvis what's the weather"`; confirm the response audibly differs from a canned ack (Piper prose, not WAV).
+- [ ] 7.3 Hand-edit `/var/lib/radiobox/preferences.json` on the UTM to a non-Zürich location; restart the orchestrator container; confirm the next weather query speaks the new location name.
+
+## Definition of done
+
+- The eval corpus passes with the new weather entries (§1) and no other entry regressed.
+- All §2–§6 tests pass under `cargo test -p radiobox-orchestrator` and `cargo test -p radiobox-voice`.
+- `make test-all` is green (covers local + UTM; UTM should pick up the prefs plumbing test via the standard path).
+- Either §3.2's discrepancy is resolved by updating the spec or the skill, with the choice recorded in this file.
+- §7 manual checks recorded as a one-line "verified on YYYY-MM-DD" against each item before archive.
