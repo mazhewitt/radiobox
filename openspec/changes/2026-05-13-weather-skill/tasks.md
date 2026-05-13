@@ -106,7 +106,7 @@ The original §6.1–§6.3 sub-tasks assumed weather was a closed-vocab regex sk
 
 Not test automation, but worth recording so the change can be archived honestly:
 
-- [ ] 7.1 Deploy to UTM (`make deploy-utm`); issue `/say` with `"what's the weather today"`; confirm Piper speaks the Gemma-composed prose.
+- [x] 7.1 Verified 2026-05-13 on UTM (192.168.64.5). `/say` "what's the weather today" → `tool: weather_query`, `state: ok`, real open-meteo forecast (16.5°/5.4°, light drizzle), Gemma prose `"In Zürich today expect a high of sixteen degrees and a low of five degrees with light drizzle."` (visibly different from the deterministic template "the high is X degrees, low Y, with desc"). `orch.tts.confirm` span fired = Piper rendered+played. End-to-end latency 15s (voice.intent 8.2s + dispatch 6.8s); flag this if real-use feedback wants it tighter. Three production fixes landed in the process: open-meteo model id rename (`icon_ch2` → `meteoswiss_icon_ch2`), single-model request shape (multi-model returns suffixed columns), and `chat_text` switched to native `/api/chat` with `think: false` (gemma4 was burning the token budget on reasoning under `/v1/chat/completions`).
 - [ ] 7.2 Deploy to Pi (`make deploy-pi`); issue a wake-word capture saying `"hey jarvis what's the weather"`; confirm the response audibly differs from a canned ack (Piper prose, not WAV).
 - [ ] 7.3 Hand-edit `/var/lib/radiobox/preferences.json` on the UTM to a non-Zürich location; restart the orchestrator container; confirm the next weather query speaks the new location name.
 
