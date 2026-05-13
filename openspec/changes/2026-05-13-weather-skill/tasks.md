@@ -92,11 +92,15 @@ The `weather-forecast` capability's "Forecast is fetched from open-meteo" requir
 
 ## 6. Router registration order regression test
 
-The spec requires `WeatherSkill` to sit between the closed-vocab skills and `BbcSkill`. Today the only assertion is implicit (the registration list in `server.rs`). Add a test that fails if someone reorders the list.
+Post-pivot, the router list is `[StopEverything, Timer, PlaybackControl, NowPlaying, ShoppingList, Bbc]` with `LlmFallthroughSkill` as the fallthrough. The load-bearing invariants this section guards:
 
-- [ ] 6.1 Add `crates/radiobox-orchestrator/src/skills/router_tests.rs::weather_does_not_shadow_bbc`: build the real router from `ServerState`, send `"play radio 4"`, assert the resolved outcome's `tool` is `play_live_radio`, not `weather_query`.
-- [ ] 6.2 Add `weather_claims_before_bbc_fallthrough`: send `"what's the weather today"`, assert the resolved outcome's `tool` is `weather_query`. Without the registration ordering, `BbcSkill`'s LLM fallthrough would catch it.
-- [ ] 6.3 Add `weather_rejects_non_weather_utterances`: parametrise over `["play radio 4", "stop everything", "set a five minute timer", "add bread to the shopping list", "what's playing", "pause"]` and assert `WeatherSkill::try_dispatch` returns `None` for each — this duplicates the existing `rejects_non_weather` unit test but at the router level so a future regression in router context propagation is caught.
+1. Weather (a Gemma-routed tool) reaches `LlmFallthroughSkill` and resolves to `weather_query`.
+2. Closed-vocab regex skills pre-empt the LLM fallthrough — if a future reorder breaks this, the stub Ollama (configured to return `weather_query`) would mis-claim non-weather utterances.
+
+The original §6.1–§6.3 sub-tasks assumed weather was a closed-vocab regex skill; that's not the case after the pivot. The replacement is two router-level tests in [crates/radiobox-orchestrator/tests/router_weather_registration.rs](../../../crates/radiobox-orchestrator/tests/router_weather_registration.rs).
+
+- [x] 6.1 `weather_utterance_routes_through_llm_fallthrough_to_weather_query` — drives `/say` "what's the weather today" through a real `ServerState`. Asserts `body.tool == "weather_query"`, `body.result.horizon == "today"`, and the Ollama stub recorded exactly one tool-selection + one prose call. Replaces the original §6.2 ("weather claims before BBC fallthrough") since the new architecture has no BBC fallthrough — weather goes through the new `LlmFallthroughSkill`.
+- [x] 6.2 `closed_vocab_skills_preempt_llm_fallthrough` — parametrised over the six non-weather utterances from §6.3 (`"play radio 4"`, `"stop everything"`, `"set a five minute timer"`, `"add bread to the shopping list"`, `"what's playing"`, `"pause"`). For each, the Ollama stub's `tool_selection` and `prose` counters MUST NOT change. The stub is configured to return `weather_query` for any tool-selection request — if a closed-vocab skill failed to claim, the stub would mis-route to weather and the counter delta would be non-zero. Replaces the original §6.1 ("weather does not shadow BBC") and §6.3 (per-utterance non-weather rejection) by inverting the assertion: instead of testing "WeatherSkill returns None", test "no non-weather utterance reaches the LLM stub configured to return weather".
 
 ## 7. Manual validation (out of scope for automation, listed for closure)
 
