@@ -15,6 +15,7 @@
 use std::sync::{Arc, LazyLock};
 
 use async_trait::async_trait;
+use radiobox_common::skill_prompts::{bbc_tools, BBC_PROMPT_FRAGMENT};
 use radiobox_common::types::ContentType;
 use radiobox_voice::resolve::resolve_station;
 use radiobox_voice::skill::{
@@ -111,6 +112,14 @@ impl Skill<OrchestratorContext> for BbcSkill {
     ) -> Option<Result<SkillOutcome, SkillFailure>> {
         let resolved = Self::match_regex(utt)?;
         Some(dispatch_live_station(ctx, &resolved, IntentVia::Regex).await)
+    }
+
+    fn system_prompt_fragment(&self) -> Option<&'static str> {
+        Some(BBC_PROMPT_FRAGMENT)
+    }
+
+    fn tool_subset(&self) -> Vec<Value> {
+        bbc_tools()
     }
 }
 

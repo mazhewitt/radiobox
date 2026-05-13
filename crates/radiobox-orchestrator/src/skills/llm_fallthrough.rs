@@ -1,13 +1,19 @@
-//! LLM-fallthrough skill — drives `radiobox_voice::intent` (Gemma) and
-//! dispatches whatever tool the model picks. Wired as the
-//! [`SkillRouter`](super::SkillRouter)'s fallthrough slot: every utterance
-//! that no closed-vocab skill claims lands here.
+//! LLM-fallthrough skill — drives Gemma (via `ollama::chat`) with the
+//! per-skill aggregated prompt + tools and dispatches whatever tool the
+//! model picks. Wired as the [`SkillRouter`](super::SkillRouter)'s
+//! fallthrough slot: every utterance that no closed-vocab skill claims
+//! lands here.
 //!
-//! This file owns:
-//! - `resolve_via_llm` — text/audio Utterance → `radiobox_voice::intent`.
-//! - `dispatch_resolved` — match on `ResolvedPlayable` and delegate to the
-//!   per-variant `dispatch_*` function. (Each skill's variant handler lives
-//!   alongside its closed-vocab `try_dispatch` in `skills/<name>.rs`.)
+//! Slice S2.5 introduced the [`LlmAggregate`]: at construction the
+//! fallthrough collects each registered skill's
+//! `system_prompt_fragment()` and `tool_subset()` and caches the
+//! assembled prompt + tools. `try_dispatch` calls `ollama::chat`
+//! directly, bypassing `radiobox_voice::intent`.
+//!
+//! This file also owns `dispatch_resolved` — match on `ResolvedPlayable`
+//! and delegate to the per-variant `dispatch_*` function. (Each skill's
+//! variant handler lives alongside its closed-vocab `try_dispatch` in
+//! `skills/<name>.rs`.)
 //!
 //! Naming history: this used to live inside `BbcSkill`. Once weather joined
 //! the LLM-routed set (sixth non-BBC variant going through here) the
@@ -18,25 +24,65 @@
 //! [`SkillRouter`]: super::SkillRouter
 
 use async_trait::async_trait;
+use radiobox_common::skill_prompts::{SHARED_FOOTER, SHARED_HEADER};
 use radiobox_voice::skill::{
     IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
-use radiobox_voice::{Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
+use radiobox_voice::{ollama, resolve, tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
+use serde_json::Value;
 
 use super::shared::chime_override_for_stop;
 use super::OrchestratorContext;
 
-pub struct LlmFallthroughSkill;
+/// Pre-assembled LLM prompt + tools. Construction collects every
+/// registered skill's `system_prompt_fragment()` + `tool_subset()` and
+/// caches the joined prompt + flattened tool list. Read-only at runtime.
+pub struct LlmAggregate {
+    system_prompt: String,
+    tools: Vec<Value>,
+}
 
-impl LlmFallthroughSkill {
-    pub fn new() -> Self {
-        Self
+impl LlmAggregate {
+    /// Build an aggregate from registered skills. Skills are visited in
+    /// iteration order — registration order determines prompt-section
+    /// ordering and tool-array ordering. Fragments are joined with
+    /// `"\n\n"` between the shared header and shared footer.
+    pub fn from_skills(skills: &[Box<dyn Skill<OrchestratorContext>>]) -> Self {
+        let mut sections: Vec<String> = vec![SHARED_HEADER.to_string()];
+        let mut tools: Vec<Value> = Vec::new();
+        for skill in skills {
+            if let Some(frag) = skill.system_prompt_fragment() {
+                sections.push(frag.to_string());
+            }
+            tools.extend(skill.tool_subset());
+        }
+        sections.push(SHARED_FOOTER.to_string());
+        Self {
+            system_prompt: sections.join("\n\n"),
+            tools,
+        }
+    }
+
+    pub fn system_prompt(&self) -> &str {
+        &self.system_prompt
+    }
+
+    pub fn tools(&self) -> &[Value] {
+        &self.tools
     }
 }
 
-impl Default for LlmFallthroughSkill {
-    fn default() -> Self {
-        Self::new()
+pub struct LlmFallthroughSkill {
+    aggregate: LlmAggregate,
+}
+
+impl LlmFallthroughSkill {
+    pub fn new(aggregate: LlmAggregate) -> Self {
+        Self { aggregate }
+    }
+
+    pub fn aggregate(&self) -> &LlmAggregate {
+        &self.aggregate
     }
 }
 
@@ -54,7 +100,7 @@ impl Skill<OrchestratorContext> for LlmFallthroughSkill {
         ctx: &OrchestratorContext,
         utt: &Utterance,
     ) -> Option<Result<SkillOutcome, SkillFailure>> {
-        let resolved = match resolve_via_llm(utt.clone()).await {
+        let resolved = match resolve_via_llm(utt.clone(), &self.aggregate).await {
             Ok(r) => r,
             Err(err) => {
                 let kind = classify_voice_error(&err);
@@ -65,18 +111,25 @@ impl Skill<OrchestratorContext> for LlmFallthroughSkill {
     }
 }
 
-/// Drive the voice pipeline. Prefer transcript over audio when both are
-/// present (text as primary signal, audio as a disambiguation channel for
-/// ASR mistranscriptions); audio-only is the fallback for ASR-disabled or
-/// ASR-failure hosts.
-pub(super) async fn resolve_via_llm(utt: Utterance) -> anyhow::Result<ResolvedCommand> {
+/// Drive the voice pipeline via `ollama::chat` directly using the
+/// pre-assembled prompt + tools. Prefers transcript over audio when both
+/// are present (text as primary signal, audio as a disambiguation channel
+/// for ASR mistranscriptions); audio-only is the fallback for ASR-disabled
+/// or ASR-failure hosts.
+async fn resolve_via_llm(
+    utt: Utterance,
+    aggregate: &LlmAggregate,
+) -> anyhow::Result<ResolvedCommand> {
     let text = (!utt.text.trim().is_empty()).then(|| utt.text);
     let input = Input {
         text,
         audio: utt.audio,
     };
     let cfg = VoiceConfig::default();
-    radiobox_voice::intent(input, &cfg).await
+    let tool_call = ollama::chat(&input, &cfg, aggregate.system_prompt(), aggregate.tools()).await?;
+    let command = tools::tool_call_to_command(&tool_call)?;
+    let resolved = resolve::resolve(command)?;
+    Ok(resolved)
 }
 
 /// Dispatch a `ResolvedCommand` to the per-variant handler. Used by both

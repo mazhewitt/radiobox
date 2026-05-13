@@ -12,8 +12,8 @@ use crate::chime::ChimeCoordinator;
 use crate::config::Config;
 use crate::preferences::Preferences;
 use crate::skills::{
-    BbcSkill, LlmFallthroughSkill, NowPlayingSkill, PlaybackControlSkill, ShoppingListSkill,
-    SkillRouter, StopEverythingSkill, TimerSkill,
+    build_llm_aggregate, BbcSkill, LlmFallthroughSkill, NowPlayingSkill, PlaybackControlSkill,
+    ShoppingListSkill, SkillRouter, StopEverythingSkill, TimerSkill, WeatherSkill,
 };
 use crate::weather_client::WeatherClient;
 use radiobox_voice::VoiceConfig;
@@ -151,9 +151,20 @@ impl ServerState {
         //   shadowed by "stop" matching playback or "stop the timer".
         // - Closed-vocab regex skills next (Timer, PlaybackControl,
         //   NowPlaying, ShoppingList, Bbc live-station fast path).
-        // - LlmFallthroughSkill is the fallthrough: drives
-        //   `radiobox_voice::intent` (Gemma) and dispatches whatever tool
-        //   the model picks (including weather, which has no regex path).
+        // - WeatherSkill last among closed-vocab — it has no regex claim
+        //   (`try_dispatch` always returns `None`), it's registered so
+        //   the LLM aggregator picks up its prompt fragment + tool schema.
+        // - LlmFallthroughSkill is the fallthrough: pre-assembles its
+        //   prompt + tool list from the registered skills (in aggregation
+        //   order — see `build_llm_aggregate`) and dispatches whatever
+        //   tool the model picks.
+        //
+        // Aggregation order mirrors today's `SYSTEM_PROMPT` section order
+        // (BBC → PlaybackControl → NowPlaying → ShoppingList → Timer →
+        // StopEverything → Weather) so the assembled prompt matches the
+        // pre-S2.5 baseline up to bullet-grouping. The snapshot test
+        // `assembled_prompt_matches_pre_s25_baseline` enforces it.
+        let llm_aggregate = build_llm_aggregate();
         let skill_router = Arc::new(SkillRouter::new(
             vec![
                 Box::new(StopEverythingSkill::new()),
@@ -162,8 +173,9 @@ impl ServerState {
                 Box::new(NowPlayingSkill::new()),
                 Box::new(ShoppingListSkill::new()),
                 Box::new(BbcSkill::new()),
+                Box::new(WeatherSkill::new()),
             ],
-            Box::new(LlmFallthroughSkill::new()),
+            Box::new(LlmFallthroughSkill::new(llm_aggregate)),
         ));
 
         Ok(Arc::new(Self {

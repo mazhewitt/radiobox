@@ -11,8 +11,9 @@ use std::sync::LazyLock;
 use async_trait::async_trait;
 use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillOutcome, Utterance};
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
+use radiobox_common::skill_prompts::{stop_everything_tools, STOP_EVERYTHING_PROMPT_FRAGMENT};
 use regex::Regex;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::shared::normalise_utterance;
 use super::OrchestratorContext;
@@ -62,6 +63,14 @@ impl Skill<OrchestratorContext> for StopEverythingSkill {
     ) -> Option<Result<SkillOutcome, SkillFailure>> {
         let resolved = Self::match_regex(utt)?;
         Some(dispatch_stop_everything(ctx, &resolved, IntentVia::Regex).await)
+    }
+
+    fn system_prompt_fragment(&self) -> Option<&'static str> {
+        Some(STOP_EVERYTHING_PROMPT_FRAGMENT)
+    }
+
+    fn tool_subset(&self) -> Vec<Value> {
+        stop_everything_tools()
     }
 }
 

@@ -11,8 +11,9 @@ use radiobox_voice::skill::{
     IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
 use radiobox_voice::{PlaybackAction, ResolvedCommand, ResolvedPlayable};
+use radiobox_common::skill_prompts::{playback_control_tools, PLAYBACK_CONTROL_PROMPT_FRAGMENT};
 use regex::Regex;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::shared::{chime_override_for_stop, normalise_utterance};
 use super::OrchestratorContext;
@@ -88,6 +89,14 @@ impl Skill<OrchestratorContext> for PlaybackControlSkill {
     ) -> Option<Result<SkillOutcome, SkillFailure>> {
         let resolved = Self::match_regex(utt)?;
         Some(dispatch_playback(ctx, &resolved, IntentVia::Regex).await)
+    }
+
+    fn system_prompt_fragment(&self) -> Option<&'static str> {
+        Some(PLAYBACK_CONTROL_PROMPT_FRAGMENT)
+    }
+
+    fn tool_subset(&self) -> Vec<Value> {
+        playback_control_tools()
     }
 }
 

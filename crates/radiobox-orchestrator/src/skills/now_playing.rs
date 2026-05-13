@@ -9,6 +9,7 @@ use radiobox_voice::skill::{
     IntentVia, Skill, SkillFailure, SkillOutcome, Utterance,
 };
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
+use radiobox_common::skill_prompts::{now_playing_tools, NOW_PLAYING_PROMPT_FRAGMENT};
 use regex::Regex;
 use serde_json::Value;
 
@@ -62,6 +63,14 @@ impl Skill<OrchestratorContext> for NowPlayingSkill {
     ) -> Option<Result<SkillOutcome, SkillFailure>> {
         let resolved = Self::match_regex(utt)?;
         Some(dispatch_now_playing(ctx, &resolved, IntentVia::Regex).await)
+    }
+
+    fn system_prompt_fragment(&self) -> Option<&'static str> {
+        Some(NOW_PLAYING_PROMPT_FRAGMENT)
+    }
+
+    fn tool_subset(&self) -> Vec<Value> {
+        now_playing_tools()
     }
 }
 

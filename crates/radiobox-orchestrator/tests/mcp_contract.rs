@@ -4,7 +4,7 @@ use axum::extract::Path;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use radiobox_common::tool_schemas::tool_definitions;
+use radiobox_common::skill_prompts::default_intent_tools;
 use radiobox_orchestrator::config::{AsrFallback, Config};
 use radiobox_orchestrator::http;
 use radiobox_orchestrator::server::ServerState;
@@ -711,7 +711,7 @@ async fn mcp_tools_schema_matches_common_source() {
 
     assert_eq!(status, StatusCode::OK);
     let actual = serde_json::to_string(&body).expect("serialize actual");
-    let expected = serde_json::to_string(&tool_definitions()).expect("serialize expected");
+    let expected = serde_json::to_string(&default_intent_tools()).expect("serialize expected");
     assert_eq!(actual, expected);
 }
 

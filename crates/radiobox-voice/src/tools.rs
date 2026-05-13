@@ -8,8 +8,6 @@ use crate::types::{Command, PlaybackAction, VoiceError};
 use anyhow::Result;
 use serde_json::Value;
 
-pub use radiobox_common::tool_schemas::tool_definitions;
-
 /// Parsed tool call returned by the model.
 #[derive(Debug, Clone)]
 pub struct ToolCall {
@@ -249,9 +247,12 @@ mod tests {
     }
 
     #[test]
-    fn tool_definitions_count() {
+    fn default_intent_tools_count() {
         // 6 original + 7 voice-timers + 1 weather tool.
-        assert_eq!(tool_definitions().len(), 14);
+        assert_eq!(
+            radiobox_common::skill_prompts::default_intent_tools().len(),
+            14
+        );
     }
 
     #[test]

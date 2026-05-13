@@ -6,7 +6,7 @@
 //! `content: [{ type: "input_audio", input_audio: { data, format } }]`
 //! and routes the bytes into the Images slice internally.
 
-use crate::tools::{tool_definitions, ToolCall};
+use crate::tools::ToolCall;
 use crate::types::{Input, VoiceConfig, VoiceError};
 use anyhow::{Context, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
@@ -32,7 +32,12 @@ fn map_ollama_send_error(base_url: &str, error: reqwest::Error) -> anyhow::Error
 /// (as of 2026-04) this keeps latency in the 700-1200ms warm band; the
 /// exact toggle is still under investigation (see task 2.4 / design.md Open
 /// Questions).
-pub async fn chat(input: &Input, cfg: &VoiceConfig, system_prompt: &str) -> Result<ToolCall> {
+pub async fn chat(
+    input: &Input,
+    cfg: &VoiceConfig,
+    system_prompt: &str,
+    tools: &[Value],
+) -> Result<ToolCall> {
     let url = format!(
         "{}/v1/chat/completions",
         cfg.ollama_base_url.trim_end_matches('/')
@@ -88,7 +93,7 @@ pub async fn chat(input: &Input, cfg: &VoiceConfig, system_prompt: &str) -> Resu
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content}
         ],
-        "tools": tool_definitions(),
+        "tools": tools,
         "tool_choice": "auto",
         "reasoning_effort": "low",
         "keep_alive": cfg.keep_alive,
