@@ -121,16 +121,34 @@ pub(crate) async fn dispatch_playback(
         }
     };
     let action_name = playback_action_name(action);
+    // S3: parser/schema cover all seven PlaybackAction values, but resolver
+    // hooks for volume_up / volume_down / next / previous are a follow-up
+    // slice. Short-circuit those four to a structured "recognised but not
+    // yet wired" outcome — no TTS confirmation, no execute call. The
+    // activations row still captures `tool=playback_control` + the action,
+    // so future hookup work has a corpus to point at.
     let (request_action, confirmation_text) = match action {
         PlaybackAction::Pause => (PlaybackControlRequestAction::Pause, "Paused"),
         PlaybackAction::Resume => (PlaybackControlRequestAction::Resume, "Resumed playback"),
         PlaybackAction::Stop => (PlaybackControlRequestAction::Stop, "Stopped"),
-        other => {
-            return Err(SkillFailure::new(
-                SkillFailureKind::PlaybackFailed,
-                format!("unsupported playback_control action: {other:?}"),
-            )
-            .with_tool("playback_control"))
+        PlaybackAction::VolumeUp
+        | PlaybackAction::VolumeDown
+        | PlaybackAction::Next
+        | PlaybackAction::Previous => {
+            return Ok(SkillOutcome {
+                via,
+                tool: Some("playback_control".to_string()),
+                result: json!({
+                    "heard_text": resolved.heard_text,
+                    "action": action_name,
+                    "status": "unsupported",
+                    "reason": "resolver hook not yet implemented",
+                }),
+                confirmation: None,
+                activation_args: super::shared::activation_args_for(resolved),
+                should_unpause_after: false,
+                attributed_skill: Some("playback-control"),
+            });
         }
     };
 
