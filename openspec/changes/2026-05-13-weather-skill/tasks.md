@@ -15,13 +15,15 @@ Four layers are under-tested today:
 
 `02c76ef` added the `preferences_path` field to `Config` and patched the shared helper. The six standalone integration-test files that build their own `Config { ... }` literal need the same one-line addition. Pattern is `preferences_path: std::env::temp_dir().join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4()))` — copy from [tests/http_common/mod.rs](../../../crates/radiobox-orchestrator/tests/http_common/mod.rs).
 
-- [ ] 0a.1 [tests/resolve_unpause.rs:78](../../../crates/radiobox-orchestrator/tests/resolve_unpause.rs#L78) and [:105](../../../crates/radiobox-orchestrator/tests/resolve_unpause.rs#L105) — two sites.
-- [ ] 0a.2 [tests/mcp_contract.rs:591](../../../crates/radiobox-orchestrator/tests/mcp_contract.rs#L591).
-- [ ] 0a.3 [tests/mcp_resolver_contract.rs:38](../../../crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs#L38).
-- [ ] 0a.4 [tests/level4_e2e.rs:82](../../../crates/radiobox-orchestrator/tests/level4_e2e.rs#L82) (inside `dry_run_config()`).
-- [ ] 0a.5 [tests/level4_http_e2e.rs:326](../../../crates/radiobox-orchestrator/tests/level4_http_e2e.rs#L326) and [:645](../../../crates/radiobox-orchestrator/tests/level4_http_e2e.rs#L645) — two sites.
-- [ ] 0a.6 [tests/span_propagation.rs:81](../../../crates/radiobox-orchestrator/tests/span_propagation.rs#L81) (inside `base_config()`).
-- [ ] 0a.7 Verify with `cargo test -p radiobox-orchestrator --tests --no-run` — all six binaries must compile.
+In practice the drift was wider than just `preferences_path`: the same six literals had accumulated 11 missing fields total (`timers_enabled`, `asr_*` (4), `activations_*` (4), `wake_phrase_strip_regex`, `preferences_path`). All filled in to match `http_common::test_config()`.
+
+- [x] 0a.1 [tests/resolve_unpause.rs:78](../../../crates/radiobox-orchestrator/tests/resolve_unpause.rs#L78) and [:105](../../../crates/radiobox-orchestrator/tests/resolve_unpause.rs#L105) — two sites.
+- [x] 0a.2 [tests/mcp_contract.rs:591](../../../crates/radiobox-orchestrator/tests/mcp_contract.rs#L591).
+- [x] 0a.3 [tests/mcp_resolver_contract.rs:38](../../../crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs#L38).
+- [x] 0a.4 [tests/level4_e2e.rs:82](../../../crates/radiobox-orchestrator/tests/level4_e2e.rs#L82) (inside `dry_run_config()`).
+- [x] 0a.5 [tests/level4_http_e2e.rs:326](../../../crates/radiobox-orchestrator/tests/level4_http_e2e.rs#L326) and [:645](../../../crates/radiobox-orchestrator/tests/level4_http_e2e.rs#L645) — two sites.
+- [x] 0a.6 [tests/span_propagation.rs:81](../../../crates/radiobox-orchestrator/tests/span_propagation.rs#L81) (inside `base_config()`).
+- [x] 0a.7 Verify with `cargo test -p radiobox-orchestrator --tests --no-run` — all 16 test binaries built clean.
 
 ### 0b. Pre-existing breakage on `main`, fixed there and merged back
 
@@ -29,11 +31,11 @@ Four layers are under-tested today:
 
 Not introduced by this branch (confirmed by re-running the same `cargo check` against a clean `main` worktree). Fixed on `main` as a separate commit so this branch can merge it in cleanly.
 
-- [ ] 0b.1 On `main`: change five call sites to drop the inner `.into()`:
+- [x] 0b.1 On `main`: change five call sites to drop the inner `.into()`:
   - `crates/radiobox-voice/examples/bench_nvfp4.rs:47` and `:58`
   - `crates/radiobox-voice/tests/live_ollama.rs:12`, `:26`, `:38`
-- [ ] 0b.2 On `main`: `cargo check -p radiobox-voice --tests --examples` clean. Commit.
-- [ ] 0b.3 On this branch: `git merge main`; resolve nothing (the fix is in files this branch doesn't touch).
+- [x] 0b.2 On `main`: `cargo check -p radiobox-voice --tests --examples` clean. Commit (`c4bee42`).
+- [x] 0b.3 On this branch: `git merge main`; resolved cleanly (merge commit `a1aabec`).
 
 ## 1. Update the eval corpus to reflect the new behaviour
 
