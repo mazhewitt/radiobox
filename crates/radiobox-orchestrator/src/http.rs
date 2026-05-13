@@ -8,9 +8,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use radiobox_asr_client::AsrClientError;
 use radiobox_common::span::{run_with_turn_id, SpanGuard};
+use radiobox_common::skill_prompts::default_intent_tools;
 use radiobox_common::tool_schemas::{
-    tool_definitions, AddToShoppingListArgs, PlayAudioArgs, PlayLiveRadioArgs,
-    PlaybackControlArgs, PlaybackControlRequestAction, SearchBbcSoundsArgs,
+    AddToShoppingListArgs, PlayAudioArgs, PlayLiveRadioArgs, PlaybackControlArgs,
+    PlaybackControlRequestAction, SearchBbcSoundsArgs,
 };
 use radiobox_common::types::ContentType;
 use radiobox_common::TURN_ID_HEADER;
@@ -237,7 +238,7 @@ where
 }
 
 async fn get_tool_schemas() -> Json<Vec<Value>> {
-    Json(tool_definitions())
+    Json(default_intent_tools())
 }
 
 async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthResponse> {

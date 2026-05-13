@@ -17,15 +17,59 @@
 
 use std::time::Duration;
 
+use async_trait::async_trait;
+use radiobox_common::skill_prompts::{weather_tools, WEATHER_PROMPT_FRAGMENT};
 use radiobox_voice::ollama;
-use radiobox_voice::skill::{IntentVia, SkillFailure, SkillOutcome};
+use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillOutcome, Utterance};
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
-use serde_json::json;
+use serde_json::{json, Value};
 use tracing::warn;
 
 use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
 use crate::weather_client::{Forecast, Horizon};
+
+/// Weather is LLM-routed only — there is no closed-vocab regex path. This
+/// skill exists so the LLM aggregator can collect its prompt fragment +
+/// tool schema; `try_dispatch` always returns `None` and the LLM
+/// fallthrough picks up the utterance and dispatches via
+/// [`dispatch_weather`].
+pub struct WeatherSkill;
+
+impl WeatherSkill {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Default for WeatherSkill {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[async_trait]
+impl Skill<OrchestratorContext> for WeatherSkill {
+    fn id(&self) -> &'static str {
+        "weather"
+    }
+
+    async fn try_dispatch(
+        &self,
+        _ctx: &OrchestratorContext,
+        _utt: &Utterance,
+    ) -> Option<Result<SkillOutcome, SkillFailure>> {
+        None
+    }
+
+    fn system_prompt_fragment(&self) -> Option<&'static str> {
+        Some(WEATHER_PROMPT_FRAGMENT)
+    }
+
+    fn tool_subset(&self) -> Vec<Value> {
+        weather_tools()
+    }
+}
 
 const WEATHER_PROSE_SYSTEM: &str = concat!(
     "You are a household voice assistant. Given a structured weather forecast as JSON, ",

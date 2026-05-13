@@ -86,6 +86,30 @@ Single content provider (BBC).            Provider hook on playback dispatch
 
 ---
 
+## Slice S2.5 — Per-skill prompt and toolset ownership (MUST, behaviour-neutral)
+
+**Goal.** Move the source of truth for each LLM-using skill's prompt fragment and tool schema into per-skill ownership. The S2 skills-router refactor split *dispatch*; this slice splits *prompt* and *tool list*, which S3 then trims.
+
+**Ships.**
+- `Skill` trait gains `system_prompt_fragment()` and `tool_subset()` methods (defaults: `None` / empty) so skills without an LLM surface stay no-ops.
+- Each LLM-using skill (`BbcSkill`, `PlaybackControlSkill`, `NowPlayingSkill`, `ShoppingListSkill`, `TimerSkill`, `StopEverythingSkill`, `WeatherSkill`) returns its own `*_PROMPT_FRAGMENT` constant and its own `*_tools()` schema list via the trait. Fragments + schemas live in `radiobox-common::skill_prompts` so `radiobox_voice::intent` (CLI / eval / tests) can build a default aggregate without a circular dep on `radiobox-orchestrator`.
+- `LlmFallthroughSkill` becomes an aggregator: at construction it concatenates `system_prompt_fragment()` outputs in fixed registration order (BBC → Playback → NowPlaying → Shopping → Timer → StopEverything → Weather), unions `tool_subset()` outputs, and passes both to `ollama::chat`.
+- `ollama::chat` signature gains a `tools: &[Value]` parameter; the hard-coded global is gone.
+- Global `SYSTEM_PROMPT` const (`radiobox-voice`) and global `tool_definitions()` function (`radiobox-common`) deleted. A grep-based test guards against reintroduction.
+- Snapshot test `assembled_prompt_matches_pre_s25_baseline` (whitespace-normalised line-set) is the regression gate.
+
+**Does not ship.** Trimming prompt content (S3 owns that). Per-skill LLM calls (every LLM-using skill still routes through the single aggregator with one Gemma call per turn). The "pick a skill" LLM router (deferred — see `.scratch/routing-skill-claim-with-scoped-llm/`).
+
+**Depends on.** S2 (per-skill structure is the prerequisite).
+
+**Risks / open questions.**
+- Fragment ordering — registration order in `server.rs` is pinned by comment to mirror today's prompt section order; the snapshot test enforces it.
+- Whitespace tolerance — pre-S2.5 `concat!()` wrapped bullets across multiple physical lines, so the snapshot uses a line-set comparison (continuation lines re-joined, whitespace runs collapsed). Documented in `openspec/changes/per-skill-prompt-toolset-ownership/design.md` "Risks / Trade-offs".
+
+**Sizing.** Small-to-medium proposal. ~2 days. Mostly code-move + snapshot-test wiring. Eval corpus matching the pre-S2.5 baseline (58/68) is the secondary regression check.
+
+---
+
 ## Slice S3 — Per-skill prompt and schema diet (MUST, accuracy-eval-gated)
 
 **Goal.** Now that each LLM-using skill owns its own prompt + tool subset, slim both. Prompts contain only domain knowledge for that skill (no cross-skill disambiguation). Tool descriptions drop redundant prose.

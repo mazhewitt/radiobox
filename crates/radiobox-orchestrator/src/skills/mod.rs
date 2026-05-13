@@ -30,9 +30,33 @@ pub use llm_fallthrough::LlmFallthroughSkill;
 pub use now_playing::NowPlayingSkill;
 pub use playback_control::PlaybackControlSkill;
 pub use shopping_list::ShoppingListSkill;
+pub use llm_fallthrough::LlmAggregate;
 pub use stop_everything::StopEverythingSkill;
 pub use timer::TimerSkill;
+pub use weather::WeatherSkill;
 
+/// Build the default `LlmAggregate` from a fresh set of skill instances
+/// in aggregation order. Aggregation order mirrors today's
+/// `SYSTEM_PROMPT` section order — BBC → PlaybackControl → NowPlaying →
+/// ShoppingList → Timer → StopEverything → Weather — so the assembled
+/// prompt matches the pre-S2.5 baseline up to bullet-grouping. The
+/// snapshot test `assembled_prompt_matches_pre_s25_baseline` enforces
+/// this.
+pub fn build_llm_aggregate() -> LlmAggregate {
+    let skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![
+        Box::new(BbcSkill::new()),
+        Box::new(PlaybackControlSkill::new()),
+        Box::new(NowPlayingSkill::new()),
+        Box::new(ShoppingListSkill::new()),
+        Box::new(TimerSkill::new()),
+        Box::new(StopEverythingSkill::new()),
+        Box::new(WeatherSkill::new()),
+    ];
+    LlmAggregate::from_skills(&skills)
+}
+
+#[cfg(test)]
+mod assembly_snapshot_tests;
 #[cfg(test)]
 mod router_tests;
 

@@ -199,6 +199,13 @@ pub enum SkillFailureKind {
 /// claims the utterance — the inner `Result` carries the side-effect
 /// outcome. `None` means "pass to the next skill". The fallthrough slot
 /// is contracted to always return `Some`.
+///
+/// `system_prompt_fragment` and `tool_subset` let each LLM-using skill
+/// own the slice of the intent prompt and the slice of the tool schema
+/// that drive its tool. The `LlmFallthroughSkill` aggregator
+/// concatenates fragments in registration order and unions tool subsets
+/// at construction time, then passes both to `ollama::chat`. Skills
+/// without an LLM surface (pure-regex skills) keep the no-op defaults.
 #[async_trait]
 pub trait Skill<Ctx: SkillContext>: Send + Sync {
     /// Kebab-case id written to `intent.skill` in activation records.
@@ -213,6 +220,18 @@ pub trait Skill<Ctx: SkillContext>: Send + Sync {
         ctx: &Ctx,
         utt: &Utterance,
     ) -> Option<Result<SkillOutcome, SkillFailure>>;
+
+    /// Per-skill system-prompt fragment contributed to the LLM aggregator.
+    /// `None` means "this skill does not participate in the LLM prompt".
+    fn system_prompt_fragment(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Per-skill tool schemas contributed to the LLM aggregator.
+    /// Empty means "this skill does not contribute any tools".
+    fn tool_subset(&self) -> Vec<Value> {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]

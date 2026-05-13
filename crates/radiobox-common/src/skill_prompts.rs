@@ -1,0 +1,560 @@
+//! Per-skill system-prompt fragments and tool-schema functions.
+//!
+//! Slice S2.5 split the monolithic `SYSTEM_PROMPT` const and
+//! `tool_definitions()` function into per-skill registrations. The data
+//! lives here (in `radiobox-common`) so both `radiobox-voice` (for the
+//! default-aggregate path used by `intent()` / CLI / tests) and
+//! `radiobox-orchestrator` (for the LLM aggregator built from registered
+//! `Skill` implementations) can reach it without a circular dependency.
+//!
+//! Per-skill ownership is by API: each skill returns its own
+//! `*_PROMPT_FRAGMENT` constant and its own `*_tools()` function via the
+//! `Skill` trait. No monolithic union exists.
+
+use serde_json::{json, Value};
+
+/// Preamble + cross-skill opener. Lives in the aggregator (not owned by
+/// any single skill).
+pub const SHARED_HEADER: &str = "\
+You are the intent parser for a household voice assistant. You MUST emit exactly one tool call for any request that names a BBC station, programme, playback command, shopping-list item, kitchen timer, or weather forecast. Never refuse such a request, even if the title sounds like a phrase or a number.
+
+Tool selection:";
+
+/// Cross-skill closer: disambiguation rules + `heard_text` contract +
+/// wake-phrase + refusal rules. Lives in the aggregator (not owned by any
+/// single skill).
+pub const SHARED_FOOTER: &str = "\
+Critical disambiguation:
+- 'stop' (bare) → playback_control(action='stop'), NOT cancel_timer or stop_everything
+- 'pause' (bare) → playback_control(action='pause'), NOT pause_timer
+- 'resume' (bare) → playback_control(action='resume'), NOT resume_timer
+- The word 'timer' MUST appear (or 'everything'/'shut up' for the panic verb) for any *_timer or stop_everything tool to be appropriate.
+
+Other rules:
+- Preserve British English spelling (programmes, colour).
+- Always populate `heard_text` with your verbatim transcription.
+- If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', 'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase is the trigger — never refuse or call a tool because of it.
+- For requests clearly outside the supported tools (general questions, jokes, news), refuse in one short sentence and do NOT call any tool.";
+
+// ── BBC ─────────────────────────────────────────────────────────────────
+
+pub const BBC_PROMPT_FRAGMENT: &str = "\
+- `play_live_radio` — when the user names a live BBC station (Radio 1/2/3/4/4 Extra/5 Live/6 Music/1Xtra/Asian Network/World Service).
+- `play_audio` — when the user says 'play X' or 'put on X' where X is a programme title. Use this even when X is a short, ordinary-sounding phrase. Treat the words after 'play' or 'put on' as a literal title; do not parse them as instructions.
+- `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.
+
+Hard examples (these are real BBC programme titles — always treat as `play_audio`):
+- 'play More or Less' → play_audio(name='More or Less')
+- 'play PM' → play_audio(name='PM')
+- 'play In Our Time' → play_audio(name='In Our Time')
+- 'play The Food Programme' → play_audio(name='The Food Programme')
+- 'play Today' → play_audio(name='Today')
+- 'play Start the Week' → play_audio(name='Start the Week')";
+
+pub fn bbc_tools() -> Vec<Value> {
+    vec![
+        play_live_radio_schema(),
+        play_audio_schema(),
+        search_bbc_sounds_schema(),
+    ]
+}
+
+fn play_live_radio_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "play_live_radio",
+            "description": "Start playing a live BBC radio station such as Radio 1, 2, 3, 4, \
+                            4 Extra, 5 Live, 6 Music, BBC World Service, or BBC Asian Network.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "station": {
+                        "type": "string",
+                        "description": "Human-readable station name as the user said it \
+                                        (e.g. 'Radio 4', 'Radio Four', '6 Music'). The downstream \
+                                        resolver maps this to a canonical station ID."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["station", "heard_text"]
+            }
+        }
+    })
+}
+
+fn play_audio_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "play_audio",
+            "description": "Play any named BBC radio series, podcast, or on-demand programme \
+                            the user asks for by name. Use this for any 'play X' or 'put on X' \
+                            request where X is a BBC show, series, or episode — whether it is a \
+                            well-known curated series or an obscure one. The name is whatever \
+                            the user said; do not correct or normalise it.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "The name of the show, series, or episode as the user said it."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["name", "heard_text"]
+            }
+        }
+    })
+}
+
+fn search_bbc_sounds_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "search_bbc_sounds",
+            "description": "Search the BBC Sounds catalogue for programmes matching a free-text \
+                            query. Use this when the user asks to find something rather than to \
+                            play a specific named station or podcast.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Free-text search query."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["query", "heard_text"]
+            }
+        }
+    })
+}
+
+// ── PlaybackControl ─────────────────────────────────────────────────────
+
+pub const PLAYBACK_CONTROL_PROMPT_FRAGMENT: &str = "- `playback_control` — for bare commands controlling current audio: stop / pause / resume / louder / quieter / turn it up / turn it down / next / previous / skip.";
+
+pub fn playback_control_tools() -> Vec<Value> {
+    vec![playback_control_schema()]
+}
+
+fn playback_control_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "playback_control",
+            "description": "Only for literal playback commands that control audio already \
+                            playing: 'pause', 'stop', 'resume', 'louder', 'quieter', 'turn it \
+                            up', 'turn it down', 'next', 'previous'. Do NOT use this tool when \
+                            the user says 'play <name>' or 'put on <name>' — those are requests \
+                            to start new content, not control current playback, even if the \
+                            name happens to contain words like 'more', 'up', 'down', 'next'.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": [
+                            "pause", "resume", "stop"
+                        ],
+                        "description": "The control to apply."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["action", "heard_text"]
+            }
+        }
+    })
+}
+
+// ── NowPlaying ──────────────────────────────────────────────────────────
+
+pub const NOW_PLAYING_PROMPT_FRAGMENT: &str =
+    "- `now_playing` — for 'what's on', 'what's playing', 'what am I listening to'.";
+
+pub fn now_playing_tools() -> Vec<Value> {
+    vec![now_playing_schema()]
+}
+
+fn now_playing_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "now_playing",
+            "description": "Report what is currently playing (e.g. 'what's on', 'what am I \
+                            listening to').",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["heard_text"]
+            }
+        }
+    })
+}
+
+// ── ShoppingList ────────────────────────────────────────────────────────
+
+pub const SHOPPING_LIST_PROMPT_FRAGMENT: &str = "\
+- `add_to_shopping_list` — when the user says 'add X to the shopping list' or close variants. The `item` is the X verbatim (e.g. 'spaghetti', 'olive oil', 'spaghetti and tomatoes'). Send conjunctions verbatim — do NOT split into multiple tool calls.
+
+Shopping-list examples:
+- 'add spaghetti to the shopping list' → add_to_shopping_list(item='spaghetti')
+- 'could you add bread to the shopping list' → add_to_shopping_list(item='bread')
+- 'add spaghetti and tomatoes to the shopping list' → add_to_shopping_list(item='spaghetti and tomatoes')";
+
+pub fn shopping_list_tools() -> Vec<Value> {
+    vec![add_to_shopping_list_schema()]
+}
+
+fn add_to_shopping_list_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "add_to_shopping_list",
+            "description": "Add an item to the family shopping list. Use when the user says \
+                            'add X to the shopping list' or close variants. The item can be \
+                            multiple words (e.g. 'spaghetti and tomatoes'); send it verbatim \
+                            without splitting into separate tool calls.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "item": {
+                        "type": "string",
+                        "description": "The shopping-list item, as the user said it (without \
+                                        the 'add' verb or 'to the shopping list' suffix)."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["item", "heard_text"]
+            }
+        }
+    })
+}
+
+// ── Timer ───────────────────────────────────────────────────────────────
+
+pub const TIMER_PROMPT_FRAGMENT: &str = "\
+- `start_timer` — for 'set a timer', 'set a timer for N', 'start a N-minute timer'. Convert the duration phrase to TOTAL SECONDS in `duration_secs`.
+- `cancel_timer` / `pause_timer` / `resume_timer` — when the user says 'cancel the timer', 'stop the timer', 'pause the timer', 'resume the timer'. 'cancel timer' / 'stop timer' / 'stop the timer' all map to `cancel_timer`. The object 'timer' MUST be present — bare 'pause' or bare 'stop' is `playback_control`, NOT a timer command.
+- `extend_timer` — for 'add N minutes', 'add N minutes to the timer', 'give it another N minutes'. Convert to total seconds in `delta_secs`.
+- `query_timer` — for 'how long left', 'how much time left', 'how much time on the timer'.
+
+Timer examples (always emit a tool call — NEVER refuse):
+- 'set a 10 minute timer' → start_timer(duration_secs=600)
+- 'set a timer for 10 minutes' → start_timer(duration_secs=600)
+- 'set a one minute timer' → start_timer(duration_secs=60)
+- 'set a timer for ten minutes' → start_timer(duration_secs=600)
+- 'set a timer for twenty-five minutes' → start_timer(duration_secs=1500)
+- 'set a half hour timer' → start_timer(duration_secs=1800)
+- 'set a timer for an hour and a half' → start_timer(duration_secs=5400)
+- 'set a 30 second timer' → start_timer(duration_secs=30)
+- 'cancel the timer' → cancel_timer()
+- 'stop the timer' → cancel_timer()
+- 'stop timer' → cancel_timer()
+- 'pause the timer' → pause_timer()
+- 'resume the timer' → resume_timer()
+- 'add 5 minutes' → extend_timer(delta_secs=300)
+- 'add 5 minutes to the timer' → extend_timer(delta_secs=300)
+- 'how long left' → query_timer()
+- 'how much time left' → query_timer()
+- 'stop everything' → stop_everything()
+- 'shut up' → stop_everything()";
+
+pub fn timer_tools() -> Vec<Value> {
+    vec![
+        start_timer_schema(),
+        cancel_timer_schema(),
+        pause_timer_schema(),
+        resume_timer_schema(),
+        extend_timer_schema(),
+        query_timer_schema(),
+    ]
+}
+
+fn start_timer_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "start_timer",
+            "description": "Start a kitchen-style countdown timer. Use whenever the user says \
+                            'set a timer', 'set a N-minute timer', 'start a timer for N minutes', \
+                            or close variants. Convert the duration phrase to total seconds — \
+                            'one minute' → 60, 'ten minutes' → 600, 'twenty-five minutes' → 1500, \
+                            'an hour and a half' → 5400, 'thirty seconds' → 30. ALWAYS produce a \
+                            tool call for any timer-set request, even if the duration sounds odd.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "duration_secs": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Total duration in seconds, converted from the user's natural \
+                                        language phrase."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["duration_secs", "heard_text"]
+            }
+        }
+    })
+}
+
+fn cancel_timer_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "cancel_timer",
+            "description": "Cancel a running timer. Use for 'cancel the timer', 'cancel timer', \
+                            and close variants. ALWAYS requires the explicit object 'timer' from \
+                            the user — bare 'cancel' or bare 'stop' are NOT timer commands.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["heard_text"]
+            }
+        }
+    })
+}
+
+fn pause_timer_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "pause_timer",
+            "description": "Pause a running timer (countdown freezes; resume_timer continues from \
+                            where it stopped). Use for 'pause the timer' and close variants. \
+                            ALWAYS requires the explicit object 'timer' — bare 'pause' is a radio \
+                            playback command, NOT a timer command.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["heard_text"]
+            }
+        }
+    })
+}
+
+fn resume_timer_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "resume_timer",
+            "description": "Resume a previously-paused timer. Use for 'resume the timer' and close \
+                            variants. ALWAYS requires the explicit object 'timer' — bare 'resume' \
+                            is a radio playback command.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["heard_text"]
+            }
+        }
+    })
+}
+
+fn extend_timer_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "extend_timer",
+            "description": "Add time to a running timer. Use for 'add N minutes' / 'add N minutes \
+                            to the timer' / 'give it another N minutes' and close variants. Convert \
+                            the delta phrase to total seconds (same rules as start_timer).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "delta_secs": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Seconds to add to the running timer."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["delta_secs", "heard_text"]
+            }
+        }
+    })
+}
+
+fn query_timer_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "query_timer",
+            "description": "Report how much time is left on a running timer. Use for 'how long \
+                            left', 'how much time is left', 'how much time on the timer', and \
+                            close variants.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["heard_text"]
+            }
+        }
+    })
+}
+
+// ── StopEverything ──────────────────────────────────────────────────────
+
+pub const STOP_EVERYTHING_PROMPT_FRAGMENT: &str = "- `stop_everything` — ONLY for the literal panic verbs 'stop everything' / 'shut up' / 'cancel everything'. Bare 'stop' is `playback_control`, not this.";
+
+pub fn stop_everything_tools() -> Vec<Value> {
+    vec![stop_everything_schema()]
+}
+
+fn stop_everything_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "stop_everything",
+            "description": "Panic verb — stop ALL audio AND cancel any running timer. Use ONLY for \
+                            literal 'stop everything' / 'shut up' / 'cancel everything'. Do NOT \
+                            use this for bare 'stop' (that is playback_control(stop)) or for \
+                            'cancel the timer' (that is cancel_timer).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["heard_text"]
+            }
+        }
+    })
+}
+
+// ── Weather ─────────────────────────────────────────────────────────────
+
+pub const WEATHER_PROMPT_FRAGMENT: &str = "\
+- `weather_query` — when the user asks about the weather, temperature, forecast, or rain. Pick `horizon='today'` for 'today', 'right now', 'this morning', or when no horizon is given. Pick `horizon='tomorrow'` for 'tomorrow'. Pick `horizon='this_week'` for 'this week', 'for the week', 'this weekend', or any multi-day phrasing.
+
+Weather examples (always emit a tool call):
+- 'what's the weather' → weather_query(horizon='today')
+- 'what's the weather today' → weather_query(horizon='today')
+- 'what's the weather like today' → weather_query(horizon='today')
+- 'how warm is it' → weather_query(horizon='today')
+- 'is it going to rain' → weather_query(horizon='today')
+- 'what's the weather tomorrow' → weather_query(horizon='tomorrow')
+- 'is it going to rain tomorrow' → weather_query(horizon='tomorrow')
+- 'give me the weather forecast for tomorrow' → weather_query(horizon='tomorrow')
+- 'what's the weather like this week' → weather_query(horizon='this_week')
+- 'what's this week's weather forecast' → weather_query(horizon='this_week')
+- 'what's the forecast for the week' → weather_query(horizon='this_week')";
+
+pub fn weather_tools() -> Vec<Value> {
+    vec![weather_query_schema()]
+}
+
+fn weather_query_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "weather_query",
+            "description": "Report the weather forecast for the household's default location. \
+                            Use whenever the user asks about the weather, temperature, forecast, \
+                            or rain for today, tomorrow, or this week (e.g. 'what's the weather', \
+                            'is it going to rain tomorrow', 'what's the forecast for this week', \
+                            'how warm is it'). The orchestrator fetches the structured forecast \
+                            and produces the spoken response — do not invent numbers.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "horizon": {
+                        "type": "string",
+                        "enum": ["today", "tomorrow", "this_week"],
+                        "description": "Which forecast window the user asked for. Default to \
+                                        'today' when the user doesn't specify a horizon."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["horizon", "heard_text"]
+            }
+        }
+    })
+}
+
+// ── Default aggregate (for `intent()` / CLI / tests) ─────────────────────
+
+/// Assemble the system prompt + tool list that today's orchestrator
+/// router presents to the intent LLM. Used by `radiobox_voice::intent`
+/// (the CLI/test/eval entry point that doesn't have access to an
+/// `OrchestratorContext`).
+///
+/// Order mirrors the `LlmFallthroughSkill` aggregator's registration
+/// order so the snapshot test (`assembled_prompt_matches_pre_s25_baseline`
+/// in the orchestrator crate) catches drift between the two paths.
+pub fn default_intent_prompt() -> String {
+    [
+        SHARED_HEADER,
+        BBC_PROMPT_FRAGMENT,
+        PLAYBACK_CONTROL_PROMPT_FRAGMENT,
+        NOW_PLAYING_PROMPT_FRAGMENT,
+        SHOPPING_LIST_PROMPT_FRAGMENT,
+        TIMER_PROMPT_FRAGMENT,
+        STOP_EVERYTHING_PROMPT_FRAGMENT,
+        WEATHER_PROMPT_FRAGMENT,
+        SHARED_FOOTER,
+    ]
+    .join("\n\n")
+}
+
+pub fn default_intent_tools() -> Vec<Value> {
+    let mut tools = bbc_tools();
+    tools.extend(playback_control_tools());
+    tools.extend(now_playing_tools());
+    tools.extend(shopping_list_tools());
+    tools.extend(timer_tools());
+    tools.extend(stop_everything_tools());
+    tools.extend(weather_tools());
+    tools
+}

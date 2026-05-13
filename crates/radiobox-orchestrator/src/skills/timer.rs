@@ -16,6 +16,8 @@ use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
 use serde_json::{json, Value};
 
+use radiobox_common::skill_prompts::{timer_tools, TIMER_PROMPT_FRAGMENT};
+
 use super::shared::normalise_utterance;
 use super::OrchestratorContext;
 
@@ -205,6 +207,14 @@ impl Skill<OrchestratorContext> for TimerSkill {
     ) -> Option<Result<SkillOutcome, SkillFailure>> {
         let resolved = Self::match_regex(utt)?;
         Some(dispatch_timer(ctx, &resolved, IntentVia::Regex).await)
+    }
+
+    fn system_prompt_fragment(&self) -> Option<&'static str> {
+        Some(TIMER_PROMPT_FRAGMENT)
+    }
+
+    fn tool_subset(&self) -> Vec<Value> {
+        timer_tools()
     }
 }
 
