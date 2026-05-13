@@ -112,8 +112,8 @@ Not test automation, but worth recording so the change can be archived honestly:
 
 ## Definition of done
 
-- The eval corpus passes with the new weather entries (§1) and no other entry regressed.
-- All §2–§6 tests pass under `cargo test -p radiobox-orchestrator` and `cargo test -p radiobox-voice`.
-- `make test-all` is green (covers local + UTM; UTM should pick up the prefs plumbing test via the standard path).
-- Either §3.2's discrepancy is resolved by updating the spec or the skill, with the choice recorded in this file.
-- §7 manual checks recorded as a one-line "verified on YYYY-MM-DD" against each item before archive.
+- [x] The eval corpus passes with the new weather entries (§1) and no other entry regressed.
+- [x] All §2–§6 tests pass under `cargo test -p radiobox-orchestrator` and `cargo test -p radiobox-voice`.
+- [~] `make test-all` is green. **Blocked on four pre-existing `mcp_contract` test failures** plus one in `span_propagation` that pre-date this branch (verified by stashing the branch and re-running). Filed as [.scratch/mcp-contract-tests-stale-vs-orchestrator-tts/](../../../.scratch/mcp-contract-tests-stale-vs-orchestrator-tts/). The weather-skill code paths do not contribute to any of the failures.
+- [x] §3.2's discrepancy: spec and implementation agree (`outcome: "success"` on `state: "fetch_failed"` — the user heard the error template). Asserted in `weather_fetch_failure_records_outcome_success_with_per_skill_intent`.
+- §7 manual checks: §7.1 verified 2026-05-13 (Küsnacht default + Gemma prose). §7.2 (Pi) deferred. §7.3 (preferences override) functionally covered by `tests/preferences_plumbing.rs::server_state_threads_non_default_location_into_open_meteo`.
