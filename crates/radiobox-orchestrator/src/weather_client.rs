@@ -2,8 +2,9 @@
 //! ICON-CH model for Swiss locations).
 //!
 //! Open-meteo is a free public weather API with no key required. We ask it
-//! to use the MeteoSwiss `icon_ch2` model (current ops) with `icon_ch1` as
-//! a fallback — the comma-separated list lets open-meteo pick whichever is
+//! to use the MeteoSwiss `meteoswiss_icon_ch2` model (current ops) with
+//! `meteoswiss_icon_ch1` as a fallback — the comma-separated list lets
+//! open-meteo pick whichever is
 //! currently available. The skill always runs in the root netns (no UK
 //! VPN), so this client doesn't go through the SOCKS proxy or the
 //! resolver.
@@ -107,9 +108,13 @@ impl WeatherClient {
         horizon: Horizon,
         location_name: &str,
     ) -> Result<Forecast> {
+        // open-meteo renamed the MeteoSwiss model identifiers around
+        // 2026-05 (verified on UTM 2026-05-13 against the live API).
+        // The previous `icon_ch2,icon_ch1` returns HTTP 400; the
+        // current names are `meteoswiss_icon_ch2,meteoswiss_icon_ch1`.
         let url = format!(
             "{}/v1/forecast?latitude={lat}&longitude={lon}\
-             &models=icon_ch2,icon_ch1\
+             &models=meteoswiss_icon_ch2,meteoswiss_icon_ch1\
              &daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code\
              &forecast_days={days}&timezone=auto",
             self.base_url.trim_end_matches('/'),
@@ -241,7 +246,10 @@ mod tests {
 
         let qs = captured.lock().unwrap().clone().expect("query string");
         assert!(qs.contains("forecast_days=1"), "got: {qs}");
-        assert!(qs.contains("models=icon_ch2,icon_ch1"), "got: {qs}");
+        assert!(
+            qs.contains("models=meteoswiss_icon_ch2,meteoswiss_icon_ch1"),
+            "got: {qs}"
+        );
         assert!(qs.contains("latitude=47.3769"), "got: {qs}");
         assert!(qs.contains("longitude=8.5417"), "got: {qs}");
     }
