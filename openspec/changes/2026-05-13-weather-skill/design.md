@@ -14,7 +14,7 @@ A second prior decision shapes this slice: [`project_dev_ollama_local`](../../..
 - Establish the INFO pattern (LLM-routed tool → external API → LLM-composed prose → fallback template) as a reusable shape — no new abstractions.
 - Bound worst-case latency before the user hears something: 3s open-meteo timeout + 4s Gemma prose timeout, with a deterministic fallback at each step.
 - Always speak something. A weather query that fails silently is a worse outcome than a slightly clipped template sentence — the user already asked a question.
-- Default to Zürich (the current household location) without requiring any deploy-side configuration; allow operator override via a JSON file at a known path.
+- Default to Küsnacht ZH (the fixed household location — see [`project_deployment_single_household`](../../../../.claude/projects/-Users-mazdahewitt-projects-Radiobox/memory/project_deployment_single_household.md)) without requiring any deploy-side configuration; allow operator override via a JSON file at a known path.
 
 **Architectural note (post-shipping pivot).** This slice was originally designed as a *closed-vocab regex* skill registered alongside Timer / PlaybackControl / etc. During the test-automation gap closure, the architecture was pivoted to a Gemma-routed tool (`weather_query(horizon)`) because the eval-corpus framework only sees the voice-layer (`intent()` → Gemma), not the orchestrator-side skill regex. Having weather be a regex skill made the corpus eval blind to weather utterances. Reframing it as a Gemma tool restored eval coverage and simplified the activations contract (one `intent.via = "llm"` per weather turn) at the cost of paying the Gemma tool-selection round-trip on every weather query — acceptable because Gemma is already warm.
 
@@ -26,7 +26,7 @@ The dispatch trampoline that used to live inside `BbcSkill` (`dispatch_resolved`
 - Multi-location support ("weather in London") or location auto-detection.
 - ~~A new tool surface for Gemma.~~ *Revised:* `weather_query(horizon)` IS a Gemma tool. Gemma is invoked once per call for tool selection (with the full tool schema) and again for prose composition (with no tools attached). See the "Pivot to Gemma-routed dispatch" decision below.
 - A client-side cache for open-meteo responses. The human-utterance cadence does not need it; revisit if a runaway loop ever materialises.
-- Deploy-stack plumbing for `preferences.json`. Filed as a follow-up; first-boot uses the baked Zürich default and that is correct for the current household.
+- Deploy-stack plumbing for `preferences.json`. Filed as a follow-up; first-boot uses the baked Küsnacht default and that is correct for the current household.
 - TTS pipeline changes. ROADMAP S5 floated streaming TTS for variable-length prose; not needed yet — the average Gemma response is one sentence and renders inside the 1-second Piper budget without streaming.
 
 ## Decisions
@@ -131,7 +131,7 @@ The dispatch trampoline that used to live inside `BbcSkill` (`dispatch_resolved`
 
 - **Tool-selection accuracy on adjacent phrasings.** Gemma may pick `weather_query` for phrasings the household intends differently ("is it cold in here" — comfort question, not forecast — could plausibly route to weather_query). Mitigation: monitor the corpus and add disambiguation rules to the system prompt as adversarial phrasings emerge. The pivot to Gemma-routing trades a regex tail for a tool-selection tail; the failure mode is "Gemma claims weather for a non-weather utterance" rather than "Gemma refuses a weather utterance".
 - **Piper-only response path.** Variable-length prose means every weather response renders through Piper TTS rather than the canned-WAV short-circuit. Piper failures (container down, slow render) become user-visible for weather queries where they wouldn't be for fixed-phrase skills. The mitigation is the same as for ShoppingListSkill: monitor Piper health, treat its failures as non-fatal to the rest of the system. No additional plumbing required here.
-- **Default location lock-in.** Shipping with Zürich baked in is correct for the current household but wrong for any future household. The follow-up to plumb `preferences.json` through the deploy stack is filed; for now the override path is "ssh in and write the file".
+- **Default location lock-in.** Shipping with Küsnacht baked in is correct for the current single-household deployment; revisit only if the household ever moves. The follow-up to plumb `preferences.json` through the deploy stack is filed; for now the override path is "ssh in and write the file".
 - **Gemma refusal on prose composition.** The prose system prompt is engineered to frame the task as data summarisation rather than weather forecasting, but a future model upgrade could regress this. The deterministic template catches the regression; we'd notice it as an uptick in `weather: Gemma prose call failed` warn logs.
 - **open-meteo soft outages.** Free public APIs go down without notice. The error template handles this; no SLA expectation.
 

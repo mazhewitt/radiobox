@@ -150,23 +150,23 @@ The orchestrator SHALL load user preferences from a JSON file at `$RADIOBOX_PREF
 {
   "version": 1,
   "weather": {
-    "location": { "name": "Zürich", "lat": 47.3769, "lon": 8.5417 }
+    "location": { "name": "Küsnacht", "lat": 47.31805, "lon": 8.58401 }
   }
 }
 ```
 
-A missing file SHALL be treated as "operator hasn't configured anything yet" — the orchestrator SHALL log an INFO and use the baked default (Zürich). A malformed file (invalid JSON, missing required fields, deserialisation error) SHALL be treated as recoverable — the orchestrator SHALL log a WARN identifying the file path and the parse error, then use the baked default. The orchestrator SHALL NOT crash on a bad preferences file.
+A missing file SHALL be treated as "operator hasn't configured anything yet" — the orchestrator SHALL log an INFO and use the baked default (Küsnacht ZH). A malformed file (invalid JSON, missing required fields, deserialisation error) SHALL be treated as recoverable — the orchestrator SHALL log a WARN identifying the file path and the parse error, then use the baked default. The orchestrator SHALL NOT crash on a bad preferences file.
 
 The preferences SHALL be loaded once at server startup and wrapped in an `Arc<Preferences>` shared with the skills that need it. Hot-reload is out of scope; an operator changing the file SHALL restart the orchestrator to pick up the new values.
 
 The schema field `version` SHALL be the literal integer `1` for the schema described here. Future schema growth SHALL bump the version; consumers MAY treat unknown versions conservatively (fall back to defaults plus a WARN) rather than reject.
 
-#### Scenario: Missing preferences file uses Zürich defaults
+#### Scenario: Missing preferences file uses Küsnacht defaults
 
 - **WHEN** the orchestrator starts and `$RADIOBOX_PREFERENCES_PATH` points to a non-existent file
 - **THEN** the loaded `Preferences` equals `Preferences::default()`
-- **AND** the default location's name is `"Zürich"`
-- **AND** the default coordinates are `(47.3769, 8.5417)`
+- **AND** the default location's name is `"Küsnacht"`
+- **AND** the default coordinates are `(47.31805, 8.58401)`
 - **AND** the orchestrator logs an INFO indicating the preferences file was not found
 
 #### Scenario: Valid preferences file overrides the default

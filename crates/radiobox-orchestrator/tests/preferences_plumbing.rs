@@ -68,8 +68,8 @@ async fn server_state_threads_non_default_location_into_open_meteo() {
 #[tokio::test]
 async fn server_state_succeeds_when_preferences_path_missing() {
     // §5.3 — `ServerState::new` must not crash when the preferences
-    // file is absent. The orchestrator falls back to the baked Zürich
-    // default per `Preferences::load_or_default`.
+    // file is absent. The orchestrator falls back to the baked
+    // Küsnacht default per `Preferences::load_or_default`.
     let _guard = env_guard();
     let nonexistent = std::env::temp_dir().join(format!(
         "rb-prefs-missing-{}.json",
@@ -84,8 +84,8 @@ async fn server_state_succeeds_when_preferences_path_missing() {
     cfg.preferences_path = nonexistent.clone();
 
     let state = ServerState::new(cfg).expect("ServerState must tolerate missing prefs file");
-    // The loaded preferences should be the Zürich default.
-    assert_eq!(state.preferences.weather.location.name, "Zürich");
-    assert!((state.preferences.weather.location.lat - 47.3769).abs() < 1e-6);
-    assert!((state.preferences.weather.location.lon - 8.5417).abs() < 1e-6);
+    // The loaded preferences should be the Küsnacht default.
+    assert_eq!(state.preferences.weather.location.name, "Küsnacht");
+    assert!((state.preferences.weather.location.lat - 47.31805).abs() < 1e-6);
+    assert!((state.preferences.weather.location.lon - 8.58401).abs() < 1e-6);
 }

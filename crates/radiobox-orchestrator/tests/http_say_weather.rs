@@ -20,7 +20,7 @@ use radiobox_orchestrator::server::ServerState;
 use serde_json::Value;
 
 const PROSE: &str =
-    "In Zürich today, mostly sunny with a high of 18 degrees and a low of 9.";
+    "In Küsnacht today, mostly sunny with a high of 18 degrees and a low of 9.";
 
 /// `/say` with a text body + a wired-up `ServerState` whose Ollama base
 /// URL and open-meteo base URL point at the supplied stubs. Returns the
@@ -68,7 +68,7 @@ async fn weather_today_happy_path_speaks_gemma_prose() {
     assert_eq!(body["tool"], Value::String("weather_query".into()));
     assert_eq!(body["result"]["state"], Value::String("ok".into()));
     assert_eq!(body["result"]["horizon"], Value::String("today".into()));
-    assert_eq!(body["result"]["location"], Value::String("Zürich".into()));
+    assert_eq!(body["result"]["location"], Value::String("Küsnacht".into()));
     assert_eq!(body["result"]["spoken"], Value::String(PROSE.into()));
 
     let c = calls.lock().expect("ollama calls");
@@ -80,7 +80,7 @@ async fn weather_today_happy_path_speaks_gemma_prose() {
 async fn weather_tomorrow_routes_with_tomorrow_horizon() {
     let open_meteo = spawn_open_meteo_stub().await;
     let (ollama, _calls) =
-        spawn_weather_ollama_stub("tomorrow", "In Zürich tomorrow, expect rain.").await;
+        spawn_weather_ollama_stub("tomorrow", "In Küsnacht tomorrow, expect rain.").await;
 
     let (status, body) = run_say(
         &ollama.base_url,
@@ -109,7 +109,7 @@ async fn weather_gemma_prose_500_falls_back_to_template() {
     let spoken = body["result"]["spoken"]
         .as_str()
         .expect("spoken field present");
-    assert!(spoken.contains("Zürich"), "spoken: {spoken}");
+    assert!(spoken.contains("Küsnacht"), "spoken: {spoken}");
     assert!(spoken.contains("today"), "spoken: {spoken}");
     assert!(
         spoken.contains("18") && spoken.contains("9"),
@@ -142,7 +142,7 @@ async fn weather_open_meteo_down_speaks_error_template_and_skips_prose() {
     );
     assert_eq!(
         body["result"]["spoken"],
-        Value::String("I couldn't reach the weather service for Zürich just now.".into())
+        Value::String("I couldn't reach the weather service for Küsnacht just now.".into())
     );
 
     let c = calls.lock().expect("ollama calls");

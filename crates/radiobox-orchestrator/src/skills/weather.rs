@@ -13,7 +13,7 @@
 //! seam ShoppingListSkill uses for variable-length text).
 //!
 //! Default location lives in [`crate::preferences::Preferences`]
-//! (a JSON file at `$RADIOBOX_PREFERENCES_PATH`, Zürich by default).
+//! (a JSON file at `$RADIOBOX_PREFERENCES_PATH`, Küsnacht by default).
 
 use std::time::Duration;
 
