@@ -58,3 +58,8 @@ radiobox_asr_enabled: "true"
 radiobox_asr_url: "http://192.168.64.1:8645"
 radiobox_asr_timeout_ms: "500"
 radiobox_asr_fallback: "gemma_audio"
+
+# skill-claim-router-weather-spike: turn the picker on for dev VMs so the
+# UTM smoke + eval matrix can run against the new path. The decision
+# gate (eval-matrix.md) determines whether this default flips on Pi.
+radiobox_skill_picker: "1"

@@ -297,6 +297,7 @@ mod tests {
             activations_max_wav_bytes: 400_000,
             wake_phrase_strip_regex: String::new(),
             preferences_path: PathBuf::from("/tmp/radiobox-test-preferences.json"),
+            skill_picker_enabled: false,
         })
     }
 

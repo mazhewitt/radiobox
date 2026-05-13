@@ -67,6 +67,16 @@ pub struct ActivationEvent {
     pub outcome: Outcome,
     pub total_ms: u64,
     pub error: Option<String>,
+    /// Which router path produced the outcome — per the `skill-routing`
+    /// capability's `route_path` diagnostic. See
+    /// `openspec/changes/skill-claim-router-weather-spike/specs/skill-routing/spec.md`.
+    pub route_path: crate::skills::RoutePath,
+    /// Only set when `route_path == PickerRouted` — the skill id the
+    /// picker chose.
+    pub picker_pick: Option<String>,
+    /// True when the picker emitted a token outside the offered id set
+    /// and the router fell through to the aggregator.
+    pub picker_invalid_response: bool,
 }
 
 #[derive(Clone)]
@@ -200,6 +210,14 @@ fn serialize_event(event: &ActivationEvent) -> Vec<u8> {
         }),
     );
     obj.insert(
+        "routing".into(),
+        json!({
+            "route_path": event.route_path.as_str(),
+            "picker_pick": event.picker_pick,
+            "picker_invalid_response": event.picker_invalid_response,
+        }),
+    );
+    obj.insert(
         "outcome".into(),
         serde_json::to_value(event.outcome).unwrap(),
     );
@@ -276,6 +294,9 @@ mod tests {
             outcome: Outcome::Success,
             total_ms: 1234,
             error: None,
+            route_path: crate::skills::RoutePath::Claimed,
+            picker_pick: None,
+            picker_invalid_response: false,
         }
     }
 

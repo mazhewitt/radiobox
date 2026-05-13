@@ -149,6 +149,7 @@ mod tests {
             wake_phrase_strip_regex: String::new(),
             preferences_path: std::env::temp_dir()
                 .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
+            skill_picker_enabled: false,
         }
     }
 

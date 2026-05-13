@@ -10,7 +10,10 @@ use radiobox_voice::skill::{
 };
 use serde_json::json;
 
-use super::{OrchestratorContext, SkillRouter};
+use super::{
+    BbcSkill, NowPlayingSkill, OrchestratorContext, PlaybackControlSkill, ShoppingListSkill,
+    SkillRouter, StopEverythingSkill, TimerSkill, WeatherSkill,
+};
 use crate::config::{AsrFallback, Config};
 use crate::server::ServerState;
 
@@ -135,6 +138,7 @@ fn test_ctx() -> OrchestratorContext {
         wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
         preferences_path: std::env::temp_dir()
             .join(format!("radiobox-router-test-prefs-{}.json", uuid::Uuid::new_v4())),
+        skill_picker_enabled: false,
     };
     OrchestratorContext::new(ServerState::new(cfg).unwrap())
 }
@@ -149,10 +153,14 @@ async fn earlier_skill_shadows_later() {
         Box::new(fallthrough),
     );
 
-    let (skill_id, result) = router.route(&test_ctx(), Utterance::text("play radio 4")).await;
-    let outcome = result.expect("ok outcome");
+    let route_result = router
+        .route(&test_ctx(), Utterance::text("play radio 4"))
+        .await;
+    let skill_id = route_result.skill_id;
+    let outcome = route_result.result.expect("ok outcome");
 
     assert_eq!(skill_id, "early");
+    assert_eq!(route_result.route_path, super::RoutePath::Claimed);
     assert_eq!(outcome.result["skill"], "early");
     assert_eq!(early_probe.dispatches(), 1);
     assert_eq!(late_probe.dispatches(), 0, "later skill must not run");
@@ -166,12 +174,17 @@ async fn no_match_falls_through() {
     let (fallthrough, fallthrough_probe) = StubSkill::fallthrough("bbc");
     let router = SkillRouter::new(vec![Box::new(a), Box::new(b)], Box::new(fallthrough));
 
-    let (skill_id, result) = router
+    let route_result = router
         .route(&test_ctx(), Utterance::text("play the archers"))
         .await;
-    let outcome = result.expect("ok outcome");
+    let skill_id = route_result.skill_id;
+    let outcome = route_result.result.expect("ok outcome");
 
     assert_eq!(skill_id, "bbc");
+    assert_eq!(
+        route_result.route_path,
+        super::RoutePath::AggregatorFallthrough
+    );
     assert_eq!(outcome.result["skill"], "bbc");
     assert_eq!(a_probe.dispatches(), 0);
     assert_eq!(b_probe.dispatches(), 0);
@@ -188,12 +201,14 @@ async fn matched_skill_sees_its_own_utterance() {
     let (fallthrough, fallthrough_probe) = StubSkill::fallthrough("bbc");
     let router = SkillRouter::new(vec![Box::new(timer)], Box::new(fallthrough));
 
-    let (skill_id, result) = router
+    let route_result = router
         .route(&test_ctx(), Utterance::text("set a five minute timer"))
         .await;
-    let outcome = result.expect("ok outcome");
+    let skill_id = route_result.skill_id;
+    let outcome = route_result.result.expect("ok outcome");
 
     assert_eq!(skill_id, "timer");
+    assert_eq!(route_result.route_path, super::RoutePath::Claimed);
     assert_eq!(outcome.result["skill"], "timer");
     assert_eq!(
         outcome.result["captured"], "five minute",
@@ -201,4 +216,85 @@ async fn matched_skill_sees_its_own_utterance() {
     );
     assert_eq!(timer_probe.dispatches(), 1);
     assert_eq!(fallthrough_probe.dispatches(), 0);
+}
+
+/// Task 1.5: assert mean `claim` wall-clock per skill per utterance is
+/// under 5 milliseconds. This is the contract bound on the `claim` phase
+/// from the `skill-routing` capability (no I/O, deterministic, cheap).
+///
+/// The corpus comes from `sounds/manifest.toml`. If the manifest is
+/// absent or empty (e.g. on a fresh clone before recordings are added),
+/// the test logs and exits cleanly.
+#[tokio::test]
+async fn claim_cost_bounded() {
+    use radiobox_voice::eval;
+    use std::path::PathBuf;
+    use std::time::Instant;
+
+    let manifest_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates dir")
+        .parent()
+        .expect("workspace root")
+        .join("sounds")
+        .join("manifest.toml");
+
+    if !manifest_path.exists() {
+        eprintln!(
+            "claim_cost_bounded: manifest at {} missing — skipping",
+            manifest_path.display()
+        );
+        return;
+    }
+
+    let manifest = eval::load_manifest(&manifest_path).expect("manifest loads");
+    let transcripts: Vec<String> = manifest
+        .entries
+        .iter()
+        .filter_map(|e| e.transcript.clone())
+        .collect();
+
+    if transcripts.is_empty() {
+        eprintln!("claim_cost_bounded: no transcripts in manifest — skipping");
+        return;
+    }
+
+    // Production skill list (mirrors the registration order in server.rs).
+    // The order matters for routing semantics but doesn't affect the per-
+    // skill claim cost we're measuring here.
+    let skills: Vec<(&'static str, Box<dyn radiobox_voice::skill::Skill<OrchestratorContext>>)> = vec![
+        ("stop_everything", Box::new(StopEverythingSkill::new())),
+        ("timer", Box::new(TimerSkill::new())),
+        ("playback_control", Box::new(PlaybackControlSkill::new())),
+        ("now_playing", Box::new(NowPlayingSkill::new())),
+        ("shopping_list", Box::new(ShoppingListSkill::new())),
+        ("bbc", Box::new(BbcSkill::new())),
+        ("weather", Box::new(WeatherSkill::new())),
+    ];
+
+    let ctx = test_ctx();
+
+    // Per the skill-routing capability: mean claim wall-clock per skill
+    // per utterance must be under 5 milliseconds.
+    let budget_us = 5_000u128;
+
+    for (id, skill) in &skills {
+        let mut total_us = 0u128;
+        for text in &transcripts {
+            let utt = Utterance::text(text.clone());
+            let t0 = Instant::now();
+            let _ = skill.claim(&ctx, &utt).await;
+            total_us += t0.elapsed().as_micros();
+        }
+        let mean_us = total_us / transcripts.len() as u128;
+        eprintln!(
+            "claim_cost_bounded: skill={id} n={} mean={}µs",
+            transcripts.len(),
+            mean_us
+        );
+        assert!(
+            mean_us < budget_us,
+            "skill {id} mean claim wall-clock {mean_us}µs exceeds {budget_us}µs budget"
+        );
+    }
 }

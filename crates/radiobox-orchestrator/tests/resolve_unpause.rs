@@ -102,6 +102,7 @@ async fn resolve_unpause_returns_playing_envelope() {
         wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
         preferences_path: std::env::temp_dir()
             .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
+        skill_picker_enabled: false,
     };
 
     let result = resolve::unpause(&cfg).await;
@@ -142,6 +143,7 @@ async fn resolve_unpause_dry_run_skips_network() {
         wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
         preferences_path: std::env::temp_dir()
             .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
+        skill_picker_enabled: false,
     };
 
     let result = resolve::unpause(&cfg).await;

@@ -141,6 +141,30 @@ Baseline edged P+S by 1 utterance. Per the decision rule, the wholesale diet dro
 
 ---
 
+## Slice S3.5 — Skill-claim router + weather scoped LLM (DONE 2026-05-13; shipped full spike)
+
+**Goal.** Spike the architecture inversion proposed in `.scratch/routing-skill-claim-with-scoped-llm/`: two-phase Skill trait (`claim` + `dispatch`), a skill-picker LLM that selects a skill id on no-claim, and weather as the first migrated skill with its own scoped LLM call (`tools=[weather_query]` only). Eval-gated on the same 68-utterance corpus.
+
+**Outcome.** Matrix tied on accuracy across all three subsets and delivered a meaningful weather-latency win:
+
+| arm | overall | weather | non-weather | weather mean ms |
+|-----|---------|---------|-------------|------------------|
+| baseline (picker off) | 67/68 (98.5%) | 8/8 | 59/60 | 8056 |
+| spike (picker on) | 67/68 (98.5%) | 8/8 | 59/60 | 4003 (-50%) |
+
+Per the §5.5 decision rule (spike ≥ baseline on all three subsets), the spike ships. `RADIOBOX_SKILL_PICKER=1` is on by default for `laptop_vms.yml`; flipping it on for Pi is a one-line inventory change.
+
+**Two corrections caught during the spike that bear repeating for S4+:**
+
+1. The aggregator MUST retain weather's prompt fragment + tool subset even when the picker is on. Picker-routed weather is a *fast path overlay*, not a replacement. Audio-only utterances (ASR unavailable, `gemma_audio` fallback) bypass the picker (the picker prompt is text-only), and a picker LLM error or invalid response also falls through. The aggregator is the safety net — see `feedback_picker_as_overlay_not_replacement` memory and `skills/picker.rs` doc.
+2. The picker prompt MUST only advertise skill ids that have a real scoped `dispatch`. A first matrix run advertising all 7 registered skill ids regressed non-weather accuracy 98.3% → 68.3% because `gemma4:e4b` over-eagerly routed "Play X" titles to `playback_control`, and `PlaybackControlSkill::dispatch` (regex-only) returned `SkillFailure` for every such utterance. Today only `WeatherSkill` is in the picker prompt; new skills join when they ship their own scoped LLM call.
+
+**Implications for S4 (Spotify) and beyond.** A new content-provider skill (Spotify, podcast services, etc.) MAY ship as a scoped-skill from day one — picker prompt entry + own `dispatch` with its own tool list. This is now an additive pattern, not a refactor. Whether it's the right shape per-skill is still a judgment call: scoped is wins-on-latency only when the skill's tool set is small enough that the aggregator's union prompt is the bottleneck. Spotify (likely ~3 tools: play track, play playlist, play album) plausibly fits; BBC (5+ tools with rich descriptions) less obviously.
+
+**Sizing (actual).** ~1 day implementation (trait widening, picker, weather scoped, observability) + ~1 hour UTM smoke (uncovered the §3.3 aggregator-safety-net bug) + ~30 min eval matrix on laptop Ollama (uncovered the picker-scope bug; re-ran clean in <4 min after fix).
+
+---
+
 ## Slice S4 — Spotify skill (OPTIONAL, proves the modularity claim)
 
 **Goal.** Add Spotify as a new content provider, alongside BBC, by shipping a new skill and a resolver-side Spotify client. Validates that adding a domain is additive — no edits to BBC code.
