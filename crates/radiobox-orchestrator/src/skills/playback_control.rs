@@ -17,8 +17,9 @@ use serde_json::{json, Value};
 
 use super::shared::{chime_override_for_stop, normalise_utterance};
 use super::OrchestratorContext;
-use crate::confirmation::dispatch_confirmation;
+use crate::confirmation::{dispatch_confirmation, speak_error};
 use crate::http::{app_error_to_skill_failure, execute_playback_control};
+use crate::spotify::{Provider, SpotifyError};
 
 struct PlaybackPattern {
     regex: Regex,
@@ -152,6 +153,17 @@ pub(crate) async fn dispatch_playback(
         }
     };
 
+    // Provider-aware branch (per add-spotify-playback design D6).
+    // When Spotify took ownership of playback (`current_provider ==
+    // Spotify` set by a successful play_spotify dispatch), pause/stop/
+    // resume must hit the Spotify Web API instead of mpv. The provider
+    // flag is set only by content-provider success paths — pause does
+    // NOT change it, so a subsequent pause still routes correctly.
+    let provider = *ctx.state.current_provider.read().await;
+    if provider == Provider::Spotify {
+        return dispatch_spotify_playback(ctx, resolved, via, request_action, action_name).await;
+    }
+
     // Concurrent confirmation + playback (preserves the legacy
     // execute_voice_post_action latency win).
     let (playback_result, tts) = tokio::join!(
@@ -196,6 +208,112 @@ pub(crate) async fn dispatch_playback(
         should_unpause_after: false,
         attributed_skill: Some("playback-control"),
     })
+}
+
+/// Spotify branch of dispatch_playback. Maps pause/stop to Spotify's
+/// pause, resume to resume; volume/next/previous stay unsupported (same
+/// shape as the BBC branch today). Errors map to spoken phrases per
+/// `add-spotify-playback/design.md` D7.
+async fn dispatch_spotify_playback(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+    request_action: PlaybackControlRequestAction,
+    action_name: &'static str,
+) -> Result<SkillOutcome, SkillFailure> {
+    if let Some(reason) = ctx.state.spotify_client.is_degraded().await {
+        let mut failure = SkillFailure::new(SkillFailureKind::Internal, format!("spotify_unauthorised: {reason}"))
+            .with_tool("playback_control");
+        if let Some(diag) = speak_error(&ctx.state, "Sorry, Spotify isn't authorised right now.").await {
+            if let Ok(value) = serde_json::to_value(&diag) {
+                failure = failure.with_existing_error_tts(value);
+            }
+        }
+        return Err(failure.silent());
+    }
+
+    let result = match request_action {
+        PlaybackControlRequestAction::Pause | PlaybackControlRequestAction::Stop => {
+            ctx.state.spotify_client.pause().await
+        }
+        PlaybackControlRequestAction::Resume => ctx.state.spotify_client.resume().await,
+        _ => {
+            // Volume / Next / Previous on Spotify are out of MVP scope
+            // (deferred in proposal Non-Goals).
+            return Ok(SkillOutcome {
+                via,
+                tool: Some("playback_control".to_string()),
+                result: json!({
+                    "heard_text": resolved.heard_text,
+                    "action": action_name,
+                    "status": "unsupported",
+                    "reason": "spotify volume/skip not yet implemented",
+                    "source": "spotify",
+                }),
+                confirmation: None,
+                activation_args: super::shared::activation_args_for(resolved),
+                should_unpause_after: false,
+                attributed_skill: Some("playback-control"),
+            });
+        }
+    };
+
+    match result {
+        Ok(()) => Ok(SkillOutcome {
+            via,
+            tool: Some("playback_control".to_string()),
+            result: json!({
+                "heard_text": resolved.heard_text,
+                "action": action_name,
+                "source": "spotify",
+                "state": match request_action {
+                    PlaybackControlRequestAction::Resume => "playing",
+                    _ => "paused",
+                },
+            }),
+            confirmation: None,
+            activation_args: super::shared::activation_args_for(resolved),
+            should_unpause_after: false,
+            attributed_skill: Some("playback-control"),
+        }),
+        Err(err) => {
+            let (spoken, kind, diagnostic): (&str, SkillFailureKind, &str) = match &err {
+                SpotifyError::Degraded { .. } => (
+                    "Sorry, Spotify isn't authorised right now.",
+                    SkillFailureKind::Internal,
+                    "spotify_unauthorised",
+                ),
+                SpotifyError::DeviceNotFound { .. } => (
+                    "The kitchen speaker isn't online for Spotify.",
+                    SkillFailureKind::ResolveFailed,
+                    "spotify_device_not_found",
+                ),
+                SpotifyError::Unreachable(_) => (
+                    "Sorry, Spotify isn't reachable right now.",
+                    SkillFailureKind::Internal,
+                    "spotify_unreachable",
+                ),
+                _ => (
+                    "Sorry, Spotify isn't reachable right now.",
+                    SkillFailureKind::Internal,
+                    "spotify_play_failed",
+                ),
+            };
+            let mut failure = SkillFailure::new(kind, format!("{diagnostic}: {err}"))
+                .with_tool("playback_control");
+            // Stop is the user saying "I'm done" — silence the error
+            // TTS to avoid jarring the user (same rationale as the
+            // mpv-stop branch above).
+            if matches!(request_action, PlaybackControlRequestAction::Stop) {
+                failure.speak_error_on_failure = false;
+            } else if let Some(diag) = speak_error(&ctx.state, spoken).await {
+                if let Ok(value) = serde_json::to_value(&diag) {
+                    failure = failure.with_existing_error_tts(value);
+                }
+            }
+            Err(failure.silent())
+        }
+    }
 }
 
 fn playback_action_name(action: PlaybackAction) -> &'static str {

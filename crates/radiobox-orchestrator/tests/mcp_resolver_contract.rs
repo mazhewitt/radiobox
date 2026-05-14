@@ -66,6 +66,7 @@ async fn spawn_orchestrator(resolver_url: String) -> TestServer {
         skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
         skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
         skill_picker_confidence_threshold: 0.7,
+        spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);

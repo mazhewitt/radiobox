@@ -619,6 +619,7 @@ async fn spawn_orchestrator_with_options(
         skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
         skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
         skill_picker_confidence_threshold: 0.7,
+        spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);
@@ -715,7 +716,14 @@ async fn mcp_tools_schema_matches_common_source() {
 
     assert_eq!(status, StatusCode::OK);
     let actual = serde_json::to_string(&body).expect("serialize actual");
-    let expected = serde_json::to_string(&default_intent_tools()).expect("serialize expected");
+    // /mcp/tools is the aggregator's tool union PLUS play_spotify.
+    // play_spotify is appended outside `default_intent_tools` because
+    // the aggregator's LLM path must not see it (per
+    // `openspec/changes/add-spotify-playback/specs/skill-routing/spec.md`)
+    // — but MCP clients still need to discover the schema.
+    let mut expected_tools = default_intent_tools();
+    expected_tools.push(radiobox_common::skill_prompts::play_spotify_schema());
+    let expected = serde_json::to_string(&expected_tools).expect("serialize expected");
     assert_eq!(actual, expected);
 }
 

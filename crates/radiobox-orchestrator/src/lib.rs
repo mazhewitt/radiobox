@@ -12,6 +12,7 @@ pub mod resolve;
 pub mod satellite_client;
 pub mod server;
 pub mod skills;
+pub mod spotify;
 pub mod timer;
 pub mod tts;
 pub mod voice_bridge;

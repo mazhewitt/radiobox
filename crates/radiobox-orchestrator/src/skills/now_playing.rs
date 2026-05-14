@@ -17,6 +17,7 @@ use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
 use crate::http::map_resolver_error_for_skill;
 use crate::resolve;
+use crate::spotify::{NowPlaying as SpotifyNowPlaying, Provider};
 
 static NOW_PLAYING_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -81,6 +82,15 @@ pub(crate) async fn dispatch_now_playing(
     resolved: &ResolvedCommand,
     via: IntentVia,
 ) -> Result<SkillOutcome, SkillFailure> {
+    // Provider-aware branch (per add-spotify-playback design D6).
+    // The BBC path keeps today's resolver-`/state` mapping; the Spotify
+    // path queries the Web API. The branch is read-only — no provider
+    // switch happens here.
+    let provider = *ctx.state.current_provider.read().await;
+    if provider == Provider::Spotify {
+        return dispatch_spotify_now_playing(ctx, resolved, via).await;
+    }
+
     let envelope: Value = resolve::playback_state(ctx.state.config.as_ref())
         .await
         .map_err(|err| map_resolver_error_for_skill("now_playing", err.to_string()))?;
@@ -120,6 +130,114 @@ pub(crate) async fn dispatch_now_playing(
         should_unpause_after: true,
         attributed_skill: Some("now-playing"),
     })
+}
+
+/// Spotify branch — query `/v1/me/player/currently-playing`, map to the
+/// same envelope shape now_playing uses for BBC (state / title /
+/// position_s / duration_s / source) with `source = "spotify"`.
+/// `Idle` (HTTP 204 from Spotify or no `item`) → `state = "idle"` and
+/// no title.
+async fn dispatch_spotify_now_playing(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    if let Some(reason) = ctx.state.spotify_client.is_degraded().await {
+        // now_playing on a degraded Spotify client: report idle rather
+        // than spoken error — asking "what's playing" should never
+        // produce an auth error. (D7 explicitly speaks for play/
+        // playback_control; nothing for now_playing.)
+        tracing::warn!(target: "spotify", reason, "now_playing fell back to idle (degraded)");
+        let mut result = serde_json::json!({
+            "state": "idle",
+            "source": "spotify",
+        });
+        attach_idle_confirmation(ctx, &mut result).await;
+        return Ok(SkillOutcome {
+            via,
+            tool: Some("now_playing".to_string()),
+            result,
+            confirmation: None,
+            activation_args: super::shared::activation_args_for(resolved),
+            should_unpause_after: true,
+            attributed_skill: Some("now-playing"),
+        });
+    }
+    let now = match ctx.state.spotify_client.currently_playing().await {
+        Ok(n) => n,
+        Err(err) => {
+            // Spotify API blip — report idle but log. now_playing is a
+            // diagnostic verb; failing it with a hard error is worse UX
+            // than reporting idle and letting the user retry.
+            tracing::warn!(target: "spotify", error = %err, "now_playing spotify call failed; reporting idle");
+            let mut result = serde_json::json!({
+                "state": "idle",
+                "source": "spotify",
+            });
+            attach_idle_confirmation(ctx, &mut result).await;
+            return Ok(SkillOutcome {
+                via,
+                tool: Some("now_playing".to_string()),
+                result,
+                confirmation: None,
+                activation_args: super::shared::activation_args_for(resolved),
+                should_unpause_after: true,
+                attributed_skill: Some("now-playing"),
+            });
+        }
+    };
+
+    let mut result = match now {
+        SpotifyNowPlaying::Idle => serde_json::json!({
+            "state": "idle",
+            "source": "spotify",
+        }),
+        SpotifyNowPlaying::Playing {
+            title,
+            artist,
+            position_ms,
+            duration_ms,
+        } => {
+            let mut v = serde_json::json!({
+                "state": "playing",
+                "title": title,
+                "source": "spotify",
+                "position_s": (position_ms as f64) / 1000.0,
+            });
+            if let Some(a) = artist {
+                v["artist"] = Value::String(a);
+            }
+            if let Some(d_ms) = duration_ms {
+                v["duration_s"] = serde_json::json!((d_ms as f64) / 1000.0);
+            }
+            v
+        }
+    };
+
+    let confirmation = now_playing_confirmation_text(&result);
+    let tts = dispatch_confirmation(&ctx.state, &confirmation).await;
+    if let Some(tts) = tts {
+        let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
+        result["tts"] = diag;
+    }
+
+    Ok(SkillOutcome {
+        via,
+        tool: Some("now_playing".to_string()),
+        result,
+        confirmation: None,
+        activation_args: super::shared::activation_args_for(resolved),
+        should_unpause_after: true,
+        attributed_skill: Some("now-playing"),
+    })
+}
+
+async fn attach_idle_confirmation(ctx: &OrchestratorContext, result: &mut Value) {
+    let tts = dispatch_confirmation(&ctx.state, "Nothing is playing.").await;
+    if let Some(t) = tts {
+        let diag = serde_json::to_value(t).expect("TTS diagnostic should serialize");
+        result["tts"] = diag;
+    }
 }
 
 fn now_playing_confirmation_text(result: &Value) -> String {

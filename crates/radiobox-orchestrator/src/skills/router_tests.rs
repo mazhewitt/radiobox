@@ -142,6 +142,7 @@ fn test_ctx() -> OrchestratorContext {
         skill_picker_kind: crate::skills::PickerKind::Llm,
         skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
         skill_picker_confidence_threshold: 0.7,
+        spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
     };
     OrchestratorContext::new(ServerState::new(cfg).unwrap())
 }
@@ -329,4 +330,42 @@ async fn claim_cost_bounded() {
             "skill {id} mean claim wall-clock {mean_us}µs exceeds {budget_us}µs budget"
         );
     }
+}
+
+// ── current_provider state transitions (add-spotify-playback group 5) ───
+//
+// The full BBC-success / Spotify-success / pause-no-flip / restart-Bbc
+// matrix is exercised in the E2E smoke (group 11) because the success
+// paths touch a real resolver and a real Spotify Web API. Here we cover
+// the invariants of the state itself: initial value Bbc, writes are
+// visible across readers, and a write does not interfere with a
+// subsequent re-flip.
+
+#[tokio::test]
+async fn current_provider_initial_value_is_bbc() {
+    let ctx = test_ctx();
+    let current = *ctx.state.current_provider.read().await;
+    assert_eq!(current, crate::spotify::Provider::Bbc);
+}
+
+#[tokio::test]
+async fn current_provider_can_flip_to_spotify_and_back() {
+    let ctx = test_ctx();
+    {
+        let mut w = ctx.state.current_provider.write().await;
+        *w = crate::spotify::Provider::Spotify;
+    }
+    assert_eq!(
+        *ctx.state.current_provider.read().await,
+        crate::spotify::Provider::Spotify
+    );
+
+    {
+        let mut w = ctx.state.current_provider.write().await;
+        *w = crate::spotify::Provider::Bbc;
+    }
+    assert_eq!(
+        *ctx.state.current_provider.read().await,
+        crate::spotify::Provider::Bbc
+    );
 }

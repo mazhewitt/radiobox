@@ -529,6 +529,49 @@ fn weather_query_schema() -> Value {
     })
 }
 
+// ── Spotify ─────────────────────────────────────────────────────────────
+//
+// `play_spotify` is deliberately NOT included in the aggregator
+// (`default_intent_tools` / `default_intent_prompt`). Spotify routes
+// exclusively via the regex-claim `\bspotify\b` keyword (per
+// `openspec/changes/add-spotify-playback/specs/skill-routing/spec.md`).
+// The tool schema is exposed here for the orchestrator's scoped
+// dispatch and for the MCP `/tools` discovery surface — never for
+// general LLM picking.
+
+pub fn spotify_tools() -> Vec<Value> {
+    vec![play_spotify_schema()]
+}
+
+pub fn play_spotify_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "play_spotify",
+            "description": "Play an album, playlist, artist, or genre from Spotify. The \
+                            `query` is the search text — strip filler words and the word \
+                            'spotify' itself. Prefer the artist + album/playlist name when \
+                            the user said one. Must not be empty.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Cleaned search query (artist, album, playlist, or \
+                                        genre). Strip 'on spotify', 'please', 'for me' and \
+                                        other filler. Must not be empty."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["query", "heard_text"]
+            }
+        }
+    })
+}
+
 // ── Default aggregate (for `intent()` / CLI / tests) ─────────────────────
 
 /// Assemble the system prompt + tool list that today's orchestrator

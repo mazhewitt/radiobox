@@ -92,6 +92,13 @@ pub struct Config {
     /// back to the LLM picker. Override via
     /// `RADIOBOX_SKILL_PICKER_CONFIDENCE_THRESHOLD`. Default 0.7.
     pub skill_picker_confidence_threshold: f32,
+    /// JSON file holding the Spotify refresh_token (written by
+    /// `make spotify-auth`, scp'd to the orchestrator host). When
+    /// absent or malformed the SpotifyClient enters its degraded state
+    /// and `SpotifySkill` returns the "not authorised" spoken error.
+    /// Override via `RADIOBOX_SPOTIFY_TOKEN_PATH`. Default
+    /// `/var/lib/radiobox/spotify-token.json`.
+    pub spotify_token_path: PathBuf,
 }
 
 /// Fallback strategy when the ASR fast path can't dispatch a tool call.
@@ -306,6 +313,9 @@ impl Config {
         .ok()
         .and_then(|v| v.trim().parse::<f32>().ok())
         .unwrap_or(0.7);
+        let spotify_token_path = std::env::var("RADIOBOX_SPOTIFY_TOKEN_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/spotify-token.json"));
         if skill_picker_enabled {
             tracing::info!(
                 kind = skill_picker_kind.as_str(),
@@ -343,6 +353,7 @@ impl Config {
             skill_picker_kind,
             skill_picker_weights_path,
             skill_picker_confidence_threshold,
+            spotify_token_path,
         })
     }
 

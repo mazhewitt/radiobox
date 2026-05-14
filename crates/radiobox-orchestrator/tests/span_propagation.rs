@@ -109,6 +109,7 @@ fn base_config() -> Config {
         skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
         skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
         skill_picker_confidence_threshold: 0.7,
+        spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
     }
 }
 

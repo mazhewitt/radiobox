@@ -284,6 +284,11 @@ pub(super) async fn dispatch_live_station(
         attach_tts(&mut result, tts);
     }
 
+    // Content-provider switch (D1): BBC playback now owns the kitchen
+    // audio stream. Stop/pause must route to mpv (resolver), not to
+    // Spotify's pause endpoint.
+    *ctx.state.current_provider.write().await = crate::spotify::Provider::Bbc;
+
     Ok(SkillOutcome {
         via,
         tool: Some("play_live_radio".to_string()),
@@ -324,6 +329,8 @@ pub(super) async fn dispatch_audio(
             if let Some(tts) = tts {
                 attach_tts(&mut result, tts);
             }
+            // Content-provider switch (D1): BBC owns playback now.
+            *ctx.state.current_provider.write().await = crate::spotify::Provider::Bbc;
             Ok(SkillOutcome {
                 via,
                 tool: Some("play_audio".to_string()),

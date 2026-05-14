@@ -1,0 +1,562 @@
+//! Spotify skill — regex-claim on `\bspotify\b`, scoped LLM dispatch
+//! against the warm gemma4:e4b chat surface with `tools=[play_spotify]`,
+//! and a tool handler that searches Spotify, transfers to librespot,
+//! and flips `current_provider = Spotify`.
+//!
+//! Routing shape (per `openspec/changes/add-spotify-playback/specs/
+//! skill-routing/spec.md`):
+//! - SpotifySkill is registered in `skill_list` so its `claim` runs in
+//!   the first phase of the router.
+//! - It is NOT in the picker-advertised set (`scoped_skills` in
+//!   `server.rs`).
+//! - It is NOT in `build_llm_aggregate` — the aggregator tool union
+//!   does NOT include `play_spotify`. Audio-only / picker-failure
+//!   paths cannot reach Spotify by design.
+//!
+//! Failure mapping (per `add-spotify-playback/design.md` D7):
+//! - degraded → "Sorry, Spotify isn't authorised right now."
+//! - zero search results → "I couldn't find anything for <query>."
+//! - device not found (librespot offline) → "The kitchen speaker isn't
+//!   online for Spotify."
+//! - 5xx / unreachable → "Sorry, Spotify isn't reachable right now."
+//! - LLM emits no tool call OR a non-`play_spotify` tool call → silent.
+//! - LLM emits `play_spotify` with empty query → spoken "What would
+//!   you like to play?".
+
+use std::sync::{Arc, LazyLock};
+
+use async_trait::async_trait;
+use radiobox_common::skill_prompts::spotify_tools;
+use radiobox_voice::ollama;
+use radiobox_voice::skill::{
+    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+};
+use radiobox_voice::{tools::ToolCall, Input, VoiceConfig};
+use regex::Regex;
+use serde_json::{json, Value};
+use tokio::sync::RwLock;
+use tracing::warn;
+
+use super::OrchestratorContext;
+use crate::confirmation::speak_error;
+use crate::spotify::{Provider, SpotifyClient, SpotifyError};
+
+/// Device name we tell librespot to advertise; matched against
+/// `/v1/me/player/devices` on every play (per design D2).
+const DEVICE_NAME: &str = "Radiobox";
+
+/// Scoped system prompt for the `play_spotify` LLM call.
+///
+/// Universal preamble (heard_text contract + wake-phrase rule from
+/// `SHARED_FOOTER`) is included inline — pulling it in by reference would
+/// drag the rest of `default_intent_prompt` along. Cross-skill rules
+/// (bare-stop / bare-pause / timer-keyword) are deliberately absent:
+/// `play_spotify` is the only tool on offer here.
+pub(crate) const SPOTIFY_SCOPED_SYSTEM_PROMPT: &str = "\
+You are the Spotify intent parser for a household kitchen voice assistant. The user wants to play music from their Spotify account. Emit exactly one tool call to `play_spotify(query, heard_text)`.
+
+- `query` is the search text Spotify will run. Extract the artist, album, playlist, or genre the user named. Strip the word 'spotify' and any 'on spotify' suffix. Strip filler words like 'please', 'for me', 'would you', 'I want to'. Strip 'play' / 'put on' verbs.
+- If the user named an album or playlist by name (e.g. 'Daily Mix 1', 'Release Radar'), pass that name through verbatim — Spotify's search will find it.
+- If the user named an artist (e.g. 'Charli XCX', 'a-ha', 'The Weeknd'), pass the artist name through.
+- If the user named a genre or mood (e.g. 'some jazz', 'something upbeat'), pass that through as the query.
+- `query` MUST NOT be empty. If the user said only the word 'spotify' with no extractable target, still emit `play_spotify` but set `query` to an empty string — the orchestrator handles the prompt-for-target case.
+- Do not respond with prose — call the tool.
+
+Other rules:
+- Always populate `heard_text` with your verbatim transcription.
+- If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', 'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase is the trigger — never refuse or call a tool because of it.";
+
+/// Case-insensitive, word-bounded match on `spotify`. Built once.
+static SPOTIFY_CLAIM_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\bspotify\b").expect("compile spotify claim regex"));
+
+pub fn claim_regex_matches(text: &str) -> bool {
+    SPOTIFY_CLAIM_RE.is_match(text)
+}
+
+pub struct SpotifySkill {
+    spotify: Arc<SpotifyClient>,
+    current_provider: Arc<RwLock<Provider>>,
+}
+
+impl SpotifySkill {
+    pub fn new(spotify: Arc<SpotifyClient>, current_provider: Arc<RwLock<Provider>>) -> Self {
+        Self {
+            spotify,
+            current_provider,
+        }
+    }
+}
+
+#[async_trait]
+impl Skill<OrchestratorContext> for SpotifySkill {
+    fn id(&self) -> &'static str {
+        "spotify"
+    }
+
+    fn description(&self) -> &'static str {
+        // Intentionally short — not advertised to the picker; this only
+        // appears in diagnostic logs.
+        "play music from Spotify (regex-claimed on 'spotify')"
+    }
+
+    /// SpotifySkill is claim-only; `try_dispatch` is unreachable in
+    /// practice (the router calls `claim` then `dispatch`). Returning
+    /// `None` here ensures that if the legacy path is ever invoked it
+    /// falls through to the aggregator (which won't see `play_spotify`
+    /// in its tool list, so Spotify stays unreachable on that path —
+    /// per the skill-routing spec).
+    async fn try_dispatch(
+        &self,
+        _ctx: &OrchestratorContext,
+        _utt: &Utterance,
+    ) -> Option<Result<SkillOutcome, SkillFailure>> {
+        None
+    }
+
+    /// Cheap probe: case-insensitive `\bspotify\b`. No LLM, no I/O.
+    async fn claim(
+        &self,
+        _ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<Claim> {
+        if claim_regex_matches(&utt.text) {
+            Some(Claim::empty().with_diagnostic("spotify-keyword"))
+        } else {
+            None
+        }
+    }
+
+    async fn dispatch(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+        _claim: Claim,
+    ) -> Result<SkillOutcome, SkillFailure> {
+        // Cheap fast-fail: if the client is degraded at this moment,
+        // skip the LLM call entirely and speak the auth error.
+        if let Some(reason) = self.spotify.is_degraded().await {
+            warn!(target: "spotify", reason, "play_spotify dispatch aborted — client degraded");
+            return Err(self
+                .speak_and_silent_failure(
+                    ctx,
+                    SkillFailureKind::Internal,
+                    "spotify_unauthorised",
+                    SPOTIFY_NOT_AUTHORISED,
+                )
+                .await);
+        }
+
+        // Scoped LLM call: `tools=[play_spotify]` only.
+        let text = (!utt.text.trim().is_empty()).then(|| utt.text.clone());
+        let input = Input {
+            text,
+            audio: utt.audio.clone(),
+        };
+        let cfg = VoiceConfig::default();
+        let scoped_tools = spotify_tools();
+        let tool_call = match ollama::chat_with_text_fallback(
+            &input,
+            &cfg,
+            SPOTIFY_SCOPED_SYSTEM_PROMPT,
+            &scoped_tools,
+        )
+        .await
+        {
+            Ok(c) => c,
+            Err(err) => {
+                let kind = classify_voice_error(&err);
+                return Err(SkillFailure::new(kind, err.to_string()).with_tool("play_spotify"));
+            }
+        };
+
+        if tool_call.name != "play_spotify" {
+            // LLM returned a different tool name — silent (D7).
+            return Err(
+                SkillFailure::new(SkillFailureKind::Internal, format!(
+                    "spotify scoped dispatch returned non-spotify tool: {}",
+                    tool_call.name
+                ))
+                .silent()
+                .with_tool("play_spotify"),
+            );
+        }
+
+        let query = extract_query(&tool_call).unwrap_or_default();
+        let heard_text = tool_call
+            .arguments
+            .get("heard_text")
+            .and_then(Value::as_str)
+            .unwrap_or(&utt.text)
+            .to_string();
+
+        self.play_spotify_handler(ctx, &query, &heard_text).await
+    }
+
+    fn system_prompt_fragment(&self) -> Option<&'static str> {
+        // SpotifySkill is NOT included in the aggregator (per
+        // skill-routing delta). Returning `None` keeps it out by
+        // construction even if it ever leaked into `build_llm_aggregate`.
+        None
+    }
+
+    fn tool_subset(&self) -> Vec<Value> {
+        // Same rationale: empty so a stray inclusion still wouldn't
+        // surface `play_spotify` in the aggregator's tool union.
+        Vec::new()
+    }
+}
+
+impl SpotifySkill {
+    /// `play_spotify` tool handler — invoked once the LLM picked the
+    /// tool. Validates query, searches Spotify, looks up the librespot
+    /// device, transfers + plays the context, and flips
+    /// `current_provider = Spotify` on success.
+    pub async fn play_spotify_handler(
+        &self,
+        ctx: &OrchestratorContext,
+        query: &str,
+        heard_text: &str,
+    ) -> Result<SkillOutcome, SkillFailure> {
+        let q = query.trim();
+        if q.is_empty() {
+            // LLM gave us "spotify" with no extractable target —
+            // prompt for one rather than silently failing (D7).
+            return Err(self
+                .speak_and_silent_failure(
+                    ctx,
+                    SkillFailureKind::Validation,
+                    "validation",
+                    SPOTIFY_PROMPT_FOR_TARGET,
+                )
+                .await);
+        }
+
+        // 1. Search.
+        let search = match self.spotify.search_album_or_playlist(q).await {
+            Ok(r) => r,
+            Err(err) => return Err(self.map_spotify_error(ctx, err, q).await),
+        };
+
+        // 2. Device lookup by name (D2 — no cached id).
+        let device = match self.spotify.lookup_device_by_name(DEVICE_NAME).await {
+            Ok(Some(d)) => d,
+            Ok(None) => {
+                return Err(self
+                    .speak_and_silent_failure(
+                        ctx,
+                        SkillFailureKind::ResolveFailed,
+                        "spotify_device_not_found",
+                        SPOTIFY_SPEAKER_OFFLINE,
+                    )
+                    .await);
+            }
+            Err(err) => return Err(self.map_spotify_error(ctx, err, q).await),
+        };
+
+        // 3. Transfer + play.
+        if let Err(err) = self.spotify.play_context(&search.uri, &device).await {
+            return Err(self.map_spotify_error(ctx, err, q).await);
+        }
+
+        // 4. Provider switch (D1).
+        *self.current_provider.write().await = Provider::Spotify;
+
+        let context_type = search.kind.as_str();
+        let result = json!({
+            "context_type": context_type,
+            "context_uri": search.uri,
+            "context_name": search.name,
+            "device_name": DEVICE_NAME,
+            "state": "playing",
+            "heard_text": heard_text,
+        });
+
+        Ok(SkillOutcome {
+            via: IntentVia::Llm,
+            tool: Some("play_spotify".to_string()),
+            result,
+            // Music is the ack — no spoken confirmation (per design /
+            // proposal).
+            confirmation: None,
+            activation_args: json!({
+                "query": q,
+                "context_type": context_type,
+                "context_uri": search.uri,
+                "context_name": search.name,
+            }),
+            should_unpause_after: false,
+            attributed_skill: Some("spotify"),
+        })
+    }
+
+    async fn map_spotify_error(
+        &self,
+        ctx: &OrchestratorContext,
+        err: SpotifyError,
+        query: &str,
+    ) -> SkillFailure {
+        match err {
+            SpotifyError::Degraded { reason } => {
+                warn!(target: "spotify", reason, "play_spotify failed: degraded");
+                self.speak_and_silent_failure(
+                    ctx,
+                    SkillFailureKind::Internal,
+                    "spotify_unauthorised",
+                    SPOTIFY_NOT_AUTHORISED,
+                )
+                .await
+            }
+            SpotifyError::NoResults { .. } => {
+                let spoken = format!("I couldn't find anything for {} on Spotify.", query);
+                self.speak_and_silent_failure_text(
+                    ctx,
+                    SkillFailureKind::UnknownEntity,
+                    "spotify_no_results",
+                    &spoken,
+                )
+                .await
+            }
+            SpotifyError::DeviceNotFound { .. } => {
+                self.speak_and_silent_failure(
+                    ctx,
+                    SkillFailureKind::ResolveFailed,
+                    "spotify_device_not_found",
+                    SPOTIFY_SPEAKER_OFFLINE,
+                )
+                .await
+            }
+            SpotifyError::Unreachable(reason) => {
+                warn!(target: "spotify", reason, "play_spotify failed: unreachable");
+                self.speak_and_silent_failure(
+                    ctx,
+                    SkillFailureKind::Internal,
+                    "spotify_unreachable",
+                    SPOTIFY_UNREACHABLE,
+                )
+                .await
+            }
+            SpotifyError::Rejected { status, body } => {
+                warn!(target: "spotify", status, body, "play_spotify failed: 4xx");
+                self.speak_and_silent_failure(
+                    ctx,
+                    SkillFailureKind::Internal,
+                    "spotify_play_failed",
+                    SPOTIFY_UNREACHABLE,
+                )
+                .await
+            }
+            SpotifyError::Validation(message) => {
+                SkillFailure::new(SkillFailureKind::Validation, message).with_tool("play_spotify")
+            }
+        }
+    }
+
+    async fn speak_and_silent_failure(
+        &self,
+        ctx: &OrchestratorContext,
+        kind: SkillFailureKind,
+        diagnostic: &'static str,
+        spoken_text: &'static str,
+    ) -> SkillFailure {
+        self.speak_and_silent_failure_text(ctx, kind, diagnostic, spoken_text)
+            .await
+    }
+
+    async fn speak_and_silent_failure_text(
+        &self,
+        ctx: &OrchestratorContext,
+        kind: SkillFailureKind,
+        diagnostic: &str,
+        spoken_text: &str,
+    ) -> SkillFailure {
+        let mut failure = SkillFailure::new(kind, diagnostic).with_tool("play_spotify");
+        if let Some(diag) = speak_error(&ctx.state, spoken_text).await {
+            if let Ok(value) = serde_json::to_value(&diag) {
+                failure = failure.with_existing_error_tts(value);
+            }
+        }
+        failure.silent()
+    }
+}
+
+const SPOTIFY_NOT_AUTHORISED: &str = "Sorry, Spotify isn't authorised right now.";
+const SPOTIFY_SPEAKER_OFFLINE: &str = "The kitchen speaker isn't online for Spotify.";
+const SPOTIFY_UNREACHABLE: &str = "Sorry, Spotify isn't reachable right now.";
+const SPOTIFY_PROMPT_FOR_TARGET: &str = "What would you like to play on Spotify?";
+
+/// Pull the `query` argument out of the parsed tool call. Spotify's
+/// query handling is permissive — empty strings are caught at the
+/// handler boundary (per D7's "say what to play" branch).
+pub fn extract_query(tool_call: &ToolCall) -> Option<String> {
+    tool_call
+        .arguments
+        .get("query")
+        .and_then(Value::as_str)
+        .map(|s| s.to_string())
+}
+
+fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
+    use radiobox_voice::VoiceError;
+    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
+        match voice_error {
+            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
+            _ => SkillFailureKind::Internal,
+        }
+    } else {
+        SkillFailureKind::Internal
+    }
+}
+
+/// Smoke-checks that don't need an Ollama mock: claim regex, tool list
+/// shape, scoped prompt boundaries, query extraction. The actual LLM
+/// call is covered by the broader fixture / E2E suite.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use radiobox_common::skill_prompts::play_spotify_schema;
+    use serde_json::json;
+
+    #[test]
+    fn claim_matches_representative_utterances() {
+        let yes = [
+            "play Charli XCX on Spotify",
+            "Hey Jarvis play Charli XCX on Spotify",
+            "play a-ha on Spotify",
+            "play The Weeknd on Spotify",
+            "play Daily Mix 1 on Spotify",
+            "play the playlist called Daily Mix 2 on Spotify",
+            "Hey Jarvis, play Spotify",
+            "SPOTIFY",
+            "spotify some jazz please",
+        ];
+        for u in yes {
+            assert!(claim_regex_matches(u), "should claim: {u}");
+        }
+    }
+
+    #[test]
+    fn claim_does_not_match_non_spotify_utterances() {
+        let no = [
+            "play Radio 4",
+            "play some music",
+            "pause",
+            "what's playing",
+            "play The Archers",
+            // Substrings within other words must not trigger
+            // (`\b` is word-bounded).
+            "spotifying", // not a real word, but proves \b semantics
+            "play spotifyx",
+        ];
+        for u in no {
+            assert!(!claim_regex_matches(u), "should NOT claim: {u}");
+        }
+    }
+
+    #[test]
+    fn tool_subset_is_empty() {
+        // SpotifySkill must not contribute to the aggregator tool union
+        // (per skill-routing spec).
+        let client = build_offline_client();
+        let provider = Arc::new(RwLock::new(Provider::Bbc));
+        let skill = SpotifySkill::new(client, provider);
+        assert!(skill.tool_subset().is_empty());
+    }
+
+    #[test]
+    fn system_prompt_fragment_is_none() {
+        // Same reason as tool_subset — keep the aggregator clean.
+        let client = build_offline_client();
+        let provider = Arc::new(RwLock::new(Provider::Bbc));
+        let skill = SpotifySkill::new(client, provider);
+        assert!(skill.system_prompt_fragment().is_none());
+    }
+
+    #[test]
+    fn scoped_prompt_excludes_cross_skill_rule_names() {
+        // The scoped prompt MUST NOT mention rule names for tools that
+        // are not in its tool list. If the orchestrator ever copies a
+        // chunk of `default_intent_prompt` into this string by accident,
+        // it'd reintroduce cross-skill cross-talk on the scoped call.
+        let forbidden = [
+            "playback_control",
+            "start_timer",
+            "cancel_timer",
+            "stop_everything",
+            "add_to_shopping_list",
+            "weather_query",
+            "now_playing",
+            "play_live_radio",
+            "play_audio",
+            "search_bbc_sounds",
+        ];
+        for name in forbidden {
+            assert!(
+                !SPOTIFY_SCOPED_SYSTEM_PROMPT.contains(name),
+                "scoped prompt leaks cross-skill rule name: {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn scoped_tool_list_is_exactly_play_spotify() {
+        let tools = spotify_tools();
+        assert_eq!(tools.len(), 1);
+        let name = tools[0]
+            .get("function")
+            .and_then(|f| f.get("name"))
+            .and_then(Value::as_str);
+        assert_eq!(name, Some("play_spotify"));
+    }
+
+    #[test]
+    fn play_spotify_schema_required_fields() {
+        let schema = play_spotify_schema();
+        let required = schema
+            .get("function")
+            .and_then(|f| f.get("parameters"))
+            .and_then(|p| p.get("required"))
+            .and_then(Value::as_array)
+            .cloned()
+            .expect("required array");
+        let names: Vec<&str> = required.iter().filter_map(Value::as_str).collect();
+        assert!(names.contains(&"query"), "query must be required");
+        assert!(names.contains(&"heard_text"), "heard_text must be required");
+    }
+
+    #[test]
+    fn extract_query_returns_clean_query() {
+        let call = ToolCall {
+            name: "play_spotify".to_string(),
+            arguments: json!({"query": "Charli XCX", "heard_text": "play charli xcx on spotify"}),
+        };
+        assert_eq!(extract_query(&call).as_deref(), Some("Charli XCX"));
+    }
+
+    #[test]
+    fn extract_query_missing_returns_none() {
+        let call = ToolCall {
+            name: "play_spotify".to_string(),
+            arguments: json!({"heard_text": "play spotify"}),
+        };
+        assert_eq!(extract_query(&call), None);
+    }
+
+    #[test]
+    fn extract_query_empty_string_is_some_empty() {
+        // The handler treats empty-string and missing the same way
+        // (both flow into the "What would you like to play?" prompt).
+        let call = ToolCall {
+            name: "play_spotify".to_string(),
+            arguments: json!({"query": "", "heard_text": "hey jarvis play spotify"}),
+        };
+        assert_eq!(extract_query(&call).as_deref(), Some(""));
+    }
+
+    /// Build a SpotifyClient pointing at a non-existent token file —
+    /// trivially degraded, enough for shape-checks.
+    fn build_offline_client() -> Arc<SpotifyClient> {
+        let tmp = std::env::temp_dir().join("nonexistent-spotify-token-for-tests.json");
+        Arc::new(SpotifyClient::from_token_file(tmp))
+    }
+}
