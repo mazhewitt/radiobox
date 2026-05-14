@@ -196,11 +196,18 @@ impl ServerState {
         let llm_aggregate = crate::skills::build_llm_aggregate();
 
         let skill_list: Vec<Box<dyn radiobox_voice::skill::Skill<crate::skills::OrchestratorContext>>> = vec![
-            // SpotifySkill claims regex-exhaustively on `\bspotify\b` and
-            // is NOT advertised to the picker / aggregator (per the
-            // skill-routing spec delta in `add-spotify-playback`). Registering
-            // first ensures the keyword wins before any BBC programme title
-            // collision (e.g. a future show called "Spotify").
+            // BbcSkill registered BEFORE SpotifySkill so its `\bbbc\b`
+            // keyword claim takes precedence: an utterance like
+            // "play that BBC track about climate" routes to BBC, not
+            // Spotify, even though the Spotify keyword regex also
+            // matches `track`. BbcSkill's station-phrasing fast path
+            // (e.g. "play radio 4") is unaffected — same priority as
+            // before, just with the new fallback claim added.
+            Box::new(BbcSkill::new()),
+            // SpotifySkill claims regex-exhaustively on
+            // `\b(spotify|album|track|artist|playlist)\b` and is NOT
+            // advertised to the picker / aggregator (per the
+            // skill-routing spec delta in `add-spotify-playback`).
             Box::new(SpotifySkill::new(
                 spotify_client.clone(),
                 current_provider.clone(),
@@ -210,7 +217,6 @@ impl ServerState {
             Box::new(PlaybackControlSkill::new()),
             Box::new(NowPlayingSkill::new()),
             Box::new(ShoppingListSkill::new()),
-            Box::new(BbcSkill::new()),
             Box::new(WeatherSkill::new()),
         ];
         let fallthrough = LlmFallthroughSkill::new(llm_aggregate);

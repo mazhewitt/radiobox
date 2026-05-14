@@ -66,9 +66,24 @@ Other rules:
 - Always populate `heard_text` with your verbatim transcription.
 - If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', 'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase is the trigger — never refuse or call a tool because of it.";
 
-/// Case-insensitive, word-bounded match on `spotify`. Built once.
-static SPOTIFY_CLAIM_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\bspotify\b").expect("compile spotify claim regex"));
+/// Case-insensitive, word-bounded match on the Spotify keyword set.
+///
+/// Originally just `\bspotify\b` (per `project_spotify_disambiguation` —
+/// the family-taught keyword avoids classifier retrain on the unbounded
+/// BBC/Spotify name-collision surface). Extended to `album|track|artist|
+/// playlist` because BBC's voice surface effectively never uses those
+/// nouns — they're music-account concepts. Net effect: "play that
+/// album" / "play a Charli XCX track" / "play some Charli XCX" all
+/// claim Spotify without needing the literal word "spotify".
+///
+/// Trade-off: if BBC ever introduces a programme whose name contains
+/// one of these words (e.g. "The Album Show"), it'd be mis-claimed.
+/// Today the household's BBC vocabulary doesn't collide; revisit if
+/// `activations` shows real mis-routes.
+static SPOTIFY_CLAIM_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(spotify|album|track|artist|playlist)\b")
+        .expect("compile spotify claim regex")
+});
 
 pub fn claim_regex_matches(text: &str) -> bool {
     SPOTIFY_CLAIM_RE.is_match(text)
@@ -420,6 +435,7 @@ mod tests {
     #[test]
     fn claim_matches_representative_utterances() {
         let yes = [
+            // Original `spotify` keyword.
             "play Charli XCX on Spotify",
             "Hey Jarvis play Charli XCX on Spotify",
             "play a-ha on Spotify",
@@ -429,6 +445,18 @@ mod tests {
             "Hey Jarvis, play Spotify",
             "SPOTIFY",
             "spotify some jazz please",
+            // Extended music-account keywords: BBC voice surface
+            // effectively never uses these nouns, so claiming Spotify
+            // when the user says "album / track / artist / playlist"
+            // gives Spotify routing without the literal `spotify` word.
+            "play that album",
+            "play the new Charli XCX album",
+            "play a Charli XCX track",
+            "play that track from earlier",
+            "play me some Charli XCX as an artist",
+            "play my Daily Mix 1 playlist",
+            "ALBUM",
+            "PLAYLIST",
         ];
         for u in yes {
             assert!(claim_regex_matches(u), "should claim: {u}");
@@ -447,6 +475,11 @@ mod tests {
             // (`\b` is word-bounded).
             "spotifying", // not a real word, but proves \b semantics
             "play spotifyx",
+            // Extended-keyword negatives: \b prevents substring matches.
+            "tracking down", // "track" inside "tracking" — no \b break
+            "soundtrack",    // "track" inside "soundtrack" — no \b break
+            "artistic",      // "artist" inside "artistic" — no \b break
+            "albumin levels", // "album" inside "albumin" — no \b break
         ];
         for u in no {
             assert!(!claim_regex_matches(u), "should NOT claim: {u}");

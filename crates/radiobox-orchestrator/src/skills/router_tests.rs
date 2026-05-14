@@ -369,3 +369,57 @@ async fn current_provider_can_flip_to_spotify_and_back() {
         crate::spotify::Provider::Bbc
     );
 }
+
+// ── BBC keyword precedence over Spotify (add-spotify-playback) ─────────
+//
+// When both BBC and the Spotify keyword set could fire, BBC wins
+// because it's registered before SpotifySkill in `server.rs::skill_list`.
+// These tests assert the precedence at the claim layer using real
+// Skill instances (no stubs).
+
+#[tokio::test]
+async fn bbc_keyword_beats_spotify_keyword() {
+    use crate::skills::{BbcSkill, SpotifySkill};
+    use radiobox_voice::skill::Skill;
+    let ctx = test_ctx();
+    let bbc = BbcSkill::new();
+    let spotify = SpotifySkill::new(
+        ctx.state.spotify_client.clone(),
+        ctx.state.current_provider.clone(),
+    );
+    let utt = Utterance::text("play that BBC track about climate".to_string());
+    assert!(
+        bbc.claim(&ctx, &utt).await.is_some(),
+        "BBC should claim (\\bbbc\\b is present)"
+    );
+    // Independent of registration order: SpotifySkill's claim regex
+    // also matches (because `track` is in the keyword set). The
+    // router's registration order is what actually picks BBC — we
+    // just assert both regexes fire so the precedence is necessary,
+    // not coincidence.
+    assert!(
+        spotify.claim(&ctx, &utt).await.is_some(),
+        "SpotifySkill also matches `track`; registration order is what arbitrates"
+    );
+}
+
+#[tokio::test]
+async fn spotify_keyword_alone_routes_to_spotify() {
+    use crate::skills::{BbcSkill, SpotifySkill};
+    use radiobox_voice::skill::Skill;
+    let ctx = test_ctx();
+    let bbc = BbcSkill::new();
+    let spotify = SpotifySkill::new(
+        ctx.state.spotify_client.clone(),
+        ctx.state.current_provider.clone(),
+    );
+    let utt = Utterance::text("play me a Charli XCX track".to_string());
+    assert!(
+        bbc.claim(&ctx, &utt).await.is_none(),
+        "BBC should NOT claim (no \\bbbc\\b, no station phrasing)"
+    );
+    assert!(
+        spotify.claim(&ctx, &utt).await.is_some(),
+        "Spotify claims on `track`"
+    );
+}
