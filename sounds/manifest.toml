@@ -485,3 +485,62 @@ file = "wake-louder.wav"
 tool = "playback_control"
 action = "volume_up"
 transcript = "Hey Jarvis, louder"
+
+# ---------- Spotify (play_spotify tool) ----------
+#
+# `entity` is the search query the LLM is expected to extract from the
+# utterance — filler words and "on Spotify" stripped. The orchestrator
+# passes this to `SpotifyClient::search_album_or_playlist`; single-track
+# results are out of scope for this slice (see spotify-playback spec).
+
+[[entry]]
+file = "play-charli-xcx-on-spotify.wav"
+tool = "play_spotify"
+entity = "Charli XCX"
+transcript = "Play Charli XCX on Spotify"
+
+[[entry]]
+file = "hey-jarvis-play-charli-xcx-on-spotify.wav"
+tool = "play_spotify"
+entity = "Charli XCX"
+transcript = "Hey Jarvis, play Charli XCX on Spotify"
+
+[[entry]]
+file = "play-a-ha-on-spotify.wav"
+tool = "play_spotify"
+entity = "a-ha"
+transcript = "Play a-ha on Spotify"
+
+[[entry]]
+file = "play-the-weeknd-on-spotify.wav"
+tool = "play_spotify"
+entity = "The Weeknd"
+transcript = "Play The Weeknd on Spotify"
+
+[[entry]]
+file = "play-daily-mix-one-on-spotify.wav"
+tool = "play_spotify"
+entity = "Daily Mix 1"
+transcript = "Play Daily Mix 1 on Spotify"
+
+[[entry]]
+file = "play-release-radar-on-spotify.wav"
+tool = "play_spotify"
+entity = "Release Radar"
+transcript = "Play Release Radar on Spotify"
+
+[[entry]]
+file = "play-the-playlist-called-daily-mix-2-on-spotify.wav"
+tool = "play_spotify"
+entity = "Daily Mix 2"
+transcript = "Play the playlist called Daily Mix 2 on Spotify"
+
+# Edge case: "play spotify" with no extractable content.
+# Expected outcome: LLM produces an empty/whitespace query (which the
+# play_spotify HTTP handler maps to HTTP 400 validation) OR fails to
+# tool-call at all. Either way, no successful resolution.
+[[entry]]
+file = "hey-jarvis-play-spotify.wav"
+tool = "play_spotify"
+transcript = "Hey Jarvis, play Spotify"
+expect_unresolved = true
