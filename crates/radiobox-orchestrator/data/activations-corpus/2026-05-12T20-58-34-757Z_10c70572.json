@@ -1,0 +1,19 @@
+{
+  "asr": {
+    "dur_ms_server": 143,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "good job, guys."
+  },
+  "error": "model did not pick any tool — it replied with prose: \"I'm sorry, I don't understand that request.\" (heard nothing structured)",
+  "intent": {
+    "args": null,
+    "command": null,
+    "skill": "bbc",
+    "via": "none"
+  },
+  "outcome": "error",
+  "recorded_at": "2026-05-12T20:58:34.757Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 7645,
+  "turn_id": "10c70572-a385-46e7-af97-2362f97dd4a5"
+}

@@ -1,0 +1,20 @@
+{
+  "asr": {
+    "dur_ms_server": 180,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "play radio 1."
+  },
+  "intent": {
+    "args": {
+      "station": "bbc_radio_one"
+    },
+    "command": "play_live_radio",
+    "skill": "bbc",
+    "via": "regex"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-12T21:20:51.237Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 5773,
+  "turn_id": "22251e94-9221-480d-a629-24d3ce4f28f2"
+}

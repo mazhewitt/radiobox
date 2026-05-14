@@ -1,8 +1,26 @@
 # Picker classifier needs more training data
 
-Status: ready-for-agent
+Status: in-progress
 Reported: 2026-05-14
 Reporter: mazda (surfaced during S3.7 router-cleanup-and-classifier-picker)
+
+## 2026-05-14 update — first activations pass
+
+Option (1) activations-driven retrain landed. 62 Pi activation JSONs were pulled (`mazhewitt@radiobox-pi:/var/lib/containers/storage/volumes/radiobox-activations/_data/`), curated into `crates/radiobox-orchestrator/data/activations-corpus/`, and the trainer extended to read them alongside `sounds/manifest.toml`. New eval example `eval_picker_on_activations` measures classifier accuracy against the corpus directly.
+
+Of 62 JSONs, 36 carry both transcript + dispatched command and become training rows; 26 are wake-false-positives or partial captures (no ASR or no command — trainer skips them). **Corpus deltas:**
+
+- shopping-list: 0 → 3 examples (class was effectively dead; now has real anchors)
+- bbc: 38 → 50; weather: 8 → 10; timer: 7 → 12; llm_fallthrough: 15 → 27
+- Total: 66 → 102 examples; vocab: 99 → 117
+
+**Held-out signal (pre-retrain) on Pi data:** 32/36 (89%) correct, 4 misroutes, of which 3 were sub-threshold (hybrid LLM-fallback would catch) and 1 was confidently wrong (`jarvis play the weather show` → bbc at 0.72 — over threshold).
+
+**Labelling bug surfaced.** Two rows had `intent.command = weather_query` because the production LLM-aggregator mis-handled "play the weather show" / "play the news and weather" — the user wanted to *play a programme*, but the system dispatched `weather_query`. The Pi-recorded label is "what the system did", not "what was correct". The two rows are now corrected by hand (`intent.command` → `play_audio` with a `_relabel_note` field) before training. **This is the broader principle for option (1): activations are biased by the system's existing mistakes. A retrain pipeline without human label review will bake in those mistakes.**
+
+**Post-retrain:** 36/36 on Pi data, but it's all in training now — this is memorisation, not generalisation. The honest measure of the retrain win is the *delta* on the previously-held-out 36 rows, not the post-retrain accuracy.
+
+**Still open:** shopping-list at 3 examples is fragile (only learned "add X to the shopping list" — paraphrase variants like "put X on the list" untested). Option (2) synthetic-augmentation remains useful for that class specifically. The next pull cycle will tell us whether the bbc=50 dominance (49% of corpus) skews routing on novel inputs.
 
 ## What
 

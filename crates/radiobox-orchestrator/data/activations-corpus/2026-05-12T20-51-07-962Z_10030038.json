@@ -1,0 +1,18 @@
+{
+  "asr": {
+    "dur_ms_server": 159,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "this cancel timer."
+  },
+  "intent": {
+    "args": {},
+    "command": "cancel_timer",
+    "skill": "bbc",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-12T20:51:07.962Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 4502,
+  "turn_id": "10030038-f99e-4f7f-baee-b9e3a4fdc8c8"
+}

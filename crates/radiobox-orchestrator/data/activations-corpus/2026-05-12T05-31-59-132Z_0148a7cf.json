@@ -1,0 +1,20 @@
+{
+  "asr": {
+    "dur_ms_server": 295,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "(beep) - way to go, four."
+  },
+  "intent": {
+    "args": {
+      "station": "bbc_radio_fourfm"
+    },
+    "command": "play_live_radio",
+    "skill": "monolithic",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-12T05:31:59.132Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 8483,
+  "turn_id": "0148a7cf-2ab9-4a36-a397-a3886490722b"
+}

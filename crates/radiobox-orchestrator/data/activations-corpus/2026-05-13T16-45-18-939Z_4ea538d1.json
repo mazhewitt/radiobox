@@ -1,0 +1,20 @@
+{
+  "asr": {
+    "dur_ms_server": 194,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "add toothpaste to the shopping list."
+  },
+  "intent": {
+    "args": {
+      "item": "toothpaste"
+    },
+    "command": "add_to_shopping_list",
+    "skill": "shopping-list",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-13T16:45:18.939Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 4548,
+  "turn_id": "4ea538d1-ad2f-46db-a125-67371be58adc"
+}

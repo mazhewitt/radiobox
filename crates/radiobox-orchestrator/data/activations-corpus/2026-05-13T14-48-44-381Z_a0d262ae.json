@@ -1,0 +1,21 @@
+{
+  "asr": {
+    "dur_ms_server": 239,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "play the news and weather."
+  },
+  "intent": {
+    "args": {
+      "name": "play the news and weather."
+    },
+    "command": "play_audio",
+    "skill": "bbc",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-13T14:48:44.381Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 28328,
+  "turn_id": "a0d262ae-a7b9-40d2-b960-a7c39148fe99",
+  "_relabel_note": "mislabelled by system: user asked for a programme, system dispatched weather_query"
+}

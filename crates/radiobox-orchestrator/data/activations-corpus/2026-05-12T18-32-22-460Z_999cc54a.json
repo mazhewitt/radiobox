@@ -1,0 +1,20 @@
+{
+  "asr": {
+    "dur_ms_server": 278,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "add parmesan to the shopping list."
+  },
+  "intent": {
+    "args": {
+      "item": "parmesan"
+    },
+    "command": "add_to_shopping_list",
+    "skill": "bbc",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-12T18:32:22.460Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 6891,
+  "turn_id": "999cc54a-7f90-4d63-b620-ecfd7df2f012"
+}

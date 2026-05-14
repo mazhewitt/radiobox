@@ -1,0 +1,19 @@
+{
+  "asr": {
+    "dur_ms_server": 308,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "i'm chopping list."
+  },
+  "error": "model did not pick any tool — it replied with prose: \"I'm sorry, I'm not sure what you mean by \\\"chopping list.\\\"\" (heard nothing structured)",
+  "intent": {
+    "args": null,
+    "command": null,
+    "skill": "llm_fallthrough",
+    "via": "none"
+  },
+  "outcome": "error",
+  "recorded_at": "2026-05-13T16:44:48.680Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 9255,
+  "turn_id": "0cf21715-d89f-4f0a-9a10-f205e78caf2c"
+}

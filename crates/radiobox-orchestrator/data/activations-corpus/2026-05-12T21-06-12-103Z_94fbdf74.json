@@ -1,0 +1,15 @@
+{
+  "asr": null,
+  "error": "model did not pick any tool — it replied with prose: \"I'm sorry, I couldn't understand that. Can you please repeat your request?\" (heard nothing structured)",
+  "intent": {
+    "args": null,
+    "command": null,
+    "skill": "bbc",
+    "via": "none"
+  },
+  "outcome": "error",
+  "recorded_at": "2026-05-12T21:06:12.103Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 6986,
+  "turn_id": "94fbdf74-30c5-4ecc-b027-4650b2a0893d"
+}

@@ -1,0 +1,15 @@
+{
+  "asr": null,
+  "error": "Unknown station 'bbc_radio_one.m3u8'",
+  "intent": {
+    "args": null,
+    "command": null,
+    "skill": "bbc",
+    "via": "none"
+  },
+  "outcome": "error",
+  "recorded_at": "2026-05-12T21:05:55.702Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 12345,
+  "turn_id": "f7a73535-23a4-4892-aec5-e6365acb0427"
+}

@@ -1,0 +1,20 @@
+{
+  "asr": {
+    "dur_ms_server": 210,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "that timer, 10 seconds."
+  },
+  "intent": {
+    "args": {
+      "duration_secs": 10
+    },
+    "command": "start_timer",
+    "skill": "bbc",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-12T21:21:06.045Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 7139,
+  "turn_id": "9b6bb371-71d5-4b44-8652-ffa5af6757d0"
+}
