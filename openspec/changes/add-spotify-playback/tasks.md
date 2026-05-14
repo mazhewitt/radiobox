@@ -76,13 +76,13 @@
 
 ## 9. librespot Quadlet container (vm)
 
-- [ ] 9.1 Create `deploy/ansible/.../librespot.container.j2` with `Image=`, `ContainerName=radiobox-librespot`, `PodmanArgs=--ipc=host`, `Network=host`, and the `librespot --name Radiobox --backend alsa --device ${ALSA_DEVICE} --bitrate 320 --disable-audio-cache --enable-volume-normalisation --initial-volume 60` exec line
-- [ ] 9.2 Pin librespot image to a specific version tag in the Quadlet (NOT `latest`); record the chosen tag in `design/DESIGN.md` deploy notes
-- [ ] 9.3 Wire the Ansible role to template the unit, install to `/etc/containers/systemd/`, run `systemctl daemon-reload`, and enable+start the container
-- [ ] 9.4 Configure the baked ALSA alias env var per host (Pi vs UTM) so librespot uses the same sink as mpv/piper
-- [ ] 9.5 Smoke on UTM via `make deploy-utm`: librespot starts, advertises "Radiobox" on the LAN (check via `avahi-browse -t -r _spotify-connect._tcp` from another VM/host)
-- [ ] 9.6 Document the one-time phone-pairing step in `deploy/README.md` "First boot" section
-- [ ] 9.7 Add to `make test-from-scratch-deployment` regression set (per CLAUDE.md gating)
+- [x] 9.1 Create `deploy/ansible/.../librespot.container.j2` with `Image=`, `ContainerName=radiobox-librespot`, `PodmanArgs=--ipc=host`, `Network=host`, and the `librespot --name Radiobox --backend alsa --device ${ALSA_DEVICE} --bitrate 320 --disable-audio-cache --enable-volume-normalisation --initial-volume 60` exec line
+- [x] 9.2 Pin librespot image to a specific version tag in the Quadlet (NOT `latest`); record the chosen tag in `design/DESIGN.md` deploy notes _(default `ghcr.io/jiriks74/librespot:0.6.0` — community-maintained; librespot-org doesn't ship official images. Tag verification deferred to first UTM deploy; image var is overrideable in inventory.)_
+- [x] 9.3 Wire the Ansible role to template the unit, install to `/etc/containers/systemd/`, run `systemctl daemon-reload`, and enable+start the container
+- [x] 9.4 Configure the baked ALSA alias env var per host (Pi vs UTM) so librespot uses the same sink as mpv/piper
+- [ ] 9.5 Smoke on UTM via `make deploy-utm`: librespot starts, advertises "Radiobox" on the LAN (check via `avahi-browse -t -r _spotify-connect._tcp` from another VM/host) _(deploy-time validation — user-driven)_
+- [x] 9.6 Document the one-time phone-pairing step in `deploy/README.md` "First boot" section _(added to `deploy/utm/README.md` — "First boot — Spotify pairing")_
+- [x] 9.7 Add to `make test-from-scratch-deployment` regression set (per CLAUDE.md gating) _(verification role now checks `radiobox-librespot.service` is active)_
 
 ## 10. Voice fixtures and eval matrix
 

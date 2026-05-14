@@ -36,6 +36,31 @@ whatsapp_bridge_commit_sha: "ba186471a057da8fa9c908e2e3edfcf9f483acc1"
 whatsapp_image_tag: "v0.2.0-ba18647{{ whatsapp_dirty_suffix | default('') }}"
 whatsapp_image_repository: "localhost/radiobox-whatsapp"
 
+# librespot — upstream Spotify Connect receiver, pinned per
+# `openspec/changes/add-spotify-playback/design.md` D4. Use a SPECIFIC
+# tag (not `latest`) so Connect-protocol changes can be tested on UTM
+# before they reach the Pi.
+#
+# NOTE: librespot-org does NOT publish official Docker images. The
+# image below is a community-maintained build. At first deploy you may
+# need to swap to whatever community image is current — the contract
+# the orchestrator depends on is just the `librespot` binary with the
+# args in the Quadlet template, not a specific image lineage.
+librespot_image_tag: "0.6.0"
+librespot_image: "ghcr.io/jiriks74/librespot:{{ librespot_image_tag }}"
+# Advertised mDNS name. The orchestrator's SpotifyClient looks up the
+# device by exactly this name on every play (per design D2). Keep in
+# sync with the `DEVICE_NAME` constant in
+# `crates/radiobox-orchestrator/src/skills/spotify.rs`.
+librespot_device_name: "Radiobox"
+librespot_bitrate: "320"
+librespot_initial_volume: "60"
+librespot_zeroconf_port: "5354"
+# ALSA device alias — see project_pi_audio_portaudio_alias /
+# project_pi_audio_three_sinks. Each host overrides this to match its
+# audio sink so librespot writes to the same dmix as piper + resolver.
+librespot_alsa_device: "default"
+
 # Paths
 quadlet_dest_dir: "/etc/containers/systemd"
 radiobox_env_dir: "/etc/radiobox"

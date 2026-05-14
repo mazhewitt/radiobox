@@ -15,6 +15,11 @@ EnvironmentFile=/etc/radiobox/orchestrator.env
 # activations-buffer: rolling on-disk capture of /listen audio + intent.
 # Survives restarts; per-host opt-out via RADIOBOX_ACTIVATIONS_ENABLED=false.
 Volume=radiobox-activations.volume:/var/lib/radiobox/activations
+# Spotify refresh_token (PKCE bootstrap output). Read-only bind mount.
+# Ansible pre-touches an empty file at this path so Podman doesn't fail
+# on a missing source; the orchestrator then reports degraded until
+# `make spotify-auth --pi-host=...` overwrites it with a real token.
+Volume=/var/lib/radiobox/spotify-token.json:/var/lib/radiobox/spotify-token.json:ro,Z
 Pull=never
 PodmanArgs=--replace
 

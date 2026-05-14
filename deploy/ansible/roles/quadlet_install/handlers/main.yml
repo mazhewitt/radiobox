@@ -28,6 +28,11 @@
     name: radiobox-piper
     state: restarted
 
+- name: restart librespot
+  ansible.builtin.systemd_service:
+    name: radiobox-librespot
+    state: restarted
+
 - name: restart wakeword
   ansible.builtin.systemd_service:
     name: radiobox-wakeword

@@ -1,0 +1,58 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-librespot.container.j2
+# Generates: radiobox-librespot.service
+# Rendered by Ansible from inventory vars
+#
+# librespot — Spotify Connect receiver. Advertises as "Radiobox" on the
+# LAN (mDNS / Zeroconf) so the kitchen Spotify account can target it.
+# Sits OUTSIDE gluetun's netns — Spotify is not geo-gated.
+#
+# See `openspec/changes/add-spotify-playback/design.md` D4 for the
+# rationale on each directive.
+
+[Unit]
+Description=Radiobox librespot (Spotify Connect receiver)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+# Image pinned per D4 — manual upgrades only, tested on UTM first.
+# Spotify periodically tightens the Connect protocol; librespot
+# updates lag by days/weeks. Do NOT use `:latest`.
+Image={{ librespot_image }}
+ContainerName=radiobox-librespot
+# zeroconf (mDNS) discovery for Spotify Connect requires a real LAN
+# interface — host networking is the documented librespot shape.
+# We are explicitly outside gluetun's netns; host networking is fine.
+Network=host
+# ALSA dmix needs a shared SysV SHM segment across containers so
+# librespot, piper, and the wakeword earcon don't contend for the
+# hardware slave (per project_alsa_dmix_ipc_namespace + the piper
+# unit's comment). Without --ipc=host each container opens its own
+# dmix and the first one to grab the device wins.
+PodmanArgs=--replace --ipc=host
+{{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
+Environment=ALSA_DEVICE={{ librespot_alsa_device }}
+# librespot's args. --disable-audio-cache: the Pi has limited disk
+# and the cache is just track audio Spotify re-streams anyway.
+# --enable-volume-normalisation: smooths the loud / quiet swings
+# between curated playlists (per design D4).
+Exec=librespot \
+  --name {{ librespot_device_name }} \
+  --backend alsa \
+  --device ${ALSA_DEVICE} \
+  --bitrate {{ librespot_bitrate }} \
+  --disable-audio-cache \
+  --enable-volume-normalisation \
+  --initial-volume {{ librespot_initial_volume }} \
+  --zeroconf-port {{ librespot_zeroconf_port }}
+Pull=missing
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+ExecStartPre=-/usr/bin/podman rm -f radiobox-librespot
+
+[Install]
+WantedBy=multi-user.target

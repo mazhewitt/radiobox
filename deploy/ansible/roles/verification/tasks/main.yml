@@ -32,6 +32,12 @@
   register: piper_status
   failed_when: piper_status.status.ActiveState != 'active'
 
+- name: Check librespot service is active
+  ansible.builtin.systemd_service:
+    name: radiobox-librespot
+  register: librespot_status
+  failed_when: librespot_status.status.ActiveState != 'active'
+
 - name: Check wakeword service is active
   ansible.builtin.systemd_service:
     name: radiobox-wakeword
