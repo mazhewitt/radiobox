@@ -49,28 +49,15 @@ fn load_manifest() -> Manifest {
     toml::from_str(&raw).expect("parse manifest")
 }
 
-/// Known collisions between the Spotify keyword set and the existing
-/// non-Spotify corpus. Each entry is justified inline. New regressions
-/// should NOT be added here without thinking — the failure message
-/// instructs the human to either rename the fixture or revisit the
-/// keyword extension. The allowlist exists to document deliberate
-/// known cases that survive triage.
-fn allowed_collision(file: &str) -> Option<&'static str> {
-    match file {
-        // "Play Six Music album" was added by an earlier change as a
-        // contrived near-miss for the BBC live-station regex fast path
-        // (`expect_unresolved = true`). It was already not resolving as
-        // BBC before Spotify shipped; the LLM now emits a play_spotify
-        // tool call instead. Spotify's fuzzy search on "Six Music
-        // album" tends to find Lauren Laverne's recommendation or a
-        // featured-album playlist — closer to what a user saying this
-        // probably wants than a 404 from BBC catalogue search.
-        "play-six-music-album.wav" => Some(
-            "known near-miss fixture (expect_unresolved=true); Spotify \
-             handles it at least as well as BBC did",
-        ),
-        _ => None,
-    }
+/// Documented exceptions where the Spotify claim regex is expected to
+/// match a non-Spotify-tooled corpus entry. Empty today — when
+/// "play-six-music-album.wav" was re-classified from `play_audio` to
+/// `play_spotify` (the right routing for "play that album"), the last
+/// known collision disappeared. Future additions need an inline
+/// justification; the failure message instructs the human to either
+/// rename the fixture, re-classify it, or extend this list.
+fn allowed_collision(_file: &str) -> Option<&'static str> {
+    None
 }
 
 #[test]

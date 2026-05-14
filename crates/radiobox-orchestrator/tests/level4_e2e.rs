@@ -67,6 +67,11 @@ fn golden_set() -> Vec<Golden> {
         Golden {
             wav: "play-the-playlist-called-daily-mix-2-on-spotify.wav",
         },
+        // Re-classified from BBC near-miss to Spotify when the claim
+        // regex grew to include `album` — see sounds/manifest.toml.
+        Golden {
+            wav: "play-six-music-album.wav",
+        },
         // Negative case: keyword present, no extractable target.
         Golden {
             wav: "hey-jarvis-play-spotify.wav",
