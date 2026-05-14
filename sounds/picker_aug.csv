@@ -1,0 +1,49 @@
+tool,transcript
+add_to_shopping_list,Put milk on the shopping list
+add_to_shopping_list,Put bread on the list
+add_to_shopping_list,Add eggs to my shopping list
+add_to_shopping_list,We need bananas
+add_to_shopping_list,We need more coffee
+add_to_shopping_list,We're out of butter
+add_to_shopping_list,I need to buy tomatoes
+add_to_shopping_list,Add batteries to the list
+add_to_shopping_list,Put dog food on the list
+add_to_shopping_list,We need washing up liquid
+add_to_shopping_list,Add garlic to the shopping list
+add_to_shopping_list,We should get salt
+add_to_shopping_list,Shopping list pasta
+add_to_shopping_list,Add soap to my list
+add_to_shopping_list,We're running low on tea
+add_to_shopping_list,Put lemons on the shopping list
+weather_query,Is it going to rain?
+weather_query,Will it rain later?
+weather_query,Is it going to snow tonight?
+weather_query,How hot is it?
+weather_query,How cold is it outside?
+weather_query,What's the temperature today?
+weather_query,it weather today
+weather_query,Do I need an umbrella?
+weather_query,Do I need a coat today?
+weather_query,Give me the forecast
+weather_query,What's the forecast for tomorrow?
+weather_query,Any rain on the way?
+weather_query,Will it be warm at the weekend?
+weather_query,What's it like outside?
+weather_query,Weather please
+weather_query,Show me the weather
+start_timer,Five minute timer
+start_timer,java it timer 10 minutes
+start_timer,Give me twenty minutes
+start_timer,Remind me in fifteen minutes
+start_timer,Set a timer for half an hour
+start_timer,Two minutes please
+cancel_timer,Scrap the timer
+cancel_timer,Kill the timer
+query_timer,How long left on the timer?
+query_timer,How much time is left?
+bbc,play the weather 
+bbc,play the news and weather
+bbc,play radio for
+bbc,it java it radio for
+bbc,ey java play pm
+bbc,ood program

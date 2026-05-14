@@ -66,11 +66,22 @@ const CLASSES: &[&str] = &[
 
 fn skill_for_tool(tool: &str) -> &'static str {
     match tool {
+        // Real tool names from `sounds/manifest.toml` and Pi activations.
         "weather_query" => "weather",
         "play_live_radio" | "play_audio" | "search_bbc_sounds" => "bbc",
         "start_timer" | "cancel_timer" | "pause_timer" | "resume_timer" | "extend_timer"
         | "query_timer" => "timer",
         "add_to_shopping_list" => "shopping-list",
+        // Class-name shortcuts: convenient for hand-written rows in
+        // `sounds/picker_aug.csv` where the user just wants to say "this
+        // utterance trains the bbc class" without picking a specific tool.
+        "weather" | "bbc" | "timer" | "shopping-list" | "llm_fallthrough" => match tool {
+            "weather" => "weather",
+            "bbc" => "bbc",
+            "timer" => "timer",
+            "shopping-list" => "shopping-list",
+            _ => "llm_fallthrough",
+        },
         // playback_control, now_playing, stop_everything → aggregator/fallthrough.
         _ => "llm_fallthrough",
     }
@@ -132,7 +143,43 @@ fn main() -> Result<()> {
 
     let manifest_count = examples.len();
 
-    // Second source: in-repo activations corpus (or override via env).
+    // Second source: synthetic paraphrase augmentation (no WAVs).
+    // See sounds/picker_aug.csv — header `tool,transcript`, one row per
+    // example. CSV (not TOML) so it's spreadsheet-friendly for bulk edits.
+    // Optional; skipped silently if absent.
+    let aug_path = crate_dir
+        .parent()
+        .context("expected crates/ parent")?
+        .parent()
+        .context("expected workspace root")?
+        .join("sounds")
+        .join("picker_aug.csv");
+    let aug_added = if aug_path.exists() {
+        eprintln!("[train] reading aug: {}", aug_path.display());
+        let raw = fs::read_to_string(&aug_path)
+            .with_context(|| format!("read {}", aug_path.display()))?;
+        let before = examples.len();
+        for (lineno, row) in parse_aug_csv(&raw)?.into_iter().enumerate() {
+            let label_class = skill_for_tool(&row.tool);
+            let label = *class_idx.get(label_class).with_context(|| {
+                format!(
+                    "picker_aug.csv line {}: tool {:?} → unknown class {:?}",
+                    lineno + 2,
+                    row.tool,
+                    label_class
+                )
+            })?;
+            examples.push((label, tokenise(&row.transcript)));
+        }
+        let added = examples.len() - before;
+        eprintln!("[train] aug added {} examples", added);
+        added
+    } else {
+        eprintln!("[train] no picker_aug.csv at {}; skipping", aug_path.display());
+        0
+    };
+
+    // Third source: in-repo activations corpus (or override via env).
     let activations_dir = match std::env::var(ACTIVATIONS_DIR_ENV) {
         Ok(s) if s.is_empty() => None,
         Ok(s) => Some(PathBuf::from(s)),
@@ -151,9 +198,10 @@ fn main() -> Result<()> {
     };
 
     eprintln!(
-        "[train] n_examples={} (manifest={}, activations={}, skipped {} negative-test entries from {} manifest total)",
+        "[train] n_examples={} (manifest={}, aug={}, activations={}, skipped {} negative-test entries from {} manifest total)",
         examples.len(),
         manifest_count,
+        aug_added,
         activations_added,
         skipped,
         total_entries,
@@ -330,6 +378,82 @@ fn argmax_idx(logits: &[f32]) -> usize {
         .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
         .map(|(i, _)| i)
         .unwrap_or(0)
+}
+
+struct AugRow {
+    tool: String,
+    transcript: String,
+}
+
+/// Minimal CSV parser for `sounds/picker_aug.csv`. Two columns, header
+/// `tool,transcript`. Transcripts are quoted (RFC 4180 style — `""` is an
+/// embedded `"`). Skips blank lines and lines starting with `#`. Doesn't
+/// handle embedded newlines inside quoted fields — none of our transcripts
+/// have any, so the simpler parser stays.
+fn parse_aug_csv(raw: &str) -> Result<Vec<AugRow>> {
+    let mut rows = Vec::new();
+    let mut lines = raw.lines().enumerate();
+    // Header line.
+    if let Some((_, header)) = lines.next() {
+        let header = header.trim();
+        if header != "tool,transcript" {
+            return Err(anyhow::anyhow!(
+                "picker_aug.csv: expected header `tool,transcript`, got {:?}",
+                header
+            ));
+        }
+    }
+    for (i, line) in lines {
+        let line = line.trim_end_matches('\r');
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        let fields = split_csv_row(line).with_context(|| {
+            format!("picker_aug.csv: parse line {} {:?}", i + 1, line)
+        })?;
+        if fields.len() != 2 {
+            return Err(anyhow::anyhow!(
+                "picker_aug.csv: line {} expected 2 fields, got {} ({:?})",
+                i + 1,
+                fields.len(),
+                fields
+            ));
+        }
+        rows.push(AugRow {
+            tool: fields[0].clone(),
+            transcript: fields[1].clone(),
+        });
+    }
+    Ok(rows)
+}
+
+fn split_csv_row(line: &str) -> Result<Vec<String>> {
+    let mut fields = Vec::new();
+    let mut buf = String::new();
+    let mut chars = line.chars().peekable();
+    let mut in_quotes = false;
+    while let Some(c) = chars.next() {
+        match (c, in_quotes) {
+            ('"', false) if buf.is_empty() => in_quotes = true,
+            ('"', true) => {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    buf.push('"');
+                } else {
+                    in_quotes = false;
+                }
+            }
+            (',', false) => {
+                fields.push(std::mem::take(&mut buf));
+            }
+            (c, _) => buf.push(c),
+        }
+    }
+    if in_quotes {
+        return Err(anyhow::anyhow!("unterminated quoted field"));
+    }
+    fields.push(buf);
+    Ok(fields)
 }
 
 /// Read every `*.json` activation in `dir`, pull `asr.transcript` as the
