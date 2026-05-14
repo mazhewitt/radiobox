@@ -1,8 +1,8 @@
 # Pi deploy: Gluetun health probe fails after long uptime; reboot cures it
 
-Status: wontfix-until-recurs
+Status: resolved
 Reported: 2026-05-13
-Updated: 2026-05-14 — diagnosis revised, see "Revised diagnosis"
+Resolved: 2026-05-14 (Quadlet ExecStartPre wipes the stale netns bind on every gluetun start)
 Reporter: mazda (surfaced by `make update-pi` during weather-skill §7.2)
 
 ## What
@@ -101,6 +101,61 @@ failure fired — long enough to accumulate stale state.
 - The probe at `:9999` is semantically correct (strong "traffic
   flows" gate). Weakening it to `:8000` would silence this signal,
   not solve it.
+
+## Resolution (2026-05-14, UTM recurrence)
+
+Reproduced during a UTM deploy: gluetun was `Up 23h` on UTM when
+`make deploy-utm` ran. Same symptoms as the Pi report:
+
+- ansible probe (60 × 5 s = 5 min) at `:9999` failed
+- gluetun logs showed `OpenVPN tried to add an IP route which already
+  exists` then `dial tcp4: lookup cloudflare.com: i/o timeout` on the
+  internal healthcheck — stale tunnel state confirmed
+- gluetun's own internal VPN-restart loop *did* eventually self-heal
+  (took ~5–7 min), but only after the ansible gate gave up
+
+Confirmed root cause: `bind-bbc-netns.sh` pins the gluetun container's
+network namespace at `/var/run/netns/bbc` (so other services can
+`ip netns exec bbc`). The pin survives `podman rm -f radiobox-gluetun`,
+keeping the old netns alive across container recreations. When the new
+container starts, the bind-mount carries the stale tun0 routes from the
+prior tunnel into the new openvpn process — which then can't add its
+own routes ("already exists") and fails the internal healthcheck until
+many internal-VPN restart cycles flush the state.
+
+Fix landed in
+[radiobox-gluetun.container.j2](../../deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2)
+and the mirrored
+[deploy/satellite/quadlets/radiobox-gluetun.container](../../deploy/satellite/quadlets/radiobox-gluetun.container):
+the `ExecStartPre` placeholder-creation step now always unmounts (with
+`umount -l` fallback for busy mounts) and recreates the placeholder
+file before gluetun starts. The downstream `bind-bbc-netns.service` is
+`BindsTo=radiobox-gluetun.service`, so it re-attaches the netns to the
+new container's pid post-start — the rebind path was already there;
+the missing piece was the teardown.
+
+Verified on UTM (2026-05-14): the next `make deploy-utm` ran clean
+(`failed=0`), gluetun came up in ~19 s with no internal restart loop,
+all 5 services green.
+
+## Diagnostic snapshot captured at recurrence
+
+```
+- ip netns exec bbc ip route — showed 0.0.0.0/1 and 128.0.0.0/1 via
+  tun0 10.100.0.1 (i.e. the default-route-replacement pair pointing
+  through the tunnel — typical openvpn behaviour, not stale by itself)
+- ip netns exec bbc iptables-save — clean, no stale rules
+- wget :9999/ from inside gluetun — initially HTTP 500 (internal probe
+  failing), then rc=0 (healthy) after self-recovery
+- nslookup cloudflare.com from inside gluetun — worked once recovered
+  (failed during the i/o-timeout window per journalctl)
+- ip netns exec bbc ip addr — showed tun0 up at 10.100.0.2/21
+```
+
+The "snapshot showed clean state" was a side-effect of running it AFTER
+gluetun's internal self-recovery completed (the journal logs caught the
+broken interval; the snapshot caught the recovered interval). The
+ExecStartPre teardown skips the recovery window entirely.
 
 ## Diagnostic snapshot to capture when it next recurs
 

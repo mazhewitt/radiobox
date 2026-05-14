@@ -24,7 +24,17 @@ PodmanArgs=--replace
 [Service]
 Restart=always
 RestartSec=5
-ExecStartPre=+/bin/bash -lc 'install -d -m 755 /var/run/netns && [[ -e /var/run/netns/bbc ]] || install -m 644 /dev/null /var/run/netns/bbc'
+# Always wipe + recreate the placeholder before starting gluetun. The
+# bind-bbc-netns helper pins the previous gluetun container's netns to
+# /var/run/netns/bbc; without this teardown that pin survives a
+# `podman rm -f`, and the next gluetun start inherits stale tun0 routes
+# (visible in journalctl as "OpenVPN tried to add an IP route which
+# already exists"). OpenVPN's healthcheck then DNS-times-out for ~5+ min
+# before gluetun self-recovers — long enough to fail the ansible deploy
+# gate. See .scratch/gluetun-health-probe-wrong-port/ for the diagnosis.
+# `umount -l` falls back to lazy unmount when the file is still busy from
+# the prior container's net-ns lifetime.
+ExecStartPre=+/bin/bash -lc 'install -d -m 755 /var/run/netns; if [[ -e /var/run/netns/bbc ]]; then umount /var/run/netns/bbc 2>/dev/null || umount -l /var/run/netns/bbc 2>/dev/null || true; rm -f /var/run/netns/bbc; fi; install -m 644 /dev/null /var/run/netns/bbc'
 ExecStartPre=-/usr/bin/podman rm -f radiobox-bbc-chromium
 ExecStartPre=-/usr/bin/podman rm -f radiobox-gluetun
 
