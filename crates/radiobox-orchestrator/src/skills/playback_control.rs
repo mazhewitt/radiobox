@@ -158,7 +158,24 @@ pub(crate) async fn dispatch_playback(
         execute_playback_control(&ctx.state, request_action),
         dispatch_confirmation(&ctx.state, confirmation_text),
     );
-    let playback = playback_result.map_err(app_error_to_skill_failure)?;
+    let playback = match playback_result {
+        Ok(p) => p,
+        Err(err) => {
+            let mut failure = app_error_to_skill_failure(err);
+            // Stop is a "user wants to be done" command — speaking an error
+            // ("Sorry, I could not control playback") would be jarring.
+            // Pause/resume failures still announce themselves.
+            if matches!(request_action, PlaybackControlRequestAction::Stop) {
+                failure.speak_error_on_failure = false;
+            }
+            if let Some(diag) = tts {
+                if let Ok(value) = serde_json::to_value(&diag) {
+                    failure.confirmation_tts = Some(value);
+                }
+            }
+            return Err(failure);
+        }
+    };
 
     let mut result = json!({
         "heard_text": resolved.heard_text,

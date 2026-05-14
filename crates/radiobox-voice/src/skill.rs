@@ -159,6 +159,18 @@ pub struct SkillFailure {
     /// silence this for paths where speaking would be wrong (e.g. a
     /// failed `stop` shouldn't announce its failure).
     pub speak_error_on_failure: bool,
+    /// Confirmation TTS diagnostic captured by the skill before the
+    /// failure occurred — e.g. when `dispatch_live_station` joins an
+    /// optimistic confirmation TTS with the resolver call and the
+    /// resolver fails after the confirmation has already spoken. Carried
+    /// as a serialized [`crate::tts::TtsDiagnostic`] so the type stays in
+    /// the orchestrator crate.
+    pub confirmation_tts: Option<Value>,
+    /// Error TTS diagnostic when the skill spoke the error itself
+    /// (typically paired with `speak_error_on_failure = false` to stop
+    /// the orchestrator from double-speaking). Serialized form of the
+    /// orchestrator's `TtsDiagnostic`.
+    pub existing_error_tts: Option<Value>,
 }
 
 impl SkillFailure {
@@ -168,6 +180,8 @@ impl SkillFailure {
             tool: None,
             message: message.into(),
             speak_error_on_failure: true,
+            confirmation_tts: None,
+            existing_error_tts: None,
         }
     }
 
@@ -178,6 +192,16 @@ impl SkillFailure {
 
     pub fn silent(mut self) -> Self {
         self.speak_error_on_failure = false;
+        self
+    }
+
+    pub fn with_confirmation_tts(mut self, diag: Value) -> Self {
+        self.confirmation_tts = Some(diag);
+        self
+    }
+
+    pub fn with_existing_error_tts(mut self, diag: Value) -> Self {
+        self.existing_error_tts = Some(diag);
         self
     }
 }
