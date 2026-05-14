@@ -392,14 +392,19 @@ tool = "weather_query"
 entity = "this_week"
 transcript = "What's this week's weather forecast"
 
-# Near-miss: utterance extends past the 6 Music trigger. A whole-utterance
-# regex fast path must NOT false-match this onto the live station.
+# Originally added as a BBC near-miss (`expect_unresolved = true` —
+# utterance extends past the 6 Music trigger so the live-station regex
+# fast path must NOT match it). Re-classified as `play_spotify` when
+# `add-spotify-playback` extended the Spotify claim regex to include
+# `album` (BBC voice surface doesn't ship the concept of "Six Music
+# album" as a programme/series; Spotify's fuzzy search resolves the
+# request naturally). Still doubles as the regex-fast-path near-miss
+# check — the live-station regex must STILL not match this transcript.
 [[entry]]
 file = "play-six-music-album.wav"
-tool = "play_audio"
+tool = "play_spotify"
 entity = "Six Music album"
 transcript = "Play Six Music album"
-expect_unresolved = true
 
 # ---------- Voice timers (voice-timers change, §7) ----------
 #

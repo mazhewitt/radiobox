@@ -1,0 +1,12 @@
+# Snapshot for level4_e2e regression test (Spotify entry,
+# re-classified from BBC near-miss — see
+# `sounds/manifest.toml` comment on `play-six-music-album.wav`).
+#
+# The original purpose still holds: the BBC live-station regex fast
+# path MUST NOT match "Play Six Music album" onto `6 Music`. The new
+# routing is play_spotify (matches on the `album` keyword), and
+# Spotify's fuzzy search resolves the request naturally.
+expected_tool = "play_spotify"
+expected_entity = "Six Music album"
+expects_stream_url = false
+expect_refusal = false
