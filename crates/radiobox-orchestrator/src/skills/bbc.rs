@@ -176,7 +176,7 @@ impl Skill<OrchestratorContext> for BbcSkill {
         };
         let cfg = VoiceConfig::default();
         let scoped_tools = bbc_tools();
-        let tool_call = match ollama::chat(
+        let tool_call = match ollama::chat_with_text_fallback(
             &input,
             &cfg,
             BBC_SCOPED_SYSTEM_PROMPT,

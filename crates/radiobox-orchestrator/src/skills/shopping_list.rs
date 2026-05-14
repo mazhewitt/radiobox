@@ -125,7 +125,7 @@ impl Skill<OrchestratorContext> for ShoppingListSkill {
         };
         let cfg = VoiceConfig::default();
         let scoped_tools = shopping_list_tools();
-        let tool_call = match ollama::chat(
+        let tool_call = match ollama::chat_with_text_fallback(
             &input,
             &cfg,
             SHOPPING_LIST_SCOPED_SYSTEM_PROMPT,

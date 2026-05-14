@@ -1,7 +1,8 @@
 # Scoped-skill dispatch surfaces gemma's multimodal prose-refusal as `Internal` SkillFailure
 
-Status: needs-triage
+Status: resolved
 Reported: 2026-05-14
+Resolved: 2026-05-14
 Reporter: mazda (surfaced by claude during S3.6 UTM smoke 7.x)
 
 ## What
@@ -44,7 +45,48 @@ Option 2 is the least invasive — keeps the multimodal-first behaviour but reco
 - `crates/radiobox-voice/src/tools.rs` — `tool_call_to_command` returns the parse error.
 - `project_voice_audio_refusal` memory — historical context on the aggregator-side equivalent.
 
+## Resolution (2026-05-14)
+
+Picked option 2 (silent retry with audio dropped on `NoToolCall`).
+
+Added `ollama::chat_with_text_fallback` in
+[crates/radiobox-voice/src/ollama.rs](../../crates/radiobox-voice/src/ollama.rs):
+it calls `chat`, and if the result is `Err(VoiceError::NoToolCall { .. })`
+*and* the input had both text and audio, retries once with `audio: None`.
+Other error variants (`OllamaUnreachable`, `BadArgument`, `UnknownTool`)
+pass through unchanged.
+
+All four picker-routed scoped dispatches now go via the helper:
+
+- [timer.rs](../../crates/radiobox-orchestrator/src/skills/timer.rs) — `TimerSkill::dispatch`
+- [weather.rs](../../crates/radiobox-orchestrator/src/skills/weather.rs) — `WeatherSkill::dispatch`
+- [bbc.rs](../../crates/radiobox-orchestrator/src/skills/bbc.rs) — `BbcSkill::dispatch` (scoped LLM path)
+- [shopping_list.rs](../../crates/radiobox-orchestrator/src/skills/shopping_list.rs) — `ShoppingListSkill::dispatch`
+
+The aggregator (`llm_fallthrough.rs`) is intentionally **not** changed —
+text-only fallback there would defeat the audio-as-disambiguation channel
+on the open-vocab path, where the picker hasn't already established a
+text-confidence baseline.
+
+Coverage:
+
+- `chat_with_text_fallback_retries_text_only_on_no_tool_call` — verifies
+  the second call switches to text-only string content and the
+  `start_timer` tool call comes through on retry.
+- `chat_with_text_fallback_no_retry_when_no_audio` — verifies a single
+  call when audio was never present.
+
+### Follow-up
+
+The companion proposal — "ask the user to repeat when the retry also
+fails" — is filed as
+[[scoped-dispatch-ask-again-on-failure]] and gated on
+[[continued-conversation-no-rewake]] (we can't ask the user to repeat
+without a re-listen window).
+
 ## Related
 
 - `.scratch/asr-misroutes-quieter-as-weather/` — different root cause (ASR mishears verb as noun) but similar UX shape (timer-shaped utterance routes elsewhere).
 - `.scratch/bbc-scoped-prefers-station-over-album-name/` — S3.6's BBC scoped regression. Different failure mode (LLM picks wrong tool from list), but tagged together as "scoped LLM dispatch fragility" follow-ups.
+- `.scratch/scoped-dispatch-ask-again-on-failure/` — the "ask user to repeat" follow-up; depends on continued-conversation.
+- `.scratch/continued-conversation-no-rewake/` — re-listen window required by the ask-again follow-up.
