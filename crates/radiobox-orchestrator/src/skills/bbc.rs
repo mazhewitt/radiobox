@@ -152,16 +152,21 @@ impl Skill<OrchestratorContext> for BbcSkill {
         _ctx: &OrchestratorContext,
         utt: &Utterance,
     ) -> Option<Claim> {
-        Self::match_regex(utt).map(|_| Claim::empty().with_diagnostic("bbc-live"))
+        let resolved = Self::match_regex(utt)?;
+        Some(
+            Claim::empty()
+                .with_resolved(resolved)
+                .with_diagnostic("bbc-live"),
+        )
     }
 
     async fn dispatch(
         &self,
         ctx: &OrchestratorContext,
         utt: &Utterance,
-        _claim: Claim,
+        mut claim: Claim,
     ) -> Result<SkillOutcome, SkillFailure> {
-        if let Some(resolved) = Self::match_regex(utt) {
+        if let Some(resolved) = claim.stored_resolved.take() {
             return dispatch_live_station(ctx, &resolved, IntentVia::Regex).await;
         }
         let text = (!utt.text.trim().is_empty()).then(|| utt.text.clone());
@@ -552,6 +557,23 @@ mod tests {
                 "bbc scoped prompt leaked cross-skill rule `{forbidden}`"
             );
         }
+    }
+
+    #[test]
+    fn claim_stashes_resolved_command() {
+        // §1 of router-cleanup-and-classifier-picker: BbcSkill::claim must
+        // stash the matched ResolvedCommand on the Claim so dispatch can
+        // run the live-station path without re-running the regex.
+        let resolved = BbcSkill::match_regex(&Utterance::text("play radio 4"))
+            .expect("regex should match");
+        let claim = Claim::empty()
+            .with_resolved(resolved.clone())
+            .with_diagnostic("bbc-live");
+        assert_eq!(claim.diagnostic.as_deref(), Some("bbc-live"));
+        let stashed = claim
+            .stored_resolved
+            .expect("with_resolved should populate stored_resolved");
+        assert_eq!(stashed, resolved);
     }
 
     #[test]

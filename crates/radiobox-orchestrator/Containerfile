@@ -60,6 +60,15 @@ RUN apt-get update \
 
 COPY --from=builder /workspace/target/release/radiobox /usr/local/bin/radiobox
 
+# router-cleanup-and-classifier-picker (S3.7): ship the trained classifier
+# weights inside the image. The orchestrator loads this at boot when
+# RADIOBOX_SKILL_PICKER_KIND={classifier,hybrid}. Retrain via
+# `make train-picker` and rebuild the image to refresh.
+# The Quadlet volume mount is /var/lib/radiobox/activations (a subdir),
+# so /var/lib/radiobox/picker_weights.json is NOT shadowed.
+RUN mkdir -p /var/lib/radiobox
+COPY crates/radiobox-orchestrator/data/picker_weights.json /var/lib/radiobox/picker_weights.json
+
 EXPOSE 8080
 
 ENTRYPOINT ["/usr/local/bin/radiobox", "server"]

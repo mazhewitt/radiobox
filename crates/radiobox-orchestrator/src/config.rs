@@ -3,6 +3,8 @@ use std::borrow::Cow;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use crate::skills::PickerKind;
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub http_listen: String,
@@ -71,12 +73,25 @@ pub struct Config {
     /// missing/malformed files fall back to defaults without crashing.
     /// Override via `RADIOBOX_PREFERENCES_PATH`.
     pub preferences_path: PathBuf,
-    /// When true, unclaimed utterances flow through the skill-picker LLM
-    /// before reaching the aggregator. Flag-gated for the
-    /// `skill-claim-router-weather-spike` eval matrix. Default `false` —
-    /// off keeps today's pure-aggregator path. Override via
-    /// `RADIOBOX_SKILL_PICKER`.
+    /// When true, unclaimed utterances flow through the skill-picker
+    /// before reaching the aggregator. Default `false` — off keeps the
+    /// pure-aggregator path. Override via `RADIOBOX_SKILL_PICKER`.
     pub skill_picker_enabled: bool,
+    /// Which picker mechanism to use when the picker is enabled. See
+    /// [`PickerKind`]. Override via `RADIOBOX_SKILL_PICKER_KIND`
+    /// (`llm | classifier | hybrid`). Default `hybrid` once the
+    /// classifier ships; `llm` until then.
+    pub skill_picker_kind: PickerKind,
+    /// Path to the classifier weights JSON. Override via
+    /// `RADIOBOX_SKILL_PICKER_WEIGHTS`. Defaults to
+    /// `/var/lib/radiobox/picker_weights.json`; absent file degrades to
+    /// LLM picker at boot.
+    pub skill_picker_weights_path: PathBuf,
+    /// Confidence threshold for the classifier's top prediction. Below
+    /// this, `classifier` mode falls through and `hybrid` mode falls
+    /// back to the LLM picker. Override via
+    /// `RADIOBOX_SKILL_PICKER_CONFIDENCE_THRESHOLD`. Default 0.7.
+    pub skill_picker_confidence_threshold: f32,
 }
 
 /// Fallback strategy when the ASR fast path can't dispatch a tool call.
@@ -268,10 +283,34 @@ impl Config {
         let skill_picker_enabled = std::env::var("RADIOBOX_SKILL_PICKER")
             .map(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
             .unwrap_or(false);
+        let skill_picker_kind = match std::env::var("RADIOBOX_SKILL_PICKER_KIND")
+            .unwrap_or_else(|_| "hybrid".to_string())
+            .trim()
+            .to_lowercase()
+            .as_str()
+        {
+            "llm" => PickerKind::Llm,
+            "classifier" => PickerKind::Classifier,
+            "hybrid" => PickerKind::Hybrid,
+            other => bail!(
+                "RADIOBOX_SKILL_PICKER_KIND='{other}' is not recognised — expected one of \
+                 `llm | classifier | hybrid`"
+            ),
+        };
+        let skill_picker_weights_path = std::env::var("RADIOBOX_SKILL_PICKER_WEIGHTS")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/picker_weights.json"));
+        let skill_picker_confidence_threshold = std::env::var(
+            "RADIOBOX_SKILL_PICKER_CONFIDENCE_THRESHOLD",
+        )
+        .ok()
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .unwrap_or(0.7);
         if skill_picker_enabled {
             tracing::info!(
-                "RADIOBOX_SKILL_PICKER=1 — unclaimed utterances will be routed via the \
-                 skill-picker LLM (spike: skill-claim-router-weather-spike)"
+                kind = skill_picker_kind.as_str(),
+                threshold = skill_picker_confidence_threshold,
+                "RADIOBOX_SKILL_PICKER=1 — unclaimed utterances routed via skill-picker"
             );
         }
 
@@ -301,6 +340,9 @@ impl Config {
             wake_phrase_strip_regex,
             preferences_path,
             skill_picker_enabled,
+            skill_picker_kind,
+            skill_picker_weights_path,
+            skill_picker_confidence_threshold,
         })
     }
 

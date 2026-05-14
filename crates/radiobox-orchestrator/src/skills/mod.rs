@@ -20,9 +20,10 @@ use tracing::info;
 use crate::server::ServerState;
 
 pub mod bbc;
+pub mod classifier;
 pub mod llm_fallthrough;
 pub mod now_playing;
-pub mod picker;
+mod picker;
 pub mod playback_control;
 pub mod shopping_list;
 pub mod shared;
@@ -32,13 +33,15 @@ pub mod weather;
 pub use bbc::BbcSkill;
 pub use llm_fallthrough::LlmFallthroughSkill;
 pub use now_playing::NowPlayingSkill;
-pub use picker::{PickerOutcome, SkillPickerRouter};
+pub use picker::{PickerConfig, PickerKind, PickerMechanism};
 pub use playback_control::PlaybackControlSkill;
 pub use shopping_list::ShoppingListSkill;
 pub use llm_fallthrough::LlmAggregate;
 pub use stop_everything::StopEverythingSkill;
 pub use timer::TimerSkill;
 pub use weather::WeatherSkill;
+
+use picker::{Picker, PickerOutcome};
 
 /// Build the default `LlmAggregate` from a fresh set of skill instances
 /// in aggregation order. Aggregation order mirrors today's
@@ -110,6 +113,9 @@ pub struct RouteResult {
     /// True when the picker emitted a token outside the offered id set
     /// and the router fell through to the aggregator.
     pub picker_invalid_response: bool,
+    /// Which mechanism produced the picker pick. `None` for claim and
+    /// aggregator-fallthrough paths.
+    pub picker_kind: Option<PickerMechanism>,
 }
 
 #[cfg(test)]
@@ -149,9 +155,9 @@ pub struct SkillRouter {
     skills: Vec<BoxedSkill>,
     fallthrough: BoxedSkill,
     /// Picker is constructed at boot iff `RADIOBOX_SKILL_PICKER=1`; when
-    /// absent, the router never issues a picker LLM call (preserves
-    /// today's behaviour byte-for-byte).
-    picker: Option<SkillPickerRouter>,
+    /// absent, the router never invokes the picker and falls through
+    /// directly to the aggregator.
+    picker: Option<Picker>,
 }
 
 impl SkillRouter {
@@ -163,8 +169,12 @@ impl SkillRouter {
         }
     }
 
-    pub fn with_picker(mut self, picker: SkillPickerRouter) -> Self {
-        self.picker = Some(picker);
+    /// Attach a picker constructed from the given advertised-skill set and
+    /// configuration. The advertised set is the subset of skills with a
+    /// scoped dispatch path; the picker emits one of these ids (or the
+    /// aggregator id) per turn.
+    pub fn with_picker(mut self, advertised: &[BoxedSkill], cfg: PickerConfig) -> Self {
+        self.picker = Some(Picker::new(advertised, cfg));
         self
     }
 
@@ -190,52 +200,52 @@ impl SkillRouter {
                 let result = skill.dispatch(ctx, &utt, claim).await;
                 let skill_id = attributed_id(&result, skill.id());
                 let route_path = RoutePath::Claimed;
-                self.log_route(route_path, None, started_at, skill_id);
+                self.log_route(route_path, None, None, started_at, skill_id);
                 return RouteResult {
                     skill_id,
                     result,
                     route_path,
                     picker_pick: None,
                     picker_invalid_response: false,
+                    picker_kind: None,
                 };
             }
         }
 
-        // Phase 2: picker. Only if the flag is on (picker is `Some`).
-        let (picker_pick, picker_invalid_response, dispatch_via_picker) =
-            if let Some(picker) = &self.picker {
-                match picker.pick(&utt).await {
-                    PickerOutcome::Picked(id) if id != self.fallthrough.id() => {
-                        if let Some(skill) = self.skill_by_id(&id) {
-                            let claim = radiobox_voice::skill::Claim::empty();
-                            let result = skill.dispatch(ctx, &utt, claim).await;
-                            let skill_id = attributed_id(&result, skill.id());
-                            let route_path = RoutePath::PickerRouted;
-                            self.log_route(route_path, Some(&id), started_at, skill_id);
-                            return RouteResult {
-                                skill_id,
-                                result,
-                                route_path,
-                                picker_pick: Some(id),
-                                picker_invalid_response: false,
-                            };
-                        }
-                        // Picker named a valid id but we couldn't find
-                        // the skill — treat as invalid response.
-                        (Some(id), true, false)
+        // Phase 2: picker. Only if the picker is configured.
+        let (picker_pick, picker_invalid_response) = if let Some(picker) = &self.picker {
+            match picker.pick(&utt).await {
+                PickerOutcome::Picked { id, mechanism } if id != self.fallthrough.id() => {
+                    if let Some(skill) = self.skill_by_id(&id) {
+                        let claim = radiobox_voice::skill::Claim::empty();
+                        let result = skill.dispatch(ctx, &utt, claim).await;
+                        let skill_id = attributed_id(&result, skill.id());
+                        let route_path = RoutePath::PickerRouted;
+                        self.log_route(route_path, Some(&id), Some(mechanism), started_at, skill_id);
+                        return RouteResult {
+                            skill_id,
+                            result,
+                            route_path,
+                            picker_pick: Some(id),
+                            picker_invalid_response: false,
+                            picker_kind: Some(mechanism),
+                        };
                     }
-                    PickerOutcome::Picked(id) => {
-                        // Picker explicitly chose the aggregator id.
-                        (Some(id), false, true)
-                    }
-                    PickerOutcome::InvalidResponse { .. } => (None, true, false),
+                    // Picker named a valid id but we couldn't find the
+                    // skill — treat as invalid response.
+                    (Some(id), true)
                 }
-            } else {
-                (None, false, false)
-            };
+                PickerOutcome::Picked { id, .. } => {
+                    // Picker explicitly chose the aggregator id.
+                    (Some(id), false)
+                }
+                PickerOutcome::InvalidResponse { .. } => (None, true),
+            }
+        } else {
+            (None, false)
+        };
 
         // Phase 3: aggregator fallthrough.
-        let _ = dispatch_via_picker; // used only for the diagnostic above.
         let result = self
             .fallthrough
             .try_dispatch(ctx, &utt)
@@ -243,13 +253,14 @@ impl SkillRouter {
             .expect("fallthrough skill must always produce a result");
         let skill_id = attributed_id(&result, self.fallthrough.id());
         let route_path = RoutePath::AggregatorFallthrough;
-        self.log_route(route_path, picker_pick.as_deref(), started_at, skill_id);
+        self.log_route(route_path, picker_pick.as_deref(), None, started_at, skill_id);
         RouteResult {
             skill_id,
             result,
             route_path,
             picker_pick,
             picker_invalid_response,
+            picker_kind: None,
         }
     }
 
@@ -257,12 +268,13 @@ impl SkillRouter {
         self.skills.iter().find(|s| s.id() == id)
     }
 
-    /// Structured `[router]` log line, emitted only when the picker flag
-    /// is on. With the flag off, today's tracing is unchanged.
+    /// Structured `[router]` log line, emitted only when the picker is
+    /// configured. With no picker attached, today's tracing is unchanged.
     fn log_route(
         &self,
         route_path: RoutePath,
         picker_pick: Option<&str>,
+        picker_kind: Option<PickerMechanism>,
         started_at: Instant,
         skill_id: &str,
     ) {
@@ -273,6 +285,7 @@ impl SkillRouter {
         info!(
             route_path = route_path.as_str(),
             picker_pick = picker_pick.unwrap_or("-"),
+            picker_kind = picker_kind.map(|m| m.as_str()).unwrap_or("-"),
             skill = skill_id,
             latency_ms,
             "[router] turn routed"

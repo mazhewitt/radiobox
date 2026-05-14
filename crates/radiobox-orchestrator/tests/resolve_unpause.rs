@@ -103,6 +103,9 @@ async fn resolve_unpause_returns_playing_envelope() {
         preferences_path: std::env::temp_dir()
             .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
         skill_picker_enabled: false,
+        skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
+        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_confidence_threshold: 0.7,
     };
 
     let result = resolve::unpause(&cfg).await;
@@ -144,6 +147,9 @@ async fn resolve_unpause_dry_run_skips_network() {
         preferences_path: std::env::temp_dir()
             .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
         skill_picker_enabled: false,
+        skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
+        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_confidence_threshold: 0.7,
     };
 
     let result = resolve::unpause(&cfg).await;

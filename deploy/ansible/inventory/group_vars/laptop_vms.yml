@@ -63,3 +63,9 @@ radiobox_asr_fallback: "gemma_audio"
 # UTM smoke + eval matrix can run against the new path. The decision
 # gate (eval-matrix.md) determines whether this default flips on Pi.
 radiobox_skill_picker: "1"
+
+# router-cleanup-and-classifier-picker (S3.7): default the dev VM to
+# hybrid (classifier first; LLM fallback under threshold) per the S3.7
+# matrix override decision (eval-matrix.md). Flip to "llm" to compare
+# pre-S3.7 picker latency without rebuilding.
+radiobox_skill_picker_kind: "hybrid"

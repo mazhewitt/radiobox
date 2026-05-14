@@ -298,6 +298,9 @@ mod tests {
             wake_phrase_strip_regex: String::new(),
             preferences_path: PathBuf::from("/tmp/radiobox-test-preferences.json"),
             skill_picker_enabled: false,
+        skill_picker_kind: crate::skills::PickerKind::Llm,
+        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_confidence_threshold: 0.7,
         })
     }
 
