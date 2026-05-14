@@ -117,7 +117,19 @@ impl BbcSkill {
         }
         None
     }
+
+    /// Returns true when the utterance contains the word `bbc` as a
+    /// whole word. Gives BBC precedence over the Spotify keyword
+    /// claim when both could fire (e.g. "play that BBC track about
+    /// climate"). Without this, "track" would route the utterance to
+    /// Spotify even though the user named BBC explicitly.
+    fn matches_bbc_keyword(utt: &Utterance) -> bool {
+        BBC_KEYWORD_RE.is_match(&utt.text)
+    }
 }
+
+static BBC_KEYWORD_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\bbbc\b").expect("compile bbc keyword regex"));
 
 impl Default for BbcSkill {
     fn default() -> Self {
@@ -152,12 +164,25 @@ impl Skill<OrchestratorContext> for BbcSkill {
         _ctx: &OrchestratorContext,
         utt: &Utterance,
     ) -> Option<Claim> {
-        let resolved = Self::match_regex(utt)?;
-        Some(
-            Claim::empty()
-                .with_resolved(resolved)
-                .with_diagnostic("bbc-live"),
-        )
+        // Fast path: closed-vocab live-station phrasing → claim with
+        // pre-resolved command so dispatch can skip the LLM call.
+        if let Some(resolved) = Self::match_regex(utt) {
+            return Some(
+                Claim::empty()
+                    .with_resolved(resolved)
+                    .with_diagnostic("bbc-live"),
+            );
+        }
+        // BBC-keyword precedence over the Spotify claim: utterances
+        // mentioning "BBC" explicitly (e.g. "play that BBC track about
+        // climate") claim BBC here so the Spotify-keyword regex (which
+        // matches `track`, `album`, etc.) doesn't steal the turn.
+        // dispatch then runs the BBC scoped LLM call with no
+        // stored_resolved.
+        if Self::matches_bbc_keyword(utt) {
+            return Some(Claim::empty().with_diagnostic("bbc-keyword"));
+        }
+        None
     }
 
     async fn dispatch(
