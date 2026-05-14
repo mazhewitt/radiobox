@@ -1,0 +1,16 @@
+{
+  "asr": null,
+  "intent": {
+    "args": {
+      "station": "bbc_radio_fourfm"
+    },
+    "command": "play_live_radio",
+    "skill": "monolithic",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-12T05:30:47.679Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 13262,
+  "turn_id": "28713388-5fb2-409d-b872-052470b1e2d4"
+}

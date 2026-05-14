@@ -1,0 +1,16 @@
+{
+  "asr": null,
+  "intent": {
+    "args": {
+      "item": "small zip-lock bags"
+    },
+    "command": "add_to_shopping_list",
+    "skill": "bbc",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-13T10:00:18.905Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 11589,
+  "turn_id": "e4a4694c-2bf7-457a-9c7b-f4acbb94440e"
+}

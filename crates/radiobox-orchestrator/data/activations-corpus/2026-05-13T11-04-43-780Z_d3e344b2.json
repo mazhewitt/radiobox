@@ -1,0 +1,21 @@
+{
+  "asr": {
+    "dur_ms_server": 180,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "what's the weather like tomorrow?"
+  },
+  "intent": {
+    "args": {
+      "horizon": "tomorrow",
+      "location": "Küsnacht"
+    },
+    "command": "weather_query",
+    "skill": "weather",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-13T11:04:43.780Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 18740,
+  "turn_id": "d3e344b2-6c10-404a-a161-57e54fe76d82"
+}

@@ -1,0 +1,18 @@
+{
+  "asr": {
+    "dur_ms_server": 172,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "- hey jarvis."
+  },
+  "intent": {
+    "args": null,
+    "command": null,
+    "skill": "monolithic",
+    "via": "none"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-12T20:43:09.625Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 409,
+  "turn_id": "ded2f25a-e796-442e-890c-2555d6c05d8a"
+}

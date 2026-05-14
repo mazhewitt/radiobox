@@ -1,0 +1,20 @@
+{
+  "asr": {
+    "dur_ms_server": 127,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "for 10 minutes."
+  },
+  "intent": {
+    "args": {
+      "duration_secs": 600
+    },
+    "command": "start_timer",
+    "skill": "monolithic",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-12T05:31:24.509Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 3006,
+  "turn_id": "bd2b3b40-2184-436b-a54e-985de6a34a7c"
+}

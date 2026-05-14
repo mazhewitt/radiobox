@@ -1,0 +1,19 @@
+{
+  "asr": {
+    "dur_ms_server": 217,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "play radio for."
+  },
+  "error": "All live-radio tiers failed for 'bbc_radio_fourfm' — tier3 via browser requires MediaSelector and is not directly available from playRoute",
+  "intent": {
+    "args": null,
+    "command": null,
+    "skill": "llm_fallthrough",
+    "via": "none"
+  },
+  "outcome": "error",
+  "recorded_at": "2026-05-13T11:05:44.145Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 21028,
+  "turn_id": "26483afe-d074-4f45-9182-2c6779eb1198"
+}

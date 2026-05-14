@@ -1,0 +1,21 @@
+{
+  "asr": {
+    "dur_ms_server": 347,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "jarvis play the weather show."
+  },
+  "intent": {
+    "args": {
+      "name": "jarvis play the weather show."
+    },
+    "command": "play_audio",
+    "skill": "bbc",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-13T14:47:38.906Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 16054,
+  "turn_id": "e67371ac-f880-42fb-be29-11d7493e636b",
+  "_relabel_note": "mislabelled by system: user asked for a programme, system dispatched weather_query"
+}

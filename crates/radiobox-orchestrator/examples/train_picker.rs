@@ -15,11 +15,26 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
+
+/// Second training source: a directory of `radiobox.activation/v1` JSON
+/// files captured on the Pi/UTM (see `crates/radiobox-orchestrator/src/activations.rs`).
+/// Each row contributes `(asr.transcript, intent.command → skill)` to the
+/// training set. Rows with no transcript or no command are skipped.
+///
+/// Defaults to the curated in-repo corpus under
+/// `crates/radiobox-orchestrator/data/activations-corpus/`. Some rows in
+/// that corpus carry a `_relabel_note` field — those have had `intent.command`
+/// corrected by hand to reflect the user's actual intent (the system's
+/// dispatched command isn't always right). Override the path with
+/// `RADIOBOX_ACTIVATIONS_TRAIN_DIR=/path/to/dir`. Set to empty string to
+/// train on the manifest only.
+const ACTIVATIONS_DIR_ENV: &str = "RADIOBOX_ACTIVATIONS_TRAIN_DIR";
+const DEFAULT_ACTIVATIONS_SUBDIR: &str = "data/activations-corpus";
 
 /// Manifest schema — only the fields we consume.
 #[derive(Debug, Deserialize)]
@@ -94,7 +109,7 @@ fn main() -> Result<()> {
 
     let total_entries = manifest.entry.len();
     let mut skipped = 0usize;
-    let examples: Vec<(usize, Vec<String>)> = manifest
+    let mut examples: Vec<(usize, Vec<String>)> = manifest
         .entry
         .iter()
         .filter(|e| {
@@ -115,9 +130,31 @@ fn main() -> Result<()> {
         })
         .collect();
 
+    let manifest_count = examples.len();
+
+    // Second source: in-repo activations corpus (or override via env).
+    let activations_dir = match std::env::var(ACTIVATIONS_DIR_ENV) {
+        Ok(s) if s.is_empty() => None,
+        Ok(s) => Some(PathBuf::from(s)),
+        Err(_) => Some(crate_dir.join(DEFAULT_ACTIVATIONS_SUBDIR)),
+    };
+    let activations_added = if let Some(dir) = activations_dir {
+        eprintln!("[train] reading activations dir: {}", dir.display());
+        let added = load_activations(&dir, &class_idx, &mut examples)?;
+        eprintln!("[train] activations added {} examples", added);
+        added
+    } else {
+        eprintln!(
+            "[train] {ACTIVATIONS_DIR_ENV} set to empty; training on manifest only"
+        );
+        0
+    };
+
     eprintln!(
-        "[train] n_examples={} (skipped {} negative-test entries from {} total)",
+        "[train] n_examples={} (manifest={}, activations={}, skipped {} negative-test entries from {} manifest total)",
         examples.len(),
+        manifest_count,
+        activations_added,
         skipped,
         total_entries,
     );
@@ -293,6 +330,63 @@ fn argmax_idx(logits: &[f32]) -> usize {
         .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
         .map(|(i, _)| i)
         .unwrap_or(0)
+}
+
+/// Read every `*.json` activation in `dir`, pull `asr.transcript` as the
+/// input and `intent.command` as the tool, and append `(label_idx, tokens)`
+/// to `examples`. Rows missing either field are skipped silently (the
+/// activations buffer captures wake-false-positives where ASR or routing
+/// produced nothing usable). Returns the number of rows added.
+fn load_activations(
+    dir: &Path,
+    class_idx: &HashMap<&str, usize>,
+    examples: &mut Vec<(usize, Vec<String>)>,
+) -> Result<usize> {
+    if !dir.is_dir() {
+        eprintln!(
+            "[train] activations dir {} does not exist or is not a directory; skipping",
+            dir.display()
+        );
+        return Ok(0);
+    }
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+        .with_context(|| format!("read_dir {}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect();
+    paths.sort();
+
+    let mut added = 0usize;
+    let mut skipped_no_transcript = 0usize;
+    let mut skipped_no_command = 0usize;
+    for p in &paths {
+        let Ok(raw) = fs::read_to_string(p) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&raw) else { continue };
+        let transcript = v
+            .pointer("/asr/transcript")
+            .and_then(|s| s.as_str())
+            .unwrap_or("")
+            .trim();
+        if transcript.is_empty() {
+            skipped_no_transcript += 1;
+            continue;
+        }
+        let Some(command) = v.pointer("/intent/command").and_then(|s| s.as_str()) else {
+            skipped_no_command += 1;
+            continue;
+        };
+        let label = class_idx[skill_for_tool(command)];
+        examples.push((label, tokenise(transcript)));
+        added += 1;
+    }
+    eprintln!(
+        "[train] activations: scanned {} files (added {}, skipped {} no-transcript, {} no-command)",
+        paths.len(),
+        added,
+        skipped_no_transcript,
+        skipped_no_command,
+    );
+    Ok(added)
 }
 
 #[allow(dead_code)]

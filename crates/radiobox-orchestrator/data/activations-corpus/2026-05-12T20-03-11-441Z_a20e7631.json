@@ -1,0 +1,20 @@
+{
+  "asr": {
+    "dur_ms_server": 187,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "play from our own correspondent."
+  },
+  "intent": {
+    "args": {
+      "name": "from our own correspondent"
+    },
+    "command": "play_audio",
+    "skill": "bbc",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-12T20:03:11.441Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 27500,
+  "turn_id": "a20e7631-4a3d-42d1-ae83-5c554aca52cc"
+}

@@ -1,0 +1,20 @@
+{
+  "asr": {
+    "dur_ms_server": 194,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "jarvis add oat milk to the shopping list."
+  },
+  "intent": {
+    "args": {
+      "item": "oat milk"
+    },
+    "command": "add_to_shopping_list",
+    "skill": "bbc",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-12T21:22:30.004Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 7175,
+  "turn_id": "121c1cc2-0b4b-46dd-a86e-bcabde2f4adf"
+}

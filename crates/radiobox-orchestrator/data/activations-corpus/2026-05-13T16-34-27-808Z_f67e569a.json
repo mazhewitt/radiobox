@@ -1,0 +1,15 @@
+{
+  "asr": null,
+  "error": "model did not pick any tool — it replied with prose: \"I'm sorry, I can only help with BBC content, shopping lists, timers, and weather.\" (heard nothing structured)",
+  "intent": {
+    "args": null,
+    "command": null,
+    "skill": "llm_fallthrough",
+    "via": "none"
+  },
+  "outcome": "error",
+  "recorded_at": "2026-05-13T16:34:27.808Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 6668,
+  "turn_id": "f67e569a-b376-4b1c-9362-42d9c0e9a925"
+}

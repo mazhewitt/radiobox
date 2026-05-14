@@ -1,0 +1,16 @@
+{
+  "asr": null,
+  "intent": {
+    "args": {
+      "duration_secs": 10
+    },
+    "command": "start_timer",
+    "skill": "bbc",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-12T20:50:47.050Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 6470,
+  "turn_id": "80d8807b-5a08-480f-b1ae-2217f96d7501"
+}

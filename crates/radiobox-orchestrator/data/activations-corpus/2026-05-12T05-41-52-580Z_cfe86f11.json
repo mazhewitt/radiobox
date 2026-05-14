@@ -1,0 +1,19 @@
+{
+  "asr": {
+    "dur_ms_server": 246,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "hey jarvis."
+  },
+  "error": "model did not pick any tool — it replied with prose: \"Hello! How can I help you?\" (heard nothing structured)",
+  "intent": {
+    "args": null,
+    "command": null,
+    "skill": "monolithic",
+    "via": "none"
+  },
+  "outcome": "error",
+  "recorded_at": "2026-05-12T05:41:52.580Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 2856,
+  "turn_id": "cfe86f11-c4e4-48d1-b622-2ae96ea70a4a"
+}

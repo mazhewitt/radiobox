@@ -1,0 +1,20 @@
+{
+  "asr": {
+    "dur_ms_server": 145,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "stop."
+  },
+  "intent": {
+    "args": {
+      "action": "stop"
+    },
+    "command": "playback_control",
+    "skill": "playback-control",
+    "via": "regex"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-12T21:21:32.830Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 883,
+  "turn_id": "dbdfc7bb-9ca1-49a5-b923-a4fc029ecd06"
+}

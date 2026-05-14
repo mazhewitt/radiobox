@@ -1,0 +1,20 @@
+{
+  "asr": {
+    "dur_ms_server": 213,
+    "engine": "whisper.cpp/ggml-base.en",
+    "transcript": "which i was play radio 4."
+  },
+  "intent": {
+    "args": {
+      "station": "bbc_radio_fourfm"
+    },
+    "command": "play_live_radio",
+    "skill": "bbc",
+    "via": "llm"
+  },
+  "outcome": "success",
+  "recorded_at": "2026-05-13T11:09:16.830Z",
+  "schema": "radiobox.activation/v1",
+  "total_ms": 9798,
+  "turn_id": "a8384157-40d8-43ab-923a-cae66c251c29"
+}
