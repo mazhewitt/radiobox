@@ -2,7 +2,7 @@ SHELL := /usr/bin/env bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help test-all test-local test-utm test-from-scratch-deployment deploy-utm verify-utm test-pi-connection deploy-pi update-pi verify-pi canned list-whatsapp-groups-pi list-whatsapp-groups-utm pair-whatsapp-pi pair-whatsapp-utm stop-whatsapp-pi stop-whatsapp-utm asr-server-dev bootstrap-macstudio deploy-macstudio
+.PHONY: help test-all test-local test-utm test-from-scratch-deployment deploy-utm verify-utm test-pi-connection deploy-pi update-pi verify-pi canned list-whatsapp-groups-pi list-whatsapp-groups-utm pair-whatsapp-pi pair-whatsapp-utm stop-whatsapp-pi stop-whatsapp-utm asr-server-dev bootstrap-macstudio deploy-macstudio spotify-auth
 
 help: ## Show available targets.
 	@awk 'BEGIN { FS = ":.*##"; printf "Radiobox test targets:\n" } /^[a-zA-Z0-9_-]+:.*##/ { printf "  %-24s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -39,6 +39,14 @@ verify-pi: ## Verify the Radiobox stack on the Pi 5 satellite (all six container
 
 canned: ## Re-bake sounds/canned/*.wav from sounds/canned/manifest.toml via the tts/Containerfile Piper image. Run after editing the manifest, then commit the produced WAVs.
 	@./scripts/bake-canned.sh
+
+spotify-auth: ## Run the PKCE OAuth bootstrap for the kitchen Spotify account. Set CLIENT_ID env (Spotify developer app client_id) and optionally PI_HOST=user@host to scp the token inline.
+	@: $${CLIENT_ID:?set CLIENT_ID to your Spotify developer app client_id (https://developer.spotify.com/dashboard)}; \
+	 if [ -n "$$PI_HOST" ]; then \
+	   cargo run -p radiobox-orchestrator --bin spotify-auth -- --client-id "$$CLIENT_ID" --pi-host "$$PI_HOST"; \
+	 else \
+	   cargo run -p radiobox-orchestrator --bin spotify-auth -- --client-id "$$CLIENT_ID"; \
+	 fi
 
 train-picker: ## Re-train the picker classifier from sounds/manifest.toml, writing crates/radiobox-orchestrator/data/picker_weights.json. Run when the corpus changes meaningfully.
 	@cargo run -p radiobox-orchestrator --example train_picker

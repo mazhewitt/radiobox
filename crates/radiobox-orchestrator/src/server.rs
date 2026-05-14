@@ -13,8 +13,9 @@ use crate::config::Config;
 use crate::preferences::Preferences;
 use crate::skills::{
     BbcSkill, LlmFallthroughSkill, NowPlayingSkill, PickerConfig, PlaybackControlSkill,
-    ShoppingListSkill, SkillRouter, StopEverythingSkill, TimerSkill, WeatherSkill,
+    ShoppingListSkill, SkillRouter, SpotifySkill, StopEverythingSkill, TimerSkill, WeatherSkill,
 };
+use crate::spotify::{Provider, SpotifyClient};
 use crate::weather_client::WeatherClient;
 use radiobox_voice::VoiceConfig;
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
@@ -37,6 +38,17 @@ pub struct ServerState {
     pub preferences: Arc<Preferences>,
     pub weather_client: Arc<WeatherClient>,
     pub voice_config: Arc<VoiceConfig>,
+    /// Spotify Web API client. Constructed unconditionally at boot;
+    /// if the token file is missing/malformed it enters its degraded
+    /// state and `SpotifySkill` returns the spoken "not authorised"
+    /// error instead of crashing the orchestrator.
+    pub spotify_client: Arc<SpotifyClient>,
+    /// Which content provider most recently took ownership of
+    /// playback (`Bbc` or `Spotify`). Read by `playback_control` and
+    /// `now_playing` to route to the right backend. Written only by
+    /// successful content-provider dispatches — never by pause/stop.
+    /// See `openspec/changes/add-spotify-playback/design.md` D1.
+    pub current_provider: Arc<RwLock<Provider>>,
 }
 
 #[derive(Debug, Default)]
@@ -146,6 +158,16 @@ impl ServerState {
         );
         let voice_config = Arc::new(VoiceConfig::default());
 
+        // Spotify: load the refresh_token from `spotify_token_path`; if
+        // the file is missing/malformed the client enters its degraded
+        // state (and logs a warn) so the orchestrator still boots.
+        // `SpotifySkill` maps the degraded state to the "not authorised"
+        // spoken error.
+        let spotify_client = Arc::new(SpotifyClient::from_token_file(
+            config.spotify_token_path.clone(),
+        ));
+        let current_provider = Arc::new(RwLock::new(Provider::Bbc));
+
         // Skills router. Registration order is the policy:
         // - StopEverythingSkill first so "stop everything" never gets
         //   shadowed by "stop" matching playback or "stop the timer".
@@ -174,6 +196,15 @@ impl ServerState {
         let llm_aggregate = crate::skills::build_llm_aggregate();
 
         let skill_list: Vec<Box<dyn radiobox_voice::skill::Skill<crate::skills::OrchestratorContext>>> = vec![
+            // SpotifySkill claims regex-exhaustively on `\bspotify\b` and
+            // is NOT advertised to the picker / aggregator (per the
+            // skill-routing spec delta in `add-spotify-playback`). Registering
+            // first ensures the keyword wins before any BBC programme title
+            // collision (e.g. a future show called "Spotify").
+            Box::new(SpotifySkill::new(
+                spotify_client.clone(),
+                current_provider.clone(),
+            )),
             Box::new(StopEverythingSkill::new()),
             Box::new(TimerSkill::new()),
             Box::new(PlaybackControlSkill::new()),
@@ -247,6 +278,8 @@ impl ServerState {
             preferences,
             weather_client,
             voice_config,
+            spotify_client,
+            current_provider,
         }))
     }
 }

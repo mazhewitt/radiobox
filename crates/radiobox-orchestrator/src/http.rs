@@ -240,7 +240,16 @@ where
 }
 
 async fn get_tool_schemas() -> Json<Vec<Value>> {
-    Json(default_intent_tools())
+    // The MCP discovery surface is the union of the aggregator's tools
+    // (the intent set the LLM picks from in the picker-failure /
+    // audio-only paths) PLUS `play_spotify`. Spotify is reachable
+    // through the regex-claimed skill but the schema must still be
+    // discoverable so MCP clients can list-then-call. The aggregator
+    // itself (`default_intent_tools`) deliberately omits play_spotify
+    // — see `add-spotify-playback/specs/skill-routing/spec.md`.
+    let mut tools = default_intent_tools();
+    tools.push(radiobox_common::skill_prompts::play_spotify_schema());
+    Json(tools)
 }
 
 async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthResponse> {
@@ -342,6 +351,34 @@ async fn post_tool(
                 .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
             let result = execute_add_to_shopping_list(&state, &args.item).await?;
             Ok(ok(Some("add_to_shopping_list"), result))
+        }
+        "play_spotify" => {
+            #[derive(serde::Deserialize)]
+            struct PlaySpotifyArgs {
+                query: String,
+                #[serde(default)]
+                heard_text: String,
+            }
+            let args: PlaySpotifyArgs = serde_json::from_value(body)
+                .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
+            if args.query.trim().is_empty() {
+                return Err(AppError::Validation {
+                    tool: Some(tool.clone()),
+                    message: "query is empty".to_string(),
+                });
+            }
+            // Construct a fresh skill instance — cheap (two Arc clones)
+            // and avoids exposing the skill_router's internal slot.
+            let skill = crate::skills::SpotifySkill::new(
+                state.spotify_client.clone(),
+                state.current_provider.clone(),
+            );
+            let ctx = crate::skills::OrchestratorContext::new(state.clone());
+            let outcome = skill
+                .play_spotify_handler(&ctx, &args.query, &args.heard_text)
+                .await
+                .map_err(skill_failure_to_app_error)?;
+            Ok(ok(Some("play_spotify"), outcome.result))
         }
         other => Err(AppError::Validation {
             tool: Some(other.to_string()),
