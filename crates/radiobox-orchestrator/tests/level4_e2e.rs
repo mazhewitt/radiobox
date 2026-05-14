@@ -42,7 +42,43 @@ fn golden_set() -> Vec<Golden> {
         Golden {
             wav: "set-a-timer-for-10-minutes.wav",
         },
+        // Spotify entries (add-spotify-playback tasks 10.4 / 10.5).
+        // Routed via the regex-claimed SpotifySkill, NOT the aggregator
+        // — so the `live-pipeline` test below skips them. The mocked-
+        // tool-call offline test asserts (tool, entity) extraction.
+        Golden {
+            wav: "play-charli-xcx-on-spotify.wav",
+        },
+        Golden {
+            wav: "hey-jarvis-play-charli-xcx-on-spotify.wav",
+        },
+        Golden {
+            wav: "play-a-ha-on-spotify.wav",
+        },
+        Golden {
+            wav: "play-the-weeknd-on-spotify.wav",
+        },
+        Golden {
+            wav: "play-daily-mix-one-on-spotify.wav",
+        },
+        Golden {
+            wav: "play-release-radar-on-spotify.wav",
+        },
+        Golden {
+            wav: "play-the-playlist-called-daily-mix-2-on-spotify.wav",
+        },
+        // Negative case: keyword present, no extractable target.
+        Golden {
+            wav: "hey-jarvis-play-spotify.wav",
+        },
     ]
+}
+
+/// True iff this WAV is a Spotify fixture. Used to skip the
+/// `live-pipeline` `radiobox_voice::intent` path (which uses the
+/// aggregator and intentionally doesn't see `play_spotify`).
+fn is_spotify_golden(wav: &str) -> bool {
+    wav.contains("spotify")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,6 +165,62 @@ async fn level4_e2e_offline_snapshot_assertions() {
     );
 }
 
+/// Spotify offline regression: build a synthetic `play_spotify` tool
+/// call (as if the scoped-dispatch LLM returned it) and assert
+/// `SpotifySkill::extract_query` recovers the snapshot's
+/// `expected_entity`. This is the "mocked LLM tool-call, no live
+/// Spotify call" path required by add-spotify-playback task 10.4.
+///
+/// The full end-to-end check (real LLM → real `/mcp/tools/play_spotify`
+/// → real Spotify API → librespot playing) lives in task 11.x.
+#[test]
+fn level4_offline_spotify_mocked_llm_tool_call() {
+    use radiobox_orchestrator::skills::spotify::extract_query;
+    use radiobox_voice::tools::ToolCall;
+    use serde_json::json;
+
+    let mut failures = Vec::new();
+    for g in golden_set() {
+        if !is_spotify_golden(g.wav) {
+            continue;
+        }
+        let snap = load_snapshot(g.wav);
+        if snap.expect_refusal {
+            // Negative case: skip the mocked-call check here (its
+            // empty-query → 400 path is asserted in
+            // `tests/mcp_spotify_contract.rs`).
+            continue;
+        }
+        let want = match snap.expected_entity.as_deref() {
+            Some(s) => s.to_string(),
+            None => {
+                failures.push(format!("[{}] missing expected_entity", g.wav));
+                continue;
+            }
+        };
+
+        let tool_call = ToolCall {
+            name: "play_spotify".to_string(),
+            arguments: json!({
+                "query": want.clone(),
+                "heard_text": format!("(mocked) {}", g.wav),
+            }),
+        };
+        let got = extract_query(&tool_call).unwrap_or_default();
+        if got != want {
+            failures.push(format!(
+                "[{}] extract_query mismatch: expected {want:?}, got {got:?}",
+                g.wav
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "spotify mocked tool-call drift:\n - {}",
+        failures.join("\n - ")
+    );
+}
+
 fn check_snapshot(g: &Golden) -> Result<(), String> {
     let snap = load_snapshot(g.wav);
 
@@ -196,6 +288,16 @@ mod live {
         voice_cfg: &VoiceConfig,
         update: bool,
     ) -> Result<(), String> {
+        // Spotify routes via the regex-claimed SpotifySkill + a scoped
+        // LLM call (tools=[play_spotify]). `radiobox_voice::intent`
+        // uses the aggregator's tool union, which intentionally does
+        // NOT include play_spotify (per
+        // openspec/changes/add-spotify-playback/specs/skill-routing/spec.md).
+        // Live E2E for Spotify lives in add-spotify-playback task 11.x.
+        if super::is_spotify_golden(g.wav) {
+            return Ok(());
+        }
+
         let bytes =
             std::fs::read(sounds_dir().join(g.wav)).map_err(|e| format!("read WAV: {e}"))?;
 

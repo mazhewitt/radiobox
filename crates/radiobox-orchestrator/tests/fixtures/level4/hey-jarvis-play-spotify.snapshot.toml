@@ -1,0 +1,14 @@
+# Snapshot for level4_e2e regression test (Spotify negative case).
+#
+# Negative entry: "Hey Jarvis, play Spotify" gives the LLM the keyword
+# but no extractable target. The Spotify scoped dispatch is expected to
+# either (a) emit play_spotify with an empty query → orchestrator's
+# /mcp/tools/play_spotify returns HTTP 400 validation, or (b) emit no
+# tool call at all (silent). Both flow through the offline test as
+# `expect_refusal = true` (no resolvable (tool, entity) pair).
+#
+# The HTTP-400-validation path is exercised by
+# `tests/mcp_spotify_contract.rs`; the silent-no-tool-call path is
+# checked by the orchestrator E2E in add-spotify-playback task 11.4.
+expects_stream_url = false
+expect_refusal = true

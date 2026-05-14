@@ -1,0 +1,13 @@
+# Snapshot for level4_e2e regression test (Spotify entry).
+#
+# Spotify routes via the regex-claimed SpotifySkill + scoped LLM call
+# (tools=[play_spotify]). The OFFLINE test asserts (a) this file is
+# well-formed and (b) the mocked play_spotify tool_call's query argument
+# matches expected_entity. The live path is NOT `radiobox_voice::intent`
+# (which uses the aggregator and doesn't see play_spotify by design) —
+# end-to-end live verification lives in the orchestrator HTTP E2E
+# (add-spotify-playback task 11.x).
+expected_tool = "play_spotify"
+expected_entity = "Release Radar"
+expects_stream_url = false
+expect_refusal = false
