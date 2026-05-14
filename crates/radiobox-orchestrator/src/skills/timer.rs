@@ -257,16 +257,21 @@ impl Skill<OrchestratorContext> for TimerSkill {
         _ctx: &OrchestratorContext,
         utt: &Utterance,
     ) -> Option<Claim> {
-        Self::match_regex(utt).map(|_| Claim::empty().with_diagnostic("timer"))
+        let resolved = Self::match_regex(utt)?;
+        Some(
+            Claim::empty()
+                .with_resolved(resolved)
+                .with_diagnostic("timer"),
+        )
     }
 
     async fn dispatch(
         &self,
         ctx: &OrchestratorContext,
         utt: &Utterance,
-        _claim: Claim,
+        mut claim: Claim,
     ) -> Result<SkillOutcome, SkillFailure> {
-        if let Some(resolved) = Self::match_regex(utt) {
+        if let Some(resolved) = claim.stored_resolved.take() {
             return dispatch_timer(ctx, &resolved, IntentVia::Regex).await;
         }
         let text = (!utt.text.trim().is_empty()).then(|| utt.text.clone());
@@ -660,5 +665,25 @@ mod tests {
                 "timer regex (claim's probe) should match `{phrase}`"
             );
         }
+    }
+
+    #[test]
+    fn claim_stashes_resolved_command() {
+        // §1 of router-cleanup-and-classifier-picker: TimerSkill::claim
+        // must stash the matched ResolvedCommand on the Claim so dispatch
+        // can run the cached arm without re-running the regex.
+        let resolved = TimerSkill::match_regex(&Utterance::text("set a 10 minute timer"))
+            .expect("regex should match");
+        let claim = Claim::empty()
+            .with_resolved(resolved.clone())
+            .with_diagnostic("timer");
+        assert_eq!(claim.diagnostic.as_deref(), Some("timer"));
+        let stashed = claim
+            .stored_resolved
+            .expect("with_resolved should populate stored_resolved");
+        assert!(matches!(
+            stashed.playable,
+            ResolvedPlayable::StartTimer { duration_secs: 600 }
+        ));
     }
 }

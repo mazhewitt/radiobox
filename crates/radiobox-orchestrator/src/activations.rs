@@ -77,6 +77,10 @@ pub struct ActivationEvent {
     /// True when the picker emitted a token outside the offered id set
     /// and the router fell through to the aggregator.
     pub picker_invalid_response: bool,
+    /// Which picker mechanism produced the pick — `classifier`,
+    /// `classifier_fallback_llm`, or `llm`. `None` for claim and
+    /// aggregator-fallthrough paths.
+    pub picker_kind: Option<crate::skills::PickerMechanism>,
 }
 
 #[derive(Clone)]
@@ -215,6 +219,7 @@ fn serialize_event(event: &ActivationEvent) -> Vec<u8> {
             "route_path": event.route_path.as_str(),
             "picker_pick": event.picker_pick,
             "picker_invalid_response": event.picker_invalid_response,
+            "picker_kind": event.picker_kind.map(|k| k.as_str()),
         }),
     );
     obj.insert(
@@ -297,6 +302,7 @@ mod tests {
             route_path: crate::skills::RoutePath::Claimed,
             picker_pick: None,
             picker_invalid_response: false,
+            picker_kind: None,
         }
     }
 

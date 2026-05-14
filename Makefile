@@ -40,6 +40,9 @@ verify-pi: ## Verify the Radiobox stack on the Pi 5 satellite (all six container
 canned: ## Re-bake sounds/canned/*.wav from sounds/canned/manifest.toml via the tts/Containerfile Piper image. Run after editing the manifest, then commit the produced WAVs.
 	@./scripts/bake-canned.sh
 
+train-picker: ## Re-train the picker classifier from sounds/manifest.toml, writing crates/radiobox-orchestrator/data/picker_weights.json. Run when the corpus changes meaningfully.
+	@cargo run -p radiobox-orchestrator --example train_picker
+
 # Bridge runs sudo because podman exec needs root in the rootful Quadlet setup.
 # Hosts: PI uses RADIOBOX_PI_HOST (default radiobox-pi) + RADIOBOX_PI_SSH_USER (default mazhewitt).
 #        UTM uses UTM_VM_HOST + UTM_VM_USER (no defaults — set them in your shell).

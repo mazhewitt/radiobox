@@ -139,8 +139,40 @@ fn test_ctx() -> OrchestratorContext {
         preferences_path: std::env::temp_dir()
             .join(format!("radiobox-router-test-prefs-{}.json", uuid::Uuid::new_v4())),
         skill_picker_enabled: false,
+        skill_picker_kind: crate::skills::PickerKind::Llm,
+        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_confidence_threshold: 0.7,
     };
     OrchestratorContext::new(ServerState::new(cfg).unwrap())
+}
+
+/// §4.3 of `router-cleanup-and-classifier-picker`: a router with no
+/// picker attached must report `picker_kind = None` on claim-routed and
+/// aggregator-fallthrough turns. (The classifier/hybrid/LLM picker_kind
+/// values are exercised via the matrix harness and the picker module's
+/// own unit tests; their plumbing here is the same code path.)
+#[tokio::test]
+async fn route_without_picker_reports_picker_kind_none() {
+    let (early, _) = StubSkill::new("early", "radio");
+    let (fallthrough, _) = StubSkill::fallthrough("bbc");
+    let router = SkillRouter::new(vec![Box::new(early)], Box::new(fallthrough));
+
+    // Claimed path.
+    let claimed = router
+        .route(&test_ctx(), Utterance::text("play radio 4"))
+        .await;
+    assert_eq!(claimed.route_path, super::RoutePath::Claimed);
+    assert_eq!(claimed.picker_kind, None);
+
+    // Aggregator-fallthrough path (no picker attached).
+    let fallthrough = router
+        .route(&test_ctx(), Utterance::text("play the archers"))
+        .await;
+    assert_eq!(
+        fallthrough.route_path,
+        super::RoutePath::AggregatorFallthrough
+    );
+    assert_eq!(fallthrough.picker_kind, None);
 }
 
 #[tokio::test]

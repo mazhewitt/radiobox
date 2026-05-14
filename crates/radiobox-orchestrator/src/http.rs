@@ -390,6 +390,7 @@ async fn post_say(
             route_path: _,
             picker_pick: _,
             picker_invalid_response: _,
+            picker_kind: _,
         } = route_result;
 
         match result {
@@ -460,6 +461,7 @@ async fn post_listen(
                         crate::skills::RoutePath::AggregatorFallthrough,
                         None,
                         false,
+                        None,
                     );
                     return response;
                 }
@@ -488,6 +490,7 @@ async fn post_listen(
                         crate::skills::RoutePath::AggregatorFallthrough,
                         None,
                         false,
+                        None,
                     );
                     return response;
                 }
@@ -535,6 +538,7 @@ async fn post_listen(
                     crate::skills::RoutePath::AggregatorFallthrough,
                     None,
                     false,
+                    None,
                 );
                 return response;
             }
@@ -611,6 +615,7 @@ async fn post_listen(
                                     crate::skills::RoutePath::AggregatorFallthrough,
                                     None,
                                     false,
+                                    None,
                                 );
                                 return ok(None, json!({"stripped_empty": true}))
                                     .into_response();
@@ -662,6 +667,7 @@ async fn post_listen(
                         crate::skills::RoutePath::AggregatorFallthrough,
                         None,
                         false,
+                        None,
                     );
                     return response;
                 }
@@ -698,6 +704,7 @@ async fn post_listen(
             route_path,
             picker_pick,
             picker_invalid_response,
+            picker_kind,
         } = route_result;
 
         match result {
@@ -732,6 +739,7 @@ async fn post_listen(
                     route_path,
                     picker_pick,
                     picker_invalid_response,
+                    picker_kind,
                 );
                 response
             }
@@ -766,6 +774,7 @@ async fn post_listen(
                     route_path,
                     picker_pick,
                     picker_invalid_response,
+                    picker_kind,
                 );
                 response
             }
@@ -827,6 +836,7 @@ fn record_listen_activation(
     route_path: crate::skills::RoutePath,
     picker_pick: Option<String>,
     picker_invalid_response: bool,
+    picker_kind: Option<crate::skills::PickerMechanism>,
 ) {
     if !state.activation_writer.enabled() {
         return;
@@ -852,6 +862,7 @@ fn record_listen_activation(
         route_path,
         picker_pick,
         picker_invalid_response,
+        picker_kind,
     };
     state.activation_writer.record(event);
 }

@@ -32,8 +32,8 @@ use std::time::Instant;
 use radiobox_orchestrator::config::{AsrFallback, Config};
 use radiobox_orchestrator::server::ServerState;
 use radiobox_orchestrator::skills::{
-    BbcSkill, LlmFallthroughSkill, NowPlayingSkill, OrchestratorContext, PlaybackControlSkill,
-    RoutePath, RouteResult, ShoppingListSkill, SkillPickerRouter, SkillRouter,
+    BbcSkill, LlmFallthroughSkill, NowPlayingSkill, OrchestratorContext, PickerConfig, PickerKind,
+    PlaybackControlSkill, RoutePath, RouteResult, ShoppingListSkill, SkillRouter,
     StopEverythingSkill, TimerSkill, WeatherSkill, build_llm_aggregate,
 };
 use radiobox_voice::eval;
@@ -105,14 +105,63 @@ fn test_config() -> Config {
         // without the picker; this Config flag is only relevant for the
         // `build_skill_router_for_test` helper (set per arm below).
         skill_picker_enabled: false,
+        skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
+        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_confidence_threshold: 0.7,
+    }
+}
+
+/// Per-arm picker configuration: which skills are advertised, which
+/// mechanism the picker uses, and the classifier weights path/threshold
+/// (only consulted when `kind != Llm`).
+#[derive(Clone)]
+struct ArmPickerSpec {
+    advertised: Vec<String>,
+    kind: PickerKind,
+    weights_path: Option<PathBuf>,
+    confidence_threshold: f32,
+}
+
+impl ArmPickerSpec {
+    fn llm(advertised: &[&str]) -> Self {
+        Self {
+            advertised: advertised.iter().map(|s| s.to_string()).collect(),
+            kind: PickerKind::Llm,
+            weights_path: None,
+            confidence_threshold: 0.7,
+        }
+    }
+
+    #[allow(dead_code)] // used by classifier/hybrid arms once those run
+    fn classifier(advertised: &[&str], weights: PathBuf, threshold: f32) -> Self {
+        Self {
+            advertised: advertised.iter().map(|s| s.to_string()).collect(),
+            kind: PickerKind::Classifier,
+            weights_path: Some(weights),
+            confidence_threshold: threshold,
+        }
+    }
+
+    #[allow(dead_code)]
+    fn hybrid(advertised: &[&str], weights: PathBuf, threshold: f32) -> Self {
+        Self {
+            advertised: advertised.iter().map(|s| s.to_string()).collect(),
+            kind: PickerKind::Hybrid,
+            weights_path: Some(weights),
+            confidence_threshold: threshold,
+        }
     }
 }
 
 /// Build a router with a configurable advertised set. `advertised` is
 /// the list of skill ids (e.g. `["weather", "bbc"]`) that participate in
-/// the picker. Empty list = picker off. Used by both the S3.5 corpus
-/// matrix (one-element set) and the S3.6 multi-arm matrix.
+/// the picker. Empty list = picker off. LLM-mechanism only; for
+/// classifier/hybrid arms use [`build_skill_router_with_spec`].
 fn build_skill_router_with_advertised(advertised: &[&str]) -> Arc<SkillRouter> {
+    build_skill_router_with_spec(&ArmPickerSpec::llm(advertised))
+}
+
+fn build_skill_router_with_spec(spec: &ArmPickerSpec) -> Arc<SkillRouter> {
     let llm_aggregate = build_llm_aggregate();
     let fallthrough = LlmFallthroughSkill::new(llm_aggregate);
     let fallthrough_id = fallthrough.id();
@@ -128,10 +177,10 @@ fn build_skill_router_with_advertised(advertised: &[&str]) -> Arc<SkillRouter> {
     ];
 
     let mut router = SkillRouter::new(skill_list, Box::new(fallthrough));
-    if !advertised.is_empty() {
+    if !spec.advertised.is_empty() {
         let mut scoped_skills: Vec<Box<dyn Skill<OrchestratorContext>>> = Vec::new();
-        for id in advertised {
-            match *id {
+        for id in &spec.advertised {
+            match id.as_str() {
                 "weather" => scoped_skills.push(Box::new(WeatherSkill::new())),
                 "bbc" => scoped_skills.push(Box::new(BbcSkill::new())),
                 "timer" => scoped_skills.push(Box::new(TimerSkill::new())),
@@ -139,44 +188,21 @@ fn build_skill_router_with_advertised(advertised: &[&str]) -> Arc<SkillRouter> {
                 other => panic!("unknown scoped-skill id `{other}` in advertised set"),
             }
         }
-        let picker = SkillPickerRouter::new(
-            &scoped_skills,
+        let picker_cfg = PickerConfig {
             fallthrough_id,
-            VoiceConfig::default(),
-        );
-        router = router.with_picker(picker);
+            voice_config: VoiceConfig::default(),
+            kind: spec.kind,
+            classifier_weights_path: spec.weights_path.clone(),
+            confidence_threshold: spec.confidence_threshold,
+        };
+        router = router.with_picker(&scoped_skills, picker_cfg);
     }
     Arc::new(router)
 }
 
 fn build_skill_router_for_arm(picker_on: bool) -> Arc<SkillRouter> {
-    let llm_aggregate = build_llm_aggregate();
-    let fallthrough = LlmFallthroughSkill::new(llm_aggregate);
-    let fallthrough_id = fallthrough.id();
-
-    let skill_list: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![
-        Box::new(StopEverythingSkill::new()),
-        Box::new(TimerSkill::new()),
-        Box::new(PlaybackControlSkill::new()),
-        Box::new(NowPlayingSkill::new()),
-        Box::new(ShoppingListSkill::new()),
-        Box::new(BbcSkill::new()),
-        Box::new(WeatherSkill::new()),
-    ];
-
-    let mut router = SkillRouter::new(skill_list, Box::new(fallthrough));
-    if picker_on {
-        let scoped_skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![
-            Box::new(WeatherSkill::new()),
-        ];
-        let picker = SkillPickerRouter::new(
-            &scoped_skills,
-            fallthrough_id,
-            VoiceConfig::default(),
-        );
-        router = router.with_picker(picker);
-    }
-    Arc::new(router)
+    let advertised: &[&str] = if picker_on { &["weather"] } else { &[] };
+    build_skill_router_with_spec(&ArmPickerSpec::llm(advertised))
 }
 
 struct RowResult {
@@ -208,6 +234,7 @@ async fn run_arm(label: &str, picker_on: bool, transcripts: &[(String, String)])
             route_path,
             picker_pick,
             picker_invalid_response: _,
+            picker_kind: _,
         } = router.route(&ctx, utt).await;
         let latency_ms = t0.elapsed().as_millis() as u64;
 
@@ -417,6 +444,7 @@ async fn run_arm_advertised(
             route_path,
             picker_pick,
             picker_invalid_response: _,
+            picker_kind: _,
         } = router.route(&ctx, utt).await;
         let latency_ms = t0.elapsed().as_millis() as u64;
         let (actual_tool, error) = match &result {
@@ -617,4 +645,236 @@ async fn corpus_routing_matrix_s36() {
     eprintln!("[matrix-s36] B: {}", fmt_subsets(&s_b));
     eprintln!("[matrix-s36] C: {}", fmt_subsets(&s_c));
     eprintln!("[matrix-s36] {}", decision);
+}
+
+// ── S3.7 router-cleanup-and-classifier-picker matrix ────────────────────
+//
+// Drives arms per design.md §D5 of `router-cleanup-and-classifier-picker`:
+//   Control       — kind=Llm, advertised=[weather, bbc, timer, shopping]
+//   Classifier    — kind=Classifier, threshold 0.0 (every prediction taken)
+//   Hybrid-{0.6, 0.7, 0.8} — kind=Hybrid, three threshold candidates
+//
+// Output lands at
+// `openspec/changes/router-cleanup-and-classifier-picker/eval-matrix.md`.
+
+fn matrix_output_path_s37() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates dir")
+        .parent()
+        .expect("workspace root")
+        .join("openspec/changes/router-cleanup-and-classifier-picker/eval-matrix.md")
+}
+
+fn picker_weights_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("data")
+        .join("picker_weights.json")
+}
+
+async fn run_arm_with_spec(
+    label: &str,
+    spec: &ArmPickerSpec,
+    transcripts: &[(String, String)],
+) -> Vec<RowResult> {
+    eprintln!(
+        "[matrix-s37] arm={label} kind={} advertised={:?} threshold={} n={}",
+        spec.kind.as_str(),
+        spec.advertised,
+        spec.confidence_threshold,
+        transcripts.len()
+    );
+    let mut cfg = test_config();
+    cfg.skill_picker_enabled = !spec.advertised.is_empty();
+    let state = ServerState::new(cfg).expect("build server state");
+    let ctx = OrchestratorContext::new(state);
+    let router = build_skill_router_with_spec(spec);
+
+    let mut rows = Vec::with_capacity(transcripts.len());
+    for (i, (transcript, expected_tool)) in transcripts.iter().enumerate() {
+        let utt = Utterance::text(transcript.clone());
+        let t0 = Instant::now();
+        let RouteResult {
+            skill_id: _,
+            result,
+            route_path,
+            picker_pick,
+            picker_invalid_response: _,
+            picker_kind: _,
+        } = router.route(&ctx, utt).await;
+        let latency_ms = t0.elapsed().as_millis() as u64;
+        let (actual_tool, error) = match &result {
+            Ok(outcome) => (outcome.tool.clone(), None),
+            Err(failure) => (failure.tool.clone(), Some(failure.message.clone())),
+        };
+        let pass = actual_tool.as_deref() == Some(expected_tool.as_str());
+
+        eprintln!(
+            "[matrix-s37] {label} {i:>2}/{n} {pass} expected={expected:<22} actual={actual:<22} route={route} pick={pick:<14} {ms}ms  «{tx}»",
+            n = transcripts.len(),
+            pass = if pass { "✓" } else { "✗" },
+            expected = expected_tool,
+            actual = actual_tool.as_deref().unwrap_or("-"),
+            route = route_path.as_str(),
+            pick = picker_pick.as_deref().unwrap_or("-"),
+            ms = latency_ms,
+            tx = transcript,
+        );
+
+        rows.push(RowResult {
+            transcript: transcript.clone(),
+            expected_tool: expected_tool.clone(),
+            actual_tool,
+            pass,
+            route_path,
+            picker_pick,
+            latency_ms,
+            error,
+        });
+    }
+    rows
+}
+
+#[tokio::test]
+#[ignore = "requires warm laptop Ollama with gemma4:e4b; classifier arms are fast (<1s/turn) but the LLM control + hybrid fallbacks take ~10-20 min wall-clock"]
+async fn corpus_routing_matrix_s37() {
+    let path = manifest_path();
+    if !path.exists() {
+        panic!("manifest not found at {}", path.display());
+    }
+    let manifest = eval::load_manifest(&path).expect("manifest loads");
+    let transcripts: Vec<(String, String)> = manifest
+        .entries
+        .iter()
+        .filter_map(|e| e.transcript.clone().map(|t| (t, e.tool.clone())))
+        .collect();
+    assert!(!transcripts.is_empty(), "corpus is empty");
+
+    let advertised: &[&str] = &["weather", "bbc", "timer", "shopping-list"];
+    let weights = picker_weights_path();
+    assert!(
+        weights.exists(),
+        "picker weights file not found at {} — run `cargo run -p radiobox-orchestrator --example train_picker` first",
+        weights.display(),
+    );
+
+    // Control: LLM picker (mirrors S3.6 Arm C).
+    let control = run_arm_with_spec(
+        "Control (LLM)            ",
+        &ArmPickerSpec::llm(advertised),
+        &transcripts,
+    )
+    .await;
+
+    // Classifier-only, threshold 0 (every prediction taken).
+    let classifier = run_arm_with_spec(
+        "Classifier (TFIDF, t=0)  ",
+        &ArmPickerSpec::classifier(advertised, weights.clone(), 0.0),
+        &transcripts,
+    )
+    .await;
+
+    // Hybrid at three threshold values.
+    let hybrid_06 = run_arm_with_spec(
+        "Hybrid (TFIDF, t=0.6)    ",
+        &ArmPickerSpec::hybrid(advertised, weights.clone(), 0.6),
+        &transcripts,
+    )
+    .await;
+    let hybrid_07 = run_arm_with_spec(
+        "Hybrid (TFIDF, t=0.7)    ",
+        &ArmPickerSpec::hybrid(advertised, weights.clone(), 0.7),
+        &transcripts,
+    )
+    .await;
+    let hybrid_08 = run_arm_with_spec(
+        "Hybrid (TFIDF, t=0.8)    ",
+        &ArmPickerSpec::hybrid(advertised, weights, 0.8),
+        &transcripts,
+    )
+    .await;
+
+    // Subset accuracies.
+    let s_ctrl = three_subsets(&control);
+    let s_cls = three_subsets(&classifier);
+    let s_h06 = three_subsets(&hybrid_06);
+    let s_h07 = three_subsets(&hybrid_07);
+    let s_h08 = three_subsets(&hybrid_08);
+
+    // Mean latency per arm (informational — the load-bearing data point).
+    let mean_ms = |rows: &[RowResult]| -> f64 {
+        if rows.is_empty() {
+            return 0.0;
+        }
+        rows.iter().map(|r| r.latency_ms as f64).sum::<f64>() / rows.len() as f64
+    };
+
+    // Decision rule per design.md §D5:
+    //   Ship the lowest-cost arm whose accuracy on all three subsets ≥
+    //   Control AND its mean picker-path latency is meaningfully lower.
+    let candidates = [
+        ("classifier",   &s_cls, mean_ms(&classifier)),
+        ("hybrid_t=0.6", &s_h06, mean_ms(&hybrid_06)),
+        ("hybrid_t=0.7", &s_h07, mean_ms(&hybrid_07)),
+        ("hybrid_t=0.8", &s_h08, mean_ms(&hybrid_08)),
+    ];
+    let ctrl_ms = mean_ms(&control);
+    let mut shipped: Option<&'static str> = None;
+    for (name, subsets, ms) in &candidates {
+        if subsets_all_at_least(subsets, &s_ctrl) && *ms < ctrl_ms {
+            shipped = Some(name);
+            break;
+        }
+    }
+    let decision = match shipped {
+        Some(name) => format!(
+            "**SHIP {name}** — matches/beats Control on all three subsets AND mean latency {:.0} ms < {:.0} ms.",
+            candidates.iter().find(|(n, _, _)| n == &name).unwrap().2,
+            ctrl_ms,
+        ),
+        None => "**REVERT (3)** — no classifier or hybrid arm met the no-regression + faster-than-LLM bar. Ship (1) and (2) only; keep the LLM picker.".to_string(),
+    };
+
+    // Build the eval-matrix.md report.
+    let out = matrix_output_path_s37();
+    let mut md = String::new();
+    md.push_str("# Corpus routing matrix — router-cleanup-and-classifier-picker (S3.7)\n\n");
+    md.push_str(&format!(
+        "Generated by `cargo test -p radiobox-orchestrator --test corpus_routing_matrix -- --ignored corpus_routing_matrix_s37` against warm laptop Ollama (`{}`, model `{}`).\n\n",
+        VoiceConfig::default().ollama_base_url,
+        VoiceConfig::default().model,
+    ));
+    md.push_str("## Subset accuracy + mean latency\n\n");
+    md.push_str("| arm | overall | weather | non-weather | mean ms |\n");
+    md.push_str("|-----|---------|---------|-------------|---------|\n");
+    let row = |label: &str, s: &((usize, usize), (usize, usize), (usize, usize)), ms: f64| {
+        format!("| {label} | {} | {:.0} |\n", fmt_subsets(s), ms)
+    };
+    md.push_str(&row("Control (LLM)", &s_ctrl, ctrl_ms));
+    md.push_str(&row("Classifier (t=0)", &s_cls, mean_ms(&classifier)));
+    md.push_str(&row("Hybrid (t=0.6)", &s_h06, mean_ms(&hybrid_06)));
+    md.push_str(&row("Hybrid (t=0.7)", &s_h07, mean_ms(&hybrid_07)));
+    md.push_str(&row("Hybrid (t=0.8)", &s_h08, mean_ms(&hybrid_08)));
+    md.push_str(&format!("\n## Decision\n\n{decision}\n\n"));
+    md.push_str("## Rollback\n\n");
+    md.push_str("Set `RADIOBOX_SKILL_PICKER_KIND=llm` in the host's orchestrator env to restore pre-S3.7 picker behaviour (no rebuild required). Aggregator and scoped dispatch paths unaffected.\n\n");
+    md.push_str("## Control (LLM)\n\n");
+    md.push_str(&fmt_table(&control));
+    md.push_str("\n## Classifier (t=0)\n\n");
+    md.push_str(&fmt_table(&classifier));
+    md.push_str("\n## Hybrid (t=0.6)\n\n");
+    md.push_str(&fmt_table(&hybrid_06));
+    md.push_str("\n## Hybrid (t=0.7)\n\n");
+    md.push_str(&fmt_table(&hybrid_07));
+    md.push_str("\n## Hybrid (t=0.8)\n\n");
+    md.push_str(&fmt_table(&hybrid_08));
+
+    std::fs::write(&out, md).expect("write eval-matrix.md");
+    eprintln!("[matrix-s37] wrote {}", out.display());
+    eprintln!("[matrix-s37] Control:   {} mean={:.0}ms", fmt_subsets(&s_ctrl), ctrl_ms);
+    eprintln!("[matrix-s37] Classifier:{} mean={:.0}ms", fmt_subsets(&s_cls), mean_ms(&classifier));
+    eprintln!("[matrix-s37] Hybrid 0.6:{} mean={:.0}ms", fmt_subsets(&s_h06), mean_ms(&hybrid_06));
+    eprintln!("[matrix-s37] Hybrid 0.7:{} mean={:.0}ms", fmt_subsets(&s_h07), mean_ms(&hybrid_07));
+    eprintln!("[matrix-s37] Hybrid 0.8:{} mean={:.0}ms", fmt_subsets(&s_h08), mean_ms(&hybrid_08));
+    eprintln!("[matrix-s37] {}", decision);
 }

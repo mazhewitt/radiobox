@@ -22,6 +22,8 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::types::ResolvedCommand;
+
 /// User input the router receives. `audio` is present when the satellite
 /// shipped a WAV alongside the (possibly ASR-derived) text.
 #[derive(Debug, Clone, Default)]
@@ -199,11 +201,16 @@ pub enum SkillFailureKind {
 /// hands the `Claim` back to the skill's `dispatch` so the skill can
 /// produce the outcome.
 ///
-/// The default `claim` impl (used by unmigrated skills) caches the
-/// `try_dispatch` result inside `stored_result` so `dispatch` can return
-/// it without re-running the work. Skills that own a custom `claim`
-/// (cheap, no I/O) leave `stored_result` empty and produce their result
-/// inside `dispatch`.
+/// Two cache fields, used by different `claim` shapes:
+/// - `stored_result` carries an already-executed `SkillOutcome` (used by
+///   the default `claim` impl that wraps `try_dispatch`). `dispatch`
+///   returns it verbatim.
+/// - `stored_resolved` carries a pre-resolved `ResolvedCommand` produced
+///   by a custom `claim`'s cheap probe (regex, lookup). `dispatch`
+///   consumes it and runs the matching dispatch arm without re-running
+///   the resolution work.
+///
+/// Both default to `None`; skills set whichever fits their probe shape.
 #[derive(Debug)]
 pub struct Claim {
     /// Optional diagnostic payload (e.g. matched keyword) for logs.
@@ -211,6 +218,10 @@ pub struct Claim {
     /// Stored result from the default-impl path. `dispatch`'s default
     /// impl consumes this; custom `dispatch` implementations ignore it.
     pub stored_result: Option<Result<SkillOutcome, SkillFailure>>,
+    /// Pre-resolved command stashed by a custom `claim` probe. Migrated
+    /// skills (BBC, Timer, ShoppingList) populate this on regex match so
+    /// `dispatch` can run the cached arm without re-running the regex.
+    pub stored_resolved: Option<ResolvedCommand>,
 }
 
 impl Claim {
@@ -220,7 +231,15 @@ impl Claim {
         Self {
             diagnostic: None,
             stored_result: None,
+            stored_resolved: None,
         }
+    }
+
+    /// Builder that stashes a resolved command on the claim. `dispatch`
+    /// pulls it out via `claim.stored_resolved.take()`.
+    pub fn with_resolved(mut self, resolved: ResolvedCommand) -> Self {
+        self.stored_resolved = Some(resolved);
+        self
     }
 
     pub fn with_diagnostic(mut self, diag: impl Into<String>) -> Self {
@@ -273,6 +292,7 @@ pub trait Skill<Ctx: SkillContext>: Send + Sync {
         Some(Claim {
             diagnostic: None,
             stored_result: Some(res),
+            stored_resolved: None,
         })
     }
 

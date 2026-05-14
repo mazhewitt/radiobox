@@ -211,6 +211,43 @@ The latency win is the same proportional gain weather got in S3.5 and applies to
 
 ---
 
+## Slice S3.7 — Router cleanup and classifier picker (DONE 2026-05-14; shipped hybrid classifier)
+
+**Goal.** Three small simplifications bundled into one change after S3.6 stabilised: (1) drop the double-regex pattern by widening `Claim` with `stored_resolved: Option<ResolvedCommand>`; (2) collapse `SkillPickerRouter` into `SkillRouter` as a private subcomponent; (3) replace the LLM-call picker with a learned classifier so the picker tax drops from ~600 ms to <50 ms on the in-distribution path, with an LLM fallback for novel phrasings the classifier hasn't seen.
+
+**Why now.** (1) and (2) are pure refactors that pay back review clarity once S3.6's shape stabilised; they ship unconditionally. (3) is the empirical bet — the picker is doing trivially classifiable work (4–5 ids in, one label out), and the S3.6 matrix's per-path latency table showed Arm C added 333 ms to the mean over Arm A purely because the LLM picker fires on every non-claim turn (~17% of corpus). A classifier shrinks that tax to inference cost.
+
+**Ships (code).**
+- `crates/radiobox-voice/src/skill.rs`: `Claim` gains `stored_resolved: Option<ResolvedCommand>` + `with_resolved` builder. BBC/Timer/ShoppingList claims now stash the resolved command; dispatches consume it without re-running the regex.
+- `crates/radiobox-orchestrator/src/skills/picker.rs`: `SkillPickerRouter` → `pub(super) struct Picker`. Public surface shrinks to `SkillRouter` + new `PickerConfig` / `PickerKind` / `PickerMechanism` types. Single `router.with_picker(skills, cfg)` builder.
+- `crates/radiobox-orchestrator/src/skills/classifier.rs` (new): TF-IDF + multinomial LR inference, ~1 ms. JSON weights file format (with `model_kind: tfidf_lr | embed_knn` discriminator so an embedding+KNN upgrade is additive).
+- `crates/radiobox-orchestrator/examples/train_picker.rs` (new) + `make train-picker`: offline trainer reads `sounds/manifest.toml`, hand-coded SGD with L2, writes `data/picker_weights.json`. Hit 100% train accuracy on the 68-utterance corpus.
+- `RouteResult.picker_kind: Option<PickerMechanism>` threaded through to the `[router] turn routed` log line and the activations JSON.
+- Env knobs: `RADIOBOX_SKILL_PICKER_KIND` (`llm | classifier | hybrid`, default `hybrid`), `RADIOBOX_SKILL_PICKER_CONFIDENCE_THRESHOLD` (default 0.7), `RADIOBOX_SKILL_PICKER_WEIGHTS` (default `/var/lib/radiobox/picker_weights.json`).
+
+**Ships (spec).**
+- `skill-routing`: MODIFIED requirement generalising the picker contract from "an LLM call" to "a classifier call" (mechanism is implementation detail; the contract — one offered identifier in, one identifier out — is unchanged). ADDED requirements for hybrid LLM fallback, `picker_kind` observability, and the `stored_resolved` claim payload.
+
+**Outcome.** All five matrix arms hit identical accuracy on the corpus — the two failures are S3.6's known BBC-scope regressions, downstream of the picker. The picker mechanism doesn't move them.
+
+| arm                  | overall       | weather    | non-weather   | mean ms |
+|----------------------|---------------|------------|---------------|---------|
+| Control (LLM)        | 66/68 (97.1%) | 8/8 (100%) | 58/60 (96.7%) | 2501    |
+| Classifier (t=0)     | 66/68 (97.1%) | 8/8 (100%) | 58/60 (96.7%) | 1557    |
+| Hybrid (t=0.6)       | 66/68 (97.1%) | 8/8 (100%) | 58/60 (96.7%) | 1549    |
+| Hybrid (t=0.7)       | 66/68 (97.1%) | 8/8 (100%) | 58/60 (96.7%) | 1575    |
+| Hybrid (t=0.8)       | 66/68 (97.1%) | 8/8 (100%) | 58/60 (96.7%) | 1572    |
+
+**Decision branch fired: shipped hybrid (t=0.7).** The matrix decision rule pointed at pure classifier (lowest latency at matched accuracy), but we overrode to hybrid for the same reason hybrid exists: the matrix evaluates on the same 68 utterances the classifier was *trained* on. 100% train accuracy is meaningless for production paraphrases the corpus doesn't cover. Hybrid's LLM fallback fires on sub-threshold rows so worst-case behaviour equals pre-S3.7. The latency cost vs pure classifier (~10–20 ms on this corpus) is noise.
+
+**Picker tax delta vs S3.6.** S3.6 Arm C mean was 2486 ms. S3.7 Hybrid mean is 1575 ms — **~911 ms (37%) shaved off the mean.** Most of that is the picker-routed rows collapsing from ~600 ms (LLM picker) to <1 ms (classifier inference) when the classifier is confident.
+
+**Caveat — corpus size.** With 68 utterances unevenly distributed across 5 classes (shopping-list has 0 examples; the others have 8–38), the TF-IDF classifier has effectively memorised the training set. Hybrid mode compensates by falling back to the LLM picker on sub-threshold confidence. The corpus-growth path (activations-driven retrain, optional synthetic augmentation, optional embedding+KNN escalation) is tracked in `.scratch/picker-classifier-corpus-growth/`.
+
+**Lesson for future slices.** A matrix that evaluates on the training set verifies "we didn't break routing," not "the model generalises." When a classifier or learned component lands, plan the second test up front — production data via activations buffer, held-out synthetic paraphrases, or a separate eval split. The hybrid architecture made shipping safe without that second test; future slices may not have the equivalent fallback to lean on.
+
+---
+
 ## Slice S4 — Spotify skill (OPTIONAL, proves the modularity claim)
 
 **Goal.** Add Spotify as a new content provider, alongside BBC, by shipping a new skill and a resolver-side Spotify client. Validates that adding a domain is additive — no edits to BBC code.

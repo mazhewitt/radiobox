@@ -12,7 +12,7 @@ use crate::chime::ChimeCoordinator;
 use crate::config::Config;
 use crate::preferences::Preferences;
 use crate::skills::{
-    BbcSkill, LlmFallthroughSkill, NowPlayingSkill, PlaybackControlSkill,
+    BbcSkill, LlmFallthroughSkill, NowPlayingSkill, PickerConfig, PlaybackControlSkill,
     ShoppingListSkill, SkillRouter, StopEverythingSkill, TimerSkill, WeatherSkill,
 };
 use crate::weather_client::WeatherClient;
@@ -217,12 +217,14 @@ impl ServerState {
                 Box::new(TimerSkill::new()),
                 Box::new(ShoppingListSkill::new()),
             ];
-            let picker = crate::skills::SkillPickerRouter::new(
-                &scoped_skills,
+            let picker_cfg = PickerConfig {
                 fallthrough_id,
-                VoiceConfig::default(),
-            );
-            router = router.with_picker(picker);
+                voice_config: VoiceConfig::default(),
+                kind: config.skill_picker_kind,
+                classifier_weights_path: Some(config.skill_picker_weights_path.clone()),
+                confidence_threshold: config.skill_picker_confidence_threshold,
+            };
+            router = router.with_picker(&scoped_skills, picker_cfg);
         }
         let skill_router = Arc::new(router);
 

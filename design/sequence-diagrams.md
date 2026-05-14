@@ -2,9 +2,11 @@
 
 ## /listen dispatch: claim → picker → scoped → aggregator fallthrough
 
-The orchestrator's `/listen` handler runs a four-path dispatch through the skills router (`crates/radiobox-orchestrator/src/skills/mod.rs`). Each path emits `route_path` in the activation record: `claimed | picker_routed | aggregator_fallthrough`. The `RADIOBOX_SKILL_PICKER` flag controls whether the picker LLM is consulted between claim-miss and aggregator-fallthrough.
+The orchestrator's `/listen` handler runs a four-path dispatch through the skills router (`crates/radiobox-orchestrator/src/skills/mod.rs`). Each path emits `route_path` in the activation record: `claimed | picker_routed | aggregator_fallthrough`. The `RADIOBOX_SKILL_PICKER` flag controls whether the picker is consulted between claim-miss and aggregator-fallthrough.
 
 The four LLM-using skills (`weather`, `bbc`, `timer`, `shopping-list`) own scoped `dispatch` impls and are advertised to the picker. Regex-only skills (`playback_control`, `now_playing`, `stop_everything`) claim deterministically and never appear in the picker prompt.
+
+The picker has three mechanisms selected via `RADIOBOX_SKILL_PICKER_KIND` (default `hybrid` post-S3.7): `classifier` runs a TF-IDF + LR model in-process (<1 ms inference); `llm` is the pre-S3.7 Gemma 4 call (~600 ms); `hybrid` runs the classifier first and falls back to the LLM call when classifier confidence is below `RADIOBOX_SKILL_PICKER_CONFIDENCE_THRESHOLD` (default 0.7). Each turn records which mechanism produced the pick in the activation row's `picker_kind` field (`classifier | classifier_fallback_llm | llm`).
 
 ASR failure (timeout / unreachable, `RADIOBOX_ASR_FALLBACK=gemma_audio`) sends audio to the aggregator with no transcript — the picker is text-only and bypassed, so the aggregator's full prompt + union tool list is the safety net.
 
@@ -14,7 +16,7 @@ sequenceDiagram
     participant O as Orchestrator (/listen)
     participant A as radiobox-asr-server<br/>(Mac Studio LaunchDaemon)
     participant SR as SkillRouter
-    participant P as Picker LLM<br/>(gemma4:e4b, text-only)
+    participant P as Picker<br/>(classifier + LLM fallback)
     participant S as Scoped skill LLM<br/>(gemma4:e4b)
     participant AG as Aggregator LLM<br/>(gemma4:e4b, union prompt+tools)
     participant R as Resolver / handler
@@ -33,27 +35,28 @@ sequenceDiagram
         end
 
         alt some skill claimed
-            Note over SR: route_path=claimed
+            Note over SR: route_path=claimed<br/>picker_kind=null
             SR->>R: skill.dispatch(utt, claim)<br/>regex fast path, no LLM call
             R-->>SR: SkillOutcome
         else no claim AND picker enabled
             SR->>P: pick(text only) with {id, description} list
-            P-->>SR: skill_id (one token)
+            Note over P: classifier inference (<1 ms)<br/>if confidence < threshold → LLM picker call (~600 ms)
+            P-->>SR: skill_id (one token) + mechanism<br/>(classifier | classifier_fallback_llm | llm)
             alt picker chose a real skill id
-                Note over SR: route_path=picker_routed<br/>picker_pick=<id>
+                Note over SR: route_path=picker_routed<br/>picker_pick=<id><br/>picker_kind=<mechanism>
                 SR->>S: skill.dispatch(utt) — scoped prompt + skill's tool_subset only
                 S-->>SR: tool_call
                 SR->>R: per-tool handler<br/>(play_live_radio / start_timer / weather_query / ...)
                 R-->>SR: SkillOutcome
             else picker invalid OR chose llm_fallthrough
-                Note over SR: route_path=aggregator_fallthrough
+                Note over SR: route_path=aggregator_fallthrough<br/>picker_kind=null
                 SR->>AG: LlmFallthroughSkill — assembled<br/>system_prompt_fragment ∪ tool_subset of every skill
                 AG-->>SR: tool_call
                 SR->>R: per-tool handler
                 R-->>SR: SkillOutcome
             end
         else no claim AND picker disabled
-            Note over SR: route_path=aggregator_fallthrough
+            Note over SR: route_path=aggregator_fallthrough<br/>picker_kind=null
             SR->>AG: assembled prompt + union tools
             AG-->>SR: tool_call
             SR->>R: per-tool handler
@@ -70,7 +73,7 @@ sequenceDiagram
         R-->>SR: SkillOutcome
     end
 
-    SR-->>O: RouteResult { skill_id, outcome, route_path, picker_pick }
+    SR-->>O: RouteResult { skill_id, outcome, route_path, picker_pick, picker_kind }
     O-->>W: { ok, tool, result }
 ```
 

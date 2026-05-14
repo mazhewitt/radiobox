@@ -107,6 +107,9 @@ fn dry_run_config() -> Config {
         preferences_path: std::env::temp_dir()
             .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
         skill_picker_enabled: false,
+        skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
+        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_confidence_threshold: 0.7,
     }
 }
 
