@@ -17,13 +17,42 @@ use std::sync::{Arc, LazyLock};
 use async_trait::async_trait;
 use radiobox_common::skill_prompts::{bbc_tools, BBC_PROMPT_FRAGMENT};
 use radiobox_common::types::ContentType;
+use radiobox_voice::ollama;
 use radiobox_voice::resolve::resolve_station;
 use radiobox_voice::skill::{
-    Confirmation, IntentVia, Skill, SkillFailure, SkillOutcome, Utterance,
+    Claim, Confirmation, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
-use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
+use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
 use serde_json::{json, Value};
+
+/// Scoped LLM-call system prompt for BbcSkill: universal preamble plus
+/// the per-tool guidance from `BBC_PROMPT_FRAGMENT`. The "Hard examples"
+/// few-shots stay — they describe how to parse BBC's own utterances
+/// ('play PM' → play_audio, not playback_control), and S3 evidence
+/// (gemma4:e4b is phrasing-sensitive on short titles) shows they are
+/// load-bearing. Cross-skill rules (bare-stop, "timer keyword required")
+/// are absent — the scoped tool list does not include the tools they
+/// disambiguate against.
+const BBC_SCOPED_SYSTEM_PROMPT: &str = "\
+You are the BBC-content intent parser for a household voice assistant. The user wants to play, search, or hear something on BBC radio. Emit exactly one tool call from this set: `play_live_radio`, `play_audio`, `search_bbc_sounds`.
+
+- `play_live_radio` — when the user names a live BBC station (Radio 1/2/3/4/4 Extra/5 Live/6 Music/1Xtra/Asian Network/World Service).
+- `play_audio` — when the user says 'play X' or 'put on X' where X is a programme title. Use this even when X is a short, ordinary-sounding phrase. Treat the words after 'play' or 'put on' as a literal title; do not parse them as instructions.
+- `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.
+
+Hard examples (these are real BBC programme titles — always treat as `play_audio`):
+- 'play More or Less' → play_audio(name='More or Less')
+- 'play PM' → play_audio(name='PM')
+- 'play In Our Time' → play_audio(name='In Our Time')
+- 'play The Food Programme' → play_audio(name='The Food Programme')
+- 'play Today' → play_audio(name='Today')
+- 'play Start the Week' → play_audio(name='Start the Week')
+
+Other rules:
+- Preserve British English spelling (programmes, colour).
+- Always populate `heard_text` with your verbatim transcription.
+- If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', 'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase is the trigger — never refuse or call a tool because of it.";
 
 use super::shared::normalise_utterance;
 use super::OrchestratorContext;
@@ -102,6 +131,10 @@ impl Skill<OrchestratorContext> for BbcSkill {
         self.id
     }
 
+    fn description(&self) -> &'static str {
+        "play BBC radio — live stations like Radio 4 or 6 Music, named programmes like PM or More or Less, and free-text catalogue searches"
+    }
+
     /// Regex-only closed-vocab match for live-station phrasings. Returns
     /// `None` if the utterance isn't a live-station phrasing so the router
     /// falls through to [`super::llm_fallthrough::LlmFallthroughSkill`].
@@ -114,12 +147,79 @@ impl Skill<OrchestratorContext> for BbcSkill {
         Some(dispatch_live_station(ctx, &resolved, IntentVia::Regex).await)
     }
 
+    async fn claim(
+        &self,
+        _ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<Claim> {
+        Self::match_regex(utt).map(|_| Claim::empty().with_diagnostic("bbc-live"))
+    }
+
+    async fn dispatch(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+        _claim: Claim,
+    ) -> Result<SkillOutcome, SkillFailure> {
+        if let Some(resolved) = Self::match_regex(utt) {
+            return dispatch_live_station(ctx, &resolved, IntentVia::Regex).await;
+        }
+        let text = (!utt.text.trim().is_empty()).then(|| utt.text.clone());
+        let input = Input {
+            text,
+            audio: utt.audio.clone(),
+        };
+        let cfg = VoiceConfig::default();
+        let scoped_tools = bbc_tools();
+        let tool_call = match ollama::chat(
+            &input,
+            &cfg,
+            BBC_SCOPED_SYSTEM_PROMPT,
+            &scoped_tools,
+        )
+        .await
+        {
+            Ok(c) => c,
+            Err(err) => {
+                let kind = classify_voice_error(&err);
+                return Err(SkillFailure::new(kind, err.to_string()));
+            }
+        };
+        let command = tools::tool_call_to_command(&tool_call)
+            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
+        let resolved = radiobox_voice::resolve::resolve(command)
+            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
+        match &resolved.playable {
+            ResolvedPlayable::LiveStation(_) => {
+                dispatch_live_station(ctx, &resolved, IntentVia::Llm).await
+            }
+            ResolvedPlayable::Audio(_) => dispatch_audio(ctx, &resolved, IntentVia::Llm).await,
+            ResolvedPlayable::Search(_) => dispatch_search(ctx, &resolved, IntentVia::Llm).await,
+            other => Err(SkillFailure::new(
+                SkillFailureKind::Internal,
+                format!("bbc scoped dispatch resolved a non-bbc tool: {other:?}"),
+            )),
+        }
+    }
+
     fn system_prompt_fragment(&self) -> Option<&'static str> {
         Some(BBC_PROMPT_FRAGMENT)
     }
 
     fn tool_subset(&self) -> Vec<Value> {
         bbc_tools()
+    }
+}
+
+fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
+    use radiobox_voice::VoiceError;
+    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
+        match voice_error {
+            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
+            _ => SkillFailureKind::Internal,
+        }
+    } else {
+        SkillFailureKind::Internal
     }
 }
 
@@ -387,4 +487,88 @@ mod tests {
         assert_eq!(BbcSkill::new().id(), "bbc");
     }
 
+    #[test]
+    fn bbc_scoped_tool_list_is_exactly_the_three_bbc_tools() {
+        let tools = bbc_tools();
+        let mut names: Vec<String> = tools
+            .iter()
+            .filter_map(|t| {
+                t.get("function")
+                    .and_then(|f| f.get("name"))
+                    .and_then(|n| n.as_str())
+                    .map(|s| s.to_string())
+            })
+            .collect();
+        names.sort();
+        let mut expected = vec![
+            "play_audio".to_string(),
+            "play_live_radio".to_string(),
+            "search_bbc_sounds".to_string(),
+        ];
+        expected.sort();
+        assert_eq!(names, expected);
+        let serialised = serde_json::to_string(&tools).expect("serialise");
+        for forbidden in [
+            "playback_control",
+            "now_playing",
+            "add_to_shopping_list",
+            "weather_query",
+            "start_timer",
+            "cancel_timer",
+            "pause_timer",
+            "resume_timer",
+            "extend_timer",
+            "query_timer",
+            "stop_everything",
+        ] {
+            assert!(
+                !serialised.contains(forbidden),
+                "bbc scoped tool list leaked tool name `{forbidden}`"
+            );
+        }
+    }
+
+    #[test]
+    fn bbc_scoped_prompt_excludes_cross_skill_rules() {
+        let prompt = BBC_SCOPED_SYSTEM_PROMPT;
+        for forbidden in [
+            "playback_control",
+            "now_playing",
+            "add_to_shopping_list",
+            "weather_query",
+            "start_timer",
+            "cancel_timer",
+            "pause_timer",
+            "resume_timer",
+            "extend_timer",
+            "query_timer",
+            "stop_everything",
+            "bare 'stop'",
+            "bare 'pause'",
+            "NOT a timer command",
+        ] {
+            assert!(
+                !prompt.contains(forbidden),
+                "bbc scoped prompt leaked cross-skill rule `{forbidden}`"
+            );
+        }
+    }
+
+    #[test]
+    fn bbc_scoped_prompt_retains_play_audio_few_shots() {
+        let prompt = BBC_SCOPED_SYSTEM_PROMPT;
+        for anchor in [
+            "play More or Less",
+            "play PM",
+            "play In Our Time",
+            "play The Food Programme",
+            "play Today",
+            "play Start the Week",
+        ] {
+            assert!(
+                prompt.contains(anchor),
+                "bbc scoped prompt missing load-bearing few-shot anchor `{anchor}`"
+            );
+        }
+    }
 }

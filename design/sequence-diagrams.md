@@ -1,53 +1,82 @@
 # Sequence Diagrams
 
-## /listen dispatch: ASR fast path vs Gemma fallback
+## /listen dispatch: claim → picker → scoped → aggregator fallthrough
 
-The orchestrator's `/listen` handler runs a two-tier dispatch. When `RADIOBOX_ASR_ENABLED=true`,
-it gRPCs the captured WAV to the Mac Studio `radiobox-asr-server` first. On a transcript hit
-that the regex pre-parser can match (closed-set commands: `stop`, `pause`, `play radio N`,
-`set a 10 minute timer`, etc.), it dispatches the matching tool directly and skips Gemma
-entirely. On regex miss, or on any ASR failure (timeout, unreachable), it falls through to
-the existing audio→Gemma path with the original WAV. `RADIOBOX_ASR_FALLBACK` (default
-`gemma_audio`) controls the failure-path shape.
+The orchestrator's `/listen` handler runs a four-path dispatch through the skills router (`crates/radiobox-orchestrator/src/skills/mod.rs`). Each path emits `route_path` in the activation record: `claimed | picker_routed | aggregator_fallthrough`. The `RADIOBOX_SKILL_PICKER` flag controls whether the picker LLM is consulted between claim-miss and aggregator-fallthrough.
+
+The four LLM-using skills (`weather`, `bbc`, `timer`, `shopping-list`) own scoped `dispatch` impls and are advertised to the picker. Regex-only skills (`playback_control`, `now_playing`, `stop_everything`) claim deterministically and never appear in the picker prompt.
+
+ASR failure (timeout / unreachable, `RADIOBOX_ASR_FALLBACK=gemma_audio`) sends audio to the aggregator with no transcript — the picker is text-only and bypassed, so the aggregator's full prompt + union tool list is the safety net.
 
 ```mermaid
 sequenceDiagram
     participant W as Wakeword (satellite)
     participant O as Orchestrator (/listen)
-    participant A as radiobox-asr-server (Mac Studio LaunchDaemon)
-    participant G as Ollama / Gemma 4 E4B-it
-    participant R as Resolver
+    participant A as radiobox-asr-server<br/>(Mac Studio LaunchDaemon)
+    participant SR as SkillRouter
+    participant P as Picker LLM<br/>(gemma4:e4b, text-only)
+    participant S as Scoped skill LLM<br/>(gemma4:e4b)
+    participant AG as Aggregator LLM<br/>(gemma4:e4b, union prompt+tools)
+    participant R as Resolver / handler
 
     W->>O: POST /listen (WAV, X-Radiobox-Turn)
     Note over O: voice.asr span starts
 
-    alt ASR_ENABLED && reachable
+    alt ASR reachable
         O->>A: gRPC Transcribe(audio_wav, turn_id)
         A-->>O: { transcript, dur_ms, model_id }
-        Note over O: voice.asr ok=true (~280 ms total)<br/>voice.regex_match span starts
-        O->>O: intent_regex::match_command(transcript)
-        alt regex matched
-            Note over O: voice.regex_match matched=true<br/>(no voice.intent emitted)
-            O->>R: dispatch tool directly<br/>(play_live_radio, playback_control, *_timer, ...)
-            R-->>O: result
-        else regex missed
-            Note over O: voice.regex_match matched=false
-            O->>G: POST /v1/chat/completions (audio input)
-            G-->>O: tool_call
-            Note over O: voice.intent ok=true (~1.8–2.4 s warm)
-            O->>R: dispatch resolved tool
-            R-->>O: result
+        Note over O: voice.asr ok=true (~280 ms warm)
+        O->>SR: route(Utterance { text, audio })
+
+        loop each registered skill in order
+            SR->>SR: skill.claim(utt) — cheap regex probe, no I/O
         end
+
+        alt some skill claimed
+            Note over SR: route_path=claimed
+            SR->>R: skill.dispatch(utt, claim)<br/>regex fast path, no LLM call
+            R-->>SR: SkillOutcome
+        else no claim AND picker enabled
+            SR->>P: pick(text only) with {id, description} list
+            P-->>SR: skill_id (one token)
+            alt picker chose a real skill id
+                Note over SR: route_path=picker_routed<br/>picker_pick=<id>
+                SR->>S: skill.dispatch(utt) — scoped prompt + skill's tool_subset only
+                S-->>SR: tool_call
+                SR->>R: per-tool handler<br/>(play_live_radio / start_timer / weather_query / ...)
+                R-->>SR: SkillOutcome
+            else picker invalid OR chose llm_fallthrough
+                Note over SR: route_path=aggregator_fallthrough
+                SR->>AG: LlmFallthroughSkill — assembled<br/>system_prompt_fragment ∪ tool_subset of every skill
+                AG-->>SR: tool_call
+                SR->>R: per-tool handler
+                R-->>SR: SkillOutcome
+            end
+        else no claim AND picker disabled
+            Note over SR: route_path=aggregator_fallthrough
+            SR->>AG: assembled prompt + union tools
+            AG-->>SR: tool_call
+            SR->>R: per-tool handler
+            R-->>SR: SkillOutcome
+        end
+
     else ASR unreachable / timeout
         Note over O: voice.asr ok=false<br/>fallback per RADIOBOX_ASR_FALLBACK
-        O->>G: POST /v1/chat/completions (original WAV)
-        G-->>O: tool_call
-        O->>R: dispatch resolved tool
-        R-->>O: result
+        O->>SR: route(Utterance { text:"", audio })
+        Note over SR: claim probes are text-keyed → all miss<br/>picker is text-only → returns InvalidResponse<br/>aggregator handles audio
+        SR->>AG: assembled prompt + union tools (audio input)
+        AG-->>SR: tool_call
+        SR->>R: per-tool handler
+        R-->>SR: SkillOutcome
     end
 
+    SR-->>O: RouteResult { skill_id, outcome, route_path, picker_pick }
     O-->>W: { ok, tool, result }
 ```
+
+**Aggregator-safety-net invariant** (codified in `openspec/specs/skill-routing/spec.md`): the aggregator's `system_prompt_fragment ∪ tool_subset` MUST cover every picker-advertised skill so audio-only and picker-failure paths still reach them. Removing a tool from the aggregator requires removing its owning skill from the picker in the same change.
+
+**Picker-scope invariant** (same spec): the picker prompt MUST only list skills with their own scoped `dispatch` impl. Advertising a regex-only skill regressed non-weather accuracy 98.3% → 68.3% in the first matrix attempt (S3.5 retro).
 
 ## Wake → capture → satellite-local ack → dispatch
 
@@ -93,12 +122,12 @@ second error utterance is spoken and both TTS attempts are recorded in `tts_atte
 sequenceDiagram
     participant W as Wakeword
     participant O as Orchestrator (/listen)
-    participant V as Voice (Ollama)
+    participant V as SkillRouter<br/>(claim → picker → scoped → aggregator)
     participant R as Resolver
     participant T as Piper (TTS)
 
     W->>O: POST /listen (WAV)
-    O->>V: intent(audio)
+    O->>V: route(utt)
     V-->>O: ResolvedPlayable::LiveStation("bbc_radio_fourfm")
     
     Note over O: execute_voice_play (optimistic)
@@ -127,12 +156,12 @@ attempted and `result` is `null`. This avoids confusing utterances like
 sequenceDiagram
     participant W as Wakeword
     participant O as Orchestrator (/listen)
-    participant V as Voice (Ollama)
+    participant V as SkillRouter<br/>(claim → picker → scoped → aggregator)
     participant R as Resolver
     participant T as Piper (TTS)
 
     W->>O: POST /listen (WAV)
-    O->>V: intent(audio)
+    O->>V: route(utt)
     V-->>O: ResolvedPlayable::Playback(Stop)
     
     Note over O: execute_voice_post_action
@@ -160,12 +189,12 @@ spoken only on success. On failure, only the error message is spoken — no opti
 sequenceDiagram
     participant W as Wakeword
     participant O as Orchestrator (/listen)
-    participant V as Voice (Ollama)
+    participant V as SkillRouter<br/>(claim → picker → scoped → aggregator)
     participant R as Resolver
     participant T as Piper (TTS)
 
     W->>O: POST /listen (WAV)
-    O->>V: intent(audio)
+    O->>V: route(utt)
     V-->>O: ResolvedPlayable::Programme("Desert Island Discs")
 
     Note over O: execute_voice_play_deferred
@@ -206,13 +235,13 @@ send (not at startup) — see [openspec/changes/shopping-list-add/design.md](../
 sequenceDiagram
     participant W as Wakeword
     participant O as Orchestrator (/listen)
-    participant V as Voice (Ollama)
+    participant V as SkillRouter<br/>(claim → picker → scoped → aggregator)
     participant B as WhatsApp bridge<br/>(127.0.0.1:8092)
     participant T as Piper (TTS)
     participant WA as WhatsApp servers
 
     W->>O: POST /listen (WAV)
-    O->>V: intent(audio)
+    O->>V: route(utt)
     V-->>O: ResolvedPlayable::AddToShoppingList("Spaghetti")
 
     Note over O: normalize_item:<br/>lowercase, trim, strip courtesy prefixes,<br/>"Could you Spaghetti " → "spaghetti"

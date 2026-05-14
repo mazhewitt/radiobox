@@ -64,10 +64,13 @@ Split-tunnel `AllowedIPs` is rejected because BBC CDN IPs drift, making the allo
 ## Data flow
 
 1. **Wake** — OpenWakeWord (root netns) detects the wake word; mic capture begins.
-2. **Understand** — orchestrator runs the **skills router**:
+2. **Understand** — orchestrator runs the **skills router** (see "Skills" below for the full trait and three-path shape):
    - ASR (`radiobox-asr-server` on the Mac Studio: whisper.cpp + Metal, base.en weights) transcribes the captured WAV to text; warm p50 ~280 ms.
-   - The router walks a registered list of **skills** (see "Skills" below). Each skill exposes regex routes and/or an LLM prompt + tool subset. The first skill whose regex matches handles the utterance with no LLM call. On regex miss, the utterance is dispatched to the configured fallthrough skill, which invokes Gemma 4 E4B-it on Ollama with that skill's prompt + tools (warm p50 ~1.8–2.4 s).
-   - The fallthrough skill's LLM call may optionally include the original audio alongside the ASR text (multimodal); pure-regex skills only see text. ASR failure (timeout / unreachable, `RADIOBOX_ASR_FALLBACK`) routes directly to fallthrough with audio only.
+   - **Claim phase** (no LLM). The router walks the registered skill list; each skill's `claim` is a cheap regex probe. The first skill that returns `Some(Claim)` wins; its `dispatch` runs. Most turns hit this path (~80% in real use).
+   - **Picker phase** (one warm LLM call, text-only). On all-claim-miss, when `RADIOBOX_SKILL_PICKER=1`, the orchestrator sends `{id, description}` pairs of the four LLM-using skills (`weather`, `bbc`, `timer`, `shopping-list`) plus a fallthrough id to Gemma 4 E4B-it. The model emits exactly one id; warm p50 ~600 ms.
+   - **Scoped dispatch** (one warm LLM call). The selected skill's `dispatch` issues its own scoped chat call with that skill's `system_prompt_fragment` and its `tool_subset` only — no cross-skill noise. Warm p50 ~1.5–4 s depending on tool surface (weather/shopping: 1 tool; timer: 6; bbc: 3 + few-shot anchors).
+   - **Aggregator fallthrough** (one warm LLM call). When the picker is off, invalid-response, or explicitly picks the fallthrough id, `LlmFallthroughSkill` runs with the assembled union of every skill's `system_prompt_fragment` and `tool_subset`. This is also the audio-only path: ASR failure (timeout / unreachable, `RADIOBOX_ASR_FALLBACK=gemma_audio`) routes directly here with audio only, because the picker prompt is text-only.
+   - Aggregator-safety-net invariant: the aggregator MUST include every picker-advertised skill's tools so audio-only and picker-failure paths still reach them. Codified in the `skill-routing` capability spec.
 3. **Dispatch** — orchestrator sends a `play(content_ref)` command to the resolver over the unix socket. The content reference is a logical name (station ID, programme ID, podcast slug + episode), never a URL.
 4. **Resolve + play** — resolver picks the simplest tier that works, handles any session/auth concerns in-process, and hands the resulting URL to its co-resident mpv. mpv fetches over the VPN, decodes, and outputs to ALSA on the local speaker.
 5. **Respond (optional)** — Piper synthesises any spoken reply on the Pi; audio goes straight to the speaker.
@@ -129,8 +132,8 @@ Tier 3 is search and resolution only. The browser never plays audio; mpv does.
 
 - **Wake word** — OpenWakeWord (Python) on the Pi; trainable, low CPU, sole long-running Python process on the device.
 - **ASR (whisper-asr-server)** — `radiobox-asr-server` runs as a LaunchDaemon on the Mac Studio (`/Library/LaunchDaemons/co.radiobox.asr-server.plist`, deployed via `make deploy-macstudio`), exposing a tonic gRPC `Transcribe` RPC. Implementation: `whisper-rs` v0.16 (whisper.cpp FFI) with Metal + CoreML features, base.en weights (`ggml-base.en.bin`). Cold start ~60–120 s on first run while Metal kernels JIT-compile (then cached); warm p50 server-side ~159 ms on M1 Max. Every captured WAV goes here first; the resulting transcript drives the skills router.
-- **Skills router** — see the "Skills" section. Replaces the previous monolithic Gemma-with-all-tools intent layer. Pure-regex skills handle the bulk of turns (~80% of real usage) at zero LLM cost; the residual falls through to a skill-scoped Gemma call.
-- **Speech understanding (fallthrough)** — Gemma 4 E4B-it served by Ollama on the inference host. Multimodal: text + optional audio in, tool call out. Native function calling. ~4 GB quantised. Invoked only by skills that declare an LLM prompt + tools; the prompt and toolset are scoped to that skill, not global. Entity resolution (name → canonical ID) happens on the Pi in Rust against `radiobox-common` mappings.
+- **Skills router** — see the "Skills" section. Replaces the previous monolithic Gemma-with-all-tools intent layer with a three-path shape: cheap regex claim → picker LLM (text-only, one-token id) → scoped LLM (one skill's prompt + tools) → aggregator fallthrough (audio-only / picker-failure safety net). ~80% of real usage stops at the claim phase at zero LLM cost.
+- **Speech understanding (picker + scoped + aggregator)** — Gemma 4 E4B-it served by Ollama on the inference host. The picker call is text-only (sees `{id, description}` pairs, no tool schemas); the scoped call is text + optional audio with one skill's tool subset; the aggregator call sees the union of every skill's prompt fragment + tool subset. Native function calling. ~4 GB quantised. Entity resolution (name → canonical ID) happens on the Pi in Rust against `radiobox-common` mappings.
 - **Activations buffer** — the orchestrator writes the last 100 wake-triggered utterances to disk (audio WAV + ASR transcript + chosen skill + dispatched action + outcome). Local-only, FIFO eviction, capped at ~5 MB. Feeds offline evaluation: regex-coverage analysis, prompt regression tests, audio-vs-text accuracy spikes.
 - **TTS** — Piper on the Pi, in-process ALSA write to the local speaker.
 
@@ -139,21 +142,28 @@ Tier 3 is search and resolution only. The browser never plays audio; mpv does.
 The orchestrator owns a registry of **skills**. A skill is the unit of intent handling; it bundles regex routes, optional LLM prompt + tools, and the action handlers that execute the resulting commands. Voice utterances and MCP tool calls are two front-ends to the same skill action surface — the same `dispatch` runs whether invoked by the router or by an external MCP client.
 
 ```rust
+#[async_trait]
 trait Skill {
-    fn name(&self) -> &str;
+    fn id(&self) -> &'static str;
 
-    /// Try to handle the utterance via regex routes. Some(Command) = claimed.
-    fn try_route(&self, utt: &Utterance) -> Option<Command>;
+    /// One-line description shown to the skill-picker LLM.
+    fn description(&self) -> &'static str { self.id() }
 
-    /// LLM prompt for this skill. None = regex-only skill.
-    fn prompt(&self) -> Option<&str>;
+    /// Cheap "is this mine?" probe — regex match or fast lookup.
+    /// MUST NOT call an LLM or do network I/O.
+    async fn claim(&self, ctx: &Ctx, utt: &Utterance) -> Option<Claim>;
 
-    /// Tools this skill exposes to the LLM. Empty = regex-only skill.
-    fn tools(&self) -> &[Tool];
+    /// Commit to handling. May issue a scoped LLM call for paraphrases
+    /// the cheap probe doesn't catch. Sees only this skill's tool list.
+    async fn dispatch(&self, ctx: &Ctx, utt: &Utterance, claim: Claim)
+        -> Result<SkillOutcome, SkillFailure>;
 
-    /// Execute a named action with structured args. Called from either
-    /// regex match or LLM tool call dispatch.
-    fn dispatch(&self, action: &str, args: &Value) -> Result<Command>;
+    /// Per-skill system-prompt fragment contributed to the aggregator
+    /// (audio-only / picker-failure safety net).
+    fn system_prompt_fragment(&self) -> Option<&'static str> { None }
+
+    /// Per-skill tool schemas contributed to the aggregator.
+    fn tool_subset(&self) -> Vec<Value> { Vec::new() }
 }
 
 struct Utterance { text: String, audio: Option<Vec<u8>> }
@@ -161,11 +171,14 @@ struct Utterance { text: String, audio: Option<Vec<u8>> }
 
 A skill may be:
 
-- **Pure regex** (no LLM, no tools): `timer`, `playback_control`, `stop_everything`, `now_playing` — closed grammars handled deterministically. Free at runtime, unit-testable, no token cost.
-- **Mixed** (regex fast path + LLM fallback): the `bbc` skill regex-matches station names directly, falls through to Gemma for open programme titles.
-- **Pure LLM**: rare; reserved for skills whose entire surface is open-vocabulary.
+- **Pure regex** (no LLM, no tools): `playback_control`, `stop_everything`, `now_playing` — closed grammars handled deterministically. Free at runtime, unit-testable, no token cost.
+- **Mixed: regex fast path + scoped LLM call** (post-S3.5/S3.6): `bbc`, `timer`, `shopping-list`, `weather`. The skill's `claim` matches a deterministic regex when one applies; `dispatch` either runs the cached fast path or issues a scoped LLM call with the skill's own prompt fragment + its own tool subset. The picker (when `RADIOBOX_SKILL_PICKER=1`) selects which scoped skill handles paraphrases the regex misses.
 
-The router walks the skill list in registration order; first regex match wins. On no match, the utterance goes to the configured **fallthrough skill** (initially `bbc`). Each LLM-capable skill ships its own prompt and tool subset, so per-call payload is bounded and per-skill prompts contain no cross-skill disambiguation.
+Three routing paths per turn (recorded as `route_path` in the activations buffer):
+
+1. **`claimed`** — a skill's `claim` returns `Some`; that skill's `dispatch` runs. No LLM call. Most turns hit this.
+2. **`picker_routed`** — every `claim` returns `None`, the skill-picker LLM picks an advertised skill id, and that skill's scoped `dispatch` runs. One picker call + one scoped call.
+3. **`aggregator_fallthrough`** — the picker is off, returns invalid, or picks the fallthrough id (`llm_fallthrough`). The aggregator runs the assembled union prompt + union tool list. This is the audio-only and picker-failure safety net; the aggregator MUST include every picker-advertised skill's tools so this path always reaches them. See the `skill-routing` capability spec.
 
 **Provider routing** (e.g. BBC vs Spotify for `playback_control`) is a runtime parameter on the playback action, not a separate skill — the active provider is held in orchestrator state and consulted at dispatch time. With one provider today, this is a no-op hook.
 

@@ -1,8 +1,10 @@
 # ASR mistranscribes "Quieter" as "what's the weather"; Gemma routes to weather_query
 
-Status: needs-triage
+Status: needs-triage (pending S3.6 matrix verification)
 Reported: 2026-05-13
 Reporter: mazda (surfaced by claude during weather-skill §1.7 eval)
+
+> **Note (2026-05-13):** S3.6 `scoped-dispatch-bbc-timer-shopping` doesn't directly target this — the root cause is ASR mishearing "quieter" as "what's the weather", which any LLM router will then plausibly classify as weather. The S3.6 matrix run will surface whether this still fires under the new picker; if yes, fix lives upstream in ASR, not in routing.
 
 ## What
 

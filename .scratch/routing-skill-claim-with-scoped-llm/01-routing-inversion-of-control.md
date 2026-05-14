@@ -1,8 +1,18 @@
 # Routing/dispatch: invert control — skills claim, then LLM routes; per-skill prompt + toolset
 
-Status: needs-triage
+Status: resolved
 Reported: 2026-05-13
+Resolved: 2026-05-13
 Reporter: mazda
+
+## Resolution
+
+Resolved across two OpenSpec slices:
+
+- **S3.5** (`openspec/changes/archive/2026-05-13-skill-claim-router-weather-spike/`) — trait widened with `claim` + `dispatch` + `description`, `SkillPickerRouter` overlay landed, weather migrated to scoped LLM call. Eval-matrix tied on accuracy with weather mean latency 8.1s → 4.0s.
+- **S3.6** (`openspec/changes/scoped-dispatch-bbc-timer-shopping/`) — same pattern extended to `bbc`, `timer`, `shopping_list`. Two architectural invariants from S3.5's retro promoted into the `skill-routing` spec: (a) the picker advertises only skills with a real scoped `dispatch`, (b) the aggregator retains every picker-advertised skill's tools as the audio-only / picker-failure safety net (see [[feedback_picker_as_overlay_not_replacement]]).
+
+Final shape: claim phase (cheap, no I/O) → picker LLM (text-only, `{id, description}` only) → scoped LLM (one skill's prompt fragment + tool subset). Three `route_path` outcomes: `claimed`, `picker_routed`, `aggregator_fallthrough`. File kept as a historical record of the original framing; future work tracked in roadmap S3.6 and S4.
 
 ## Description
 
