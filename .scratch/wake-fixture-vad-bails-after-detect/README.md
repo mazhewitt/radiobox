@@ -1,8 +1,8 @@
 # `make test-utm` Probe ZW6 fails: fixture-mode wake bails on `vad_no_speech`
 
-Status: resolved (pending UTM-deploy verification)
+Status: resolved
 Reported: 2026-05-13
-Resolved: 2026-05-14
+Resolved: 2026-05-14 (verified end-to-end on UTM)
 Reporter: mazda (surfaced while UTM-smoke-testing the per-skill-prompt-toolset-ownership change)
 
 ## What
@@ -97,13 +97,28 @@ updates the "~3 s" / "2.5 s gate" wording to match the new 2.1 s
 duration. The functional gate (`captured_ms < 2300`) is still
 generous.
 
-### Caveat
+### Verification (2026-05-14 UTM smoke)
 
-The end-to-end Probe ZW6 in `make test-utm` has not been re-run in
-this session (requires a UTM redeploy). The offline silero-VAD
-profile confirms the longest silence run in the trimmed WAV is
-160 ms — well below the 500 ms bail threshold — so the live VAD
-will reach the command speech. Re-run ZW6 on next deploy to confirm.
+Deployed to UTM and re-ran the wake-loop. The original failure
+symptom is gone:
+
+```
+wake.capture: vad_endpointed=true, vad_speech_ms=1056,
+              vad_no_speech_bailed=false
+```
+
+(vs the original failure's `vad_speech_ms=0,
+vad_no_speech_bailed=true`.)
+
+Probe ZW6 itself still fails on a **different** downstream issue:
+the orchestrator's `/listen` round-trip takes 28.5 s because the
+laptop-side ASR server (`192.168.64.1:8645`) wasn't running, so the
+pipeline falls back to gemma audio-mode (slow cold-start). The
+satellite's `/listen` POST times out at 30 s.
+
+That layer-3 failure is filed as
+[[asr-fast-path-missing-on-utm-makes-zw6-time-out]] — the VAD fix
+here is complete and verified.
 
 ## Related fixes
 
