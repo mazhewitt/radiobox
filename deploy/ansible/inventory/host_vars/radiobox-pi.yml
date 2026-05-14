@@ -55,6 +55,11 @@ wake_chime_device: "plug_C50_chime"
 # ALSA `default` PCM (HDMI on this Pi), so you'd hear piper TTS but no stream.
 resolver_playback_device: "plug_C50"
 
+# librespot (Spotify Connect receiver) — same dmix slave as the rest of
+# the kitchen audio loop. Without this, librespot grabs the hardware
+# device exclusively and mpv/piper can't play concurrently.
+librespot_alsa_device: "plug_C50"
+
 # Shopping-list prod target: the real family "Shopping list" WhatsApp group
 # (legacy Swiss-creator JID format from 2015). UTM (dev) points at a separate
 # "Test shopping list" group via host_vars/radiobox-vm.yml. See

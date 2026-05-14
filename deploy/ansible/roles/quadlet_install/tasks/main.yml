@@ -76,6 +76,17 @@
     - reload systemd
     - restart piper
 
+- name: Install librespot Quadlet
+  ansible.builtin.template:
+    src: radiobox-librespot.container.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-librespot.container"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart librespot
+
 - name: Install wakeword Quadlet
   ansible.builtin.template:
     src: radiobox-wakeword.container.j2

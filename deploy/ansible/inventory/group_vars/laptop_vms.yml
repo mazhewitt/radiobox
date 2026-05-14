@@ -69,3 +69,8 @@ radiobox_skill_picker: "1"
 # matrix override decision (eval-matrix.md). Flip to "llm" to compare
 # pre-S3.7 picker latency without rebuilding.
 radiobox_skill_picker_kind: "hybrid"
+
+# librespot — laptop VM uses the default ALSA sink (`default`).
+# On the Pi this is overridden to `plug_C50` to match the kitchen
+# audio loop's dmix slave (see project_pi_audio_three_sinks).
+librespot_alsa_device: "default"

@@ -151,3 +151,42 @@ Failure classification:
 - `/listen` logged but no `playback_control stop`: speech-understanding/intent issue.
 - `playback_control stop` present but `/state` stays `playing`: resolver `/stop` or mpv state transition issue.
 - `/state` is non-playing but mpv still running: resolver process cleanup issue.
+
+## First boot — Spotify pairing (one-time)
+
+After a fresh deploy, `radiobox-librespot` is running but the Spotify Connect device has never been associated with a Spotify account. Pair it once per host:
+
+1. **Bootstrap the OAuth refresh token (laptop, one-time):**
+
+   ```bash
+   CLIENT_ID=<spotify-app-client-id> PI_HOST=<user@host> make spotify-auth
+   ```
+
+   This runs the PKCE flow in your browser (sign in with the **kitchen** Spotify account), captures the refresh_token, and scp's it to `/var/lib/radiobox/spotify-token.json` on the target. See `openspec/changes/add-spotify-playback/design.md` D3 for the rotation contract.
+
+2. **Restart the orchestrator** so it loads the new token:
+
+   ```bash
+   ssh <user@host> 'sudo systemctl restart radiobox-orchestrator.service'
+   ```
+
+   Tail the journal — you should NOT see `SpotifyClient degraded at boot` warnings.
+
+3. **Pair the device with the kitchen Spotify account:**
+
+   - On a phone signed into the **kitchen** Spotify account, open Spotify → tap any audio → Connect (the speaker icon).
+   - Tap `Radiobox` in the device list. Audio shifts to the kitchen.
+   - The pairing persists across librespot restarts and host reboots.
+
+4. **Smoke-test from the orchestrator host:**
+
+   ```bash
+   curl -fsS http://127.0.0.1:8080/mcp/tools | jq '[.[] | .function.name]' | grep play_spotify
+   curl -fsS -X POST http://127.0.0.1:8080/mcp/tools/play_spotify \
+     -H 'content-type: application/json' \
+     -d '{"query":"a-ha","heard_text":"play a-ha on spotify"}' | jq .
+   ```
+
+   The first call should list `play_spotify`. The second should return `{"ok": true, ...}` and audio should start playing on the kitchen sink.
+
+If the kitchen phone isn't signed into the kitchen account when you tap Radiobox, librespot pairs to the wrong account and subsequent `play_spotify` calls appear to do nothing (the orchestrator's Web API token and the librespot device are on different accounts). Re-pair from a correctly-signed phone — librespot follows the last pairing.
