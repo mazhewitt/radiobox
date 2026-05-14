@@ -1,7 +1,8 @@
 # `make test-utm` Probe ZW6 fails: fixture-mode wake bails on `vad_no_speech`
 
-Status: needs-triage
+Status: resolved (pending UTM-deploy verification)
 Reported: 2026-05-13
+Resolved: 2026-05-14
 Reporter: mazda (surfaced while UTM-smoke-testing the per-skill-prompt-toolset-ownership change)
 
 ## What
@@ -42,3 +43,71 @@ Likely overlaps with:
 - [`.scratch/canned-ack-overlaps-confirmation/`](../canned-ack-overlaps-confirmation/) — separate timing issue
 
 Promote to an OpenSpec change if the fix needs more than a one-line VAD parameter tweak or a fixture re-record.
+
+## Resolution (2026-05-14)
+
+Diagnosed offline by running silero VAD over the original fixture WAV:
+
+```
+0–928ms   : "Hey Jarvis"              (continuous speech)
+960–1520ms: ~600ms silence gap        ← exceeds vad_no_speech_ms=500
+1568–2528ms: "play radio 4"            (continuous speech)
+2528ms+   : trailing silence
+```
+
+Wake fires near ~900–1000 ms. The next frames `vad_endpointed_capture`
+consumes are the 600 ms silence gap. With `vad_no_speech_ms=500` and
+no speech yet seen, the live VAD bails at 512 ms — before the
+"play radio 4" portion ever reaches it. Confirmed root cause #2 from
+the suspect list (vad-no-speech-ms too tight relative to fixture
+inter-phrase gap).
+
+**Fix: trim the silence gap in
+[sounds/wake-play-radio4.wav](../../sounds/wake-play-radio4.wav).**
+The recording has an unnaturally long 600 ms pause between "Hey
+Jarvis" and "play radio 4"; real users don't pause that long. Cut
+500 ms out of the middle of the gap and re-saved. New profile:
+
+```
+0–928ms   : "Hey Jarvis"
+928–1088ms: 160ms silence              ← well under vad_no_speech_ms=500
+1088–2048ms: "play radio 4"
+2048ms+   : trailing silence
+total     : 2148 ms (was 2648 ms)
+```
+
+Two earlier-considered fixes were rejected:
+
+- **fixture-mode-specific `vad_no_speech_ms` default** (initially
+  attempted) — adds a config branch that makes fixture-mode probes
+  test a different VAD threshold than production. Worse: a real
+  regression on the tight 500 ms threshold could pass the fixture
+  probe.
+- **bump the global default to 750–1000 ms** — slows late-boop
+  response in alsa mode, which was deliberately tightened
+  (500 → 1000 → 500) for snappy "go ahead" cueing.
+
+Trimming the artifact keeps the fixture honest: the recording now
+represents realistic user-spoken pacing and exercises the same
+production VAD config the live alsa path uses.
+
+Test-comment touch-up in
+[satellite/tests/test_wakeword_vad.py](../../satellite/tests/test_wakeword_vad.py)
+updates the "~3 s" / "2.5 s gate" wording to match the new 2.1 s
+duration. The functional gate (`captured_ms < 2300`) is still
+generous.
+
+### Caveat
+
+The end-to-end Probe ZW6 in `make test-utm` has not been re-run in
+this session (requires a UTM redeploy). The offline silero-VAD
+profile confirms the longest silence run in the trimmed WAV is
+160 ms — well below the 500 ms bail threshold — so the live VAD
+will reach the command speech. Re-run ZW6 on next deploy to confirm.
+
+## Related fixes
+
+This sits in the same family as `scoped-dispatch-prose-refusal-on-audio`
+and `mcp-contract-tests-stale-vs-orchestrator-tts` — small drift in
+production VAD/dispatch tunables that broke test fixtures or
+test-asserted invariants without breaking live UX.
