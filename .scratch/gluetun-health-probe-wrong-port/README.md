@@ -1,7 +1,8 @@
-# Pi deploy: Gluetun health probe targets wrong port; deploy aborts after orchestrator restart
+# Pi deploy: Gluetun health probe fails after long uptime; reboot cures it
 
-Status: needs-triage
+Status: wontfix-until-recurs
 Reported: 2026-05-13
+Updated: 2026-05-14 — diagnosis revised, see "Revised diagnosis"
 Reporter: mazda (surfaced by `make update-pi` during weather-skill §7.2)
 
 ## What
@@ -62,9 +63,73 @@ If a future deploy needs Gluetun to actually be restarted (config
 change, image bump), the playbook will spin forever and the deploy
 will look broken even though the VPN is fine.
 
-## Suggested fix
+## Revised diagnosis (2026-05-14)
 
-Two reasonable paths:
+The original "wrong port" theory below is **incorrect**. Investigation
+during triage:
+
+- `:9999` is Gluetun's **built-in healthcheck server** (`HEALTH_SERVER_ADDRESS`
+  default), not the HTTP proxy. It returns 200 when Gluetun's internal
+  probe (default `HEALTH_TARGET_ADDRESS=cloudflare.com:443`) succeeds,
+  non-2xx otherwise.
+- `:8000` is the OpenVPN *control API*. It reports the OpenVPN process
+  state, **not** whether traffic actually flows. Switching the probe
+  there would weaken the gate, not fix the bug.
+- Image is `ghcr.io/qdm12/gluetun:v3.41.1`; no `HEALTH_*` overrides set.
+  Pi and UTM use the same OpenVPN config (`uk2961.nordvpn.com.tcp.ovpn`).
+
+**This has only been seen once (n=1) and a reboot always cures it.**
+Symptom shape matches stale kernel networking state, not a config bug.
+Most likely suspect: the `bbc` netns at `/var/run/netns/bbc` persists
+across Gluetun container restarts (the Quadlet's `ExecStartPre` only
+creates the file if missing; it never tears down). Stale `tun0`,
+routes, or iptables rules inside the netns could leave Gluetun's
+healthcheck probe unable to reach `cloudflare.com:443` even though
+OpenVPN comes up cleanly and real BBC traffic works. Reboot wipes
+`/var/run/netns/` so the next start is clean.
+
+This also explains the UTM/Pi divergence noted below: UTM was freshly
+cycled; Pi's Gluetun was `Up 21 hours` on the unchanged image when the
+failure fired — long enough to accumulate stale state.
+
+## Why we're not fixing it now
+
+- n=1, mitigation is known (reboot).
+- A speculative netns-teardown patch in the Quadlet's `ExecStartPre`
+  is exactly the kind of code that quietly breaks the next deploy in
+  a new way.
+- The probe at `:9999` is semantically correct (strong "traffic
+  flows" gate). Weakening it to `:8000` would silence this signal,
+  not solve it.
+
+## Diagnostic snapshot to capture when it next recurs
+
+Before rebooting, capture the netns state so we can confirm or refute
+the stale-state hypothesis:
+
+```sh
+ssh radiobox-pi sudo ip netns exec bbc ip addr
+ssh radiobox-pi sudo ip netns exec bbc ip route
+ssh radiobox-pi sudo ip netns exec bbc iptables-save
+ssh radiobox-pi podman exec radiobox-gluetun wget -qO- http://127.0.0.1:9999/ ; echo "rc=$?"
+ssh radiobox-pi podman exec radiobox-gluetun wget -qO- http://127.0.0.1:8000/v1/openvpn/status
+ssh radiobox-pi podman exec radiobox-gluetun nslookup cloudflare.com
+ssh radiobox-pi journalctl -u radiobox-gluetun --since '-10min' --no-pager
+ssh radiobox-pi systemctl status radiobox-gluetun radiobox-bbc-netns
+```
+
+If the netns shows a dead `tun0`, duplicate routes, or iptables rules
+referencing a torn-down interface — stale-state confirmed, and the
+fix lives in the Quadlet's lifecycle (recreate the netns, or have
+`radiobox-bbc-netns.service` rebind it). If the netns looks clean but
+the healthcheck still 5xxs, the hypothesis is wrong and we look
+elsewhere (DNS inside the netns, conntrack table corruption, etc.).
+
+---
+
+## Original "wrong port" theory (kept for context; superseded)
+
+Two reasonable paths were originally proposed:
 
 ### 1. Switch the probe to the control API
 
@@ -77,30 +142,24 @@ Change `service_lifecycle/tasks/main.yml:71`:
     wget -qO- --timeout=5 http://127.0.0.1:8000/v1/openvpn/status
 ```
 
-Then parse for `"status":"running"`. This is what UTM probably uses
-in practice (the same playbook ran clean against UTM minutes
-earlier).
+Then parse for `"status":"running"`.
 
 ### 2. Use Gluetun's built-in healthcheck
 
 Gluetun has a `HEALTH_TARGET_ADDRESS` env var that makes the
 container's `health` field reflect VPN-up. Then the ansible probe
-becomes a podman inspect of `.State.Health.Status`. More portable
-across Gluetun version bumps.
+becomes a podman inspect of `.State.Health.Status`.
 
-Either way, drop the :9999 port from the probe.
+Both rejected: `:8000` weakens the gate, and the env var is already
+the mechanism behind `:9999` (which we keep).
 
-## Verify against UTM behaviour
+## Acceptance (if promoted after recurrence)
 
-UTM ran the same playbook 90 minutes earlier without this failure.
-Worth checking whether UTM's Gluetun is configured differently, or
-whether UTM's :9999 actually serves something (different env
-vars / volume mounts).
-
-## Acceptance (when promoted)
-
+- Diagnostic snapshot captured at failure time confirms or refutes
+  the stale-netns hypothesis.
 - `make update-pi` runs to completion without the Gluetun gate
-  failing in the steady-state case.
+  failing in the steady-state case, **after** a long-running Pi
+  (≥24h Gluetun uptime) — not just on a fresh boot.
 - `make test-from-scratch-deployment` against a fresh Lima VM still
   passes (covers the bootstrap path that this probe sits inside).
 
