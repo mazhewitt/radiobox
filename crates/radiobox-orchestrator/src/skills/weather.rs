@@ -120,7 +120,7 @@ impl Skill<OrchestratorContext> for WeatherSkill {
         };
         let cfg = VoiceConfig::default();
         let scoped_tools = weather_tools();
-        let tool_call = match ollama::chat(
+        let tool_call = match ollama::chat_with_text_fallback(
             &input,
             &cfg,
             WEATHER_SCOPED_SYSTEM_PROMPT,

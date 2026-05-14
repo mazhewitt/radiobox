@@ -281,7 +281,7 @@ impl Skill<OrchestratorContext> for TimerSkill {
         };
         let cfg = VoiceConfig::default();
         let scoped_tools = timer_tools();
-        let tool_call = match ollama::chat(
+        let tool_call = match ollama::chat_with_text_fallback(
             &input,
             &cfg,
             TIMER_SCOPED_SYSTEM_PROMPT,
