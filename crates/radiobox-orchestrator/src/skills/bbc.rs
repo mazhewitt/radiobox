@@ -193,7 +193,7 @@ impl Skill<OrchestratorContext> for BbcSkill {
         let command = tools::tool_call_to_command(&tool_call)
             .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
         let resolved = radiobox_voice::resolve::resolve(command)
-            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
+            .map_err(|e| resolve_error_to_skill_failure(&e))?;
         match &resolved.playable {
             ResolvedPlayable::LiveStation(_) => {
                 dispatch_live_station(ctx, &resolved, IntentVia::Llm).await
@@ -228,6 +228,20 @@ fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
     }
 }
 
+/// Map a `radiobox_voice::resolve::resolve` error to a `SkillFailure`.
+///
+/// `UnresolvedEntity` is the typed "model picked a station name we don't
+/// know" case — the right kind is `UnknownEntity` (HTTP 404), tool taken
+/// from the error variant so the response envelope reports it. Anything
+/// else stays as `Internal`.
+fn resolve_error_to_skill_failure(err: &anyhow::Error) -> SkillFailure {
+    use radiobox_voice::VoiceError;
+    if let Some(VoiceError::UnresolvedEntity { tool, .. }) = err.downcast_ref::<VoiceError>() {
+        return SkillFailure::new(SkillFailureKind::UnknownEntity, err.to_string()).with_tool(*tool);
+    }
+    SkillFailure::new(SkillFailureKind::Internal, err.to_string())
+}
+
 pub(super) async fn dispatch_live_station(
     ctx: &OrchestratorContext,
     resolved: &ResolvedCommand,
@@ -254,7 +268,18 @@ pub(super) async fn dispatch_live_station(
         dispatch_confirmation(&ctx.state, &confirmation_text),
     );
 
-    let mut result = play_result.map_err(app_error_to_skill_failure)?;
+    let mut result = match play_result {
+        Ok(r) => r,
+        Err(err) => {
+            let mut failure = app_error_to_skill_failure(err);
+            if let Some(diag) = tts {
+                if let Ok(value) = serde_json::to_value(&diag) {
+                    failure.confirmation_tts = Some(value);
+                }
+            }
+            return Err(failure);
+        }
+    };
     if let Some(tts) = tts {
         attach_tts(&mut result, tts);
     }
@@ -312,9 +337,14 @@ pub(super) async fn dispatch_audio(
         Err(source) => {
             // Speak the kind-specific error TTS now; failure carries the
             // already-spoken flag so post_listen doesn't double-speak.
-            let _ = speak_error(&ctx.state, spoken_error_message(&source)).await;
+            let diag = speak_error(&ctx.state, spoken_error_message(&source)).await;
             let mut failure = app_error_to_skill_failure(source);
             failure.speak_error_on_failure = false;
+            if let Some(d) = diag {
+                if let Ok(value) = serde_json::to_value(&d) {
+                    failure.existing_error_tts = Some(value);
+                }
+            }
             Err(failure)
         }
     }

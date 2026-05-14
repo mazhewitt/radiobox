@@ -28,8 +28,10 @@ use radiobox_common::skill_prompts::{SHARED_FOOTER, SHARED_HEADER};
 use radiobox_voice::skill::{
     IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
+use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::{ollama, resolve, tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use serde_json::Value;
+use uuid::Uuid;
 
 use super::shared::chime_override_for_stop;
 use super::OrchestratorContext;
@@ -102,10 +104,7 @@ impl Skill<OrchestratorContext> for LlmFallthroughSkill {
     ) -> Option<Result<SkillOutcome, SkillFailure>> {
         let resolved = match resolve_via_llm(utt.clone(), &self.aggregate).await {
             Ok(r) => r,
-            Err(err) => {
-                let kind = classify_voice_error(&err);
-                return Some(Err(SkillFailure::new(kind, err.to_string())));
-            }
+            Err(err) => return Some(Err(voice_pipeline_error_to_skill_failure(&err))),
         };
         Some(dispatch_resolved(ctx, resolved, IntentVia::Llm).await)
     }
@@ -120,16 +119,31 @@ async fn resolve_via_llm(
     utt: Utterance,
     aggregate: &LlmAggregate,
 ) -> anyhow::Result<ResolvedCommand> {
+    // `voice.intent` span: the orchestrator runtime bypasses
+    // `radiobox_voice::intent` (which used to wrap this whole flow) and
+    // calls `ollama::chat` directly with the cached aggregate. Emit the
+    // span here so observability + tests see the same boundary they did
+    // pre-refactor.
+    let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
+    let cfg = VoiceConfig::default();
+    let span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
+        .attr("model", cfg.model.as_str());
+
     let text = (!utt.text.trim().is_empty()).then(|| utt.text);
     let input = Input {
         text,
         audio: utt.audio,
     };
-    let cfg = VoiceConfig::default();
-    let tool_call = ollama::chat(&input, &cfg, aggregate.system_prompt(), aggregate.tools()).await?;
-    let command = tools::tool_call_to_command(&tool_call)?;
-    let resolved = resolve::resolve(command)?;
-    Ok(resolved)
+    let result = async {
+        let tool_call =
+            ollama::chat(&input, &cfg, aggregate.system_prompt(), aggregate.tools()).await?;
+        let command = tools::tool_call_to_command(&tool_call)?;
+        let resolved = resolve::resolve(command)?;
+        Ok::<_, anyhow::Error>(resolved)
+    }
+    .await;
+    span.end(result.is_ok());
+    result
 }
 
 /// Dispatch a `ResolvedCommand` to the per-variant handler. Used by both
@@ -175,14 +189,26 @@ pub(super) async fn dispatch_resolved(
     }
 }
 
-fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
+/// Classify any error raised between `ollama::chat` and `resolve::resolve`
+/// during the aggregator fallthrough path. `UnresolvedEntity` is the typed
+/// "station name we don't recognise" case — surfaces as `UnknownEntity`
+/// (HTTP 404) with the tool name carried over so the response envelope
+/// reports it. Other typed `VoiceError`s map per-variant; anything else
+/// falls back to `Internal`.
+fn voice_pipeline_error_to_skill_failure(err: &anyhow::Error) -> SkillFailure {
     use radiobox_voice::VoiceError;
     if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
         match voice_error {
-            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
-            _ => SkillFailureKind::Internal,
+            VoiceError::OllamaUnreachable { .. } => {
+                SkillFailure::new(SkillFailureKind::OllamaUnreachable, err.to_string())
+            }
+            VoiceError::UnresolvedEntity { tool, .. } => {
+                SkillFailure::new(SkillFailureKind::UnknownEntity, err.to_string())
+                    .with_tool(*tool)
+            }
+            _ => SkillFailure::new(SkillFailureKind::Internal, err.to_string()),
         }
     } else {
-        SkillFailureKind::Internal
+        SkillFailure::new(SkillFailureKind::Internal, err.to_string())
     }
 }

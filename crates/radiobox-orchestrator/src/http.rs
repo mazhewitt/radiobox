@@ -186,6 +186,8 @@ pub(crate) fn app_error_to_skill_failure(err: AppError) -> radiobox_voice::Skill
         tool: err.tool(),
         message: err.message().to_string(),
         speak_error_on_failure: true,
+        confirmation_tts: None,
+        existing_error_tts: None,
     }
 }
 
@@ -408,10 +410,19 @@ async fn post_say(
             }
             Err(failure) => {
                 let should_speak = failure.speak_error_on_failure;
+                let (confirmation_tts, existing_error_tts) =
+                    take_skill_failure_tts_diagnostics(&failure);
                 let app_error = skill_failure_to_app_error(failure);
                 recv_span.set_attr("outcome", app_error.kind().to_string());
                 recv_span.end(false);
-                voice_error_response_with_policy(&state, app_error, None, None, should_speak).await
+                voice_error_response_with_policy(
+                    &state,
+                    app_error,
+                    confirmation_tts,
+                    existing_error_tts,
+                    should_speak,
+                )
+                .await
             }
         }
     })
@@ -747,6 +758,8 @@ async fn post_listen(
                 let should_speak = failure.speak_error_on_failure
                     && !suppress_wakeword_no_toolcall_error_for_source(&source, &failure);
                 let err_msg = failure.message.clone();
+                let (confirmation_tts, existing_error_tts) =
+                    take_skill_failure_tts_diagnostics(&failure);
                 let app_error = skill_failure_to_app_error(failure);
                 recv_span.set_attr("outcome", app_error.kind().to_string());
                 recv_span.set_attr("route_path", route_path.as_str().to_string());
@@ -754,8 +767,8 @@ async fn post_listen(
                 let response = finalize_listen_error(
                     &state,
                     app_error,
-                    None,
-                    None,
+                    confirmation_tts,
+                    existing_error_tts,
                     should_speak,
                 )
                 .await;
@@ -802,7 +815,24 @@ fn suppress_wakeword_no_toolcall_error_for_source(
     source: &str,
     failure: &radiobox_voice::SkillFailure,
 ) -> bool {
-    source == "wakeword" && failure.message.to_lowercase().contains("no tool call")
+    source == "wakeword" && failure.message.to_lowercase().contains("did not pick any tool")
+}
+
+/// Decode the optional TTS diagnostic slots a skill may have attached to
+/// its failure. Skills serialize `TtsDiagnostic` to a `serde_json::Value`
+/// because the type lives in this crate; we round-trip it back here.
+fn take_skill_failure_tts_diagnostics(
+    failure: &radiobox_voice::SkillFailure,
+) -> (Option<TtsDiagnostic>, Option<TtsDiagnostic>) {
+    let confirmation = failure
+        .confirmation_tts
+        .as_ref()
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    let error = failure
+        .existing_error_tts
+        .as_ref()
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    (confirmation, error)
 }
 
 fn outcome_for_status(status: StatusCode) -> crate::activations::Outcome {
