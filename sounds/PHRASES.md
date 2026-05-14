@@ -96,6 +96,24 @@ outcome that the merged search should produce given today's curated catalog.
 | `what-am-i-listening-to.wav` | "What am I listening to" | `now_playing` |
 | `whats-on.wav` | "What's on" | `now_playing` |
 
+## Spotify (`sounds/`)
+
+The `play_spotify` tool takes a free-text search query. `entity` is the query
+the LLM is expected to extract from the utterance — filler words and
+"on Spotify" stripped. The search runs against albums + playlists only
+(single-track playback is out of scope for this slice).
+
+| File | Utterance | Expected tool | Expected entity (query) |
+|------|-----------|---------------|-------------------------|
+| `play-charli-xcx-on-spotify.wav` | "Play Charli XCX on Spotify" | `play_spotify` | `Charli XCX` |
+| `hey-jarvis-play-charli-xcx-on-spotify.wav` | "Hey Jarvis, play Charli XCX on Spotify" | `play_spotify` | `Charli XCX` |
+| `play-a-ha-on-spotify.wav` | "Play a-ha on Spotify" | `play_spotify` | `a-ha` |
+| `play-the-weeknd-on-spotify.wav` | "Play The Weeknd on Spotify" | `play_spotify` | `The Weeknd` |
+| `play-daily-mix-one-on-spotify.wav` | "Play Daily Mix 1 on Spotify" | `play_spotify` | `Daily Mix 1` |
+| `play-release-radar-on-spotify.wav` | "Play Release Radar on Spotify" | `play_spotify` | `Release Radar` |
+| `play-the-playlist-called-daily-mix-2-on-spotify.wav` | "Play the playlist called Daily Mix 2 on Spotify" | `play_spotify` | `Daily Mix 2` |
+| `hey-jarvis-play-spotify.wav` | "Hey Jarvis, play Spotify" | `play_spotify` | _(unresolvable — no extractable query)_ |
+
 ## Search (`sounds/search/`)
 
 | File | Utterance | Expected tool | Expected entity (query) |
