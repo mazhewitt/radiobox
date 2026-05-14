@@ -42,12 +42,13 @@ whatsapp_image_repository: "localhost/radiobox-whatsapp"
 # before they reach the Pi.
 #
 # NOTE: librespot-org does NOT publish official Docker images. The
-# image below is a community-maintained build. At first deploy you may
-# need to swap to whatever community image is current — the contract
-# the orchestrator depends on is just the `librespot` binary with the
+# image below is a community-maintained build (giof71/librespot,
+# ~42k pulls, multi-arch amd64+arm64). At first deploy you may need
+# to swap to whatever community image is current — the contract the
+# orchestrator depends on is just the `librespot` binary with the
 # args in the Quadlet template, not a specific image lineage.
-librespot_image_tag: "0.6.0"
-librespot_image: "ghcr.io/jiriks74/librespot:{{ librespot_image_tag }}"
+librespot_image_tag: "bookworm-2026-03-14"
+librespot_image: "docker.io/giof71/librespot:{{ librespot_image_tag }}"
 # Advertised mDNS name. The orchestrator's SpotifyClient looks up the
 # device by exactly this name on every play (per design D2). Keep in
 # sync with the `DEVICE_NAME` constant in

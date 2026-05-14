@@ -28,18 +28,20 @@ Network=host
 # librespot, piper, and the wakeword earcon don't contend for the
 # hardware slave (per project_alsa_dmix_ipc_namespace + the piper
 # unit's comment). Without --ipc=host each container opens its own
-# dmix and the first one to grab the device wins.
-PodmanArgs=--replace --ipc=host
+# dmix and the first one to grab the device wins. --entrypoint forces
+# the librespot binary to run regardless of what the upstream image's
+# default ENTRYPOINT was.
+PodmanArgs=--replace --ipc=host --entrypoint=librespot
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
-Environment=ALSA_DEVICE={{ librespot_alsa_device }}
 # librespot's args. --disable-audio-cache: the Pi has limited disk
 # and the cache is just track audio Spotify re-streams anyway.
-# --enable-volume-normalisation: smooths the loud / quiet swings
-# between curated playlists (per design D4).
-Exec=librespot \
-  --name {{ librespot_device_name }} \
+# --enable-volume-normalisation: smooths the loud/quiet swings
+# between curated playlists (per design D4). ALSA device is rendered
+# directly from inventory rather than via ${VAR} so we don't depend
+# on systemd-env vs container-env expansion order.
+Exec=--name {{ librespot_device_name }} \
   --backend alsa \
-  --device ${ALSA_DEVICE} \
+  --device {{ librespot_alsa_device }} \
   --bitrate {{ librespot_bitrate }} \
   --disable-audio-cache \
   --enable-volume-normalisation \
