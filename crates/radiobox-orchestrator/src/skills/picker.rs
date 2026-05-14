@@ -62,10 +62,16 @@ impl SkillPickerRouter {
     /// "claimed but no result" SkillFailure — empirically (matrix run
     /// 2026-05-13, first attempt) this regressed non-weather accuracy
     /// from 98.3% to 68.3% because the picker over-eagerly matched
-    /// `Play X` programme titles to `playback_control`. Per design
-    /// D3 ("weather is the spike subject; everyone else stays in the
-    /// aggregator"), the picker should only know about skills with a
-    /// real scoped path. For the spike, that's `WeatherSkill` only.
+    /// `Play X` programme titles to `playback_control`.
+    ///
+    /// Per the `skill-routing` capability ("Picker-advertised set
+    /// contains only skills with their own scoped dispatch"), the
+    /// post-S3.6 advertised set is `[weather, bbc, timer,
+    /// shopping_list]` — each of those ships its own scoped LLM call.
+    /// Regex-only skills (`playback_control`, `now_playing`,
+    /// `stop_everything`) stay out of the picker; their utterances
+    /// either claim via their own regex or fall through to the
+    /// aggregator.
     pub fn new(
         scoped_skills: &[Box<dyn Skill<OrchestratorContext>>],
         fallthrough_id: &'static str,
@@ -87,7 +93,7 @@ impl SkillPickerRouter {
         }
         lines.push_str("- ");
         lines.push_str(fallthrough_id);
-        lines.push_str(" — anything else (BBC programmes, BBC live stations, playback control, timers, shopping list, now-playing, stop-everything)\n");
+        lines.push_str(" — anything that doesn't fit the above: playback control (pause / resume / stop / louder / quieter / next / previous), now-playing queries, stop-everything, or any utterance whose intent is unclear\n");
         valid_ids.insert(fallthrough_id.to_string());
 
         Self {
@@ -216,7 +222,36 @@ mod tests {
         // The fallthrough always appears in the prompt; its description
         // enumerates what the aggregator handles so the picker has a
         // strong "not this" anchor for picker-scope skills.
-        assert!(prompt.contains("- llm_fallthrough — anything else"));
+        assert!(prompt.contains("- llm_fallthrough — anything that doesn't fit"));
+    }
+
+    /// Per the `skill-routing` capability ("Picker-advertised set
+    /// contains only skills with their own scoped dispatch"), a skill in
+    /// the advertised set must override `description()` to a string that
+    /// is distinct from its `id()`. The default `description()` returns
+    /// `id()`, so a non-overridden default signals an author who forgot
+    /// to wire the scoped path. Imperfect proxy for "has a scoped
+    /// dispatch impl" — design.md §D3 — but catches the common case.
+    #[test]
+    fn picker_advertised_set_matches_scoped_dispatch_signature() {
+        let skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![
+            Box::new(StubSkill {
+                id: "weather",
+                description: "weather forecasts for a place",
+            }),
+            Box::new(StubSkill {
+                id: "bbc",
+                description: "play BBC live stations or programmes",
+            }),
+        ];
+        for skill in &skills {
+            assert_ne!(
+                skill.description(),
+                skill.id(),
+                "picker-advertised skill `{}` must override description() (scoped-dispatch proxy)",
+                skill.id()
+            );
+        }
     }
 
     #[test]

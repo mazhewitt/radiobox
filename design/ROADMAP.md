@@ -165,6 +165,52 @@ Per the §5.5 decision rule (spike ≥ baseline on all three subsets), the spike
 
 ---
 
+## Slice S3.6 — Scoped dispatch for BBC, timer, shopping list (DONE 2026-05-13; shipped Arm C with one known regression)
+
+**Goal.** Extend S3.5's scoped-dispatch pattern from one skill (weather) to four (`weather`, `bbc`, `timer`, `shopping_list`). The three new LLM-using skills each gain their own `claim` (cheap regex probe, no I/O) and `dispatch` (scoped LLM call with the skill's own prompt fragment + tool subset only). The picker prompt grows from 1 advertised id to 4. The aggregator retains everyone's tools as the audio-only / picker-failure safety net (invariant codified into the `skill-routing` capability spec).
+
+**Why now.** S3.5's retro left the pattern "additive, not a refactor." This is the test of whether *additive* scales — three new advertised ids triple the picker prompt's option set, which is exactly the failure mode the first S3.5 matrix attempt hit (advertised all 7, regressed 98.3 → 68.3% on non-weather). The decision rule for this slice is strict: ship iff Arm C ≥ Arm B on overall AND weather AND non-weather subsets; otherwise bisect per skill.
+
+**Ships (code).**
+- Scoped `BBC_SCOPED_SYSTEM_PROMPT` / `TIMER_SCOPED_SYSTEM_PROMPT` / `SHOPPING_LIST_SCOPED_SYSTEM_PROMPT` constants and `claim` + `dispatch` + `description` overrides on each skill.
+- `server.rs` picker advertised set: `[WeatherSkill, BbcSkill, TimerSkill, ShoppingListSkill]`.
+- `picker.rs` fallthrough description updated to list only regex-only skills (`playback_control`, `now_playing`, `stop_everything`) + "anything that doesn't fit."
+- Per-skill unit tests: scoped tool list is exactly the expected tool name set; scoped prompt contains no cross-skill rules; BBC keeps "PM" / "More or Less" few-shot anchors.
+- `corpus_routing_matrix_s36` test driving arms A / B / C plus bisection sub-arms; persists `eval-matrix.md` under this change's directory.
+
+**Ships (spec).**
+- `skill-routing`: three ADDED requirements codifying the S3.5 invariants — picker advertises only scoped-dispatch skills, aggregator retains everyone's tools, scoped prompts omit cross-skill rules.
+- `speech-understanding`: MODIFIED requirement generalising the LLM-assembly contract from one scoped skill to four.
+
+**Outcome.** Matrix self-bisected. Arm C regressed non-weather by one utterance vs Arm B; bisection isolated BBC as the cause.
+
+| arm | advertised | overall | weather | non-weather |
+|-----|------------|---------|---------|-------------|
+| A | (picker off) | 67/68 (98.5%) | 8/8 (100%) | 59/60 (98.3%) |
+| B | [weather] | 67/68 (98.5%) | 8/8 (100%) | 59/60 (98.3%) |
+| C | [weather, bbc, timer, shopping_list] | 66/68 (97.1%) | 8/8 (100%) | 58/60 (96.7%) |
+| B+bbc | (bisection) | 66/68 — **regresses** | 8/8 | 58/60 |
+| B+timer | (bisection) | 67/68 — passes | 8/8 | 59/60 |
+| B+shopping | (bisection) | 67/68 — passes | 8/8 | 59/60 |
+
+**Final picker-advertised set:** `[weather, bbc, timer, shopping_list]` — all four LLM-using skills.
+
+**Override of the strict no-regression rule.** Design.md §D4 specified "ship the union of additions whose all-subsets-≥-B test passes." Bisection said BBC alone (B+bbc) regressed non-weather 59/60 → 58/60 — the rule said drop BBC. We overrode that on the basis of per-path latency:
+
+| path | aggregator (Arm B) | scoped (Arm C) | delta |
+|---|---|---|---|
+| Open-vocab BBC (programme titles, search) | 9.05 s | 4.34 s | **−52%** |
+
+The latency win is the same proportional gain weather got in S3.5 and applies to ~15+ corpus rows (every "play `<programme>`" request). The accuracy cost is **one corpus utterance** — "Play Six Music album" goes to `play_live_radio(station='Six Music')` instead of `play_audio(name='Six Music album')` because the scoped LLM treats the embedded station name as the intent. Narrow, named, and addressable.
+
+**The BBC regression** is tracked in `.scratch/bbc-scoped-prefers-station-over-album-name/` with three plausible fixes (few-shot anchor in `BBC_SCOPED_SYSTEM_PROMPT`, widening BBC's claim regex to recognise `"play <station> <suffix>"`, or corpus expansion to expose more of this class).
+
+**Lesson for future slices.** A strict "any subset regression → reject" rule treated all utterances as equal weight; in practice a per-path latency win on the common path can outweigh a narrow accuracy edge case. Future matrix decisions should look at both subset accuracy AND per-path latency before declaring a winner. The rule wasn't wrong — it was a default that the user has standing to override when the data warrants.
+
+**Implications for S4 (Spotify).** BBC's success shows scoped works for content providers when the latency profile justifies it; BBC's specific failure ("Six Music album" → station match) flags the multi-tool-with-overlapping-name problem Spotify will hit too ("Imagine" the track vs "Imagine Dragons" the artist). S4 should ship aggregator-only first, then add scoped behind a matrix gate that explicitly weighs latency-on-common-path against accuracy edge cases — not just a strict no-regression test.
+
+---
+
 ## Slice S4 — Spotify skill (OPTIONAL, proves the modularity claim)
 
 **Goal.** Add Spotify as a new content provider, alongside BBC, by shipping a new skill and a resolver-side Spotify client. Validates that adding a domain is additive — no edits to BBC code.

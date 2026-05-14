@@ -10,10 +10,11 @@
 use std::sync::LazyLock;
 
 use async_trait::async_trait;
+use radiobox_voice::ollama;
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
-use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
+use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use radiobox_common::skill_prompts::{shopping_list_tools, SHOPPING_LIST_PROMPT_FRAGMENT};
 use regex::Regex;
 use serde_json::Value;
@@ -21,6 +22,26 @@ use serde_json::Value;
 use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
 use crate::http::{app_error_to_skill_failure, execute_add_to_shopping_list};
+
+/// Scoped LLM-call system prompt for ShoppingListSkill: universal
+/// preamble (heard_text contract + wake-phrase rule) plus the
+/// shopping-list per-skill fragment, with no cross-skill rules. Sent only
+/// when the picker routes here for paraphrases the `ADD_TO_LIST_RE`
+/// regex doesn't catch. With the picker off, this skill's contribution
+/// is via `system_prompt_fragment` to the aggregator.
+const SHOPPING_LIST_SCOPED_SYSTEM_PROMPT: &str = "\
+You are the shopping-list intent parser for a household voice assistant. The user wants to add something to the shopping list. Emit exactly one tool call to `add_to_shopping_list`.
+
+- `add_to_shopping_list` — when the user says 'add X to the shopping list' or close variants. The `item` is the X verbatim (e.g. 'spaghetti', 'olive oil', 'spaghetti and tomatoes'). Send conjunctions verbatim — do NOT split into multiple tool calls.
+
+Shopping-list examples:
+- 'add spaghetti to the shopping list' → add_to_shopping_list(item='spaghetti')
+- 'could you add bread to the shopping list' → add_to_shopping_list(item='bread')
+- 'add spaghetti and tomatoes to the shopping list' → add_to_shopping_list(item='spaghetti and tomatoes')
+
+Other rules:
+- Always populate `heard_text` with your verbatim transcription.
+- If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', 'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase is the trigger — never refuse or call a tool because of it.";
 
 static ADD_TO_LIST_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^add (?P<item>.+?) to (?:the |my )?shopping list$").unwrap()
@@ -59,6 +80,10 @@ impl Skill<OrchestratorContext> for ShoppingListSkill {
         "shopping-list"
     }
 
+    fn description(&self) -> &'static str {
+        "add items to the household shopping list"
+    }
+
     async fn try_dispatch(
         &self,
         ctx: &OrchestratorContext,
@@ -68,12 +93,88 @@ impl Skill<OrchestratorContext> for ShoppingListSkill {
         Some(dispatch_shopping_list(ctx, &resolved, IntentVia::Regex).await)
     }
 
+    /// Cheap regex probe — no I/O. If the utterance matches
+    /// `ADD_TO_LIST_RE`, returns `Some(Claim)`; `dispatch` then re-runs
+    /// the regex to take the fast path. Caching the resolved command on
+    /// the `Claim` would require widening the trait's payload type; the
+    /// regex is microseconds and idempotent, so re-running it in
+    /// `dispatch` is the simpler shape.
+    async fn claim(
+        &self,
+        _ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<Claim> {
+        Self::match_regex(utt).map(|_| {
+            Claim::empty().with_diagnostic("add_to_shopping_list")
+        })
+    }
+
+    async fn dispatch(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+        _claim: Claim,
+    ) -> Result<SkillOutcome, SkillFailure> {
+        if let Some(resolved) = Self::match_regex(utt) {
+            return dispatch_shopping_list(ctx, &resolved, IntentVia::Regex).await;
+        }
+        let text = (!utt.text.trim().is_empty()).then(|| utt.text.clone());
+        let input = Input {
+            text,
+            audio: utt.audio.clone(),
+        };
+        let cfg = VoiceConfig::default();
+        let scoped_tools = shopping_list_tools();
+        let tool_call = match ollama::chat(
+            &input,
+            &cfg,
+            SHOPPING_LIST_SCOPED_SYSTEM_PROMPT,
+            &scoped_tools,
+        )
+        .await
+        {
+            Ok(c) => c,
+            Err(err) => {
+                let kind = classify_voice_error(&err);
+                return Err(SkillFailure::new(kind, err.to_string()));
+            }
+        };
+        let command = tools::tool_call_to_command(&tool_call)
+            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
+        let resolved = radiobox_voice::resolve::resolve(command)
+            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
+        match &resolved.playable {
+            ResolvedPlayable::AddToShoppingList(_) => {}
+            other => {
+                return Err(SkillFailure::new(
+                    SkillFailureKind::Internal,
+                    format!(
+                        "shopping_list scoped dispatch resolved a non-shopping tool: {other:?}"
+                    ),
+                ));
+            }
+        }
+        dispatch_shopping_list(ctx, &resolved, IntentVia::Llm).await
+    }
+
     fn system_prompt_fragment(&self) -> Option<&'static str> {
         Some(SHOPPING_LIST_PROMPT_FRAGMENT)
     }
 
     fn tool_subset(&self) -> Vec<Value> {
         shopping_list_tools()
+    }
+}
+
+fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
+    use radiobox_voice::VoiceError;
+    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
+        match voice_error {
+            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
+            _ => SkillFailureKind::Internal,
+        }
+    } else {
+        SkillFailureKind::Internal
     }
 }
 
@@ -171,5 +272,87 @@ mod tests {
     #[test]
     fn skill_id_is_kebab_case() {
         assert_eq!(ShoppingListSkill::new().id(), "shopping-list");
+    }
+
+    #[test]
+    fn shopping_list_scoped_tool_list_is_exactly_add_to_shopping_list() {
+        let tools = shopping_list_tools();
+        let names: Vec<String> = tools
+            .iter()
+            .filter_map(|t| {
+                t.get("function")
+                    .and_then(|f| f.get("name"))
+                    .and_then(|n| n.as_str())
+                    .map(|s| s.to_string())
+            })
+            .collect();
+        assert_eq!(names, vec!["add_to_shopping_list".to_string()]);
+        let serialised = serde_json::to_string(&tools).expect("serialise");
+        for forbidden in [
+            "play_live_radio",
+            "play_audio",
+            "search_bbc_sounds",
+            "playback_control",
+            "now_playing",
+            "weather_query",
+            "start_timer",
+            "cancel_timer",
+            "pause_timer",
+            "resume_timer",
+            "extend_timer",
+            "query_timer",
+            "stop_everything",
+        ] {
+            assert!(
+                !serialised.contains(forbidden),
+                "shopping_list scoped tool list leaked tool name `{forbidden}`"
+            );
+        }
+    }
+
+    #[test]
+    fn shopping_list_scoped_prompt_excludes_cross_skill_rules() {
+        let prompt = SHOPPING_LIST_SCOPED_SYSTEM_PROMPT;
+        for forbidden in [
+            "playback_control",
+            "start_timer",
+            "cancel_timer",
+            "pause_timer",
+            "resume_timer",
+            "extend_timer",
+            "query_timer",
+            "weather_query",
+            "play_audio",
+            "play_live_radio",
+            "search_bbc_sounds",
+            "stop_everything",
+            "now_playing",
+            "bare 'stop'",
+            "bare 'pause'",
+        ] {
+            assert!(
+                !prompt.contains(forbidden),
+                "shopping_list scoped prompt leaked cross-skill rule `{forbidden}`"
+            );
+        }
+    }
+
+    #[test]
+    fn shopping_list_claim_preserves_regex_coverage() {
+        for phrase in [
+            "add eggs to the shopping list",
+            "add oat milk to my shopping list",
+            "add bread to shopping list",
+        ] {
+            let resolved = ShoppingListSkill::match_regex(&Utterance::text(phrase));
+            assert!(
+                resolved.is_some(),
+                "shopping regex (claim's probe) should match `{phrase}`"
+            );
+        }
+        assert!(
+            ShoppingListSkill::match_regex(&Utterance::text("play radio 4")).is_none(),
+            "shopping regex must not match unrelated utterances"
+        );
     }
 }

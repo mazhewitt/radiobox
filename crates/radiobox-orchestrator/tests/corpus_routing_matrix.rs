@@ -59,6 +59,15 @@ fn matrix_output_path() -> PathBuf {
         .join("openspec/changes/skill-claim-router-weather-spike/eval-matrix.md")
 }
 
+fn matrix_output_path_s36() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates dir")
+        .parent()
+        .expect("workspace root")
+        .join("openspec/changes/scoped-dispatch-bbc-timer-shopping/eval-matrix.md")
+}
+
 fn test_config() -> Config {
     Config {
         http_listen: "127.0.0.1:0".to_string(),
@@ -97,6 +106,47 @@ fn test_config() -> Config {
         // `build_skill_router_for_test` helper (set per arm below).
         skill_picker_enabled: false,
     }
+}
+
+/// Build a router with a configurable advertised set. `advertised` is
+/// the list of skill ids (e.g. `["weather", "bbc"]`) that participate in
+/// the picker. Empty list = picker off. Used by both the S3.5 corpus
+/// matrix (one-element set) and the S3.6 multi-arm matrix.
+fn build_skill_router_with_advertised(advertised: &[&str]) -> Arc<SkillRouter> {
+    let llm_aggregate = build_llm_aggregate();
+    let fallthrough = LlmFallthroughSkill::new(llm_aggregate);
+    let fallthrough_id = fallthrough.id();
+
+    let skill_list: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![
+        Box::new(StopEverythingSkill::new()),
+        Box::new(TimerSkill::new()),
+        Box::new(PlaybackControlSkill::new()),
+        Box::new(NowPlayingSkill::new()),
+        Box::new(ShoppingListSkill::new()),
+        Box::new(BbcSkill::new()),
+        Box::new(WeatherSkill::new()),
+    ];
+
+    let mut router = SkillRouter::new(skill_list, Box::new(fallthrough));
+    if !advertised.is_empty() {
+        let mut scoped_skills: Vec<Box<dyn Skill<OrchestratorContext>>> = Vec::new();
+        for id in advertised {
+            match *id {
+                "weather" => scoped_skills.push(Box::new(WeatherSkill::new())),
+                "bbc" => scoped_skills.push(Box::new(BbcSkill::new())),
+                "timer" => scoped_skills.push(Box::new(TimerSkill::new())),
+                "shopping-list" => scoped_skills.push(Box::new(ShoppingListSkill::new())),
+                other => panic!("unknown scoped-skill id `{other}` in advertised set"),
+            }
+        }
+        let picker = SkillPickerRouter::new(
+            &scoped_skills,
+            fallthrough_id,
+            VoiceConfig::default(),
+        );
+        router = router.with_picker(picker);
+    }
+    Arc::new(router)
 }
 
 fn build_skill_router_for_arm(picker_on: bool) -> Arc<SkillRouter> {
@@ -333,4 +383,238 @@ async fn corpus_routing_matrix() {
         fmt_accuracy(s_nonw_p, s_nonw_n),
     );
     eprintln!("[matrix] {}", decision);
+}
+
+// ── S3.6 multi-arm matrix ───────────────────────────────────────────────
+//
+// Drives arms A/B/C plus bisection sub-arms per design.md §D4 of the
+// `scoped-dispatch-bbc-timer-shopping` change. Output lands at
+// `openspec/changes/scoped-dispatch-bbc-timer-shopping/eval-matrix.md`.
+
+async fn run_arm_advertised(
+    label: &str,
+    advertised: &[&str],
+    transcripts: &[(String, String)],
+) -> Vec<RowResult> {
+    eprintln!(
+        "[matrix-s36] arm={label} advertised={:?} n={}",
+        advertised,
+        transcripts.len()
+    );
+    let mut cfg = test_config();
+    cfg.skill_picker_enabled = !advertised.is_empty();
+    let state = ServerState::new(cfg).expect("build server state");
+    let ctx = OrchestratorContext::new(state);
+    let router = build_skill_router_with_advertised(advertised);
+
+    let mut rows = Vec::with_capacity(transcripts.len());
+    for (i, (transcript, expected_tool)) in transcripts.iter().enumerate() {
+        let utt = Utterance::text(transcript.clone());
+        let t0 = Instant::now();
+        let RouteResult {
+            skill_id: _,
+            result,
+            route_path,
+            picker_pick,
+            picker_invalid_response: _,
+        } = router.route(&ctx, utt).await;
+        let latency_ms = t0.elapsed().as_millis() as u64;
+        let (actual_tool, error) = match &result {
+            Ok(outcome) => (outcome.tool.clone(), None),
+            Err(failure) => (failure.tool.clone(), Some(failure.message.clone())),
+        };
+        let pass = actual_tool.as_deref() == Some(expected_tool.as_str());
+
+        eprintln!(
+            "[matrix-s36] {label} {i:>2}/{n} {pass} expected={expected:<22} actual={actual:<22} route={route} pick={pick:<14} {ms}ms  «{tx}»",
+            n = transcripts.len(),
+            pass = if pass { "✓" } else { "✗" },
+            expected = expected_tool,
+            actual = actual_tool.as_deref().unwrap_or("-"),
+            route = route_path.as_str(),
+            pick = picker_pick.as_deref().unwrap_or("-"),
+            ms = latency_ms,
+            tx = transcript,
+        );
+
+        rows.push(RowResult {
+            transcript: transcript.clone(),
+            expected_tool: expected_tool.clone(),
+            actual_tool,
+            pass,
+            route_path,
+            picker_pick,
+            latency_ms,
+            error,
+        });
+    }
+    rows
+}
+
+/// Subset accuracy as a triple (overall, weather, non-weather).
+fn three_subsets(rows: &[RowResult]) -> ((usize, usize), (usize, usize), (usize, usize)) {
+    (
+        subset_accuracy(rows, |_| true),
+        subset_accuracy(rows, |r| r.expected_tool == "weather_query"),
+        subset_accuracy(rows, |r| r.expected_tool != "weather_query"),
+    )
+}
+
+fn frac(p: usize, n: usize) -> f64 {
+    if n == 0 {
+        0.0
+    } else {
+        p as f64 / n as f64
+    }
+}
+
+fn subsets_all_at_least(
+    candidate: &((usize, usize), (usize, usize), (usize, usize)),
+    baseline: &((usize, usize), (usize, usize), (usize, usize)),
+) -> bool {
+    frac(candidate.0 .0, candidate.0 .1) >= frac(baseline.0 .0, baseline.0 .1)
+        && frac(candidate.1 .0, candidate.1 .1) >= frac(baseline.1 .0, baseline.1 .1)
+        && frac(candidate.2 .0, candidate.2 .1) >= frac(baseline.2 .0, baseline.2 .1)
+}
+
+fn fmt_subsets(s: &((usize, usize), (usize, usize), (usize, usize))) -> String {
+    format!(
+        "{} | {} | {}",
+        fmt_accuracy(s.0 .0, s.0 .1),
+        fmt_accuracy(s.1 .0, s.1 .1),
+        fmt_accuracy(s.2 .0, s.2 .1),
+    )
+}
+
+#[tokio::test]
+#[ignore = "requires warm laptop Ollama with gemma4:e4b; arms A+B+C take ~15-30 minutes wall-clock; bisection runs three more on regression"]
+async fn corpus_routing_matrix_s36() {
+    let path = manifest_path();
+    if !path.exists() {
+        panic!("manifest not found at {}", path.display());
+    }
+    let manifest = eval::load_manifest(&path).expect("manifest loads");
+    let transcripts: Vec<(String, String)> = manifest
+        .entries
+        .iter()
+        .filter_map(|e| e.transcript.clone().map(|t| (t, e.tool.clone())))
+        .collect();
+    assert!(!transcripts.is_empty(), "corpus is empty");
+
+    // Arms A / B / C.
+    let arm_a = run_arm_advertised("A (picker off)         ", &[], &transcripts).await;
+    let arm_b = run_arm_advertised("B (picker on [w])      ", &["weather"], &transcripts).await;
+    let arm_c = run_arm_advertised(
+        "C (picker on [w,b,t,s])",
+        &["weather", "bbc", "timer", "shopping-list"],
+        &transcripts,
+    )
+    .await;
+
+    let s_a = three_subsets(&arm_a);
+    let s_b = three_subsets(&arm_b);
+    let s_c = three_subsets(&arm_c);
+
+    // Decision rule from design.md §D4:
+    //   1. If C ≥ B on all three subsets → ship Arm C.
+    //   2. Otherwise run bisection sub-arms B+bbc, B+timer, B+shopping.
+    //      Ship the union of skills whose individual addition keeps all
+    //      three subsets ≥ Arm B.
+    //   3. If no addition passes → ship Arm B unchanged.
+    let mut bisection_rows: Vec<(String, Vec<RowResult>, ((usize, usize), (usize, usize), (usize, usize)), bool)> = Vec::new();
+    let mut shipped: Vec<&'static str> = vec!["weather"];
+    let decision: String;
+
+    if subsets_all_at_least(&s_c, &s_b) {
+        shipped = vec!["weather", "bbc", "timer", "shopping-list"];
+        decision = "**SHIP ARM C** — all four scoped skills are picker-advertised. Every subset accuracy ≥ Arm B.".to_string();
+    } else {
+        // Bisection.
+        for (name, advertised) in [
+            ("B+bbc",      vec!["weather", "bbc"]),
+            ("B+timer",    vec!["weather", "timer"]),
+            ("B+shopping", vec!["weather", "shopping-list"]),
+        ] {
+            let label = format!("{name:<24}");
+            let rows = run_arm_advertised(&label, &advertised, &transcripts).await;
+            let subsets = three_subsets(&rows);
+            let passes = subsets_all_at_least(&subsets, &s_b);
+            bisection_rows.push((name.to_string(), rows, subsets, passes));
+        }
+        for (name, _, _, passes) in &bisection_rows {
+            if *passes {
+                match name.as_str() {
+                    "B+bbc" => shipped.push("bbc"),
+                    "B+timer" => shipped.push("timer"),
+                    "B+shopping" => shipped.push("shopping-list"),
+                    _ => unreachable!(),
+                }
+            }
+        }
+        if shipped.len() == 1 {
+            decision = "**SHIP ARM B UNCHANGED** — no addition (bbc/timer/shopping) passed the no-regression rule against Arm B. Each migrated skill's scoped `dispatch` stays in tree but is unreachable from the picker. File a follow-up scratch issue per regressed skill.".to_string();
+        } else {
+            decision = format!(
+                "**SHIP SUBSET** — Arm C regressed but bisection found {:?} pass individually. Final picker-advertised set: {:?}.",
+                shipped.iter().filter(|s| **s != "weather").collect::<Vec<_>>(),
+                shipped,
+            );
+        }
+    }
+
+    // Build the eval-matrix.md report.
+    let out = matrix_output_path_s36();
+    let mut md = String::new();
+    md.push_str("# Corpus routing matrix — scoped-dispatch-bbc-timer-shopping (S3.6)\n\n");
+    md.push_str(&format!(
+        "Generated by `cargo test -p radiobox-orchestrator --test corpus_routing_matrix -- --ignored corpus_routing_matrix_s36` against warm laptop Ollama (`{}`, model `{}`).\n\n",
+        VoiceConfig::default().ollama_base_url,
+        VoiceConfig::default().model,
+    ));
+    md.push_str("## Subset accuracy\n\n");
+    md.push_str("| arm | advertised | overall | weather | non-weather |\n");
+    md.push_str("|-----|------------|---------|---------|-------------|\n");
+    md.push_str(&format!("| A | (picker off) | {} |\n", fmt_subsets(&s_a)));
+    md.push_str(&format!("| B | [weather] | {} |\n", fmt_subsets(&s_b)));
+    md.push_str(&format!(
+        "| C | [weather, bbc, timer, shopping-list] | {} |\n",
+        fmt_subsets(&s_c)
+    ));
+    for (name, _, subsets, passes) in &bisection_rows {
+        md.push_str(&format!(
+            "| {name} | (bisection) | {} | {} |\n",
+            fmt_subsets(subsets),
+            if *passes { "passes" } else { "regresses" },
+        ));
+    }
+    md.push_str("\n## Decision\n\n");
+    md.push_str(&decision);
+    md.push_str("\n\n");
+    md.push_str(&format!(
+        "Final picker-advertised set: `{:?}`\n\n",
+        shipped
+    ));
+    md.push_str("**Decision rule (design.md §D4):**\n");
+    md.push_str("- Ship Arm C iff (C.overall ≥ B.overall) AND (C.weather ≥ B.weather) AND (C.non_weather ≥ B.non_weather).\n");
+    md.push_str("- Otherwise run bisection sub-arms B+bbc / B+timer / B+shopping. Ship the union of additions whose all-subsets-≥-B test passes.\n");
+    md.push_str("- If no addition passes: ship Arm B unchanged; scoped `dispatch` code stays in tree but picker advertised set stays `[weather]`.\n\n");
+    md.push_str("## Rollback path\n\n");
+    md.push_str("Flip `RADIOBOX_SKILL_PICKER=0` in the host's orchestrator env (no rebuild required). Aggregator handles all utterances as it did pre-S3.5. Per-skill rollback: revert the `scoped_skills` list in `server.rs` to exclude the regressing skill — single one-line change, no spec churn.\n\n");
+    md.push_str("## Arm A — picker off\n\n");
+    md.push_str(&fmt_table(&arm_a));
+    md.push_str("\n## Arm B — picker on [weather]\n\n");
+    md.push_str(&fmt_table(&arm_b));
+    md.push_str("\n## Arm C — picker on [weather, bbc, timer, shopping-list]\n\n");
+    md.push_str(&fmt_table(&arm_c));
+    for (name, rows, _, _) in &bisection_rows {
+        md.push_str(&format!("\n## Bisection arm — {name}\n\n"));
+        md.push_str(&fmt_table(rows));
+    }
+
+    std::fs::write(&out, md).expect("write eval-matrix.md");
+    eprintln!("[matrix-s36] wrote {}", out.display());
+    eprintln!("[matrix-s36] A: {}", fmt_subsets(&s_a));
+    eprintln!("[matrix-s36] B: {}", fmt_subsets(&s_b));
+    eprintln!("[matrix-s36] C: {}", fmt_subsets(&s_c));
+    eprintln!("[matrix-s36] {}", decision);
 }

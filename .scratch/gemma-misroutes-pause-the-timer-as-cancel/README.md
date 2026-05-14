@@ -1,8 +1,10 @@
 # Gemma routes "pause the timer" to `cancel_timer` instead of `pause_timer`
 
-Status: needs-triage
+Status: needs-triage (pending S3.6 matrix verification)
 Reported: 2026-05-13
 Reporter: mazda (surfaced by claude during weather-skill §1.7 eval)
+
+> **Note (2026-05-13):** S3.6 `scoped-dispatch-bbc-timer-shopping` is plausibly relevant — under scoped dispatch, "pause the timer" first hits TimerSkill's regex (which matches `^pause (?:the )?timer$` and yields `pause_timer`). The LLM only sees this utterance if the regex misses (e.g. "halt the timer"). The S3.6 matrix run will surface whether this misroute still appears under the new claim/picker shape. If yes, the scoped TimerSkill prompt may need stronger `pause_timer` vs `cancel_timer` few-shot anchors.
 
 ## What
 

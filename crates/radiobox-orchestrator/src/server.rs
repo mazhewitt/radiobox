@@ -190,15 +190,32 @@ impl ServerState {
 
         let mut router = SkillRouter::new(skill_list, Box::new(fallthrough));
         if config.skill_picker_enabled {
-            // Only WeatherSkill has a scoped `dispatch` path wired up.
-            // Offering other skills to the picker would let it route
-            // utterances to skills whose default `dispatch` returns
-            // "claimed but no result" — empirically (eval-matrix.md
-            // 2026-05-13 first run) that regressed non-weather accuracy
-            // from 98.3% to 68.3%. Per design D3 the spike is weather
-            // only; the picker advertises only scoped-capable skills.
+            // Picker-advertised set = the four LLM-using skills:
+            // weather, bbc, timer, shopping_list. S3.6 matrix shipped
+            // this set with one known-regression override: BBC scoped
+            // costs one corpus utterance ("Play Six Music album" →
+            // `play_live_radio` instead of `play_audio`) but cuts
+            // open-vocab BBC latency 52% (9.05 s aggregator → 4.34 s
+            // scoped) across 15+ corpus rows. The latency win on the
+            // common path outweighs one narrow edge case; the failure
+            // is tracked in `.scratch/bbc-scoped-prefers-station-over-
+            // album-name/` and the fix lives in BBC's scoped prompt
+            // (few-shot anchor) or claim regex (widen to recognise
+            // "play <station> <suffix>" patterns).
+            //
+            // Regex-only skills (playback_control, now_playing,
+            // stop_everything) stay out of the picker and continue to
+            // claim via their own `try_dispatch`.
+            //
+            // Aggregator-safety-net invariant (codified in the
+            // `skill-routing` spec): the aggregator MUST retain every
+            // picker-advertised skill's tools so audio-only and
+            // picker-failure paths still reach them.
             let scoped_skills: Vec<Box<dyn radiobox_voice::skill::Skill<crate::skills::OrchestratorContext>>> = vec![
                 Box::new(WeatherSkill::new()),
+                Box::new(BbcSkill::new()),
+                Box::new(TimerSkill::new()),
+                Box::new(ShoppingListSkill::new()),
             ];
             let picker = crate::skills::SkillPickerRouter::new(
                 &scoped_skills,

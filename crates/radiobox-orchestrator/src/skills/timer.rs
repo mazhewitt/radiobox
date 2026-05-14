@@ -9,10 +9,11 @@
 use std::sync::LazyLock;
 
 use async_trait::async_trait;
+use radiobox_voice::ollama;
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
-use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
+use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
 use serde_json::{json, Value};
 
@@ -20,6 +21,44 @@ use radiobox_common::skill_prompts::{timer_tools, TIMER_PROMPT_FRAGMENT};
 
 use super::shared::normalise_utterance;
 use super::OrchestratorContext;
+
+/// Scoped LLM-call system prompt for TimerSkill: universal preamble +
+/// timer's own per-tool guidance and few-shots. Cross-skill rules
+/// (bare-pause / bare-stop → `playback_control`, "timer keyword
+/// required") are deliberately absent — the scoped tool list contains
+/// only timer tools, so the cross-skill choice doesn't arise. Anchors
+/// for `start_timer`, `cancel_timer`, `extend_timer`, `query_timer` stay
+/// because they describe how to parse timer's own utterances.
+const TIMER_SCOPED_SYSTEM_PROMPT: &str = "\
+You are the timer intent parser for a household voice assistant. The user is asking about a kitchen-style countdown timer. Emit exactly one tool call from this set: `start_timer`, `cancel_timer`, `pause_timer`, `resume_timer`, `extend_timer`, `query_timer`.
+
+- `start_timer` — for 'set a timer', 'set a timer for N', 'start a N-minute timer'. Convert the duration phrase to TOTAL SECONDS in `duration_secs`.
+- `cancel_timer` / `pause_timer` / `resume_timer` — when the user says 'cancel the timer', 'stop the timer', 'pause the timer', 'resume the timer'. 'cancel timer' / 'stop timer' / 'stop the timer' all map to `cancel_timer`.
+- `extend_timer` — for 'add N minutes', 'add N minutes to the timer', 'give it another N minutes'. Convert to total seconds in `delta_secs`.
+- `query_timer` — for 'how long left', 'how much time left', 'how much time on the timer'.
+
+Timer examples (always emit a tool call — NEVER refuse):
+- 'set a 10 minute timer' → start_timer(duration_secs=600)
+- 'set a timer for 10 minutes' → start_timer(duration_secs=600)
+- 'set a one minute timer' → start_timer(duration_secs=60)
+- 'set a timer for ten minutes' → start_timer(duration_secs=600)
+- 'set a timer for twenty-five minutes' → start_timer(duration_secs=1500)
+- 'set a half hour timer' → start_timer(duration_secs=1800)
+- 'set a timer for an hour and a half' → start_timer(duration_secs=5400)
+- 'set a 30 second timer' → start_timer(duration_secs=30)
+- 'cancel the timer' → cancel_timer()
+- 'stop the timer' → cancel_timer()
+- 'stop timer' → cancel_timer()
+- 'pause the timer' → pause_timer()
+- 'resume the timer' → resume_timer()
+- 'add 5 minutes' → extend_timer(delta_secs=300)
+- 'add 5 minutes to the timer' → extend_timer(delta_secs=300)
+- 'how long left' → query_timer()
+- 'how much time left' → query_timer()
+
+Other rules:
+- Always populate `heard_text` with your verbatim transcription.
+- If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', 'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase is the trigger — never refuse or call a tool because of it.";
 
 struct TimerPattern {
     regex: Regex,
@@ -200,6 +239,10 @@ impl Skill<OrchestratorContext> for TimerSkill {
         "timer"
     }
 
+    fn description(&self) -> &'static str {
+        "kitchen-style countdown timers — set, cancel, pause, resume, extend, or query the running timer"
+    }
+
     async fn try_dispatch(
         &self,
         ctx: &OrchestratorContext,
@@ -209,12 +252,85 @@ impl Skill<OrchestratorContext> for TimerSkill {
         Some(dispatch_timer(ctx, &resolved, IntentVia::Regex).await)
     }
 
+    async fn claim(
+        &self,
+        _ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<Claim> {
+        Self::match_regex(utt).map(|_| Claim::empty().with_diagnostic("timer"))
+    }
+
+    async fn dispatch(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+        _claim: Claim,
+    ) -> Result<SkillOutcome, SkillFailure> {
+        if let Some(resolved) = Self::match_regex(utt) {
+            return dispatch_timer(ctx, &resolved, IntentVia::Regex).await;
+        }
+        let text = (!utt.text.trim().is_empty()).then(|| utt.text.clone());
+        let input = Input {
+            text,
+            audio: utt.audio.clone(),
+        };
+        let cfg = VoiceConfig::default();
+        let scoped_tools = timer_tools();
+        let tool_call = match ollama::chat(
+            &input,
+            &cfg,
+            TIMER_SCOPED_SYSTEM_PROMPT,
+            &scoped_tools,
+        )
+        .await
+        {
+            Ok(c) => c,
+            Err(err) => {
+                let kind = classify_voice_error(&err);
+                return Err(SkillFailure::new(kind, err.to_string()));
+            }
+        };
+        let command = tools::tool_call_to_command(&tool_call)
+            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
+        let resolved = radiobox_voice::resolve::resolve(command)
+            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
+        match &resolved.playable {
+            ResolvedPlayable::StartTimer { .. }
+            | ResolvedPlayable::CancelTimer
+            | ResolvedPlayable::PauseTimer
+            | ResolvedPlayable::ResumeTimer
+            | ResolvedPlayable::ExtendTimer { .. }
+            | ResolvedPlayable::QueryTimer => {}
+            other => {
+                return Err(SkillFailure::new(
+                    SkillFailureKind::Internal,
+                    format!(
+                        "timer scoped dispatch resolved a non-timer tool: {other:?}"
+                    ),
+                ));
+            }
+        }
+        dispatch_timer(ctx, &resolved, IntentVia::Llm).await
+    }
+
     fn system_prompt_fragment(&self) -> Option<&'static str> {
         Some(TIMER_PROMPT_FRAGMENT)
     }
 
     fn tool_subset(&self) -> Vec<Value> {
         timer_tools()
+    }
+}
+
+fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
+    use radiobox_voice::VoiceError;
+    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
+        match voice_error {
+            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
+            _ => SkillFailureKind::Internal,
+        }
+    } else {
+        SkillFailureKind::Internal
     }
 }
 
@@ -464,5 +580,85 @@ mod tests {
     #[test]
     fn skill_id_is_timer() {
         assert_eq!(TimerSkill::new().id(), "timer");
+    }
+
+    #[test]
+    fn timer_scoped_tool_list_is_exactly_the_six_timer_tools() {
+        let tools = timer_tools();
+        let mut names: Vec<String> = tools
+            .iter()
+            .filter_map(|t| {
+                t.get("function")
+                    .and_then(|f| f.get("name"))
+                    .and_then(|n| n.as_str())
+                    .map(|s| s.to_string())
+            })
+            .collect();
+        names.sort();
+        let mut expected = vec![
+            "cancel_timer".to_string(),
+            "extend_timer".to_string(),
+            "pause_timer".to_string(),
+            "query_timer".to_string(),
+            "resume_timer".to_string(),
+            "start_timer".to_string(),
+        ];
+        expected.sort();
+        assert_eq!(names, expected);
+        let serialised = serde_json::to_string(&tools).expect("serialise");
+        for forbidden in [
+            "play_live_radio",
+            "play_audio",
+            "search_bbc_sounds",
+            "playback_control",
+            "now_playing",
+            "add_to_shopping_list",
+            "weather_query",
+            "stop_everything",
+        ] {
+            assert!(
+                !serialised.contains(forbidden),
+                "timer scoped tool list leaked tool name `{forbidden}`"
+            );
+        }
+    }
+
+    #[test]
+    fn timer_scoped_prompt_excludes_cross_skill_rules() {
+        let prompt = TIMER_SCOPED_SYSTEM_PROMPT;
+        for forbidden in [
+            "playback_control",
+            "weather_query",
+            "play_audio",
+            "play_live_radio",
+            "search_bbc_sounds",
+            "add_to_shopping_list",
+            "stop_everything",
+            "now_playing",
+            "bare 'pause'",
+            "bare 'stop'",
+            "NOT a timer command",
+        ] {
+            assert!(
+                !prompt.contains(forbidden),
+                "timer scoped prompt leaked cross-skill rule `{forbidden}`"
+            );
+        }
+    }
+
+    #[test]
+    fn timer_claim_preserves_regex_coverage() {
+        for phrase in [
+            "set a 10 minute timer",
+            "cancel the timer",
+            "pause the timer",
+            "add 5 minutes",
+            "how long left",
+        ] {
+            assert!(
+                TimerSkill::match_regex(&Utterance::text(phrase)).is_some(),
+                "timer regex (claim's probe) should match `{phrase}`"
+            );
+        }
     }
 }
