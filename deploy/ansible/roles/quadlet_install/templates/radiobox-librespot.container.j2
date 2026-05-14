@@ -39,6 +39,11 @@ PodmanArgs=--replace --ipc=host --entrypoint=librespot
 # between curated playlists (per design D4). ALSA device is rendered
 # directly from inventory rather than via ${VAR} so we don't depend
 # on systemd-env vs container-env expansion order.
+# --zeroconf-backend libmdns: librespot 0.8 defaults to the avahi
+# backend, which talks to the host's avahi-daemon over DBus.
+# Containers don't see that daemon, so use libmdns — librespot's
+# built-in pure-Rust mDNS — instead. Same network=host requirement
+# (announcement still goes out on the LAN).
 Exec=--name {{ librespot_device_name }} \
   --backend alsa \
   --device {{ librespot_alsa_device }} \
@@ -46,7 +51,8 @@ Exec=--name {{ librespot_device_name }} \
   --disable-audio-cache \
   --enable-volume-normalisation \
   --initial-volume {{ librespot_initial_volume }} \
-  --zeroconf-port {{ librespot_zeroconf_port }}
+  --zeroconf-port {{ librespot_zeroconf_port }} \
+  --zeroconf-backend libmdns
 Pull=missing
 
 [Service]
