@@ -15,11 +15,14 @@ EnvironmentFile=/etc/radiobox/orchestrator.env
 # activations-buffer: rolling on-disk capture of /listen audio + intent.
 # Survives restarts; per-host opt-out via RADIOBOX_ACTIVATIONS_ENABLED=false.
 Volume=radiobox-activations.volume:/var/lib/radiobox/activations
-# Spotify refresh_token (PKCE bootstrap output). Read-only bind mount.
-# Ansible pre-touches an empty file at this path so Podman doesn't fail
-# on a missing source; the orchestrator then reports degraded until
-# `make spotify-auth --pi-host=...` overwrites it with a real token.
-Volume=/var/lib/radiobox/spotify-token.json:/var/lib/radiobox/spotify-token.json:ro,Z
+# Spotify state directory (refresh_token + scratch). Bind-mounted
+# read-write because SpotifyClient atomic-rename-writes a rotated
+# refresh_token back to disk on every refresh (Spotify rotates
+# eagerly; without the write-back the next refresh fails with
+# invalid_grant and the client flips to degraded). A directory bind
+# mount — not a single-file bind — is required so the rename happens
+# inside the same mount (cross-mount rename = EBUSY).
+Volume=/var/lib/radiobox/spotify:/var/lib/radiobox/spotify:Z
 Pull=never
 PodmanArgs=--replace
 

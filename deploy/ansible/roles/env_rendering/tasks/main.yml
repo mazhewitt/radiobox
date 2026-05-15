@@ -134,15 +134,24 @@
     group: root
     mode: "0640"
 
-# Spotify refresh_token bind-mount source. We touch an empty file at
-# the canonical path so Podman doesn't fail to start the orchestrator
-# container before the operator runs `make spotify-auth --pi-host=...`
-# (which scp's the real token over the top). SpotifyClient parses the
-# empty file as malformed JSON → degraded state → `play_spotify`
-# returns "not authorised" until a real token is in place.
+# Spotify state directory + token file. The orchestrator container
+# bind-mounts the DIRECTORY (not the single file) so SpotifyClient's
+# atomic-rename-write of rotated refresh_tokens works. An empty
+# `{}` placeholder file is touched here so the directory mount has a
+# file to find; SpotifyClient parses `{}` as malformed and reports
+# degraded until `make spotify-auth --pi-host=...` writes the real
+# token over the top.
+- name: Ensure Spotify state directory exists
+  ansible.builtin.file:
+    path: "{{ radiobox_lib_dir }}/spotify"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
 - name: Initialize Spotify token file if absent
   ansible.builtin.copy:
-    dest: "{{ radiobox_lib_dir }}/spotify-token.json"
+    dest: "{{ radiobox_lib_dir }}/spotify/spotify-token.json"
     content: '{}'
     owner: root
     group: root
@@ -151,7 +160,7 @@
 
 - name: Ensure Spotify token file has correct permissions
   ansible.builtin.file:
-    path: "{{ radiobox_lib_dir }}/spotify-token.json"
+    path: "{{ radiobox_lib_dir }}/spotify/spotify-token.json"
     owner: root
     group: root
     mode: "0600"
