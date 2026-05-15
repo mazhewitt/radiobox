@@ -355,8 +355,14 @@ async fn pause_calls_pause_endpoint() {
         .mount(&accounts)
         .await;
 
+    // Body-less PUTs MUST carry Content-Length: 0 — Spotify's API
+    // gateway rejects without it (verified on UTM 2026-05-15 with
+    // HTTP 411 Length Required on /v1/me/player/pause). Wiremock is
+    // lenient and accepts either way, so we assert the header
+    // explicitly to catch a regression.
     Mock::given(method("PUT"))
         .and(path("/v1/me/player/pause"))
+        .and(header("content-length", "0"))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
         .mount(&api)
