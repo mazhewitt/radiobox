@@ -162,7 +162,9 @@ After a fresh deploy, `radiobox-librespot` is running but the Spotify Connect de
    CLIENT_ID=<spotify-app-client-id> PI_HOST=<user@host> make spotify-auth
    ```
 
-   This runs the PKCE flow in your browser (sign in with the **kitchen** Spotify account), captures the refresh_token, and scp's it to `/var/lib/radiobox/spotify-token.json` on the target. See `openspec/changes/add-spotify-playback/design.md` D3 for the rotation contract.
+   This runs the PKCE flow in your browser (sign in with the **kitchen** Spotify account), captures the refresh_token, and scp's it to `/var/lib/radiobox/spotify/spotify-token.json` on the target. The bind mount on the orchestrator is a directory (not the file) so the orchestrator can atomic-rename-write rotated refresh_tokens back to disk without `EBUSY`. See `openspec/changes/add-spotify-playback/design.md` D3 for the rotation contract.
+
+   If the target user isn't root, the `make spotify-auth` scp lands in the user's home directory and you'll need a manual `sudo install -m 0600 -o root -g root <token> /var/lib/radiobox/spotify/spotify-token.json` step on the host. The `make` target prints the exact command.
 
 2. **Restart the orchestrator** so it loads the new token:
 
@@ -172,11 +174,16 @@ After a fresh deploy, `radiobox-librespot` is running but the Spotify Connect de
 
    Tail the journal — you should NOT see `SpotifyClient degraded at boot` warnings.
 
-3. **Pair the device with the kitchen Spotify account:**
+3. **Pair the librespot device with the kitchen Spotify account.**
 
-   - On a phone signed into the **kitchen** Spotify account, open Spotify → tap any audio → Connect (the speaker icon).
-   - Tap `Radiobox` in the device list. Audio shifts to the kitchen.
-   - The pairing persists across librespot restarts and host reboots.
+   librespot is started with `--enable-oauth --oauth-port 8898` because mDNS hostname resolution is unreliable behind WireGuard (the Spotify Connect SRV record points at `<host>.local` which clients on the laptop LAN cannot resolve while the laptop's WG tunnel is up). Two paths work:
+
+   - **mDNS path (preferred when the host LAN is flat — no WireGuard, no router-level mDNS filtering).** On a phone signed into the **kitchen** Spotify account: Spotify → tap any audio → Connect → tap `Radiobox` → audio shifts to the kitchen. Pairing persists across librespot restarts and host reboots.
+   - **OAuth path (mDNS-blocked LANs).** SSH-forward librespot's OAuth port and complete the flow in a browser:
+     ```bash
+     ssh -L 8898:127.0.0.1:8898 <user@host>
+     ```
+     Then open `http://127.0.0.1:8898/` on the laptop — sign in with the **kitchen** Spotify account. librespot persists the credential blob to its cache volume; subsequent restarts are silent.
 
 4. **Smoke-test from the orchestrator host:**
 

@@ -347,3 +347,64 @@ sequenceDiagram
         O-->>W: { ok: false, error: { kind: "unknown_entity" }, result: { tts } }
     end
 ```
+
+## Spotify skill: claim → fast-path / scoped LLM → search → play
+
+The Spotify skill is registered as a regex-claim skill behind BBC in the skill list. Its claim regex matches `\b(spotify|album|track|artist|playlist)\b` (case-insensitive, word-bounded); BBC's `\bbbc\b` claim wins when both keywords are present.
+
+```mermaid
+sequenceDiagram
+    participant W as Wakeword (satellite)
+    participant O as Orchestrator (/listen)
+    participant SR as SkillRouter
+    participant SP as SpotifySkill
+    participant L as gemma4:e4b<br/>(scoped chat, tools=[play_spotify])
+    participant SC as SpotifyClient<br/>(in orchestrator)
+    participant API as Spotify Web API
+    participant LS as librespot<br/>(Connect receiver, separate Quadlet)
+    participant T as TTS (piper)
+
+    W->>O: POST /listen (WAV)
+    O->>SR: route(utterance "play blur on spotify")
+    SR->>SP: claim() — matches \bspotify\b ?
+    SP-->>SR: Some(Claim)
+    SR->>SP: dispatch()
+
+    alt Fast-path regex hits "play X on spotify"
+        Note over SP: extract_query_fast_path → "blur"
+    else Fast-path miss
+        SP->>L: chat(SPOTIFY_SCOPED_SYSTEM_PROMPT, tools=[play_spotify])
+        L-->>SP: tool_call play_spotify { query }
+    end
+
+    SP->>SC: search(query, types=artist,album,playlist)
+    SC->>API: GET /v1/search?type=artist,album,playlist&q=...
+    API-->>SC: { artists, albums, playlists }
+    Note over SC: 4-step heuristic:<br/>1. top artist name match → Artist<br/>2. owner.id=="spotify" playlist → Playlist<br/>3. top album → Album<br/>4. top playlist fallback<br/>5. Empty → "couldn't find"
+
+    SC-->>SP: SearchOutcome::Pick { uri, kind, name }
+    SP->>SC: lookup_device_by_name("Radiobox")
+    SC->>API: GET /v1/me/player/devices
+    API-->>SC: { devices }
+    SC-->>SP: DeviceInfo { id, is_active }
+
+    opt device not active
+        SP->>SC: transfer(device_id)
+        SC->>API: PUT /v1/me/player { device_ids }<br/>(Content-Length: 0)
+    end
+
+    SP->>SC: play_context(uri, device_id)
+    SC->>API: PUT /v1/me/player/play { context_uri }
+    API-->>SC: 204
+    API-->>LS: stream audio (Connect handoff)
+    Note over LS: ALSA out via baked alias<br/>(plug_C50 on Pi, default on UTM)
+
+    Note over SP: state.current_provider := Spotify
+    SP-->>SR: SkillOutcome { tool: "play_spotify", result }
+    SR-->>O: RouteResult
+    Note over O: activations record routing.current_provider="spotify"
+    O-->>W: { ok: true, result: { context_type, context_name, device_name } }
+    Note over O: music is the ack — no spoken confirmation
+```
+
+For subsequent `playback_control` and `now_playing` turns, the handler reads `state.current_provider`: `Spotify` branches into `SpotifyClient::pause` / `resume` / `currently_playing`; `Bbc` retains the resolver delegation. A successful BBC play flips the provider back to `Bbc`.

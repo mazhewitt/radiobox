@@ -510,7 +510,7 @@ async fn post_listen(
                         None,
                         false,
                         None,
-                    );
+                    ).await;
                     return response;
                 }
             };
@@ -539,7 +539,7 @@ async fn post_listen(
                         None,
                         false,
                         None,
-                    );
+                    ).await;
                     return response;
                 }
             };
@@ -587,7 +587,7 @@ async fn post_listen(
                     None,
                     false,
                     None,
-                );
+                ).await;
                 return response;
             }
         };
@@ -664,7 +664,7 @@ async fn post_listen(
                                     None,
                                     false,
                                     None,
-                                );
+                                ).await;
                                 return ok(None, json!({"stripped_empty": true}))
                                     .into_response();
                             }
@@ -716,7 +716,7 @@ async fn post_listen(
                         None,
                         false,
                         None,
-                    );
+                    ).await;
                     return response;
                 }
                 AsrOutcome::FallThroughText(text) => (
@@ -788,7 +788,7 @@ async fn post_listen(
                     picker_pick,
                     picker_invalid_response,
                     picker_kind,
-                );
+                ).await;
                 response
             }
             Err(failure) => {
@@ -825,7 +825,7 @@ async fn post_listen(
                     picker_pick,
                     picker_invalid_response,
                     picker_kind,
-                );
+                ).await;
                 response
             }
         }
@@ -888,7 +888,7 @@ fn outcome_for_status(status: StatusCode) -> crate::activations::Outcome {
 /// errors like multipart validation failures.
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
-fn record_listen_activation(
+async fn record_listen_activation(
     state: &Arc<ServerState>,
     turn_id: Uuid,
     wav: Option<Vec<u8>>,
@@ -912,6 +912,7 @@ fn record_listen_activation(
         Some(w) => w,
         None => return,
     };
+    let current_provider = *state.current_provider.read().await;
     let event = crate::activations::ActivationEvent {
         turn_id,
         recorded_at: chrono::Utc::now(),
@@ -930,6 +931,7 @@ fn record_listen_activation(
         picker_pick,
         picker_invalid_response,
         picker_kind,
+        current_provider,
     };
     state.activation_writer.record(event);
 }

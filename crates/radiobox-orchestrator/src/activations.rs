@@ -81,6 +81,12 @@ pub struct ActivationEvent {
     /// `classifier_fallback_llm`, or `llm`. `None` for claim and
     /// aggregator-fallthrough paths.
     pub picker_kind: Option<crate::skills::PickerMechanism>,
+    /// Content provider that owned playback at the time the activation
+    /// finished — `bbc` or `spotify`. Surfaced alongside `route_path` so
+    /// reviewers can see which backend a turn flowed through (e.g. for
+    /// distinguishing Spotify-pause from BBC-pause on `playback_control`
+    /// turns).
+    pub current_provider: crate::spotify::Provider,
 }
 
 #[derive(Clone)]
@@ -171,6 +177,13 @@ async fn write_one(inner: &WriterInner, event: &ActivationEvent) -> std::io::Res
     Ok(())
 }
 
+fn provider_label(provider: crate::spotify::Provider) -> &'static str {
+    match provider {
+        crate::spotify::Provider::Bbc => "bbc",
+        crate::spotify::Provider::Spotify => "spotify",
+    }
+}
+
 fn filename_stem(recorded_at: &DateTime<Utc>, turn_id: &Uuid) -> String {
     let ts = recorded_at.format("%Y-%m-%dT%H-%M-%S-%3fZ");
     let hex = turn_id.simple().to_string();
@@ -220,6 +233,7 @@ fn serialize_event(event: &ActivationEvent) -> Vec<u8> {
             "picker_pick": event.picker_pick,
             "picker_invalid_response": event.picker_invalid_response,
             "picker_kind": event.picker_kind.map(|k| k.as_str()),
+            "current_provider": provider_label(event.current_provider),
         }),
     );
     obj.insert(
@@ -303,6 +317,7 @@ mod tests {
             picker_pick: None,
             picker_invalid_response: false,
             picker_kind: None,
+            current_provider: crate::spotify::Provider::Bbc,
         }
     }
 
@@ -407,6 +422,18 @@ mod tests {
         assert_eq!(parsed["intent"]["skill"], json!("monolithic"));
         assert_eq!(parsed["intent"]["via"], json!("regex"));
         assert_eq!(parsed["outcome"], json!("success"));
+    }
+
+    #[test]
+    fn routing_carries_current_provider() {
+        let mut event = make_event(0, 0);
+        event.current_provider = crate::spotify::Provider::Spotify;
+        let parsed: Value = serde_json::from_slice(&serialize_event(&event)).unwrap();
+        assert_eq!(parsed["routing"]["current_provider"], json!("spotify"));
+
+        event.current_provider = crate::spotify::Provider::Bbc;
+        let parsed: Value = serde_json::from_slice(&serialize_event(&event)).unwrap();
+        assert_eq!(parsed["routing"]["current_provider"], json!("bbc"));
     }
 
     #[test]
