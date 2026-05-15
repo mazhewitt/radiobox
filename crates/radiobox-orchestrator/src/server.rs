@@ -196,6 +196,14 @@ impl ServerState {
         let llm_aggregate = crate::skills::build_llm_aggregate();
 
         let skill_list: Vec<Box<dyn radiobox_voice::skill::Skill<crate::skills::OrchestratorContext>>> = vec![
+            // NowPlayingSkill registered FIRST so "what's playing on
+            // <provider>" routes to now_playing (which has its own
+            // provider-aware branch) rather than being stolen by the
+            // Spotify keyword claim on the trailing "spotify" /
+            // "playlist" / etc. (UTM 2026-05-15: "what's playing on
+            // spotify?" used to claim SpotifySkill and try to play
+            // an empty-query search — validation error.)
+            Box::new(NowPlayingSkill::new()),
             // BbcSkill registered BEFORE SpotifySkill so its `\bbbc\b`
             // keyword claim takes precedence: an utterance like
             // "play that BBC track about climate" routes to BBC, not
@@ -215,7 +223,6 @@ impl ServerState {
             Box::new(StopEverythingSkill::new()),
             Box::new(TimerSkill::new()),
             Box::new(PlaybackControlSkill::new()),
-            Box::new(NowPlayingSkill::new()),
             Box::new(ShoppingListSkill::new()),
             Box::new(WeatherSkill::new()),
         ];

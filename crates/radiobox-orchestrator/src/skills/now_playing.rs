@@ -20,8 +20,15 @@ use crate::resolve;
 use crate::spotify::{NowPlaying as SpotifyNowPlaying, Provider};
 
 static NOW_PLAYING_RE: LazyLock<Regex> = LazyLock::new(|| {
+    // Note the trailing `(?:\s+on\s+\S.+)?` — accepts "what's playing
+    // on spotify", "what's playing on the radio", etc. Without this,
+    // the Spotify keyword claim would steal "what's playing on
+    // spotify" and try to dispatch it as a `play_spotify` request
+    // (UTM 2026-05-15: empty-query validation error). The trailing
+    // suffix matches anything; now_playing's provider-aware branch
+    // already routes to the right backend.
     Regex::new(
-        r"(?i)^(?:what(?:'s| is) (?:playing|on)(?: now| right now)?|what am i listening to|now playing)$",
+        r"(?i)^(?:what(?:'s| is) (?:playing|on)(?: now| right now)?|what am i listening to|now playing)(?:\s+on\s+\S.+)?$",
     )
     .unwrap()
 });
@@ -274,6 +281,12 @@ mod tests {
         assert!(matches("what's playing now"));
         assert!(matches("what am I listening to"));
         assert!(matches("now playing"));
+        // Trailing "on X" — added 2026-05-15 so the Spotify keyword
+        // claim doesn't steal "what's playing on spotify" as a
+        // play_spotify call.
+        assert!(matches("what's playing on spotify"));
+        assert!(matches("what's playing on the radio"));
+        assert!(matches("what is playing on radio 4"));
     }
 
     #[test]
@@ -282,6 +295,9 @@ mod tests {
         assert!(!matches("pause"));
         assert!(!matches("stop everything"));
         assert!(!matches("set a five minute timer"));
+        // "play X" must not match via the "on X" relaxation; ensure
+        // the prefix is still anchored on "what's playing".
+        assert!(!matches("play on spotify"));
     }
 
     #[test]
