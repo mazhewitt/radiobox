@@ -81,7 +81,7 @@ mod tests {
     // jarvis / java / javid / jevis / jarbis / jerves / etc. — every
     // observed Whisper mis-hearing of "jarvis" starts with `j`.
     const DEFAULT_PATTERN: &str =
-        r"(\b(hey|hi|ok|okay|ay)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+";
+        r"(\b(hey|hi|ok|okay|ay|may)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+";
 
     #[test]
     fn default_strip_removes_hey_jarvis_prefix() {
@@ -221,6 +221,19 @@ mod tests {
         // LLM is responsible for handling residual noise.
         let out = strip("hey, java stong.", DEFAULT_PATTERN);
         assert_eq!(out, StripOutcome::Stripped("stong.".to_string()));
+    }
+
+    #[test]
+    fn strip_handles_may_jarvis_mishearing() {
+        // UTM 2026-05-15: Whisper transcribed "Hey Jarvis, play the
+        // killers on Spotify" as "may jarvis play the killers on
+        // spotify." — `hey` rendered as `may`. Added to the prefix
+        // alternation alongside hey/hi/ok/okay/ay.
+        let out = strip("may jarvis play the killers on spotify", DEFAULT_PATTERN);
+        assert_eq!(
+            out,
+            StripOutcome::Stripped("play the killers on spotify".to_string())
+        );
     }
 
     #[test]
