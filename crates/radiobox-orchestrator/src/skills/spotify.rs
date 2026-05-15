@@ -162,6 +162,22 @@ impl Skill<OrchestratorContext> for SpotifySkill {
                 .await);
         }
 
+        // Fast-path regex: catch the canonical "play X on spotify"
+        // shape and skip the scoped LLM call entirely. Saves ~5s warm
+        // / 28s cold (Ollama model reload). Mirrors the BBC live-
+        // station regex fast path. Anything the regex doesn't catch
+        // falls through to the LLM below.
+        if let Some(query) = extract_query_fast_path(&utt.text) {
+            tracing::info!(
+                target: "spotify",
+                query = %query,
+                "play_spotify fast-path regex matched, skipping LLM",
+            );
+            return self
+                .play_spotify_handler(ctx, &query, utt.text.trim())
+                .await;
+        }
+
         // Scoped LLM call: `tools=[play_spotify]` only.
         let text = (!utt.text.trim().is_empty()).then(|| utt.text.clone());
         let input = Input {
@@ -411,6 +427,34 @@ pub fn extract_query(tool_call: &ToolCall) -> Option<String> {
         .map(|s| s.to_string())
 }
 
+/// Fast-path query extraction: pull "X" out of "play X on spotify"
+/// without bothering the scoped LLM. Returns `Some(X)` when the
+/// utterance matches the canonical shape; `None` otherwise (caller
+/// falls back to the LLM, which handles complex phrasings like
+/// "put on a Charli XCX album" or "stick on Daily Mix 1 on Spotify").
+///
+/// Latency win: ~5s warm / ~28s cold-Ollama → ~200ms (just the
+/// downstream Spotify search + transfer + play). Mirrors the BBC
+/// live-station regex fast path's spirit.
+pub fn extract_query_fast_path(text: &str) -> Option<String> {
+    static FAST_PATH_RE: LazyLock<Regex> = LazyLock::new(|| {
+        // (?i) case-insensitive
+        // ^\s*                  trim leading whitespace
+        // (?:play|put on|put)\s+   verb
+        // (.+?)                 query (non-greedy)
+        // \s+on\s+spotify       suffix
+        // [\s.,!?]*$            trailing punctuation / whitespace
+        Regex::new(r"(?i)^\s*(?:play|put\s+on|put|hear|listen\s+to)\s+(.+?)\s+on\s+spotify[\s.,!?]*$")
+            .expect("compile spotify fast-path regex")
+    });
+    let captures = FAST_PATH_RE.captures(text)?;
+    let q = captures.get(1)?.as_str().trim();
+    if q.is_empty() {
+        return None;
+    }
+    Some(q.to_string())
+}
+
 fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
     use radiobox_voice::VoiceError;
     if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
@@ -483,6 +527,57 @@ mod tests {
         ];
         for u in no {
             assert!(!claim_regex_matches(u), "should NOT claim: {u}");
+        }
+    }
+
+    #[test]
+    fn fast_path_extracts_canonical_play_X_on_spotify() {
+        let cases = [
+            ("play Charli XCX on Spotify", "Charli XCX"),
+            ("Play a-ha on Spotify", "a-ha"),
+            ("play The Weeknd on Spotify", "The Weeknd"),
+            ("play Daily Mix 1 on Spotify", "Daily Mix 1"),
+            ("play release radar on spotify", "release radar"),
+            (
+                "play the playlist called Daily Mix 2 on Spotify",
+                "the playlist called Daily Mix 2",
+            ),
+            // Trailing punctuation tolerated.
+            ("Play Charli XCX on Spotify.", "Charli XCX"),
+            ("play Charli XCX on Spotify!", "Charli XCX"),
+            ("play Charli XCX on Spotify?", "Charli XCX"),
+            // Trailing whitespace tolerated.
+            ("play Charli XCX on Spotify ", "Charli XCX"),
+            // Synonym verbs.
+            ("put on Charli XCX on Spotify", "Charli XCX"),
+            ("listen to Charli XCX on Spotify", "Charli XCX"),
+        ];
+        for (input, want) in cases {
+            let got = extract_query_fast_path(input)
+                .unwrap_or_else(|| panic!("fast-path missed: {input}"));
+            assert_eq!(got, want, "for input {input:?}");
+        }
+    }
+
+    #[test]
+    fn fast_path_falls_through_for_non_canonical_phrasings() {
+        // Anything that doesn't match the verb + "on spotify" shape
+        // should return None and let the LLM handle it.
+        let cases = [
+            "Hey Jarvis, play Spotify",       // no extractable target
+            "play that album",                // no "on spotify" suffix (album/track/etc. claim alone)
+            "play a Charli XCX track",        // ditto
+            "play Charli XCX",                // bare "play X" — BBC's territory by default
+            "Spotify, play Charli XCX",       // wrong word order
+            "what's playing on spotify",      // now_playing, not play
+            "spotify",                        // bare keyword
+        ];
+        for input in cases {
+            assert!(
+                extract_query_fast_path(input).is_none(),
+                "fast-path should not match {input:?}, got: {:?}",
+                extract_query_fast_path(input)
+            );
         }
     }
 

@@ -308,7 +308,10 @@ pub async fn run_server(config: Config) -> Result<()> {
     // field, so the model gets unloaded after Ollama's 5-minute default.
     // We refresh via the native `/api/generate` endpoint, which honors it.
     // First refresh runs immediately (eliminates post-deploy cold-start),
-    // then every 4 minutes (under the 5-min default, with a safety margin).
+    // then every 3 minutes (was 4; tightened 2026-05-15 after observing
+    // a 28s cold-reload Spotify play when the model evicted between
+    // voice tests — 3 min gives a 2-minute eviction safety margin
+    // instead of 1).
     tokio::spawn(async {
         let voice_cfg = radiobox_voice::VoiceConfig::default();
         if let Err(error) = radiobox_voice::ollama::refresh_keep_alive(&voice_cfg).await {
@@ -316,7 +319,7 @@ pub async fn run_server(config: Config) -> Result<()> {
         } else {
             tracing::info!(model = %voice_cfg.model, "Ollama keep_alive primed");
         }
-        let mut tick = tokio::time::interval(Duration::from_secs(240));
+        let mut tick = tokio::time::interval(Duration::from_secs(180));
         tick.tick().await; // first tick fires immediately; we just primed.
         loop {
             tick.tick().await;
