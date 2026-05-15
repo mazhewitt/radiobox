@@ -6,7 +6,7 @@
 //! ```
 //!
 //! Writes `./spotify-token.json` (or `--out <path>`). Then scp the file to the
-//! Pi at `/var/lib/radiobox/spotify-token.json` (`--pi-host <user@host>` does
+//! Pi at `/var/lib/radiobox/spotify/spotify-token.json` (`--pi-host <user@host>` does
 //! this inline).
 
 use std::fs;
@@ -42,7 +42,7 @@ struct Args {
     #[arg(long, default_value = "./spotify-token.json")]
     out: PathBuf,
 
-    /// If set, scp the resulting token file to <user@host>:/var/lib/radiobox/spotify-token.json.
+    /// If set, scp the resulting token file to <user@host>:/var/lib/radiobox/spotify/spotify-token.json.
     #[arg(long)]
     pi_host: Option<String>,
 
@@ -125,7 +125,7 @@ fn main() -> Result<()> {
         println!();
         println!("Next step — copy this file to the orchestrator host:");
         println!(
-            "  scp {} <user>@<host>:/var/lib/radiobox/spotify-token.json",
+            "  scp {} <user>@<host>:/var/lib/radiobox/spotify/spotify-token.json",
             args.out.display()
         );
         println!("  (Re-run with --pi-host <user@host> to scp inline.)");
@@ -349,7 +349,7 @@ fn write_token_file(path: &PathBuf, tok: &PersistedToken) -> Result<()> {
 }
 
 fn scp_to_pi(local: &PathBuf, target: &str) -> Result<()> {
-    let remote = format!("{}:/var/lib/radiobox/spotify-token.json", target);
+    let remote = format!("{}:/var/lib/radiobox/spotify/spotify-token.json", target);
     println!("→ scp {} → {}", local.display(), remote);
     let status = Command::new("scp")
         .arg(local)
