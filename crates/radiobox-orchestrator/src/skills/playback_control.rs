@@ -32,7 +32,11 @@ static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
         action,
     };
     vec![
-        mk(r"^stop$", PlaybackAction::Stop),
+        // `bye` is a common ASR mishearing of "stop" after the wake
+        // phrase strips ("hey jarvis, stop" → ASR sometimes hears
+        // "bye!" → normalise → "bye"). Map it to stop so the user's
+        // intent lands even when ASR is shaky on that token.
+        mk(r"^(?:stop|bye)$", PlaybackAction::Stop),
         mk(r"^pause$", PlaybackAction::Pause),
         mk(r"^resume$", PlaybackAction::Resume),
         mk(r"^(?:next|skip)$", PlaybackAction::Next),
@@ -357,6 +361,10 @@ mod tests {
         assert_eq!(match_action("pause"), PlaybackAction::Pause);
         assert_eq!(match_action("resume"), PlaybackAction::Resume);
         assert_eq!(match_action("stop"), PlaybackAction::Stop);
+        // `bye` is a common ASR mishearing of "stop" after the wake
+        // phrase strips. Punctuation is stripped by normalise_utterance.
+        assert_eq!(match_action("bye"), PlaybackAction::Stop);
+        assert_eq!(match_action("bye!"), PlaybackAction::Stop);
     }
 
     #[test]
