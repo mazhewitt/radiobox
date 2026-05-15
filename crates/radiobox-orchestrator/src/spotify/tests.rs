@@ -150,7 +150,9 @@ async fn lookup_device_filters_by_name() {
 }
 
 #[tokio::test]
-async fn search_prefers_playlist_over_album_when_both_present() {
+async fn search_artist_exact_match_takes_shortcut() {
+    // The shortcut: top artist's name exact-matches the query →
+    // return Artist outcome, skip the rerank.
     let dir = TempDir::new().unwrap();
     let token_path = write_token(&dir, "RT");
 
@@ -168,8 +170,94 @@ async fn search_prefers_playlist_over_album_when_both_present() {
     Mock::given(method("GET"))
         .and(path("/v1/search"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "artists": {"items": [
+                {"uri": "spotify:artist:BLUR", "name": "Blur", "popularity": 78}
+            ]},
             "albums": {"items": [
-                {"uri": "spotify:album:ALB1", "name": "Some Album", "popularity": 90}
+                {"uri": "spotify:album:ALB1", "name": "Blur: The Best Of", "popularity": 70}
+            ]},
+            "playlists": {"items": [
+                {"uri": "spotify:playlist:PL1", "name": "90s BritPop"}
+            ]}
+        })))
+        .mount(&api)
+        .await;
+
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    let outcome = client.search("blur").await.expect("ok");
+    match outcome {
+        SearchOutcome::Artist(r) => {
+            assert_eq!(r.uri, "spotify:artist:BLUR");
+            assert_eq!(r.kind, ContextKind::Artist);
+        }
+        other => panic!("expected Artist shortcut, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn search_artist_partial_match_falls_through_to_candidates() {
+    // User says "blue" but top artist is "Blur" — exact match fails
+    // (normalised "blue" != "blur") → return Candidates so the
+    // skill's LLM rerank handles it.
+    let dir = TempDir::new().unwrap();
+    let token_path = write_token(&dir, "RT");
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
+        })))
+        .mount(&accounts)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "artists": {"items": [
+                {"uri": "spotify:artist:BLUR", "name": "Blur", "popularity": 78}
+            ]},
+            "playlists": {"items": [
+                {"uri": "spotify:playlist:PL1", "name": "Blue Vibes"}
+            ]},
+            "albums": {"items": [
+                {"uri": "spotify:album:ALB1", "name": "Blue Album", "popularity": 50}
+            ]}
+        })))
+        .mount(&api)
+        .await;
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    match client.search("blue").await.expect("ok") {
+        SearchOutcome::Candidates { playlists, albums } => {
+            assert_eq!(playlists.len(), 1);
+            assert_eq!(albums.len(), 1);
+        }
+        other => panic!("expected Candidates, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn search_with_no_artist_returns_candidates() {
+    // No artists in response — e.g. a playlist-name query like
+    // "daily mix 1". Should return Candidates so the skill can
+    // rerank (or pick playlist if it's the only kind).
+    let dir = TempDir::new().unwrap();
+    let token_path = write_token(&dir, "RT");
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
+        })))
+        .mount(&accounts)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "artists": {"items": []},
+            "albums": {"items": [
+                {"uri": "spotify:album:LOW", "name": "Low Pop", "popularity": 10},
+                {"uri": "spotify:album:HIGH", "name": "High Pop", "popularity": 88}
             ]},
             "playlists": {"items": [
                 {"uri": "spotify:playlist:PL1", "name": "Daily Mix 1"}
@@ -177,24 +265,24 @@ async fn search_prefers_playlist_over_album_when_both_present() {
         })))
         .mount(&api)
         .await;
-
     let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-    let res = client
-        .search_album_or_playlist("daily mix 1")
-        .await
-        .expect("ok");
-    assert_eq!(res.kind, ContextKind::Playlist);
-    assert_eq!(res.uri, "spotify:playlist:PL1");
+    match client.search("daily mix 1").await.expect("ok") {
+        SearchOutcome::Candidates { playlists, albums } => {
+            assert_eq!(playlists[0].uri, "spotify:playlist:PL1");
+            // Albums sorted by popularity desc.
+            assert_eq!(albums[0].uri, "spotify:album:HIGH");
+            assert_eq!(albums[1].uri, "spotify:album:LOW");
+        }
+        other => panic!("expected Candidates, got {other:?}"),
+    }
 }
 
 #[tokio::test]
-async fn search_falls_back_to_top_album_when_no_playlists() {
+async fn search_zero_results_returns_empty_outcome() {
     let dir = TempDir::new().unwrap();
     let token_path = write_token(&dir, "RT");
-
     let accounts = MockServer::start().await;
     let api = MockServer::start().await;
-
     Mock::given(method("POST"))
         .and(path("/api/token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -202,57 +290,18 @@ async fn search_falls_back_to_top_album_when_no_playlists() {
         })))
         .mount(&accounts)
         .await;
-
     Mock::given(method("GET"))
         .and(path("/v1/search"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "albums": {"items": [
-                {"uri": "spotify:album:LOW", "name": "Low Pop", "popularity": 10},
-                {"uri": "spotify:album:HIGH", "name": "High Pop", "popularity": 88},
-                {"uri": "spotify:album:MID", "name": "Mid Pop", "popularity": 50}
-            ]},
-            "playlists": {"items": []}
-        })))
-        .mount(&api)
-        .await;
-
-    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-    let res = client.search_album_or_playlist("foo").await.expect("ok");
-    assert_eq!(res.kind, ContextKind::Album);
-    assert_eq!(res.uri, "spotify:album:HIGH");
-}
-
-#[tokio::test]
-async fn search_zero_results_returns_no_results_error() {
-    let dir = TempDir::new().unwrap();
-    let token_path = write_token(&dir, "RT");
-
-    let accounts = MockServer::start().await;
-    let api = MockServer::start().await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/token"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-        })))
-        .mount(&accounts)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/v1/search"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "artists": {"items": []},
             "albums": {"items": []},
             "playlists": {"items": []}
         })))
         .mount(&api)
         .await;
-
     let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-    let err = client
-        .search_album_or_playlist("nonexistent xyzzy")
-        .await
-        .expect_err("should error");
-    assert!(matches!(err, SpotifyError::NoResults { .. }));
+    let outcome = client.search("nonexistent xyzzy").await.expect("ok");
+    assert_eq!(outcome, SearchOutcome::Empty);
 }
 
 #[tokio::test]

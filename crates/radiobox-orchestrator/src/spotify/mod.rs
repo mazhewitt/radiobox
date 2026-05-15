@@ -69,6 +69,10 @@ pub enum SpotifyError {
 pub enum ContextKind {
     Album,
     Playlist,
+    /// `spotify:artist:<id>` context — plays the artist's top tracks
+    /// in Spotify's popularity order. Returned by the
+    /// `SearchOutcome::Artist` exact-match shortcut.
+    Artist,
 }
 
 impl ContextKind {
@@ -76,6 +80,7 @@ impl ContextKind {
         match self {
             ContextKind::Album => "album",
             ContextKind::Playlist => "playlist",
+            ContextKind::Artist => "artist",
         }
     }
 }
@@ -85,6 +90,26 @@ pub struct SearchResult {
     pub uri: String,
     pub name: String,
     pub kind: ContextKind,
+}
+
+/// What `SpotifyClient::search` returns. Three shapes:
+///
+/// - `Artist(SearchResult)` — the top artist's name (case- and
+///   punctuation-normalised) matched the query exactly. Caller can
+///   `play_context` it without further disambiguation.
+/// - `Candidates { playlists, albums }` — the query didn't resolve
+///   to a single obvious artist. Caller should pick between the
+///   candidates (typically via an LLM rerank with the user's
+///   original utterance for context).
+/// - `Empty` — Spotify returned nothing for the query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SearchOutcome {
+    Artist(SearchResult),
+    Candidates {
+        playlists: Vec<SearchResult>,
+        albums: Vec<SearchResult>,
+    },
+    Empty,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -394,19 +419,28 @@ impl SpotifyClient {
             }))
     }
 
-    /// 3.7 — search albums + playlists; prefer playlist when both have
-    /// results (playlists lack popularity scores and tend to be the
-    /// curated/intended target for short queries like "Daily Mix 1").
-    pub async fn search_album_or_playlist(
-        &self,
-        query: &str,
-    ) -> Result<SearchResult, SpotifyError> {
+    /// 3.7 — search across types and apply the artist-exact-match
+    /// shortcut. Returns a [`SearchOutcome`]:
+    ///
+    /// - `Artist` when the top artist's name normalises to the query
+    ///   (e.g. user said "blur" → Spotify's top artist is "Blur" →
+    ///   shortcut: play the artist context, no need to rerank).
+    /// - `Candidates` when the query is ambiguous — top playlist and
+    ///   top album (sorted by popularity). The caller (skill layer)
+    ///   reranks via the LLM with the user's original utterance for
+    ///   context.
+    /// - `Empty` when Spotify has nothing.
+    ///
+    /// We deliberately ask Spotify for all three types in one call —
+    /// it returns ranked top-N per type with metadata, and the
+    /// downstream pick is cheaper than a second HTTP round-trip.
+    pub async fn search(&self, query: &str) -> Result<SearchOutcome, SpotifyError> {
         let q = query.trim();
         if q.is_empty() {
             return Err(SpotifyError::Validation("empty query".to_string()));
         }
         let path = format!(
-            "/v1/search?type=album,playlist&limit=10&q={}",
+            "/v1/search?type=artist,album,playlist&limit=5&q={}",
             urlencode(q)
         );
         let resp = self.api_request(Method::GET, &path, None).await?;
@@ -426,45 +460,70 @@ impl SpotifyClient {
         }
         let parsed: SearchResponse = serde_json::from_str(&text)
             .map_err(|e| SpotifyError::Unreachable(format!("parse search: {}: {}", e, text)))?;
-        Self::pick_best(parsed).ok_or_else(|| SpotifyError::NoResults {
-            query: q.to_string(),
-        })
+        Ok(Self::resolve_outcome(parsed, q))
     }
 
-    fn pick_best(parsed: SearchResponse) -> Option<SearchResult> {
-        if let Some(items) = parsed.playlists.and_then(|p| {
-            let v: Vec<_> = p.items.into_iter().flatten().collect();
-            if v.is_empty() {
-                None
-            } else {
-                Some(v)
+    fn resolve_outcome(parsed: SearchResponse, query: &str) -> SearchOutcome {
+        // Artist exact-match shortcut: if Spotify's top artist's name
+        // (after normalisation) equals the normalised query, use it.
+        // Spotify's relevance ranking is the source of truth for who
+        // the artist is; we just check whether the user's words match
+        // that artist's name.
+        let normalised_q = normalise_for_match(query);
+        let artists = parsed
+            .artists
+            .as_ref()
+            .map(|a| flatten_refs(&a.items))
+            .unwrap_or_default();
+        if let Some(top) = artists.first() {
+            if normalise_for_match(&top.name) == normalised_q {
+                return SearchOutcome::Artist(SearchResult {
+                    uri: top.uri.clone(),
+                    name: top.name.clone(),
+                    kind: ContextKind::Artist,
+                });
             }
-        }) {
-            let best = items.into_iter().next()?;
-            return Some(SearchResult {
-                uri: best.uri,
-                name: best.name,
-                kind: ContextKind::Playlist,
-            });
         }
-        if let Some(items) = parsed.albums.and_then(|a| {
-            let v: Vec<_> = a.items.into_iter().flatten().collect();
-            if v.is_empty() {
-                None
-            } else {
-                Some(v)
-            }
-        }) {
-            let mut sorted = items;
-            sorted.sort_by(|a, b| b.popularity.unwrap_or(0).cmp(&a.popularity.unwrap_or(0)));
-            let best = sorted.into_iter().next()?;
-            return Some(SearchResult {
-                uri: best.uri,
-                name: best.name,
+
+        // No artist shortcut — surface candidate playlists + albums
+        // for the skill to LLM-rerank. Top 3 of each is enough
+        // context for the LLM without bloating the prompt.
+        const RERANK_TOPN: usize = 3;
+        let playlists: Vec<SearchResult> = parsed
+            .playlists
+            .map(|p| {
+                p.items
+                    .into_iter()
+                    .flatten()
+                    .take(RERANK_TOPN)
+                    .map(|x| SearchResult {
+                        uri: x.uri,
+                        name: x.name,
+                        kind: ContextKind::Playlist,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut albums_raw: Vec<RawAlbum> = parsed
+            .albums
+            .map(|a| a.items.into_iter().flatten().collect())
+            .unwrap_or_default();
+        albums_raw.sort_by(|a, b| b.popularity.unwrap_or(0).cmp(&a.popularity.unwrap_or(0)));
+        let albums: Vec<SearchResult> = albums_raw
+            .into_iter()
+            .take(RERANK_TOPN)
+            .map(|x| SearchResult {
+                uri: x.uri,
+                name: x.name,
                 kind: ContextKind::Album,
-            });
+            })
+            .collect();
+
+        if playlists.is_empty() && albums.is_empty() {
+            SearchOutcome::Empty
+        } else {
+            SearchOutcome::Candidates { playlists, albums }
         }
-        None
     }
 
     /// 3.8 — Transfer to `device_id` (if not active) then start the
@@ -605,6 +664,27 @@ impl SpotifyClient {
     }
 }
 
+/// Lowercase + drop non-alphanumerics. Used to compare a user's
+/// query against an artist's canonical name. Handles the obvious
+/// variants: case ("Blur" vs "blur"), hyphens ("a-ha" vs "aha"),
+/// apostrophes ("women's hour" vs "womens hour"), spaces inside
+/// multi-word names. Exact-after-normalisation is intentionally
+/// strict — a partial match like "blue" vs "Blur" is NOT a hit,
+/// because we'd rather fall through to the LLM rerank than guess.
+fn normalise_for_match(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect()
+}
+
+/// Drop `None` entries from a Spotify search page (the API
+/// occasionally interleaves them for "this item is no longer
+/// available" rows). Returns refs so the caller can clone-on-pick.
+fn flatten_refs<T>(items: &[Option<T>]) -> Vec<&T> {
+    items.iter().filter_map(|i| i.as_ref()).collect()
+}
+
 fn urlencode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -662,8 +742,21 @@ struct RawDevice {
 
 #[derive(Deserialize, Debug)]
 struct SearchResponse {
+    #[serde(default)]
+    artists: Option<SearchPage<RawArtist>>,
+    #[serde(default)]
     albums: Option<SearchPage<RawAlbum>>,
+    #[serde(default)]
     playlists: Option<SearchPage<RawPlaylist>>,
+}
+
+#[derive(Deserialize, Debug)]
+struct RawArtist {
+    uri: String,
+    name: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    popularity: Option<u32>,
 }
 
 #[derive(Deserialize, Debug)]
