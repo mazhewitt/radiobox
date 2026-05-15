@@ -80,7 +80,8 @@ mod tests {
     // runtime). Strategy: "hey,"-style prefix followed by any j-word covers
     // jarvis / java / javid / jevis / jarbis / jerves / etc. — every
     // observed Whisper mis-hearing of "jarvis" starts with `j`.
-    const DEFAULT_PATTERN: &str = r"((hey|hi|ok|okay|ay)[,.!?\s\-]+j\w+[,.!?\s\-]*)+";
+    const DEFAULT_PATTERN: &str =
+        r"(\b(hey|hi|ok|okay|ay)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+";
 
     #[test]
     fn default_strip_removes_hey_jarvis_prefix() {
@@ -157,12 +158,15 @@ mod tests {
     }
 
     #[test]
-    fn jarvis_without_hey_prefix_misses() {
-        // New design (2026-05-12): the strip requires a "hey,"-style prefix
-        // before the j-word. ASR rarely drops the "hey" entirely; requiring
-        // it bounds the false-positive radius of the j\w+ wildcard.
+    fn jarvis_without_hey_prefix_strips_via_fallback() {
+        // Updated 2026-05-15: the strip now has a fallback branch that
+        // matches a bare leading j-word (without a "hey,"-style prefix).
+        // ASR DOES occasionally drop "hey" entirely (UTM journal showed
+        // raw_transcript="java stop." for "hey jarvis stop"); since the
+        // strip only runs on source=wakeword, a leading j-word is
+        // overwhelmingly the wake phrase mis-transcribed.
         let out = strip("jarvis play radio 4", DEFAULT_PATTERN);
-        assert_eq!(out, StripOutcome::Missed);
+        assert_eq!(out, StripOutcome::Stripped("play radio 4".to_string()));
     }
 
     #[test]
@@ -217,6 +221,32 @@ mod tests {
         // LLM is responsible for handling residual noise.
         let out = strip("hey, java stong.", DEFAULT_PATTERN);
         assert_eq!(out, StripOutcome::Stripped("stong.".to_string()));
+    }
+
+    #[test]
+    fn strip_handles_bare_leading_jword_without_hey_prefix() {
+        // Whisper occasionally drops "hey" entirely and emits a bare
+        // leading j-word — observed on UTM 2026-05-15 with
+        // raw_transcript="java stop." for "hey jarvis stop". The wake
+        // source guarantees the audio captured was a wake-phrase event,
+        // so a leading j-word is overwhelmingly the mis-heard wake phrase.
+        let out = strip("java stop.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("stop.".to_string()));
+        let out = strip("jarvis play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("play radio 4".to_string()));
+        // Leading dialogue dash + bare j-word.
+        let out = strip("- java pause", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("pause".to_string()));
+    }
+
+    #[test]
+    fn strip_does_not_eat_jword_in_middle_of_real_command() {
+        // Defence against the fallback's over-reach: a non-leading
+        // j-word in real content must NOT be stripped. The fallback
+        // alternative is anchored at start, so "play java tutorial"
+        // falls through unchanged.
+        let out = strip("play java tutorial", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Missed);
     }
 
     #[test]

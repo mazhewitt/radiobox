@@ -280,7 +280,17 @@ impl Config {
         // the wake-source gate.
         let wake_phrase_strip_regex = std::env::var("RADIOBOX_WAKE_PHRASE_STRIP_REGEX")
             .unwrap_or_else(|_| {
-                r"((hey|hi|ok|okay|ay)[,.!?\s\-]+j\w+[,.!?\s\-]*)+".to_string()
+                // Primary: "hey/hi/ok"-prefixed j-word (covers
+                // jarvis, java, javid, jevis, jarbis, jerves — any
+                // Whisper mis-hearing of "jarvis").
+                // Fallback (after `|`): bare leading j-word with a
+                // trailing separator — Whisper sometimes drops the
+                // "hey" entirely and emits transcripts like
+                // "java stop." We're already on the source=wakeword
+                // path so a leading j-word is overwhelmingly the wake
+                // phrase, not real content.
+                r"(\b(hey|hi|ok|okay|ay)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+"
+                    .to_string()
             });
 
         let preferences_path = std::env::var("RADIOBOX_PREFERENCES_PATH")
