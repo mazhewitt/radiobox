@@ -57,6 +57,10 @@ librespot_device_name: "Radiobox"
 librespot_bitrate: "320"
 librespot_initial_volume: "60"
 librespot_zeroconf_port: "5354"
+# Port for librespot's OAuth redirect listener at first-boot pairing.
+# Must match the redirect URI registered in the Spotify developer app:
+#   http://127.0.0.1:<librespot_oauth_port>/login
+librespot_oauth_port: "8898"
 # ALSA device alias — see project_pi_audio_portaudio_alias /
 # project_pi_audio_three_sinks. Each host overrides this to match its
 # audio sink so librespot writes to the same dmix as piper + resolver.

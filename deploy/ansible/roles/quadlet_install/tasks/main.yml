@@ -76,6 +76,16 @@
     - reload systemd
     - restart piper
 
+- name: Install librespot credentials cache volume unit
+  ansible.builtin.template:
+    src: radiobox-librespot-cache.volume.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-librespot-cache.volume"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - reload systemd
+
 - name: Install librespot Quadlet
   ansible.builtin.template:
     src: radiobox-librespot.container.j2

@@ -1,0 +1,15 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-librespot-cache.volume.j2
+# Generates: radiobox-librespot-cache-volume.service (a oneshot that creates a podman volume)
+#
+# librespot's credentials cache. After the one-time OAuth pairing
+# (per `add-spotify-playback/design.md` D4), librespot writes the
+# kitchen Spotify account's auth blob here; subsequent container
+# restarts reuse it and the device appears in the user's Spotify
+# account globally with no further interaction. Removing the volume
+# requires re-pairing.
+
+[Unit]
+Description=Radiobox librespot credentials cache volume
+
+[Volume]
+VolumeName=radiobox-librespot-cache

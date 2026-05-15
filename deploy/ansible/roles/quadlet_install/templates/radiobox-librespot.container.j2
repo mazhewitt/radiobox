@@ -2,9 +2,12 @@
 # Generates: radiobox-librespot.service
 # Rendered by Ansible from inventory vars
 #
-# librespot — Spotify Connect receiver. Advertises as "Radiobox" on the
-# LAN (mDNS / Zeroconf) so the kitchen Spotify account can target it.
-# Sits OUTSIDE gluetun's netns — Spotify is not geo-gated.
+# librespot — Spotify Connect receiver. Logs into the kitchen Spotify
+# account via OAuth at first boot (one-time interactive pairing); once
+# the credentials cache is written, "Radiobox" appears in the user's
+# Spotify account globally and the device works on any network.
+# zeroconf is still enabled as a secondary discovery path. Sits OUTSIDE
+# gluetun's netns — Spotify is not geo-gated.
 #
 # See `openspec/changes/add-spotify-playback/design.md` D4 for the
 # rationale on each directive.
@@ -42,8 +45,20 @@ PodmanArgs=--replace --ipc=host --entrypoint=librespot
 # --zeroconf-backend libmdns: librespot 0.8 defaults to the avahi
 # backend, which talks to the host's avahi-daemon over DBus.
 # Containers don't see that daemon, so use libmdns — librespot's
-# built-in pure-Rust mDNS — instead. Same network=host requirement
-# (announcement still goes out on the LAN).
+# built-in pure-Rust mDNS — instead. (mDNS announcement-only works
+# only on networks where multicast + reverse-hostname resolution
+# both work; on the laptop+UTM dev shape behind WireGuard, the SRV
+# target hostname doesn't resolve so the Spotify desktop client
+# can't connect-back. OAuth below bypasses all of that.)
+#
+# --enable-oauth: one-time interactive OAuth at first boot. The
+# journal prints a URL — visit it once signed into the kitchen
+# Spotify account, and librespot persists the auth blob in
+# /var/cache/librespot. After that, "Radiobox" shows up in the
+# user's Spotify account on every network. --cache lives in a
+# named volume so it survives container/host restarts.
+# --oauth-port: pin to a known port so the redirect URI in the
+# Spotify developer app stays stable across restarts.
 Exec=--name {{ librespot_device_name }} \
   --backend alsa \
   --device {{ librespot_alsa_device }} \
@@ -52,7 +67,11 @@ Exec=--name {{ librespot_device_name }} \
   --enable-volume-normalisation \
   --initial-volume {{ librespot_initial_volume }} \
   --zeroconf-port {{ librespot_zeroconf_port }} \
-  --zeroconf-backend libmdns
+  --zeroconf-backend libmdns \
+  --enable-oauth \
+  --oauth-port {{ librespot_oauth_port }} \
+  --cache /var/cache/librespot
+Volume=radiobox-librespot-cache.volume:/var/cache/librespot
 Pull=missing
 
 [Service]
