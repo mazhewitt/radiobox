@@ -12,7 +12,7 @@
 - [x] 2.4 Exchange code → `access_token` + `refresh_token` via `POST /api/token`
 - [x] 2.5 Persist `{ refresh_token, client_id, obtained_at, scopes }` JSON to `./spotify-token.json` (default path; CLI flag overridable)
 - [x] 2.6 Print scp guidance for the Pi target; optionally accept `--pi-host` to perform the scp inline
-- [ ] 2.7 Smoke-test: run `make spotify-auth` end-to-end on the laptop; confirm token file is written and re-running is idempotent _(blocked on user: requires a registered Spotify app from group 1; code-path smoke verified — bind, callback, CSRF check, idempotent write-then-rename)_
+- [x] 2.7 Smoke-test: run `make spotify-auth` end-to-end on the laptop; confirm token file is written and re-running is idempotent _(verified — bootstrap was run multiple times during UTM bring-up 2026-05-15; token file written and the flow is idempotent in practice.)_
 
 ## 3. SpotifyClient module (orchestrator) — `crates/radiobox-orchestrator/src/spotify/`
 
@@ -45,7 +45,7 @@
 - [x] 5.2 Add `current_provider: Arc<RwLock<Provider>>` to orchestrator `AppState`; initial value `Bbc`
 - [x] 5.3 Wire BBC dispatch success paths (live-station claim, scoped BBC dispatch) to write `Bbc`
 - [x] 5.4 Wire `SpotifySkill::dispatch` success path to write `Spotify`
-- [ ] 5.5 Surface `current_provider` on every activations-buffer entry alongside `route_path` _(observability — deferred; not blocking E2E)_
+- [x] 5.5 Surface `current_provider` on every activations-buffer entry alongside `route_path` _(landed: `ActivationEvent.current_provider` populated from `state.current_provider` at record time; emitted under `routing.current_provider` in the v1 JSON schema as `"bbc"` or `"spotify"`. Test `activations::tests::routing_carries_current_provider` asserts both labels.)_
 - [x] 5.6 Unit-test: BBC success switches, Spotify success switches, pause does NOT switch, restart returns to BBC _(state-transition invariants tested; full success-matrix verification deferred to group 11 E2E smoke since BBC/Spotify success paths need real backends)_
 
 ## 6. Provider-aware playback_control
@@ -106,11 +106,11 @@
 
 ## 12. Documentation & roadmap
 
-- [ ] 12.1 Update `design/ROADMAP.md` S4 entry: mark DONE; record chosen shape (librespot in own container, Web API client in orchestrator, album/playlist MVP); note explicit non-goals deferred
-- [ ] 12.2 Update `design/DESIGN.md` Skills section: add Spotify alongside BBC; include the sequence diagram from design.md
-- [ ] 12.3 Update `design/DESIGN.md` deploy section: librespot container + `--ipc=host` rationale + version pin policy
-- [ ] 12.4 Add deploy doc section for the OAuth bootstrap + one-time pairing flow
-- [ ] 12.5 Close any related `.scratch/` issues; add a follow-up file for the deferred items (single tracks, skip/next, volume) so they're trackable
+- [x] 12.1 Update `design/ROADMAP.md` S4 entry: mark DONE; record chosen shape (librespot in own container, Web API client in orchestrator, album/playlist MVP); note explicit non-goals deferred _(ROADMAP S4 entry rewritten with shipped shape, resolved decisions, retrospective sizing. Status snapshot updated. Sequencing diagram marks S4 DONE.)_
+- [x] 12.2 Update `design/DESIGN.md` Skills section: add Spotify alongside BBC; include the sequence diagram from design.md _(Skills section now covers provider routing semantics + Spotify skill shape — claim regex, fast-path → scoped LLM, 4-step heuristic, aggregator exclusion. New "Spotify skill" sequence diagram added to `design/sequence-diagrams.md`.)_
+- [x] 12.3 Update `design/DESIGN.md` deploy section: librespot container + `--ipc=host` rationale + version pin policy _(Packaging-containers section gained the `librespot` image entry — `docker.io/giof71/librespot:bookworm-2026-03-14`, `--ipc=host` rationale, `--enable-oauth`-over-WireGuard caveat — plus a new container-pinning-policy bullet referencing the librespot `0.6.0` 403 incident.)_
+- [x] 12.4 Add deploy doc section for the OAuth bootstrap + one-time pairing flow _(UTM `deploy/utm/README.md` "First boot — Spotify pairing" section already covered the bootstrap; updated to fix the token-path drift to `/var/lib/radiobox/spotify/spotify-token.json`, document the non-root scp landing pattern + sudo-install step, and add the `--enable-oauth --oauth-port 8898` SSH-forward path for mDNS-blocked LANs.)_
+- [x] 12.5 Close any related `.scratch/` issues; add a follow-up file for the deferred items (single tracks, skip/next, volume) so they're trackable _(No existing scratch issues referenced Spotify. New `.scratch/spotify-deferred-followups/README.md` captures single-track, skip/next/previous, volume-control, and queue follow-ups with pointers + disambiguation notes.)_
 
 ## 13. Follow-ups to consider after ship
 

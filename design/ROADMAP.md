@@ -25,7 +25,9 @@ No activation observability.              Last 100 activations on disk
                                           empirical evaluation.
 
 Single content provider (BBC).            Provider hook on playback dispatch
-                                          (BBC today, Spotify additive).
+                                          → Spotify shipped 2026-05-15;
+                                            provider state flips on play,
+                                            sticky for stop/pause/now_playing.
 ```
 
 ---
@@ -248,27 +250,30 @@ The latency win is the same proportional gain weather got in S3.5 and applies to
 
 ---
 
-## Slice S4 — Spotify skill (OPTIONAL, proves the modularity claim)
+## Slice S4 — Spotify skill (DONE 2026-05-15; shipped album + playlist MVP)
 
-**Goal.** Add Spotify as a new content provider, alongside BBC, by shipping a new skill and a resolver-side Spotify client. Validates that adding a domain is additive — no edits to BBC code.
+**Goal.** Add Spotify as a new content provider alongside BBC, validating that adding a domain is additive — no edits to BBC code.
 
-**Ships.**
-- New `SpotifySkill` in the orchestrator: regex routes for "play X on Spotify" / "play X" (when Spotify is the active provider); LLM fallback for open-vocab queries; tools `play_spotify`, `search_spotify`.
-- Resolver-side Spotify client: auth (Spotify Web API + OAuth refresh), search, playback dispatch (probably to a Spotify Connect device, or via librespot — design decision in the proposal).
-- Provider-state hook on `playback_control` and `now_playing`: dispatch consults `current_provider` and routes to the right resolver client. Default provider is BBC; switches to Spotify when Spotify is most recently activated.
-- New container in the deploy stack if librespot is the chosen approach; otherwise resolver gains the Spotify client in-process.
+**Shipped shape.**
+- `SpotifySkill` in the orchestrator with a single regex claim on `\b(spotify|album|track|artist|playlist)\b` (case-insensitive, word-bounded). BBC retains precedence on `\bbbc\b`.
+- Scoped LLM dispatch on the warm `gemma4:e4b` chat surface with tool list `[play_spotify]`. Universal preamble only — no cross-skill rules in the prompt.
+- Fast-path regex query extraction (`play X on spotify`) lands the canonical shape in <1ms and bypasses the LLM; falls through to the scoped LLM for anything the regex doesn't catch.
+- `play_spotify` is a regex-claim-only tool — NOT in the aggregator's tool union. (Follow-up to revisit: an aggregator entry as a safety net for ASR-degraded turns.)
+- `SpotifyClient` lives in the orchestrator (`crates/radiobox-orchestrator/src/spotify/`), not in the resolver. PKCE OAuth bootstrap (`make spotify-auth`) writes a long-lived refresh token to `/var/lib/radiobox/spotify/spotify-token.json`; the client auto-refreshes on 401/expiry and atomic-rename-writes rotated refresh_tokens back to disk.
+- Search uses a pure-heuristic 4-step ranking (artist exact match → Spotify-owned playlist → top album → fallback playlist → empty), trusting Spotify's relevance order on each surface. The LLM re-rank explored mid-implementation was dropped: it solved nothing the heuristic didn't.
+- `Provider { Bbc, Spotify }` state hook on `playback_control` and `now_playing`. Default at boot is `Bbc`; `Spotify` is sticky once a Spotify play succeeds and flips back when BBC plays. Surfaced under `routing.current_provider` in every activations record.
+- librespot Quadlet container (`docker.io/giof71/librespot:bookworm-2026-03-14`) with `--ipc=host` for ALSA dmix sharing, `--enable-oauth` for first-boot pairing, and `--zeroconf-backend libmdns` (no avahi-daemon dep).
+- MCP endpoint `POST /mcp/tools/play_spotify`; `play_spotify` schema served by `GET /mcp/tools`.
 
-**Does not ship.** Spotify as the default at boot. Cross-provider queue management.
+**Did not ship.** Single-track playback. Skip/next. Volume control. Cross-provider queue. Spotify as default at boot.
 
-**Depends on.** S2 (skills router). S3 nice-to-have.
+**Decisions resolved in flight.**
+- Auth: long-lived refresh token on the host, bind-mounted into the orchestrator container as a directory (single-file bind-mount blocks atomic-rename-write of rotated tokens).
+- Playback transport: librespot in its own Quadlet container, not the resolver. `--enable-oauth` over SSH port-forward — needed because mDNS hostname resolution is unreliable behind WireGuard.
+- Tool surface: separate `play_spotify` tool, not folded into `play_audio` — caller intent is explicit and BBC's tool surface stays untouched.
+- "Play More or Less" disambiguator: family-taught keyword (`spotify` anywhere claims) trumps the unbounded name-collision space. BBC keeps the `bbc` keyword to win when both appear.
 
-**Risks / open questions.**
-- Auth model: Spotify Premium account credentials live where? Probably a long-lived refresh token in the resolver volume.
-- Playback transport: librespot (additional container, full audio path) vs Spotify Connect (cleaner but requires a Connect-able target on LAN).
-- "Play More or Less" — BBC programme or a Spotify song? Provider context is the disambiguator; design needs to spell out the rule (last-active-provider wins, with explicit "on Spotify" / "on the radio" overrides).
-- Does Spotify get its own MCP tool surface, or is it under the same `play_audio` umbrella? Suggest separate tools (`play_spotify`, `search_spotify`) for explicit caller intent.
-
-**Sizing.** Large proposal. ~1–2 weeks. Most of the work is resolver-side Spotify integration, not orchestrator-side skill code.
+**Sizing in retrospect.** ~3 days end-to-end, including UTM smoke. Most of the friction was librespot operationalisation (image choice, ALSA device piping, OAuth-vs-mDNS) rather than orchestrator-side skill code.
 
 ---
 
@@ -383,7 +388,7 @@ The latency win is the same proportional gain weather got in S3.5 and applies to
 S1 (activations) ──┐
                    ├──▶ S2 (skills router) ──▶ S3 (prompt + schema diet)
                    │                                       │
-                   │                                       ├──▶ S4 (Spotify)
+                   │                                       ├──▶ S4 (Spotify) ✓ DONE 2026-05-15
                    │                                       ├──▶ S5 (Weather)
                    │                                       └──▶ S6 (Maths)
                    │                                       
