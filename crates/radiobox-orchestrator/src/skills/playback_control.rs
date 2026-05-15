@@ -160,6 +160,12 @@ pub(crate) async fn dispatch_playback(
     // flag is set only by content-provider success paths — pause does
     // NOT change it, so a subsequent pause still routes correctly.
     let provider = *ctx.state.current_provider.read().await;
+    tracing::info!(
+        target: "spotify",
+        action = action_name,
+        provider = ?provider,
+        "playback_control provider branch",
+    );
     if provider == Provider::Spotify {
         return dispatch_spotify_playback(ctx, resolved, via, request_action, action_name).await;
     }
@@ -277,6 +283,12 @@ async fn dispatch_spotify_playback(
             attributed_skill: Some("playback-control"),
         }),
         Err(err) => {
+            tracing::warn!(
+                target: "spotify",
+                action = action_name,
+                error = %err,
+                "spotify playback_control failed",
+            );
             let (spoken, kind, diagnostic): (&str, SkillFailureKind, &str) = match &err {
                 SpotifyError::Degraded { .. } => (
                     "Sorry, Spotify isn't authorised right now.",
