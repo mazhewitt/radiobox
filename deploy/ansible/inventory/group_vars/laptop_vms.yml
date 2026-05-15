@@ -56,7 +56,13 @@ wakeword_image_tag: "v1.0.0-20260512g"
 # the laptop LAN IP. See crates/radiobox-asr-server/IMPL_NOTES.md.
 radiobox_asr_enabled: "true"
 radiobox_asr_url: "http://192.168.64.1:8645"
-radiobox_asr_timeout_ms: "500"
+# Bumped from 500ms 2026-05-15: observed laptop base.en transcribing
+# in 875ms after a quiet stretch (Whisper cache cold) — the 500ms
+# limit fired and the orchestrator silently fell back to gemma_audio,
+# which then hallucinated a BBC `play_audio "blur"` instead of routing
+# the obvious "play blur on spotify" to Spotify. 1500ms keeps headroom
+# while still failing fast if ASR is truly broken.
+radiobox_asr_timeout_ms: "1500"
 radiobox_asr_fallback: "gemma_audio"
 
 # skill-claim-router-weather-spike: turn the picker on for dev VMs so the
