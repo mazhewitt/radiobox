@@ -1,0 +1,47 @@
+# Spotify first-play cold latency may need a keep-alive ping
+
+Status: needs-info
+Reported: 2026-05-15
+Reporter: mazda (parked as 13.2 at the close of `openspec/changes/add-spotify-playback`)
+
+## What
+
+The first `play_spotify` of a session pays for several cold-start costs at once:
+
+1. **Access-token refresh.** The cached access token has a 1-hour TTL. After an idle gap, the orchestrator refreshes via `POST /api/token` on the next call (or proactively when ≤5 minutes remain). Cost: one extra HTTPS round trip to `accounts.spotify.com` before any user-facing API call.
+2. **librespot device wake.** If the Connect device hasn't been touched in a while, the first `PUT /v1/me/player` to transfer playback to it can hang briefly while librespot wakes up the ALSA pipeline.
+3. **Spotify Web API cold path** — search → devices → transfer → play is 3–4 HTTPS round trips, none of which were warm.
+
+The S4 ship doesn't measure this end-to-end. We pay it on every first play after an idle gap (likely several times a day in a kitchen install) and the user perception is "the song takes a beat to start." Whether that "beat" is annoying enough to fix is unknown.
+
+## Plausible fix if it's annoying
+
+Mirror the Ollama keep-alive pattern (`server.rs` — pings `/api/generate` every 180s to refresh the keep-alive timer). For Spotify:
+
+- Background task pings `GET /v1/me/player/devices` every 4 minutes.
+- Reuses the same access-token refresh path, so the access token also stays warm.
+- `GET devices` is the cheapest authenticated call in the API and has no side effects.
+- The librespot side may need its own keep-alive too — unclear whether `GET devices` is enough to keep the Connect endpoint warm. Spike before committing.
+
+Estimated cost: minimal (a few hundred bytes / 4 min over WireGuard). Estimated saving: 200–500ms off the first play, plus more predictable latency.
+
+## Signal to measure first
+
+Before adding the ping, instrument the existing `play_spotify` dispatch with timing spans broken down by phase:
+
+- `spotify.token_refresh` — only present when a refresh actually fired.
+- `spotify.search`
+- `spotify.devices`
+- `spotify.transfer`
+- `spotify.play`
+
+Stash 50+ first-play samples and 50+ warm-play samples from real usage. If the cold-vs-warm delta is <300ms, this is a non-issue and the keep-alive ping is overengineering. If it's >1s, ship the ping.
+
+## Why this isn't urgent
+
+The user perceives playback start as "music begins" which librespot handles end-to-end after the play call returns 204. Latency is unlikely to be the bottleneck — Spotify's own clients pay the same warmup costs and feel fine. Wait for a real complaint before instrumenting.
+
+## Where it lives
+
+- `crates/radiobox-orchestrator/src/spotify/mod.rs` — `SpotifyClient`, token refresh logic.
+- `crates/radiobox-orchestrator/src/server.rs` — Ollama keep-alive pattern to mirror.
