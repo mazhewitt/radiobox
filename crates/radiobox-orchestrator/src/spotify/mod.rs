@@ -348,6 +348,14 @@ impl SpotifyClient {
             .header("Authorization", format!("Bearer {}", token));
         if let Some(b) = body {
             r = r.header("Content-Type", "application/json").json(&b);
+        } else if matches!(*method, Method::PUT | Method::POST) {
+            // Spotify's API gateway returns HTTP 411 (Length Required)
+            // for PUT/POST without a `Content-Length` header — even when
+            // the body is empty (verified on UTM 2026-05-15 with a
+            // `/v1/me/player/pause` voice command). reqwest's default
+            // doesn't emit Content-Length for body-less requests; set
+            // it explicitly so the gateway accepts the call.
+            r = r.header("Content-Length", "0");
         }
         r
     }
