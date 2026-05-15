@@ -92,23 +92,31 @@ pub struct SearchResult {
     pub kind: ContextKind,
 }
 
-/// What `SpotifyClient::search` returns. Three shapes:
+/// Pure-heuristic search result. Spotify's relevance ranking is the
+/// source of truth; we just pick the right kind based on three
+/// signals visible in the response:
 ///
-/// - `Artist(SearchResult)` — the top artist's name (case- and
-///   punctuation-normalised) matched the query exactly. Caller can
-///   `play_context` it without further disambiguation.
-/// - `Candidates { playlists, albums }` — the query didn't resolve
-///   to a single obvious artist. Caller should pick between the
-///   candidates (typically via an LLM rerank with the user's
-///   original utterance for context).
-/// - `Empty` — Spotify returned nothing for the query.
+/// 1. Top artist's name normalises to match the query → artist
+///    context (`spotify:artist:<id>` — plays top tracks).
+/// 2. Top playlist is owned by Spotify (`owner.id == "spotify"`,
+///    i.e. an official curated playlist like Release Radar / Daily
+///    Mix / This is X) → that playlist.
+/// 3. Top album exists → that album (Spotify's relevance order on
+///    albums is reliable for album-shaped queries; "park life"
+///    returns Blur's Parklife at the top).
+/// 4. Fallback: top playlist regardless of owner.
+/// 5. Nothing → `Empty`.
+///
+/// No LLM rerank: Spotify's own ranking + the owner signal does the
+/// disambiguation. Verified empirically 2026-05-15 on UTM — the
+/// LLM-rerank approach struggled because the LLM didn't see artist
+/// or owner metadata in the prompt; these heuristics use that
+/// metadata directly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SearchOutcome {
-    Artist(SearchResult),
-    Candidates {
-        playlists: Vec<SearchResult>,
-        albums: Vec<SearchResult>,
-    },
+    /// A definitive pick was made from the search response.
+    Pick(SearchResult),
+    /// Spotify returned nothing for the query.
     Empty,
 }
 
@@ -464,11 +472,9 @@ impl SpotifyClient {
     }
 
     fn resolve_outcome(parsed: SearchResponse, query: &str) -> SearchOutcome {
-        // Artist exact-match shortcut: if Spotify's top artist's name
-        // (after normalisation) equals the normalised query, use it.
-        // Spotify's relevance ranking is the source of truth for who
-        // the artist is; we just check whether the user's words match
-        // that artist's name.
+        // 1. Artist exact-match shortcut: if Spotify's top artist's
+        //    name (case- and punctuation-normalised) equals the
+        //    normalised query, use the artist context.
         let normalised_q = normalise_for_match(query);
         let artists = parsed
             .artists
@@ -477,7 +483,7 @@ impl SpotifyClient {
             .unwrap_or_default();
         if let Some(top) = artists.first() {
             if normalise_for_match(&top.name) == normalised_q {
-                return SearchOutcome::Artist(SearchResult {
+                return SearchOutcome::Pick(SearchResult {
                     uri: top.uri.clone(),
                     name: top.name.clone(),
                     kind: ContextKind::Artist,
@@ -485,45 +491,54 @@ impl SpotifyClient {
             }
         }
 
-        // No artist shortcut — surface candidate playlists + albums
-        // for the skill to LLM-rerank. Top 3 of each is enough
-        // context for the LLM without bloating the prompt.
-        const RERANK_TOPN: usize = 3;
-        let playlists: Vec<SearchResult> = parsed
+        let playlists: Vec<RawPlaylist> = parsed
             .playlists
-            .map(|p| {
-                p.items
-                    .into_iter()
-                    .flatten()
-                    .take(RERANK_TOPN)
-                    .map(|x| SearchResult {
-                        uri: x.uri,
-                        name: x.name,
-                        kind: ContextKind::Playlist,
-                    })
-                    .collect()
-            })
+            .map(|p| p.items.into_iter().flatten().collect())
             .unwrap_or_default();
-        let mut albums_raw: Vec<RawAlbum> = parsed
+        let albums: Vec<RawAlbum> = parsed
             .albums
             .map(|a| a.items.into_iter().flatten().collect())
             .unwrap_or_default();
-        albums_raw.sort_by(|a, b| b.popularity.unwrap_or(0).cmp(&a.popularity.unwrap_or(0)));
-        let albums: Vec<SearchResult> = albums_raw
-            .into_iter()
-            .take(RERANK_TOPN)
-            .map(|x| SearchResult {
-                uri: x.uri,
-                name: x.name,
-                kind: ContextKind::Album,
-            })
-            .collect();
 
-        if playlists.is_empty() && albums.is_empty() {
-            SearchOutcome::Empty
-        } else {
-            SearchOutcome::Candidates { playlists, albums }
+        // 2. Top playlist with `owner.id == "spotify"` — Spotify's
+        //    own curated playlists (Release Radar, Daily Mix, This
+        //    is X, …) are the canonical destination for those
+        //    queries. Random user playlists with the same name don't
+        //    pass this filter.
+        if let Some(p) = playlists
+            .iter()
+            .find(|p| p.owner.as_ref().is_some_and(|o| o.id == "spotify"))
+        {
+            return SearchOutcome::Pick(SearchResult {
+                uri: p.uri.clone(),
+                name: p.name.clone(),
+                kind: ContextKind::Playlist,
+            });
         }
+
+        // 3. Top album — Spotify ranks albums by relevance + popularity
+        //    inside its own search; the first one is the canonical
+        //    pick for queries like "park life" (Blur's Parklife wins).
+        if let Some(a) = albums.first() {
+            return SearchOutcome::Pick(SearchResult {
+                uri: a.uri.clone(),
+                name: a.name.clone(),
+                kind: ContextKind::Album,
+            });
+        }
+
+        // 4. Fallback: top playlist (any owner). Last resort when
+        //    there's no artist hit, no Spotify-curated playlist,
+        //    and no album — the best we can offer.
+        if let Some(p) = playlists.first() {
+            return SearchOutcome::Pick(SearchResult {
+                uri: p.uri.clone(),
+                name: p.name.clone(),
+                kind: ContextKind::Playlist,
+            });
+        }
+
+        SearchOutcome::Empty
     }
 
     /// 3.8 — Transfer to `device_id` (if not active) then start the
@@ -775,6 +790,13 @@ struct RawAlbum {
 struct RawPlaylist {
     uri: String,
     name: String,
+    #[serde(default)]
+    owner: Option<RawPlaylistOwner>,
+}
+
+#[derive(Deserialize, Debug)]
+struct RawPlaylistOwner {
+    id: String,
 }
 
 #[derive(Deserialize, Debug)]

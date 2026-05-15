@@ -39,7 +39,7 @@ use tracing::warn;
 
 use super::OrchestratorContext;
 use crate::confirmation::speak_error;
-use crate::spotify::{Provider, SearchOutcome, SearchResult, SpotifyClient, SpotifyError};
+use crate::spotify::{Provider, SearchOutcome, SpotifyClient, SpotifyError};
 
 /// Device name we tell librespot to advertise; matched against
 /// `/v1/me/player/devices` on every play (per design D2).
@@ -264,15 +264,16 @@ impl SpotifySkill {
         }
 
         // 1. Search across all types in one call. The client applies
-        //    an artist-exact-match shortcut; if that doesn't fire we
-        //    get back candidate playlists + albums for the LLM to
-        //    rerank with the user's actual phrasing for context.
+        //    a heuristic pick (artist exact match → Spotify-owned
+        //    playlist → top album → fallback playlist). No LLM
+        //    rerank — Spotify's relevance ranking plus the playlist-
+        //    owner signal does the disambiguation.
         let outcome = match self.spotify.search(q).await {
             Ok(o) => o,
             Err(err) => return Err(self.map_spotify_error(ctx, err, q).await),
         };
         let search = match outcome {
-            SearchOutcome::Artist(r) => r,
+            SearchOutcome::Pick(r) => r,
             SearchOutcome::Empty => {
                 return Err(self
                     .map_spotify_error(
@@ -283,15 +284,6 @@ impl SpotifySkill {
                         q,
                     )
                     .await);
-            }
-            SearchOutcome::Candidates { playlists, albums } => {
-                match self
-                    .rerank_with_llm(ctx, q, heard_text, &playlists, &albums)
-                    .await
-                {
-                    Ok(r) => r,
-                    Err(err) => return Err(err),
-                }
             }
         };
 
@@ -345,110 +337,6 @@ impl SpotifySkill {
             should_unpause_after: false,
             attributed_skill: Some("spotify"),
         })
-    }
-
-    /// LLM-rerank the candidate playlists and albums against the
-    /// user's original utterance. The artist-exact-match shortcut
-    /// already fired before we got here, so the candidates are
-    /// genuinely ambiguous (e.g. "play blur" returned both the "90s
-    /// BritPop" playlist and the "Blur: The Best Of" album).
-    ///
-    /// Prompt: small, JSON-output, model = warm gemma4:e4b. We pass
-    /// the user's `heard_text` (the actual utterance) so the LLM has
-    /// the conversational context, not just the cleaned query — this
-    /// helps it disambiguate things like "play me a sad playlist"
-    /// (wants a playlist) vs "play parklife" (wants an album).
-    ///
-    /// On any LLM error we fall through to a deterministic default:
-    /// top playlist if available, else top album. Never blocks
-    /// playback on the rerank step alone.
-    async fn rerank_with_llm(
-        &self,
-        ctx: &OrchestratorContext,
-        query: &str,
-        heard_text: &str,
-        playlists: &[SearchResult],
-        albums: &[SearchResult],
-    ) -> Result<SearchResult, SkillFailure> {
-        if playlists.is_empty() && albums.is_empty() {
-            return Err(self
-                .map_spotify_error(
-                    ctx,
-                    SpotifyError::NoResults {
-                        query: query.to_string(),
-                    },
-                    query,
-                )
-                .await);
-        }
-        // Build the numbered candidate list. Index 1..N (humans
-        // count from 1; easier for the LLM than 0-indexed).
-        let mut numbered: Vec<&SearchResult> = Vec::new();
-        let mut prompt_lines: Vec<String> = Vec::new();
-        for sr in playlists.iter().chain(albums.iter()) {
-            numbered.push(sr);
-            let idx = numbered.len();
-            prompt_lines.push(format!(
-                "{idx}. {kind}: {name}",
-                kind = sr.kind.as_str(),
-                name = sr.name,
-            ));
-        }
-        if numbered.len() == 1 {
-            // Only one candidate — no rerank needed.
-            return Ok(numbered[0].clone());
-        }
-
-        let prompt = format!(
-            "User said: {heard_text:?}\n\
-             Pick the best Spotify context to play. Reply with ONLY the index number (1, 2, 3, …).\n\n\
-             Candidates:\n{}",
-            prompt_lines.join("\n"),
-        );
-
-        let input = Input {
-            text: Some(prompt.clone()),
-            audio: None,
-        };
-        let cfg = VoiceConfig::default();
-        match ollama::chat_with_text_fallback(
-            &input,
-            &cfg,
-            "You are picking the best Spotify context for a household voice assistant. Reply with ONLY the index number; nothing else.",
-            &[],
-        )
-        .await
-        {
-            Ok(_) => {
-                // chat_with_text_fallback returns a ToolCall, but
-                // we passed `tools=[]` so the model should be in
-                // plain-text mode. The text mode returns NoToolCall
-                // error with the raw text. Treat as fall-through.
-                tracing::warn!(target: "spotify", "rerank unexpectedly returned a tool call");
-                Ok(numbered[0].clone())
-            }
-            Err(err) => {
-                // The plain-text response comes back as a
-                // `VoiceError::NoToolCall { raw }`. Parse the raw
-                // text for the index.
-                if let Some(idx) = parse_rerank_index(&err.to_string(), numbered.len()) {
-                    tracing::info!(
-                        target: "spotify",
-                        idx,
-                        kind = numbered[idx - 1].kind.as_str(),
-                        name = %numbered[idx - 1].name,
-                        "rerank LLM picked candidate",
-                    );
-                    return Ok(numbered[idx - 1].clone());
-                }
-                tracing::warn!(
-                    target: "spotify",
-                    error = %err,
-                    "rerank LLM failed; falling back to top playlist / album",
-                );
-                Ok(numbered[0].clone())
-            }
-        }
     }
 
     async fn map_spotify_error(
@@ -594,32 +482,6 @@ pub fn extract_query_fast_path(text: &str) -> Option<String> {
     Some(q.to_string())
 }
 
-/// Find the first 1..=max integer in `raw` and return it as a 1-based
-/// index. Used to recover the LLM's rerank pick from a free-text
-/// response like "1" or "I'd go with 2." or "The answer is 3".
-/// Returns `None` if no in-range integer appears.
-pub fn parse_rerank_index(raw: &str, max: usize) -> Option<usize> {
-    let mut current: usize = 0;
-    let mut have_digit = false;
-    for c in raw.chars() {
-        if let Some(d) = c.to_digit(10) {
-            current = current.saturating_mul(10) + d as usize;
-            have_digit = true;
-        } else if have_digit {
-            if current >= 1 && current <= max {
-                return Some(current);
-            }
-            current = 0;
-            have_digit = false;
-        }
-    }
-    if have_digit && current >= 1 && current <= max {
-        Some(current)
-    } else {
-        None
-    }
-}
-
 fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
     use radiobox_voice::VoiceError;
     if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
@@ -693,27 +555,6 @@ mod tests {
         for u in no {
             assert!(!claim_regex_matches(u), "should NOT claim: {u}");
         }
-    }
-
-    #[test]
-    fn rerank_index_parser_picks_first_in_range() {
-        // Plain integer.
-        assert_eq!(parse_rerank_index("1", 3), Some(1));
-        assert_eq!(parse_rerank_index("3", 3), Some(3));
-        // Trailing prose.
-        assert_eq!(parse_rerank_index("2.", 3), Some(2));
-        assert_eq!(parse_rerank_index("I'd pick 2.", 3), Some(2));
-        // Leading prose.
-        assert_eq!(parse_rerank_index("The answer is 1", 3), Some(1));
-        // Out of range falls through.
-        assert_eq!(parse_rerank_index("7", 3), None);
-        // Numbers in URLs / wrapping noise — first in-range wins.
-        assert_eq!(
-            parse_rerank_index("HTTP 200: candidate 2 looks right", 3),
-            Some(2)
-        );
-        // No digits at all.
-        assert_eq!(parse_rerank_index("none of these", 3), None);
     }
 
     #[test]
