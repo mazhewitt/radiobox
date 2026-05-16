@@ -15,6 +15,7 @@ ContainerName=radiobox-resolver
 Network=container:radiobox-gluetun
 EnvironmentFile=/etc/radiobox/resolver.env
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
+{{ _resolver_audio_group_directive | default('# GroupAdd omitted: no capture hardware on this host') }}
 Volume=/var/lib/radiobox/bbc-storage-state.json:/app/bbc-storage-state.json:Z
 Pull=never
 # --ipc=host lets resolver mpv share ALSA dmix shared memory with piper TTS

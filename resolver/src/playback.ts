@@ -114,7 +114,7 @@ let currentContentRef: ContentRef | null = null
 let nullAudioPlaybackActive = false
 let nextIpcRequestId = 0
 const pendingIpcResponses = new Map<number, {
-  resolve: () => void
+  resolve: (data?: unknown) => void
   reject: (error: Error) => void
   timeout: ReturnType<typeof setTimeout>
 }>()
@@ -579,11 +579,11 @@ function handleMpvEvent(event: MpvEvent): void {
   // Handle command responses.
   const responseId = event.request_id ?? (event.event === undefined ? event.id : undefined)
   if (responseId !== undefined && event.event === undefined) {
-    settlePendingIpcResponse(responseId, event.error)
+    settlePendingIpcResponse(responseId, event.error, event.data)
   }
 }
 
-function settlePendingIpcResponse(responseId: number, error?: string): void {
+function settlePendingIpcResponse(responseId: number, error?: string, data?: unknown): void {
   const pending = pendingIpcResponses.get(responseId)
   if (!pending) return
 
@@ -595,7 +595,7 @@ function settlePendingIpcResponse(responseId: number, error?: string): void {
     return
   }
 
-  pending.resolve()
+  pending.resolve(data)
 }
 
 function rejectPendingIpcResponses(reason: string): void {
@@ -856,7 +856,7 @@ async function connectIpc(maxRetries = 10, retryDelayMs = 200): Promise<Socket> 
   })
 }
 
-async function sendIpcCommand(command: Record<string, unknown>): Promise<void> {
+async function sendIpcCommandReal(command: Record<string, unknown>): Promise<void> {
   if (!ipcSocket || !ipcConnected) return
 
   const socket = ipcSocket
@@ -870,7 +870,7 @@ async function sendIpcCommand(command: Record<string, unknown>): Promise<void> {
       reject(new Error('mpv IPC command timed out'))
     }, IPC_COMMAND_TIMEOUT_MS)
 
-    pendingIpcResponses.set(requestId, { resolve, reject, timeout })
+    pendingIpcResponses.set(requestId, { resolve: (_data?: unknown) => resolve(), reject, timeout })
 
     try {
       socket.write(payload)
@@ -880,6 +880,80 @@ async function sendIpcCommand(command: Record<string, unknown>): Promise<void> {
       reject(error instanceof Error ? error : new Error(String(error)))
     }
   })
+}
+
+/**
+ * Send an mpv IPC `get_property` command and return the typed data value.
+ * Returns `null` when IPC is not connected (mpv not running or null-audio mode),
+ * when the property is unavailable ("property unavailable" mpv error), or on
+ * timeout. Socket-write failures or other IPC errors are still rejected.
+ */
+async function getMpvPropertyReal<T>(property: string): Promise<T | null> {
+  if (!ipcSocket || !ipcConnected) return null
+
+  const socket = ipcSocket
+  nextIpcRequestId += 1
+  const requestId = nextIpcRequestId
+  const payload = JSON.stringify({ command: ['get_property', property], request_id: requestId }) + '\n'
+
+  return new Promise<T | null>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      pendingIpcResponses.delete(requestId)
+      resolve(null) // treat timeout as unavailable, not fatal
+    }, IPC_COMMAND_TIMEOUT_MS)
+
+    pendingIpcResponses.set(requestId, {
+      resolve: (data?: unknown) => resolve(data as T),
+      reject: (err: Error) => {
+        // "property unavailable" means mpv doesn't know the value — resolve null
+        // rather than propagating a rejection that would surface as HTTP 500.
+        if (err.message.includes('property unavailable')) {
+          resolve(null)
+        } else {
+          reject(err)
+        }
+      },
+      timeout,
+    })
+
+    try {
+      socket.write(payload)
+    } catch (error) {
+      pendingIpcResponses.delete(requestId)
+      clearTimeout(timeout)
+      reject(error instanceof Error ? error : new Error(String(error)))
+    }
+  })
+}
+
+// ── Test seams: overridable IPC primitives ────────────────────────────────────
+// These allow unit tests to stub out IPC without a live mpv socket.
+// Production code always uses the Real implementations.
+
+type SendIpcCommandFn = (command: Record<string, unknown>) => Promise<void>
+type GetMpvPropertyFn = <T>(property: string) => Promise<T | null>
+
+let _sendIpcCommandOverride: SendIpcCommandFn | null = null
+let _getMpvPropertyOverride: GetMpvPropertyFn | null = null
+
+async function sendIpcCommand(command: Record<string, unknown>): Promise<void> {
+  if (_sendIpcCommandOverride) return _sendIpcCommandOverride(command)
+  return sendIpcCommandReal(command)
+}
+
+async function getMpvProperty<T>(property: string): Promise<T | null> {
+  if (_getMpvPropertyOverride) return _getMpvPropertyOverride<T>(property)
+  return getMpvPropertyReal<T>(property)
+}
+
+/** Test seam: inject a stub for sendIpcCommand. Pass null to restore the real implementation. */
+export function __setSendIpcCommandForTests(fn: SendIpcCommandFn | null): void {
+  _sendIpcCommandOverride = fn
+}
+
+/** Test seam: inject a stub for getMpvProperty. Pass null to restore the real implementation. */
+export function __setGetMpvPropertyForTests(fn: GetMpvPropertyFn | null): void {
+  _getMpvPropertyOverride = fn
 }
 
 async function subscribeToProperties(): Promise<void> {
@@ -1205,6 +1279,11 @@ export function __resetVolumeStateForTests(): void {
   preDuckVolumePercent = null
 }
 
+/** Test seam: override the current playback state value (e.g. to 'playing') for body-level tests. */
+export function __setPlaybackStateForTests(state: PlaybackStateValue): void {
+  currentState = { ...currentState, state }
+}
+
 export async function stopPlayback(): Promise<PlaybackState> {
   return playbackSerial(() => stopPlaybackBody())
 }
@@ -1233,6 +1312,73 @@ async function stopPlaybackBody(): Promise<PlaybackState> {
 
 export function getState(): PlaybackState {
   return { ...currentState }
+}
+
+// ── Seek ─────────────────────────────────────────────────────────────────────
+
+export interface SeekResult {
+  ok: boolean
+  rewoundS?: number
+  positionS?: number
+  error?: { kind: 'seek_out_of_buffer' | 'no_active_playback'; bufferedS?: number }
+}
+
+export async function seekPlayback(
+  positionS: number,
+  mode: 'absolute' | 'relative_back_from_live',
+): Promise<SeekResult> {
+  return playbackSerial(() => seekPlaybackBody(positionS, mode))
+}
+
+/** Test seam: call seekPlaybackBody directly, bypassing the playbackSerial queue. */
+export const __seekPlaybackBodyForTests = seekPlaybackBody
+
+async function seekPlaybackBody(
+  positionS: number,
+  mode: 'absolute' | 'relative_back_from_live',
+): Promise<SeekResult> {
+  if (currentState.state === 'idle' || currentState.state === 'stopped') {
+    return { ok: false, error: { kind: 'no_active_playback' } }
+  }
+
+  if (mode === 'absolute') {
+    await sendIpcCommand({ command: ['seek', positionS, 'absolute'] })
+    return { ok: true, positionS }
+  }
+
+  // relative_back_from_live: check how far back the demuxer cache extends
+  // before issuing the seek. mpv's `demuxer-cache-time` reports the number of
+  // seconds of audio already fetched into the demuxer cache; for live HLS
+  // streams this is the backwards headroom available for seeking.
+  const cacheBack = await getMpvProperty<number>('demuxer-cache-time')
+
+  // If the cache headroom is known and the request exceeds it, report
+  // out-of-buffer without attempting the seek (clean failure, no disruption).
+  if (cacheBack !== null && positionS > cacheBack) {
+    return { ok: false, error: { kind: 'seek_out_of_buffer', bufferedS: cacheBack } }
+  }
+
+  // Cache headroom unknown (IPC not connected / null-audio) or request fits —
+  // attempt the seek.
+  const beforePos = await getMpvProperty<number>('playback-time')
+  await sendIpcCommand({ command: ['seek', -positionS, 'relative'] })
+  const afterPos = await getMpvProperty<number>('playback-time')
+
+  // Verify the seek landed close to where we asked. If mpv clamped it (i.e.
+  // the actual rewind is substantially less than requested), the request
+  // exceeded the live buffer. Restore to live edge and report the failure.
+  if (beforePos !== null && afterPos !== null) {
+    const actuallyRewound = beforePos - afterPos
+    if (actuallyRewound < positionS * 0.8) {
+      // Seek was clamped — restore to live edge
+      await sendIpcCommand({ command: ['seek', 0, 'absolute-percent+exact'] })
+      return { ok: false, error: { kind: 'seek_out_of_buffer', bufferedS: actuallyRewound } }
+    }
+    return { ok: true, rewoundS: actuallyRewound }
+  }
+
+  // IPC unavailable (null-audio mode): accept the seek optimistically
+  return { ok: true, rewoundS: positionS }
 }
 
 // ── Cleanup on process exit ──────────────────────────────────────────────────
@@ -1267,3 +1413,7 @@ export {
   playbackStop,
   getPlaybackState,
 } from './browserPlayback.js'
+
+// ── Host ALSA mixer volume control ────────────────────────────────────────────
+
+export { setHostVolume, VolumeHostResult } from './hostVolume.js'
