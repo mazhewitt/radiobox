@@ -221,11 +221,13 @@ async fn dispatch_spotify_now_playing(
         }
     };
 
-    let confirmation = now_playing_confirmation_text(&result);
-    let tts = dispatch_confirmation(&ctx.state, &confirmation).await;
-    if let Some(tts) = tts {
-        let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
-        result["tts"] = diag;
+    if should_speak_now_playing(&result) {
+        let confirmation = now_playing_confirmation_text(&result);
+        let tts = dispatch_confirmation(&ctx.state, &confirmation).await;
+        if let Some(tts) = tts {
+            let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
+            result["tts"] = diag;
+        }
     }
 
     Ok(SkillOutcome {
@@ -245,6 +247,10 @@ async fn attach_idle_confirmation(ctx: &OrchestratorContext, result: &mut Value)
         let diag = serde_json::to_value(t).expect("TTS diagnostic should serialize");
         result["tts"] = diag;
     }
+}
+
+fn should_speak_now_playing(result: &Value) -> bool {
+    result.get("state").and_then(Value::as_str) != Some("playing")
 }
 
 fn now_playing_confirmation_text(result: &Value) -> String {
@@ -303,5 +309,38 @@ mod tests {
     #[test]
     fn skill_id_is_kebab_case() {
         assert_eq!(NowPlayingSkill::new().id(), "now-playing");
+    }
+
+    #[test]
+    fn should_speak_now_playing_suppresses_playing_spotify() {
+        let result = serde_json::json!({
+            "state": "playing",
+            "source": "spotify",
+            "title": "Loaded",
+            "artist": "Primal Scream"
+        });
+        assert!(!should_speak_now_playing(&result));
+    }
+
+    #[test]
+    fn should_speak_now_playing_allows_idle_spotify() {
+        let result = serde_json::json!({"state": "idle", "source": "spotify"});
+        assert!(should_speak_now_playing(&result));
+    }
+
+    #[test]
+    fn should_speak_now_playing_defaults_true_when_state_missing() {
+        assert!(should_speak_now_playing(&serde_json::json!({"source": "spotify"})));
+        assert!(should_speak_now_playing(&serde_json::json!({})));
+    }
+
+    #[test]
+    fn should_speak_now_playing_suppresses_playing_bbc_shaped() {
+        let result = serde_json::json!({
+            "state": "playing",
+            "source": "tier1",
+            "title": "BBC Radio 4"
+        });
+        assert!(!should_speak_now_playing(&result));
     }
 }
