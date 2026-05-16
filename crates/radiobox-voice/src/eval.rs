@@ -343,6 +343,25 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
         ResolvedPlayable::WeatherQuery { horizon } => {
             ("weather_query".into(), Some(horizon.clone()))
         }
+        ResolvedPlayable::PlaySpotify {
+            track,
+            album,
+            artist,
+            playlist,
+            genre,
+            year,
+            query,
+        } => {
+            let entity = track
+                .clone()
+                .or_else(|| album.clone())
+                .or_else(|| artist.clone())
+                .or_else(|| playlist.clone())
+                .or_else(|| genre.clone())
+                .or_else(|| year.clone())
+                .or_else(|| query.clone());
+            ("play_spotify".into(), entity)
+        }
     }
 }
 

@@ -76,6 +76,25 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
             };
             Command::WeatherQuery { horizon, heard_text }
         }
+        "play_spotify" => {
+            let pick = |name: &str| -> Option<String> {
+                args.get(name)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            };
+            Command::PlaySpotify {
+                track: pick("track"),
+                album: pick("album"),
+                artist: pick("artist"),
+                playlist: pick("playlist"),
+                genre: pick("genre"),
+                year: pick("year"),
+                query: pick("query"),
+                heard_text,
+            }
+        }
         other => {
             return Err(VoiceError::UnknownTool {
                 name: other.to_string(),
@@ -248,10 +267,12 @@ mod tests {
 
     #[test]
     fn default_intent_tools_count() {
-        // 6 original + 7 voice-timers + 1 weather tool.
+        // 6 original + 7 voice-timers + 1 weather + 1 spotify tool.
+        // `play_spotify` was added to the aggregator union as an
+        // ASR-degraded safety net — see `feedback_add_play_spotify_to_aggregator`.
         assert_eq!(
             radiobox_common::skill_prompts::default_intent_tools().len(),
-            14
+            15
         );
     }
 
@@ -366,6 +387,63 @@ mod tests {
         ))
         .unwrap_err();
         assert!(err.to_string().contains("horizon"));
+    }
+
+    #[test]
+    fn play_spotify_freeform_query_parses() {
+        let c = tool_call_to_command(&call(
+            "play_spotify",
+            json!({"query": "blur", "heard_text": "play blur on spotify"}),
+        ))
+        .unwrap();
+        match c {
+            Command::PlaySpotify {
+                query, heard_text, ..
+            } => {
+                assert_eq!(query.as_deref(), Some("blur"));
+                assert_eq!(heard_text, "play blur on spotify");
+            }
+            other => panic!("expected PlaySpotify, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn play_spotify_structured_fields_parse() {
+        let c = tool_call_to_command(&call(
+            "play_spotify",
+            json!({
+                "track": "running up that hill",
+                "artist": "placebo",
+                "heard_text": "play running up that hill by placebo on spotify",
+            }),
+        ))
+        .unwrap();
+        match c {
+            Command::PlaySpotify {
+                track, artist, query, ..
+            } => {
+                assert_eq!(track.as_deref(), Some("running up that hill"));
+                assert_eq!(artist.as_deref(), Some("placebo"));
+                assert_eq!(query, None);
+            }
+            other => panic!("expected PlaySpotify, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn play_spotify_empty_strings_become_none() {
+        let c = tool_call_to_command(&call(
+            "play_spotify",
+            json!({"query": "", "track": "  ", "heard_text": "hey jarvis play spotify"}),
+        ))
+        .unwrap();
+        match c {
+            Command::PlaySpotify { track, query, .. } => {
+                assert_eq!(track, None);
+                assert_eq!(query, None);
+            }
+            other => panic!("expected PlaySpotify, got {other:?}"),
+        }
     }
 
     #[test]

@@ -73,6 +73,49 @@ async fn spawn_orchestrator(resolver_url: String) -> TestServer {
     spawn_server(router).await
 }
 
+/// Like `spawn_orchestrator` but also returns the `ServerState` so
+/// tests can mutate runtime state (e.g. flip `current_provider`)
+/// before issuing HTTP calls.
+async fn spawn_orchestrator_with_state(resolver_url: String) -> (TestServer, Arc<ServerState>) {
+    let cfg = Config {
+        http_listen: "127.0.0.1:0".to_string(),
+        resolver_url,
+        socks_proxy: None,
+        vm_ssh: None,
+        dry_run: false,
+        tts_url: "http://127.0.0.1:8091".to_string(),
+        tts_enabled: false,
+        tts_timeout_secs: 10,
+        whatsapp_bridge_url: "http://127.0.0.1:8092".to_string(),
+        shopping_list_group_jid: String::new(),
+        timer_state_path: std::path::PathBuf::from("/tmp/radiobox-test-timer.json"),
+        satellite_url: "http://127.0.0.1:8081".to_string(),
+        chime_file: "timer-fire.wav".to_string(),
+        timers_enabled: true,
+        asr_enabled: false,
+        asr_url: "http://127.0.0.1:8645".to_string(),
+        asr_timeout_ms: 500,
+        asr_fallback: AsrFallback::GemmaAudio,
+        activations_enabled: false,
+        activations_dir: std::env::temp_dir()
+            .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),
+        activations_cap: 100,
+        activations_max_wav_bytes: 400_000,
+        wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+        preferences_path: std::env::temp_dir()
+            .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
+        skill_picker_enabled: false,
+        skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
+        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_confidence_threshold: 0.7,
+        spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
+    };
+    let state = ServerState::new(cfg).expect("server state");
+    let router = http::router(state.clone());
+    let server = spawn_server(router).await;
+    (server, state)
+}
+
 async fn json_post(base_url: &str, path: &str, body: Value) -> (StatusCode, Value) {
     let response = reqwest::Client::new()
         .post(format!("{}{}", base_url, path))
@@ -472,6 +515,36 @@ async fn listening_start_returns_paused_false_when_idle() {
     assert_eq!(resp["ok"], true);
     assert_eq!(resp["result"]["paused"], false);
     assert_eq!(resp["result"]["state"], "idle");
+}
+
+#[tokio::test]
+async fn listening_start_pauses_spotify_not_resolver_when_provider_is_spotify() {
+    // When Spotify owns playback, /listening/start must NOT pause the
+    // resolver (mpv only sees BBC). It must call SpotifyClient::pause.
+    // The token file at /tmp/test-spotify-token.json doesn't exist, so
+    // the client is degraded and the pause call returns Err — that's
+    // fine: the handler logs and returns paused=false rather than
+    // failing the wake.
+    use radiobox_orchestrator::spotify::Provider;
+    let (resolver, resolver_state) = spawn_tracking_resolver().await;
+    let (orchestrator, server_state) =
+        spawn_orchestrator_with_state(resolver.base_url.clone()).await;
+
+    *server_state.current_provider.write().await = Provider::Spotify;
+
+    let (status, resp) = empty_post(&orchestrator.base_url, "/listening/start").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(resp["ok"], true);
+    assert_eq!(resp["result"]["source"], "spotify");
+
+    // Resolver MUST NOT have received a /pause — the BBC path is
+    // skipped entirely when current_provider == Spotify.
+    let requests = resolver_state.requests.lock().unwrap();
+    assert!(
+        requests.is_empty(),
+        "resolver should receive no requests on Spotify-owned wake, got: {:?}",
+        *requests
+    );
 }
 
 #[tokio::test]

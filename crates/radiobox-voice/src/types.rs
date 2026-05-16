@@ -139,6 +139,20 @@ pub enum Command {
         horizon: String,
         heard_text: String,
     },
+    /// Spotify playback. Aggregator-routed safety net for ASR-degraded
+    /// turns (the primary path is the regex-claimed `SpotifySkill`
+    /// with its own scoped LLM call). The orchestrator passes these
+    /// fields verbatim to `SpotifyClient::search_structured`.
+    PlaySpotify {
+        track: Option<String>,
+        album: Option<String>,
+        artist: Option<String>,
+        playlist: Option<String>,
+        genre: Option<String>,
+        year: Option<String>,
+        query: Option<String>,
+        heard_text: String,
+    },
 }
 
 impl Command {
@@ -158,6 +172,7 @@ impl Command {
             Command::QueryTimer { .. } => "query_timer",
             Command::StopEverything { .. } => "stop_everything",
             Command::WeatherQuery { .. } => "weather_query",
+            Command::PlaySpotify { .. } => "play_spotify",
         }
     }
 
@@ -176,7 +191,8 @@ impl Command {
             | Command::ExtendTimer { heard_text, .. }
             | Command::QueryTimer { heard_text }
             | Command::StopEverything { heard_text }
-            | Command::WeatherQuery { heard_text, .. } => heard_text,
+            | Command::WeatherQuery { heard_text, .. }
+            | Command::PlaySpotify { heard_text, .. } => heard_text,
         }
     }
 }
@@ -208,6 +224,18 @@ pub enum ResolvedPlayable {
     /// composes the prose via Gemma. Horizon is in wire form
     /// (`"today"` / `"tomorrow"` / `"this_week"`).
     WeatherQuery { horizon: String },
+    /// Spotify playback via the aggregator path (ASR-degraded safety
+    /// net). Orchestrator calls `SpotifyClient::search_structured` +
+    /// `play_context` using these fields.
+    PlaySpotify {
+        track: Option<String>,
+        album: Option<String>,
+        artist: Option<String>,
+        playlist: Option<String>,
+        genre: Option<String>,
+        year: Option<String>,
+        query: Option<String>,
+    },
 }
 
 /// Command after entity resolution — ready for the orchestrator.

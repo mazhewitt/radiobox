@@ -531,13 +531,25 @@ fn weather_query_schema() -> Value {
 
 // ── Spotify ─────────────────────────────────────────────────────────────
 //
-// `play_spotify` is deliberately NOT included in the aggregator
-// (`default_intent_tools` / `default_intent_prompt`). Spotify routes
-// exclusively via the regex-claim `\bspotify\b` keyword (per
-// `openspec/changes/add-spotify-playback/specs/skill-routing/spec.md`).
-// The tool schema is exposed here for the orchestrator's scoped
-// dispatch and for the MCP `/tools` discovery surface — never for
-// general LLM picking.
+// Spotify's primary routing path is the regex claim
+// `\b(spotify|album|track|artist|playlist)\b` against the transcript
+// (see `SpotifySkill::claim`). That path hits the scoped LLM with
+// `tools=[play_spotify]` only.
+//
+// `play_spotify` is ALSO included in the aggregator's tool union
+// (`default_intent_tools` / `default_intent_prompt`) as a safety net
+// for ASR-degraded turns: when ASR times out and the audio falls
+// through to `gemma_audio`, the aggregator must be able to dispatch
+// Spotify too (per memory `feedback_add_play_spotify_to_aggregator` /
+// `feedback_picker_as_overlay_not_replacement`). Without this,
+// "play X on spotify" said into a degraded ASR path hallucinates a
+// `play_audio` call against BBC.
+
+pub const SPOTIFY_PROMPT_FRAGMENT: &str = "\
+- `play_spotify` — when the user mentions Spotify, or names a track / album / artist / playlist / genre as a music-account concept. \
+Examples: 'play X on spotify', 'put on the new Charli XCX album', 'play Daily Mix 1', 'play running up that hill by placebo'. \
+Prefer the structured fields (`track`, `album`, `artist`, `playlist`, `genre`, `year`) over the freeform `query`. Strip the word 'spotify' / 'on spotify' and filler words ('please', 'for me') from every field. \
+Pick `play_spotify` over `play_audio` whenever the utterance contains the words 'spotify', 'album', 'track', 'artist', or 'playlist' — those are music-account concepts, not BBC programme titles.";
 
 pub fn spotify_tools() -> Vec<Value> {
     vec![play_spotify_schema()]
@@ -632,6 +644,7 @@ pub fn default_intent_prompt() -> String {
         TIMER_PROMPT_FRAGMENT,
         STOP_EVERYTHING_PROMPT_FRAGMENT,
         WEATHER_PROMPT_FRAGMENT,
+        SPOTIFY_PROMPT_FRAGMENT,
         SHARED_FOOTER,
     ]
     .join("\n\n")
@@ -645,6 +658,7 @@ pub fn default_intent_tools() -> Vec<Value> {
     tools.extend(timer_tools());
     tools.extend(stop_everything_tools());
     tools.extend(weather_tools());
+    tools.extend(spotify_tools());
     tools
 }
 

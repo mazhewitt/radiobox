@@ -27,6 +27,7 @@ use crate::health::{
 };
 use crate::resolve::{self, PlaybackEnvelope};
 use crate::server::{HealthResponse, NowPlayingState, OrchestratorHealth, ServerState};
+use crate::spotify::Provider;
 use crate::tts::{TtsAttempts, TtsDiagnostic};
 use crate::whatsapp::{normalize_item, BridgeError};
 
@@ -240,16 +241,11 @@ where
 }
 
 async fn get_tool_schemas() -> Json<Vec<Value>> {
-    // The MCP discovery surface is the union of the aggregator's tools
-    // (the intent set the LLM picks from in the picker-failure /
-    // audio-only paths) PLUS `play_spotify`. Spotify is reachable
-    // through the regex-claimed skill but the schema must still be
-    // discoverable so MCP clients can list-then-call. The aggregator
-    // itself (`default_intent_tools`) deliberately omits play_spotify
-    // — see `add-spotify-playback/specs/skill-routing/spec.md`.
-    let mut tools = default_intent_tools();
-    tools.push(radiobox_common::skill_prompts::play_spotify_schema());
-    Json(tools)
+    // The MCP discovery surface is exactly the aggregator's tool
+    // union (`default_intent_tools`). `play_spotify` is included
+    // there since the aggregator now exposes it as an ASR-degraded
+    // safety net — see `feedback_add_play_spotify_to_aggregator`.
+    Json(default_intent_tools())
 }
 
 async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthResponse> {
@@ -1144,6 +1140,34 @@ async fn post_listening_start(
         ));
     }
 
+    // Provider-aware barge-in: when Spotify owns playback, pause via
+    // the Spotify Web API — the resolver only knows about BBC content
+    // (mpv), so calling resolve::pause would be a no-op while the
+    // Spotify Connect stream kept playing over the user's voice.
+    // Pause failures are logged but don't fail /listening/start;
+    // capture still runs.
+    let provider = *state.current_provider.read().await;
+    if provider == Provider::Spotify {
+        let paused = match state.spotify_client.pause().await {
+            Ok(()) => true,
+            Err(err) => {
+                tracing::warn!(
+                    target: "spotify",
+                    error = ?err,
+                    "listening_start: spotify pause failed; capture proceeds with music at full volume"
+                );
+                false
+            }
+        };
+        return Ok(ok(
+            Some("listening_start"),
+            json!({
+                "paused": paused,
+                "source": "spotify",
+            }),
+        ));
+    }
+
     let envelope = resolve::pause(state.config.as_ref())
         .await
         .map_err(|err| map_resolve_error("listening_start", err))?;
@@ -1159,6 +1183,20 @@ async fn post_listening_start(
 }
 
 async fn attempt_implicit_unpause(state: &Arc<ServerState>) {
+    // Mirror the listening_start branch: if Spotify owns playback,
+    // resume via the Spotify Web API. resolve::unpause would only
+    // touch the resolver/mpv path and leave Spotify paused.
+    let provider = *state.current_provider.read().await;
+    if provider == Provider::Spotify {
+        if let Err(err) = state.spotify_client.resume().await {
+            tracing::warn!(
+                target: "spotify",
+                error = %err,
+                "implicit unpause (spotify) failed; audio may remain paused"
+            );
+        }
+        return;
+    }
     if let Err(err) = resolve::unpause(state.config.as_ref()).await {
         tracing::warn!(error = %err, "implicit unpause failed; audio may remain paused");
     }

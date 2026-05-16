@@ -114,6 +114,8 @@ The orchestrator's `now_playing` handler SHALL branch on `current_provider`. Whe
 
 The MCP envelope shape returned for Spotify-sourced now-playing SHALL include `state`, `title`, `position_s`, `duration_s`, and `source = "spotify"`. It SHALL NOT include a `stream_url` field (no URL is involved on the Spotify path).
 
+When the Spotify branch resolves to `state = "playing"` (i.e. a track is actively streaming), the handler SHALL NOT attach a spoken TTS confirmation to the envelope. librespot holds the ALSA sink exclusively (or, on Pi, shares it via dmix but the music is itself the answer); speaking over the track is poor UX, and on UTM piper would compete for `default` and fail with `aplay: Device or resource busy`. Idle, error, and non-playing Spotify states SHALL still produce a spoken confirmation as they do for BBC.
+
 #### Scenario: now_playing while current provider is Spotify hits Spotify Web API
 
 - **WHEN** `current_provider == Spotify`
@@ -128,3 +130,21 @@ The MCP envelope shape returned for Spotify-sourced now-playing SHALL include `s
 - **AND** Spotify's `/currently-playing` returns 204 (no content currently playing)
 - **AND** an MCP client GETs `/mcp/tools/now_playing`
 - **THEN** the response is HTTP 200 with `result.state: "idle"`, `result.title: null`, `result.source: "spotify"`
+
+#### Scenario: now_playing suppresses TTS when Spotify is actively playing
+
+- **WHEN** `current_provider == Spotify`
+- **AND** Spotify's `/currently-playing` returns a 200 with an item (state will be `playing`)
+- **AND** a voice client triggers `now_playing` (e.g. "what's playing")
+- **THEN** the response envelope contains `result.state: "playing"`, `result.title`, `result.source: "spotify"`
+- **AND** the envelope does NOT contain a `result.tts` diagnostic field
+- **AND** the orchestrator does NOT issue any piper / TTS request for this turn
+
+#### Scenario: now_playing still speaks when Spotify is idle
+
+- **WHEN** `current_provider == Spotify`
+- **AND** Spotify's `/currently-playing` returns 204 or `item: null` (state will be `idle`)
+- **AND** a voice client triggers `now_playing`
+- **THEN** the envelope contains `result.state: "idle"`, `result.source: "spotify"`
+- **AND** the orchestrator issues a piper / TTS request ("Nothing is playing.")
+- **AND** the envelope's `result.tts` diagnostic is populated

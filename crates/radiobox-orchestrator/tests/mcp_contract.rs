@@ -716,13 +716,10 @@ async fn mcp_tools_schema_matches_common_source() {
 
     assert_eq!(status, StatusCode::OK);
     let actual = serde_json::to_string(&body).expect("serialize actual");
-    // /mcp/tools is the aggregator's tool union PLUS play_spotify.
-    // play_spotify is appended outside `default_intent_tools` because
-    // the aggregator's LLM path must not see it (per
-    // `openspec/changes/add-spotify-playback/specs/skill-routing/spec.md`)
-    // — but MCP clients still need to discover the schema.
-    let mut expected_tools = default_intent_tools();
-    expected_tools.push(radiobox_common::skill_prompts::play_spotify_schema());
+    // /mcp/tools is exactly the aggregator's tool union — `play_spotify`
+    // now lives inside `default_intent_tools` (ASR-degraded safety net,
+    // see `feedback_add_play_spotify_to_aggregator`).
+    let expected_tools = default_intent_tools();
     let expected = serde_json::to_string(&expected_tools).expect("serialize expected");
     assert_eq!(actual, expected);
 }

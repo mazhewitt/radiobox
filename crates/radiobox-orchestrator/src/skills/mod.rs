@@ -65,6 +65,17 @@ use picker::{Picker, PickerOutcome};
 /// only its own tools" requirement applies to the scoped call, not to
 /// the aggregator's union.
 pub fn build_llm_aggregate() -> LlmAggregate {
+    // Spotify is included in the aggregator as an ASR-degraded safety
+    // net (see `feedback_add_play_spotify_to_aggregator`). Its
+    // `system_prompt_fragment` + `tool_subset` are static and don't
+    // touch the SpotifyClient, so the dummy-client SpotifySkill here
+    // is only used for prompt/tool assembly. Real dispatch goes
+    // through `dispatch_play_spotify` (which reads
+    // `ctx.state.spotify_client` directly).
+    let dummy_provider = std::sync::Arc::new(tokio::sync::RwLock::new(crate::spotify::Provider::Bbc));
+    let dummy_client = std::sync::Arc::new(crate::spotify::SpotifyClient::from_token_file(
+        std::env::temp_dir().join("__radiobox_aggregate_dummy_spotify_token"),
+    ));
     let skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![
         Box::new(BbcSkill::new()),
         Box::new(PlaybackControlSkill::new()),
@@ -73,6 +84,7 @@ pub fn build_llm_aggregate() -> LlmAggregate {
         Box::new(TimerSkill::new()),
         Box::new(StopEverythingSkill::new()),
         Box::new(WeatherSkill::new()),
+        Box::new(SpotifySkill::new(dummy_client, dummy_provider)),
     ];
     LlmAggregate::from_skills(&skills)
 }

@@ -53,10 +53,9 @@ async fn get_tool_schemas_returns_contract_names() {
             "query_timer",
             "stop_everything",
             "weather_query",
-            // play_spotify is appended after the aggregator tools.
-            // It's exposed for MCP discovery but NOT included in the
-            // aggregator's LLM tool union — see
-            // `openspec/changes/add-spotify-playback/specs/skill-routing/spec.md`.
+            // play_spotify is part of the aggregator's tool union
+            // (ASR-degraded safety net) — see
+            // `feedback_add_play_spotify_to_aggregator`.
             "play_spotify",
         ]
     );

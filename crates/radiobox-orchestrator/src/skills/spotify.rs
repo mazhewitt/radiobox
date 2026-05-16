@@ -3,15 +3,22 @@
 //! and a tool handler that searches Spotify, transfers to librespot,
 //! and flips `current_provider = Spotify`.
 //!
-//! Routing shape (per `openspec/changes/add-spotify-playback/specs/
-//! skill-routing/spec.md`):
+//! Routing shape:
 //! - SpotifySkill is registered in `skill_list` so its `claim` runs in
-//!   the first phase of the router.
+//!   the first phase of the router. The claim regex is exhaustive
+//!   over the intended utterance set.
 //! - It is NOT in the picker-advertised set (`scoped_skills` in
-//!   `server.rs`).
-//! - It is NOT in `build_llm_aggregate` — the aggregator tool union
-//!   does NOT include `play_spotify`. Audio-only / picker-failure
-//!   paths cannot reach Spotify by design.
+//!   `server.rs`) — `\bspotify\b`-style utterances always claim
+//!   before reaching the picker.
+//! - It IS in `build_llm_aggregate` (via `system_prompt_fragment` +
+//!   `tool_subset`) as an ASR-degraded safety net: when the ASR path
+//!   fails and audio falls through to `gemma_audio`, the aggregator
+//!   must be able to dispatch Spotify too. See memory
+//!   `feedback_add_play_spotify_to_aggregator` /
+//!   `feedback_picker_as_overlay_not_replacement`. The aggregator
+//!   path uses [`dispatch_play_spotify`] (a free function that goes
+//!   through `ctx.state.spotify_client` directly, bypassing the
+//!   `SpotifySkill` instance).
 //!
 //! Failure mapping (per `add-spotify-playback/design.md` D7):
 //! - degraded → "Sorry, Spotify isn't authorised right now."
@@ -26,12 +33,12 @@
 use std::sync::{Arc, LazyLock};
 
 use async_trait::async_trait;
-use radiobox_common::skill_prompts::spotify_tools;
+use radiobox_common::skill_prompts::{spotify_tools, SPOTIFY_PROMPT_FRAGMENT};
 use radiobox_voice::ollama;
 use radiobox_voice::skill::{
     Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
-use radiobox_voice::{tools::ToolCall, Input, VoiceConfig};
+use radiobox_voice::{tools::ToolCall, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
 use serde_json::{json, Value};
 use tokio::sync::RwLock;
@@ -218,16 +225,14 @@ impl Skill<OrchestratorContext> for SpotifySkill {
     }
 
     fn system_prompt_fragment(&self) -> Option<&'static str> {
-        // SpotifySkill is NOT included in the aggregator (per
-        // skill-routing delta). Returning `None` keeps it out by
-        // construction even if it ever leaked into `build_llm_aggregate`.
-        None
+        // Contributes to the aggregator union so audio-only / ASR-
+        // degraded turns can still reach Spotify (the regex-claimed
+        // primary path is unaffected). See `feedback_add_play_spotify_to_aggregator`.
+        Some(SPOTIFY_PROMPT_FRAGMENT)
     }
 
     fn tool_subset(&self) -> Vec<Value> {
-        // Same rationale: empty so a stray inclusion still wouldn't
-        // surface `play_spotify` in the aggregator's tool union.
-        Vec::new()
+        spotify_tools()
     }
 }
 
@@ -428,6 +433,226 @@ impl SpotifySkill {
     }
 }
 
+/// Aggregator-path Spotify dispatch. Used by [`dispatch_resolved`] when
+/// the LLM picks `play_spotify` from the union (i.e. the ASR-degraded
+/// safety net path). Mirrors [`SpotifySkill::play_spotify_handler`] but
+/// reads its dependencies from `ctx.state` so it doesn't need a live
+/// `SpotifySkill` instance.
+///
+/// [`dispatch_resolved`]: crate::skills::llm_fallthrough::dispatch_resolved
+pub(crate) async fn dispatch_play_spotify(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    let q = match &resolved.playable {
+        ResolvedPlayable::PlaySpotify {
+            track,
+            album,
+            artist,
+            playlist,
+            genre,
+            year,
+            query,
+        } => StructuredQuery {
+            track: track.clone(),
+            album: album.clone(),
+            artist: artist.clone(),
+            playlist: playlist.clone(),
+            genre: genre.clone(),
+            year: year.clone(),
+            query: query.clone(),
+        },
+        other => {
+            return Err(SkillFailure::new(
+                SkillFailureKind::Internal,
+                format!("dispatch_play_spotify called with non-spotify playable: {other:?}"),
+            )
+            .with_tool("play_spotify"));
+        }
+    };
+
+    if let Some(reason) = ctx.state.spotify_client.is_degraded().await {
+        warn!(target: "spotify", reason, "aggregator play_spotify aborted — client degraded");
+        return Err(speak_silent_failure(
+            ctx,
+            SkillFailureKind::Internal,
+            "spotify_unauthorised",
+            SPOTIFY_NOT_AUTHORISED,
+        )
+        .await);
+    }
+
+    if q.is_empty() {
+        return Err(speak_silent_failure(
+            ctx,
+            SkillFailureKind::Validation,
+            "validation",
+            SPOTIFY_PROMPT_FOR_TARGET,
+        )
+        .await);
+    }
+    let label = q.display_label();
+
+    let outcome = match ctx.state.spotify_client.search_structured(&q).await {
+        Ok(o) => o,
+        Err(err) => return Err(map_spotify_error_ctx(ctx, err, &label).await),
+    };
+    let search = match outcome {
+        SearchOutcome::Pick(r) => r,
+        SearchOutcome::Empty => {
+            return Err(map_spotify_error_ctx(
+                ctx,
+                SpotifyError::NoResults {
+                    query: label.clone(),
+                },
+                &label,
+            )
+            .await);
+        }
+    };
+
+    let device = match ctx
+        .state
+        .spotify_client
+        .lookup_device_by_name(DEVICE_NAME)
+        .await
+    {
+        Ok(Some(d)) => d,
+        Ok(None) => {
+            return Err(speak_silent_failure(
+                ctx,
+                SkillFailureKind::ResolveFailed,
+                "spotify_device_not_found",
+                SPOTIFY_SPEAKER_OFFLINE,
+            )
+            .await);
+        }
+        Err(err) => return Err(map_spotify_error_ctx(ctx, err, &label).await),
+    };
+
+    if let Err(err) = ctx
+        .state
+        .spotify_client
+        .play_context(&search.uri, &search.kind, &device)
+        .await
+    {
+        return Err(map_spotify_error_ctx(ctx, err, &label).await);
+    }
+
+    *ctx.state.current_provider.write().await = Provider::Spotify;
+
+    let context_type = search.kind.as_str();
+    let result = json!({
+        "context_type": context_type,
+        "context_uri": search.uri,
+        "context_name": search.name,
+        "device_name": DEVICE_NAME,
+        "state": "playing",
+        "heard_text": resolved.heard_text,
+    });
+
+    Ok(SkillOutcome {
+        via,
+        tool: Some("play_spotify".to_string()),
+        result,
+        confirmation: None,
+        activation_args: json!({
+            "query": label,
+            "context_type": context_type,
+            "context_uri": search.uri,
+            "context_name": search.name,
+        }),
+        should_unpause_after: false,
+        attributed_skill: Some("spotify"),
+    })
+}
+
+async fn map_spotify_error_ctx(
+    ctx: &OrchestratorContext,
+    err: SpotifyError,
+    query: &str,
+) -> SkillFailure {
+    match err {
+        SpotifyError::Degraded { reason } => {
+            warn!(target: "spotify", reason, "play_spotify failed: degraded");
+            speak_silent_failure(
+                ctx,
+                SkillFailureKind::Internal,
+                "spotify_unauthorised",
+                SPOTIFY_NOT_AUTHORISED,
+            )
+            .await
+        }
+        SpotifyError::NoResults { .. } => {
+            let spoken = format!("I couldn't find anything for {} on Spotify.", query);
+            speak_silent_failure_text(
+                ctx,
+                SkillFailureKind::UnknownEntity,
+                "spotify_no_results",
+                &spoken,
+            )
+            .await
+        }
+        SpotifyError::DeviceNotFound { .. } => {
+            speak_silent_failure(
+                ctx,
+                SkillFailureKind::ResolveFailed,
+                "spotify_device_not_found",
+                SPOTIFY_SPEAKER_OFFLINE,
+            )
+            .await
+        }
+        SpotifyError::Unreachable(reason) => {
+            warn!(target: "spotify", reason, "play_spotify failed: unreachable");
+            speak_silent_failure(
+                ctx,
+                SkillFailureKind::Internal,
+                "spotify_unreachable",
+                SPOTIFY_UNREACHABLE,
+            )
+            .await
+        }
+        SpotifyError::Rejected { status, body } => {
+            warn!(target: "spotify", status, body, "play_spotify failed: 4xx");
+            speak_silent_failure(
+                ctx,
+                SkillFailureKind::Internal,
+                "spotify_play_failed",
+                SPOTIFY_UNREACHABLE,
+            )
+            .await
+        }
+        SpotifyError::Validation(message) => {
+            SkillFailure::new(SkillFailureKind::Validation, message).with_tool("play_spotify")
+        }
+    }
+}
+
+async fn speak_silent_failure(
+    ctx: &OrchestratorContext,
+    kind: SkillFailureKind,
+    diagnostic: &'static str,
+    spoken_text: &'static str,
+) -> SkillFailure {
+    speak_silent_failure_text(ctx, kind, diagnostic, spoken_text).await
+}
+
+async fn speak_silent_failure_text(
+    ctx: &OrchestratorContext,
+    kind: SkillFailureKind,
+    diagnostic: &str,
+    spoken_text: &str,
+) -> SkillFailure {
+    let mut failure = SkillFailure::new(kind, diagnostic).with_tool("play_spotify");
+    if let Some(diag) = speak_error(&ctx.state, spoken_text).await {
+        if let Ok(value) = serde_json::to_value(&diag) {
+            failure = failure.with_existing_error_tts(value);
+        }
+    }
+    failure.silent()
+}
+
 const SPOTIFY_NOT_AUTHORISED: &str = "Sorry, Spotify isn't authorised right now.";
 const SPOTIFY_SPEAKER_OFFLINE: &str = "The kitchen speaker isn't online for Spotify.";
 const SPOTIFY_UNREACHABLE: &str = "Sorry, Spotify isn't reachable right now.";
@@ -534,22 +759,28 @@ mod tests {
     }
 
     #[test]
-    fn tool_subset_is_empty() {
-        // SpotifySkill must not contribute to the aggregator tool union
-        // (per skill-routing spec).
+    fn tool_subset_contributes_play_spotify_to_aggregator() {
+        // SpotifySkill contributes `play_spotify` to the aggregator
+        // union as an ASR-degraded safety net (see
+        // `feedback_add_play_spotify_to_aggregator`).
         let client = build_offline_client();
         let provider = Arc::new(RwLock::new(Provider::Bbc));
         let skill = SpotifySkill::new(client, provider);
-        assert!(skill.tool_subset().is_empty());
+        let tools = skill.tool_subset();
+        let names: Vec<&str> = tools
+            .iter()
+            .filter_map(|t| t.get("function").and_then(|f| f.get("name")).and_then(Value::as_str))
+            .collect();
+        assert_eq!(names, vec!["play_spotify"]);
     }
 
     #[test]
-    fn system_prompt_fragment_is_none() {
-        // Same reason as tool_subset — keep the aggregator clean.
+    fn system_prompt_fragment_describes_play_spotify() {
         let client = build_offline_client();
         let provider = Arc::new(RwLock::new(Provider::Bbc));
         let skill = SpotifySkill::new(client, provider);
-        assert!(skill.system_prompt_fragment().is_none());
+        let frag = skill.system_prompt_fragment().expect("fragment");
+        assert!(frag.contains("play_spotify"));
     }
 
     #[test]

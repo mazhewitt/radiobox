@@ -68,6 +68,7 @@ pub async fn intent(input: Input, cfg: &VoiceConfig) -> Result<ResolvedCommand> 
                 ResolvedPlayable::QueryTimer => "timer_query",
                 ResolvedPlayable::StopEverything => "stop_everything",
                 ResolvedPlayable::WeatherQuery { .. } => "weather_query",
+                ResolvedPlayable::PlaySpotify { .. } => "play_spotify",
             };
             span.attr("intent", intent_kind).end(true);
             Ok(resolved)
