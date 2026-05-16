@@ -1,0 +1,130 @@
+## MODIFIED Requirements
+
+### Requirement: Orchestrator exposes the six MCP tools over HTTP
+
+The orchestrator SHALL serve a complete MCP tool surface over HTTP at the following paths. The on-demand intent collapses to a single tool, so the surface is six tools (the five originals plus `play_spotify`). Each `POST` endpoint accepts a JSON body whose shape matches the corresponding tool-call argument schema, and returns a uniform envelope.
+
+| Path | Method | Body |
+|------|--------|------|
+| `/mcp/tools/play_live_radio` | POST | `{ "station": string, "heard_text": string }` |
+| `/mcp/tools/play_audio` | POST | `{ "name": string, "heard_text": string }` |
+| `/mcp/tools/play_spotify` | POST | `{ "query": string, "heard_text": string }` |
+| `/mcp/tools/search_bbc_sounds` | POST | `{ "query": string, "heard_text": string }` |
+| `/mcp/tools/playback_control` | POST | `{ "action": "pause"\|"resume"\|"stop"\|"next"\|"previous"\|"restart"\|"volume_up"\|"volume_down", "heard_text": string }` |
+| `/mcp/tools/now_playing` | GET | (none) |
+
+The response envelope SHALL be:
+
+```json
+{ "ok": true,  "tool": "<name>", "result": { ... }, "error": null }
+```
+
+…on success, or:
+
+```json
+{ "ok": false, "tool": "<name>", "result": null, "error": { "kind": string, "message": string } }
+```
+
+…on failure.
+
+The `result` object for the BBC `play_*` and `now_playing` tools SHALL NOT contain a `stream_url` field. Playback ownership for BBC content lives in the resolver; the orchestrator forwards resolver `/play`/`/state` responses into the envelope and never carries URLs. The `play_spotify` tool SHALL NOT return a `stream_url` either — Spotify playback is initiated by an opaque Spotify Web API call against the librespot device; no URL is ever surfaced.
+
+For `playback_control`, the `result` shape varies by action:
+
+- `pause`/`resume`/`stop`: `{ "state": "paused"|"playing"|"stopped", ... }` from the underlying provider.
+- `next`/`previous`: `{ "action": "next"|"previous", "provider": "spotify"|"bbc", ["status": "not_supported_for_provider"] }`. The `status` field is present only when the provider does not support the action.
+- `restart`: `{ "action": "restart", "provider": "spotify"|"bbc", "kind": "track"|"on_demand"|"live", ["rewound_s": integer, "programme_title": string, "status": "rewind_out_of_buffer"|"schedule_unavailable"|"nothing_playing"] }`. For Spotify and BBC on-demand success, no `status` field. For BBC live success, `kind == "live"` and `rewound_s` + `programme_title` are present. For refusals, `status` describes the cause.
+- `volume_up`/`volume_down`: `{ "action": "volume_up"|"volume_down", "provider": "spotify"|"bbc", "volume_percent": integer, "clamped": boolean }`.
+
+#### Scenario: play_live_radio forwards to resolver /play and returns no stream_url
+
+- **WHEN** an MCP client POSTs `{ "station": "Radio 4", "heard_text": "play radio four" }` to `/mcp/tools/play_live_radio`
+- **THEN** the orchestrator resolves the station to canonical ID `bbc_radio_fourfm`
+- **AND** POSTs `{ "kind": "live_radio", "name": "bbc_radio_fourfm" }` to the resolver's `/play` endpoint
+- **AND** returns `{ "ok": true, "tool": "play_live_radio", "result": { "station_id": "bbc_radio_fourfm", "tier": "tier2", "state": "playing", "title": "Radio 4", ... }, "error": null }` with HTTP 200
+- **AND** no field at any nesting level of the envelope contains a stream URL
+
+#### Scenario: play_audio forwards to resolver and returns no stream_url
+
+- **WHEN** an MCP client POSTs `{ "name": "in our time", "heard_text": "play in our time" }` to `/mcp/tools/play_audio`
+- **THEN** the orchestrator POSTs `{ "kind": "audio", "name": "in our time" }` to the resolver's `/play` endpoint (or the equivalent unified resolve+play flow)
+- **AND** returns `{ "ok": true, "tool": "play_audio", "result": { "programme_id": "b006qykl", "tier": "tier1"|"tier3", "state": "playing", "title": ..., ... }, "error": null }` with HTTP 200
+- **AND** no field at any nesting level of the envelope contains a stream URL
+
+#### Scenario: play_audio for a non-curated brand still resolves via Tier 3
+
+- **WHEN** an MCP client POSTs `{ "name": "the kitchen cabinet", "heard_text": "play the kitchen cabinet" }` to `/mcp/tools/play_audio`
+- **AND** "the kitchen cabinet" is not in the curated catalog
+- **THEN** the orchestrator delegates to the resolver, which runs the merged Tier 1 + Tier 3 path
+- **AND** the response envelope has `ok: true` with `tool: "play_audio"` and a non-null `result.programme_id`
+- **AND** the response is NOT HTTP 404 `unknown_entity` solely because the name is missing from the curated catalog
+
+#### Scenario: play_spotify searches and plays an album or playlist
+
+- **WHEN** an MCP client POSTs `{ "query": "the Beatles", "heard_text": "play the Beatles on Spotify" }` to `/mcp/tools/play_spotify`
+- **THEN** the orchestrator calls `GET /v1/search?type=album,playlist&q=the+Beatles` against the Spotify Web API
+- **AND** picks the top-ranked album or playlist by popularity (tiebreak: prefer playlist)
+- **AND** looks up the librespot device by `name == "Radiobox"` via `GET /v1/me/player/devices`
+- **AND** issues `PUT /v1/me/player/play` with the chosen `context_uri` and the resolved `device_id`
+- **AND** returns `{ "ok": true, "tool": "play_spotify", "result": { "context_type": "album"|"playlist", "context_uri": "spotify:...", "context_name": "<album or playlist title>", "device_name": "Radiobox", "state": "playing" }, "error": null }` with HTTP 200
+- **AND** no field at any nesting level of the envelope contains a stream URL
+
+#### Scenario: play_spotify with empty or whitespace-only query
+
+- **WHEN** an MCP client POSTs `{ "query": "", "heard_text": "..." }` (or a query of whitespace only) to `/mcp/tools/play_spotify`
+- **THEN** the response is HTTP 400 with `{ "ok": false, "tool": "play_spotify", "result": null, "error": { "kind": "validation", "message": "..." } }`
+- **AND** no Spotify Web API call is issued
+
+#### Scenario: play_spotify when Spotify is unauthorised returns a typed error
+
+- **WHEN** the Spotify Web API client is in the unauthorised degraded state (refresh token missing or invalid)
+- **AND** an MCP client POSTs a valid request to `/mcp/tools/play_spotify`
+- **THEN** the response is HTTP 503 with `{ "ok": false, "tool": "play_spotify", "result": null, "error": { "kind": "spotify_unauthorised", "message": "..." } }`
+
+#### Scenario: search_bbc_sounds returns a result list without playback
+
+- **WHEN** an MCP client POSTs `{ "query": "in our time", "heard_text": "search for in our time" }` to `/mcp/tools/search_bbc_sounds`
+- **THEN** the orchestrator delegates to resolver's `/search` endpoint
+- **AND** returns `{ "ok": true, "tool": "search_bbc_sounds", "result": { "results": [ ... ] }, "error": null }` with HTTP 200
+- **AND** does not start playback
+
+#### Scenario: playback_control pauses an in-flight stream
+
+- **WHEN** the resolver is currently playing
+- **AND** an MCP client POSTs `{ "action": "pause", "heard_text": "pause" }` to `/mcp/tools/playback_control`
+- **AND** `current_provider == Bbc`
+- **THEN** the orchestrator delegates to resolver's `/pause` endpoint
+- **AND** returns `{ "ok": true, "tool": "playback_control", "result": { "state": "paused", ... }, "error": null }` with HTTP 200
+
+#### Scenario: playback_control accepts the next action
+
+- **WHEN** an MCP client POSTs `{ "action": "next", "heard_text": "next" }` to `/mcp/tools/playback_control`
+- **THEN** the response is HTTP 200 (or HTTP 5xx on provider error) — NOT HTTP 400 `validation`
+- **AND** the response envelope's `tool` field is `"playback_control"`
+
+#### Scenario: playback_control accepts the restart action
+
+- **WHEN** an MCP client POSTs `{ "action": "restart", "heard_text": "restart the track" }` to `/mcp/tools/playback_control`
+- **THEN** the response is HTTP 200
+- **AND** the response envelope's `tool` field is `"playback_control"`
+- **AND** the response envelope's `result.action == "restart"`
+
+#### Scenario: playback_control accepts the volume_up action
+
+- **WHEN** an MCP client POSTs `{ "action": "volume_up", "heard_text": "louder" }` to `/mcp/tools/playback_control`
+- **THEN** the response is HTTP 200 (or HTTP 5xx on provider error)
+- **AND** the response envelope's `result.action == "volume_up"`
+
+#### Scenario: now_playing returns canonical state from resolver /state when provider is BBC
+
+- **WHEN** `current_provider == Bbc`
+- **AND** an MCP client GETs `/mcp/tools/now_playing`
+- **THEN** the orchestrator GETs the resolver's `/state` endpoint
+- **AND** returns the resolver's body wrapped in the standard MCP envelope
+- **AND** the response shape includes `state` (`playing|paused|stopped|loading|error|idle`), `title`, and where applicable `position_s`, `duration_s`, and `source` (`tier1`|`tier2`|`tier3`|`spotify`)
+- **AND** the response does not contain a `stream_url` field
+
+#### Scenario: Validation failure returns HTTP 400 with a typed error
+
+- **WHEN** an MCP client POSTs an empty body or a body with the wrong shape (e.g. missing `heard_text`) to `/mcp/tools/play_live_radio`
+- **THEN** the response is HTTP 400 with `{ "ok": false, "tool": "play_live_radio", "result": null, "error": { "kind": "validation", "message": "..." } }`
