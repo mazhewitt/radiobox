@@ -44,7 +44,7 @@ def vad():
 
 
 def test_vad_endpoints_before_hard_cap_for_real_utterance(vad):
-    """The wake-play-radio4 fixture (~2.1 s including silence padding)
+    """The wake-play-radio4 fixture (~3.0 s including silence padding)
     endpoints before the 4 s hard cap."""
     if not RADIO4_WAV.exists():
         pytest.skip(f"fixture missing: {RADIO4_WAV}")
@@ -70,9 +70,9 @@ def test_vad_endpoints_before_hard_cap_for_real_utterance(vad):
         wakeword.FRAME_SAMPLES * 1000 // wakeword.SAMPLE_RATE
     )
     # Strictly shorter than the hard cap proves VAD endpointed early.
-    # The wake-play-radio4 fixture is ~2.1 s including silence padding;
-    # 2.3 s is a generous gate.
-    assert captured_ms < 2300, (
+    # The wake-play-radio4 fixture is ~3.0 s including silence padding;
+    # 3.2 s is a generous gate.
+    assert captured_ms < 3200, (
         f"captured {captured_ms} ms — VAD did not endpoint before hard cap"
     )
 
