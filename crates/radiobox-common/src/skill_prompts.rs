@@ -548,25 +548,66 @@ pub fn play_spotify_schema() -> Value {
         "type": "function",
         "function": {
             "name": "play_spotify",
-            "description": "Play an album, playlist, artist, or genre from Spotify. The \
-                            `query` is the search text — strip filler words and the word \
-                            'spotify' itself. Prefer the artist + album/playlist name when \
-                            the user said one. Must not be empty.",
+            "description": "Play a track, album, artist, playlist, or genre from Spotify. \
+                            Prefer the structured fields — `track`, `album`, `artist`, \
+                            `playlist`, `genre`, `year` — when the user signals one. Use \
+                            `query` only as a freeform fallback when no structured field \
+                            applies. Strip the word 'spotify' / 'on spotify' and filler \
+                            words from every field.",
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "track": {
+                        "type": "string",
+                        "description": "Song title when the user signals track intent \
+                                        (e.g. 'play running up that hill by placebo' → \
+                                        track='running up that hill'). Combine with \
+                                        `artist` when the user says 'X by Y'."
+                    },
+                    "album": {
+                        "type": "string",
+                        "description": "Album name when the user signals album intent \
+                                        (e.g. 'play the white album by the beatles' → \
+                                        album='white album'). Combine with `artist` when \
+                                        the user names the artist."
+                    },
+                    "artist": {
+                        "type": "string",
+                        "description": "Artist name. Set on its own when the user names \
+                                        only an artist (e.g. 'play Blur' → artist='Blur'). \
+                                        Combine with `track` or `album` for 'X by Y'."
+                    },
+                    "playlist": {
+                        "type": "string",
+                        "description": "Playlist name when the user names a specific \
+                                        playlist (e.g. 'play release radar' → \
+                                        playlist='release radar', 'play Daily Mix 1' → \
+                                        playlist='Daily Mix 1')."
+                    },
+                    "genre": {
+                        "type": "string",
+                        "description": "Genre or mood when the user names one (e.g. \
+                                        'play some jazz' → genre='jazz')."
+                    },
+                    "year": {
+                        "type": "string",
+                        "description": "Year or year range when the user names one (e.g. \
+                                        'from the 60s' → year='1960-1969', 'from 1995' → \
+                                        year='1995')."
+                    },
                     "query": {
                         "type": "string",
-                        "description": "Cleaned search query (artist, album, playlist, or \
-                                        genre). Strip 'on spotify', 'please', 'for me' and \
-                                        other filler. Must not be empty."
+                        "description": "Freeform fallback when no structured field \
+                                        applies. Strip 'on spotify', 'please', 'for me' \
+                                        and other filler. May be empty when structured \
+                                        fields are set."
                     },
                     "heard_text": {
                         "type": "string",
                         "description": "Your verbatim transcription of the user's utterance."
                     }
                 },
-                "required": ["query", "heard_text"]
+                "required": ["heard_text"]
             }
         }
     })

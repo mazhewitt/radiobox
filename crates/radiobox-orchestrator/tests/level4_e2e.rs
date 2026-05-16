@@ -172,15 +172,16 @@ async fn level4_e2e_offline_snapshot_assertions() {
 
 /// Spotify offline regression: build a synthetic `play_spotify` tool
 /// call (as if the scoped-dispatch LLM returned it) and assert
-/// `SpotifySkill::extract_query` recovers the snapshot's
-/// `expected_entity`. This is the "mocked LLM tool-call, no live
-/// Spotify call" path required by add-spotify-playback task 10.4.
+/// `extract_structured_query` recovers the snapshot's
+/// `expected_entity` via the freeform `query` field. This is the
+/// "mocked LLM tool-call, no live Spotify call" path required by
+/// add-spotify-playback task 10.4.
 ///
 /// The full end-to-end check (real LLM → real `/mcp/tools/play_spotify`
 /// → real Spotify API → librespot playing) lives in task 11.x.
 #[test]
 fn level4_offline_spotify_mocked_llm_tool_call() {
-    use radiobox_orchestrator::skills::spotify::extract_query;
+    use radiobox_orchestrator::skills::spotify::extract_structured_query;
     use radiobox_voice::tools::ToolCall;
     use serde_json::json;
 
@@ -211,10 +212,11 @@ fn level4_offline_spotify_mocked_llm_tool_call() {
                 "heard_text": format!("(mocked) {}", g.wav),
             }),
         };
-        let got = extract_query(&tool_call).unwrap_or_default();
+        let q = extract_structured_query(&tool_call);
+        let got = q.query.clone().unwrap_or_default();
         if got != want {
             failures.push(format!(
-                "[{}] extract_query mismatch: expected {want:?}, got {got:?}",
+                "[{}] extract_structured_query mismatch: expected {want:?}, got {got:?}",
                 g.wav
             ));
         }

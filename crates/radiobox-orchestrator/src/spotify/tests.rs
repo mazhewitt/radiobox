@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use tempfile::TempDir;
-use wiremock::matchers::{header, method, path, path_regex, query_param};
+use wiremock::matchers::{body_json, header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
@@ -165,11 +165,227 @@ async fn standard_search_setup() -> (TempDir, std::path::PathBuf, MockServer, Mo
 }
 
 #[tokio::test]
-async fn search_step1_artist_exact_match_wins() {
-    // Top artist name normalises to match query → artist context.
+async fn search_track_field_picks_top_track() {
+    // track + artist → type=track, picks the top track.
     let (_dir, token_path, accounts, api) = standard_search_setup().await;
     Mock::given(method("GET"))
         .and(path("/v1/search"))
+        .and(query_param("type", "track"))
+        .and(query_param(
+            "q",
+            "track:\"running up that hill\" artist:placebo",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": [
+                {"uri": "spotify:track:RUTH_PLACEBO",
+                 "name": "Running Up That Hill (A Deal with God)"}
+            ]}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    let q = StructuredQuery {
+        track: Some("running up that hill".to_string()),
+        artist: Some("placebo".to_string()),
+        ..Default::default()
+    };
+    match client.search_structured(&q).await.expect("ok") {
+        SearchOutcome::Pick(r) => {
+            assert_eq!(r.kind, ContextKind::Track);
+            assert_eq!(r.uri, "spotify:track:RUTH_PLACEBO");
+        }
+        other => panic!("expected Pick(Track), got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn search_album_field_picks_top_album() {
+    // album + artist → type=album, picks the top album. Spec'd URL:
+    // q=album:"white album" artist:"the beatles" (both whitespace
+    // values quoted).
+    let (_dir, token_path, accounts, api) = standard_search_setup().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "album"))
+        .and(query_param(
+            "q",
+            "album:\"white album\" artist:\"the beatles\"",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "albums": {"items": [
+                {"uri": "spotify:album:WHITE", "name": "The Beatles (White Album)"}
+            ]}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    let q = StructuredQuery {
+        album: Some("white album".to_string()),
+        artist: Some("the beatles".to_string()),
+        ..Default::default()
+    };
+    match client.search_structured(&q).await.expect("ok") {
+        SearchOutcome::Pick(r) => {
+            assert_eq!(r.kind, ContextKind::Album);
+            assert_eq!(r.uri, "spotify:album:WHITE");
+        }
+        other => panic!("expected Pick(Album), got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn search_artist_only_uses_bare_query() {
+    // Spec scenario "User asks to play an artist": artist field
+    // alone → bare `q=` (no `artist:` prefix) against
+    // type=artist,album,playlist, legacy heuristic picks the artist
+    // exact match.
+    let (_dir, token_path, accounts, api) = standard_search_setup().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "artist,album,playlist"))
+        .and(query_param("q", "the Beatles"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "artists": {"items": [
+                {"uri": "spotify:artist:BEATLES", "name": "The Beatles"}
+            ]},
+            "albums": {"items": []},
+            "playlists": {"items": []}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    let q = StructuredQuery {
+        artist: Some("the Beatles".to_string()),
+        ..Default::default()
+    };
+    match client.search_structured(&q).await.expect("ok") {
+        SearchOutcome::Pick(r) => {
+            assert_eq!(r.kind, ContextKind::Artist);
+            assert_eq!(r.uri, "spotify:artist:BEATLES");
+        }
+        other => panic!("expected Pick(Artist), got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn search_playlist_field_prefers_spotify_owner() {
+    // playlist-only → type=playlist, prefers Spotify-owned playlist.
+    let (_dir, token_path, accounts, api) = standard_search_setup().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "playlist"))
+        .and(query_param("q", "release radar"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "playlists": {"items": [
+                {"uri": "spotify:playlist:USER1", "name": "release radar mix",
+                 "owner": {"id": "some_user"}},
+                {"uri": "spotify:playlist:OFFICIAL", "name": "Release Radar",
+                 "owner": {"id": "spotify"}}
+            ]}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    let q = StructuredQuery {
+        playlist: Some("release radar".to_string()),
+        ..Default::default()
+    };
+    match client.search_structured(&q).await.expect("ok") {
+        SearchOutcome::Pick(r) => {
+            assert_eq!(r.kind, ContextKind::Playlist);
+            assert_eq!(r.uri, "spotify:playlist:OFFICIAL");
+        }
+        other => panic!("expected Pick(Playlist), got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn search_genre_and_year_picks_top_album_over_playlist() {
+    // genre + year → type=track,album. Spec scenario says "top
+    // album, else top track". This MUST take precedence over the
+    // legacy heuristic's Spotify-owned-playlist preference — if a
+    // Spotify-owned playlist appears in the response (Spotify
+    // sometimes returns playlists even when type=track,album hides
+    // them in practice, but the response shape can carry them),
+    // genre/year still picks the album.
+    let (_dir, token_path, accounts, api) = standard_search_setup().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "track,album"))
+        .and(query_param("q", "genre:jazz year:1960-1969"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "playlists": {"items": [
+                {"uri": "spotify:playlist:OFFICIAL_JAZZ", "name": "Best Jazz",
+                 "owner": {"id": "spotify"}}
+            ]},
+            "albums": {"items": [
+                {"uri": "spotify:album:JAZZ60S", "name": "Kind of Blue"}
+            ]},
+            "tracks": {"items": [
+                {"uri": "spotify:track:ANY", "name": "Some Jazz Track"}
+            ]}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    let q = StructuredQuery {
+        genre: Some("jazz".to_string()),
+        year: Some("1960-1969".to_string()),
+        ..Default::default()
+    };
+    match client.search_structured(&q).await.expect("ok") {
+        SearchOutcome::Pick(r) => {
+            assert_eq!(r.kind, ContextKind::Album);
+            assert_eq!(r.uri, "spotify:album:JAZZ60S");
+        }
+        other => panic!("expected Pick(Album), got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn search_genre_only_falls_back_to_top_track_when_no_album() {
+    // Spec: "picks the top album (else the top track if no album)".
+    let (_dir, token_path, accounts, api) = standard_search_setup().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "track,album"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "albums": {"items": []},
+            "tracks": {"items": [
+                {"uri": "spotify:track:TOPJAZZ", "name": "Top Jazz Track"}
+            ]}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    let q = StructuredQuery {
+        genre: Some("jazz".to_string()),
+        ..Default::default()
+    };
+    match client.search_structured(&q).await.expect("ok") {
+        SearchOutcome::Pick(r) => {
+            assert_eq!(r.kind, ContextKind::Track);
+            assert_eq!(r.uri, "spotify:track:TOPJAZZ");
+        }
+        other => panic!("expected Pick(Track), got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn search_freeform_fallback_uses_legacy_heuristic() {
+    // No structured fields, just `query` → type=artist,album,playlist;
+    // legacy cascade picks artist-exact-match.
+    let (_dir, token_path, accounts, api) = standard_search_setup().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "artist,album,playlist"))
+        .and(query_param("q", "blur"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "artists": {"items": [
                 {"uri": "spotify:artist:BLUR", "name": "Blur", "popularity": 78}
@@ -182,6 +398,7 @@ async fn search_step1_artist_exact_match_wins() {
                  "owner": {"id": "some_user"}}
             ]}
         })))
+        .expect(1)
         .mount(&api)
         .await;
     let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
@@ -195,96 +412,24 @@ async fn search_step1_artist_exact_match_wins() {
 }
 
 #[tokio::test]
-async fn search_step2_spotify_owned_playlist_wins_over_album() {
-    // No artist match. Top playlist is Spotify-curated (owner.id ==
-    // "spotify") — that's the canonical destination for
-    // "release radar" / "daily mix N" queries even when albums
-    // also match. The random-owner playlist below has wrong owner.
+async fn search_zero_results_with_field_returns_empty_outcome() {
+    // track field set, but Spotify returns nothing → Empty.
     let (_dir, token_path, accounts, api) = standard_search_setup().await;
     Mock::given(method("GET"))
         .and(path("/v1/search"))
+        .and(query_param("type", "track"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "artists": {"items": []},
-            "playlists": {"items": [
-                {"uri": "spotify:playlist:USER1", "name": "release radar mix",
-                 "owner": {"id": "some_user"}},
-                {"uri": "spotify:playlist:OFFICIAL", "name": "Release Radar",
-                 "owner": {"id": "spotify"}}
-            ]},
-            "albums": {"items": [
-                {"uri": "spotify:album:A1", "name": "Release Radar Songs"}
-            ]}
+            "tracks": {"items": []}
         })))
         .mount(&api)
         .await;
     let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-    match client.search("release radar").await.expect("ok") {
-        SearchOutcome::Pick(r) => {
-            assert_eq!(r.kind, ContextKind::Playlist);
-            assert_eq!(r.uri, "spotify:playlist:OFFICIAL");
-        }
-        other => panic!("expected Pick(Playlist), got {other:?}"),
-    }
-}
-
-#[tokio::test]
-async fn search_step3_top_album_wins_when_no_official_playlist() {
-    // No artist match. No Spotify-curated playlist. Top album wins
-    // (covers "park life" → Spotify's relevance ranks Blur's
-    // Parklife as albums[0]; we trust that order).
-    let (_dir, token_path, accounts, api) = standard_search_setup().await;
-    Mock::given(method("GET"))
-        .and(path("/v1/search"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "artists": {"items": [
-                {"uri": "spotify:artist:PARK_LANE", "name": "Park Lane"}
-            ]},
-            "playlists": {"items": [
-                {"uri": "spotify:playlist:USER", "name": "park life",
-                 "owner": {"id": "some_user"}}
-            ]},
-            "albums": {"items": [
-                {"uri": "spotify:album:PARKLIFE", "name": "Parklife"},
-                {"uri": "spotify:album:OTHER", "name": "Park Life"}
-            ]}
-        })))
-        .mount(&api)
-        .await;
-    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-    match client.search("park life").await.expect("ok") {
-        SearchOutcome::Pick(r) => {
-            assert_eq!(r.kind, ContextKind::Album);
-            assert_eq!(r.uri, "spotify:album:PARKLIFE");
-        }
-        other => panic!("expected Pick(Album), got {other:?}"),
-    }
-}
-
-#[tokio::test]
-async fn search_step4_fallback_playlist_when_no_album() {
-    // No artist match. No Spotify-curated playlist. No album. The
-    // last-resort is the top playlist by any owner.
-    let (_dir, token_path, accounts, api) = standard_search_setup().await;
-    Mock::given(method("GET"))
-        .and(path("/v1/search"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "artists": {"items": []},
-            "playlists": {"items": [
-                {"uri": "spotify:playlist:USER", "name": "some user playlist",
-                 "owner": {"id": "some_user"}}
-            ]},
-            "albums": {"items": []}
-        })))
-        .mount(&api)
-        .await;
-    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-    match client.search("some user playlist").await.expect("ok") {
-        SearchOutcome::Pick(r) => {
-            assert_eq!(r.kind, ContextKind::Playlist);
-            assert_eq!(r.uri, "spotify:playlist:USER");
-        }
-        other => panic!("expected fallback Pick(Playlist), got {other:?}"),
-    }
+    let q = StructuredQuery {
+        track: Some("nonexistent xyzzy".to_string()),
+        ..Default::default()
+    };
+    let outcome = client.search_structured(&q).await.expect("ok");
+    assert_eq!(outcome, SearchOutcome::Empty);
 }
 
 #[tokio::test]
@@ -341,7 +486,7 @@ async fn play_context_transfers_when_device_inactive_then_plays() {
         is_active: false,
     };
     client
-        .play_context("spotify:album:ALB1", &device)
+        .play_context("spotify:album:ALB1", &ContextKind::Album, &device)
         .await
         .expect("play_context");
 }
@@ -383,7 +528,83 @@ async fn play_context_skips_transfer_when_active() {
         is_active: true,
     };
     client
-        .play_context("spotify:playlist:PL1", &device)
+        .play_context("spotify:playlist:PL1", &ContextKind::Playlist, &device)
+        .await
+        .expect("play_context");
+}
+
+#[tokio::test]
+async fn play_context_track_uses_uris_body() {
+    // ContextKind::Track switches the body shape from
+    // {"context_uri": "..."} to {"uris": ["..."]}. Sending a track URI
+    // as context_uri returns HTTP 400 from the real Spotify API.
+    let dir = TempDir::new().unwrap();
+    let token_path = write_token(&dir, "RT");
+
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/api/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
+        })))
+        .mount(&accounts)
+        .await;
+
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .and(body_json(json!({"uris": ["spotify:track:RUTH"]})))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    let device = DeviceInfo {
+        id: "kitchen-id".to_string(),
+        is_active: true,
+    };
+    client
+        .play_context("spotify:track:RUTH", &ContextKind::Track, &device)
+        .await
+        .expect("play_context");
+}
+
+#[tokio::test]
+async fn play_context_album_uses_context_uri_body() {
+    // Inverse of the track test: album/playlist/artist URIs go via
+    // {"context_uri": "..."}. The body_json matcher asserts the
+    // request body exactly.
+    let dir = TempDir::new().unwrap();
+    let token_path = write_token(&dir, "RT");
+
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/api/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
+        })))
+        .mount(&accounts)
+        .await;
+
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .and(body_json(json!({"context_uri": "spotify:album:ABC"})))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    let device = DeviceInfo {
+        id: "kitchen-id".to_string(),
+        is_active: true,
+    };
+    client
+        .play_context("spotify:album:ABC", &ContextKind::Album, &device)
         .await
         .expect("play_context");
 }
