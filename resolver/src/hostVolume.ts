@@ -1,0 +1,92 @@
+/**
+ * Host ALSA mixer volume control.
+ *
+ * Shells out to `amixer` to adjust the system (host) master volume.
+ * This is a separate knob from the mpv per-instance `volume` property
+ * (the duck/restore knob). Concurrent calls are fine — amixer itself
+ * is the serialisation point at the ALSA level.
+ */
+import * as childProcess from 'node:child_process'
+
+/**
+ * Promisify exec at call time (not import time) so the vitest mock of
+ * node:child_process.exec is picked up correctly in tests.
+ */
+function execAsync(cmd: string): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    childProcess.exec(cmd, (err, stdout, stderr) => {
+      if (err) reject(err)
+      else resolve({ stdout, stderr })
+    })
+  })
+}
+
+// Allow the device name to be configured via env. Falls back to 'default'
+// which works for containers with --ipc=host + /dev/snd passthrough.
+const ALSA_DEVICE = process.env.RADIOBOX_ALSA_DEVICE ?? 'default'
+
+export interface VolumeHostResult {
+  volumePercent: number  // post-adjustment, clamped to [0, 100]
+  clamped: boolean       // true if delta would have pushed past 0 or 100
+}
+
+/**
+ * Parse the first `[NN%]` percentage value from amixer sset/sget output.
+ * amixer lines look like:
+ *   Mono: Playback 32768 [50%] [on]
+ *   Front Left: Playback 32768 [50%] [on]
+ */
+export function parseAmixerPercent(output: string): number | null {
+  const match = output.match(/\[(\d+)%\]/)
+  if (!match) return null
+  const value = parseInt(match[1], 10)
+  if (!Number.isFinite(value)) return null
+  return Math.min(100, Math.max(0, value))
+}
+
+/**
+ * Read the current Master volume percentage via `amixer sget`.
+ */
+async function getCurrentVolume(): Promise<number> {
+  const { stdout } = await execAsync(`amixer -D ${ALSA_DEVICE} sget Master`)
+  const percent = parseAmixerPercent(stdout)
+  if (percent === null) {
+    throw new Error(`amixer: could not parse current volume from output:\n${stdout}`)
+  }
+  return percent
+}
+
+/**
+ * Adjust the host ALSA Master volume by `deltaPercent` (signed integer in [-100, 100]).
+ *
+ * Uses `amixer -D <device> sset Master <n>%[+|-]` syntax.
+ * Reads current volume first to detect clamping: if `current + delta` falls
+ * outside [0, 100], `clamped` is set to true in the result regardless of
+ * what amixer reports.
+ *
+ * Returns the post-adjustment volume percentage and whether clamping occurred.
+ */
+export async function setHostVolume(deltaPercent: number): Promise<VolumeHostResult> {
+  // Read current volume to determine if the requested delta will be clamped.
+  const current = await getCurrentVolume()
+
+  const requestedTarget = current + deltaPercent
+  const clamped = requestedTarget < 0 || requestedTarget > 100
+
+  // Build the amixer delta argument: "10%+" for +10, "10%-" for -10, "0%+" for 0.
+  const absDelta = Math.abs(deltaPercent)
+  const sign = deltaPercent >= 0 ? '+' : '-'
+  const deltaArg = `${absDelta}%${sign}`
+
+  const { stdout } = await execAsync(`amixer -D ${ALSA_DEVICE} sset Master ${deltaArg}`)
+
+  const finalPercent = parseAmixerPercent(stdout)
+  if (finalPercent === null) {
+    throw new Error(`amixer: could not parse post-adjustment volume from output:\n${stdout}`)
+  }
+
+  return {
+    volumePercent: finalPercent,
+    clamped,
+  }
+}

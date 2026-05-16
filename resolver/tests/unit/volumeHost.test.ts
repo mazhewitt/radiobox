@@ -1,0 +1,371 @@
+/**
+ * Unit tests for POST /volume/host route and setHostVolume logic.
+ * Tasks 4.2–4.4 of playback-control-skip-volume.
+ */
+import Fastify from 'fastify'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerPlayRoute } from '../../src/playRoute.js'
+import { startTestServer } from '../helpers/server.js'
+
+// ── Mocks ──────────────────────────────────────────────────────────────────────
+
+// We need to mock child_process.exec used by setHostVolume. The mock is set up
+// here at module-scope so each test can override the implementation.
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>()
+  return {
+    ...actual,
+    exec: vi.fn(),
+  }
+})
+
+vi.mock('../../src/playback.js', () => ({
+  startPlayback: vi.fn(async (contentRef: any) => ({
+    state: 'playing',
+    title: contentRef.title,
+    source: contentRef.source,
+    startedAt: new Date().toISOString(),
+  })),
+  pausePlayback: vi.fn(async () => ({
+    state: 'paused',
+    title: 'Test Title',
+    startedAt: new Date().toISOString(),
+  })),
+  stopPlayback: vi.fn(async () => ({
+    state: 'idle',
+    startedAt: new Date().toISOString(),
+  })),
+  unpausePlayback: vi.fn(async () => ({
+    state: 'playing',
+    title: 'Test Title',
+    startedAt: new Date().toISOString(),
+  })),
+  seekPlayback: vi.fn(async () => ({ ok: true, positionS: 0 })),
+  duckPlayback: vi.fn(async () => ({
+    ducked: true,
+    previous_volume_percent: 100,
+    current_volume_percent: 50,
+    delta_db: 20,
+  })),
+  restorePlayback: vi.fn(async () => ({
+    restored: true,
+    current_volume_percent: 100,
+  })),
+  setHostVolume: vi.fn(),
+  getState: vi.fn(() => ({
+    state: 'playing',
+    title: 'Radio 4',
+    source: 'tier2',
+    startedAt: new Date().toISOString(),
+  })),
+  initAudioOut: vi.fn(),
+  initPlaybackDevice: vi.fn(),
+}))
+
+vi.mock('../../src/vpn.js', () => ({
+  getVpnReadiness: vi.fn(async () => ({ connected: true, detected_country: 'GB', last_check: '2026-04-27T12:00:00Z' })),
+}))
+
+vi.mock('../../src/browser.js', () => ({
+  getPage: vi.fn(async () => ({})),
+  getContext: vi.fn(async () => ({ cookies: vi.fn(async () => [{ name: 'BBC-SESSION', value: 'abc' }]) })),
+  getBrowserStatus: vi.fn(() => ({ state: 'ready' })),
+  maybeScheduleBrowserRecovery: vi.fn(() => null),
+  scheduleBrowserRecoveryExit: vi.fn(() => {}),
+}))
+
+vi.mock('../../src/auth.js', () => ({
+  handleLoginRedirect: vi.fn(async () => false),
+}))
+
+vi.mock('../../src/catalog.js', () => ({
+  resolveStationId: vi.fn((name: string) => name === 'radio4' ? 'bbc_radio_fourfm' : null),
+}))
+
+vi.mock('../../src/tiers/tier1Rss.js', () => ({
+  resolvePodcast: vi.fn(async () => ({
+    tier: 'tier1',
+    title: 'in our time',
+    stream_url: 'https://podcasts.files.bbci.co.uk/p0xyz123.mp3',
+    programme_id: 'b006qykl',
+    vpid: null,
+    expires_at: null,
+  })),
+}))
+
+vi.mock('../../src/tiers/tier2MediaSelector.js', () => ({
+  resolveLiveRadio: vi.fn(async () => ({
+    tier: 'tier2',
+    title: 'radio4',
+    stream_url: 'https://a.files.bbci.co.uk/ms6/live/example.m3u8',
+    programme_id: null,
+    vpid: null,
+    expires_at: null,
+  })),
+  resolveOnDemand: vi.fn(async () => ({
+    tier: 'tier3',
+    title: 'Desert Island Discs',
+    stream_url: 'https://example.invalid/ondemand.m3u8',
+    programme_id: null,
+    vpid: 'b01b8xkp',
+    expires_at: null,
+  })),
+}))
+
+vi.mock('../../src/resolver.js', () => ({
+  searchCandidates: vi.fn(async () => ([{
+    programme_id: 'm0028y0m',
+    title: 'Desert Island Discs',
+    href: '/sounds/play/m0028y0m',
+  }])),
+  resolveOnDemand: vi.fn(async () => ({
+    title: 'Desert Island Discs',
+    id: 'm0028y0m',
+    vpid: 'b01b8xkp',
+    url: 'https://www.bbc.co.uk/sounds/play/m0028y0m',
+  })),
+  ResolveNotFoundError: class ResolveNotFoundError extends Error {},
+}))
+
+vi.mock('../../src/cookieJar.js', () => ({
+  getCookieHeader: vi.fn(async () => 'BBC-SESSION=abc123'),
+  isBbcRelatedUrl: vi.fn(() => false),
+}))
+
+vi.mock('../../src/mergedSearch.js', () => ({
+  mergedAudioSearch: vi.fn(async () => ({ candidates: [] })),
+}))
+
+vi.mock('../../src/resolveRoute.js', () => ({
+  scoreTitle: vi.fn(() => 1),
+  ensureVpnReady: vi.fn(async () => {}),
+}))
+
+// ── Imports after mocks ────────────────────────────────────────────────────────
+
+import { setHostVolume } from '../../src/playback.js'
+import { exec } from 'node:child_process'
+
+// ── Helpers ────────────────────────────────────────────────────────────────────
+
+async function makeServer() {
+  const app = Fastify()
+  registerPlayRoute(app)
+  return startTestServer(app)
+}
+
+// ── Route-level tests (via HTTP) ───────────────────────────────────────────────
+
+describe('POST /volume/host — body validation (task 4.2)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(setHostVolume).mockResolvedValue({ volumePercent: 50, clamped: false })
+  })
+
+  it('returns 400 when delta_percent is missing', async () => {
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/volume/host`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    expect(res.status).toBe(400)
+    await server.close()
+  })
+
+  it('returns 400 when delta_percent exceeds +100', async () => {
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/volume/host`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_percent: 150 }),
+    })
+    expect(res.status).toBe(400)
+    await server.close()
+  })
+
+  it('returns 400 when delta_percent is below -100', async () => {
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/volume/host`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_percent: -150 }),
+    })
+    expect(res.status).toBe(400)
+    await server.close()
+  })
+
+  it('accepts delta_percent=0 (idempotent call)', async () => {
+    vi.mocked(setHostVolume).mockResolvedValue({ volumePercent: 40, clamped: false })
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/volume/host`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_percent: 0 }),
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.volume_percent).toBe(40)
+    expect(body.clamped).toBe(false)
+    await server.close()
+  })
+})
+
+describe('POST /volume/host — success responses (task 4.3, 4.4)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('+10 from 40 → volume_percent=50, clamped=false', async () => {
+    vi.mocked(setHostVolume).mockResolvedValue({ volumePercent: 50, clamped: false })
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/volume/host`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_percent: 10 }),
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.volume_percent).toBe(50)
+    expect(body.clamped).toBe(false)
+    expect(vi.mocked(setHostVolume)).toHaveBeenCalledWith(10)
+    await server.close()
+  })
+
+  it('+10 from 95 clamps to 100, clamped=true', async () => {
+    vi.mocked(setHostVolume).mockResolvedValue({ volumePercent: 100, clamped: true })
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/volume/host`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_percent: 10 }),
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.volume_percent).toBe(100)
+    expect(body.clamped).toBe(true)
+    await server.close()
+  })
+
+  it('-10 from 5 clamps to 0, clamped=true', async () => {
+    vi.mocked(setHostVolume).mockResolvedValue({ volumePercent: 0, clamped: true })
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/volume/host`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_percent: -10 }),
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.volume_percent).toBe(0)
+    expect(body.clamped).toBe(true)
+    await server.close()
+  })
+})
+
+// ── setHostVolume unit tests (task 4.3, 4.4) ──────────────────────────────────
+// These test the actual amixer-calling logic with exec mocked.
+// We import setHostVolume directly from playback module in the real (not mocked) form.
+
+// To test the real implementation, we need a separate describe block that
+// uses the actual module. We do this by importing from hostVolume.ts directly.
+
+import { setHostVolume as realSetHostVolume } from '../../src/hostVolume.js'
+
+describe('setHostVolume — amixer integration (task 4.3)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('+10 from 40%: calls amixer with 10%+ and returns volumePercent=50, clamped=false', async () => {
+    // Two exec calls: sget (current) then sset (adjust)
+    let callCount = 0
+    vi.mocked(exec).mockImplementation((_cmd: any, cb: any) => {
+      callCount++
+      if (callCount === 1) {
+        // sget: current volume is 40%
+        cb(null, `  Mono: Playback 26214 [40%] [on]\n`, '')
+      } else {
+        // sset: post-adjustment is 50%
+        cb(null, `  Mono: Playback 32768 [50%] [on]\n`, '')
+      }
+      return {} as any
+    })
+
+    const result = await realSetHostVolume(10)
+    expect(result.volumePercent).toBe(50)
+    expect(result.clamped).toBe(false)
+
+    // Verify the sset call has the right delta syntax
+    const ssetCall = vi.mocked(exec).mock.calls[1]?.[0] as string
+    expect(ssetCall).toMatch(/amixer/)
+    expect(ssetCall).toMatch(/sset/)
+    expect(ssetCall).toMatch(/10%\+/)
+  })
+
+  it('+10 from 95%: amixer clamps to 100%, clamped=true', async () => {
+    // Two exec calls: sget returns 95%, sset returns 100%.
+    // Since 95+10=105 > 100, clamped=true.
+    let callCount = 0
+    vi.mocked(exec).mockImplementation((_cmd: any, cb: any) => {
+      callCount++
+      if (callCount === 1) {
+        // First call: get current volume
+        cb(null, `  Mono: Playback 62259 [95%] [on]\n`, '')
+      } else {
+        // Second call: set + report
+        cb(null, `  Mono: Playback 65536 [100%] [on]\n`, '')
+      }
+      return {} as any
+    })
+
+    const result = await realSetHostVolume(10)
+    expect(result.volumePercent).toBe(100)
+    expect(result.clamped).toBe(true)
+  })
+
+  it('-10 from 5%: amixer clamps to 0%, clamped=true', async () => {
+    let callCount = 0
+    vi.mocked(exec).mockImplementation((_cmd: any, cb: any) => {
+      callCount++
+      if (callCount === 1) {
+        cb(null, `  Mono: Playback 3277 [5%] [on]\n`, '')
+      } else {
+        cb(null, `  Mono: Playback 0 [0%] [on]\n`, '')
+      }
+      return {} as any
+    })
+
+    const result = await realSetHostVolume(-10)
+    expect(result.volumePercent).toBe(0)
+    expect(result.clamped).toBe(true)
+  })
+})
+
+// ── mpv IPC not touched (task 4.4) ────────────────────────────────────────────
+
+describe('POST /volume/host — mpv volume property untouched (task 4.4)', () => {
+  it('setHostVolume does NOT call mpv IPC set_property volume', async () => {
+    // The host volume knob is ALSA-only. The mpv per-instance `volume` property
+    // (the duck/restore knob) must not be touched.
+    // We verify by checking that exec only calls amixer, not any mpv IPC socket write.
+    let callCount = 0
+    vi.mocked(exec).mockImplementation((_cmd: any, cb: any) => {
+      callCount++
+      // Both sget and sset return an amixer-style response
+      cb(null, `  Mono: Playback 32768 [50%] [on]\n`, '')
+      return {} as any
+    })
+
+    await realSetHostVolume(10)
+
+    // All exec calls should be to amixer, not to anything mpv-IPC-related.
+    expect(vi.mocked(exec).mock.calls.length).toBeGreaterThanOrEqual(1)
+    for (const call of vi.mocked(exec).mock.calls) {
+      const cmd = call[0] as string
+      expect(cmd).toMatch(/amixer/)
+      expect(cmd).not.toMatch(/mpv/)
+      expect(cmd).not.toMatch(/ipc/)
+    }
+  })
+})

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { withSpan } from './span.js'
-import { startPlayback, stopPlayback, pausePlayback, unpausePlayback, getState, initAudioOut, initPlaybackDevice, ContentRef, duckPlayback, restorePlayback } from './playback.js'
+import { startPlayback, stopPlayback, pausePlayback, unpausePlayback, getState, initAudioOut, initPlaybackDevice, ContentRef, duckPlayback, restorePlayback, seekPlayback, setHostVolume } from './playback.js'
 import { resolveLiveRadio as resolveLiveRadioTier2, resolveOnDemand as resolveOnDemandTier2 } from './tiers/tier2MediaSelector.js'
 import { resolvePodcast as resolveTier1Rss } from './tiers/tier1Rss.js'
 import { mergedAudioSearch } from './mergedSearch.js'
@@ -198,6 +198,71 @@ export function registerPlayRoute(app: FastifyInstance): void {
       const result = await restorePlayback()
       app.log.info({ msg: 'volume/restore result', result })
       return reply.status(200).send(result)
+    } catch (err) {
+      return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })
+    }
+  })
+
+  // POST /volume/host — adjust the host ALSA Master volume by a signed delta.
+  // This is separate from the mpv per-instance volume knob (duck/restore).
+  // Schema: { delta_percent: integer } in [-100, 100].
+  // Returns: { volume_percent: integer, clamped: boolean }
+  app.post('/volume/host', {
+    schema: {
+      body: {
+        type: 'object',
+        required: ['delta_percent'],
+        properties: {
+          delta_percent: { type: 'integer', minimum: -100, maximum: 100 },
+        },
+      },
+    },
+  }, async (req, reply) => {
+    const { delta_percent } = req.body as { delta_percent: number }
+    try {
+      const result = await setHostVolume(delta_percent)
+      return reply.status(200).send({
+        volume_percent: result.volumePercent,
+        clamped: result.clamped,
+      })
+    } catch (err) {
+      return reply.status(500).send({ error: { kind: 'amixer_failed', message: String(err) } })
+    }
+  })
+
+  // POST /seek — seek playback position.
+  // Absolute mode: { position_s: number } → mpv IPC `seek <n> absolute`
+  // Relative mode: { position_s: number, mode: "relative_back_from_live" } → mpv IPC `seek -<n> relative`
+  // Returns HTTP 409 when no playback is active.
+  // Returns HTTP 200 with ok:false when seek exceeds the live buffer (seek_out_of_buffer).
+  app.post('/seek', {
+    schema: {
+      body: {
+        type: 'object',
+        required: ['position_s'],
+        properties: {
+          position_s: { type: 'integer', minimum: 0, maximum: 100000 },
+          mode: { type: 'string', enum: ['relative_back_from_live'] },
+        },
+      },
+    },
+  }, async (req, reply) => {
+    const { position_s, mode } = req.body as { position_s: number; mode?: string }
+    const seekMode = mode === 'relative_back_from_live' ? 'relative_back_from_live' : 'absolute'
+    try {
+      const result = await seekPlayback(position_s, seekMode)
+      if (!result.ok && result.error?.kind === 'no_active_playback') {
+        return reply.status(409).send({ ok: false, error: result.error })
+      }
+      const wire: Record<string, unknown> = { ok: result.ok }
+      if (result.positionS !== undefined) wire.position_s = result.positionS
+      if (result.rewoundS !== undefined) wire.rewound_s = result.rewoundS
+      if (result.error) {
+        const err: Record<string, unknown> = { kind: result.error.kind }
+        if (result.error.bufferedS !== undefined) err.buffered_s = result.error.bufferedS
+        wire.error = err
+      }
+      return reply.status(200).send(wire)
     } catch (err) {
       return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })
     }

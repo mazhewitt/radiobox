@@ -132,6 +132,10 @@
   ansible.builtin.set_fact:
     _wake_audio_group_directive: "{{ 'GroupAdd=audio' if dev_snd.stat.exists else '# GroupAdd omitted: no capture hardware on this host' }}"
 
+- name: Set resolver audio group directive
+  ansible.builtin.set_fact:
+    _resolver_audio_group_directive: "{{ 'GroupAdd=audio' if dev_snd.stat.exists else '# GroupAdd omitted: no capture hardware on this host' }}"
+
 # --- Build and export images on control machine ---
 
 - name: Build Chromium image (arm64)

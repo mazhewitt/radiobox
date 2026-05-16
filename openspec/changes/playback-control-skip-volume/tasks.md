@@ -14,19 +14,19 @@
 
 ## 3. Resolver: POST /seek endpoint (mac-studio / resolver)
 
-- [ ] 3.1 Add `POST /seek` route to [resolver/src/playRoute.ts](../../../resolver/src/playRoute.ts) (or wherever play routes live), validating body shape `{ position_s: number, mode?: "relative_back_from_live" }`.
-- [ ] 3.2 Implement a `seekPlayback(position_s, mode)` function in [resolver/src/playback.ts](../../../resolver/src/playback.ts) that executes through `playbackSerial`. Absolute mode → mpv IPC `seek <n> absolute`; relative_back_from_live → mpv IPC `seek -<n> relative`.
-- [ ] 3.3 Detect out-of-buffer in relative_back_from_live mode: after the seek, observe mpv's `time-pos` and `demuxer-cache-time` to determine whether the requested position is within the buffered window. If not, restore to live edge and return `{ ok: false, error: { kind: "seek_out_of_buffer", buffered_s: <observed> } }`.
-- [ ] 3.4 Return HTTP 409 with `no_active_playback` when seek is invoked while resolver state is `idle`/`stopped`.
-- [ ] 3.5 Resolver unit tests in [resolver/tests/unit/](../../../resolver/tests/unit/): absolute seek to 0 on on-demand, relative seek within buffer, relative seek past buffer (mocked mpv), seek with no playback.
-- [ ] 3.6 Resolver concurrent invariant test: fire `/seek` and `/pause` simultaneously; assert no IPC-on-closed-socket error and final state is coherent.
+- [x] 3.1 Add `POST /seek` route to [resolver/src/playRoute.ts](../../../resolver/src/playRoute.ts) (or wherever play routes live), validating body shape `{ position_s: number, mode?: "relative_back_from_live" }`.
+- [x] 3.2 Implement a `seekPlayback(position_s, mode)` function in [resolver/src/playback.ts](../../../resolver/src/playback.ts) that executes through `playbackSerial`. Absolute mode → mpv IPC `seek <n> absolute`; relative_back_from_live → mpv IPC `seek -<n> relative`.
+- [x] 3.3 Detect out-of-buffer in relative_back_from_live mode: after the seek, observe mpv's `time-pos` and `demuxer-cache-time` to determine whether the requested position is within the buffered window. If not, restore to live edge and return `{ ok: false, error: { kind: "seek_out_of_buffer", buffered_s: <observed> } }`.
+- [x] 3.4 Return HTTP 409 with `no_active_playback` when seek is invoked while resolver state is `idle`/`stopped`.
+- [x] 3.5 Resolver unit tests in [resolver/tests/unit/](../../../resolver/tests/unit/): absolute seek to 0 on on-demand, relative seek within buffer, relative seek past buffer (mocked mpv), seek with no playback.
+- [x] 3.6 Resolver concurrent invariant test: fire `/seek` and `/pause` simultaneously; assert no IPC-on-closed-socket error and final state is coherent.
 
 ## 4. Resolver: POST /volume/host endpoint (mac-studio / resolver)
 
-- [ ] 4.1 Verify the resolver container has `amixer` available and ALSA control access. If missing: add `alsa-utils` to the resolver image and add the necessary device passthrough / IPC sharing in [deploy/ansible/roles/radiobox-resolver/templates/radiobox-resolver.container.j2](../../../deploy/ansible/roles/radiobox-resolver/templates/radiobox-resolver.container.j2).
-- [ ] 4.2 Add `POST /volume/host` route to the resolver, validating body shape `{ delta_percent: integer }` in `[-100, 100]`.
-- [ ] 4.3 Implement host mixer adjustment: shell out to `amixer -D <device> sset Master <delta>%[+|-]`, parse the post-adjustment percentage from `amixer` output, return `{ volume_percent, clamped }`.
-- [ ] 4.4 Resolver unit tests for `/volume/host`: +10 from 40, +10 clamps from 95 to 100, -10 from 5 clamps to 0, mpv volume property untouched after the call.
+- [x] 4.1 Verify the resolver container has `amixer` available and ALSA control access. If missing: add `alsa-utils` to the resolver image and add the necessary device passthrough / IPC sharing in [deploy/ansible/roles/radiobox-resolver/templates/radiobox-resolver.container.j2](../../../deploy/ansible/roles/radiobox-resolver/templates/radiobox-resolver.container.j2).
+- [x] 4.2 Add `POST /volume/host` route to the resolver, validating body shape `{ delta_percent: integer }` in `[-100, 100]`.
+- [x] 4.3 Implement host mixer adjustment: shell out to `amixer -D <device> sset Master <delta>%[+|-]`, parse the post-adjustment percentage from `amixer` output, return `{ volume_percent, clamped }`.
+- [x] 4.4 Resolver unit tests for `/volume/host`: +10 from 40, +10 clamps from 95 to 100, -10 from 5 clamps to 0, mpv volume property untouched after the call.
 - [ ] 4.5 UTM smoke test: deploy resolver to UTM (`make deploy-utm`), play Radio 4, run `curl -X POST -H 'content-type: application/json' -d '{"delta_percent":-10}' http://resolver/volume/host`, verify the speaker volume drops and `amixer` reports the new value.
 
 ## 5. Orchestrator: skip/previous wire-up (mac-studio / orchestrator)
