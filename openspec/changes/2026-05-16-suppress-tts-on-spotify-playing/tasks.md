@@ -1,16 +1,16 @@
 ## 1. Orchestrator: predicate + gate (mac-studio)
 
-- [ ] 1.1 In `crates/radiobox-orchestrator/src/skills/now_playing.rs`, add a private `fn should_speak_now_playing(result: &Value) -> bool` near `now_playing_confirmation_text` (around line 250). Returns `false` iff `result.get("state").and_then(Value::as_str) == Some("playing")`; returns `true` otherwise (including missing/empty `state`, non-string `state`, and any other `state` value).
-- [ ] 1.2 In `dispatch_spotify_now_playing` (same file, around lines 224–229), wrap the existing `let confirmation = now_playing_confirmation_text(&result); let tts = dispatch_confirmation(&ctx.state, &confirmation).await; if let Some(tts) = tts { result["tts"] = serde_json::to_value(tts).expect("TTS diagnostic should serialize"); }` block in `if should_speak_now_playing(&result) { … }`. Do not change indentation of the existing lines beyond what is needed for the new block.
-- [ ] 1.3 Confirm `attach_idle_confirmation` (lines 242–248) is unchanged — the spotify-API-blip fallback Idle path still speaks "Nothing is playing." unconditionally.
-- [ ] 1.4 Confirm `dispatch_now_playing` (BBC branch, lines 90–140) is unchanged — BBC TTS-during-playback is out of scope for this change.
+- [x] 1.1 In `crates/radiobox-orchestrator/src/skills/now_playing.rs`, add a private `fn should_speak_now_playing(result: &Value) -> bool` near `now_playing_confirmation_text` (around line 250). Returns `false` iff `result.get("state").and_then(Value::as_str) == Some("playing")`; returns `true` otherwise (including missing/empty `state`, non-string `state`, and any other `state` value).
+- [x] 1.2 In `dispatch_spotify_now_playing` (same file, around lines 224–229), wrap the existing `let confirmation = now_playing_confirmation_text(&result); let tts = dispatch_confirmation(&ctx.state, &confirmation).await; if let Some(tts) = tts { result["tts"] = serde_json::to_value(tts).expect("TTS diagnostic should serialize"); }` block in `if should_speak_now_playing(&result) { … }`. Do not change indentation of the existing lines beyond what is needed for the new block.
+- [x] 1.3 Confirm `attach_idle_confirmation` (lines 242–248) is unchanged — the spotify-API-blip fallback Idle path still speaks "Nothing is playing." unconditionally.
+- [x] 1.4 Confirm `dispatch_now_playing` (BBC branch, lines 90–140) is unchanged — BBC TTS-during-playback is out of scope for this change.
 
 ## 2. Orchestrator tests: lock the predicate (mac-studio)
 
-- [ ] 2.1 In `crates/radiobox-orchestrator/src/skills/now_playing.rs` `#[cfg(test)] mod tests`, add `#[test] fn should_speak_now_playing_suppresses_playing_spotify()` asserting the predicate returns `false` for `json!({"state": "playing", "source": "spotify", "title": "Loaded", "artist": "Primal Scream"})`.
-- [ ] 2.2 Add `#[test] fn should_speak_now_playing_allows_idle_spotify()` asserting the predicate returns `true` for `json!({"state": "idle", "source": "spotify"})`.
-- [ ] 2.3 Add `#[test] fn should_speak_now_playing_defaults_true_when_state_missing()` asserting the predicate returns `true` for `json!({"source": "spotify"})` and for `json!({})`.
-- [ ] 2.4 Add `#[test] fn should_speak_now_playing_suppresses_playing_bbc_shaped()` asserting the predicate returns `false` for `json!({"state": "playing", "source": "tier1", "title": "BBC Radio 4"})`. This documents the predicate's general contract; the BBC branch does not call the predicate in this change.
+- [x] 2.1 In `crates/radiobox-orchestrator/src/skills/now_playing.rs` `#[cfg(test)] mod tests`, add `#[test] fn should_speak_now_playing_suppresses_playing_spotify()` asserting the predicate returns `false` for `json!({"state": "playing", "source": "spotify", "title": "Loaded", "artist": "Primal Scream"})`.
+- [x] 2.2 Add `#[test] fn should_speak_now_playing_allows_idle_spotify()` asserting the predicate returns `true` for `json!({"state": "idle", "source": "spotify"})`.
+- [x] 2.3 Add `#[test] fn should_speak_now_playing_defaults_true_when_state_missing()` asserting the predicate returns `true` for `json!({"source": "spotify"})` and for `json!({})`.
+- [x] 2.4 Add `#[test] fn should_speak_now_playing_suppresses_playing_bbc_shaped()` asserting the predicate returns `false` for `json!({"state": "playing", "source": "tier1", "title": "BBC Radio 4"})`. This documents the predicate's general contract; the BBC branch does not call the predicate in this change.
 
 ## 3. Spec delta and validation (repo)
 
@@ -23,8 +23,8 @@
 
 ## 5. Local validation (mac-studio)
 
-- [ ] 5.1 Run `cargo test -p radiobox-orchestrator --lib skills::now_playing` — all four new predicate tests plus existing claim-regex tests pass.
-- [ ] 5.2 Run `cargo test -p radiobox-orchestrator` (full crate test suite) to confirm no regression in level4 e2e or other Spotify tests.
+- [x] 5.1 Run `cargo test -p radiobox-orchestrator --lib skills::now_playing` — all four new predicate tests plus existing claim-regex tests pass.
+- [x] 5.2 Run `cargo test -p radiobox-orchestrator` (full crate test suite) to confirm no regression in level4 e2e or other Spotify tests.
 
 ## 6. Live validation (vm)
 
