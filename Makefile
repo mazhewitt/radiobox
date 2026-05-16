@@ -90,16 +90,17 @@ stop-whatsapp-utm: ## Stop the UTM bridge (no QR cycling, no pairing attempts).
 	 UTM_VM_USER="$${UTM_VM_USER:-mazdahewitt}"; \
 	 ssh "$$UTM_VM_USER@$$UTM_VM_HOST" 'sudo systemctl stop radiobox-whatsapp.service'
 
-asr-server-dev: ## Run the laptop ASR server in release mode for UTM clients to hit. Requires ggml-base.en.bin at $$HOME/.cache/radiobox/models (download once from huggingface.co/ggerganov/whisper.cpp).
+asr-server-dev: ## Run the laptop ASR server in release mode for UTM clients to hit. Requires ggml-base.en.bin at $$HOME/.cache/radiobox/models (download once from huggingface.co/ggerganov/whisper.cpp). Shares the prompt vocabulary file with prod (deploy/asr-vocabulary.txt).
 	@MODEL="$${RADIOBOX_ASR_MODEL_PATH:-$$HOME/.cache/radiobox/models/ggml-base.en.bin}"; \
 	 BIND="$${RADIOBOX_ASR_BIND_ADDR:-0.0.0.0:8645}"; \
+	 PROMPT="$${RADIOBOX_ASR_INITIAL_PROMPT:-$$(cat deploy/asr-vocabulary.txt)}"; \
 	 if [ ! -f "$$MODEL" ]; then \
 	   echo "missing model: $$MODEL"; \
 	   echo "download with: mkdir -p $$(dirname $$MODEL) && curl -L -o $$MODEL https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin"; \
 	   exit 1; \
 	 fi; \
-	 echo "asr-server: model=$$MODEL bind=$$BIND"; \
-	 RADIOBOX_ASR_MODEL_PATH="$$MODEL" RADIOBOX_ASR_BIND_ADDR="$$BIND" cargo run --release -p radiobox-asr-server
+	 echo "asr-server: model=$$MODEL bind=$$BIND prompt='$$PROMPT'"; \
+	 RADIOBOX_ASR_MODEL_PATH="$$MODEL" RADIOBOX_ASR_BIND_ADDR="$$BIND" RADIOBOX_ASR_INITIAL_PROMPT="$$PROMPT" cargo run --release -p radiobox-asr-server
 
 bootstrap-macstudio: ## One-shot: install the sudoers fragment on Mac Studio so subsequent `make deploy-macstudio` runs are non-interactive. Prompts once for the sudo password.
 	@cd deploy/ansible && ansible-playbook bootstrap_macstudio.yml -e target=mac_studios --limit MazdasMacStudio --ask-become-pass

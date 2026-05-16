@@ -38,7 +38,7 @@ Pick the lenses that apply to the artifact in front of you. Don't grind through 
 - Cold start vs warm.
 - Failure of the upstream tier (T1 → T2 → T3 fallback — is it actually wired, or just claimed?).
 - Empty / malformed / oversize input.
-- Audio devices: HDMI fallback, dmix conflict across containers.
+- Audio devices: dmix conflict across containers.
 - Timeouts and cancellation.
 - Reboot / restart behavior — does state survive? should it?
 

@@ -6,6 +6,14 @@
 radiobox_asr_bind_addr: "0.0.0.0:8645"
 radiobox_asr_model_id: "whisper.cpp/ggml-base.en"
 
+# Whisper initial-prompt vocabulary hint. Biases the decoder toward
+# household-specific proper nouns that ggml-base.en otherwise mangles
+# phonetically (e.g. "Avicii" → "a vichy", "Charli XCX" → "Charlie XX").
+# Shared with `make asr-server-dev` — both consumers read the same file
+# so dev and prod can't drift. Keep the file short: whisper's prompt
+# budget is ~224 tokens (the last 4s of context).
+radiobox_asr_initial_prompt: "{{ lookup('file', playbook_dir + '/../asr-vocabulary.txt') | trim }}"
+
 # Where the binary and model live on Mac Studio.
 radiobox_asr_binary_path: "/usr/local/bin/radiobox-asr-server"
 radiobox_asr_model_dir: "/usr/local/var/radiobox/models"
