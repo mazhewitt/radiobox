@@ -44,7 +44,6 @@ export interface PlaybackError extends Error {
 
 const IPC_SOCKET_PATH = '/tmp/mpv-ipc.sock'
 const SPAWN_TO_PLAYING_TIMEOUT_MS = 15_000  // 15s
-const STALLED_STREAM_TIMEOUT_MS = 30_000    // 30s
 const KILL_GRACE_MS = 2_000                  // 2s grace before SIGKILL
 // Brief settle window after killing the prior mpv before spawning a new one,
 // so ALSA hw devices fully release. Without this, back-to-back play requests
@@ -79,7 +78,6 @@ let mpvProcess: ChildProcess | null = null
 let ipcSocket: Socket | null = null
 let currentState: PlaybackState = { state: 'idle' }
 let ipcMessageBuffer = ''
-let stalledStreamTimer: ReturnType<typeof setTimeout> | null = null
 
 // Concurrent /play (or /play + /stop) calls race the `mpvProcess` reference
 // and can orphan a mpv child — observed 2026-05-11 on UTM when the
@@ -95,8 +93,6 @@ const playbackSerial = createSerial()
 // is the only thing setting this property.
 let currentVolumePercent = 100
 let preDuckVolumePercent: number | null = null
-let lastPlaybackTime: number | null = null
-let lastPlaybackTimeUpdate: number | null = null
 let spawnStartTime: number | null = null
 let spawnTimeoutTimer: ReturnType<typeof setTimeout> | null = null
 let ipcConnected = false
@@ -666,31 +662,7 @@ function handleIdleChange(value: boolean): void {
 
 function handlePlaybackTimeChange(value: number): void {
   if (typeof value === 'number' && isFinite(value)) {
-    const now = Date.now()
-
-    // State: update mediaTime
     currentState.mediaTime = value
-
-    // Stalled-stream detection
-    if (currentState.state === 'playing') {
-      if (lastPlaybackTime !== null && lastPlaybackTimeUpdate !== null) {
-        const timeDelta = value - lastPlaybackTime
-        // Only consider it stalled if time hasn't advanced meaningfully
-        if (timeDelta < 0.5) {
-          // Nearly no progress — check if we've been stuck long enough
-          if (now - lastPlaybackTimeUpdate > STALLED_STREAM_TIMEOUT_MS) {
-            transitionTo('error', { reason: 'playback_stalled', message: 'Stream stalled — no playback-time progress for 30s' })
-            return
-          }
-        } else {
-          // Progress was made, reset the timer
-          lastPlaybackTimeUpdate = now
-        }
-      } else {
-        lastPlaybackTime = value
-        lastPlaybackTimeUpdate = now
-      }
-    }
   }
 }
 
@@ -737,32 +709,10 @@ function transitionTo(newState: PlaybackStateValue, errorInfo?: { reason: string
     }
   }
 
-  // Clear stalled stream timer on state change
-  if (newState !== 'playing') {
-    clearStalledTimer()
-  }
-
-  startStalledTimer(newState)
-
   if (newState === 'playing') {
     if (oldState !== 'playing') startWatchdogTimer()
   } else {
     stopWatchdogTimer()
-  }
-}
-
-function startStalledTimer(state: PlaybackStateValue): void {
-  clearStalledTimer()
-  if (state !== 'playing') return
-
-  lastPlaybackTime = currentState.mediaTime ?? null
-  lastPlaybackTimeUpdate = Date.now()
-}
-
-function clearStalledTimer(): void {
-  if (stalledStreamTimer) {
-    clearTimeout(stalledStreamTimer)
-    stalledStreamTimer = null
   }
 }
 

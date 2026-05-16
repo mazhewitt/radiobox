@@ -48,8 +48,10 @@ describe('5.1 state machine transitions (idle-state assertions)', () => {
 // ── 5.2-5.3 Timeout constants are defined ─────────────────────────────────
 
 describe('5.2-5.3 playback timeout configuration', () => {
-  // The timeout constants (SPAWN_TO_PLAYING_TIMEOUT_MS = 15000, STALLED_STREAM_TIMEOUT_MS = 30000)
-  // are internal to the playback module. We verify them indirectly by checking that:
+  // The spawn-to-playing timeout constant (SPAWN_TO_PLAYING_TIMEOUT_MS = 15000)
+  // is internal to the playback module. Mid-stream stall detection is owned
+  // solely by the watchdog (see watchdog.test.ts / watchdog-sole-stall-path.test.ts).
+  // We verify them indirectly by checking that:
   // - startPlayback transitions to 'loading' immediately (task 5.1 covers this)
   // - The module does not fail when audio is 'null'
   it('module loads with the expected timeout behavior (null audio out)', () => {
