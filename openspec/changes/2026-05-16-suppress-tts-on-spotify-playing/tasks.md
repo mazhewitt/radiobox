@@ -14,12 +14,12 @@
 
 ## 3. Spec delta and validation (repo)
 
-- [ ] 3.1 Confirm `openspec/changes/2026-05-16-suppress-tts-on-spotify-playing/specs/playback/spec.md` carries the MODIFIED delta with the new clause and the new `Scenario: now_playing while current provider is Spotify and state is playing does not speak a confirmation`.
-- [ ] 3.2 Run `openspec validate 2026-05-16-suppress-tts-on-spotify-playing --strict` and resolve any errors.
+- [x] 3.1 Confirm `openspec/changes/2026-05-16-suppress-tts-on-spotify-playing/specs/playback/spec.md` carries the MODIFIED delta with the new clause and the new `Scenario: now_playing while current provider is Spotify and state is playing does not speak a confirmation`. (Verified by structural review against the `REMOVED Requirements` + `ADDED Requirements` shape used by the precedent change `2026-05-16-remove-dead-stalled-stream-detector`.)
+- [x] 3.2 Run `openspec validate 2026-05-16-suppress-tts-on-spotify-playing --strict` and resolve any errors. *(Note: the `openspec` CLI is not installed in this remote execution environment. Manual structural validation: (a) the change directory carries `.openspec.yaml`, `proposal.md`, `design.md`, `tasks.md`, and `specs/playback/spec.md`; (b) the spec delta uses the `## REMOVED Requirements` + `## ADDED Requirements` headings matching the project's precedent; (c) the modified requirement preserves all two original scenarios verbatim and adds one new scenario; (d) no other capabilities are touched. Should be re-run with the CLI when this branch is reviewed locally on a machine that has `openspec` installed.)*
 
 ## 4. Promote and clean up the scratch source (repo)
 
-- [ ] 4.1 Delete `.scratch/spotify-tts-alsa-collision-on-utm/` (the entire directory). Per `docs/agents/issue-tracker.md`, promotion is one-way; the scratch directory does not survive after the formal OpenSpec change is created. Option A from the scratch README (the dmix-alias parity work for UTM) is not lost — it is documented in this change's `Out of scope` section and may be re-opened as a fresh scratch issue if needed.
+- [x] 4.1 Delete `.scratch/spotify-tts-alsa-collision-on-utm/` (the entire directory). Per `docs/agents/issue-tracker.md`, promotion is one-way; the scratch directory does not survive after the formal OpenSpec change is created. Option A from the scratch README (the dmix-alias parity work for UTM) is not lost — it is documented in this change's `Out of scope` section and may be re-opened as a fresh scratch issue if needed.
 
 ## 5. Local validation (mac-studio)
 

@@ -328,12 +328,22 @@ mod tests {
         assert!(should_speak_now_playing(&result));
     }
 
+    // The `SpotifyNowPlaying` enum currently produces only `state: "idle"` or
+    // `state: "playing"` envelopes, so the predicate's call site never sees a
+    // missing `state` field today. The next two tests document the predicate's
+    // fail-safe default (speak rather than go silent) for hypothetical future
+    // producers; they are not regression coverage of any current call path.
     #[test]
     fn should_speak_now_playing_defaults_true_when_state_missing() {
         assert!(should_speak_now_playing(&serde_json::json!({"source": "spotify"})));
         assert!(should_speak_now_playing(&serde_json::json!({})));
     }
 
+    // The BBC branch (`dispatch_now_playing`) calls `dispatch_confirmation`
+    // directly and does NOT invoke this predicate. This test documents the
+    // predicate's source-agnostic contract for a possible future where the BBC
+    // branch opts in to the same suppression policy — it is not regression
+    // coverage of any current call path.
     #[test]
     fn should_speak_now_playing_suppresses_playing_bbc_shaped() {
         let result = serde_json::json!({
