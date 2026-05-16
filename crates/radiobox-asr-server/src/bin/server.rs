@@ -22,8 +22,10 @@ async fn main() -> Result<()> {
     let model_path = env::var("RADIOBOX_ASR_MODEL_PATH")
         .context("RADIOBOX_ASR_MODEL_PATH must be set to a ggml whisper model file (e.g. ggml-base.en.bin)")?;
     let model_id = env::var("RADIOBOX_ASR_MODEL_ID").unwrap_or_else(|_| DEFAULT_MODEL_ID.into());
+    let initial_prompt = env::var("RADIOBOX_ASR_INITIAL_PROMPT").ok();
 
-    let service = AsrService::load(&model_path, &model_id).context("load whisper model")?;
+    let service = AsrService::load(&model_path, &model_id, initial_prompt)
+        .context("load whisper model")?;
 
     info!(
         bind_addr = %bind_addr,

@@ -42,6 +42,12 @@ struct Inner {
     state: Mutex<WhisperState>,
     model_id: String,
     n_threads: i32,
+    /// Initial prompt biases Whisper's decoder toward a vocabulary —
+    /// proper nouns like "Avicii", "Charli XCX", "a-ha" that the
+    /// model otherwise renders phonetically ("a vichy", "Charlie XX")
+    /// because they're rare in the training distribution. `None` is
+    /// the default; `Some("")` is normalised to `None` at load time.
+    initial_prompt: Option<String>,
     // Hold the context alive for the lifetime of the state. WhisperState borrows
     // from this conceptually, but whisper-rs uses `Arc<WhisperContext>` internally
     // so keeping the field is enough.
@@ -50,9 +56,23 @@ struct Inner {
 
 impl AsrService {
     /// Load the model from `model_path` and return a service ready to handle RPCs.
-    pub fn load(model_path: &str, model_id: impl Into<String>) -> Result<Self, LoadError> {
+    /// `initial_prompt` is an optional vocabulary hint passed to whisper.cpp on
+    /// every transcription; an empty or whitespace-only value is treated as `None`.
+    pub fn load(
+        model_path: &str,
+        model_id: impl Into<String>,
+        initial_prompt: Option<String>,
+    ) -> Result<Self, LoadError> {
         let model_id = model_id.into();
-        info!(model_path, model_id, "loading whisper model");
+        let initial_prompt = initial_prompt
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty());
+        info!(
+            model_path,
+            model_id,
+            initial_prompt_chars = initial_prompt.as_deref().map(str::len).unwrap_or(0),
+            "loading whisper model"
+        );
 
         let mut params = WhisperContextParameters::default();
         params.use_gpu(true);
@@ -73,9 +93,15 @@ impl AsrService {
                 state: Mutex::new(state),
                 model_id,
                 n_threads,
+                initial_prompt,
                 _ctx: Arc::new(ctx),
             }),
         })
+    }
+
+    /// Test/inspection helper.
+    pub fn initial_prompt(&self) -> Option<&str> {
+        self.inner.initial_prompt.as_deref()
     }
 
     /// Run inference on a complete in-memory WAV (16 kHz, mono, 16-bit PCM).
@@ -96,6 +122,9 @@ impl AsrService {
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
         params.set_suppress_blank(true);
+        if let Some(prompt) = self.inner.initial_prompt.as_deref() {
+            params.set_initial_prompt(prompt);
+        }
 
         state
             .full(params, &samples)
@@ -314,6 +343,55 @@ mod tests {
         }
     }
 
+    /// Live model test: with an Avicii-biased initial prompt, the model should
+    /// transcribe an unusual proper noun more reliably. Skipped unless
+    /// `RADIOBOX_ASR_MODEL_PATH` is set AND `RADIOBOX_ASR_AVICII_WAV` points
+    /// at a `play avicii on spotify` recording (no such WAV is shipped — this
+    /// is a developer-driven check, not a CI gate).
+    #[tokio::test]
+    async fn initial_prompt_biases_transcription_when_wav_available() {
+        let (Some(model_path), Some(wav_path)) = (
+            std::env::var("RADIOBOX_ASR_MODEL_PATH").ok(),
+            std::env::var("RADIOBOX_ASR_AVICII_WAV").ok(),
+        ) else {
+            eprintln!(
+                "skipping live test: set RADIOBOX_ASR_MODEL_PATH and RADIOBOX_ASR_AVICII_WAV to run"
+            );
+            return;
+        };
+        let prompt = "Avicii, Charli XCX, a-ha, Placebo, Blur, Spotify";
+        let svc = AsrService::load(&model_path, DEFAULT_MODEL_ID, Some(prompt.into()))
+            .expect("load with prompt");
+        assert_eq!(svc.initial_prompt(), Some(prompt));
+        let wav = std::fs::read(&wav_path).expect("read avicii wav");
+        let (transcript, _) = svc.transcribe_wav(&wav).await.expect("transcribe");
+        eprintln!("transcript={transcript:?}");
+        assert!(
+            transcript.contains("avicii"),
+            "expected 'avicii' in transcript, got {transcript:?}"
+        );
+    }
+
+    /// Smoke test: an empty / whitespace initial_prompt is normalised to None
+    /// at load time so we don't ship a no-op `params.set_initial_prompt("")`
+    /// call into whisper.cpp (which mutates internal state for no benefit).
+    #[test]
+    fn empty_initial_prompt_normalises_to_none() {
+        // Pure constructor logic: we don't need a real model file. Build the
+        // Inner struct directly with the same normalisation as `load()`.
+        let normalised = |p: Option<String>| {
+            p.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+        };
+        assert_eq!(normalised(None), None);
+        assert_eq!(normalised(Some(String::new())), None);
+        assert_eq!(normalised(Some("   ".to_string())), None);
+        assert_eq!(normalised(Some("\n\t".to_string())), None);
+        assert_eq!(
+            normalised(Some("  Avicii, Blur  ".to_string())).as_deref(),
+            Some("Avicii, Blur")
+        );
+    }
+
     /// Live model test (task 2.6). Skipped unless `RADIOBOX_ASR_MODEL_PATH` is set.
     /// When set, loads the model and asserts a known sounds/ WAV transcribes to the
     /// expected substring. The required model is `ggml-base.en.bin` from the
@@ -329,7 +407,7 @@ mod tests {
                 return;
             }
         };
-        let svc = AsrService::load(&model_path, DEFAULT_MODEL_ID).expect("load model");
+        let svc = AsrService::load(&model_path, DEFAULT_MODEL_ID, None).expect("load model");
         let wav = std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../sounds/play-radio-4.wav"

@@ -22,6 +22,10 @@
         <string>{{ radiobox_asr_model_path }}</string>
         <key>RADIOBOX_ASR_MODEL_ID</key>
         <string>{{ radiobox_asr_model_id }}</string>
+{% if radiobox_asr_initial_prompt | default('') | length > 0 %}
+        <key>RADIOBOX_ASR_INITIAL_PROMPT</key>
+        <string>{{ radiobox_asr_initial_prompt }}</string>
+{% endif %}
         <key>RUST_LOG</key>
         <string>info</string>
     </dict>
