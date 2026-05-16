@@ -355,13 +355,35 @@ async fn post_tool(
         "play_spotify" => {
             #[derive(serde::Deserialize)]
             struct PlaySpotifyArgs {
-                query: String,
+                #[serde(default)]
+                track: Option<String>,
+                #[serde(default)]
+                album: Option<String>,
+                #[serde(default)]
+                artist: Option<String>,
+                #[serde(default)]
+                playlist: Option<String>,
+                #[serde(default)]
+                genre: Option<String>,
+                #[serde(default)]
+                year: Option<String>,
+                #[serde(default)]
+                query: Option<String>,
                 #[serde(default)]
                 heard_text: String,
             }
             let args: PlaySpotifyArgs = serde_json::from_value(body)
                 .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
-            if args.query.trim().is_empty() {
+            let q = crate::spotify::StructuredQuery {
+                track: args.track,
+                album: args.album,
+                artist: args.artist,
+                playlist: args.playlist,
+                genre: args.genre,
+                year: args.year,
+                query: args.query,
+            };
+            if q.is_empty() {
                 return Err(AppError::Validation {
                     tool: Some(tool.clone()),
                     message: "query is empty".to_string(),
@@ -375,7 +397,7 @@ async fn post_tool(
             );
             let ctx = crate::skills::OrchestratorContext::new(state.clone());
             let outcome = skill
-                .play_spotify_handler(&ctx, &args.query, &args.heard_text)
+                .play_spotify_handler(&ctx, q, &args.heard_text)
                 .await
                 .map_err(skill_failure_to_app_error)?;
             Ok(ok(Some("play_spotify"), outcome.result))

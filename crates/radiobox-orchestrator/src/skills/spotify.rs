@@ -39,7 +39,7 @@ use tracing::warn;
 
 use super::OrchestratorContext;
 use crate::confirmation::speak_error;
-use crate::spotify::{Provider, SearchOutcome, SpotifyClient, SpotifyError};
+use crate::spotify::{Provider, SearchOutcome, SpotifyClient, SpotifyError, StructuredQuery};
 
 /// Device name we tell librespot to advertise; matched against
 /// `/v1/me/player/devices` on every play (per design D2).
@@ -53,14 +53,23 @@ const DEVICE_NAME: &str = "Radiobox";
 /// (bare-stop / bare-pause / timer-keyword) are deliberately absent:
 /// `play_spotify` is the only tool on offer here.
 pub(crate) const SPOTIFY_SCOPED_SYSTEM_PROMPT: &str = "\
-You are the Spotify intent parser for a household kitchen voice assistant. The user wants to play music from their Spotify account. Emit exactly one tool call to `play_spotify(query, heard_text)`.
+You are the Spotify intent parser for a household kitchen voice assistant. The user wants to play music from their Spotify account. Emit exactly one tool call to `play_spotify`.
 
-- `query` is the search text Spotify will run. Extract the artist, album, playlist, or genre the user named. Strip the word 'spotify' and any 'on spotify' suffix. Strip filler words like 'please', 'for me', 'would you', 'I want to'. Strip 'play' / 'put on' verbs.
-- If the user named an album or playlist by name (e.g. 'Daily Mix 1', 'Release Radar'), pass that name through verbatim — Spotify's search will find it.
-- If the user named an artist (e.g. 'Charli XCX', 'a-ha', 'The Weeknd'), pass the artist name through.
-- If the user named a genre or mood (e.g. 'some jazz', 'something upbeat'), pass that through as the query.
-- `query` MUST NOT be empty. If the user said only the word 'spotify' with no extractable target, still emit `play_spotify` but set `query` to an empty string — the orchestrator handles the prompt-for-target case.
-- Do not respond with prose — call the tool.
+Extract STRUCTURED FIELDS from the utterance and pass them to the tool. The available fields are `track`, `album`, `artist`, `playlist`, `genre`, `year`, and a freeform `query` fallback. Strip the word 'spotify' / 'on spotify' suffix and filler words ('please', 'for me', 'would you', 'I want to', 'play', 'put on') from every field.
+
+Field selection rules:
+- `track` + `artist` — when the user says 'play <song> by <artist>'. Example: 'play running up that hill by placebo' → `track='running up that hill', artist='placebo'`.
+- `album` + `artist` — when the user says 'play <album> by <artist>' or names an album. Example: 'play the white album by the beatles' → `album='white album', artist='the beatles'`.
+- `artist` alone — when the user names only an artist. Example: 'play Blur' → `artist='Blur'`. 'play Charli XCX' → `artist='Charli XCX'`. 'play a-ha' → `artist='a-ha'`.
+- `playlist` — when the user names a specific playlist. Example: 'play release radar' → `playlist='release radar'`. 'play Daily Mix 1' → `playlist='Daily Mix 1'`.
+- `genre` (and `year` if mentioned) — when the user names a genre or mood. Example: 'play some jazz from the 60s' → `genre='jazz', year='1960-1969'`. 'put on some upbeat music' → `genre='upbeat'`.
+- `query` — ONLY as a fallback when none of the structured fields fit (e.g. ambiguous descriptions). Leave empty when a structured field is set.
+
+When the user says 'X by Y', decide whether X is a track or album by lexical cues: short phrase / song title shape → `track`; album-ish phrasing ('the white album', 'OK Computer', a known album name) → `album`. When in doubt, prefer `track`.
+
+If the user said only the word 'spotify' with no extractable target, emit `play_spotify` with NO structured fields and an empty `query` — the orchestrator handles the prompt-for-target case.
+
+Do not respond with prose — call the tool.
 
 Other rules:
 - Always populate `heard_text` with your verbatim transcription.
@@ -162,22 +171,6 @@ impl Skill<OrchestratorContext> for SpotifySkill {
                 .await);
         }
 
-        // Fast-path regex: catch the canonical "play X on spotify"
-        // shape and skip the scoped LLM call entirely. Saves ~5s warm
-        // / 28s cold (Ollama model reload). Mirrors the BBC live-
-        // station regex fast path. Anything the regex doesn't catch
-        // falls through to the LLM below.
-        if let Some(query) = extract_query_fast_path(&utt.text) {
-            tracing::info!(
-                target: "spotify",
-                query = %query,
-                "play_spotify fast-path regex matched, skipping LLM",
-            );
-            return self
-                .play_spotify_handler(ctx, &query, utt.text.trim())
-                .await;
-        }
-
         // Scoped LLM call: `tools=[play_spotify]` only.
         let text = (!utt.text.trim().is_empty()).then(|| utt.text.clone());
         let input = Input {
@@ -213,7 +206,7 @@ impl Skill<OrchestratorContext> for SpotifySkill {
             );
         }
 
-        let query = extract_query(&tool_call).unwrap_or_default();
+        let q = extract_structured_query(&tool_call);
         let heard_text = tool_call
             .arguments
             .get("heard_text")
@@ -221,7 +214,7 @@ impl Skill<OrchestratorContext> for SpotifySkill {
             .unwrap_or(&utt.text)
             .to_string();
 
-        self.play_spotify_handler(ctx, &query, &heard_text).await
+        self.play_spotify_handler(ctx, q, &heard_text).await
     }
 
     fn system_prompt_fragment(&self) -> Option<&'static str> {
@@ -240,19 +233,18 @@ impl Skill<OrchestratorContext> for SpotifySkill {
 
 impl SpotifySkill {
     /// `play_spotify` tool handler — invoked once the LLM picked the
-    /// tool. Validates query, searches Spotify, looks up the librespot
-    /// device, transfers + plays the context, and flips
-    /// `current_provider = Spotify` on success.
+    /// tool. Validates the structured query, searches Spotify, looks
+    /// up the librespot device, transfers + plays the context, and
+    /// flips `current_provider = Spotify` on success.
     pub async fn play_spotify_handler(
         &self,
         ctx: &OrchestratorContext,
-        query: &str,
+        q: StructuredQuery,
         heard_text: &str,
     ) -> Result<SkillOutcome, SkillFailure> {
-        let q = query.trim();
         if q.is_empty() {
-            // LLM gave us "spotify" with no extractable target —
-            // prompt for one rather than silently failing (D7).
+            // No structured field AND no freeform query — prompt for
+            // a target rather than silently failing (D7).
             return Err(self
                 .speak_and_silent_failure(
                     ctx,
@@ -262,15 +254,16 @@ impl SpotifySkill {
                 )
                 .await);
         }
+        let label = q.display_label();
 
-        // 1. Search across all types in one call. The client applies
-        //    a heuristic pick (artist exact match → Spotify-owned
-        //    playlist → top album → fallback playlist). No LLM
-        //    rerank — Spotify's relevance ranking plus the playlist-
-        //    owner signal does the disambiguation.
-        let outcome = match self.spotify.search(q).await {
+        // 1. Structured search. The builder serialises filled fields
+        //    into Spotify's `q=field:"value"` syntax and selects
+        //    `type=` to match the dominant field. resolve_outcome
+        //    then picks per the cascade (track → album → playlist →
+        //    fallback heuristic).
+        let outcome = match self.spotify.search_structured(&q).await {
             Ok(o) => o,
-            Err(err) => return Err(self.map_spotify_error(ctx, err, q).await),
+            Err(err) => return Err(self.map_spotify_error(ctx, err, &label).await),
         };
         let search = match outcome {
             SearchOutcome::Pick(r) => r,
@@ -279,9 +272,9 @@ impl SpotifySkill {
                     .map_spotify_error(
                         ctx,
                         SpotifyError::NoResults {
-                            query: q.to_string(),
+                            query: label.clone(),
                         },
-                        q,
+                        &label,
                     )
                     .await);
             }
@@ -300,12 +293,18 @@ impl SpotifySkill {
                     )
                     .await);
             }
-            Err(err) => return Err(self.map_spotify_error(ctx, err, q).await),
+            Err(err) => return Err(self.map_spotify_error(ctx, err, &label).await),
         };
 
-        // 3. Transfer + play.
-        if let Err(err) = self.spotify.play_context(&search.uri, &device).await {
-            return Err(self.map_spotify_error(ctx, err, q).await);
+        // 3. Transfer + play. Pass `search.kind` so play_context picks
+        //    the right body shape (uris=[...] for Track,
+        //    context_uri=... for everything else).
+        if let Err(err) = self
+            .spotify
+            .play_context(&search.uri, &search.kind, &device)
+            .await
+        {
+            return Err(self.map_spotify_error(ctx, err, &label).await);
         }
 
         // 4. Provider switch (D1).
@@ -329,7 +328,7 @@ impl SpotifySkill {
             // proposal).
             confirmation: None,
             activation_args: json!({
-                "query": q,
+                "query": label,
                 "context_type": context_type,
                 "context_uri": search.uri,
                 "context_name": search.name,
@@ -434,52 +433,29 @@ const SPOTIFY_SPEAKER_OFFLINE: &str = "The kitchen speaker isn't online for Spot
 const SPOTIFY_UNREACHABLE: &str = "Sorry, Spotify isn't reachable right now.";
 const SPOTIFY_PROMPT_FOR_TARGET: &str = "What would you like to play on Spotify?";
 
-/// Pull the `query` argument out of the parsed tool call. Spotify's
-/// query handling is permissive — empty strings are caught at the
-/// handler boundary (per D7's "say what to play" branch).
-pub fn extract_query(tool_call: &ToolCall) -> Option<String> {
-    tool_call
-        .arguments
-        .get("query")
-        .and_then(Value::as_str)
-        .map(|s| s.to_string())
-}
-
-/// Fast-path query extraction: pull "X" out of "play X on spotify"
-/// without bothering the scoped LLM. Returns `Some(X)` when the
-/// utterance matches the canonical shape; `None` otherwise (caller
-/// falls back to the LLM, which handles complex phrasings like
-/// "put on a Charli XCX album" or "stick on Daily Mix 1 on Spotify").
-///
-/// Latency win: ~5s warm / ~28s cold-Ollama → ~200ms (just the
-/// downstream Spotify search + transfer + play). Mirrors the BBC
-/// live-station regex fast path's spirit.
-///
-/// Not end-anchored: utterances can carry trailing garbage from the
-/// audio capture (e.g. UTM 2026-05-15: ASR captured both the user's
-/// command AND librespot's previous output → "play blur on spotify
-/// Plays. Oasis!"). Non-greedy `(.+?)` stops at the FIRST occurrence
-/// of " on spotify", so the captured query is whatever the user said
-/// before the suffix — anything after is ignored.
-pub fn extract_query_fast_path(text: &str) -> Option<String> {
-    static FAST_PATH_RE: LazyLock<Regex> = LazyLock::new(|| {
-        // (?i) case-insensitive
-        // (?:^|\b)              start or word boundary (handles
-        //                       leading whitespace and lets the verb
-        //                       sit after a stripped wake phrase)
-        // (?:play|put on|put|hear|listen to)\s+   verb
-        // (.+?)                 query (non-greedy — stops at first
-        //                       " on spotify" match)
-        // \s+on\s+spotify\b     suffix anchored as a whole word
-        Regex::new(r"(?i)(?:^|\b)(?:play|put\s+on|put|hear|listen\s+to)\s+(.+?)\s+on\s+spotify\b")
-            .expect("compile spotify fast-path regex")
-    });
-    let captures = FAST_PATH_RE.captures(text.trim())?;
-    let q = captures.get(1)?.as_str().trim();
-    if q.is_empty() {
-        return None;
+/// Pull every structured field out of the parsed tool call into a
+/// [`StructuredQuery`]. Empty/missing fields stay `None`. Empty cases
+/// (no field set, no freeform query) are caught at the handler
+/// boundary (per D7's "say what to play" branch).
+pub fn extract_structured_query(tool_call: &ToolCall) -> StructuredQuery {
+    let pick = |name: &str| -> Option<String> {
+        tool_call
+            .arguments
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    StructuredQuery {
+        track: pick("track"),
+        album: pick("album"),
+        artist: pick("artist"),
+        playlist: pick("playlist"),
+        genre: pick("genre"),
+        year: pick("year"),
+        query: pick("query"),
     }
-    Some(q.to_string())
 }
 
 fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
@@ -558,64 +534,6 @@ mod tests {
     }
 
     #[test]
-    fn fast_path_extracts_canonical_play_X_on_spotify() {
-        let cases = [
-            ("play Charli XCX on Spotify", "Charli XCX"),
-            ("Play a-ha on Spotify", "a-ha"),
-            ("play The Weeknd on Spotify", "The Weeknd"),
-            ("play Daily Mix 1 on Spotify", "Daily Mix 1"),
-            ("play release radar on spotify", "release radar"),
-            (
-                "play the playlist called Daily Mix 2 on Spotify",
-                "the playlist called Daily Mix 2",
-            ),
-            // Trailing punctuation tolerated.
-            ("Play Charli XCX on Spotify.", "Charli XCX"),
-            ("play Charli XCX on Spotify!", "Charli XCX"),
-            ("play Charli XCX on Spotify?", "Charli XCX"),
-            // Trailing whitespace tolerated.
-            ("play Charli XCX on Spotify ", "Charli XCX"),
-            // Synonym verbs.
-            ("put on Charli XCX on Spotify", "Charli XCX"),
-            ("listen to Charli XCX on Spotify", "Charli XCX"),
-            // Trailing garbage from ASR audio capture: UTM
-            // 2026-05-15 transcribed both the user's command and
-            // librespot's previous output in one frame as "play blur
-            // on spotify Plays. Oasis!". Non-greedy match must stop
-            // at the first "on spotify" and ignore the rest.
-            ("play blur on spotify Plays. Oasis!", "blur"),
-            ("play Charli XCX on Spotify and turn it up", "Charli XCX"),
-        ];
-        for (input, want) in cases {
-            let got = extract_query_fast_path(input)
-                .unwrap_or_else(|| panic!("fast-path missed: {input}"));
-            assert_eq!(got, want, "for input {input:?}");
-        }
-    }
-
-    #[test]
-    fn fast_path_falls_through_for_non_canonical_phrasings() {
-        // Anything that doesn't match the verb + "on spotify" shape
-        // should return None and let the LLM handle it.
-        let cases = [
-            "Hey Jarvis, play Spotify",       // no extractable target
-            "play that album",                // no "on spotify" suffix (album/track/etc. claim alone)
-            "play a Charli XCX track",        // ditto
-            "play Charli XCX",                // bare "play X" — BBC's territory by default
-            "Spotify, play Charli XCX",       // wrong word order
-            "what's playing on spotify",      // now_playing, not play
-            "spotify",                        // bare keyword
-        ];
-        for input in cases {
-            assert!(
-                extract_query_fast_path(input).is_none(),
-                "fast-path should not match {input:?}, got: {:?}",
-                extract_query_fast_path(input)
-            );
-        }
-    }
-
-    #[test]
     fn tool_subset_is_empty() {
         // SpotifySkill must not contribute to the aggregator tool union
         // (per skill-routing spec).
@@ -673,6 +591,10 @@ mod tests {
 
     #[test]
     fn play_spotify_schema_required_fields() {
+        // Only `heard_text` is required. `query` and the structured
+        // fields (`track`, `album`, `artist`, `playlist`, `genre`,
+        // `year`) are all optional — structured fields can substitute
+        // for `query`.
         let schema = play_spotify_schema();
         let required = schema
             .get("function")
@@ -682,37 +604,86 @@ mod tests {
             .cloned()
             .expect("required array");
         let names: Vec<&str> = required.iter().filter_map(Value::as_str).collect();
-        assert!(names.contains(&"query"), "query must be required");
-        assert!(names.contains(&"heard_text"), "heard_text must be required");
+        assert_eq!(names, vec!["heard_text"], "only heard_text must be required");
+
+        let properties = schema
+            .get("function")
+            .and_then(|f| f.get("parameters"))
+            .and_then(|p| p.get("properties"))
+            .and_then(Value::as_object)
+            .expect("properties object");
+        for field in ["track", "album", "artist", "playlist", "genre", "year", "query", "heard_text"] {
+            assert!(
+                properties.contains_key(field),
+                "schema missing property {field}"
+            );
+        }
     }
 
     #[test]
-    fn extract_query_returns_clean_query() {
+    fn scoped_prompt_mentions_each_structured_field() {
+        // The scoped prompt must name every structured field so the LLM
+        // knows the slot exists. Drift between schema and prompt is a
+        // class of bug we want a unit test to catch.
+        for field in ["track", "album", "artist", "playlist", "genre", "year"] {
+            assert!(
+                SPOTIFY_SCOPED_SYSTEM_PROMPT.contains(field),
+                "scoped prompt missing structured field: {field}"
+            );
+        }
+    }
+
+    #[test]
+    fn extract_structured_query_freeform_only() {
         let call = ToolCall {
             name: "play_spotify".to_string(),
             arguments: json!({"query": "Charli XCX", "heard_text": "play charli xcx on spotify"}),
         };
-        assert_eq!(extract_query(&call).as_deref(), Some("Charli XCX"));
+        let q = extract_structured_query(&call);
+        assert_eq!(q.query.as_deref(), Some("Charli XCX"));
+        assert_eq!(q.track, None);
+        assert_eq!(q.album, None);
+        assert_eq!(q.artist, None);
     }
 
     #[test]
-    fn extract_query_missing_returns_none() {
+    fn extract_structured_query_track_and_artist() {
+        let call = ToolCall {
+            name: "play_spotify".to_string(),
+            arguments: json!({
+                "track": "running up that hill",
+                "artist": "placebo",
+                "heard_text": "play running up that hill by placebo on spotify",
+            }),
+        };
+        let q = extract_structured_query(&call);
+        assert_eq!(q.track.as_deref(), Some("running up that hill"));
+        assert_eq!(q.artist.as_deref(), Some("placebo"));
+        assert_eq!(q.query, None);
+    }
+
+    #[test]
+    fn extract_structured_query_missing_fields_are_none() {
         let call = ToolCall {
             name: "play_spotify".to_string(),
             arguments: json!({"heard_text": "play spotify"}),
         };
-        assert_eq!(extract_query(&call), None);
+        let q = extract_structured_query(&call);
+        assert!(q.is_empty());
     }
 
     #[test]
-    fn extract_query_empty_string_is_some_empty() {
-        // The handler treats empty-string and missing the same way
-        // (both flow into the "What would you like to play?" prompt).
+    fn extract_structured_query_empty_strings_become_none() {
+        // Empty strings are treated as missing — the handler's
+        // is_empty() check catches the "say what to play" case.
         let call = ToolCall {
             name: "play_spotify".to_string(),
-            arguments: json!({"query": "", "heard_text": "hey jarvis play spotify"}),
+            arguments: json!({"query": "", "track": "", "heard_text": "hey jarvis play spotify"}),
         };
-        assert_eq!(extract_query(&call).as_deref(), Some(""));
+        let q = extract_structured_query(&call);
+        assert_eq!(q.query, None);
+        assert_eq!(q.track, None);
+        assert!(q.is_empty());
     }
 
     /// Build a SpotifyClient pointing at a non-existent token file —
