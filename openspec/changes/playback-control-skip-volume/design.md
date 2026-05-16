@@ -119,7 +119,7 @@ The proposal's promise of a `set_volume` tool with `{ direction, absolute }` is 
 
 ### D8: `restart` is a single action that routes by provider and content kind
 
-**Decision:** Introduce a new `PlaybackAction::Restart` variant (and matching `PlaybackControlRequestAction::Restart` on the MCP wire). Regex claim: `^(?:restart(?: the)? (?:track|episode))$|^rewind to the (?:beginning|start)$|^start over$|^play (?:it )?again$`. Routing:
+**Decision:** Introduce a new `PlaybackAction::Restart` variant (and matching `PlaybackControlRequestAction::Restart` on the MCP wire). Regex claim: `^(?:restart(?: (?:the )?(?:track|episode|programme))?|rewind to the (?:beginning|start)|start over|play (?:it )?again)$` — covers bare `restart`, `restart [the] {track|episode|programme}`, `rewind to the beginning/start`, `start over`, `play [it] again`. Routing:
 
 - `current_provider == Spotify` → `PUT /v1/me/player/seek?position_ms=0&device_id=<resolved_id>`. Same active context, position 0.
 - `current_provider == Bbc` AND resolver `getState().kind == on_demand` (episode/podcast, finite duration) → resolver `POST /seek` with body `{ "position_s": 0 }`. The resolver issues mpv IPC `seek 0 absolute`. This new resolver endpoint goes through `playbackSerial` for the same reason `/pause` does.

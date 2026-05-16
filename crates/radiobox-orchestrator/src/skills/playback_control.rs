@@ -48,6 +48,14 @@ static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
             r"^(?:quieter|turn (?:it|that) down|volume down)$",
             PlaybackAction::VolumeDown,
         ),
+        mk(
+            r"^(?:previous|previous track|go back)$",
+            PlaybackAction::Previous,
+        ),
+        mk(
+            r"^(?:restart(?: (?:the )?(?:track|episode|programme))?|rewind to the (?:beginning|start)|start over|play (?:it )?again)$",
+            PlaybackAction::Restart,
+        ),
     ]
 });
 
@@ -139,7 +147,8 @@ pub(crate) async fn dispatch_playback(
         PlaybackAction::VolumeUp
         | PlaybackAction::VolumeDown
         | PlaybackAction::Next
-        | PlaybackAction::Previous => {
+        | PlaybackAction::Previous
+        | PlaybackAction::Restart => {
             return Ok(SkillOutcome {
                 via,
                 tool: Some("playback_control".to_string()),
@@ -337,10 +346,11 @@ fn playback_action_name(action: PlaybackAction) -> &'static str {
         PlaybackAction::Pause => "pause",
         PlaybackAction::Resume => "resume",
         PlaybackAction::Stop => "stop",
-        PlaybackAction::VolumeUp => "volume_up",
-        PlaybackAction::VolumeDown => "volume_down",
         PlaybackAction::Next => "next",
         PlaybackAction::Previous => "previous",
+        PlaybackAction::Restart => "restart",
+        PlaybackAction::VolumeUp => "volume_up",
+        PlaybackAction::VolumeDown => "volume_down",
     }
 }
 
@@ -389,5 +399,36 @@ mod tests {
     #[test]
     fn skill_id_is_kebab_case() {
         assert_eq!(PlaybackControlSkill::new().id(), "playback-control");
+    }
+
+    #[test]
+    fn previous_variants() {
+        assert_eq!(match_action("previous"), PlaybackAction::Previous);
+        assert_eq!(match_action("previous track"), PlaybackAction::Previous);
+        assert_eq!(match_action("go back"), PlaybackAction::Previous);
+    }
+
+    #[test]
+    fn restart_variants() {
+        assert_eq!(match_action("restart"), PlaybackAction::Restart);
+        assert_eq!(match_action("restart the track"), PlaybackAction::Restart);
+        assert_eq!(match_action("restart the episode"), PlaybackAction::Restart);
+        assert_eq!(match_action("restart the programme"), PlaybackAction::Restart);
+        assert_eq!(match_action("restart track"), PlaybackAction::Restart);
+        assert_eq!(match_action("rewind to the beginning"), PlaybackAction::Restart);
+        assert_eq!(match_action("rewind to the start"), PlaybackAction::Restart);
+        assert_eq!(match_action("start over"), PlaybackAction::Restart);
+        assert_eq!(match_action("play again"), PlaybackAction::Restart);
+        assert_eq!(match_action("play it again"), PlaybackAction::Restart);
+    }
+
+    #[test]
+    fn rejects_non_playback_anchors() {
+        // Anchored regexes must not fire on partial-word utterances.
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("next radio show")).is_none());
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("play radio 4")).is_none());
+        // `^play (?:it )?again$` must reject trailing content.
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("play again Radio 4")).is_none());
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("play it again Sam")).is_none());
     }
 }

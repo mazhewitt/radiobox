@@ -1272,23 +1272,28 @@ pub(crate) async fn execute_playback_control(
         }
         // Schema + parser cover the full PlaybackAction runtime enum (S3),
         // but resolver / satellite hooks for volume / next / previous are a
-        // follow-up slice. Surface as PlaybackFailed so the activations row
-        // records the intent without us pretending to have done something.
+        // follow-up slice. Return a structured "unsupported" envelope (HTTP
+        // 200) so the MCP surface matches the voice-path short-circuit in
+        // `PlaybackControlSkill::dispatch_playback`. The activations row still
+        // captures `tool=playback_control` + the action via the caller.
         action @ (PlaybackControlRequestAction::VolumeUp
         | PlaybackControlRequestAction::VolumeDown
         | PlaybackControlRequestAction::Next
-        | PlaybackControlRequestAction::Previous) => {
+        | PlaybackControlRequestAction::Previous
+        | PlaybackControlRequestAction::Restart) => {
             let action_name = match action {
                 PlaybackControlRequestAction::VolumeUp => "volume_up",
                 PlaybackControlRequestAction::VolumeDown => "volume_down",
                 PlaybackControlRequestAction::Next => "next",
                 PlaybackControlRequestAction::Previous => "previous",
+                PlaybackControlRequestAction::Restart => "restart",
                 _ => unreachable!(),
             };
-            return Err(AppError::PlaybackFailed {
-                tool: Some("playback_control".to_string()),
-                message: format!("playback action '{action_name}' is not yet implemented"),
-            });
+            return Ok(json!({
+                "action": action_name,
+                "status": "unsupported",
+                "reason": "resolver hook not yet implemented",
+            }));
         }
     };
 

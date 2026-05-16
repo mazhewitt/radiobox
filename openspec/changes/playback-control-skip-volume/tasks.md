@@ -1,16 +1,16 @@
 ## 1. Schema and enum prep (mac-studio / orchestrator)
 
-- [ ] 1.1 Add `Restart` variant to `PlaybackControlRequestAction` in [crates/radiobox-common/src/tool_schemas.rs](../../../crates/radiobox-common/src/tool_schemas.rs) (next/previous/volume_up/volume_down already exist).
-- [ ] 1.2 Add `Restart` variant to `PlaybackAction` in [crates/radiobox-voice/src/types.rs](../../../crates/radiobox-voice/src/types.rs) and update the action-name mapping in [crates/radiobox-voice/src/eval.rs](../../../crates/radiobox-voice/src/eval.rs) (`PlaybackAction::Restart => "restart"`).
-- [ ] 1.3 Extend the parser in [crates/radiobox-voice/src/tools.rs](../../../crates/radiobox-voice/src/tools.rs) to accept `"restart"` / `"play_again"` / `"start_over"` as inputs to `PlaybackAction::Restart` (mirroring the existing `volume_up`/`volume_down` synonym table).
-- [ ] 1.4 Update the MCP tool-schema JSON for `playback_control` to include `restart`, `next`, `previous`, `volume_up`, `volume_down` in the `action` enum. Verify with `GET /mcp/tools` and check the assembly snapshot tests pass with the new enum values.
+- [x] 1.1 Add `Restart` variant to `PlaybackControlRequestAction` in [crates/radiobox-common/src/tool_schemas.rs](../../../crates/radiobox-common/src/tool_schemas.rs) (next/previous/volume_up/volume_down already exist).
+- [x] 1.2 Add `Restart` variant to `PlaybackAction` in [crates/radiobox-voice/src/types.rs](../../../crates/radiobox-voice/src/types.rs) and update the action-name mapping in [crates/radiobox-voice/src/eval.rs](../../../crates/radiobox-voice/src/eval.rs) (`PlaybackAction::Restart => "restart"`).
+- [x] 1.3 Extend the parser in [crates/radiobox-voice/src/tools.rs](../../../crates/radiobox-voice/src/tools.rs) to accept `"restart"` / `"play_again"` / `"start_over"` as inputs to `PlaybackAction::Restart` (mirroring the existing `volume_up`/`volume_down` synonym table).
+- [x] 1.4 Update the MCP tool-schema JSON for `playback_control` to include `restart`, `next`, `previous`, `volume_up`, `volume_down` in the `action` enum. Verify with `GET /mcp/tools` and check the assembly snapshot tests pass with the new enum values.
 
 ## 2. Skill router regex claims (mac-studio / orchestrator)
 
-- [ ] 2.1 Add `^(?:previous|previous track|go back)$` → `PlaybackAction::Previous` to `PLAYBACK_PATTERNS` in [crates/radiobox-orchestrator/src/skills/playback_control.rs](../../../crates/radiobox-orchestrator/src/skills/playback_control.rs).
-- [ ] 2.2 Add `^(?:restart(?: (?:the )?(?:track|episode|programme))?|rewind to the (?:beginning|start)|start over|play (?:it )?again)$` → `PlaybackAction::Restart` to `PLAYBACK_PATTERNS`.
-- [ ] 2.3 Confirm `PlaybackControlSkill` is iterated before `BbcSkill`/`SpotifySkill` in the skill list — write a unit test in [crates/radiobox-orchestrator/src/skills/router_tests.rs](../../../crates/radiobox-orchestrator/src/skills/router_tests.rs) asserting `"play it again"` claims to playback-control, NOT to a content-provider skill.
-- [ ] 2.4 Add unit tests covering each new regex variant maps to the correct `PlaybackAction`.
+- [x] 2.1 Add `^(?:previous|previous track|go back)$` → `PlaybackAction::Previous` to `PLAYBACK_PATTERNS` in [crates/radiobox-orchestrator/src/skills/playback_control.rs](../../../crates/radiobox-orchestrator/src/skills/playback_control.rs).
+- [x] 2.2 Add `^(?:restart(?: (?:the )?(?:track|episode|programme))?|rewind to the (?:beginning|start)|start over|play (?:it )?again)$` → `PlaybackAction::Restart` to `PLAYBACK_PATTERNS`.
+- [x] 2.3 Confirm `PlaybackControlSkill` is iterated before `BbcSkill`/`SpotifySkill` in the skill list — write a unit test in [crates/radiobox-orchestrator/src/skills/router_tests.rs](../../../crates/radiobox-orchestrator/src/skills/router_tests.rs) asserting `"play it again"` claims to playback-control, NOT to a content-provider skill.
+- [x] 2.4 Add unit tests covering each new regex variant maps to the correct `PlaybackAction`.
 
 ## 3. Resolver: POST /seek endpoint (mac-studio / resolver)
 

@@ -370,10 +370,11 @@ fn action_str(a: PlaybackAction) -> &'static str {
         PlaybackAction::Pause => "pause",
         PlaybackAction::Resume => "resume",
         PlaybackAction::Stop => "stop",
-        PlaybackAction::VolumeUp => "volume_up",
-        PlaybackAction::VolumeDown => "volume_down",
         PlaybackAction::Next => "next",
         PlaybackAction::Previous => "previous",
+        PlaybackAction::Restart => "restart",
+        PlaybackAction::VolumeUp => "volume_up",
+        PlaybackAction::VolumeDown => "volume_down",
     }
 }
 
@@ -403,4 +404,14 @@ fn normalise(s: &str) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn action_str_restart() {
+        assert_eq!(action_str(PlaybackAction::Restart), "restart");
+    }
 }

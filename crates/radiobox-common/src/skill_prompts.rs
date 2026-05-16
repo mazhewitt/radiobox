@@ -151,7 +151,8 @@ pub const PLAYBACK_CONTROL_PROMPT_FRAGMENT: &str = "\
   - 'louder' / 'turn it up' / 'volume up' → action='volume_up'
   - 'quieter' / 'turn it down' / 'volume down' → action='volume_down'
   - 'next' / 'skip' → action='next'
-  - 'previous' / 'back' / 'go back' → action='previous'";
+  - 'previous' / 'back' / 'go back' → action='previous'
+  - 'restart' / 'play again' / 'start over' → action='restart'";
 
 pub fn playback_control_tools() -> Vec<Value> {
     vec![playback_control_schema()]
@@ -170,8 +171,8 @@ fn playback_control_schema() -> Value {
                         "type": "string",
                         "enum": [
                             "pause", "resume", "stop",
-                            "volume_up", "volume_down",
-                            "next", "previous"
+                            "next", "previous", "restart",
+                            "volume_up", "volume_down"
                         ],
                         "description": "The control to apply."
                     },
@@ -684,13 +685,13 @@ mod s3_structural_tests {
             .iter()
             .map(|v| v.as_str().expect("enum value is string").to_string())
             .collect::<std::collections::BTreeSet<_>>();
-        let expected = ["pause", "resume", "stop", "volume_up", "volume_down", "next", "previous"]
+        let expected = ["pause", "resume", "stop", "next", "previous", "restart", "volume_up", "volume_down"]
             .into_iter()
             .map(String::from)
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(
             enum_values, expected,
-            "playback_control.action enum drift — spec requires the seven snake_case PlaybackAction wire values"
+            "playback_control.action enum drift — spec requires the eight snake_case PlaybackAction wire values"
         );
     }
 

@@ -73,10 +73,11 @@ pub enum PlaybackAction {
     Pause,
     Resume,
     Stop,
-    VolumeUp,
-    VolumeDown,
     Next,
     Previous,
+    Restart,
+    VolumeUp,
+    VolumeDown,
 }
 
 /// Model output after parsing — entity names are still free-text as the

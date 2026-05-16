@@ -157,9 +157,10 @@ fn action_label(a: PlaybackAction) -> &'static str {
         PlaybackAction::Pause => "pause",
         PlaybackAction::Resume => "resume",
         PlaybackAction::Stop => "stop",
-        PlaybackAction::VolumeUp => "volume up",
-        PlaybackAction::VolumeDown => "volume down",
         PlaybackAction::Next => "next",
         PlaybackAction::Previous => "previous",
+        PlaybackAction::Restart => "restart",
+        PlaybackAction::VolumeUp => "volume up",
+        PlaybackAction::VolumeDown => "volume down",
     }
 }
