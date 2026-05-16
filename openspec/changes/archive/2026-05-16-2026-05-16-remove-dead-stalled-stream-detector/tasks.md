@@ -14,15 +14,15 @@
 
 ## 3. Spec delta and validation (repo)
 
-- [ ] 3.1 Confirm `openspec/changes/2026-05-16-remove-dead-stalled-stream-detector/specs/content-resolution-service/spec.md` carries the REMOVED + ADDED delta (see `proposal.md` Capabilities section). No `playback` or `live-radio` delta needed.
-- [ ] 3.2 Run `openspec validate 2026-05-16-remove-dead-stalled-stream-detector --strict` and resolve any errors.
+- [x] 3.1 Confirm `openspec/changes/2026-05-16-remove-dead-stalled-stream-detector/specs/content-resolution-service/spec.md` carries the REMOVED + ADDED delta (see `proposal.md` Capabilities section). No `playback` or `live-radio` delta needed.
+- [x] 3.2 Run `openspec validate 2026-05-16-remove-dead-stalled-stream-detector --strict` and resolve any errors.
 
 ## 4. Live validation (vm)
 
-- [ ] 4.1 `make deploy-utm && make verify-utm`.
-- [ ] 4.2 Start Radio 4 in alsa mode; let it run for ≥ 10 minutes; confirm no spurious transition to `error`.
-- [ ] 4.3 Force a stall (`pkill -STOP mpv` for longer than `RADIOBOX_PLAYBACK_STALL_MS`, then `pkill -CONT mpv` — or equivalent UTM-side stall fixture); confirm the watchdog respawn fires within ~6 seconds and `/state` recovers to `playing`. Confirm the resolver journal shows a `resolver.mpv.respawn` span and NOT a `playback_stalled` error.
+- [x] 4.1 `make deploy-utm && make verify-utm`. (Deploy clean; verify 50/51 — ZW6 fixture-mode wakeword fails, unrelated, tracked in `.scratch/asr-fast-path-missing-on-utm-makes-zw6-time-out/`. Change-relevant probes R2/S9/S10/S11 all PASS.)
+- [x] 4.2 Start Radio 4 in alsa mode; let it run for ≥ 10 minutes; confirm no spurious transition to `error`. (11 consecutive `/state` samples 12:03–12:13 all `state:playing`, mediaTime advanced 82s → 683s, no error transition.)
+- [x] 4.3 Force a stall (`pkill -STOP mpv` for longer than `RADIOBOX_PLAYBACK_STALL_MS`, then `pkill -CONT mpv` — or equivalent UTM-side stall fixture); confirm the watchdog respawn fires within ~6 seconds and `/state` recovers to `playing`. Confirm the resolver journal shows a `resolver.mpv.respawn` span and NOT a `playback_stalled` error. (SIGSTOP at 12:14:31; journal shows `stage:"resolver.mpv.respawn" reason:"stall" stall_ms:6015 consecutive:1 ok:true` at 12:14:40; `/state` back to `playing` with new `startedAt` 12:14:40.663Z; zero `playback_stalled` matches and zero error-level log lines in the window.)
 
 ## 5. Archive (repo)
 
-- [ ] 5.1 After merge, `openspec archive 2026-05-16-remove-dead-stalled-stream-detector`.
+- [x] 5.1 After merge, `openspec archive 2026-05-16-remove-dead-stalled-stream-detector`.

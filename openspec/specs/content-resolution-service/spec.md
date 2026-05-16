@@ -220,29 +220,6 @@ The resolver SHALL maintain at most one mpv child at any time. When `POST /play`
 - **WHEN** an operator runs `pgrep -c mpv` inside the resolver container at any point during normal operation
 - **THEN** the count is 0 or 1 (never higher)
 
-### Requirement: Resolver detects mpv start failures and stalls
-
-The resolver SHALL enforce two timeouts on the running mpv child: a *spawn-to-playing* timeout of 15 seconds (mpv must report `idle-active=false` within this window) and a *stalled-stream* timeout of 30 seconds (`playback-time` must advance while the state is `playing`). On either timeout, the resolver SHALL kill mpv and transition state to `error` with a typed error kind (`playback_failed_to_start` or `playback_stalled`).
-
-#### Scenario: mpv that never starts playing is killed
-
-- **WHEN** an mpv child is spawned for a stream URL that mpv cannot fetch (e.g. 403 with no session)
-- **AND** 15 seconds elapse without mpv reporting `idle-active=false`
-- **THEN** the resolver kills mpv
-- **AND** `GET /state` reports `{ "state": "error", "reason": "playback_failed_to_start", "message": "..." }`
-
-#### Scenario: A stalled stream is killed and surfaced as error
-
-- **WHEN** mpv is in state `playing` and the observed `playback-time` does not advance for 30 seconds
-- **THEN** the resolver kills mpv
-- **AND** `GET /state` reports `{ "state": "error", "reason": "playback_stalled", "message": "..." }`
-
-#### Scenario: Unexpected mpv exit transitions state to error
-
-- **WHEN** mpv exits non-zero (or with a non-zero signal) while the resolver expects it to be playing
-- **THEN** the resolver's SIGCHLD handler captures the exit code
-- **AND** `GET /state` reports `{ "state": "error", "reason": "playback_exited", "message": "mpv exited with code <n>" }`
-
 ### Requirement: Resolver applies an audio-output env knob to mpv
 
 The resolver SHALL read `RADIOBOX_AUDIO_OUT` (default `alsa`) from its environment and pass its value as `--ao=<value>` to every spawned mpv. Valid values for this slice are `alsa` and `null`. The provisioner SHALL set this value per environment (Pi: `alsa`; dev VM: per the slice-7 spike outcome).
@@ -301,4 +278,23 @@ The resolver's `/resolve` endpoint, which slice 6 documented as transitional, SH
 - **THEN** the spec describes `/play`/`/pause`/`/stop`/`/state` as the canonical surface
 - **AND** the spec describes `/resolve` as a debug-only side door retained for diagnostics
 - **AND** there is no remaining reference to `/resolve` as the orchestrator's happy-path endpoint
+
+### Requirement: Resolver detects mpv start failures
+
+The resolver SHALL enforce a *spawn-to-playing* timeout of 15 seconds on the running mpv child: mpv must report `idle-active=false` within this window after spawn. On timeout, the resolver SHALL kill mpv and transition state to `error` with typed error kind `playback_failed_to_start`.
+
+Mid-stream stall detection and recovery is specified by the `playback` capability's "Resolver detects mid-stream playback stalls and recovers automatically" requirement; this requirement does not carry a stalled-stream clause.
+
+#### Scenario: mpv that never starts playing is killed
+
+- **WHEN** an mpv child is spawned for a stream URL that mpv cannot fetch (e.g. 403 with no session)
+- **AND** 15 seconds elapse without mpv reporting `idle-active=false`
+- **THEN** the resolver kills mpv
+- **AND** `GET /state` reports `{ "state": "error", "reason": "playback_failed_to_start", "message": "..." }`
+
+#### Scenario: Unexpected mpv exit transitions state to error
+
+- **WHEN** mpv exits non-zero (or with a non-zero signal) while the resolver expects it to be playing
+- **THEN** the resolver's SIGCHLD handler captures the exit code
+- **AND** `GET /state` reports `{ "state": "error", "reason": "playback_exited", "message": "mpv exited with code <n>" }`
 
