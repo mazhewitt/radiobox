@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::{
     BbcSkill, NowPlayingSkill, OrchestratorContext, PlaybackControlSkill, ShoppingListSkill,
-    SkillRouter, StopEverythingSkill, TimerSkill, WeatherSkill,
+    SkillRouter, SpotifySkill, StopEverythingSkill, TimerSkill, WeatherSkill,
 };
 use crate::config::{AsrFallback, Config};
 use crate::server::ServerState;
@@ -292,16 +292,21 @@ async fn claim_cost_bounded() {
         return;
     }
 
-    // Production skill list (mirrors the registration order in server.rs).
-    // The order matters for routing semantics but doesn't affect the per-
-    // skill claim cost we're measuring here.
+    // Production skill list (mirrors the corrected registration order in
+    // server.rs: NowPlaying, PlaybackControl, BBC, Spotify, StopEverything,
+    // Timer, ShoppingList, Weather). All skills must satisfy the claim budget.
+    let ctx_for_spotify = test_ctx();
     let skills: Vec<(&'static str, Box<dyn radiobox_voice::skill::Skill<OrchestratorContext>>)> = vec![
+        ("now_playing", Box::new(NowPlayingSkill::new())),
+        ("playback_control", Box::new(PlaybackControlSkill::new())),
+        ("bbc", Box::new(BbcSkill::new())),
+        ("spotify", Box::new(SpotifySkill::new(
+            ctx_for_spotify.state.spotify_client.clone(),
+            ctx_for_spotify.state.current_provider.clone(),
+        ))),
         ("stop_everything", Box::new(StopEverythingSkill::new())),
         ("timer", Box::new(TimerSkill::new())),
-        ("playback_control", Box::new(PlaybackControlSkill::new())),
-        ("now_playing", Box::new(NowPlayingSkill::new())),
         ("shopping_list", Box::new(ShoppingListSkill::new())),
-        ("bbc", Box::new(BbcSkill::new())),
         ("weather", Box::new(WeatherSkill::new())),
     ];
 
@@ -370,6 +375,42 @@ async fn current_provider_can_flip_to_spotify_and_back() {
     );
 }
 
+// ── PlaybackControlSkill priority over BBC/Spotify for restart/previous ──
+//
+// "play it again" and similar restart/previous utterances must be claimed
+// by PlaybackControlSkill, not by BbcSkill or SpotifySkill, regardless of
+// how their claim regexes are constructed.
+//
+// The structural assertion: PlaybackControlSkill's claim returns Some for
+// these utterances; BbcSkill and SpotifySkill return None. This means even
+// if registration order changes, the claim logic itself is correct.
+
+#[tokio::test]
+async fn play_it_again_claims_playback_control_not_bbc_or_spotify() {
+    use crate::skills::{BbcSkill, PlaybackControlSkill, SpotifySkill};
+    use radiobox_voice::skill::Skill;
+    let ctx = test_ctx();
+    let playback = PlaybackControlSkill::new();
+    let bbc = BbcSkill::new();
+    let spotify = SpotifySkill::new(
+        ctx.state.spotify_client.clone(),
+        ctx.state.current_provider.clone(),
+    );
+    let utt = Utterance::text("play it again");
+    assert!(
+        playback.claim(&ctx, &utt).await.is_some(),
+        "PlaybackControlSkill must claim 'play it again'"
+    );
+    assert!(
+        bbc.claim(&ctx, &utt).await.is_none(),
+        "BbcSkill must NOT claim 'play it again'"
+    );
+    assert!(
+        spotify.claim(&ctx, &utt).await.is_none(),
+        "SpotifySkill must NOT claim 'play it again'"
+    );
+}
+
 // ── BBC keyword precedence over Spotify (add-spotify-playback) ─────────
 //
 // When both BBC and the Spotify keyword set could fire, BBC wins
@@ -422,4 +463,53 @@ async fn spotify_keyword_alone_routes_to_spotify() {
         spotify.claim(&ctx, &utt).await.is_some(),
         "Spotify claims on `track`"
     );
+}
+
+// ── PlaybackControlSkill router-level precedence over BBC + Spotify ────────
+//
+// "restart the track" and "previous track" contain the word `track` which is
+// in SpotifySkill's keyword set. With the corrected registration order
+// (PlaybackControl before BBC/Spotify), these must route to playback-control.
+// This test builds a production-mirror SkillRouter to assert the end-to-end
+// routing, not just individual claim() calls.
+
+#[tokio::test]
+async fn playback_control_routes_before_spotify_in_production_order() {
+    let ctx = test_ctx();
+
+    // Production order (corrected): NowPlaying, PlaybackControl, BBC, Spotify, …
+    let skills: Vec<Box<dyn radiobox_voice::skill::Skill<OrchestratorContext>>> = vec![
+        Box::new(NowPlayingSkill::new()),
+        Box::new(PlaybackControlSkill::new()),
+        Box::new(BbcSkill::new()),
+        Box::new(SpotifySkill::new(
+            ctx.state.spotify_client.clone(),
+            ctx.state.current_provider.clone(),
+        )),
+        Box::new(StopEverythingSkill::new()),
+        Box::new(TimerSkill::new()),
+        Box::new(ShoppingListSkill::new()),
+        Box::new(WeatherSkill::new()),
+    ];
+
+    let (fallthrough, _) = StubSkill::fallthrough("llm-fallthrough");
+    let router = SkillRouter::new(skills, Box::new(fallthrough));
+
+    for utterance in &[
+        "restart the track",
+        "previous track",
+        "play it again",
+    ] {
+        let result = router.route(&ctx, Utterance::text(*utterance)).await;
+        assert_eq!(
+            result.skill_id, "playback-control",
+            "'{utterance}' must route to playback-control, got: {}",
+            result.skill_id
+        );
+        assert_eq!(
+            result.route_path,
+            super::RoutePath::Claimed,
+            "'{utterance}' must be Claimed, not fallthrough"
+        );
+    }
 }

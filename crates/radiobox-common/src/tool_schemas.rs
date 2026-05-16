@@ -24,10 +24,11 @@ pub enum PlaybackControlRequestAction {
     Pause,
     Resume,
     Stop,
-    VolumeUp,
-    VolumeDown,
     Next,
     Previous,
+    Restart,
+    VolumeUp,
+    VolumeDown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -97,3 +98,20 @@ pub struct WeatherQueryArgs {
 // `ollama` → skill boundary and stay shared between `radiobox-voice`
 // (which deserialises tool-call arguments) and `radiobox-orchestrator`
 // (which dispatches them).
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn playback_control_request_action_restart_serialises_to_snake_case() {
+        let s = serde_json::to_string(&PlaybackControlRequestAction::Restart).unwrap();
+        assert_eq!(s, "\"restart\"");
+    }
+
+    #[test]
+    fn playback_control_request_action_restart_deserialises() {
+        let a: PlaybackControlRequestAction = serde_json::from_str("\"restart\"").unwrap();
+        assert!(matches!(a, PlaybackControlRequestAction::Restart));
+    }
+}

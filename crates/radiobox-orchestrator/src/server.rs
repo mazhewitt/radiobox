@@ -204,6 +204,15 @@ impl ServerState {
             // spotify?" used to claim SpotifySkill and try to play
             // an empty-query search — validation error.)
             Box::new(NowPlayingSkill::new()),
+            // PlaybackControlSkill registered BEFORE BbcSkill and
+            // SpotifySkill so that `^`-`$` anchored playback phrases
+            // ("restart the track", "previous track", "play it again")
+            // are claimed here before SpotifySkill's exhaustive keyword
+            // regex `\b(track|artist|…)\b` can steal them. All
+            // PLAYBACK_PATTERNS are fully anchored, so moving this skill
+            // earlier cannot accidentally claim content-provider
+            // utterances.
+            Box::new(PlaybackControlSkill::new()),
             // BbcSkill registered BEFORE SpotifySkill so its `\bbbc\b`
             // keyword claim takes precedence: an utterance like
             // "play that BBC track about climate" routes to BBC, not
@@ -222,7 +231,6 @@ impl ServerState {
             )),
             Box::new(StopEverythingSkill::new()),
             Box::new(TimerSkill::new()),
-            Box::new(PlaybackControlSkill::new()),
             Box::new(ShoppingListSkill::new()),
             Box::new(WeatherSkill::new()),
         ];

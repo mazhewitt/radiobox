@@ -7,7 +7,7 @@ The orchestrator's `PlaybackControlSkill` SHALL claim the following utterance pa
 | Pattern (after `normalise_utterance`) | PlaybackAction |
 |---------------------------------------|----------------|
 | `previous` \| `previous track` \| `go back` | `Previous` |
-| `restart` \| `restart the track` \| `restart the episode` \| `rewind to the beginning` \| `rewind to the start` \| `start over` \| `play it again` \| `play again` | `Restart` |
+| `restart` \| `restart the track` \| `restart the episode` \| `restart the programme` \| `rewind to the beginning` \| `rewind to the start` \| `start over` \| `play it again` \| `play again` | `Restart` |
 | `louder` \| `turn it up` \| `turn that up` \| `volume up` | `VolumeUp` (already claimed; this requirement codifies the inventory) |
 | `quieter` \| `turn it down` \| `turn that down` \| `volume down` | `VolumeDown` (already claimed) |
 | `next` \| `skip` | `Next` (already claimed) |
@@ -35,9 +35,11 @@ The regex SHALL be anchored (`^...$`) against the normalised utterance, mirrorin
 
 ### Requirement: PlaybackControlSkill claim takes precedence over BBC/Spotify keyword claims
 
-Where a `PlaybackControlSkill` regex matches, the orchestrator SHALL NOT also try `SpotifySkill` (keyword `spotify`) or `BbcSkill` (keyword `bbc`) for the same utterance. The skill iteration order SHALL place `PlaybackControlSkill` ahead of the content-provider skills, so a bare `"restart"` or `"next"` never reaches them.
+Where a `PlaybackControlSkill` regex matches, the orchestrator SHALL NOT also try `SpotifySkill` (keyword regex `\b(spotify|album|track|artist|playlist)\b`) or `BbcSkill` (keyword `\bbbc\b`) for the same utterance. This is enforced by skill iteration order: the orchestrator's skill registration SHALL place `PlaybackControlSkill` ahead of `BbcSkill` and `SpotifySkill` in the dispatch list.
 
-This protects against utterances like `"play it again"` being interpreted as a new BBC/Spotify play request rather than a restart of the current item.
+The collision is not theoretical: `SpotifySkill`'s keyword set includes `track`, `album`, `artist`, and `playlist`. Without precedence, utterances like `"restart the track"`, `"previous track"`, and `"restart the album"` (if family ever says it) would be stolen by `SpotifySkill` and routed to a music search instead of a playback control.
+
+This precedence SHALL be covered by at least one router-level integration test that constructs a `SkillRouter` in production order and routes a colliding utterance through it; per-skill `claim()` tests in isolation are insufficient because they do not exercise iteration order.
 
 #### Scenario: "play it again" does not trigger a new Spotify search
 

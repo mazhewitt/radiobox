@@ -76,10 +76,11 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
                 PlaybackAction::Pause => "pause",
                 PlaybackAction::Resume => "resume",
                 PlaybackAction::Stop => "stop",
-                PlaybackAction::VolumeUp => "volume_up",
-                PlaybackAction::VolumeDown => "volume_down",
                 PlaybackAction::Next => "next",
                 PlaybackAction::Previous => "previous",
+                PlaybackAction::Restart => "restart",
+                PlaybackAction::VolumeUp => "volume_up",
+                PlaybackAction::VolumeDown => "volume_down",
             };
             json!({ "action": s })
         }

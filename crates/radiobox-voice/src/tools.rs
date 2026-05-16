@@ -140,6 +140,7 @@ fn parse_action(raw: &str) -> Option<PlaybackAction> {
         "volume_down" | "quieter" | "down" | "softer" => Some(PlaybackAction::VolumeDown),
         "next" | "skip" => Some(PlaybackAction::Next),
         "previous" | "back" | "prev" => Some(PlaybackAction::Previous),
+        "restart" | "play_again" | "start_over" => Some(PlaybackAction::Restart),
         _ => None,
     }
 }
@@ -454,5 +455,27 @@ mod tests {
         ))
         .unwrap_err();
         assert!(err.to_string().contains("item"));
+    }
+
+    #[test]
+    fn playback_control_restart_parses() {
+        for alias in &["restart", "play_again", "start_over"] {
+            let c = tool_call_to_command(&call(
+                "playback_control",
+                json!({"action": alias, "heard_text": "play that again"}),
+            ))
+            .unwrap();
+            assert!(
+                matches!(
+                    c,
+                    Command::PlaybackControl {
+                        action: PlaybackAction::Restart,
+                        ..
+                    }
+                ),
+                "alias {:?} did not map to PlaybackAction::Restart",
+                alias
+            );
+        }
     }
 }
