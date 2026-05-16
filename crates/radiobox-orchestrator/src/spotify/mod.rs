@@ -718,9 +718,21 @@ impl SpotifyClient {
 
     /// 3.8 — Transfer to `device_id` (if not active) then start the
     /// context. We do the two-step explicitly so failures are
-    /// attributable (transfer vs play). The transfer-with-play=true
-    /// open question (13.3) is deferred until we see real latency
-    /// numbers post-deploy.
+    /// attributable (transfer vs play).
+    ///
+    /// Shape A (this implementation): when `device.is_active == false`
+    /// we issue `PUT /v1/me/player` (transfer, `play: false`) followed
+    /// by `PUT /v1/me/player/play` with the new `context_uri` /
+    /// `uris`. When the device is already active we skip the transfer
+    /// entirely (verified by `play_context_skips_transfer_when_active`),
+    /// so warm playback is a single round trip.
+    ///
+    /// We do NOT use `transfer(play: true)` to collapse the two calls:
+    /// per Spotify's docs, the `play` flag on `/v1/me/player` restarts
+    /// whatever was playing on the previous device — there is no
+    /// documented shape that atomically transfers AND starts a new
+    /// `context_uri`. The active-device skip is the only optimisation
+    /// worth taking. See `.scratch/spotify-transfer-play-true/`.
     pub async fn play_context(
         &self,
         context_uri: &str,

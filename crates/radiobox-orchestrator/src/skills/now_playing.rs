@@ -221,11 +221,13 @@ async fn dispatch_spotify_now_playing(
         }
     };
 
-    let confirmation = now_playing_confirmation_text(&result);
-    let tts = dispatch_confirmation(&ctx.state, &confirmation).await;
-    if let Some(tts) = tts {
-        let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
-        result["tts"] = diag;
+    if !should_suppress_spotify_tts(&result) {
+        let confirmation = now_playing_confirmation_text(&result);
+        let tts = dispatch_confirmation(&ctx.state, &confirmation).await;
+        if let Some(tts) = tts {
+            let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
+            result["tts"] = diag;
+        }
     }
 
     Ok(SkillOutcome {
@@ -245,6 +247,22 @@ async fn attach_idle_confirmation(ctx: &OrchestratorContext, result: &mut Value)
         let diag = serde_json::to_value(t).expect("TTS diagnostic should serialize");
         result["tts"] = diag;
     }
+}
+
+/// True when the now_playing envelope describes Spotify actively
+/// playing — in which case TTS confirmation must be suppressed. On
+/// UTM, librespot holds ALSA `default` exclusively, so a piper call
+/// against the same device fails with `aplay: Device or resource
+/// busy` (observed 2026-05-15). Even on the Pi (where dmix lets
+/// piper share the sink), the song itself is the answer to "what's
+/// playing" — speaking over it is poor UX. See
+/// `.scratch/spotify-tts-alsa-collision-on-utm/`.
+///
+/// Only fires on the Spotify branch: this is called from
+/// `dispatch_spotify_now_playing` so `source == "spotify"` is already
+/// known. The `state == "playing"` check is the discriminator.
+fn should_suppress_spotify_tts(result: &Value) -> bool {
+    result.get("state").and_then(Value::as_str) == Some("playing")
 }
 
 fn now_playing_confirmation_text(result: &Value) -> String {
@@ -303,5 +321,30 @@ mod tests {
     #[test]
     fn skill_id_is_kebab_case() {
         assert_eq!(NowPlayingSkill::new().id(), "now-playing");
+    }
+
+    #[test]
+    fn suppress_tts_when_spotify_is_playing() {
+        let playing = serde_json::json!({
+            "state": "playing",
+            "source": "spotify",
+            "title": "Loaded",
+        });
+        assert!(should_suppress_spotify_tts(&playing));
+    }
+
+    #[test]
+    fn speak_tts_when_spotify_is_idle() {
+        let idle = serde_json::json!({
+            "state": "idle",
+            "source": "spotify",
+        });
+        assert!(!should_suppress_spotify_tts(&idle));
+    }
+
+    #[test]
+    fn speak_tts_when_state_field_is_missing() {
+        let no_state = serde_json::json!({ "source": "spotify" });
+        assert!(!should_suppress_spotify_tts(&no_state));
     }
 }

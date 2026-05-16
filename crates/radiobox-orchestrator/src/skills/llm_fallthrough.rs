@@ -186,6 +186,9 @@ pub(super) async fn dispatch_resolved(
         ResolvedPlayable::WeatherQuery { .. } => {
             super::weather::dispatch_weather(ctx, &resolved, via).await
         }
+        ResolvedPlayable::PlaySpotify { .. } => {
+            super::spotify::dispatch_play_spotify(ctx, &resolved, via).await
+        }
     }
 }
 

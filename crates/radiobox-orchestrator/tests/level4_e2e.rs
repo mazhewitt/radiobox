@@ -80,8 +80,9 @@ fn golden_set() -> Vec<Golden> {
 }
 
 /// True iff this WAV is a Spotify fixture. Used to skip the
-/// `live-pipeline` `radiobox_voice::intent` path (which uses the
-/// aggregator and intentionally doesn't see `play_spotify`).
+/// `live-pipeline` path — Spotify needs a live token + device
+/// (separate suite), even though the aggregator now exposes
+/// `play_spotify` via the union.
 fn is_spotify_golden(wav: &str) -> bool {
     wav.contains("spotify")
 }
@@ -295,12 +296,14 @@ mod live {
         voice_cfg: &VoiceConfig,
         update: bool,
     ) -> Result<(), String> {
-        // Spotify routes via the regex-claimed SpotifySkill + a scoped
-        // LLM call (tools=[play_spotify]). `radiobox_voice::intent`
-        // uses the aggregator's tool union, which intentionally does
-        // NOT include play_spotify (per
-        // openspec/changes/add-spotify-playback/specs/skill-routing/spec.md).
-        // Live E2E for Spotify lives in add-spotify-playback task 11.x.
+        // Spotify's primary path is the regex-claimed SpotifySkill +
+        // a scoped LLM call (tools=[play_spotify]). The aggregator's
+        // tool union now ALSO includes `play_spotify` as an
+        // ASR-degraded safety net, but live E2E Spotify still requires
+        // a real Spotify token and a live librespot device — neither
+        // of which are part of this fixture harness — so skip Spotify
+        // goldens here. End-to-end Spotify lives in the
+        // add-spotify-playback task 11.x suite.
         if super::is_spotify_golden(g.wav) {
             return Ok(());
         }

@@ -8,7 +8,7 @@ The four music-account nouns (`album`, `track`, `artist`, `playlist`) are added 
 
 BBC takes precedence over the Spotify keyword claim: the `BbcSkill` is registered before `SpotifySkill` in the router and claims when its station-phrasing regex matches OR when the utterance contains `\bbbc\b`. So "play that BBC track about climate" routes to BBC (the `bbc` keyword wins over `track`), while "play that track" — no `bbc` mention — routes to Spotify.
 
-The Spotify skill DOES ship its own scoped `dispatch` (with tool `play_spotify` only), so the existing `Aggregator tool union includes every picker-advertised skill's tools` invariant does NOT require Spotify's tools in the aggregator — Spotify is unreachable via the audio-only / picker-failure paths by design. The aggregator's tool list SHALL NOT include `play_spotify`.
+The Spotify skill ships its own scoped `dispatch` (with tool `play_spotify` only) for the primary regex-claimed path. The aggregator's tool union also includes `play_spotify` (via `SpotifySkill::tool_subset` + `system_prompt_fragment`), so audio-only / ASR-degraded turns that fall through to the aggregator can still dispatch Spotify. This honours the "picker as overlay, not replacement" rule: removing a tool from the aggregator breaks the ASR-degraded path even when the regex-claim primary path is healthy.
 
 #### Scenario: Utterance containing "spotify" claim-routes to SpotifySkill
 
@@ -44,9 +44,9 @@ The Spotify skill DOES ship its own scoped `dispatch` (with tool `play_spotify` 
 - **THEN** the rendered option set does NOT include the Spotify skill's identifier
 - **AND** the picker has no way to route an utterance to Spotify
 
-#### Scenario: Aggregator tool union does not include play_spotify
+#### Scenario: Aggregator tool union includes play_spotify
 
 - **WHEN** the aggregator skill's tool list is assembled at boot
-- **THEN** it does NOT contain `play_spotify`
-- **AND** an audio-only utterance routed through the aggregator cannot reach Spotify
-- **AND** this asymmetry vs picker-advertised skills is intentional (Spotify routes exclusively via its claim regex)
+- **THEN** it contains `play_spotify`
+- **AND** an audio-only / ASR-degraded utterance routed through the aggregator can dispatch `play_spotify` directly
+- **AND** the regex-claimed primary path is unchanged — Spotify-claim turns never reach the aggregator

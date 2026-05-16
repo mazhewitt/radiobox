@@ -143,6 +143,12 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
                  endpoints; use `radiobox server` and POST instead"
             );
         }
+        ResolvedPlayable::PlaySpotify { .. } => {
+            bail!(
+                "Spotify playback is only supported via the HTTP server's /say and /listen \
+                 endpoints; use `radiobox server` and POST instead"
+            );
+        }
     }
 }
 

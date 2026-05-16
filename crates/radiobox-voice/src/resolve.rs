@@ -77,6 +77,24 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
         Command::QueryTimer { .. } => ResolvedPlayable::QueryTimer,
         Command::StopEverything { .. } => ResolvedPlayable::StopEverything,
         Command::WeatherQuery { horizon, .. } => ResolvedPlayable::WeatherQuery { horizon },
+        Command::PlaySpotify {
+            track,
+            album,
+            artist,
+            playlist,
+            genre,
+            year,
+            query,
+            ..
+        } => ResolvedPlayable::PlaySpotify {
+            track,
+            album,
+            artist,
+            playlist,
+            genre,
+            year,
+            query,
+        },
     };
 
     Ok(ResolvedCommand {

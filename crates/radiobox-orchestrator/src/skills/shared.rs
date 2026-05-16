@@ -93,5 +93,24 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
         ResolvedPlayable::QueryTimer => json!({}),
         ResolvedPlayable::StopEverything => json!({}),
         ResolvedPlayable::WeatherQuery { horizon } => json!({ "horizon": horizon }),
+        ResolvedPlayable::PlaySpotify {
+            track,
+            album,
+            artist,
+            playlist,
+            genre,
+            year,
+            query,
+        } => {
+            let mut obj = serde_json::Map::new();
+            if let Some(v) = track { obj.insert("track".into(), Value::String(v.clone())); }
+            if let Some(v) = album { obj.insert("album".into(), Value::String(v.clone())); }
+            if let Some(v) = artist { obj.insert("artist".into(), Value::String(v.clone())); }
+            if let Some(v) = playlist { obj.insert("playlist".into(), Value::String(v.clone())); }
+            if let Some(v) = genre { obj.insert("genre".into(), Value::String(v.clone())); }
+            if let Some(v) = year { obj.insert("year".into(), Value::String(v.clone())); }
+            if let Some(v) = query { obj.insert("query".into(), Value::String(v.clone())); }
+            Value::Object(obj)
+        }
     }
 }
