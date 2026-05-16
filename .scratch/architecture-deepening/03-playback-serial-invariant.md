@@ -1,6 +1,10 @@
 # Deepen: playback serial invariant should live at the seam
 
-Status: needs-triage
+Status: resolved (2026-05-16)
+Resolved by: OpenSpec change `fold-playback-serial-into-seam` (deployed to UTM 2026-05-16)
+Follow-up: `.scratch/playback-watchdog-respawn-outside-queue/` covers the watchdog respawn path that was explicitly scoped out of the parent change
+
+
 Reported: 2026-05-11
 Reporter: mazda
 Source: /improve-codebase-architecture review

@@ -4,7 +4,6 @@ import { existsSync, unlinkSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
 import { getCookieHeader, isBbcRelatedUrl } from './cookieJar.js'
-import { createSerial } from './serialize.js'
 import { withSpan } from './span.js'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -82,10 +81,25 @@ let ipcMessageBuffer = ''
 // Concurrent /play (or /play + /stop) calls race the `mpvProcess` reference
 // and can orphan a mpv child — observed 2026-05-11 on UTM when the
 // activations-buffer FIFO test sent 10 concurrent /listen calls. The
-// surviving mpv kept streaming after `/stop` returned `state=idle`. Both
-// `startPlayback` and `stopPlayback` run through this queue so the
-// kill-then-spawn critical section is atomic.
-const playbackSerial = createSerial()
+// surviving mpv kept streaming after `/stop` returned `state=idle`. Every
+// public mutating playback function (start, stop, pause, unpause,
+// duck, restore) runs through this queue so the kill-then-spawn critical
+// section is atomic and IPC commands cannot race a respawn.
+//
+// No-reentrancy rule: code already running inside a serialized body MUST
+// invoke another op's `*Body` function directly, never the public wrapper —
+// re-entering the queue from within the queue deadlocks.
+const playbackSerial: <T>(fn: () => Promise<T>) => Promise<T> = (() => {
+  let tail: Promise<unknown> = Promise.resolve()
+  return <T>(fn: () => Promise<T>): Promise<T> => {
+    const result = tail.then(() => fn())
+    tail = result.catch(() => undefined)
+    return result
+  }
+})()
+
+/** Test seam: direct access to the playback serial queue for invariant testing. */
+export const __playbackSerialForTests = playbackSerial
 
 // voice-timers §4.4 — track current mpv volume so duck/restore can do
 // percent math without needing a get_property round-trip. Default 100
@@ -1007,6 +1021,10 @@ async function startPlaybackBody(
 }
 
 export async function pausePlayback(): Promise<PlaybackState> {
+  return playbackSerial(() => pausePlaybackBody())
+}
+
+async function pausePlaybackBody(): Promise<PlaybackState> {
   if (nullAudioPlaybackActive) {
     transitionTo('paused')
     return getState()
@@ -1036,6 +1054,10 @@ export async function pausePlayback(): Promise<PlaybackState> {
 }
 
 export async function unpausePlayback(): Promise<PlaybackState> {
+  return playbackSerial(() => unpausePlaybackBody())
+}
+
+async function unpausePlaybackBody(): Promise<PlaybackState> {
   if (nullAudioPlaybackActive) {
     transitionTo('playing')
     return getState()
@@ -1086,6 +1108,10 @@ export interface DuckResult {
 }
 
 export async function duckPlayback(deltaDb: number): Promise<DuckResult> {
+  return playbackSerial(() => duckPlaybackBody(deltaDb))
+}
+
+async function duckPlaybackBody(deltaDb: number): Promise<DuckResult> {
   if (!Number.isFinite(deltaDb) || deltaDb <= 0) {
     return {
       ducked: false,
@@ -1140,6 +1166,10 @@ export interface RestoreResult {
 }
 
 export async function restorePlayback(): Promise<RestoreResult> {
+  return playbackSerial(() => restorePlaybackBody())
+}
+
+async function restorePlaybackBody(): Promise<RestoreResult> {
   if (preDuckVolumePercent === null) {
     return {
       restored: false,
