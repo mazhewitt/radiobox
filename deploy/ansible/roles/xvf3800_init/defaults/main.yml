@@ -1,0 +1,34 @@
+---
+# AEC tuning baseline for the ReSpeaker XMOS XVF3800. Applied via xvf_host
+# over USB on hosts where the device is detected; persisted to device flash
+# via `save_configuration 1` so it survives unplug/replug independent of the
+# Pi reboot cycle.
+#
+# Values are Seeed defaults plus the host-output-volume pin. Tune
+# AUDIO_MGR_SYS_DELAY upward (current 12 ≈ <10 ms) if radio bleeds into wake
+# captures during music playback — that param compensates for host-side
+# playback latency (mpv buffer + ALSA latency, typically 50-200 ms) before
+# the audio reaches the AEC reference. See change `wire-xvf3800-mic`
+# design.md D3 for the rationale.
+
+# Master enable for the role; set to false to skip even when the device is
+# detected (useful while iterating outside Ansible).
+xvf3800_init_enabled: true
+
+# USB enumeration target. Set on the manufacturer's USB descriptor; do not
+# change unless Seeed reflashes a new VID/PID.
+xvf3800_init_usb_vid_pid: "2886:001a"
+
+# Host-installed xvf_host binary. Sourced from
+# https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/tree/master/host_control
+# Install is currently a manual prerequisite — see README.md in this role.
+xvf3800_init_xvf_host_bin: /usr/local/bin/xvf_host
+
+# AEC parameter baseline. Keys MUST match the xvf_host command names
+# exactly. Values are the Seeed factory defaults; revise after measurement
+# during change wire-xvf3800-mic Task 5.4.
+xvf3800_init_baseline:
+  AUDIO_MGR_MIC_GAIN: 90
+  AUDIO_MGR_REF_GAIN: 8.0
+  AUDIO_MGR_SYS_DELAY: 12
+  PP_AGCGAIN: 2.0

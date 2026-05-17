@@ -22,6 +22,11 @@
     - role: image_delivery
     - role: quadlet_install
     - role: service_lifecycle
+    # xvf3800_init self-skips on hosts without the device (UTM, mac_studios,
+    # any Pi that hasn't been swapped from the legacy C50 yet), so it's safe
+    # to include unconditionally. Runs after service_lifecycle so the device
+    # is settled and any USB-resetting service restart is done.
+    - role: xvf3800_init
 
   post_tasks:
     - name: Display services that changed

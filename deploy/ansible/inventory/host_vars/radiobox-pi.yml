@@ -14,56 +14,64 @@ ollama_base_url: "http://192.168.1.117:11434"
 # pulled as of 2026-05-17; no per-host override needed.
 
 # Wakeword: USB capture device on the Pi.
-# Default targets the Jabra Chat 50 (CARD=C50). When the ReSpeaker XVF3800
-# is connected, define an additional alias in satellite/etc/asound.conf and
-# override via host_vars or `-e wake_capture_device=plug_ReSpeaker`.
+# Currently targets the ReSpeaker XMOS XVF3800 4-mic array (USB VID:PID
+# 2886:001a, card short-id "Array"). The previous Jabra Chat 50 (CARD=C50)
+# aliases are kept in satellite/etc/asound.conf as a rollback path during
+# the XVF3800 cutover — to revert, swap these six knobs back to plug_C50*
+# and re-plug the C50 device. No container rebuild needed.
 #
 # IMPORTANT: PortAudio (sounddevice) does NOT parse ALSA `hw:CARD=name,DEV=n`
 # syntax — it does substring matching against PCM names enumerated from
-# /etc/asound.conf. The wakeword image bakes in `hw_C50` and `plug_C50`
-# aliases (see satellite/etc/asound.conf); the value here MUST be one of
-# those alias names (not the raw `hw:CARD=...` form).
+# /etc/asound.conf. The wakeword image bakes in `hw_XVF3800` and
+# `plug_XVF3800` aliases (see satellite/etc/asound.conf); the value here
+# MUST be one of those alias names (not the raw `hw:CARD=...` form).
 wake_enabled: "true"
-wake_capture_device: "plug_C50"
-# Jabra Chat 50 ships with built-in DSP including acoustic echo
-# cancellation — it's a USB conferencing speakerphone, AEC is core to
-# the product. The captured mic stream already has playback subtracted,
-# so the preroll-rescue path can dispatch the preroll even while music
-# is playing through the same C50 sink. UTM (no AEC, HDA Intel) keeps
-# this off — see host_vars/radiobox-vm.yml.
+wake_capture_device: "plug_XVF3800"
+# The ReSpeaker XVF3800 has on-chip hardware AEC (XMOS DSP, tunable via the
+# xvf3800_init Ansible role). The captured mic stream already has playback
+# subtracted, so the preroll-rescue path can dispatch the preroll even while
+# music is playing through the same sink. UTM (no AEC, HDA Intel) keeps
+# this off — see host_vars/radiobox-vm.yml. Same gate as the previous C50
+# setup (the C50 also had built-in AEC, this just upgrades the quality).
 wake_hardware_aec: "true"
-# Wakeword "boop" earcon, piper TTS, and resolver mpv all target the Jabra
-# Chat 50. The `plug_C50` alias is defined in each container's bundled
-# asound.conf and routes through a shared dmix slave (`dmix_C50`) — the USB
-# Audio class device is exclusive-open, so without dmix the second opener
-# either fails or kicks the first off (mpv exits code 2 mid-stream when piper
-# starts speaking the confirmation). plug wraps dmix so callers can submit
-# any rate/channel layout (piper 22050 mono, mpv 48k stereo, canned ack
-# 22050 mono) and ALSA converts to the shared S16_LE/48k/2ch dmix slave.
-wake_ack_device: "plug_C50"
-piper_output_device: "plug_C50"
+# Wakeword "boop" earcon, piper TTS, resolver mpv, and the timer chime all
+# target the XVF3800. The `plug_XVF3800` alias is defined in the satellite
+# image's asound.conf and routes through a shared dmix slave (`dmix_XVF3800`)
+# — the USB Audio device is exclusive-open, so without dmix the second
+# opener either fails or kicks the first off (mpv exits code 2 mid-stream
+# when piper starts speaking the confirmation). plug wraps dmix so callers
+# can submit any rate/channel layout (piper 22050 mono, mpv 48k stereo,
+# canned ack 22050 mono) and ALSA converts to the shared S16_LE/16k/2ch
+# dmix slave (16 kHz to match the device's native rate on default firmware).
+wake_ack_device: "plug_XVF3800"
+piper_output_device: "plug_XVF3800"
 # voice-timers §6.2 — dedicated chime sink (distinct ALSA alias, shared
 # dmix slave). Defined in satellite/etc/asound.conf alongside the other
-# C50 plugs; using a different alias name keeps the chime visibly
+# XVF3800 plugs; using a different alias name keeps the chime visibly
 # separable from the other playback sinks even though they all mix to
 # the same USB DAC.
-wake_chime_device: "plug_C50_chime"
+wake_chime_device: "plug_XVF3800_chime"
 
 # Resolver/mpv stream playback device on the Pi. mpv accepts ALSA names via
 # `--audio-device=alsa/<name>`. Without this override mpv defaults to the
 # ALSA `default` PCM (HDMI on this Pi), so you'd hear piper TTS but no stream.
-resolver_playback_device: "plug_C50"
+resolver_playback_device: "plug_XVF3800"
 
 # librespot (Spotify Connect receiver) — same dmix slave as the rest of
 # the kitchen audio loop. Without this, librespot grabs the hardware
 # device exclusively and mpv/piper can't play concurrently.
-librespot_alsa_device: "plug_C50"
+# NOTE: Default XVF3800 firmware runs the whole pipeline at 16 kHz, so
+# Spotify's 44.1 kHz Ogg gets resampled to 16 kHz at the plug→dmix boundary.
+# That's audibly muddy on the A10 MkII W; the 48 kHz HA-variant firmware
+# flash is tracked separately in
+# .scratch/wire-xvf3800-when-it-arrives/02-48khz-output-for-spotify.md.
+librespot_alsa_device: "plug_XVF3800"
 
 # Resolver host-volume mixer target. POST /volume/host shells out to
 # `amixer -D <device> sset Master <delta>%[+|-]`. Without this override the
 # resolver targets ALSA `default` (HDMI on this Pi), so "louder"/"quieter"
 # voice commands would silently adjust the wrong sink.
-resolver_alsa_device: "plug_C50"
+resolver_alsa_device: "plug_XVF3800"
 
 # Shopping-list prod target: the real family "Shopping list" WhatsApp group
 # (legacy Swiss-creator JID format from 2015). UTM (dev) points at a separate
