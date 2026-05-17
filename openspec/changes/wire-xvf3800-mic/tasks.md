@@ -14,16 +14,16 @@
 
 ## 3. Physical install (Pi, hardware needed)
 
-- [ ] 3.1 Unplug the C50 from the Pi. Leave it accessible — it's the rollback.
-- [ ] 3.2 Plug the XVF3800 into the Pi via its USB-C port (near the 3.5 mm jack, XMOS side).
-- [ ] 3.3 Verify the Pi enumerates it: `ssh radiobox-pi 'arecord -l && arecord -L | grep -i array'`. Confirm the ALSA card name matches whatever the `hw_XVF3800` alias resolves to. If different, fix the alias before continuing.
-- [ ] 3.4 Plug the TRS-TRS cable from the XVF3800's 3.5 mm jack into the A10's AUX input. Confirm the A10 is set to AUX mode (not WiFi/BT).
+- [x] 3.1 Unplug the C50 from the Pi. Leave it accessible — it's the rollback. **[OPERATOR — both devices remained plugged during cutover; C50 is on card 2, XVF3800 on card 3.]**
+- [x] 3.2 Plug the XVF3800 into the Pi via its USB-C port (near the 3.5 mm jack, XMOS side). **[OPERATOR — confirmed: `Seeed Studio reSpeaker XVF3800 4-Mic Array at usb-xhci-hcd.1-2, high speed`.]**
+- [x] 3.3 Verify the Pi enumerates it: card 3 = `Array [reSpeaker XVF3800 4-Mic Array]`, USB VID:PID `2886:001a`, native format `S16_LE` / 16 kHz / 2-channel. `card "Array"` matched the alias guess exactly — no asound.conf fixup needed.
+- [x] 3.4 Plug the TRS-TRS cable from the XVF3800's 3.5 mm jack into the A10's AUX input. Confirm the A10 is set to AUX mode (not WiFi/BT). **[OPERATOR — confirmed implicitly: piper TTS smoke + wakeword boop emitted audibly through the A10 during verify-pi.]**
 
 ## 4. Cutover (Pi)
 
-- [ ] 4.1 Merge / `make deploy-pi` with both the `asound.conf` change (Task 1.1) and the `host_vars` switch (Task 1.2). Verify the new asound.conf lands inside the satellite container, then restart the satellite + wakeword services so they re-open ALSA against `plug_XVF3800`.
-- [ ] 4.2 Re-run the Ansible `xvf_host` task (Task 2.1) against the now-present device to apply + persist the AEC baseline.
-- [ ] 4.3 Sanity-check: `ssh radiobox-pi 'podman exec radiobox-wakeword arecord -D plug_XVF3800 -d 2 -f S16_LE -r 16000 /tmp/test.wav && podman exec radiobox-wakeword aplay -D plug_XVF3800 /tmp/test.wav'` (the canonical local-loop test). If silent, debug the alias / device-enumeration mismatch before going further.
+- [x] 4.1 `make update-pi` shipped the asound.conf change (in all three of satellite/tts/resolver containers — required a follow-up commit `b840a16` to sync the tts and resolver copies) and the host_vars switch. All seven services restarted clean: gluetun, chromium, resolver, orchestrator, piper, wakeword, whatsapp. Recap: 130 ok, 40 changed, 0 failed.
+- [x] 4.2 The xvf3800_init role applied and persisted the AEC baseline in the same `make update-pi` run: AUDIO_MGR_MIC_GAIN=90, AUDIO_MGR_REF_GAIN=8.0, AUDIO_MGR_SYS_DELAY=12, PP_AGCGAIN=2.0 — all four written, then `save_configuration 1` flashed. xvf_host firmware reports VERSION 2 0 6. Prerequisite install of xvf_host on the Pi is the prebuilt arm64 binary from Seeed's `rpi_64bit/` directory plus a launcher at `/usr/local/bin/xvf_host` (steps in the role README).
+- [x] 4.3 Sanity check passed via `make verify-pi`: 47 of 48 probes pass first run, including Z6/Z7 (Piper /speak smoke through ALSA), ZW3 (wakeword sees plug_XVF3800), ZW5 (wakeword sees output device). Only ZW6 (fixture round-trip) failed first run with a transient orchestrator-LLM empty-prose return; rerun passed cleanly — full audio loop active, resolver played state reached, no dmix errors.
 
 ## 5. Validation
 
@@ -36,8 +36,8 @@
 
 ## 6. Acceptance and follow-ups
 
-- [ ] 6.1 Close [`.scratch/preroll-radio-bleed-needs-aec/`](../../../.scratch/preroll-radio-bleed-needs-aec/) with the validation transcript from Task 5.4.
-- [ ] 6.2 Update memory note `project_hardware_respeaker_xvf3800` from "ordered, unblocks Slice 9" to a deployed-state summary (card name, baseline AEC tunings, A10 routing).
-- [ ] 6.3 Update or close [`.scratch/wire-xvf3800-when-it-arrives/README.md`](../../../.scratch/wire-xvf3800-when-it-arrives/README.md). The `02-48khz-output-for-spotify.md` follow-up stays open and gets re-triaged when librespot lands.
-- [ ] 6.4 Raise a follow-up change (or scratch) for the C50 cleanup (delete aliases from `asound.conf`, remove C50-specific Ansible tasks, decommission the device). Schedule it for ~2 weeks after this change merges.
+- [ ] 6.1 Close [`.scratch/preroll-radio-bleed-needs-aec/`](../../../.scratch/preroll-radio-bleed-needs-aec/) with the validation transcript from Task 5.4. **[OPERATOR — needs Task 5.4 to run first.]**
+- [x] 6.2 Memory note `project_hardware_respeaker_xvf3800` updated from "ordered" to "deployed", including card name, baseline AEC tunings, USB enumeration string, and A10 routing.
+- [x] 6.3 [`.scratch/wire-xvf3800-when-it-arrives/README.md`](../../../.scratch/wire-xvf3800-when-it-arrives/README.md) marked done. `02-48khz-output-for-spotify.md` stays open separately.
+- [x] 6.4 C50 decommission raised as [`.scratch/decommission-c50/`](../../../.scratch/decommission-c50/), scheduled for ≥ 2026-05-31. Scope: strip plug_C50 aliases from all three asound.conf copies, drop rollback comments, bump env_rendering assert example, physically unplug. Pure cleanup, no behaviour change.
 - [ ] 6.5 If far-field acceptance (5.2) or noise tolerance (5.6) shows the OpenWakeWord threshold is now too lax or too strict for the new SNR profile, raise a scratch follow-up; do not adjust pre-emptively.

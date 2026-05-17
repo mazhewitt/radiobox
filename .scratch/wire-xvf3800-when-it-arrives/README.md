@@ -1,6 +1,13 @@
 # Wire ReSpeaker XVF3800 when it arrives
 
-Status: ready-for-human (waiting on hardware delivery)
+Status: done — promoted to `openspec/changes/wire-xvf3800-mic/` and deployed
+to the kitchen Pi 2026-05-17. Wake fires through `plug_XVF3800` at high
+confidence; piper/canned/mpv/chime all route via the XVF3800's 3.5 mm
+jack into the A10 MkII W. C50 still attached as rollback (card 2 in
+`/proc/asound/cards`); a follow-up change will decommission it.
+
+The `02-48khz-output-for-spotify.md` follow-up stays open separately —
+deferred until librespot lands on the Pi.
 
 ## Goal
 

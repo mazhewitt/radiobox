@@ -20,28 +20,41 @@ section below.
 ## Prerequisite: install `xvf_host` on the Pi
 
 `xvf_host` is the XMOS host-control CLI shipped in Seeed's reference repo.
-It is not a Debian package; install once per host (manual step today):
+Seeed publishes **prebuilt arm64 binaries** for the Pi 5 alongside their
+companion `.so` files and `transport_config.yaml` — no source build is
+needed. Install once per host:
 
 ```bash
 # On the Pi
-sudo apt-get install -y build-essential cmake libusb-1.0-0-dev git
 cd /tmp
-git clone https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY.git
-cd reSpeaker_XVF3800_USB_4MIC_ARRAY/host_control
-mkdir build && cd build
-cmake .. && make
-sudo install -m 0755 xvf_host /usr/local/bin/xvf_host
+git clone --depth 1 https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY.git
+cd reSpeaker_XVF3800_USB_4MIC_ARRAY/host_control/rpi_64bit
+
+# The binary needs its companion .so files and transport_config.yaml in the
+# same directory as itself, so install the whole bundle under /usr/local/lib
+# and front it with a launcher on PATH.
+sudo rm -rf /usr/local/lib/xvf_host /usr/local/bin/xvf_host
+sudo mkdir -p /usr/local/lib/xvf_host
+sudo cp -a . /usr/local/lib/xvf_host/
+sudo chmod 0755 /usr/local/lib/xvf_host/xvf_host \
+                /usr/local/lib/xvf_host/xvf_i2c_dfu \
+                /usr/local/lib/xvf_host/*.so
+
+printf '%s\n' '#!/bin/sh' 'exec /usr/local/lib/xvf_host/xvf_host "$@"' \
+    | sudo tee /usr/local/bin/xvf_host >/dev/null
+sudo chmod 0755 /usr/local/bin/xvf_host
 ```
 
-After install, verify access:
+Verify access (must be sudo — USB control requires root):
 
 ```bash
 sudo xvf_host VERSION
+# Expected: "VERSION 2 0 6" (or whatever firmware version ships)
 ```
 
 The role's `xvf3800_init_xvf_host_bin` default points at
-`/usr/local/bin/xvf_host`; override in host_vars or via `-e` if you install
-elsewhere.
+`/usr/local/bin/xvf_host` (the launcher); override in host_vars or via `-e`
+if you install elsewhere.
 
 ## Tuning values
 
