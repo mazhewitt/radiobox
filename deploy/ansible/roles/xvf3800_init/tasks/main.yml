@@ -1,14 +1,14 @@
 ---
-# xvf3800_init — apply the AEC tuning baseline to a ReSpeaker XVF3800 over
-# USB via xvf_host, and persist it to device flash. Idempotent at the device
-# level (xvf_host set-commands accept identical values without error); the
-# `save_configuration` flash write runs once per play and is gated on
-# detection to avoid wearing flash on hosts without the device.
+# xvf3800_init — install xvf_host on Pi-class hosts, apply the AEC tuning
+# baseline to a ReSpeaker XVF3800 over USB, max the ALSA playback volume
+# (the device defaults to ~60% which is too quiet to drive a passive line
+# input cleanly into an external amp), and persist the AEC config to
+# device flash.
 #
 # Cross-host safety: if the XVF3800 isn't plugged in (e.g. UTM, mac_studios,
-# Pi running on the legacy C50), every task in this role short-circuits with
-# a debug message and the play continues. The role is therefore safe to
-# include unconditionally from update.yml.
+# Pi running on the legacy C50), the device-touching tasks short-circuit
+# with a debug message. The xvf_host install step also self-skips when the
+# binary is already present, so it's idempotent across deploys.
 
 - name: Detect XVF3800 USB device presence
   ansible.builtin.command: "lsusb -d {{ xvf3800_init_usb_vid_pid }}"
@@ -27,32 +27,41 @@
       enabled={{ xvf3800_init_enabled }}, lsusb_rc={{ _xvf3800_lsusb.rc }}.
   when: not _xvf3800_present
 
-- name: Stat xvf_host binary
-  ansible.builtin.stat:
-    path: "{{ xvf3800_init_xvf_host_bin }}"
-  register: _xvf3800_host_stat
+# xvf_host install (Pi-only path). Seeed publishes prebuilt arm64 binaries
+# in their reference repo at host_control/rpi_64bit/. We install the whole
+# bundle (binary + companion .so files + transport_config.yaml) under
+# /usr/local/lib/xvf_host/ and front it with a small launcher on PATH.
+# Driven by a single shell command so the install is idempotent via
+# `creates:` — re-runs are no-ops once the launcher exists.
+- name: Install xvf_host bundle (prebuilt arm64 from Seeed)
+  ansible.builtin.shell: |
+    set -e
+    cd /tmp
+    rm -rf reSpeaker_XVF3800_USB_4MIC_ARRAY
+    git clone --depth 1 https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY.git
+    cd reSpeaker_XVF3800_USB_4MIC_ARRAY/host_control/rpi_64bit
+    rm -rf /usr/local/lib/xvf_host
+    mkdir -p /usr/local/lib/xvf_host
+    cp -a . /usr/local/lib/xvf_host/
+    chmod 0755 /usr/local/lib/xvf_host/xvf_host \
+               /usr/local/lib/xvf_host/xvf_i2c_dfu \
+               /usr/local/lib/xvf_host/*.so
+    printf '%s\n' '#!/bin/sh' 'exec /usr/local/lib/xvf_host/xvf_host "$@"' \
+      > {{ xvf3800_init_xvf_host_bin }}
+    chmod 0755 {{ xvf3800_init_xvf_host_bin }}
+    rm -rf /tmp/reSpeaker_XVF3800_USB_4MIC_ARRAY
+  args:
+    creates: "{{ xvf3800_init_xvf_host_bin }}"
   when: _xvf3800_present
-
-- name: Fail clearly when XVF3800 is present but xvf_host is missing
-  ansible.builtin.fail:
-    msg: |
-      XVF3800 (USB {{ xvf3800_init_usb_vid_pid }}) detected on
-      {{ inventory_hostname }} but {{ xvf3800_init_xvf_host_bin }}
-      is not installed. The AEC baseline cannot be applied.
-
-      Install instructions: deploy/ansible/roles/xvf3800_init/README.md
-  when:
-    - _xvf3800_present
-    - not (_xvf3800_host_stat.stat.exists | default(false))
 
 # The xvf_host CLI's read-side output format is parameter-dependent and not
 # yet wired here for a read-compare-write cycle. For now we apply the
 # baseline unconditionally on each play — the device's set-commands are
 # no-ops when the value matches, so this is safe but reports `changed` even
 # when the device is already at baseline. Once the read-output format is
-# pinned down (after first hardware install), replace this with a register +
-# diff that only writes when the device value differs, and only saves when
-# at least one write actually happened.
+# pinned down, replace this with a register + diff that only writes when
+# the device value differs, and only saves when at least one write
+# actually happened.
 - name: Apply XVF3800 AEC parameter baseline
   ansible.builtin.command: >-
     {{ xvf3800_init_xvf_host_bin }} {{ item.key }} {{ item.value }}
@@ -67,3 +76,18 @@
   when:
     - _xvf3800_present
     - _xvf3800_apply is changed
+
+# Max ALSA PCM playback volume on the XVF3800. The device-side default is
+# ~62 % of full scale (numid=5: 37, numid=6: 40 of 60 max), which is too
+# quiet to cleanly drive a line-level input on an external powered
+# speaker via the 3.5 mm jack. This setting is NOT persisted in the
+# device firmware — it resets to the USB-Audio-Class default on every
+# enumeration — so the role re-applies it on every deploy and a separate
+# udev rule (still a TODO; see role README) is the right long-term fix
+# for surviving hot-plug. cset by numid because the device exposes no
+# named "Master" / "Playback" simple-mixer alias.
+- name: Max XVF3800 PCM playback volume (left+right + index 1)
+  ansible.builtin.command: "amixer -c Array cset numid={{ item }} 60"
+  loop: [5, 6]
+  when: _xvf3800_present
+  changed_when: true
