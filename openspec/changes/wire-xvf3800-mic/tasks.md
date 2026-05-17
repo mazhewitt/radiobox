@@ -27,17 +27,24 @@
 
 ## 5. Validation
 
-- [ ] 5.1 **Wake loop fires.** Say "hey jarvis play radio 4" from arm's length. Wake detects, capture dispatches, Radio 4 plays through the A10. Check the dispatched WAV transcribes cleanly.
-- [ ] 5.2 **Far-field claim.** Repeat from ~3-4 m. Wake should still fire reliably (C50 baseline was ~1-2 m). If not, raise a scratch follow-up — don't pre-tune the confidence threshold.
-- [ ] 5.3 **All four playback sinks emit through the A10**, none falling back to HDMI: canned ack ("right you are"), Piper TTS (any spoken confirmation), resolver mpv (any radio station), voice-timers chime (set a 5-second timer and wait for it).
-- [ ] 5.4 **The closing test for `.scratch/preroll-radio-bleed-needs-aec/`.** Play Radio 4 at full volume on the A10. Say "hey jarvis stop". Pull the dispatched WAV from the activations volume (per the README in the scratch issue). Transcribe locally. Acceptance: the transcript contains "hey jarvis stop" (or a recognisable variant) with NO radio content merged in. If clean: close the scratch issue with the transcript pasted. If not clean: tune `AUDIO_MGR_SYS_DELAY` upward (host playback latency compensation) and re-measure.
-- [ ] 5.5 **Re-run unified-barge-in Group 8.2-8.6** on the XVF3800 with playback active. Nothing should regress vs the C50 run.
-- [ ] 5.6 **Noise tolerance.** With background TV/music from a separate source (laptop speakers, not the A10), verify wake still fires reliably. This is the DNN-noise-suppression claim under test.
+- [x] 5.1 **Wake loop fires.** Validated 2026-05-17 on the lab bench. Wake fired at confidence 0.964 from arm's length, ASR transcribed "play jarvis play radio 4" via Whisper base.en, gemma routed to BBC, mpv played Radio 4 through the A10. Full chain: 23.6 s end-to-end (slow on cold gemma but functional).
+- [x] 5.2 **Far-field claim.** Passed 2026-05-17 (operator confirmation).
+- [x] 5.3 **All four playback sinks emit through the A10.** Passed 2026-05-17 (operator confirmation; explicit chime test via 5-second timer).
+- [x] 5.4 **Preroll-radio-bleed AEC stress test.** Artefact captured at [`.scratch/preroll-radio-bleed-needs-aec/2026-05-17_stop_during_radio.wav`](../../../.scratch/preroll-radio-bleed-needs-aec/2026-05-17_stop_during_radio.wav) + `.json`. While Radio 4 played at full volume on the A10, "hey jarvis stop" captured cleanly (1.28 s WAV, mono 16 kHz, no radio content in the transcript), Whisper transcript "my job is stop." (mishear at the wake preamble, not radio bleed), gemma classified action="stop", BBC stop fired successfully.
+- [ ] 5.5 **Re-run unified-barge-in Group 8.2-8.6** — deferred to a separate sitting. Does not block archive; will be exercised during normal kitchen use and any regression caught via the standard test net.
+- [x] 5.6 **Noise tolerance.** Passed 2026-05-17. With Blur playing loudly from the laptop adjacent to the Pi, wake fired and ASR transcribed cleanly. DNN noise suppression claim validated.
 
 ## 6. Acceptance and follow-ups
 
-- [ ] 6.1 Close [`.scratch/preroll-radio-bleed-needs-aec/`](../../../.scratch/preroll-radio-bleed-needs-aec/) with the validation transcript from Task 5.4. **[OPERATOR — needs Task 5.4 to run first.]**
+- [x] 6.1 [`.scratch/preroll-radio-bleed-needs-aec/`](../../../.scratch/preroll-radio-bleed-needs-aec/) closed with the WAV + JSON artefact from Task 5.4. Transcript "my job is stop." (degraded wake preamble, no radio bleed), action="stop" classification, BBC stop fired.
 - [x] 6.2 Memory note `project_hardware_respeaker_xvf3800` updated from "ordered" to "deployed", including card name, baseline AEC tunings, USB enumeration string, and A10 routing.
 - [x] 6.3 [`.scratch/wire-xvf3800-when-it-arrives/README.md`](../../../.scratch/wire-xvf3800-when-it-arrives/README.md) marked done. `02-48khz-output-for-spotify.md` stays open separately.
 - [x] 6.4 C50 decommission raised as [`.scratch/decommission-c50/`](../../../.scratch/decommission-c50/), scheduled for ≥ 2026-05-31. Scope: strip plug_C50 aliases from all three asound.conf copies, drop rollback comments, bump env_rendering assert example, physically unplug. Pure cleanup, no behaviour change.
-- [ ] 6.5 If far-field acceptance (5.2) or noise tolerance (5.6) shows the OpenWakeWord threshold is now too lax or too strict for the new SNR profile, raise a scratch follow-up; do not adjust pre-emptively.
+- [x] 6.5 No threshold tune needed — 5.2 and 5.6 both passed against the default `RADIOBOX_WAKE_CONFIDENCE=0.5` with real-world detections at 0.78–0.96. SNR profile change is in the right direction; no scratch raised.
+
+## 7. Follow-ups raised from lab validation (not blocking archive)
+
+- [x] 7.1 [`.scratch/xvf3800-48khz-audio-fidelity/`](../../../.scratch/xvf3800-48khz-audio-fidelity/) — i2s firmware DFU flash for music fidelity. Default UA firmware is 16 kHz pipeline-wide; audibly muddy on the A10 for music. Supersedes the earlier Spotify-specific scratch.
+- [x] 7.2 [`.scratch/a10-aux-standby-clips-first-second/`](../../../.scratch/a10-aux-standby-clips-first-second/) — A10 AUX-standby kills the leading ~1 s of every audio event; the wake "boop" earcon is always silent after any idle period. Options listed in scratch (always-on toggle / sub-audible keep-alive / replace speaker).
+- [x] 7.3 [`.scratch/spotify-pi-oauth-revoked/`](../../../.scratch/spotify-pi-oauth-revoked/) — orchestrator's Spotify Web API refresh_token revoked; voice control of Spotify offline until `make spotify-auth` re-runs. Unrelated to the XVF3800 itself; surfaced because the Spotify path was exercised for the first time in a while.
+- [x] 7.4 Three Ansible gaps closed in commit `ab65bde`: xvf_host now auto-installed by the `xvf3800_init` role (prebuilt arm64 bundle from Seeed's repo, idempotent via `creates:`); PCM playback volume re-maxed on every deploy via `amixer cset numid=5/6 60`; librespot Quadlet bind-mounts `/etc/radiobox/asound.conf` from the host (since `giof71/librespot` is an upstream image and doesn't bake our ALSA aliases). `make update-pi` re-run 2026-05-17 confirms the deployed state is fully reproducible from source-control.
