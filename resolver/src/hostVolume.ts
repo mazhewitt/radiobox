@@ -23,7 +23,18 @@ function execAsync(cmd: string): Promise<{ stdout: string; stderr: string }> {
 
 // Allow the device name to be configured via env. Falls back to 'default'
 // which works for containers with --ipc=host + /dev/snd passthrough.
+//
+// IMPORTANT: this MUST be a CTL (mixer) device, not a PCM plugin name —
+// `amixer -D` opens a control interface, not a playback PCM. Valid values
+// include `default`, `hw:0`, or `hw:CARD=<name>`. Passing a PCM plugin
+// like `plug_XVF3800` here fails with "Mixer attach ... error: No such
+// file or directory" because the plug device has no CTL backend.
 const ALSA_DEVICE = process.env.RADIOBOX_ALSA_DEVICE ?? 'default'
+
+// The simple-mixer control name. Defaults to 'Master' which is correct
+// for most consumer audio cards (HDA Intel, etc.), but some USB Audio
+// devices expose 'PCM' instead (e.g. ReSpeaker XVF3800 on the kitchen Pi).
+const ALSA_MIXER_CONTROL = process.env.RADIOBOX_ALSA_MIXER_CONTROL ?? 'Master'
 
 export interface VolumeHostResult {
   volumePercent: number  // post-adjustment, clamped to [0, 100]
@@ -45,10 +56,10 @@ export function parseAmixerPercent(output: string): number | null {
 }
 
 /**
- * Read the current Master volume percentage via `amixer sget`.
+ * Read the current mixer control percentage via `amixer sget`.
  */
 async function getCurrentVolume(): Promise<number> {
-  const { stdout } = await execAsync(`amixer -D ${ALSA_DEVICE} sget Master`)
+  const { stdout } = await execAsync(`amixer -D ${ALSA_DEVICE} sget ${ALSA_MIXER_CONTROL}`)
   const percent = parseAmixerPercent(stdout)
   if (percent === null) {
     throw new Error(`amixer: could not parse current volume from output:\n${stdout}`)
@@ -78,12 +89,12 @@ export async function setHostVolume(deltaPercent: number): Promise<VolumeHostRes
   const sign = deltaPercent >= 0 ? '+' : '-'
   const deltaArg = `${absDelta}%${sign}`
 
-  // `unmute` ensures the Master switch is on. Without it, dropping past 0%
-  // toggles the channels to [off] and the subsequent `+` increase increments
-  // the dB value but leaves the channels muted — playback continues but is
-  // silent at the hardware level (observed on UTM 2026-05-17). Always
-  // unmuting on every set is harmless when already on.
-  const { stdout } = await execAsync(`amixer -D ${ALSA_DEVICE} sset Master ${deltaArg} unmute`)
+  // `unmute` ensures the control's switch is on. Without it, dropping past
+  // 0% toggles the channels to [off] and the subsequent `+` increase
+  // increments the dB value but leaves the channels muted — playback
+  // continues but is silent at the hardware level (observed on UTM
+  // 2026-05-17). Always unmuting on every set is harmless when already on.
+  const { stdout } = await execAsync(`amixer -D ${ALSA_DEVICE} sset ${ALSA_MIXER_CONTROL} ${deltaArg} unmute`)
 
   const finalPercent = parseAmixerPercent(stdout)
   if (finalPercent === null) {

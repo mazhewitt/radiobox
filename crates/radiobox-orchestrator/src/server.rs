@@ -54,12 +54,6 @@ pub struct ServerState {
     /// restart-on-live branch of `playback_control` to avoid hammering
     /// Tier 2 across burst restart requests. Entries expire after 30s.
     pub schedule_cache: Arc<RwLock<crate::schedule_cache::ScheduleCache>>,
-    /// Serialises concurrent Spotify volume read-modify-write operations
-    /// (task 8.4). Two simultaneous "louder" commands both read the current
-    /// volume and compute target+10; without serialisation both write the
-    /// same value (40→50 twice) instead of cascading (40→50→60). The mutex
-    /// ensures the second command reads the updated value written by the first.
-    pub spotify_volume_lock: Arc<Mutex<()>>,
     /// Dedup LRU for `POST /whatsapp/inbound`, keyed on `message_id`.
     /// In-process only — restarts wipe it. Bridge retries within
     /// ~18s after orchestrator 5xx, so the LRU mainly catches network-
@@ -337,7 +331,6 @@ impl ServerState {
             spotify_client,
             current_provider,
             schedule_cache: Arc::new(RwLock::new(crate::schedule_cache::ScheduleCache::new())),
-            spotify_volume_lock: Arc::new(Mutex::new(())),
             whatsapp_inbound_lru: Mutex::new(DedupLru::new(whatsapp_inbound_lru_size)),
             inbound_last_seen_at: RwLock::new(None),
         }))

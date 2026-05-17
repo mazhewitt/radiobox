@@ -9,14 +9,14 @@ The orchestrator's `playback_control` handler SHALL branch on `current_provider`
 - `next` SHALL call `POST /v1/me/player/next` on the named librespot device.
 - `previous` SHALL call `POST /v1/me/player/previous` on the named librespot device.
 - `restart` SHALL call `PUT /v1/me/player/seek?position_ms=0` on the named librespot device, restarting the currently playing track at position 0.
-- `volume_up` and `volume_down` SHALL call `PUT /v1/me/player/volume?volume_percent=N` where `N` is the current Spotify Web API reported volume stepped by ±10 and clamped to `[0, 100]`. The orchestrator SHALL read the current volume via `GET /v1/me/player` immediately before the write.
 
 When `Bbc`:
 
 - `pause`, `resume`, `stop` retain today's resolver-delegated behaviour (covered by the existing modified requirement).
 - `next` and `previous` SHALL NOT call the resolver or any external service. The orchestrator SHALL return the graceful-refusal envelope described in the "BBC next/previous returns a graceful refusal" requirement below.
 - `restart` SHALL inspect resolver state via `GET /state`. When the playing item is on-demand (finite duration: podcast, episode), the orchestrator SHALL POST `{ "position_s": 0 }` to the resolver's `POST /seek` endpoint. When the playing item is live radio, the orchestrator SHALL perform a schedule-aware rewind: query the BBC schedule for the active station, compute the seconds since the current programme started, and POST `{ "position_s": <delta_s>, "mode": "relative_back_from_live" }` to the resolver's `/seek` endpoint. When the playing item is live radio AND the schedule lookup fails OR the resolver reports `seek_out_of_buffer`, the orchestrator SHALL return the graceful-refusal envelope described in the "BBC live restart routing" requirement below. When nothing is playing, the orchestrator SHALL return a graceful-refusal envelope (spoken: "nothing's playing to restart").
-- `volume_up` and `volume_down` SHALL POST `{ "delta_percent": +10 }` (or `-10`) to the resolver's `POST /volume/host` endpoint, which adjusts the host ALSA `Master` mixer on the Pi.
+
+For **both** providers, `volume_up` and `volume_down` SHALL POST `{ "delta_percent": +10 }` (or `-10`) to the resolver's `POST /volume/host` endpoint, which adjusts the host ALSA `Master` mixer on the Pi. The orchestrator SHALL NOT branch on `current_provider` for volume actions and SHALL NOT call the Spotify Web API volume endpoints. Per-source perceptual loudness is calibrated via pinned baselines in deployment config (see design D9): librespot's `--initial-volume` is pinned at 100 on the Pi to bring Spotify music into the same loudness band as BBC, mpv keeps its default volume of 100, Piper and canned acks use native amplitude.
 
 Spotify has no separate "stop" semantics distinct from "pause"; for the Spotify branch, both `action: "stop"` and `action: "pause"` SHALL map to `PUT /v1/me/player/pause`.
 
@@ -84,23 +84,16 @@ Spotify has no separate "stop" semantics distinct from "pause"; for the Spotify 
 - **AND** the response envelope reports the Spotify Web API outcome
 - **AND** no TTS confirmation is spoken on success
 
-#### Scenario: Volume up while current provider is Spotify reads then writes volume
+#### Scenario: Volume up while current provider is Spotify delegates to resolver host mixer
 
 - **WHEN** `current_provider == Spotify`
-- **AND** the current Spotify player volume per `GET /v1/me/player` is `40`
+- **AND** a Spotify session is active on the named device
 - **AND** an MCP client POSTs `{ "action": "volume_up" }` to `/mcp/tools/playback_control`
-- **THEN** the orchestrator calls `PUT /v1/me/player/volume?volume_percent=50` on the named device
-- **AND** the envelope reports the new volume in `result.volume_percent`
+- **THEN** the orchestrator does NOT call the Spotify Web API volume endpoints
+- **AND** the orchestrator POSTs `{ "delta_percent": 10 }` to the resolver's `/volume/host` endpoint
+- **AND** the envelope reports the resolver's outcome (post-adjustment host master volume in `result.volume_percent`)
 - **AND** no TTS confirmation is spoken
-
-#### Scenario: Volume up at 100% is clamped silently
-
-- **WHEN** `current_provider == Spotify`
-- **AND** the current Spotify player volume per `GET /v1/me/player` is `100`
-- **AND** an MCP client POSTs `{ "action": "volume_up" }`
-- **THEN** the orchestrator calls `PUT /v1/me/player/volume?volume_percent=100` (or skips the write — implementation choice)
-- **AND** the envelope is `ok: true` with `result.volume_percent == 100` and `result.clamped == true`
-- **AND** no TTS confirmation is spoken
+- **AND** librespot's Connect-internal volume is unchanged (the orchestrator does not write to librespot)
 
 #### Scenario: Volume up while current provider is BBC delegates to resolver host mixer
 
@@ -280,14 +273,14 @@ This endpoint SHALL NOT touch mpv's per-instance `volume` property. mpv volume i
 - **THEN** the host ALSA Master mixer drops by 10
 - **AND** mpv's `volume` property is still 70
 
-### Requirement: Volume changes serialize per-provider in the orchestrator
+### Requirement: Volume changes apply as relative deltas with no read-modify-write race
 
-The orchestrator SHALL serialize concurrent `volume_up`/`volume_down` actions per `current_provider` so that two near-simultaneous voice commands produce two distinct read-modify-write cycles, not two writes against the same baseline. The Spotify volume path SHALL hold a tokio mutex around its `GET /v1/me/player` → `PUT /v1/me/player/volume` sequence. The BBC volume path inherits the resolver's existing per-endpoint serialisation (HTTP is naturally serialised by axum's handler invocation).
+Because volume routes to host ALSA on both providers and the resolver shells out to `amixer` with a relative delta (`+10%` / `-10%`), there is no read-modify-write race against a stale baseline. Two near-simultaneous voice "louder" commands SHALL produce two distinct `+10%` steps against the live mixer state, summing to a +20% step in net effect (subject to amixer's dB-scale quantization and the `[0, 100]` clamp). The orchestrator SHALL NOT hold a per-provider volume mutex; serialization comes from the resolver's axum handler scheduling.
 
-#### Scenario: Two rapid louder commands step volume twice
+#### Scenario: Two rapid louder commands step host master twice
 
-- **WHEN** `current_provider == Spotify` and current Spotify volume is `40`
-- **AND** two `{ "action": "volume_up" }` POSTs arrive at `/mcp/tools/playback_control` within 50ms of each other
-- **THEN** the first call observes volume 40 and writes 50
-- **AND** the second call observes volume 50 and writes 60
-- **AND** the final Spotify volume is 60 (not 50)
+- **WHEN** the host ALSA Master mixer is at 40%
+- **AND** two `{ "action": "volume_up" }` POSTs arrive at `/mcp/tools/playback_control` within 50 ms of each other (`current_provider` is either Spotify or BBC)
+- **THEN** the orchestrator POSTs `{ "delta_percent": 10 }` to `/volume/host` twice
+- **AND** the resolver invokes `amixer sset Master 10%+` twice
+- **AND** the final host Master is 60% (subject to amixer's relative-step quantization and the `[0, 100]` clamp)

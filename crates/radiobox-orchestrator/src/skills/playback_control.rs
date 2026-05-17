@@ -731,15 +731,13 @@ async fn dispatch_restart_bbc_live(
     }
 }
 
-/// Provider-aware dispatch for VolumeUp and VolumeDown.
+/// Volume dispatch for both providers via the host ALSA mixer.
 ///
-/// - **Spotify**: acquire `spotify_volume_lock` → read `get_playback_state()` →
-///   compute `target = clamp(current ± 10, 0, 100)` → call `set_volume(target)`.
-///   Returns silent envelope with `volume_percent` and `clamped`. The mutex
-///   serialises concurrent commands so they cascade (40→50→60) rather than
-///   both landing at 50.
-/// - **BBC**: POST `{ delta_percent: ±10 }` to resolver `/volume/host`. Surface
-///   `volume_percent` and `clamped` from the resolver response. Silent.
+/// POSTs `{ delta_percent: ±10 }` to resolver `/volume/host`. The envelope
+/// reports `provider` from `current_provider` so callers can still see which
+/// content was playing when the command fired, but the underlying mixer call
+/// is identical for Spotify and BBC. Silent — the audible level change is the
+/// confirmation. See [design.md §D9](../../../../openspec/changes/playback-control-skip-volume/design.md).
 async fn dispatch_volume(
     ctx: &OrchestratorContext,
     resolved: &ResolvedCommand,
@@ -749,158 +747,23 @@ async fn dispatch_volume(
 ) -> Result<SkillOutcome, SkillFailure> {
     let action_name = playback_action_name(action);
     let delta: i32 = if action == PlaybackAction::VolumeUp { 10 } else { -10 };
-
-    match provider {
-        Provider::Spotify => dispatch_volume_spotify(ctx, resolved, via, action_name, delta).await,
-        Provider::Bbc => dispatch_volume_bbc(ctx, resolved, via, action_name, delta).await,
-    }
-}
-
-async fn dispatch_volume_spotify(
-    ctx: &OrchestratorContext,
-    resolved: &ResolvedCommand,
-    via: IntentVia,
-    action_name: &'static str,
-    delta: i32,
-) -> Result<SkillOutcome, SkillFailure> {
-    // Degraded check (same pattern as dispatch_skip / dispatch_restart_spotify).
-    if let Some(reason) = ctx.state.spotify_client.is_degraded().await {
-        let mut failure = SkillFailure::new(
-            SkillFailureKind::Internal,
-            format!("spotify_unauthorised: {reason}"),
-        )
-        .with_tool("playback_control");
-        if let Some(diag) =
-            speak_error(&ctx.state, "Sorry, Spotify isn't authorised right now.").await
-        {
-            if let Ok(value) = serde_json::to_value(&diag) {
-                failure = failure.with_existing_error_tts(value);
-            }
-        }
-        return Err(failure.silent());
-    }
-
-    // Acquire the volume mutex BEFORE reading playback state.
-    // This serialises concurrent read-modify-write so two simultaneous
-    // "louder" commands cascade (40→50→60) instead of both writing 50.
-    let _guard = ctx.state.spotify_volume_lock.lock().await;
-
-    // Read current volume.
-    let current_volume = match ctx.state.spotify_client.get_playback_state().await {
-        Ok(Some(state)) => state.volume_percent,
-        Ok(None) => {
-            // Refuse when no active Spotify session: while set_volume can be called
-            // on a paused device, the user's intent of "louder" is anchored to
-            // what's playing. With no playback, "louder" has no meaningful target
-            // and we'd be guessing at the absolute starting point. Speak a refusal
-            // so the user knows the system heard them.
-            let mut failure = SkillFailure::new(
-                SkillFailureKind::ResolveFailed,
-                "spotify_no_active_session: no active playback session".to_string(),
-            )
-            .with_tool("playback_control");
-            if let Some(diag) = speak_error(&ctx.state, "nothing's playing on Spotify").await {
-                if let Ok(value) = serde_json::to_value(&diag) {
-                    failure = failure.with_existing_error_tts(value);
-                }
-            }
-            return Err(failure.silent());
-        }
-        Err(SpotifyError::NoActiveSession) => {
-            let mut failure = SkillFailure::new(
-                SkillFailureKind::ResolveFailed,
-                "spotify_no_active_session: no active playback session".to_string(),
-            )
-            .with_tool("playback_control");
-            if let Some(diag) = speak_error(&ctx.state, "nothing's playing on Spotify").await {
-                if let Ok(value) = serde_json::to_value(&diag) {
-                    failure = failure.with_existing_error_tts(value);
-                }
-            }
-            return Err(failure.silent());
-        }
-        Err(err) => {
-            tracing::warn!(target: "spotify", error = %err, "get_playback_state failed during volume dispatch");
-            let mut failure = SkillFailure::new(
-                SkillFailureKind::Internal,
-                format!("spotify_volume_failed: {err}"),
-            )
-            .with_tool("playback_control");
-            if let Some(diag) =
-                speak_error(&ctx.state, "Sorry, Spotify isn't reachable right now.").await
-            {
-                if let Ok(value) = serde_json::to_value(&diag) {
-                    failure = failure.with_existing_error_tts(value);
-                }
-            }
-            return Err(failure.silent());
-        }
+    let provider_name = match provider {
+        Provider::Spotify => "spotify",
+        Provider::Bbc => "bbc",
     };
 
-    // Compute target and detect clamp.
-    let raw_target = current_volume as i32 + delta;
-    let target = raw_target.clamp(0, 100) as u8;
-    let clamped = raw_target != target as i32;
-
-    match ctx.state.spotify_client.set_volume(target).await {
-        Ok(written) => Ok(SkillOutcome {
-            via,
-            tool: Some("playback_control".to_string()),
-            result: json!({
-                "action": action_name,
-                "provider": "spotify",
-                "volume_percent": written,
-                "clamped": clamped,
-            }),
-            // Silent — the audible volume change IS the confirmation (per D3).
-            confirmation: None,
-            activation_args: super::shared::activation_args_for(resolved),
-            // Resume after /listening/start paused Spotify for the mic; the
-            // volume PUT does not resume on its own.
-            should_unpause_after: true,
-            attributed_skill: Some("playback-control"),
-        }),
-        Err(err) => {
-            tracing::warn!(target: "spotify", error = %err, action = action_name, "spotify set_volume failed");
-            let mut failure = SkillFailure::new(
-                SkillFailureKind::Internal,
-                format!("spotify_volume_failed: {err}"),
-            )
-            .with_tool("playback_control");
-            if let Some(diag) =
-                speak_error(&ctx.state, "Sorry, Spotify isn't reachable right now.").await
-            {
-                if let Ok(value) = serde_json::to_value(&diag) {
-                    failure = failure.with_existing_error_tts(value);
-                }
-            }
-            Err(failure.silent())
-        }
-    }
-}
-
-async fn dispatch_volume_bbc(
-    ctx: &OrchestratorContext,
-    resolved: &ResolvedCommand,
-    via: IntentVia,
-    action_name: &'static str,
-    delta: i32,
-) -> Result<SkillOutcome, SkillFailure> {
     match crate::resolve::host_volume(&ctx.state.config, delta).await {
         Ok(result) => Ok(SkillOutcome {
             via,
             tool: Some("playback_control".to_string()),
             result: json!({
                 "action": action_name,
-                "provider": "bbc",
+                "provider": provider_name,
                 "volume_percent": result.volume_percent,
                 "clamped": result.clamped,
             }),
-            // Silent — the audible volume change is the confirmation.
             confirmation: None,
             activation_args: super::shared::activation_args_for(resolved),
-            // Resume after /listening/start paused mpv for the mic; the
-            // host-volume change doesn't restart playback.
             should_unpause_after: true,
             attributed_skill: Some("playback-control"),
         }),
@@ -1053,14 +916,13 @@ mod tests {
     // ── dispatch unit tests (Tasks 5.1–5.4) ──────────────────────────────────
 
     mod dispatch {
-        use std::sync::atomic::{AtomicU8, Ordering};
         use std::sync::Arc;
 
         use serde_json::json;
         use tempfile::TempDir;
         use tokio::sync::RwLock;
         use wiremock::matchers::{method, path, path_regex, query_param};
-        use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
 
         use crate::config::{AsrFallback, Config};
         use crate::server::ServerState;
@@ -1564,127 +1426,104 @@ mod tests {
             }
         }
 
-        fn volume_down_resolved() -> ResolvedCommand {
-            ResolvedCommand {
-                playable: ResolvedPlayable::Playback(PlaybackAction::VolumeDown),
-                heard_text: "quieter".to_string(),
-            }
-        }
-
-        // Helper: player-state response JSON with a given volume level.
-        fn player_state_json(volume_percent: u8) -> serde_json::Value {
-            json!({
-                "device": {
-                    "id": "dev-id",
-                    "name": "Radiobox",
-                    "volume_percent": volume_percent,
-                    "is_active": true
-                },
-                "is_playing": true
-            })
-        }
-
+        /// Per §D9: volume_up with current_provider=Spotify must POST to the
+        /// resolver `/volume/host` and must NOT call any Spotify Web API
+        /// endpoint. Envelope reports `provider: "spotify"` so the caller
+        /// can still see which content was playing, but volume_percent
+        /// comes from the host ALSA mixer (resolver response).
+        ///
+        /// The negative-assertion strength comes from mounting `.expect(0)`
+        /// mocks on the legacy Spotify volume endpoints (`PUT /v1/me/player/volume`
+        /// and `GET /v1/me/player`) backed by an authorised client. If a future
+        /// change re-introduces a Spotify API call for volume, wiremock will
+        /// fail the test on shutdown.
         #[tokio::test]
-        async fn spotify_volume_up_40_to_50() {
+        async fn spotify_volume_up_posts_to_volume_host_not_spotify_api() {
             let dir = TempDir::new().unwrap();
             let accounts = MockServer::start().await;
             let api = MockServer::start().await;
+            let resolver = MockServer::start().await;
 
+            // Resolver receives the host-volume call (the only legitimate path).
+            Mock::given(method("POST"))
+                .and(path("/volume/host"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "volume_percent": 60,
+                    "clamped": false,
+                })))
+                .expect(1)
+                .mount(&resolver)
+                .await;
+
+            // The Spotify API must NOT be called for either the read or the write.
+            // expect(0) makes a stray call fail the test on shutdown.
             Mock::given(method("GET"))
                 .and(path("/v1/me/player"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(player_state_json(40)))
-                .expect(1)
+                .respond_with(ResponseTemplate::new(200))
+                .expect(0)
                 .mount(&api)
                 .await;
-
             Mock::given(method("PUT"))
                 .and(path("/v1/me/player/volume"))
-                .and(query_param("volume_percent", "50"))
-                .and(query_param("device_id", "dev-id"))
                 .respond_with(ResponseTemplate::new(204))
-                .expect(1)
+                .expect(0)
                 .mount(&api)
                 .await;
 
-            let ctx = spotify_ctx(&dir, &accounts, &api).await;
+            // Mirror spotify_ctx but with a real resolver URL so the host_volume
+            // call lands on our wiremock instead of test_config()'s loopback port.
+            let token_path = dir.path().join("spotify-token.json");
+            std::fs::write(
+                &token_path,
+                serde_json::to_string(&serde_json::json!({
+                    "refresh_token": "RT",
+                    "client_id": "test_client_id",
+                    "obtained_at": 0u64,
+                    "scopes": "user-modify-playback-state",
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+            Mock::given(method("POST"))
+                .and(path("/api/token"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "access_token": "AT",
+                    "refresh_token": "RT",
+                    "expires_in": 3600,
+                    "token_type": "Bearer",
+                })))
+                .mount(&accounts)
+                .await;
+
+            let spotify_client = Arc::new(
+                SpotifyClient::from_token_file(token_path)
+                    .with_endpoints(accounts.uri(), api.uri()),
+            );
+            let cfg = Config {
+                spotify_token_path: std::path::PathBuf::from(
+                    "/tmp/radiobox-dispatch-test-no-token.json",
+                ),
+                ..config_with_resolver(resolver.uri())
+            };
+            let base = ServerState::new(cfg).expect("state");
+            let mut inner = Arc::try_unwrap(base)
+                .unwrap_or_else(|_| panic!("no other Arc references at this point"));
+            inner.spotify_client = spotify_client;
+            inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+            let ctx = OrchestratorContext::new(Arc::new(inner));
+
             let cmd = volume_up_resolved();
             let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
                 .await
-                .expect("volume up 40->50 should succeed");
+                .expect("Spotify volume up via /volume/host should succeed");
 
             assert_eq!(outcome.result["action"], "volume_up");
             assert_eq!(outcome.result["provider"], "spotify");
-            assert_eq!(outcome.result["volume_percent"], 50u64);
+            assert_eq!(outcome.result["volume_percent"], 60u64);
             assert_eq!(outcome.result["clamped"], false);
             assert!(outcome.confirmation.is_none(), "volume success must be silent");
-        }
-
-        #[tokio::test]
-        async fn spotify_volume_up_at_100_clamps() {
-            let dir = TempDir::new().unwrap();
-            let accounts = MockServer::start().await;
-            let api = MockServer::start().await;
-
-            Mock::given(method("GET"))
-                .and(path("/v1/me/player"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(player_state_json(100)))
-                .expect(1)
-                .mount(&api)
-                .await;
-
-            Mock::given(method("PUT"))
-                .and(path("/v1/me/player/volume"))
-                .and(query_param("volume_percent", "100"))
-                .and(query_param("device_id", "dev-id"))
-                .respond_with(ResponseTemplate::new(204))
-                .expect(1)
-                .mount(&api)
-                .await;
-
-            let ctx = spotify_ctx(&dir, &accounts, &api).await;
-            let cmd = volume_up_resolved();
-            let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
-                .await
-                .expect("volume up at 100 should succeed with clamp");
-
-            assert_eq!(outcome.result["action"], "volume_up");
-            assert_eq!(outcome.result["volume_percent"], 100u64);
-            assert_eq!(outcome.result["clamped"], true);
-            assert!(outcome.confirmation.is_none());
-        }
-
-        #[tokio::test]
-        async fn spotify_volume_down_at_0_clamps() {
-            let dir = TempDir::new().unwrap();
-            let accounts = MockServer::start().await;
-            let api = MockServer::start().await;
-
-            Mock::given(method("GET"))
-                .and(path("/v1/me/player"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(player_state_json(0)))
-                .expect(1)
-                .mount(&api)
-                .await;
-
-            Mock::given(method("PUT"))
-                .and(path("/v1/me/player/volume"))
-                .and(query_param("volume_percent", "0"))
-                .and(query_param("device_id", "dev-id"))
-                .respond_with(ResponseTemplate::new(204))
-                .expect(1)
-                .mount(&api)
-                .await;
-
-            let ctx = spotify_ctx(&dir, &accounts, &api).await;
-            let cmd = volume_down_resolved();
-            let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
-                .await
-                .expect("volume down at 0 should succeed with clamp");
-
-            assert_eq!(outcome.result["action"], "volume_down");
-            assert_eq!(outcome.result["volume_percent"], 0u64);
-            assert_eq!(outcome.result["clamped"], true);
-            assert!(outcome.confirmation.is_none());
+            // Wiremock's `.expect(0)` on the Spotify endpoints is verified
+            // when `api` is dropped at end of scope.
         }
 
         #[tokio::test]
@@ -1733,95 +1572,6 @@ mod tests {
 
             assert_eq!(outcome.result["clamped"], true);
             assert_eq!(outcome.result["volume_percent"], 100u64);
-        }
-
-        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-        async fn spotify_concurrent_volume_up_cascades_40_to_60() {
-            // This test verifies that the spotify_volume_lock serialises concurrent
-            // read-modify-write operations. Two simultaneous "louder" commands
-            // must produce 40→50→60, not 40→50 twice.
-            //
-            // Design: the GET /v1/me/player mock returns the current value from a
-            // shared AtomicU8 (initially 40). The PUT /v1/me/player/volume mock
-            // writes the new value into that same AtomicU8, simulating Spotify's
-            // server-side state. This means:
-            //   - With the mutex: A reads 40 → writes 50 (atomic=50) → B reads 50 → writes 60.
-            //   - Without the mutex: A and B both read 40 concurrently → both write 50.
-            //
-            // The test runs on a multi_thread runtime (worker_threads=2) so the two
-            // dispatch calls can genuinely race. Without multi_thread the single
-            // executor would interleave cooperatively and the FIFO ordering of the
-            // old up_to_n_times mocks would mask the lack of a mutex.
-            let dir = TempDir::new().unwrap();
-            let accounts = MockServer::start().await;
-            let api = MockServer::start().await;
-
-            // Shared state: the "server-side" Spotify volume starts at 40.
-            let shared_volume: Arc<AtomicU8> = Arc::new(AtomicU8::new(40));
-
-            // GET /v1/me/player: return the current shared volume.
-            let sv_get = shared_volume.clone();
-            Mock::given(method("GET"))
-                .and(path("/v1/me/player"))
-                .respond_with(move |_req: &Request| {
-                    let vol = sv_get.load(Ordering::SeqCst);
-                    ResponseTemplate::new(200).set_body_json(player_state_json(vol))
-                })
-                .mount(&api)
-                .await;
-
-            // PUT /v1/me/player/volume: update the shared volume from the
-            // volume_percent query param, then return 204.
-            // Also validate that the PUT values are exactly 50 and 60 (in either
-            // order) — without the mutex both would be 50.
-            let sv_put = shared_volume.clone();
-            Mock::given(method("PUT"))
-                .and(path("/v1/me/player/volume"))
-                .respond_with(move |req: &Request| {
-                    let new_vol: u8 = req
-                        .url
-                        .query_pairs()
-                        .find(|(k, _)| k == "volume_percent")
-                        .and_then(|(_, v)| v.parse().ok())
-                        .unwrap_or(0);
-                    sv_put.store(new_vol, Ordering::SeqCst);
-                    ResponseTemplate::new(204)
-                })
-                .expect(2)
-                .mount(&api)
-                .await;
-
-            let ctx = spotify_ctx(&dir, &accounts, &api).await;
-            let ctx2 = ctx.clone();
-
-            let cmd1 = volume_up_resolved();
-            let cmd2 = volume_up_resolved();
-
-            let (r1, r2) = tokio::join!(
-                dispatch_playback(&ctx, &cmd1, IntentVia::Regex),
-                dispatch_playback(&ctx2, &cmd2, IntentVia::Regex),
-            );
-
-            let o1 = r1.expect("first volume up should succeed");
-            let o2 = r2.expect("second volume up should succeed");
-
-            // With the mutex the two writes must be 50 and 60 (distinct, cascading).
-            // Without the mutex both would land at 50 (same baseline read).
-            let v1 = o1.result["volume_percent"].as_u64().unwrap();
-            let v2 = o2.result["volume_percent"].as_u64().unwrap();
-            let mut results = [v1, v2];
-            results.sort();
-            assert_eq!(
-                results, [50, 60],
-                "concurrent volume ups must cascade (40→50, 50→60), not both land at 50: got {v1} and {v2}"
-            );
-
-            // The final shared state must also be 60 (not 50).
-            assert_eq!(
-                shared_volume.load(Ordering::SeqCst),
-                60,
-                "final server-side volume must be 60 after two cascading +10 steps"
-            );
         }
 
         #[tokio::test]

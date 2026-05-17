@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+Voice-driven Spotify playback control enables discovery and playback management through the Spotify Web API, with track skip, restart, and volume control across the family's kitchen device.
+
+## Requirements
 
 ### Requirement: Voice-initiated Spotify track, album, artist, and playlist playback
 
@@ -217,32 +221,28 @@ When the Spotify Web API returns success (HTTP 2xx), `restart_track()` SHALL ret
 - **AND** `restart_track()` returns `Err(SpotifyError::NoActiveSession)`
 - **AND** the orchestrator surfaces a spoken "nothing's playing on Spotify"
 
-### Requirement: Spotify volume on the named Connect device
+### Requirement: librespot initial volume is pinned at 100 on the kitchen Pi
 
-The orchestrator's Spotify Web API client SHALL expose a `set_volume(percent: u8)` method that PUTs to `/v1/me/player/volume?volume_percent=<n>&device_id=<resolved_id>`, where `<n>` is clamped to `[0, 100]`. The orchestrator SHALL read the current volume from `GET /v1/me/player` immediately before computing the new target value (read-modify-write).
+The kitchen Pi deployment SHALL pin `librespot_initial_volume: "100"` in [deploy/ansible/inventory/host_vars/radiobox-pi.yml](../../../deploy/ansible/inventory/host_vars/radiobox-pi.yml). The group_vars/all.yml default of `"75"` remains in place for UTM/dev hosts where SPL calibration has not been performed.
 
-The Spotify volume path is the only volume-control path used when `current_provider == Spotify`; the resolver's host ALSA mixer endpoint SHALL NOT be called on the Spotify branch.
+This pins librespot's Connect-protocol internal volume at 100% on container startup. Spotify's `--enable-volume-normalisation` (already on, basic method, -14 LUFS target) limits PCM peaks to ≤ -1 dBFS, so librespot at 100 is pass-through (not amplification) and the DAC sees a sub-clip signal — no clipping risk.
 
-#### Scenario: Volume up reads then writes Spotify volume
+The orchestrator SHALL NOT call any Spotify Web API volume endpoint from the voice path. Voice "louder" / "quieter" routes to host ALSA via the resolver `/volume/host` endpoint for both providers (see the playback spec's "playback_control routes by current_provider" requirement).
 
-- **WHEN** the Spotify Web API client is authorised
-- **AND** `GET /v1/me/player` returns `device.volume_percent == 40`
-- **AND** the orchestrator calls `SpotifyClient::set_volume(50)`
-- **THEN** the client PUTs `/v1/me/player/volume?volume_percent=50&device_id=<resolved_id>`
-- **AND** `set_volume(50)` returns `Ok(50)`
+Drift from the pinned value is accepted: if a family member nudges the Spotify mobile app's volume slider during a session, the Connect protocol pushes the new value to librespot and the orchestrator does not write it back. Recovery is via voice "louder" through host ALSA, which raises the perceived loudness without arguing with the Connect protocol.
 
-#### Scenario: set_volume clamps inputs above 100
+#### Scenario: librespot starts at volume 100 on the Pi
 
-- **WHEN** the orchestrator calls `SpotifyClient::set_volume(120)`
-- **THEN** the client PUTs `volume_percent=100`
-- **AND** `set_volume` returns `Ok(100)`
+- **WHEN** the radiobox-librespot Quadlet container is started on the kitchen Pi
+- **THEN** the librespot process is invoked with `--initial-volume 100`
+- **AND** the value of `librespot_initial_volume` rendered into the container template comes from `deploy/ansible/inventory/host_vars/radiobox-pi.yml`
 
-#### Scenario: set_volume clamps inputs below 0
+#### Scenario: Spotify mobile-app slider drift is accepted
 
-- **WHEN** the orchestrator calls `SpotifyClient::set_volume(-5)` (or the orchestrator computes a negative target)
-- **THEN** the client PUTs `volume_percent=0`
-- **AND** `set_volume` returns `Ok(0)`
-
-#### Scenario: volume_up/down with no active Spotify session returns a spoken refusal
-
-When `get_playback_state()` returns `Ok(None)` (HTTP 204 from Spotify, no active session), the orchestrator SHALL return a spoken refusal "nothing's playing on Spotify" rather than calling `set_volume`. Rationale: while `set_volume` can technically be called on a paused device, the user's intent of "louder" is anchored to what is playing. With no active session, the orchestrator has no meaningful target volume to step from and should not guess at an absolute starting point.
+- **WHEN** librespot is at internal volume 100
+- **AND** a family member drags the Spotify mobile app volume slider down to 70 during playback
+- **AND** an MCP client POSTs `{ "action": "volume_up" }` to `/mcp/tools/playback_control`
+- **THEN** the orchestrator does NOT call any Spotify Web API volume endpoint
+- **AND** the orchestrator does NOT reset librespot's internal volume to 100
+- **AND** the orchestrator POSTs `{ "delta_percent": 10 }` to the resolver's `/volume/host`
+- **AND** the host ALSA Master is raised by 10%, making everything in the room louder

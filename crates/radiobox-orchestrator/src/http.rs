@@ -462,6 +462,10 @@ async fn post_say(
                     attempt_implicit_unpause(&state).await;
                 }
                 let mut result_value = outcome.result;
+                if let Some(confirmation) = outcome.confirmation {
+                    let tts = dispatch_confirmation(&state, &confirmation.text).await;
+                    attach_tts_diagnostic(&mut result_value, tts);
+                }
                 maybe_speak_tts_fallback(&state, &mut result_value).await;
                 let response = ok(outcome.tool.as_deref(), result_value).into_response();
                 recv_span.end(true);
@@ -791,6 +795,18 @@ async fn post_listen(
                 // context override.
                 state.chime.restore_after_listen().await;
                 let mut result_value = outcome.result;
+                // Speak the skill's structured confirmation (canned-WAV-first
+                // with Piper fallback) when present, and attach the diagnostic
+                // to the result envelope. Skills that drive TTS themselves
+                // (now_playing, weather, bbc) set `confirmation: None` and
+                // attach their own tts diagnostic; this branch only runs for
+                // skills that return Confirmation::text(...) on the outcome
+                // (e.g. playback_control's BBC skip refusal, restart refusals,
+                // and live-restart success).
+                if let Some(confirmation) = outcome.confirmation {
+                    let tts = dispatch_confirmation(&state, &confirmation.text).await;
+                    attach_tts_diagnostic(&mut result_value, tts);
+                }
                 maybe_speak_tts_fallback(&state, &mut result_value).await;
                 let response = ok(outcome.tool.as_deref(), result_value).into_response();
                 recv_span.end(true);
@@ -1538,84 +1554,31 @@ async fn dispatch_restart_mcp(state: &Arc<ServerState>, provider: Provider) -> R
     }
 }
 
-/// Provider-aware MCP dispatch for VolumeUp/VolumeDown.
-///
-/// Mirrors the voice path's `dispatch_volume` (skills/playback_control.rs)
-/// but returns a plain `Value` envelope. Spoken phrases are dropped — the
-/// MCP caller gets the structured result only.
+/// MCP dispatch for VolumeUp/VolumeDown. Per §D9 both providers route to
+/// the host ALSA mixer via resolver `/volume/host`; envelope reports the
+/// caller's `current_provider` for visibility but the underlying call is
+/// the same.
 async fn dispatch_volume_mcp(
     state: &Arc<ServerState>,
     action_name: &'static str,
     delta: i32,
     provider: Provider,
 ) -> Result<Value, AppError> {
-    match provider {
-        Provider::Spotify => {
-            if let Some(reason) = state.spotify_client.is_degraded().await {
-                return Err(AppError::PlaybackFailed {
-                    tool: Some("playback_control".to_string()),
-                    message: format!("spotify_unauthorised: {reason}"),
-                });
-            }
-
-            // Acquire mutex to serialise concurrent read-modify-write (task 8.4).
-            let _guard = state.spotify_volume_lock.lock().await;
-
-            let current_volume = match state.spotify_client.get_playback_state().await {
-                Ok(Some(s)) => s.volume_percent,
-                Ok(None) => {
-                    return Err(AppError::PlaybackFailed {
-                        tool: Some("playback_control".to_string()),
-                        message: "spotify_no_active_session: no active playback session"
-                            .to_string(),
-                    });
-                }
-                Err(SpotifyError::NoActiveSession) => {
-                    return Err(AppError::PlaybackFailed {
-                        tool: Some("playback_control".to_string()),
-                        message: "spotify_no_active_session: no active playback session"
-                            .to_string(),
-                    });
-                }
-                Err(err) => {
-                    return Err(AppError::PlaybackFailed {
-                        tool: Some("playback_control".to_string()),
-                        message: format!("spotify_volume_failed: {err}"),
-                    });
-                }
-            };
-
-            let raw_target = current_volume as i32 + delta;
-            let target = raw_target.clamp(0, 100) as u8;
-            let clamped = raw_target != target as i32;
-
-            match state.spotify_client.set_volume(target).await {
-                Ok(written) => Ok(json!({
-                    "action": action_name,
-                    "provider": "spotify",
-                    "volume_percent": written,
-                    "clamped": clamped,
-                })),
-                Err(err) => Err(AppError::PlaybackFailed {
-                    tool: Some("playback_control".to_string()),
-                    message: format!("spotify_volume_failed: {err}"),
-                }),
-            }
-        }
-        Provider::Bbc => {
-            match crate::resolve::host_volume(&state.config, delta).await {
-                Ok(result) => Ok(json!({
-                    "action": action_name,
-                    "provider": "bbc",
-                    "volume_percent": result.volume_percent,
-                    "clamped": result.clamped,
-                })),
-                Err(err) => Err(AppError::PlaybackFailed {
-                    tool: Some("playback_control".to_string()),
-                    message: format!("resolver_volume_failed: {err}"),
-                }),
-            }
-        }
+    let provider_name = match provider {
+        Provider::Spotify => "spotify",
+        Provider::Bbc => "bbc",
+    };
+    match crate::resolve::host_volume(&state.config, delta).await {
+        Ok(result) => Ok(json!({
+            "action": action_name,
+            "provider": provider_name,
+            "volume_percent": result.volume_percent,
+            "clamped": result.clamped,
+        })),
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: format!("resolver_volume_failed: {err}"),
+        }),
     }
 }
 

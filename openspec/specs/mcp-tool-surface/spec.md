@@ -1,4 +1,8 @@
-## MODIFIED Requirements
+## Purpose
+
+The MCP orchestrator surface exposes six tools (play control, search, and state query) via HTTP endpoints, enabling programmatic voice dispatch and tool observation.
+
+## Requirements
 
 ### Requirement: Orchestrator exposes the six MCP tools over HTTP
 

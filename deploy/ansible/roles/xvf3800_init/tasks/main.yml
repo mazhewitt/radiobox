@@ -77,17 +77,25 @@
     - _xvf3800_present
     - _xvf3800_apply is changed
 
-# Max ALSA PCM playback volume on the XVF3800. The device-side default is
-# ~62 % of full scale (numid=5: 37, numid=6: 40 of 60 max), which is too
-# quiet to cleanly drive a line-level input on an external powered
-# speaker via the 3.5 mm jack. This setting is NOT persisted in the
-# device firmware — it resets to the USB-Audio-Class default on every
-# enumeration — so the role re-applies it on every deploy and a separate
-# udev rule (still a TODO; see role README) is the right long-term fix
-# for surviving hot-plug. cset by numid because the device exposes no
-# named "Master" / "Playback" simple-mixer alias.
-- name: Max XVF3800 PCM playback volume (left+right + index 1)
-  ansible.builtin.command: "amixer -c Array cset numid={{ item }} 60"
+# Set XVF3800 PCM playback baseline. Range is 0–60 (hardware steps); 60 =
+# 0 dB = 100% in amixer percent terms. Originally pinned at 60 because the
+# device default of ~37/40 was too quiet to drive the A10 line input, but
+# that gave the resolver's `POST /volume/host` no headroom: every "louder"
+# voice command clamped at 100% with no audible effect.
+#
+# The kitchen now uses the XVF3800 PCM as the unified software volume knob
+# for both BBC (mpv) and Spotify (librespot) — see openspec design §D9.
+# Baseline 30 (50%) gives symmetric headroom in both directions; compensate
+# for the lower absolute SPL via the A10's analog dial. Re-calibration
+# pending (lab numbers were taken at PCM=100%).
+#
+# This setting is NOT persisted in device flash — it resets to the USB-
+# Audio-Class default on every enumeration — so the role re-applies it on
+# every deploy. cset by numid because the device exposes the PCM control
+# under different names depending on ALSA version (PCM simple-mixer vs
+# numeric numid).
+- name: Set XVF3800 PCM playback baseline (left+right + index 1)
+  ansible.builtin.command: "amixer -c Array cset numid={{ item }} {{ xvf3800_init_pcm_baseline | default(30) }}"
   loop: [5, 6]
   when: _xvf3800_present
   changed_when: true
