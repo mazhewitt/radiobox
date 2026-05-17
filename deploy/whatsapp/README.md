@@ -96,6 +96,116 @@ The shopping-list path adds **one** per-host Ansible variable:
   configured value is logged at startup so operator can spot a typo in the
   journal.
 
+## WhatsApp control surface (`add-whatsapp-control`)
+
+The bridge also accepts COMMANDS *from* a dedicated Jarvis WhatsApp group
+and stamps ▶️/❌ reactions on each message it dispatches. This is on top
+of the shopping-list path — the two surfaces share the same paired bridge.
+
+### Per-host setup
+
+1. **Create a dedicated Jarvis group** in WhatsApp:
+   - `Jarvis prod` for the Pi (add the family + the Jarvis phone).
+   - `Jarvis dev` for the UTM (add just yourself + the Jarvis phone — keep
+     it separate from the family chat so dev experiments don't fire the
+     kitchen speaker while the prod stack is also running).
+
+   The Jarvis phone is the same iPhone the shopping-list path already pairs
+   against (~4 linked-device slots total; Pi prod + UTM dev = 2 slots).
+
+2. **Send one ping message** in each new group from any phone (other than
+   Jarvis) so the bridge's SQLite store records the chat.
+
+3. **Discover the JIDs** with the existing operator script:
+
+   ```bash
+   make list-whatsapp-groups-pi     # for the Pi prod group
+   make list-whatsapp-groups-utm    # for the UTM dev group
+   ```
+
+4. **Set per host** in
+   `deploy/ansible/inventory/host_vars/<hostname>.yml`:
+
+   ```yaml
+   # Pi
+   radiobox_control_group_jid: "<prod-jarvis-group-id>@g.us"
+   # UTM
+   radiobox_control_group_jid: "<dev-jarvis-group-id>@g.us"
+   ```
+
+5. **Redeploy**:
+
+   ```bash
+   make deploy-utm           # then test
+   make deploy-pi            # once UTM is clean
+   ```
+
+### How commands flow
+
+```
+   (family member types in Jarvis group)
+              │
+              ▼
+   whatsapp bridge (host:8092)        ──── POST /whatsapp/inbound ────►
+   POST { chat_jid, sender_jid,                         orchestrator
+        message_id, text, timestamp }                  on the same host
+   retry 1s/2s/5s/10s on 5xx                                 │
+                                                             ▼
+                                              skill router (same path as ASR)
+                                                             │
+                                                             ▼
+                                              kitchen speaker plays ack/TTS
+                                                             +
+                                              POST /api/react ▶️ or ❌
+                                                             +
+                                              POST /api/send <prose>
+                                                  (prose-output tools only)
+```
+
+- **Authorisation** is membership in the configured group. There is no
+  sender-phone allowlist; anyone in the group can drive the device.
+- **Audio side-effects mirror voice** — Piper TTS still plays on the
+  kitchen speaker for every WA-originated command. The household hears
+  what's happening; the remote user sees the reaction.
+- **Prose-output tools** (`now_playing`, weather, etc.) also send the
+  spoken text back as a WhatsApp reply via the bridge's `/api/send`.
+- **Empty `radiobox_control_group_jid`** → the orchestrator drops every
+  inbound webhook with `control_jid_unset` at debug level. Safe default;
+  nothing happens until the JID is set.
+
+### Disabling inbound dispatch (rollback)
+
+Two independent toggles, either is sufficient:
+
+- Unset `radiobox_control_group_jid` on a host → orchestrator drops all
+  inbound webhooks (200 OK, reason `control_jid_unset`).
+- Override `whatsapp_inbound_webhook_url` to the empty string → bridge
+  stops pushing entirely (preserves the outbound-only behaviour the
+  shopping-list path needs).
+
+### Verifying
+
+```bash
+ssh <host> 'curl -sS http://127.0.0.1:8080/health | jq .whatsapp'
+```
+
+Look for:
+
+```json
+{
+  "reachable": true,
+  "group_jid": "...shopping list JID...",
+  "control_group_jid": "...jarvis group JID...",
+  "inbound_listener": true,
+  "inbound_last_seen_at": "2026-05-17T14:23:11Z"
+}
+```
+
+`inbound_last_seen_at: null` after sending a test WA message → the bridge
+isn't reaching the orchestrator. Check `WHATSAPP_INBOUND_WEBHOOK_URL` in
+the bridge container's env, and that the patched bridge image was actually
+deployed (the unpatched image has no inbound surface).
+
 The shared default `whatsapp_bridge_port: "8092"` lives in
 `deploy/ansible/inventory/group_vars/all.yml` (orchestrator owns 8080, piper
 owns 8091). Change there if it ever conflicts with a future container.

@@ -20,6 +20,13 @@ pub struct Config {
     /// `add_to_shopping_list` handler returns a typed validation error in
     /// that case, surfaced via spoken TTS.
     pub shopping_list_group_jid: String,
+    /// Per-host JID for the dedicated Jarvis WhatsApp control group.
+    /// Empty if unset → `POST /whatsapp/inbound` drops every webhook with
+    /// reason `control_jid_unset`. See `add-whatsapp-control` design D3.
+    pub control_group_jid: String,
+    /// Cap on the in-memory dedup LRU keyed on `message_id` for
+    /// `POST /whatsapp/inbound`. Default 256.
+    pub whatsapp_inbound_lru_size: usize,
     /// JSON file used to persist single-timer state across orchestrator
     /// restarts. See `voice-timers/design.md` Decision 2.
     pub timer_state_path: PathBuf,
@@ -179,6 +186,33 @@ impl Config {
                 "shopping-list group JID configured"
             );
         }
+
+        // Per-host control-group JID for inbound WhatsApp commands. Empty
+        // means inbound dispatch is disabled — `POST /whatsapp/inbound` will
+        // drop every webhook (200 OK, reason `control_jid_unset`) until set.
+        let control_group_jid =
+            std::env::var("RADIOBOX_CONTROL_GROUP_JID").unwrap_or_default();
+        if control_group_jid.is_empty() {
+            tracing::warn!(
+                "RADIOBOX_CONTROL_GROUP_JID is empty — inbound WhatsApp commands will be \
+                 dropped (reason: control_jid_unset) until a per-host JID is configured"
+            );
+        } else {
+            tracing::info!(
+                jid = %control_group_jid,
+                "WhatsApp control group JID configured"
+            );
+        }
+
+        let whatsapp_inbound_lru_size = match std::env::var("RADIOBOX_WHATSAPP_INBOUND_LRU_SIZE") {
+            Err(_) => 256,
+            Ok(raw) => match raw.trim().parse::<usize>() {
+                Ok(n) if n > 0 => n,
+                _ => bail!(
+                    "RADIOBOX_WHATSAPP_INBOUND_LRU_SIZE='{raw}' is not a positive integer"
+                ),
+            },
+        };
 
         let timer_state_path = std::env::var("RADIOBOX_TIMER_STATE_PATH")
             .map(PathBuf::from)
@@ -345,6 +379,8 @@ impl Config {
             tts_timeout_secs,
             whatsapp_bridge_url,
             shopping_list_group_jid,
+            control_group_jid,
+            whatsapp_inbound_lru_size,
             timer_state_path,
             satellite_url,
             chime_file,

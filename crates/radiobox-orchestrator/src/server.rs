@@ -21,6 +21,7 @@ use radiobox_voice::VoiceConfig;
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
 use crate::whatsapp::BridgeClient;
+use crate::whatsapp_inbound::DedupLru;
 
 pub struct ServerState {
     pub config: Arc<Config>,
@@ -59,6 +60,16 @@ pub struct ServerState {
     /// same value (40→50 twice) instead of cascading (40→50→60). The mutex
     /// ensures the second command reads the updated value written by the first.
     pub spotify_volume_lock: Arc<Mutex<()>>,
+    /// Dedup LRU for `POST /whatsapp/inbound`, keyed on `message_id`.
+    /// In-process only — restarts wipe it. Bridge retries within
+    /// ~18s after orchestrator 5xx, so the LRU mainly catches network-
+    /// retry duplicates.
+    pub whatsapp_inbound_lru: Mutex<DedupLru>,
+    /// RFC3339 timestamp of the most recent `POST /whatsapp/inbound`
+    /// receipt (dispatched OR dropped). Surfaced on `/health` for
+    /// "is the bridge actually pushing?" diagnostics. `None` until the
+    /// first receipt after process start.
+    pub inbound_last_seen_at: RwLock<Option<String>>,
 }
 
 #[derive(Debug, Default)]
@@ -89,8 +100,20 @@ pub struct WhatsAppHealth {
     pub reachable: bool,
     pub base_url: String,
     pub last_check: String,
-    /// The configured group JID (empty if unset).
+    /// The configured shopping-list group JID (empty if unset).
     pub group_jid: String,
+    /// The configured WhatsApp control-group JID for inbound commands
+    /// (empty if unset). Per `add-whatsapp-control` D10.
+    pub control_group_jid: String,
+    /// True when this orchestrator build wires `POST /whatsapp/inbound`.
+    /// Always `true` once the change ships — kept as a field so the
+    /// bridge / operator can confirm the inbound surface exists.
+    pub inbound_listener: bool,
+    /// RFC3339 of the most recent inbound webhook receipt (dispatched
+    /// OR dropped), or `null` if no webhook has been seen since boot.
+    /// Serialised as JSON `null` (not omitted) per the spec's
+    /// "null if none received since last restart" requirement.
+    pub inbound_last_seen_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
@@ -290,6 +313,8 @@ impl ServerState {
         }
         let skill_router = Arc::new(router);
 
+        let whatsapp_inbound_lru_size = config.whatsapp_inbound_lru_size;
+
         Ok(Arc::new(Self {
             config,
             client,
@@ -313,6 +338,8 @@ impl ServerState {
             current_provider,
             schedule_cache: Arc::new(RwLock::new(crate::schedule_cache::ScheduleCache::new())),
             spotify_volume_lock: Arc::new(Mutex::new(())),
+            whatsapp_inbound_lru: Mutex::new(DedupLru::new(whatsapp_inbound_lru_size)),
+            inbound_last_seen_at: RwLock::new(None),
         }))
     }
 }

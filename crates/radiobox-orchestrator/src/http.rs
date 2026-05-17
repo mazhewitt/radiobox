@@ -41,6 +41,10 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/listen", post(post_listen))
         .route("/say", post(post_say))
         .route("/voice/warmup", post(post_voice_warmup))
+        .route(
+            "/whatsapp/inbound",
+            post(crate::whatsapp_inbound::post_whatsapp_inbound),
+        )
         .with_state(state)
 }
 
@@ -876,7 +880,7 @@ fn suppress_wakeword_no_toolcall_error_for_source(
 /// Decode the optional TTS diagnostic slots a skill may have attached to
 /// its failure. Skills serialize `TtsDiagnostic` to a `serde_json::Value`
 /// because the type lives in this crate; we round-trip it back here.
-fn take_skill_failure_tts_diagnostics(
+pub(crate) fn take_skill_failure_tts_diagnostics(
     failure: &radiobox_voice::SkillFailure,
 ) -> (Option<TtsDiagnostic>, Option<TtsDiagnostic>) {
     let confirmation = failure
@@ -1182,7 +1186,7 @@ async fn post_listening_start(
     ))
 }
 
-async fn attempt_implicit_unpause(state: &Arc<ServerState>) {
+pub(crate) async fn attempt_implicit_unpause(state: &Arc<ServerState>) {
     // Mirror the listening_start branch: if Spotify owns playback,
     // resume via the Spotify Web API. resolve::unpause would only
     // touch the resolver/mpv path and leave Spotify paused.
@@ -1207,7 +1211,7 @@ async fn attempt_implicit_unpause(state: &Arc<ServerState>) {
 /// durations (e.g. 47-min) and `query_timer` ("4 minutes 5 seconds
 /// remaining") fall back to live Piper synthesis. Mutates `result` to
 /// attach the TTS diagnostic.
-async fn maybe_speak_tts_fallback(state: &Arc<ServerState>, result: &mut Value) {
+pub(crate) async fn maybe_speak_tts_fallback(state: &Arc<ServerState>, result: &mut Value) {
     let canned = result.get("canned_ack");
     let phrase = result.get("tts_fallback_phrase").and_then(Value::as_str);
     let needs_piper = matches!(canned, Some(Value::Null) | None) && phrase.is_some();
@@ -1738,7 +1742,7 @@ async fn voice_error_response(
         .await
 }
 
-async fn voice_error_response_with_policy(
+pub(crate) async fn voice_error_response_with_policy(
     state: &Arc<ServerState>,
     error: AppError,
     confirmation_tts: Option<TtsDiagnostic>,
