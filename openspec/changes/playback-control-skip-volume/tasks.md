@@ -54,11 +54,11 @@
 
 ## 8. Orchestrator: volume wire-up (mac-studio / orchestrator)
 
-- [ ] 8.1 Remove the `unsupported` short-circuit for `VolumeUp` / `VolumeDown` in `dispatch_playback`.
-- [ ] 8.2 Spotify branch: call `SpotifyClient::get_playback_state()` to read current volume, compute `target = clamp(current ± 10, 0, 100)`, call `SpotifyClient::set_volume(target)`. Return envelope with `result.volume_percent` and `result.clamped`. No TTS.
-- [ ] 8.3 BBC branch: POST `{ delta_percent: ±10 }` to resolver `/volume/host`. Surface the resolver's response in the envelope. No TTS.
-- [ ] 8.4 Wrap the Spotify volume read-modify-write sequence in a `tokio::sync::Mutex` held on the orchestrator's Spotify state, so concurrent voice volume commands serialise per-provider.
-- [ ] 8.5 Unit tests: Spotify volume up from 40 → 50, Spotify volume up at 100 clamps and reports `clamped: true`, BBC volume up POSTs to `/volume/host`, two concurrent Spotify volume-up calls produce 40→50→60.
+- [x] 8.1 Remove the `unsupported` short-circuit for `VolumeUp` / `VolumeDown` in `dispatch_playback`.
+- [x] 8.2 Spotify branch: call `SpotifyClient::get_playback_state()` to read current volume, compute `target = clamp(current ± 10, 0, 100)`, call `SpotifyClient::set_volume(target)`. Return envelope with `result.volume_percent` and `result.clamped`. No TTS.
+- [x] 8.3 BBC branch: POST `{ delta_percent: ±10 }` to resolver `/volume/host`. Surface the resolver's response in the envelope. No TTS.
+- [x] 8.4 Wrap the Spotify volume read-modify-write sequence in a `tokio::sync::Mutex` held on the orchestrator's Spotify state, so concurrent voice volume commands serialise per-provider.
+- [x] 8.5 Unit tests: Spotify volume up from 40 → 50, Spotify volume up at 100 clamps and reports `clamped: true`, BBC volume up POSTs to `/volume/host`, two concurrent Spotify volume-up calls produce 40→50→60.
 
 ## 9. End-to-end integration (UTM + Pi)
 

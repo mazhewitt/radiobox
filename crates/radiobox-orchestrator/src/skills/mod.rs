@@ -144,6 +144,7 @@ mod router_tests;
 /// The handles surfaced here grow as skills migrate. Keep it narrow —
 /// if a skill needs something that doesn't fit, that's a signal to revisit
 /// the seam, not to widen the context indiscriminately.
+#[derive(Clone)]
 pub struct OrchestratorContext {
     pub state: Arc<ServerState>,
 }
