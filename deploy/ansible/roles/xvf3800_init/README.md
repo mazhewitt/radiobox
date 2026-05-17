@@ -17,35 +17,17 @@ the device isn't plugged in.
 The role does **not** install `xvf_host` itself — see the prerequisite
 section below.
 
-## Prerequisite: install `xvf_host` on the Pi
+## `xvf_host` install (automatic)
 
-`xvf_host` is the XMOS host-control CLI shipped in Seeed's reference repo.
-Seeed publishes **prebuilt arm64 binaries** for the Pi 5 alongside their
-companion `.so` files and `transport_config.yaml` — no source build is
-needed. Install once per host:
+Installed automatically when the XVF3800 is detected, idempotent via
+`creates:`. The role pulls the prebuilt arm64 bundle from Seeed's
+[reference repo](https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY)
+(`host_control/rpi_64bit/`), drops it under `/usr/local/lib/xvf_host/`,
+and installs a small launcher at `/usr/local/bin/xvf_host`. The binary
+needs its companion `.so` files and `transport_config.yaml` in the same
+directory; the launcher handles that.
 
-```bash
-# On the Pi
-cd /tmp
-git clone --depth 1 https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY.git
-cd reSpeaker_XVF3800_USB_4MIC_ARRAY/host_control/rpi_64bit
-
-# The binary needs its companion .so files and transport_config.yaml in the
-# same directory as itself, so install the whole bundle under /usr/local/lib
-# and front it with a launcher on PATH.
-sudo rm -rf /usr/local/lib/xvf_host /usr/local/bin/xvf_host
-sudo mkdir -p /usr/local/lib/xvf_host
-sudo cp -a . /usr/local/lib/xvf_host/
-sudo chmod 0755 /usr/local/lib/xvf_host/xvf_host \
-                /usr/local/lib/xvf_host/xvf_i2c_dfu \
-                /usr/local/lib/xvf_host/*.so
-
-printf '%s\n' '#!/bin/sh' 'exec /usr/local/lib/xvf_host/xvf_host "$@"' \
-    | sudo tee /usr/local/bin/xvf_host >/dev/null
-sudo chmod 0755 /usr/local/bin/xvf_host
-```
-
-Verify access (must be sudo — USB control requires root):
+Verify manually (must be sudo — USB control requires root):
 
 ```bash
 sudo xvf_host VERSION
@@ -53,8 +35,7 @@ sudo xvf_host VERSION
 ```
 
 The role's `xvf3800_init_xvf_host_bin` default points at
-`/usr/local/bin/xvf_host` (the launcher); override in host_vars or via `-e`
-if you install elsewhere.
+`/usr/local/bin/xvf_host`; override in host_vars or via `-e` for tests.
 
 ## Tuning values
 
@@ -79,9 +60,11 @@ baseline; the role will re-apply and re-save.
   parameter and flashes on every play. The XVF3800's set-commands are
   no-ops when the value matches, so this is safe, but the flash write is
   not free in terms of wear. Once `xvf_host`'s read-output format is
-  pinned (after first hardware install), wire a register + diff that
-  writes only when the device value differs and saves only when at least
-  one write actually happened.
-- Automated install of `xvf_host` from source — currently a manual
-  prerequisite per-host. Worth automating once we've validated the build
-  pattern on the Pi.
+  pinned, wire a register + diff that writes only when the device value
+  differs and saves only when at least one write actually happened.
+- Hot-plug persistence of the PCM playback volume. The role re-applies
+  `amixer cset numid=5/6 60` on every deploy, but the device resets to
+  the USB-Audio-Class default (37/40 of 60) on every USB enumeration,
+  not just on reboot. A udev rule keyed off the XVF3800's VID:PID
+  would re-max on every plug-in event; today, a USB hot-plug between
+  deploys leaves the speaker too quiet until the next `make update-pi`.

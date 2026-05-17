@@ -10,6 +10,20 @@
     group: root
     mode: "0755"
 
+# Host-side asound.conf for upstream containers (librespot in giof71/librespot)
+# that don't bake our ALSA aliases into their image. The librespot Quadlet
+# bind-mounts this file into the container at /etc/asound.conf. Kept in
+# lockstep with satellite/etc/asound.conf so the dmix slave + ipc_key match
+# the radiobox-built containers (wakeword, piper, resolver) that bake their
+# own copy. Update both together or playback paths will diverge.
+- name: Deliver host-side asound.conf for upstream containers (librespot)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../satellite/etc/asound.conf"
+    dest: "{{ radiobox_env_dir }}/asound.conf"
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Ensure wakeword fixture directory exists
   ansible.builtin.file:
     path: "{{ fixture_dir }}"

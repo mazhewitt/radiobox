@@ -71,6 +71,14 @@ Exec=--name {{ librespot_device_name }} \
   --enable-oauth \
   --oauth-port {{ librespot_oauth_port }} \
   --cache /var/cache/librespot
+# Bind-mount our custom asound.conf into the upstream giof71/librespot
+# image, which ships no ALSA config of its own. Without this the
+# `--device {{ librespot_alsa_device }}` flag fails with "Unknown PCM"
+# because the alias is defined inside our radiobox containers but not
+# in this third-party image. Source file is rendered to the host by
+# env_rendering (mirrored from satellite/etc/asound.conf so the
+# dmix slave + ipc_key match the other audio containers).
+Volume=/etc/radiobox/asound.conf:/etc/asound.conf:ro
 Volume=radiobox-librespot-cache.volume:/var/cache/librespot
 Pull=missing
 
