@@ -477,8 +477,8 @@ async fn dispatch_restart_bbc(
             return Ok(restart_refusal_envelope(
                 resolved,
                 via,
-                json!({ "action": "restart", "status": "nothing_playing" }),
-                "nothing's playing to restart",
+                json!({ "action": "restart", "status": "resolver_unavailable" }),
+                "Sorry, I can't reach the player right now.",
             ));
         }
     };
@@ -599,24 +599,66 @@ async fn dispatch_restart_bbc_live(
     };
 
     // Identify the currently airing programme (start_time <= now < end_time).
+    // If today's schedule has no matching programme, fall back to yesterday's
+    // schedule — this handles BBC programmes that span midnight UTC (e.g. a
+    // show that started at 23:30 UTC the previous day and ends at 00:30 UTC today).
     let current = sched
         .programmes
         .iter()
         .find(|p| p.start_time <= now && now < p.end_time);
     let programme = match current {
-        Some(p) => p,
+        Some(p) => p.clone(),
         None => {
-            return Ok(restart_refusal_envelope(
-                resolved,
-                via,
-                json!({
-                    "action": "restart",
-                    "status": "schedule_unavailable",
-                    "provider": "bbc",
-                    "kind": "live",
-                }),
-                "couldn't find the start of this programme",
-            ));
+            // Try yesterday's schedule before giving up.
+            let yesterday = today.pred_opt().unwrap_or(today);
+            let cached_yesterday = {
+                let cache = ctx.state.schedule_cache.read().await;
+                cache.get(&station_id, yesterday)
+            };
+            let yesterday_sched = match cached_yesterday {
+                Some(s) => s,
+                None => match schedule(&ctx.state.config, &station_id, yesterday).await {
+                    Ok(s) => {
+                        let mut cache = ctx.state.schedule_cache.write().await;
+                        cache.insert(station_id.clone(), yesterday, s.clone());
+                        s
+                    }
+                    Err(_) => {
+                        // Yesterday's schedule also unavailable — give up.
+                        return Ok(restart_refusal_envelope(
+                            resolved,
+                            via,
+                            json!({
+                                "action": "restart",
+                                "status": "schedule_unavailable",
+                                "provider": "bbc",
+                                "kind": "live",
+                            }),
+                            "couldn't find the start of this programme",
+                        ));
+                    }
+                },
+            };
+            match yesterday_sched
+                .programmes
+                .iter()
+                .find(|p| p.start_time <= now && now < p.end_time)
+            {
+                Some(p) => p.clone(),
+                None => {
+                    return Ok(restart_refusal_envelope(
+                        resolved,
+                        via,
+                        json!({
+                            "action": "restart",
+                            "status": "schedule_unavailable",
+                            "provider": "bbc",
+                            "kind": "live",
+                        }),
+                        "couldn't find the start of this programme",
+                    ));
+                }
+            }
         }
     };
     let delta_s = (now - programme.start_time).num_seconds().max(0) as u32;
@@ -733,6 +775,11 @@ async fn dispatch_volume_spotify(
     let current_volume = match ctx.state.spotify_client.get_playback_state().await {
         Ok(Some(state)) => state.volume_percent,
         Ok(None) => {
+            // Refuse when no active Spotify session: while set_volume can be called
+            // on a paused device, the user's intent of "louder" is anchored to
+            // what's playing. With no playback, "louder" has no meaningful target
+            // and we'd be guessing at the absolute starting point. Speak a refusal
+            // so the user knows the system heard them.
             let mut failure = SkillFailure::new(
                 SkillFailureKind::ResolveFailed,
                 "spotify_no_active_session: no active playback session".to_string(),
@@ -988,13 +1035,14 @@ mod tests {
     // ── dispatch unit tests (Tasks 5.1–5.4) ──────────────────────────────────
 
     mod dispatch {
+        use std::sync::atomic::{AtomicU8, Ordering};
         use std::sync::Arc;
 
         use serde_json::json;
         use tempfile::TempDir;
         use tokio::sync::RwLock;
         use wiremock::matchers::{method, path, path_regex, query_param};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
+        use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
         use crate::config::{AsrFallback, Config};
         use crate::server::ServerState;
@@ -1667,38 +1715,58 @@ mod tests {
             assert_eq!(outcome.result["volume_percent"], 100u64);
         }
 
-        #[tokio::test]
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
         async fn spotify_concurrent_volume_up_cascades_40_to_60() {
             // This test verifies that the spotify_volume_lock serialises concurrent
             // read-modify-write operations. Two simultaneous "louder" commands
             // must produce 40→50→60, not 40→50 twice.
             //
-            // Implementation: register two sequential GET /v1/me/player responses
-            // (first returns 40, second returns 50) and two sequential PUT responses.
-            // With the mutex, the second dispatch reads 50 (written by the first)
-            // and PUTs 60. Without the mutex both would read 40 and PUT 50.
+            // Design: the GET /v1/me/player mock returns the current value from a
+            // shared AtomicU8 (initially 40). The PUT /v1/me/player/volume mock
+            // writes the new value into that same AtomicU8, simulating Spotify's
+            // server-side state. This means:
+            //   - With the mutex: A reads 40 → writes 50 (atomic=50) → B reads 50 → writes 60.
+            //   - Without the mutex: A and B both read 40 concurrently → both write 50.
+            //
+            // The test runs on a multi_thread runtime (worker_threads=2) so the two
+            // dispatch calls can genuinely race. Without multi_thread the single
+            // executor would interleave cooperatively and the FIFO ordering of the
+            // old up_to_n_times mocks would mask the lack of a mutex.
             let dir = TempDir::new().unwrap();
             let accounts = MockServer::start().await;
             let api = MockServer::start().await;
 
-            // First GET returns 40, second GET returns 50.
+            // Shared state: the "server-side" Spotify volume starts at 40.
+            let shared_volume: Arc<AtomicU8> = Arc::new(AtomicU8::new(40));
+
+            // GET /v1/me/player: return the current shared volume.
+            let sv_get = shared_volume.clone();
             Mock::given(method("GET"))
                 .and(path("/v1/me/player"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(player_state_json(40)))
-                .up_to_n_times(1)
-                .mount(&api)
-                .await;
-            Mock::given(method("GET"))
-                .and(path("/v1/me/player"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(player_state_json(50)))
-                .up_to_n_times(1)
+                .respond_with(move |_req: &Request| {
+                    let vol = sv_get.load(Ordering::SeqCst);
+                    ResponseTemplate::new(200).set_body_json(player_state_json(vol))
+                })
                 .mount(&api)
                 .await;
 
-            // Accept any PUT to /v1/me/player/volume (50 or 60).
+            // PUT /v1/me/player/volume: update the shared volume from the
+            // volume_percent query param, then return 204.
+            // Also validate that the PUT values are exactly 50 and 60 (in either
+            // order) — without the mutex both would be 50.
+            let sv_put = shared_volume.clone();
             Mock::given(method("PUT"))
                 .and(path("/v1/me/player/volume"))
-                .respond_with(ResponseTemplate::new(204))
+                .respond_with(move |req: &Request| {
+                    let new_vol: u8 = req
+                        .url
+                        .query_pairs()
+                        .find(|(k, _)| k == "volume_percent")
+                        .and_then(|(_, v)| v.parse().ok())
+                        .unwrap_or(0);
+                    sv_put.store(new_vol, Ordering::SeqCst);
+                    ResponseTemplate::new(204)
+                })
                 .expect(2)
                 .mount(&api)
                 .await;
@@ -1717,8 +1785,8 @@ mod tests {
             let o1 = r1.expect("first volume up should succeed");
             let o2 = r2.expect("second volume up should succeed");
 
-            // The two results must be 50 and 60 (in either order, since join
-            // schedules concurrently). With the mutex they are distinct values.
+            // With the mutex the two writes must be 50 and 60 (distinct, cascading).
+            // Without the mutex both would land at 50 (same baseline read).
             let v1 = o1.result["volume_percent"].as_u64().unwrap();
             let v2 = o2.result["volume_percent"].as_u64().unwrap();
             let mut results = [v1, v2];
@@ -1726,6 +1794,13 @@ mod tests {
             assert_eq!(
                 results, [50, 60],
                 "concurrent volume ups must cascade (40→50, 50→60), not both land at 50: got {v1} and {v2}"
+            );
+
+            // The final shared state must also be 60 (not 50).
+            assert_eq!(
+                shared_volume.load(Ordering::SeqCst),
+                60,
+                "final server-side volume must be 60 after two cascading +10 steps"
             );
         }
 
@@ -1759,6 +1834,116 @@ mod tests {
             assert!(
                 conf.text.contains("programme") || conf.text.contains("start"),
                 "spoken should mention programme/start: {}",
+                conf.text
+            );
+        }
+
+        /// Should-address 4: midnight UTC fallback for BBC live restart.
+        ///
+        /// When today's schedule has no programme matching "now", the orchestrator
+        /// must fall back to yesterday's schedule and find a spanning programme there.
+        /// This covers BBC programmes that start before midnight UTC and end after it.
+        #[tokio::test]
+        async fn bbc_restart_live_programme_spanning_midnight_found_in_yesterday_schedule() {
+            let now = chrono::Utc::now();
+            let today = now.date_naive();
+            // A programme that started 30 minutes ago yesterday (in UTC terms,
+            // so its start_time is in yesterday's date) and ends 30 minutes from now.
+            // We construct this by placing start = now-30min and end = now+30min,
+            // then returning start from yesterday's schedule endpoint and an empty
+            // programmes list from today's schedule endpoint.
+            let prog_start = now - chrono::Duration::minutes(30);
+            let prog_end = now + chrono::Duration::minutes(30);
+            let yesterday = today.pred_opt().unwrap_or(today);
+
+            let resolver = MockServer::start().await;
+
+            // Resolver state: live radio.
+            Mock::given(method("GET"))
+                .and(path("/state"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "state": "playing",
+                    "stationId": "bbc_radio_fourfm",
+                })))
+                .mount(&resolver)
+                .await;
+
+            // Today's schedule: no programmes (empty list).
+            let today_path = format!("/schedules/bbc_radio_fourfm/{}", today.format("%Y-%m-%d"));
+            Mock::given(method("GET"))
+                .and(path(&today_path))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "programmes": [],
+                })))
+                .mount(&resolver)
+                .await;
+
+            // Yesterday's schedule: one programme spanning midnight UTC.
+            let yesterday_path = format!("/schedules/bbc_radio_fourfm/{}", yesterday.format("%Y-%m-%d"));
+            Mock::given(method("GET"))
+                .and(path(&yesterday_path))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "programmes": [{
+                        "pid": "m000midnight",
+                        "title": "Late Night Jazz",
+                        "start_time": prog_start.to_rfc3339(),
+                        "end_time": prog_end.to_rfc3339(),
+                    }],
+                })))
+                .mount(&resolver)
+                .await;
+
+            // Seek succeeds.
+            Mock::given(method("POST"))
+                .and(path("/seek"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "ok": true,
+                    "rewound_s": 1800,
+                })))
+                .expect(1)
+                .mount(&resolver)
+                .await;
+
+            let ctx = bbc_ctx_with_resolver(resolver.uri());
+            let cmd = restart_resolved();
+            let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+                .await
+                .expect("midnight fallback restart should succeed");
+
+            assert_eq!(outcome.result["action"], "restart");
+            assert_eq!(outcome.result["provider"], "bbc");
+            assert_eq!(outcome.result["kind"], "live");
+            assert_eq!(outcome.result["programme_title"], "Late Night Jazz");
+            let conf = outcome.confirmation.expect("live restart speaks programme title");
+            assert!(
+                conf.text.contains("Late Night Jazz"),
+                "spoken should mention programme title: {}",
+                conf.text
+            );
+        }
+
+        /// Should-address 3: resolver_unavailable is distinct from nothing_playing.
+        /// When the resolver /state endpoint is unreachable, the orchestrator must
+        /// return status:"resolver_unavailable" (not "nothing_playing") so callers
+        /// can distinguish a network fault from an idle player.
+        #[tokio::test]
+        async fn bbc_restart_resolver_unreachable_returns_resolver_unavailable() {
+            // Point the context at a port that refuses connections.
+            let ctx = bbc_ctx_with_resolver("http://127.0.0.1:1".to_string());
+            let cmd = restart_resolved();
+            let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+                .await
+                .expect("resolver unreachable should return refusal envelope, not Err");
+
+            assert_eq!(
+                outcome.result["status"], "resolver_unavailable",
+                "unreachable resolver must yield resolver_unavailable, got: {}",
+                outcome.result
+            );
+            let conf = outcome.confirmation.expect("resolver unavailable must speak");
+            assert!(
+                conf.text.contains("reach") || conf.text.contains("player"),
+                "spoken should mention reaching the player: {}",
                 conf.text
             );
         }

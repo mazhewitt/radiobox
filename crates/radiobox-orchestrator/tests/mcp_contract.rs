@@ -157,6 +157,34 @@ async fn spawn_resolver_stub(healthy: bool) -> TestServer {
         .route(
             "/playback/stop",
             post(|| async { Json(json!({ "state": "stopped" })) }),
+        )
+        // /state is the resolver's playback state endpoint used by the
+        // orchestrator's restart and now_playing paths (not /playback/state).
+        .route(
+            "/state",
+            get(|| async {
+                Json(json!({
+                    "state": "playing",
+                    "mediaTime": 10.0,
+                    "duration": 3600.0,
+                    "source": "https://example.invalid/audio.m3u8"
+                    // No stationId → on-demand path
+                }))
+            }),
+        )
+        // /seek is used by the BBC restart path (on-demand: absolute 0, live: relative).
+        .route(
+            "/seek",
+            post(|| async {
+                Json(json!({ "ok": true, "position_s": 0 }))
+            }),
+        )
+        // /volume/host is used by the BBC volume path.
+        .route(
+            "/volume/host",
+            post(|| async {
+                Json(json!({ "volume_percent": 60, "clamped": false }))
+            }),
         );
 
     let task = tokio::spawn(async move {
@@ -1522,4 +1550,98 @@ async fn mcp_playback_control_skip_returns_bbc_refusal() {
             "action '{action}' error field must be null: {body}"
         );
     }
+}
+
+/// Should-address 2(a): MCP restart path for BBC on-demand content.
+///
+/// The resolver stub's /state returns a playing on-demand item (no stationId).
+/// The orchestrator should POST /seek with position_s=0 and return an envelope
+/// with result.action=="restart", result.provider=="bbc", result.kind=="on_demand".
+#[tokio::test]
+async fn mcp_playback_control_restart_bbc_on_demand_returns_ok() {
+    let _guard = lock_env();
+
+    let vm = spawn_resolver_stub(true).await;
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_RSS_BASE_URL", "http://127.0.0.1:9");
+
+    // dry_run=false so the orchestrator actually calls the resolver stub.
+    let orchestrator = spawn_orchestrator_with_dry_run(vm.base_url.clone(), false).await;
+
+    let (status, body) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/playback_control",
+        json!({ "action": "restart", "heard_text": "restart" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "BBC on-demand restart must return 200: {body}");
+    assert_eq!(body["ok"], Value::Bool(true), "ok must be true: {body}");
+    assert_eq!(
+        body["tool"],
+        Value::String("playback_control".to_string()),
+        "wrong tool: {body}"
+    );
+    assert_eq!(
+        body["result"]["action"],
+        Value::String("restart".to_string()),
+        "result.action must be restart: {body}"
+    );
+    assert_eq!(
+        body["result"]["provider"],
+        Value::String("bbc".to_string()),
+        "result.provider must be bbc: {body}"
+    );
+    assert_eq!(
+        body["result"]["kind"],
+        Value::String("on_demand".to_string()),
+        "result.kind must be on_demand: {body}"
+    );
+    assert_eq!(body["error"], Value::Null, "error must be null: {body}");
+}
+
+/// Should-address 2(b): MCP volume_up path for BBC content.
+///
+/// The resolver stub's /volume/host returns volume_percent=60, clamped=false.
+/// The orchestrator should return an envelope with result.volume_percent==60
+/// and result.clamped==false.
+#[tokio::test]
+async fn mcp_playback_control_volume_up_bbc_returns_resolver_volume() {
+    let _guard = lock_env();
+
+    let vm = spawn_resolver_stub(true).await;
+
+    // dry_run=false so the orchestrator actually calls the resolver stub's /volume/host.
+    let orchestrator = spawn_orchestrator_with_dry_run(vm.base_url.clone(), false).await;
+
+    let (status, body) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/playback_control",
+        json!({ "action": "volume_up", "heard_text": "louder" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "BBC volume_up must return 200: {body}");
+    assert_eq!(body["ok"], Value::Bool(true), "ok must be true: {body}");
+    assert_eq!(
+        body["result"]["action"],
+        Value::String("volume_up".to_string()),
+        "result.action must be volume_up: {body}"
+    );
+    assert_eq!(
+        body["result"]["provider"],
+        Value::String("bbc".to_string()),
+        "result.provider must be bbc: {body}"
+    );
+    assert_eq!(
+        body["result"]["volume_percent"],
+        Value::Number(60.into()),
+        "result.volume_percent must be 60 (from stub): {body}"
+    );
+    assert_eq!(
+        body["result"]["clamped"],
+        Value::Bool(false),
+        "result.clamped must be false: {body}"
+    );
+    assert_eq!(body["error"], Value::Null, "error must be null: {body}");
 }

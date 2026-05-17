@@ -155,6 +155,7 @@ When `current_provider == Bbc` AND resolver `GET /state` reports the playing ite
 5. If the resolver returns success, the response envelope SHALL be `{ "ok": true, "tool": "playback_control", "result": { "action": "restart", "provider": "bbc", "kind": "live", "rewound_s": delta_s, "programme_title": "<title>" }, "error": null }`. The `confirmation` field SHALL speak a phrase including the programme title (default template: "going back to the start of <programme_title>").
 6. If the resolver returns `{ "ok": false, "error": { "kind": "seek_out_of_buffer" } }`, the orchestrator SHALL return an `ok: true` refusal envelope with `result.status == "rewind_out_of_buffer"` and spoken text "can't rewind that far on live radio".
 7. If the BBC schedule lookup fails (network error, no current programme, Tier 2 unavailable), the orchestrator SHALL return an `ok: true` refusal envelope with `result.status == "schedule_unavailable"` and spoken text "couldn't find the start of this programme".
+8. If resolver `GET /state` returns a network error or times out (the resolver is unreachable), the orchestrator SHALL return an `ok: true` refusal envelope with `result.status == "resolver_unavailable"` and spoken text "Sorry, I can't reach the player right now." This is distinct from a genuine idle/stopped state (`result.status == "nothing_playing"`) — the system heard the command but could not determine playback state.
 
 The orchestrator MAY cache the schedule response per-station for up to 30 seconds to avoid re-fetching during a burst of "restart" requests.
 
@@ -197,6 +198,14 @@ The orchestrator MAY cache the schedule response per-station for up to 30 second
 - **THEN** the orchestrator does NOT call any provider
 - **AND** the response envelope is `{ "ok": true, ..., "result": { "action": "restart", "status": "nothing_playing" }, ... }`
 - **AND** the spoken confirmation is "nothing's playing to restart"
+
+#### Scenario: Restart when resolver is unreachable returns resolver_unavailable refusal
+
+- **WHEN** the resolver `GET /state` returns a network error or timeout
+- **AND** an MCP client POSTs `{ "action": "restart" }`
+- **THEN** the orchestrator does NOT call any provider
+- **AND** the response envelope is `{ "ok": true, ..., "result": { "action": "restart", "status": "resolver_unavailable" }, ... }`
+- **AND** the spoken confirmation is "Sorry, I can't reach the player right now."
 
 ### Requirement: Resolver exposes POST /seek for absolute and live-rewind seeking
 

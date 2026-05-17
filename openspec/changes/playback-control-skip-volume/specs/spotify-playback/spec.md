@@ -80,3 +80,7 @@ The Spotify volume path is the only volume-control path used when `current_provi
 - **WHEN** the orchestrator calls `SpotifyClient::set_volume(-5)` (or the orchestrator computes a negative target)
 - **THEN** the client PUTs `volume_percent=0`
 - **AND** `set_volume` returns `Ok(0)`
+
+#### Scenario: volume_up/down with no active Spotify session returns a spoken refusal
+
+When `get_playback_state()` returns `Ok(None)` (HTTP 204 from Spotify, no active session), the orchestrator SHALL return a spoken refusal "nothing's playing on Spotify" rather than calling `set_volume`. Rationale: while `set_volume` can technically be called on a paused device, the user's intent of "louder" is anchored to what is playing. With no active session, the orchestrator has no meaningful target volume to step from and should not guess at an absolute starting point.

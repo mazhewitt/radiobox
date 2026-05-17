@@ -33,7 +33,7 @@ For `playback_control`, the `result` shape varies by action:
 
 - `pause`/`resume`/`stop`: `{ "state": "paused"|"playing"|"stopped", ... }` from the underlying provider.
 - `next`/`previous`: `{ "action": "next"|"previous", "provider": "spotify"|"bbc", ["status": "not_supported_for_provider"] }`. The `status` field is present only when the provider does not support the action.
-- `restart`: `{ "action": "restart", "provider": "spotify"|"bbc", "kind": "track"|"on_demand"|"live", ["rewound_s": integer, "programme_title": string, "status": "rewind_out_of_buffer"|"schedule_unavailable"|"nothing_playing"] }`. For Spotify and BBC on-demand success, no `status` field. For BBC live success, `kind == "live"` and `rewound_s` + `programme_title` are present. For refusals, `status` describes the cause.
+- `restart`: `{ "action": "restart", ["provider": "spotify"|"bbc"], ["kind": "track"|"on_demand"|"live"], ["rewound_s": integer, "programme_title": string, "status": "rewind_out_of_buffer"|"schedule_unavailable"|"nothing_playing"] }`. For Spotify and BBC on-demand success, no `status` field; `provider` and `kind` present. For BBC live success, `kind == "live"` and `rewound_s` + `programme_title` are present. For refusals, `status` describes the cause; `nothing_playing` MAY omit `provider`/`kind` because the orchestrator returns it before identifying the active provider (e.g. resolver state unreachable).
 - `volume_up`/`volume_down`: `{ "action": "volume_up"|"volume_down", "provider": "spotify"|"bbc", "volume_percent": integer, "clamped": boolean }`.
 
 #### Scenario: play_live_radio forwards to resolver /play and returns no stream_url

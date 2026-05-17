@@ -60,6 +60,12 @@ resolver_playback_device: "plug_C50"
 # device exclusively and mpv/piper can't play concurrently.
 librespot_alsa_device: "plug_C50"
 
+# Resolver host-volume mixer target. POST /volume/host shells out to
+# `amixer -D <device> sset Master <delta>%[+|-]`. Without this override the
+# resolver targets ALSA `default` (HDMI on this Pi), so "louder"/"quieter"
+# voice commands would silently adjust the wrong sink.
+resolver_alsa_device: "plug_C50"
+
 # Shopping-list prod target: the real family "Shopping list" WhatsApp group
 # (legacy Swiss-creator JID format from 2015). UTM (dev) points at a separate
 # "Test shopping list" group via host_vars/radiobox-vm.yml. See
