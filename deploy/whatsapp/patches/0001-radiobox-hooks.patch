@@ -1,0 +1,33 @@
+diff --git a/whatsapp-bridge/main.go b/whatsapp-bridge/main.go
+index 0c52c6c..aa57181 100644
+--- a/whatsapp-bridge/main.go
++++ b/whatsapp-bridge/main.go
+@@ -1170,6 +1170,18 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
+ 			fmt.Printf("[%s] %s %s: %s\n", timestamp, direction, sender, content)
+ 		}
+ 	}
++
++	// Radiobox: forward inbound non-self text to the orchestrator's
++	// /whatsapp/inbound endpoint when WHATSAPP_INBOUND_WEBHOOK_URL is set.
++	if !msg.Info.IsFromMe && content != "" {
++		RadioboxSendInbound(RadioboxInboundPayload{
++			ChatJID:   chatJID,
++			SenderJID: msg.Info.Sender.String(),
++			MessageID: msg.Info.ID,
++			Text:      content,
++			Timestamp: msg.Info.Timestamp.Format(time.RFC3339),
++		})
++	}
+ }
+ 
+ // DownloadMediaRequest represents the request body for the download media API
+@@ -1392,6 +1404,9 @@ func extractDirectPathFromURL(url string) string {
+ 
+ // Start a REST API server to expose the WhatsApp client functionality
+ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port int) {
++	// Radiobox: POST /api/react (see radiobox_react.go).
++	registerReactHandler(client)
++
+ 	// Health check endpoint
+ 	http.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
+ 		w.Header().Set("Content-Type", "application/json")

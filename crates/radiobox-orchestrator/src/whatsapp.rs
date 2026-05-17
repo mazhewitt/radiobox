@@ -1,8 +1,14 @@
 //! WhatsApp bridge client and item normalization for `add_to_shopping_list`.
 //!
-//! Bridge surface (verygoodplugins/whatsapp-mcp v0.2.0, Go bridge):
+//! Bridge surface (verygoodplugins/whatsapp-mcp + Radiobox patches, Go bridge):
 //!     GET  /api/health  → { status, connected, timestamp }   (200 ok / 503 disconnected)
 //!     POST /api/send    → body { recipient, message }, returns { success, message }
+//!     POST /api/react   → body { message_id, chat_jid, sender_jid, emoji },
+//!                         returns { success, message }. `sender_jid` is the
+//!                         JID of the user who SENT the original message — the
+//!                         whatsmeow `BuildReaction(chat, sender, id, reaction)`
+//!                         signature requires it.
+//!                         (Radiobox patch — see deploy/whatsapp/patches/)
 //! There is NO HTTP `list_chats` endpoint — group enumeration requires
 //! reading the bridge's SQLite store directly. See the operator script at
 //! `deploy/scripts/whatsapp-list-groups.sh` and design.md D6.
@@ -22,6 +28,17 @@ pub struct BridgeClient {
 struct SendRequest<'a> {
     recipient: &'a str,
     message: &'a str,
+}
+
+#[derive(Debug, Serialize)]
+struct ReactRequest<'a> {
+    message_id: &'a str,
+    chat_jid: &'a str,
+    /// JID of the user who SENT the original message being reacted to.
+    /// `whatsmeow`'s `BuildReaction(chat, sender, id, reaction)` requires
+    /// it to construct the protocol Key correctly.
+    sender_jid: &'a str,
+    emoji: &'a str,
 }
 
 #[derive(Debug, Deserialize)]
@@ -113,6 +130,55 @@ impl BridgeClient {
 
         // The bridge returns 200 with success=true on accepted send, and 4xx
         // (or 200 success=false in some failure paths) with a textual message.
+        let body = resp
+            .json::<SendResponse>()
+            .await
+            .map_err(|err| BridgeError::SendFailed(format!("malformed bridge response: {err}")))?;
+
+        if body.success {
+            Ok(SendOk {
+                bridge_message: body.message,
+            })
+        } else {
+            Err(BridgeError::SendFailed(body.message))
+        }
+    }
+
+    /// POST `/api/react` to stamp `emoji` on the WhatsApp message identified
+    /// by `(chat_jid, message_id)`. The bridge's `whatsmeow` reaction API
+    /// (`BuildReaction(chat, sender, id, reaction)`) also requires the
+    /// sender JID of the *original* message to build the protocol Key.
+    /// Errors map the same way as `send`: 5xx / connection issues →
+    /// `Unreachable`, 4xx or `success: false` → `SendFailed`.
+    pub async fn react(
+        &self,
+        message_id: &str,
+        chat_jid: &str,
+        sender_jid: &str,
+        emoji: &str,
+    ) -> Result<SendOk, BridgeError> {
+        let url = format!("{}/api/react", self.base_url.trim_end_matches('/'));
+        let resp = self
+            .http
+            .post(&url)
+            .json(&ReactRequest {
+                message_id,
+                chat_jid,
+                sender_jid,
+                emoji,
+            })
+            .send()
+            .await
+            .map_err(|err| BridgeError::Unreachable(err.to_string()))?;
+
+        let status = resp.status();
+        if status.is_server_error() {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(BridgeError::Unreachable(format!(
+                "bridge POST /api/react returned HTTP {status}: {body}"
+            )));
+        }
+
         let body = resp
             .json::<SendResponse>()
             .await
@@ -371,6 +437,96 @@ mod tests {
         assert_eq!(report.status_code, 200);
 
         task.abort();
+    }
+
+    #[tokio::test]
+    async fn react_returns_ok_on_success_response() {
+        let calls = Arc::new(Mutex::new(0usize));
+        let calls_clone = calls.clone();
+        let app = Router::new().route(
+            "/api/react",
+            post(move |Json(body): Json<Value>| {
+                let calls = calls_clone.clone();
+                async move {
+                    *calls.lock().unwrap() += 1;
+                    assert_eq!(body["message_id"].as_str(), Some("M1"));
+                    assert_eq!(body["chat_jid"].as_str(), Some("123@g.us"));
+                    assert_eq!(body["sender_jid"].as_str(), Some("alice@s.whatsapp.net"));
+                    assert_eq!(body["emoji"].as_str(), Some("\u{25b6}\u{fe0f}"));
+                    Json(json!({ "success": true, "message": "Reaction sent" }))
+                }
+            }),
+        );
+
+        let (base, task) = spawn_stub(app).await;
+        let client = BridgeClient::new(base);
+
+        let result = client
+            .react("M1", "123@g.us", "alice@s.whatsapp.net", "\u{25b6}\u{fe0f}")
+            .await
+            .expect("ok");
+        assert_eq!(result.bridge_message, "Reaction sent");
+        assert_eq!(*calls.lock().unwrap(), 1);
+
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn react_returns_send_failed_on_success_false() {
+        let app = Router::new().route(
+            "/api/react",
+            post(|| async {
+                Json(json!({ "success": false, "message": "disconnected from whatsapp" }))
+            }),
+        );
+        let (base, task) = spawn_stub(app).await;
+        let client = BridgeClient::new(base);
+
+        let err = client
+            .react("M1", "g@g.us", "alice@s.whatsapp.net", "X")
+            .await
+            .unwrap_err();
+        match err {
+            BridgeError::SendFailed(msg) => assert!(msg.contains("disconnected")),
+            other => panic!("expected SendFailed, got {other:?}"),
+        }
+
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn react_returns_unreachable_on_5xx() {
+        use axum::http::StatusCode;
+        let app = Router::new().route(
+            "/api/react",
+            post(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "down") }),
+        );
+        let (base, task) = spawn_stub(app).await;
+        let client = BridgeClient::new(base);
+
+        let err = client
+            .react("M1", "g@g.us", "alice@s.whatsapp.net", "X")
+            .await
+            .unwrap_err();
+        assert!(matches!(err, BridgeError::Unreachable(_)));
+
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn react_returns_unreachable_on_connection_refused() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        drop(listener);
+
+        let client = BridgeClient::new(format!("http://{addr}"));
+        let err = client
+            .react("M1", "g@g.us", "alice@s.whatsapp.net", "X")
+            .await
+            .unwrap_err();
+        assert!(matches!(err, BridgeError::Unreachable(_)));
     }
 
     #[tokio::test]

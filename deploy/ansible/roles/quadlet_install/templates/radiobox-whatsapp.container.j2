@@ -2,12 +2,18 @@
 # Generates: radiobox-whatsapp.service
 # Rendered by Ansible from inventory vars
 #
-# WhatsApp bridge — verygoodplugins/whatsapp-mcp Go bridge.
+# WhatsApp bridge — verygoodplugins/whatsapp-mcp Go bridge + Radiobox patches.
 # Exposes a small REST API: GET /api/health, POST /api/send,
-# POST /api/download, POST /api/typing on 127.0.0.1:{{ whatsapp_bridge_port }}.
+# POST /api/download, POST /api/typing, plus POST /api/react (Radiobox patch
+# for ▶️/❌ reactions on inbound commands) on 127.0.0.1:{{ whatsapp_bridge_port }}.
 # Group enumeration is via the SQLite store at /app/store/messages.db
 # (no HTTP endpoint) — the operator-facing list-groups script reads it via
 # `podman exec radiobox-whatsapp sqlite3`.
+#
+# Inbound webhook (Radiobox patch): when WHATSAPP_INBOUND_WEBHOOK_URL is set,
+# the bridge POSTs every non-self text message to that URL with retries
+# (1s/2s/5s/10s on 5xx, no retry on 4xx). The orchestrator's /whatsapp/inbound
+# handler then dispatches via the same skill router used by ASR text.
 #
 # The bridge runs OUTSIDE gluetun: WhatsApp Web is geo-neutral and routing it
 # through the UK VPN would couple bridge availability to VPN session health.
@@ -23,6 +29,11 @@ Image=localhost/radiobox-whatsapp:{{ whatsapp_image_tag }}
 ContainerName=radiobox-whatsapp
 Network=host
 Environment=WHATSAPP_BRIDGE_PORT={{ whatsapp_bridge_port }}
+# Radiobox inbound webhook target — orchestrator's POST /whatsapp/inbound.
+# Empty → bridge preserves outbound-only behaviour (no webhook delivery).
+# Both stacks use host networking, so 127.0.0.1:<orch_port> resolves to the
+# orchestrator on the same host.
+Environment=WHATSAPP_INBOUND_WEBHOOK_URL={{ whatsapp_inbound_webhook_url | default('http://127.0.0.1:' + (orchestrator_port | default('8080')) + '/whatsapp/inbound') }}
 # Bind the named volume into /app/store so whatsmeow's session DB and the
 # message store survive container restarts and image upgrades. SELinux relabel
 # (:Z) keeps this safe on the Pi.

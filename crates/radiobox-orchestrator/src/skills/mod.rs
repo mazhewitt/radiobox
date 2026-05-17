@@ -137,6 +137,16 @@ mod assembly_snapshot_tests;
 #[cfg(test)]
 mod router_tests;
 
+/// Where to fan out the result of an inbound text command back to the
+/// originating channel. Today only WhatsApp inbound (`POST /whatsapp/inbound`)
+/// sets this; ASR `/listen` and HTTP `/say` leave it as `None` so all
+/// existing callers compile unchanged.
+#[derive(Debug, Clone)]
+pub struct WaReplyTarget {
+    pub chat_jid: String,
+    pub message_id: String,
+}
+
 /// Handles a skill needs at dispatch time. Carries the orchestrator's
 /// `Arc<ServerState>` so skills can reach resolver, timer state,
 /// now-playing state, and the activations hook through one parameter.
@@ -147,11 +157,25 @@ mod router_tests;
 #[derive(Clone)]
 pub struct OrchestratorContext {
     pub state: Arc<ServerState>,
+    /// When set, the dispatching layer fans out the turn result back to
+    /// WhatsApp (reaction + optional prose reply). `None` for voice and
+    /// `/say` callers. See `whatsapp_inbound.rs`.
+    pub wa_reply_to: Option<WaReplyTarget>,
 }
 
 impl OrchestratorContext {
     pub fn new(state: Arc<ServerState>) -> Self {
-        Self { state }
+        Self {
+            state,
+            wa_reply_to: None,
+        }
+    }
+
+    pub fn with_wa_reply_to(state: Arc<ServerState>, target: WaReplyTarget) -> Self {
+        Self {
+            state,
+            wa_reply_to: Some(target),
+        }
     }
 }
 

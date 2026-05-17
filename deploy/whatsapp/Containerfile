@@ -10,12 +10,25 @@ FROM docker.io/library/golang:1.24-bookworm AS build
 ARG WHATSAPP_BRIDGE_COMMIT
 WORKDIR /src
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git ca-certificates \
+    && apt-get install -y --no-install-recommends git ca-certificates patch \
     && rm -rf /var/lib/apt/lists/*
 RUN git clone https://github.com/verygoodplugins/whatsapp-mcp.git . \
     && git checkout "$WHATSAPP_BRIDGE_COMMIT"
+# Radiobox patches: POST /api/react + WHATSAPP_INBOUND_WEBHOOK_URL.
+# See deploy/whatsapp/patches/ and openspec/changes/add-whatsapp-control/.
+COPY patches/0001-radiobox-hooks.patch /src/patches/0001-radiobox-hooks.patch
+COPY patches/radiobox_react.go         /src/whatsapp-bridge/radiobox_react.go
+COPY patches/radiobox_inbound.go       /src/whatsapp-bridge/radiobox_inbound.go
+COPY patches/radiobox_react_test.go    /src/whatsapp-bridge/radiobox_react_test.go
+COPY patches/radiobox_inbound_test.go  /src/whatsapp-bridge/radiobox_inbound_test.go
+RUN git apply /src/patches/0001-radiobox-hooks.patch
 WORKDIR /src/whatsapp-bridge
-RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/whatsapp-bridge .
+# Gate the build on `go vet` + Radiobox Go-level tests so patch breakage
+# fails at image build, not at deploy. The test suite hits only stdlib
+# (net/http/httptest), so no external services required.
+RUN CGO_ENABLED=1 go vet ./... \
+    && CGO_ENABLED=1 go test ./... \
+    && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/whatsapp-bridge .
 
 FROM docker.io/library/debian:bookworm-slim
 RUN apt-get update \

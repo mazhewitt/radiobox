@@ -3,10 +3,11 @@
 # Shared laptop-VM defaults live in group_vars/laptop_vms.yml.
 # Secrets live in group_vars/laptop_vms.sops.yml.
 
-# Ollama LAN endpoint — REQUIRED for orchestrator LLM features.
-# Replace with the real IP of the host running Ollama on your LAN.
-# The orchestrator bootstrap will FAIL if this is still the placeholder.
-ollama_base_url: "http://192.168.5.2:11434"
+# Ollama LAN endpoint — UTM reaches the laptop-host's Ollama via the UTM
+# shared-network gateway (192.168.64.1 from inside the VM), which is stable
+# regardless of which wifi the laptop is on. Per project_dev_ollama_local
+# the laptop is the dev Ollama target; the Mac Studio is the prod path.
+ollama_base_url: "http://192.168.64.1:11434"
 
 # UTM exposes a real ALSA capture device through the host audio stack.
 wake_enabled: "true"
@@ -30,3 +31,9 @@ wake_ack_device: "plug:dmix"
 # host_vars file. See deploy/whatsapp/README.md for how to discover this JID
 # (`make list-whatsapp-groups-utm` once the bridge is paired).
 radiobox_shopping_list_group_jid: "120363408803741496@g.us"
+
+# add-whatsapp-control dev target: the "dev-jarvis-control" group containing
+# only the operator + Jarvis. Commands typed here drive the UTM orchestrator
+# via POST /whatsapp/inbound. Pi (prod) points at a separate group via its
+# own host_vars file.
+radiobox_control_group_jid: "120363409634908531@g.us"

@@ -20,3 +20,4 @@ pub mod voice_bridge;
 pub mod wake_phrase;
 pub mod weather_client;
 pub mod whatsapp;
+pub mod whatsapp_inbound;

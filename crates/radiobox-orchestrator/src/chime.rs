@@ -283,6 +283,8 @@ mod tests {
             tts_timeout_secs: 5,
             whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
             shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
             timer_state_path: PathBuf::from("/tmp/radiobox-test-chime.json"),
             satellite_url,
             chime_file: "timer-fire.wav".to_string(),

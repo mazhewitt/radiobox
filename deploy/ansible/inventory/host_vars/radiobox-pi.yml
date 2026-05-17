@@ -9,10 +9,9 @@ ansible_user: "{{ lookup('env', 'RADIOBOX_PI_SSH_USER') | default('mazhewitt', t
 # Ollama LAN endpoint — REQUIRED for orchestrator LLM features.
 # Mac Studio is the only off-Pi runtime dependency.
 ollama_base_url: "http://192.168.1.117:11434"
-# Voice intent model. Mac Studio currently has `gemma4:latest` installed
-# (8B Q4_K_M); the canonical project default `gemma4:e4b` is not present
-# there yet. Override here so the Pi orchestrator hits a model that exists.
-radiobox_voice_model: "gemma4:latest"
+# Voice intent model: inherit the canonical project default from
+# orchestrator.env.j2 (`gemma4:e4b-nvfp4`). Mac Studio has this model
+# pulled as of 2026-05-17; no per-host override needed.
 
 # Wakeword: USB capture device on the Pi.
 # Default targets the Jabra Chat 50 (CARD=C50). When the ReSpeaker XVF3800
@@ -71,3 +70,9 @@ resolver_alsa_device: "plug_C50"
 # "Test shopping list" group via host_vars/radiobox-vm.yml. See
 # deploy/whatsapp/README.md for how to discover JIDs after pairing.
 radiobox_shopping_list_group_jid: "41786744736-1449996279@g.us"
+
+# add-whatsapp-control prod target: the dedicated "jarvis-control" group
+# containing the family + Jarvis. Messages here drive the Pi orchestrator
+# via POST /whatsapp/inbound. UTM (dev) uses dev-jarvis-control via its
+# own host_vars file.
+radiobox_control_group_jid: "120363408943651428@g.us"

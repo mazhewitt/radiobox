@@ -96,7 +96,12 @@ pub(crate) async fn dependency_health_whatsapp(state: &Arc<ServerState>) -> What
         let cache = state.health_cache.read().await;
         if let Some(cached) = cache.whatsapp.as_ref() {
             if cached.cached_at.elapsed() < Duration::from_secs(5) {
-                return whatsapp_health_from_dependency(state, &cached.health);
+                let inbound_last_seen_at = state.inbound_last_seen_at.read().await.clone();
+                return whatsapp_health_from_dependency(
+                    state,
+                    &cached.health,
+                    inbound_last_seen_at,
+                );
             }
         }
     }
@@ -127,18 +132,23 @@ pub(crate) async fn dependency_health_whatsapp(state: &Arc<ServerState>) -> What
         health: dep.clone(),
     });
 
-    whatsapp_health_from_dependency(state, &dep)
+    let inbound_last_seen_at = state.inbound_last_seen_at.read().await.clone();
+    whatsapp_health_from_dependency(state, &dep, inbound_last_seen_at)
 }
 
 fn whatsapp_health_from_dependency(
     state: &Arc<ServerState>,
     dep: &DependencyHealth,
+    inbound_last_seen_at: Option<String>,
 ) -> WhatsAppHealth {
     WhatsAppHealth {
         reachable: dep.reachable,
         base_url: dep.base_url.clone(),
         last_check: dep.last_check.clone(),
         group_jid: state.config.shopping_list_group_jid.clone(),
+        control_group_jid: state.config.control_group_jid.clone(),
+        inbound_listener: true,
+        inbound_last_seen_at,
         reason: dep.reason.clone(),
     }
 }
