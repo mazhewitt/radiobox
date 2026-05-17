@@ -1,6 +1,20 @@
 # Preroll captures pre-pause radio audio when wake fires during playback
 
-Status: ready-for-human (blocked on hardware AEC)
+Status: done — closed 2026-05-17 by `wire-xvf3800-mic` Task 5.4.
+The ReSpeaker XMOS XVF3800's on-chip AEC subtracts the kitchen
+speaker's playback from the mic stream. With Radio 4 playing at full
+volume on the A10 MkII W, "hey jarvis stop" captured cleanly in
+1.28 s of mono 16 kHz audio with no radio content in the WAV or the
+ASR transcript ("my job is stop." — mishear at the wake preamble,
+not radio bleed). Action classified as `stop`, BBC stop fired.
+
+Artefacts:
+- [`2026-05-17_stop_during_radio.wav`](./2026-05-17_stop_during_radio.wav) — the dispatched capture.
+- [`2026-05-17_stop_during_radio.json`](./2026-05-17_stop_during_radio.json) — orchestrator activation metadata (ASR transcript, intent, routing, outcome).
+
+No tuning of `AUDIO_MGR_SYS_DELAY` was needed; the role's default
+baseline values (delay=12, ref_gain=8.0) handled the A10 + 3.5 mm
+cable round-trip latency out of the box.
 
 ## Symptom
 
