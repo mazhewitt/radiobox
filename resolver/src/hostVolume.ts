@@ -78,7 +78,12 @@ export async function setHostVolume(deltaPercent: number): Promise<VolumeHostRes
   const sign = deltaPercent >= 0 ? '+' : '-'
   const deltaArg = `${absDelta}%${sign}`
 
-  const { stdout } = await execAsync(`amixer -D ${ALSA_DEVICE} sset Master ${deltaArg}`)
+  // `unmute` ensures the Master switch is on. Without it, dropping past 0%
+  // toggles the channels to [off] and the subsequent `+` increase increments
+  // the dB value but leaves the channels muted — playback continues but is
+  // silent at the hardware level (observed on UTM 2026-05-17). Always
+  // unmuting on every set is harmless when already on.
+  const { stdout } = await execAsync(`amixer -D ${ALSA_DEVICE} sset Master ${deltaArg} unmute`)
 
   const finalPercent = parseAmixerPercent(stdout)
   if (finalPercent === null) {

@@ -296,11 +296,12 @@ describe('setHostVolume — amixer integration (task 4.3)', () => {
     expect(result.volumePercent).toBe(50)
     expect(result.clamped).toBe(false)
 
-    // Verify the sset call has the right delta syntax
+    // Verify the sset call has the right delta syntax and includes unmute
     const ssetCall = vi.mocked(exec).mock.calls[1]?.[0] as string
     expect(ssetCall).toMatch(/amixer/)
     expect(ssetCall).toMatch(/sset/)
     expect(ssetCall).toMatch(/10%\+/)
+    expect(ssetCall).toMatch(/unmute/)
   })
 
   it('+10 from 95%: amixer clamps to 100%, clamped=true', async () => {
