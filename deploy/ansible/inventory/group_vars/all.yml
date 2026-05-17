@@ -55,7 +55,7 @@ librespot_image: "docker.io/giof71/librespot:{{ librespot_image_tag }}"
 # `crates/radiobox-orchestrator/src/skills/spotify.rs`.
 librespot_device_name: "Radiobox"
 librespot_bitrate: "320"
-librespot_initial_volume: "60"
+librespot_initial_volume: "75"
 librespot_zeroconf_port: "5354"
 # Port for librespot's OAuth redirect listener at first-boot pairing.
 # Must match the redirect URI registered in the Spotify developer app:
