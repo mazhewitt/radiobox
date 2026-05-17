@@ -13,6 +13,7 @@ import { getPage } from './browser.js'
 import { resolveStationId } from './catalog.js'
 import { handleLoginRedirect } from './auth.js'
 import { ensureVpnReady } from './resolveRoute.js'
+import { fetchSchedule } from './schedules.js'
 
 function pickBestCandidate(query: string, candidates: Candidate[]): Candidate | null {
   if (candidates.length === 0) return null
@@ -267,6 +268,39 @@ export function registerPlayRoute(app: FastifyInstance): void {
       return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })
     }
   })
+
+  // GET /schedules/:station_pid/:date — proxy to BBC's schedule JSON, used
+  // by the orchestrator's restart-on-live-radio path to find the currently
+  // airing programme's start time. UK-gated.
+  app.get<{ Params: { station_pid: string; date: string } }>(
+    '/schedules/:station_pid/:date',
+    async (req, reply) => {
+      const { station_pid, date } = req.params
+      if (!/^[a-z0-9_]+$/.test(station_pid)) {
+        return reply.status(400).send({ error: { kind: 'validation', message: 'invalid station_pid' } })
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return reply.status(400).send({ error: { kind: 'validation', message: 'date must be YYYY-MM-DD' } })
+      }
+      try {
+        await ensureVpnReady('live_radio')
+        const schedule = await fetchSchedule(station_pid, date)
+        return reply.status(200).send({
+          programmes: schedule.programmes.map(p => ({
+            pid: p.pid,
+            title: p.title,
+            start_time: p.startTime,
+            end_time: p.endTime,
+          })),
+        })
+      } catch (err) {
+        if (err instanceof ResolverError) {
+          return reply.status(err.status).send({ error: { kind: err.kind, message: err.message } })
+        }
+        return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })
+      }
+    },
+  )
 }
 
 /**
@@ -319,6 +353,7 @@ async function resolveLiveRadio(name: string, tried: TriedTier[]): Promise<Conte
           source: resolved.tier,
           tier: resolved.tier,
           cookieRequired: false,
+          stationId,
         }
       })
     } catch (error) {

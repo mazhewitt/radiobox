@@ -27,7 +27,7 @@ use crate::health::{
 };
 use crate::resolve::{self, PlaybackEnvelope};
 use crate::server::{HealthResponse, NowPlayingState, OrchestratorHealth, ServerState};
-use crate::spotify::Provider;
+use crate::spotify::{Provider, SpotifyError};
 use crate::tts::{TtsAttempts, TtsDiagnostic};
 use crate::whatsapp::{normalize_item, BridgeError};
 
@@ -1270,23 +1270,30 @@ pub(crate) async fn execute_playback_control(
                 });
             }
         }
-        // Schema + parser cover the full PlaybackAction runtime enum (S3),
-        // but resolver / satellite hooks for volume / next / previous are a
-        // follow-up slice. Return a structured "unsupported" envelope (HTTP
-        // 200) so the MCP surface matches the voice-path short-circuit in
-        // `PlaybackControlSkill::dispatch_playback`. The activations row still
-        // captures `tool=playback_control` + the action via the caller.
-        action @ (PlaybackControlRequestAction::VolumeUp
-        | PlaybackControlRequestAction::VolumeDown
-        | PlaybackControlRequestAction::Next
-        | PlaybackControlRequestAction::Previous
-        | PlaybackControlRequestAction::Restart) => {
+        // Next/Previous are provider-aware: Spotify→API skip; BBC→graceful
+        // refusal. Route via the same logic used by the voice path.
+        action @ (PlaybackControlRequestAction::Next | PlaybackControlRequestAction::Previous) => {
+            let action_name = match action {
+                PlaybackControlRequestAction::Next => "next",
+                PlaybackControlRequestAction::Previous => "previous",
+                _ => unreachable!(),
+            };
+            let provider = *state.current_provider.read().await;
+            return Ok(dispatch_skip_mcp(state, action, action_name, provider).await?);
+        }
+        // Restart is provider- and content-kind-aware: Spotify→seek 0;
+        // BBC on-demand→resolver seek 0; BBC live→schedule lookup + relative
+        // seek. Routes via the same logic as the voice path.
+        PlaybackControlRequestAction::Restart => {
+            let provider = *state.current_provider.read().await;
+            return Ok(dispatch_restart_mcp(state, provider).await?);
+        }
+        // Volume hooks are a follow-up slice (task 8.x). Return a structured
+        // "unsupported" envelope (HTTP 200) so the MCP surface is graceful.
+        action @ (PlaybackControlRequestAction::VolumeUp | PlaybackControlRequestAction::VolumeDown) => {
             let action_name = match action {
                 PlaybackControlRequestAction::VolumeUp => "volume_up",
                 PlaybackControlRequestAction::VolumeDown => "volume_down",
-                PlaybackControlRequestAction::Next => "next",
-                PlaybackControlRequestAction::Previous => "previous",
-                PlaybackControlRequestAction::Restart => "restart",
                 _ => unreachable!(),
             };
             return Ok(json!({
@@ -1300,6 +1307,197 @@ pub(crate) async fn execute_playback_control(
     let mut current = state.last_playback.write().await;
     update_state_from_envelope(&mut current, &envelope);
     Ok(serde_json::to_value(envelope).expect("envelope should serialize"))
+}
+
+/// Provider-aware MCP dispatch for Next/Previous actions.
+///
+/// Mirrors the logic in `dispatch_skip` (skills/playback_control.rs) but
+/// returns a plain `Value` envelope that `execute_playback_control` can
+/// return directly — no `SkillOutcome` wrapper needed for the MCP path.
+async fn dispatch_skip_mcp(
+    state: &Arc<ServerState>,
+    action: PlaybackControlRequestAction,
+    action_name: &'static str,
+    provider: Provider,
+) -> Result<Value, AppError> {
+    match provider {
+        Provider::Bbc => {
+            // BBC live radio has no skip concept — graceful refusal.
+            Ok(json!({
+                "action": action_name,
+                "status": "not_supported_for_provider",
+                "provider": "bbc",
+            }))
+        }
+        Provider::Spotify => {
+            if let Some(reason) = state.spotify_client.is_degraded().await {
+                return Err(AppError::PlaybackFailed {
+                    tool: Some("playback_control".to_string()),
+                    message: format!("spotify_unauthorised: {reason}"),
+                });
+            }
+            let result = match action {
+                PlaybackControlRequestAction::Next => state.spotify_client.next().await,
+                PlaybackControlRequestAction::Previous => state.spotify_client.previous().await,
+                _ => unreachable!(),
+            };
+            match result {
+                Ok(()) => Ok(json!({
+                    "action": action_name,
+                    "provider": "spotify",
+                })),
+                Err(SpotifyError::NoActiveSession) => Err(AppError::PlaybackFailed {
+                    tool: Some("playback_control".to_string()),
+                    message: "spotify_no_active_session: no active playback session".to_string(),
+                }),
+                Err(err) => Err(AppError::PlaybackFailed {
+                    tool: Some("playback_control".to_string()),
+                    message: format!("spotify_skip_failed: {err}"),
+                }),
+            }
+        }
+    }
+}
+
+/// Provider- and content-kind-aware MCP dispatch for Restart.
+///
+/// Mirrors the voice path's `dispatch_restart` (skills/playback_control.rs)
+/// but returns a plain `Value` envelope. Spoken confirmations are dropped on
+/// the MCP path — only the structured `result` JSON is surfaced.
+async fn dispatch_restart_mcp(state: &Arc<ServerState>, provider: Provider) -> Result<Value, AppError> {
+    match provider {
+        Provider::Spotify => {
+            if let Some(reason) = state.spotify_client.is_degraded().await {
+                return Err(AppError::PlaybackFailed {
+                    tool: Some("playback_control".to_string()),
+                    message: format!("spotify_unauthorised: {reason}"),
+                });
+            }
+            match state.spotify_client.restart_track().await {
+                Ok(()) => Ok(json!({ "action": "restart", "provider": "spotify" })),
+                Err(SpotifyError::NoActiveSession) => Err(AppError::PlaybackFailed {
+                    tool: Some("playback_control".to_string()),
+                    message: "spotify_no_active_session: no active playback session".to_string(),
+                }),
+                Err(err) => Err(AppError::PlaybackFailed {
+                    tool: Some("playback_control".to_string()),
+                    message: format!("spotify_restart_failed: {err}"),
+                }),
+            }
+        }
+        Provider::Bbc => {
+            // Read resolver state to decide live vs on-demand vs idle.
+            let resolver_state = match crate::resolve::playback_state(&state.config).await {
+                Ok(v) => v,
+                Err(_) => {
+                    return Ok(json!({
+                        "action": "restart",
+                        "status": "nothing_playing",
+                    }));
+                }
+            };
+            let state_str = resolver_state.get("state").and_then(|v| v.as_str()).unwrap_or("idle");
+            if matches!(state_str, "idle" | "stopped") {
+                return Ok(json!({ "action": "restart", "status": "nothing_playing" }));
+            }
+            let station_id = resolver_state
+                .get("stationId")
+                .and_then(|v| v.as_str())
+                .map(String::from);
+
+            if station_id.is_none() {
+                // BBC on-demand → absolute seek to 0.
+                use crate::resolve::{seek, SeekMode, SeekOutcome};
+                return match seek(&state.config, 0, SeekMode::Absolute).await {
+                    Ok(SeekOutcome::Ok { .. }) => Ok(json!({
+                        "action": "restart",
+                        "provider": "bbc",
+                        "kind": "on_demand",
+                    })),
+                    Ok(SeekOutcome::NoActivePlayback) => {
+                        Ok(json!({ "action": "restart", "status": "nothing_playing" }))
+                    }
+                    Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(json!({
+                        "action": "restart",
+                        "status": "seek_failed",
+                        "provider": "bbc",
+                        "kind": "on_demand",
+                    })),
+                    Err(err) => Err(AppError::PlaybackFailed {
+                        tool: Some("playback_control".to_string()),
+                        message: format!("resolver_seek_failed: {err}"),
+                    }),
+                };
+            }
+
+            // BBC live → schedule lookup + relative seek.
+            let station_pid = station_id.unwrap();
+            let now = chrono::Utc::now();
+            let today = now.date_naive();
+            let cached = {
+                let cache = state.schedule_cache.read().await;
+                cache.get(&station_pid, today)
+            };
+            let sched = match cached {
+                Some(s) => s,
+                None => match crate::resolve::schedule(&state.config, &station_pid, today).await {
+                    Ok(s) => {
+                        let mut cache = state.schedule_cache.write().await;
+                        cache.insert(station_pid.clone(), today, s.clone());
+                        s
+                    }
+                    Err(_) => {
+                        return Ok(json!({
+                            "action": "restart",
+                            "status": "schedule_unavailable",
+                            "provider": "bbc",
+                            "kind": "live",
+                        }));
+                    }
+                },
+            };
+            let current = sched
+                .programmes
+                .iter()
+                .find(|p| p.start_time <= now && now < p.end_time);
+            let programme = match current {
+                Some(p) => p,
+                None => {
+                    return Ok(json!({
+                        "action": "restart",
+                        "status": "schedule_unavailable",
+                        "provider": "bbc",
+                        "kind": "live",
+                    }));
+                }
+            };
+            let delta_s = (now - programme.start_time).num_seconds().max(0) as u32;
+            let programme_title = programme.title.clone();
+            use crate::resolve::{seek, SeekMode, SeekOutcome};
+            match seek(&state.config, delta_s, SeekMode::RelativeBackFromLive).await {
+                Ok(SeekOutcome::Ok { rewound_s, .. }) => Ok(json!({
+                    "action": "restart",
+                    "provider": "bbc",
+                    "kind": "live",
+                    "rewound_s": rewound_s.unwrap_or(delta_s),
+                    "programme_title": programme_title,
+                })),
+                Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(json!({
+                    "action": "restart",
+                    "status": "rewind_out_of_buffer",
+                    "provider": "bbc",
+                    "kind": "live",
+                })),
+                Ok(SeekOutcome::NoActivePlayback) => {
+                    Ok(json!({ "action": "restart", "status": "nothing_playing" }))
+                }
+                Err(err) => Err(AppError::PlaybackFailed {
+                    tool: Some("playback_control".to_string()),
+                    message: format!("resolver_seek_failed: {err}"),
+                }),
+            }
+        }
+    }
 }
 
 /// Normalize an item, validate the configured group JID is set, and POST to

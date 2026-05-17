@@ -24,6 +24,11 @@ export interface PlaybackState {
   source?: string // tier1 | tier2 | tier3
   error?: { code: number; message: string }
   startedAt?: string
+  /** Canonical BBC station PID (e.g. "bbc_radio_fourfm") when live radio
+   *  is playing. Absent for on-demand or non-BBC content. Used by the
+   *  orchestrator's restart-for-live path to look up the BBC schedule
+   *  and identify the currently-airing programme. */
+  stationId?: string
 }
 
 export interface ContentRef {
@@ -32,6 +37,9 @@ export interface ContentRef {
   source: string
   tier?: string
   cookieRequired?: boolean
+  /** Canonical BBC station PID — set by the live-radio resolver path
+   *  only. Carried through to PlaybackState so /state can expose it. */
+  stationId?: string
 }
 
 export interface PlaybackError extends Error {
@@ -1001,6 +1009,7 @@ async function startPlaybackBody(
       source: contentRef.source,
       startedAt: new Date().toISOString(),
       duration: null,
+      stationId: contentRef.stationId,
     }
     return getState()
   }
@@ -1022,6 +1031,7 @@ async function startPlaybackBody(
     title: contentRef.title,
     source: contentRef.source,
     startedAt: new Date().toISOString(),
+    stationId: contentRef.stationId,
   }
 
   // Spawn mpv

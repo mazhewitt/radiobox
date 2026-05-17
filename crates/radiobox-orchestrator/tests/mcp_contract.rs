@@ -1403,13 +1403,13 @@ async fn play_audio_non_curated_brand_resolves_via_tier3() {
     assert_eq!(body["tool"], Value::String("play_audio".to_string()));
 }
 
-/// Blocking 1: unsupported playback actions via MCP POST must return HTTP 200
-/// with a structured "unsupported" envelope, not HTTP 502.
+/// Blocking 1: still-unsupported playback actions via MCP POST must return HTTP
+/// 200 with a structured "unsupported" envelope, not HTTP 502.
 ///
-/// Per `mcp-tool-surface/spec.md` "playback_control accepts the restart action":
-/// restart, next, previous, volume_up, volume_down are not yet wired but must
-/// surface gracefully. The result envelope matches the voice-path short-circuit
-/// in `playback_control.rs:151-166`.
+/// `volume_up` and `volume_down` are not yet wired (task 8.x). The result
+/// envelope matches the voice-path short-circuit in `playback_control.rs`.
+/// Next/Previous (group 5) and Restart (group 7) are wired to real provider-
+/// aware dispatch — covered by separate tests.
 #[tokio::test]
 async fn mcp_playback_control_unsupported_actions_return_200() {
     let _guard = lock_env();
@@ -1418,9 +1418,6 @@ async fn mcp_playback_control_unsupported_actions_return_200() {
     let orchestrator = spawn_orchestrator("http://127.0.0.1:9".to_string()).await;
 
     let unsupported_cases = [
-        ("restart", "restart"),
-        ("next", "next"),
-        ("previous", "previous"),
         ("volume_up", "volume_up"),
         ("volume_down", "volume_down"),
     ];
@@ -1457,6 +1454,62 @@ async fn mcp_playback_control_unsupported_actions_return_200() {
             body["result"]["status"],
             Value::String("unsupported".to_string()),
             "action '{action}' result.status must be 'unsupported': {body}"
+        );
+        assert_eq!(
+            body["error"],
+            Value::Null,
+            "action '{action}' error field must be null: {body}"
+        );
+    }
+}
+
+/// Next and Previous are now wired: when the current provider is BBC (the
+/// default), they return a graceful refusal envelope with ok:true and
+/// `result.status = "not_supported_for_provider"`. HTTP 200, no 502.
+#[tokio::test]
+async fn mcp_playback_control_skip_returns_bbc_refusal() {
+    let _guard = lock_env();
+
+    // dry_run=true: no resolver call needed — BBC skip refusal is in-process
+    let orchestrator = spawn_orchestrator("http://127.0.0.1:9".to_string()).await;
+
+    for action in ["next", "previous"] {
+        let (status, body) = json_post(
+            &orchestrator.base_url,
+            "/mcp/tools/playback_control",
+            json!({ "action": action, "heard_text": action }),
+        )
+        .await;
+
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "action '{action}' must return 200: {body}"
+        );
+        assert_eq!(
+            body["ok"],
+            Value::Bool(true),
+            "action '{action}' must have ok:true: {body}"
+        );
+        assert_eq!(
+            body["tool"],
+            Value::String("playback_control".to_string()),
+            "action '{action}' wrong tool: {body}"
+        );
+        assert_eq!(
+            body["result"]["action"],
+            Value::String(action.to_string()),
+            "action '{action}' result.action mismatch: {body}"
+        );
+        assert_eq!(
+            body["result"]["status"],
+            Value::String("not_supported_for_provider".to_string()),
+            "action '{action}' result.status must be 'not_supported_for_provider': {body}"
+        );
+        assert_eq!(
+            body["result"]["provider"],
+            Value::String("bbc".to_string()),
+            "action '{action}' result.provider must be 'bbc': {body}"
         );
         assert_eq!(
             body["error"],

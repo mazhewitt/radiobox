@@ -31,26 +31,26 @@
 
 ## 5. Orchestrator: skip/previous wire-up (mac-studio / orchestrator)
 
-- [ ] 5.1 Remove the `unsupported` short-circuit in [crates/radiobox-orchestrator/src/skills/playback_control.rs](../../../crates/radiobox-orchestrator/src/skills/playback_control.rs) for `PlaybackAction::Next` and `PlaybackAction::Previous`.
-- [ ] 5.2 For `current_provider == Spotify`, dispatch `Next`/`Previous` to new `SpotifyClient::next()` / `SpotifyClient::previous()` methods (Task 6.1).
-- [ ] 5.3 For `current_provider == Bbc`, return the graceful-refusal envelope per the playback spec ("BBC next/previous returns a graceful refusal"), with `confirmation` set to speak "there's nothing to skip on the radio".
-- [ ] 5.4 Unit tests for both provider branches + the refusal envelope shape.
+- [x] 5.1 Remove the `unsupported` short-circuit in [crates/radiobox-orchestrator/src/skills/playback_control.rs](../../../crates/radiobox-orchestrator/src/skills/playback_control.rs) for `PlaybackAction::Next` and `PlaybackAction::Previous`.
+- [x] 5.2 For `current_provider == Spotify`, dispatch `Next`/`Previous` to new `SpotifyClient::next()` / `SpotifyClient::previous()` methods (Task 6.1).
+- [x] 5.3 For `current_provider == Bbc`, return the graceful-refusal envelope per the playback spec ("BBC next/previous returns a graceful refusal"), with `confirmation` set to speak "there's nothing to skip on the radio".
+- [x] 5.4 Unit tests for both provider branches + the refusal envelope shape.
 
 ## 6. Orchestrator: Spotify client skip + seek + volume (mac-studio / orchestrator)
 
-- [ ] 6.1 Add `next()`, `previous()`, `restart_track()`, and `set_volume(percent)` methods to `SpotifyClient` in [crates/radiobox-orchestrator/src/spotify/mod.rs](../../../crates/radiobox-orchestrator/src/spotify/mod.rs). Each looks up the named device first (existing pattern) and POSTs/PUTs the appropriate endpoint. Map 404 → `SpotifyError::NoActiveSession`.
-- [ ] 6.2 Add `get_playback_state()` (or extend existing) to call `GET /v1/me/player` and return the current `device.volume_percent` — used by the volume read-modify-write.
-- [ ] 6.3 Unit tests for each new method using the existing Spotify mock harness in [crates/radiobox-orchestrator/src/spotify/tests.rs](../../../crates/radiobox-orchestrator/src/spotify/tests.rs).
-- [ ] 6.4 Test the read-modify-write race: two concurrent `set_volume(current+10)` calls produce two distinct write values (40→50, 50→60), not (40→50, 40→50). The serialisation is in the orchestrator's playback_control dispatch (Task 8.4), not the client; the client test just covers correctness of individual calls.
+- [x] 6.1 Add `next()`, `previous()`, `restart_track()`, and `set_volume(percent)` methods to `SpotifyClient` in [crates/radiobox-orchestrator/src/spotify/mod.rs](../../../crates/radiobox-orchestrator/src/spotify/mod.rs). Each looks up the named device first (existing pattern) and POSTs/PUTs the appropriate endpoint. Map 404 → `SpotifyError::NoActiveSession`.
+- [x] 6.2 Add `get_playback_state()` (or extend existing) to call `GET /v1/me/player` and return the current `device.volume_percent` — used by the volume read-modify-write.
+- [x] 6.3 Unit tests for each new method using the existing Spotify mock harness in [crates/radiobox-orchestrator/src/spotify/tests.rs](../../../crates/radiobox-orchestrator/src/spotify/tests.rs).
+- [x] 6.4 Test the read-modify-write race: two concurrent `set_volume(current+10)` calls produce two distinct write values (40→50, 50→60), not (40→50, 40→50). The serialisation is in the orchestrator's playback_control dispatch (Task 8.4), not the client; the client test just covers correctness of individual calls.
 
 ## 7. Orchestrator: restart wire-up (mac-studio / orchestrator)
 
-- [ ] 7.1 In `dispatch_playback`, add a `PlaybackAction::Restart` branch.
-- [ ] 7.2 Spotify branch: call `SpotifyClient::restart_track()`. On success, silent envelope. On `NoActiveSession`, spoken "nothing's playing on Spotify".
-- [ ] 7.3 BBC branch: call resolver `GET /state`. If `state == idle`, return "nothing's playing to restart" refusal. If `kind == on_demand`, POST `{ position_s: 0 }` to resolver `/seek` and surface success with no TTS. If live, proceed to Task 7.4.
-- [ ] 7.4 BBC live branch: look up the BBC schedule for the active station (Tier 2). Identify the current programme by `start_time <= now < end_time`. Compute `delta_s` and POST `{ position_s: delta_s, mode: "relative_back_from_live" }` to resolver `/seek`. On success, envelope `result.programme_title` and confirmation "going back to the start of <title>". On resolver `seek_out_of_buffer`, refusal "can't rewind that far on live radio". On schedule lookup failure, refusal "couldn't find the start of this programme".
-- [ ] 7.5 Add per-station schedule cache (~30s TTL) to avoid hammering Tier 2 on burst restart requests.
-- [ ] 7.6 Unit tests for each restart branch: Spotify success, Spotify NoActiveSession, BBC on-demand success, BBC live success (mocked schedule + resolver), BBC live out-of-buffer, BBC live schedule fail, idle.
+- [x] 7.1 In `dispatch_playback`, add a `PlaybackAction::Restart` branch.
+- [x] 7.2 Spotify branch: call `SpotifyClient::restart_track()`. On success, silent envelope. On `NoActiveSession`, spoken "nothing's playing on Spotify".
+- [x] 7.3 BBC branch: call resolver `GET /state`. If `state == idle`, return "nothing's playing to restart" refusal. If `kind == on_demand`, POST `{ position_s: 0 }` to resolver `/seek` and surface success with no TTS. If live, proceed to Task 7.4.
+- [x] 7.4 BBC live branch: look up the BBC schedule for the active station (Tier 2). Identify the current programme by `start_time <= now < end_time`. Compute `delta_s` and POST `{ position_s: delta_s, mode: "relative_back_from_live" }` to resolver `/seek`. On success, envelope `result.programme_title` and confirmation "going back to the start of <title>". On resolver `seek_out_of_buffer`, refusal "can't rewind that far on live radio". On schedule lookup failure, refusal "couldn't find the start of this programme".
+- [x] 7.5 Add per-station schedule cache (~30s TTL) to avoid hammering Tier 2 on burst restart requests.
+- [x] 7.6 Unit tests for each restart branch: Spotify success, Spotify NoActiveSession, BBC on-demand success, BBC live success (mocked schedule + resolver), BBC live out-of-buffer, BBC live schedule fail, idle.
 
 ## 8. Orchestrator: volume wire-up (mac-studio / orchestrator)
 

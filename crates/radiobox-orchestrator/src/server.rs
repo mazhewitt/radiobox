@@ -49,6 +49,10 @@ pub struct ServerState {
     /// successful content-provider dispatches — never by pause/stop.
     /// See `openspec/changes/add-spotify-playback/design.md` D1.
     pub current_provider: Arc<RwLock<Provider>>,
+    /// Cached BBC schedules keyed by (station_pid, date). Used by the
+    /// restart-on-live branch of `playback_control` to avoid hammering
+    /// Tier 2 across burst restart requests. Entries expire after 30s.
+    pub schedule_cache: Arc<RwLock<crate::schedule_cache::ScheduleCache>>,
 }
 
 #[derive(Debug, Default)]
@@ -301,6 +305,7 @@ impl ServerState {
             voice_config,
             spotify_client,
             current_provider,
+            schedule_cache: Arc::new(RwLock::new(crate::schedule_cache::ScheduleCache::new())),
         }))
     }
 }
