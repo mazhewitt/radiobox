@@ -1288,19 +1288,17 @@ pub(crate) async fn execute_playback_control(
             let provider = *state.current_provider.read().await;
             return Ok(dispatch_restart_mcp(state, provider).await?);
         }
-        // Volume hooks are a follow-up slice (task 8.x). Return a structured
-        // "unsupported" envelope (HTTP 200) so the MCP surface is graceful.
+        // Volume: provider-aware. Spotify → read-modify-write with mutex;
+        // BBC → POST /volume/host with ±10 delta.
         action @ (PlaybackControlRequestAction::VolumeUp | PlaybackControlRequestAction::VolumeDown) => {
             let action_name = match action {
                 PlaybackControlRequestAction::VolumeUp => "volume_up",
                 PlaybackControlRequestAction::VolumeDown => "volume_down",
                 _ => unreachable!(),
             };
-            return Ok(json!({
-                "action": action_name,
-                "status": "unsupported",
-                "reason": "resolver hook not yet implemented",
-            }));
+            let delta: i32 = if matches!(action, PlaybackControlRequestAction::VolumeUp) { 10 } else { -10 };
+            let provider = *state.current_provider.read().await;
+            return Ok(dispatch_volume_mcp(state, action_name, delta, provider).await?);
         }
     };
 
@@ -1494,6 +1492,87 @@ async fn dispatch_restart_mcp(state: &Arc<ServerState>, provider: Provider) -> R
                 Err(err) => Err(AppError::PlaybackFailed {
                     tool: Some("playback_control".to_string()),
                     message: format!("resolver_seek_failed: {err}"),
+                }),
+            }
+        }
+    }
+}
+
+/// Provider-aware MCP dispatch for VolumeUp/VolumeDown.
+///
+/// Mirrors the voice path's `dispatch_volume` (skills/playback_control.rs)
+/// but returns a plain `Value` envelope. Spoken phrases are dropped — the
+/// MCP caller gets the structured result only.
+async fn dispatch_volume_mcp(
+    state: &Arc<ServerState>,
+    action_name: &'static str,
+    delta: i32,
+    provider: Provider,
+) -> Result<Value, AppError> {
+    match provider {
+        Provider::Spotify => {
+            if let Some(reason) = state.spotify_client.is_degraded().await {
+                return Err(AppError::PlaybackFailed {
+                    tool: Some("playback_control".to_string()),
+                    message: format!("spotify_unauthorised: {reason}"),
+                });
+            }
+
+            // Acquire mutex to serialise concurrent read-modify-write (task 8.4).
+            let _guard = state.spotify_volume_lock.lock().await;
+
+            let current_volume = match state.spotify_client.get_playback_state().await {
+                Ok(Some(s)) => s.volume_percent,
+                Ok(None) => {
+                    return Err(AppError::PlaybackFailed {
+                        tool: Some("playback_control".to_string()),
+                        message: "spotify_no_active_session: no active playback session"
+                            .to_string(),
+                    });
+                }
+                Err(SpotifyError::NoActiveSession) => {
+                    return Err(AppError::PlaybackFailed {
+                        tool: Some("playback_control".to_string()),
+                        message: "spotify_no_active_session: no active playback session"
+                            .to_string(),
+                    });
+                }
+                Err(err) => {
+                    return Err(AppError::PlaybackFailed {
+                        tool: Some("playback_control".to_string()),
+                        message: format!("spotify_volume_failed: {err}"),
+                    });
+                }
+            };
+
+            let raw_target = current_volume as i32 + delta;
+            let target = raw_target.clamp(0, 100) as u8;
+            let clamped = raw_target != target as i32;
+
+            match state.spotify_client.set_volume(target).await {
+                Ok(written) => Ok(json!({
+                    "action": action_name,
+                    "provider": "spotify",
+                    "volume_percent": written,
+                    "clamped": clamped,
+                })),
+                Err(err) => Err(AppError::PlaybackFailed {
+                    tool: Some("playback_control".to_string()),
+                    message: format!("spotify_volume_failed: {err}"),
+                }),
+            }
+        }
+        Provider::Bbc => {
+            match crate::resolve::host_volume(&state.config, delta).await {
+                Ok(result) => Ok(json!({
+                    "action": action_name,
+                    "provider": "bbc",
+                    "volume_percent": result.volume_percent,
+                    "clamped": result.clamped,
+                })),
+                Err(err) => Err(AppError::PlaybackFailed {
+                    tool: Some("playback_control".to_string()),
+                    message: format!("resolver_volume_failed: {err}"),
                 }),
             }
         }

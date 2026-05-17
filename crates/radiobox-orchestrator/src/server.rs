@@ -5,7 +5,7 @@ use anyhow::Result;
 use reqwest::Client;
 use serde::Serialize;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
-use tokio::sync::{mpsc, RwLock};
+use tokio::sync::{mpsc, Mutex, RwLock};
 
 use crate::activations::{ActivationConfig, ActivationWriter};
 use crate::chime::ChimeCoordinator;
@@ -53,6 +53,12 @@ pub struct ServerState {
     /// restart-on-live branch of `playback_control` to avoid hammering
     /// Tier 2 across burst restart requests. Entries expire after 30s.
     pub schedule_cache: Arc<RwLock<crate::schedule_cache::ScheduleCache>>,
+    /// Serialises concurrent Spotify volume read-modify-write operations
+    /// (task 8.4). Two simultaneous "louder" commands both read the current
+    /// volume and compute target+10; without serialisation both write the
+    /// same value (40→50 twice) instead of cascading (40→50→60). The mutex
+    /// ensures the second command reads the updated value written by the first.
+    pub spotify_volume_lock: Arc<Mutex<()>>,
 }
 
 #[derive(Debug, Default)]
@@ -306,6 +312,7 @@ impl ServerState {
             spotify_client,
             current_provider,
             schedule_cache: Arc::new(RwLock::new(crate::schedule_cache::ScheduleCache::new())),
+            spotify_volume_lock: Arc::new(Mutex::new(())),
         }))
     }
 }

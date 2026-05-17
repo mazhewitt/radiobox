@@ -1403,26 +1403,22 @@ async fn play_audio_non_curated_brand_resolves_via_tier3() {
     assert_eq!(body["tool"], Value::String("play_audio".to_string()));
 }
 
-/// Blocking 1: still-unsupported playback actions via MCP POST must return HTTP
-/// 200 with a structured "unsupported" envelope, not HTTP 502.
+/// Volume up and down via MCP POST now route to the provider-aware volume
+/// dispatch (task 8.3). Default provider is BBC; with dry_run=true the
+/// resolver's host_volume dry-run path returns a synthetic result.
 ///
-/// `volume_up` and `volume_down` are not yet wired (task 8.x). The result
-/// envelope matches the voice-path short-circuit in `playback_control.rs`.
-/// Next/Previous (group 5) and Restart (group 7) are wired to real provider-
-/// aware dispatch — covered by separate tests.
+/// Replaces the former `mcp_playback_control_unsupported_actions_return_200`
+/// test — volume_up / volume_down are fully wired (task 8.1 removed the
+/// unsupported short-circuit).
 #[tokio::test]
-async fn mcp_playback_control_unsupported_actions_return_200() {
+async fn mcp_playback_control_volume_returns_bbc_response() {
     let _guard = lock_env();
 
-    // dry_run=true: no resolver needed for these unsupported paths
+    // dry_run=true: host_volume dry-run path returns volume_percent and clamped.
+    // No resolver process needed.
     let orchestrator = spawn_orchestrator("http://127.0.0.1:9".to_string()).await;
 
-    let unsupported_cases = [
-        ("volume_up", "volume_up"),
-        ("volume_down", "volume_down"),
-    ];
-
-    for (action, heard) in unsupported_cases {
+    for (action, heard) in [("volume_up", "louder"), ("volume_down", "quieter")] {
         let (status, body) = json_post(
             &orchestrator.base_url,
             "/mcp/tools/playback_control",
@@ -1433,7 +1429,7 @@ async fn mcp_playback_control_unsupported_actions_return_200() {
         assert_eq!(
             status,
             StatusCode::OK,
-            "action '{action}' must return 200, not 502: {body}"
+            "action '{action}' must return 200: {body}"
         );
         assert_eq!(
             body["ok"],
@@ -1451,9 +1447,18 @@ async fn mcp_playback_control_unsupported_actions_return_200() {
             "action '{action}' result.action mismatch: {body}"
         );
         assert_eq!(
-            body["result"]["status"],
-            Value::String("unsupported".to_string()),
-            "action '{action}' result.status must be 'unsupported': {body}"
+            body["result"]["provider"],
+            Value::String("bbc".to_string()),
+            "action '{action}' result.provider must be 'bbc': {body}"
+        );
+        // volume_percent and clamped must be present (from the dry-run resolver).
+        assert!(
+            body["result"]["volume_percent"].is_number(),
+            "action '{action}' result.volume_percent must be a number: {body}"
+        );
+        assert!(
+            body["result"]["clamped"].is_boolean(),
+            "action '{action}' result.clamped must be a bool: {body}"
         );
         assert_eq!(
             body["error"],
