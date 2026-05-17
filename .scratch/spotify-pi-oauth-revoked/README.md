@@ -1,8 +1,44 @@
 # Spotify Web API refresh_token on the Pi is revoked — re-OAuth needed
 
-Status: needs-triage
+Status: ready-for-human (re-auth done 2026-05-17 20:44 CEST; voice acceptance pending; new follow-ups added)
 Reported: 2026-05-17
 Reporter: mazda (observed during `wire-xvf3800-mic` Spotify AEC test)
+
+## Resolution attempt 2026-05-17 20:44 CEST
+
+- Ran `CLIENT_ID=… PI_HOST=mazhewitt@radiobox-pi make spotify-auth`. PKCE
+  browser flow completed against the kitchen Spotify account.
+- `make spotify-auth`'s inline scp **failed** (Permission denied) because
+  `/var/lib/radiobox/spotify/` is `root:root 700`. Worked around with
+  `scp … :/tmp/spotify-token.json` followed by
+  `sudo install -o root -g root -m 600 /tmp/spotify-token.json /var/lib/radiobox/spotify/spotify-token.json`.
+- Restarted `radiobox-orchestrator.service`. New boot log shows only the
+  known aggregator-init dummy probe warning
+  (`/tmp/__radiobox_aggregate_dummy_spotify_token`) — no
+  `Refresh token revoked`, no real `SpotifyClient degraded`.
+- Manually exercised the new `refresh_token` against
+  `https://accounts.spotify.com/api/token`: HTTP 200, all three expected
+  scopes (`user-modify-playback-state user-read-playback-state
+  user-read-currently-playing`), 1h access_token. Web API client is alive.
+
+Voice acceptance ("hey jarvis, stop spotify" while librespot plays from
+the user's phone) **not yet** executed — needs the user in front of the
+kitchen Pi. See Acceptance section below.
+
+## New follow-ups raised during the fix
+
+- **`make spotify-auth` scp step is broken on the Pi.** Target dir is
+  `root:root 700`, so the user-mode scp can't land the file. Either
+  (a) change the make target to `scp` to `/tmp` and `ssh sudo install`
+  into place, or (b) loosen the target directory to a group-writable
+  layout. Right now anyone re-running this will hit the same gotcha.
+- **Suppress the boot-time dummy warning.** The
+  `__radiobox_aggregate_dummy_spotify_token` probe fires `WARN spotify:
+  SpotifyClient degraded at boot — run make spotify-auth` on *every*
+  boot regardless of token health. Confirmed (this fix) that it's
+  benign, but it's exactly the noise that masks real failures. Either
+  drop it to DEBUG or skip the probe when the real token path is
+  present.
 
 ## Symptom
 
