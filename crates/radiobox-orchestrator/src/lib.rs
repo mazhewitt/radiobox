@@ -9,6 +9,7 @@ pub mod on_demand;
 pub mod preferences;
 pub mod ranking;
 pub mod resolve;
+pub mod schedule_cache;
 pub mod satellite_client;
 pub mod server;
 pub mod skills;

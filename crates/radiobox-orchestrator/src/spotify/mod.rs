@@ -63,6 +63,13 @@ pub enum SpotifyError {
     /// 4xx that wasn't 401 (e.g. malformed body, 403 scope issue).
     #[error("spotify rejected request: HTTP {status} — {body}")]
     Rejected { status: u16, body: String },
+
+    /// Player endpoint returned 404 — no active device / no active session.
+    /// Distinct from `DeviceNotFound` (device list lookup); this covers
+    /// commands sent to a device that exists in the list but has no active
+    /// session (e.g. next/previous when nothing is queued).
+    #[error("spotify: no active playback session")]
+    NoActiveSession,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,6 +223,14 @@ pub enum NowPlaying {
     },
 }
 
+/// Playback state returned by `GET /v1/me/player`.
+/// Used by the orchestrator's volume read-modify-write (task 8.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaybackState {
+    pub volume_percent: u8,
+    pub is_playing: bool,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 struct PersistedToken {
     refresh_token: String,
@@ -298,7 +313,7 @@ impl SpotifyClient {
     /// Test hook: override the Spotify accounts + Web API base URLs so
     /// tests can point at a wiremock server. Not exposed outside tests.
     #[cfg(test)]
-    fn with_endpoints(mut self, accounts: String, api: String) -> Self {
+    pub(crate) fn with_endpoints(mut self, accounts: String, api: String) -> Self {
         self.accounts_base = accounts;
         self.api_base = api;
         self
@@ -874,6 +889,117 @@ impl SpotifyClient {
             duration_ms: item.duration_ms,
         })
     }
+
+    /// Look up the configured device name and return its id, or
+    /// `NoActiveSession` if the device is not in the device list.
+    async fn resolve_device_id(&self) -> Result<String, SpotifyError> {
+        match self.lookup_device_by_name(&self.device_name).await? {
+            Some(dev) => Ok(dev.id),
+            None => Err(SpotifyError::NoActiveSession),
+        }
+    }
+
+    /// POST /v1/me/player/next — skip to next track. 404 → NoActiveSession.
+    pub async fn next(&self) -> Result<(), SpotifyError> {
+        let device_id = self.resolve_device_id().await?;
+        let path = format!("/v1/me/player/next?device_id={}", urlencode(&device_id));
+        self.player_action_no_active_session(&path, Method::POST).await
+    }
+
+    /// POST /v1/me/player/previous — skip to previous track. 404 → NoActiveSession.
+    pub async fn previous(&self) -> Result<(), SpotifyError> {
+        let device_id = self.resolve_device_id().await?;
+        let path = format!("/v1/me/player/previous?device_id={}", urlencode(&device_id));
+        self.player_action_no_active_session(&path, Method::POST).await
+    }
+
+    /// PUT /v1/me/player/seek?position_ms=0 — seek to beginning of track.
+    /// 404 → NoActiveSession.
+    pub async fn restart_track(&self) -> Result<(), SpotifyError> {
+        let device_id = self.resolve_device_id().await?;
+        let path = format!(
+            "/v1/me/player/seek?position_ms=0&device_id={}",
+            urlencode(&device_id)
+        );
+        self.player_action_no_active_session(&path, Method::PUT).await
+    }
+
+    /// PUT /v1/me/player/volume?volume_percent=<n> — set volume.
+    /// `percent` is clamped to [0, 100] (u8 already limits to 255; the
+    /// Spotify API rejects > 100, so we clamp explicitly).
+    /// Returns the value actually written.
+    /// 404 → NoActiveSession.
+    pub async fn set_volume(&self, percent: u8) -> Result<u8, SpotifyError> {
+        let clamped = percent.min(100);
+        let device_id = self.resolve_device_id().await?;
+        let path = format!(
+            "/v1/me/player/volume?volume_percent={}&device_id={}",
+            clamped,
+            urlencode(&device_id)
+        );
+        self.player_action_no_active_session(&path, Method::PUT).await?;
+        Ok(clamped)
+    }
+
+    /// GET /v1/me/player — return current playback state including volume.
+    /// 204 (nothing playing) → Ok(None).
+    pub async fn get_playback_state(&self) -> Result<Option<PlaybackState>, SpotifyError> {
+        let resp = self.api_request(Method::GET, "/v1/me/player", None).await?;
+        let status = resp.status();
+        if status == StatusCode::NO_CONTENT {
+            return Ok(None);
+        }
+        let text = resp.text().await.unwrap_or_default();
+        if status.is_server_error() {
+            return Err(SpotifyError::Unreachable(format!(
+                "/me/player HTTP {}: {}",
+                status, text
+            )));
+        }
+        if !status.is_success() {
+            return Err(SpotifyError::Rejected {
+                status: status.as_u16(),
+                body: text,
+            });
+        }
+        let parsed: PlayerStateResponse = serde_json::from_str(&text).map_err(|e| {
+            SpotifyError::Unreachable(format!("parse /me/player: {}: {}", e, text))
+        })?;
+        Ok(Some(PlaybackState {
+            volume_percent: parsed.device.volume_percent.unwrap_or(0),
+            is_playing: parsed.is_playing,
+        }))
+    }
+
+    /// Like `player_action` but maps 404 → `NoActiveSession` instead of
+    /// `DeviceNotFound`. Used for skip/seek/volume commands where a 404
+    /// means there is no active playback session (not that the device is
+    /// absent from the device list).
+    async fn player_action_no_active_session(
+        &self,
+        path: &str,
+        method: Method,
+    ) -> Result<(), SpotifyError> {
+        let resp = self.api_request(method, path, None).await?;
+        let status = resp.status();
+        if status.is_success() || status == StatusCode::NO_CONTENT {
+            return Ok(());
+        }
+        let text = resp.text().await.unwrap_or_default();
+        if status == StatusCode::NOT_FOUND {
+            return Err(SpotifyError::NoActiveSession);
+        }
+        if status.is_server_error() {
+            return Err(SpotifyError::Unreachable(format!(
+                "{} HTTP {}: {}",
+                path, status, text
+            )));
+        }
+        Err(SpotifyError::Rejected {
+            status: status.as_u16(),
+            body: text,
+        })
+    }
 }
 
 /// Lowercase + drop non-alphanumerics. Used to compare a user's
@@ -1086,6 +1212,17 @@ struct RawPlaylistOwner {
 struct CurrentlyPlayingResponse {
     progress_ms: Option<u64>,
     item: Option<CurrentItem>,
+}
+
+#[derive(Deserialize, Debug)]
+struct PlayerStateResponse {
+    device: PlayerDevice,
+    is_playing: bool,
+}
+
+#[derive(Deserialize, Debug)]
+struct PlayerDevice {
+    volume_percent: Option<u8>,
 }
 
 #[derive(Deserialize, Debug)]

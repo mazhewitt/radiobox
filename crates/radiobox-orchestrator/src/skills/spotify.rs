@@ -402,6 +402,15 @@ impl SpotifySkill {
             SpotifyError::Validation(message) => {
                 SkillFailure::new(SkillFailureKind::Validation, message).with_tool("play_spotify")
             }
+            SpotifyError::NoActiveSession => {
+                self.speak_and_silent_failure(
+                    ctx,
+                    SkillFailureKind::ResolveFailed,
+                    "spotify_no_active_session",
+                    SPOTIFY_SPEAKER_OFFLINE,
+                )
+                .await
+            }
         }
     }
 
@@ -625,6 +634,15 @@ async fn map_spotify_error_ctx(
         }
         SpotifyError::Validation(message) => {
             SkillFailure::new(SkillFailureKind::Validation, message).with_tool("play_spotify")
+        }
+        SpotifyError::NoActiveSession => {
+            speak_silent_failure(
+                ctx,
+                SkillFailureKind::ResolveFailed,
+                "spotify_no_active_session",
+                SPOTIFY_SPEAKER_OFFLINE,
+            )
+            .await
         }
     }
 }

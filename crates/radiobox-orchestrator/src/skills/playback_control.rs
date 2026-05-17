@@ -134,21 +134,44 @@ pub(crate) async fn dispatch_playback(
         }
     };
     let action_name = playback_action_name(action);
+
+    // Provider-aware branch (per add-spotify-playback design D6).
+    // When Spotify took ownership of playback (`current_provider ==
+    // Spotify` set by a successful play_spotify dispatch), pause/stop/
+    // resume must hit the Spotify Web API instead of mpv. The provider
+    // flag is set only by content-provider success paths — pause does
+    // NOT change it, so a subsequent pause still routes correctly.
+    let provider = *ctx.state.current_provider.read().await;
+    tracing::info!(
+        target: "spotify",
+        action = action_name,
+        provider = ?provider,
+        "playback_control provider branch",
+    );
+
+    // Next and Previous are provider-specific: Spotify supports them
+    // (Web API skip), BBC live radio does not (graceful refusal with
+    // spoken "there's nothing to skip on the radio"). Handle them here
+    // before falling through to the request_action mapping used by
+    // Pause/Resume/Stop.
+    if matches!(action, PlaybackAction::Next | PlaybackAction::Previous) {
+        return dispatch_skip(ctx, resolved, via, action, action_name, provider).await;
+    }
+    if matches!(action, PlaybackAction::Restart) {
+        return dispatch_restart(ctx, resolved, via, provider).await;
+    }
+
     // S3: parser/schema cover all seven PlaybackAction values, but resolver
-    // hooks for volume_up / volume_down / next / previous are a follow-up
-    // slice. Short-circuit those four to a structured "recognised but not
-    // yet wired" outcome — no TTS confirmation, no execute call. The
+    // hooks for volume_up / volume_down are a follow-up slice (group 8).
+    // Short-circuit those two to a structured "recognised but not yet
+    // wired" outcome — no TTS confirmation, no execute call. The
     // activations row still captures `tool=playback_control` + the action,
     // so future hookup work has a corpus to point at.
     let (request_action, confirmation_text) = match action {
         PlaybackAction::Pause => (PlaybackControlRequestAction::Pause, "Paused"),
         PlaybackAction::Resume => (PlaybackControlRequestAction::Resume, "Resumed playback"),
         PlaybackAction::Stop => (PlaybackControlRequestAction::Stop, "Stopped"),
-        PlaybackAction::VolumeUp
-        | PlaybackAction::VolumeDown
-        | PlaybackAction::Next
-        | PlaybackAction::Previous
-        | PlaybackAction::Restart => {
+        PlaybackAction::VolumeUp | PlaybackAction::VolumeDown => {
             return Ok(SkillOutcome {
                 via,
                 tool: Some("playback_control".to_string()),
@@ -164,21 +187,12 @@ pub(crate) async fn dispatch_playback(
                 attributed_skill: Some("playback-control"),
             });
         }
+        // Next/Previous handled above via dispatch_skip; Restart handled above
+        // via dispatch_restart. These arms are unreachable but required by the
+        // exhaustiveness check.
+        PlaybackAction::Next | PlaybackAction::Previous | PlaybackAction::Restart => unreachable!(),
     };
 
-    // Provider-aware branch (per add-spotify-playback design D6).
-    // When Spotify took ownership of playback (`current_provider ==
-    // Spotify` set by a successful play_spotify dispatch), pause/stop/
-    // resume must hit the Spotify Web API instead of mpv. The provider
-    // flag is set only by content-provider success paths — pause does
-    // NOT change it, so a subsequent pause still routes correctly.
-    let provider = *ctx.state.current_provider.read().await;
-    tracing::info!(
-        target: "spotify",
-        action = action_name,
-        provider = ?provider,
-        "playback_control provider branch",
-    );
     if provider == Provider::Spotify {
         return dispatch_spotify_playback(ctx, resolved, via, request_action, action_name).await;
     }
@@ -229,9 +243,456 @@ pub(crate) async fn dispatch_playback(
     })
 }
 
+/// Provider-aware dispatch for Next and Previous actions.
+///
+/// - Spotify: calls `SpotifyClient::next()` / `previous()`. Success is
+///   silent (the new track IS the confirmation, per design D3). On
+///   `SpotifyError::NoActiveSession`, returns a spoken refusal.
+/// - BBC: live radio has no track concept. Returns a graceful ok:true
+///   envelope with a spoken "there's nothing to skip on the radio".
+async fn dispatch_skip(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+    action: PlaybackAction,
+    action_name: &'static str,
+    provider: Provider,
+) -> Result<SkillOutcome, SkillFailure> {
+    match provider {
+        Provider::Bbc => {
+            // BBC live radio has no skip concept — return a graceful
+            // refusal with a spoken explanation.
+            Ok(SkillOutcome {
+                via,
+                tool: Some("playback_control".to_string()),
+                result: json!({
+                    "action": action_name,
+                    "status": "not_supported_for_provider",
+                    "provider": "bbc",
+                }),
+                confirmation: Some(radiobox_voice::skill::Confirmation::text(
+                    "there's nothing to skip on the radio",
+                )),
+                activation_args: super::shared::activation_args_for(resolved),
+                should_unpause_after: false,
+                attributed_skill: Some("playback-control"),
+            })
+        }
+        Provider::Spotify => {
+            if let Some(reason) = ctx.state.spotify_client.is_degraded().await {
+                let mut failure = SkillFailure::new(
+                    SkillFailureKind::Internal,
+                    format!("spotify_unauthorised: {reason}"),
+                )
+                .with_tool("playback_control");
+                if let Some(diag) =
+                    speak_error(&ctx.state, "Sorry, Spotify isn't authorised right now.").await
+                {
+                    if let Ok(value) = serde_json::to_value(&diag) {
+                        failure = failure.with_existing_error_tts(value);
+                    }
+                }
+                return Err(failure.silent());
+            }
+
+            let api_result = match action {
+                PlaybackAction::Next => ctx.state.spotify_client.next().await,
+                PlaybackAction::Previous => ctx.state.spotify_client.previous().await,
+                _ => unreachable!(),
+            };
+
+            match api_result {
+                Ok(()) => Ok(SkillOutcome {
+                    via,
+                    tool: Some("playback_control".to_string()),
+                    result: json!({
+                        "action": action_name,
+                        "provider": "spotify",
+                    }),
+                    // Silent — the new track starting IS the confirmation
+                    // (per add-spotify-playback design.md D3).
+                    confirmation: None,
+                    activation_args: super::shared::activation_args_for(resolved),
+                    should_unpause_after: false,
+                    attributed_skill: Some("playback-control"),
+                }),
+                Err(SpotifyError::NoActiveSession) => {
+                    let spoken = "nothing's playing on Spotify";
+                    let mut failure = SkillFailure::new(
+                        SkillFailureKind::ResolveFailed,
+                        format!("spotify_no_active_session: no active playback session"),
+                    )
+                    .with_tool("playback_control");
+                    if let Some(diag) = speak_error(&ctx.state, spoken).await {
+                        if let Ok(value) = serde_json::to_value(&diag) {
+                            failure = failure.with_existing_error_tts(value);
+                        }
+                    }
+                    Err(failure.silent())
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        target: "spotify",
+                        action = action_name,
+                        error = %err,
+                        "spotify skip failed",
+                    );
+                    let spoken = "Sorry, Spotify isn't reachable right now.";
+                    let (kind, diagnostic) = match &err {
+                        SpotifyError::Degraded { .. } => (
+                            SkillFailureKind::Internal,
+                            "spotify_unauthorised",
+                        ),
+                        SpotifyError::DeviceNotFound { .. } => (
+                            SkillFailureKind::ResolveFailed,
+                            "spotify_device_not_found",
+                        ),
+                        _ => (SkillFailureKind::Internal, "spotify_skip_failed"),
+                    };
+                    let mut failure =
+                        SkillFailure::new(kind, format!("{diagnostic}: {err}"))
+                            .with_tool("playback_control");
+                    if let Some(diag) = speak_error(&ctx.state, spoken).await {
+                        if let Ok(value) = serde_json::to_value(&diag) {
+                            failure = failure.with_existing_error_tts(value);
+                        }
+                    }
+                    Err(failure.silent())
+                }
+            }
+        }
+    }
+}
+
+/// Provider- and content-kind-aware dispatch for `Restart`.
+///
+/// - **Spotify**: `SpotifyClient::restart_track()` (seek to position 0 of the
+///   currently playing track). Silent on success. `NoActiveSession` → spoken
+///   "nothing's playing on Spotify".
+/// - **BBC idle/stopped**: spoken refusal "nothing's playing to restart".
+/// - **BBC on-demand** (episode/podcast, identified by absent `stationId` on
+///   resolver state): resolver `POST /seek` with `position_s: 0`. Silent on
+///   success.
+/// - **BBC live** (resolver state carries `stationId`): look up the BBC
+///   schedule for the active station, identify the currently airing programme,
+///   compute `delta_s` since `programme.start_time`, and `POST /seek` with
+///   `position_s: delta_s, mode: "relative_back_from_live"`. Spoken
+///   confirmation includes the programme title. `seek_out_of_buffer` and
+///   schedule-fetch failures both surface as spoken refusals.
+async fn dispatch_restart(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+    provider: Provider,
+) -> Result<SkillOutcome, SkillFailure> {
+    if provider == Provider::Spotify {
+        return dispatch_restart_spotify(ctx, resolved, via).await;
+    }
+    dispatch_restart_bbc(ctx, resolved, via).await
+}
+
+async fn dispatch_restart_spotify(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    if let Some(reason) = ctx.state.spotify_client.is_degraded().await {
+        let mut failure = SkillFailure::new(
+            SkillFailureKind::Internal,
+            format!("spotify_unauthorised: {reason}"),
+        )
+        .with_tool("playback_control");
+        if let Some(diag) =
+            speak_error(&ctx.state, "Sorry, Spotify isn't authorised right now.").await
+        {
+            if let Ok(value) = serde_json::to_value(&diag) {
+                failure = failure.with_existing_error_tts(value);
+            }
+        }
+        return Err(failure.silent());
+    }
+
+    match ctx.state.spotify_client.restart_track().await {
+        Ok(()) => Ok(SkillOutcome {
+            via,
+            tool: Some("playback_control".to_string()),
+            result: json!({ "action": "restart", "provider": "spotify" }),
+            // Silent — the track restarting from 0 IS the confirmation
+            // (per design D3 in the playback-control-skip-volume change).
+            confirmation: None,
+            activation_args: super::shared::activation_args_for(resolved),
+            should_unpause_after: false,
+            attributed_skill: Some("playback-control"),
+        }),
+        Err(SpotifyError::NoActiveSession) => {
+            let mut failure = SkillFailure::new(
+                SkillFailureKind::ResolveFailed,
+                "spotify_no_active_session: no active playback session".to_string(),
+            )
+            .with_tool("playback_control");
+            if let Some(diag) = speak_error(&ctx.state, "nothing's playing on Spotify").await {
+                if let Ok(value) = serde_json::to_value(&diag) {
+                    failure = failure.with_existing_error_tts(value);
+                }
+            }
+            Err(failure.silent())
+        }
+        Err(err) => {
+            tracing::warn!(
+                target: "spotify",
+                error = %err,
+                "spotify restart failed",
+            );
+            let mut failure = SkillFailure::new(
+                SkillFailureKind::Internal,
+                format!("spotify_restart_failed: {err}"),
+            )
+            .with_tool("playback_control");
+            if let Some(diag) =
+                speak_error(&ctx.state, "Sorry, Spotify isn't reachable right now.").await
+            {
+                if let Ok(value) = serde_json::to_value(&diag) {
+                    failure = failure.with_existing_error_tts(value);
+                }
+            }
+            Err(failure.silent())
+        }
+    }
+}
+
+/// Refusal helper: returns an `ok: true` envelope with a spoken phrase. Used
+/// for the various "we heard you but can't do it" outcomes (idle, live rewind
+/// out of buffer, schedule lookup failed).
+fn restart_refusal_envelope(
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+    result: Value,
+    spoken: &str,
+) -> SkillOutcome {
+    SkillOutcome {
+        via,
+        tool: Some("playback_control".to_string()),
+        result,
+        confirmation: Some(radiobox_voice::skill::Confirmation::text(spoken)),
+        activation_args: super::shared::activation_args_for(resolved),
+        should_unpause_after: false,
+        attributed_skill: Some("playback-control"),
+    }
+}
+
+async fn dispatch_restart_bbc(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    // 1. Read resolver state to decide live vs on-demand vs idle.
+    let state = match crate::resolve::playback_state(&ctx.state.config).await {
+        Ok(v) => v,
+        Err(err) => {
+            tracing::warn!(target: "playback_control", error = %err, "resolver state fetch failed during restart");
+            return Ok(restart_refusal_envelope(
+                resolved,
+                via,
+                json!({ "action": "restart", "status": "nothing_playing" }),
+                "nothing's playing to restart",
+            ));
+        }
+    };
+    let resolver_state = state.get("state").and_then(|v| v.as_str()).unwrap_or("idle");
+    if matches!(resolver_state, "idle" | "stopped") {
+        return Ok(restart_refusal_envelope(
+            resolved,
+            via,
+            json!({ "action": "restart", "status": "nothing_playing" }),
+            "nothing's playing to restart",
+        ));
+    }
+
+    // 2. Station ID presence is the live/on-demand discriminator. Only the
+    //    live-radio resolver path sets `stationId` on PlaybackState; on-demand
+    //    content leaves it absent.
+    let station_id = state.get("stationId").and_then(|v| v.as_str()).map(String::from);
+
+    if station_id.is_none() {
+        // On-demand: seek to absolute 0.
+        return dispatch_restart_bbc_on_demand(ctx, resolved, via).await;
+    }
+    dispatch_restart_bbc_live(ctx, resolved, via, station_id.unwrap()).await
+}
+
+async fn dispatch_restart_bbc_on_demand(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    use crate::resolve::{seek, SeekMode, SeekOutcome};
+    match seek(&ctx.state.config, 0, SeekMode::Absolute).await {
+        Ok(SeekOutcome::Ok { .. }) => Ok(SkillOutcome {
+            via,
+            tool: Some("playback_control".to_string()),
+            result: json!({
+                "action": "restart",
+                "provider": "bbc",
+                "kind": "on_demand",
+            }),
+            confirmation: None,
+            activation_args: super::shared::activation_args_for(resolved),
+            should_unpause_after: false,
+            attributed_skill: Some("playback-control"),
+        }),
+        Ok(SeekOutcome::NoActivePlayback) => Ok(restart_refusal_envelope(
+            resolved,
+            via,
+            json!({ "action": "restart", "status": "nothing_playing" }),
+            "nothing's playing to restart",
+        )),
+        Ok(SeekOutcome::OutOfBuffer { .. }) => {
+            // Out-of-buffer doesn't apply to absolute on-demand seeks but the
+            // resolver returns it for malformed paths; surface as a generic
+            // refusal.
+            Ok(restart_refusal_envelope(
+                resolved,
+                via,
+                json!({ "action": "restart", "status": "seek_failed", "provider": "bbc", "kind": "on_demand" }),
+                "Sorry, I couldn't restart that.",
+            ))
+        }
+        Err(err) => {
+            tracing::warn!(target: "playback_control", error = %err, "resolver seek failed during restart");
+            let mut failure = SkillFailure::new(
+                SkillFailureKind::Internal,
+                format!("resolver_seek_failed: {err}"),
+            )
+            .with_tool("playback_control");
+            if let Some(diag) = speak_error(&ctx.state, "Sorry, I couldn't restart that.").await {
+                if let Ok(value) = serde_json::to_value(&diag) {
+                    failure = failure.with_existing_error_tts(value);
+                }
+            }
+            Err(failure.silent())
+        }
+    }
+}
+
+async fn dispatch_restart_bbc_live(
+    ctx: &OrchestratorContext,
+    resolved: &ResolvedCommand,
+    via: IntentVia,
+    station_id: String,
+) -> Result<SkillOutcome, SkillFailure> {
+    use crate::resolve::{schedule, seek, SeekMode, SeekOutcome};
+
+    // Look up today's schedule (cache-first).
+    let now = chrono::Utc::now();
+    let today = now.date_naive();
+    let cached = {
+        let cache = ctx.state.schedule_cache.read().await;
+        cache.get(&station_id, today)
+    };
+    let sched = match cached {
+        Some(s) => s,
+        None => match schedule(&ctx.state.config, &station_id, today).await {
+            Ok(s) => {
+                let mut cache = ctx.state.schedule_cache.write().await;
+                cache.insert(station_id.clone(), today, s.clone());
+                s
+            }
+            Err(err) => {
+                tracing::warn!(target: "playback_control", station_id = %station_id, error = %err, "schedule fetch failed");
+                return Ok(restart_refusal_envelope(
+                    resolved,
+                    via,
+                    json!({
+                        "action": "restart",
+                        "status": "schedule_unavailable",
+                        "provider": "bbc",
+                        "kind": "live",
+                    }),
+                    "couldn't find the start of this programme",
+                ));
+            }
+        },
+    };
+
+    // Identify the currently airing programme (start_time <= now < end_time).
+    let current = sched
+        .programmes
+        .iter()
+        .find(|p| p.start_time <= now && now < p.end_time);
+    let programme = match current {
+        Some(p) => p,
+        None => {
+            return Ok(restart_refusal_envelope(
+                resolved,
+                via,
+                json!({
+                    "action": "restart",
+                    "status": "schedule_unavailable",
+                    "provider": "bbc",
+                    "kind": "live",
+                }),
+                "couldn't find the start of this programme",
+            ));
+        }
+    };
+    let delta_s = (now - programme.start_time).num_seconds().max(0) as u32;
+    let programme_title = programme.title.clone();
+
+    match seek(&ctx.state.config, delta_s, SeekMode::RelativeBackFromLive).await {
+        Ok(SeekOutcome::Ok { rewound_s, .. }) => {
+            let spoken = format!("going back to the start of {programme_title}");
+            Ok(SkillOutcome {
+                via,
+                tool: Some("playback_control".to_string()),
+                result: json!({
+                    "action": "restart",
+                    "provider": "bbc",
+                    "kind": "live",
+                    "rewound_s": rewound_s.unwrap_or(delta_s),
+                    "programme_title": programme_title,
+                }),
+                confirmation: Some(radiobox_voice::skill::Confirmation::text(spoken)),
+                activation_args: super::shared::activation_args_for(resolved),
+                should_unpause_after: false,
+                attributed_skill: Some("playback-control"),
+            })
+        }
+        Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(restart_refusal_envelope(
+            resolved,
+            via,
+            json!({
+                "action": "restart",
+                "status": "rewind_out_of_buffer",
+                "provider": "bbc",
+                "kind": "live",
+            }),
+            "can't rewind that far on live radio",
+        )),
+        Ok(SeekOutcome::NoActivePlayback) => Ok(restart_refusal_envelope(
+            resolved,
+            via,
+            json!({ "action": "restart", "status": "nothing_playing" }),
+            "nothing's playing to restart",
+        )),
+        Err(err) => {
+            tracing::warn!(target: "playback_control", error = %err, "resolver seek failed during live restart");
+            let mut failure = SkillFailure::new(
+                SkillFailureKind::Internal,
+                format!("resolver_seek_failed: {err}"),
+            )
+            .with_tool("playback_control");
+            if let Some(diag) = speak_error(&ctx.state, "Sorry, I couldn't restart that.").await {
+                if let Ok(value) = serde_json::to_value(&diag) {
+                    failure = failure.with_existing_error_tts(value);
+                }
+            }
+            Err(failure.silent())
+        }
+    }
+}
+
 /// Spotify branch of dispatch_playback. Maps pause/stop to Spotify's
-/// pause, resume to resume; volume/next/previous stay unsupported (same
-/// shape as the BBC branch today). Errors map to spoken phrases per
+/// pause, resume to resume. Errors map to spoken phrases per
 /// `add-spotify-playback/design.md` D7.
 async fn dispatch_spotify_playback(
     ctx: &OrchestratorContext,
@@ -251,14 +712,20 @@ async fn dispatch_spotify_playback(
         return Err(failure.silent());
     }
 
+    // dispatch_spotify_playback is only reached for Pause/Stop/Resume;
+    // Next/Previous are handled upstream by dispatch_skip.
     let result = match request_action {
         PlaybackControlRequestAction::Pause | PlaybackControlRequestAction::Stop => {
             ctx.state.spotify_client.pause().await
         }
         PlaybackControlRequestAction::Resume => ctx.state.spotify_client.resume().await,
-        _ => {
-            // Volume / Next / Previous on Spotify are out of MVP scope
-            // (deferred in proposal Non-Goals).
+        other => {
+            // Volume/Restart are still unsupported (tasks 7.x, 8.x).
+            tracing::warn!(
+                target: "spotify",
+                action = ?other,
+                "dispatch_spotify_playback reached unexpectedly for non-pause/resume action",
+            );
             return Ok(SkillOutcome {
                 via,
                 tool: Some("playback_control".to_string()),
@@ -266,8 +733,7 @@ async fn dispatch_spotify_playback(
                     "heard_text": resolved.heard_text,
                     "action": action_name,
                     "status": "unsupported",
-                    "reason": "spotify volume/skip not yet implemented",
-                    "source": "spotify",
+                    "reason": "resolver hook not yet implemented",
                 }),
                 confirmation: None,
                 activation_args: super::shared::activation_args_for(resolved),
@@ -357,6 +823,543 @@ fn playback_action_name(action: PlaybackAction) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── dispatch unit tests (Tasks 5.1–5.4) ──────────────────────────────────
+
+    mod dispatch {
+        use std::sync::Arc;
+
+        use serde_json::json;
+        use tempfile::TempDir;
+        use tokio::sync::RwLock;
+        use wiremock::matchers::{method, path, path_regex, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        use crate::config::{AsrFallback, Config};
+        use crate::server::ServerState;
+        use crate::skills::OrchestratorContext;
+        use crate::spotify::{Provider, SpotifyClient};
+        use radiobox_voice::skill::IntentVia;
+        use radiobox_voice::{PlaybackAction, ResolvedCommand, ResolvedPlayable};
+
+        use super::dispatch_playback;
+
+        fn test_config() -> Config {
+            Config {
+                http_listen: "127.0.0.1:0".to_string(),
+                resolver_url: "http://127.0.0.1:9".to_string(),
+                socks_proxy: None,
+                vm_ssh: None,
+                dry_run: true,
+                tts_url: "http://127.0.0.1:9".to_string(),
+                tts_enabled: false,
+                tts_timeout_secs: 1,
+                whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
+                shopping_list_group_jid: String::new(),
+                timer_state_path: std::env::temp_dir()
+                    .join(format!("radiobox-dispatch-test-{}.json", uuid::Uuid::new_v4())),
+                satellite_url: "http://127.0.0.1:9".to_string(),
+                chime_file: "timer-fire.wav".to_string(),
+                timers_enabled: false,
+                asr_enabled: false,
+                asr_url: "http://127.0.0.1:9".to_string(),
+                asr_timeout_ms: 100,
+                asr_fallback: AsrFallback::GemmaAudio,
+                activations_enabled: false,
+                activations_dir: std::env::temp_dir()
+                    .join(format!("radiobox-dispatch-test-act-{}", uuid::Uuid::new_v4())),
+                activations_cap: 10,
+                activations_max_wav_bytes: 1024,
+                wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+                preferences_path: std::env::temp_dir()
+                    .join(format!("radiobox-dispatch-test-prefs-{}.json", uuid::Uuid::new_v4())),
+                skill_picker_enabled: false,
+                skill_picker_kind: crate::skills::PickerKind::Llm,
+                skill_picker_weights_path: std::path::PathBuf::from(
+                    "/tmp/radiobox-test-picker-weights.json",
+                ),
+                skill_picker_confidence_threshold: 0.7,
+                spotify_token_path: std::path::PathBuf::from(
+                    "/tmp/radiobox-dispatch-test-no-token.json",
+                ),
+            }
+        }
+
+        fn resolved(action: PlaybackAction) -> ResolvedCommand {
+            ResolvedCommand {
+                playable: ResolvedPlayable::Playback(action),
+                heard_text: action_str(action).to_string(),
+            }
+        }
+
+        fn action_str(action: PlaybackAction) -> &'static str {
+            match action {
+                PlaybackAction::Next => "next",
+                PlaybackAction::Previous => "previous",
+                _ => "other",
+            }
+        }
+
+        /// Build an OrchestratorContext with the Bbc provider (default) and no
+        /// usable Spotify client.
+        fn bbc_ctx() -> OrchestratorContext {
+            let state = ServerState::new(test_config()).expect("state");
+            // current_provider defaults to Bbc — no mutation needed.
+            OrchestratorContext::new(state)
+        }
+
+        /// Build a wiremock-backed Spotify client and an OrchestratorContext
+        /// pointing at it with current_provider set to Spotify.
+        async fn spotify_ctx(
+            dir: &TempDir,
+            accounts: &MockServer,
+            api: &MockServer,
+        ) -> OrchestratorContext {
+            // Write a valid token file so the client isn't degraded.
+            let token_path = dir.path().join("spotify-token.json");
+            std::fs::write(
+                &token_path,
+                serde_json::to_string(&serde_json::json!({
+                    "refresh_token": "RT",
+                    "client_id": "test_client_id",
+                    "obtained_at": 0u64,
+                    "scopes": "user-modify-playback-state",
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+
+            // Token refresh mock (accounts server).
+            Mock::given(method("POST"))
+                .and(path("/api/token"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "access_token": "AT",
+                    "refresh_token": "RT",
+                    "expires_in": 3600,
+                    "token_type": "Bearer",
+                })))
+                .mount(accounts)
+                .await;
+
+            // Device lookup mock (api server).
+            Mock::given(method("GET"))
+                .and(path_regex("/v1/me/player/devices"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "devices": [{"id": "dev-id", "name": "Radiobox", "is_active": true, "type": "Speaker"}]
+                })))
+                .mount(api)
+                .await;
+
+            let spotify_client = Arc::new(
+                SpotifyClient::from_token_file(token_path)
+                    .with_endpoints(accounts.uri(), api.uri()),
+            );
+
+            // Construct base state then swap in our custom spotify_client and
+            // set current_provider to Spotify.
+            let cfg = Config {
+                spotify_token_path: std::path::PathBuf::from(
+                    "/tmp/radiobox-dispatch-test-no-token.json",
+                ),
+                ..test_config()
+            };
+            let base = ServerState::new(cfg).expect("state");
+            // Unwrap the Arc so we can reconstruct with our custom client.
+            let mut inner = Arc::try_unwrap(base)
+                .unwrap_or_else(|_| panic!("no other Arc references at this point"));
+            inner.spotify_client = spotify_client;
+            inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+            OrchestratorContext::new(Arc::new(inner))
+        }
+
+        // ── BBC branch ────────────────────────────────────────────────────────
+
+        #[tokio::test]
+        async fn bbc_next_returns_graceful_refusal() {
+            let ctx = bbc_ctx();
+            let cmd = resolved(PlaybackAction::Next);
+            let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+                .await
+                .expect("should succeed");
+
+            // ok:true envelope
+            assert_eq!(outcome.result["action"], "next");
+            assert_eq!(outcome.result["status"], "not_supported_for_provider");
+            assert_eq!(outcome.result["provider"], "bbc");
+            assert_eq!(outcome.tool.as_deref(), Some("playback_control"));
+            assert_eq!(outcome.attributed_skill, Some("playback-control"));
+
+            // Spoken refusal — must not be silent.
+            let conf = outcome.confirmation.expect("refusal must have confirmation TTS");
+            assert!(
+                conf.text.contains("skip"),
+                "confirmation should mention 'skip': {}",
+                conf.text
+            );
+        }
+
+        #[tokio::test]
+        async fn bbc_previous_returns_graceful_refusal() {
+            let ctx = bbc_ctx();
+            let cmd = resolved(PlaybackAction::Previous);
+            let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+                .await
+                .expect("should succeed");
+
+            assert_eq!(outcome.result["action"], "previous");
+            assert_eq!(outcome.result["status"], "not_supported_for_provider");
+            assert_eq!(outcome.result["provider"], "bbc");
+            // Spoken refusal present.
+            assert!(outcome.confirmation.is_some());
+        }
+
+        // ── Spotify branch ────────────────────────────────────────────────────
+
+        #[tokio::test]
+        async fn spotify_next_success_returns_silent_envelope() {
+            let dir = TempDir::new().unwrap();
+            let accounts = MockServer::start().await;
+            let api = MockServer::start().await;
+
+            // Mock the next endpoint returning 204 No Content.
+            Mock::given(method("POST"))
+                .and(path("/v1/me/player/next"))
+                .and(query_param("device_id", "dev-id"))
+                .respond_with(ResponseTemplate::new(204))
+                .expect(1)
+                .mount(&api)
+                .await;
+
+            let ctx = spotify_ctx(&dir, &accounts, &api).await;
+            let cmd = resolved(PlaybackAction::Next);
+            let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+                .await
+                .expect("should succeed");
+
+            // Success envelope: ok:true, action: "next", provider: "spotify"
+            assert_eq!(outcome.result["action"], "next");
+            assert_eq!(outcome.result["provider"], "spotify");
+            assert_eq!(outcome.tool.as_deref(), Some("playback_control"));
+            assert_eq!(outcome.attributed_skill, Some("playback-control"));
+
+            // Silent — the new track starting IS the confirmation (per D3).
+            assert!(
+                outcome.confirmation.is_none(),
+                "Spotify next success must have no TTS confirmation"
+            );
+        }
+
+        #[tokio::test]
+        async fn spotify_next_no_active_session_returns_error_with_spoken_phrase() {
+            let dir = TempDir::new().unwrap();
+            let accounts = MockServer::start().await;
+            let api = MockServer::start().await;
+
+            // next endpoint returns 404 → NoActiveSession.
+            Mock::given(method("POST"))
+                .and(path("/v1/me/player/next"))
+                .respond_with(ResponseTemplate::new(404))
+                .mount(&api)
+                .await;
+
+            let ctx = spotify_ctx(&dir, &accounts, &api).await;
+            let cmd = resolved(PlaybackAction::Next);
+            let failure = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+                .await
+                .expect_err("NoActiveSession should produce a failure");
+
+            // The spoken phrase should mention "Spotify" and "playing".
+            assert!(
+                failure.message.contains("spotify_no_active_session")
+                    || failure.message.contains("NoActiveSession")
+                    || failure.message.contains("no active"),
+                "failure message should identify no-session cause: {}",
+                failure.message
+            );
+        }
+
+        // ── Restart branch ────────────────────────────────────────────────────
+
+        /// Build a config pointing the resolver at a wiremock URL (dry_run=false).
+        fn config_with_resolver(resolver_url: String) -> Config {
+            Config {
+                dry_run: false,
+                resolver_url,
+                ..test_config()
+            }
+        }
+
+        /// BBC ctx with resolver pointed at a wiremock server for /state and /seek.
+        fn bbc_ctx_with_resolver(resolver_url: String) -> OrchestratorContext {
+            let state = ServerState::new(config_with_resolver(resolver_url)).expect("state");
+            OrchestratorContext::new(state)
+        }
+
+        fn restart_resolved() -> ResolvedCommand {
+            ResolvedCommand {
+                playable: ResolvedPlayable::Playback(PlaybackAction::Restart),
+                heard_text: "restart".to_string(),
+            }
+        }
+
+        #[tokio::test]
+        async fn spotify_restart_success_returns_silent_envelope() {
+            let dir = TempDir::new().unwrap();
+            let accounts = MockServer::start().await;
+            let api = MockServer::start().await;
+
+            Mock::given(method("PUT"))
+                .and(path("/v1/me/player/seek"))
+                .and(query_param("position_ms", "0"))
+                .and(query_param("device_id", "dev-id"))
+                .respond_with(ResponseTemplate::new(204))
+                .expect(1)
+                .mount(&api)
+                .await;
+
+            let ctx = spotify_ctx(&dir, &accounts, &api).await;
+            let cmd = restart_resolved();
+            let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+                .await
+                .expect("should succeed");
+
+            assert_eq!(outcome.result["action"], "restart");
+            assert_eq!(outcome.result["provider"], "spotify");
+            assert!(
+                outcome.confirmation.is_none(),
+                "Spotify restart success must be silent (the track restarting is the confirmation)"
+            );
+        }
+
+        #[tokio::test]
+        async fn spotify_restart_no_active_session_returns_spoken_error() {
+            let dir = TempDir::new().unwrap();
+            let accounts = MockServer::start().await;
+            let api = MockServer::start().await;
+
+            Mock::given(method("PUT"))
+                .and(path("/v1/me/player/seek"))
+                .respond_with(ResponseTemplate::new(404))
+                .mount(&api)
+                .await;
+
+            let ctx = spotify_ctx(&dir, &accounts, &api).await;
+            let cmd = restart_resolved();
+            let failure = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+                .await
+                .expect_err("NoActiveSession should produce a failure");
+
+            assert!(
+                failure.message.contains("no_active_session")
+                    || failure.message.contains("NoActiveSession"),
+                "failure message should identify the cause: {}",
+                failure.message
+            );
+        }
+
+        #[tokio::test]
+        async fn bbc_restart_on_idle_returns_refusal() {
+            let resolver = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/state"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "state": "idle" })))
+                .mount(&resolver)
+                .await;
+
+            let ctx = bbc_ctx_with_resolver(resolver.uri());
+            let cmd = restart_resolved();
+            let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+                .await
+                .expect("idle should return ok envelope with refusal");
+
+            assert_eq!(outcome.result["action"], "restart");
+            assert_eq!(outcome.result["status"], "nothing_playing");
+            let conf = outcome.confirmation.expect("refusal must speak");
+            assert!(conf.text.contains("nothing"), "spoken: {}", conf.text);
+        }
+
+        #[tokio::test]
+        async fn bbc_restart_on_demand_seeks_to_zero() {
+            let resolver = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/state"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "state": "playing",
+                    "title": "Desert Island Discs",
+                    "source": "tier3",
+                    // No stationId -> on-demand path
+                })))
+                .mount(&resolver)
+                .await;
+            Mock::given(method("POST"))
+                .and(path("/seek"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "ok": true,
+                    "position_s": 0,
+                })))
+                .expect(1)
+                .mount(&resolver)
+                .await;
+
+            let ctx = bbc_ctx_with_resolver(resolver.uri());
+            let cmd = restart_resolved();
+            let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+                .await
+                .expect("on-demand restart should succeed");
+
+            assert_eq!(outcome.result["action"], "restart");
+            assert_eq!(outcome.result["provider"], "bbc");
+            assert_eq!(outcome.result["kind"], "on_demand");
+            assert!(
+                outcome.confirmation.is_none(),
+                "on-demand restart success is silent"
+            );
+        }
+
+        #[tokio::test]
+        async fn bbc_restart_live_seeks_back_to_programme_start() {
+            // The currently-airing programme started 10 minutes ago.
+            let now = chrono::Utc::now();
+            let prog_start = now - chrono::Duration::minutes(10);
+            let prog_end = prog_start + chrono::Duration::hours(1);
+
+            let resolver = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/state"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "state": "playing",
+                    "title": "Radio 4",
+                    "source": "tier2",
+                    "stationId": "bbc_radio_fourfm",
+                })))
+                .mount(&resolver)
+                .await;
+            // Schedule lookup — orchestrator hits today's date.
+            Mock::given(method("GET"))
+                .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "programmes": [{
+                        "pid": "m000abc",
+                        "title": "PM",
+                        "start_time": prog_start.to_rfc3339(),
+                        "end_time": prog_end.to_rfc3339(),
+                    }],
+                })))
+                .mount(&resolver)
+                .await;
+            Mock::given(method("POST"))
+                .and(path("/seek"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "ok": true,
+                    "rewound_s": 600,
+                })))
+                .expect(1)
+                .mount(&resolver)
+                .await;
+
+            let ctx = bbc_ctx_with_resolver(resolver.uri());
+            let cmd = restart_resolved();
+            let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+                .await
+                .expect("live restart should succeed");
+
+            assert_eq!(outcome.result["action"], "restart");
+            assert_eq!(outcome.result["provider"], "bbc");
+            assert_eq!(outcome.result["kind"], "live");
+            assert_eq!(outcome.result["programme_title"], "PM");
+            let conf = outcome.confirmation.expect("live restart speaks programme title");
+            assert!(
+                conf.text.contains("PM"),
+                "spoken should mention programme: {}",
+                conf.text
+            );
+        }
+
+        #[tokio::test]
+        async fn bbc_restart_live_out_of_buffer_returns_refusal() {
+            let now = chrono::Utc::now();
+            let prog_start = now - chrono::Duration::hours(5);
+            let prog_end = prog_start + chrono::Duration::hours(6);
+
+            let resolver = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/state"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "state": "playing",
+                    "stationId": "bbc_radio_fourfm",
+                })))
+                .mount(&resolver)
+                .await;
+            Mock::given(method("GET"))
+                .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "programmes": [{
+                        "pid": "m000abc",
+                        "title": "Long Strand",
+                        "start_time": prog_start.to_rfc3339(),
+                        "end_time": prog_end.to_rfc3339(),
+                    }],
+                })))
+                .mount(&resolver)
+                .await;
+            Mock::given(method("POST"))
+                .and(path("/seek"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "ok": false,
+                    "error": { "kind": "seek_out_of_buffer", "buffered_s": 2000 },
+                })))
+                .mount(&resolver)
+                .await;
+
+            let ctx = bbc_ctx_with_resolver(resolver.uri());
+            let cmd = restart_resolved();
+            let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+                .await
+                .expect("out-of-buffer should return refusal envelope");
+
+            assert_eq!(outcome.result["status"], "rewind_out_of_buffer");
+            let conf = outcome.confirmation.expect("refusal speaks");
+            assert!(
+                conf.text.contains("rewind"),
+                "spoken should mention rewind limitation: {}",
+                conf.text
+            );
+        }
+
+        #[tokio::test]
+        async fn bbc_restart_live_schedule_unavailable_returns_refusal() {
+            let resolver = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/state"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "state": "playing",
+                    "stationId": "bbc_radio_fourfm",
+                })))
+                .mount(&resolver)
+                .await;
+            Mock::given(method("GET"))
+                .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+                .respond_with(ResponseTemplate::new(503).set_body_json(json!({
+                    "error": { "kind": "vpn_unavailable", "message": "..." }
+                })))
+                .mount(&resolver)
+                .await;
+
+            let ctx = bbc_ctx_with_resolver(resolver.uri());
+            let cmd = restart_resolved();
+            let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+                .await
+                .expect("schedule fail should return refusal envelope");
+
+            assert_eq!(outcome.result["status"], "schedule_unavailable");
+            let conf = outcome.confirmation.expect("refusal speaks");
+            assert!(
+                conf.text.contains("programme") || conf.text.contains("start"),
+                "spoken should mention programme/start: {}",
+                conf.text
+            );
+        }
+    }
 
     fn match_action(text: &str) -> PlaybackAction {
         let resolved = PlaybackControlSkill::match_regex(&Utterance::text(text)).expect("match");
