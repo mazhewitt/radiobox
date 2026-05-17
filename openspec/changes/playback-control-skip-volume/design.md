@@ -167,6 +167,11 @@ Rollback: revert the orchestrator image; the resolver `/volume/host` endpoint be
 
 ## Open Questions
 
-- **Q1 (D4):** Silent at clamp, or a soft "already at the limit" TTS? Default: silent. Revisit after family use.
-- **Q2 (D5):** Does the resolver container have `amixer` + ALSA control today? Verify in T2.1; may require a Quadlet/image tweak.
-- **Q3 (D1):** Should volume step size be 10% or 15%? Pick 10% by default; tune from real usage. Hard-coded constant, easy to change.
+- **Q1 (D4):** Silent at clamp, or a soft "already at the limit" TTS? **Resolved**: shipped silent. The audible-loudness-change-is-the-confirmation contract extends cleanly to no-change-at-clamp. Revisit if family use surfaces confusion.
+- **Q2 (D5):** Does the resolver container have `amixer` + ALSA control today? **Resolved**: no, didn't. Added `alsa-utils` to `resolver/Containerfile`; resolver runs as root in rootful Podman (Quadlet/systemd) so `/dev/snd` + `IPC=host` is sufficient. The non-root-user attempt was reverted after the BBC storage-state mount (root-owned, 0640) became unreadable to UID 1000.
+- **Q3 (D1):** Should volume step size be 10% or 15%? **Resolved**: shipped 10%. On UTM, amixer's relative step quantizes to its dB scale (0→9→19% rather than 0→10→20%); the family will perceive it as "one step louder", not a precise percentage. Tune if needed.
+
+## Decisions deferred post-implementation
+
+- **BBC live `restart` requires deeper mpv buffer** (surfaced during e2e task 9.3). The schedule lookup + delta computation + relative seek all work; mpv just refuses the seek because `demuxer-cache-time` defaults to ~30-60s. Filed at [`.scratch/live-restart-mpv-buffer-shallow/`](../../../.scratch/live-restart-mpv-buffer-shallow/README.md). The system gracefully refuses with the correct "can't rewind that far on live radio" spoken phrase, so behavior is safe — just not yet useful for the family.
+- **MCP POST → `SpotifyError::NoActiveSession` returns HTTP 502** (dual-consumer divergence): the voice path returns a spoken-refusal envelope; the MCP path returns `AppError::PlaybackFailed` → HTTP 502. The MCP surface is rarely called by anything other than tests; accepting the divergence rather than re-shaping `dispatch_*_mcp` to mirror the voice envelope.

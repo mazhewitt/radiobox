@@ -63,28 +63,20 @@ function makeApp(): FastifyInstance {
 }
 
 const samplePayload = {
-  schedule: {
-    day: {
-      broadcasts: [
-        {
-          start: '2026-05-16T17:00:00Z',
-          end: '2026-05-16T18:00:00Z',
-          programme: {
-            pid: 'm002ab12',
-            display_titles: { title: 'PM' },
-          },
-        },
-        {
-          start: '2026-05-16T18:00:00Z',
-          end: '2026-05-16T18:30:00Z',
-          programme: {
-            pid: 'm002ab13',
-            display_titles: { title: 'Six O\'Clock News' },
-          },
-        },
-      ],
+  data: [
+    {
+      id: 'm002ab12',
+      start: '2026-05-16T17:00:00Z',
+      end: '2026-05-16T18:00:00Z',
+      titles: { primary: 'PM' },
     },
-  },
+    {
+      id: 'm002ab13',
+      start: '2026-05-16T18:00:00Z',
+      end: '2026-05-16T18:30:00Z',
+      titles: { primary: 'Six O\'Clock News' },
+    },
+  ],
 }
 
 describe('GET /schedules/:station_pid/:date — happy path', () => {
@@ -102,7 +94,7 @@ describe('GET /schedules/:station_pid/:date — happy path', () => {
       end_time: '2026-05-16T18:00:00Z',
     })
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://www.bbc.co.uk/schedules/bbc_radio_fourfm/2026-05-16.json',
+      'https://rms.api.bbc.co.uk/v2/broadcasts/poll/bbc_radio_fourfm?limit=20',
       expect.objectContaining({ headers: { Accept: 'application/json' } }),
     )
     await app.close()
@@ -179,15 +171,11 @@ describe('GET /schedules — BBC upstream errors', () => {
 describe('GET /schedules — programme parsing edge cases', () => {
   it('skips broadcasts missing required fields', async () => {
     const partialPayload = {
-      schedule: {
-        day: {
-          broadcasts: [
-            { start: '2026-05-16T17:00:00Z', end: '2026-05-16T18:00:00Z', programme: { pid: 'm1', display_titles: { title: 'A' } } },
-            { start: '2026-05-16T18:00:00Z' },
-            { programme: { pid: 'm3', display_titles: { title: 'C' } } },
-          ],
-        },
-      },
+      data: [
+        { id: 'm1', start: '2026-05-16T17:00:00Z', end: '2026-05-16T18:00:00Z', titles: { primary: 'A' } },
+        { start: '2026-05-16T18:00:00Z' }, // no id, no titles
+        { id: 'm3', titles: { primary: 'C' } }, // no start/end
+      ],
     }
     fetchMock.mockResolvedValue(new Response(JSON.stringify(partialPayload), { status: 200 }))
     const app = makeApp()
@@ -198,8 +186,8 @@ describe('GET /schedules — programme parsing edge cases', () => {
     await app.close()
   })
 
-  it('returns empty programmes array when schedule.day.broadcasts is missing', async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ schedule: {} }), { status: 200 }))
+  it('returns empty programmes array when data is missing', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ data: null }), { status: 200 }))
     const app = makeApp()
     const res = await app.inject({ method: 'GET', url: '/schedules/bbc_radio_fourfm/2026-05-16' })
     const body = res.json()
