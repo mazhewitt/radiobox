@@ -258,7 +258,9 @@ async fn dispatch_skip(
                     "there's nothing to skip on the radio",
                 )),
                 activation_args: super::shared::activation_args_for(resolved),
-                should_unpause_after: false,
+                // We refused the skip but /listening/start paused the radio
+                // for the mic. Resume so the user doesn't hear silence.
+                should_unpause_after: true,
                 attributed_skill: Some("playback-control"),
             })
         }
@@ -297,7 +299,10 @@ async fn dispatch_skip(
                     // (per add-spotify-playback design.md D3).
                     confirmation: None,
                     activation_args: super::shared::activation_args_for(resolved),
-                    should_unpause_after: false,
+                    // /listening/start paused Spotify for the mic; Spotify's
+                    // `next` does not auto-resume on a paused device. Resume
+                    // so the new track is audible.
+                    should_unpause_after: true,
                     attributed_skill: Some("playback-control"),
                 }),
                 Err(SpotifyError::NoActiveSession) => {
@@ -405,7 +410,9 @@ async fn dispatch_restart_spotify(
             // (per design D3 in the playback-control-skip-volume change).
             confirmation: None,
             activation_args: super::shared::activation_args_for(resolved),
-            should_unpause_after: false,
+            // Resume after /listening/start paused us; Spotify `seek` to 0
+            // leaves the player in its current play/pause state.
+            should_unpause_after: true,
             attributed_skill: Some("playback-control"),
         }),
         Err(SpotifyError::NoActiveSession) => {
@@ -459,7 +466,10 @@ fn restart_refusal_envelope(
         result,
         confirmation: Some(radiobox_voice::skill::Confirmation::text(spoken)),
         activation_args: super::shared::activation_args_for(resolved),
-        should_unpause_after: false,
+        // Refusal envelope — /listening/start paused playback for the mic,
+        // but we declined to act. Resume so the user doesn't sit in silence
+        // after a "we heard you but can't" response.
+        should_unpause_after: true,
         attributed_skill: Some("playback-control"),
     }
 }
@@ -521,7 +531,9 @@ async fn dispatch_restart_bbc_on_demand(
             }),
             confirmation: None,
             activation_args: super::shared::activation_args_for(resolved),
-            should_unpause_after: false,
+            // Resume after /listening/start paused mpv; the seek-to-0 itself
+            // doesn't restart playback.
+            should_unpause_after: true,
             attributed_skill: Some("playback-control"),
         }),
         Ok(SeekOutcome::NoActivePlayback) => Ok(restart_refusal_envelope(
@@ -679,7 +691,9 @@ async fn dispatch_restart_bbc_live(
                 }),
                 confirmation: Some(radiobox_voice::skill::Confirmation::text(spoken)),
                 activation_args: super::shared::activation_args_for(resolved),
-                should_unpause_after: false,
+                // Resume after /listening/start paused mpv; the live-rewind
+                // seek doesn't restart playback on its own.
+                should_unpause_after: true,
                 attributed_skill: Some("playback-control"),
             })
         }
@@ -841,7 +855,9 @@ async fn dispatch_volume_spotify(
             // Silent — the audible volume change IS the confirmation (per D3).
             confirmation: None,
             activation_args: super::shared::activation_args_for(resolved),
-            should_unpause_after: false,
+            // Resume after /listening/start paused Spotify for the mic; the
+            // volume PUT does not resume on its own.
+            should_unpause_after: true,
             attributed_skill: Some("playback-control"),
         }),
         Err(err) => {
@@ -883,7 +899,9 @@ async fn dispatch_volume_bbc(
             // Silent — the audible volume change is the confirmation.
             confirmation: None,
             activation_args: super::shared::activation_args_for(resolved),
-            should_unpause_after: false,
+            // Resume after /listening/start paused mpv for the mic; the
+            // host-volume change doesn't restart playback.
+            should_unpause_after: true,
             attributed_skill: Some("playback-control"),
         }),
         Err(err) => {
