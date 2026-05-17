@@ -1387,10 +1387,11 @@ async fn dispatch_restart_mcp(state: &Arc<ServerState>, provider: Provider) -> R
             // Read resolver state to decide live vs on-demand vs idle.
             let resolver_state = match crate::resolve::playback_state(&state.config).await {
                 Ok(v) => v,
-                Err(_) => {
+                Err(err) => {
+                    tracing::warn!(target: "playback_control", error = %err, "resolver state fetch failed during MCP restart");
                     return Ok(json!({
                         "action": "restart",
-                        "status": "nothing_playing",
+                        "status": "resolver_unavailable",
                     }));
                 }
             };
@@ -1454,19 +1455,54 @@ async fn dispatch_restart_mcp(state: &Arc<ServerState>, provider: Provider) -> R
                     }
                 },
             };
+            // Identify the currently airing programme. If today's schedule has
+            // no match, fall back to yesterday's schedule — handles BBC programmes
+            // spanning midnight UTC (e.g. started 23:30, ends 00:30).
             let current = sched
                 .programmes
                 .iter()
                 .find(|p| p.start_time <= now && now < p.end_time);
             let programme = match current {
-                Some(p) => p,
+                Some(p) => p.clone(),
                 None => {
-                    return Ok(json!({
-                        "action": "restart",
-                        "status": "schedule_unavailable",
-                        "provider": "bbc",
-                        "kind": "live",
-                    }));
+                    let yesterday = today.pred_opt().unwrap_or(today);
+                    let cached_yesterday = {
+                        let cache = state.schedule_cache.read().await;
+                        cache.get(&station_pid, yesterday)
+                    };
+                    let yesterday_sched = match cached_yesterday {
+                        Some(s) => s,
+                        None => match crate::resolve::schedule(&state.config, &station_pid, yesterday).await {
+                            Ok(s) => {
+                                let mut cache = state.schedule_cache.write().await;
+                                cache.insert(station_pid.clone(), yesterday, s.clone());
+                                s
+                            }
+                            Err(_) => {
+                                return Ok(json!({
+                                    "action": "restart",
+                                    "status": "schedule_unavailable",
+                                    "provider": "bbc",
+                                    "kind": "live",
+                                }));
+                            }
+                        },
+                    };
+                    match yesterday_sched
+                        .programmes
+                        .iter()
+                        .find(|p| p.start_time <= now && now < p.end_time)
+                    {
+                        Some(p) => p.clone(),
+                        None => {
+                            return Ok(json!({
+                                "action": "restart",
+                                "status": "schedule_unavailable",
+                                "provider": "bbc",
+                                "kind": "live",
+                            }));
+                        }
+                    }
                 }
             };
             let delta_s = (now - programme.start_time).num_seconds().max(0) as u32;
