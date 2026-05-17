@@ -1,0 +1,69 @@
+---
+# xvf3800_init — apply the AEC tuning baseline to a ReSpeaker XVF3800 over
+# USB via xvf_host, and persist it to device flash. Idempotent at the device
+# level (xvf_host set-commands accept identical values without error); the
+# `save_configuration` flash write runs once per play and is gated on
+# detection to avoid wearing flash on hosts without the device.
+#
+# Cross-host safety: if the XVF3800 isn't plugged in (e.g. UTM, mac_studios,
+# Pi running on the legacy C50), every task in this role short-circuits with
+# a debug message and the play continues. The role is therefore safe to
+# include unconditionally from update.yml.
+
+- name: Detect XVF3800 USB device presence
+  ansible.builtin.command: "lsusb -d {{ xvf3800_init_usb_vid_pid }}"
+  register: _xvf3800_lsusb
+  failed_when: false
+  changed_when: false
+
+- name: Record XVF3800 presence as a fact
+  ansible.builtin.set_fact:
+    _xvf3800_present: "{{ xvf3800_init_enabled and _xvf3800_lsusb.rc == 0 }}"
+
+- name: Note XVF3800 init skip (device absent or role disabled)
+  ansible.builtin.debug:
+    msg: >-
+      Skipping xvf3800_init on {{ inventory_hostname }}:
+      enabled={{ xvf3800_init_enabled }}, lsusb_rc={{ _xvf3800_lsusb.rc }}.
+  when: not _xvf3800_present
+
+- name: Stat xvf_host binary
+  ansible.builtin.stat:
+    path: "{{ xvf3800_init_xvf_host_bin }}"
+  register: _xvf3800_host_stat
+  when: _xvf3800_present
+
+- name: Fail clearly when XVF3800 is present but xvf_host is missing
+  ansible.builtin.fail:
+    msg: |
+      XVF3800 (USB {{ xvf3800_init_usb_vid_pid }}) detected on
+      {{ inventory_hostname }} but {{ xvf3800_init_xvf_host_bin }}
+      is not installed. The AEC baseline cannot be applied.
+
+      Install instructions: deploy/ansible/roles/xvf3800_init/README.md
+  when:
+    - _xvf3800_present
+    - not (_xvf3800_host_stat.stat.exists | default(false))
+
+# The xvf_host CLI's read-side output format is parameter-dependent and not
+# yet wired here for a read-compare-write cycle. For now we apply the
+# baseline unconditionally on each play — the device's set-commands are
+# no-ops when the value matches, so this is safe but reports `changed` even
+# when the device is already at baseline. Once the read-output format is
+# pinned down (after first hardware install), replace this with a register +
+# diff that only writes when the device value differs, and only saves when
+# at least one write actually happened.
+- name: Apply XVF3800 AEC parameter baseline
+  ansible.builtin.command: >-
+    {{ xvf3800_init_xvf_host_bin }} {{ item.key }} {{ item.value }}
+  loop: "{{ xvf3800_init_baseline | dict2items }}"
+  register: _xvf3800_apply
+  when: _xvf3800_present
+  changed_when: true
+
+- name: Persist XVF3800 AEC parameter baseline to device flash
+  ansible.builtin.command: >-
+    {{ xvf3800_init_xvf_host_bin }} save_configuration 1
+  when:
+    - _xvf3800_present
+    - _xvf3800_apply is changed
