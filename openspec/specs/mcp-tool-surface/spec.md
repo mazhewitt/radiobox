@@ -10,7 +10,7 @@ The orchestrator SHALL serve a complete MCP tool surface over HTTP at the follow
 | `/mcp/tools/play_audio` | POST | `{ "name": string, "heard_text": string }` |
 | `/mcp/tools/play_spotify` | POST | `{ "query": string, "heard_text": string }` |
 | `/mcp/tools/search_bbc_sounds` | POST | `{ "query": string, "heard_text": string }` |
-| `/mcp/tools/playback_control` | POST | `{ "action": "pause"\|"resume"\|"stop", "heard_text": string }` |
+| `/mcp/tools/playback_control` | POST | `{ "action": "pause"\|"resume"\|"stop"\|"next"\|"previous"\|"restart"\|"volume_up"\|"volume_down", "heard_text": string }` |
 | `/mcp/tools/now_playing` | GET | (none) |
 
 The response envelope SHALL be:
@@ -28,6 +28,13 @@ The response envelope SHALL be:
 …on failure.
 
 The `result` object for the BBC `play_*` and `now_playing` tools SHALL NOT contain a `stream_url` field. Playback ownership for BBC content lives in the resolver; the orchestrator forwards resolver `/play`/`/state` responses into the envelope and never carries URLs. The `play_spotify` tool SHALL NOT return a `stream_url` either — Spotify playback is initiated by an opaque Spotify Web API call against the librespot device; no URL is ever surfaced.
+
+For `playback_control`, the `result` shape varies by action:
+
+- `pause`/`resume`/`stop`: `{ "state": "paused"|"playing"|"stopped", ... }` from the underlying provider.
+- `next`/`previous`: `{ "action": "next"|"previous", "provider": "spotify"|"bbc", ["status": "not_supported_for_provider"] }`. The `status` field is present only when the provider does not support the action.
+- `restart`: `{ "action": "restart", ["provider": "spotify"|"bbc"], ["kind": "track"|"on_demand"|"live"], ["rewound_s": integer, "programme_title": string, "status": "rewind_out_of_buffer"|"schedule_unavailable"|"nothing_playing"] }`. For Spotify and BBC on-demand success, no `status` field; `provider` and `kind` present. For BBC live success, `kind == "live"` and `rewound_s` + `programme_title` are present. For refusals, `status` describes the cause; `nothing_playing` MAY omit `provider`/`kind` because the orchestrator returns it before identifying the active provider (e.g. resolver state unreachable).
+- `volume_up`/`volume_down`: `{ "action": "volume_up"|"volume_down", "provider": "spotify"|"bbc", "volume_percent": integer, "clamped": boolean }`.
 
 #### Scenario: play_live_radio forwards to resolver /play and returns no stream_url
 
@@ -88,6 +95,25 @@ The `result` object for the BBC `play_*` and `now_playing` tools SHALL NOT conta
 - **AND** `current_provider == Bbc`
 - **THEN** the orchestrator delegates to resolver's `/pause` endpoint
 - **AND** returns `{ "ok": true, "tool": "playback_control", "result": { "state": "paused", ... }, "error": null }` with HTTP 200
+
+#### Scenario: playback_control accepts the next action
+
+- **WHEN** an MCP client POSTs `{ "action": "next", "heard_text": "next" }` to `/mcp/tools/playback_control`
+- **THEN** the response is HTTP 200 (or HTTP 5xx on provider error) — NOT HTTP 400 `validation`
+- **AND** the response envelope's `tool` field is `"playback_control"`
+
+#### Scenario: playback_control accepts the restart action
+
+- **WHEN** an MCP client POSTs `{ "action": "restart", "heard_text": "restart the track" }` to `/mcp/tools/playback_control`
+- **THEN** the response is HTTP 200
+- **AND** the response envelope's `tool` field is `"playback_control"`
+- **AND** the response envelope's `result.action == "restart"`
+
+#### Scenario: playback_control accepts the volume_up action
+
+- **WHEN** an MCP client POSTs `{ "action": "volume_up", "heard_text": "louder" }` to `/mcp/tools/playback_control`
+- **THEN** the response is HTTP 200 (or HTTP 5xx on provider error)
+- **AND** the response envelope's `result.action == "volume_up"`
 
 #### Scenario: now_playing returns canonical state from resolver /state when provider is BBC
 

@@ -27,7 +27,7 @@
 - [x] 4.2 Add `POST /volume/host` route to the resolver, validating body shape `{ delta_percent: integer }` in `[-100, 100]`.
 - [x] 4.3 Implement host mixer adjustment: shell out to `amixer -D <device> sset Master <delta>%[+|-]`, parse the post-adjustment percentage from `amixer` output, return `{ volume_percent, clamped }`.
 - [x] 4.4 Resolver unit tests for `/volume/host`: +10 from 40, +10 clamps from 95 to 100, -10 from 5 clamps to 0, mpv volume property untouched after the call.
-- [ ] 4.5 UTM smoke test: deploy resolver to UTM (`make deploy-utm`), play Radio 4, run `curl -X POST -H 'content-type: application/json' -d '{"delta_percent":-10}' http://resolver/volume/host`, verify the speaker volume drops and `amixer` reports the new value.
+- [x] 4.5 UTM smoke test: deploy resolver to UTM (`make deploy-utm`), play Radio 4, run `curl -X POST -H 'content-type: application/json' -d '{"delta_percent":-10}' http://resolver/volume/host`, verify the speaker volume drops and `amixer` reports the new value. **Outcome**: curl returned `{volume_percent: 0, clamped: true}` going down from 0; subsequent +10 returned `{volume_percent: 9, clamped: false}` (amixer dB-step quantizes). One follow-up surfaced during e2e: amixer requires explicit `unmute` flag or channel switch toggles `[off]` when crossing 0% — fixed in commit ea9e4bb.
 
 ## 5. Orchestrator: skip/previous wire-up (mac-studio / orchestrator)
 
