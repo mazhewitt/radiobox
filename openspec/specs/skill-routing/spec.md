@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+Skill routing distributes voice intents to the correct tool via regex claims, preventing overlap and ensuring the picker surfaces only user-known commands while fallback pathways capture new tool actions.
+
+## Requirements
 
 ### Requirement: Spotify claims regex-exhaustively and is NOT in the picker-advertised set
 

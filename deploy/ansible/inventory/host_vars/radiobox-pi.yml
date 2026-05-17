@@ -67,11 +67,33 @@ resolver_playback_device: "plug_XVF3800"
 # .scratch/wire-xvf3800-when-it-arrives/02-48khz-output-for-spotify.md.
 librespot_alsa_device: "plug_XVF3800"
 
+# Pin librespot's Connect-protocol internal volume at 100 on container
+# startup (override of group_vars/all.yml default "75"). Spotify's
+# --enable-volume-normalisation (basic, -14 LUFS target) keeps PCM peaks
+# ≤ -1 dBFS, so librespot at 100 is pass-through — not amplification —
+# and the DAC sees a sub-clip signal. This closes the lab-measured
+# loudness gap (Spotify chorus → ≈72 dB SPL, within 2 dB of Radio 4
+# talk at 70 dB). Voice "louder"/"quieter" routes to host ALSA via the
+# resolver /volume/host endpoint for both providers; drift from
+# Spotify's mobile-app slider is accepted (recovery is via voice louder
+# through the host mixer, not by writing back to Connect).
+librespot_initial_volume: "100"
+
 # Resolver host-volume mixer target. POST /volume/host shells out to
-# `amixer -D <device> sset Master <delta>%[+|-]`. Without this override the
-# resolver targets ALSA `default` (HDMI on this Pi), so "louder"/"quieter"
-# voice commands would silently adjust the wrong sink.
-resolver_alsa_device: "plug_XVF3800"
+# `amixer -D <device> sset <control> <delta>%[+|-]`. Without this override
+# the resolver targets ALSA `default` (HDMI on this Pi), so "louder"/
+# "quieter" voice commands would silently adjust the wrong sink.
+#
+# IMPORTANT: this MUST be a CTL (mixer) device, not a PCM plugin name.
+# `plug_XVF3800` is correct for mpv (`resolver_playback_device` above) but
+# would fail with "Mixer attach ... No such file or directory" when used
+# as `amixer -D`. The CTL identifier for the XVF3800 card is `hw:CARD=Array`.
+resolver_alsa_device: "hw:CARD=Array"
+
+# The XVF3800 exposes its playback volume as the simple-mixer control
+# named `PCM` (not `Master`). The resolver defaults to `Master` (HDA Intel
+# / most consumer cards); the Pi must override.
+resolver_alsa_mixer_control: "PCM"
 
 # Shopping-list prod target: the real family "Shopping list" WhatsApp group
 # (legacy Swiss-creator JID format from 2015). UTM (dev) points at a separate

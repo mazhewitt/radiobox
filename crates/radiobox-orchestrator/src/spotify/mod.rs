@@ -223,14 +223,6 @@ pub enum NowPlaying {
     },
 }
 
-/// Playback state returned by `GET /v1/me/player`.
-/// Used by the orchestrator's volume read-modify-write (task 8.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlaybackState {
-    pub volume_percent: u8,
-    pub is_playing: bool,
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone)]
 struct PersistedToken {
     refresh_token: String,
@@ -924,53 +916,6 @@ impl SpotifyClient {
         self.player_action_no_active_session(&path, Method::PUT).await
     }
 
-    /// PUT /v1/me/player/volume?volume_percent=<n> — set volume.
-    /// `percent` is clamped to [0, 100] (u8 already limits to 255; the
-    /// Spotify API rejects > 100, so we clamp explicitly).
-    /// Returns the value actually written.
-    /// 404 → NoActiveSession.
-    pub async fn set_volume(&self, percent: u8) -> Result<u8, SpotifyError> {
-        let clamped = percent.min(100);
-        let device_id = self.resolve_device_id().await?;
-        let path = format!(
-            "/v1/me/player/volume?volume_percent={}&device_id={}",
-            clamped,
-            urlencode(&device_id)
-        );
-        self.player_action_no_active_session(&path, Method::PUT).await?;
-        Ok(clamped)
-    }
-
-    /// GET /v1/me/player — return current playback state including volume.
-    /// 204 (nothing playing) → Ok(None).
-    pub async fn get_playback_state(&self) -> Result<Option<PlaybackState>, SpotifyError> {
-        let resp = self.api_request(Method::GET, "/v1/me/player", None).await?;
-        let status = resp.status();
-        if status == StatusCode::NO_CONTENT {
-            return Ok(None);
-        }
-        let text = resp.text().await.unwrap_or_default();
-        if status.is_server_error() {
-            return Err(SpotifyError::Unreachable(format!(
-                "/me/player HTTP {}: {}",
-                status, text
-            )));
-        }
-        if !status.is_success() {
-            return Err(SpotifyError::Rejected {
-                status: status.as_u16(),
-                body: text,
-            });
-        }
-        let parsed: PlayerStateResponse = serde_json::from_str(&text).map_err(|e| {
-            SpotifyError::Unreachable(format!("parse /me/player: {}: {}", e, text))
-        })?;
-        Ok(Some(PlaybackState {
-            volume_percent: parsed.device.volume_percent.unwrap_or(0),
-            is_playing: parsed.is_playing,
-        }))
-    }
-
     /// Like `player_action` but maps 404 → `NoActiveSession` instead of
     /// `DeviceNotFound`. Used for skip/seek/volume commands where a 404
     /// means there is no active playback session (not that the device is
@@ -1212,17 +1157,6 @@ struct RawPlaylistOwner {
 struct CurrentlyPlayingResponse {
     progress_ms: Option<u64>,
     item: Option<CurrentItem>,
-}
-
-#[derive(Deserialize, Debug)]
-struct PlayerStateResponse {
-    device: PlayerDevice,
-    is_playing: bool,
-}
-
-#[derive(Deserialize, Debug)]
-struct PlayerDevice {
-    volume_percent: Option<u8>,
 }
 
 #[derive(Deserialize, Debug)]

@@ -43,6 +43,8 @@ This is Phase 3 capability work. No infrastructure changes; deployment is the sa
 
 ### D1: Volume routing is provider-aware, mirroring pause/resume
 
+> **SUPERSEDED by D9 (2026-05-17).** Provider-aware volume shipped and reached UTM e2e validation, but family-mental-model testing on the Pi showed the provider split breaks the "kitchen volume is one knob" expectation. The text below is retained for historical context. See §D9 for the replacement decision and the lab data behind it.
+
 **Decision:** Volume routes by `current_provider`:
 
 - `Provider::Spotify` → `PUT /v1/me/player/volume?volume_percent=N` on the named Connect device. Read current → clamp `current ± 10` to `[0, 100]` → write.
@@ -145,6 +147,48 @@ The proposal's promise of a `set_volume` tool with `{ direction, absolute }` is 
 **Schedule lookup source:** The BBC `/schedules/{station}/{date}.json` endpoint (Tier 2, VPN-gated). Existing live-radio playback already runs on Tier 2 metadata, so the schedule path is reachable from the same code surface. Cache the response for ~30 seconds so repeated "restart" within one programme doesn't re-fetch.
 
 **Buffer-window observation:** BBC HLS live streams typically expose ~2–4 hours of segments. A 60-minute programme started 50 minutes ago is well within buffer; a 60-minute programme started 3h59m ago is at the edge. The resolver-side check (mpv reports actual post-seek position) is the source of truth — do not pre-compute "is this in buffer" on the orchestrator side, just attempt and handle the resolver's error.
+
+### D9: Volume always routes through host ALSA; per-source baselines pinned (supersedes D1)
+
+**Decision:** `volume_up` and `volume_down` route to resolver `POST /volume/host` for **both** providers. The orchestrator does not branch on `current_provider` for volume. Per-source loudness baselines are pinned in deployment config (Ansible host_vars), calibrated so the three audio sources sit within ~2 dB of each other at the same host ALSA Master setting.
+
+**Pinned baselines** (set in [deploy/ansible/inventory/host_vars/radiobox-pi.yml](../../../deploy/ansible/inventory/host_vars/radiobox-pi.yml) — Pi-only override, group_vars/all.yml stays at 75 for UTM/dev):
+
+- `librespot_initial_volume: "100"` — librespot's Connect protocol attenuates downstream of Spotify normalization, so anything less than 100 stacks attenuation on top of the -14 LUFS normalization target and leaves Spotify perceptually quieter than BBC.
+- mpv (BBC playback) — no override; uses mpv default volume = 100. mpv's per-instance `volume` property remains reserved for ducking (`/duck` / `/restore`).
+- Piper TTS — no override; native synth amplitude.
+- Canned acks (wake-word boop, timer alarm) — no override; native WAV amplitude.
+
+The hardware chain (A10 MkII W amp dial position, ReSpeaker XVF3800 numids 5/6 pinned at 60 by `xvf3800_init` role) is tuned once during install and never voice-controlled.
+
+**Rationale:**
+
+1. **Family mental model.** The kitchen has one perceived volume; whatever audio is coming out *of those speakers* should respond to "louder" the same way regardless of source. The provider-aware D1 model violated this — switching from Spotify (at, say, 80% Connect volume) to BBC felt like the volume jumped because the host ALSA Master was unchanged while the source-side attenuator (librespot's internal volume) was bypassed.
+2. **No clipping risk at librespot=100.** Spotify's `--enable-volume-normalisation` (already on, basic method, -14 LUFS target) limits PCM peaks to ≤ -1 dBFS for normalized tracks. librespot at 100 is pass-through, not amplification, so the DAC sees a sub-clip signal. Hot-mastered tracks (e.g., The Killers at ~-7 LUFS native) are attenuated by normalization to the same target; nothing reaches the DAC at full scale.
+3. **Drift is acceptable.** If a family member nudges the Spotify mobile-app slider down during a session, librespot's Connect-internal volume drops via the Connect protocol — and the orchestrator does NOT fight back (no periodic reset, no override on each command). Recovery is via voice "louder", which raises the host ALSA Master (everything in the room gets louder, including any next-played BBC content) without arguing with the Connect protocol. The cost is one occasional "louder" command after a stray mobile-app interaction; the alternative (orchestrator periodically writing librespot's volume back to 100) makes the device feel like it's overriding the user's mobile app, which is the opposite of the desired behavior.
+4. **No read-modify-write race.** Because host ALSA volume is a relative delta to amixer (it shells out with `+10%` / `-10%`, not "set to N"), two concurrent voice "louder" commands produce two distinct +10 steps against the live mixer state — there's no race against a stale baseline read. The D1-era serialization mutex on the Spotify volume path is deleted; the resolver's per-endpoint axum handler serialization is sufficient.
+
+**Lab calibration data (2026-05-17, dBA slow integration, 50 cm meter distance, kitchen ReSpeaker → A10):**
+
+| Source | Reading | vs Radio 4 anchor | Verdict |
+|---|---|---|---|
+| Radio 4 speech | 70 dB | 0 (anchor) | mpv default — keep |
+| Spotify (Killers) chorus @ librespot 100 | 72 dB | +2 | within tolerance — pin librespot 100 |
+| User's voice in the kitchen | 71 dB | +1 | confirms anchor — speech should "feel like a person in the room" |
+| Piper TTS | 74 dB | +4 | slightly hot but appropriate for system speech — leave |
+| Timer alarm | 71 dB | +1 | matches content level — leave |
+| Wake ack boop | 80 dB | +10 | bright transient, intentional attention cue — leave |
+
+(Lab readings are 50 cm from speaker; kitchen listening position is ~1 m, ~6 dB lower in absolute SPL, but relative deltas hold.)
+
+**Alternatives considered and rejected:**
+
+- **Keep D1 (provider-aware).** Breaks family mental model. Confirmed in lab — switching providers shifts perceived loudness even when no volume command was issued.
+- **Trade digital headroom for analog gain** (lower BBC/Piper baselines via `mpv --volume=30`, lower Piper via sox gain, then crank A10 dial +10 dB to compensate). Considered when an earlier measurement showed Spotify capped at ~58 dB. Once librespot was unpinned from 75 → 100 and re-measured at 72 dB, the gap closed and this option became unnecessary.
+- **Software amplification on the Spotify path** (ALSA softvol with gain > 100%). Risk of clipping on hot masters; Spotify's normalization caps peaks at -1 dBFS leaving only 1 dB of safe headroom. Not worth the risk for ≤ 1 dB of usable gain.
+- **Orchestrator periodically resets librespot to 100.** Fights the Connect protocol; mobile-app users feel the device is arguing with them. Rejected — accept drift, recover via voice.
+
+**Out-of-scope follow-up:** Re-measure SPL in the actual kitchen (not lab @ 50 cm) once the changes deploy, to confirm no source falls out of the ±10 dB band at the family's normal listening position. Filed as the validation step in tasks §12.
 
 ## Risks / Trade-offs
 
