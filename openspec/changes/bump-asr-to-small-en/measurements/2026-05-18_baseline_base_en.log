@@ -1,0 +1,18 @@
+loaded /Users/mazdahewitt/projects/Radiobox/sounds/manifest.toml (76 entries)
+graded entries: 76 (entries without `transcript` skipped)
+warm-up pass (76 calls, discarded)
+recording pass (76 calls)
+
+=== summary ===
+calls: 76
+ok responses: 76 (100.0%)
+timeouts    : 0/76 (0.0%) — at client_timeout_ms=1500
+normalized match: 62/76 (81.6%)
+verbatim match  : 4/76 (5.3%) — exact case + punctuation
+server dur_ms — p50=153 p95=206 (over 76 ok calls; timeouts excluded)
+
+=== gate ===
+warm p50 ≤ 1300 ms: PASS (153 ms)
+warm p95 ≤ 1500 ms: PASS (206 ms)
+timeout rate ≤ 15%: PASS (0.0%)
+=> overall: PASS

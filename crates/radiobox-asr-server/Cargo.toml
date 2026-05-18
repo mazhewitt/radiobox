@@ -10,6 +10,18 @@ path = "src/lib.rs"
 name = "radiobox-asr-server"
 path = "src/bin/server.rs"
 
+[[bin]]
+name = "eval-asr"
+path = "src/bin/eval_asr.rs"
+required-features = ["eval-harness"]
+
+[features]
+default = []
+# Pulls in radiobox-asr-client + clap/serde/toml deps used only by the
+# change-scoped eval-asr binary (openspec/changes/bump-asr-to-small-en).
+# Build with: cargo build -p radiobox-asr-server --bin eval-asr --features eval-harness
+eval-harness = ["dep:radiobox-asr-client", "dep:clap", "dep:serde", "dep:toml", "dep:uuid"]
+
 [dependencies]
 anyhow = "1"
 hound = "3"
@@ -20,6 +32,13 @@ tonic = "0.12"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 whisper-rs = { version = "0.16", default-features = false, features = ["metal"] }
+
+# eval-asr binary only
+radiobox-asr-client = { path = "../radiobox-asr-client", optional = true }
+clap = { version = "4", features = ["derive"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+toml = { version = "0.8", optional = true }
+uuid = { version = "1", features = ["v4"], optional = true }
 
 [build-dependencies]
 tonic-build = "0.12"

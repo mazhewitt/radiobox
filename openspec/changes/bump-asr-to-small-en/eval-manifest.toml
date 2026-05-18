@@ -1,0 +1,177 @@
+# Ground-truth transcripts for the 2026-05-18 production activations dump.
+#
+# Source: .scratch/asr-analysis-2026-05-18/wavs/ (39 WAVs captured from the Pi
+# satellite). Each entry pairs a WAV (now living at
+# crates/radiobox-asr-server/eval/wavs/2026-05-18/) with the best-effort
+# ground-truth transcript I could derive from base.en + small.en (mlx) outputs.
+#
+# Methodology:
+#   - When base.en and small.en agreed (or small.en's reading was a semantically
+#     plausible English sentence and base.en garbled it phonetically), the
+#     small.en text is the ground truth.
+#   - 2 WAVs were skipped entirely: they captured TTS playback (the system
+#     speaking back to itself via mic loopback — "The fight is unreachable",
+#     "In Kuznet, expect temperatures to rise...") and aren't user utterances.
+#   - Wake-word prefix variation ("Hey Jarvis" vs "Jarvis") is preserved verbatim
+#     from small.en where audible; pass-rate normalization (collapsing punctuation
+#     and case) is the harness's job, not the manifest's.
+#
+# Path resolution: paths are joined to this manifest's directory. The 2026-05-18
+# entries use `../../../`-prefixed paths to traverse out of openspec/changes/
+# bump-asr-to-small-en/ and into crates/radiobox-asr-server/eval/wavs/2026-05-18/.
+# (Contrast with sounds/manifest.toml, which uses bare filenames because the
+# WAVs live as siblings of that manifest. Both conventions resolve correctly
+# via dir.join(file) in the harness.) The harness can load either manifest
+# (or both via --manifest repeated) and compute combined p50/p95.
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T05-31-06-695Z_74153775.wav"
+transcript = "Hey Jarvis, play Radio 4."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T05-31-37-612Z_be440331.wav"
+transcript = "Jarvis, play Radio 4."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T05-47-39-140Z_9d731cfa.wav"
+transcript = "Add mini, add mini Cokes to the shopping list."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T05-47-57-473Z_93a68f94.wav"
+transcript = "Resume."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T06-57-05-272Z_8cfca1a3.wav"
+transcript = "Hey Jarvis, play Blur on Spotify."
+
+# 06:57:16 skipped — TTS playback caught by mic loopback ("Spotify is unreachable right now")
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T06-57-43-801Z_899d5e44.wav"
+transcript = "Play Blur on Spotify."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T06-57-49-706Z_580b0740.wav"
+transcript = "Stop."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T06-59-10-381Z_5bf3f6a9.wav"
+transcript = "What's the weather like?"
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T07-05-07-109Z_19adf375.wav"
+transcript = "Stop."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T07-10-41-842Z_17b98a3a.wav"
+transcript = "Hey Jarvis, what's the weather like this week?"
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T07-10-54-922Z_76295a81.wav"
+transcript = "Stop."
+
+# 07:11:02 skipped — TTS playback caught by mic loopback ("In Küsnacht expect temperatures...")
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T07-11-18-447Z_61350e6a.wav"
+transcript = "Stop."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T10-36-12-415Z_db28479f.wav"
+transcript = "Hey Jarvis, play World Service."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T11-10-12-957Z_569ea34d.wav"
+transcript = "Stop."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-27-19-002Z_d3cdbbe4.wav"
+transcript = "Play Radio 4."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-27-34-200Z_7e3de272.wav"
+transcript = "Hey Jarvis, stop."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-28-21-943Z_239fc14d.wav"
+transcript = "Hey Jarvis, play Radio 4."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-28-47-386Z_7fe039c6.wav"
+transcript = "Stop."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-30-58-145Z_9be0fda7.wav"
+transcript = "Stop."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-31-29-864Z_b2fadef3.wav"
+transcript = "Jarvis, play PM."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-32-06-808Z_a3dfbdd7.wav"
+transcript = "Stop playing."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-32-12-276Z_1c804161.wav"
+transcript = "Stop."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-32-25-633Z_313054fe.wav"
+transcript = "Stop playing."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-32-44-746Z_eca5c5dd.wav"
+transcript = "Hey Jarvis, play the food programme."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-34-25-111Z_d24661e0.wav"
+transcript = "Stop playing."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-34-54-242Z_0e59f188.wav"
+transcript = "Hey Jarvis, play Charli XCX on Spotify."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-36-47-951Z_ca2e0f16.wav"
+transcript = "Hey Jarvis, play Charli XCX on Spotify."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-37-33-191Z_89458f59.wav"
+transcript = "Stop."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-41-14-097Z_3efa9106.wav"
+transcript = "Jarvis, play Charli XCX on Spotify."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-47-26-198Z_166a0e58.wav"
+transcript = "Hey Jarvis, what's the weather like?"
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-48-09-955Z_c244300b.wav"
+transcript = "Hey Jarvis, play Charli XCX on Spotify."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-48-21-279Z_49573225.wav"
+transcript = "Hey Jarvis, skip track."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-48-43-225Z_65576062.wav"
+transcript = "Jarvis, skip track."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-49-08-285Z_6b9c254a.wav"
+transcript = "Next track."
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-49-45-955Z_e937b3f9.wav"
+transcript = "Jarvis, what's playing?"
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-50-03-677Z_c5945032.wav"
+transcript = "What's playing?"
+
+[[entry]]
+file = "../../../crates/radiobox-asr-server/eval/wavs/2026-05-18/2026-05-18T12-51-06-494Z_6ebc69ed.wav"
+transcript = "Stop."

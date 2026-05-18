@@ -7,13 +7,17 @@
     radiobox_asr_bind_port: "{{ radiobox_asr_bind_addr.split(':') | last | int }}"
 
 - name: Wait for ASR server to accept TCP on its bound port
-  # First-run init can take 60-120s on M1 Max while whisper.cpp compiles its
-  # Metal kernels (subsequent restarts are seconds — kernels are cached). We
-  # use a generous outer timeout so the cold-deploy case doesn't false-fail.
+  # First-run init can take up to ~240 s on M1 Max while whisper.cpp compiles
+  # its Metal kernels (subsequent restarts are seconds — kernels are cached).
+  # The 240 s upper bound is documented in the asr-server spec's cold-start
+  # scenario. small.en (465 MiB f16) is ~3× the size of base.en (147 MiB) and
+  # observably extends the cold-compile window, so we set the outer timeout
+  # at 300 s — well past the spec ceiling, so a slow Metal compile never
+  # false-fails the deploy.
   ansible.builtin.wait_for:
     host: "127.0.0.1"
     port: "{{ radiobox_asr_bind_port }}"
-    timeout: 180
+    timeout: 300
   register: asr_health
   failed_when: asr_health.failed | default(false)
 

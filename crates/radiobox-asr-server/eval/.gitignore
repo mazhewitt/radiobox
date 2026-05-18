@@ -1,0 +1,5 @@
+# Eval WAVs are intentionally checked in so future model swaps can re-test
+# against the same audio (the sha256-anchored manifests + measurements lose
+# meaning without the source bytes). This .gitignore is kept as a placeholder
+# in case a future capture set is large enough to warrant exclusion — at that
+# point list specific paths here rather than re-excluding `wavs/**/*.wav`.
