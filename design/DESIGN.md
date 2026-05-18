@@ -335,7 +335,7 @@ GET  /health   → { ready, audio_out, model_path, voice }
 POST /speak    → { success, duration_ms, audio_out, voice, chars }
 ```
 
-**radiobox-voice (Rust)** — thin wrapper over Ollama's OpenAI-compat endpoint. Audio is sent as an `input_audio` content part with base64-encoded WAV. Thinking mode is a known issue (see gaps below).
+**radiobox-voice (Rust)** — thin wrapper over Ollama's OpenAI-compat endpoint. The voice intent call is text-only: the orchestrator transcribes the WAV via the ASR server first and feeds only the resulting transcript to Gemma. Thinking mode is a known issue (see gaps below).
 
 **radiobox-whatsapp (Go, on the Pi and the VM)** — the `verygoodplugins/whatsapp-mcp` bridge built from a pinned commit, running as `radiobox-whatsapp.service` (Quadlet), root netns, host networking, listener on `127.0.0.1:8092` (env `WHATSAPP_BRIDGE_PORT`). Does **not** join the gluetun netns. Persists session state in the named volume `radiobox-whatsapp-data` (mounted at `/app/store`) so a paired session survives container restarts and image upgrades. The bridge auto-starts on host boot via `WantedBy=multi-user.target` (so a paired session resumes after a Pi reboot) but is NOT actively started by routine `make deploy-{pi,utm}` — pairing is operator-initiated via `make pair-whatsapp-{pi,utm}`. Endpoints used by the orchestrator:
 

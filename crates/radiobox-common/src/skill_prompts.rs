@@ -539,9 +539,10 @@ fn weather_query_schema() -> Value {
 //
 // `play_spotify` is ALSO included in the aggregator's tool union
 // (`default_intent_tools` / `default_intent_prompt`) as a safety net
-// for ASR-degraded turns: when ASR times out and the audio falls
-// through to `gemma_audio`, the aggregator must be able to dispatch
-// Spotify too (per memory `feedback_add_play_spotify_to_aggregator` /
+// for ASR-degraded turns. When `RADIOBOX_ASR_FALLBACK=gemma_text`
+// (the test opt-in) the aggregator receives the placeholder transcript
+// and must still be able to dispatch Spotify (per memory
+// `feedback_add_play_spotify_to_aggregator` /
 // `feedback_picker_as_overlay_not_replacement`). Without this,
 // "play X on spotify" said into a degraded ASR path hallucinates a
 // `play_audio` call against BBC.

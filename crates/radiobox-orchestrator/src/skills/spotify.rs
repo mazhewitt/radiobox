@@ -11,9 +11,10 @@
 //!   `server.rs`) — `\bspotify\b`-style utterances always claim
 //!   before reaching the picker.
 //! - It IS in `build_llm_aggregate` (via `system_prompt_fragment` +
-//!   `tool_subset`) as an ASR-degraded safety net: when the ASR path
-//!   fails and audio falls through to `gemma_audio`, the aggregator
-//!   must be able to dispatch Spotify too. See memory
+//!   `tool_subset`) as an ASR-degraded safety net: when
+//!   `RADIOBOX_ASR_FALLBACK=gemma_text` (the test opt-in) the
+//!   aggregator receives the placeholder transcript and must still be
+//!   able to dispatch Spotify. See memory
 //!   `feedback_add_play_spotify_to_aggregator` /
 //!   `feedback_picker_as_overlay_not_replacement`. The aggregator
 //!   path uses [`dispatch_play_spotify`] (a free function that goes
@@ -179,14 +180,10 @@ impl Skill<OrchestratorContext> for SpotifySkill {
         }
 
         // Scoped LLM call: `tools=[play_spotify]` only.
-        let text = (!utt.text.trim().is_empty()).then(|| utt.text.clone());
-        let input = Input {
-            text,
-            audio: utt.audio.clone(),
-        };
+        let input = Input::text(utt.text.clone());
         let cfg = VoiceConfig::default();
         let scoped_tools = spotify_tools();
-        let tool_call = match ollama::chat_with_text_fallback(
+        let tool_call = match ollama::chat(
             &input,
             &cfg,
             SPOTIFY_SCOPED_SYSTEM_PROMPT,

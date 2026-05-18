@@ -41,8 +41,10 @@ gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 
 # whisper-asr-server (Pi production): points at the Mac Studio LaunchDaemon
 # (deployed via `make deploy-macstudio` — see openspec/changes/whisper-asr-server).
-# Mac Studio firewall allows inbound from Pi on 8645.
-radiobox_asr_enabled: "true"
+# Mac Studio firewall allows inbound from Pi on 8645. ASR is mandatory — boot
+# fails if `radiobox_asr_url` is unset. `radiobox_asr_fallback: error` makes
+# ASR-unreachable surface as a Piper error TTS (5xx to satellite) instead of
+# silently routing audio to the LLM (path removed).
 radiobox_asr_url: "http://192.168.1.117:8645"
 radiobox_asr_timeout_ms: "500"
-radiobox_asr_fallback: "gemma_audio"
+radiobox_asr_fallback: "error"

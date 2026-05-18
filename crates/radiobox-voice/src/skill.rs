@@ -24,26 +24,16 @@ use serde_json::Value;
 
 use crate::types::ResolvedCommand;
 
-/// User input the router receives. `audio` is present when the satellite
-/// shipped a WAV alongside the (possibly ASR-derived) text.
+/// User input the router receives. The ASR transcript is the sole input.
 #[derive(Debug, Clone, Default)]
 pub struct Utterance {
     pub text: String,
-    pub audio: Option<Vec<u8>>,
 }
 
 impl Utterance {
     pub fn text(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
-            audio: None,
-        }
-    }
-
-    pub fn with_audio(text: impl Into<String>, audio: Vec<u8>) -> Self {
-        Self {
-            text: text.into(),
-            audio: Some(audio),
         }
     }
 }
@@ -370,10 +360,9 @@ mod tests {
     }
 
     #[test]
-    fn utterance_with_audio_carries_both_text_and_bytes() {
-        let utt = Utterance::with_audio("hi", vec![1, 2, 3]);
+    fn utterance_text_constructs_with_text() {
+        let utt = Utterance::text("hi");
         assert_eq!(utt.text, "hi");
-        assert_eq!(utt.audio.as_deref(), Some(&[1u8, 2, 3][..]));
     }
 
     #[test]

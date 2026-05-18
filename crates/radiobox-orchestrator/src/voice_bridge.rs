@@ -11,13 +11,11 @@ use crate::resolve;
 
 pub async fn run(cfg: &Config, voice_cfg: &VoiceConfig, input: Input) -> Result<()> {
     let started = Instant::now();
-    let is_audio = input.audio.is_some();
 
     let resolved = radiobox_voice::intent(input, voice_cfg).await?;
     let elapsed = started.elapsed();
-    let mode = if is_audio { "audio" } else { "text" };
     eprintln!(
-        "voice[{mode}] {}ms — heard: {:?}",
+        "voice[text] {}ms — heard: {:?}",
         elapsed.as_millis(),
         resolved.heard_text
     );

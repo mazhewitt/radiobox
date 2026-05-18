@@ -213,10 +213,7 @@ pub async fn post_whatsapp_inbound(
 /// kitchen (TTS path mirrors voice). Detached from the HTTP request: the
 /// bridge has already been acked with 200 OK before this runs.
 async fn dispatch_and_fanout(state: Arc<ServerState>, payload: InboundPayload) {
-    let utterance = radiobox_voice::Utterance {
-        text: payload.text.clone(),
-        audio: None,
-    };
+    let utterance = radiobox_voice::Utterance::text(payload.text.clone());
     let target = WaReplyTarget {
         chat_jid: payload.chat_jid.clone(),
         message_id: payload.message_id.clone(),
@@ -349,10 +346,9 @@ mod tests {
             satellite_url: "http://127.0.0.1:9".to_string(),
             chime_file: "timer-fire.wav".to_string(),
             timers_enabled: false,
-            asr_enabled: false,
             asr_url: "http://127.0.0.1:9".to_string(),
             asr_timeout_ms: 100,
-            asr_fallback: AsrFallback::GemmaAudio,
+            asr_fallback: AsrFallback::GemmaText,
             activations_enabled: false,
             activations_dir: std::env::temp_dir()
                 .join(format!("radiobox-wa-test-act-{}", uuid::Uuid::new_v4())),

@@ -886,6 +886,23 @@ wakeword_fixture_roundtrip_probe() {
 
   run_remote_root "test -f '$fixture_path'" || return 2
   wait_for_resolver_vpn_ready || return 1
+
+  # ASR is mandatory on the /listen path (post `remove-voice-intent-audio-path`).
+  # Fixture hosts that can't reach the configured ASR URL would 5xx from the
+  # orchestrator and never reach `state=playing`. Skip in that case — `make
+  # verify-pi-asr` / `make verify-utm-asr` is the live-host check for ASR
+  # reachability.
+  local asr_url asr_hp
+  asr_url="$(read_remote_env_value orchestrator RADIOBOX_ASR_URL || true)"
+  if [[ -n "$asr_url" ]]; then
+    asr_hp="$(printf '%s' "$asr_url" | sed -E 's#^https?://##; s#/.*##')"
+    local asr_host="${asr_hp%:*}"
+    local asr_port="${asr_hp##*:}"
+    if [[ -n "$asr_host" && -n "$asr_port" ]] \
+       && ! run_remote_root "command -v nc >/dev/null 2>&1 && nc -z -w 2 '$asr_host' '$asr_port'" >/dev/null 2>&1; then
+      return 3
+    fi
+  fi
   best_effort_remote_stop_playback "http://127.0.0.1:3000" || true
 
   set +e
@@ -977,6 +994,8 @@ if [[ "$wakeword_fixture_status" == "0" ]]; then
   probe_pass "Probe ZW6: fixture-mode wakeword round-trip triggered /listen and reached resolver playing state"
 elif [[ "$wakeword_fixture_status" == "2" ]]; then
   probe_fail "Probe ZW6: fixture file missing for wakeword round-trip probe; set RADIOBOX_WAKE_VERIFY_FIXTURE_PATH (or RADIOBOX_WAKE_FIXTURE_PATH) to a wake+command WAV on the guest"
+elif [[ "$wakeword_fixture_status" == "3" ]]; then
+  probe_pass "Probe ZW6: skipped — RADIOBOX_ASR_URL is unreachable from this host; ASR is mandatory on /listen so the round-trip requires a live ASR backend. Validate end-to-end on a real Pi/UTM via 'make verify-pi-asr' + 'make verify-utm' (or 'make verify-pi')."
 else
   probe_fail "Probe ZW6: fixture-mode wakeword round-trip failed — check: $WAKEWORD_LOG_HINT"
 fi

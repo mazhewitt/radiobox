@@ -22,15 +22,16 @@ fn test_config() -> Config {
         tts_timeout_secs: 1,
         whatsapp_bridge_url: "http://127.0.0.1:9".to_string(),
         shopping_list_group_jid: String::new(),
+        control_group_jid: String::new(),
+        whatsapp_inbound_lru_size: 256,
         timer_state_path: std::env::temp_dir()
             .join(format!("radiobox-test-timer-{}.json", uuid::Uuid::new_v4())),
         satellite_url: "http://127.0.0.1:9".to_string(),
         chime_file: "timer-fire.wav".to_string(),
         timers_enabled: false,
-        asr_enabled: false,
         asr_url: "http://127.0.0.1:9".to_string(),
         asr_timeout_ms: 100,
-        asr_fallback: AsrFallback::GemmaAudio,
+        asr_fallback: AsrFallback::GemmaText,
         activations_enabled: false,
         activations_dir: std::env::temp_dir()
             .join(format!("radiobox-test-act-{}", uuid::Uuid::new_v4())),

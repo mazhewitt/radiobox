@@ -9,6 +9,11 @@ ansible_become_method: sudo
 # Audio: vz Lima and CI fixtures have no /dev/snd
 radiobox_audio_out: "null"
 
+# ASR is mandatory; the orchestrator template renders `RADIOBOX_ASR_URL`
+# without a default. Point CI fixtures at a loopback address so renders
+# succeed; the value is not exercised by any live ASR call in CI.
+radiobox_asr_url: "http://127.0.0.1:8645"
+
 # Bridge packages needed on guest
 bbc_bridge_packages:
   - microsocks

@@ -1,15 +1,8 @@
 //! Ollama OpenAI-compat client.
-//!
-//! We POST to `/v1/chat/completions` rather than Ollama's native `/api/chat`
-//! because the native `Message` struct has no audio field — only `Images`.
-//! The OpenAI-compat handler in Ollama accepts
-//! `content: [{ type: "input_audio", input_audio: { data, format } }]`
-//! and routes the bytes into the Images slice internally.
 
 use crate::tools::ToolCall;
 use crate::types::{Input, VoiceConfig, VoiceError};
 use anyhow::{Context, Result};
-use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -46,46 +39,12 @@ pub async fn chat(
         .timeout(Duration::from_secs(cfg.request_timeout_secs))
         .build()?;
 
-    // Multimodal content. The OpenAI chat API accepts either a plain
-    // string or an array of typed content parts. We use:
-    // - String when only text is present (cheaper to serialise; preserves
-    //   the warm-fast text-only path).
-    // - Array when only audio is present (single input_audio part).
-    // - Array when both are present — text part FIRST so the model sees
-    //   the ASR transcript as the primary signal, then the WAV as a
-    //   disambiguation channel for any mistranscriptions.
-    let user_content = match (&input.text, &input.audio) {
-        (Some(t), None) if !t.is_empty() => Value::String(t.clone()),
-        (None, Some(bytes)) => json!([
-            {
-                "type": "input_audio",
-                "input_audio": {
-                    "data": B64.encode(bytes),
-                    "format": "wav"
-                }
-            }
-        ]),
-        (Some(t), Some(bytes)) if !t.is_empty() => json!([
-            { "type": "text", "text": t },
-            {
-                "type": "input_audio",
-                "input_audio": {
-                    "data": B64.encode(bytes),
-                    "format": "wav"
-                }
-            }
-        ]),
-        (Some(_t), Some(bytes)) => json!([
-            {
-                "type": "input_audio",
-                "input_audio": {
-                    "data": B64.encode(bytes),
-                    "format": "wav"
-                }
-            }
-        ]),
-        _ => anyhow::bail!("voice intent input is empty: no text and no audio"),
-    };
+    let t = input
+        .text
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("voice intent input is empty: no text"))?;
+    let user_content = Value::String(t.to_string());
 
     let body = json!({
         "model": cfg.model,
@@ -119,41 +78,6 @@ pub async fn chat(
     }
 
     parse_tool_call(&body)
-}
-
-/// Call [`chat`] and, on a `VoiceError::NoToolCall` from a multimodal input
-/// where text is also present, retry once with audio dropped.
-///
-/// Why: gemma4:e4b's audio path occasionally returns a prose refusal
-/// ("I cannot help with that.") instead of emitting a tool call, even when
-/// the same transcript routes cleanly via text-only. The picker-routed
-/// scoped dispatches have already trusted the transcript enough to pick a
-/// skill — if audio destabilises the LLM call, drop it and retry with
-/// text-only rather than failing the turn. Other error variants
-/// (OllamaUnreachable, UnknownTool, etc.) are returned as-is.
-pub async fn chat_with_text_fallback(
-    input: &Input,
-    cfg: &VoiceConfig,
-    system_prompt: &str,
-    tools: &[Value],
-) -> Result<ToolCall> {
-    let err = match chat(input, cfg, system_prompt, tools).await {
-        Ok(call) => return Ok(call),
-        Err(e) => e,
-    };
-    let is_no_tool_call = matches!(
-        err.downcast_ref::<VoiceError>(),
-        Some(VoiceError::NoToolCall { .. })
-    );
-    let has_text = input.text.as_deref().map(|t| !t.trim().is_empty()).unwrap_or(false);
-    if !is_no_tool_call || input.audio.is_none() || !has_text {
-        return Err(err);
-    }
-    let text_only = Input {
-        text: input.text.clone(),
-        audio: None,
-    };
-    chat(&text_only, cfg, system_prompt, tools).await
 }
 
 /// Refresh Ollama's keep_alive window for the configured model using the
@@ -476,6 +400,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn chat_sends_content_as_string_never_array() {
+        use axum::{routing::post, Json, Router};
+        use std::sync::{Arc, Mutex};
+
+        let captured: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
+        let tracked = captured.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                let tracked = tracked.clone();
+                async move {
+                    *tracked.lock().unwrap() = Some(body);
+                    Json(json!({
+                        "choices": [{
+                            "message": {
+                                "role": "assistant",
+                                "tool_calls": [{
+                                    "function": {
+                                        "name": "start_timer",
+                                        "arguments": "{\"duration_secs\":12,\"heard_text\":\"set a 12 second timer\"}"
+                                    }
+                                }]
+                            }
+                        }]
+                    }))
+                }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let cfg = VoiceConfig {
+            ollama_base_url: format!("http://{}", addr),
+            model: "gemma4:e4b".to_string(),
+            keep_alive: "24h".to_string(),
+            request_timeout_secs: 5,
+        };
+        chat(
+            &Input::text("set a 12 second timer"),
+            &cfg,
+            "sys",
+            &[],
+        )
+        .await
+        .expect("chat ok");
+
+        let body = captured.lock().unwrap().clone().expect("server got body");
+        let content = &body["messages"][1]["content"];
+        assert!(content.is_string(), "content must be a JSON string, got {content}");
+        assert_eq!(content.as_str(), Some("set a 12 second timer"));
+        let serialised = serde_json::to_string(&body).unwrap();
+        assert!(
+            !serialised.contains("input_audio"),
+            "request body must not contain input_audio: {serialised}"
+        );
+    }
+
+    #[tokio::test]
     async fn refresh_keep_alive_posts_to_native_api_with_keep_alive_field() {
         use axum::{routing::post, Json, Router};
         use std::sync::{Arc, Mutex};
@@ -613,125 +596,4 @@ mod tests {
         assert!(err.to_string().contains("empty content"));
     }
 
-    #[tokio::test]
-    async fn chat_with_text_fallback_retries_text_only_on_no_tool_call() {
-        use axum::{routing::post, Json, Router};
-        use std::sync::{Arc, Mutex};
-
-        // First call: model returns a prose refusal (no tool_calls).
-        // Second call: model returns a valid tool_call.
-        // The helper should retry once with audio dropped, get the tool call.
-        let calls: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
-        let tracked = calls.clone();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let router = Router::new().route(
-            "/v1/chat/completions",
-            post(move |Json(body): Json<Value>| {
-                let tracked = tracked.clone();
-                async move {
-                    let mut g = tracked.lock().unwrap();
-                    g.push(body);
-                    let n = g.len();
-                    drop(g);
-                    if n == 1 {
-                        Json(json!({
-                            "choices": [{
-                                "message": {
-                                    "role": "assistant",
-                                    "content": "I cannot help with that."
-                                }
-                            }]
-                        }))
-                    } else {
-                        Json(json!({
-                            "choices": [{
-                                "message": {
-                                    "role": "assistant",
-                                    "tool_calls": [{
-                                        "function": {
-                                            "name": "start_timer",
-                                            "arguments": "{\"duration_secs\":12,\"heard_text\":\"set a 12 second timer\"}"
-                                        }
-                                    }]
-                                }
-                            }]
-                        }))
-                    }
-                }
-            }),
-        );
-        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-
-        let cfg = VoiceConfig {
-            ollama_base_url: format!("http://{}", addr),
-            model: "gemma4:e4b".to_string(),
-            keep_alive: "24h".to_string(),
-            request_timeout_secs: 5,
-        };
-        let input = Input {
-            text: Some("set a 12 second timer".to_string()),
-            audio: Some(vec![0u8; 16]),
-        };
-        let tc = chat_with_text_fallback(&input, &cfg, "sys", &[])
-            .await
-            .expect("fallback should succeed");
-        assert_eq!(tc.name, "start_timer");
-
-        let recorded = calls.lock().unwrap().clone();
-        assert_eq!(recorded.len(), 2, "should have retried once");
-        // First call: multimodal (array content with text + input_audio).
-        assert!(recorded[0]["messages"][1]["content"].is_array());
-        // Second call: text-only (string content).
-        assert!(recorded[1]["messages"][1]["content"].is_string());
-        assert_eq!(
-            recorded[1]["messages"][1]["content"],
-            json!("set a 12 second timer")
-        );
-    }
-
-    #[tokio::test]
-    async fn chat_with_text_fallback_no_retry_when_no_audio() {
-        use axum::{routing::post, Json, Router};
-        use std::sync::{Arc, Mutex};
-
-        let calls: Arc<Mutex<usize>> = Arc::new(Mutex::new(0));
-        let tracked = calls.clone();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let router = Router::new().route(
-            "/v1/chat/completions",
-            post(move |Json(_): Json<Value>| {
-                let tracked = tracked.clone();
-                async move {
-                    *tracked.lock().unwrap() += 1;
-                    Json(json!({
-                        "choices": [{
-                            "message": {
-                                "role": "assistant",
-                                "content": "I cannot help with that."
-                            }
-                        }]
-                    }))
-                }
-            }),
-        );
-        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-
-        let cfg = VoiceConfig {
-            ollama_base_url: format!("http://{}", addr),
-            model: "gemma4:e4b".to_string(),
-            keep_alive: "24h".to_string(),
-            request_timeout_secs: 5,
-        };
-        let input = Input {
-            text: Some("set a 12 second timer".to_string()),
-            audio: None,
-        };
-        let err = chat_with_text_fallback(&input, &cfg, "sys", &[])
-            .await
-            .unwrap_err();
-        assert!(err.to_string().contains("did not pick any tool"));
-        assert_eq!(*calls.lock().unwrap(), 1, "should not retry");
-    }
 }

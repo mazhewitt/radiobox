@@ -56,14 +56,12 @@ use picker::{Picker, PickerOutcome};
 /// Weather is included in the aggregator at all times, even when the
 /// skill-picker flag is on. The picker is an OVERLAY on the text-routable
 /// fast path: it preempts the aggregator for picker-routable utterances
-/// and routes weather to its scoped LLM call. Audio-only utterances
-/// (ASR-failed, fallback to `gemma_audio`) and picker-invalid-response
-/// utterances STILL need to reach a tool — so the aggregator retains
-/// weather as a safety net. (Verified empirically 2026-05-13 on UTM:
-/// removing weather from the aggregator broke audio-only weather
-/// utterances when ASR was unavailable.) The spec's "scoped call uses
-/// only its own tools" requirement applies to the scoped call, not to
-/// the aggregator's union.
+/// and routes weather to its scoped LLM call. Picker-invalid-response
+/// utterances and the `gemma_text` test-fallback path (placeholder text
+/// when ASR is unreachable) still need to reach a tool — so the aggregator
+/// retains weather as a safety net. The spec's "scoped call uses only
+/// its own tools" requirement applies to the scoped call, not to the
+/// aggregator's union.
 pub fn build_llm_aggregate() -> LlmAggregate {
     // Spotify is included in the aggregator as an ASR-degraded safety
     // net (see `feedback_add_play_spotify_to_aggregator`). Its

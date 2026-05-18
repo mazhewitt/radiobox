@@ -111,10 +111,8 @@ impl Skill<OrchestratorContext> for LlmFallthroughSkill {
 }
 
 /// Drive the voice pipeline via `ollama::chat` directly using the
-/// pre-assembled prompt + tools. Prefers transcript over audio when both
-/// are present (text as primary signal, audio as a disambiguation channel
-/// for ASR mistranscriptions); audio-only is the fallback for ASR-disabled
-/// or ASR-failure hosts.
+/// pre-assembled prompt + tools. Text-only: the LLM receives the ASR
+/// transcript carried on `utt.text`.
 async fn resolve_via_llm(
     utt: Utterance,
     aggregate: &LlmAggregate,
@@ -129,11 +127,7 @@ async fn resolve_via_llm(
     let span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
         .attr("model", cfg.model.as_str());
 
-    let text = (!utt.text.trim().is_empty()).then(|| utt.text);
-    let input = Input {
-        text,
-        audio: utt.audio,
-    };
+    let input = Input::text(utt.text);
     let result = async {
         let tool_call =
             ollama::chat(&input, &cfg, aggregate.system_prompt(), aggregate.tools()).await?;

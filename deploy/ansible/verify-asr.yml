@@ -1,0 +1,26 @@
+---
+# Preflight check: the orchestrator host (Pi or UTM) can reach the ASR
+# server's gRPC port. ASR is mandatory; this MUST pass before `make
+# deploy-pi` or any /listen turn will surface as an error TTS + 5xx.
+#
+# Reads `radiobox_asr_url` from inventory (no hardcoding) and runs a
+# 3-second TCP connect from the target host.
+
+- name: Verify ASR reachability from orchestrator hosts
+  hosts: all
+  gather_facts: false
+  become: false
+  vars:
+    asr_host: "{{ radiobox_asr_url | regex_replace('^https?://', '') | regex_replace(':[0-9]+$', '') }}"
+    asr_port: "{{ radiobox_asr_url | regex_replace('.*:', '') }}"
+  tasks:
+    - name: Show target ASR endpoint
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }} → {{ asr_host }}:{{ asr_port }} (from radiobox_asr_url={{ radiobox_asr_url }})"
+
+    - name: TCP connect to ASR server
+      ansible.builtin.wait_for:
+        host: "{{ asr_host }}"
+        port: "{{ asr_port | int }}"
+        timeout: 3
+        state: started

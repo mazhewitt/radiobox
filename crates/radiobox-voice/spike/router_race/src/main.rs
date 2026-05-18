@@ -1,3 +1,10 @@
+//! **NOTE (post `remove-voice-intent-audio-path`):** The audio-multimodal
+//! Ollama branch raced here exercised a code path that no longer exists in
+//! the production orchestrator (voice intent is text-only post-ASR). The
+//! spike is preserved for the parallel-router exit ramp documented in the
+//! archived spike report; do not treat its Gemma branch as a current
+//! measurement of voice latency.
+//!
 //! Spike binary — openspec/changes/utility-domains-spike, tasks §4.
 //!
 //! Races two branches in parallel against a captured WAV:

@@ -1,6 +1,7 @@
 # `/listen` is audio-only; ASR location worth revisiting
 
-Status: needs-triage
+Status: partially-resolved
+Resolved: 2026-05-18 — `openspec/changes/remove-voice-intent-audio-path/` locked the architecture: `/listen` is always WAV-in, ASR-first, transcript-routed. The audio path to gemma is gone. The orthogonal concern raised here — a `/say`-equivalent transcript-injection shape on `/listen` for tests that want to bypass ASR — is unaddressed; the workaround for now is `/say` for transcript-driven tests, `/listen` for the WAV-bearing wakeword path.
 Reported: 2026-05-13
 Reporter: mazda (surfaced by claude during weather-skill §2.6 attempt)
 

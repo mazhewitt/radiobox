@@ -44,10 +44,6 @@ pub struct Config {
     /// instead of mutating timer state — useful for emergency disable
     /// without redeploying. Default true. See `voice-timers/tasks.md` 8.2.
     pub timers_enabled: bool,
-    /// When true, `/listen` runs ASR + regex pre-parser before falling back
-    /// to gemma. When false (default), the existing audio→gemma path runs.
-    /// See `whisper-asr-server` change.
-    pub asr_enabled: bool,
     /// Origin of the ASR gRPC server, e.g. `http://192.168.1.234:8645`.
     pub asr_url: String,
     /// Bound on the ASR gRPC call (connect + transcription). On timeout we
@@ -108,15 +104,14 @@ pub struct Config {
     pub spotify_token_path: PathBuf,
 }
 
-/// Fallback strategy when the ASR fast path can't dispatch a tool call.
+/// Fallback strategy when ASR fails (timeout, unreachable, server error).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AsrFallback {
-    /// Send the original WAV to gemma (the existing path). Default — no
-    /// regression vs today when ASR is down.
-    GemmaAudio,
-    /// Send a placeholder text to gemma. Diagnostic; useful only for tests.
+    /// Send a placeholder text to gemma. Retained as an opt-in for tests
+    /// where ASR isn't actually up but the LLM path should still run.
     GemmaText,
-    /// Return 503 to the satellite. Used by tests that assert ASR is required.
+    /// Return 503 to the satellite. Default — surfaces ASR failure as an
+    /// error TTS response. Use `gemma_text` to keep the LLM path in tests.
     Error,
 }
 
@@ -236,11 +231,13 @@ impl Config {
             );
         }
 
-        let asr_enabled = std::env::var("RADIOBOX_ASR_ENABLED")
-            .map(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes"))
-            .unwrap_or(false);
-        let asr_url = std::env::var("RADIOBOX_ASR_URL")
-            .unwrap_or_else(|_| "http://127.0.0.1:8645".to_string());
+        let asr_url = match std::env::var("RADIOBOX_ASR_URL") {
+            Ok(v) if !v.trim().is_empty() => v.trim().to_string(),
+            _ => bail!(
+                "RADIOBOX_ASR_URL is required (ASR is now mandatory; set this to the ASR \
+                 server's gRPC endpoint, e.g. http://<studio-lan-ip>:8645)"
+            ),
+        };
         let asr_timeout_ms = std::env::var("RADIOBOX_ASR_TIMEOUT_MS")
             .ok()
             .and_then(|v| v.trim().parse().ok())
@@ -251,22 +248,24 @@ impl Config {
             .to_lowercase()
             .as_str()
         {
-            "" | "gemma_audio" => AsrFallback::GemmaAudio,
+            "" => AsrFallback::Error,
+            "gemma_audio" => bail!(
+                "RADIOBOX_ASR_FALLBACK='gemma_audio' is no longer supported; \
+                 use 'gemma_text' (run LLM with placeholder text) or 'error' (return 503)"
+            ),
             "gemma_text" => AsrFallback::GemmaText,
             "error" => AsrFallback::Error,
             other => bail!(
                 "RADIOBOX_ASR_FALLBACK='{other}' is not recognised (expected one of: \
-                 gemma_audio, gemma_text, error)"
+                 gemma_text, error)"
             ),
         };
-        if asr_enabled {
-            tracing::info!(
-                url = %asr_url,
-                timeout_ms = asr_timeout_ms,
-                fallback = ?asr_fallback,
-                "ASR fast-path enabled"
-            );
-        }
+        tracing::info!(
+            url = %asr_url,
+            timeout_ms = asr_timeout_ms,
+            fallback = ?asr_fallback,
+            "ASR enabled"
+        );
 
         let activations_enabled = std::env::var("RADIOBOX_ACTIVATIONS_ENABLED")
             .map(|v| !matches!(v.trim().to_lowercase().as_str(), "0" | "false" | "no" | "off"))
@@ -385,7 +384,6 @@ impl Config {
             satellite_url,
             chime_file,
             timers_enabled,
-            asr_enabled,
             asr_url,
             asr_timeout_ms,
             asr_fallback,
@@ -475,6 +473,7 @@ mod tests {
         let _g = env_lock().lock().unwrap_or_else(|p| p.into_inner());
         let prev = std::env::var("RADIOBOX_PREFERENCES_PATH").ok();
         std::env::remove_var("RADIOBOX_PREFERENCES_PATH");
+        std::env::set_var("RADIOBOX_ASR_URL", "http://127.0.0.1:8645");
 
         let cfg = Config::from_env().expect("config from env");
         assert_eq!(
@@ -494,6 +493,7 @@ mod tests {
         let custom = std::env::temp_dir()
             .join(format!("rb-prefs-test-{}.json", uuid::Uuid::new_v4()));
         std::env::set_var("RADIOBOX_PREFERENCES_PATH", &custom);
+        std::env::set_var("RADIOBOX_ASR_URL", "http://127.0.0.1:8645");
 
         let cfg = Config::from_env().expect("config from env");
         assert_eq!(cfg.preferences_path, custom);

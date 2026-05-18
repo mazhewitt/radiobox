@@ -113,14 +113,10 @@ impl Skill<OrchestratorContext> for WeatherSkill {
         utt: &Utterance,
         _claim: Claim,
     ) -> Result<SkillOutcome, SkillFailure> {
-        let text = (!utt.text.trim().is_empty()).then(|| utt.text.clone());
-        let input = Input {
-            text,
-            audio: utt.audio.clone(),
-        };
+        let input = Input::text(utt.text.clone());
         let cfg = VoiceConfig::default();
         let scoped_tools = weather_tools();
-        let tool_call = match ollama::chat_with_text_fallback(
+        let tool_call = match ollama::chat(
             &input,
             &cfg,
             WEATHER_SCOPED_SYSTEM_PROMPT,
