@@ -81,7 +81,7 @@ mod tests {
     // jarvis / java / javid / jevis / jarbis / jerves / etc. — every
     // observed Whisper mis-hearing of "jarvis" starts with `j`.
     const DEFAULT_PATTERN: &str =
-        r"(\b(hey|hi|ok|okay|ay|may)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+";
+        r"(\b(hey|hi|ok|okay|ay|may|my)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+";
 
     #[test]
     fn default_strip_removes_hey_jarvis_prefix() {
@@ -99,6 +99,17 @@ mod tests {
     fn default_strip_handles_hi_jarvis() {
         let out = strip("hi jarvis stop", DEFAULT_PATTERN);
         assert_eq!(out, StripOutcome::Stripped("stop".to_string()));
+    }
+
+    #[test]
+    fn default_strip_handles_my_jarvis_mis_transcription() {
+        // Whisper occasionally hears "hey jarvis" as "my jarvis" or
+        // "my job" — observed on the kitchen Pi 2026-05-18 via
+        // `make trace-pi`. Both should strip cleanly.
+        let out = strip("my jarvis play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("play radio 4".to_string()));
+        let out = strip("my job play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("play radio 4".to_string()));
     }
 
     #[test]

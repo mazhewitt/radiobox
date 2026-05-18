@@ -322,7 +322,7 @@ impl Config {
                 // "java stop." We're already on the source=wakeword
                 // path so a leading j-word is overwhelmingly the wake
                 // phrase, not real content.
-                r"(\b(hey|hi|ok|okay|ay|may)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+"
+                r"(\b(hey|hi|ok|okay|ay|may|my)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+"
                     .to_string()
             });
 
