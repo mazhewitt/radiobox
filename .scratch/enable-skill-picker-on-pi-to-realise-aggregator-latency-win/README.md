@@ -1,6 +1,7 @@
 # Enable the skill picker on the Pi to realise the aggregator-path latency win
 
-Status: needs-triage
+Status: resolved
+Resolved: 2026-05-18 — landed as OpenSpec change `enable-pi-skill-picker`, archived to `openspec/changes/archive/2026-05-18-enable-pi-skill-picker/`. Pi host_vars now set `radiobox_skill_picker: "1"`, `radiobox_skill_picker_kind: "hybrid"`, `radiobox_skill_picker_confidence_threshold: "0.6"`; deployed via `make update-pi`; free-form `/say` utterances now route through the scoped (~1 s) path instead of the aggregator (~4 s). Spec contract codified in `openspec/specs/pi-deployment/spec.md` "Pi orchestrator runs the skill picker in hybrid mode".
 Reported: 2026-05-18
 Reporter: mazda (surfaced concretely by `tighten-voice-turn-latency-budget` post-deploy measurement on the kitchen Pi 2026-05-18)
 
