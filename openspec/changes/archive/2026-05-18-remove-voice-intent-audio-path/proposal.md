@@ -11,7 +11,7 @@ The voice intent LLM call currently sends WAV bytes alongside the ASR transcript
 - Orchestrator `/listen` makes ASR mandatory. Delete the `asr_enabled=false` branch, `AsrOutcome::FallThroughAudio`, and the `AsrFallback::GemmaAudio` config variant. Remaining fallback policy: `gemma_text` (placeholder text → router) or `error` (5xx + error TTS).
 - ASR-unreachable user experience: error TTS via the existing canned-ack/TTS path ("sorry, I couldn't hear you" — exact wording in design).
 - Four scoped skills (timer, weather, bbc, shopping_list) + the aggregator (BBC LLM fallthrough, play_spotify) pass `Input::text(...)` instead of `Input::text_with_audio(...)`.
-- Ansible: default `radiobox_voice_model` in `orchestrator.env.j2` switches back to `gemma4:e4b-nvfp4`; Pi host_vars set `RADIOBOX_ASR_ENABLED=true` with `radiobox_asr_url` pointing at the Mac Studio whisper-MLX server; UTM's per-host `radiobox_voice_model` override is removed (the default now matches it).
+- Ansible: default `radiobox_voice_model` in `orchestrator.env.j2` switches back to `gemma4:e4b-nvfp4`; `RADIOBOX_ASR_ENABLED` is removed entirely (the variable is gone — ASR is always on), `radiobox_asr_url` set to the Mac Studio whisper server for Pi and the laptop gateway for UTM; UTM's per-host `radiobox_voice_model` override is removed (the default now matches it).
 - Update the `speech-understanding` spec to reflect: voice intent is text-only; ASR is mandatory on `/listen`; ASR-unavailable surfaces as error TTS, not as a gemma audio fallback.
 
 ## Capabilities
@@ -30,6 +30,6 @@ None.
 - **Deployment**: `deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2` default; `deploy/ansible/inventory/host_vars/{radiobox-pi.yml,radiobox-vm.yml}`.
 - **Phase**: Phase 3 (on-VM container migration is complete; this is a Phase 3 voice-stack cleanup that paves Phase 4 work on smarter prompts and Phase-5-eligible latency).
 - **Tiers / targets**: Tier-agnostic. Affects both deployment targets — Pi (prod, kitchen) and UTM (dev mirror). Mac Studio ASR server is a runtime dependency post-change.
-- **Dependencies**: Pi→Mac Studio ASR reachability (port 8645). Already deployed per the `asr-server` spec's LaunchDaemon requirement; a preflight check is added to the Pi deploy task before flipping `RADIOBOX_ASR_ENABLED=true`.
+- **Dependencies**: Pi→Mac Studio ASR reachability (port 8645). Already deployed per the `asr-server` spec's LaunchDaemon requirement; the preflight `make verify-pi-asr` is added so the operator MUST verify reachability before `make deploy-pi`.
 - **Obsoleted memories** (delete on archive): `project_voice_audio_refusal`, `project_utm_nvfp4_forcing_function`.
 - **Out of scope**: ASR model upgrade (parked; revisit from latency stats later), Mac Studio Ollama LaunchDaemon, continued-conversation/no-rewake "please repeat" UX, laptop ASR autostart (dev-only, manual start is fine).

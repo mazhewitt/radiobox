@@ -8,7 +8,7 @@ The four LLM-using skills (`weather`, `bbc`, `timer`, `shopping-list`) own scope
 
 The picker has three mechanisms selected via `RADIOBOX_SKILL_PICKER_KIND` (default `hybrid` post-S3.7): `classifier` runs a TF-IDF + LR model in-process (<1 ms inference); `llm` is the pre-S3.7 Gemma 4 call (~600 ms); `hybrid` runs the classifier first and falls back to the LLM call when classifier confidence is below `RADIOBOX_SKILL_PICKER_CONFIDENCE_THRESHOLD` (default 0.7). Each turn records which mechanism produced the pick in the activation row's `picker_kind` field (`classifier | classifier_fallback_llm | llm`).
 
-ASR failure (timeout / unreachable, `RADIOBOX_ASR_FALLBACK=gemma_audio`) sends audio to the aggregator with no transcript — the picker is text-only and bypassed, so the aggregator's full prompt + union tool list is the safety net.
+ASR is mandatory: WAV → ASR → transcript → router. The audio-multimodal LLM path was removed in `openspec/changes/remove-voice-intent-audio-path/` (now archived under that name). ASR failure surfaces as a Piper error TTS + 5xx by default (`RADIOBOX_ASR_FALLBACK=error`). The test-opt-in `RADIOBOX_ASR_FALLBACK=gemma_text` substitutes a placeholder transcript and routes the aggregator (full prompt + union tool list) as the safety net for regression coverage.
 
 ```mermaid
 sequenceDiagram
@@ -17,8 +17,8 @@ sequenceDiagram
     participant A as radiobox-asr-server<br/>(Mac Studio LaunchDaemon)
     participant SR as SkillRouter
     participant P as Picker<br/>(classifier + LLM fallback)
-    participant S as Scoped skill LLM<br/>(gemma4:e4b)
-    participant AG as Aggregator LLM<br/>(gemma4:e4b, union prompt+tools)
+    participant S as Scoped skill LLM<br/>(Gemma, text-only)
+    participant AG as Aggregator LLM<br/>(Gemma, text-only, union prompt+tools)
     participant R as Resolver / handler
 
     W->>O: POST /listen (WAV, X-Radiobox-Turn)
@@ -28,7 +28,7 @@ sequenceDiagram
         O->>A: gRPC Transcribe(audio_wav, turn_id)
         A-->>O: { transcript, dur_ms, model_id }
         Note over O: voice.asr ok=true (~280 ms warm)
-        O->>SR: route(Utterance { text, audio })
+        O->>SR: route(Utterance::text(transcript))
 
         loop each registered skill in order
             SR->>SR: skill.claim(utt) — cheap regex probe, no I/O
@@ -65,19 +65,23 @@ sequenceDiagram
 
     else ASR unreachable / timeout
         Note over O: voice.asr ok=false<br/>fallback per RADIOBOX_ASR_FALLBACK
-        O->>SR: route(Utterance { text:"", audio })
-        Note over SR: claim probes are text-keyed → all miss<br/>picker is text-only → returns InvalidResponse<br/>aggregator handles audio
-        SR->>AG: assembled prompt + union tools (audio input)
-        AG-->>SR: tool_call
-        SR->>R: per-tool handler
-        R-->>SR: SkillOutcome
+        alt RADIOBOX_ASR_FALLBACK=error (default, production hosts)
+            Note over O: speak_error("Sorry, I couldn't hear you...")<br/>via existing Piper path
+            O-->>W: 5xx<br/>activation outcome=error, error="asr unavailable"
+        else RADIOBOX_ASR_FALLBACK=gemma_text (test opt-in)
+            O->>SR: route(Utterance::text("audio transcription unavailable"))
+            SR->>AG: assembled prompt + union tools (text placeholder)
+            AG-->>SR: tool_call
+            SR->>R: per-tool handler
+            R-->>SR: SkillOutcome
+        end
     end
 
     SR-->>O: RouteResult { skill_id, outcome, route_path, picker_pick, picker_kind }
     O-->>W: { ok, tool, result }
 ```
 
-**Aggregator-safety-net invariant** (codified in `openspec/specs/skill-routing/spec.md`): the aggregator's `system_prompt_fragment ∪ tool_subset` MUST cover every picker-advertised skill so audio-only and picker-failure paths still reach them. Removing a tool from the aggregator requires removing its owning skill from the picker in the same change.
+**Aggregator-safety-net invariant** (codified in `openspec/specs/skill-routing/spec.md`): the aggregator's `system_prompt_fragment ∪ tool_subset` MUST cover every picker-advertised skill so picker-failure and `gemma_text`-fallback paths still reach them. Removing a tool from the aggregator requires removing its owning skill from the picker in the same change.
 
 **Picker-scope invariant** (same spec): the picker prompt MUST only list skills with their own scoped `dispatch` impl. Advertising a regex-only skill regressed non-weather accuracy 98.3% → 68.3% in the first matrix attempt (S3.5 retro).
 
@@ -358,7 +362,7 @@ sequenceDiagram
     participant O as Orchestrator (/listen)
     participant SR as SkillRouter
     participant SP as SpotifySkill
-    participant L as gemma4:e4b<br/>(scoped chat, tools=[play_spotify])
+    participant L as Gemma<br/>(scoped chat, tools=[play_spotify])
     participant SC as SpotifyClient<br/>(in orchestrator)
     participant API as Spotify Web API
     participant LS as librespot<br/>(Connect receiver, separate Quadlet)

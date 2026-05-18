@@ -46,5 +46,14 @@ gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 # ASR-unreachable surface as a Piper error TTS (5xx to satellite) instead of
 # silently routing audio to the LLM (path removed).
 radiobox_asr_url: "http://192.168.1.117:8645"
-radiobox_asr_timeout_ms: "500"
+# Bumped from 500ms 2026-05-18 after live Pi observation: Whisper-base.en on
+# Mac Studio is fast (server-side dur 150–270 ms) but Pi→Studio gRPC round-trip
+# consistently adds 200–350 ms, putting total `voice.asr` dur in the 350–560 ms
+# band. With ASR mandatory + `error` fallback, every turn past 500 ms surfaced
+# as an error TTS (Cancelled: Timeout expired). 1500 ms gives ~3× headroom on
+# the observed typical call and matches the UTM laptop-VM budget. The 200–350 ms
+# is connect-per-call overhead — `radiobox-asr-client` opens a new gRPC channel
+# on every transcribe; persistent channel would amortise it to ~5–10 ms. See
+# `.scratch/asr-client-creates-new-grpc-channel-per-call/`.
+radiobox_asr_timeout_ms: "1500"
 radiobox_asr_fallback: "error"
