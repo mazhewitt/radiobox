@@ -4,7 +4,7 @@
 # `make deploy-macstudio`. See openspec/changes/whisper-asr-server/design.md D6.
 
 radiobox_asr_bind_addr: "0.0.0.0:8645"
-radiobox_asr_model_id: "whisper.cpp/ggml-base.en"
+radiobox_asr_model_id: "whisper.cpp/ggml-small.en"
 
 # Whisper initial-prompt vocabulary hint. Biases the decoder toward
 # household-specific proper nouns that ggml-base.en otherwise mangles
@@ -17,14 +17,18 @@ radiobox_asr_initial_prompt: "{{ lookup('file', playbook_dir + '/../asr-vocabula
 # Where the binary and model live on Mac Studio.
 radiobox_asr_binary_path: "/usr/local/bin/radiobox-asr-server"
 radiobox_asr_model_dir: "/usr/local/var/radiobox/models"
-radiobox_asr_model_filename: "ggml-base.en.bin"
+radiobox_asr_model_filename: "ggml-small.en.bin"
 radiobox_asr_model_path: "{{ radiobox_asr_model_dir }}/{{ radiobox_asr_model_filename }}"
 radiobox_asr_log_dir: "/usr/local/var/log"
 
 # Model download (one-shot, idempotent — sha256-verified). The standard
-# whisper.cpp ggml-base.en weights from ggerganov/whisper.cpp on HuggingFace.
-radiobox_asr_model_url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin"
-radiobox_asr_model_sha256: "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"
+# whisper.cpp ggml-small.en weights (f16, ~465 MiB) from ggerganov/whisper.cpp
+# on HuggingFace. Bumped from base.en 2026-05-18; see openspec/changes/
+# bump-asr-to-small-en/proposal.md. Prior base.en sha256 was
+# a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002 — the file
+# is left on disk at radiobox_asr_model_dir for one-revert rollback.
+radiobox_asr_model_url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin"
+radiobox_asr_model_sha256: "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d"
 
 # Where the laptop's local cargo build deposits the macOS binary.
 # `make deploy-macstudio` runs `cargo build --release --target aarch64-apple-darwin`

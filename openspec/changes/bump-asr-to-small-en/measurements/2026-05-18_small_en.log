@@ -1,0 +1,19 @@
+loaded /Users/mazdahewitt/projects/Radiobox/sounds/manifest.toml (76 entries)
+loaded /Users/mazdahewitt/projects/Radiobox/openspec/changes/bump-asr-to-small-en/eval-manifest.toml (37 entries)
+graded entries: 113 (entries without `transcript` skipped)
+warm-up pass (113 calls, discarded)
+recording pass (113 calls)
+
+=== summary ===
+calls: 113
+ok responses: 113 (100.0%)
+timeouts    : 0/113 (0.0%) — at client_timeout_ms=1500
+normalized match: 96/113 (85.0%)
+verbatim match  : 30/113 (26.5%) — exact case + punctuation
+server dur_ms — p50=261 p95=330 (over 113 ok calls; timeouts excluded)
+
+=== gate ===
+warm p50 ≤ 1300 ms: PASS (261 ms)
+warm p95 ≤ 1500 ms: PASS (330 ms)
+timeout rate ≤ 15%: PASS (0.0%)
+=> overall: PASS
