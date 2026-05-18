@@ -106,3 +106,18 @@ radiobox_shopping_list_group_jid: "41786744736-1449996279@g.us"
 # via POST /whatsapp/inbound. UTM (dev) uses dev-jarvis-control via its
 # own host_vars file.
 radiobox_control_group_jid: "120363408943651428@g.us"
+
+# enable-pi-skill-picker: route free-form (non-keyword) prose through the
+# hybrid skill-picker into one of the advertised scoped skills (weather,
+# bbc, timer, shopping_list), rather than the slow aggregator path.
+# Realises the aggregator-bound latency win from
+# `tighten-voice-turn-latency-budget` (archived 2026-05-18). UTM already
+# runs hybrid via group_vars/laptop_vms.yml; this is the Pi-side flip.
+# Threshold 0.6 (below the template default 0.7) keeps more turns on the
+# fast classifier path; raise if mis-routes show up in activations. UTM
+# (group_vars/laptop_vms.yml) intentionally inherits the template's 0.7
+# default — Pi runs 0.6 because production traffic is more
+# free-form/conversational than the dev VM's keyword-heavy test corpus.
+radiobox_skill_picker: "1"
+radiobox_skill_picker_kind: "hybrid"
+radiobox_skill_picker_confidence_threshold: "0.6"
