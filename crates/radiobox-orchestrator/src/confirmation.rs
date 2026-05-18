@@ -139,10 +139,9 @@ mod tests {
             satellite_url,
             chime_file: "timer-fire.wav".to_string(),
             timers_enabled: true,
-            asr_enabled: false,
             asr_url: "http://127.0.0.1:8645".to_string(),
             asr_timeout_ms: 500,
-            asr_fallback: crate::config::AsrFallback::GemmaAudio,
+            asr_fallback: crate::config::AsrFallback::GemmaText,
             activations_enabled: false,
             activations_dir: std::env::temp_dir()
                 .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),

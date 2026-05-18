@@ -435,10 +435,7 @@ async fn post_say(
             }
         };
 
-        let utterance = radiobox_voice::Utterance {
-            text: request.text,
-            audio: None,
-        };
+        let utterance = radiobox_voice::Utterance::text(request.text);
         let ctx = crate::skills::OrchestratorContext::new(state.clone());
         let route_result = state.skill_router.route(&ctx, utterance).await;
         let crate::skills::RouteResult {
@@ -636,16 +633,15 @@ async fn post_listen(
 
         // ASR: transcribe (or fall back per config). The regex/dispatch
         // decision now lives inside the skills router — each closed-vocab
-        // skill's `try_dispatch` runs its regex internally, and BbcSkill's
-        // fallthrough drives the LLM with audio.
+        // skill's `try_dispatch` runs its regex internally, and the LLM
+        // aggregator fallthrough drives the LLM with the transcript text.
         //
         // For `source=wakeword`, the dispatched WAV begins ~1500 ms before
         // wake-detect (see preroll ring buffer in satellite/) so the wake
         // phrase is present in the audio. We strip the wake phrase from
         // the ASR transcript before LLM invocation per the
         // `speech-understanding` capability's wake-phrase-strip requirement.
-        let (asr_info, utterance) = if state.config.asr_enabled {
-            match try_asr_fast_path(&state, &bytes, turn_id).await {
+        let (asr_info, utterance) = match try_asr_fast_path(&state, &bytes, turn_id).await {
                 AsrOutcome::Transcribed(mut info) => {
                     let raw_transcript = info.transcript.clone();
                     let stripped = if source == "wakeword" {
@@ -718,10 +714,7 @@ async fn post_listen(
                     info.transcript = final_text.clone();
                     (
                         Some(info),
-                        radiobox_voice::Utterance {
-                            text: final_text,
-                            audio: Some(bytes),
-                        },
+                        radiobox_voice::Utterance::text(final_text),
                     )
                 }
                 AsrOutcome::ServeError(response) => {
@@ -743,32 +736,16 @@ async fn post_listen(
                         false,
                         None,
                     ).await;
+                    // Low-frequency error path: Piper synthesis avoids
+                    // expanding the canned-ack asset set for a rare failure.
+                    speak_error(&state, "Sorry, I couldn't hear you. Please try again in a moment.").await;
                     return response;
                 }
                 AsrOutcome::FallThroughText(text) => (
                     None,
-                    radiobox_voice::Utterance {
-                        text,
-                        audio: None,
-                    },
+                    radiobox_voice::Utterance::text(text),
                 ),
-                AsrOutcome::FallThroughAudio => (
-                    None,
-                    radiobox_voice::Utterance {
-                        text: String::new(),
-                        audio: Some(bytes),
-                    },
-                ),
-            }
-        } else {
-            (
-                None,
-                radiobox_voice::Utterance {
-                    text: String::new(),
-                    audio: Some(bytes),
-                },
-            )
-        };
+            };
 
         let ctx = crate::skills::OrchestratorContext::new(state.clone());
         let route_result = state.skill_router.route(&ctx, utterance).await;
@@ -979,15 +956,10 @@ async fn record_listen_activation(
 /// `try_dispatch`. ASR's job here is just to get a transcript (or decide
 /// the fallback shape when transcription fails).
 enum AsrOutcome {
-    /// ASR succeeded — drive the router with this transcript text and the
-    /// original WAV (audio is preserved so BbcSkill's LLM fallthrough can
-    /// chew on it instead of the possibly-imperfect transcript).
+    /// ASR succeeded — the transcript drives routing.
     Transcribed(crate::activations::AsrInfo),
-    /// ASR failed under `RADIOBOX_ASR_FALLBACK=gemma_audio` — no transcript,
-    /// route with audio only.
-    FallThroughAudio,
     /// ASR failed under `RADIOBOX_ASR_FALLBACK=gemma_text` — route with a
-    /// placeholder text and no audio.
+    /// placeholder text.
     FallThroughText(String),
     /// ASR failed under `RADIOBOX_ASR_FALLBACK=error` — return this 5xx.
     ServeError(Response),
@@ -1040,7 +1012,6 @@ async fn try_asr_fast_path(
 /// Extracted so tests can lock the wiring without spinning up a server.
 fn outcome_for_asr_error(fallback: AsrFallback, err: &AsrClientError) -> AsrOutcome {
     match fallback {
-        AsrFallback::GemmaAudio => AsrOutcome::FallThroughAudio,
         AsrFallback::GemmaText => {
             AsrOutcome::FallThroughText("audio transcription unavailable".to_string())
         }
@@ -1064,13 +1035,6 @@ mod asr_fast_path_tests {
     use super::*;
 
     #[test]
-    fn asr_failure_with_gemma_audio_falls_through_audio() {
-        let err = AsrClientError::Timeout { timeout_ms: 500 };
-        let outcome = outcome_for_asr_error(AsrFallback::GemmaAudio, &err);
-        assert!(matches!(outcome, AsrOutcome::FallThroughAudio));
-    }
-
-    #[test]
     fn asr_failure_with_gemma_text_emits_placeholder_text() {
         let err = AsrClientError::Unavailable {
             url: "http://127.0.0.1:8645".to_string(),
@@ -1086,7 +1050,7 @@ mod asr_fast_path_tests {
     }
 
     #[test]
-    fn asr_failure_with_error_fallback_serves_5xx() {
+    fn asr_failure_with_error_fallback_returns_serve_error() {
         let err = AsrClientError::Timeout { timeout_ms: 500 };
         let outcome = outcome_for_asr_error(AsrFallback::Error, &err);
         match outcome {
@@ -1100,7 +1064,6 @@ mod asr_fast_path_tests {
     fn outcome_kind(o: &AsrOutcome) -> &'static str {
         match o {
             AsrOutcome::Transcribed(_) => "Transcribed",
-            AsrOutcome::FallThroughAudio => "FallThroughAudio",
             AsrOutcome::FallThroughText(_) => "FallThroughText",
             AsrOutcome::ServeError(_) => "ServeError",
         }

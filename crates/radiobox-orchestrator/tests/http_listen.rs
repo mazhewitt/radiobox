@@ -7,10 +7,14 @@ mod http_common;
 
 use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
+use axum::routing::post;
+use axum::{Json, Router};
 use http_common::*;
+use radiobox_orchestrator::config::AsrFallback;
 use radiobox_orchestrator::http::router;
 use radiobox_orchestrator::server::ServerState;
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
 use tower::util::ServiceExt;
 
 #[tokio::test]
@@ -300,4 +304,81 @@ async fn listen_playback_stop_during_chime_overrides_to_silence() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let json: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["tool"], Value::String("silence_chime".into()));
+}
+
+async fn spawn_piper_stub() -> (String, Arc<Mutex<Vec<String>>>) {
+    let captured: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let tracked = captured.clone();
+    let router = Router::new().route(
+        "/speak",
+        post(move |Json(body): Json<Value>| {
+            let tracked = tracked.clone();
+            async move {
+                if let Some(text) = body.get("text").and_then(|v| v.as_str()) {
+                    tracked.lock().unwrap().push(text.to_string());
+                }
+                Json(json!({
+                    "success": true,
+                    "duration_ms": 1234,
+                    "audio_out": "default",
+                    "voice": "en_GB-test",
+                    "chars": 64,
+                }))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (format!("http://{}", addr), captured)
+}
+
+/// Spec: "ASR unreachable surfaces as error TTS" — when `RADIOBOX_ASR_FALLBACK=error`
+/// and the ASR server is unreachable, `/listen` SHALL (1) speak a Piper error TTS,
+/// (2) return 5xx to the satellite, (3) never invoke the LLM.
+#[tokio::test]
+async fn listen_asr_unreachable_with_error_fallback_speaks_piper_and_returns_5xx() {
+    let _guard = env_guard();
+    let prev_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let (piper_url, piper_calls) = spawn_piper_stub().await;
+    let mut cfg = test_config();
+    cfg.asr_fallback = AsrFallback::Error;
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper_url;
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+    let response = app
+        .oneshot(multipart_listen_request(
+            "radiobox-asr-err",
+            "RIFFfakeWAVE",
+            None,
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+
+    assert!(
+        response.status().is_server_error(),
+        "expected 5xx, got {}",
+        response.status()
+    );
+
+    let calls = piper_calls.lock().unwrap().clone();
+    assert_eq!(calls.len(), 1, "Piper should be called exactly once, got {calls:?}");
+    assert!(
+        calls[0].to_lowercase().contains("couldn't hear")
+            || calls[0].to_lowercase().contains("could not hear"),
+        "Piper phrase did not match the expected error TTS: {:?}",
+        calls[0]
+    );
+
+    if let Some(v) = prev_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", v);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
 }

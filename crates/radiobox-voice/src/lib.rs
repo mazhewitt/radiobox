@@ -1,10 +1,11 @@
-//! Speech understanding: utterance (text or audio WAV) → structured BBC audio command.
+//! Speech understanding: transcript → structured BBC audio command.
 //!
-//! Wraps a local multimodal LLM (Gemma 4 E4B-it via Ollama's OpenAI-compat
-//! endpoint) that performs STT and intent parsing in one forward pass. The
-//! model emits a function tool call; this crate parses it, resolves entity
-//! names to canonical IDs via `radiobox-common`, and returns a
-//! [`ResolvedCommand`] ready for the orchestrator to execute.
+//! Wraps a local text-only LLM (Gemma 4 E4B via Ollama's OpenAI-compat
+//! endpoint) for intent parsing. ASR happens upstream in the orchestrator;
+//! this crate receives the transcript, calls the LLM, parses the emitted
+//! function tool call, resolves entity names to canonical IDs via
+//! `radiobox-common`, and returns a [`ResolvedCommand`] ready for the
+//! orchestrator to execute.
 
 pub mod eval;
 pub mod ollama;

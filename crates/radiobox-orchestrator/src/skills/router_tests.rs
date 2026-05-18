@@ -128,10 +128,9 @@ fn test_ctx() -> OrchestratorContext {
         satellite_url: "http://127.0.0.1:9".to_string(),
         chime_file: "timer-fire.wav".to_string(),
         timers_enabled: false,
-        asr_enabled: false,
         asr_url: "http://127.0.0.1:9".to_string(),
         asr_timeout_ms: 100,
-        asr_fallback: AsrFallback::GemmaAudio,
+        asr_fallback: AsrFallback::GemmaText,
         activations_enabled: false,
         activations_dir: std::env::temp_dir()
             .join(format!("radiobox-router-test-act-{}", uuid::Uuid::new_v4())),

@@ -118,14 +118,10 @@ impl Skill<OrchestratorContext> for ShoppingListSkill {
         if let Some(resolved) = claim.stored_resolved.take() {
             return dispatch_shopping_list(ctx, &resolved, IntentVia::Regex).await;
         }
-        let text = (!utt.text.trim().is_empty()).then(|| utt.text.clone());
-        let input = Input {
-            text,
-            audio: utt.audio.clone(),
-        };
+        let input = Input::text(utt.text.clone());
         let cfg = VoiceConfig::default();
         let scoped_tools = shopping_list_tools();
-        let tool_call = match ollama::chat_with_text_fallback(
+        let tool_call = match ollama::chat(
             &input,
             &cfg,
             SHOPPING_LIST_SCOPED_SYSTEM_PROMPT,

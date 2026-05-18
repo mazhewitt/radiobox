@@ -2,7 +2,7 @@ SHELL := /usr/bin/env bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help test-all test-local test-utm test-from-scratch-deployment deploy-utm verify-utm test-pi-connection deploy-pi update-pi verify-pi canned list-whatsapp-groups-pi list-whatsapp-groups-utm pair-whatsapp-pi pair-whatsapp-utm stop-whatsapp-pi stop-whatsapp-utm asr-server-dev bootstrap-macstudio deploy-macstudio spotify-auth
+.PHONY: help test-all test-local test-utm test-from-scratch-deployment deploy-utm verify-utm test-pi-connection deploy-pi update-pi verify-pi verify-pi-asr verify-utm-asr trace-pi trace-utm canned list-whatsapp-groups-pi list-whatsapp-groups-utm pair-whatsapp-pi pair-whatsapp-utm stop-whatsapp-pi stop-whatsapp-utm asr-server-dev bootstrap-macstudio deploy-macstudio spotify-auth
 
 help: ## Show available targets.
 	@awk 'BEGIN { FS = ":.*##"; printf "Radiobox test targets:\n" } /^[a-zA-Z0-9_-]+:.*##/ { printf "  %-24s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -38,6 +38,18 @@ update-pi: ## Push the latest local build to the Pi 5 satellite (skips bootstrap
 
 verify-pi: ## Verify the Radiobox stack on the Pi 5 satellite (all six containers healthy).
 	@cd deploy/ansible && ansible-playbook verify.yml -e target=pi --limit pi
+
+verify-pi-asr: ## Preflight: confirm the Pi can TCP-connect to the Mac Studio ASR endpoint. MUST pass before deploy-pi (ASR is now mandatory — see openspec/changes/remove-voice-intent-audio-path/).
+	@cd deploy/ansible && ansible-playbook verify-asr.yml -i inventory/hosts.yml --limit radiobox-pi
+
+verify-utm-asr: ## Preflight: confirm the UTM dev VM can TCP-connect to the laptop ASR endpoint. Run before `make test-utm` if ASR-bearing scenarios are exercised.
+	@cd deploy/ansible && ansible-playbook verify-asr.yml -i inventory/hosts.yml --limit radiobox-vm
+
+trace-pi: ## Stream merged logs from one /listen turn on the Pi: orchestrator + wakeword + piper + resolver (Pi) and ASR LaunchDaemon (Mac Studio). Each line is prefixed [host/container] LAYER. Ctrl-C to stop.
+	@./scripts/trace.sh pi
+
+trace-utm: ## Stream merged logs from one /listen turn on the UTM dev VM: orchestrator + wakeword + piper + resolver. Laptop ASR (bare `make asr-server-dev`) tails in its own terminal.
+	@./scripts/trace.sh utm
 
 canned: ## Re-bake sounds/canned/*.wav from sounds/canned/manifest.toml via the tts/Containerfile Piper image. Run after editing the manifest, then commit the produced WAVs.
 	@./scripts/bake-canned.sh

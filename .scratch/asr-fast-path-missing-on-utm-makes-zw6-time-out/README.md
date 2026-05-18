@@ -1,6 +1,7 @@
 # UTM Probe ZW6 fails when laptop ASR is down: gemma audio cold-start exceeds satellite /listen timeout
 
-Status: needs-triage
+Status: resolved
+Resolved: 2026-05-18 — supplanted by `openspec/changes/remove-voice-intent-audio-path/`. ASR is now mandatory; an unreachable ASR surfaces as a Piper error TTS + 5xx rather than gemma_audio fall-through (which was the underlying source of the ZW6 timeout). ZW6 now skips cleanly on hosts where the configured `RADIOBOX_ASR_URL` is unreachable.
 Reported: 2026-05-14
 Reporter: mazda (surfaced after the wake-fixture WAV fix unblocked the VAD layer)
 

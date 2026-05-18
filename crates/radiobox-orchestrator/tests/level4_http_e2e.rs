@@ -247,26 +247,9 @@ async fn spawn_ollama_stub(outcomes: Vec<StubOutcome>) -> TestServer {
     let router = Router::new()
         .route(
             "/v1/chat/completions",
-            post(move |Json(payload): Json<Value>| {
+            post(move |Json(_payload): Json<Value>| {
                 let queue = queue.clone();
                 async move {
-                    let has_audio = payload
-                        .get("messages")
-                        .and_then(|v| v.get(1))
-                        .and_then(|v| v.get("content"))
-                        .and_then(|v| v.get(0))
-                        .and_then(|v| v.get("input_audio"))
-                        .and_then(|v| v.get("data"))
-                        .and_then(Value::as_str)
-                        .is_some();
-
-                    if !has_audio {
-                        return (
-                            StatusCode::BAD_REQUEST,
-                            Json(json!({"error": "missing audio payload"})),
-                        );
-                    }
-
                     let outcome = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
 
                     match outcome {
@@ -334,14 +317,15 @@ async fn spawn_orchestrator(resolver_url: String) -> TestServer {
         tts_timeout_secs: 10,
         whatsapp_bridge_url: "http://127.0.0.1:8092".to_string(),
         shopping_list_group_jid: String::new(),
+        control_group_jid: String::new(),
+        whatsapp_inbound_lru_size: 256,
         timer_state_path: std::path::PathBuf::from("/tmp/radiobox-test-timer.json"),
         satellite_url: "http://127.0.0.1:8081".to_string(),
         chime_file: "timer-fire.wav".to_string(),
         timers_enabled: true,
-        asr_enabled: false,
-        asr_url: "http://127.0.0.1:8645".to_string(),
+        asr_url: "http://127.0.0.1:1".to_string(),
         asr_timeout_ms: 500,
-        asr_fallback: AsrFallback::GemmaAudio,
+        asr_fallback: AsrFallback::GemmaText,
         activations_enabled: false,
         activations_dir: std::env::temp_dir()
             .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),
@@ -615,43 +599,16 @@ async fn spawn_ranking_resolver_stub(
     spawn_server(router).await
 }
 
-/// Spawn an Ollama stub for ranking (no audio required, returns JSON index response).
+/// Spawn an Ollama stub for ranking (returns a JSON index response).
 async fn spawn_ranking_ollama_stub(ranking_response: Value) -> TestServer {
     let ranking_response = std::sync::Arc::new(ranking_response);
-    let voice_queue = std::sync::Arc::new(Mutex::new(VecDeque::<StubOutcome>::new()));
 
     let router = Router::new()
         .route(
             "/v1/chat/completions",
-            post(move |Json(payload): Json<Value>| {
+            post(move |Json(_payload): Json<Value>| {
                 let rr = ranking_response.clone();
-                let vq = voice_queue.clone();
-                async move {
-                    let has_audio = payload
-                        .get("messages")
-                        .and_then(|v| v.get(1))
-                        .and_then(|v| v.get("content"))
-                        .and_then(|v| v.get(0))
-                        .and_then(|v| v.get("input_audio"))
-                        .is_some();
-
-                    if has_audio {
-                        // voice path — dequeue outcome
-                        let outcome = vq.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
-                        match outcome {
-                            Some(StubOutcome::ToolCall { name, arguments }) => {
-                                let arguments = serde_json::to_string(&arguments).unwrap();
-                                (StatusCode::OK, Json(json!({
-                                    "choices": [{"message": {"tool_calls": [{"type": "function", "function": {"name": name, "arguments": arguments}}]}}]
-                                })))
-                            }
-                            _ => (StatusCode::BAD_REQUEST, Json(json!({"error": "no voice outcome queued"}))),
-                        }
-                    } else {
-                        // ranking path — return pre-configured response
-                        (StatusCode::OK, Json((*rr).clone()))
-                    }
-                }
+                async move { (StatusCode::OK, Json((*rr).clone())) }
             }),
         )
         .route("/api/tags", get(|| async { Json(json!({ "models": [] })) }));
@@ -671,14 +628,15 @@ async fn spawn_ranking_orchestrator(resolver_url: String) -> TestServer {
         tts_timeout_secs: 10,
         whatsapp_bridge_url: "http://127.0.0.1:8092".to_string(),
         shopping_list_group_jid: String::new(),
+        control_group_jid: String::new(),
+        whatsapp_inbound_lru_size: 256,
         timer_state_path: std::path::PathBuf::from("/tmp/radiobox-test-timer.json"),
         satellite_url: "http://127.0.0.1:8081".to_string(),
         chime_file: "timer-fire.wav".to_string(),
         timers_enabled: true,
-        asr_enabled: false,
-        asr_url: "http://127.0.0.1:8645".to_string(),
+        asr_url: "http://127.0.0.1:1".to_string(),
         asr_timeout_ms: 500,
-        asr_fallback: AsrFallback::GemmaAudio,
+        asr_fallback: AsrFallback::GemmaText,
         activations_enabled: false,
         activations_dir: std::env::temp_dir()
             .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),

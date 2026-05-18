@@ -26,6 +26,13 @@ wake_chime_device: "default"
 # remains audible alongside (or just after) the resolver's audio.
 wake_ack_device: "plug:dmix"
 
+# Piper TTS sink. Must share dmix with the canned-ack — otherwise the
+# error-TTS path (e.g. "Sorry, I couldn't hear you...") fires aplay on
+# ALSA `default` while the canned-ack is still using `plug:dmix`, the
+# device is busy, and aplay fails silently with synthesis_failed.
+# Same dmix slave as wakeword (both containers run with ipc=host).
+piper_output_device: "plug:dmix"
+
 # Shopping-list dev target: the "Test shopping list" group containing only the
 # operator + Jarvis. Pi (prod) points at the real family group via a separate
 # host_vars file. See deploy/whatsapp/README.md for how to discover this JID

@@ -1,3 +1,12 @@
+//! **NOTE (post `remove-voice-intent-audio-path`):** The audio-multimodal
+//! call shape exercised here was removed from the production code path —
+//! `radiobox_voice::ollama::chat` is now text-only. This example still
+//! constructs `input_audio` JSON bodies directly and will fail against the
+//! current Pi/UTM Gemma quant (`gemma4:e4b-nvfp4` has no audio modality).
+//! Kept as the corpus-runner skeleton; convert to text-only (transcript
+//! from manifest) before re-running. See
+//! `openspec/changes/archive/2026-05-09-utility-domains-spike/report.md`.
+//!
 //! Spike binary — openspec/changes/utility-domains-spike, tasks §2.
 //!
 //! Measures audio-to-tool_call latency on the existing 50-utterance corpus

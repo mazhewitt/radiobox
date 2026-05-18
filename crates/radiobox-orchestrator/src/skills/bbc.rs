@@ -20,7 +20,7 @@ use radiobox_common::types::ContentType;
 use radiobox_voice::ollama;
 use radiobox_voice::resolve::resolve_station;
 use radiobox_voice::skill::{
-    Claim, Confirmation, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
 use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
@@ -56,7 +56,6 @@ Other rules:
 
 use super::shared::normalise_utterance;
 use super::OrchestratorContext;
-use crate::canned_lookup::canned_id_for;
 use crate::confirmation::{dispatch_confirmation, speak_error};
 use crate::http::{
     app_error_to_skill_failure, map_resolve_error, record_playback_envelope, spoken_error_message,
@@ -194,14 +193,10 @@ impl Skill<OrchestratorContext> for BbcSkill {
         if let Some(resolved) = claim.stored_resolved.take() {
             return dispatch_live_station(ctx, &resolved, IntentVia::Regex).await;
         }
-        let text = (!utt.text.trim().is_empty()).then(|| utt.text.clone());
-        let input = Input {
-            text,
-            audio: utt.audio.clone(),
-        };
+        let input = Input::text(utt.text.clone());
         let cfg = VoiceConfig::default();
         let scoped_tools = bbc_tools();
-        let tool_call = match ollama::chat_with_text_fallback(
+        let tool_call = match ollama::chat(
             &input,
             &cfg,
             BBC_SCOPED_SYSTEM_PROMPT,
@@ -277,7 +272,6 @@ pub(super) async fn dispatch_live_station(
         _ => unreachable!(),
     };
     let confirmation_text = play_confirmation_text(&resolved.playable);
-    let canned_hint = canned_id_for(&confirmation_text);
 
     // Concurrent confirmation + resolver (canned WAV via satellite POST
     // races against /play). Matches execute_voice_play's structured-
@@ -318,7 +312,7 @@ pub(super) async fn dispatch_live_station(
         via,
         tool: Some("play_live_radio".to_string()),
         result,
-        confirmation: confirmation_hint(confirmation_text, canned_hint),
+        confirmation: None,
         activation_args: json!({ "station": id }),
         should_unpause_after: false,
         attributed_skill: Some("bbc"),
@@ -349,7 +343,6 @@ pub(super) async fn dispatch_audio(
     match play_result {
         Ok(mut result) => {
             let confirmation_text = play_confirmation_text(&resolved.playable);
-            let canned_hint = canned_id_for(&confirmation_text);
             let tts = dispatch_confirmation(&ctx.state, &confirmation_text).await;
             if let Some(tts) = tts {
                 attach_tts(&mut result, tts);
@@ -360,7 +353,7 @@ pub(super) async fn dispatch_audio(
                 via,
                 tool: Some("play_audio".to_string()),
                 result,
-                confirmation: confirmation_hint(confirmation_text, canned_hint),
+                confirmation: None,
                 activation_args: json!({ "name": name }),
                 should_unpause_after: false,
                 attributed_skill: Some("bbc"),
@@ -421,17 +414,6 @@ fn attach_tts(result: &mut Value, tts: crate::tts::TtsDiagnostic) {
     let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
     if let Value::Object(map) = result {
         map.insert("tts".to_string(), diag);
-    }
-}
-
-fn confirmation_hint(text: String, canned_id_hint: Option<&'static str>) -> Option<Confirmation> {
-    if text.is_empty() {
-        None
-    } else {
-        Some(Confirmation {
-            text,
-            canned_id_hint,
-        })
     }
 }
 

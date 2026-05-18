@@ -211,9 +211,10 @@ pub async fn run(manifest_path: &Path, cfg: &VoiceConfig) -> Result<Report> {
 
 async fn run_one(file: &Path, entry: &Entry, cfg: &VoiceConfig) -> FileResult {
     let started = std::time::Instant::now();
-    let bytes = match std::fs::read(file) {
-        Ok(b) => b,
-        Err(e) => {
+
+    let transcript = match entry.transcript.clone().filter(|t| !t.trim().is_empty()) {
+        Some(t) => t,
+        None => {
             return FileResult {
                 file: file.to_path_buf(),
                 expected_tool: entry.tool.clone(),
@@ -222,13 +223,12 @@ async fn run_one(file: &Path, entry: &Entry, cfg: &VoiceConfig) -> FileResult {
                 actual_entity: None,
                 heard_text: None,
                 transcript_divergence: None,
-                outcome: Outcome::Error(format!("read failed: {e}")),
+                outcome: Outcome::Error("eval entry has no transcript; audio-only path removed".to_string()),
                 elapsed_ms: started.elapsed().as_millis(),
             };
         }
     };
-
-    let intent_result = crate::intent(Input::audio(bytes), cfg).await;
+    let intent_result = crate::intent(Input::text(transcript), cfg).await;
     let elapsed_ms = started.elapsed().as_millis();
 
     match intent_result {
