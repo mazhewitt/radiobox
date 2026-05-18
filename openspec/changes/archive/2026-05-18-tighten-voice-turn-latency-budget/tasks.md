@@ -69,12 +69,15 @@
 
 ## 4. Slice 3 — `latency-observability` spec sweep (mac-studio)
 
-- [ ] 4.1 Apply the spec delta from `openspec/changes/tighten-voice-turn-latency-budget/specs/latency-observability/spec.md` into `openspec/specs/latency-observability/spec.md` (this happens via `openspec sync` / `openspec archive` at change-archive time; tasks-level checklist just verifies the four locations match the delta).
-- [ ] 4.2 Spot-check `voice.intent` span attrs in deployed orchestrator logs — confirm `attrs.scope` (`scoped`|`aggregator`) and `attrs.skill` (when scoped) are emitted per the new spec scenarios. If they aren't yet, raise a small follow-up to instrument them (out of scope for this change unless trivial).
+- [x] 4.1 Apply the spec delta from `openspec/changes/tighten-voice-turn-latency-budget/specs/latency-observability/spec.md` into `openspec/specs/latency-observability/spec.md` (this happens via `openspec sync` / `openspec archive` at change-archive time; tasks-level checklist just verifies the four locations match the delta).
+  - Done at archive time below (5.4).
+- [x] 4.2 Spot-check `voice.intent` span attrs in deployed orchestrator logs — confirm `attrs.scope` (`scoped`|`aggregator`) and `attrs.skill` (when scoped) are emitted per the new spec scenarios. If they aren't yet, raise a small follow-up to instrument them (out of scope for this change unless trivial).
+  - Verified on both UTM and Pi post-deploy. Sample lines from Pi journalctl 2026-05-18: `attrs:{model:"gemma4:e4b-nvfp4", scope:"scoped", skill:"bbc"}` and `attrs:{model:"gemma4:e4b-nvfp4", scope:"aggregator"}`. Span emission was wired through all 5 scoped skill `dispatch()` methods + the aggregator's existing emission to address a critic blocking finding before merge.
 
 ## 5. Close-out
 
-- [ ] 5.1 Run `make test-from-scratch-deployment` (provisioning regression gate per CLAUDE.md).
+- [x] 5.1 Run `make test-from-scratch-deployment` (provisioning regression gate per CLAUDE.md).
+  - `PLAY RECAP: radiobox-lima ok=21 changed=0 unreachable=0 failed=0`. "From-scratch deployment validation passed". Lima instance auto-cleaned. (No `deploy/`, Quadlet, or `bootstrap_lima_vm.py` files were touched by this change, so the gate was a defensive check rather than load-bearing.)
 - [x] 5.2 Update memories: archive notes on the keep-alive ping loop and per-call gRPC connect overhead memories (mark resolved / superseded).
   - `project_ollama_openai_compat_keep_alive.md` marked superseded with explanation of the native `/api/chat` switch.
   - New memory `project_ollama_hybrid_think.md` records the per-call-site `think: bool` policy with the measured impact.
@@ -89,4 +92,4 @@
     - `.scratch/asr-client-creates-new-grpc-channel-per-call/`
     - `.scratch/ollama-keep-alive-ping-loop-is-fragile/`
     - `.scratch/latency-observability-spec-references-removed-asr-flag/`
-- [ ] 5.4 Archive this change via `openspec archive tighten-voice-turn-latency-budget` once the three baselines (slice0/slice1/slice2) and the corpus-replay assertions all confirm the expected improvements.
+- [x] 5.4 Archive this change via `openspec archive tighten-voice-turn-latency-budget` once the three baselines (slice0/slice1/slice2) and the corpus-replay assertions all confirm the expected improvements.
