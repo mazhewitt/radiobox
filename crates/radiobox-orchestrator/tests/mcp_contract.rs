@@ -214,25 +214,22 @@ async fn spawn_ollama_stub(healthy: bool) -> TestServer {
                 }
             }),
         )
+        // Native `/api/chat` shape (post `tighten-voice-turn-latency-budget`).
         .route(
-            "/v1/chat/completions",
+            "/api/chat",
             post(|| async {
                 Json(json!({
-                    "choices": [
-                        {
-                            "message": {
-                                "tool_calls": [
-                                    {
-                                        "type": "function",
-                                        "function": {
-                                            "name": "play_live_radio",
-                                            "arguments": "{\"station\":\"Radio 4\",\"heard_text\":\"play radio 4\"}"
-                                        }
-                                    }
-                                ]
+                    "message": {
+                        "role": "assistant",
+                        "tool_calls": [{
+                            "function": {
+                                "name": "play_live_radio",
+                                "arguments": {"station": "Radio 4", "heard_text": "play radio 4"}
                             }
-                        }
-                    ]
+                        }]
+                    },
+                    "done": true,
+                    "done_reason": "stop"
                 }))
             }),
         );
@@ -248,28 +245,22 @@ async fn spawn_ollama_tool_stub(name: &'static str, arguments: Value) -> TestSer
             get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
         )
         .route(
-            "/v1/chat/completions",
+            "/api/chat",
             post(move || {
                 let arguments = arguments.clone();
                 async move {
-                    let arguments =
-                        serde_json::to_string(arguments.as_ref()).expect("tool args JSON");
                     Json(json!({
-                        "choices": [
-                            {
-                                "message": {
-                                    "tool_calls": [
-                                        {
-                                            "type": "function",
-                                            "function": {
-                                                "name": name,
-                                                "arguments": arguments
-                                            }
-                                        }
-                                    ]
+                        "message": {
+                            "role": "assistant",
+                            "tool_calls": [{
+                                "function": {
+                                    "name": name,
+                                    "arguments": *arguments
                                 }
-                            }
-                        ]
+                            }]
+                        },
+                        "done": true,
+                        "done_reason": "stop"
                     }))
                 }
             }),
@@ -285,17 +276,15 @@ async fn spawn_ollama_prose_stub(reply: &'static str) -> TestServer {
             get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
         )
         .route(
-            "/v1/chat/completions",
+            "/api/chat",
             post(move || async move {
                 Json(json!({
-                    "choices": [
-                        {
-                            "message": {
-                                "role": "assistant",
-                                "content": reply
-                            }
-                        }
-                    ]
+                    "message": {
+                        "role": "assistant",
+                        "content": reply
+                    },
+                    "done": true,
+                    "done_reason": "stop"
                 }))
             }),
         );

@@ -243,50 +243,42 @@ async fn spawn_resolver_stub(healthy: bool) -> TestServer {
 }
 
 async fn spawn_ollama_stub(outcomes: Vec<StubOutcome>) -> TestServer {
+    // Native `/api/chat` shape (post `tighten-voice-turn-latency-budget`).
     let queue = std::sync::Arc::new(Mutex::new(VecDeque::from(outcomes)));
     let router = Router::new()
         .route(
-            "/v1/chat/completions",
+            "/api/chat",
             post(move |Json(_payload): Json<Value>| {
                 let queue = queue.clone();
                 async move {
                     let outcome = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
 
                     match outcome {
-                        Some(StubOutcome::ToolCall { name, arguments }) => {
-                            let arguments = serde_json::to_string(&arguments)
-                                .expect("tool arguments should be valid JSON");
-                            (
-                                StatusCode::OK,
-                                Json(json!({
-                                    "choices": [
-                                        {
-                                            "message": {
-                                                "tool_calls": [
-                                                    {
-                                                        "type": "function",
-                                                        "function": {
-                                                            "name": name,
-                                                            "arguments": arguments
-                                                        }
-                                                    }
-                                                ]
-                                            }
+                        Some(StubOutcome::ToolCall { name, arguments }) => (
+                            StatusCode::OK,
+                            Json(json!({
+                                "message": {
+                                    "role": "assistant",
+                                    "tool_calls": [{
+                                        "function": {
+                                            "name": name,
+                                            "arguments": arguments
                                         }
-                                    ]
-                                })),
-                            )
-                        }
+                                    }]
+                                },
+                                "done": true,
+                                "done_reason": "stop"
+                            })),
+                        ),
                         Some(StubOutcome::Refusal) => (
                             StatusCode::OK,
                             Json(json!({
-                                "choices": [
-                                    {
-                                        "message": {
-                                            "content": "Sorry, I can't help with that."
-                                        }
-                                    }
-                                ]
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "Sorry, I can't help with that."
+                                },
+                                "done": true,
+                                "done_reason": "stop"
                             })),
                         ),
                         None => (

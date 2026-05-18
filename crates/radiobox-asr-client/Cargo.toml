@@ -21,3 +21,5 @@ hound = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+# In-process mock server for the channel-reuse test in tests/channel_reuse.rs.
+tokio-stream = { version = "0.1", features = ["net"] }
