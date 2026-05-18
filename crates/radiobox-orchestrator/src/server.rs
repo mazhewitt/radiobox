@@ -17,6 +17,7 @@ use crate::skills::{
 };
 use crate::spotify::{Provider, SpotifyClient};
 use crate::weather_client::WeatherClient;
+use radiobox_asr_client::AsrClient;
 use radiobox_voice::VoiceConfig;
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
@@ -39,6 +40,10 @@ pub struct ServerState {
     pub preferences: Arc<Preferences>,
     pub weather_client: Arc<WeatherClient>,
     pub voice_config: Arc<VoiceConfig>,
+    /// Persistent ASR gRPC client. Constructed once from `config.asr_url`
+    /// at boot so every `/listen` reuses one `tonic::transport::Channel`
+    /// instead of opening a fresh TCP+HTTP/2 connection per call.
+    pub asr: Arc<AsrClient>,
     /// Spotify Web API client. Constructed unconditionally at boot;
     /// if the token file is missing/malformed it enters its degraded
     /// state and `SpotifySkill` returns the spoken "not authorised"
@@ -185,6 +190,12 @@ impl ServerState {
         );
         let voice_config = Arc::new(VoiceConfig::default());
 
+        // Persistent ASR client. `AsrClient::new` parses the URL eagerly
+        // but defers the TCP+HTTP/2 handshake to the first transcribe
+        // call (tonic `Endpoint::connect_lazy`), so a temporarily-down
+        // ASR server doesn't block orchestrator boot.
+        let asr = Arc::new(AsrClient::new(config.asr_url.clone())?);
+
         // Spotify: load the refresh_token from `spotify_token_path`; if
         // the file is missing/malformed the client enters its degraded
         // state (and logs a warn) so the orchestrator still boots.
@@ -328,6 +339,7 @@ impl ServerState {
             preferences,
             weather_client,
             voice_config,
+            asr,
             spotify_client,
             current_provider,
             schedule_cache: Arc::new(RwLock::new(crate::schedule_cache::ScheduleCache::new())),
@@ -343,31 +355,13 @@ pub async fn run_server(config: Config) -> Result<()> {
 
     let state = ServerState::new(config)?;
 
-    // Keep the voice model resident in Ollama. Ollama's `/v1/chat/completions`
-    // (OpenAI-compat) endpoint silently drops the per-request `keep_alive`
-    // field, so the model gets unloaded after Ollama's 5-minute default.
-    // We refresh via the native `/api/generate` endpoint, which honors it.
-    // First refresh runs immediately (eliminates post-deploy cold-start),
-    // then every 3 minutes (was 4; tightened 2026-05-15 after observing
-    // a 28s cold-reload Spotify play when the model evicted between
-    // voice tests — 3 min gives a 2-minute eviction safety margin
-    // instead of 1).
-    tokio::spawn(async {
-        let voice_cfg = radiobox_voice::VoiceConfig::default();
-        if let Err(error) = radiobox_voice::ollama::refresh_keep_alive(&voice_cfg).await {
-            tracing::warn!(error = %error, "initial Ollama keep_alive refresh failed");
-        } else {
-            tracing::info!(model = %voice_cfg.model, "Ollama keep_alive primed");
-        }
-        let mut tick = tokio::time::interval(Duration::from_secs(180));
-        tick.tick().await; // first tick fires immediately; we just primed.
-        loop {
-            tick.tick().await;
-            if let Err(error) = radiobox_voice::ollama::refresh_keep_alive(&voice_cfg).await {
-                tracing::warn!(error = %error, "periodic Ollama keep_alive refresh failed");
-            }
-        }
-    });
+    // Prime Ollama so the first voice turn isn't cold. The native
+    // `/api/chat` endpoint honours the per-request `keep_alive` field
+    // (the OpenAI-compat shim silently dropped it, which is why the
+    // pre-change build needed a 3-minute ping loop), so one warmup
+    // here is sufficient. Fire-and-forget — if Ollama is unreachable
+    // at boot we don't want to delay opening the HTTP listener.
+    tokio::spawn(prime_voice_model(state.voice_config.as_ref().clone()));
 
     // Spawn the 1Hz timer poller. Fire events trigger the chime coordinator
     // (voice-timers §4): duck radio → start chime on satellite → restore
@@ -390,6 +384,23 @@ pub async fn run_server(config: Config) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(listen_addr).await?;
     axum::serve(listener, router).await?;
     Ok(())
+}
+
+/// Background task that primes the Ollama voice model via a single
+/// `/api/chat` warmup. Replaces the pre-change 3-minute keep-alive ping
+/// loop — see `tighten-voice-turn-latency-budget` design D3.
+///
+/// `pub` for the integration test in `tests/voice_model_warmup.rs`;
+/// production callers go through `run_server`.
+pub async fn prime_voice_model(voice_cfg: VoiceConfig) {
+    match radiobox_voice::ollama::warmup(&voice_cfg).await {
+        Ok(()) => tracing::info!(
+            model = %voice_cfg.model,
+            keep_alive = %voice_cfg.keep_alive,
+            "Ollama warmup complete"
+        ),
+        Err(error) => tracing::warn!(error = %error, "Ollama warmup failed"),
+    }
 }
 
 pub fn now_rfc3339() -> String {

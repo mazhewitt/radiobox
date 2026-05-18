@@ -45,7 +45,9 @@ pub async fn intent(input: Input, cfg: &VoiceConfig) -> Result<ResolvedCommand> 
     let tools = radiobox_common::skill_prompts::default_intent_tools();
 
     let result = async {
-        let tool_call = ollama::chat(&input, cfg, &system_prompt, &tools).await?;
+        // Aggregator-equivalent path (full default prompt + tools), so
+        // think: true to match production routing of the same shape.
+        let tool_call = ollama::chat(&input, cfg, &system_prompt, &tools, true).await?;
         let command = tools::tool_call_to_command(&tool_call)?;
         let resolved = resolve::resolve(command)?;
         Ok::<_, anyhow::Error>(resolved)

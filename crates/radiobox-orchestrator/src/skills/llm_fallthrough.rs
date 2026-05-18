@@ -125,12 +125,22 @@ async fn resolve_via_llm(
     let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
     let cfg = VoiceConfig::default();
     let span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
+        .attr("scope", "aggregator")
         .attr("model", cfg.model.as_str());
 
     let input = Input::text(utt.text);
     let result = async {
-        let tool_call =
-            ollama::chat(&input, &cfg, aggregate.system_prompt(), aggregate.tools()).await?;
+        // Aggregator: 12+ tools, full disambiguation — reasoning required.
+        // Per `tighten-voice-turn-latency-budget`: scoped per-skill call
+        // sites pass `think: false` to drop ~3.8 s of CoT-on-prod-quant.
+        let tool_call = ollama::chat(
+            &input,
+            &cfg,
+            aggregate.system_prompt(),
+            aggregate.tools(),
+            true,
+        )
+        .await?;
         let command = tools::tool_call_to_command(&tool_call)?;
         let resolved = resolve::resolve(command)?;
         Ok::<_, anyhow::Error>(resolved)

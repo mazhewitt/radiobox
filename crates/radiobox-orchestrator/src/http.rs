@@ -977,13 +977,10 @@ async fn try_asr_fast_path(
     asr_span.set_attr("url", cfg.asr_url.clone());
     asr_span.set_attr("timeout_ms", cfg.asr_timeout_ms as i64);
 
-    let resp = radiobox_asr_client::transcribe(
-        &cfg.asr_url,
-        wav,
-        &turn_id.to_string(),
-        cfg.asr_timeout_ms,
-    )
-    .await;
+    let resp = state
+        .asr
+        .transcribe(wav, &turn_id.to_string(), cfg.asr_timeout_ms)
+        .await;
 
     let asr_info = match resp {
         Ok(r) => {

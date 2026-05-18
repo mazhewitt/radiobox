@@ -145,24 +145,24 @@ fn listen_request_no_turn_id(boundary: &str) -> axum::http::Request<axum::body::
 async fn spawn_ollama_play_live_radio(station: &'static str) -> (String, tokio::task::JoinHandle<()>) {
     let args = json!({ "station": station, "heard_text": "play radio 4" });
     let args = Arc::new(args);
+    // Native `/api/chat` shape (post `tighten-voice-turn-latency-budget`).
     let router = Router::new()
         .route("/api/tags", get(|| async { Json(json!({ "models": [] })) }))
-        .route("/v1/chat/completions", post(move || {
+        .route("/api/chat", post(move || {
             let args = args.clone();
             async move {
-                let args_str = serde_json::to_string(args.as_ref()).unwrap();
                 Json(json!({
-                    "choices": [{
-                        "message": {
-                            "tool_calls": [{
-                                "type": "function",
-                                "function": {
-                                    "name": "play_live_radio",
-                                    "arguments": args_str
-                                }
-                            }]
-                        }
-                    }]
+                    "message": {
+                        "role": "assistant",
+                        "tool_calls": [{
+                            "function": {
+                                "name": "play_live_radio",
+                                "arguments": *args
+                            }
+                        }]
+                    },
+                    "done": true,
+                    "done_reason": "stop"
                 }))
             }
         }));
@@ -307,27 +307,26 @@ fn stop_failure_emits_no_tts_error_span() {
         .build()
         .unwrap();
 
-    // Ollama stub that returns playback_control stop
+    // Ollama stub that returns playback_control stop (native `/api/chat` shape).
     let args = Arc::new(json!({ "action": "stop", "heard_text": "stop" }));
     let args_clone = args.clone();
     let ollama_router = Router::new()
         .route("/api/tags", get(|| async { Json(json!({ "models": [] })) }))
-        .route("/v1/chat/completions", post(move || {
+        .route("/api/chat", post(move || {
             let args = args_clone.clone();
             async move {
-                let args_str = serde_json::to_string(args.as_ref()).unwrap();
                 Json(json!({
-                    "choices": [{
-                        "message": {
-                            "tool_calls": [{
-                                "type": "function",
-                                "function": {
-                                    "name": "playback_control",
-                                    "arguments": args_str
-                                }
-                            }]
-                        }
-                    }]
+                    "message": {
+                        "role": "assistant",
+                        "tool_calls": [{
+                            "function": {
+                                "name": "playback_control",
+                                "arguments": *args
+                            }
+                        }]
+                    },
+                    "done": true,
+                    "done_reason": "stop"
                 }))
             }
         }));

@@ -19,7 +19,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use radiobox_common::skill_prompts::{weather_tools, WEATHER_PROMPT_FRAGMENT};
+use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::ollama;
+use uuid::Uuid;
 use radiobox_voice::skill::{Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance};
 use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use serde_json::{json, Value};
@@ -116,14 +118,22 @@ impl Skill<OrchestratorContext> for WeatherSkill {
         let input = Input::text(utt.text.clone());
         let cfg = VoiceConfig::default();
         let scoped_tools = weather_tools();
-        let tool_call = match ollama::chat(
+        // Scoped skill: `think: false`.
+        let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
+        let intent_span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
+            .attr("scope", "scoped")
+            .attr("skill", self.id())
+            .attr("model", cfg.model.as_str());
+        let chat_result = ollama::chat(
             &input,
             &cfg,
             WEATHER_SCOPED_SYSTEM_PROMPT,
             &scoped_tools,
+            false,
         )
-        .await
-        {
+        .await;
+        intent_span.end(chat_result.is_ok());
+        let tool_call = match chat_result {
             Ok(c) => c,
             Err(err) => {
                 let kind = classify_voice_error(&err);

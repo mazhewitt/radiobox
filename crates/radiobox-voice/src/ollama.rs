@@ -1,4 +1,17 @@
-//! Ollama OpenAI-compat client.
+//! Ollama native `/api/chat` client.
+//!
+//! Targets Ollama's native chat endpoint (not the OpenAI-compat
+//! `/v1/chat/completions`) so that:
+//!
+//! - The body `keep_alive` field is honoured (the OpenAI-compat shim
+//!   silently drops it and falls back to the server default 5-minute
+//!   TTL), eliminating the orchestrator-side ping loop.
+//! - Each call site can pass `think: bool` to gate Gemma 4's
+//!   chain-of-thought. The aggregator path passes `think: true` (full
+//!   12-tool routing needs reasoning); scoped per-skill calls pass
+//!   `think: false` (1–3 tool entity extraction is fine without it,
+//!   and runs ~7× faster on `gemma4:e4b-nvfp4`). See
+//!   `openspec/changes/tighten-voice-turn-latency-budget/design.md` D2.
 
 use crate::tools::ToolCall;
 use crate::types::{Input, VoiceConfig, VoiceError};
@@ -20,19 +33,19 @@ fn map_ollama_send_error(base_url: &str, error: reqwest::Error) -> anyhow::Error
 
 /// Send one chat request and return the parsed tool call.
 ///
-/// Reasoning-mode disabled via `reasoning_effort: "low"` and a system-prompt
-/// hint. Empirically on Gemma 4 E4B-it through Ollama's OpenAI endpoint
-/// (as of 2026-04) this keeps latency in the 700-1200ms warm band; the
-/// exact toggle is still under investigation (see task 2.4 / design.md Open
-/// Questions).
+/// `think` gates Gemma 4's chain-of-thought. Pass `true` from the
+/// aggregator (12-tool routing — disambiguation needs reasoning) and
+/// `false` from scoped per-skill call sites (1–3 tools — entity
+/// extraction is faster and routes correctly without thinking).
 pub async fn chat(
     input: &Input,
     cfg: &VoiceConfig,
     system_prompt: &str,
     tools: &[Value],
+    think: bool,
 ) -> Result<ToolCall> {
     let url = format!(
-        "{}/v1/chat/completions",
+        "{}/api/chat",
         cfg.ollama_base_url.trim_end_matches('/')
     );
     let client = reqwest::Client::builder()
@@ -53,10 +66,12 @@ pub async fn chat(
             {"role": "user", "content": user_content}
         ],
         "tools": tools,
-        "tool_choice": "auto",
-        "reasoning_effort": "low",
+        "stream": false,
+        "think": think,
         "keep_alive": cfg.keep_alive,
-        "temperature": 0.0
+        "options": {
+            "temperature": 0.0
+        }
     });
 
     let resp = client
@@ -80,62 +95,16 @@ pub async fn chat(
     parse_tool_call(&body)
 }
 
-/// Refresh Ollama's keep_alive window for the configured model using the
-/// **native** `/api/generate` endpoint.
-///
-/// We can't use `/v1/chat/completions` for this: empirically (Ollama 0.23.2,
-/// 2026-05-10), the OpenAI-compat endpoint silently drops the `keep_alive`
-/// body field and falls back to the server default (5 minutes), so the model
-/// gets unloaded after 5 min of idle. The native `/api/generate` endpoint
-/// honors `keep_alive` correctly.
-///
-/// Sends `prompt: ""` so Ollama only loads/refreshes the model — no inference.
-pub async fn refresh_keep_alive(cfg: &VoiceConfig) -> Result<()> {
-    let url = format!(
-        "{}/api/generate",
-        cfg.ollama_base_url.trim_end_matches('/')
-    );
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(cfg.request_timeout_secs))
-        .build()?;
-    let body = json!({
-        "model": cfg.model,
-        "prompt": "",
-        "stream": false,
-        "keep_alive": cfg.keep_alive,
-    });
-    let resp = client
-        .post(&url)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|error| map_ollama_send_error(&cfg.ollama_base_url, error))
-        .with_context(|| format!("POST {url}"))?;
-    let status = resp.status();
-    if !status.is_success() {
-        let body = resp.text().await.unwrap_or_default();
-        anyhow::bail!("keep_alive refresh returned {status}: {body}");
-    }
-    Ok(())
-}
-
 /// Send a plain text chat (no tools, no audio) and return the model's reply.
 ///
 /// Used by skills that want Gemma to compose free-form prose from structured
 /// input — e.g. weather summarisation. Distinct from [`chat`] because that
-/// function is hard-coded to send `tool_definitions()` + `tool_choice: "auto"`
-/// and parse a tool call back; threading a "no tools" branch through it
-/// complicates the latency-sensitive intent path.
+/// function is hard-coded to send tool definitions and parse a tool call
+/// back; threading a "no tools" branch through it complicates the
+/// latency-sensitive intent path.
 ///
-/// Targets Ollama's native `/api/chat` endpoint (not the OpenAI-compat
-/// `/v1/chat/completions`) so we can pass `think: false`. Gemma 4 emits
-/// reasoning into a separate `reasoning` field by default; under
-/// `/v1/chat/completions` with a 120-token budget that reasoning fills
-/// the entire window and `content` comes back empty (verified on UTM
-/// 2026-05-13). `think: false` is only honoured by the native endpoint,
-/// so the prose path uses it. The OpenAI-compat endpoint stays for
-/// tool-selection (where the response shape we need is `tool_calls`,
-/// not free-form prose).
+/// Always passes `think: false` — Gemma 4's reasoning is unwanted for
+/// short-form prose and burns the entire `num_predict` budget if left on.
 pub async fn chat_text(
     system: &str,
     user: &str,
@@ -260,11 +229,17 @@ pub async fn pick_skill(
     Ok(content)
 }
 
-/// Issue a trivial "ping" text chat to ensure the model is resident in memory.
-/// Returns after the model replies (with any content — we don't care what).
+/// Prime Ollama to keep the configured model resident.
+///
+/// Issues a trivial single-token chat to `/api/chat` with `keep_alive`
+/// set from config; Ollama honours the per-request `keep_alive` on the
+/// native endpoint, so this single call replaces the pre-change
+/// orchestrator-side 3-minute ping loop. Called once at orchestrator
+/// startup; with `keep_alive: "24h"` the model stays loaded for the
+/// life of a household session.
 pub async fn warmup(cfg: &VoiceConfig) -> Result<()> {
     let url = format!(
-        "{}/v1/chat/completions",
+        "{}/api/chat",
         cfg.ollama_base_url.trim_end_matches('/')
     );
     let client = reqwest::Client::builder()
@@ -274,9 +249,13 @@ pub async fn warmup(cfg: &VoiceConfig) -> Result<()> {
     let body = json!({
         "model": cfg.model,
         "messages": [{"role": "user", "content": "ping"}],
+        "stream": false,
+        "think": false,
         "keep_alive": cfg.keep_alive,
-        "max_tokens": 1,
-        "temperature": 0.0
+        "options": {
+            "num_predict": 1,
+            "temperature": 0.0
+        }
     });
 
     let resp = client
@@ -295,14 +274,9 @@ pub async fn warmup(cfg: &VoiceConfig) -> Result<()> {
 }
 
 fn parse_tool_call(body: &Value) -> Result<ToolCall> {
-    let choice = body
-        .get("choices")
-        .and_then(|c| c.get(0))
-        .ok_or_else(|| anyhow::anyhow!("response has no choices: {body}"))?;
-
-    let message = choice
+    let message = body
         .get("message")
-        .ok_or_else(|| anyhow::anyhow!("choice has no message: {choice}"))?;
+        .ok_or_else(|| anyhow::anyhow!("response has no message: {body}"))?;
 
     let tool_calls = message.get("tool_calls").and_then(|v| v.as_array());
 
@@ -329,7 +303,10 @@ fn parse_tool_call(body: &Value) -> Result<ToolCall> {
         .ok_or_else(|| anyhow::anyhow!("tool call missing function name: {function}"))?
         .to_string();
 
-    // Arguments are OpenAI-style: a JSON-encoded string.
+    // Native `/api/chat` returns arguments as a JSON object, but the
+    // OpenAI-compat surface returned a JSON-encoded string. Handle both
+    // — `arguments-as-string` is cheap to keep and lets us interoperate
+    // with adapters or future Ollama API churn.
     let raw_args = function
         .get("arguments")
         .ok_or_else(|| anyhow::anyhow!("tool call missing arguments: {function}"))?;
@@ -348,25 +325,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_standard_openai_response() {
+    fn parse_native_response_with_string_arguments() {
+        // Native `/api/chat` response shape. Some Ollama versions/quants
+        // still emit `arguments` as a JSON-encoded string (the legacy
+        // OpenAI-style); we accept both.
         let body = json!({
-            "choices": [
-                {
-                    "message": {
-                        "role": "assistant",
-                        "tool_calls": [
-                            {
-                                "id": "call_1",
-                                "type": "function",
-                                "function": {
-                                    "name": "play_live_radio",
-                                    "arguments": "{\"station\":\"Radio 4\",\"heard_text\":\"play Radio 4\"}"
-                                }
-                            }
-                        ]
+            "message": {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "play_live_radio",
+                            "arguments": "{\"station\":\"Radio 4\",\"heard_text\":\"play Radio 4\"}"
+                        }
                     }
-                }
-            ]
+                ]
+            },
+            "done": true,
+            "done_reason": "stop"
         });
         let tc = parse_tool_call(&body).unwrap();
         assert_eq!(tc.name, "play_live_radio");
@@ -377,30 +353,35 @@ mod tests {
     }
 
     #[test]
-    fn parse_arguments_already_object() {
+    fn parse_native_response_with_object_arguments() {
+        // Native `/api/chat` typically returns `arguments` as a JSON
+        // object (not a string). This is the path most prod traffic
+        // takes on `gemma4:e4b-nvfp4`.
         let body = json!({
-            "choices": [
-                {
-                    "message": {
-                        "role": "assistant",
-                        "tool_calls": [
-                            {
-                                "function": {
-                                    "name": "now_playing",
-                                    "arguments": {"heard_text": "what's playing"}
-                                }
-                            }
-                        ]
+            "message": {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "now_playing",
+                            "arguments": {"heard_text": "what's playing"}
+                        }
                     }
-                }
-            ]
+                ]
+            },
+            "done": true,
+            "done_reason": "stop"
         });
         let tc = parse_tool_call(&body).unwrap();
         assert_eq!(tc.name, "now_playing");
+        assert_eq!(
+            tc.arguments.get("heard_text").unwrap().as_str(),
+            Some("what's playing")
+        );
     }
 
     #[tokio::test]
-    async fn chat_sends_content_as_string_never_array() {
+    async fn chat_targets_native_api_with_think_and_keep_alive() {
         use axum::{routing::post, Json, Router};
         use std::sync::{Arc, Mutex};
 
@@ -409,23 +390,23 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let router = Router::new().route(
-            "/v1/chat/completions",
+            "/api/chat",
             post(move |Json(body): Json<Value>| {
                 let tracked = tracked.clone();
                 async move {
                     *tracked.lock().unwrap() = Some(body);
                     Json(json!({
-                        "choices": [{
-                            "message": {
-                                "role": "assistant",
-                                "tool_calls": [{
-                                    "function": {
-                                        "name": "start_timer",
-                                        "arguments": "{\"duration_secs\":12,\"heard_text\":\"set a 12 second timer\"}"
-                                    }
-                                }]
-                            }
-                        }]
+                        "message": {
+                            "role": "assistant",
+                            "tool_calls": [{
+                                "function": {
+                                    "name": "start_timer",
+                                    "arguments": {"duration_secs": 12, "heard_text": "set a 12 second timer"}
+                                }
+                            }]
+                        },
+                        "done": true,
+                        "done_reason": "stop"
                     }))
                 }
             }),
@@ -438,28 +419,41 @@ mod tests {
             keep_alive: "24h".to_string(),
             request_timeout_secs: 5,
         };
-        chat(
+        let tc = chat(
             &Input::text("set a 12 second timer"),
             &cfg,
             "sys",
             &[],
+            true,
         )
         .await
         .expect("chat ok");
+        assert_eq!(tc.name, "start_timer");
 
         let body = captured.lock().unwrap().clone().expect("server got body");
+        // Native body shape: think + keep_alive on the request body, no
+        // tool_choice / reasoning_effort.
+        assert_eq!(body["model"], json!("gemma4:e4b"));
+        assert_eq!(body["think"], json!(true));
+        assert_eq!(body["keep_alive"], json!("24h"));
+        assert_eq!(body["stream"], json!(false));
+        assert!(
+            body.get("tool_choice").is_none(),
+            "tool_choice should be dropped on the native endpoint"
+        );
+        assert!(
+            body.get("reasoning_effort").is_none(),
+            "reasoning_effort should be dropped on the native endpoint"
+        );
+        // User content is a plain JSON string (sanity check carried over
+        // from the pre-change `_never_array` test).
         let content = &body["messages"][1]["content"];
         assert!(content.is_string(), "content must be a JSON string, got {content}");
         assert_eq!(content.as_str(), Some("set a 12 second timer"));
-        let serialised = serde_json::to_string(&body).unwrap();
-        assert!(
-            !serialised.contains("input_audio"),
-            "request body must not contain input_audio: {serialised}"
-        );
     }
 
     #[tokio::test]
-    async fn refresh_keep_alive_posts_to_native_api_with_keep_alive_field() {
+    async fn chat_passes_think_false_through() {
         use axum::{routing::post, Json, Router};
         use std::sync::{Arc, Mutex};
 
@@ -468,12 +462,22 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let router = Router::new().route(
-            "/api/generate",
+            "/api/chat",
             post(move |Json(body): Json<Value>| {
                 let tracked = tracked.clone();
                 async move {
                     *tracked.lock().unwrap() = Some(body);
-                    Json(json!({ "model": "gemma4:e4b", "done": true, "response": "" }))
+                    Json(json!({
+                        "message": {
+                            "role": "assistant",
+                            "tool_calls": [{
+                                "function": {
+                                    "name": "now_playing",
+                                    "arguments": {"heard_text": "what's playing"}
+                                }
+                            }]
+                        }
+                    }))
                 }
             }),
         );
@@ -485,26 +489,23 @@ mod tests {
             keep_alive: "24h".to_string(),
             request_timeout_secs: 5,
         };
-        refresh_keep_alive(&cfg).await.expect("refresh ok");
+        chat(&Input::text("what's playing"), &cfg, "sys", &[], false)
+            .await
+            .expect("chat ok");
 
-        let body = captured.lock().unwrap().clone().expect("server got a body");
-        assert_eq!(body["model"], json!("gemma4:e4b"));
-        assert_eq!(body["keep_alive"], json!("24h"));
-        assert_eq!(body["prompt"], json!(""));
-        assert_eq!(body["stream"], json!(false));
+        let body = captured.lock().unwrap().clone().expect("server got body");
+        assert_eq!(body["think"], json!(false));
     }
 
     #[test]
     fn prose_reply_errors_as_no_tool_call() {
         let body = json!({
-            "choices": [
-                {
-                    "message": {
-                        "role": "assistant",
-                        "content": "I'm sorry, I can't help with that."
-                    }
-                }
-            ]
+            "message": {
+                "role": "assistant",
+                "content": "I'm sorry, I can't help with that."
+            },
+            "done": true,
+            "done_reason": "stop"
         });
         let err = parse_tool_call(&body).unwrap_err();
         assert!(err.to_string().contains("did not pick any tool"));
