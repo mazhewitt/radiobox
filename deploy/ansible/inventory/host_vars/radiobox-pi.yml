@@ -95,6 +95,16 @@ resolver_alsa_device: "hw:CARD=Array"
 # / most consumer cards); the Pi must override.
 resolver_alsa_mixer_control: "PCM"
 
+# Persistent PCM playback baseline applied by xvf3800_init on every deploy.
+# The role's default is 30 (50%) — calibrated for the lab setup where the
+# A10's analog dial was assumed to compensate. The kitchen install needs
+# more digital headroom to reach comfortable SPL with the A10 at typical
+# positions: 39 ≈ 65%, calibrated 2026-05-19 after an A10 factory reset
+# resolved an unrelated ~15 dB amp-side attenuation. The XVF3800 resets
+# its USB-Audio mixer state on every enumeration so this is the only place
+# the value survives reboots and replugs.
+xvf3800_init_pcm_baseline: 39
+
 # Shopping-list prod target: the real family "Shopping list" WhatsApp group
 # (legacy Swiss-creator JID format from 2015). UTM (dev) points at a separate
 # "Test shopping list" group via host_vars/radiobox-vm.yml. See
