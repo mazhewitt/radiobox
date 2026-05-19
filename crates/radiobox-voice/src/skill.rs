@@ -102,11 +102,6 @@ pub struct SkillOutcome {
     pub confirmation: Option<Confirmation>,
     /// What gets serialised into `intent.args` in the activation record.
     pub activation_args: Value,
-    /// Whether the caller should run the implicit-unpause hook after this
-    /// dispatch. True for commands that didn't directly touch playback
-    /// (timer ops, now-playing, search, post-action arms). False for
-    /// commands that own the playback state themselves.
-    pub should_unpause_after: bool,
     /// Override for the skill id reported in spans and the activations
     /// buffer's `intent.skill` field. `None` → the router uses the
     /// dispatching skill's `id()`. Set this in per-variant `dispatch_*`
@@ -124,7 +119,6 @@ impl SkillOutcome {
             result: Value::Null,
             confirmation: None,
             activation_args: Value::Null,
-            should_unpause_after: false,
             attributed_skill: None,
         }
     }

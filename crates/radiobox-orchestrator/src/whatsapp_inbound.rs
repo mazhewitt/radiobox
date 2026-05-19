@@ -231,9 +231,11 @@ async fn dispatch_and_fanout(state: Arc<ServerState>, payload: InboundPayload) {
     // (same call the `/say` error path uses) and we'll stamp ❌ next.
     let dispatch_ok = match route_result.result {
         Ok(outcome) => {
-            if outcome.should_unpause_after {
-                crate::http::attempt_implicit_unpause(&state).await;
-            }
+            // WhatsApp text input has no preceding /listening/start, so
+            // end_listen is a no-op for the once-per-window guard. The
+            // call is here for symmetry with /say and /listen so that
+            // resume policy stays in one place.
+            crate::playback_intent::end_listen(&state, None).await;
             let mut result_value = outcome.result;
             crate::http::maybe_speak_tts_fallback(&state, &mut result_value).await;
             // Prose-output tools surface `tts_fallback_phrase` in the
@@ -366,6 +368,7 @@ mod tests {
             spotify_token_path: std::path::PathBuf::from(
                 "/tmp/radiobox-test-spotify-token.json",
             ),
+            listen_watchdog_ms: 20_000,
         }
     }
 

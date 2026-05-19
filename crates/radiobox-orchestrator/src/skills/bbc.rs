@@ -320,6 +320,9 @@ pub(super) async fn dispatch_live_station(
     // audio stream. Stop/pause must route to mpv (resolver), not to
     // Spotify's pause endpoint.
     *ctx.state.current_provider.write().await = crate::spotify::Provider::Bbc;
+    // Playback intent: a successful play transitions to `Playing` and
+    // clears `UserStopped` if it was set (per playback-intent spec).
+    crate::playback_intent::enter_playing(&ctx.state, crate::spotify::Provider::Bbc).await;
 
     Ok(SkillOutcome {
         via,
@@ -327,7 +330,6 @@ pub(super) async fn dispatch_live_station(
         result,
         confirmation: None,
         activation_args: json!({ "station": id }),
-        should_unpause_after: false,
         attributed_skill: Some("bbc"),
     })
 }
@@ -362,13 +364,13 @@ pub(super) async fn dispatch_audio(
             }
             // Content-provider switch (D1): BBC owns playback now.
             *ctx.state.current_provider.write().await = crate::spotify::Provider::Bbc;
+            crate::playback_intent::enter_playing(&ctx.state, crate::spotify::Provider::Bbc).await;
             Ok(SkillOutcome {
                 via,
                 tool: Some("play_audio".to_string()),
                 result,
                 confirmation: None,
                 activation_args: json!({ "name": name }),
-                should_unpause_after: false,
                 attributed_skill: Some("bbc"),
             })
         }
@@ -418,7 +420,6 @@ pub(super) async fn dispatch_search(
         activation_args: json!({ "query": query }),
         // Search returned results but didn't start playback — release
         // any prior pause that came in with the wakeword listen.
-        should_unpause_after: true,
         attributed_skill: Some("bbc"),
     })
 }

@@ -170,7 +170,9 @@ In practice, `prior.provider` is informational (for logging) and the resume call
 
 ## Migration Plan
 
-1. Land the orchestrator-side state machine first, behind a default-on flag (`RADIOBOX_PLAYBACK_INTENT_ENABLED=1`). Skills are updated to remove `should_unpause_after`. Watchdog is on. Cancel endpoint exists.
+1. Land the orchestrator-side state machine first. Skills are updated to remove `should_unpause_after`. Watchdog is on. Cancel endpoint exists.
+
+   **Decision update during implementation:** the `RADIOBOX_PLAYBACK_INTENT_ENABLED` kill-switch flag from the original plan was dropped. The state machine is pre-production (no deployed consumers yet — see the project's `feedback_no_backward_compat` convention), so the flag buys nothing that `git revert` doesn't already give us if we hit a regression. Keep the implementation flag-free.
 2. Land the satellite-side `/listening/cancel` POST in the same change but as a separable commit, so we can deploy orchestrator first if needed.
 3. `make deploy-utm` and run the existing wake-then-stop and wake-then-weather e2e scripts.
 4. Add new regression tests: false-wake-no-speech, stop-then-weather, stop-then-misroute.

@@ -279,6 +279,11 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
+        # Pretend the boop manifest entry is present so the playback-intent
+        # branch ("late_boop_available() => False → cancel + skip second
+        # window") doesn't fire here. play_late_boop itself is stubbed, so
+        # the path value is just a sentinel.
+        m.setattr(wakeword, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")})
         wakeword.run_loop(cfg)
 
     late_boops = [e for e in events if e == "late_boop"]
@@ -398,6 +403,8 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         # Skip the boop-drain sleep in tests so the second window opens fast.
         m.setattr(wakeword.time, "sleep", lambda _s: None)
+        # See sibling test: present-boop asset so the second window runs.
+        m.setattr(wakeword, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")})
         wakeword.run_loop(cfg)
 
     assert events.count("late_boop") == 1, (

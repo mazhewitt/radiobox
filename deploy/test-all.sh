@@ -134,6 +134,11 @@ run_utm() {
   VM_PROVIDER="$utm_provider" VM_HOST="$utm_host" VM_PORT="$utm_port" VM_USER="$utm_user" bash "$REPO_ROOT/deploy/satellite/tests/play-stop-fixture-e2e.sh"
   VM_PROVIDER="$utm_provider" VM_HOST="$utm_host" VM_PORT="$utm_port" VM_USER="$utm_user" bash "$REPO_ROOT/deploy/satellite/tests/play-stop-live-radio-fixture-e2e.sh"
   VM_PROVIDER="$utm_provider" VM_HOST="$utm_host" VM_PORT="$utm_port" VM_USER="$utm_user" bash "$REPO_ROOT/deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh"
+  # playback-intent-state-machine regression: false-wake bail releases
+  # the duck within 2 s (cancel POST shortcut) and stop survives across
+  # follow-up listen cycles (no `should_unpause_after` resurrection).
+  VM_PROVIDER="$utm_provider" VM_HOST="$utm_host" VM_PORT="$utm_port" VM_USER="$utm_user" bash "$REPO_ROOT/deploy/satellite/tests/wake-false-wake-resume-e2e.sh"
+  VM_PROVIDER="$utm_provider" VM_HOST="$utm_host" VM_PORT="$utm_port" VM_USER="$utm_user" bash "$REPO_ROOT/deploy/satellite/tests/wake-stop-then-weather-e2e.sh"
 
   section "Resolver Tier 1 RSS live integration against UTM resolver"
   start_utm_resolver_tunnel "$utm_host" "$utm_port" "$utm_user"

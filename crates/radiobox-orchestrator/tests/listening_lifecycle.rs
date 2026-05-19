@@ -1,0 +1,368 @@
+//! Integration tests for the `/listening/start` + `/listening/cancel` +
+//! watchdog lifecycle introduced by `playback-intent-state-machine`.
+//!
+//! Spins up a real orchestrator over a stub resolver that counts
+//! `/pause` and `/unpause` calls, so we can assert the end-of-listen
+//! resume policy at the HTTP boundary.
+
+mod http_common;
+
+use std::sync::{Arc, Mutex};
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use axum::routing::post;
+use axum::{Json, Router};
+use http_common::*;
+use radiobox_orchestrator::http::router;
+use radiobox_orchestrator::playback_intent::{enter_playing, PlaybackIntent};
+use radiobox_orchestrator::server::ServerState;
+use radiobox_orchestrator::spotify::Provider;
+use serde_json::{json, Value};
+use tower::util::ServiceExt;
+
+#[derive(Clone, Default)]
+struct ResolverCounts {
+    pause: Arc<Mutex<u32>>,
+    unpause: Arc<Mutex<u32>>,
+}
+
+impl ResolverCounts {
+    fn pause(&self) -> u32 {
+        *self.pause.lock().unwrap()
+    }
+    fn unpause(&self) -> u32 {
+        *self.unpause.lock().unwrap()
+    }
+}
+
+async fn spawn_pause_unpause_resolver() -> (TestServer, ResolverCounts) {
+    let counts = ResolverCounts::default();
+    let pause_counts = counts.clone();
+    let unpause_counts = counts.clone();
+
+    let router = Router::new()
+        .route(
+            "/pause",
+            post(move || {
+                let counts = pause_counts.clone();
+                async move {
+                    *counts.pause.lock().unwrap() += 1;
+                    (
+                        StatusCode::OK,
+                        Json(json!({ "state": "paused", "title": "Radio 4" })),
+                    )
+                }
+            }),
+        )
+        .route(
+            "/unpause",
+            post(move || {
+                let counts = unpause_counts.clone();
+                async move {
+                    *counts.unpause.lock().unwrap() += 1;
+                    (StatusCode::OK, Json(json!({ "state": "playing" })))
+                }
+            }),
+        );
+
+    (spawn_server(router).await, counts)
+}
+
+async fn body_json(response: axum::response::Response) -> Value {
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .expect("read body");
+    serde_json::from_slice(&bytes).expect("parse json")
+}
+
+fn post_empty(path: &str) -> Request<Body> {
+    Request::builder()
+        .method("POST")
+        .uri(path)
+        .body(Body::empty())
+        .expect("build request")
+}
+
+#[tokio::test]
+async fn listening_start_returns_token_and_ducks_when_playing() {
+    let (resolver, counts) = spawn_pause_unpause_resolver().await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    let state = ServerState::new(cfg).expect("server state");
+    enter_playing(&state, Provider::Bbc).await;
+
+    let app = router(state.clone());
+    let response = app
+        .clone()
+        .oneshot(post_empty("/listening/start"))
+        .await
+        .expect("listening/start");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = body_json(response).await;
+    let token = body["result"]["listen_token"]
+        .as_u64()
+        .expect("response carries listen_token");
+    assert!(token > 0);
+    assert_eq!(*state.current_listen_token.read().await, Some(token));
+    assert!(matches!(
+        *state.playback_intent.read().await,
+        PlaybackIntent::ListenDucked { .. }
+    ));
+    assert_eq!(counts.pause(), 1, "BBC pause should fire on listening/start");
+}
+
+#[tokio::test]
+async fn listening_start_when_idle_leaves_intent_unchanged() {
+    let (resolver, _counts) = spawn_pause_unpause_resolver().await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    let state = ServerState::new(cfg).expect("server state");
+
+    // Idle — nothing was playing, so the duck is a no-op for intent.
+    let app = router(state.clone());
+    let response = app
+        .oneshot(post_empty("/listening/start"))
+        .await
+        .expect("listening/start");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(matches!(
+        *state.playback_intent.read().await,
+        PlaybackIntent::Idle
+    ));
+}
+
+#[tokio::test]
+async fn listening_cancel_after_duck_resumes_and_transitions_to_playing() {
+    let (resolver, counts) = spawn_pause_unpause_resolver().await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    let state = ServerState::new(cfg).expect("server state");
+    enter_playing(&state, Provider::Bbc).await;
+
+    let app = router(state.clone());
+
+    // /listening/start
+    let start_resp = app
+        .clone()
+        .oneshot(post_empty("/listening/start"))
+        .await
+        .expect("listening/start");
+    let start_body = body_json(start_resp).await;
+    let token = start_body["result"]["listen_token"].as_u64().unwrap();
+
+    // /listening/cancel with the captured token
+    let cancel_req = Request::builder()
+        .method("POST")
+        .uri("/listening/cancel")
+        .header("content-type", "application/json")
+        .body(Body::from(format!(r#"{{"token":{token}}}"#)))
+        .unwrap();
+    let cancel_resp = app
+        .clone()
+        .oneshot(cancel_req)
+        .await
+        .expect("listening/cancel");
+    assert_eq!(cancel_resp.status(), StatusCode::OK);
+
+    assert_eq!(counts.unpause(), 1, "cancel should trigger one unpause");
+    assert!(matches!(
+        *state.playback_intent.read().await,
+        PlaybackIntent::Playing
+    ));
+    assert_eq!(*state.current_listen_token.read().await, None);
+
+    // Second cancel for the same window is a 200 no-op.
+    let cancel_req2 = Request::builder()
+        .method("POST")
+        .uri("/listening/cancel")
+        .header("content-type", "application/json")
+        .body(Body::from(format!(r#"{{"token":{token}}}"#)))
+        .unwrap();
+    let cancel_resp2 = app
+        .oneshot(cancel_req2)
+        .await
+        .expect("listening/cancel");
+    assert_eq!(cancel_resp2.status(), StatusCode::OK);
+    assert_eq!(counts.unpause(), 1, "second cancel must not resume again");
+}
+
+#[tokio::test]
+async fn listening_cancel_when_idle_is_noop() {
+    let (resolver, counts) = spawn_pause_unpause_resolver().await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    let state = ServerState::new(cfg).expect("server state");
+
+    let app = router(state.clone());
+    let cancel_resp = app
+        .oneshot(post_empty("/listening/cancel"))
+        .await
+        .expect("listening/cancel");
+    assert_eq!(cancel_resp.status(), StatusCode::OK);
+    assert_eq!(counts.unpause(), 0);
+    assert!(matches!(
+        *state.playback_intent.read().await,
+        PlaybackIntent::Idle
+    ));
+}
+
+#[tokio::test]
+async fn watchdog_fires_when_neither_listen_nor_cancel_arrives() {
+    let (resolver, counts) = spawn_pause_unpause_resolver().await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    cfg.listen_watchdog_ms = 100; // short window for the test
+    cfg.dry_run = false;
+    let state = ServerState::new(cfg).expect("server state");
+    enter_playing(&state, Provider::Bbc).await;
+
+    let app = router(state.clone());
+    let start_resp = app
+        .oneshot(post_empty("/listening/start"))
+        .await
+        .expect("listening/start");
+    assert_eq!(start_resp.status(), StatusCode::OK);
+    assert!(matches!(
+        *state.playback_intent.read().await,
+        PlaybackIntent::ListenDucked { .. }
+    ));
+
+    // Wait past the watchdog window. The watchdog task should fire,
+    // invoke end_listen, and resume.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    assert_eq!(counts.unpause(), 1, "watchdog should trigger one unpause");
+    assert!(matches!(
+        *state.playback_intent.read().await,
+        PlaybackIntent::Playing
+    ));
+    assert_eq!(*state.current_listen_token.read().await, None);
+}
+
+#[tokio::test]
+async fn stop_then_listening_cycle_does_not_resume() {
+    // Regression: "Jarvis, stop" then any subsequent listen cycle MUST
+    // NOT resurrect audio. Pre-change, per-skill `should_unpause_after`
+    // on weather/now_playing/etc. caused exactly that bug. Now resume
+    // policy is state-aware — UserStopped survives across listen cycles.
+    let (resolver, counts) = spawn_pause_unpause_resolver().await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    let state = ServerState::new(cfg).expect("server state");
+    // Simulate the prior stop dispatch: stop-shaped skill transitions
+    // state to UserStopped.
+    enter_playing(&state, Provider::Bbc).await;
+    radiobox_orchestrator::playback_intent::enter_user_stopped(&state).await;
+
+    let app = router(state.clone());
+
+    // /listening/start while UserStopped → state stays UserStopped (no
+    // transition to ListenDucked).
+    let start_resp = app
+        .clone()
+        .oneshot(post_empty("/listening/start"))
+        .await
+        .expect("listening/start");
+    let start_body = body_json(start_resp).await;
+    let token = start_body["result"]["listen_token"].as_u64().unwrap();
+    assert!(matches!(
+        *state.playback_intent.read().await,
+        PlaybackIntent::UserStopped
+    ));
+
+    // /listening/cancel runs end_listen → sees UserStopped → no resume.
+    let cancel_req = Request::builder()
+        .method("POST")
+        .uri("/listening/cancel")
+        .header("content-type", "application/json")
+        .body(Body::from(format!(r#"{{"token":{token}}}"#)))
+        .unwrap();
+    let cancel_resp = app.oneshot(cancel_req).await.expect("cancel");
+    assert_eq!(cancel_resp.status(), StatusCode::OK);
+
+    assert_eq!(
+        counts.unpause(),
+        0,
+        "UserStopped must not resume on end-of-listen"
+    );
+    assert!(matches!(
+        *state.playback_intent.read().await,
+        PlaybackIntent::UserStopped
+    ));
+}
+
+#[tokio::test]
+async fn stop_then_watchdog_fire_does_not_resume() {
+    // Companion to `stop_then_listening_cycle_does_not_resume`: even
+    // when the satellite never POSTs /listen or /listening/cancel and
+    // the watchdog has to fire, UserStopped still wins.
+    let (resolver, counts) = spawn_pause_unpause_resolver().await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    cfg.listen_watchdog_ms = 100;
+    let state = ServerState::new(cfg).expect("server state");
+    enter_playing(&state, Provider::Bbc).await;
+    radiobox_orchestrator::playback_intent::enter_user_stopped(&state).await;
+
+    let app = router(state.clone());
+    let start_resp = app
+        .oneshot(post_empty("/listening/start"))
+        .await
+        .expect("listening/start");
+    assert_eq!(start_resp.status(), StatusCode::OK);
+
+    // Wait past the watchdog window — fires end_listen, which sees
+    // UserStopped and does nothing.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(counts.unpause(), 0);
+    assert!(matches!(
+        *state.playback_intent.read().await,
+        PlaybackIntent::UserStopped
+    ));
+}
+
+#[tokio::test]
+async fn watchdog_is_cancelled_by_listening_cancel() {
+    let (resolver, counts) = spawn_pause_unpause_resolver().await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    cfg.listen_watchdog_ms = 100;
+    cfg.dry_run = false;
+    let state = ServerState::new(cfg).expect("server state");
+    enter_playing(&state, Provider::Bbc).await;
+
+    let app = router(state.clone());
+    let start_resp = app
+        .clone()
+        .oneshot(post_empty("/listening/start"))
+        .await
+        .expect("listening/start");
+    let body = body_json(start_resp).await;
+    let token = body["result"]["listen_token"].as_u64().unwrap();
+
+    // Cancel before the watchdog would fire.
+    let cancel_req = Request::builder()
+        .method("POST")
+        .uri("/listening/cancel")
+        .header("content-type", "application/json")
+        .body(Body::from(format!(r#"{{"token":{token}}}"#)))
+        .unwrap();
+    app.oneshot(cancel_req).await.expect("cancel");
+    assert_eq!(counts.unpause(), 1);
+
+    // Wait past where the watchdog would have fired; unpause count must
+    // not increment a second time (stale watchdog observes token mismatch
+    // and exits).
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(counts.unpause(), 1, "watchdog must not duplicate the cancel");
+}

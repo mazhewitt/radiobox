@@ -6,6 +6,7 @@ pub mod confirmation;
 pub mod health;
 pub mod http;
 pub mod on_demand;
+pub mod playback_intent;
 pub mod preferences;
 pub mod ranking;
 pub mod resolve;

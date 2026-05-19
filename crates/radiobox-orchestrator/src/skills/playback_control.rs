@@ -216,13 +216,25 @@ pub(crate) async fn dispatch_playback(
         result["tts"] = diag;
     }
 
+    // Playback intent transitions: Stop/Pause → UserStopped (no auto
+    // resume on the next listen), Resume → Playing (clears UserStopped).
+    // Skip / volume don't change the playing/stopped state.
+    match request_action {
+        PlaybackControlRequestAction::Pause | PlaybackControlRequestAction::Stop => {
+            crate::playback_intent::enter_user_stopped(&ctx.state).await;
+        }
+        PlaybackControlRequestAction::Resume => {
+            crate::playback_intent::enter_playing(&ctx.state, Provider::Bbc).await;
+        }
+        _ => {}
+    }
+
     Ok(SkillOutcome {
         via,
         tool: Some("playback_control".to_string()),
         result,
         confirmation: None,
         activation_args: super::shared::activation_args_for(resolved),
-        should_unpause_after: false,
         attributed_skill: Some("playback-control"),
     })
 }
@@ -260,7 +272,6 @@ async fn dispatch_skip(
                 activation_args: super::shared::activation_args_for(resolved),
                 // We refused the skip but /listening/start paused the radio
                 // for the mic. Resume so the user doesn't hear silence.
-                should_unpause_after: true,
                 attributed_skill: Some("playback-control"),
             })
         }
@@ -288,23 +299,28 @@ async fn dispatch_skip(
             };
 
             match api_result {
-                Ok(()) => Ok(SkillOutcome {
-                    via,
-                    tool: Some("playback_control".to_string()),
-                    result: json!({
-                        "action": action_name,
-                        "provider": "spotify",
-                    }),
-                    // Silent — the new track starting IS the confirmation
-                    // (per add-spotify-playback design.md D3).
-                    confirmation: None,
-                    activation_args: super::shared::activation_args_for(resolved),
-                    // /listening/start paused Spotify for the mic; Spotify's
-                    // `next` does not auto-resume on a paused device. Resume
-                    // so the new track is audible.
-                    should_unpause_after: true,
-                    attributed_skill: Some("playback-control"),
-                }),
+                Ok(()) => {
+                    // Skip implicitly resumes — the new track plays. Clear
+                    // any UserStopped from a prior stop and mark Playing.
+                    crate::playback_intent::enter_playing(&ctx.state, Provider::Spotify).await;
+                    Ok(SkillOutcome {
+                        via,
+                        tool: Some("playback_control".to_string()),
+                        result: json!({
+                            "action": action_name,
+                            "provider": "spotify",
+                        }),
+                        // Silent — the new track starting IS the confirmation
+                        // (per add-spotify-playback design.md D3).
+                        confirmation: None,
+                        activation_args: super::shared::activation_args_for(resolved),
+                        // /listening/start paused Spotify for the mic;
+                        // Spotify's `next` does not auto-resume on a paused
+                        // device. The state transition above makes
+                        // end_listen route the resume correctly.
+                        attributed_skill: Some("playback-control"),
+                    })
+                },
                 Err(SpotifyError::NoActiveSession) => {
                     let spoken = "nothing's playing on Spotify";
                     let mut failure = SkillFailure::new(
@@ -402,19 +418,19 @@ async fn dispatch_restart_spotify(
     }
 
     match ctx.state.spotify_client.restart_track().await {
-        Ok(()) => Ok(SkillOutcome {
-            via,
-            tool: Some("playback_control".to_string()),
-            result: json!({ "action": "restart", "provider": "spotify" }),
-            // Silent — the track restarting from 0 IS the confirmation
-            // (per design D3 in the playback-control-skip-volume change).
-            confirmation: None,
-            activation_args: super::shared::activation_args_for(resolved),
-            // Resume after /listening/start paused us; Spotify `seek` to 0
-            // leaves the player in its current play/pause state.
-            should_unpause_after: true,
-            attributed_skill: Some("playback-control"),
-        }),
+        Ok(()) => {
+            crate::playback_intent::enter_playing(&ctx.state, Provider::Spotify).await;
+            Ok(SkillOutcome {
+                via,
+                tool: Some("playback_control".to_string()),
+                result: json!({ "action": "restart", "provider": "spotify" }),
+                // Silent — the track restarting from 0 IS the confirmation
+                // (per design D3 in the playback-control-skip-volume change).
+                confirmation: None,
+                activation_args: super::shared::activation_args_for(resolved),
+                attributed_skill: Some("playback-control"),
+            })
+        },
         Err(SpotifyError::NoActiveSession) => {
             let mut failure = SkillFailure::new(
                 SkillFailureKind::ResolveFailed,
@@ -469,7 +485,6 @@ fn restart_refusal_envelope(
         // Refusal envelope — /listening/start paused playback for the mic,
         // but we declined to act. Resume so the user doesn't sit in silence
         // after a "we heard you but can't" response.
-        should_unpause_after: true,
         attributed_skill: Some("playback-control"),
     }
 }
@@ -521,21 +536,21 @@ async fn dispatch_restart_bbc_on_demand(
 ) -> Result<SkillOutcome, SkillFailure> {
     use crate::resolve::{seek, SeekMode, SeekOutcome};
     match seek(&ctx.state.config, 0, SeekMode::Absolute).await {
-        Ok(SeekOutcome::Ok { .. }) => Ok(SkillOutcome {
-            via,
-            tool: Some("playback_control".to_string()),
-            result: json!({
-                "action": "restart",
-                "provider": "bbc",
-                "kind": "on_demand",
-            }),
-            confirmation: None,
-            activation_args: super::shared::activation_args_for(resolved),
-            // Resume after /listening/start paused mpv; the seek-to-0 itself
-            // doesn't restart playback.
-            should_unpause_after: true,
-            attributed_skill: Some("playback-control"),
-        }),
+        Ok(SeekOutcome::Ok { .. }) => {
+            crate::playback_intent::enter_playing(&ctx.state, Provider::Bbc).await;
+            Ok(SkillOutcome {
+                via,
+                tool: Some("playback_control".to_string()),
+                result: json!({
+                    "action": "restart",
+                    "provider": "bbc",
+                    "kind": "on_demand",
+                }),
+                confirmation: None,
+                activation_args: super::shared::activation_args_for(resolved),
+                attributed_skill: Some("playback-control"),
+            })
+        },
         Ok(SeekOutcome::NoActivePlayback) => Ok(restart_refusal_envelope(
             resolved,
             via,
@@ -678,6 +693,7 @@ async fn dispatch_restart_bbc_live(
 
     match seek(&ctx.state.config, delta_s, SeekMode::RelativeBackFromLive).await {
         Ok(SeekOutcome::Ok { rewound_s, .. }) => {
+            crate::playback_intent::enter_playing(&ctx.state, Provider::Bbc).await;
             let spoken = format!("going back to the start of {programme_title}");
             Ok(SkillOutcome {
                 via,
@@ -691,9 +707,6 @@ async fn dispatch_restart_bbc_live(
                 }),
                 confirmation: Some(radiobox_voice::skill::Confirmation::text(spoken)),
                 activation_args: super::shared::activation_args_for(resolved),
-                // Resume after /listening/start paused mpv; the live-rewind
-                // seek doesn't restart playback on its own.
-                should_unpause_after: true,
                 attributed_skill: Some("playback-control"),
             })
         }
@@ -764,7 +777,6 @@ async fn dispatch_volume(
             }),
             confirmation: None,
             activation_args: super::shared::activation_args_for(resolved),
-            should_unpause_after: true,
             attributed_skill: Some("playback-control"),
         }),
         Err(err) => {
@@ -833,23 +845,33 @@ async fn dispatch_spotify_playback(
     };
 
     match result {
-        Ok(()) => Ok(SkillOutcome {
-            via,
-            tool: Some("playback_control".to_string()),
-            result: json!({
-                "heard_text": resolved.heard_text,
-                "action": action_name,
-                "source": "spotify",
-                "state": match request_action {
-                    PlaybackControlRequestAction::Resume => "playing",
-                    _ => "paused",
-                },
-            }),
-            confirmation: None,
-            activation_args: super::shared::activation_args_for(resolved),
-            should_unpause_after: false,
-            attributed_skill: Some("playback-control"),
-        }),
+        Ok(()) => {
+            match request_action {
+                PlaybackControlRequestAction::Pause | PlaybackControlRequestAction::Stop => {
+                    crate::playback_intent::enter_user_stopped(&ctx.state).await;
+                }
+                PlaybackControlRequestAction::Resume => {
+                    crate::playback_intent::enter_playing(&ctx.state, Provider::Spotify).await;
+                }
+                _ => {}
+            }
+            Ok(SkillOutcome {
+                via,
+                tool: Some("playback_control".to_string()),
+                result: json!({
+                    "heard_text": resolved.heard_text,
+                    "action": action_name,
+                    "source": "spotify",
+                    "state": match request_action {
+                        PlaybackControlRequestAction::Resume => "playing",
+                        _ => "paused",
+                    },
+                }),
+                confirmation: None,
+                activation_args: super::shared::activation_args_for(resolved),
+                attributed_skill: Some("playback-control"),
+            })
+        },
         Err(err) => {
             tracing::warn!(
                 target: "spotify",
@@ -972,6 +994,7 @@ mod tests {
                 spotify_token_path: std::path::PathBuf::from(
                     "/tmp/radiobox-dispatch-test-no-token.json",
                 ),
+                listen_watchdog_ms: 20_000,
             }
         }
 
@@ -1051,6 +1074,7 @@ mod tests {
                 spotify_token_path: std::path::PathBuf::from(
                     "/tmp/radiobox-dispatch-test-no-token.json",
                 ),
+                listen_watchdog_ms: 20_000,
                 ..test_config()
             };
             let base = ServerState::new(cfg).expect("state");
@@ -1502,6 +1526,7 @@ mod tests {
                 spotify_token_path: std::path::PathBuf::from(
                     "/tmp/radiobox-dispatch-test-no-token.json",
                 ),
+                listen_watchdog_ms: 20_000,
                 ..config_with_resolver(resolver.uri())
             };
             let base = ServerState::new(cfg).expect("state");

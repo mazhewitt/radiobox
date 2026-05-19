@@ -177,7 +177,12 @@ async fn listen_wakeword_metadata_keeps_response_envelope_unchanged_for_equivale
 }
 
 #[tokio::test]
-async fn listen_no_toolcall_attempts_implicit_unpause_and_keeps_error_response() {
+async fn listen_no_toolcall_resumes_when_prior_listen_window_ducked() {
+    // After the playback-intent-state-machine change, /listen's error
+    // path resumes only when PlaybackIntent was `ListenDucked` (i.e.
+    // a `/listening/start` ducked something prior). Simulate that
+    // here by transitioning the state machine manually and arming a
+    // listen-window token — same effect as a real /listening/start.
     let _guard = env_guard();
     let previous = std::env::var("OLLAMA_BASE_URL").ok();
     let ollama = spawn_prose_ollama_stub().await;
@@ -188,7 +193,17 @@ async fn listen_no_toolcall_attempts_implicit_unpause_and_keeps_error_response()
     cfg.dry_run = false;
     cfg.resolver_url = resolver.base_url.clone();
 
-    let app = router(ServerState::new(cfg).expect("server state"));
+    let state = ServerState::new(cfg).expect("server state");
+    // Simulate a preceding /listening/start that ducked playback.
+    radiobox_orchestrator::playback_intent::enter_playing(
+        &state,
+        radiobox_orchestrator::spotify::Provider::Bbc,
+    )
+    .await;
+    *state.current_listen_token.write().await = Some(1);
+    radiobox_orchestrator::playback_intent::enter_listen_ducked(&state, 1).await;
+
+    let app = router(state.clone());
 
     let response = app
         .oneshot(multipart_listen_request(

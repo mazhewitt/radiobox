@@ -59,7 +59,6 @@ pub(crate) async fn chime_override_for_stop(
         }),
         confirmation: None,
         activation_args: json!({}),
-        should_unpause_after: false,
         attributed_skill: Some("stop-everything"),
     })
 }
