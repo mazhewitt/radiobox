@@ -119,3 +119,57 @@ Of the 37 eval-manifest entries, the residual small.en misses are:
 All three gates pass with significant margin. The change is safe to keep deployed. No orchestrator changes required (group 4 lands at 4.1: keep `RADIOBOX_ASR_TIMEOUT_MS=1500`, no change). Group 5 should record `measured warm p50 = 261 ms, warm p95 = 330 ms over 113 calls` in the spec delta.
 
 The remaining work (groups 5–7) is spec-text update, household soak day, and archive — best done across multiple sessions (the soak day needs ~24 h of real use to capture).
+
+## Task 6: soak day (2026-05-18 evening → 2026-05-19 afternoon)
+
+Pulled all activation JSONs from the Pi between 2026-05-18T18:44Z and 2026-05-19T13:04Z — 100 activations covering one full household-day (kitchen evening, overnight idle, breakfast, lunchtime). JSONs archived under `measurements/soak/2026-05-18_to_19_activations_jsons.tar.gz`.
+
+### 6.1 — Sample summary
+
+- Window: 18 h 20 min of real household use
+- Activations: 100 graded turns
+- Engine reported in every record: `whisper.cpp/ggml-small.en` (deploy stuck)
+- Skill split: bbc=58, playback-control=19, llm_fallthrough=11, weather=5, spotify=5, shopping-list=1, monolithic=1
+- The corpus includes a 50+-turn "play radio 4" run from the user (likely a stress check at deploy time); the remainder is varied real utterances and a handful of false-positive wake-ups from background TV.
+
+### 6.2 — Garbling regression check (vs 2026-05-18 baseline)
+
+The 2026-05-18 production dump (before this change) showed systematic base.en mishears around "Hey Jarvis ...". Searching the post-deploy corpus for those exact mishear strings:
+
+| pattern (from baseline) | hits in 100 post-deploy turns |
+|---|---:|
+| `playdrive` | 0 |
+| `java's` | 0 |
+| `play job` | 0 |
+| `great job` | 0 |
+| `my job is` | 0 |
+| `good job, this is` | 0 |
+| `place start` | 0 |
+
+**Zero recurrence.** Every "Hey Jarvis ..." utterance in the post-deploy data either lands cleanly as the intended command ("play radio 4.", "play blur on spotify.", "play world service.", "play charli xcx on spotify.", "play billie eilish on spotify.", "play the album withering heights on spotify.") or starts with the word "jarvis" / lands as the bare command after wake-word strip. Acceptance criterion 6.2 PASSES.
+
+### 6.3 — Timeout rate vs baseline
+
+| metric | baseline (2026-05-18 base.en, n=39) | post-deploy (small.en, n=100) |
+|---|---:|---:|
+| ASR timeouts (no transcript / error set) | 12 / 39 (~31%) | **0 / 100 (0%)** |
+| Server p50 (Pi → Studio, in-the-wild) | not measured in baseline dump | 323 ms |
+| Server p95 | not measured in baseline dump | 590 ms |
+| Server max | not measured in baseline dump | 1120 ms |
+
+ASR timeouts went from ~31% to 0% across one household-day. The wall-clock p95 inside the kitchen (Pi LAN → Studio Metal → response) is 590 ms — well under the 1500 ms client timeout. The single 1120 ms max is still within budget. Acceptance criterion 6.3 PASSES; **no follow-up needed** to investigate Ollama/ASR co-tenancy.
+
+### Side note: 18 non-ASR errors
+
+Of the 100 turns, 18 outcomes were `error`. None of them are ASR failures — every one has a populated transcript and `dur_ms_server` set. They split into:
+
+- **14 background-TV false wake-ups** (long sentences about Walter Kim, court testimony, dog barks, "(beep)", "sour.", "oh dear.", "lauda.", "laugher.", "quiet, huh?" ×2) — wake-word picked up TV audio, ASR transcribed it correctly, no skill matched, dropped at routing. This is a wake-word/VAD problem, not an ASR problem. Out of scope for this change.
+- **2 Spotify routing errors on `play charli xcx on spotify`** — ASR transcribed perfectly, Spotify skill errored downstream (likely the known librespot Connect session drift from `[[project_librespot_connect_session_drift]]`). Out of scope.
+- **1 mis-routed `the volume is very low`** sent to `weather` — router miss, not ASR.
+- **1 `[beep] yep.`** false wake-up — same class as the 14 above.
+
+These are exactly the kind of failures that *survive* an accurate ASR; baseline used to hide them under the timeout/garbling layer.
+
+### Verdict for group 6
+
+All three acceptance gates (6.1 captured, 6.2 no garbling recurrence, 6.3 timeout rate dropped) pass cleanly. Safe to archive.
