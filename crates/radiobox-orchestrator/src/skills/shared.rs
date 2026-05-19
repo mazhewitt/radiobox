@@ -13,8 +13,21 @@ use serde_json::{json, Value};
 use super::OrchestratorContext;
 
 /// Lowercase, strip punctuation, collapse internal whitespace, and drop a
-/// few utterance-edge fillers so per-skill patterns don't have to
-/// enumerate them.
+/// leading filler word/phrase so per-skill patterns don't have to enumerate
+/// them.
+///
+/// The filler set includes discourse particles (`please`, `okay`, `hey`, …)
+/// and the wake-word j-word set (`jarvis`, `java`, `javid`, `jevis`,
+/// `jeremy`, `jericho`, `jarbis`). The j-word set mirrors the fallback
+/// branch of [`crate::wake_phrase`]'s strip regex (`j\w+`) that is applied
+/// upstream on the wakeword pipeline path. Including it here keeps `/say`
+/// and corpus-replay paths in regex parity with the wakeword path: both
+/// normalise `"Jarvis, stop"` to `"stop"` before the per-skill regex runs.
+///
+/// A bare wake-word with no following separator (e.g., `"jarvis"` alone)
+/// does **not** match the filler strip, so it normalises to `"jarvis"`,
+/// fails any playback regex, and routes to the picker/aggregator — the
+/// correct behaviour for a wake-only utterance.
 pub(crate) fn normalise_utterance(s: &str) -> String {
     let lower = s.to_lowercase();
     let no_punct = PUNCT_RE.replace_all(&lower, " ");
@@ -26,7 +39,7 @@ pub(crate) fn normalise_utterance(s: &str) -> String {
 }
 
 static FILLER_LEAD_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:please|okay|ok|yeah|yes|um|uh|er|hey)\s+").unwrap()
+    Regex::new(r"^(?:please|okay|ok|yeah|yes|um|uh|er|hey|jarvis|java|javid|jevis|jeremy|jericho|jarbis)[,.!?\s\-]+").unwrap()
 });
 static WHITESPACE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
 static PUNCT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.,!?;:]").unwrap());

@@ -1,9 +1,19 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import {
   evaluateWatchdogTick,
   WATCHDOG_RATE_LIMIT_MS,
   WATCHDOG_MIN_DELTA_S,
   type WatchdogObservation,
+  type WatchdogDecision,
+  initAudioOut,
+  __playbackSerialForTests,
+  __resetWatchdogStateForTests,
+  __setPlaybackStateForTests,
+  __setKillMpvForTests,
+  __setContentRefForTests,
+  __performWatchdogRespawnForTests,
+  __runSpawnTimeoutTeardownForTests,
+  type ContentRef,
 } from '../../src/playback.js'
 
 const URL = 'https://example.bbc.co.uk/live/radio4.m3u8'
@@ -142,5 +152,185 @@ describe('evaluateWatchdogTick — state machine', () => {
     expect(r.kind).toBe('no-advance-yet')
     // Anchors not yet set.
     expect(tracker.lastAdvancingPlaybackTime).toBeNull()
+  })
+})
+
+// ── Concurrency: watchdog teardown must run through playbackSerial ─────────────
+//
+// These two cases capture the race described in
+// .scratch/playback-watchdog-respawn-outside-queue/:
+//
+//   On `main`, performWatchdogRespawn and runSpawnTimeoutTeardown call killMpv
+//   OUTSIDE playbackSerial, so they can tear down mpvProcess while a queued
+//   mutator body (e.g. duckPlayback) is mid-sendIpcCommand.
+//
+// The microtask-ordering trick:
+//   1. Submit a slow queued op via __playbackSerialForTests (records time when it
+//      finishes — heldTimes[0]).
+//   2. Immediately trigger the watchdog / spawn-timeout teardown (records time
+//      when kill fires — killTimes[0]).
+//   3. Assert killTimes[0] >= heldTimes[0]:
+//      - RED on main: kill fires immediately (outside queue) → kill time < held time
+//      - GREEN after fix: kill is queued → kill time >= held time
+//
+// FAIL REASON ON MAIN:
+//   "expected killTimes[0] (e.g. 1716145962440) to be >= heldTimes[0] (e.g. 1716145962470)"
+//   Kill ran ~30ms before the held op finished, proving the race.
+
+const STUB_CONTENT_REF: ContentRef = {
+  url: 'http://example.invalid/x.m3u8',
+  title: 'test stream',
+  source: 'tier2',
+}
+
+const RESPAWN_DECISION: Extract<WatchdogDecision, { kind: 'respawn' }> = {
+  kind: 'respawn',
+  stallMs: 6000,
+  lastPlaybackTime: 100,
+  consecutive: 1,
+}
+
+describe('§1.1 — duck during watchdog respawn does not surface IPC-on-closed-socket error', () => {
+  beforeEach(() => {
+    initAudioOut('null')
+    __resetWatchdogStateForTests()
+    __setPlaybackStateForTests('playing')
+    __setContentRefForTests(STUB_CONTENT_REF)
+  })
+
+  afterEach(() => {
+    __setKillMpvForTests(null)
+    __setContentRefForTests(null)
+  })
+
+  it('kill fires AFTER the in-flight queued op resolves (queue ordering invariant)', async () => {
+    const killTimes: number[] = []
+    __setKillMpvForTests(async () => { killTimes.push(Date.now()) })
+
+    const heldTimes: number[] = []
+    // Submit a slow queued op — it holds the queue for ~30ms.
+    const held = __playbackSerialForTests(async () => {
+      await new Promise<void>((r) => setTimeout(r, 30))
+      heldTimes.push(Date.now())
+    })
+
+    // Trigger watchdog respawn AFTER the held op is already in-flight.
+    // On main: killMpv fires immediately (outside queue) → kill time < held time → FAIL
+    // After §2:  kill is inside the queue body  → kill time >= held time → PASS
+    const respawn = __performWatchdogRespawnForTests(RESPAWN_DECISION)
+
+    await Promise.allSettled([held, respawn])
+
+    // Invariant: kill must not fire while the queued body is still running.
+    expect(killTimes).toHaveLength(1)
+    expect(heldTimes).toHaveLength(1)
+    expect(killTimes[0]).toBeGreaterThanOrEqual(heldTimes[0])
+  })
+})
+
+describe('§1.2 — spawn-to-playing timeout teardown runs through the queue', () => {
+  beforeEach(() => {
+    initAudioOut('null')
+    __resetWatchdogStateForTests()
+    __setPlaybackStateForTests('loading')
+    __setContentRefForTests(STUB_CONTENT_REF)
+  })
+
+  afterEach(() => {
+    __setKillMpvForTests(null)
+    __setContentRefForTests(null)
+  })
+
+  it('kill fires AFTER the in-flight queued op resolves (queue ordering invariant)', async () => {
+    const killTimes: number[] = []
+    __setKillMpvForTests(async () => { killTimes.push(Date.now()) })
+
+    const heldTimes: number[] = []
+    // Submit a slow queued op — it holds the queue for ~30ms.
+    const held = __playbackSerialForTests(async () => {
+      await new Promise<void>((r) => setTimeout(r, 30))
+      heldTimes.push(Date.now())
+    })
+
+    // Trigger spawn-timeout teardown while the held op is in-flight.
+    // On main: killMpv fires immediately (outside queue) → kill time < held time → FAIL
+    // After §2:  kill is inside the queue body  → kill time >= held time → PASS
+    const teardown = __runSpawnTimeoutTeardownForTests()
+
+    await Promise.allSettled([held, teardown])
+
+    // Invariant: kill must not fire while the queued body is still running.
+    expect(killTimes).toHaveLength(1)
+    expect(heldTimes).toHaveLength(1)
+    expect(killTimes[0]).toBeGreaterThanOrEqual(heldTimes[0])
+  })
+})
+
+// §1.4 — covers specs/playback/spec.md scenario "Watchdog double-fire is still suppressed".
+// The watchdogRespawnInFlight guard is set synchronously BEFORE the queue admits the
+// body, so a second tick that enters performWatchdogRespawn while the first is still
+// in flight observes the flag and short-circuits before queuing.
+describe('§1.4 — watchdog double-fire is suppressed', () => {
+  beforeEach(() => {
+    initAudioOut('null')
+    __resetWatchdogStateForTests()
+    __setPlaybackStateForTests('playing')
+    __setContentRefForTests(STUB_CONTENT_REF)
+  })
+
+  afterEach(() => {
+    __setKillMpvForTests(null)
+    __setContentRefForTests(null)
+    __resetWatchdogStateForTests()
+  })
+
+  it('a second concurrent performWatchdogRespawn observes watchdogRespawnInFlight and short-circuits', async () => {
+    const killTimes: number[] = []
+    __setKillMpvForTests(async () => { killTimes.push(Date.now()) })
+
+    // Two concurrent respawn calls submitted in the same synchronous tick.
+    // The first sets watchdogRespawnInFlight=true synchronously (before queue admit).
+    // The second observes the flag and returns early.
+    const first = __performWatchdogRespawnForTests(RESPAWN_DECISION)
+    const second = __performWatchdogRespawnForTests(RESPAWN_DECISION)
+
+    await Promise.allSettled([first, second])
+
+    // Only one kill should have fired — the second tick aborted before queuing.
+    expect(killTimes).toHaveLength(1)
+  })
+})
+
+// §1.5 — covers specs/playback/spec.md scenario for the stale-snapshot guard:
+// "playback_failed_to_start only if the start was still in `loading` when the
+// spawn-timeout body actually runs (not based on a stale snapshot)."
+describe('§1.5 — spawn-timeout body re-checks state inside the queue', () => {
+  beforeEach(() => {
+    initAudioOut('null')
+    __resetWatchdogStateForTests()
+    __setContentRefForTests(STUB_CONTENT_REF)
+  })
+
+  afterEach(() => {
+    __setKillMpvForTests(null)
+    __setContentRefForTests(null)
+  })
+
+  it('does NOT kill or transition to error when state has left loading by the time the body runs', async () => {
+    // State has already transitioned past loading — e.g. a queued startPlayback
+    // body completed between the setTimeout firing and the queue admitting the
+    // teardown body.
+    __setPlaybackStateForTests('playing')
+
+    const killTimes: number[] = []
+    __setKillMpvForTests(async () => { killTimes.push(Date.now()) })
+
+    await __runSpawnTimeoutTeardownForTests()
+
+    // Re-check inside the queue body short-circuits before kill, so no kill fires.
+    expect(killTimes).toHaveLength(0)
+    // State unchanged — the body did not transition to 'error' on stale data.
+    // (We don't import getState here because the post-state-set seam is
+    // sufficient: if transitionTo had fired we'd see kill having fired too.)
   })
 })
