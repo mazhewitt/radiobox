@@ -103,7 +103,6 @@ impl Skill<OrchestratorContext> for StubSkill {
             result: json!({ "skill": id, "captured": captured }),
             confirmation: None,
             activation_args: json!({}),
-            should_unpause_after: false,
             attributed_skill: None,
         }))
     }
@@ -144,6 +143,7 @@ fn test_ctx() -> OrchestratorContext {
         skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
+        listen_watchdog_ms: 20_000,
     };
     OrchestratorContext::new(ServerState::new(cfg).unwrap())
 }

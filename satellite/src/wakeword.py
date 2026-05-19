@@ -46,6 +46,9 @@ DEFAULT_CONFIDENCE = 0.5
 DEFAULT_CAPTURE_MS = 4000
 DEFAULT_MODEL = "hey_jarvis"
 DEFAULT_LISTENING_START_TIMEOUT_S = 0.5
+# Same shape as /listening/start — fire-and-forget with a short timeout.
+# The orchestrator's watchdog backstops failures, so retrying is wasted.
+DEFAULT_LISTENING_CANCEL_TIMEOUT_S = 0.5
 DEFAULT_VAD_TAIL_MS = 300
 # Lowered 1500 → 1000 → 500: this threshold gates how fast the late-boop
 # fires after the user says only "hey jarvis". 500 ms keeps the "go ahead"
@@ -197,6 +200,7 @@ class Config:
     orchestrator_url: str
     request_timeout_s: float
     listening_start_timeout_s: float
+    listening_cancel_timeout_s: float = DEFAULT_LISTENING_CANCEL_TIMEOUT_S
     vad_tail_ms: int = DEFAULT_VAD_TAIL_MS
     vad_no_speech_ms: int = DEFAULT_VAD_NO_SPEECH_MS
     vad_threshold: float = DEFAULT_VAD_THRESHOLD
@@ -253,6 +257,12 @@ def load_config() -> Config:
             os.environ.get(
                 "RADIOBOX_WAKE_LISTENING_START_TIMEOUT_S",
                 str(DEFAULT_LISTENING_START_TIMEOUT_S),
+            )
+        ),
+        listening_cancel_timeout_s=float(
+            os.environ.get(
+                "RADIOBOX_WAKE_LISTENING_CANCEL_TIMEOUT_S",
+                str(DEFAULT_LISTENING_CANCEL_TIMEOUT_S),
             )
         ),
         vad_tail_ms=int(
@@ -475,6 +485,43 @@ def play_late_boop() -> None:
         daemon=True,
         name="radiobox-late-boop",
     ).start()
+
+
+def late_boop_available() -> bool:
+    """True iff the late-boop WAV is loadable. When False, the second VAD
+    window is suppressed and the satellite POSTs `/listening/cancel`
+    immediately on the first-window no-speech bail (per
+    playback-intent-state-machine wake-word-loop spec).
+    """
+    return _CANNED_BY_ID.get("boop") is not None
+
+
+def post_listening_cancel(cfg: "Config", token: object | None) -> bool:
+    """POST `/listening/cancel` to release the orchestrator's listen
+    window when the satellite gives up without dispatching `/listen`.
+
+    Fire-and-forget with a short timeout. `token` is the `listen_token`
+    captured from the matching `/listening/start` response (or None if
+    not captured). Failures (orchestrator unreachable, non-2xx) are
+    logged at WARN; the caller continues the wake loop regardless. The
+    orchestrator's watchdog backstops the no-cancel case.
+
+    Returns True on 2xx, False on any failure (for tests; the wake loop
+    itself never branches on the return value).
+    """
+    url = f"{cfg.orchestrator_url}/listening/cancel"
+    body: dict = {}
+    if token is not None:
+        body["token"] = token
+    try:
+        response = requests.post(
+            url, json=body, timeout=cfg.listening_cancel_timeout_s
+        )
+        response.raise_for_status()
+        return True
+    except requests.RequestException as err:
+        LOG.warning("listening_cancel_failed url=%s err=%s", url, err)
+        return False
 
 
 def play_canned_ack() -> None:
@@ -1074,6 +1121,7 @@ def run_loop(cfg: Config) -> None:
         # content, not the user's command — the offline-VAD speech-counter
         # would fire on radio voiceovers and dispatch nonsense.
         was_playing = False
+        listen_token: object | None = None
         if cfg.input_mode == "alsa":
             try:
                 response = requests.post(
@@ -1087,6 +1135,12 @@ def run_loop(cfg: Config) -> None:
                     was_playing = bool(
                         result.get("paused") or result.get("chime_ducked")
                     )
+                    # Capture the listen window's monotonic token so we
+                    # can echo it back on `/listening/cancel`. Older
+                    # orchestrator builds omit the field; absence falls
+                    # back to "cancel whatever is current" on the
+                    # orchestrator side (back-compat path).
+                    listen_token = result.get("listen_token")
                 except (ValueError, AttributeError):
                     pass
             except requests.RequestException as err:
@@ -1183,6 +1237,18 @@ def run_loop(cfg: Config) -> None:
                     if hasattr(model, "reset"):
                         model.reset()
                     continue
+            # If late-boop is suppressed (manifest has no `boop` asset),
+            # skip the second window entirely and release the
+            # orchestrator's listen-window duck immediately. Per the
+            # playback-intent-state-machine wake-word-loop spec: the
+            # second VAD window is contingent on the late-boop cue
+            # firing first.
+            if cfg.input_mode == "alsa" and not late_boop_available():
+                post_listening_cancel(cfg, listen_token)
+                if hasattr(model, "reset"):
+                    model.reset()
+                continue
+
             # Option 2 (unified-barge-in follow-up, 2026-05-12): the late-boop
             # is a "go ahead, I'm still listening" prompt, not a "gave up"
             # cue. After firing the boop, re-open VAD capture for a second
@@ -1258,6 +1324,12 @@ def run_loop(cfg: Config) -> None:
                         "wake.no_speech_after_boop model=%s — returning to listening",
                         cfg.model_name,
                     )
+                    # Terminal "we gave up" branch — release the
+                    # orchestrator's listen-window duck so audio
+                    # resumes immediately rather than waiting for the
+                    # watchdog. Per the playback-intent-state-machine
+                    # wake-word-loop spec.
+                    post_listening_cancel(cfg, listen_token)
             if hasattr(model, "reset"):
                 model.reset()
             continue

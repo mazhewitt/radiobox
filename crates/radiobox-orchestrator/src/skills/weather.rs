@@ -302,7 +302,6 @@ fn weather_outcome(
             "horizon": horizon.as_str(),
             "location": location,
         }),
-        should_unpause_after: true,
         attributed_skill: Some("weather"),
     }
 }

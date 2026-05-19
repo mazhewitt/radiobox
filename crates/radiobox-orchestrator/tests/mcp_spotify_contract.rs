@@ -47,6 +47,7 @@ fn test_config() -> Config {
         spotify_token_path: std::path::PathBuf::from(
             "/tmp/spotify-token-nonexistent-for-mcp-contract.json",
         ),
+        listen_watchdog_ms: 20_000,
     }
 }
 

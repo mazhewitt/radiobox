@@ -38,6 +38,7 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/mcp/tools/now_playing", get(get_now_playing))
         .route("/mcp/tools/:tool", post(post_tool))
         .route("/listening/start", post(post_listening_start))
+        .route("/listening/cancel", post(post_listening_cancel))
         .route("/listen", post(post_listen))
         .route("/say", post(post_say))
         .route("/voice/warmup", post(post_voice_warmup))
@@ -455,9 +456,14 @@ async fn post_say(
             Ok(outcome) => {
                 recv_span.set_attr("skill", skill_id.to_string());
                 recv_span.set_attr("via", outcome.via.as_str().to_string());
-                if outcome.should_unpause_after {
-                    attempt_implicit_unpause(&state).await;
-                }
+                // End-of-listen is state-aware. /say has no
+                // /listening/start counterpart in the common path, so
+                // this collapses to a no-op via the once-per-window
+                // guard. If a watchdog-eligible window IS active (e.g.
+                // a /say racing a leaked listen window), end_listen
+                // ends it correctly: UserStopped survives, ListenDucked
+                // resumes. Resume policy lives here — not in skills.
+                crate::playback_intent::end_listen(&state, None).await;
                 let mut result_value = outcome.result;
                 if let Some(confirmation) = outcome.confirmation {
                     let tts = dispatch_confirmation(&state, &confirmation.text).await;
@@ -506,6 +512,7 @@ async fn post_listen(
         let mut capture_ms: Option<String> = None;
         let mut wake_confidence: Option<String> = None;
         let mut wake_model: Option<String> = None;
+        let mut listen_token: Option<u64> = None;
         let mut bytes = None;
         loop {
             let field = match multipart.next_field().await {
@@ -577,6 +584,14 @@ async fn post_listen(
                 }
                 Some("wake_model") => {
                     wake_model = Some(String::from_utf8_lossy(&data).trim().to_string())
+                }
+                Some("listen_token") => {
+                    // Optional — echoed back from the /listening/start
+                    // response. When present, end_listen uses it to
+                    // ignore stale-window races. Older satellite builds
+                    // omit it; end_listen(None) matches the current
+                    // window for backwards compatibility.
+                    listen_token = String::from_utf8_lossy(&data).trim().parse().ok();
                 }
                 _ => {}
             }
@@ -666,7 +681,15 @@ async fn post_listen(
                                         "wake.stripped_empty: late-boop dispatch failed"
                                     );
                                 }
-                                attempt_implicit_unpause(&state).await;
+                                // State-aware end-of-listen: UserStopped
+                                // survives the wake-only/strip-empty path,
+                                // so a user who said "Jarvis, stop"
+                                // earlier does not have audio resurrected
+                                // by an accidental re-wake. (Critic-flagged
+                                // gap in §5 — the prior unconditional
+                                // implicit unpause was bug #2 from the
+                                // proposal in another guise.)
+                                crate::playback_intent::end_listen(&state, None).await;
                                 state.chime.restore_after_listen().await;
                                 recv_span.set_attr("stripped_empty", true);
                                 recv_span.end(true);
@@ -739,6 +762,13 @@ async fn post_listen(
                     // Low-frequency error path: Piper synthesis avoids
                     // expanding the canned-ack asset set for a rare failure.
                     speak_error(&state, "Sorry, I couldn't hear you. Please try again in a moment.").await;
+                    // ASR-down still must release the listen-window duck,
+                    // or the watchdog has to wait 20s before audio
+                    // recovers. (Critic-flagged: this path used to lack
+                    // any unpause, a latent bug now made observable by
+                    // the state machine.)
+                    crate::playback_intent::end_listen(&state, None).await;
+                    state.chime.restore_after_listen().await;
                     return response;
                 }
                 AsrOutcome::FallThroughText(text) => (
@@ -763,13 +793,18 @@ async fn post_listen(
                 recv_span.set_attr("skill", skill_id.to_string());
                 recv_span.set_attr("via", outcome.via.as_str().to_string());
                 recv_span.set_attr("route_path", route_path.as_str().to_string());
-                if outcome.should_unpause_after {
-                    attempt_implicit_unpause(&state).await;
-                }
-                // Unified-barge-in: restore the chime sink if /listening/start
-                // ducked it, regardless of unpause policy. No-op if the
-                // resolved command silenced the chime via the existing chime
-                // context override.
+                // End-of-listen is state-aware: end_listen routes the
+                // resume only on `ListenDucked`, leaving `UserStopped`
+                // and `Idle` alone. Skills no longer carry an
+                // `should_unpause_after` flag — resume policy lives
+                // here. The `listen_token` from the multipart (when
+                // present) provides stale-window protection against
+                // back-to-back /listening/start races.
+                crate::playback_intent::end_listen(&state, listen_token).await;
+                // Unified-barge-in: restore the chime sink if
+                // /listening/start ducked it. Independent of
+                // PlaybackIntent — chime path doesn't transition the
+                // state machine.
                 state.chime.restore_after_listen().await;
                 let mut result_value = outcome.result;
                 // Speak the skill's structured confirmation (canned-WAV-first
@@ -1093,6 +1128,11 @@ async fn post_listening_start(
     // claims bare `stop` for chime silence is preserved (chime.silence()
     // path), so `hey jarvis stop` while a chime fires still silences the
     // chime via the existing handling — not via this branch.
+    //
+    // The chime branch does not arm the playback-intent watchdog: nothing
+    // is paused on the playback side, so end-of-listen has no resume to
+    // run. The chime-restore counterpart lives in `chime.restore_after_
+    // listen()` and is independent of `PlaybackIntent`.
     if state.chime.is_active() {
         match crate::satellite_client::chime_duck(state.config.as_ref(), 20).await {
             Ok(ducked) => {
@@ -1120,6 +1160,21 @@ async fn post_listening_start(
         ));
     }
 
+    // Mint the per-window listen token and arm the watchdog backstop
+    // BEFORE the actual pause call. The token feeds back to the satellite
+    // in the response body so it can be echoed on `/listen` and
+    // `/listening/cancel`. Arming up-front means a pause-call failure
+    // (which we 5xx on for BBC) still has a watchdog to release the
+    // duck if the satellite never POSTs.
+    let token =
+        state.listen_token_counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    *state.current_listen_token.write().await = Some(token);
+    // PlaybackIntent transition only fires when prior was Playing —
+    // Idle / UserStopped / ListenDucked are preserved so end_listen
+    // routes correctly.
+    let _ducked = crate::playback_intent::enter_listen_ducked(&state, token).await;
+    arm_listen_watchdog(state.clone(), token);
+
     // Provider-aware barge-in: when Spotify owns playback, pause via
     // the Spotify Web API — the resolver only knows about BBC content
     // (mpv), so calling resolve::pause would be a no-op while the
@@ -1144,6 +1199,7 @@ async fn post_listening_start(
             json!({
                 "paused": paused,
                 "source": "spotify",
+                "listen_token": token,
             }),
         ));
     }
@@ -1158,8 +1214,63 @@ async fn post_listening_start(
             "paused": paused,
             "state": envelope.state,
             "title": envelope.title,
+            "listen_token": token,
         }),
     ))
+}
+
+/// Request body for `POST /listening/cancel`. The token is optional —
+/// older satellite builds (or callers that didn't capture the
+/// `/listening/start` response) may POST an empty `{}`, in which case the
+/// orchestrator treats the cancel as referring to whatever window is
+/// currently active. Per the playback-intent-state-machine spec.
+#[derive(Debug, Default, serde::Deserialize)]
+struct ListeningCancelRequest {
+    #[serde(default)]
+    token: Option<u64>,
+}
+
+async fn post_listening_cancel(
+    State(state): State<Arc<ServerState>>,
+    payload: Option<Json<ListeningCancelRequest>>,
+) -> impl IntoResponse {
+    let token = payload.and_then(|Json(body)| body.token);
+    crate::playback_intent::end_listen(&state, token).await;
+    // Chime-restore counterpart for the cancel path: if the listen
+    // window was the chime-duck variant (no token armed), end_listen is
+    // a no-op for PlaybackIntent but the chime sink still needs
+    // restoring. Idempotent — safe to call when no duck is owed.
+    state.chime.restore_after_listen().await;
+    (StatusCode::OK, Json(json!({})))
+}
+
+/// Arm the per-listen-window watchdog. After
+/// `config.listen_watchdog_ms`, if the listen window is still active
+/// (`current_listen_token == Some(token)`), call `end_listen` to release
+/// the duck. Stale firings (token mismatch — a later `/listening/start`
+/// minted a new token, or another end path already cleared the active
+/// window) are logged at DEBUG and exit without side effects. See
+/// `openspec/changes/playback-intent-state-machine/design.md` D3 / D4.
+fn arm_listen_watchdog(state: Arc<ServerState>, token: u64) {
+    let watchdog_ms = state.config.listen_watchdog_ms;
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(watchdog_ms)).await;
+        let current = *state.current_listen_token.read().await;
+        if current == Some(token) {
+            tracing::warn!(
+                token,
+                watchdog_ms,
+                "listen_watchdog_fired; treating listen window as abandoned"
+            );
+            crate::playback_intent::end_listen(&state, Some(token)).await;
+        } else {
+            tracing::debug!(
+                token,
+                ?current,
+                "listen_watchdog_stale; another end path already closed the window"
+            );
+        }
+    });
 }
 
 pub(crate) async fn attempt_implicit_unpause(state: &Arc<ServerState>) {
@@ -1199,7 +1310,11 @@ pub(crate) async fn maybe_speak_tts_fallback(state: &Arc<ServerState>, result: &
     attach_tts_diagnostic(result, tts);
 }
 
-// Early `/listen` failures still need to release any prior `/listening/start` pause.
+// Early `/listen` failures still need to release any prior
+// `/listening/start` pause — but only if the prior state was
+// `ListenDucked`. After "Jarvis, stop", a transient error on the next
+// turn must not resurrect the audio the user just turned off; the
+// PlaybackIntent state machine enforces that.
 async fn finalize_listen_error(
     state: &Arc<ServerState>,
     error: AppError,
@@ -1215,7 +1330,7 @@ async fn finalize_listen_error(
         should_speak_error_tts,
     )
     .await;
-    attempt_implicit_unpause(state).await;
+    crate::playback_intent::end_listen(state, None).await;
     // Unified-barge-in: same chime-restore policy on the error path.
     state.chime.restore_after_listen().await;
     response

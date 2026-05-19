@@ -108,6 +108,7 @@ async fn resolve_unpause_returns_playing_envelope() {
         skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
+        listen_watchdog_ms: 20_000,
     };
 
     let result = resolve::unpause(&cfg).await;
@@ -154,6 +155,7 @@ async fn resolve_unpause_dry_run_skips_network() {
         skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
+        listen_watchdog_ms: 20_000,
     };
 
     let result = resolve::unpause(&cfg).await;

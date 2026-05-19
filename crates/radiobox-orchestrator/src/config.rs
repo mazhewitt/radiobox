@@ -102,6 +102,13 @@ pub struct Config {
     /// Override via `RADIOBOX_SPOTIFY_TOKEN_PATH`. Default
     /// `/var/lib/radiobox/spotify-token.json`.
     pub spotify_token_path: PathBuf,
+    /// Watchdog duration (ms) for the `/listening/start` → end-of-listen
+    /// timeout. If neither `/listen` nor `/listening/cancel` arrives
+    /// within this window, the watchdog fires and ends the listen
+    /// window. Override via `RADIOBOX_LISTEN_WATCHDOG_MS`. Default
+    /// 20000. See `openspec/changes/playback-intent-state-machine/
+    /// design.md` D3.
+    pub listen_watchdog_ms: u64,
 }
 
 /// Fallback strategy when ASR fails (timeout, unreachable, server error).
@@ -359,6 +366,13 @@ impl Config {
         let spotify_token_path = std::env::var("RADIOBOX_SPOTIFY_TOKEN_PATH")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/spotify-token.json"));
+        let listen_watchdog_ms = match std::env::var("RADIOBOX_LISTEN_WATCHDOG_MS") {
+            Err(_) => 20_000,
+            Ok(raw) => match raw.trim().parse::<u64>() {
+                Ok(n) if n > 0 => n,
+                _ => bail!("RADIOBOX_LISTEN_WATCHDOG_MS='{raw}' is not a positive integer"),
+            },
+        };
         if skill_picker_enabled {
             tracing::info!(
                 kind = skill_picker_kind.as_str(),
@@ -398,6 +412,7 @@ impl Config {
             skill_picker_weights_path,
             skill_picker_confidence_threshold,
             spotify_token_path,
+            listen_watchdog_ms,
         })
     }
 

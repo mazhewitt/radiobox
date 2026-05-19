@@ -10,6 +10,7 @@ use tokio::sync::{mpsc, Mutex, RwLock};
 use crate::activations::{ActivationConfig, ActivationWriter};
 use crate::chime::ChimeCoordinator;
 use crate::config::Config;
+use crate::playback_intent::PlaybackIntent;
 use crate::preferences::Preferences;
 use crate::skills::{
     BbcSkill, LlmFallthroughSkill, NowPlayingSkill, PickerConfig, PlaybackControlSkill,
@@ -55,6 +56,20 @@ pub struct ServerState {
     /// successful content-provider dispatches — never by pause/stop.
     /// See `openspec/changes/add-spotify-playback/design.md` D1.
     pub current_provider: Arc<RwLock<Provider>>,
+    /// Orchestrator's view of "what should we do at end-of-listen?".
+    /// Replaces the per-skill `should_unpause_after: bool` policy with a
+    /// single state machine. See
+    /// `openspec/changes/playback-intent-state-machine/design.md` D1.
+    pub playback_intent: RwLock<PlaybackIntent>,
+    /// Token of the listen window currently in flight. Minted on
+    /// `/listening/start`, cleared by whichever end path runs first
+    /// (`/listen`, `/listening/cancel`, or the watchdog). Used to make
+    /// `end_listen` idempotent and to ignore stale watchdog firings. See
+    /// `openspec/changes/playback-intent-state-machine/design.md` D4.
+    pub current_listen_token: RwLock<Option<u64>>,
+    /// Monotonic counter feeding `current_listen_token`. Atomically
+    /// incremented on every `/listening/start`.
+    pub listen_token_counter: std::sync::atomic::AtomicU64,
     /// Cached BBC schedules keyed by (station_pid, date). Used by the
     /// restart-on-live branch of `playback_control` to avoid hammering
     /// Tier 2 across burst restart requests. Entries expire after 30s.
@@ -342,6 +357,9 @@ impl ServerState {
             asr,
             spotify_client,
             current_provider,
+            playback_intent: RwLock::new(PlaybackIntent::Idle),
+            current_listen_token: RwLock::new(None),
+            listen_token_counter: std::sync::atomic::AtomicU64::new(0),
             schedule_cache: Arc::new(RwLock::new(crate::schedule_cache::ScheduleCache::new())),
             whatsapp_inbound_lru: Mutex::new(DedupLru::new(whatsapp_inbound_lru_size)),
             inbound_last_seen_at: RwLock::new(None),

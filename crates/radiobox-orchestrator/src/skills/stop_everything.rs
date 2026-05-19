@@ -94,7 +94,6 @@ pub(crate) async fn dispatch_stop_everything(
             }),
             confirmation: None,
             activation_args: super::shared::activation_args_for(resolved),
-            should_unpause_after: false,
             attributed_skill: Some("stop-everything"),
         });
     }
@@ -109,6 +108,10 @@ pub(crate) async fn dispatch_stop_everything(
     if let Err(err) = resolve::stop(ctx.state.config.as_ref()).await {
         tracing::warn!(error = %err, "panic verb: resolver stop failed");
     }
+    // Playback intent: the user said "stop everything" — durable
+    // intent until they ask for play/resume again. No auto resume on
+    // the next listen window.
+    crate::playback_intent::enter_user_stopped(&ctx.state).await;
 
     Ok(SkillOutcome {
         via,
@@ -120,7 +123,6 @@ pub(crate) async fn dispatch_stop_everything(
         }),
         confirmation: None,
         activation_args: super::shared::activation_args_for(resolved),
-        should_unpause_after: false,
         attributed_skill: Some("stop-everything"),
     })
 }
