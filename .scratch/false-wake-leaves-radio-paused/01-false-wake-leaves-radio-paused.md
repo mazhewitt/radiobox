@@ -1,6 +1,6 @@
 # False wake leaves radio paused — no resume on satellite no-speech bailout
 
-Status: ready-for-human
+Status: done — fixed in `openspec/changes/archive/2026-05-19-playback-intent-state-machine/` (commit 72acd5d). Both suggested fixes shipped: satellite `post_listening_cancel` on both no-speech bailout sites (`satellite/src/wakeword.py:1247`, `:1332`) AND orchestrator listen watchdog backstop (`RADIOBOX_LISTEN_WATCHDOG_MS`, default 20 s). E2E regression `deploy/satellite/tests/wake-false-wake-resume-e2e.sh`. Verified live on UTM and Pi.
 Priority: high
 Reported: 2026-05-18
 Reporter: mazda (heard a boop while listening to the radio; playback stopped and never resumed)
