@@ -1,6 +1,6 @@
 # Explicitly select the Radiobox device via Spotify Web API when Pi playback starts
 
-Status: needs-triage
+Status: resolved-in spotify-reliability-followups (2026-05-19 — `is_active` skip dropped from `play_context`; always-transfer verified live on the kitchen Pi against a phone-focused Connect device. Forced-focus regression test added: `play_context_routes_to_radiobox_when_phone_is_focused`.)
 Reported: 2026-05-17
 Reporter: mazda (during Spotify AEC / volume validation after the
 2026-05-17 re-auth)

@@ -5,9 +5,12 @@
 //! CLIENT_ID=<spotify-app-client-id> cargo run -p radiobox-orchestrator --bin spotify-auth
 //! ```
 //!
-//! Writes `./spotify-token.json` (or `--out <path>`). Then scp the file to the
-//! Pi at `/var/lib/radiobox/spotify/spotify-token.json` (`--pi-host <user@host>` does
-//! this inline).
+//! Writes `./spotify-token.json` (or `--out <path>`). With `--pi-host <user@host>`,
+//! delivers the token to the Pi in three steps: (1) `scp` to a `/tmp/` staging path,
+//! (2) `ssh <target> sudo install -o root -g root -m 600 <staged>
+//! /var/lib/radiobox/spotify/spotify-token.json`, (3) `ssh <target> rm -f <staged>`.
+//! Requires passwordless sudo for `install` on the Pi (kitchen Pi `mazhewitt` user
+//! has this via the deploy setup).
 
 use std::fs;
 use std::io::{Read, Write};
@@ -125,10 +128,12 @@ fn main() -> Result<()> {
         println!();
         println!("Next step — copy this file to the orchestrator host:");
         println!(
-            "  scp {} <user>@<host>:/var/lib/radiobox/spotify/spotify-token.json",
+            "  scp {} <user>@<host>:/tmp/spotify-token.json",
             args.out.display()
         );
-        println!("  (Re-run with --pi-host <user@host> to scp inline.)");
+        println!("  ssh <user>@<host> sudo install -o root -g root -m 600 /tmp/spotify-token.json /var/lib/radiobox/spotify/spotify-token.json");
+        println!("  ssh <user>@<host> rm -f /tmp/spotify-token.json");
+        println!("  (Re-run with --pi-host <user@host> to deliver inline.)");
     }
 
     Ok(())
@@ -348,17 +353,151 @@ fn write_token_file(path: &PathBuf, tok: &PersistedToken) -> Result<()> {
     Ok(())
 }
 
-fn scp_to_pi(local: &PathBuf, target: &str) -> Result<()> {
-    let remote = format!("{}:/var/lib/radiobox/spotify/spotify-token.json", target);
-    println!("→ scp {} → {}", local.display(), remote);
-    let status = Command::new("scp")
-        .arg(local)
-        .arg(&remote)
-        .status()
-        .with_context(|| format!("invoking scp to {}", target))?;
-    if !status.success() {
-        bail!("scp exited non-zero ({})", status);
+trait CommandRunner {
+    fn run(&self, program: &str, args: &[&str]) -> Result<()>;
+}
+
+struct RealCommands;
+
+impl CommandRunner for RealCommands {
+    fn run(&self, program: &str, args: &[&str]) -> Result<()> {
+        let status = Command::new(program)
+            .args(args)
+            .status()
+            .with_context(|| format!("invoking {}", program))?;
+        if !status.success() {
+            bail!("{} exited non-zero ({})", program, status);
+        }
+        Ok(())
     }
-    println!("✓ scp complete");
+}
+
+fn scp_to_pi(local: &PathBuf, target: &str) -> Result<()> {
+    scp_to_pi_with_runner(local, target, &RealCommands)
+}
+
+fn scp_to_pi_with_runner(local: &PathBuf, target: &str, runner: &dyn CommandRunner) -> Result<()> {
+    let unique = std::process::id();
+    let staged = format!("/tmp/radiobox-spotify-token.{}.json", unique);
+    let staged_remote = format!("{}:{}", target, staged);
+    let dest = "/var/lib/radiobox/spotify/spotify-token.json";
+
+    println!("→ scp {} → {}", local.display(), staged_remote);
+    runner.run("scp", &[
+        local.to_str().unwrap_or(""),
+        &staged_remote,
+    ]).with_context(|| "scp staging step failed")?;
+
+    println!("→ ssh {} sudo install ...", target);
+    runner.run("ssh", &[
+        target,
+        "sudo",
+        "install",
+        "-o", "root",
+        "-g", "root",
+        "-m", "600",
+        &staged,
+        dest,
+    ]).with_context(|| "sudo install step failed on remote")?;
+
+    println!("→ ssh {} rm -f {}", target, staged);
+    runner.run("ssh", &[
+        target,
+        "rm",
+        "-f",
+        &staged,
+    ]).with_context(|| "remote cleanup of staged file failed")?;
+
+    println!("✓ token delivered to {}", dest);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    struct RecordingRunner {
+        calls: RefCell<Vec<(String, Vec<String>)>>,
+    }
+
+    impl RecordingRunner {
+        fn new() -> Self {
+            RecordingRunner {
+                calls: RefCell::new(Vec::new()),
+            }
+        }
+
+        fn recorded(&self) -> Vec<(String, Vec<String>)> {
+            self.calls.borrow().clone()
+        }
+    }
+
+    impl CommandRunner for RecordingRunner {
+        fn run(&self, program: &str, args: &[&str]) -> Result<()> {
+            self.calls.borrow_mut().push((
+                program.to_string(),
+                args.iter().map(|s| s.to_string()).collect(),
+            ));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn scp_to_pi_staged_then_install_shape() {
+        let recorder = RecordingRunner::new();
+        let local = PathBuf::from("/tmp/spotify-token.json");
+        let target = "mazhewitt@radiobox-pi";
+
+        scp_to_pi_with_runner(&local, target, &recorder).unwrap();
+
+        let calls = recorder.recorded();
+        assert_eq!(calls.len(), 3, "expected exactly 3 command calls");
+
+        let (prog0, args0) = &calls[0];
+        assert_eq!(prog0, "scp", "step 1 must be scp");
+        assert_eq!(args0[0], "/tmp/spotify-token.json", "scp source must be local path");
+        let staged_remote = &args0[1];
+        assert!(
+            staged_remote.starts_with("mazhewitt@radiobox-pi:/tmp/radiobox-spotify-token."),
+            "scp dest must be a /tmp/-prefixed path on the target, got: {}",
+            staged_remote
+        );
+        assert!(staged_remote.ends_with(".json"), "staged remote must end with .json");
+
+        let staged_path = staged_remote
+            .strip_prefix("mazhewitt@radiobox-pi:")
+            .unwrap();
+
+        let (prog1, args1) = &calls[1];
+        assert_eq!(prog1, "ssh", "step 2 must be ssh");
+        assert_eq!(args1[0], "mazhewitt@radiobox-pi", "ssh target must match");
+        assert_eq!(args1[1], "sudo");
+        assert_eq!(args1[2], "install");
+        assert!(args1.contains(&"-o".to_string()), "install must set owner");
+        assert!(args1.contains(&"root".to_string()), "install owner must be root");
+        assert!(args1.contains(&"-g".to_string()), "install must set group");
+        assert!(args1.contains(&"-m".to_string()), "install must set mode");
+        assert!(args1.contains(&"600".to_string()), "mode must be 600");
+        assert!(
+            args1.contains(&staged_path.to_string()),
+            "install source must be the staged path, args: {:?}",
+            args1
+        );
+        assert!(
+            args1.contains(&"/var/lib/radiobox/spotify/spotify-token.json".to_string()),
+            "install dest must be /var/lib/radiobox/spotify/spotify-token.json"
+        );
+
+        let (prog2, args2) = &calls[2];
+        assert_eq!(prog2, "ssh", "step 3 must be ssh");
+        assert_eq!(args2[0], "mazhewitt@radiobox-pi", "cleanup ssh target must match");
+        assert_eq!(args2[1], "rm");
+        assert_eq!(args2[2], "-f");
+        assert_eq!(
+            args2[3], staged_path,
+            "cleanup must remove the staged path"
+        );
+    }
 }

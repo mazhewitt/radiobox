@@ -302,6 +302,24 @@ impl SpotifyClient {
         }
     }
 
+    /// Constructor for `LlmAggregate::from_skills` prompt assembly only.
+    ///
+    /// Returns a client that is permanently degraded by design — it has no
+    /// token path, no refresh token, and will never be dispatched against.
+    /// It exists solely so `SpotifySkill` can supply `system_prompt_fragment`
+    /// and `tool_subset` to the aggregator without touching the real token
+    /// file. Real dispatch goes through `ctx.state.spotify_client`.
+    ///
+    /// Unlike `from_token_file`, this constructor does NOT emit
+    /// `WARN SpotifyClient degraded` on construction.
+    pub fn for_prompt_assembly() -> Self {
+        Self::new_with_state(
+            std::path::PathBuf::from("/dev/null/__spotify_prompt_assembly_stub__"),
+            None,
+            Some("prompt-assembly stub — not dispatched against".to_string()),
+        )
+    }
+
     /// Test hook: override the Spotify accounts + Web API base URLs so
     /// tests can point at a wiremock server. Not exposed outside tests.
     #[cfg(test)]
@@ -723,56 +741,49 @@ impl SpotifyClient {
         SearchOutcome::Empty
     }
 
-    /// 3.8 — Transfer to `device_id` (if not active) then start the
-    /// context. We do the two-step explicitly so failures are
-    /// attributable (transfer vs play).
-    ///
-    /// Shape A (this implementation): when `device.is_active == false`
-    /// we issue `PUT /v1/me/player` (transfer, `play: false`) followed
-    /// by `PUT /v1/me/player/play` with the new `context_uri` /
-    /// `uris`. When the device is already active we skip the transfer
-    /// entirely (verified by `play_context_skips_transfer_when_active`),
-    /// so warm playback is a single round trip.
+    /// 3.8 — Transfer to `device_id` unconditionally, then start the context.
+    /// We always issue `PUT /v1/me/player` with `{ device_ids: [id], play: false }`
+    /// regardless of `device.is_active`, because Spotify's `is_active` flag can
+    /// drift from reality in a multi-device household (a recently-paused phone can
+    /// leave Radiobox reported as active while playback routes elsewhere). See
+    /// `.scratch/spotify-select-radiobox-device-on-play-start/` for the source issue.
     ///
     /// We do NOT use `transfer(play: true)` to collapse the two calls:
     /// per Spotify's docs, the `play` flag on `/v1/me/player` restarts
     /// whatever was playing on the previous device — there is no
     /// documented shape that atomically transfers AND starts a new
-    /// `context_uri`. The active-device skip is the only optimisation
-    /// worth taking. See `.scratch/spotify-transfer-play-true/`.
+    /// `context_uri`.
     pub async fn play_context(
         &self,
         context_uri: &str,
         kind: &ContextKind,
         device: &DeviceInfo,
     ) -> Result<(), SpotifyError> {
-        if !device.is_active {
-            let body = serde_json::json!({
-                "device_ids": [device.id],
-                "play": false,
-            });
-            let resp = self
-                .api_request(Method::PUT, "/v1/me/player", Some(body))
-                .await?;
-            let status = resp.status();
-            if !status.is_success() && status != StatusCode::NO_CONTENT {
-                let text = resp.text().await.unwrap_or_default();
-                if status == StatusCode::NOT_FOUND {
-                    return Err(SpotifyError::DeviceNotFound {
-                        name: self.device_name.clone(),
-                    });
-                }
-                if status.is_server_error() {
-                    return Err(SpotifyError::Unreachable(format!(
-                        "transfer HTTP {}: {}",
-                        status, text
-                    )));
-                }
-                return Err(SpotifyError::Rejected {
-                    status: status.as_u16(),
-                    body: text,
+        let body = serde_json::json!({
+            "device_ids": [device.id],
+            "play": false,
+        });
+        let resp = self
+            .api_request(Method::PUT, "/v1/me/player", Some(body))
+            .await?;
+        let status = resp.status();
+        if !status.is_success() && status != StatusCode::NO_CONTENT {
+            let text = resp.text().await.unwrap_or_default();
+            if status == StatusCode::NOT_FOUND {
+                return Err(SpotifyError::DeviceNotFound {
+                    name: self.device_name.clone(),
                 });
             }
+            if status.is_server_error() {
+                return Err(SpotifyError::Unreachable(format!(
+                    "transfer HTTP {}: {}",
+                    status, text
+                )));
+            }
+            return Err(SpotifyError::Rejected {
+                status: status.as_u16(),
+                body: text,
+            });
         }
         // Spotify's player API uses `uris=[...]` for single-track
         // playback and `context_uri` for album/playlist/artist

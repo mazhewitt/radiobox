@@ -1,6 +1,6 @@
 # Spotify Web API refresh_token on the Pi is revoked — re-OAuth needed
 
-Status: ready-for-human (re-auth done 2026-05-17 20:44 CEST; voice acceptance pending; new follow-ups added)
+Status: resolved-in spotify-reliability-followups (2026-05-19 — both follow-ups landed: `make spotify-auth` staged `scp → ssh sudo install → ssh rm`; stub-client constructor suppresses dummy WARN. Verified live on the kitchen Pi.)
 Reported: 2026-05-17
 Reporter: mazda (observed during `wire-xvf3800-mic` Spotify AEC test)
 

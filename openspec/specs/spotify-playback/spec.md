@@ -1,9 +1,7 @@
 ## Purpose
 
 Voice-driven Spotify playback control enables discovery and playback management through the Spotify Web API, with track skip, restart, and volume control across the family's kitchen device.
-
 ## Requirements
-
 ### Requirement: Voice-initiated Spotify track, album, artist, and playlist playback
 
 The orchestrator SHALL accept voice utterances of the form "play \<query\> on Spotify" (and natural variants) and respond by playing a Spotify track, album, artist, or playlist whose metadata best matches the user's intent, on the household's kitchen-paired Spotify Connect receiver. The scoped LLM call SHALL extract structured fields (`track`, `album`, `artist`, `playlist`, `genre`, `year`) from the utterance and pass them to the search builder. The search builder SHALL construct a Spotify Web API query using the field-filter syntax (`track:`, `album:`, `artist:`, `genre:`, `year:`) and SHALL select `type=` to match the dominant field. When the LLM emits no structured fields, the search SHALL fall back to a freeform query against `type=artist,album,playlist` using the previous heuristic (artist exact-match → Spotify-owned playlist → top album → fallback playlist).
@@ -111,6 +109,10 @@ The orchestrator SHALL host a Spotify Web API client in-process (Rust, reqwest-b
 
 The refresh token SHALL be issued by a one-time bootstrap binary (`spotify-auth`, invoked via `make spotify-auth`) that drives the Authorization Code + PKCE flow with a `http://127.0.0.1:8888/callback` loopback redirect. No Spotify client secret SHALL be required, embedded, or stored.
 
+When the bootstrap is invoked with a Pi target (`--pi-host <user@host>`, or via `make spotify-auth PI_HOST=<user@host>`), the bootstrap SHALL deliver the token file to the production location on the Pi (`/var/lib/radiobox/spotify/spotify-token.json`, root-owned, mode `0600`) in a single command, without the operator needing to manually escalate privileges. The delivery SHALL stage the token to a user-writable path on the Pi (e.g. `/tmp/`), then `sudo install` it into place with the correct owner and mode, then remove the staging file. If the Pi-side `sudo install` step fails (e.g. no passwordless sudo for the operator), the bootstrap SHALL exit non-zero with a clear diagnostic.
+
+The orchestrator's aggregator-init prompt-assembly path constructs a stub `SpotifyClient` purely so the aggregator's `LlmAggregate::from_skills` can call `system_prompt_fragment()` and `tool_subset()` on the `SpotifySkill`. This stub client is never dispatched against — real dispatch goes through the orchestrator's real Spotify client loaded from `/var/lib/radiobox/spotify-token.json`. The stub client SHALL NOT emit `WARN SpotifyClient degraded` (or equivalent boot-refresh-failure log lines) on construction, because its degraded-state is a tautology, not a signal. The real client's boot-refresh failure WARN remains in place so genuinely revoked tokens are still loud.
+
 #### Scenario: Bootstrap issues a refresh token via PKCE on the laptop
 
 - **WHEN** an operator runs `make spotify-auth` on the laptop, signed into the kitchen Spotify account in the laptop browser
@@ -118,7 +120,24 @@ The refresh token SHALL be issued by a one-time bootstrap binary (`spotify-auth`
 - **AND** captures the authorization code on the `http://127.0.0.1:8888/callback` loopback redirect
 - **AND** exchanges the code for an access token and refresh token (no client secret involved)
 - **AND** writes `{ refresh_token, client_id, obtained_at, scopes }` JSON to a target path (default `./spotify-token.json`)
-- **AND** prints next-step guidance to scp the file to the Pi at `/var/lib/radiobox/spotify-token.json`
+
+#### Scenario: Bootstrap with PI_HOST delivers the token into place in a single command
+
+- **GIVEN** the operator's SSH user on the Pi has passwordless sudo for `install`
+- **WHEN** the operator runs `make spotify-auth CLIENT_ID=<id> PI_HOST=<user@host>`
+- **AND** the PKCE flow completes
+- **THEN** the bootstrap stages the token to a user-writable path on the Pi (e.g. under `/tmp/`)
+- **AND** runs `ssh <user@host> sudo install -o root -g root -m 600 <staged-path> /var/lib/radiobox/spotify/spotify-token.json`
+- **AND** removes the staged file from the Pi after the install succeeds
+- **AND** the operator does NOT need to run any additional `scp` or `ssh sudo` command manually
+
+#### Scenario: Bootstrap with PI_HOST surfaces a clear error when sudo install fails
+
+- **GIVEN** the operator's SSH user on the Pi does NOT have passwordless sudo for `install`
+- **WHEN** the operator runs `make spotify-auth CLIENT_ID=<id> PI_HOST=<user@host>`
+- **THEN** the `sudo install` step prompts for the sudo password (acceptable interactive behaviour) OR exits non-zero
+- **AND** the bootstrap exits non-zero with a clear diagnostic identifying which step failed (`sudo install` vs `scp`)
+- **AND** the staged file on the Pi (if present) is left in place for the operator to inspect
 
 #### Scenario: Orchestrator boot validates the refresh token
 
@@ -127,6 +146,13 @@ The refresh token SHALL be issued by a one-time bootstrap binary (`spotify-auth`
 - **AND** logs success at INFO if the refresh returns 200
 - **AND** enters a degraded state and logs WARN if the refresh returns a 4xx
 - **AND** orchestrator boot does NOT abort on Spotify refresh failure (other skills remain available)
+
+#### Scenario: Aggregator-init stub SpotifyClient does not emit degraded warnings
+
+- **WHEN** the orchestrator boots and `build_llm_aggregate` constructs the stub `SpotifyClient` used for prompt assembly
+- **THEN** no `WARN spotify: SpotifyClient degraded` (or equivalent boot-refresh-failure log line) is emitted by that stub's construction
+- **AND** the boot log shows at most one degraded-state WARN per orchestrator boot, and only when the real `/var/lib/radiobox/spotify-token.json` refresh actually failed
+- **AND** the stub still successfully supplies `system_prompt_fragment` and `tool_subset` to the aggregator
 
 #### Scenario: Refresh token rotation is persisted
 
@@ -144,7 +170,7 @@ The refresh token SHALL be issued by a one-time bootstrap binary (`spotify-auth`
 
 ### Requirement: Spotify Connect device is addressed by name on every play
 
-The Spotify client SHALL look up the librespot device by `name == "Radiobox"` via `GET /v1/me/player/devices` immediately before each `play_spotify` invocation. It SHALL NOT cache a `device_id` between invocations. If the device is found but inactive, the client SHALL first transfer playback via `PUT /v1/me/player` and then issue `PUT /v1/me/player/play`.
+The Spotify client SHALL look up the librespot device by `name == "Radiobox"` via `GET /v1/me/player/devices` immediately before each `play_spotify` invocation. It SHALL NOT cache a `device_id` between invocations. The client SHALL always issue `PUT /v1/me/player` with `{ "device_ids": ["<id>"], "play": false }` against the resolved device id before `PUT /v1/me/player/play`, regardless of the device list's reported `is_active`. The `is_active`-skips-transfer optimisation is removed because Spotify's `is_active` flag can drift from reality in multi-device households (a recently-paused phone can leave the Radiobox device reported as active while playback would route elsewhere).
 
 #### Scenario: Device lookup precedes every play
 
@@ -154,17 +180,28 @@ The Spotify client SHALL look up the librespot device by `name == "Radiobox"` vi
 - **AND** uses the returned `device_id` only for the play call about to follow
 - **AND** discards the `device_id` after the play call completes
 
-#### Scenario: Inactive device is transferred before play
+#### Scenario: Transfer always precedes play, regardless of reported is_active
 
-- **WHEN** the Radiobox device exists in `/v1/me/player/devices` but has `is_active = false`
-- **THEN** the client first issues `PUT /v1/me/player` with `{ "device_ids": ["<id>"] }`
-- **AND** then issues `PUT /v1/me/player/play` with the chosen `context_uri` and the same `device_id`
+- **WHEN** the orchestrator dispatches `play_spotify(query)`
+- **AND** the Radiobox device is present in `/v1/me/player/devices`
+- **THEN** the client issues `PUT /v1/me/player` with `{ "device_ids": ["<id>"], "play": false }` against the resolved device id
+- **AND** then issues `PUT /v1/me/player/play` with the chosen `context_uri` (or `uris`) and the same `device_id`
+- **AND** the transfer call is issued whether the device reports `is_active = true` or `is_active = false`
+
+#### Scenario: Forced-focus on another device still routes playback to Radiobox
+
+- **GIVEN** the user's phone has Spotify open and is the most recently focused Connect device
+- **AND** the Radiobox device is present in `/v1/me/player/devices`
+- **WHEN** the orchestrator dispatches `play_spotify("the killers")`
+- **THEN** the transfer call lands focus on the Radiobox device before the play call
+- **AND** playback routes through the kitchen librespot container, not the phone
 
 #### Scenario: Device not found returns a spoken error
 
 - **WHEN** `GET /v1/me/player/devices` returns a list that does not include a device named "Radiobox"
 - **THEN** the orchestrator returns a spoken response: "The kitchen speaker isn't online for Spotify."
 - **AND** no `PUT /v1/me/player/play` request is issued
+- **AND** no `PUT /v1/me/player` transfer request is issued
 
 ### Requirement: Spotify next and previous on the named Connect device
 
@@ -246,3 +283,4 @@ Drift from the pinned value is accepted: if a family member nudges the Spotify m
 - **AND** the orchestrator does NOT reset librespot's internal volume to 100
 - **AND** the orchestrator POSTs `{ "delta_percent": 10 }` to the resolver's `/volume/host`
 - **AND** the host ALSA Master is raised by 10%, making everything in the room louder
+

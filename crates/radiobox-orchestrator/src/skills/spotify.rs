@@ -942,10 +942,10 @@ mod tests {
         assert!(q.is_empty());
     }
 
-    /// Build a SpotifyClient pointing at a non-existent token file —
-    /// trivially degraded, enough for shape-checks.
+    /// Build a SpotifyClient suitable for prompt/tool shape-checks. Uses
+    /// the same stub constructor as `build_llm_aggregate` — no token
+    /// file, no WARN noise in test output.
     fn build_offline_client() -> Arc<SpotifyClient> {
-        let tmp = std::env::temp_dir().join("nonexistent-spotify-token-for-tests.json");
-        Arc::new(SpotifyClient::from_token_file(tmp))
+        Arc::new(SpotifyClient::for_prompt_assembly())
     }
 }
