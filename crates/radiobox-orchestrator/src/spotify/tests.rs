@@ -492,7 +492,11 @@ async fn play_context_transfers_when_device_inactive_then_plays() {
 }
 
 #[tokio::test]
-async fn play_context_skips_transfer_when_active() {
+async fn play_context_always_transfers() {
+    // Even when is_active == true, the client MUST issue the transfer call
+    // (PUT /v1/me/player with play: false) before the play call.
+    // This guards against Connect drift where Spotify reports the Radiobox
+    // device as active while playback would actually route to the user's phone.
     let dir = TempDir::new().unwrap();
     let token_path = write_token(&dir, "RT");
 
@@ -507,11 +511,12 @@ async fn play_context_skips_transfer_when_active() {
         .mount(&accounts)
         .await;
 
-    // Expect ZERO transfer calls.
+    // Expect exactly ONE transfer call with the correct body shape.
     Mock::given(method("PUT"))
         .and(path("/v1/me/player"))
+        .and(body_json(json!({ "device_ids": ["kitchen-id"], "play": false })))
         .respond_with(ResponseTemplate::new(204))
-        .expect(0)
+        .expect(1)
         .mount(&api)
         .await;
 
@@ -534,6 +539,73 @@ async fn play_context_skips_transfer_when_active() {
 }
 
 #[tokio::test]
+async fn play_context_routes_to_radiobox_when_phone_is_focused() {
+    // Spec scenario: phone is the most recently focused Connect device
+    // (is_active=true); Radiobox is present but is_active=false. The
+    // lookup_device_by_name + play_context chain MUST transfer focus to
+    // the Radiobox device (kitchen-id) — not the phone — before playing.
+    // This is the motivating multi-device-household regression for
+    // always-transfer: the old is_active skip would have parked playback
+    // on the phone.
+    let dir = TempDir::new().unwrap();
+    let token_path = write_token(&dir, "RT");
+
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/api/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
+        })))
+        .mount(&accounts)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/devices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "devices": [
+                {"id": "phone-id", "name": "iPhone", "is_active": true, "type": "Smartphone"},
+                {"id": "kitchen-id", "name": "Radiobox", "is_active": false, "type": "Speaker"},
+            ]
+        })))
+        .mount(&api)
+        .await;
+
+    // The transfer MUST target kitchen-id (not phone-id, which is the
+    // active device). play: false suppresses the documented restart
+    // side-effect of /v1/me/player.
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .and(body_json(json!({ "device_ids": ["kitchen-id"], "play": false })))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .and(query_param("device_id", "kitchen-id"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    let device = client
+        .lookup_device_by_name("Radiobox")
+        .await
+        .expect("lookup ok")
+        .expect("Radiobox present");
+    assert_eq!(device.id, "kitchen-id");
+    assert!(!device.is_active, "Radiobox should be reported inactive — the phone is focused");
+    client
+        .play_context("spotify:album:ALB2", &ContextKind::Album, &device)
+        .await
+        .expect("play_context");
+}
+
+#[tokio::test]
 async fn play_context_track_uses_uris_body() {
     // ContextKind::Track switches the body shape from
     // {"context_uri": "..."} to {"uris": ["..."]}. Sending a track URI
@@ -550,6 +622,13 @@ async fn play_context_track_uses_uris_body() {
             "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
         })))
         .mount(&accounts)
+        .await;
+
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
         .await;
 
     Mock::given(method("PUT"))
@@ -588,6 +667,13 @@ async fn play_context_album_uses_context_uri_body() {
             "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
         })))
         .mount(&accounts)
+        .await;
+
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
         .await;
 
     Mock::given(method("PUT"))
@@ -907,5 +993,70 @@ async fn restart_track_404_maps_to_no_active_session() {
     let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
     let err = client.restart_track().await.expect_err("should fail");
     assert!(matches!(err, SpotifyError::NoActiveSession));
+}
+
+// ---------------------------------------------------------------------------
+// for_prompt_assembly constructor — no WARN on construction
+// ---------------------------------------------------------------------------
+
+#[test]
+fn for_prompt_assembly_does_not_warn() {
+    use std::sync::{Arc, Mutex};
+    use tracing::Level;
+    use tracing::subscriber::with_default;
+    use tracing_subscriber::Layer;
+    use tracing_subscriber::layer::SubscriberExt;
+
+    #[derive(Default)]
+    struct CaptureLayer {
+        events: Arc<Mutex<Vec<(Level, &'static str, String)>>>,
+    }
+    impl<S: tracing::Subscriber> Layer<S> for CaptureLayer {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            struct V(String);
+            impl tracing::field::Visit for V {
+                fn record_debug(
+                    &mut self,
+                    _f: &tracing::field::Field,
+                    v: &dyn std::fmt::Debug,
+                ) {
+                    use std::fmt::Write;
+                    let _ = write!(&mut self.0, "{:?} ", v);
+                }
+            }
+            let mut v = V(String::new());
+            event.record(&mut v);
+            let meta = event.metadata();
+            self.events
+                .lock()
+                .unwrap()
+                .push((*meta.level(), meta.target(), v.0));
+        }
+    }
+
+    let captured: Arc<Mutex<Vec<(Level, &'static str, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let layer = CaptureLayer {
+        events: Arc::clone(&captured),
+    };
+    let subscriber = tracing_subscriber::registry().with(layer);
+
+    with_default(subscriber, || {
+        let _ = SpotifyClient::for_prompt_assembly();
+    });
+
+    let events = captured.lock().unwrap();
+    let spotify_warns: Vec<_> = events
+        .iter()
+        .filter(|(l, tgt, _)| *l == Level::WARN && *tgt == "spotify")
+        .collect();
+    assert!(
+        spotify_warns.is_empty(),
+        "for_prompt_assembly() must not emit any spotify-target WARN; got: {:?}",
+        spotify_warns
+    );
 }
 
