@@ -264,6 +264,7 @@ function resetWatchdogAnchors(): void {
 export function __resetWatchdogStateForTests(): void {
   resetWatchdogAnchors()
   watchdogTracker.recentRespawnsByUrl.clear()
+  watchdogRespawnInFlight = false
 }
 
 /** Read the env-configurable threshold. Centralised so tests can override. */
@@ -294,6 +295,8 @@ async function emitRespawnSpan(attrs: Record<string, unknown>, fn: () => Promise
 async function performWatchdogRespawn(decision: Extract<WatchdogDecision, { kind: 'respawn' }>): Promise<void> {
   if (!currentContentRef) return
   if (watchdogRespawnInFlight) return
+  // §2.3: set the in-flight guard synchronously BEFORE entering the queue so
+  // a second watchdog tick observes it true even before the queue admits the body.
   watchdogRespawnInFlight = true
   const ref = currentContentRef
   const attrs: Record<string, unknown> = {
@@ -306,14 +309,20 @@ async function performWatchdogRespawn(decision: Extract<WatchdogDecision, { kind
   const station = watchdogStationLabel()
   if (station) attrs.station = station
 
+  // §2.2: route the entire kill→settle→respawn sequence through playbackSerial
+  // as one atomic body so no queued mutator (duckPlayback, pausePlayback, etc.)
+  // can be mid-sendIpcCommand when we kill mpvProcess.
   try {
-    await emitRespawnSpan(attrs, async () => {
-      stopWatchdogTimer()
-      await killMpv('SIGTERM')
-      await delay(WATCHDOG_RESPAWN_SETTLE_MS)
-      // Re-enter startPlayback on the same content. This will re-arm the
-      // watchdog via the next transitionTo('playing').
-      await startPlayback(ref)
+    await playbackSerial(async () => {
+      await emitRespawnSpan(attrs, async () => {
+        stopWatchdogTimer()
+        // Use killMpvInternal (no-queue) because we're already inside the queue.
+        await killMpvInternal('SIGTERM')
+        await delay(WATCHDOG_RESPAWN_SETTLE_MS)
+        // Call startPlaybackBody directly (no-queue) — re-entering via startPlayback
+        // would deadlock.
+        await startPlaybackBody(ref, getAudioOut())
+      })
     })
   } catch (err) {
     // If respawn itself failed, surface as error state and let the existing
@@ -323,6 +332,7 @@ async function performWatchdogRespawn(decision: Extract<WatchdogDecision, { kind
       message: `Watchdog respawn failed: ${err instanceof Error ? err.message : String(err)}`,
     })
   } finally {
+    // §2.3: reset the guard after the queue body resolves.
     watchdogRespawnInFlight = false
   }
 }
@@ -740,7 +750,20 @@ function transitionTo(newState: PlaybackStateValue, errorInfo?: { reason: string
 
 // ── Process Management ───────────────────────────────────────────────────────
 
-async function killMpv(signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM'): Promise<void> {
+/**
+ * Internal kill helper — the no-queue body of the current kill logic.
+ *
+ * MUST be called from inside `playbackSerial` (see No-reentrancy rule at the
+ * top of the file). Used by `performWatchdogRespawn` (§2.2) and
+ * `runSpawnTimeoutTeardown` (§2.4) which are already inside a queued body.
+ * External callers and callers outside a queued body MUST use `killMpv`
+ * (the public-ish entry point below) instead.
+ *
+ * Both this function and `killMpv` consult `_killMpvOverride` so the
+ * `__setKillMpvForTests` seam works in both code paths.
+ */
+async function killMpvInternal(signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM'): Promise<void> {
+  if (_killMpvOverride) return _killMpvOverride(signal)
   return new Promise((resolve) => {
     if (!mpvProcess) {
       resolve()
@@ -768,6 +791,44 @@ async function killMpv(signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM'): Promise<void>
     })
 
     try { mpvProcess.kill(signal) } catch { /* already dead */ }
+  })
+}
+
+/**
+ * Public-ish kill entry point. Callers already inside a `playbackSerial` body
+ * (e.g. `stopPlaybackBody`, `startPlaybackBody`) may call this directly because
+ * they are already serialised. Internal-only callers that are themselves inside
+ * a queue body (watchdog respawn body, spawn-timeout body) MUST prefer
+ * `killMpvInternal` to avoid any confusion about re-entrancy.
+ *
+ * Consults `_killMpvOverride` (same as `killMpvInternal`) so the test seam
+ * works in both code paths.
+ */
+async function killMpv(signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM'): Promise<void> {
+  return killMpvInternal(signal)
+}
+
+/**
+ * Teardown body for the spawn-to-playing timeout.
+ *
+ * Factored out of the `setTimeout` callback so tests can invoke it directly
+ * without needing to arm a real timer. Routes the kill through `playbackSerial`
+ * so no queued caller-initiated mutator (duckPlayback, stopPlayback, etc.) can
+ * be mid-sendIpcCommand when the spawn-timeout kills mpvProcess.
+ *
+ * The `state !== 'loading'` re-check lives inside the queue body so it observes
+ * the post-wait state, not a stale snapshot from when the timer fired.
+ * Exported as `__runSpawnTimeoutTeardownForTests`.
+ */
+function runSpawnTimeoutTeardown(): Promise<void> {
+  return playbackSerial(async () => {
+    if (currentState.state !== 'loading') return
+    // Use killMpvInternal (no-queue) because we're already inside the queue.
+    await killMpvInternal('SIGTERM')
+    transitionTo('error', {
+      reason: 'playback_failed_to_start',
+      message: 'mpv did not start playback within 15s',
+    })
   })
 }
 
@@ -964,6 +1025,43 @@ export function __setGetMpvPropertyForTests(fn: GetMpvPropertyFn | null): void {
   _getMpvPropertyOverride = fn
 }
 
+// ── Test seam: overridable kill helper ────────────────────────────────────────
+
+type KillMpvFn = (signal: 'SIGTERM' | 'SIGKILL') => Promise<void>
+let _killMpvOverride: KillMpvFn | null = null
+
+/**
+ * Test seam: inject a stub for the internal kill helper. Pass null to restore
+ * the real implementation. Both `killMpv` (public entry point) and
+ * `killMpvInternal` (no-queue body) consult this override so the seam works
+ * in both code paths.
+ */
+export function __setKillMpvForTests(fn: KillMpvFn | null): void {
+  _killMpvOverride = fn
+}
+
+/**
+ * Test seam: set currentContentRef so performWatchdogRespawn does not
+ * short-circuit on `if (!currentContentRef) return`.
+ */
+export function __setContentRefForTests(ref: ContentRef | null): void {
+  currentContentRef = ref
+}
+
+/**
+ * Test seam: direct access to performWatchdogRespawn for concurrency tests.
+ * Not part of the public API surface.
+ */
+export const __performWatchdogRespawnForTests = (
+  decision: Extract<WatchdogDecision, { kind: 'respawn' }>,
+): Promise<void> => performWatchdogRespawn(decision)
+
+/**
+ * Test seam: direct access to runSpawnTimeoutTeardown for concurrency tests.
+ * Not part of the public API surface.
+ */
+export const __runSpawnTimeoutTeardownForTests = (): Promise<void> => runSpawnTimeoutTeardown()
+
 async function subscribeToProperties(): Promise<void> {
   const properties = ['pause', 'idle-active', 'playback-time', 'duration', 'eof-reached', 'media-title']
 
@@ -1065,17 +1163,16 @@ async function startPlaybackBody(
     })
   })
 
-  // Set spawn-to-playing timeout
+  // Set spawn-to-playing timeout. The teardown runs inside playbackSerial;
+  // surface any rejection as the same playback_failed_to_start error rather
+  // than letting `void` swallow it (mirrors performWatchdogRespawn's safety net).
   spawnTimeoutTimer = setTimeout(() => {
-    if (currentState.state === 'loading') {
-      // mpv didn't start playing within timeout
-      killMpv('SIGTERM').then(() => {
-        transitionTo('error', {
-          reason: 'playback_failed_to_start',
-          message: 'mpv did not start playback within 15s',
-        })
+    runSpawnTimeoutTeardown().catch((err) => {
+      transitionTo('error', {
+        reason: 'playback_failed_to_start',
+        message: `Spawn-timeout teardown failed: ${err instanceof Error ? err.message : String(err)}`,
       })
-    }
+    })
   }, SPAWN_TO_PLAYING_TIMEOUT_MS)
 
   // Connect to IPC socket

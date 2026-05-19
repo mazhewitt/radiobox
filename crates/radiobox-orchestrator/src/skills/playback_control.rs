@@ -1816,4 +1816,60 @@ mod tests {
         assert!(PlaybackControlSkill::match_regex(&Utterance::text("play again Radio 4")).is_none());
         assert!(PlaybackControlSkill::match_regex(&Utterance::text("play it again Sam")).is_none());
     }
+
+    // §3.1 — jarvis-prefixed verbs must regex-claim regardless of whether the
+    // wake-phrase strip ran upstream. These inputs arrive via /say and corpus
+    // replay without the wakeword pipeline, so FILLER_LEAD_RE must handle them.
+    #[test]
+    fn jarvis_prefixed_stop_variants() {
+        assert_eq!(match_action("Jarvis, stop."), PlaybackAction::Stop);
+        assert_eq!(match_action("Jarvis stop"), PlaybackAction::Stop);
+    }
+
+    #[test]
+    fn jarvis_prefixed_pause() {
+        assert_eq!(match_action("jarvis pause"), PlaybackAction::Pause);
+    }
+
+    #[test]
+    fn jarvis_prefixed_volume_and_next() {
+        assert_eq!(match_action("jarvis louder"), PlaybackAction::VolumeUp);
+        assert_eq!(match_action("jarvis next"), PlaybackAction::Next);
+    }
+
+    // §3.2 — mid-utterance j-word must NOT match. The regex is anchored (^),
+    // but this test guards against over-reach: "play java tutorial" starts
+    // with "play", not a j-word, so it should still be rejected.
+    #[test]
+    fn jword_mid_utterance_does_not_match() {
+        assert!(
+            PlaybackControlSkill::match_regex(&Utterance::text("play java tutorial")).is_none(),
+            "j-word in mid-utterance must not claim as playback-control"
+        );
+    }
+
+    // §3.4 — covers specs/skill-routing/spec.md scenario "Whisper j-word
+    // mishearing also strips". The wake-phrase strip's fallback branch
+    // matches `j\w+`; the FILLER_LEAD_RE alternation enumerates the family
+    // members so /say and corpus-replay paths produce the same normalised
+    // utterance whether Whisper transcribed "jarvis" or one of its
+    // routine mishearings.
+    #[test]
+    fn jword_whisper_mishearings() {
+        assert_eq!(match_action("java pause"), PlaybackAction::Pause);
+        assert_eq!(match_action("jevis louder"), PlaybackAction::VolumeUp);
+        assert_eq!(match_action("jericho next"), PlaybackAction::Next);
+    }
+
+    // §3.5 — covers specs/skill-routing/spec.md scenario "Wakeword path is
+    // unchanged by this normalisation". On the production wakeword path
+    // `wake_phrase::strip` has already removed the wake-word upstream, so
+    // the per-skill normaliser sees the bare verb. The new j-word branch
+    // in FILLER_LEAD_RE must be a no-op for those inputs.
+    #[test]
+    fn jword_strip_is_noop_when_already_stripped() {
+        assert_eq!(match_action("stop"), PlaybackAction::Stop);
+        assert_eq!(match_action("pause"), PlaybackAction::Pause);
+        assert_eq!(match_action("louder"), PlaybackAction::VolumeUp);
+    }
 }
