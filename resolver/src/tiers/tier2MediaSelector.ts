@@ -109,16 +109,32 @@ export function deterministicLiveDashUrl(stationId: string): string {
 }
 
 /**
+ * Construct the loopback URL for the resolver's local manifest shim.
+ *
+ * Per D9 (two-mode shim), this URL is used ONLY when the user has issued a
+ * rewind seek — initial live playback uses BBC's master URL directly so mpv
+ * gets a normal forward-only live HLS sliding window with no EOF.
+ *
+ * mpv runs in the same container/netns as the resolver, so 127.0.0.1 is
+ * always reachable. PORT defaults to 3000 to match resolver/src/index.ts.
+ */
+export function liveShimUrl(stationId: string): string {
+  const port = parseInt(process.env.PORT ?? '3000', 10)
+  return `http://127.0.0.1:${port}/live-shim/${stationId}.m3u8`
+}
+
+/**
  * Resolve a live-radio station to a playable stream URL.
  *
- * Strategy:
- *   1. Try BBC MediaSelector with the supplied cookies. When the bbc-netns
- *      egress is UK-eligible (X-Ip_is_uk_combined: yes), MediaSelector may
- *      return selectionunavailable because the resolver doesn't carry a
- *      BBC Sounds Bearer JWT. We fall back to the deterministic UK Akamai
- *      URL in that case — the IP eligibility alone suffices for segments.
- *   2. If MediaSelector returns a connection list, we pick the highest-scoring
- *      connection (preferring https + Akamai + HLS).
+ * Returns BBC's master live HLS URL (the normal forward-only sliding-window
+ * feed). The local manifest-shim URL is reserved for rewind operations and
+ * is wired in by the /seek handler when needed (see D9).
+ *
+ * Try BBC MediaSelector with the supplied cookies. When the bbc-netns egress
+ * is UK-eligible (X-Ip_is_uk_combined: yes), MediaSelector may return
+ * selectionunavailable because the resolver doesn't carry a BBC Sounds
+ * Bearer JWT. Fall back to the deterministic UK Akamai URL in that case —
+ * IP eligibility alone suffices for segment delivery.
  */
 export async function resolveLiveRadio(
   stationId: string,

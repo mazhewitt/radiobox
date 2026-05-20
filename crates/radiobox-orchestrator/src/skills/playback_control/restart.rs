@@ -188,7 +188,7 @@ async fn dispatch_restart_bbc_on_demand(
                 attributed_skill: Some("playback-control"),
             })
         }
-        Ok(SeekOutcome::NoActivePlayback) => Ok(restart_refusal_envelope(
+        Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => Ok(restart_refusal_envelope(
             resolved,
             via,
             json!({ "action": "restart", "status": "nothing_playing" }),
@@ -358,7 +358,7 @@ async fn dispatch_restart_bbc_live(
             }),
             "can't rewind that far on live radio",
         )),
-        Ok(SeekOutcome::NoActivePlayback) => Ok(restart_refusal_envelope(
+        Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => Ok(restart_refusal_envelope(
             resolved,
             via,
             json!({ "action": "restart", "status": "nothing_playing" }),

@@ -21,10 +21,6 @@ import {
 
 type IpcCommand = Record<string, unknown>
 
-function makeMpvPropertyStub(valueMap: Record<string, unknown>): (property: string) => Promise<unknown> {
-  return async (property: string) => valueMap[property] ?? null
-}
-
 beforeEach(() => {
   initAudioOut('null')
   // Put the state machine in 'playing' so seekPlaybackBody doesn't short-circuit
@@ -34,12 +30,39 @@ beforeEach(() => {
   __setSendIpcCommandForTests(null)
 })
 
-// ── Test 1: Pre-check refuses when request exceeds demuxer-cache-time ─────────
+// ── Helper: build a getMpvProperty stub that returns seekable-ranges + time-pos
+// in the shape the new pre-check consumes (demuxer-cache-state object). ───────
+
+function makeRangePropertyStub(opts: {
+  ranges: Array<{ start: number, end: number }>
+  timePos: number
+  // playback-time returned on each call in order; falls back to last when exhausted
+  playbackTimes?: number[]
+}): (property: string) => Promise<unknown> {
+  let playbackCall = 0
+  return async (property: string) => {
+    if (property === 'demuxer-cache-state') return { 'seekable-ranges': opts.ranges }
+    if (property === 'time-pos') return opts.timePos
+    if (property === 'playback-time') {
+      const times = opts.playbackTimes ?? [opts.timePos]
+      const v = times[playbackCall] ?? times[times.length - 1]
+      playbackCall++
+      return v
+    }
+    return null
+  }
+}
+
+// ── Test 1: Pre-check refuses when target exceeds seekable-ranges headroom ────
 
 describe('seekPlaybackBody — pre-check refuses out-of-buffer seek', () => {
-  it('returns seek_out_of_buffer without calling sendIpcCommand when cache headroom < requested', async () => {
+  it('returns seek_out_of_buffer without calling sendIpcCommand when seekable-range headroom < requested', async () => {
     const sentCommands: IpcCommand[] = []
-    __setGetMpvPropertyForTests(makeMpvPropertyStub({ 'demuxer-cache-time': 1000 }))
+    // time-pos 1000, seekable-ranges [0, 1500] → 1000s of backward room available
+    __setGetMpvPropertyForTests(makeRangePropertyStub({
+      ranges: [{ start: 0, end: 1500 }],
+      timePos: 1000,
+    }))
     __setSendIpcCommandForTests(async (cmd: IpcCommand) => { sentCommands.push(cmd) })
 
     const result = await __seekPlaybackBodyForTests(3000, 'relative_back_from_live')
@@ -48,26 +71,21 @@ describe('seekPlaybackBody — pre-check refuses out-of-buffer seek', () => {
       ok: false,
       error: { kind: 'seek_out_of_buffer', bufferedS: 1000 },
     })
-    // No seek IPC command should have been issued
     expect(sentCommands.filter((c) => Array.isArray((c as any).command) && (c as any).command[0] === 'seek')).toHaveLength(0)
   })
 })
 
-// ── Test 2: Pre-check passes and seek succeeds ────────────────────────────────
+// ── Test 2: Pre-check passes (rewind-shim shape: 6h range, deep seek allowed) ─
 
-describe('seekPlaybackBody — pre-check passes, seek succeeds', () => {
-  it('calls sendIpcCommand with seek -3000 relative and returns ok=true with rewoundS', async () => {
+describe('seekPlaybackBody — pre-check passes for a shim-shaped range, seek succeeds', () => {
+  it('treats a 6h seekable-range as enough for a 3000s rewind and issues the seek', async () => {
     const sentCommands: IpcCommand[] = []
-    let callCount = 0
-    __setGetMpvPropertyForTests(async (property: string) => {
-      if (property === 'demuxer-cache-time') return 4000
-      if (property === 'playback-time') {
-        callCount++
-        // First call: before seek (position 5000), second call: after seek (position 2000)
-        return callCount === 1 ? 5000 : 2000
-      }
-      return null
-    })
+    // Mirrors the live-shim case: ~6h range, currently 30s past the start.
+    __setGetMpvPropertyForTests(makeRangePropertyStub({
+      ranges: [{ start: 0, end: 21600 }],
+      timePos: 21570, // 30s before the live edge
+      playbackTimes: [21570, 18570], // before=21570, after=18570 → rewound 3000s
+    }))
     __setSendIpcCommandForTests(async (cmd: IpcCommand) => { sentCommands.push(cmd) })
 
     const result = await __seekPlaybackBodyForTests(3000, 'relative_back_from_live')
@@ -77,6 +95,21 @@ describe('seekPlaybackBody — pre-check passes, seek succeeds', () => {
     expect(seekCmd).toBeDefined()
     expect((seekCmd as any).command).toEqual(['seek', -3000, 'relative'])
   })
+
+  it('AOD case: episode-duration range behaves identically to today (seek within episode succeeds)', async () => {
+    const sentCommands: IpcCommand[] = []
+    // 60-minute episode, currently at 30min; want to seek 5min back.
+    __setGetMpvPropertyForTests(makeRangePropertyStub({
+      ranges: [{ start: 0, end: 3600 }],
+      timePos: 1800,
+      playbackTimes: [1800, 1500],
+    }))
+    __setSendIpcCommandForTests(async (cmd: IpcCommand) => { sentCommands.push(cmd) })
+
+    const result = await __seekPlaybackBodyForTests(300, 'relative_back_from_live')
+
+    expect(result).toEqual({ ok: true, rewoundS: 300 })
+  })
 })
 
 // ── Test 3: Pre-check passes but post-check clamps (mpv lied) ────────────────
@@ -84,16 +117,12 @@ describe('seekPlaybackBody — pre-check passes, seek succeeds', () => {
 describe('seekPlaybackBody — post-check clamps when mpv under-delivered', () => {
   it('restores to live edge and returns seek_out_of_buffer when actual rewind < 80% of requested', async () => {
     const sentCommands: IpcCommand[] = []
-    let callCount = 0
-    __setGetMpvPropertyForTests(async (property: string) => {
-      if (property === 'demuxer-cache-time') return 4000 // pre-check passes
-      if (property === 'playback-time') {
-        callCount++
-        // before=5000, after=4000 (only rewound 1000 of 3000 → 33% < 80%)
-        return callCount === 1 ? 5000 : 4000
-      }
-      return null
-    })
+    // pre-check sees plenty of room, but mpv only rewinds 1000 of 3000.
+    __setGetMpvPropertyForTests(makeRangePropertyStub({
+      ranges: [{ start: 0, end: 6000 }],
+      timePos: 5000,
+      playbackTimes: [5000, 4000],
+    }))
     __setSendIpcCommandForTests(async (cmd: IpcCommand) => { sentCommands.push(cmd) })
 
     const result = await __seekPlaybackBodyForTests(3000, 'relative_back_from_live')
@@ -103,12 +132,9 @@ describe('seekPlaybackBody — post-check clamps when mpv under-delivered', () =
       error: { kind: 'seek_out_of_buffer', bufferedS: 1000 },
     })
 
-    // Should have issued the original seek AND the live-edge restore
     const seekCmds = sentCommands.filter((c) => Array.isArray((c as any).command) && (c as any).command[0] === 'seek')
-    // First seek: the attempt
     expect(seekCmds[0]).toBeDefined()
     expect((seekCmds[0] as any).command).toEqual(['seek', -3000, 'relative'])
-    // Second seek: live-edge restore
     expect(seekCmds[1]).toBeDefined()
     expect((seekCmds[1] as any).command).toEqual(['seek', 0, 'absolute-percent+exact'])
   })
@@ -132,12 +158,12 @@ describe('seekPlaybackBody — absolute seek', () => {
 // ── Test 5 (Blocking 3): getMpvProperty resolves null on "property unavailable" ─
 
 describe('seekPlaybackBody — getMpvProperty returns null on property unavailable', () => {
-  it('falls through to seek attempt when getMpvProperty resolves null (property unavailable)', async () => {
+  it('falls through to seek attempt when demuxer-cache-state is null (property unavailable)', async () => {
     const sentCommands: IpcCommand[] = []
     let callCount = 0
-    // Simulate getMpvProperty returning null (as it will after Blocking 3 fix for "property unavailable")
     __setGetMpvPropertyForTests(async (property: string) => {
-      if (property === 'demuxer-cache-time') return null // unknown headroom
+      if (property === 'demuxer-cache-state') return null
+      if (property === 'time-pos') return null
       if (property === 'playback-time') {
         callCount++
         return callCount === 1 ? 5000 : 2000
@@ -148,7 +174,6 @@ describe('seekPlaybackBody — getMpvProperty returns null on property unavailab
 
     const result = await __seekPlaybackBodyForTests(3000, 'relative_back_from_live')
 
-    // When cache headroom is null, seekPlaybackBody should proceed optimistically
     expect(result.ok).toBe(true)
     const seekCmd = sentCommands.find((c) => Array.isArray((c as any).command) && (c as any).command[0] === 'seek')
     expect(seekCmd).toBeDefined()

@@ -79,6 +79,8 @@ describe('tier2MediaSelector', () => {
   })
 
   it('resolveLiveRadio calls MediaSelector with colon-joined CVID and picks the akamai HLS URL', async () => {
+    // Per D9 (two-mode shim), initial live playback uses BBC's master URL.
+    // The local shim URL is wired in only when the user rewinds.
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(LIVE_MEDIA_SELECTOR_FIXTURE), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
@@ -95,11 +97,6 @@ describe('tier2MediaSelector', () => {
   })
 
   it('resolveLiveRadio falls back to the deterministic UK Akamai URL when MediaSelector returns selectionunavailable', async () => {
-    // BBC's MediaSelector returns selectionunavailable for UK clients
-    // that don't carry a BBC Sounds Bearer JWT (and we can't mint one
-    // server-side). resolveLiveRadio should swallow that specific error
-    // and hand back the deterministic UK Akamai URL so mpv can still play
-    // using IP eligibility alone.
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ result: 'selectionunavailable', errors: [{ id: 'selectionunavailable' }] }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 

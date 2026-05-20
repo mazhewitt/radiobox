@@ -27,6 +27,9 @@ pub enum PlaybackControlRequestAction {
     Next,
     Previous,
     Restart,
+    /// Return to live edge of live-radio playback (see live-radio-rewind-via-
+    /// manifest-shim change).
+    BackToLive,
     VolumeUp,
     VolumeDown,
 }
