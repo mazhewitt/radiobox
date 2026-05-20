@@ -102,11 +102,11 @@ Scope expanded after task 1 discovery: the `/playback/play|pause|stop|state` HTT
   - `/resolve/candidates`: tier1:miss → tier2:**skip:search_only** → tier3:win (the new search_only skip_reason is emitted exactly as spec scenario 2 demands)
   - `/resolve/chosen` tier1: tier1:win → tier2:skip:tier1_path → tier3:skip:tier1_path
   - `/resolve/chosen` tier3: tier1:skip:tier3_candidate → tier3:win → tier2:win
-- [ ] 9.4 `make deploy-pi` — promote to kitchen Pi. (Paused per user — needs Pi hardware.)
-- [ ] 9.5 End-to-end smoke from the wake-word flow on Pi. (Paused.)
+- [x] 9.4 `make deploy-pi` — kitchen Pi running new resolver code (confirmed by user).
+- [x] 9.5 Wake-word voice flow verified end-to-end on Pi.
 
 ## 10. Tidy-up
 
-- [ ] 10.1 Run `openspec validate deepen-resolver-cascade` — must report valid.
-- [ ] 10.2 Commit the change in coherent slices (one commit per task group is ideal: scope-verify, new module + tests, dead-code deletion, route wiring, integration). Keep `5. Delete dead browser-playback code` as its own commit for easy revert.
-- [ ] 10.3 Once merged and verified in production for one deploy cycle, run `/opsx:archive deepen-resolver-cascade`.
+- [x] 10.1 `openspec validate deepen-resolver-cascade` — valid.
+- [x] 10.2 Committed in two coherent slices: `f614785` (groups 1-6: cascade refactor + browser-playback delete) and `7a8b22a` (groups 7-9: route tests + UTM integration). Final tasks.md update + archive in this commit.
+- [x] 10.3 Pi production cycle complete — running `openspec archive deepen-resolver-cascade`.
