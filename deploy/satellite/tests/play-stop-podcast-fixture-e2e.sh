@@ -197,7 +197,7 @@ echo "✓ in our time play/stop fixture e2e passed"
 echo "→ posting play 'womens hour' command via /listen"
 stage_fixture "$PLAY_WH_WAV_LOCAL" "$PLAY_WH_WAV_REMOTE"
 stage_fixture "$STOP_WAV_LOCAL" "$STOP_WAV_REMOTE"
-assert_play_response "$PLAY_WH_WAV_REMOTE" "b006qpgr" "womens-hour"
+assert_play_response "$PLAY_WH_WAV_REMOTE" "b007qlvb" "womens-hour"
 
 echo "→ waiting for resolver state=playing (womens hour)"
 wait_for_resolver_state "playing"
