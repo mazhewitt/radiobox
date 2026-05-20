@@ -77,7 +77,7 @@ vi.mock('../src/mergedSearch.js', () => ({
   setCatalogCache: vi.fn(),
 }))
 
-vi.mock('../src/resolver.js', () => ({
+vi.mock('../src/resolver/vpidExtraction.js', () => ({
   resolveOnDemand: vi.fn(async () => ({ title: 'Test Episode', vpid: 'b006qykl' })),
   resolveStationId: vi.fn(() => 'bbc_radio_fourfm'),
   ResolveNotFoundError: class ResolveNotFoundError extends Error {},

@@ -1,6 +1,6 @@
 import type { Page } from 'playwright'
-import { Candidate, searchCandidates } from './resolver.js'
-import { scoreTitle } from './resolveRoute.js'
+import { Candidate, searchCandidates } from './resolver/vpidExtraction.js'
+import { scoreTitle } from './resolver/candidatePick.js'
 import type { CatalogEntry } from './catalog/refresher.js'
 
 const HIGH_CONFIDENCE = parseFloat(

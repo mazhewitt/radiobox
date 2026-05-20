@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Fastify from 'fastify'
 import { registerPlayRoute } from '../src/playRoute.js'
+import { makeStubResolver } from './helpers/stubResolver.js'
 import { initAudioOut, stopPlayback, getState } from '../src/playback.js'
 
 describe('POST /unpause', () => {
@@ -9,7 +10,7 @@ describe('POST /unpause', () => {
   beforeEach(async () => {
     initAudioOut('null')
     app = Fastify({ logger: false })
-    registerPlayRoute(app)
+    registerPlayRoute(app, { resolver: makeStubResolver() })
     await app.ready()
   })
 

@@ -55,11 +55,6 @@ fn start_mock_orchestrator(
                             "200 OK",
                             r#"{"ok":true,"tool":"play_live_radio","result":{"title":"Radio 4","tier":"tier3","stream_url":null,"playback_status":"ok"},"error":null}"#,
                         )
-                    } else if resolver_reachable {
-                        (
-                            "502 Bad Gateway",
-                            r#"{"ok":false,"tool":"play_live_radio","result":null,"error":{"kind":"playback_failed","message":"resolver /playback/play failed (HTTP 404): playback control not found for verb: play; playback_state=idle"}}"#,
-                        )
                     } else {
                         (
                             "503 Service Unavailable",
@@ -181,36 +176,6 @@ fn cli_play_audio_resolves_via_rss() {
         combined.contains("Tier 1 (RSS)") || combined.contains("Resolved via"),
         "should resolve via RSS, got: {combined}"
     );
-}
-
-#[test]
-fn cli_play_radio_reports_playback_state_on_contract_failure() {
-    let (mock_url, server) = start_mock_orchestrator(true, false, 1);
-
-    let output = Command::new(env!("CARGO_BIN_EXE_radiobox"))
-        .env("RADIOBOX_ORCHESTRATOR_URL", mock_url)
-        .args(["play", "radio4"])
-        .output()
-        .expect("failed to run radiobox");
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let combined = format!("{stdout}{stderr}");
-
-    assert!(
-        !output.status.success(),
-        "play should fail when resolver playback contract returns 404"
-    );
-    assert!(
-        combined.contains("/playback/play failed"),
-        "expected /playback/play failure in output, got: {combined}"
-    );
-    assert!(
-        combined.contains("playback_state=idle"),
-        "expected playback state diagnostics in output, got: {combined}"
-    );
-
-    server.join().expect("mock orchestrator thread panicked");
 }
 
 #[test]

@@ -17,8 +17,9 @@ This requirement fixes the prior implicit behaviour where `POST /play` emitted t
 #### Scenario: Candidate-list endpoint emits cascade spans for the search step
 
 - **WHEN** the resolver receives `POST /resolve/candidates { name: "Desert Island Discs" }`
-- **THEN** the resolver emits `resolver.tier1` and `resolver.tier3` spans with outcomes reflecting which tier(s) produced candidates
-- **AND** emits a `resolver.tier2` span (skip with `skip_reason: "search_only"`) because the candidate-list path does not call MediaSelector
+- **THEN** the resolver emits exactly one `resolver.tier1` span: `outcome: "win"` if the merged-search result includes at least one Tier 1 candidate, otherwise `outcome: "miss"`
+- **AND** exactly one `resolver.tier3` span: `outcome: "skip"` with `skip_reason: "catalog_short_circuit"` when Tier 3 was bypassed by the deterministic-clear short-circuit; `outcome: "win"` if Tier 3 returned at least one candidate; otherwise `outcome: "miss"`
+- **AND** exactly one `resolver.tier2` span with `outcome: "skip"` and `skip_reason: "search_only"` because the candidate-list path never calls MediaSelector
 
 #### Scenario: Tier 3 candidate failure emits a tier_exhausted-traceable span sequence
 

@@ -1,0 +1,152 @@
+import { withSpan } from '../span.js'
+import { resolveLiveRadio as resolveLiveRadioTier2, resolveOnDemand as resolveOnDemandTier2 } from '../tiers/tier2MediaSelector.js'
+import { resolvePodcast as resolveTier1Rss } from '../tiers/tier1Rss.js'
+import { resolveOnDemand as resolveOnDemandCandidate, type Candidate } from './vpidExtraction.js'
+import { ResolverError, type Resolved, type TriedTier } from '../types.js'
+import { pickBestCandidate } from './candidatePick.js'
+import { searchAudio } from './searchAudio.js'
+import type { ResolverDeps } from './index.js'
+
+async function ensureVpnReady(deps: ResolverDeps): Promise<void> {
+  const vpn = await deps.getVpnReadiness()
+  if (!vpn.connected || vpn.detected_country !== 'GB') {
+    throw new ResolverError('vpn_unavailable', 503, 'Resolver VPN is not connected to a UK endpoint')
+  }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function ensureBrowserReady(deps: ResolverDeps): void {
+  const browser = deps.getBrowserStatus()
+  if (browser.state !== 'ready') {
+    throw new ResolverError(
+      'browser_unavailable',
+      503,
+      browser.lastError ?? `Browser unavailable (state=${browser.state})`,
+    )
+  }
+}
+
+export async function resolveLiveRadio(
+  deps: ResolverDeps,
+  name: string,
+  tried: TriedTier[],
+): Promise<Resolved> {
+  const stationId = deps.resolveStationId(name)
+  if (!stationId) {
+    throw new ResolverError('unknown_entity', 404, `Unknown station '${name}'`)
+  }
+
+  await withSpan('resolver.tier1', { outcome: 'skip', skip_reason: 'live_radio' }, async () => {})
+
+  const tier2Attrs: Record<string, unknown> = { outcome: 'miss' }
+  let result: Resolved | undefined
+
+  const vpn = await deps.getVpnReadiness()
+  if (vpn.connected && vpn.detected_country === 'GB') {
+    try {
+      result = await withSpan('resolver.tier2', tier2Attrs, async () => {
+        const cookieHeader = await deps.getCookieHeader('https://www.bbc.co.uk')
+        const resolved = await resolveLiveRadioTier2(stationId, name, cookieHeader)
+        tier2Attrs.outcome = 'win'
+        return resolved
+      })
+    } catch (error) {
+      const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
+      tried.push({ tier: 'tier2', reason: mapped.message })
+    }
+  } else {
+    await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'vpn_unavailable' }, async () => {})
+  }
+
+  await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: 'live_radio_no_tier3' }, async () => {})
+
+  if (result) return result
+  throw new ResolverError(
+    'tier_exhausted',
+    422,
+    `All live-radio tiers failed for '${name}' — tier3 via browser requires MediaSelector and is not directly available from the resolver cascade`,
+    tried,
+  )
+}
+
+export async function resolveAudioBySearch(
+  deps: ResolverDeps,
+  name: string,
+  tried: TriedTier[],
+): Promise<Resolved> {
+  await ensureVpnReady(deps)
+  ensureBrowserReady(deps)
+
+  const page = await deps.getPage()
+  const result = await searchAudio(page, name, deps.log)
+  const chosen = pickBestCandidate(name, result.candidates)
+  if (!chosen) throw new ResolverError('unknown_entity', 404, `No matching programme found for query: ${name}`)
+
+  return await resolveAudioByCandidate(deps, chosen, tried)
+}
+
+export async function resolveAudioByCandidate(
+  deps: ResolverDeps,
+  candidate: Candidate,
+  tried: TriedTier[],
+): Promise<Resolved> {
+  if (candidate.source === 'tier1') {
+    const tier1Attrs: Record<string, unknown> = { outcome: 'miss' }
+    let result: Resolved | undefined
+    try {
+      result = await withSpan('resolver.tier1', tier1Attrs, async () => {
+        const resolved = await resolveTier1Rss(candidate.programme_id, candidate.title)
+        tier1Attrs.outcome = 'win'
+        return resolved
+      })
+    } catch (error) {
+      const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
+      tried.push({ tier: 'tier1', reason: mapped.message })
+      await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
+      await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
+      throw new ResolverError('tier_exhausted', 422, `Tier 1 RSS resolution failed for '${candidate.title}'`, tried)
+    }
+    await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
+    await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
+    return result!
+  }
+
+  await withSpan('resolver.tier1', { outcome: 'skip', skip_reason: 'tier3_candidate' }, async () => {})
+  await ensureVpnReady(deps)
+  ensureBrowserReady(deps)
+  const page = await deps.getPage()
+
+  const tier3Attrs: Record<string, unknown> = { outcome: 'miss' }
+  let metadata: { vpid: string; title: string; id: string }
+  try {
+    metadata = await withSpan('resolver.tier3', tier3Attrs, async () => {
+      const m = await resolveOnDemandCandidate(page, candidate)
+      tier3Attrs.outcome = 'win'
+      return m
+    })
+  } catch (error) {
+    const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
+    tried.push({ tier: 'tier3', reason: mapped.message })
+    await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'tier3_browser_failed' }, async () => {})
+    throw new ResolverError('tier_exhausted', 422, `Candidate resolution failed for '${candidate.title}'`, tried)
+  }
+
+  const tier2Attrs: Record<string, unknown> = { outcome: 'miss' }
+  try {
+    return await withSpan('resolver.tier2', tier2Attrs, async () => {
+      const resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title)
+      tier2Attrs.outcome = 'win'
+      return {
+        ...resolved,
+        programme_id: metadata.id,
+      }
+    })
+  } catch (error) {
+    const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
+    tried.push({ tier: 'tier2', reason: mapped.message })
+    throw new ResolverError('tier_exhausted', 422, `Candidate resolution failed for '${candidate.title}'`, tried)
+  }
+}

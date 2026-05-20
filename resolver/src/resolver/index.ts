@@ -1,0 +1,79 @@
+import type { Page } from 'playwright'
+import type { VpnReadiness } from '../vpn.js'
+
+export interface ResolverBrowserStatus {
+  state: string
+  lastError?: string
+}
+import type { Candidate } from './vpidExtraction.js'
+import type { MergedResult } from '../mergedSearch.js'
+import type { Resolved, TriedTier } from '../types.js'
+import { withSpan } from '../span.js'
+import { resolveLiveRadio, resolveAudioBySearch, resolveAudioByCandidate } from './cascade.js'
+import { searchAudio as runSearchAudio } from './searchAudio.js'
+
+export type ContentQuery =
+  | { kind: 'live_radio'; name: string }
+  | { kind: 'audio_search'; name: string }
+  | { kind: 'audio_candidate'; candidate: Candidate }
+
+export interface ResolverLog {
+  info: (fields: object, msg: string) => void
+  warn?: (fields: object, msg: string) => void
+  error?: (fields: object, msg: string) => void
+}
+
+export interface ResolverDeps {
+  getPage: () => Promise<Page>
+  getBrowserStatus: () => ResolverBrowserStatus
+  resolveStationId: (name: string) => string | null
+  getVpnReadiness: () => Promise<VpnReadiness>
+  getCookieHeader: (url?: string) => Promise<string | undefined>
+  log: ResolverLog
+}
+
+export interface Resolver {
+  resolveContent(query: ContentQuery): Promise<Resolved>
+  searchAudio(name: string): Promise<MergedResult>
+}
+
+export { MergedResult } from '../mergedSearch.js'
+
+export function createResolver(deps: ResolverDeps): Resolver {
+  return {
+    async resolveContent(query: ContentQuery): Promise<Resolved> {
+      const tried: TriedTier[] = []
+      switch (query.kind) {
+        case 'live_radio':
+          return await resolveLiveRadio(deps, query.name, tried)
+        case 'audio_search':
+          return await resolveAudioBySearch(deps, query.name, tried)
+        case 'audio_candidate':
+          return await resolveAudioByCandidate(deps, query.candidate, tried)
+      }
+    },
+    async searchAudio(name: string): Promise<MergedResult> {
+      const page = await deps.getPage()
+      const tier1Attrs: Record<string, unknown> = { outcome: 'miss' }
+      const tier3Attrs: Record<string, unknown> = { outcome: 'miss' }
+
+      const result = await withSpan('resolver.tier1', tier1Attrs, async () => {
+        const r = await runSearchAudio(page, name, deps.log)
+        tier1Attrs.outcome = r.tier1Count > 0 ? 'win' : 'miss'
+        return r
+      })
+
+      await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'search_only' }, async () => {})
+
+      if (result.shortCircuitedTier3) {
+        tier3Attrs.outcome = 'skip'
+        tier3Attrs.skip_reason = 'catalog_short_circuit'
+      } else if (result.tier3Count > 0) {
+        tier3Attrs.outcome = 'win'
+      }
+      await withSpan('resolver.tier3', tier3Attrs, async () => {})
+
+      return result
+    },
+  }
+}

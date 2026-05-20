@@ -5,6 +5,7 @@
 import Fastify, { type FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerPlayRoute } from '../../src/playRoute.js'
+import { makeStubResolver } from '../helpers/stubResolver.js'
 
 vi.mock('../../src/playback.js', () => ({
   startPlayback: vi.fn(),
@@ -40,7 +41,7 @@ vi.mock('../../src/tiers/tier2MediaSelector.js', () => ({
   resolveOnDemand: vi.fn(),
 }))
 vi.mock('../../src/mergedSearch.js', () => ({ mergedAudioSearch: vi.fn() }))
-vi.mock('../../src/resolver.js', () => ({
+vi.mock('../../src/resolver/vpidExtraction.js', () => ({
   resolveOnDemand: vi.fn(),
   ResolveNotFoundError: class ResolveNotFoundError extends Error {},
 }))
@@ -58,7 +59,7 @@ afterEach(() => {
 
 function makeApp(): FastifyInstance {
   const app = Fastify()
-  registerPlayRoute(app)
+  registerPlayRoute(app, { resolver: makeStubResolver() })
   return app
 }
 

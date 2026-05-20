@@ -1,6 +1,6 @@
 import { Page } from 'playwright'
-import { handleLoginRedirect } from './auth.js'
-import { gotoDomContentLoaded } from './navigation.js'
+import { handleLoginRedirect } from '../auth.js'
+import { gotoDomContentLoaded } from '../navigation.js'
 
 const BBC_SOUNDS_SEARCH = 'https://www.bbc.co.uk/sounds/search?q='
 
