@@ -15,12 +15,9 @@ The S4 Spotify ship covered album + playlist playback, provider-aware `playback_
 
 ## Still deferred
 
-### Single-track playback
+### Single-track playback — superseded by `spotify-explicit-type-markers` 2026-05-19
 
-Today's `play_spotify` heuristic returns `Pick(SearchResult)` only for `Artist | Album | Playlist`. Tracks (`type=track` on the Spotify search API) are excluded — the kitchen use case is "play X" meaning "put X on", not "play this one song". If a family member asks for a single track by name ("play Loaded by Primal Scream"), we'd want to:
-
-1. Extend `SearchOutcome` to carry a track context (URI shape: `spotify:track:<id>`, played via `uris=[...]` rather than `context_uri`).
-2. Decide the disambiguation rule between "play <track>" and "play <artist's most popular>" — possibly a fast-path regex for "play <X> by <Y>" that goes track-first, with the existing artist-exact-name heuristic remaining default for bare names.
+The `SearchOutcome` track extension landed as part of the structured-fields refactor (`ContextKind::Track` with `uris=[...]` body shape). The remaining disambiguation rule — "play `<X>` by `<Y>`" routing and explicit-marker phrasings ("the track X", "the album X", "the playlist X") — is pinned by `openspec/changes/spotify-explicit-type-markers/` and its fixture-test coverage of the four family phrasings.
 
 ### Cross-provider queue / "play next"
 
