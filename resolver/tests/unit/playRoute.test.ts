@@ -1,11 +1,19 @@
+/**
+ * Route-level tests for `registerPlayRoute`. After the resolver-cascade
+ * refactor the route's job is narrow: parse body → build ContentQuery →
+ * call `resolver.resolveContent` → map `Resolved` to ContentRef and start
+ * playback. Cascade behaviour itself is covered by
+ * `tests/unit/resolverModule.test.ts`.
+ */
 import Fastify from 'fastify'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerPlayRoute } from '../../src/playRoute.js'
 import { startTestServer } from '../helpers/server.js'
+import type { Resolver, ContentQuery } from '../../src/resolver/index.js'
+import type { Resolved } from '../../src/types.js'
 
-// ── Mocks ──────────────────────────────────────────────────────────────────────
+// ── playback module mocks (the route still drives playback.startPlayback) ────
 
-// Mock playback module
 vi.mock('../../src/playback.js', () => ({
   startPlayback: vi.fn(async (contentRef: any) => ({
     state: 'playing',
@@ -15,6 +23,11 @@ vi.mock('../../src/playback.js', () => ({
   })),
   pausePlayback: vi.fn(async () => ({
     state: 'paused',
+    title: 'Test Title',
+    startedAt: new Date().toISOString(),
+  })),
+  unpausePlayback: vi.fn(async () => ({
+    state: 'playing',
     title: 'Test Title',
     startedAt: new Date().toISOString(),
   })),
@@ -30,118 +43,85 @@ vi.mock('../../src/playback.js', () => ({
   })),
   initAudioOut: vi.fn(),
   initPlaybackDevice: vi.fn(),
+  duckPlayback: vi.fn(),
+  restorePlayback: vi.fn(),
+  seekPlayback: vi.fn(),
+  setHostVolume: vi.fn(),
 }))
 
-// Mock VPN
-vi.mock('../../src/vpn.js', () => ({
-  getVpnReadiness: vi.fn(async () => ({ connected: true, detected_country: 'GB', last_check: '2026-04-27T12:00:00Z' })),
-}))
-
-// Mock browser
-vi.mock('../../src/browser.js', () => ({
-  getPage: vi.fn(async () => ({})),
-  getContext: vi.fn(async () => ({ cookies: vi.fn(async () => [{ name: 'BBC-SESSION', value: 'abc' }]) })),
-  getBrowserStatus: vi.fn(() => ({ state: 'ready' })),
-  maybeScheduleBrowserRecovery: vi.fn(() => null),
-  scheduleBrowserRecoveryExit: vi.fn(() => {}),
-}))
-
-// Mock auth
-vi.mock('../../src/auth.js', () => ({
-  handleLoginRedirect: vi.fn(async () => false),
-}))
-
-// Mock catalog
 vi.mock('../../src/catalog.js', () => ({
-  resolveStationId: vi.fn((name: string) => name === 'radio4' ? 'bbc_radio_fourfm' : null),
-  resolvePodcastId: vi.fn((name: string) => name === 'in our time' ? 'b006qykl' : null),
+  resolveStationId: vi.fn((name: string) => name === 'Radio 4' ? 'bbc_radio_fourfm' : null),
 }))
 
-// Mock tiers
-vi.mock('../../src/tiers/tier1Rss.js', () => ({
-  resolvePodcast: vi.fn(async () => ({
-    tier: 'tier1',
-    title: 'in our time - episode',
-    stream_url: 'https://podcasts.files.bbci.co.uk/p0xyz123.mp3',
-    programme_id: 'b006qykl',
-    vpid: null,
-    expires_at: null,
-  })),
+vi.mock('../../src/vpn.js', () => ({
+  getVpnReadiness: vi.fn(async () => ({ connected: true, detected_country: 'GB', last_check: '2026-05-20T00:00:00Z' })),
 }))
 
-vi.mock('../../src/tiers/tier2MediaSelector.js', () => ({
-  resolveLiveRadio: vi.fn(async () => ({
-    tier: 'tier2',
-    title: 'radio4',
-    stream_url: 'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/uk/pc_hd_abr_v2/aks/bbc_radio_fourfm.m3u8',
-    programme_id: null,
-    vpid: null,
-    expires_at: null,
-  })),
-  resolveOnDemand: vi.fn(async () => ({
-    tier: 'tier3',
-    title: 'Desert Island Discs',
-    stream_url: 'https://example.invalid/ondemand.m3u8',
-    programme_id: null,
-    vpid: 'b01b8xkp',
-    expires_at: null,
-  })),
+vi.mock('../../src/schedules.js', () => ({
+  fetchSchedule: vi.fn(),
 }))
 
-vi.mock('../../src/resolver/vpidExtraction.js', () => ({
-  searchCandidates: vi.fn(async () => ([{
-    programme_id: 'm0028y0m',
-    title: 'Desert Island Discs',
-    href: '/sounds/play/m0028y0m',
-  }])),
-  resolveOnDemand: vi.fn(async () => ({
-    title: 'Desert Island Discs',
-    id: 'm0028y0m',
-    vpid: 'b01b8xkp',
-    url: 'https://www.bbc.co.uk/sounds/play/m0028y0m',
-  })),
-  ResolveNotFoundError: class ResolveNotFoundError extends Error {},
-}))
-
-vi.mock('../../src/cookieJar.js', () => ({
-  getCookieHeader: vi.fn(async () => 'BBC-SESSION=abc123'),
-}))
-
-// ── Import after mocks ─────────────────────────────────────────────────────────
+// ── Import after mocks ────────────────────────────────────────────────────────
 
 import { startPlayback, getState as mockGetState } from '../../src/playback.js'
-import { getCookieHeader } from '../../src/cookieJar.js'
-import { resolveLiveRadio as mockResolveLiveRadio } from '../../src/tiers/tier2MediaSelector.js'
 
-// ── Tests ──────────────────────────────────────────────────────────────────────
+// ── Test helpers ──────────────────────────────────────────────────────────────
+
+interface StubResolverOptions {
+  resolveContent?: (q: ContentQuery) => Promise<Resolved>
+  searchAudio?: (name: string) => Promise<any>
+}
+
+function makeResolver(opts: StubResolverOptions = {}): Resolver {
+  return {
+    resolveContent: vi.fn(opts.resolveContent ?? (async () => {
+      throw new Error('resolveContent not stubbed for this test')
+    })),
+    searchAudio: vi.fn(opts.searchAudio ?? (async () => {
+      throw new Error('searchAudio not stubbed for this test')
+    })),
+  }
+}
+
+async function makeServer(resolver: Resolver) {
+  const app = Fastify()
+  registerPlayRoute(app, { resolver })
+  return startTestServer(app)
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  // First-playing gate needs advancing mediaTime — bump each call.
+  let t = 0
+  vi.mocked(mockGetState).mockImplementation(() => ({
+    state: 'playing' as const,
+    title: 'Radio 4',
+    source: 'tier2',
+    mediaTime: t += 1,
+    startedAt: new Date().toISOString(),
+  }))
+})
+
+// ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('POST /play', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    // The first-playing gate requires advancing playback-time, so each
-    // getState() call returns a mediaTime that's bumped past the 0.5s threshold.
-    let t = 0
-    vi.mocked(mockGetState).mockImplementation(() => ({
-      state: 'playing' as const,
-      title: 'Radio 4',
-      source: 'tier2',
-      mediaTime: t += 1,
-      startedAt: new Date().toISOString(),
-    }))
-  })
+  it('maps live_radio body to ContentQuery, calls resolver, formats response', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier2',
+        title: 'Radio 4',
+        stream_url: 'https://example.invalid/r4.m3u8',
+        programme_id: null,
+        vpid: null,
+        expires_at: null,
+      }),
+    })
+    const server = await makeServer(resolver)
 
-  async function makeServer() {
-    const app = Fastify()
-    registerPlayRoute(app)
-    return startTestServer(app)
-  }
-
-  it('returns 200 with state, title, source on valid live_radio request', async () => {
-    const server = await makeServer()
     const response = await fetch(`${server.baseUrl}/play`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind: 'live_radio', name: 'radio4' }),
+      body: JSON.stringify({ kind: 'live_radio', name: 'Radio 4' }),
     })
 
     expect(response.status).toBe(200)
@@ -149,70 +129,103 @@ describe('POST /play', () => {
     expect(body.state).toBe('playing')
     expect(body.source).toBe('tier2')
     expect(body).not.toHaveProperty('stream_url')
-    const startCall = vi.mocked(startPlayback).mock.calls[0]?.[0]
-    expect(startCall).toMatchObject({
-      url: expect.stringContaining('/hls/uk/'),
-      // Live radio uses the UK Akamai HLS feed; IP eligibility alone is
-      // sufficient — no Bearer JWT needed. We skip the cookie attach so
-      // the full BBC cookie jar doesn't trip ffmpeg's overlong-headers guard.
+
+    expect(resolver.resolveContent).toHaveBeenCalledWith({ kind: 'live_radio', name: 'Radio 4' })
+    expect(startPlayback).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'https://example.invalid/r4.m3u8',
+      title: 'Radio 4',
+      tier: 'tier2',
       cookieRequired: false,
-    })
-    expect(getCookieHeader).toHaveBeenCalledWith('https://www.bbc.co.uk')
-    expect(mockResolveLiveRadio).toHaveBeenCalledWith('bbc_radio_fourfm', 'radio4', 'BBC-SESSION=abc123')
+      stationId: 'bbc_radio_fourfm',
+    }))
 
     await server.close()
   })
 
+  it('maps audio body to audio_search ContentQuery', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier1',
+        title: 'Desert Island Discs',
+        stream_url: 'https://podcasts.files.bbci.co.uk/x.mp3',
+        programme_id: 'b006qykl',
+        vpid: null,
+        expires_at: null,
+      }),
+    })
+    const server = await makeServer(resolver)
+
+    const response = await fetch(`${server.baseUrl}/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'audio', name: 'Desert Island Discs' }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(resolver.resolveContent).toHaveBeenCalledWith({ kind: 'audio_search', name: 'Desert Island Discs' })
+    await server.close()
+  })
+
   it('returns 400 for missing name field (Fastify schema validation)', async () => {
-    const server = await makeServer()
+    const server = await makeServer(makeResolver())
     const response = await fetch(`${server.baseUrl}/play`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ kind: 'live_radio' }),
     })
-
     expect(response.status).toBe(400)
-
     await server.close()
   })
 
-  it('returns 400 for empty body (Fastify schema validation)', async () => {
-    const server = await makeServer()
+  it('returns 400 for empty body', async () => {
+    const server = await makeServer(makeResolver())
     const response = await fetch(`${server.baseUrl}/play`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({}),
     })
-
     expect(response.status).toBe(400)
-
     await server.close()
   })
 
-  it('strips stream_url from response even if it leaks through', async () => {
-    const server = await makeServer()
+  it('strips stream_url from response payload (defence-in-depth)', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier2',
+        title: 'Radio 4',
+        stream_url: 'https://example.invalid/r4.m3u8',
+        programme_id: null,
+        vpid: null,
+        expires_at: null,
+      }),
+    })
+    const server = await makeServer(resolver)
     const response = await fetch(`${server.baseUrl}/play`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind: 'live_radio', name: 'radio4' }),
+      body: JSON.stringify({ kind: 'live_radio', name: 'Radio 4' }),
     })
-
     expect(response.status).toBe(200)
     const body = await response.json()
     expect(body).not.toHaveProperty('stream_url')
-
     await server.close()
   })
+})
 
-  it('does NOT attach cookies for tier3 chosen candidate (pc/cvid signed URLs are anonymous)', async () => {
-    vi.mocked(startPlayback).mockResolvedValueOnce({
-      state: 'playing' as const,
-      title: 'Desert Island Discs',
-      source: 'tier3',
-      startedAt: new Date().toISOString(),
+describe('POST /play/chosen', () => {
+  it('forwards the candidate to resolveContent and never sets cookieRequired (pc/cvid is anonymous)', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier3',
+        title: 'Desert Island Discs',
+        stream_url: 'https://example.invalid/did.m3u8',
+        programme_id: 'm0028y0m',
+        vpid: 'b01b8xkp',
+        expires_at: '2026-05-30T00:00:00Z',
+      }),
     })
+    const server = await makeServer(resolver)
 
-    const server = await makeServer()
     const response = await fetch(`${server.baseUrl}/play/chosen`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -225,64 +238,43 @@ describe('POST /play', () => {
     })
 
     expect(response.status).toBe(200)
-    // pc/cvid signed URLs are anonymous — cookieRequired must be false so mpv
-    // doesn't get the BBC cookie jar (which the spec explicitly prohibits here).
+    expect(resolver.resolveContent).toHaveBeenCalledWith({
+      kind: 'audio_candidate',
+      candidate: {
+        programme_id: 'm0028y0m',
+        title: 'Desert Island Discs',
+        href: '/sounds/play/m0028y0m',
+        source: 'tier3',
+      },
+    })
     const startCall = vi.mocked(startPlayback).mock.calls[0]?.[0]
-    expect(startCall).toHaveProperty('cookieRequired', false)
+    expect(startCall).toMatchObject({ cookieRequired: false, tier: 'tier3' })
 
     await server.close()
   })
 })
 
 describe('POST /pause', () => {
-  async function makeServer() {
-    const app = Fastify()
-    registerPlayRoute(app)
-    return startTestServer(app)
-  }
-
-  it('returns 200 with state=paused on pause', async () => {
-    const server = await makeServer()
-    const response = await fetch(`${server.baseUrl}/pause`, {
-      method: 'POST',
-    })
-
+  it('returns 200 with state=paused', async () => {
+    const server = await makeServer(makeResolver())
+    const response = await fetch(`${server.baseUrl}/pause`, { method: 'POST' })
     expect(response.status).toBe(200)
-    const body = await response.json()
-    expect(body.state).toBe('paused')
-
+    expect((await response.json()).state).toBe('paused')
     await server.close()
   })
 })
 
 describe('POST /stop', () => {
-  async function makeServer() {
-    const app = Fastify()
-    registerPlayRoute(app)
-    return startTestServer(app)
-  }
-
-  it('returns 200 with state=idle when no playback active', async () => {
-    const server = await makeServer()
-    const response = await fetch(`${server.baseUrl}/stop`, {
-      method: 'POST',
-    })
-
+  it('returns 200 with state=idle', async () => {
+    const server = await makeServer(makeResolver())
+    const response = await fetch(`${server.baseUrl}/stop`, { method: 'POST' })
     expect(response.status).toBe(200)
-    const body = await response.json()
-    expect(body.state).toBe('idle')
-
+    expect((await response.json()).state).toBe('idle')
     await server.close()
   })
 })
 
 describe('GET /state', () => {
-  async function makeServer() {
-    const app = Fastify()
-    registerPlayRoute(app)
-    return startTestServer(app)
-  }
-
   it('returns 200 with current state', async () => {
     vi.mocked(mockGetState).mockReturnValue({
       state: 'playing',
@@ -290,17 +282,14 @@ describe('GET /state', () => {
       source: 'tier2',
       mediaTime: 123.4,
       startedAt: new Date().toISOString(),
-    })
-
-    const server = await makeServer()
+    } as any)
+    const server = await makeServer(makeResolver())
     const response = await fetch(`${server.baseUrl}/state`)
-
     expect(response.status).toBe(200)
     const body = await response.json()
     expect(body.state).toBe('playing')
     expect(body.title).toBe('Radio 4')
     expect(body).not.toHaveProperty('stream_url')
-
     await server.close()
   })
 
@@ -311,15 +300,49 @@ describe('GET /state', () => {
       source: 'tier2',
       error: { code: -1, message: 'mpv exited unexpectedly' },
       startedAt: new Date().toISOString(),
-    })
-
-    const server = await makeServer()
+    } as any)
+    const server = await makeServer(makeResolver())
     const response = await fetch(`${server.baseUrl}/state`)
-
     expect(response.status).toBe(200)
-    const body = await response.json()
-    expect(body.state).toBe('error')
+    expect((await response.json()).state).toBe('error')
+    await server.close()
+  })
+})
 
+describe('error mapping', () => {
+  it('maps ResolverError(tier_exhausted) to its status code and includes tried[]', async () => {
+    const { ResolverError } = await import('../../src/types.js')
+    const tried = [{ tier: 'tier2' as const, reason: 'MediaSelector down' }]
+    const resolver = makeResolver({
+      resolveContent: async () => {
+        throw new ResolverError('tier_exhausted', 422, 'All tiers failed', tried)
+      },
+    })
+    const server = await makeServer(resolver)
+    const response = await fetch(`${server.baseUrl}/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'live_radio', name: 'Radio 4' }),
+    })
+    expect(response.status).toBe(422)
+    const body = await response.json()
+    expect(body.error.kind).toBe('tier_exhausted')
+    expect(body.error.tried).toEqual(tried)
+    await server.close()
+  })
+
+  it('maps unknown errors to upstream_bad (502)', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => { throw new Error('something blew up') },
+    })
+    const server = await makeServer(resolver)
+    const response = await fetch(`${server.baseUrl}/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'live_radio', name: 'Radio 4' }),
+    })
+    expect(response.status).toBe(502)
+    expect((await response.json()).error.kind).toBe('upstream_bad')
     await server.close()
   })
 })

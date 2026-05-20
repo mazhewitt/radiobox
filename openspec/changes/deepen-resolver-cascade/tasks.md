@@ -71,25 +71,39 @@ Scope expanded after task 1 discovery: the `/playback/play|pause|stop|state` HTT
 
 ## 7. Route-level tests (vm)
 
-- [ ] 7.1 Update `resolver/tests/unit/playRoute.test.ts` to construct the route with a stub Resolver. Verify the route maps `POST /play` body to the correct `ContentQuery`, calls `resolver.resolveContent`, and formats the response.
-- [ ] 7.2 Update `resolver/tests/unit/routes.test.ts` (and any other route-level tests) similarly for `POST /resolve`, `POST /resolve/chosen`, `POST /resolve/candidates`.
-- [ ] 7.3 Verify cascade-behaviour tests inside the old route tests are now either deleted (covered by `resolverModule.test.ts`) or moved into `resolverModule.test.ts`. No test should be testing the cascade through HTTP if it can be tested directly against the Resolver.
-- [ ] 7.4 Full `npm test` in `resolver/` — must pass.
+- [x] 7.1 Rewrote `resolver/tests/unit/playRoute.test.ts` — 12 cases covering body→`ContentQuery` mapping (live_radio + audio), 400 validation, stream_url stripping, /play/chosen candidate forwarding, /pause /stop /state still work with stub Resolver, and error mapping (tier_exhausted + unknown→upstream_bad). Cascade-internal tests deleted (covered by `resolverModule.test.ts`).
+- [x] 7.2 Rewrote `resolver/tests/resolve.test.ts` — 14 cases covering body→`ContentQuery` for /resolve (live + audio), /resolve/chosen forwarding, /resolve/candidates calling `searchAudio`, 400 validation, ResolverError status mapping, and `scoreTitle` (now imported from `resolver/candidatePick.js`). `routes.test.ts` (which tests inline /navigate /snapshot /action /search /status /resolve/on-demand) didn't need cascade changes.
+- [x] 7.3 Cascade-behaviour tests are now exclusively in `resolverModule.test.ts` (15 cases). Route tests assert routing concerns only — body parsing, query construction, response shape, error mapping. No HTTP-driven cascade tests remain.
+- [x] 7.4 Also updated `resolver/tests/span_propagation.test.ts` to construct a real `createResolver` (with stubbed deps) so spans still flow through the ALS chain for the X-Radiobox-Turn propagation assertions. 5 simpler test files (`playback.unpause`, `playback.volume`, `unit/seek`, `unit/volumeHost`, `unit/schedules`) updated to use `makeStubResolver()` from `tests/helpers/stubResolver.ts` — they don't exercise the cascade, just need the signature to satisfy. Full `npm test`: 242 tests pass across 26 files.
 
 ## 8. Integration verification (vm)
 
-- [ ] 8.1 Run `resolver/tests/integration/resolver.integration.test.ts` — must pass (this is the end-to-end harness against a real BBC + browser).
-- [ ] 8.2 Run `resolver/tests/integration/podcast.integration.test.ts` — covers Tier 1 RSS path.
-- [ ] 8.3 Run `resolver/tests/integration/live-radio-uk-stream.integration.test.ts` — covers Tier 2 live path.
-- [ ] 8.4 Run `resolver/tests/integration/bbc-sounds.integration.test.ts` — covers Tier 3 → Tier 2 on-demand path. (Per memory `feedback_lima_skip_bbc_browser`: this MUST be run on UTM, not Lima — `RADIOBOX_SKIP_BBC_BROWSER_TESTS=1` skips on Lima.)
+**Prerequisite:** the integration tests hit a remote resolver via `RESOLVER_URL`. Running them in live mode requires the new code to be deployed (group 9.1 `make deploy-utm`) and `RADIOBOX_LIVE_INTEGRATION=1 RESOLVER_URL=http://<utm>:3000` set. Without deployment we can only verify the test files load and skip cleanly with the new code — that's been confirmed.
+
+- [x] 8.0 Static load check: `npx vitest run tests/integration/` with no env vars → all 5 files load cleanly, 21 tests skip as expected. No broken imports from the resolver-module rename or the removed `scoreTitle`/`ensureVpnReady` exports.
+- [x] 8.1 `resolver.integration.test.ts` against UTM (via SSH tunnel `127.0.0.1:13000`) — 2 tests pass, `GET /resolve/on-demand` resolves a known programme to VPID and returns 404 for unknown.
+- [x] 8.2 `podcast.integration.test.ts` against UTM — 9 tests pass: Tier 1 short-circuit ("in our time", "desert island discs"), Tier 3 pc/cvid ("today", "more or less", "PM"), RSS-promoted-to-tier1 merge ("the kitchen cabinet"), unknown→404, /stop after /play. Also covered by `make test-all`.
+- [x] 8.3 `live-radio-uk-stream.integration.test.ts` against UTM — 2 tests pass, `bbc_radio_one` resolves to a UK Akamai HLS URL via tier2.
+- [x] 8.4 `bbc-sounds.integration.test.ts` against UTM — 7 tests pass: /navigate to BBC Sounds live page behind VPN, /snapshot ARIA tree, /search results.
 
 ## 9. Deploy and smoke (vm)
 
-- [ ] 9.1 `make deploy-utm` — ship the changed resolver container to the laptop-local UTM VM.
-- [ ] 9.2 Smoke-test against the UTM resolver: `POST /play { kind: "live_radio", name: "Radio 4" }`, `POST /resolve { kind: "audio", name: "desert island discs" }`, `POST /resolve/candidates { name: "the news quiz" }`, `POST /resolve/chosen { ... }` with a known tier-1 and a known tier-3 candidate. All should return the same byte shapes as today.
-- [ ] 9.3 Inspect traces for the `/resolve*` endpoints — confirm `resolver.tier1/2/3` spans are now present with correct outcomes (this is the spec change in `content-resolution`).
-- [ ] 9.4 After a green UTM cycle, `make deploy-pi` — promote to the kitchen Pi.
-- [ ] 9.5 End-to-end smoke from the wake-word flow: "Hey Jarvis, play Radio 4" / "Hey Jarvis, play Desert Island Discs" / "Hey Jarvis, play the news quiz podcast" — each should produce audio.
+- [x] 9.1 `make deploy-utm` — done by user. UTM resolver running new code (verified by `/health`: vpn GB, browser running).
+- [x] 9.2 Smoke-tested against UTM via SSH tunnel `127.0.0.1:13000`:
+  - `POST /play {kind:"live_radio",name:"Radio 4"}` → `{state:"playing",source:"tier2",...}` then `/stop` → idle.
+  - `POST /resolve {kind:"audio",name:"desert island discs"}` → first call hit transient `tier1 fetch failed` (RSS flake), retry succeeded → `tier1` with RSS redir URL. The failure-path itself is informative: span sequence showed `tier1:miss` → `tier2:skip:tier1_path` → `tier3:skip:tier1_path` with `tier_exhausted` response carrying `tried:[{tier:"tier1",reason:"fetch failed"}]`.
+  - `POST /resolve/candidates {name:"the news quiz"}` → 5 candidates, mix of tier1 (Friday Night Comedy, Test Match Special) and tier3 (The News Quiz, Round Britain Quiz, etc.).
+  - `POST /resolve/chosen` tier1 (In Our Time, b006qykl) → tier1 RSS redir URL.
+  - `POST /resolve/chosen` tier3 (The News Quiz, b006r9yq) → tier3 pc_hd_abr_v2 HLS URL with VPID `m002v062`.
+- [x] 9.3 UTM resolver logs inspected for every smoke `x-radiobox-turn`. All cascade entries emit exactly three `resolver.tier1/2/3` spans with the right `outcome` + `skip_reason`:
+  - `/play live_radio`: tier1:skip:live_radio → tier2:win → tier3:skip:live_radio_no_tier3
+  - `/resolve audio` win path: tier1:win → tier2:skip:tier1_path → tier3:skip:tier1_path
+  - `/resolve audio` tier1-fails path: tier1:miss → tier2:skip:tier1_path → tier3:skip:tier1_path
+  - `/resolve/candidates`: tier1:miss → tier2:**skip:search_only** → tier3:win (the new search_only skip_reason is emitted exactly as spec scenario 2 demands)
+  - `/resolve/chosen` tier1: tier1:win → tier2:skip:tier1_path → tier3:skip:tier1_path
+  - `/resolve/chosen` tier3: tier1:skip:tier3_candidate → tier3:win → tier2:win
+- [ ] 9.4 `make deploy-pi` — promote to kitchen Pi. (Paused per user — needs Pi hardware.)
+- [ ] 9.5 End-to-end smoke from the wake-word flow on Pi. (Paused.)
 
 ## 10. Tidy-up
 
