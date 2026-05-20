@@ -1,0 +1,61 @@
+use crate::config::Config;
+
+use super::errors::{map_resolver_error, ResolverError};
+use super::{resolver_base, vm_client, with_turn_id_header};
+
+/// Result of a `POST /volume/host` request.
+#[derive(Debug, Clone)]
+pub struct HostVolumeResult {
+    pub volume_percent: u8,
+    pub clamped: bool,
+}
+
+/// POST /volume/host — adjust the host ALSA mixer by `delta_percent`.
+///
+/// `delta_percent` is in `[-100, 100]`: positive raises volume, negative
+/// lowers it. The resolver shells out to `amixer sset Master <delta>%[+|-]`
+/// and returns the post-adjustment volume and whether it was clamped.
+pub async fn host_volume(
+    cfg: &Config,
+    delta_percent: i32,
+) -> Result<HostVolumeResult, ResolverError> {
+    if cfg.dry_run {
+        // Clamp to [0, 100] in dry-run to mirror resolver behaviour.
+        let raw = 50i32 + delta_percent;
+        let clamped_val = raw.clamp(0, 100) as u8;
+        let clamped = raw != clamped_val as i32;
+        return Ok(HostVolumeResult {
+            volume_percent: clamped_val,
+            clamped,
+        });
+    }
+
+    let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+    let url = format!("{}/volume/host", resolver_base(cfg));
+
+    let resp = with_turn_id_header(client.post(&url))
+        .json(&serde_json::json!({ "delta_percent": delta_percent }))
+        .send()
+        .await
+        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(map_resolver_error(status, &body));
+    }
+
+    #[derive(serde::Deserialize)]
+    struct HostVolumeResponse {
+        volume_percent: u8,
+        clamped: bool,
+    }
+
+    let parsed: HostVolumeResponse = serde_json::from_str(&body).map_err(|e| {
+        ResolverError::UpstreamBad(format!("failed to parse host_volume response: {e}"))
+    })?;
+    Ok(HostVolumeResult {
+        volume_percent: parsed.volume_percent,
+        clamped: parsed.clamped,
+    })
+}
