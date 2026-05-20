@@ -1,0 +1,607 @@
+use std::sync::Arc;
+use std::time::Instant;
+
+use axum::extract::{Multipart, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use radiobox_asr_client::AsrClientError;
+use radiobox_common::span::{run_with_turn_id, SpanGuard};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::config::AsrFallback;
+use crate::confirmation::{dispatch_confirmation, speak_error};
+use crate::server::ServerState;
+
+use super::errors::{skill_failure_to_app_error, take_skill_failure_tts_diagnostics, AppError};
+use super::listening::{finalize_listen_error, maybe_speak_tts_fallback};
+use super::{attach_tts_diagnostic, extract_turn_id, ok};
+
+pub(super) async fn post_listen(
+    headers: HeaderMap,
+    State(state): State<Arc<ServerState>>,
+    mut multipart: Multipart,
+) -> Response {
+    let (turn_id, origin) = extract_turn_id(&headers);
+    run_with_turn_id(turn_id, async move {
+        let started_at = Instant::now();
+        let mut recv_span = SpanGuard::start("orchestrator", "orch.recv", turn_id);
+        if origin == "self" {
+            recv_span.set_attr("turn_id_origin", "self");
+        }
+
+        let mut source = "cli".to_string();
+        let mut capture_ms: Option<String> = None;
+        let mut wake_confidence: Option<String> = None;
+        let mut wake_model: Option<String> = None;
+        let mut listen_token: Option<u64> = None;
+        let mut bytes = None;
+        loop {
+            let field = match multipart.next_field().await {
+                Ok(Some(field)) => field,
+                Ok(None) => break,
+                Err(err) => {
+                    recv_span.end(false);
+                    let err_msg = err.to_string();
+                    let error = AppError::validation(None, err_msg.clone());
+                    let response =
+                        finalize_listen_error(&state, error, None, None, true).await;
+                    record_listen_activation(
+                        &state,
+                        turn_id,
+                        Some(Vec::new()),
+                        None,
+                        None,
+                        crate::activations::IntentVia::None,
+                        None,
+                        None,
+                        crate::activations::Outcome::Error,
+                        started_at,
+                        Some(err_msg),
+                        crate::skills::RoutePath::AggregatorFallthrough,
+                        None,
+                        false,
+                        None,
+                    ).await;
+                    return response;
+                }
+            };
+            let field_name = field.name().map(ToString::to_string);
+            let data = match field.bytes().await {
+                Ok(data) => data,
+                Err(err) => {
+                    recv_span.end(false);
+                    let err_msg = err.to_string();
+                    let error = AppError::validation(None, err_msg.clone());
+                    let response =
+                        finalize_listen_error(&state, error, None, None, true).await;
+                    record_listen_activation(
+                        &state,
+                        turn_id,
+                        Some(Vec::new()),
+                        None,
+                        None,
+                        crate::activations::IntentVia::None,
+                        None,
+                        None,
+                        crate::activations::Outcome::Error,
+                        started_at,
+                        Some(err_msg),
+                        crate::skills::RoutePath::AggregatorFallthrough,
+                        None,
+                        false,
+                        None,
+                    ).await;
+                    return response;
+                }
+            };
+            match field_name.as_deref() {
+                Some("file") => bytes = Some(data.to_vec()),
+                Some("source") => source = String::from_utf8_lossy(&data).trim().to_string(),
+                Some("capture_ms") => {
+                    capture_ms = Some(String::from_utf8_lossy(&data).trim().to_string())
+                }
+                Some("wake_confidence") => {
+                    wake_confidence = Some(String::from_utf8_lossy(&data).trim().to_string())
+                }
+                Some("wake_model") => {
+                    wake_model = Some(String::from_utf8_lossy(&data).trim().to_string())
+                }
+                Some("listen_token") => {
+                    // Optional — echoed back from the /listening/start
+                    // response. When present, end_listen uses it to
+                    // ignore stale-window races. Older satellite builds
+                    // omit it; end_listen(None) matches the current
+                    // window for backwards compatibility.
+                    listen_token = String::from_utf8_lossy(&data).trim().parse().ok();
+                }
+                _ => {}
+            }
+        }
+
+        if source.is_empty() {
+            source = "cli".to_string();
+        }
+
+        let bytes = match bytes {
+            Some(bytes) => bytes,
+            None => {
+                recv_span.end(false);
+                let err_msg = "multipart body must include a WAV file";
+                let error = AppError::validation(None, err_msg);
+                let response =
+                    finalize_listen_error(&state, error, None, None, true).await;
+                record_listen_activation(
+                    &state,
+                    turn_id,
+                    Some(Vec::new()),
+                    None,
+                    None,
+                    crate::activations::IntentVia::None,
+                    None,
+                    None,
+                    crate::activations::Outcome::Error,
+                    started_at,
+                    Some(err_msg.to_string()),
+                    crate::skills::RoutePath::AggregatorFallthrough,
+                    None,
+                    false,
+                    None,
+                ).await;
+                return response;
+            }
+        };
+
+        tracing::info!(
+            source = %source,
+            capture_ms = %capture_ms.as_deref().unwrap_or("-"),
+            wake_confidence = %wake_confidence.as_deref().unwrap_or("-"),
+            wake_model = %wake_model.as_deref().unwrap_or("-"),
+            wav_bytes = bytes.len(),
+            "[listen] processing audio payload"
+        );
+
+        // Cheap clone only when capture is on; avoids paying the alloc for hosts
+        // that opted out. Bytes are typically ≤400 kB.
+        let wav_for_record = state
+            .activation_writer
+            .enabled()
+            .then(|| bytes.clone());
+
+        // ASR: transcribe (or fall back per config). The regex/dispatch
+        // decision now lives inside the skills router — each closed-vocab
+        // skill's `try_dispatch` runs its regex internally, and the LLM
+        // aggregator fallthrough drives the LLM with the transcript text.
+        //
+        // For `source=wakeword`, the dispatched WAV begins ~1500 ms before
+        // wake-detect (see preroll ring buffer in satellite/) so the wake
+        // phrase is present in the audio. We strip the wake phrase from
+        // the ASR transcript before LLM invocation per the
+        // `speech-understanding` capability's wake-phrase-strip requirement.
+        let (asr_info, utterance) = match try_asr_fast_path(&state, &bytes, turn_id).await {
+                AsrOutcome::Transcribed(mut info) => {
+                    let raw_transcript = info.transcript.clone();
+                    let stripped = if source == "wakeword" {
+                        match crate::wake_phrase::strip(
+                            &raw_transcript,
+                            &state.config.wake_phrase_strip_regex,
+                        ) {
+                            crate::wake_phrase::StripOutcome::Stripped(t) => Some(t),
+                            crate::wake_phrase::StripOutcome::StrippedEmpty => {
+                                tracing::info!(
+                                    raw_transcript = %raw_transcript,
+                                    "wake.stripped_empty: wake-phrase-only transcript — short-circuiting to late-boop"
+                                );
+                                if let Err(err) = crate::satellite_client::play_canned(
+                                    state.config.as_ref(),
+                                    "boop",
+                                )
+                                .await
+                                {
+                                    tracing::warn!(
+                                        error = %err,
+                                        "wake.stripped_empty: late-boop dispatch failed"
+                                    );
+                                }
+                                // State-aware end-of-listen: UserStopped
+                                // survives the wake-only/strip-empty path,
+                                // so a user who said "Jarvis, stop"
+                                // earlier does not have audio resurrected
+                                // by an accidental re-wake. (Critic-flagged
+                                // gap in §5 — the prior unconditional
+                                // implicit unpause was bug #2 from the
+                                // proposal in another guise.)
+                                crate::playback_intent::end_listen(&state, None).await;
+                                state.chime.restore_after_listen().await;
+                                recv_span.set_attr("stripped_empty", true);
+                                recv_span.end(true);
+                                record_listen_activation(
+                                    &state,
+                                    turn_id,
+                                    wav_for_record,
+                                    Some(info),
+                                    None,
+                                    crate::activations::IntentVia::None,
+                                    None,
+                                    None,
+                                    crate::activations::Outcome::Success,
+                                    started_at,
+                                    None,
+                                    crate::skills::RoutePath::AggregatorFallthrough,
+                                    None,
+                                    false,
+                                    None,
+                                ).await;
+                                return ok(None, json!({"stripped_empty": true}))
+                                    .into_response();
+                            }
+                            crate::wake_phrase::StripOutcome::Missed => {
+                                let preview: String =
+                                    raw_transcript.chars().take(32).collect();
+                                tracing::debug!(
+                                    transcript_preview = %preview,
+                                    "wake.strip_miss: regex did not match start of transcript; falling through unstripped"
+                                );
+                                None
+                            }
+                        }
+                    } else {
+                        None
+                    };
+                    let final_text = stripped.clone().unwrap_or_else(|| raw_transcript.clone());
+                    tracing::info!(
+                        source = %source,
+                        raw_transcript = %raw_transcript,
+                        stripped_transcript = %final_text,
+                        stripped = stripped.is_some(),
+                        "[listen] post-ASR transcript ready"
+                    );
+                    info.transcript = final_text.clone();
+                    (
+                        Some(info),
+                        radiobox_voice::Utterance::text(final_text),
+                    )
+                }
+                AsrOutcome::ServeError(response) => {
+                    recv_span.end(false);
+                    record_listen_activation(
+                        &state,
+                        turn_id,
+                        wav_for_record,
+                        None,
+                        None,
+                        crate::activations::IntentVia::None,
+                        None,
+                        None,
+                        crate::activations::Outcome::Error,
+                        started_at,
+                        Some("asr unavailable".to_string()),
+                        crate::skills::RoutePath::AggregatorFallthrough,
+                        None,
+                        false,
+                        None,
+                    ).await;
+                    // Low-frequency error path: Piper synthesis avoids
+                    // expanding the canned-ack asset set for a rare failure.
+                    speak_error(&state, "Sorry, I couldn't hear you. Please try again in a moment.").await;
+                    // ASR-down still must release the listen-window duck,
+                    // or the watchdog has to wait 20s before audio
+                    // recovers. (Critic-flagged: this path used to lack
+                    // any unpause, a latent bug now made observable by
+                    // the state machine.)
+                    crate::playback_intent::end_listen(&state, None).await;
+                    state.chime.restore_after_listen().await;
+                    return response;
+                }
+                AsrOutcome::FallThroughText(text) => (
+                    None,
+                    radiobox_voice::Utterance::text(text),
+                ),
+            };
+
+        let ctx = crate::skills::OrchestratorContext::new(state.clone());
+        let route_result = state.skill_router.route(&ctx, utterance).await;
+        let crate::skills::RouteResult {
+            skill_id,
+            result,
+            route_path,
+            picker_pick,
+            picker_invalid_response,
+            picker_kind,
+        } = route_result;
+
+        match result {
+            Ok(outcome) => {
+                recv_span.set_attr("skill", skill_id.to_string());
+                recv_span.set_attr("via", outcome.via.as_str().to_string());
+                recv_span.set_attr("route_path", route_path.as_str().to_string());
+                // End-of-listen is state-aware: end_listen routes the
+                // resume only on `ListenDucked`, leaving `UserStopped`
+                // and `Idle` alone. Skills no longer carry an
+                // `should_unpause_after` flag — resume policy lives
+                // here. The `listen_token` from the multipart (when
+                // present) provides stale-window protection against
+                // back-to-back /listening/start races.
+                crate::playback_intent::end_listen(&state, listen_token).await;
+                // Unified-barge-in: restore the chime sink if
+                // /listening/start ducked it. Independent of
+                // PlaybackIntent — chime path doesn't transition the
+                // state machine.
+                state.chime.restore_after_listen().await;
+                let mut result_value = outcome.result;
+                // Speak the skill's structured confirmation (canned-WAV-first
+                // with Piper fallback) when present, and attach the diagnostic
+                // to the result envelope. Skills that drive TTS themselves
+                // (now_playing, weather, bbc) set `confirmation: None` and
+                // attach their own tts diagnostic; this branch only runs for
+                // skills that return Confirmation::text(...) on the outcome
+                // (e.g. playback_control's BBC skip refusal, restart refusals,
+                // and live-restart success).
+                if let Some(confirmation) = outcome.confirmation {
+                    let tts = dispatch_confirmation(&state, &confirmation.text).await;
+                    attach_tts_diagnostic(&mut result_value, tts);
+                }
+                maybe_speak_tts_fallback(&state, &mut result_value).await;
+                let response = ok(outcome.tool.as_deref(), result_value).into_response();
+                recv_span.end(true);
+                record_listen_activation(
+                    &state,
+                    turn_id,
+                    wav_for_record,
+                    asr_info,
+                    Some(skill_id),
+                    intent_via_for_skill(outcome.via),
+                    outcome.tool,
+                    Some(outcome.activation_args),
+                    outcome_for_status(response.status()),
+                    started_at,
+                    None,
+                    route_path,
+                    picker_pick,
+                    picker_invalid_response,
+                    picker_kind,
+                ).await;
+                response
+            }
+            Err(failure) => {
+                let should_speak = failure.speak_error_on_failure
+                    && !suppress_wakeword_no_toolcall_error_for_source(&source, &failure);
+                let err_msg = failure.message.clone();
+                let (confirmation_tts, existing_error_tts) =
+                    take_skill_failure_tts_diagnostics(&failure);
+                let app_error = skill_failure_to_app_error(failure);
+                recv_span.set_attr("outcome", app_error.kind().to_string());
+                recv_span.set_attr("route_path", route_path.as_str().to_string());
+                recv_span.end(false);
+                let response = finalize_listen_error(
+                    &state,
+                    app_error,
+                    confirmation_tts,
+                    existing_error_tts,
+                    should_speak,
+                )
+                .await;
+                record_listen_activation(
+                    &state,
+                    turn_id,
+                    wav_for_record,
+                    asr_info,
+                    Some(skill_id),
+                    crate::activations::IntentVia::None,
+                    None,
+                    None,
+                    crate::activations::Outcome::Error,
+                    started_at,
+                    Some(err_msg),
+                    route_path,
+                    picker_pick,
+                    picker_invalid_response,
+                    picker_kind,
+                ).await;
+                response
+            }
+        }
+    })
+    .await
+}
+
+fn intent_via_for_skill(via: radiobox_voice::IntentVia) -> crate::activations::IntentVia {
+    use radiobox_voice::IntentVia as V;
+    match via {
+        V::Regex => crate::activations::IntentVia::Regex,
+        V::Llm => crate::activations::IntentVia::Llm,
+        V::None => crate::activations::IntentVia::None,
+    }
+}
+
+/// Wake-word-source-aware suppression for the post-router error path.
+/// Mirrors `suppress_wakeword_no_toolcall_error_tts` from the legacy path:
+/// when the LLM produced no tool call (e.g. gemma refused with prose) and
+/// the request came from the wake-word satellite, swallow the error TTS so
+/// the user doesn't hear "sorry, I cannot understand speech right now"
+/// every time a non-command utterance reaches the orchestrator.
+fn suppress_wakeword_no_toolcall_error_for_source(
+    source: &str,
+    failure: &radiobox_voice::SkillFailure,
+) -> bool {
+    source == "wakeword" && failure.message.to_lowercase().contains("did not pick any tool")
+}
+
+fn outcome_for_status(status: StatusCode) -> crate::activations::Outcome {
+    if status.is_success() {
+        crate::activations::Outcome::Success
+    } else {
+        crate::activations::Outcome::Error
+    }
+}
+
+/// Build and submit an activation event. Fire-and-forget. No-op when the
+/// writer is disabled or `wav` is `None` (e.g. capture opted out).
+///
+/// `skill` is the kebab-case id of the dispatching skill (e.g. `"timer"`,
+/// `"playback-control"`, `"bbc"`). `None` is only used for pre-router
+/// errors like multipart validation failures.
+#[allow(clippy::too_many_arguments)]
+async fn record_listen_activation(
+    state: &Arc<ServerState>,
+    turn_id: Uuid,
+    wav: Option<Vec<u8>>,
+    asr: Option<crate::activations::AsrInfo>,
+    skill: Option<&'static str>,
+    via: crate::activations::IntentVia,
+    command: Option<String>,
+    args: Option<Value>,
+    outcome: crate::activations::Outcome,
+    started_at: Instant,
+    error: Option<String>,
+    route_path: crate::skills::RoutePath,
+    picker_pick: Option<String>,
+    picker_invalid_response: bool,
+    picker_kind: Option<crate::skills::PickerMechanism>,
+) {
+    if !state.activation_writer.enabled() {
+        return;
+    }
+    let wav = match wav {
+        Some(w) => w,
+        None => return,
+    };
+    let current_provider = *state.current_provider.read().await;
+    let event = crate::activations::ActivationEvent {
+        turn_id,
+        recorded_at: chrono::Utc::now(),
+        wav,
+        asr,
+        intent: crate::activations::IntentInfo {
+            skill: skill.unwrap_or("monolithic").to_string(),
+            via,
+            command,
+            args,
+        },
+        outcome,
+        total_ms: started_at.elapsed().as_millis() as u64,
+        error,
+        route_path,
+        picker_pick,
+        picker_invalid_response,
+        picker_kind,
+        current_provider,
+    };
+    state.activation_writer.record(event);
+}
+
+/// Outcome of the ASR step. The router (in `post_listen`) walks the skills
+/// on the transcript text — the regex/LLM split lives inside each skill's
+/// `try_dispatch`. ASR's job here is just to get a transcript (or decide
+/// the fallback shape when transcription fails).
+enum AsrOutcome {
+    /// ASR succeeded — the transcript drives routing.
+    Transcribed(crate::activations::AsrInfo),
+    /// ASR failed under `RADIOBOX_ASR_FALLBACK=gemma_text` — route with a
+    /// placeholder text.
+    FallThroughText(String),
+    /// ASR failed under `RADIOBOX_ASR_FALLBACK=error` — return this 5xx.
+    ServeError(Response),
+}
+
+/// Run ASR + regex pre-parser. Emits `voice.asr` and `voice.regex_match` spans
+/// per the latency-observability delta.
+async fn try_asr_fast_path(
+    state: &Arc<ServerState>,
+    wav: &[u8],
+    turn_id: Uuid,
+) -> AsrOutcome {
+    let cfg = &state.config;
+    let mut asr_span = SpanGuard::start("orchestrator", "voice.asr", turn_id);
+    asr_span.set_attr("url", cfg.asr_url.clone());
+    asr_span.set_attr("timeout_ms", cfg.asr_timeout_ms as i64);
+
+    let resp = state
+        .asr
+        .transcribe(wav, &turn_id.to_string(), cfg.asr_timeout_ms)
+        .await;
+
+    let asr_info = match resp {
+        Ok(r) => {
+            asr_span.set_attr("transcript_len", r.transcript.len() as i64);
+            asr_span.set_attr("dur_ms_server", r.dur_ms as i64);
+            asr_span.set_attr("model_id", r.model_id.clone());
+            asr_span.end(true);
+            crate::activations::AsrInfo {
+                engine: r.model_id,
+                transcript: r.transcript.trim().to_lowercase(),
+                dur_ms_server: r.dur_ms as u32,
+            }
+        }
+        Err(err) => {
+            tracing::warn!(error = %err, "[listen] ASR fast-path failed");
+            asr_span.set_attr("error", err.to_string());
+            asr_span.end(false);
+            return outcome_for_asr_error(cfg.asr_fallback, &err);
+        }
+    };
+    AsrOutcome::Transcribed(asr_info)
+}
+
+/// Pure mapping from `RADIOBOX_ASR_FALLBACK` config to the dispatch outcome
+/// when the ASR call itself failed (gRPC unreachable, timeout, server error).
+/// Extracted so tests can lock the wiring without spinning up a server.
+fn outcome_for_asr_error(fallback: AsrFallback, err: &AsrClientError) -> AsrOutcome {
+    match fallback {
+        AsrFallback::GemmaText => {
+            AsrOutcome::FallThroughText("audio transcription unavailable".to_string())
+        }
+        AsrFallback::Error => AsrOutcome::ServeError(
+            AppError::Internal {
+                tool: None,
+                message: format!("ASR unavailable: {err}"),
+            }
+            .into_response(),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod asr_fast_path_tests {
+    //! Lock the ASR failure-fallback wiring. The regex/dispatch coverage
+    //! that used to live here moved into the per-skill modules (each
+    //! skill's `try_dispatch` is the regex surface now); this module
+    //! retains only the ASR-error → AsrOutcome mapping that's the
+    //! orchestrator's concern.
+    use super::*;
+
+    #[test]
+    fn asr_failure_with_gemma_text_emits_placeholder_text() {
+        let err = AsrClientError::Unavailable {
+            url: "http://127.0.0.1:8645".to_string(),
+            message: "connection refused".to_string(),
+        };
+        let outcome = outcome_for_asr_error(AsrFallback::GemmaText, &err);
+        match outcome {
+            AsrOutcome::FallThroughText(t) => {
+                assert!(t.contains("transcription unavailable"));
+            }
+            other => panic!("expected FallThroughText, got: {}", outcome_kind(&other)),
+        }
+    }
+
+    #[test]
+    fn asr_failure_with_error_fallback_returns_serve_error() {
+        let err = AsrClientError::Timeout { timeout_ms: 500 };
+        let outcome = outcome_for_asr_error(AsrFallback::Error, &err);
+        match outcome {
+            AsrOutcome::ServeError(resp) => {
+                assert!(resp.status().is_server_error());
+            }
+            other => panic!("expected ServeError, got: {}", outcome_kind(&other)),
+        }
+    }
+
+    fn outcome_kind(o: &AsrOutcome) -> &'static str {
+        match o {
+            AsrOutcome::Transcribed(_) => "Transcribed",
+            AsrOutcome::FallThroughText(_) => "FallThroughText",
+            AsrOutcome::ServeError(_) => "ServeError",
+        }
+    }
+}
