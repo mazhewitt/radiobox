@@ -75,7 +75,13 @@ Field selection rules:
 - `genre` (and `year` if mentioned) — when the user names a genre or mood. Example: 'play some jazz from the 60s' → `genre='jazz', year='1960-1969'`. 'put on some upbeat music' → `genre='upbeat'`.
 - `query` — ONLY as a fallback when none of the structured fields fit (e.g. ambiguous descriptions). Leave empty when a structured field is set.
 
-When the user says 'X by Y', decide whether X is a track or album by lexical cues: short phrase / song title shape → `track`; album-ish phrasing ('the white album', 'OK Computer', a known album name) → `album`. When in doubt, prefer `track`.
+Explicit type markers (apply these BEFORE the 'X by Y' lexical-cue tiebreaker below):
+- If the utterance contains 'the track <X>' or '<X> track', set `track=<X>` (and `artist=<Y>` if a 'by <Y>' clause is present). Example: 'play the track Wet Dream by Wet Leg' → track='Wet Dream', artist='Wet Leg'.
+- If the utterance contains 'the album <X>' or '<X> album', set `album=<X>` (and `artist=<Y>` if a 'by <Y>' clause is present). Example: 'Hey jarvis play the Sam's Town Album on Spotify' → album='Sam's Town'.
+- If the utterance contains 'the playlist <X>' or '<X> playlist', set `playlist=<X>`. Example: 'play the best of the Killers playlist on Spotify' → playlist='best of the Killers'.
+The marker noun itself ('track' / 'album' / 'playlist') is stripped from every field value.
+
+When the user says 'X by Y' and NO explicit type marker is present, decide whether X is a track or album by lexical cues: short phrase / song title shape → `track`; album-ish phrasing ('the white album', 'OK Computer', a known album name) → `album`. When in doubt, prefer `track`.
 
 If the user said only the word 'spotify' with no extractable target, emit `play_spotify` with NO structured fields and an empty `query` — the orchestrator handles the prompt-for-target case.
 
@@ -754,6 +760,13 @@ mod tests {
             "play my Daily Mix 1 playlist",
             "ALBUM",
             "PLAYLIST",
+            // The four family phrasings (per
+            // `spotify-explicit-type-markers`). The fourth omits the
+            // word 'spotify' entirely — it claims on the `track` keyword.
+            "Hey jarvis play the Sam's Town Album on Spotify",
+            "play Mr Brightside by the Killers on Spotify",
+            "play the 'best of the Killers' playlist on Spotify",
+            "play the track Wet Dream by Wet Leg",
         ];
         for u in yes {
             assert!(claim_regex_matches(u), "should claim: {u}");
@@ -781,6 +794,24 @@ mod tests {
         for u in no {
             assert!(!claim_regex_matches(u), "should NOT claim: {u}");
         }
+    }
+
+    #[test]
+    fn claim_known_collision_play_the_track() {
+        // Documented known-collision: an utterance like "play The Track"
+        // (e.g. a hypothetical BBC programme named "The Track") WILL be
+        // mis-claimed by Spotify today because the regex matches `\btrack\b`
+        // anywhere. This is the deliberate trade-off recorded in
+        // `project_spotify_disambiguation` and the design.md for
+        // `spotify-explicit-type-markers` — the family's BBC vocabulary
+        // doesn't collide today, so we accept the mis-claim risk in
+        // exchange for not requiring "spotify" in every utterance.
+        // When `activations` shows real mis-routes, revisit the regex.
+        assert!(
+            claim_regex_matches("play The Track"),
+            "regression: regex no longer mis-claims 'play The Track' — revisit \
+             the explicit-marker trade-off (see project_spotify_disambiguation)"
+        );
     }
 
     #[test]
@@ -890,6 +921,33 @@ mod tests {
     }
 
     #[test]
+    fn scoped_prompt_mentions_explicit_marker_rule() {
+        // Per `spotify-explicit-type-markers`: the scoped prompt must
+        // teach the LLM to honour explicit type markers ("the track X",
+        // "the album X", "the playlist X") as deterministic field
+        // selectors. A prompt edit that drops the rule should fail this
+        // test, not silently regress the four family phrasings.
+        for needle in ["the track", "the album", "the playlist"] {
+            assert!(
+                SPOTIFY_SCOPED_SYSTEM_PROMPT.contains(needle),
+                "scoped prompt missing explicit-marker rule needle: {needle:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn prompt_fragment_mentions_explicit_marker_rule() {
+        // Same rule must be mirrored on the aggregator-path fragment so
+        // ASR-degraded turns get identical routing (per design D1).
+        for needle in ["the track", "the album", "the playlist"] {
+            assert!(
+                SPOTIFY_PROMPT_FRAGMENT.contains(needle),
+                "SPOTIFY_PROMPT_FRAGMENT missing explicit-marker rule needle: {needle:?}"
+            );
+        }
+    }
+
+    #[test]
     fn extract_structured_query_freeform_only() {
         let call = ToolCall {
             name: "play_spotify".to_string(),
@@ -926,6 +984,29 @@ mod tests {
         };
         let q = extract_structured_query(&call);
         assert!(q.is_empty());
+    }
+
+    #[test]
+    fn extract_structured_query_explicit_track_marker() {
+        // Contract: when the LLM honours the explicit-marker rule for
+        // "play the track Wet Dream by Wet Leg", it emits track + artist
+        // with the marker noun ('track') stripped. This test does NOT
+        // exercise the LLM — it pins the orchestrator's read of the
+        // tool-call arguments so the post-LLM path is unambiguous.
+        let call = ToolCall {
+            name: "play_spotify".to_string(),
+            arguments: json!({
+                "track": "Wet Dream",
+                "artist": "Wet Leg",
+                "heard_text": "play the track Wet Dream by Wet Leg",
+            }),
+        };
+        let q = extract_structured_query(&call);
+        assert_eq!(q.track.as_deref(), Some("Wet Dream"));
+        assert_eq!(q.artist.as_deref(), Some("Wet Leg"));
+        assert_eq!(q.album, None);
+        assert_eq!(q.playlist, None);
+        assert_eq!(q.query, None);
     }
 
     #[test]

@@ -551,6 +551,7 @@ pub const SPOTIFY_PROMPT_FRAGMENT: &str = "\
 - `play_spotify` — when the user mentions Spotify, or names a track / album / artist / playlist / genre as a music-account concept. \
 Examples: 'play X on spotify', 'put on the new Charli XCX album', 'play Daily Mix 1', 'play running up that hill by placebo'. \
 Prefer the structured fields (`track`, `album`, `artist`, `playlist`, `genre`, `year`) over the freeform `query`. Strip the word 'spotify' / 'on spotify' and filler words ('please', 'for me') from every field. \
+Explicit type markers: 'the track <X>' or '<X> track' → set `track=<X>`; 'the album <X>' or '<X> album' → set `album=<X>`; 'the playlist <X>' or '<X> playlist' → set `playlist=<X>`. The marker noun itself is stripped from the field value. A 'by <Y>' clause sets `artist=<Y>`. Explicit markers take precedence over any 'X by Y' lexical-cue guessing. \
 Pick `play_spotify` over `play_audio` whenever the utterance contains the words 'spotify', 'album', 'track', 'artist', or 'playlist' — those are music-account concepts, not BBC programme titles.";
 
 pub fn spotify_tools() -> Vec<Value> {
@@ -576,14 +577,20 @@ pub fn play_spotify_schema() -> Value {
                         "description": "Song title when the user signals track intent \
                                         (e.g. 'play running up that hill by placebo' → \
                                         track='running up that hill'). Combine with \
-                                        `artist` when the user says 'X by Y'."
+                                        `artist` when the user says 'X by Y'. Explicit \
+                                        track marker example: 'play the track Wet Dream \
+                                        by Wet Leg' → track='Wet Dream', artist='Wet \
+                                        Leg' (the marker noun 'track' is stripped)."
                     },
                     "album": {
                         "type": "string",
                         "description": "Album name when the user signals album intent \
                                         (e.g. 'play the white album by the beatles' → \
                                         album='white album'). Combine with `artist` when \
-                                        the user names the artist."
+                                        the user names the artist. Explicit album marker \
+                                        example: 'play the Sam's Town Album on Spotify' \
+                                        → album='Sam's Town' (the marker noun 'Album' \
+                                        is stripped)."
                     },
                     "artist": {
                         "type": "string",
@@ -596,7 +603,11 @@ pub fn play_spotify_schema() -> Value {
                         "description": "Playlist name when the user names a specific \
                                         playlist (e.g. 'play release radar' → \
                                         playlist='release radar', 'play Daily Mix 1' → \
-                                        playlist='Daily Mix 1')."
+                                        playlist='Daily Mix 1'). Explicit playlist \
+                                        marker example: 'play the best of the Killers \
+                                        playlist on Spotify' → playlist='best of the \
+                                        Killers' (the marker noun 'playlist' is \
+                                        stripped)."
                     },
                     "genre": {
                         "type": "string",
