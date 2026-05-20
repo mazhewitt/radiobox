@@ -9,6 +9,7 @@ import { Writable } from 'node:stream'
 import Fastify from 'fastify'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerPlayRoute } from '../src/playRoute.js'
+import { createResolver } from '../src/resolver/index.js'
 import { runWithTurnId } from '../src/span.js'
 import type { TestServer } from './helpers/server.js'
 import { startTestServer } from './helpers/server.js'
@@ -73,20 +74,19 @@ vi.mock('../src/tiers/tier1Rss.js', () => ({
 vi.mock('../src/mergedSearch.js', () => ({
   mergedAudioSearch: vi.fn(async () => ({
     candidates: [{ programme_id: 'b006qykl', title: 'Test Episode', href: '/sounds/play/b006qykl', source: 'tier1' }],
+    rankPathPre: 'catalog_short_circuit',
+    tier1Count: 1,
+    tier3Count: 0,
+    tier3BrandsProbed: 0,
+    tier3BrandsPromoted: 0,
+    shortCircuitedTier3: true,
+    chosenProgrammeId: 'b006qykl',
   })),
   setCatalogCache: vi.fn(),
 }))
 
 vi.mock('../src/resolver/vpidExtraction.js', () => ({
-  resolveOnDemand: vi.fn(async () => ({ title: 'Test Episode', vpid: 'b006qykl' })),
-  resolveStationId: vi.fn(() => 'bbc_radio_fourfm'),
-  ResolveNotFoundError: class ResolveNotFoundError extends Error {},
-}))
-
-vi.mock('../src/resolveRoute.js', () => ({
-  scoreTitle: vi.fn((_query: string, _title: string) => 1),
-  ensureVpnReady: vi.fn(async () => {}),
-  registerResolveRoute: vi.fn(),
+  resolveOnDemand: vi.fn(async () => ({ title: 'Test Episode', id: 'b006qykl', vpid: 'b006qykl' })),
 }))
 
 let mockMediaTime = 0
@@ -139,7 +139,7 @@ function spansFrom(lines: string[]): Array<Record<string, unknown>> {
   return result
 }
 
-async function makeApp(logLines: string[], stream: Writable): Promise<TestServer> {
+async function makeApp(_logLines: string[], stream: Writable): Promise<TestServer> {
   const app = Fastify({ logger: { stream, level: 'info' } })
 
   // same hook as index.ts
@@ -150,7 +150,16 @@ async function makeApp(logLines: string[], stream: Writable): Promise<TestServer
     runWithTurnId(turnId, origin, req.log, done)
   })
 
-  registerPlayRoute(app)
+  const resolver = createResolver({
+    getPage: async () => ({}) as any,
+    getBrowserStatus: () => ({ state: 'ready' }),
+    resolveStationId: (name: string) => name === 'radio4' ? 'bbc_radio_fourfm' : null,
+    getVpnReadiness: async () => ({ connected: true, detected_country: 'GB', last_check: '2026-05-20T00:00:00Z' }),
+    getCookieHeader: async () => '',
+    log: { info: (obj, msg) => app.log.info(obj, msg) },
+  })
+
+  registerPlayRoute(app, { resolver })
   return startTestServer(app)
 }
 
