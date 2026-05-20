@@ -68,6 +68,20 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
                         "resume requires the last-played content name (not available in CLI mode)"
                     )
                 }
+                PlaybackAction::BackToLive => {
+                    use crate::resolve::{seek, SeekMode, SeekOutcome};
+                    match seek(cfg, 0, SeekMode::LiveEdge).await? {
+                        SeekOutcome::Ok { swapped, .. } => {
+                            println!("Back to live: swapped={}", swapped.unwrap_or(false));
+                        }
+                        SeekOutcome::NoActiveLivePlayback | SeekOutcome::NoActivePlayback => {
+                            println!("Nothing's playing live")
+                        }
+                        SeekOutcome::OutOfBuffer { .. } => {
+                            bail!("unexpected OutOfBuffer for live_edge mode")
+                        }
+                    }
+                }
                 other => {
                     println!("playback_control: {}", action_label(*other));
                     bail!(
@@ -158,6 +172,7 @@ fn action_label(a: PlaybackAction) -> &'static str {
         PlaybackAction::Next => "next",
         PlaybackAction::Previous => "previous",
         PlaybackAction::Restart => "restart",
+        PlaybackAction::BackToLive => "back to live",
         PlaybackAction::VolumeUp => "volume up",
         PlaybackAction::VolumeDown => "volume down",
     }

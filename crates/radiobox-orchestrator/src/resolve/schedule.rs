@@ -15,19 +15,30 @@ pub enum SeekMode {
     /// Returns `SeekOutcome::OutOfBuffer` if the requested rewind exceeds the
     /// HLS sliding window.
     RelativeBackFromLive,
+    /// Return to the live edge of currently-playing live radio. The resolver
+    /// swaps from the manifest-shim URL back to BBC's master live URL when
+    /// mpv is currently rewound; on the master URL already it is a no-op.
+    /// Used by the back-to-live skill (live-radio-rewind-via-manifest-shim).
+    LiveEdge,
 }
 
 /// Outcome of a `POST /seek` request.
 #[derive(Debug, Clone)]
 pub enum SeekOutcome {
-    Ok { rewound_s: Option<u32>, position_s: Option<u32> },
+    Ok { rewound_s: Option<u32>, position_s: Option<u32>, swapped: Option<bool> },
     OutOfBuffer { buffered_s: Option<u32> },
     NoActivePlayback,
+    /// `mode: "live_edge"` issued while no live radio is playing (state
+    /// idle/stopped or current content not live-radio). The resolver returns
+    /// HTTP 409 with `no_active_live_playback`.
+    NoActiveLivePlayback,
 }
 
 /// POST /seek — seek playback position. Absolute mode is used for restart on
 /// on-demand content (position_s=0). RelativeBackFromLive is used for live
 /// radio restart (orchestrator computes delta_s from the BBC schedule).
+/// LiveEdge requests no position; the resolver returns swapped:true if it
+/// performed a shim→master URL swap and false if mpv was already on master.
 pub async fn seek(
     cfg: &Config,
     position_s: u32,
@@ -37,15 +48,19 @@ pub async fn seek(
         return Ok(SeekOutcome::Ok {
             rewound_s: matches!(mode, SeekMode::RelativeBackFromLive).then_some(position_s),
             position_s: matches!(mode, SeekMode::Absolute).then_some(position_s),
+            swapped: matches!(mode, SeekMode::LiveEdge).then_some(true),
         });
     }
 
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/seek", resolver_base(cfg));
-    let mut body = serde_json::json!({ "position_s": position_s });
-    if let SeekMode::RelativeBackFromLive = mode {
-        body["mode"] = serde_json::Value::String("relative_back_from_live".to_string());
-    }
+    let body = match mode {
+        SeekMode::Absolute => serde_json::json!({ "position_s": position_s }),
+        SeekMode::RelativeBackFromLive => {
+            serde_json::json!({ "position_s": position_s, "mode": "relative_back_from_live" })
+        }
+        SeekMode::LiveEdge => serde_json::json!({ "mode": "live_edge" }),
+    };
 
     let resp = with_turn_id_header(client.post(&url))
         .json(&body)
@@ -57,6 +72,16 @@ pub async fn seek(
     let payload = resp.text().await.unwrap_or_default();
 
     if status == reqwest::StatusCode::CONFLICT {
+        // Disambiguate based on the error kind in the body.
+        if let Ok(parsed) = serde_json::from_str::<Value>(&payload) {
+            let kind = parsed
+                .get("error")
+                .and_then(|e| e.get("kind"))
+                .and_then(|v| v.as_str());
+            if kind == Some("no_active_live_playback") {
+                return Ok(SeekOutcome::NoActiveLivePlayback);
+            }
+        }
         return Ok(SeekOutcome::NoActivePlayback);
     }
     if !status.is_success() {
@@ -72,6 +97,7 @@ pub async fn seek(
         Ok(SeekOutcome::Ok {
             rewound_s: parsed.get("rewound_s").and_then(|v| v.as_u64()).map(|n| n as u32),
             position_s: parsed.get("position_s").and_then(|v| v.as_u64()).map(|n| n as u32),
+            swapped: parsed.get("swapped").and_then(|v| v.as_bool()),
         })
     } else {
         let buffered_s = parsed

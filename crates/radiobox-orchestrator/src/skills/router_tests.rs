@@ -412,6 +412,43 @@ async fn play_it_again_claims_playback_control_not_bbc_or_spotify() {
     );
 }
 
+/// `back to live` (and synonyms) must be claimed by `PlaybackControlSkill`
+/// ahead of `BbcSkill` / `SpotifySkill`. Covers the skill-routing spec
+/// scenario "back to live does not trigger a BBC live-station claim".
+#[tokio::test]
+async fn back_to_live_claims_playback_control_not_bbc_or_spotify() {
+    use crate::skills::{BbcSkill, PlaybackControlSkill, SpotifySkill};
+    use radiobox_voice::skill::Skill;
+    let ctx = test_ctx();
+    let playback = PlaybackControlSkill::new();
+    let bbc = BbcSkill::new();
+    let spotify = SpotifySkill::new(
+        ctx.state.spotify_client.clone(),
+        ctx.state.current_provider.clone(),
+    );
+    for utterance in &[
+        "back to live",
+        "go live",
+        "return to live",
+        "catch up",
+        "catch up to live",
+    ] {
+        let utt = Utterance::text(*utterance);
+        assert!(
+            playback.claim(&ctx, &utt).await.is_some(),
+            "PlaybackControlSkill must claim {utterance:?}"
+        );
+        assert!(
+            bbc.claim(&ctx, &utt).await.is_none(),
+            "BbcSkill must NOT claim {utterance:?}"
+        );
+        assert!(
+            spotify.claim(&ctx, &utt).await.is_none(),
+            "SpotifySkill must NOT claim {utterance:?}"
+        );
+    }
+}
+
 // ── BBC keyword precedence over Spotify (add-spotify-playback) ─────────
 //
 // When both BBC and the Spotify keyword set could fire, BBC wins

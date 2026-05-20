@@ -1,0 +1,153 @@
+## MODIFIED Requirements
+
+### Requirement: Play a live radio station by name
+The orchestrator SHALL resolve a human-friendly station name to a playable stream and deliver it to the configured playback target (see the `playback` capability for target semantics and selection). For initial live playback, the resolved playable URL SHALL be BBC's master live HLS manifest URL (`hls/uk/.../aks` on Akamai) — the normal forward-only live HLS sliding window. The local manifest-shim URL (`http://127.0.0.1:<resolver-port>/live-shim/<station_id>.m3u8`) is used only when the user requests a rewind seek (see the rewind requirement below) and serves a VOD-shaped transformation of BBC's `.rewind.m3u8` variant so that mpv can deep-seek into BBC's broadcast history.
+
+The rewind-capable variant SHALL target BBC's UK-rights HLS feed (`hls/uk/.../aks`, served by Akamai), not the international Cloudfront WW feed (`hls/nonuk/.../cfs`), so that rights-restricted UK content (Radio 1 chart shows, 5 Live cricket and football, F1 sessions, etc.) plays as broadcast rather than being silently substituted.
+
+#### Scenario: Play a station for live listening (happy path)
+- **WHEN** the user runs `radiobox play radio4`
+- **THEN** the orchestrator resolves "radio4" to BBC ID `bbc_radio_fourfm`
+- **AND** the resolver dispatches mpv to BBC's master live HLS URL (`https://a.files.bbci.co.uk/.../bbc_radio_fourfm.m3u8`) — the normal forward-only live HLS sliding window
+- **AND** mpv plays the live stream forward without ever hitting end-of-file
+- **AND** the playback state reports `state: "playing"` with no `duration` (or a small live-window duration)
+
+#### Scenario: Rights-restricted UK content plays instead of being silenced
+- **WHEN** the user runs `radiobox play radio1` during a chart show or other UK-rights-restricted slot
+- **AND** the bbc-netns egress passes `X-Ip_is_uk_combined: "yes"` per BBC's userinfo endpoint
+- **THEN** the audio delivered to the playback target carries the UK-broadcast content
+- **AND** does not carry the international substitute or silence
+
+#### Scenario: Station has no rewind variant — live still plays, rewind refuses gracefully
+- **WHEN** the user runs `radiobox play <station>` for a station whose master m3u8 points at a variant URL without `.norewind.` in it, OR where the `.norewind` → `.rewind` swap returns a non-2xx
+- **THEN** mpv plays the live stream forward-only via BBC's master URL (current behaviour)
+- **AND** the shim endpoint serves the master m3u8 unchanged as a fallback when invoked for that station
+- **AND** any subsequent rewind attempt for that station returns `seek_out_of_buffer` and the orchestrator's existing graceful-refusal path fires ("can't rewind that far on live radio")
+
+#### Scenario: Tier 2 fails, fall back to Tier 3 browser
+- **WHEN** the user runs `radiobox play radio4`
+- **AND** Tier 2 resolution fails (network error, geo-block, or unexpected response from BBC's master m3u8 fetch)
+- **THEN** the orchestrator falls back to Tier 3
+- **AND** calls the resolver to navigate to `https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm`
+- **AND** calls the resolver `POST /playback/play` endpoint (not raw `/action` button clicking)
+- **AND** reports playback started based on resolver playback contract state
+- **AND** rewind support is not available on the Tier 3 path (browser-driven playback has its own seek semantics, out of scope for this requirement)
+
+#### Scenario: UK-rights regression surfaces loudly
+- **WHEN** the bbc-netns egress regresses to `X-Ip_is_uk_combined: "no"` (Akamai re-flagged the VPN exit, dedicated IP rotated, etc.)
+- **AND** Tier 2 returns the UK Akamai URL
+- **THEN** segment fetches from mpv return 403 and the playback contract reports `error` rather than `playing`
+- **AND** the failure mode is observable in resolver logs and in the playback state, not silently masked by international-catalog substitution
+
+#### Scenario: Unknown station name
+- **WHEN** the user runs `radiobox play radio99`
+- **AND** "radio99" does not match any known station mapping
+- **THEN** the orchestrator returns an error listing available station names
+
+#### Scenario: SOCKS proxy absence does not block live-radio resolution
+- **WHEN** the user runs `radiobox play radio4`
+- **AND** the SSH SOCKS tunnel is not running
+- **THEN** the orchestrator still resolves "radio4" to BBC ID `bbc_radio_fourfm`
+- **AND** the resolver derives the live UK HLS manifest URL without requiring the SOCKS tunnel
+- **AND** does not fail the live-radio command with a "SOCKS proxy not reachable" resolution error
+
+#### Scenario: Laptop-local target plays the resolved stream on the dev host
+- **WHEN** the user runs `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4`
+- **AND** the resolver is reachable from the dev host on the configured port
+- **THEN** the orchestrator spawns `mpv --no-video <bbc-live-url>` on the dev host
+- **AND** the developer hears Radio 4 from the host's audio output
+- **AND** the played audio is the UK-broadcast feed
+- **AND** rewind operations work on the dev host the same way they do on the Pi (via the live-shim URL swap)
+
+## ADDED Requirements
+
+### Requirement: Live-radio playback supports deep rewind into broadcast history
+
+A live-radio session SHALL support seeking backward into BBC's broadcast history by up to the depth of the rewind manifest variant (typically ~6 hours), regardless of how long ago the user tuned in. The seek window SHALL NOT be bounded by the time the user has been listening; it SHALL be bounded only by what BBC's `.rewind.m3u8` variant lists.
+
+When the user issues a rewind on a live-listening session (mpv currently on the master live HLS URL), the resolver SHALL kill mpv and restart it on the local `/live-shim/<station>.m3u8` URL with the seek target applied. The orchestrator SHALL cover the brief mpv kill-and-respawn gap with a Piper TTS confirmation (e.g. "restarting the programme"). Subsequent rewind operations within the same snapshot SHALL be pure mpv IPC seeks with no respawn.
+
+This requirement enables the orchestrator's existing schedule-aware-rewind path ("restart the programme") to actually deliver the requested audio for any programme whose start is within the rewind window — replacing today's behaviour where the request fails with `rewind_out_of_buffer` even seconds after tune-in.
+
+#### Scenario: Restart the programme after recent tune-in succeeds
+- **WHEN** the user tunes in to Radio 4 at 17:30 (mpv playing BBC's master live URL)
+- **AND** 30 seconds later issues "restart the programme"
+- **AND** the current programme ("PM") started at 17:00
+- **THEN** the orchestrator's schedule-aware-rewind computes Δ = 1830 seconds
+- **AND** the orchestrator speaks "restarting the programme" via Piper TTS
+- **AND** in parallel the resolver kills mpv, restarts on the shim URL, and seeks to the 17:00 position
+- **AND** mpv plays forward from 17:00 in the shim's seekable-range (which spans ~6 h back)
+- **AND** the user hears the TTS confirmation followed by the start of PM with no perceptible silence gap
+
+#### Scenario: Subsequent rewind within the same shim session is a pure seek
+- **WHEN** the user is already listening via the shim URL (a previous rewind landed them there)
+- **AND** issues another rewind ("restart the programme" for an earlier programme)
+- **THEN** the resolver issues an mpv IPC seek without killing/respawning mpv
+- **AND** no TTS confirmation is required (no audible gap)
+
+#### Scenario: Programme-restart at the edge of the rewind window
+- **WHEN** the user issues "restart the programme" for a programme that started 5 h 50 min ago
+- **AND** BBC's rewind manifest carries 6 h of segments
+- **THEN** the seek succeeds and playback resumes from programme start
+
+#### Scenario: Programme-restart beyond the rewind window
+- **WHEN** the user issues "restart the programme" for a programme that started 7 h ago
+- **AND** BBC's rewind manifest carries only ~6 h of segments
+- **THEN** the resolver's seek pre-check (per the `playback` capability) returns `seek_out_of_buffer`
+- **AND** the orchestrator returns the graceful-refusal envelope per the `skill-routing` capability ("can't rewind that far on live radio")
+
+### Requirement: Live-radio playback supports returning to the live edge
+
+A live-radio session that has been rewound (i.e. mpv is currently on the shim URL) SHALL support a "back to live" action that swaps mpv from the shim URL back to BBC's master live HLS URL, putting the user at the current wall-clock live edge — i.e. what is broadcasting right now. The orchestrator SHALL cover the brief mpv kill-and-respawn gap with a Piper TTS confirmation ("returning to live").
+
+When mpv is already on the master live URL (the user was never rewound, or has already returned to live), "back to live" SHALL be a no-op success — the response confirms the user is already at live, and no respawn is performed.
+
+#### Scenario: Back to live from a rewound position
+- **WHEN** the user has rewound to the start of a programme that began 30 minutes ago (mpv on the shim URL)
+- **AND** has listened for 5 minutes (so playback is 25 minutes behind wall-clock live)
+- **AND** then issues "back to live"
+- **THEN** the orchestrator speaks "returning to live" via Piper TTS
+- **AND** in parallel the resolver kills mpv and restarts it on BBC's master live URL
+- **AND** the user hears the TTS confirmation followed by current live audio with no perceptible silence gap
+
+#### Scenario: Back to live when already on the master live URL is a no-op
+- **WHEN** mpv is currently on BBC's master live URL (user has not rewound, or returned to live already)
+- **AND** the user issues "back to live"
+- **THEN** the resolver does NOT kill or respawn mpv
+- **AND** the resolver returns success with a no-op indication
+- **AND** the orchestrator speaks a short confirmation (e.g. "you're already live") OR omits the TTS — implementation choice
+
+#### Scenario: Back to live with nothing playing returns refusal
+- **WHEN** the resolver state is `idle` (no live-radio session active)
+- **AND** the user issues "back to live"
+- **THEN** the orchestrator returns a graceful-refusal envelope ("nothing to catch up to") per the `skill-routing` capability
+- **AND** the resolver is not asked to swap or respawn anything
+
+### Requirement: A rewound session that catches up to live auto-swaps back to the live URL
+
+When mpv is playing through the shim URL (rewound) and forward playback approaches the snapshot's edge, the listener has effectively caught up to wall-clock live. The resolver SHALL auto-swap mpv from the shim URL to BBC's master live URL before mpv hits the snapshot's stale edge, so the session continues uninterrupted at live and does not silently terminate on EOF.
+
+This auto-swap fires only while mpv is on the shim URL. Master-URL playback has BBC's natural live HLS sliding window and never hits EOF, so no proactive intervention is needed there.
+
+#### Scenario: Listener who rewound and then listened all the way back to live edge
+- **WHEN** the user is playing through the shim URL after a rewind
+- **AND** `(duration - time-pos)` falls below the auto-swap threshold (default: 45 seconds)
+- **THEN** the resolver kills mpv and restarts it on BBC's master live URL
+- **AND** mpv plays forward from the current wall-clock live edge
+- **AND** the user does NOT need to issue any voice command
+- **AND** there is no Piper TTS confirmation (the swap is silent, since the user didn't request it)
+- **AND** the audible gap covers only the mpv kill-and-respawn time
+
+#### Scenario: Rewound listener mid-snapshot is not auto-swapped
+- **WHEN** the user has rewound to a position well behind the snapshot's live edge (e.g. listening to a programme that started 30 minutes ago)
+- **AND** the snapshot has ample forward headroom (`duration - time-pos > 45 seconds`)
+- **THEN** the resolver does NOT auto-swap
+- **AND** the user continues playing forward through the shim snapshot uninterrupted
+
+#### Scenario: Auto-swap failure falls back to existing watchdog error path
+- **WHEN** the resolver attempts an auto-swap from shim to master URL
+- **AND** the master URL fetch fails (BBC unreachable, gluetun transient drop, etc.)
+- **AND** the original shim snapshot then reaches EOF
+- **THEN** the resolver retries the swap once
+- **AND** if the retry also fails, the existing `playback_stalled_repeatedly` error path fires
+- **AND** the failure is observable to the orchestrator via the existing `/state` polling path

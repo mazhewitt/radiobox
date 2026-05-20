@@ -57,6 +57,13 @@ pub async fn execute_playback_control(
             let provider = *state.current_provider.read().await;
             return Ok(dispatch_restart_mcp(state, provider).await?);
         }
+        // BackToLive — return to live edge of BBC live radio (no-op for other
+        // providers/contexts). MCP path skips the parallel Piper TTS the voice
+        // path uses (no TTS service in the MCP envelope).
+        PlaybackControlRequestAction::BackToLive => {
+            let provider = *state.current_provider.read().await;
+            return Ok(dispatch_back_to_live_mcp(state, provider).await?);
+        }
         // Volume: provider-aware. Spotify → read-modify-write with mutex;
         // BBC → POST /volume/host with ±10 delta.
         action @ (PlaybackControlRequestAction::VolumeUp | PlaybackControlRequestAction::VolumeDown) => {
@@ -182,7 +189,7 @@ async fn dispatch_restart_mcp(state: &Arc<ServerState>, provider: Provider) -> R
                         "provider": "bbc",
                         "kind": "on_demand",
                     })),
-                    Ok(SeekOutcome::NoActivePlayback) => {
+                    Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => {
                         Ok(json!({ "action": "restart", "status": "nothing_playing" }))
                     }
                     Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(json!({
@@ -291,7 +298,7 @@ async fn dispatch_restart_mcp(state: &Arc<ServerState>, provider: Provider) -> R
                     "provider": "bbc",
                     "kind": "live",
                 })),
-                Ok(SeekOutcome::NoActivePlayback) => {
+                Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => {
                     Ok(json!({ "action": "restart", "status": "nothing_playing" }))
                 }
                 Err(err) => Err(AppError::PlaybackFailed {
@@ -300,6 +307,58 @@ async fn dispatch_restart_mcp(state: &Arc<ServerState>, provider: Provider) -> R
                 }),
             }
         }
+    }
+}
+
+/// MCP dispatch for BackToLive. Mirrors the voice path (`back_to_live.rs`)
+/// minus the parallel Piper TTS — MCP returns the structured envelope only.
+async fn dispatch_back_to_live_mcp(state: &Arc<ServerState>, provider: Provider) -> Result<Value, AppError> {
+    if matches!(provider, Provider::Spotify) {
+        return Ok(json!({
+            "action": "back_to_live",
+            "status": "not_applicable",
+            "provider": "spotify",
+        }));
+    }
+    let resolver_state = match crate::resolve::playback_state(&state.config).await {
+        Ok(v) => v,
+        Err(err) => {
+            tracing::warn!(target: "playback_control", error = %err, "resolver state fetch failed during MCP back_to_live");
+            return Ok(json!({ "action": "back_to_live", "status": "resolver_unavailable" }));
+        }
+    };
+    let state_str = resolver_state.get("state").and_then(|v| v.as_str()).unwrap_or("idle");
+    if matches!(state_str, "idle" | "stopped") {
+        return Ok(json!({ "action": "back_to_live", "status": "nothing_playing" }));
+    }
+    if resolver_state.get("stationId").and_then(|v| v.as_str()).is_none() {
+        return Ok(json!({
+            "action": "back_to_live",
+            "status": "not_applicable",
+            "provider": "bbc",
+            "kind": "on_demand",
+        }));
+    }
+    use crate::resolve::{seek, SeekMode, SeekOutcome};
+    match seek(&state.config, 0, SeekMode::LiveEdge).await {
+        Ok(SeekOutcome::Ok { swapped, .. }) => Ok(json!({
+            "action": "back_to_live",
+            "provider": "bbc",
+            "kind": "live",
+            "swapped": swapped.unwrap_or(false),
+        })),
+        Ok(SeekOutcome::NoActiveLivePlayback) | Ok(SeekOutcome::NoActivePlayback) => Ok(json!({
+            "action": "back_to_live",
+            "status": "nothing_playing",
+        })),
+        Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(json!({
+            "action": "back_to_live",
+            "status": "seek_failed",
+        })),
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: format!("resolver_seek_failed: {err}"),
+        }),
     }
 }
 

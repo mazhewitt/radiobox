@@ -150,6 +150,20 @@ let watchdogTimer: ReturnType<typeof setInterval> | null = null
 let watchdogStallMs: number = DEFAULT_PLAYBACK_STALL_MS
 let watchdogRespawnInFlight: boolean = false
 
+// ── Live-shim reopen constants and state ──────────────────────────────────────
+
+/**
+ * How many seconds before the shim snapshot's EOF the proactive reopen fires.
+ * Default 45s; override via RADIOBOX_LIVE_SHIM_REOPEN_S.
+ */
+const REOPEN_THRESHOLD_S: number = (() => {
+  const raw = process.env.RADIOBOX_LIVE_SHIM_REOPEN_S
+  const n = raw ? parseInt(raw, 10) : 45
+  return Number.isFinite(n) && n > 0 ? n : 45
+})()
+
+let liveShimReopenInFlight: boolean = false
+
 // ── Watchdog: pure evaluator (testable with a fake clock) ────────────────────
 
 export type WatchdogDecision =
@@ -398,6 +412,230 @@ function stopWatchdogTimer(): void {
   }
 }
 
+// ── Shim → master URL auto-swap (D9: two-mode shim) ───────────────────────────
+//
+// When mpv plays the shim URL after a rewind and the user listens forward to
+// the snapshot's edge, they've caught up to wall-clock live. We swap mpv from
+// the shim URL to BBC's master live URL so the session continues uninterrupted
+// at live without hitting EOF. The same machinery handles the explicit
+// `live_edge` mode in /seek and the watchdog EOF retry path.
+
+type LiveShimReopenReason = 'auto_swap' | 'live_edge' | 'watchdog_eof_retry'
+
+// True when the contentRef is the local shim URL (rewound playback). The shim
+// URL is `http://127.0.0.1:<port>/live-shim/<station>.m3u8`; the master live
+// URL is BBC's Akamai URL. Both the loopback-origin anchor and the path
+// fragment must match — a URL with `/live-shim/` in its path but a non-loopback
+// origin is rejected (defends against a future external-source contentRef that
+// happens to share the path segment).
+const SHIM_URL_RE = /^https?:\/\/(?:127\.0\.0\.1|\[::1\]|localhost)(?::\d+)?\/live-shim\//
+function isLiveShimUrl(contentRef: ContentRef | null): boolean {
+  if (!contentRef) return false
+  return SHIM_URL_RE.test(contentRef.url)
+}
+
+// Build a contentRef for BBC's master live URL from a shim-URL contentRef.
+// Used by the auto-swap and the live_edge mode to restart mpv on the master.
+function masterUrlContentRef(shimRef: ContentRef): ContentRef | null {
+  const stationId = shimRef.stationId
+  if (!stationId) return null
+  return {
+    ...shimRef,
+    url: `${LIVE_HLS_BASE_URL_FOR_SWAP}/${stationId}.m3u8`,
+  }
+}
+
+// Mirror of LIVE_HLS_BASE_URL in tier2MediaSelector.ts. We avoid an import
+// loop here by hard-coding the same canonical UK Akamai base.
+const LIVE_HLS_BASE_URL_FOR_SWAP =
+  process.env.RADIOBOX_LIVE_HLS_BASE_URL
+    ?? 'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/uk/pc_hd_abr_v2/aks'
+
+function maybeTriggerLiveShimReopen(): void {
+  if (liveShimReopenInFlight) return
+  if (!currentContentRef || !isLiveShimUrl(currentContentRef)) return
+  if (currentState.state !== 'playing') return
+  const d = currentState.duration
+  const t = currentState.mediaTime
+  if (typeof d !== 'number' || typeof t !== 'number') return
+  // The "user is rewound mid-snapshot" case is implicit: when the playhead is
+  // meaningfully behind the snapshot's live edge, (d - t) is large and the
+  // trigger doesn't fire.
+  if ((d - t) >= REOPEN_THRESHOLD_S) return
+  void performLiveShimReopen('auto_swap')
+}
+
+async function seekLiveEdgeBody(): Promise<SeekResult> {
+  if (currentState.state === 'idle' || currentState.state === 'stopped') {
+    return { ok: false, error: { kind: 'no_active_live_playback' } }
+  }
+  if (!currentContentRef || !currentContentRef.stationId) {
+    return { ok: false, error: { kind: 'no_active_live_playback' } }
+  }
+  if (!isLiveShimUrl(currentContentRef)) {
+    // Already on the master live URL — no-op success.
+    return { ok: true, swapped: false }
+  }
+  // On the shim — do the inline swap to master (we are already inside the
+  // playbackSerial queue body via seekPlayback, so call internals directly).
+  return shimToMasterInlineBody('live_edge')
+}
+
+async function shimToMasterInlineBody(reason: LiveShimReopenReason): Promise<SeekResult> {
+  if (liveShimReopenInFlight) {
+    return { ok: false, error: { kind: 'internal', message: 'shim swap already in flight' } }
+  }
+  if (!currentContentRef) {
+    return { ok: false, error: { kind: 'no_active_live_playback' } }
+  }
+  const masterRef = masterUrlContentRef(currentContentRef)
+  if (!masterRef) {
+    return { ok: false, error: { kind: 'validation', message: 'no stationId on contentRef' } }
+  }
+  liveShimReopenInFlight = true
+  const attrs: Record<string, unknown> = {
+    reason,
+    url_tier: currentContentRef.tier ?? currentContentRef.source,
+  }
+  if (currentContentRef.stationId) attrs.station_id = currentContentRef.stationId
+  try {
+    await withSpan('resolver.mpv.shim_to_live_swap', attrs, async () => {
+      stopWatchdogTimer()
+      await killMpvInternal('SIGTERM')
+      await delay(WATCHDOG_RESPAWN_SETTLE_MS)
+      await startPlaybackBody(masterRef, getAudioOut())
+    })
+    return { ok: true, swapped: true }
+  } catch (err) {
+    transitionTo('error', {
+      reason: 'playback_stalled_repeatedly',
+      message: `shim→live swap failed: ${err instanceof Error ? err.message : String(err)}`,
+    })
+    return { ok: false, error: { kind: 'internal', message: err instanceof Error ? err.message : String(err) } }
+  } finally {
+    liveShimReopenInFlight = false
+  }
+}
+
+async function swapMasterToShimAndSeekBody(masterRef: ContentRef, positionS: number): Promise<SeekResult> {
+  if (liveShimReopenInFlight) {
+    return { ok: false, error: { kind: 'internal', message: 'shim swap already in flight' } }
+  }
+  if (!masterRef.stationId) {
+    return { ok: false, error: { kind: 'validation', message: 'no stationId on contentRef' } }
+  }
+  const port = parseInt(process.env.PORT ?? '3000', 10)
+  const shimRef: ContentRef = {
+    ...masterRef,
+    url: `http://127.0.0.1:${port}/live-shim/${masterRef.stationId}.m3u8`,
+  }
+  liveShimReopenInFlight = true
+  const attrs: Record<string, unknown> = {
+    reason: 'master_to_shim_seek',
+    url_tier: masterRef.tier ?? masterRef.source,
+    station_id: masterRef.stationId,
+    position_s: positionS,
+  }
+  try {
+    let rewoundS = positionS
+    await withSpan('resolver.mpv.master_to_shim_seek', attrs, async () => {
+      stopWatchdogTimer()
+      await killMpvInternal('SIGTERM')
+      await delay(WATCHDOG_RESPAWN_SETTLE_MS)
+      await startPlaybackBody(shimRef, getAudioOut())
+      // Wait briefly for mpv to report duration of the shim manifest (it parses
+      // the playlist on open). Then issue an absolute seek to (duration - positionS).
+      const waitStart = Date.now()
+      while (Date.now() - waitStart < 5000) {
+        if (typeof currentState.duration === 'number' && currentState.duration > 0) break
+        await delay(100)
+      }
+      const d = currentState.duration
+      if (typeof d !== 'number' || d <= 0) {
+        throw new Error('shim manifest duration not reported after spawn')
+      }
+      const target = Math.max(0, d - positionS)
+      // If positionS is beyond the snapshot extent, target clamps to 0 and we
+      // report the actual rewound distance.
+      rewoundS = d - target
+      await sendIpcCommand({ command: ['seek', target, 'absolute'] })
+    })
+    return { ok: true, rewoundS, swapped: true }
+  } catch (err) {
+    return { ok: false, error: { kind: 'internal', message: err instanceof Error ? err.message : String(err) } }
+  } finally {
+    liveShimReopenInFlight = false
+  }
+}
+
+async function performLiveShimReopen(reason: LiveShimReopenReason): Promise<void> {
+  if (liveShimReopenInFlight) return
+  if (!currentContentRef || !isLiveShimUrl(currentContentRef)) return
+  const masterRef = masterUrlContentRef(currentContentRef)
+  if (!masterRef) return
+  liveShimReopenInFlight = true
+  const attrs: Record<string, unknown> = {
+    reason,
+    url_tier: currentContentRef.tier ?? currentContentRef.source,
+  }
+  if (currentContentRef.stationId) attrs.station_id = currentContentRef.stationId
+
+  try {
+    // Proactive auto_swap: pre-validate the master URL with HEAD before
+    // killing the still-playing shim. If BBC is unreachable, the swap is
+    // aborted and the shim keeps playing — the natural EOF retry path
+    // (handleEofReached → reason='watchdog_eof_retry') will try again later.
+    // For explicit live_edge (user requested) and watchdog_eof_retry (mpv
+    // already at EOF) we commit unconditionally.
+    if (reason === 'auto_swap') {
+      const probeOk = await probeMasterReachable(masterRef.url)
+      if (!probeOk) {
+        return
+      }
+    }
+
+    await playbackSerial(async () => {
+      await withSpan('resolver.mpv.shim_to_live_swap', attrs, async () => {
+        stopWatchdogTimer()
+        await killMpvInternal('SIGTERM')
+        await delay(WATCHDOG_RESPAWN_SETTLE_MS)
+        // Restart on BBC's master live URL — natural HLS sliding-window live,
+        // no EOF concerns.
+        await startPlaybackBody(masterRef, getAudioOut())
+      })
+    })
+  } catch (err) {
+    // Per spec ("Auto-swap failure is retried once before surfacing as a stall"),
+    // a failed swap surfaces via the existing watchdog error path.
+    transitionTo('error', {
+      reason: 'playback_stalled_repeatedly',
+      message: `shim→live swap failed: ${err instanceof Error ? err.message : String(err)}`,
+    })
+  } finally {
+    liveShimReopenInFlight = false
+  }
+}
+
+// Light HEAD probe with a tight timeout. Used by the proactive auto-swap to
+// avoid killing the playing shim when BBC is transiently unreachable. The
+// override seam lets unit tests bypass real network.
+let _probeMasterReachableOverride: ((url: string) => Promise<boolean>) | null = null
+async function probeMasterReachable(url: string): Promise<boolean> {
+  if (_probeMasterReachableOverride) return _probeMasterReachableOverride(url)
+  try {
+    const ctrl = new AbortController()
+    const t = setTimeout(() => ctrl.abort(), 3000)
+    const r = await fetch(url, { method: 'HEAD', signal: ctrl.signal })
+    clearTimeout(t)
+    return r.ok
+  } catch {
+    return false
+  }
+}
+export function __setProbeMasterReachableForTests(fn: ((url: string) => Promise<boolean>) | null): void {
+  _probeMasterReachableOverride = fn
+}
+
 // ── Validation ───────────────────────────────────────────────────────────────
 
 let validatedAudioOut: string | null = null
@@ -518,6 +756,7 @@ export function buildMpvArgs(
   audioOut: string,
   cookieHeader?: string,
   audioDevice?: string | null,
+  opts?: { startAtPercent?: number },
 ): string[] {
   const args = [
     '--no-video',
@@ -543,6 +782,12 @@ export function buildMpvArgs(
 
   if (isLiveRadioHls(contentRef)) {
     args.push(...LIVE_RADIO_RECONNECT_FLAGS)
+  }
+
+  // --start=N% positions mpv at N% of the content duration at open time.
+  // Used by the live-shim reopen to land near the live edge of the new snapshot.
+  if (opts?.startAtPercent !== undefined) {
+    args.push(`--start=${opts.startAtPercent}%`)
   }
 
   args.push(contentRef.url)
@@ -696,6 +941,7 @@ function handlePlaybackTimeChange(value: number): void {
   if (typeof value === 'number' && isFinite(value)) {
     currentState.mediaTime = value
   }
+  maybeTriggerLiveShimReopen()
 }
 
 function handleDurationChange(value: number): void {
@@ -704,12 +950,31 @@ function handleDurationChange(value: number): void {
   } else {
     currentState.duration = null
   }
+  maybeTriggerLiveShimReopen()
 }
 
 function handleEofReached(value: boolean): void {
-  if (value === true && (currentState.state === 'playing' || currentState.state === 'paused')) {
-    transitionTo('stopped')
+  if (value !== true) return
+  if (currentState.state !== 'playing' && currentState.state !== 'paused') return
+
+  // On a shim-URL snapshot, EOF means we hit the stale snapshot edge — the
+  // auto-swap trigger should have fired but didn't (e.g. a network race).
+  // Retry the swap to BBC's master live URL once before falling back to
+  // the standard stop path.
+  if (
+    currentContentRef &&
+    isLiveShimUrl(currentContentRef) &&
+    typeof currentState.duration === 'number' &&
+    typeof currentState.mediaTime === 'number' &&
+    (currentState.duration - currentState.mediaTime) < REOPEN_THRESHOLD_S
+  ) {
+    if (!liveShimReopenInFlight) {
+      void performLiveShimReopen('watchdog_eof_retry')
+    }
+    return
   }
+
+  transitionTo('stopped')
 }
 
 function handleMediaTitleChange(value: string): void {
@@ -1062,6 +1327,30 @@ export const __performWatchdogRespawnForTests = (
  */
 export const __runSpawnTimeoutTeardownForTests = (): Promise<void> => runSpawnTimeoutTeardown()
 
+/**
+ * Test seams for the live-shim reopen path. Tests fire property-change handlers
+ * directly to avoid depending on real mpv IPC events; the trigger logic and EOF
+ * branching are exercised through these handles.
+ */
+export function __triggerHandlePlaybackTimeChangeForTests(value: number): void {
+  handlePlaybackTimeChange(value)
+}
+export function __triggerHandleDurationChangeForTests(value: number): void {
+  handleDurationChange(value)
+}
+export function __triggerHandleEofReachedForTests(value: boolean): void {
+  handleEofReached(value)
+}
+export const __performLiveShimReopenForTests = (reason: LiveShimReopenReason): Promise<void> =>
+  performLiveShimReopen(reason)
+export function __getLiveShimReopenInFlightForTests(): boolean {
+  return liveShimReopenInFlight
+}
+export function __resetLiveShimReopenStateForTests(): void {
+  liveShimReopenInFlight = false
+  currentState = { ...currentState, mediaTime: undefined, duration: null }
+}
+
 async function subscribeToProperties(): Promise<void> {
   const properties = ['pause', 'idle-active', 'playback-time', 'duration', 'eof-reached', 'media-title']
 
@@ -1085,6 +1374,7 @@ export async function startPlayback(
 async function startPlaybackBody(
   contentRef: ContentRef,
   audioOut?: string,
+  opts?: { startAtPercent?: number },
 ): Promise<PlaybackState> {
   // Enforce single-instance: kill existing mpv if alive, then briefly let
   // ALSA release the device before the next spawn (see RESPAWN_SETTLE_MS).
@@ -1121,7 +1411,7 @@ async function startPlaybackBody(
   const cookieHeader = shouldAttachCookieHeader(contentRef)
     ? await getCookieHeader(contentRef.url)
     : undefined
-  const args = buildMpvArgs(contentRef, effectiveAudioOut, cookieHeader, getPlaybackDevice())
+  const args = buildMpvArgs(contentRef, effectiveAudioOut, cookieHeader, getPlaybackDevice(), opts)
 
   // Transition to loading
   currentState = {
@@ -1423,16 +1713,20 @@ export function getState(): PlaybackState {
 
 // ── Seek ─────────────────────────────────────────────────────────────────────
 
+export type SeekMode = 'absolute' | 'relative_back_from_live' | 'live_edge'
+
 export interface SeekResult {
   ok: boolean
   rewoundS?: number
   positionS?: number
-  error?: { kind: 'seek_out_of_buffer' | 'no_active_playback'; bufferedS?: number }
+  // Set when the seek involved a kill+restart (master ↔ shim URL swap).
+  swapped?: boolean
+  error?: { kind: 'seek_out_of_buffer' | 'no_active_playback' | 'no_active_live_playback' | 'validation' | 'internal'; bufferedS?: number; message?: string }
 }
 
 export async function seekPlayback(
-  positionS: number,
-  mode: 'absolute' | 'relative_back_from_live',
+  positionS: number | undefined,
+  mode: SeekMode,
 ): Promise<SeekResult> {
   return playbackSerial(() => seekPlaybackBody(positionS, mode))
 }
@@ -1441,11 +1735,20 @@ export async function seekPlayback(
 export const __seekPlaybackBodyForTests = seekPlaybackBody
 
 async function seekPlaybackBody(
-  positionS: number,
-  mode: 'absolute' | 'relative_back_from_live',
+  positionS: number | undefined,
+  mode: SeekMode,
 ): Promise<SeekResult> {
+  // live_edge handles its own state-eligibility check below.
+  if (mode === 'live_edge') {
+    return seekLiveEdgeBody()
+  }
+
   if (currentState.state === 'idle' || currentState.state === 'stopped') {
     return { ok: false, error: { kind: 'no_active_playback' } }
+  }
+
+  if (typeof positionS !== 'number') {
+    return { ok: false, error: { kind: 'validation', message: 'position_s required' } }
   }
 
   if (mode === 'absolute') {
@@ -1453,16 +1756,55 @@ async function seekPlaybackBody(
     return { ok: true, positionS }
   }
 
-  // relative_back_from_live: check how far back the demuxer cache extends
-  // before issuing the seek. mpv's `demuxer-cache-time` reports the number of
-  // seconds of audio already fetched into the demuxer cache; for live HLS
-  // streams this is the backwards headroom available for seeking.
-  const cacheBack = await getMpvProperty<number>('demuxer-cache-time')
+  // mode === 'relative_back_from_live'.
+  // Per D9, if mpv is currently on BBC's master live URL (live mode), we swap
+  // to the shim URL first and seek into the snapshot. Subsequent rewinds
+  // (already on shim) are pure IPC seeks below.
+  if (currentContentRef && currentContentRef.stationId && !isLiveShimUrl(currentContentRef)) {
+    return swapMasterToShimAndSeekBody(currentContentRef, positionS)
+  }
 
-  // If the cache headroom is known and the request exceeds it, report
-  // out-of-buffer without attempting the seek (clean failure, no disruption).
-  if (cacheBack !== null && positionS > cacheBack) {
-    return { ok: false, error: { kind: 'seek_out_of_buffer', bufferedS: cacheBack } }
+  // On the shim URL: the manifest is VOD-shaped (`seekable: true`, finite
+  // `duration`), so the whole [0, duration] range is reachable regardless of
+  // what `seekable-ranges` reports (which is mpv's RAM cache, typically a
+  // narrow window around the current position). Headroom is `time-pos`.
+  const seekable = await getMpvProperty<boolean>('seekable')
+  const timePosVod = await getMpvProperty<number>('time-pos')
+  if (seekable === true && typeof timePosVod === 'number') {
+    if (positionS > timePosVod) {
+      return { ok: false, error: { kind: 'seek_out_of_buffer', bufferedS: timePosVod } }
+    }
+    await sendIpcCommand({ command: ['seek', -positionS, 'relative'] })
+    return { ok: true, rewoundS: positionS }
+  }
+
+  // relative_back_from_live: determine how far back the manifest's seekable
+  // window extends and refuse a seek that targets outside it.
+  //
+  // We consult `demuxer-cache-state.seekable-ranges` (the manifest's true
+  // seekable extent) rather than `demuxer-cache-time` (the RAM-resident
+  // demuxer cache, which both undercounts the playlist's reachable range —
+  // returning 30s for a 6h shim — and over-promises for VOD content with
+  // sparse-but-large playlists).
+  //
+  // earliest seekable start: Math.min over ranges[].start
+  // available backward headroom: time-pos - earliest_seekable_start
+  const cacheState = await getMpvProperty<{ 'seekable-ranges'?: Array<{ start: number, end: number }> }>('demuxer-cache-state')
+  const ranges = cacheState?.['seekable-ranges']
+  let availableBack: number | null = null
+  if (Array.isArray(ranges) && ranges.length > 0) {
+    const timePos = await getMpvProperty<number>('time-pos')
+    if (timePos !== null) {
+      const earliestStart = Math.min(...ranges.map(r => r.start))
+      availableBack = timePos - earliestStart
+    }
+  }
+
+  // If headroom is known and the request exceeds it, refuse without attempting
+  // the seek. Headroom unknown (null) → fall through to the speculative seek +
+  // post-check path (handles null-audio / IPC-disconnected modes).
+  if (availableBack !== null && positionS > availableBack) {
+    return { ok: false, error: { kind: 'seek_out_of_buffer', bufferedS: availableBack } }
   }
 
   // Cache headroom unknown (IPC not connected / null-audio) or request fits —

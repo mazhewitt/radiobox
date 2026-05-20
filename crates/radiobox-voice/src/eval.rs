@@ -373,6 +373,7 @@ fn action_str(a: PlaybackAction) -> &'static str {
         PlaybackAction::Next => "next",
         PlaybackAction::Previous => "previous",
         PlaybackAction::Restart => "restart",
+        PlaybackAction::BackToLive => "back_to_live",
         PlaybackAction::VolumeUp => "volume_up",
         PlaybackAction::VolumeDown => "volume_down",
     }

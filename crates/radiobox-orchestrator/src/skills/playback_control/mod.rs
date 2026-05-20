@@ -27,6 +27,7 @@ use crate::confirmation::dispatch_confirmation;
 use crate::http::{app_error_to_skill_failure, execute_playback_control};
 use crate::spotify::Provider;
 
+mod back_to_live;
 mod pause_resume_stop;
 mod restart;
 mod skip;
@@ -68,6 +69,13 @@ static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
         mk(
             r"^(?:restart(?: (?:the )?(?:track|episode|programme))?|rewind to the (?:beginning|start)|start over|play (?:it )?again)$",
             PlaybackAction::Restart,
+        ),
+        // BackToLive: per the live-radio-rewind-via-manifest-shim change. Bare
+        // `live` is intentionally excluded (collides with "play live <station>"
+        // and conversational uses); requires at least two words.
+        mk(
+            r"^(?:back to live|go live|return to live|catch up(?: to live)?)$",
+            PlaybackAction::BackToLive,
         ),
     ]
 });
@@ -173,6 +181,9 @@ pub(crate) async fn dispatch_playback(
     if matches!(action, PlaybackAction::Restart) {
         return restart::dispatch_restart(ctx, resolved, via, provider).await;
     }
+    if matches!(action, PlaybackAction::BackToLive) {
+        return back_to_live::dispatch_back_to_live(ctx, resolved, via, provider).await;
+    }
     if matches!(action, PlaybackAction::VolumeUp | PlaybackAction::VolumeDown) {
         return volume::dispatch_volume(ctx, resolved, via, action, provider).await;
     }
@@ -186,6 +197,7 @@ pub(crate) async fn dispatch_playback(
         PlaybackAction::Next
         | PlaybackAction::Previous
         | PlaybackAction::Restart
+        | PlaybackAction::BackToLive
         | PlaybackAction::VolumeUp
         | PlaybackAction::VolumeDown => unreachable!(),
     };
@@ -267,6 +279,7 @@ pub(super) fn playback_action_name(action: PlaybackAction) -> &'static str {
         PlaybackAction::Next => "next",
         PlaybackAction::Previous => "previous",
         PlaybackAction::Restart => "restart",
+        PlaybackAction::BackToLive => "back_to_live",
         PlaybackAction::VolumeUp => "volume_up",
         PlaybackAction::VolumeDown => "volume_down",
     }
@@ -324,6 +337,25 @@ mod tests {
         assert_eq!(match_action("previous"), PlaybackAction::Previous);
         assert_eq!(match_action("previous track"), PlaybackAction::Previous);
         assert_eq!(match_action("go back"), PlaybackAction::Previous);
+    }
+
+    #[test]
+    fn back_to_live_variants() {
+        assert_eq!(match_action("back to live"), PlaybackAction::BackToLive);
+        assert_eq!(match_action("go live"), PlaybackAction::BackToLive);
+        assert_eq!(match_action("return to live"), PlaybackAction::BackToLive);
+        assert_eq!(match_action("catch up"), PlaybackAction::BackToLive);
+        assert_eq!(match_action("catch up to live"), PlaybackAction::BackToLive);
+    }
+
+    /// Bare "live" must NOT claim — collides with "play live <station>" and
+    /// conversational uses. The regex requires at least two words.
+    #[test]
+    fn back_to_live_rejects_bare_live() {
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("live")).is_none());
+        // "play live radio four" isn't a single-word match anyway; this just
+        // confirms back_to_live doesn't claim it.
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("live radio four")).is_none());
     }
 
     #[test]

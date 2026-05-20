@@ -122,6 +122,14 @@ If the playback probe throws, `playback` is `{ "state": "error", "error": "..." 
 - `POST /search` — `{ query }` → navigate to BBC Sounds search and return a results snapshot.
 - `POST /evaluate` — `{ script }` → run JS in the page context (debugging).
 - `POST /login` — trigger BBC ID login using `BBC_ID_EMAIL` / `BBC_ID_PASSWORD`.
+- `POST /seek` — seek the live/on-demand stream:
+  - `{ "position_s": N }` — absolute seek (on-demand restart).
+  - `{ "position_s": N, "mode": "relative_back_from_live" }` — rewind N seconds into BBC's broadcast history. If mpv is on the master live URL, the resolver swaps to the local `/live-shim/<station>.m3u8` URL and seeks. If already on the shim, it's a pure IPC seek.
+  - `{ "mode": "live_edge" }` — return to live edge. If mpv is on the shim, swaps back to the master URL. If already on master, no-op (`swapped: false`).
+
+### Live-radio rewind shim (loopback only)
+
+`GET /live-shim/:stationId.m3u8` — loopback-only endpoint that transforms BBC's `.rewind.m3u8` variant (a 6-hour rolling window of live radio) into a VOD-shaped manifest mpv can deep-seek through. Used by the `/seek` URL-swap modes above. See [`openspec/specs/live-radio/spec.md`](../openspec/specs/live-radio/spec.md) for the two-mode model (live play uses BBC's master URL; rewind swaps to the shim).
 
 ## Environment variables
 
@@ -139,6 +147,7 @@ The service loads `.env` automatically via `dotenv`.
 | `BBC_ID_EMAIL` | _(unset)_ | Only for login flows | BBC account email used by `POST /login` and automatic login-redirect recovery. |
 | `BBC_ID_PASSWORD` | _(unset)_ | Only for login flows | BBC account password used by `POST /login` and automatic login-redirect recovery. |
 | `RADIOBOX_PLAYBACK_STALL_MS` | `6000` | No | Wall-clock milliseconds the live-radio playback watchdog waits without `playback-time` advancing before it kills mpv and respawns it on the same URL. Set to `0` to disable the watchdog (legacy behaviour, useful as an opt-out if it misbehaves in the field). |
+| `RADIOBOX_LIVE_SHIM_REOPEN_S` | `45` | No | Seconds-before-EOF threshold at which the resolver auto-swaps mpv from the rewind shim back to BBC's master live URL (the "rewound listener caught up to live" case — see live-radio-rewind-via-manifest-shim D9). |
 
 Notes:
 

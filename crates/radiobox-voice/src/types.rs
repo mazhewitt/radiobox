@@ -56,6 +56,10 @@ pub enum PlaybackAction {
     Next,
     Previous,
     Restart,
+    /// Return to the live edge of current live-radio playback (per the
+    /// live-radio-rewind-via-manifest-shim change). Triggered by phrases
+    /// like "back to live", "go live", "catch up", "return to live".
+    BackToLive,
     VolumeUp,
     VolumeDown,
 }
