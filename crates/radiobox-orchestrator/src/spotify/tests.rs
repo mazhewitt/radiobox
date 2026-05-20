@@ -378,6 +378,116 @@ async fn search_genre_only_falls_back_to_top_track_when_no_album() {
 }
 
 #[tokio::test]
+async fn search_explicit_album_marker_picks_top_album() {
+    // Spec scenario `Explicit album marker — "play the X album on Spotify"`:
+    // utterance "Hey jarvis play the Sam's Town Album on Spotify" → the
+    // LLM emits `album="Sam's Town"` (marker noun stripped, original
+    // case preserved). The structured search must build
+    // `q=album:"Sam's Town"&type=album` and resolve to the top album.
+    let (_dir, token_path, accounts, api) = standard_search_setup().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "album"))
+        .and(query_param("q", "album:\"Sam's Town\""))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "albums": {"items": [
+                {"uri": "spotify:album:SAMS_TOWN", "name": "Sam's Town"}
+            ]}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    let q = StructuredQuery {
+        album: Some("Sam's Town".to_string()),
+        ..Default::default()
+    };
+    match client.search_structured(&q).await.expect("ok") {
+        SearchOutcome::Pick(r) => {
+            assert_eq!(r.kind, ContextKind::Album);
+            assert_eq!(r.uri, "spotify:album:SAMS_TOWN");
+        }
+        other => panic!("expected Pick(Album), got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn search_explicit_playlist_marker_picks_top_playlist() {
+    // Spec scenario `Explicit playlist marker — "play the X playlist on Spotify"`:
+    // utterance "play the 'best of the Killers' playlist on Spotify" →
+    // LLM emits `playlist="best of the Killers"` (marker noun stripped,
+    // original case preserved). Spotify's `playlist:` filter isn't
+    // documented, so the search builder emits a bare
+    // `q=best of the Killers&type=playlist`. Resolver prefers the
+    // Spotify-owned playlist when present.
+    let (_dir, token_path, accounts, api) = standard_search_setup().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "playlist"))
+        .and(query_param("q", "best of the Killers"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "playlists": {"items": [
+                {"uri": "spotify:playlist:USER1", "name": "best of the killers (mine)",
+                 "owner": {"id": "some_user"}},
+                {"uri": "spotify:playlist:OFFICIAL", "name": "This Is The Killers",
+                 "owner": {"id": "spotify"}}
+            ]}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    let q = StructuredQuery {
+        playlist: Some("best of the Killers".to_string()),
+        ..Default::default()
+    };
+    match client.search_structured(&q).await.expect("ok") {
+        SearchOutcome::Pick(r) => {
+            assert_eq!(r.kind, ContextKind::Playlist);
+            assert_eq!(r.uri, "spotify:playlist:OFFICIAL");
+        }
+        other => panic!("expected Pick(Playlist), got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn search_explicit_track_marker_picks_top_track() {
+    // Spec scenario `Explicit track marker without the word "spotify"`:
+    // utterance "play the track Wet Dream by Wet Leg" → LLM emits
+    // `track="Wet Dream", artist="Wet Leg"`. Search builds
+    // `q=track:"Wet Dream" artist:"Wet Leg"&type=track`.
+    let (_dir, token_path, accounts, api) = standard_search_setup().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "track"))
+        .and(query_param(
+            "q",
+            "track:\"Wet Dream\" artist:\"Wet Leg\"",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": [
+                {"uri": "spotify:track:WET_DREAM", "name": "Wet Dream"}
+            ]}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+    let q = StructuredQuery {
+        track: Some("Wet Dream".to_string()),
+        artist: Some("Wet Leg".to_string()),
+        ..Default::default()
+    };
+    match client.search_structured(&q).await.expect("ok") {
+        SearchOutcome::Pick(r) => {
+            assert_eq!(r.kind, ContextKind::Track);
+            assert_eq!(r.uri, "spotify:track:WET_DREAM");
+        }
+        other => panic!("expected Pick(Track), got {other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn search_freeform_fallback_uses_legacy_heuristic() {
     // No structured fields, just `query` → type=artist,album,playlist;
     // legacy cascade picks artist-exact-match.
