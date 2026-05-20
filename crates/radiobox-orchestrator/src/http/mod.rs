@@ -1,0 +1,111 @@
+use std::sync::Arc;
+
+use axum::http::HeaderMap;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use radiobox_common::TURN_ID_HEADER;
+use serde::Serialize;
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::server::ServerState;
+use crate::tts::TtsDiagnostic;
+
+mod errors;
+mod listen;
+mod listening;
+mod playback;
+mod say;
+mod shopping;
+mod status;
+mod tools;
+mod warmup;
+
+pub use errors::{
+    app_error_to_skill_failure, map_resolve_error, map_resolver_error,
+    map_resolver_error_for_skill, skill_failure_to_app_error, spoken_error_message,
+    take_skill_failure_tts_diagnostics, voice_error_response_with_policy, AppError,
+};
+pub use listening::{attempt_implicit_unpause, maybe_speak_tts_fallback};
+pub use playback::{execute_playback_control, record_playback_envelope};
+pub use shopping::execute_add_to_shopping_list;
+
+pub fn router(state: Arc<ServerState>) -> Router {
+    Router::new()
+        .route("/health", get(status::get_health))
+        .route("/mcp/tools", get(status::get_tool_schemas))
+        .route("/mcp/tools/now_playing", get(status::get_now_playing))
+        .route("/mcp/tools/:tool", post(tools::post_tool))
+        .route("/listening/start", post(listening::post_listening_start))
+        .route("/listening/cancel", post(listening::post_listening_cancel))
+        .route("/listen", post(listen::post_listen))
+        .route("/say", post(say::post_say))
+        .route("/voice/warmup", post(warmup::post_voice_warmup))
+        .route(
+            "/whatsapp/inbound",
+            post(crate::whatsapp_inbound::post_whatsapp_inbound),
+        )
+        .with_state(state)
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct Envelope<T>
+where
+    T: Serialize,
+{
+    pub(super) ok: bool,
+    pub(super) tool: Option<String>,
+    pub(super) result: Option<T>,
+    pub(super) error: Option<ErrorBody>,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct ErrorBody {
+    pub(super) kind: String,
+    pub(super) message: String,
+}
+
+pub(super) fn ok<T>(tool: Option<&str>, result: T) -> Json<Envelope<T>>
+where
+    T: Serialize,
+{
+    Json(Envelope {
+        ok: true,
+        tool: tool.map(ToString::to_string),
+        result: Some(result),
+        error: None,
+    })
+}
+
+/// Extract turn_id from `X-Radiobox-Turn` header, or generate a new one.
+/// Returns `(turn_id, "inherited")` or `(new_uuid, "self")`.
+pub(crate) fn extract_turn_id(headers: &HeaderMap) -> (Uuid, &'static str) {
+    if let Some(val) = headers.get(TURN_ID_HEADER) {
+        if let Ok(s) = val.to_str() {
+            if let Ok(id) = s.parse::<Uuid>() {
+                return (id, "inherited");
+            }
+        }
+    }
+    (Uuid::new_v4(), "self")
+}
+
+pub(super) fn attach_tts_diagnostic(result: &mut Value, tts: Option<TtsDiagnostic>) {
+    let Some(tts) = tts else {
+        return;
+    };
+    let diagnostic = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
+    match result {
+        Value::Object(map) => {
+            map.insert("tts".to_string(), diagnostic);
+        }
+        _ => {
+            let value = std::mem::take(result);
+            *result = json!({
+                "value": value,
+                "tts": diagnostic,
+            });
+        }
+    }
+}
+

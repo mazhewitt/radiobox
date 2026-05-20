@@ -1,0 +1,54 @@
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use crate::server::ServerState;
+use crate::whatsapp::{normalize_item, BridgeError};
+
+use super::errors::AppError;
+
+/// Normalize an item, validate the configured group JID is set, and POST to
+/// the WhatsApp bridge. Returns the JSON `result` payload on success; maps
+/// bridge errors per design.md D10.
+pub async fn execute_add_to_shopping_list(
+    state: &Arc<ServerState>,
+    raw_item: &str,
+) -> Result<Value, AppError> {
+    let normalized = normalize_item(raw_item).ok_or_else(|| AppError::Validation {
+        tool: Some("add_to_shopping_list".to_string()),
+        message: "item is empty after normalization".to_string(),
+    })?;
+
+    let jid = state.config.shopping_list_group_jid.as_str();
+    if jid.is_empty() {
+        return Err(AppError::Validation {
+            tool: Some("add_to_shopping_list".to_string()),
+            message: "RADIOBOX_SHOPPING_LIST_GROUP_JID is not configured".to_string(),
+        });
+    }
+
+    match state.whatsapp_client.send(jid, &normalized).await {
+        Ok(send) => {
+            tracing::info!(
+                jid = %jid,
+                item = %normalized,
+                bridge_message = %send.bridge_message,
+                "shopping-list item sent to WhatsApp",
+            );
+            Ok(json!({
+                "item": normalized,
+                "group_jid": jid,
+                "wa_message_id": send.bridge_message,
+                "tier": "wa_send",
+            }))
+        }
+        Err(BridgeError::Unreachable(msg)) => Err(AppError::WhatsAppUnreachable {
+            tool: Some("add_to_shopping_list".to_string()),
+            message: msg,
+        }),
+        Err(BridgeError::SendFailed(msg)) => Err(AppError::WhatsAppSendFailed {
+            tool: Some("add_to_shopping_list".to_string()),
+            message: msg,
+        }),
+    }
+}

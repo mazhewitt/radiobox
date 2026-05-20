@@ -1,0 +1,68 @@
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::response::IntoResponse;
+use axum::Json;
+use radiobox_common::skill_prompts::default_intent_tools;
+use serde_json::Value;
+
+use crate::health::{
+    dependency_health, dependency_health_tts, dependency_health_whatsapp, DependencyKey,
+};
+use crate::resolve;
+use crate::server::{HealthResponse, OrchestratorHealth, ServerState};
+
+use super::errors::{map_resolver_error, AppError};
+use super::ok;
+
+pub(super) async fn get_tool_schemas() -> Json<Vec<Value>> {
+    // The MCP discovery surface is exactly the aggregator's tool
+    // union (`default_intent_tools`). `play_spotify` is included
+    // there since the aggregator now exposes it as an ASR-degraded
+    // safety net — see `feedback_add_play_spotify_to_aggregator`.
+    Json(default_intent_tools())
+}
+
+pub(super) async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthResponse> {
+    eprintln!("[health] check requested — 11.3 smoke marker");
+    let ollama = dependency_health(&state, DependencyKey::Ollama).await;
+    let resolver = dependency_health(&state, DependencyKey::Resolver).await;
+    let tts = dependency_health_tts(&state).await;
+    let whatsapp = dependency_health_whatsapp(&state).await;
+
+    Json(HealthResponse {
+        orchestrator: OrchestratorHealth {
+            running: true,
+            version: state.version.to_string(),
+            started_at: state.started_at.clone(),
+        },
+        ollama,
+        resolver,
+        tts,
+        whatsapp,
+    })
+}
+
+pub(super) async fn get_now_playing(
+    State(state): State<Arc<ServerState>>,
+) -> Result<impl IntoResponse, AppError> {
+    let envelope: Value = resolve::playback_state(state.config.as_ref())
+        .await
+        .map_err(|err| map_resolver_error(Some("now_playing".to_string()), err.to_string()))?;
+    let mut current = state.last_playback.read().await.clone();
+    if let Some(s) = envelope.get("state").and_then(Value::as_str) {
+        current.state = s.to_string();
+    }
+    if let Some(t) = envelope.get("title").and_then(Value::as_str) {
+        current.title = Some(t.to_string());
+    }
+    if let Some(src) = envelope.get("source").and_then(Value::as_str) {
+        current.source = Some(src.to_string());
+    }
+    if let Some(tier) = envelope.get("tier").and_then(Value::as_str) {
+        current.tier = Some(tier.to_string());
+    }
+    current.media_time = envelope.get("position_s").and_then(Value::as_f64);
+    current.duration = envelope.get("duration_s").and_then(Value::as_f64);
+    Ok(ok(Some("now_playing"), current))
+}
