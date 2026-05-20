@@ -1510,17 +1510,6 @@ process.on('SIGINT', () => {
   process.exit()
 })
 
-// ── Re-exports for legacy slice-6 browser playback (still used by index.ts /status etc.) ──
-
-export {
-  PlaybackControlNotFoundError,
-  NoMediaOnPageError,
-  playbackPlay,
-  playbackPause,
-  playbackStop,
-  getPlaybackState,
-} from './browserPlayback.js'
-
 // ── Host ALSA mixer volume control ────────────────────────────────────────────
 
 export { setHostVolume, VolumeHostResult } from './hostVolume.js'

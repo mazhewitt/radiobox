@@ -64,7 +64,7 @@ vi.mock('../src/tiers/tier2MediaSelector.js', () => ({
   })),
 }))
 
-vi.mock('../src/resolver.js', () => ({
+vi.mock('../src/resolver/vpidExtraction.js', () => ({
   searchCandidates: vi.fn(async () => ([{
     programme_id: 'm0028y0m',
     title: 'Desert Island Discs',

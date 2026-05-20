@@ -6,7 +6,7 @@ import type { Page } from 'playwright'
 
 // ── Mocks ──────────────────────────────────────────────────────────────────────
 
-vi.mock('../../src/resolver.js', () => ({
+vi.mock('../../src/resolver/vpidExtraction.js', () => ({
   searchCandidates: vi.fn(async () => []),
   ResolveNotFoundError: class ResolveNotFoundError extends Error {},
 }))
@@ -22,7 +22,7 @@ vi.mock('../../src/resolveRoute.js', () => ({
 // ── Imports after mocks ────────────────────────────────────────────────────────
 
 import { mergedAudioSearch, setCatalogCache } from '../../src/mergedSearch.js'
-import { searchCandidates } from '../../src/resolver.js'
+import { searchCandidates } from '../../src/resolver/vpidExtraction.js'
 import { scoreTitle } from '../../src/resolveRoute.js'
 import type { CatalogEntry } from '../../src/catalog/refresher.js'
 

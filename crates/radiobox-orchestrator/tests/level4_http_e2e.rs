@@ -206,29 +206,7 @@ async fn spawn_resolver_stub(healthy: bool) -> TestServer {
                 }
             }),
         )
-        .route(
-            "/playback/state",
-            get(|| async {
-                Json(json!({
-                    "state": "playing",
-                    "mediaTime": 3.2,
-                    "duration": null,
-                    "source": "https://example.invalid/audio.m3u8"
-                }))
-            }),
-        )
-        .route(
-            "/playback/pause",
-            post(|| async { Json(json!({ "state": "paused" })) }),
-        )
-        .route(
-            "/playback/play",
-            post(|| async { Json(json!({ "state": "playing" })) }),
-        )
-        .route(
-            "/playback/stop",
-            post(|| async { Json(json!({ "state": "stopped" })) }),
-        );
+        ;
 
     let task = tokio::spawn(async move {
         axum::serve(listener, router)

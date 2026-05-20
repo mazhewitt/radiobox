@@ -2,23 +2,20 @@ import 'dotenv/config'
 import { randomUUID } from 'node:crypto'
 import Fastify from 'fastify'
 import { runWithTurnId } from './span.js'
-import { launchBrowser, getPage, maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } from './browser.js'
+import { launchBrowser, getPage, getBrowserStatus, maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } from './browser.js'
 import { loginWithEnvCredentials, handleLoginRedirect, initAuthState, getSessionInfo } from './auth.js'
 import { getServiceHealth } from './health.js'
-import {
-  getPlaybackState,
-  playbackPlay,
-  playbackPause,
-  playbackStop,
-  PlaybackControlNotFoundError,
-  NoMediaOnPageError,
-} from './playback.js'
-import { searchCandidates, resolveOnDemand, ResolveNotFoundError } from './resolver.js'
+import { getState } from './playback.js'
+import { searchCandidates, resolveOnDemand, ResolveNotFoundError } from './resolver/vpidExtraction.js'
 import { registerResolveRoute } from './resolveRoute.js'
 import { registerPlayRoute } from './playRoute.js'
 import { gotoDomContentLoaded } from './navigation.js'
 import { createRefresher } from './catalog/refresher.js'
 import { setCatalogCache } from './mergedSearch.js'
+import { createResolver } from './resolver/index.js'
+import { resolveStationId } from './catalog.js'
+import { getVpnReadiness } from './vpn.js'
+import { getCookieHeader } from './cookieJar.js'
 
 const PORT = parseInt(process.env.PORT ?? '3000', 10)
 const HOST = process.env.HOST ?? '0.0.0.0'
@@ -157,14 +154,28 @@ app.post('/search', {
   }
 })
 
+// ── Resolver (T1→T2→T3 cascade) ───────────────────────────────────────────────
+
+const resolver = createResolver({
+  getPage,
+  getBrowserStatus: () => {
+    const s = getBrowserStatus()
+    return { state: s.state, lastError: s.lastError }
+  },
+  resolveStationId,
+  getVpnReadiness,
+  getCookieHeader,
+  log: { info: (obj, msg) => app.log.info(obj, msg) },
+})
+
 // ── /resolve ──────────────────────────────────────────────────────────────────
 
-registerResolveRoute(app)
+registerResolveRoute(app, { resolver })
 
 // ── /play, /pause, /stop, /state ──────────────────────────────────────────────
 // Slice 7: resolver-owned playback via mpv child process
 
-registerPlayRoute(app)
+registerPlayRoute(app, { resolver })
 
 app.get('/resolve/on-demand', {
   schema: {
@@ -216,51 +227,6 @@ app.post('/login', async (_req, reply) => {
   }
 })
 
-// ── /playback ─────────────────────────────────────────────────────────────────
-
-function playbackErrorResponse(reply: any, err: unknown) {
-  if (err instanceof NoMediaOnPageError) return reply.status(409).send({ error: err.message })
-  if (err instanceof PlaybackControlNotFoundError) return reply.status(404).send({ error: err.message })
-  return browserErrorResponse(reply, err)
-}
-
-app.post('/playback/play', async (_req, reply) => {
-  try {
-    const page = await getPage()
-    return await playbackPlay(page)
-  } catch (err) {
-    return playbackErrorResponse(reply, err)
-  }
-})
-
-app.post('/playback/pause', async (_req, reply) => {
-  try {
-    const page = await getPage()
-    return await playbackPause(page)
-  } catch (err) {
-    return playbackErrorResponse(reply, err)
-  }
-})
-
-app.post('/playback/stop', async (_req, reply) => {
-  try {
-    const page = await getPage()
-    return await playbackStop(page)
-  } catch (err) {
-    return playbackErrorResponse(reply, err)
-  }
-})
-
-app.get('/playback/state', async (req, reply) => {
-  try {
-    const page = await getPage()
-    return await getPlaybackState(page)
-  } catch (err: any) {
-    req.log.error(err)
-    return browserErrorResponse(reply, err)
-  }
-})
-
 // ── /health ───────────────────────────────────────────────────────────────────
 
 app.get('/health', async () => {
@@ -277,12 +243,7 @@ app.get('/status', async (_req, reply) => {
   } catch (err: any) {
     return reply.status(503).send({ error: err.message ?? 'browser unavailable' })
   }
-  let playback
-  try {
-    playback = await getPlaybackState(page)
-  } catch (err: any) {
-    playback = { state: 'error' as const, error: err.message ?? String(err) }
-  }
+  const playback = getState()
   return { session, page: { url: page.url(), title: await page.title() }, playback }
 })
 

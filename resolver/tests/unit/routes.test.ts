@@ -54,27 +54,15 @@ vi.mock('../../src/health.js', () => ({
   })),
 }))
 
-class MockPlaybackControlNotFoundError extends Error {
-  constructor(verb: string) { super(`playback control not found for verb: ${verb}`); this.name = 'PlaybackControlNotFoundError' }
-}
-class MockNoMediaOnPageError extends Error {
-  constructor() { super('no media element present on the current page'); this.name = 'NoMediaOnPageError' }
-}
-
 vi.mock('../../src/playback.js', () => ({
-  getPlaybackState: vi.fn(async () => ({ state: 'idle' })),
-  playbackPlay: vi.fn(async () => ({ state: 'playing', mediaTime: 0, duration: null, source: 'https://x/y' })),
-  playbackPause: vi.fn(async () => ({ state: 'paused', mediaTime: 42, duration: 120, source: 'https://x/y' })),
-  playbackStop: vi.fn(async () => ({ state: 'stopped', mediaTime: 0, duration: 120, source: 'https://x/y' })),
-  PlaybackControlNotFoundError: MockPlaybackControlNotFoundError,
-  NoMediaOnPageError: MockNoMediaOnPageError,
+  getState: vi.fn(() => ({ state: 'idle' as const })),
 }))
 
 class MockResolveNotFoundError extends Error {
   constructor(message: string) { super(message); this.name = 'ResolveNotFoundError' }
 }
 
-vi.mock('../../src/resolver.js', () => ({
+vi.mock('../../src/resolver/vpidExtraction.js', () => ({
   searchCandidates: vi.fn(async () => ([{
     programme_id: 'm0028y0m',
     title: 'Desert Island Discs',
@@ -99,15 +87,8 @@ async function buildApp() {
   const { getPage, maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } = await import('../../src/browser.js')
   const { handleLoginRedirect, loginWithEnvCredentials, getSessionInfo } = await import('../../src/auth.js')
   const { getServiceHealth } = await import('../../src/health.js')
-  const { searchCandidates, resolveOnDemand, ResolveNotFoundError } = await import('../../src/resolver.js')
-  const {
-    getPlaybackState,
-    playbackPlay,
-    playbackPause,
-    playbackStop,
-    PlaybackControlNotFoundError,
-    NoMediaOnPageError,
-  } = await import('../../src/playback.js')
+  const { searchCandidates, resolveOnDemand, ResolveNotFoundError } = await import('../../src/resolver/vpidExtraction.js')
+  const { getState } = await import('../../src/playback.js')
 
   const app = Fastify()
 
@@ -238,29 +219,6 @@ async function buildApp() {
     }
   })
 
-  function playbackErrorResponse(reply: any, err: unknown) {
-    if (err instanceof NoMediaOnPageError) return reply.status(409).send({ error: (err as Error).message })
-    if (err instanceof PlaybackControlNotFoundError) return reply.status(404).send({ error: (err as Error).message })
-    return browserFailureResponse(reply, err)
-  }
-
-  app.post('/playback/play', async (_req, reply) => {
-    try { const page = await getPage(); return await playbackPlay(page as any) }
-    catch (err) { return playbackErrorResponse(reply, err) }
-  })
-  app.post('/playback/pause', async (_req, reply) => {
-    try { const page = await getPage(); return await playbackPause(page as any) }
-    catch (err) { return playbackErrorResponse(reply, err) }
-  })
-  app.post('/playback/stop', async (_req, reply) => {
-    try { const page = await getPage(); return await playbackStop(page as any) }
-    catch (err) { return playbackErrorResponse(reply, err) }
-  })
-  app.get('/playback/state', async (_req, reply) => {
-    try { const page = await getPage(); return await getPlaybackState(page as any) }
-    catch (err: any) { return browserFailureResponse(reply, err) }
-  })
-
   app.get('/health', async () => {
     return getServiceHealth()
   })
@@ -273,12 +231,7 @@ async function buildApp() {
     } catch (err: any) {
       return reply.status(503).send({ error: err.message ?? 'browser unavailable' })
     }
-    let playback
-    try {
-      playback = await getPlaybackState(page as any)
-    } catch (err: any) {
-      playback = { state: 'error' as const, error: err.message ?? String(err) }
-    }
+    const playback = getState()
     return { session, page: { url: page.url(), title: await page.title() }, playback }
   })
 
@@ -366,7 +319,7 @@ describe('/resolve/on-demand', () => {
   })
 
   it('returns 404 when resolver finds no matching programme', async () => {
-    const { resolveOnDemand, ResolveNotFoundError } = await import('../../src/resolver.js')
+    const { resolveOnDemand, ResolveNotFoundError } = await import('../../src/resolver/vpidExtraction.js')
     vi.mocked(resolveOnDemand).mockRejectedValueOnce(new ResolveNotFoundError('No matching programme found for query: zzz'))
     const app = await buildApp()
     const res = await app.inject({ method: 'GET', url: '/resolve/on-demand?query=zzz' })
@@ -390,7 +343,7 @@ describe('/resolve/on-demand', () => {
   })
 
   it('returns a clear restart error when browser recovery is triggered', async () => {
-    const { resolveOnDemand } = await import('../../src/resolver.js')
+    const { resolveOnDemand } = await import('../../src/resolver/vpidExtraction.js')
     const { maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } = await import('../../src/browser.js')
     vi.mocked(resolveOnDemand).mockRejectedValueOnce(new Error('page.goto: net::ERR_TOO_MANY_REDIRECTS at https://www.bbc.co.uk/sounds/play/m002vm56'))
     vi.mocked(maybeScheduleBrowserRecovery).mockReturnValueOnce('Browser session lost during BBC recovery; restarting resolver')
@@ -475,24 +428,14 @@ describe('/status', () => {
     expect(body.page.title).toBe('BBC Sounds')
   })
 
-  it('includes a playback field derived from getPlaybackState', async () => {
-    const { getPlaybackState } = await import('../../src/playback.js')
-    vi.mocked(getPlaybackState).mockResolvedValueOnce({ state: 'playing', mediaTime: 5, duration: 600, source: 'https://x' })
+  it('includes a playback field derived from mpv getState', async () => {
+    const { getState } = await import('../../src/playback.js')
+    vi.mocked(getState).mockReturnValueOnce({ state: 'playing' as const, mediaTime: 5, duration: 600 } as any)
     const app = await buildApp()
     const res = await app.inject({ method: 'GET', url: '/status' })
     expect(res.statusCode).toBe(200)
-    expect(res.json().playback).toEqual({ state: 'playing', mediaTime: 5, duration: 600, source: 'https://x' })
-  })
-
-  it('surfaces playback-probe errors as state=error (no silent idle)', async () => {
-    const { getPlaybackState } = await import('../../src/playback.js')
-    vi.mocked(getPlaybackState).mockRejectedValueOnce(new Error('probe failed'))
-    const app = await buildApp()
-    const res = await app.inject({ method: 'GET', url: '/status' })
-    expect(res.statusCode).toBe(200)
-    const body = res.json()
-    expect(body.playback.state).toBe('error')
-    expect(body.playback.error).toMatch(/probe failed/)
+    expect(res.json().playback.state).toBe('playing')
+    expect(res.json().playback.mediaTime).toBe(5)
   })
 
   it('returns 503 when the browser is unavailable', async () => {
@@ -514,81 +457,6 @@ describe('/status', () => {
     expect(body.session.authenticated).toBe(false)
     expect(body.session.email).toBeNull()
   })
-})
-
-describe('/playback/play', () => {
-  it('returns the resulting playback state on success', async () => {
-    const app = await buildApp()
-    const res = await app.inject({ method: 'POST', url: '/playback/play' })
-    expect(res.statusCode).toBe(200)
-    expect(res.json().state).toBe('playing')
-  })
-
-  it('maps PlaybackControlNotFoundError to 404', async () => {
-    const { playbackPlay } = await import('../../src/playback.js')
-    vi.mocked(playbackPlay).mockRejectedValueOnce(new MockPlaybackControlNotFoundError('play'))
-    const app = await buildApp()
-    const res = await app.inject({ method: 'POST', url: '/playback/play' })
-    expect(res.statusCode).toBe(404)
-    expect(res.json().error).toMatch(/playback control not found/)
-  })
-})
-
-describe('/playback/pause', () => {
-  it('returns paused state', async () => {
-    const app = await buildApp()
-    const res = await app.inject({ method: 'POST', url: '/playback/pause' })
-    expect(res.statusCode).toBe(200)
-    expect(res.json().state).toBe('paused')
-  })
-
-  it('maps NoMediaOnPageError to 409', async () => {
-    const { playbackPause } = await import('../../src/playback.js')
-    vi.mocked(playbackPause).mockRejectedValueOnce(new MockNoMediaOnPageError())
-    const app = await buildApp()
-    const res = await app.inject({ method: 'POST', url: '/playback/pause' })
-    expect(res.statusCode).toBe(409)
-  })
-})
-
-describe('/playback/stop', () => {
-  it('returns stopped state', async () => {
-    const app = await buildApp()
-    const res = await app.inject({ method: 'POST', url: '/playback/stop' })
-    expect(res.statusCode).toBe(200)
-    expect(res.json().state).toBe('stopped')
-  })
-
-  it('maps PlaybackControlNotFoundError to 404', async () => {
-    const { playbackStop } = await import('../../src/playback.js')
-    vi.mocked(playbackStop).mockRejectedValueOnce(new MockPlaybackControlNotFoundError('pause'))
-    const app = await buildApp()
-    const res = await app.inject({ method: 'POST', url: '/playback/stop' })
-    expect(res.statusCode).toBe(404)
-  })
-})
-
-describe('/playback/state', () => {
-  it('returns the canonical state shape', async () => {
-    const { getPlaybackState } = await import('../../src/playback.js')
-    vi.mocked(getPlaybackState).mockResolvedValueOnce({ state: 'loading', mediaTime: 0, duration: null })
-    const app = await buildApp()
-    const res = await app.inject({ method: 'GET', url: '/playback/state' })
-    expect(res.statusCode).toBe(200)
-    expect(res.json()).toEqual({ state: 'loading', mediaTime: 0, duration: null })
-  })
-
-  it.each(['playing', 'paused', 'stopped', 'loading', 'error', 'idle'] as const)(
-    'accepts canonical state value %s',
-    async (state) => {
-      const { getPlaybackState } = await import('../../src/playback.js')
-      vi.mocked(getPlaybackState).mockResolvedValueOnce({ state })
-      const app = await buildApp()
-      const res = await app.inject({ method: 'GET', url: '/playback/state' })
-      expect(res.statusCode).toBe(200)
-      expect(res.json().state).toBe(state)
-    },
-  )
 })
 
 describe('POST /search', () => {

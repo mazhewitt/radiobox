@@ -5,6 +5,7 @@
 import Fastify from 'fastify'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerPlayRoute } from '../../src/playRoute.js'
+import { makeStubResolver } from '../helpers/stubResolver.js'
 import { startTestServer } from '../helpers/server.js'
 
 // ── Mocks ──────────────────────────────────────────────────────────────────────
@@ -101,7 +102,7 @@ vi.mock('../../src/tiers/tier2MediaSelector.js', () => ({
   })),
 }))
 
-vi.mock('../../src/resolver.js', () => ({
+vi.mock('../../src/resolver/vpidExtraction.js', () => ({
   searchCandidates: vi.fn(async () => ([{
     programme_id: 'm0028y0m',
     title: 'Desert Island Discs',
@@ -138,7 +139,7 @@ import { seekPlayback } from '../../src/playback.js'
 
 async function makeServer() {
   const app = Fastify()
-  registerPlayRoute(app)
+  registerPlayRoute(app, { resolver: makeStubResolver() })
   return startTestServer(app)
 }
 

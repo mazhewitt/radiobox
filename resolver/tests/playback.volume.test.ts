@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import Fastify from 'fastify'
 import { registerPlayRoute } from '../src/playRoute.js'
+import { makeStubResolver } from './helpers/stubResolver.js'
 import {
   initAudioOut,
   stopPlayback,
@@ -28,7 +29,7 @@ describe('POST /volume/duck and /volume/restore (no mpv)', () => {
     initAudioOut('null')
     __resetVolumeStateForTests()
     app = Fastify({ logger: false })
-    registerPlayRoute(app)
+    registerPlayRoute(app, { resolver: makeStubResolver() })
     await app.ready()
   })
 
