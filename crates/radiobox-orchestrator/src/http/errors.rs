@@ -1,0 +1,383 @@
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use radiobox_voice::VoiceError;
+use serde_json::Value;
+
+use crate::confirmation::speak_error;
+use crate::server::ServerState;
+use crate::tts::{TtsAttempts, TtsDiagnostic};
+
+use super::{Envelope, ErrorBody};
+
+#[derive(Debug)]
+pub enum AppError {
+    Validation {
+        tool: Option<String>,
+        message: String,
+    },
+    UnknownEntity {
+        tool: String,
+        message: String,
+    },
+    ResolverUnreachable {
+        tool: Option<String>,
+        message: String,
+    },
+    OllamaUnreachable {
+        tool: Option<String>,
+        message: String,
+    },
+    ResolveFailed {
+        tool: Option<String>,
+        message: String,
+    },
+    PlaybackFailed {
+        tool: Option<String>,
+        message: String,
+    },
+    Internal {
+        tool: Option<String>,
+        message: String,
+    },
+    WhatsAppUnreachable {
+        tool: Option<String>,
+        message: String,
+    },
+    WhatsAppSendFailed {
+        tool: Option<String>,
+        message: String,
+    },
+}
+
+impl AppError {
+    pub(super) fn validation(tool: impl Into<Option<String>>, message: impl Into<String>) -> Self {
+        Self::Validation {
+            tool: tool.into(),
+            message: message.into(),
+        }
+    }
+
+    pub(super) fn kind(&self) -> &'static str {
+        match self {
+            AppError::Validation { .. } => "validation",
+            AppError::UnknownEntity { .. } => "unknown_entity",
+            AppError::ResolverUnreachable { .. } => "resolver_unreachable",
+            AppError::OllamaUnreachable { .. } => "ollama_unreachable",
+            AppError::ResolveFailed { .. } => "resolve_failed",
+            AppError::PlaybackFailed { .. } => "playback_failed",
+            AppError::Internal { .. } => "internal",
+            AppError::WhatsAppUnreachable { .. } => "whatsapp_unreachable",
+            AppError::WhatsAppSendFailed { .. } => "whatsapp_send_failed",
+        }
+    }
+
+    pub(super) fn message(&self) -> &str {
+        match self {
+            AppError::Validation { message, .. }
+            | AppError::UnknownEntity { message, .. }
+            | AppError::ResolverUnreachable { message, .. }
+            | AppError::OllamaUnreachable { message, .. }
+            | AppError::ResolveFailed { message, .. }
+            | AppError::PlaybackFailed { message, .. }
+            | AppError::Internal { message, .. }
+            | AppError::WhatsAppUnreachable { message, .. }
+            | AppError::WhatsAppSendFailed { message, .. } => message,
+        }
+    }
+
+    pub(super) fn tool(&self) -> Option<String> {
+        match self {
+            AppError::Validation { tool, .. }
+            | AppError::ResolverUnreachable { tool, .. }
+            | AppError::OllamaUnreachable { tool, .. }
+            | AppError::ResolveFailed { tool, .. }
+            | AppError::PlaybackFailed { tool, .. }
+            | AppError::Internal { tool, .. }
+            | AppError::WhatsAppUnreachable { tool, .. }
+            | AppError::WhatsAppSendFailed { tool, .. } => tool.clone(),
+            AppError::UnknownEntity { tool, .. } => Some(tool.clone()),
+        }
+    }
+
+    pub(super) fn status(&self) -> StatusCode {
+        match self {
+            AppError::Validation { .. } => StatusCode::BAD_REQUEST,
+            AppError::UnknownEntity { .. } => StatusCode::NOT_FOUND,
+            AppError::ResolverUnreachable { .. }
+            | AppError::OllamaUnreachable { .. }
+            | AppError::WhatsAppUnreachable { .. } => StatusCode::SERVICE_UNAVAILABLE,
+            AppError::ResolveFailed { .. }
+            | AppError::PlaybackFailed { .. }
+            | AppError::WhatsAppSendFailed { .. } => StatusCode::BAD_GATEWAY,
+            AppError::Internal { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let status = self.status();
+        let body = Envelope::<Value> {
+            ok: false,
+            tool: self.tool(),
+            result: None,
+            error: Some(ErrorBody {
+                kind: self.kind().to_string(),
+                message: self.message().to_string(),
+            }),
+        };
+        (status, Json(body)).into_response()
+    }
+}
+
+/// Map an `AppError` to the protocol-side `SkillFailure`. The reverse
+/// (`skill_failure_to_app_error`) reconstructs the same variant from the
+/// skill failure so the HTTP error mapping is exactly the same.
+pub fn app_error_to_skill_failure(err: AppError) -> radiobox_voice::SkillFailure {
+    use radiobox_voice::SkillFailureKind as K;
+    let kind = match &err {
+        AppError::Validation { .. } => K::Validation,
+        AppError::UnknownEntity { .. } => K::UnknownEntity,
+        AppError::ResolverUnreachable { .. } => K::ResolverUnreachable,
+        AppError::OllamaUnreachable { .. } => K::OllamaUnreachable,
+        AppError::ResolveFailed { .. } => K::ResolveFailed,
+        AppError::PlaybackFailed { .. } => K::PlaybackFailed,
+        AppError::Internal { .. } => K::Internal,
+        AppError::WhatsAppUnreachable { .. } => K::WhatsAppUnreachable,
+        AppError::WhatsAppSendFailed { .. } => K::WhatsAppSendFailed,
+    };
+    radiobox_voice::SkillFailure {
+        kind,
+        tool: err.tool(),
+        message: err.message().to_string(),
+        speak_error_on_failure: true,
+        confirmation_tts: None,
+        existing_error_tts: None,
+    }
+}
+
+pub fn skill_failure_to_app_error(f: radiobox_voice::SkillFailure) -> AppError {
+    use radiobox_voice::SkillFailureKind as K;
+    let tool = f.tool;
+    let message = f.message;
+    match f.kind {
+        K::Validation => AppError::Validation { tool, message },
+        K::UnknownEntity => AppError::UnknownEntity {
+            tool: tool.unwrap_or_default(),
+            message,
+        },
+        K::ResolverUnreachable => AppError::ResolverUnreachable { tool, message },
+        K::OllamaUnreachable => AppError::OllamaUnreachable { tool, message },
+        K::ResolveFailed => AppError::ResolveFailed { tool, message },
+        K::PlaybackFailed => AppError::PlaybackFailed { tool, message },
+        K::Internal => AppError::Internal { tool, message },
+        K::WhatsAppUnreachable => AppError::WhatsAppUnreachable { tool, message },
+        K::WhatsAppSendFailed => AppError::WhatsAppSendFailed { tool, message },
+    }
+}
+
+/// Decode the optional TTS diagnostic slots a skill may have attached to
+/// its failure. Skills serialize `TtsDiagnostic` to a `serde_json::Value`
+/// because the type lives in this crate; we round-trip it back here.
+pub fn take_skill_failure_tts_diagnostics(
+    failure: &radiobox_voice::SkillFailure,
+) -> (Option<TtsDiagnostic>, Option<TtsDiagnostic>) {
+    let confirmation = failure
+        .confirmation_tts
+        .as_ref()
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    let error = failure
+        .existing_error_tts
+        .as_ref()
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    (confirmation, error)
+}
+
+/// Build an error response for voice-command failures.
+///
+/// Always attempts a safe spoken error message when TTS is enabled, even if
+/// `confirmation_tts` indicates an earlier confirmation attempt already occurred.
+/// This replaces the old behaviour where a prior confirmation diagnostic
+/// suppressed the error utterance entirely.
+///
+/// When both confirmation and error speech are present, the response includes
+/// an additive `tts_attempts` diagnostic while keeping `result.tts` as the
+/// final TTS attempt for backward compatibility.
+pub(super) async fn voice_error_response(
+    state: &Arc<ServerState>,
+    error: AppError,
+    confirmation_tts: Option<TtsDiagnostic>,
+    existing_error_tts: Option<TtsDiagnostic>,
+) -> Response {
+    voice_error_response_with_policy(state, error, confirmation_tts, existing_error_tts, true)
+        .await
+}
+
+pub async fn voice_error_response_with_policy(
+    state: &Arc<ServerState>,
+    error: AppError,
+    confirmation_tts: Option<TtsDiagnostic>,
+    existing_error_tts: Option<TtsDiagnostic>,
+    should_speak_error_tts: bool,
+) -> Response {
+    let error_tts = match existing_error_tts {
+        Some(tts) => Some(tts),
+        None if should_speak_error_tts => {
+            speak_error(state, spoken_error_message(&error)).await
+        }
+        None => None,
+    };
+
+    let has_both = confirmation_tts.is_some() && error_tts.is_some();
+    let result = if confirmation_tts.is_some() || error_tts.is_some() {
+        let mut map = serde_json::Map::new();
+
+        // Always include tts as the last-attempt diagnostic for backward compatibility
+        if let Some(ref tts) = error_tts {
+            map.insert(
+                "tts".to_string(),
+                serde_json::to_value(tts).expect("tts diagnostic should serialize"),
+            );
+        } else if let Some(ref tts) = confirmation_tts {
+            map.insert(
+                "tts".to_string(),
+                serde_json::to_value(tts).expect("tts diagnostic should serialize"),
+            );
+        }
+
+        // Add tts_attempts when both confirmation and error speech occurred
+        if has_both {
+            let attempts = TtsAttempts {
+                confirmation: confirmation_tts,
+                error: error_tts,
+            };
+            map.insert(
+                "tts_attempts".to_string(),
+                serde_json::to_value(attempts).expect("tts_attempts should serialize"),
+            );
+        }
+
+        Some(Value::Object(map))
+    } else {
+        None
+    };
+
+    let status = error.status();
+    let body = Envelope::<Value> {
+        ok: false,
+        tool: error.tool(),
+        result,
+        error: Some(ErrorBody {
+            kind: error.kind().to_string(),
+            message: error.message().to_string(),
+        }),
+    };
+    (status, Json(body)).into_response()
+}
+
+pub fn spoken_error_message(error: &AppError) -> &'static str {
+    let is_shopping_list = matches!(
+        error.tool().as_deref(),
+        Some("add_to_shopping_list")
+    );
+    match error {
+        AppError::Validation { .. } if is_shopping_list => "I didn't catch what to add.",
+        AppError::Validation { .. } => "Sorry, I could not use that request.",
+        AppError::UnknownEntity { .. } => "Sorry, I could not find that BBC audio.",
+        AppError::ResolverUnreachable { .. } => "Sorry, I cannot reach playback right now.",
+        AppError::OllamaUnreachable { .. } => "Sorry, I cannot understand speech right now.",
+        AppError::ResolveFailed { .. } => "Sorry, I could not resolve that BBC audio.",
+        AppError::PlaybackFailed { .. } => "Sorry, I could not control playback.",
+        AppError::Internal { .. } => "Sorry, something went wrong.",
+        AppError::WhatsAppUnreachable { .. } => "I couldn't reach WhatsApp, please try again.",
+        AppError::WhatsAppSendFailed { .. } => "WhatsApp didn't accept that, please try again.",
+    }
+}
+
+pub(super) fn map_voice_error(err: anyhow::Error, tool: Option<String>) -> AppError {
+    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
+        return match voice_error {
+            VoiceError::OllamaUnreachable { .. } => AppError::OllamaUnreachable {
+                tool,
+                message: voice_error.to_string(),
+            },
+            VoiceError::UnresolvedEntity {
+                tool: voice_tool, ..
+            } => AppError::UnknownEntity {
+                tool: tool.unwrap_or_else(|| voice_tool.to_string()),
+                message: voice_error.to_string(),
+            },
+            _ => AppError::Internal {
+                tool,
+                message: voice_error.to_string(),
+            },
+        };
+    }
+
+    AppError::Internal {
+        tool,
+        message: err.to_string(),
+    }
+}
+
+pub fn map_resolve_error(tool: &str, error: crate::resolve::ResolverError) -> AppError {
+    use crate::resolve::ResolverError;
+    match error {
+        ResolverError::UnknownEntity(message) => AppError::UnknownEntity {
+            tool: tool.to_string(),
+            message,
+        },
+        ResolverError::ResolverUnreachable(message)
+        | ResolverError::VpnUnavailable(message)
+        | ResolverError::BrowserUnavailable(message) => AppError::ResolverUnreachable {
+            tool: Some(tool.to_string()),
+            message,
+        },
+        ResolverError::TierExhausted { message, tried } => AppError::ResolveFailed {
+            tool: Some(tool.to_string()),
+            message: if tried.is_empty() {
+                message
+            } else {
+                format!("{message} (tried: {})", tried.join(", "))
+            },
+        },
+        ResolverError::UpstreamBad(message) => AppError::ResolveFailed {
+            tool: Some(tool.to_string()),
+            message,
+        },
+        ResolverError::Validation(message) => AppError::Validation {
+            tool: Some(tool.to_string()),
+            message,
+        },
+    }
+}
+
+pub fn map_resolver_error_for_skill(
+    tool: &str,
+    message: String,
+) -> radiobox_voice::SkillFailure {
+    let err = map_resolver_error(Some(tool.to_string()), message);
+    app_error_to_skill_failure(err)
+}
+
+pub fn map_resolver_error(tool: Option<String>, message: String) -> AppError {
+    if looks_unreachable(&message) {
+        return AppError::ResolverUnreachable { tool, message };
+    }
+    AppError::ResolveFailed { tool, message }
+}
+
+fn looks_unreachable(message: &str) -> bool {
+    [
+        "Connection refused",
+        "dns error",
+        "tcp connect error",
+        "operation timed out",
+        "error sending request",
+    ]
+    .iter()
+    .any(|needle| message.contains(needle))
+}

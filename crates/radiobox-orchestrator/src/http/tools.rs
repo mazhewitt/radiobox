@@ -1,0 +1,131 @@
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
+use axum::response::IntoResponse;
+use axum::Json;
+use radiobox_common::tool_schemas::{
+    AddToShoppingListArgs, PlayAudioArgs, PlayLiveRadioArgs, PlaybackControlArgs,
+    SearchBbcSoundsArgs,
+};
+use radiobox_common::types::ContentType;
+use serde_json::Value;
+
+use crate::server::ServerState;
+
+use super::errors::{skill_failure_to_app_error, AppError};
+use super::ok;
+use super::playback::execute_playback_control;
+use super::shopping::execute_add_to_shopping_list;
+
+pub(super) async fn post_tool(
+    State(state): State<Arc<ServerState>>,
+    Path(tool): Path<String>,
+    payload: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let body = payload
+        .map_err(|err| AppError::validation(Some(tool.clone()), err.body_text()))?
+        .0;
+
+    match tool.as_str() {
+        "play_live_radio" => {
+            let args: PlayLiveRadioArgs = serde_json::from_value(body)
+                .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
+            let result = crate::skills::bbc::execute_resolve_and_play(
+                &state,
+                "play_live_radio",
+                ContentType::LiveRadio,
+                &args.station,
+                Some(args.heard_text),
+            )
+            .await?;
+            Ok(ok(Some("play_live_radio"), result))
+        }
+        "play_audio" => {
+            let args: PlayAudioArgs = serde_json::from_value(body)
+                .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
+            let result = crate::skills::bbc::execute_resolve_and_play(
+                &state,
+                "play_audio",
+                ContentType::Audio,
+                &args.name,
+                Some(args.heard_text),
+            )
+            .await?;
+            Ok(ok(Some("play_audio"), result))
+        }
+        "search_bbc_sounds" => {
+            let args: SearchBbcSoundsArgs = serde_json::from_value(body)
+                .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
+            let result =
+                crate::skills::bbc::execute_search(&state, &args.query, Some(args.heard_text))
+                    .await?;
+            Ok(ok(Some("search_bbc_sounds"), result))
+        }
+        "playback_control" => {
+            let args: PlaybackControlArgs = serde_json::from_value(body)
+                .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
+            let result = execute_playback_control(&state, args.action).await?;
+            Ok(ok(Some("playback_control"), result))
+        }
+        "add_to_shopping_list" => {
+            let args: AddToShoppingListArgs = serde_json::from_value(body)
+                .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
+            let result = execute_add_to_shopping_list(&state, &args.item).await?;
+            Ok(ok(Some("add_to_shopping_list"), result))
+        }
+        "play_spotify" => {
+            #[derive(serde::Deserialize)]
+            struct PlaySpotifyArgs {
+                #[serde(default)]
+                track: Option<String>,
+                #[serde(default)]
+                album: Option<String>,
+                #[serde(default)]
+                artist: Option<String>,
+                #[serde(default)]
+                playlist: Option<String>,
+                #[serde(default)]
+                genre: Option<String>,
+                #[serde(default)]
+                year: Option<String>,
+                #[serde(default)]
+                query: Option<String>,
+                #[serde(default)]
+                heard_text: String,
+            }
+            let args: PlaySpotifyArgs = serde_json::from_value(body)
+                .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
+            let q = crate::spotify::StructuredQuery {
+                track: args.track,
+                album: args.album,
+                artist: args.artist,
+                playlist: args.playlist,
+                genre: args.genre,
+                year: args.year,
+                query: args.query,
+            };
+            if q.is_empty() {
+                return Err(AppError::Validation {
+                    tool: Some(tool.clone()),
+                    message: "query is empty".to_string(),
+                });
+            }
+            // Construct a fresh skill instance — cheap (two Arc clones)
+            // and avoids exposing the skill_router's internal slot.
+            let skill = crate::skills::SpotifySkill::new(
+                state.spotify_client.clone(),
+                state.current_provider.clone(),
+            );
+            let ctx = crate::skills::OrchestratorContext::new(state.clone());
+            let outcome = skill
+                .play_spotify_handler(&ctx, q, &args.heard_text)
+                .await
+                .map_err(skill_failure_to_app_error)?;
+            Ok(ok(Some("play_spotify"), outcome.result))
+        }
+        other => Err(AppError::Validation {
+            tool: Some(other.to_string()),
+            message: format!("unknown MCP tool: {other}"),
+        }),
+    }
+}

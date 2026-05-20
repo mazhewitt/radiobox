@@ -1,0 +1,43 @@
+use anyhow::Result;
+use radiobox_common::span::current_turn_id;
+use radiobox_common::TURN_ID_HEADER;
+
+use crate::config::Config;
+
+mod candidates;
+mod envelopes;
+mod errors;
+mod host_volume;
+mod legacy;
+mod playback;
+mod schedule;
+mod search;
+mod state;
+mod volume;
+
+pub use candidates::{fetch_candidates, play_chosen, resolve_chosen};
+pub use envelopes::{PlaybackEnvelope, PlaybackErrorDetails};
+pub use errors::ResolverError;
+pub use host_volume::{host_volume, HostVolumeResult};
+pub use legacy::{play, resolve};
+pub use playback::{pause, stop, unpause};
+pub use schedule::{schedule, seek, Programme, Schedule, SeekMode, SeekOutcome};
+pub use search::search;
+pub use state::playback_state;
+pub use volume::{duck, restore};
+
+fn vm_client(cfg: &Config) -> Result<reqwest::Client> {
+    cfg.vm_client()
+}
+
+fn resolver_base(cfg: &Config) -> String {
+    cfg.resolver_url.trim_end_matches('/').to_string()
+}
+
+fn with_turn_id_header(builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+    if let Some(id) = current_turn_id() {
+        builder.header(TURN_ID_HEADER, id.to_string())
+    } else {
+        builder
+    }
+}
