@@ -7,6 +7,14 @@
 # the target because it is an upstream image (ghcr.io/qdm12/gluetun) that we
 # tag locally but do not rebuild. See the gluetun_netns role for the pull logic.
 
+- name: Load whatsapp upstream bridge pin
+  # whatsapp_bridge_commit_sha lives in deploy/whatsapp/upstream.yml (not
+  # group_vars/all.yml) so that bumping the pin is itself a commit touching
+  # deploy/whatsapp/**, which advances _service_last_commit_map['whatsapp']
+  # and therefore the local-rev segment of whatsapp_image_tag.
+  ansible.builtin.include_vars:
+    file: "{{ playbook_dir }}/../../deploy/whatsapp/upstream.yml"
+
 - name: Ensure image cache directory on control machine
   ansible.builtin.file:
     path: "{{ playbook_dir }}/../../.cache/radiobox/images"
@@ -101,6 +109,7 @@
     orchestrator_source_rev: "{{ (_service_last_commit_map['orchestrator'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['orchestrator'] | length > 0 else '' }}"
     piper_source_rev: "{{ (_service_last_commit_map['piper'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['piper'] | length > 0 else '' }}"
     wakeword_source_rev: "{{ (_service_last_commit_map['wakeword'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['wakeword'] | length > 0 else '' }}"
+    whatsapp_local_rev: "{{ (_service_last_commit_map['whatsapp'] | trim) or _head_short_sha }}"
     whatsapp_dirty_suffix: "{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['whatsapp'] | length > 0 else '' }}"
   run_once: true
 
@@ -113,9 +122,32 @@
     - { key: orchestrator, value: { rev: "{{ orchestrator_source_rev }}", commit: "{{ _service_last_commit_map['orchestrator'] }}", dirty: "{{ _service_dirty_map['orchestrator'] }}" } }
     - { key: piper,        value: { rev: "{{ piper_source_rev }}",        commit: "{{ _service_last_commit_map['piper'] }}",        dirty: "{{ _service_dirty_map['piper'] }}" } }
     - { key: wakeword,     value: { rev: "{{ wakeword_source_rev }}",     commit: "{{ _service_last_commit_map['wakeword'] }}",     dirty: "{{ _service_dirty_map['wakeword'] }}" } }
-    - { key: whatsapp,     value: { rev: "v0.2.0-{{ whatsapp_bridge_commit_sha[:7] }}{{ whatsapp_dirty_suffix }}", commit: "{{ _service_last_commit_map['whatsapp'] }}", dirty: "{{ _service_dirty_map['whatsapp'] }}" } }
+    - { key: whatsapp,     value: { rev: "v0.2.0-{{ whatsapp_bridge_commit_sha[:7] }}-{{ whatsapp_local_rev }}{{ whatsapp_dirty_suffix }}", commit: "{{ _service_last_commit_map['whatsapp'] }}", dirty: "{{ _service_dirty_map['whatsapp'] }}" } }
   loop_control:
     label: "{{ item.key }}"
+  run_once: true
+
+# Regression gate: prove whatsapp_image_tag carries a local-rev segment.
+# Before this assert existed, the tag was `v<upstream>-<bridge-short>[-dirty-<epoch>]`
+# — committed local patches resolved to the same tag as the pre-patch build
+# and silently reused the cached tarball (see image-tag-encodes-local-patches).
+# A future regression that drops `whatsapp_local_rev` from the tag template will
+# fail here at deploy time, BEFORE shipping the stale tarball to the target.
+#
+# The regex is version-agnostic on the leading `v<X.Y.Z>` segment so that
+# bumping the upstream pin does not require updating the assert alongside
+# the tag template. The two 7-char hex segments (bridge-short + local-short)
+# and the optional `-dirty-<epoch>` suffix are what we actually want to lock in.
+- name: Assert whatsapp_image_tag includes the local-rev segment
+  ansible.builtin.assert:
+    that:
+      - whatsapp_image_tag is match('^v[^-]+-[0-9a-f]{7}-[0-9a-f]{7}(-dirty-[0-9]+)?$')
+    fail_msg: >-
+      whatsapp_image_tag={{ whatsapp_image_tag }} does not include a local-rev
+      segment. Required shape:
+      v<upstream>-<bridge-short>-<local-short>[-dirty-<epoch>]. See
+      openspec/specs/pi-deployment for the rationale (committed local patches
+      MUST change the tag).
   run_once: true
 
 - name: Detect audio backend for conditional Quadlet directives
