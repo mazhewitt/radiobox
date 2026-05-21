@@ -32,9 +32,9 @@ use std::time::Instant;
 use radiobox_orchestrator::config::{AsrFallback, Config};
 use radiobox_orchestrator::server::ServerState;
 use radiobox_orchestrator::skills::{
-    BbcSkill, LlmFallthroughSkill, NowPlayingSkill, OrchestratorContext, PickerConfig, PickerKind,
-    PlaybackControlSkill, RoutePath, RouteResult, ShoppingListSkill, SkillRouter,
-    StopEverythingSkill, TimerSkill, WeatherSkill, build_llm_aggregate,
+    build_llm_aggregate, BbcSkill, LlmFallthroughSkill, MathsSkill, NowPlayingSkill,
+    OrchestratorContext, PickerConfig, PickerKind, PlaybackControlSkill, RoutePath, RouteResult,
+    ShoppingListSkill, SkillRouter, StopEverythingSkill, TimerSkill, WeatherSkill,
 };
 use radiobox_voice::eval;
 use radiobox_voice::skill::{Skill, Utterance};
@@ -82,8 +82,10 @@ fn test_config() -> Config {
         shopping_list_group_jid: String::new(),
         control_group_jid: String::new(),
         whatsapp_inbound_lru_size: 256,
-        timer_state_path: std::env::temp_dir()
-            .join(format!("radiobox-matrix-timer-{}.json", uuid::Uuid::new_v4())),
+        timer_state_path: std::env::temp_dir().join(format!(
+            "radiobox-matrix-timer-{}.json",
+            uuid::Uuid::new_v4()
+        )),
         satellite_url: "http://127.0.0.1:9".to_string(),
         chime_file: "timer-fire.wav".to_string(),
         timers_enabled: true,
@@ -107,7 +109,9 @@ fn test_config() -> Config {
         // `build_skill_router_for_test` helper (set per arm below).
         skill_picker_enabled: false,
         skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
-        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_weights_path: std::path::PathBuf::from(
+            "/tmp/radiobox-test-picker-weights.json",
+        ),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
         listen_watchdog_ms: 20_000,
@@ -177,6 +181,7 @@ fn build_skill_router_with_spec(spec: &ArmPickerSpec) -> Arc<SkillRouter> {
         Box::new(ShoppingListSkill::new()),
         Box::new(BbcSkill::new()),
         Box::new(WeatherSkill::new()),
+        Box::new(MathsSkill::new()),
     ];
 
     let mut router = SkillRouter::new(skill_list, Box::new(fallthrough));
@@ -188,6 +193,7 @@ fn build_skill_router_with_spec(spec: &ArmPickerSpec) -> Arc<SkillRouter> {
                 "bbc" => scoped_skills.push(Box::new(BbcSkill::new())),
                 "timer" => scoped_skills.push(Box::new(TimerSkill::new())),
                 "shopping-list" => scoped_skills.push(Box::new(ShoppingListSkill::new())),
+                "maths" => scoped_skills.push(Box::new(MathsSkill::new())),
                 other => panic!("unknown scoped-skill id `{other}` in advertised set"),
             }
         }
@@ -220,7 +226,10 @@ struct RowResult {
 }
 
 async fn run_arm(label: &str, picker_on: bool, transcripts: &[(String, String)]) -> Vec<RowResult> {
-    eprintln!("[matrix] arm={label} picker_on={picker_on} n={}", transcripts.len());
+    eprintln!(
+        "[matrix] arm={label} picker_on={picker_on} n={}",
+        transcripts.len()
+    );
     let mut cfg = test_config();
     cfg.skill_picker_enabled = picker_on;
     let state = ServerState::new(cfg).expect("build server state");
@@ -291,8 +300,12 @@ fn fmt_accuracy(passed: usize, n: usize) -> String {
 
 fn fmt_table(rows: &[RowResult]) -> String {
     let mut out = String::new();
-    out.push_str("| # | transcript | expected | actual | pass | route_path | picker_pick | latency_ms |\n");
-    out.push_str("|---|------------|----------|--------|------|------------|-------------|------------|\n");
+    out.push_str(
+        "| # | transcript | expected | actual | pass | route_path | picker_pick | latency_ms |\n",
+    );
+    out.push_str(
+        "|---|------------|----------|--------|------|------------|-------------|------------|\n",
+    );
     for (i, r) in rows.iter().enumerate() {
         out.push_str(&format!(
             "| {i} | {transcript} | `{expected}` | {actual} | {pass} | `{route}` | {pick} | {ms} |\n",
@@ -332,25 +345,28 @@ async fn corpus_routing_matrix() {
 
     // Subset accuracies.
     let (b_overall_p, b_overall_n) = subset_accuracy(&baseline, |_| true);
-    let (b_weather_p, b_weather_n) = subset_accuracy(&baseline, |r| r.expected_tool == "weather_query");
+    let (b_weather_p, b_weather_n) =
+        subset_accuracy(&baseline, |r| r.expected_tool == "weather_query");
     let (b_nonw_p, b_nonw_n) = subset_accuracy(&baseline, |r| r.expected_tool != "weather_query");
 
     let (s_overall_p, s_overall_n) = subset_accuracy(&spike, |_| true);
-    let (s_weather_p, s_weather_n) = subset_accuracy(&spike, |r| r.expected_tool == "weather_query");
+    let (s_weather_p, s_weather_n) =
+        subset_accuracy(&spike, |r| r.expected_tool == "weather_query");
     let (s_nonw_p, s_nonw_n) = subset_accuracy(&spike, |r| r.expected_tool != "weather_query");
 
     // Apply the §5.5 decision rule.
     let weather_ok = s_weather_p as f64 / s_weather_n.max(1) as f64
         >= b_weather_p as f64 / b_weather_n.max(1) as f64;
-    let nonw_ok = s_nonw_p as f64 / s_nonw_n.max(1) as f64
-        >= b_nonw_p as f64 / b_nonw_n.max(1) as f64;
+    let nonw_ok =
+        s_nonw_p as f64 / s_nonw_n.max(1) as f64 >= b_nonw_p as f64 / b_nonw_n.max(1) as f64;
     let overall_ok = s_overall_p as f64 / s_overall_n.max(1) as f64
         >= b_overall_p as f64 / b_overall_n.max(1) as f64;
 
     let decision = if weather_ok && nonw_ok && overall_ok {
         "**SHIP THE FULL SPIKE** — default the picker flag on across hosts. Weather stays in the aggregator as the audio-only safety net (per the §3.3 reversal)."
-    } else if !nonw_ok && (s_weather_p as f64 / s_weather_n.max(1) as f64)
-        <= (b_weather_p as f64 / b_weather_n.max(1) as f64)
+    } else if !nonw_ok
+        && (s_weather_p as f64 / s_weather_n.max(1) as f64)
+            <= (b_weather_p as f64 / b_weather_n.max(1) as f64)
     {
         "**REVERT EVERYTHING** — non-weather subset regressed and there is no compensating weather gain. Rip out trait widening, picker, scoped weather; flip `laptop_vms.yml` back."
     } else {
@@ -386,7 +402,9 @@ async fn corpus_routing_matrix() {
     md.push_str("\n\n");
     md.push_str("**Decision rule (from `tasks.md` §5.5, revised after the §3.3 reversal):**\n");
     md.push_str("- Ship full iff spike weather ≥ baseline weather AND spike non-weather ≥ baseline non-weather AND spike overall ≥ baseline overall.\n");
-    md.push_str("- Revert iff spike non-weather regresses AND there is no compensating weather gain.\n");
+    md.push_str(
+        "- Revert iff spike non-weather regresses AND there is no compensating weather gain.\n",
+    );
     md.push_str("- Otherwise: ship scaffolding only.\n\n");
     md.push_str("## Rollback path\n\n");
     md.push_str("Flip `RADIOBOX_SKILL_PICKER=0` in the host's orchestrator env (or `radiobox_skill_picker: \"0\"` in the inventory group_vars / host_vars) and restart `radiobox-orchestrator.service`. No rebuild required.\n\n");
@@ -552,7 +570,12 @@ async fn corpus_routing_matrix_s36() {
     //      Ship the union of skills whose individual addition keeps all
     //      three subsets ≥ Arm B.
     //   3. If no addition passes → ship Arm B unchanged.
-    let mut bisection_rows: Vec<(String, Vec<RowResult>, ((usize, usize), (usize, usize), (usize, usize)), bool)> = Vec::new();
+    let mut bisection_rows: Vec<(
+        String,
+        Vec<RowResult>,
+        ((usize, usize), (usize, usize), (usize, usize)),
+        bool,
+    )> = Vec::new();
     let mut shipped: Vec<&'static str> = vec!["weather"];
     let decision: String;
 
@@ -562,8 +585,8 @@ async fn corpus_routing_matrix_s36() {
     } else {
         // Bisection.
         for (name, advertised) in [
-            ("B+bbc",      vec!["weather", "bbc"]),
-            ("B+timer",    vec!["weather", "timer"]),
+            ("B+bbc", vec!["weather", "bbc"]),
+            ("B+timer", vec!["weather", "timer"]),
             ("B+shopping", vec!["weather", "shopping-list"]),
         ] {
             let label = format!("{name:<24}");
@@ -621,10 +644,7 @@ async fn corpus_routing_matrix_s36() {
     md.push_str("\n## Decision\n\n");
     md.push_str(&decision);
     md.push_str("\n\n");
-    md.push_str(&format!(
-        "Final picker-advertised set: `{:?}`\n\n",
-        shipped
-    ));
+    md.push_str(&format!("Final picker-advertised set: `{:?}`\n\n", shipped));
     md.push_str("**Decision rule (design.md §D4):**\n");
     md.push_str("- Ship Arm C iff (C.overall ≥ B.overall) AND (C.weather ≥ B.weather) AND (C.non_weather ≥ B.non_weather).\n");
     md.push_str("- Otherwise run bisection sub-arms B+bbc / B+timer / B+shopping. Ship the union of additions whose all-subsets-≥-B test passes.\n");
@@ -816,7 +836,7 @@ async fn corpus_routing_matrix_s37() {
     //   Ship the lowest-cost arm whose accuracy on all three subsets ≥
     //   Control AND its mean picker-path latency is meaningfully lower.
     let candidates = [
-        ("classifier",   &s_cls, mean_ms(&classifier)),
+        ("classifier", &s_cls, mean_ms(&classifier)),
         ("hybrid_t=0.6", &s_h06, mean_ms(&hybrid_06)),
         ("hybrid_t=0.7", &s_h07, mean_ms(&hybrid_07)),
         ("hybrid_t=0.8", &s_h08, mean_ms(&hybrid_08)),
@@ -874,10 +894,85 @@ async fn corpus_routing_matrix_s37() {
 
     std::fs::write(&out, md).expect("write eval-matrix.md");
     eprintln!("[matrix-s37] wrote {}", out.display());
-    eprintln!("[matrix-s37] Control:   {} mean={:.0}ms", fmt_subsets(&s_ctrl), ctrl_ms);
-    eprintln!("[matrix-s37] Classifier:{} mean={:.0}ms", fmt_subsets(&s_cls), mean_ms(&classifier));
-    eprintln!("[matrix-s37] Hybrid 0.6:{} mean={:.0}ms", fmt_subsets(&s_h06), mean_ms(&hybrid_06));
-    eprintln!("[matrix-s37] Hybrid 0.7:{} mean={:.0}ms", fmt_subsets(&s_h07), mean_ms(&hybrid_07));
-    eprintln!("[matrix-s37] Hybrid 0.8:{} mean={:.0}ms", fmt_subsets(&s_h08), mean_ms(&hybrid_08));
+    eprintln!(
+        "[matrix-s37] Control:   {} mean={:.0}ms",
+        fmt_subsets(&s_ctrl),
+        ctrl_ms
+    );
+    eprintln!(
+        "[matrix-s37] Classifier:{} mean={:.0}ms",
+        fmt_subsets(&s_cls),
+        mean_ms(&classifier)
+    );
+    eprintln!(
+        "[matrix-s37] Hybrid 0.6:{} mean={:.0}ms",
+        fmt_subsets(&s_h06),
+        mean_ms(&hybrid_06)
+    );
+    eprintln!(
+        "[matrix-s37] Hybrid 0.7:{} mean={:.0}ms",
+        fmt_subsets(&s_h07),
+        mean_ms(&hybrid_07)
+    );
+    eprintln!(
+        "[matrix-s37] Hybrid 0.8:{} mean={:.0}ms",
+        fmt_subsets(&s_h08),
+        mean_ms(&hybrid_08)
+    );
     eprintln!("[matrix-s37] {}", decision);
+}
+
+// ── Maths utterances — picker-advertised set structural test ─────────────
+//
+// Verifies that:
+//   1. `build_skill_router_with_spec` accepts "maths" without panicking.
+//   2. The 15 picker-corpus phrasings are recognised by the deterministic
+//      parser (MathsSkill::dispatch parser-hit path → intent.via = "regex").
+//
+// No Ollama required: MathsSkill::dispatch runs the parser first; if the
+// parser fires, no LLM call is made. The router is built without a picker
+// (advertised=[]) so utterances fall through to the aggregator, which
+// has no TTS/resolver in dry_run=true. We assert the parser fires for each
+// utterance by checking the maths grammar directly without a full E2E turn.
+
+#[test]
+fn maths_advertised_id_resolves_in_build_helper() {
+    let spec = ArmPickerSpec::llm(&["weather", "bbc", "timer", "shopping-list", "maths"]);
+    let router = build_skill_router_with_spec(&spec);
+    let ids = router.skill_ids();
+    assert!(
+        ids.contains(&"maths"),
+        "maths must be in skill_ids after registration"
+    );
+}
+
+#[test]
+fn maths_picker_corpus_phrasings_parse_to_commands() {
+    use radiobox_orchestrator::skills::maths::parse_maths;
+
+    let phrasings = [
+        "what's 350 fahrenheit in celsius",
+        "180 c to fahrenheit",
+        "what's gas mark 4 in celsius",
+        "what's a moderate oven in celsius",
+        "how many ml in a cup",
+        "convert two cups to millilitres",
+        "how many ml in a fluid ounce",
+        "what's a stick of butter in grams",
+        "how many grams in an ounce",
+        "how much does a cup of flour weigh",
+        "how many grams in a cup of butter",
+        "halve 350 grams",
+        "triple 1 and a half cups",
+        "what's a third of 500",
+        "what's 60 percent of 400 ml",
+    ];
+
+    for phrasing in &phrasings {
+        let result = parse_maths(phrasing);
+        assert!(
+            result.is_some(),
+            "maths parser must match picker-corpus phrasing: {phrasing:?}"
+        );
+    }
 }

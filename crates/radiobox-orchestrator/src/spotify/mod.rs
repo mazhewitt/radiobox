@@ -186,7 +186,8 @@ mod tests {
             }
         }
 
-        let captured: Arc<Mutex<Vec<(Level, &'static str, String)>>> = Arc::new(Mutex::new(Vec::new()));
+        let captured: Arc<Mutex<Vec<(Level, &'static str, String)>>> =
+            Arc::new(Mutex::new(Vec::new()));
         let layer = CaptureLayer {
             events: Arc::clone(&captured),
         };

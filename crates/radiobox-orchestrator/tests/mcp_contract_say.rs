@@ -224,12 +224,8 @@ async fn listen_wakeword_no_toolcall_stays_silent_even_when_tts_is_enabled() {
     )
     .await;
 
-    let (status, body) = multipart_listen_with_source(
-        &orchestrator.base_url,
-        b"RIFFfakeWAVE",
-        "wakeword",
-    )
-    .await;
+    let (status, body) =
+        multipart_listen_with_source(&orchestrator.base_url, b"RIFFfakeWAVE", "wakeword").await;
 
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(body["ok"], Value::Bool(false));
@@ -250,11 +246,8 @@ async fn say_programme_failure_speaks_error_not_confirmation() {
 
     let log = event_log();
     let tts = spawn_tts_stub(log.clone(), StatusCode::OK).await;
-    let resolver = spawn_conditional_voice_resolver_stub(
-        log.clone(),
-        "Unknown Podcast".to_string(),
-    )
-    .await;
+    let resolver =
+        spawn_conditional_voice_resolver_stub(log.clone(), "Unknown Podcast".to_string()).await;
     let ollama = spawn_ollama_tool_stub(
         "play_audio",
         json!({ "name": "Unknown Podcast", "heard_text": "play unknown podcast" }),
@@ -304,11 +297,8 @@ async fn say_live_radio_failure_speaks_both_confirmation_and_error() {
 
     let log = event_log();
     let tts = spawn_tts_stub(log.clone(), StatusCode::OK).await;
-    let resolver = spawn_conditional_voice_resolver_stub(
-        log.clone(),
-        "bbc_radio_fourfm".to_string(),
-    )
-    .await;
+    let resolver =
+        spawn_conditional_voice_resolver_stub(log.clone(), "bbc_radio_fourfm".to_string()).await;
     let ollama = spawn_ollama_tool_stub(
         "play_live_radio",
         json!({ "station": "bbc_radio_fourfm", "heard_text": "play bbc radio 4" }),
@@ -348,7 +338,11 @@ async fn say_live_radio_failure_speaks_both_confirmation_and_error() {
         .iter()
         .position(|e| e == "tts:Sorry, I could not find that BBC audio.")
         .expect("error utterance must be present");
-    assert_eq!(error_idx, got.len() - 1, "error utterance must be last: {got:?}");
+    assert_eq!(
+        error_idx,
+        got.len() - 1,
+        "error utterance must be last: {got:?}"
+    );
     let mut prefix: Vec<String> = got[..error_idx].to_vec();
     prefix.sort();
     assert_eq!(

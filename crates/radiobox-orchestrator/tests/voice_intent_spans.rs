@@ -47,7 +47,10 @@ impl tracing::field::Visit for MsgVisitor {
     }
 }
 
-fn capture() -> (impl tracing::Subscriber + Send + Sync, Arc<Mutex<Vec<String>>>) {
+fn capture() -> (
+    impl tracing::Subscriber + Send + Sync,
+    Arc<Mutex<Vec<String>>>,
+) {
     let buf = Arc::new(Mutex::new(Vec::<String>::new()));
     let layer = SpanCapture(buf.clone());
     let sub = tracing_subscriber::registry().with(layer);

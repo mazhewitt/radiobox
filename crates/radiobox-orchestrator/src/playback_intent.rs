@@ -22,10 +22,7 @@ pub enum PlaybackIntent {
     /// time per design D5). `token` is the listen window this duck
     /// belongs to; `end_listen` compare-and-swaps on it to avoid
     /// stomping on a back-to-back fresh duck.
-    ListenDucked {
-        prior: PriorState,
-        token: u64,
-    },
+    ListenDucked { prior: PriorState, token: u64 },
     /// The user explicitly stopped or paused playback. No automatic
     /// resume permitted until the user issues a new play/resume.
     UserStopped,

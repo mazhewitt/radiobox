@@ -70,7 +70,11 @@ pub async fn chime_start(
     wav_file: &str,
 ) -> Result<ChimeStartResponse, SatelliteError> {
     if cfg.dry_run {
-        return Ok(ChimeStartResponse { completed: true, interrupted: false, played_ms: 0 });
+        return Ok(ChimeStartResponse {
+            completed: true,
+            interrupted: false,
+            played_ms: 0,
+        });
     }
     let client = reqwest::Client::builder()
         .timeout(CHIME_REQUEST_TIMEOUT)
@@ -80,7 +84,9 @@ pub async fn chime_start(
     let url = format!("{}/chime/start", cfg.satellite_url.trim_end_matches('/'));
     let resp = client
         .post(&url)
-        .json(&ChimeStartBody { wav_file: wav_file.to_string() })
+        .json(&ChimeStartBody {
+            wav_file: wav_file.to_string(),
+        })
         .send()
         .await
         .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
@@ -88,7 +94,10 @@ pub async fn chime_start(
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        return Err(SatelliteError::HttpError { status: status.as_u16(), body });
+        return Err(SatelliteError::HttpError {
+            status: status.as_u16(),
+            body,
+        });
     }
     serde_json::from_str(&body).map_err(|e| SatelliteError::BadResponse(e.to_string()))
 }
@@ -139,13 +148,20 @@ pub async fn play_canned(
         return Ok(PlayCannedOutcome::Dispatched { duration_ms });
     }
     if status == reqwest::StatusCode::NOT_FOUND {
-        return Ok(PlayCannedOutcome::NotAvailable { reason: "unknown_canned_id" });
+        return Ok(PlayCannedOutcome::NotAvailable {
+            reason: "unknown_canned_id",
+        });
     }
     if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
-        return Ok(PlayCannedOutcome::NotAvailable { reason: "manifest_empty" });
+        return Ok(PlayCannedOutcome::NotAvailable {
+            reason: "manifest_empty",
+        });
     }
     let body = resp.text().await.unwrap_or_default();
-    Err(SatelliteError::HttpError { status: status.as_u16(), body })
+    Err(SatelliteError::HttpError {
+        status: status.as_u16(),
+        body,
+    })
 }
 
 /// POST `/chime/duck` — attenuate the in-flight chime by `delta_db` dB.
@@ -172,11 +188,17 @@ pub async fn chime_duck(cfg: &Config, delta_db: u32) -> Result<bool, SatelliteEr
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        return Err(SatelliteError::HttpError { status: status.as_u16(), body });
+        return Err(SatelliteError::HttpError {
+            status: status.as_u16(),
+            body,
+        });
     }
     let parsed: serde_json::Value =
         serde_json::from_str(&body).map_err(|e| SatelliteError::BadResponse(e.to_string()))?;
-    Ok(parsed.get("ducked").and_then(|v| v.as_bool()).unwrap_or(false))
+    Ok(parsed
+        .get("ducked")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false))
 }
 
 /// POST `/chime/restore` — restore the in-flight chime to full volume.
@@ -201,11 +223,17 @@ pub async fn chime_restore(cfg: &Config) -> Result<bool, SatelliteError> {
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        return Err(SatelliteError::HttpError { status: status.as_u16(), body });
+        return Err(SatelliteError::HttpError {
+            status: status.as_u16(),
+            body,
+        });
     }
     let parsed: serde_json::Value =
         serde_json::from_str(&body).map_err(|e| SatelliteError::BadResponse(e.to_string()))?;
-    Ok(parsed.get("restored").and_then(|v| v.as_bool()).unwrap_or(false))
+    Ok(parsed
+        .get("restored")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false))
 }
 
 /// POST `/chime/stop` — interrupt any in-flight chime playback. Returns
@@ -229,7 +257,10 @@ pub async fn chime_stop(cfg: &Config) -> Result<(), SatelliteError> {
     let status = resp.status();
     if !status.is_success() {
         let body = resp.text().await.unwrap_or_default();
-        return Err(SatelliteError::HttpError { status: status.as_u16(), body });
+        return Err(SatelliteError::HttpError {
+            status: status.as_u16(),
+            body,
+        });
     }
     Ok(())
 }

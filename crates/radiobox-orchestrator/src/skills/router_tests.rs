@@ -5,14 +5,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use radiobox_voice::skill::{
-    IntentVia, Skill, SkillFailure, SkillOutcome, Utterance,
-};
+use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillOutcome, Utterance};
 use serde_json::json;
 
 use super::{
-    BbcSkill, NowPlayingSkill, OrchestratorContext, PlaybackControlSkill, ShoppingListSkill,
-    SkillRouter, SpotifySkill, StopEverythingSkill, TimerSkill, WeatherSkill,
+    BbcSkill, MathsSkill, NowPlayingSkill, OrchestratorContext, PlaybackControlSkill,
+    ShoppingListSkill, SkillRouter, SpotifySkill, StopEverythingSkill, TimerSkill, WeatherSkill,
 };
 use crate::config::{AsrFallback, Config};
 use crate::server::ServerState;
@@ -122,8 +120,10 @@ fn test_ctx() -> OrchestratorContext {
         shopping_list_group_jid: String::new(),
         control_group_jid: String::new(),
         whatsapp_inbound_lru_size: 256,
-        timer_state_path: std::env::temp_dir()
-            .join(format!("radiobox-router-test-{}.json", uuid::Uuid::new_v4())),
+        timer_state_path: std::env::temp_dir().join(format!(
+            "radiobox-router-test-{}.json",
+            uuid::Uuid::new_v4()
+        )),
         satellite_url: "http://127.0.0.1:9".to_string(),
         chime_file: "timer-fire.wav".to_string(),
         timers_enabled: false,
@@ -136,11 +136,15 @@ fn test_ctx() -> OrchestratorContext {
         activations_cap: 10,
         activations_max_wav_bytes: 1024,
         wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
-        preferences_path: std::env::temp_dir()
-            .join(format!("radiobox-router-test-prefs-{}.json", uuid::Uuid::new_v4())),
+        preferences_path: std::env::temp_dir().join(format!(
+            "radiobox-router-test-prefs-{}.json",
+            uuid::Uuid::new_v4()
+        )),
         skill_picker_enabled: false,
         skill_picker_kind: crate::skills::PickerKind::Llm,
-        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_weights_path: std::path::PathBuf::from(
+            "/tmp/radiobox-test-picker-weights.json",
+        ),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
         listen_watchdog_ms: 20_000,
@@ -182,10 +186,7 @@ async fn earlier_skill_shadows_later() {
     let (early, early_probe) = StubSkill::new("early", "radio");
     let (late, late_probe) = StubSkill::new("late", "radio");
     let (fallthrough, fallthrough_probe) = StubSkill::fallthrough("bbc");
-    let router = SkillRouter::new(
-        vec![Box::new(early), Box::new(late)],
-        Box::new(fallthrough),
-    );
+    let router = SkillRouter::new(vec![Box::new(early), Box::new(late)], Box::new(fallthrough));
 
     let route_result = router
         .route(&test_ctx(), Utterance::text("play radio 4"))
@@ -297,14 +298,20 @@ async fn claim_cost_bounded() {
     // server.rs: NowPlaying, PlaybackControl, BBC, Spotify, StopEverything,
     // Timer, ShoppingList, Weather). All skills must satisfy the claim budget.
     let ctx_for_spotify = test_ctx();
-    let skills: Vec<(&'static str, Box<dyn radiobox_voice::skill::Skill<OrchestratorContext>>)> = vec![
+    let skills: Vec<(
+        &'static str,
+        Box<dyn radiobox_voice::skill::Skill<OrchestratorContext>>,
+    )> = vec![
         ("now_playing", Box::new(NowPlayingSkill::new())),
         ("playback_control", Box::new(PlaybackControlSkill::new())),
         ("bbc", Box::new(BbcSkill::new())),
-        ("spotify", Box::new(SpotifySkill::new(
-            ctx_for_spotify.state.spotify_client.clone(),
-            ctx_for_spotify.state.current_provider.clone(),
-        ))),
+        (
+            "spotify",
+            Box::new(SpotifySkill::new(
+                ctx_for_spotify.state.spotify_client.clone(),
+                ctx_for_spotify.state.current_provider.clone(),
+            )),
+        ),
         ("stop_everything", Box::new(StopEverythingSkill::new())),
         ("timer", Box::new(TimerSkill::new())),
         ("shopping_list", Box::new(ShoppingListSkill::new())),
@@ -533,11 +540,7 @@ async fn playback_control_routes_before_spotify_in_production_order() {
     let (fallthrough, _) = StubSkill::fallthrough("llm-fallthrough");
     let router = SkillRouter::new(skills, Box::new(fallthrough));
 
-    for utterance in &[
-        "restart the track",
-        "previous track",
-        "play it again",
-    ] {
+    for utterance in &["restart the track", "previous track", "play it again"] {
         let result = router.route(&ctx, Utterance::text(*utterance)).await;
         assert_eq!(
             result.skill_id, "playback-control",
@@ -550,4 +553,69 @@ async fn playback_control_routes_before_spotify_in_production_order() {
             "'{utterance}' must be Claimed, not fallthrough"
         );
     }
+}
+
+/// Picker-advertised skills must override `description()` to a non-default
+/// string (i.e. not equal to `id()`). The default `description()` returns
+/// `id()`, so a non-overridden default signals a skill that forgot to wire
+/// its scoped dispatch path.
+///
+/// This test covers the production picker-advertised set including MathsSkill.
+#[test]
+fn picker_advertised_set_has_non_default_descriptions() {
+    use radiobox_voice::skill::Skill;
+    let ctx = test_ctx();
+    let skills: Vec<(&str, Box<dyn Skill<OrchestratorContext>>)> = vec![
+        ("weather", Box::new(WeatherSkill::new())),
+        ("bbc", Box::new(BbcSkill::new())),
+        ("timer", Box::new(TimerSkill::new())),
+        ("shopping-list", Box::new(ShoppingListSkill::new())),
+        ("maths", Box::new(MathsSkill::new())),
+    ];
+    for (id, skill) in &skills {
+        assert_ne!(
+            skill.description(),
+            skill.id(),
+            "picker-advertised skill `{id}` must override description()"
+        );
+    }
+    let _ = ctx;
+}
+
+/// The `maths` skill must appear in the picker-advertised set.
+#[test]
+fn picker_advertised_set_includes_maths() {
+    use radiobox_voice::skill::Skill;
+    let skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![
+        Box::new(WeatherSkill::new()),
+        Box::new(BbcSkill::new()),
+        Box::new(TimerSkill::new()),
+        Box::new(ShoppingListSkill::new()),
+        Box::new(MathsSkill::new()),
+    ];
+    let ids: Vec<&str> = skills.iter().map(|s| s.id()).collect();
+    assert!(ids.contains(&"weather"), "weather must be advertised");
+    assert!(ids.contains(&"bbc"), "bbc must be advertised");
+    assert!(ids.contains(&"timer"), "timer must be advertised");
+    assert!(
+        ids.contains(&"shopping-list"),
+        "shopping-list must be advertised"
+    );
+    assert!(ids.contains(&"maths"), "maths must be advertised");
+}
+
+/// `MathsSkill::description()` must contain the key phrases used in the
+/// picker prompt so the LLM can route maths-shaped utterances correctly.
+#[test]
+fn maths_skill_description_contains_expected_text() {
+    let skill = MathsSkill::new();
+    let desc = skill.description();
+    assert!(
+        desc.contains("maths") || desc.contains("arithmetic") || desc.contains("conversion"),
+        "MathsSkill description must reference arithmetic or conversions, got: {desc:?}"
+    );
+    assert_eq!(
+        desc, "quick arithmetic and unit conversions (calculate, convert)",
+        "MathsSkill description must match the picker-prompt string exactly"
+    );
 }

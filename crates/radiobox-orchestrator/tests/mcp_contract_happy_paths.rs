@@ -8,8 +8,7 @@ use serde_json::{json, Value};
 
 use mcp_contract_common::{
     event_log, events, json_get, json_post, lock_env, spawn_ollama_stub, spawn_orchestrator,
-    spawn_orchestrator_with_options, spawn_resolver_stub, spawn_rss_stub, spawn_tts_stub,
-    EnvGuard,
+    spawn_orchestrator_with_options, spawn_resolver_stub, spawn_rss_stub, spawn_tts_stub, EnvGuard,
 };
 
 #[tokio::test]
@@ -140,7 +139,11 @@ async fn play_audio_non_curated_brand_resolves_via_tier3() {
     )
     .await;
 
-    assert_eq!(status, StatusCode::OK, "non-curated brand should be accepted by play_audio: {body}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "non-curated brand should be accepted by play_audio: {body}"
+    );
     assert_eq!(body["ok"], Value::Bool(true));
     assert_eq!(body["tool"], Value::String("play_audio".to_string()));
 }

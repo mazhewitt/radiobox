@@ -170,7 +170,9 @@ mod tests {
     async fn returns_unavailable_when_no_server_listening() {
         // Pick an unbound high port and confirm we surface Unavailable/Timeout,
         // not panic. Uses the one-shot wrapper for back-compat.
-        let err = transcribe("http://127.0.0.1:1", &[0; 44], "", 250).await.unwrap_err();
+        let err = transcribe("http://127.0.0.1:1", &[0; 44], "", 250)
+            .await
+            .unwrap_err();
         match err {
             AsrClientError::Unavailable { .. } | AsrClientError::Timeout { .. } => {}
             other => panic!("expected Unavailable/Timeout, got {other:?}"),

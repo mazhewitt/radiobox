@@ -240,8 +240,8 @@ mod tests {
         let (sub, buf) = capture_setup();
         let turn_id = Uuid::new_v4();
         with_default(sub, || {
-            let span = SpanGuard::start("orchestrator", "orch.recv", turn_id)
-                .attr("intent", "live_radio");
+            let span =
+                SpanGuard::start("orchestrator", "orch.recv", turn_id).attr("intent", "live_radio");
             span.end(true);
         });
 
@@ -254,8 +254,14 @@ mod tests {
         assert_eq!(v["stage"], "orch.recv");
         assert_eq!(v["turn_id"], turn_id.to_string());
         assert_eq!(v["ok"], true);
-        assert!(v["dur_ms"].as_i64().unwrap_or(-1) >= 0, "dur_ms must be non-negative");
-        assert!(v["t_start_unix_ns"].as_u64().is_some(), "t_start_unix_ns must be present");
+        assert!(
+            v["dur_ms"].as_i64().unwrap_or(-1) >= 0,
+            "dur_ms must be non-negative"
+        );
+        assert!(
+            v["t_start_unix_ns"].as_u64().is_some(),
+            "t_start_unix_ns must be present"
+        );
         assert!(v["attrs"].is_object(), "attrs must be an object");
         assert_eq!(v["attrs"]["intent"], "live_radio");
     }

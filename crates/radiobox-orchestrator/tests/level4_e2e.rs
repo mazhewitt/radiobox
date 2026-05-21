@@ -214,4 +214,3 @@ fn check_snapshot(g: &Golden) -> Result<(), String> {
 
     Ok(())
 }
-

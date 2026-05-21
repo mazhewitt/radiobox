@@ -32,9 +32,7 @@ pub struct Utterance {
 
 impl Utterance {
     pub fn text(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-        }
+        Self { text: text.into() }
     }
 }
 
@@ -348,7 +346,10 @@ mod tests {
 
     #[test]
     fn intent_via_serialises_lowercase() {
-        assert_eq!(serde_json::to_string(&IntentVia::Regex).unwrap(), "\"regex\"");
+        assert_eq!(
+            serde_json::to_string(&IntentVia::Regex).unwrap(),
+            "\"regex\""
+        );
         assert_eq!(serde_json::to_string(&IntentVia::Llm).unwrap(), "\"llm\"");
         assert_eq!(serde_json::to_string(&IntentVia::None).unwrap(), "\"none\"");
     }

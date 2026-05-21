@@ -74,7 +74,10 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                     .into());
                 }
             };
-            Command::WeatherQuery { horizon, heard_text }
+            Command::WeatherQuery {
+                horizon,
+                heard_text,
+            }
         }
         "play_spotify" => {
             let pick = |name: &str| -> Option<String> {
@@ -95,6 +98,26 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                 heard_text,
             }
         }
+        "calculate" => Command::Calculate {
+            expression: str_arg(&call.name, args, "expression")?.to_string(),
+            heard_text,
+        },
+        "convert" => {
+            let pick_opt = |name: &str| -> Option<String> {
+                args.get(name)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            };
+            Command::Convert {
+                value: f64_arg(&call.name, args, "value")?,
+                from_unit: str_arg(&call.name, args, "from_unit")?.to_string(),
+                to_unit: str_arg(&call.name, args, "to_unit")?.to_string(),
+                ingredient: pick_opt("ingredient"),
+                heard_text,
+            }
+        }
         other => {
             return Err(VoiceError::UnknownTool {
                 name: other.to_string(),
@@ -112,6 +135,21 @@ fn u64_arg(tool: &str, args: &Value, key: &str) -> Result<u64> {
         arg: key.to_string(),
     })?;
     v.as_u64().ok_or_else(|| {
+        VoiceError::BadArgument {
+            tool: tool.to_string(),
+            arg: key.to_string(),
+            got: v.to_string(),
+        }
+        .into()
+    })
+}
+
+fn f64_arg(tool: &str, args: &Value, key: &str) -> Result<f64> {
+    let v = args.get(key).ok_or_else(|| VoiceError::MissingArgument {
+        tool: tool.to_string(),
+        arg: key.to_string(),
+    })?;
+    v.as_f64().ok_or_else(|| {
         VoiceError::BadArgument {
             tool: tool.to_string(),
             arg: key.to_string(),
@@ -175,9 +213,7 @@ mod tests {
             json!({"name": "Desert Island Discs", "heard_text": "play Desert Island Discs"}),
         ))
         .unwrap();
-        assert!(
-            matches!(c, Command::PlayAudio { ref name, .. } if name == "Desert Island Discs")
-        );
+        assert!(matches!(c, Command::PlayAudio { ref name, .. } if name == "Desert Island Discs"));
     }
 
     #[test]
@@ -268,12 +304,12 @@ mod tests {
 
     #[test]
     fn default_intent_tools_count() {
-        // 6 original + 7 voice-timers + 1 weather + 1 spotify tool.
+        // 6 original + 7 voice-timers + 1 weather + 1 spotify + 2 maths.
         // `play_spotify` was added to the aggregator union as an
         // ASR-degraded safety net — see `feedback_add_play_spotify_to_aggregator`.
         assert_eq!(
             radiobox_common::skill_prompts::default_intent_tools().len(),
-            15
+            17
         );
     }
 
@@ -286,17 +322,17 @@ mod tests {
         .unwrap();
         assert!(matches!(
             c,
-            Command::StartTimer { duration_secs: 600, .. }
+            Command::StartTimer {
+                duration_secs: 600,
+                ..
+            }
         ));
     }
 
     #[test]
     fn start_timer_missing_duration_rejected() {
-        let err = tool_call_to_command(&call(
-            "start_timer",
-            json!({"heard_text": "set a timer"}),
-        ))
-        .unwrap_err();
+        let err = tool_call_to_command(&call("start_timer", json!({"heard_text": "set a timer"})))
+            .unwrap_err();
         assert!(err.to_string().contains("duration_secs"));
     }
 
@@ -317,7 +353,13 @@ mod tests {
             json!({"delta_secs": 300, "heard_text": "add 5 minutes"}),
         ))
         .unwrap();
-        assert!(matches!(c, Command::ExtendTimer { delta_secs: 300, .. }));
+        assert!(matches!(
+            c,
+            Command::ExtendTimer {
+                delta_secs: 300,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -421,7 +463,10 @@ mod tests {
         .unwrap();
         match c {
             Command::PlaySpotify {
-                track, artist, query, ..
+                track,
+                artist,
+                query,
+                ..
             } => {
                 assert_eq!(track.as_deref(), Some("running up that hill"));
                 assert_eq!(artist.as_deref(), Some("placebo"));
@@ -455,6 +500,138 @@ mod tests {
         ))
         .unwrap_err();
         assert!(err.to_string().contains("item"));
+    }
+
+    #[test]
+    fn calculate_parses() {
+        let c = tool_call_to_command(&call(
+            "calculate",
+            json!({"expression": "(20/100)*80", "heard_text": "twenty percent of eighty"}),
+        ))
+        .unwrap();
+        match c {
+            Command::Calculate {
+                ref expression,
+                ref heard_text,
+            } => {
+                assert_eq!(expression, "(20/100)*80");
+                assert_eq!(heard_text, "twenty percent of eighty");
+            }
+            other => panic!("expected Calculate, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn convert_parses_without_ingredient() {
+        let c = tool_call_to_command(&call(
+            "convert",
+            json!({"value": 500, "from_unit": "ml", "to_unit": "cup", "heard_text": "how many cups in 500 ml"}),
+        ))
+        .unwrap();
+        match c {
+            Command::Convert {
+                value,
+                ref from_unit,
+                ref to_unit,
+                ingredient,
+                ..
+            } => {
+                assert_eq!(value, 500.0);
+                assert_eq!(from_unit, "ml");
+                assert_eq!(to_unit, "cup");
+                assert_eq!(ingredient, None);
+            }
+            other => panic!("expected Convert, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn convert_parses_with_ingredient() {
+        let c = tool_call_to_command(&call(
+            "convert",
+            json!({"value": 1, "from_unit": "cup", "to_unit": "g", "ingredient": "flour", "heard_text": "how many grams in a cup of flour"}),
+        ))
+        .unwrap();
+        match c {
+            Command::Convert { ingredient, .. } => {
+                assert_eq!(ingredient, Some("flour".to_string()));
+            }
+            other => panic!("expected Convert, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn convert_empty_ingredient_becomes_none() {
+        for empty in &["", "  "] {
+            let c = tool_call_to_command(&call(
+                "convert",
+                json!({"value": 1, "from_unit": "cup", "to_unit": "ml", "ingredient": empty, "heard_text": "one cup to ml"}),
+            ))
+            .unwrap();
+            match c {
+                Command::Convert { ingredient, .. } => {
+                    assert_eq!(
+                        ingredient, None,
+                        "ingredient {:?} should become None",
+                        empty
+                    );
+                }
+                other => panic!("expected Convert, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn calculate_missing_expression_rejected() {
+        let err =
+            tool_call_to_command(&call("calculate", json!({"heard_text": "what"}))).unwrap_err();
+        assert!(
+            err.to_string().contains("expression"),
+            "error should mention 'expression': {}",
+            err
+        );
+    }
+
+    #[test]
+    fn convert_missing_value_rejected() {
+        let err = tool_call_to_command(&call(
+            "convert",
+            json!({"from_unit": "ml", "to_unit": "cup", "heard_text": "how many cups"}),
+        ))
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("value"),
+            "error should mention 'value': {}",
+            err
+        );
+    }
+
+    #[test]
+    fn convert_missing_from_unit_rejected() {
+        let err = tool_call_to_command(&call(
+            "convert",
+            json!({"value": 500, "to_unit": "cup", "heard_text": "how many cups in 500"}),
+        ))
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("from_unit"),
+            "error should mention 'from_unit': {}",
+            err
+        );
+    }
+
+    #[test]
+    fn convert_missing_to_unit_rejected() {
+        let err = tool_call_to_command(&call(
+            "convert",
+            json!({"value": 500, "from_unit": "ml", "heard_text": "convert 500 ml"}),
+        ))
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("to_unit"),
+            "error should mention 'to_unit': {}",
+            err
+        );
     }
 
     #[test]

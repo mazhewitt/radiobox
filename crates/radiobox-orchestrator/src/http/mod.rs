@@ -108,4 +108,3 @@ pub(super) fn attach_tts_diagnostic(result: &mut Value, tts: Option<TtsDiagnosti
         }
     }
 }
-

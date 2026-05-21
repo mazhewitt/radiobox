@@ -71,7 +71,10 @@ pub(super) async fn dispatch_back_to_live(
             ));
         }
     };
-    let resolver_state = state.get("state").and_then(|v| v.as_str()).unwrap_or("idle");
+    let resolver_state = state
+        .get("state")
+        .and_then(|v| v.as_str())
+        .unwrap_or("idle");
     if matches!(resolver_state, "idle" | "stopped") {
         return Ok(back_to_live_refusal(
             resolved,
@@ -237,8 +240,10 @@ mod tests {
         // The "returning to live" TTS fires in parallel, not as a sequential
         // confirmation — the dispatched envelope has no confirmation slot
         // populated (confirmation: None).
-        assert!(outcome.confirmation.is_none(),
-            "back-to-live success uses parallel TTS, not a deferred confirmation");
+        assert!(
+            outcome.confirmation.is_none(),
+            "back-to-live success uses parallel TTS, not a deferred confirmation"
+        );
     }
 
     #[tokio::test]
@@ -294,8 +299,11 @@ mod tests {
         assert_eq!(outcome.result["status"], "not_applicable");
         assert_eq!(outcome.result["kind"], "on_demand");
         let conf = outcome.confirmation.expect("refusal speaks");
-        assert!(conf.text.contains("catch up") || conf.text.contains("nothing"),
-            "refusal should hint at nothing-to-catch-up-to: {}", conf.text);
+        assert!(
+            conf.text.contains("catch up") || conf.text.contains("nothing"),
+            "refusal should hint at nothing-to-catch-up-to: {}",
+            conf.text
+        );
     }
 
     #[tokio::test]
@@ -326,8 +334,11 @@ mod tests {
 
         assert_eq!(outcome.result["status"], "resolver_unavailable");
         let conf = outcome.confirmation.expect("resolver_unavailable speaks");
-        assert!(conf.text.contains("reach") || conf.text.contains("player"),
-            "refusal should mention reaching the player: {}", conf.text);
+        assert!(
+            conf.text.contains("reach") || conf.text.contains("player"),
+            "refusal should mention reaching the player: {}",
+            conf.text
+        );
     }
 
     #[tokio::test]

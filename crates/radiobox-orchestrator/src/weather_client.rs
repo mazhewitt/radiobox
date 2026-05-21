@@ -94,8 +94,8 @@ impl WeatherClient {
     /// override it via `OPEN_METEO_BASE_URL`, mirroring the
     /// `OLLAMA_BASE_URL` convention used for the voice client.
     pub fn new() -> Result<Self> {
-        let base_url = std::env::var("OPEN_METEO_BASE_URL")
-            .unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
+        let base_url =
+            std::env::var("OPEN_METEO_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
         Self::with_base_url(base_url)
     }
 
@@ -196,10 +196,7 @@ mod tests {
     use serde_json::{json, Value};
     use std::sync::{Arc, Mutex};
 
-    async fn spawn_open_meteo(
-        body: Value,
-        captured: Arc<Mutex<Option<String>>>,
-    ) -> String {
+    async fn spawn_open_meteo(body: Value, captured: Arc<Mutex<Option<String>>>) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let body = Arc::new(body);

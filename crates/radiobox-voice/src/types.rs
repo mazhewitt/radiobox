@@ -66,7 +66,7 @@ pub enum PlaybackAction {
 
 /// Model output after parsing — entity names are still free-text as the
 /// model emitted them (e.g. "Radio Four", "Desert Island Disks").
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tool", rename_all = "snake_case")]
 pub enum Command {
     PlayLiveRadio {
@@ -138,6 +138,21 @@ pub enum Command {
         query: Option<String>,
         heard_text: String,
     },
+    /// Arithmetic expression for the maths skill. The orchestrator evaluates
+    /// `expression` deterministically — no LLM computation.
+    Calculate {
+        expression: String,
+        heard_text: String,
+    },
+    /// Unit conversion for the maths skill. `ingredient` is required only
+    /// when crossing volume↔mass via the density table.
+    Convert {
+        value: f64,
+        from_unit: String,
+        to_unit: String,
+        ingredient: Option<String>,
+        heard_text: String,
+    },
 }
 
 impl Command {
@@ -158,6 +173,8 @@ impl Command {
             Command::StopEverything { .. } => "stop_everything",
             Command::WeatherQuery { .. } => "weather_query",
             Command::PlaySpotify { .. } => "play_spotify",
+            Command::Calculate { .. } => "calculate",
+            Command::Convert { .. } => "convert",
         }
     }
 
@@ -177,13 +194,15 @@ impl Command {
             | Command::QueryTimer { heard_text }
             | Command::StopEverything { heard_text }
             | Command::WeatherQuery { heard_text, .. }
-            | Command::PlaySpotify { heard_text, .. } => heard_text,
+            | Command::PlaySpotify { heard_text, .. }
+            | Command::Calculate { heard_text, .. }
+            | Command::Convert { heard_text, .. } => heard_text,
         }
     }
 }
 
 /// A resolved playable entity — free-text name swapped for a canonical ID where possible.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ResolvedPlayable {
     /// Canonical station ID e.g. `bbc_radio_fourfm`.
     LiveStation(String),
@@ -198,17 +217,23 @@ pub enum ResolvedPlayable {
     // voice-timers — orchestrator dispatches directly to TimerService.
     // No entity resolution is needed; the LLM has already converted the
     // duration phrase to seconds.
-    StartTimer { duration_secs: u64 },
+    StartTimer {
+        duration_secs: u64,
+    },
     CancelTimer,
     PauseTimer,
     ResumeTimer,
-    ExtendTimer { delta_secs: u64 },
+    ExtendTimer {
+        delta_secs: u64,
+    },
     QueryTimer,
     StopEverything,
     /// Weather forecast — orchestrator does the open-meteo fetch and
     /// composes the prose via Gemma. Horizon is in wire form
     /// (`"today"` / `"tomorrow"` / `"this_week"`).
-    WeatherQuery { horizon: String },
+    WeatherQuery {
+        horizon: String,
+    },
     /// Spotify playback via the aggregator path (ASR-degraded safety
     /// net). Orchestrator calls `SpotifyClient::search_structured` +
     /// `play_context` using these fields.
@@ -221,10 +246,21 @@ pub enum ResolvedPlayable {
         year: Option<String>,
         query: Option<String>,
     },
+    /// Arithmetic expression — orchestrator evaluates deterministically.
+    Calculate {
+        expression: String,
+    },
+    /// Unit conversion — orchestrator applies alias + factor table.
+    Convert {
+        value: f64,
+        from_unit: String,
+        to_unit: String,
+        ingredient: Option<String>,
+    },
 }
 
 /// Command after entity resolution — ready for the orchestrator.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResolvedCommand {
     pub playable: ResolvedPlayable,
     pub heard_text: String,

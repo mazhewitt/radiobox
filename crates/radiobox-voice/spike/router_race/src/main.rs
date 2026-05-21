@@ -362,7 +362,9 @@ fn grammar_match(raw: &str) -> Option<GrammarMatch> {
     }
 
     // Now playing.
-    let nowplaying = Regex::new(r"^(?:hey jarvis,? )?(?:what'?s (?:playing|on)|what am i listening to)\b").unwrap();
+    let nowplaying =
+        Regex::new(r"^(?:hey jarvis,? )?(?:what'?s (?:playing|on)|what am i listening to)\b")
+            .unwrap();
     if nowplaying.is_match(&t) {
         return Some(GrammarMatch {
             tool_name: "now_playing".into(),
@@ -421,17 +423,62 @@ static STATIONS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     let p = |pat: &str, id: &'static str| (Regex::new(pat).unwrap(), id);
     let prefix = r"(?:hey jarvis,? )?(?:please )?(?:can you |could you |would you )?(?:put on |stick on |listen to |play |i want to listen to |put |start )?";
     vec![
-        p(&format!(r"^(?:bbc )?radio (?:1xtra|one extra|1 extra)\b{}", trail()), "bbc_1xtra"),
-        p(&format!(r"^{prefix}(?:bbc )?(?:radio )?(?:1xtra|one extra|1 extra)\b{}", trail()), "bbc_1xtra"),
-        p(&format!(r"^{prefix}(?:bbc )?radio (?:4 ?extra|four extra)\b{}", trail()), "bbc_radio_four_extra"),
-        p(&format!(r"^{prefix}(?:bbc )?radio (?:1|one)\b{}", trail()), "bbc_radio_one"),
-        p(&format!(r"^{prefix}(?:bbc )?radio (?:2|two|too)\b{}", trail()), "bbc_radio_two"),
-        p(&format!(r"^{prefix}(?:bbc )?radio (?:3|three)\b{}", trail()), "bbc_radio_three"),
-        p(&format!(r"^{prefix}(?:bbc )?radio (?:4|four|for)\b{}", trail()), "bbc_radio_fourfm"),
-        p(&format!(r"^{prefix}(?:bbc )?(?:radio )?(?:5|five) live(?: sports extra)?\b{}", trail()), "bbc_radio_five_live"),
-        p(&format!(r"^{prefix}(?:bbc )?(?:radio )?(?:6|six) ?music\b{}", trail()), "bbc_6music"),
-        p(&format!(r"^{prefix}(?:bbc )?(?:the )?world service\b{}", trail()), "bbc_world_service"),
-        p(&format!(r"^{prefix}(?:bbc )?(?:the )?asian network\b{}", trail()), "bbc_asian_network"),
+        p(
+            &format!(r"^(?:bbc )?radio (?:1xtra|one extra|1 extra)\b{}", trail()),
+            "bbc_1xtra",
+        ),
+        p(
+            &format!(
+                r"^{prefix}(?:bbc )?(?:radio )?(?:1xtra|one extra|1 extra)\b{}",
+                trail()
+            ),
+            "bbc_1xtra",
+        ),
+        p(
+            &format!(
+                r"^{prefix}(?:bbc )?radio (?:4 ?extra|four extra)\b{}",
+                trail()
+            ),
+            "bbc_radio_four_extra",
+        ),
+        p(
+            &format!(r"^{prefix}(?:bbc )?radio (?:1|one)\b{}", trail()),
+            "bbc_radio_one",
+        ),
+        p(
+            &format!(r"^{prefix}(?:bbc )?radio (?:2|two|too)\b{}", trail()),
+            "bbc_radio_two",
+        ),
+        p(
+            &format!(r"^{prefix}(?:bbc )?radio (?:3|three)\b{}", trail()),
+            "bbc_radio_three",
+        ),
+        p(
+            &format!(r"^{prefix}(?:bbc )?radio (?:4|four|for)\b{}", trail()),
+            "bbc_radio_fourfm",
+        ),
+        p(
+            &format!(
+                r"^{prefix}(?:bbc )?(?:radio )?(?:5|five) live(?: sports extra)?\b{}",
+                trail()
+            ),
+            "bbc_radio_five_live",
+        ),
+        p(
+            &format!(
+                r"^{prefix}(?:bbc )?(?:radio )?(?:6|six) ?music\b{}",
+                trail()
+            ),
+            "bbc_6music",
+        ),
+        p(
+            &format!(r"^{prefix}(?:bbc )?(?:the )?world service\b{}", trail()),
+            "bbc_world_service",
+        ),
+        p(
+            &format!(r"^{prefix}(?:bbc )?(?:the )?asian network\b{}", trail()),
+            "bbc_asian_network",
+        ),
     ]
 });
 
@@ -449,8 +496,14 @@ fn match_playback(t: &str) -> Option<&'static str> {
             p(&format!(r"{prefix}stop( it)?$"), "stop"),
             p(&format!(r"{prefix}pause$"), "pause"),
             p(&format!(r"{prefix}resume$"), "resume"),
-            p(&format!(r"{prefix}(?:louder|turn it up|volume up)$"), "volume_up"),
-            p(&format!(r"{prefix}(?:quieter|quiet[ae]r|softer|turn it down|volume down)$"), "volume_down"),
+            p(
+                &format!(r"{prefix}(?:louder|turn it up|volume up)$"),
+                "volume_up",
+            ),
+            p(
+                &format!(r"{prefix}(?:quieter|quiet[ae]r|softer|turn it down|volume down)$"),
+                "volume_down",
+            ),
             p(&format!(r"{prefix}(?:next|skip)$"), "next"),
             p(&format!(r"{prefix}(?:previous|back|prev)$"), "previous"),
         ]
@@ -482,7 +535,9 @@ fn parse_duration(s: &str) -> Option<u32> {
     // "90 seconds", "an hour and 30 minutes".
     let s = s.trim().trim_end_matches(' ').trim_end_matches('.');
     // Split into chunks, sum up.
-    let unit_re = Regex::new(r"(\d+(?:\.\d+)?|[a-z][a-z\s\-]*?)\s+(seconds?|minutes?|mins?|hours?|hrs?)").unwrap();
+    let unit_re =
+        Regex::new(r"(\d+(?:\.\d+)?|[a-z][a-z\s\-]*?)\s+(seconds?|minutes?|mins?|hours?|hrs?)")
+            .unwrap();
     let mut total: f64 = 0.0;
     let mut matched = false;
     for caps in unit_re.captures_iter(s) {
@@ -516,14 +571,36 @@ fn parse_word_number(s: &str) -> Option<f64> {
     // entries ("a half", "an half") MUST be tried before splitting so that
     // "a half" doesn't fall through to "a" + "half" = 1.5.
     let words: &[(&str, f64)] = &[
-        ("a half", 0.5), ("an half", 0.5), ("half", 0.5),
-        ("an", 1.0), ("a", 1.0),
-        ("zero", 0.0), ("one", 1.0), ("two", 2.0), ("three", 3.0), ("four", 4.0),
-        ("five", 5.0), ("six", 6.0), ("seven", 7.0), ("eight", 8.0), ("nine", 9.0),
-        ("ten", 10.0), ("eleven", 11.0), ("twelve", 12.0), ("thirteen", 13.0),
-        ("fourteen", 14.0), ("fifteen", 15.0), ("sixteen", 16.0), ("seventeen", 17.0),
-        ("eighteen", 18.0), ("nineteen", 19.0), ("twenty", 20.0), ("thirty", 30.0),
-        ("forty", 40.0), ("fifty", 50.0), ("sixty", 60.0),
+        ("a half", 0.5),
+        ("an half", 0.5),
+        ("half", 0.5),
+        ("an", 1.0),
+        ("a", 1.0),
+        ("zero", 0.0),
+        ("one", 1.0),
+        ("two", 2.0),
+        ("three", 3.0),
+        ("four", 4.0),
+        ("five", 5.0),
+        ("six", 6.0),
+        ("seven", 7.0),
+        ("eight", 8.0),
+        ("nine", 9.0),
+        ("ten", 10.0),
+        ("eleven", 11.0),
+        ("twelve", 12.0),
+        ("thirteen", 13.0),
+        ("fourteen", 14.0),
+        ("fifteen", 15.0),
+        ("sixteen", 16.0),
+        ("seventeen", 17.0),
+        ("eighteen", 18.0),
+        ("nineteen", 19.0),
+        ("twenty", 20.0),
+        ("thirty", 30.0),
+        ("forty", 40.0),
+        ("fifty", 50.0),
+        ("sixty", 60.0),
     ];
     // Multi-word lookup first ("a half" → 0.5, not "a" + "half" → 1.5).
     if let Some(n) = lookup_word_number(s, words) {
@@ -537,9 +614,10 @@ fn parse_word_number(s: &str) -> Option<f64> {
     }
     // Handle "twenty one" style compounds.
     if let Some((tens, ones)) = s.split_once(' ') {
-        if let (Some(a), Some(b)) =
-            (lookup_word_number(tens, words), lookup_word_number(ones, words))
-        {
+        if let (Some(a), Some(b)) = (
+            lookup_word_number(tens, words),
+            lookup_word_number(ones, words),
+        ) {
             return Some(a + b);
         }
     }
@@ -547,10 +625,7 @@ fn parse_word_number(s: &str) -> Option<f64> {
 }
 
 fn lookup_word_number(s: &str, table: &[(&str, f64)]) -> Option<f64> {
-    table
-        .iter()
-        .find(|(w, _)| *w == s)
-        .map(|(_, n)| *n)
+    table.iter().find(|(w, _)| *w == s).map(|(_, n)| *n)
 }
 
 fn match_shopping(t: &str) -> Option<String> {
@@ -580,10 +655,7 @@ struct GemmaOutcome {
 }
 
 async fn run_gemma(bytes: Vec<u8>, base_url: String, model: String) -> Result<GemmaOutcome> {
-    let url = format!(
-        "{}/v1/chat/completions",
-        base_url.trim_end_matches('/')
-    );
+    let url = format!("{}/v1/chat/completions", base_url.trim_end_matches('/'));
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
         .build()?;

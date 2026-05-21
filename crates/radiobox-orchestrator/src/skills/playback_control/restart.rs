@@ -144,7 +144,10 @@ async fn dispatch_restart_bbc(
             ));
         }
     };
-    let resolver_state = state.get("state").and_then(|v| v.as_str()).unwrap_or("idle");
+    let resolver_state = state
+        .get("state")
+        .and_then(|v| v.as_str())
+        .unwrap_or("idle");
     if matches!(resolver_state, "idle" | "stopped") {
         return Ok(restart_refusal_envelope(
             resolved,
@@ -157,7 +160,10 @@ async fn dispatch_restart_bbc(
     // 2. Station ID presence is the live/on-demand discriminator. Only the
     //    live-radio resolver path sets `stationId` on PlaybackState; on-demand
     //    content leaves it absent.
-    let station_id = state.get("stationId").and_then(|v| v.as_str()).map(String::from);
+    let station_id = state
+        .get("stationId")
+        .and_then(|v| v.as_str())
+        .map(String::from);
 
     if station_id.is_none() {
         // On-demand: seek to absolute 0.
@@ -188,12 +194,14 @@ async fn dispatch_restart_bbc_on_demand(
                 attributed_skill: Some("playback-control"),
             })
         }
-        Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => Ok(restart_refusal_envelope(
-            resolved,
-            via,
-            json!({ "action": "restart", "status": "nothing_playing" }),
-            "nothing's playing to restart",
-        )),
+        Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => {
+            Ok(restart_refusal_envelope(
+                resolved,
+                via,
+                json!({ "action": "restart", "status": "nothing_playing" }),
+                "nothing's playing to restart",
+            ))
+        }
         Ok(SeekOutcome::OutOfBuffer { .. }) => {
             // Out-of-buffer doesn't apply to absolute on-demand seeks but the
             // resolver returns it for malformed paths; surface as a generic
@@ -358,12 +366,14 @@ async fn dispatch_restart_bbc_live(
             }),
             "can't rewind that far on live radio",
         )),
-        Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => Ok(restart_refusal_envelope(
-            resolved,
-            via,
-            json!({ "action": "restart", "status": "nothing_playing" }),
-            "nothing's playing to restart",
-        )),
+        Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => {
+            Ok(restart_refusal_envelope(
+                resolved,
+                via,
+                json!({ "action": "restart", "status": "nothing_playing" }),
+                "nothing's playing to restart",
+            ))
+        }
         Err(err) => {
             tracing::warn!(target: "playback_control", error = %err, "resolver seek failed during live restart");
             let mut failure = SkillFailure::new(
@@ -526,7 +536,9 @@ mod tests {
             .await;
         // Schedule lookup — orchestrator hits today's date.
         Mock::given(method("GET"))
-            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+            .and(path_regex(
+                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "programmes": [{
                     "pid": "m000abc",
@@ -557,7 +569,9 @@ mod tests {
         assert_eq!(outcome.result["provider"], "bbc");
         assert_eq!(outcome.result["kind"], "live");
         assert_eq!(outcome.result["programme_title"], "PM");
-        let conf = outcome.confirmation.expect("live restart speaks programme title");
+        let conf = outcome
+            .confirmation
+            .expect("live restart speaks programme title");
         assert!(
             conf.text.contains("PM"),
             "spoken should mention programme: {}",
@@ -581,7 +595,9 @@ mod tests {
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
-            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+            .and(path_regex(
+                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "programmes": [{
                     "pid": "m000abc",
@@ -628,7 +644,9 @@ mod tests {
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
-            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+            .and(path_regex(
+                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
+            ))
             .respond_with(ResponseTemplate::new(503).set_body_json(json!({
                 "error": { "kind": "vpn_unavailable", "message": "..." }
             })))
@@ -686,7 +704,10 @@ mod tests {
             .await;
 
         // Yesterday's schedule: one programme spanning midnight UTC.
-        let yesterday_path = format!("/schedules/bbc_radio_fourfm/{}", yesterday.format("%Y-%m-%d"));
+        let yesterday_path = format!(
+            "/schedules/bbc_radio_fourfm/{}",
+            yesterday.format("%Y-%m-%d")
+        );
         Mock::given(method("GET"))
             .and(path(&yesterday_path))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -721,7 +742,9 @@ mod tests {
         assert_eq!(outcome.result["provider"], "bbc");
         assert_eq!(outcome.result["kind"], "live");
         assert_eq!(outcome.result["programme_title"], "Late Night Jazz");
-        let conf = outcome.confirmation.expect("live restart speaks programme title");
+        let conf = outcome
+            .confirmation
+            .expect("live restart speaks programme title");
         assert!(
             conf.text.contains("Late Night Jazz"),
             "spoken should mention programme title: {}",
@@ -747,7 +770,9 @@ mod tests {
             "unreachable resolver must yield resolver_unavailable, got: {}",
             outcome.result
         );
-        let conf = outcome.confirmation.expect("resolver unavailable must speak");
+        let conf = outcome
+            .confirmation
+            .expect("resolver unavailable must speak");
         assert!(
             conf.text.contains("reach") || conf.text.contains("player"),
             "spoken should mention reaching the player: {}",

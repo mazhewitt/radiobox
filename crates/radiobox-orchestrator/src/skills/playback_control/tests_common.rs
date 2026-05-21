@@ -35,8 +35,10 @@ pub(super) fn test_config() -> Config {
         shopping_list_group_jid: String::new(),
         control_group_jid: String::new(),
         whatsapp_inbound_lru_size: 256,
-        timer_state_path: std::env::temp_dir()
-            .join(format!("radiobox-dispatch-test-{}.json", uuid::Uuid::new_v4())),
+        timer_state_path: std::env::temp_dir().join(format!(
+            "radiobox-dispatch-test-{}.json",
+            uuid::Uuid::new_v4()
+        )),
         satellite_url: "http://127.0.0.1:9".to_string(),
         chime_file: "timer-fire.wav".to_string(),
         timers_enabled: false,
@@ -44,22 +46,24 @@ pub(super) fn test_config() -> Config {
         asr_timeout_ms: 100,
         asr_fallback: AsrFallback::GemmaText,
         activations_enabled: false,
-        activations_dir: std::env::temp_dir()
-            .join(format!("radiobox-dispatch-test-act-{}", uuid::Uuid::new_v4())),
+        activations_dir: std::env::temp_dir().join(format!(
+            "radiobox-dispatch-test-act-{}",
+            uuid::Uuid::new_v4()
+        )),
         activations_cap: 10,
         activations_max_wav_bytes: 1024,
         wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
-        preferences_path: std::env::temp_dir()
-            .join(format!("radiobox-dispatch-test-prefs-{}.json", uuid::Uuid::new_v4())),
+        preferences_path: std::env::temp_dir().join(format!(
+            "radiobox-dispatch-test-prefs-{}.json",
+            uuid::Uuid::new_v4()
+        )),
         skill_picker_enabled: false,
         skill_picker_kind: crate::skills::PickerKind::Llm,
         skill_picker_weights_path: std::path::PathBuf::from(
             "/tmp/radiobox-test-picker-weights.json",
         ),
         skill_picker_confidence_threshold: 0.7,
-        spotify_token_path: std::path::PathBuf::from(
-            "/tmp/radiobox-dispatch-test-no-token.json",
-        ),
+        spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-dispatch-test-no-token.json"),
         listen_watchdog_ms: 20_000,
     }
 }
@@ -130,23 +134,20 @@ pub(super) async fn spotify_ctx(
         .await;
 
     let spotify_client = Arc::new(
-        SpotifyClient::from_token_file(token_path)
-            .with_endpoints(accounts.uri(), api.uri()),
+        SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()),
     );
 
     // Construct base state then swap in our custom spotify_client and
     // set current_provider to Spotify.
     let cfg = Config {
-        spotify_token_path: std::path::PathBuf::from(
-            "/tmp/radiobox-dispatch-test-no-token.json",
-        ),
+        spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-dispatch-test-no-token.json"),
         listen_watchdog_ms: 20_000,
         ..test_config()
     };
     let base = ServerState::new(cfg).expect("state");
     // Unwrap the Arc so we can reconstruct with our custom client.
-    let mut inner = Arc::try_unwrap(base)
-        .unwrap_or_else(|_| panic!("no other Arc references at this point"));
+    let mut inner =
+        Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references at this point"));
     inner.spotify_client = spotify_client;
     inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
     OrchestratorContext::new(Arc::new(inner))

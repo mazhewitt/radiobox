@@ -299,11 +299,13 @@ mod tests {
             wake_phrase_strip_regex: String::new(),
             preferences_path: PathBuf::from("/tmp/radiobox-test-preferences.json"),
             skill_picker_enabled: false,
-        skill_picker_kind: crate::skills::PickerKind::Llm,
-        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
-        skill_picker_confidence_threshold: 0.7,
-        spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
-        listen_watchdog_ms: 20_000,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-picker-weights.json",
+            ),
+            skill_picker_confidence_threshold: 0.7,
+            spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
+            listen_watchdog_ms: 20_000,
         })
     }
 
@@ -350,7 +352,10 @@ mod tests {
             .expect("restore must be called");
 
         assert!(duck_idx < chime_idx, "duck must precede chime: {events:?}");
-        assert!(chime_idx < restore_idx, "restore must follow chime: {events:?}");
+        assert!(
+            chime_idx < restore_idx,
+            "restore must follow chime: {events:?}"
+        );
         assert_eq!(
             events[duck_idx], "resolver/volume/duck:delta_db=20",
             "duck delta should be the default 20dB"

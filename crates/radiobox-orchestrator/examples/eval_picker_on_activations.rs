@@ -36,6 +36,7 @@ fn skill_for_tool(tool: &str) -> &'static str {
         "start_timer" | "cancel_timer" | "pause_timer" | "resume_timer" | "extend_timer"
         | "query_timer" => "timer",
         "add_to_shopping_list" => "shopping-list",
+        "calculate" | "convert" => "maths",
         _ => "llm_fallthrough",
     }
 }
@@ -48,7 +49,11 @@ fn tokenise(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn predict(text: &str, w: &Weights, vocab_idx: &HashMap<&String, usize>) -> (String, f32, u32, u32) {
+fn predict(
+    text: &str,
+    w: &Weights,
+    vocab_idx: &HashMap<&String, usize>,
+) -> (String, f32, u32, u32) {
     let mut tf = vec![0u32; w.idf.len()];
     let mut total = 0u32;
     let mut in_vocab = 0u32;
@@ -60,7 +65,12 @@ fn predict(text: &str, w: &Weights, vocab_idx: &HashMap<&String, usize>) -> (Str
         }
     }
     if total == 0 || in_vocab == 0 {
-        return (w.classes.first().cloned().unwrap_or_default(), 0.0, total, in_vocab);
+        return (
+            w.classes.first().cloned().unwrap_or_default(),
+            0.0,
+            total,
+            in_vocab,
+        );
     }
     let total_f = total as f32;
     let mut x = vec![0f32; w.idf.len()];
@@ -113,7 +123,11 @@ fn main() -> Result<()> {
     };
     eprintln!("[eval] weights: {}", weights_path.display());
     eprintln!("[eval] activations: {}", dir.display());
-    eprintln!("[eval] vocab_size={} classes={:?}", w.vocab.len(), w.classes);
+    eprintln!(
+        "[eval] vocab_size={} classes={:?}",
+        w.vocab.len(),
+        w.classes
+    );
 
     let mut paths: Vec<PathBuf> = fs::read_dir(&dir)?
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -202,7 +216,11 @@ fn main() -> Result<()> {
         }
         *confusion.entry((truth.clone(), pred.clone())).or_insert(0) += 1;
         let mark = if ok { "✓" } else { "✗" };
-        let short_file = file.split('_').next_back().unwrap_or(file).trim_end_matches(".json");
+        let short_file = file
+            .split('_')
+            .next_back()
+            .unwrap_or(file)
+            .trim_end_matches(".json");
         println!(
             "{:<48}  {:>3}    {:>3}    {:<6}  {:<18}  {:<18}  {:.2}  | {}",
             short_file, total, iv, mark, truth, pred, conf, transcript

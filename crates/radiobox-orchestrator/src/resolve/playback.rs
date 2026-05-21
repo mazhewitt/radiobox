@@ -89,8 +89,7 @@ pub async fn stop(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
     let url = format!("{}/stop", resolver_base(cfg));
 
     let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
-    let span = SpanGuard::start("orchestrator", "orch.resolve", turn_id)
-        .attr("endpoint", "/stop");
+    let span = SpanGuard::start("orchestrator", "orch.resolve", turn_id).attr("endpoint", "/stop");
 
     let resp = with_turn_id_header(client.post(&url))
         .send()

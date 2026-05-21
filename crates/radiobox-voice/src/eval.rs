@@ -223,7 +223,9 @@ async fn run_one(file: &Path, entry: &Entry, cfg: &VoiceConfig) -> FileResult {
                 actual_entity: None,
                 heard_text: None,
                 transcript_divergence: None,
-                outcome: Outcome::Error("eval entry has no transcript; audio-only path removed".to_string()),
+                outcome: Outcome::Error(
+                    "eval entry has no transcript; audio-only path removed".to_string(),
+                ),
                 elapsed_ms: started.elapsed().as_millis(),
             };
         }
@@ -362,6 +364,18 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
                 .or_else(|| query.clone());
             ("play_spotify".into(), entity)
         }
+        ResolvedPlayable::Calculate { expression } => {
+            ("calculate".into(), Some(expression.clone()))
+        }
+        ResolvedPlayable::Convert {
+            value,
+            from_unit,
+            to_unit,
+            ..
+        } => (
+            "convert".into(),
+            Some(format!("{value} {from_unit} → {to_unit}")),
+        ),
     }
 }
 

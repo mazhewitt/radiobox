@@ -66,13 +66,18 @@ pub async fn execute_playback_control(
         }
         // Volume: provider-aware. Spotify → read-modify-write with mutex;
         // BBC → POST /volume/host with ±10 delta.
-        action @ (PlaybackControlRequestAction::VolumeUp | PlaybackControlRequestAction::VolumeDown) => {
+        action @ (PlaybackControlRequestAction::VolumeUp
+        | PlaybackControlRequestAction::VolumeDown) => {
             let action_name = match action {
                 PlaybackControlRequestAction::VolumeUp => "volume_up",
                 PlaybackControlRequestAction::VolumeDown => "volume_down",
                 _ => unreachable!(),
             };
-            let delta: i32 = if matches!(action, PlaybackControlRequestAction::VolumeUp) { 10 } else { -10 };
+            let delta: i32 = if matches!(action, PlaybackControlRequestAction::VolumeUp) {
+                10
+            } else {
+                -10
+            };
             let provider = *state.current_provider.read().await;
             return Ok(dispatch_volume_mcp(state, action_name, delta, provider).await?);
         }
@@ -138,7 +143,10 @@ async fn dispatch_skip_mcp(
 /// Mirrors the voice path's `dispatch_restart` (skills/playback_control.rs)
 /// but returns a plain `Value` envelope. Spoken confirmations are dropped on
 /// the MCP path — only the structured `result` JSON is surfaced.
-async fn dispatch_restart_mcp(state: &Arc<ServerState>, provider: Provider) -> Result<Value, AppError> {
+async fn dispatch_restart_mcp(
+    state: &Arc<ServerState>,
+    provider: Provider,
+) -> Result<Value, AppError> {
     match provider {
         Provider::Spotify => {
             if let Some(reason) = state.spotify_client.is_degraded().await {
@@ -171,7 +179,10 @@ async fn dispatch_restart_mcp(state: &Arc<ServerState>, provider: Provider) -> R
                     }));
                 }
             };
-            let state_str = resolver_state.get("state").and_then(|v| v.as_str()).unwrap_or("idle");
+            let state_str = resolver_state
+                .get("state")
+                .and_then(|v| v.as_str())
+                .unwrap_or("idle");
             if matches!(state_str, "idle" | "stopped") {
                 return Ok(json!({ "action": "restart", "status": "nothing_playing" }));
             }
@@ -248,21 +259,25 @@ async fn dispatch_restart_mcp(state: &Arc<ServerState>, provider: Provider) -> R
                     };
                     let yesterday_sched = match cached_yesterday {
                         Some(s) => s,
-                        None => match crate::resolve::schedule(&state.config, &station_pid, yesterday).await {
-                            Ok(s) => {
-                                let mut cache = state.schedule_cache.write().await;
-                                cache.insert(station_pid.clone(), yesterday, s.clone());
-                                s
+                        None => {
+                            match crate::resolve::schedule(&state.config, &station_pid, yesterday)
+                                .await
+                            {
+                                Ok(s) => {
+                                    let mut cache = state.schedule_cache.write().await;
+                                    cache.insert(station_pid.clone(), yesterday, s.clone());
+                                    s
+                                }
+                                Err(_) => {
+                                    return Ok(json!({
+                                        "action": "restart",
+                                        "status": "schedule_unavailable",
+                                        "provider": "bbc",
+                                        "kind": "live",
+                                    }));
+                                }
                             }
-                            Err(_) => {
-                                return Ok(json!({
-                                    "action": "restart",
-                                    "status": "schedule_unavailable",
-                                    "provider": "bbc",
-                                    "kind": "live",
-                                }));
-                            }
-                        },
+                        }
                     };
                     match yesterday_sched
                         .programmes
@@ -312,7 +327,10 @@ async fn dispatch_restart_mcp(state: &Arc<ServerState>, provider: Provider) -> R
 
 /// MCP dispatch for BackToLive. Mirrors the voice path (`back_to_live.rs`)
 /// minus the parallel Piper TTS — MCP returns the structured envelope only.
-async fn dispatch_back_to_live_mcp(state: &Arc<ServerState>, provider: Provider) -> Result<Value, AppError> {
+async fn dispatch_back_to_live_mcp(
+    state: &Arc<ServerState>,
+    provider: Provider,
+) -> Result<Value, AppError> {
     if matches!(provider, Provider::Spotify) {
         return Ok(json!({
             "action": "back_to_live",
@@ -327,11 +345,18 @@ async fn dispatch_back_to_live_mcp(state: &Arc<ServerState>, provider: Provider)
             return Ok(json!({ "action": "back_to_live", "status": "resolver_unavailable" }));
         }
     };
-    let state_str = resolver_state.get("state").and_then(|v| v.as_str()).unwrap_or("idle");
+    let state_str = resolver_state
+        .get("state")
+        .and_then(|v| v.as_str())
+        .unwrap_or("idle");
     if matches!(state_str, "idle" | "stopped") {
         return Ok(json!({ "action": "back_to_live", "status": "nothing_playing" }));
     }
-    if resolver_state.get("stationId").and_then(|v| v.as_str()).is_none() {
+    if resolver_state
+        .get("stationId")
+        .and_then(|v| v.as_str())
+        .is_none()
+    {
         return Ok(json!({
             "action": "back_to_live",
             "status": "not_applicable",

@@ -10,16 +10,16 @@
 use std::sync::LazyLock;
 
 use async_trait::async_trait;
+use radiobox_common::skill_prompts::{shopping_list_tools, SHOPPING_LIST_PROMPT_FRAGMENT};
 use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::ollama;
-use uuid::Uuid;
 use radiobox_voice::skill::{
     Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
 use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
-use radiobox_common::skill_prompts::{shopping_list_tools, SHOPPING_LIST_PROMPT_FRAGMENT};
 use regex::Regex;
 use serde_json::Value;
+use uuid::Uuid;
 
 use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
@@ -45,9 +45,8 @@ Other rules:
 - Always populate `heard_text` with your verbatim transcription.
 - If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', 'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase is the trigger — never refuse or call a tool because of it.";
 
-static ADD_TO_LIST_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^add (?P<item>.+?) to (?:the |my )?shopping list$").unwrap()
-});
+static ADD_TO_LIST_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^add (?P<item>.+?) to (?:the |my )?shopping list$").unwrap());
 
 pub struct ShoppingListSkill;
 
@@ -98,11 +97,7 @@ impl Skill<OrchestratorContext> for ShoppingListSkill {
     /// Cheap regex probe — no I/O. If the utterance matches
     /// `ADD_TO_LIST_RE`, stash the resolved command on the `Claim` so
     /// `dispatch` can run the fast path without re-running the regex.
-    async fn claim(
-        &self,
-        _ctx: &OrchestratorContext,
-        utt: &Utterance,
-    ) -> Option<Claim> {
+    async fn claim(&self, _ctx: &OrchestratorContext, utt: &Utterance) -> Option<Claim> {
         let resolved = Self::match_regex(utt)?;
         Some(
             Claim::empty()

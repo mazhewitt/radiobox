@@ -57,7 +57,7 @@ enum Command {
 #[tokio::main]
 async fn main() -> Result<()> {
     dotenvy::dotenv().ok();
-    
+
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .with_writer(std::io::stderr)
@@ -93,16 +93,15 @@ async fn cmd_play(args: Vec<String>) -> Result<()> {
 
     let client = client::OrchestratorClient::from_env()?;
 
-    let (is_audio, name) = if args[0].eq_ignore_ascii_case("audio")
-        || args[0].eq_ignore_ascii_case("podcast")
-    {
-        if args.len() < 2 {
-            bail!("Usage: radiobox play audio <name>");
-        }
-        (true, args[1..].join(" "))
-    } else {
-        (false, args.join(" "))
-    };
+    let (is_audio, name) =
+        if args[0].eq_ignore_ascii_case("audio") || args[0].eq_ignore_ascii_case("podcast") {
+            if args.len() < 2 {
+                bail!("Usage: radiobox play audio <name>");
+            }
+            (true, args[1..].join(" "))
+        } else {
+            (false, args.join(" "))
+        };
 
     let result = if is_audio {
         client.play_audio(&name).await?
@@ -242,9 +241,15 @@ async fn run_remote_listen_eval(manifest_path: std::path::PathBuf) -> Result<()>
             Err(err) => {
                 if entry.expect_unresolved {
                     passed += 1;
-                    println!("PASS  {} (unresolved as expected, {elapsed_ms}ms)", entry.file);
+                    println!(
+                        "PASS  {} (unresolved as expected, {elapsed_ms}ms)",
+                        entry.file
+                    );
                 } else {
-                    failures.push(format!("{} — request failed: {err} ({elapsed_ms}ms)", entry.file));
+                    failures.push(format!(
+                        "{} — request failed: {err} ({elapsed_ms}ms)",
+                        entry.file
+                    ));
                 }
             }
         }

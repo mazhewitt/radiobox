@@ -111,7 +111,11 @@ async fn listening_start_returns_token_and_ducks_when_playing() {
         *state.playback_intent.read().await,
         PlaybackIntent::ListenDucked { .. }
     ));
-    assert_eq!(counts.pause(), 1, "BBC pause should fire on listening/start");
+    assert_eq!(
+        counts.pause(),
+        1,
+        "BBC pause should fire on listening/start"
+    );
 }
 
 #[tokio::test]
@@ -183,10 +187,7 @@ async fn listening_cancel_after_duck_resumes_and_transitions_to_playing() {
         .header("content-type", "application/json")
         .body(Body::from(format!(r#"{{"token":{token}}}"#)))
         .unwrap();
-    let cancel_resp2 = app
-        .oneshot(cancel_req2)
-        .await
-        .expect("listening/cancel");
+    let cancel_resp2 = app.oneshot(cancel_req2).await.expect("listening/cancel");
     assert_eq!(cancel_resp2.status(), StatusCode::OK);
     assert_eq!(counts.unpause(), 1, "second cancel must not resume again");
 }
@@ -364,5 +365,9 @@ async fn watchdog_is_cancelled_by_listening_cancel() {
     // not increment a second time (stale watchdog observes token mismatch
     // and exits).
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    assert_eq!(counts.unpause(), 1, "watchdog must not duplicate the cancel");
+    assert_eq!(
+        counts.unpause(),
+        1,
+        "watchdog must not duplicate the cancel"
+    );
 }

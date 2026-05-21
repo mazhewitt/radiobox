@@ -8,10 +8,10 @@
 //! for the real token.
 
 use std::sync::{Arc, Mutex};
-use tracing::Level;
 use tracing::subscriber::with_default;
-use tracing_subscriber::Layer;
+use tracing::Level;
 use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::Layer;
 
 use radiobox_orchestrator::skills::build_llm_aggregate;
 
@@ -28,11 +28,7 @@ impl<S: tracing::Subscriber> Layer<S> for CaptureLayer {
     ) {
         struct V(String);
         impl tracing::field::Visit for V {
-            fn record_debug(
-                &mut self,
-                _f: &tracing::field::Field,
-                v: &dyn std::fmt::Debug,
-            ) {
+            fn record_debug(&mut self, _f: &tracing::field::Field, v: &dyn std::fmt::Debug) {
                 use std::fmt::Write;
                 let _ = write!(&mut self.0, "{:?} ", v);
             }
@@ -49,8 +45,7 @@ impl<S: tracing::Subscriber> Layer<S> for CaptureLayer {
 
 #[test]
 fn build_llm_aggregate_emits_no_spotify_degraded_warn() {
-    let captured: Arc<Mutex<Vec<(Level, String, &'static str)>>> =
-        Arc::new(Mutex::new(Vec::new()));
+    let captured: Arc<Mutex<Vec<(Level, String, &'static str)>>> = Arc::new(Mutex::new(Vec::new()));
     let layer = CaptureLayer {
         events: Arc::clone(&captured),
     };
@@ -64,8 +59,7 @@ fn build_llm_aggregate_emits_no_spotify_degraded_warn() {
     let spotify_warns: Vec<_> = events
         .iter()
         .filter(|(l, msg, target)| {
-            *l == Level::WARN
-                && (*target == "spotify" || msg.contains("SpotifyClient degraded"))
+            *l == Level::WARN && (*target == "spotify" || msg.contains("SpotifyClient degraded"))
         })
         .collect();
 

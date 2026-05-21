@@ -65,7 +65,10 @@ impl tracing::field::Visit for MsgVisitor {
     }
 }
 
-fn make_capture() -> (impl tracing::Subscriber + Send + Sync, Arc<Mutex<Vec<String>>>) {
+fn make_capture() -> (
+    impl tracing::Subscriber + Send + Sync,
+    Arc<Mutex<Vec<String>>>,
+) {
     let buf = Arc::new(Mutex::new(Vec::<String>::new()));
     let layer = SpanCapture(buf.clone());
     let sub = tracing_subscriber::registry().with(layer);
@@ -99,16 +102,22 @@ fn base_config() -> Config {
         asr_timeout_ms: 500,
         asr_fallback: AsrFallback::GemmaText,
         activations_enabled: false,
-        activations_dir: std::env::temp_dir()
-            .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),
+        activations_dir: std::env::temp_dir().join(format!(
+            "radiobox-test-activations-{}",
+            uuid::Uuid::new_v4()
+        )),
         activations_cap: 100,
         activations_max_wav_bytes: 400_000,
         wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
-        preferences_path: std::env::temp_dir()
-            .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
+        preferences_path: std::env::temp_dir().join(format!(
+            "radiobox-test-preferences-{}.json",
+            uuid::Uuid::new_v4()
+        )),
         skill_picker_enabled: false,
         skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
-        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_weights_path: std::path::PathBuf::from(
+            "/tmp/radiobox-test-picker-weights.json",
+        ),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
         listen_watchdog_ms: 20_000,
@@ -116,14 +125,20 @@ fn base_config() -> Config {
 }
 
 /// Build a multipart /listen body with a fixed turn_id header.
-fn listen_request_with_turn_id(boundary: &str, turn_id: &str) -> axum::http::Request<axum::body::Body> {
+fn listen_request_with_turn_id(
+    boundary: &str,
+    turn_id: &str,
+) -> axum::http::Request<axum::body::Body> {
     let body = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFFfakeWAVE\r\n--{boundary}--\r\n"
     );
     axum::http::Request::builder()
         .method("POST")
         .uri("/listen")
-        .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
         .header(TURN_ID_HEADER, turn_id)
         .body(axum::body::Body::from(body))
         .expect("listen request")
@@ -136,71 +151,93 @@ fn listen_request_no_turn_id(boundary: &str) -> axum::http::Request<axum::body::
     axum::http::Request::builder()
         .method("POST")
         .uri("/listen")
-        .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
         .body(axum::body::Body::from(body))
         .expect("listen request no turn_id")
 }
 
 // ── stub servers ─────────────────────────────────────────────────────────────
 
-async fn spawn_ollama_play_live_radio(station: &'static str) -> (String, tokio::task::JoinHandle<()>) {
+async fn spawn_ollama_play_live_radio(
+    station: &'static str,
+) -> (String, tokio::task::JoinHandle<()>) {
     let args = json!({ "station": station, "heard_text": "play radio 4" });
     let args = Arc::new(args);
     // Native `/api/chat` shape (post `tighten-voice-turn-latency-budget`).
     let router = Router::new()
         .route("/api/tags", get(|| async { Json(json!({ "models": [] })) }))
-        .route("/api/chat", post(move || {
-            let args = args.clone();
-            async move {
-                Json(json!({
-                    "message": {
-                        "role": "assistant",
-                        "tool_calls": [{
-                            "function": {
-                                "name": "play_live_radio",
-                                "arguments": *args
-                            }
-                        }]
-                    },
-                    "done": true,
-                    "done_reason": "stop"
-                }))
-            }
-        }));
+        .route(
+            "/api/chat",
+            post(move || {
+                let args = args.clone();
+                async move {
+                    Json(json!({
+                        "message": {
+                            "role": "assistant",
+                            "tool_calls": [{
+                                "function": {
+                                    "name": "play_live_radio",
+                                    "arguments": *args
+                                }
+                            }]
+                        },
+                        "done": true,
+                        "done_reason": "stop"
+                    }))
+                }
+            }),
+        );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     (format!("http://{addr}"), task)
 }
 
-async fn spawn_resolver_header_recorder() -> (String, CapturedHeaders, tokio::task::JoinHandle<()>) {
+async fn spawn_resolver_header_recorder() -> (String, CapturedHeaders, tokio::task::JoinHandle<()>)
+{
     let captured = CapturedHeaders::new();
     let captured_clone = captured.clone();
     let router = Router::new()
         .route("/health", get(|| async { Json(json!({ "ok": true })) }))
-        .route("/play", post(move |req: Request| {
-            let captured = captured_clone.clone();
-            async move {
-                if let Some(hdr) = req.headers().get(TURN_ID_HEADER) {
-                    captured.push(hdr.to_str().unwrap_or("").to_string());
+        .route(
+            "/play",
+            post(move |req: Request| {
+                let captured = captured_clone.clone();
+                async move {
+                    if let Some(hdr) = req.headers().get(TURN_ID_HEADER) {
+                        captured.push(hdr.to_str().unwrap_or("").to_string());
+                    }
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "state": "playing",
+                            "title": "BBC Radio 4",
+                            "tier": "tier2",
+                            "source": "tier2",
+                            "started_at": "2026-05-06T12:00:00Z"
+                        })),
+                    )
                 }
-                (StatusCode::OK, Json(json!({
-                    "state": "playing",
-                    "title": "BBC Radio 4",
-                    "tier": "tier2",
-                    "source": "tier2",
-                    "started_at": "2026-05-06T12:00:00Z"
-                })))
-            }
-        }))
-        .route("/stop", post(|| async {
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
-                "error": { "kind": "internal", "message": "playback stop failed" }
-            })))
-        }))
-        .route("/unpause", post(|| async {
-            (StatusCode::OK, Json(json!({ "state": "playing" })))
-        }));
+            }),
+        )
+        .route(
+            "/stop",
+            post(|| async {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({
+                        "error": { "kind": "internal", "message": "playback stop failed" }
+                    })),
+                )
+            }),
+        )
+        .route(
+            "/unpause",
+            post(|| async { (StatusCode::OK, Json(json!({ "state": "playing" }))) }),
+        );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -219,8 +256,7 @@ fn inbound_turn_id_forwarded_to_resolver_and_spans_share_it() {
         .build()
         .unwrap();
 
-    let (ollama_url, ollama_task) =
-        rt.block_on(spawn_ollama_play_live_radio("bbc_radio_fourfm"));
+    let (ollama_url, ollama_task) = rt.block_on(spawn_ollama_play_live_radio("bbc_radio_fourfm"));
     let (resolver_url, resolver_headers, resolver_task) =
         rt.block_on(spawn_resolver_header_recorder());
 
@@ -258,10 +294,7 @@ fn inbound_turn_id_forwarded_to_resolver_and_spans_share_it() {
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect();
 
-    let stages: Vec<&str> = spans
-        .iter()
-        .filter_map(|v| v["stage"].as_str())
-        .collect();
+    let stages: Vec<&str> = spans.iter().filter_map(|v| v["stage"].as_str()).collect();
 
     assert!(
         stages.contains(&"orch.recv"),
@@ -313,50 +346,57 @@ fn stop_failure_emits_no_tts_error_span() {
     let args_clone = args.clone();
     let ollama_router = Router::new()
         .route("/api/tags", get(|| async { Json(json!({ "models": [] })) }))
-        .route("/api/chat", post(move || {
-            let args = args_clone.clone();
-            async move {
-                Json(json!({
-                    "message": {
-                        "role": "assistant",
-                        "tool_calls": [{
-                            "function": {
-                                "name": "playback_control",
-                                "arguments": *args
-                            }
-                        }]
-                    },
-                    "done": true,
-                    "done_reason": "stop"
-                }))
-            }
-        }));
+        .route(
+            "/api/chat",
+            post(move || {
+                let args = args_clone.clone();
+                async move {
+                    Json(json!({
+                        "message": {
+                            "role": "assistant",
+                            "tool_calls": [{
+                                "function": {
+                                    "name": "playback_control",
+                                    "arguments": *args
+                                }
+                            }]
+                        },
+                        "done": true,
+                        "done_reason": "stop"
+                    }))
+                }
+            }),
+        );
     let (ollama_url, ollama_task) = rt.block_on(async {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let task = tokio::spawn(async move {
-            axum::serve(listener, ollama_router).await.unwrap()
-        });
+        let task = tokio::spawn(async move { axum::serve(listener, ollama_router).await.unwrap() });
         (format!("http://{addr}"), task)
     });
 
     // Resolver stub: /stop returns 500
     let resolver_router = Router::new()
         .route("/health", get(|| async { Json(json!({ "ok": true })) }))
-        .route("/stop", post(|| async {
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
-                "error": { "kind": "internal", "message": "stop failed" }
-            })))
-        }))
-        .route("/unpause", post(|| async {
-            (StatusCode::OK, Json(json!({ "state": "playing" })))
-        }));
+        .route(
+            "/stop",
+            post(|| async {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({
+                        "error": { "kind": "internal", "message": "stop failed" }
+                    })),
+                )
+            }),
+        )
+        .route(
+            "/unpause",
+            post(|| async { (StatusCode::OK, Json(json!({ "state": "playing" }))) }),
+        );
     let (resolver_url, resolver_task) = rt.block_on(async {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let task = tokio::spawn(async move {
-            axum::serve(listener, resolver_router).await.unwrap()
-        });
+        let task =
+            tokio::spawn(async move { axum::serve(listener, resolver_router).await.unwrap() });
         (format!("http://{addr}"), task)
     });
 
@@ -386,10 +426,7 @@ fn stop_failure_emits_no_tts_error_span() {
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect();
 
-    let stages: Vec<&str> = spans
-        .iter()
-        .filter_map(|v| v["stage"].as_str())
-        .collect();
+    let stages: Vec<&str> = spans.iter().filter_map(|v| v["stage"].as_str()).collect();
 
     assert!(
         !stages.contains(&"orch.tts.error"),
@@ -445,7 +482,10 @@ fn missing_turn_id_header_is_generated_and_tagged() {
 
     // At minimum orch.recv should have been emitted
     let recv_span = spans.iter().find(|v| v["stage"] == "orch.recv");
-    assert!(recv_span.is_some(), "orch.recv must be emitted even without inbound turn_id");
+    assert!(
+        recv_span.is_some(),
+        "orch.recv must be emitted even without inbound turn_id"
+    );
 
     // turn_id should be a valid UUID
     if let Some(span) = recv_span {

@@ -640,6 +640,116 @@ pub fn play_spotify_schema() -> Value {
     })
 }
 
+// ── Maths and conversions ─────────────────────────────────────────────────
+
+pub const MATHS_PROMPT_FRAGMENT: &str = "\
+- `calculate` — for arithmetic and percentage calculations; `convert` — for unit and temperature conversions.
+Cup means the metric cup (250 ml). Treat 'X percent of Y' as the expression '(X/100)*Y'.
+
+Maths examples (always emit a tool call):
+- 'what's twenty percent of eighty' → calculate(expression='(20/100)*80')
+- 'what's 15% of 200' → calculate(expression='(15/100)*200')
+- 'what's a third of 500' → calculate(expression='(1/3)*500')
+- 'three plus four times five' → calculate(expression='3+(4*5)')
+- 'triple 1 and a half cups' → calculate(expression='3*1.5')
+- 'double 350 grams' → calculate(expression='2*350')
+- 'halve 350 grams' → calculate(expression='350/2')
+- 'how many ml in a cup' → convert(value=1, from_unit='cup', to_unit='ml')
+- 'convert two cups to millilitres' → convert(value=2, from_unit='cup', to_unit='ml')
+- '500 ml to cups' → convert(value=500, from_unit='ml', to_unit='cup')
+- 'how many grams in an ounce' → convert(value=1, from_unit='oz', to_unit='g')
+- 'how much does a cup of flour weigh' → convert(value=1, from_unit='cup', to_unit='g', ingredient='flour')
+- 'how many grams in a cup of butter' → convert(value=1, from_unit='cup', to_unit='g', ingredient='butter')
+- 'what's a stick of butter in grams' → convert(value=1, from_unit='stick', to_unit='g')
+- 'what's gas mark 4 in celsius' → convert(value=4, from_unit='gas_mark', to_unit='celsius')
+- 'what's 350 fahrenheit in gas mark' → convert(value=350, from_unit='fahrenheit', to_unit='gas_mark')
+- 'what's a moderate oven in celsius' → convert(value=1, from_unit='moderate_oven', to_unit='celsius')
+- 'what's a slow oven in fahrenheit' → convert(value=1, from_unit='slow_oven', to_unit='fahrenheit')";
+
+pub fn maths_tools() -> Vec<Value> {
+    vec![calculate_schema(), convert_schema()]
+}
+
+pub fn calculate_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "calculate",
+            "description": "Evaluate an arithmetic expression. Use for percentage calculations, \
+                            fractions, multiplier verbs (triple/double/halve), and simple \
+                            arithmetic. The orchestrator evaluates the expression \
+                            deterministically — do not compute the result yourself.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "expression": {
+                        "type": "string",
+                        "description": "Arithmetic expression using only +, -, *, /, parentheses, \
+                                        and decimal numbers. The orchestrator evaluates this \
+                                        deterministically — do not compute the result yourself, \
+                                        just emit the expression. Treat 'percent of' as /100, \
+                                        e.g. 'twenty percent of eighty' → '(20/100)*80'."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["expression", "heard_text"]
+            }
+        }
+    })
+}
+
+pub fn convert_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "convert",
+            "description": "Convert a value between units. Supports mass, volume, distance, \
+                            temperature, gas marks, semantic oven temperatures, and the stick \
+                            alias. Supply `ingredient` when crossing volume↔mass.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "value": {
+                        "type": "number",
+                        "description": "The numeric value to convert."
+                    },
+                    "from_unit": {
+                        "type": "string",
+                        "description": "Source unit. Accepted ids: g, kg, mg, oz, lb, ml, l, \
+                                        cup, tbsp, tsp, fl_oz, cm, m, mm, km, in, ft, celsius, \
+                                        fahrenheit, stick (mass alias = 113 g), gas_mark, \
+                                        slow_oven, moderate_oven, hot_oven, very_hot_oven. \
+                                        Semantic-oven aliases are accepted only as from_unit."
+                    },
+                    "to_unit": {
+                        "type": "string",
+                        "description": "Target unit. Same set as from_unit except semantic-oven \
+                                        aliases (slow_oven, moderate_oven, hot_oven, \
+                                        very_hot_oven) are not accepted as to_unit. \
+                                        cup is the metric cup (250 ml)."
+                    },
+                    "ingredient": {
+                        "type": "string",
+                        "description": "Optional. Required when crossing volume↔mass — supply \
+                                        the ingredient name as the user said it. Recognised: \
+                                        flour, sugar, brown sugar, butter, oats, rice, honey, \
+                                        milk, water, cocoa, almonds, salt. Unknown ingredients \
+                                        return a graceful refusal. Omit for pure unit conversions."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["value", "from_unit", "to_unit", "heard_text"]
+            }
+        }
+    })
+}
+
 // ── Default aggregate (for `intent()` / CLI / tests) ─────────────────────
 
 /// Assemble the system prompt + tool list that today's orchestrator
@@ -660,6 +770,7 @@ pub fn default_intent_prompt() -> String {
         STOP_EVERYTHING_PROMPT_FRAGMENT,
         WEATHER_PROMPT_FRAGMENT,
         SPOTIFY_PROMPT_FRAGMENT,
+        MATHS_PROMPT_FRAGMENT,
         SHARED_FOOTER,
     ]
     .join("\n\n")
@@ -674,9 +785,9 @@ pub fn default_intent_tools() -> Vec<Value> {
     tools.extend(stop_everything_tools());
     tools.extend(weather_tools());
     tools.extend(spotify_tools());
+    tools.extend(maths_tools());
     tools
 }
-
 
 // ── Structural tests (slice S3) ─────────────────────────────────────────
 
@@ -692,17 +803,31 @@ mod s3_structural_tests {
     #[test]
     fn playback_control_schema_matches_runtime_enum() {
         let tools = playback_control_tools();
-        assert_eq!(tools.len(), 1, "playback_control should be exactly one tool");
+        assert_eq!(
+            tools.len(),
+            1,
+            "playback_control should be exactly one tool"
+        );
         let enum_values = tools[0]["function"]["parameters"]["properties"]["action"]["enum"]
             .as_array()
             .expect("action.enum is an array")
             .iter()
             .map(|v| v.as_str().expect("enum value is string").to_string())
             .collect::<std::collections::BTreeSet<_>>();
-        let expected = ["pause", "resume", "stop", "next", "previous", "restart", "back_to_live", "volume_up", "volume_down"]
-            .into_iter()
-            .map(String::from)
-            .collect::<std::collections::BTreeSet<_>>();
+        let expected = [
+            "pause",
+            "resume",
+            "stop",
+            "next",
+            "previous",
+            "restart",
+            "back_to_live",
+            "volume_up",
+            "volume_down",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(
             enum_values, expected,
             "playback_control.action enum drift — spec requires the nine snake_case PlaybackAction wire values"
@@ -766,6 +891,71 @@ mod s3_structural_tests {
         assert!(
             !SHARED_FOOTER.contains("outside the supported tools"),
             "SHARED_FOOTER reintroduced the refuse-on-out-of-scope rule that S3 removed"
+        );
+    }
+
+    #[test]
+    fn maths_schemas_require_heard_text() {
+        for schema in [calculate_schema(), convert_schema()] {
+            let name = schema["function"]["name"].as_str().expect("tool has name");
+            let required = schema["function"]["parameters"]["required"]
+                .as_array()
+                .unwrap_or_else(|| panic!("tool '{name}' has no `required` array"))
+                .iter()
+                .filter_map(|v| v.as_str())
+                .collect::<Vec<_>>();
+            assert!(
+                required.contains(&"heard_text"),
+                "maths tool '{name}' does not list heard_text in required"
+            );
+        }
+    }
+
+    #[test]
+    fn maths_tools_returns_two_entries() {
+        let tools = maths_tools();
+        assert_eq!(
+            tools.len(),
+            2,
+            "maths_tools() must return exactly 2 entries"
+        );
+        let names: Vec<&str> = tools
+            .iter()
+            .map(|t| t["function"]["name"].as_str().expect("tool has name"))
+            .collect();
+        assert!(
+            names.contains(&"calculate"),
+            "maths_tools() missing 'calculate'"
+        );
+        assert!(
+            names.contains(&"convert"),
+            "maths_tools() missing 'convert'"
+        );
+    }
+
+    #[test]
+    fn default_intent_tools_includes_maths() {
+        let tools = default_intent_tools();
+        let names: Vec<&str> = tools
+            .iter()
+            .map(|t| t["function"]["name"].as_str().expect("tool has name"))
+            .collect();
+        assert!(
+            names.contains(&"calculate"),
+            "default_intent_tools() missing 'calculate'"
+        );
+        assert!(
+            names.contains(&"convert"),
+            "default_intent_tools() missing 'convert'"
+        );
+    }
+
+    #[test]
+    fn default_intent_prompt_includes_maths_fragment() {
+        let prompt = default_intent_prompt();
+        assert!(
+            prompt.contains("Cup means the metric cup"),
+            "default_intent_prompt() does not contain maths fragment marker"
         );
     }
 }

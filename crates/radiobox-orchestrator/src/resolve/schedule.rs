@@ -25,8 +25,14 @@ pub enum SeekMode {
 /// Outcome of a `POST /seek` request.
 #[derive(Debug, Clone)]
 pub enum SeekOutcome {
-    Ok { rewound_s: Option<u32>, position_s: Option<u32>, swapped: Option<bool> },
-    OutOfBuffer { buffered_s: Option<u32> },
+    Ok {
+        rewound_s: Option<u32>,
+        position_s: Option<u32>,
+        swapped: Option<bool>,
+    },
+    OutOfBuffer {
+        buffered_s: Option<u32>,
+    },
     NoActivePlayback,
     /// `mode: "live_edge"` issued while no live radio is playing (state
     /// idle/stopped or current content not live-radio). The resolver returns
@@ -95,8 +101,14 @@ pub async fn seek(
     let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
     if ok {
         Ok(SeekOutcome::Ok {
-            rewound_s: parsed.get("rewound_s").and_then(|v| v.as_u64()).map(|n| n as u32),
-            position_s: parsed.get("position_s").and_then(|v| v.as_u64()).map(|n| n as u32),
+            rewound_s: parsed
+                .get("rewound_s")
+                .and_then(|v| v.as_u64())
+                .map(|n| n as u32),
+            position_s: parsed
+                .get("position_s")
+                .and_then(|v| v.as_u64())
+                .map(|n| n as u32),
             swapped: parsed.get("swapped").and_then(|v| v.as_bool()),
         })
     } else {

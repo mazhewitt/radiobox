@@ -59,7 +59,17 @@ pub enum RankDecision {
 }
 
 // Stop words stripped before token overlap scoring.
-static STOP_WORDS: &[&str] = &["the", "a", "an", "programme", "show", "podcast", "radio", "bbc", "series"];
+static STOP_WORDS: &[&str] = &[
+    "the",
+    "a",
+    "an",
+    "programme",
+    "show",
+    "podcast",
+    "radio",
+    "bbc",
+    "series",
+];
 
 /// Normalise a string for scoring: lowercase, strip punctuation, drop stop words.
 pub fn normalize(s: &str) -> String {
@@ -77,11 +87,17 @@ pub fn normalize(s: &str) -> String {
 /// Score a candidate title against a query using token overlap.
 /// Returns a value in [0.0, 1.0] representing how many query tokens appear in the title.
 pub fn score(query: &str, title: &str) -> f32 {
-    let q_tokens: HashSet<String> = normalize(query).split_whitespace().map(str::to_owned).collect();
+    let q_tokens: HashSet<String> = normalize(query)
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
     if q_tokens.is_empty() {
         return 0.0;
     }
-    let t_tokens: HashSet<String> = normalize(title).split_whitespace().map(str::to_owned).collect();
+    let t_tokens: HashSet<String> = normalize(title)
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
     let matches = q_tokens.intersection(&t_tokens).count();
     matches as f32 / q_tokens.len() as f32
 }

@@ -23,7 +23,11 @@ pub(super) async fn dispatch_volume(
     provider: Provider,
 ) -> Result<SkillOutcome, SkillFailure> {
     let action_name = playback_action_name(action);
-    let delta: i32 = if action == PlaybackAction::VolumeUp { 10 } else { -10 };
+    let delta: i32 = if action == PlaybackAction::VolumeUp {
+        10
+    } else {
+        -10
+    };
     let provider_name = match provider {
         Provider::Spotify => "spotify",
         Provider::Bbc => "bbc",
@@ -153,8 +157,7 @@ mod tests {
             .await;
 
         let spotify_client = Arc::new(
-            SpotifyClient::from_token_file(token_path)
-                .with_endpoints(accounts.uri(), api.uri()),
+            SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()),
         );
         let cfg = Config {
             spotify_token_path: std::path::PathBuf::from(
@@ -179,7 +182,10 @@ mod tests {
         assert_eq!(outcome.result["provider"], "spotify");
         assert_eq!(outcome.result["volume_percent"], 60u64);
         assert_eq!(outcome.result["clamped"], false);
-        assert!(outcome.confirmation.is_none(), "volume success must be silent");
+        assert!(
+            outcome.confirmation.is_none(),
+            "volume success must be silent"
+        );
         // Wiremock's `.expect(0)` on the Spotify endpoints is verified
         // when `api` is dropped at end of scope.
     }
@@ -207,7 +213,10 @@ mod tests {
         assert_eq!(outcome.result["provider"], "bbc");
         assert_eq!(outcome.result["volume_percent"], 50u64);
         assert_eq!(outcome.result["clamped"], false);
-        assert!(outcome.confirmation.is_none(), "BBC volume success must be silent");
+        assert!(
+            outcome.confirmation.is_none(),
+            "BBC volume success must be silent"
+        );
     }
 
     #[tokio::test]

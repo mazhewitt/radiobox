@@ -16,10 +16,9 @@ use std::sync::{Arc, LazyLock};
 
 use async_trait::async_trait;
 use radiobox_common::skill_prompts::{bbc_tools, BBC_PROMPT_FRAGMENT};
-use radiobox_common::types::ContentType;
 use radiobox_common::span::{current_turn_id, SpanGuard};
+use radiobox_common::types::ContentType;
 use radiobox_voice::ollama;
-use uuid::Uuid;
 use radiobox_voice::resolve::resolve_station;
 use radiobox_voice::skill::{
     Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
@@ -27,6 +26,7 @@ use radiobox_voice::skill::{
 use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
 use serde_json::{json, Value};
+use uuid::Uuid;
 
 /// Scoped LLM-call system prompt for BbcSkill: universal preamble plus
 /// the per-tool guidance from `BBC_PROMPT_FRAGMENT`. The "Hard examples"
@@ -160,11 +160,7 @@ impl Skill<OrchestratorContext> for BbcSkill {
         Some(dispatch_live_station(ctx, &resolved, IntentVia::Regex).await)
     }
 
-    async fn claim(
-        &self,
-        _ctx: &OrchestratorContext,
-        utt: &Utterance,
-    ) -> Option<Claim> {
+    async fn claim(&self, _ctx: &OrchestratorContext, utt: &Utterance) -> Option<Claim> {
         // Fast path: closed-vocab live-station phrasing → claim with
         // pre-resolved command so dispatch can skip the LLM call.
         if let Some(resolved) = Self::match_regex(utt) {
@@ -207,14 +203,8 @@ impl Skill<OrchestratorContext> for BbcSkill {
             .attr("scope", "scoped")
             .attr("skill", self.id())
             .attr("model", cfg.model.as_str());
-        let chat_result = ollama::chat(
-            &input,
-            &cfg,
-            BBC_SCOPED_SYSTEM_PROMPT,
-            &scoped_tools,
-            false,
-        )
-        .await;
+        let chat_result =
+            ollama::chat(&input, &cfg, BBC_SCOPED_SYSTEM_PROMPT, &scoped_tools, false).await;
         intent_span.end(chat_result.is_ok());
         let tool_call = match chat_result {
             Ok(c) => c,
@@ -270,7 +260,8 @@ fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
 fn resolve_error_to_skill_failure(err: &anyhow::Error) -> SkillFailure {
     use radiobox_voice::VoiceError;
     if let Some(VoiceError::UnresolvedEntity { tool, .. }) = err.downcast_ref::<VoiceError>() {
-        return SkillFailure::new(SkillFailureKind::UnknownEntity, err.to_string()).with_tool(*tool);
+        return SkillFailure::new(SkillFailureKind::UnknownEntity, err.to_string())
+            .with_tool(*tool);
     }
     SkillFailure::new(SkillFailureKind::Internal, err.to_string())
 }
@@ -528,9 +519,12 @@ mod tests {
 
     #[test]
     fn match_regex_recognises_live_station_phrase() {
-        let resolved = BbcSkill::match_regex(&Utterance::text("play radio 4"))
-            .expect("regex should match");
-        assert!(matches!(resolved.playable, ResolvedPlayable::LiveStation(_)));
+        let resolved =
+            BbcSkill::match_regex(&Utterance::text("play radio 4")).expect("regex should match");
+        assert!(matches!(
+            resolved.playable,
+            ResolvedPlayable::LiveStation(_)
+        ));
     }
 
     #[test]
@@ -622,8 +616,8 @@ mod tests {
         // §1 of router-cleanup-and-classifier-picker: BbcSkill::claim must
         // stash the matched ResolvedCommand on the Claim so dispatch can
         // run the live-station path without re-running the regex.
-        let resolved = BbcSkill::match_regex(&Utterance::text("play radio 4"))
-            .expect("regex should match");
+        let resolved =
+            BbcSkill::match_regex(&Utterance::text("play radio 4")).expect("regex should match");
         let claim = Claim::empty()
             .with_resolved(resolved.clone())
             .with_diagnostic("bbc-live");

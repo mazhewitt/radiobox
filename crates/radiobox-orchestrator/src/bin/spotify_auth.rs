@@ -29,7 +29,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 const REDIRECT_URI: &str = "http://127.0.0.1:8888/callback";
-const SCOPES: &str = "user-read-playback-state user-modify-playback-state user-read-currently-playing";
+const SCOPES: &str =
+    "user-read-playback-state user-modify-playback-state user-read-currently-playing";
 
 #[derive(Parser, Debug)]
 #[command(
@@ -91,7 +92,9 @@ fn main() -> Result<()> {
     let auth_url = build_auth_url(&client_id, &challenge, &state);
 
     println!("→ Opening browser to authorise the kitchen Spotify account.");
-    println!("  If it doesn't open, paste this URL into a browser signed into the kitchen account:");
+    println!(
+        "  If it doesn't open, paste this URL into a browser signed into the kitchen account:"
+    );
     println!("\n  {}\n", auth_url);
 
     if !args.no_open {
@@ -208,12 +211,8 @@ fn run_callback_listener() -> Result<(String, String)> {
     listener.set_nonblocking(false).ok();
 
     loop {
-        let (mut stream, _) = listener
-            .accept()
-            .context("accepting callback connection")?;
-        stream
-            .set_read_timeout(Some(Duration::from_secs(30)))
-            .ok();
+        let (mut stream, _) = listener.accept().context("accepting callback connection")?;
+        stream.set_read_timeout(Some(Duration::from_secs(30))).ok();
 
         let mut buf = [0u8; 4096];
         let n = stream.read(&mut buf).context("reading callback request")?;
@@ -338,8 +337,7 @@ fn exchange_code(client_id: &str, code: &str, verifier: &str) -> Result<TokenRes
     if !status.is_success() {
         bail!("token exchange failed: HTTP {} — {}", status, text);
     }
-    serde_json::from_str(&text)
-        .with_context(|| format!("parsing token response: {}", text))
+    serde_json::from_str(&text).with_context(|| format!("parsing token response: {}", text))
 }
 
 fn write_token_file(path: &PathBuf, tok: &PersistedToken) -> Result<()> {
@@ -383,30 +381,24 @@ fn scp_to_pi_with_runner(local: &PathBuf, target: &str, runner: &dyn CommandRunn
     let dest = "/var/lib/radiobox/spotify/spotify-token.json";
 
     println!("→ scp {} → {}", local.display(), staged_remote);
-    runner.run("scp", &[
-        local.to_str().unwrap_or(""),
-        &staged_remote,
-    ]).with_context(|| "scp staging step failed")?;
+    runner
+        .run("scp", &[local.to_str().unwrap_or(""), &staged_remote])
+        .with_context(|| "scp staging step failed")?;
 
     println!("→ ssh {} sudo install ...", target);
-    runner.run("ssh", &[
-        target,
-        "sudo",
-        "install",
-        "-o", "root",
-        "-g", "root",
-        "-m", "600",
-        &staged,
-        dest,
-    ]).with_context(|| "sudo install step failed on remote")?;
+    runner
+        .run(
+            "ssh",
+            &[
+                target, "sudo", "install", "-o", "root", "-g", "root", "-m", "600", &staged, dest,
+            ],
+        )
+        .with_context(|| "sudo install step failed on remote")?;
 
     println!("→ ssh {} rm -f {}", target, staged);
-    runner.run("ssh", &[
-        target,
-        "rm",
-        "-f",
-        &staged,
-    ]).with_context(|| "remote cleanup of staged file failed")?;
+    runner
+        .run("ssh", &[target, "rm", "-f", &staged])
+        .with_context(|| "remote cleanup of staged file failed")?;
 
     println!("✓ token delivered to {}", dest);
     Ok(())
@@ -457,14 +449,20 @@ mod tests {
 
         let (prog0, args0) = &calls[0];
         assert_eq!(prog0, "scp", "step 1 must be scp");
-        assert_eq!(args0[0], "/tmp/spotify-token.json", "scp source must be local path");
+        assert_eq!(
+            args0[0], "/tmp/spotify-token.json",
+            "scp source must be local path"
+        );
         let staged_remote = &args0[1];
         assert!(
             staged_remote.starts_with("mazhewitt@radiobox-pi:/tmp/radiobox-spotify-token."),
             "scp dest must be a /tmp/-prefixed path on the target, got: {}",
             staged_remote
         );
-        assert!(staged_remote.ends_with(".json"), "staged remote must end with .json");
+        assert!(
+            staged_remote.ends_with(".json"),
+            "staged remote must end with .json"
+        );
 
         let staged_path = staged_remote
             .strip_prefix("mazhewitt@radiobox-pi:")
@@ -476,7 +474,10 @@ mod tests {
         assert_eq!(args1[1], "sudo");
         assert_eq!(args1[2], "install");
         assert!(args1.contains(&"-o".to_string()), "install must set owner");
-        assert!(args1.contains(&"root".to_string()), "install owner must be root");
+        assert!(
+            args1.contains(&"root".to_string()),
+            "install owner must be root"
+        );
         assert!(args1.contains(&"-g".to_string()), "install must set group");
         assert!(args1.contains(&"-m".to_string()), "install must set mode");
         assert!(args1.contains(&"600".to_string()), "mode must be 600");
@@ -492,12 +493,12 @@ mod tests {
 
         let (prog2, args2) = &calls[2];
         assert_eq!(prog2, "ssh", "step 3 must be ssh");
-        assert_eq!(args2[0], "mazhewitt@radiobox-pi", "cleanup ssh target must match");
+        assert_eq!(
+            args2[0], "mazhewitt@radiobox-pi",
+            "cleanup ssh target must match"
+        );
         assert_eq!(args2[1], "rm");
         assert_eq!(args2[2], "-f");
-        assert_eq!(
-            args2[3], staged_path,
-            "cleanup must remove the staged path"
-        );
+        assert_eq!(args2[3], staged_path, "cleanup must remove the staged path");
     }
 }

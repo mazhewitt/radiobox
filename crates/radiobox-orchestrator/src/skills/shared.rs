@@ -117,13 +117,43 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
             query,
         } => {
             let mut obj = serde_json::Map::new();
-            if let Some(v) = track { obj.insert("track".into(), Value::String(v.clone())); }
-            if let Some(v) = album { obj.insert("album".into(), Value::String(v.clone())); }
-            if let Some(v) = artist { obj.insert("artist".into(), Value::String(v.clone())); }
-            if let Some(v) = playlist { obj.insert("playlist".into(), Value::String(v.clone())); }
-            if let Some(v) = genre { obj.insert("genre".into(), Value::String(v.clone())); }
-            if let Some(v) = year { obj.insert("year".into(), Value::String(v.clone())); }
-            if let Some(v) = query { obj.insert("query".into(), Value::String(v.clone())); }
+            if let Some(v) = track {
+                obj.insert("track".into(), Value::String(v.clone()));
+            }
+            if let Some(v) = album {
+                obj.insert("album".into(), Value::String(v.clone()));
+            }
+            if let Some(v) = artist {
+                obj.insert("artist".into(), Value::String(v.clone()));
+            }
+            if let Some(v) = playlist {
+                obj.insert("playlist".into(), Value::String(v.clone()));
+            }
+            if let Some(v) = genre {
+                obj.insert("genre".into(), Value::String(v.clone()));
+            }
+            if let Some(v) = year {
+                obj.insert("year".into(), Value::String(v.clone()));
+            }
+            if let Some(v) = query {
+                obj.insert("query".into(), Value::String(v.clone()));
+            }
+            Value::Object(obj)
+        }
+        ResolvedPlayable::Calculate { expression } => json!({ "expression": expression }),
+        ResolvedPlayable::Convert {
+            value,
+            from_unit,
+            to_unit,
+            ingredient,
+        } => {
+            let mut obj = serde_json::Map::new();
+            obj.insert("value".into(), serde_json::json!(value));
+            obj.insert("from_unit".into(), Value::String(from_unit.clone()));
+            obj.insert("to_unit".into(), Value::String(to_unit.clone()));
+            if let Some(ing) = ingredient {
+                obj.insert("ingredient".into(), Value::String(ing.clone()));
+            }
             Value::Object(obj)
         }
     }

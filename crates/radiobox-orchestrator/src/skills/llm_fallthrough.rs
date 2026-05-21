@@ -25,11 +25,13 @@
 
 use async_trait::async_trait;
 use radiobox_common::skill_prompts::{SHARED_FOOTER, SHARED_HEADER};
+use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::skill::{
     IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
-use radiobox_common::span::{current_turn_id, SpanGuard};
-use radiobox_voice::{ollama, resolve, tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
+use radiobox_voice::{
+    ollama, resolve, tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig,
+};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -193,6 +195,9 @@ pub(super) async fn dispatch_resolved(
         ResolvedPlayable::PlaySpotify { .. } => {
             super::spotify::dispatch_play_spotify(ctx, &resolved, via).await
         }
+        ResolvedPlayable::Calculate { .. } | ResolvedPlayable::Convert { .. } => {
+            super::maths::dispatch_maths_resolved(ctx, &resolved, via).await
+        }
     }
 }
 
@@ -210,8 +215,7 @@ fn voice_pipeline_error_to_skill_failure(err: &anyhow::Error) -> SkillFailure {
                 SkillFailure::new(SkillFailureKind::OllamaUnreachable, err.to_string())
             }
             VoiceError::UnresolvedEntity { tool, .. } => {
-                SkillFailure::new(SkillFailureKind::UnknownEntity, err.to_string())
-                    .with_tool(*tool)
+                SkillFailure::new(SkillFailureKind::UnknownEntity, err.to_string()).with_tool(*tool)
             }
             _ => SkillFailure::new(SkillFailureKind::Internal, err.to_string()),
         }

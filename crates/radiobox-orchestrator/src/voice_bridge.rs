@@ -119,10 +119,7 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
                 bail!("RADIOBOX_SHOPPING_LIST_GROUP_JID is not configured");
             }
             let client = crate::whatsapp::BridgeClient::new(cfg.whatsapp_bridge_url.clone());
-            match client
-                .send(&cfg.shopping_list_group_jid, &normalized)
-                .await
-            {
+            match client.send(&cfg.shopping_list_group_jid, &normalized).await {
                 Ok(send) => {
                     println!(
                         "Added '{normalized}' to shopping list (bridge: {})",
@@ -158,6 +155,12 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
         ResolvedPlayable::PlaySpotify { .. } => {
             bail!(
                 "Spotify playback is only supported via the HTTP server's /say and /listen \
+                 endpoints; use `radiobox server` and POST instead"
+            );
+        }
+        ResolvedPlayable::Calculate { .. } | ResolvedPlayable::Convert { .. } => {
+            bail!(
+                "maths commands are only supported via the HTTP server's /say and /listen \
                  endpoints; use `radiobox server` and POST instead"
             );
         }

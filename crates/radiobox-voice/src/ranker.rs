@@ -126,18 +126,21 @@ mod tests {
     // Tests use a real TCP listener to simulate Ollama responses.
 
     async fn spawn_stub(body: serde_json::Value) -> String {
-        use axum::{routing::post, Router};
         use axum::Json;
+        use axum::{routing::post, Router};
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
             axum::serve(
                 listener,
-                Router::new().route("/v1/chat/completions", post(move || {
-                    let b = body.clone();
-                    async move { Json(b) }
-                })),
+                Router::new().route(
+                    "/v1/chat/completions",
+                    post(move || {
+                        let b = body.clone();
+                        async move { Json(b) }
+                    }),
+                ),
             )
             .await
             .ok();
@@ -152,7 +155,9 @@ mod tests {
         });
         let base = spawn_stub(response).await;
         let titles = ["PM", "The Archers", "Today"];
-        let result = rank_candidates("the archers", &titles, &cfg(&base)).await.unwrap();
+        let result = rank_candidates("the archers", &titles, &cfg(&base))
+            .await
+            .unwrap();
         assert_eq!(result, Some(1));
     }
 
@@ -163,7 +168,9 @@ mod tests {
         });
         let base = spawn_stub(response).await;
         let titles = ["PM", "Today"];
-        let result = rank_candidates("definitely not a show", &titles, &cfg(&base)).await.unwrap();
+        let result = rank_candidates("definitely not a show", &titles, &cfg(&base))
+            .await
+            .unwrap();
         assert_eq!(result, None);
     }
 

@@ -111,19 +111,16 @@ pub(super) async fn dispatch_skip(
                     );
                     let spoken = "Sorry, Spotify isn't reachable right now.";
                     let (kind, diagnostic) = match &err {
-                        SpotifyError::Degraded { .. } => (
-                            SkillFailureKind::Internal,
-                            "spotify_unauthorised",
-                        ),
-                        SpotifyError::DeviceNotFound { .. } => (
-                            SkillFailureKind::ResolveFailed,
-                            "spotify_device_not_found",
-                        ),
+                        SpotifyError::Degraded { .. } => {
+                            (SkillFailureKind::Internal, "spotify_unauthorised")
+                        }
+                        SpotifyError::DeviceNotFound { .. } => {
+                            (SkillFailureKind::ResolveFailed, "spotify_device_not_found")
+                        }
                         _ => (SkillFailureKind::Internal, "spotify_skip_failed"),
                     };
-                    let mut failure =
-                        SkillFailure::new(kind, format!("{diagnostic}: {err}"))
-                            .with_tool("playback_control");
+                    let mut failure = SkillFailure::new(kind, format!("{diagnostic}: {err}"))
+                        .with_tool("playback_control");
                     if let Some(diag) = speak_error(&ctx.state, spoken).await {
                         if let Ok(value) = serde_json::to_value(&diag) {
                             failure = failure.with_existing_error_tts(value);

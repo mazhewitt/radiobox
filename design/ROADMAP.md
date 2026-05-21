@@ -302,25 +302,20 @@ The latency win is the same proportional gain weather got in S3.5 and applies to
 
 ---
 
-## Slice S6 — Maths and conversions skill (OPTIONAL)
+## Slice S6 — Maths and conversions skill — SHIPPED 2026-05-21
 
-**Goal.** Handle quick kitchen maths and unit conversions ("3/4 of 250 grams", "how many cups in 500ml").
+**Change:** [`openspec/changes/add-maths-and-conversions-skill/`](../openspec/changes/add-maths-and-conversions-skill/).
 
 **Ships.**
-- New `MathsSkill`: probably mostly LLM-driven because phrasings are too varied to grammar-parse.
-- LLM tools: `calculate(expression: string)` (deterministic backend — `evalexpr` crate or similar, no `eval()`), `convert(value, from_unit, to_unit)` (backed by `uom` crate or a simple lookup).
-- Prompt: "Pick `calculate` for arithmetic, `convert` for unit conversions."
-- Response: prose summary of the result via TTS.
+- New `MathsSkill` — picker-routed, `claim=None`, parser-first with Gemma fallback (Option B). Architecture deviates from the original "LLM-driven" sketch because empirical probing of `gemma4:e4b-nvfp4` found a stable refusal on the bare "X percent of Y" construction. The parser routes around that quirk deterministically.
+- Deterministic grammar parser in [`crates/radiobox-orchestrator/src/skills/maths/parser.rs`](../crates/radiobox-orchestrator/src/skills/maths/parser.rs) handles percent/fraction/arithmetic/multiplier-verb/ratio/convert/ingredient-density/stick/gas-mark/semantic-oven shapes.
+- LLM tools: `calculate(expression, heard_text)` (backed by `evalexpr`), `convert(value, from_unit, to_unit, ingredient?, heard_text)` (backed by a hand-rolled lookup table — NOT the `uom` crate; voice phrasings are too varied for strict typing).
+- Lookup tables: ~25 unit aliases (mass/volume/distance/temperature + `stick` + `gas_mark` + 4 semantic ovens), a 12-entry ingredient density map, a 9-entry gas-mark table.
+- Cup = metric 250 ml (Küsnacht household).
+- Spoken response uses deterministic template prose — **no Gemma prose hop** (deliberate deviation from S5; one number doesn't justify a 600 ms LLM round-trip with hallucination risk).
+- Picker corpus seeded with 15 actual family phrasings per [`feedback_picker_corpus_actual_family_phrasings`](../.claude/projects/-Users-mazdahewitt-projects-Radiobox/memory/feedback_picker_corpus_actual_family_phrasings.md).
 
-**Does not ship.** Symbolic maths. Currency conversion (would need a live API).
-
-**Depends on.** S2 (skills router). S5 nice-to-have if the prose-generation pattern is reused.
-
-**Risks / open questions.**
-- "Three quarters of 250" vs "3/4 of 250" — does the LLM normalise the first to a parseable expression? Test in the proposal.
-- Imperial vs metric defaults — kitchen context is metric-leaning but recipes mix.
-
-**Sizing.** Small proposal. ~2 days. Tools are thin wrappers; LLM prompt is short.
+**Does not ship.** Symbolic maths. Currency conversion. Square roots / non-arithmetic operators. Recipe scaling with implicit ingredient state (only the bare scale factor "multiply everything by 1.5" is returned).
 
 ---
 

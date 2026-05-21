@@ -95,6 +95,20 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
             year,
             query,
         },
+        // Maths — no entity resolution needed; orchestrator evaluates directly.
+        Command::Calculate { expression, .. } => ResolvedPlayable::Calculate { expression },
+        Command::Convert {
+            value,
+            from_unit,
+            to_unit,
+            ingredient,
+            ..
+        } => ResolvedPlayable::Convert {
+            value,
+            from_unit,
+            to_unit,
+            ingredient,
+        },
     };
 
     Ok(ResolvedCommand {

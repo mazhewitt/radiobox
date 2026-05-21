@@ -383,7 +383,11 @@ async fn listen_asr_unreachable_with_error_fallback_speaks_piper_and_returns_5xx
     );
 
     let calls = piper_calls.lock().unwrap().clone();
-    assert_eq!(calls.len(), 1, "Piper should be called exactly once, got {calls:?}");
+    assert_eq!(
+        calls.len(),
+        1,
+        "Piper should be called exactly once, got {calls:?}"
+    );
     assert!(
         calls[0].to_lowercase().contains("couldn't hear")
             || calls[0].to_lowercase().contains("could not hear"),

@@ -63,8 +63,10 @@ pub(super) async fn post_listening_start(
     // `/listening/cancel`. Arming up-front means a pause-call failure
     // (which we 5xx on for BBC) still has a watchdog to release the
     // duck if the satellite never POSTs.
-    let token =
-        state.listen_token_counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let token = state
+        .listen_token_counter
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        + 1;
     *state.current_listen_token.write().await = Some(token);
     // PlaybackIntent transition only fires when prior was Playing —
     // Idle / UserStopped / ListenDucked are preserved so end_listen

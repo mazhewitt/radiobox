@@ -26,7 +26,10 @@ async fn say_start_timer_dispatches_and_returns_canned_ack() {
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json["tool"], Value::String("start_timer".into()));
-    assert_eq!(json["result"]["command"], Value::String("start_timer".into()));
+    assert_eq!(
+        json["result"]["command"],
+        Value::String("start_timer".into())
+    );
     assert_eq!(json["result"]["duration_secs"], json!(600));
     assert_eq!(
         json["result"]["canned_ack"],
@@ -57,11 +60,9 @@ async fn say_start_timer_unusual_duration_falls_back_to_piper_phrase() {
 #[tokio::test]
 async fn say_cancel_timer_clears_running_timer() {
     let _guard = env_guard();
-    let ollama = spawn_ollama_returning_tool(
-        "cancel_timer",
-        json!({ "heard_text": "cancel the timer" }),
-    )
-    .await;
+    let ollama =
+        spawn_ollama_returning_tool("cancel_timer", json!({ "heard_text": "cancel the timer" }))
+            .await;
     std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
 
     let state = ServerState::new(test_config()).expect("server state");
@@ -82,11 +83,9 @@ async fn say_cancel_timer_clears_running_timer() {
 #[tokio::test]
 async fn say_cancel_timer_with_no_timer_returns_no_timer_ack() {
     let _guard = env_guard();
-    let ollama = spawn_ollama_returning_tool(
-        "cancel_timer",
-        json!({ "heard_text": "cancel the timer" }),
-    )
-    .await;
+    let ollama =
+        spawn_ollama_returning_tool("cancel_timer", json!({ "heard_text": "cancel the timer" }))
+            .await;
     std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
 
     let app = router(ServerState::new(test_config()).expect("server state"));
@@ -130,11 +129,8 @@ async fn say_extend_timer_appends_to_running_timer() {
 #[tokio::test]
 async fn say_query_timer_returns_piper_phrase_with_remaining() {
     let _guard = env_guard();
-    let ollama = spawn_ollama_returning_tool(
-        "query_timer",
-        json!({ "heard_text": "how long left" }),
-    )
-    .await;
+    let ollama =
+        spawn_ollama_returning_tool("query_timer", json!({ "heard_text": "how long left" })).await;
     std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
 
     let state = ServerState::new(test_config()).expect("server state");

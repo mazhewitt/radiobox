@@ -31,9 +31,8 @@ pub async fn duck(cfg: &Config, delta_db: u32) -> Result<Value, ResolverError> {
     if !status.is_success() {
         return Err(map_resolver_error(status, &body));
     }
-    serde_json::from_str(&body).map_err(|e| {
-        ResolverError::UpstreamBad(format!("failed to parse duck response: {e}"))
-    })
+    serde_json::from_str(&body)
+        .map_err(|e| ResolverError::UpstreamBad(format!("failed to parse duck response: {e}")))
 }
 
 /// POST /volume/restore — undo a prior [`duck`] attenuation.
@@ -55,7 +54,6 @@ pub async fn restore(cfg: &Config) -> Result<Value, ResolverError> {
     if !status.is_success() {
         return Err(map_resolver_error(status, &body));
     }
-    serde_json::from_str(&body).map_err(|e| {
-        ResolverError::UpstreamBad(format!("failed to parse restore response: {e}"))
-    })
+    serde_json::from_str(&body)
+        .map_err(|e| ResolverError::UpstreamBad(format!("failed to parse restore response: {e}")))
 }

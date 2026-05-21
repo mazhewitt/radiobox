@@ -77,11 +77,14 @@ async fn main() -> Result<()> {
             .canonicalize()
             .with_context(|| format!("manifest not found: {}", manifest_path.display()))?;
         let dir = abs.parent().unwrap_or_else(|| Path::new("."));
-        let text = fs::read_to_string(&abs)
-            .with_context(|| format!("read {}", abs.display()))?;
-        let manifest: Manifest = toml::from_str(&text)
-            .with_context(|| format!("parse {}", abs.display()))?;
-        eprintln!("loaded {} ({} entries)", abs.display(), manifest.entries.len());
+        let text = fs::read_to_string(&abs).with_context(|| format!("read {}", abs.display()))?;
+        let manifest: Manifest =
+            toml::from_str(&text).with_context(|| format!("parse {}", abs.display()))?;
+        eprintln!(
+            "loaded {} ({} entries)",
+            abs.display(),
+            manifest.entries.len()
+        );
         for e in manifest.entries {
             if e.transcript.is_none() {
                 continue;
@@ -109,7 +112,9 @@ async fn main() -> Result<()> {
     }
 
     eprintln!("recording pass ({} calls)", entries.len());
-    println!("file,expected,actual,server_dur_ms,wall_dur_ms,verbatim_match,normalized_match,error");
+    println!(
+        "file,expected,actual,server_dur_ms,wall_dur_ms,verbatim_match,normalized_match,error"
+    );
 
     let mut results: Vec<CallResult> = Vec::with_capacity(entries.len());
     for (wav_path, entry) in &entries {
@@ -150,7 +155,11 @@ async fn main() -> Result<()> {
     eprintln!();
     eprintln!("=== summary ===");
     eprintln!("calls: {total}");
-    eprintln!("ok responses: {} ({:.1}%)", ok.len(), 100.0 * ok.len() as f64 / total as f64);
+    eprintln!(
+        "ok responses: {} ({:.1}%)",
+        ok.len(),
+        100.0 * ok.len() as f64 / total as f64
+    );
     eprintln!(
         "timeouts    : {timeouts}/{total} ({:.1}%) — at client_timeout_ms={}",
         100.0 * timeout_rate,
@@ -186,12 +195,14 @@ async fn main() -> Result<()> {
     eprintln!(
         "warm p50 ≤ 1300 ms: {} ({})",
         if p50_ok { "PASS" } else { "FAIL" },
-        p50.map(|v| format!("{} ms", v)).unwrap_or_else(|| "n/a".into()),
+        p50.map(|v| format!("{} ms", v))
+            .unwrap_or_else(|| "n/a".into()),
     );
     eprintln!(
         "warm p95 ≤ 1500 ms: {} ({})",
         if p95_ok { "PASS" } else { "FAIL" },
-        p95.map(|v| format!("{} ms", v)).unwrap_or_else(|| "n/a".into()),
+        p95.map(|v| format!("{} ms", v))
+            .unwrap_or_else(|| "n/a".into()),
     );
     eprintln!(
         "timeout rate ≤ 15%: {} ({:.1}%)",
@@ -199,7 +210,14 @@ async fn main() -> Result<()> {
         100.0 * timeout_rate,
     );
     let gate = p50_ok && p95_ok && timeout_ok;
-    eprintln!("=> overall: {}", if gate { "PASS" } else { "FAIL (abort and rollback per tasks.md 4.2)" });
+    eprintln!(
+        "=> overall: {}",
+        if gate {
+            "PASS"
+        } else {
+            "FAIL (abort and rollback per tasks.md 4.2)"
+        }
+    );
 
     Ok(())
 }

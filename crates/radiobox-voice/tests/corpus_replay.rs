@@ -96,8 +96,10 @@ async fn replay_aggregator_path_matches_fixture() {
     // Warm the model so the first utterance doesn't eat cold-load.
     let _ = ollama::warmup(&cfg).await;
 
-    let capture_mode =
-        std::env::var("RADIOBOX_CAPTURE_CORPUS_BASELINE").ok().as_deref() == Some("1");
+    let capture_mode = std::env::var("RADIOBOX_CAPTURE_CORPUS_BASELINE")
+        .ok()
+        .as_deref()
+        == Some("1");
 
     let mut mismatches: Vec<(String, String, String)> = Vec::new();
     for (idx, row) in rows.iter_mut().enumerate() {
@@ -171,11 +173,20 @@ async fn replay_aggregator_path_matches_fixture() {
         if row.expected_tool == row.v1_tool {
             continue;
         }
-        let key = (row.utt.as_str(), row.v1_tool.as_str(), row.expected_tool.as_str());
-        if !KNOWN_V1_DIVERGENCES.iter().any(|(u, v1, new, _why)| {
-            *u == key.0 && *v1 == key.1 && *new == key.2
-        }) {
-            unjustified.push((row.utt.clone(), row.v1_tool.clone(), row.expected_tool.clone()));
+        let key = (
+            row.utt.as_str(),
+            row.v1_tool.as_str(),
+            row.expected_tool.as_str(),
+        );
+        if !KNOWN_V1_DIVERGENCES
+            .iter()
+            .any(|(u, v1, new, _why)| *u == key.0 && *v1 == key.1 && *new == key.2)
+        {
+            unjustified.push((
+                row.utt.clone(),
+                row.v1_tool.clone(),
+                row.expected_tool.clone(),
+            ));
         }
     }
     if !unjustified.is_empty() {

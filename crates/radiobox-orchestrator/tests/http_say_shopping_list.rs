@@ -42,7 +42,10 @@ async fn add_to_shopping_list_returns_envelope_on_success() {
     assert_eq!(json["tool"], Value::String("add_to_shopping_list".into()));
     assert_eq!(json["error"], Value::Null);
     assert_eq!(json["result"]["item"], Value::String("spaghetti".into()));
-    assert_eq!(json["result"]["group_jid"], Value::String("fam-jid@g.us".into()));
+    assert_eq!(
+        json["result"]["group_jid"],
+        Value::String("fam-jid@g.us".into())
+    );
     assert_eq!(json["result"]["tier"], Value::String("wa_send".into()));
     assert_eq!(json["result"]["wa_message_id"], Value::String("ok".into()));
 
@@ -94,9 +97,7 @@ async fn add_to_shopping_list_returns_send_failed_on_bridge_success_false() {
                 .method("POST")
                 .uri("/mcp/tools/add_to_shopping_list")
                 .header("content-type", "application/json")
-                .body(Body::from(
-                    r#"{"item":"bread","heard_text":"add bread"}"#,
-                ))
+                .body(Body::from(r#"{"item":"bread","heard_text":"add bread"}"#))
                 .expect("request"),
         )
         .await
@@ -159,9 +160,7 @@ async fn add_to_shopping_list_validation_when_jid_unset() {
                 .method("POST")
                 .uri("/mcp/tools/add_to_shopping_list")
                 .header("content-type", "application/json")
-                .body(Body::from(
-                    r#"{"item":"bread","heard_text":"add bread"}"#,
-                ))
+                .body(Body::from(r#"{"item":"bread","heard_text":"add bread"}"#))
                 .expect("request"),
         )
         .await

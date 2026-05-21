@@ -23,8 +23,8 @@ const PROMPTS: &[&str] = &[
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let base = std::env::var("OLLAMA_BASE_URL")
-        .unwrap_or_else(|_| "http://127.0.0.1:11434".to_string());
+    let base =
+        std::env::var("OLLAMA_BASE_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".to_string());
     let models = ["gemma4:e4b", "gemma4:e4b-nvfp4"];
 
     println!("ollama: {base}");

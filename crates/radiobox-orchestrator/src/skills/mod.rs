@@ -22,23 +22,25 @@ use crate::server::ServerState;
 pub mod bbc;
 pub mod classifier;
 pub mod llm_fallthrough;
+pub mod maths;
 pub mod now_playing;
 mod picker;
 pub mod playback_control;
-pub mod shopping_list;
 pub mod shared;
+pub mod shopping_list;
 pub mod spotify;
 pub mod stop_everything;
 pub mod timer;
 pub mod weather;
 pub use bbc::BbcSkill;
+pub use llm_fallthrough::LlmAggregate;
 pub use llm_fallthrough::LlmFallthroughSkill;
+pub use maths::MathsSkill;
 pub use now_playing::NowPlayingSkill;
 pub use picker::{PickerConfig, PickerKind, PickerMechanism};
 pub use playback_control::PlaybackControlSkill;
 pub use shopping_list::ShoppingListSkill;
 pub use spotify::SpotifySkill;
-pub use llm_fallthrough::LlmAggregate;
 pub use stop_everything::StopEverythingSkill;
 pub use timer::TimerSkill;
 pub use weather::WeatherSkill;
@@ -70,7 +72,8 @@ pub fn build_llm_aggregate() -> LlmAggregate {
     // used for prompt/tool assembly. Real dispatch goes through
     // `dispatch_play_spotify` (which reads `ctx.state.spotify_client`
     // directly).
-    let dummy_provider = std::sync::Arc::new(tokio::sync::RwLock::new(crate::spotify::Provider::Bbc));
+    let dummy_provider =
+        std::sync::Arc::new(tokio::sync::RwLock::new(crate::spotify::Provider::Bbc));
     let dummy_client = std::sync::Arc::new(crate::spotify::SpotifyClient::for_prompt_assembly());
     let skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![
         Box::new(BbcSkill::new()),
@@ -81,6 +84,11 @@ pub fn build_llm_aggregate() -> LlmAggregate {
         Box::new(StopEverythingSkill::new()),
         Box::new(WeatherSkill::new()),
         Box::new(SpotifySkill::new(dummy_client, dummy_provider)),
+        // Maths is included as an ASR-degraded safety net (per
+        // feedback_picker_as_overlay_not_replacement). Its try_dispatch=None
+        // so it never fires on the aggregator path; only its prompt fragment
+        // and tool subset contribute to the aggregator union.
+        Box::new(MathsSkill::new()),
     ];
     LlmAggregate::from_skills(&skills)
 }
@@ -256,7 +264,13 @@ impl SkillRouter {
                         let result = skill.dispatch(ctx, &utt, claim).await;
                         let skill_id = attributed_id(&result, skill.id());
                         let route_path = RoutePath::PickerRouted;
-                        self.log_route(route_path, Some(&id), Some(mechanism), started_at, skill_id);
+                        self.log_route(
+                            route_path,
+                            Some(&id),
+                            Some(mechanism),
+                            started_at,
+                            skill_id,
+                        );
                         return RouteResult {
                             skill_id,
                             result,
@@ -288,7 +302,13 @@ impl SkillRouter {
             .expect("fallthrough skill must always produce a result");
         let skill_id = attributed_id(&result, self.fallthrough.id());
         let route_path = RoutePath::AggregatorFallthrough;
-        self.log_route(route_path, picker_pick.as_deref(), None, started_at, skill_id);
+        self.log_route(
+            route_path,
+            picker_pick.as_deref(),
+            None,
+            started_at,
+            skill_id,
+        );
         RouteResult {
             skill_id,
             result,

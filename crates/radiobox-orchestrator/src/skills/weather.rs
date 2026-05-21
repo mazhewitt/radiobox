@@ -21,11 +21,13 @@ use async_trait::async_trait;
 use radiobox_common::skill_prompts::{weather_tools, WEATHER_PROMPT_FRAGMENT};
 use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::ollama;
-use uuid::Uuid;
-use radiobox_voice::skill::{Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance};
+use radiobox_voice::skill::{
+    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+};
 use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use serde_json::{json, Value};
 use tracing::warn;
+use uuid::Uuid;
 
 use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
@@ -97,11 +99,7 @@ impl Skill<OrchestratorContext> for WeatherSkill {
     /// off, this `None` lets the aggregator handle weather as today.
     /// With the flag on, the picker selects weather based on the
     /// utterance shape and the router calls `dispatch` directly.
-    async fn claim(
-        &self,
-        _ctx: &OrchestratorContext,
-        _utt: &Utterance,
-    ) -> Option<Claim> {
+    async fn claim(&self, _ctx: &OrchestratorContext, _utt: &Utterance) -> Option<Claim> {
         None
     }
 
@@ -149,9 +147,7 @@ impl Skill<OrchestratorContext> for WeatherSkill {
             other => {
                 return Err(SkillFailure::new(
                     SkillFailureKind::Internal,
-                    format!(
-                        "weather scoped dispatch resolved a non-weather tool: {other:?}"
-                    ),
+                    format!("weather scoped dispatch resolved a non-weather tool: {other:?}"),
                 ));
             }
         }
@@ -262,8 +258,10 @@ pub(super) async fn dispatch_weather(
             template_summary(&forecast)
         }
         Err(_) => {
-            warn!(horizon = horizon.as_str(),
-                  "weather: Gemma prose call timed out, using template");
+            warn!(
+                horizon = horizon.as_str(),
+                "weather: Gemma prose call timed out, using template"
+            );
             template_summary(&forecast)
         }
     };
@@ -338,16 +336,8 @@ fn template_summary(f: &Forecast) -> String {
             )
         }
         _ => {
-            let max_high = f
-                .days
-                .iter()
-                .map(|d| d.temp_max_c)
-                .fold(f64::MIN, f64::max);
-            let min_low = f
-                .days
-                .iter()
-                .map(|d| d.temp_min_c)
-                .fold(f64::MAX, f64::min);
+            let max_high = f.days.iter().map(|d| d.temp_max_c).fold(f64::MIN, f64::max);
+            let min_low = f.days.iter().map(|d| d.temp_min_c).fold(f64::MAX, f64::min);
             let any_rain = f.days.iter().any(|d| d.precipitation_mm >= 1.0);
             let rain_clause = if any_rain {
                 "with rain on some days"
@@ -521,5 +511,4 @@ mod tests {
         assert_eq!(describe_weather(95, 0.0), "thunderstorms");
         assert_eq!(describe_weather(7777, 0.0), "mixed weather");
     }
-
 }

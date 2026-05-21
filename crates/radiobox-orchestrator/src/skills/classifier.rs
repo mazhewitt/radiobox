@@ -206,10 +206,7 @@ fn predict_tfidf_lr(
         // No signal (empty text OR every token is out-of-vocab). Return
         // a low-confidence pick; the hybrid picker's threshold will fail
         // and the LLM picker will fire.
-        return (
-            classes.first().cloned().unwrap_or_default(),
-            0.0,
-        );
+        return (classes.first().cloned().unwrap_or_default(), 0.0);
     }
 
     // 2. Build the TF-IDF feature vector (term_count * idf).
@@ -256,10 +253,7 @@ fn softmax_argmax(logits: &[f32], classes: &[String]) -> (String, f32) {
         .enumerate()
         .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
         .unwrap_or((0, &0.0));
-    let id = classes
-        .get(best_idx)
-        .cloned()
-        .unwrap_or_default();
+    let id = classes.get(best_idx).cloned().unwrap_or_default();
     (id, best_prob)
 }
 
@@ -364,7 +358,10 @@ mod tests {
 
     #[test]
     fn tokenise_lowercases_and_splits() {
-        assert_eq!(tokenise("Set a 10-minute Timer!"), vec!["set", "a", "10", "minute", "timer"]);
+        assert_eq!(
+            tokenise("Set a 10-minute Timer!"),
+            vec!["set", "a", "10", "minute", "timer"]
+        );
         assert_eq!(tokenise(""), Vec::<String>::new());
         assert_eq!(tokenise("   "), Vec::<String>::new());
     }

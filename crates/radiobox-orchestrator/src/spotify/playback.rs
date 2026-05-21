@@ -158,8 +158,9 @@ impl SpotifyClient {
                 body: text,
             });
         }
-        let parsed: CurrentlyPlayingResponse = serde_json::from_str(&text)
-            .map_err(|e| SpotifyError::Unreachable(format!("parse currently-playing: {}: {}", e, text)))?;
+        let parsed: CurrentlyPlayingResponse = serde_json::from_str(&text).map_err(|e| {
+            SpotifyError::Unreachable(format!("parse currently-playing: {}: {}", e, text))
+        })?;
         let item = match parsed.item {
             Some(item) => item,
             None => return Ok(NowPlaying::Idle),
@@ -189,14 +190,16 @@ impl SpotifyClient {
     pub async fn next(&self) -> Result<(), SpotifyError> {
         let device_id = self.resolve_device_id().await?;
         let path = format!("/v1/me/player/next?device_id={}", urlencode(&device_id));
-        self.player_action_no_active_session(&path, Method::POST).await
+        self.player_action_no_active_session(&path, Method::POST)
+            .await
     }
 
     /// POST /v1/me/player/previous — skip to previous track. 404 → NoActiveSession.
     pub async fn previous(&self) -> Result<(), SpotifyError> {
         let device_id = self.resolve_device_id().await?;
         let path = format!("/v1/me/player/previous?device_id={}", urlencode(&device_id));
-        self.player_action_no_active_session(&path, Method::POST).await
+        self.player_action_no_active_session(&path, Method::POST)
+            .await
     }
 
     /// PUT /v1/me/player/seek?position_ms=0 — seek to beginning of track.
@@ -207,7 +210,8 @@ impl SpotifyClient {
             "/v1/me/player/seek?position_ms=0&device_id={}",
             urlencode(&device_id)
         );
-        self.player_action_no_active_session(&path, Method::PUT).await
+        self.player_action_no_active_session(&path, Method::PUT)
+            .await
     }
 
     /// Like `player_action` but maps 404 → `NoActiveSession` instead of
@@ -313,7 +317,9 @@ mod tests {
 
         Mock::given(method("PUT"))
             .and(path("/v1/me/player"))
-            .and(body_json(json!({ "device_ids": ["kitchen-id"], "play": false })))
+            .and(body_json(
+                json!({ "device_ids": ["kitchen-id"], "play": false }),
+            ))
             .respond_with(ResponseTemplate::new(204))
             .expect(1)
             .mount(&api)
@@ -366,7 +372,9 @@ mod tests {
 
         Mock::given(method("PUT"))
             .and(path("/v1/me/player"))
-            .and(body_json(json!({ "device_ids": ["kitchen-id"], "play": false })))
+            .and(body_json(
+                json!({ "device_ids": ["kitchen-id"], "play": false }),
+            ))
             .respond_with(ResponseTemplate::new(204))
             .expect(1)
             .mount(&api)
@@ -387,7 +395,10 @@ mod tests {
             .expect("lookup ok")
             .expect("Radiobox present");
         assert_eq!(device.id, "kitchen-id");
-        assert!(!device.is_active, "Radiobox should be reported inactive — the phone is focused");
+        assert!(
+            !device.is_active,
+            "Radiobox should be reported inactive — the phone is focused"
+        );
         client
             .play_context("spotify:album:ALB2", &ContextKind::Album, &device)
             .await
@@ -526,9 +537,10 @@ mod tests {
 
         Mock::given(method("PUT"))
             .and(path("/v1/me/player/pause"))
-            .respond_with(ResponseTemplate::new(404).set_body_string(
-                r#"{"error":{"status":404,"message":"Device not found"}}"#,
-            ))
+            .respond_with(
+                ResponseTemplate::new(404)
+                    .set_body_string(r#"{"error":{"status":404,"message":"Device not found"}}"#),
+            )
             .mount(&api)
             .await;
 
