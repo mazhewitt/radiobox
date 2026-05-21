@@ -11,13 +11,13 @@ use std::sync::LazyLock;
 use async_trait::async_trait;
 use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::ollama;
-use uuid::Uuid;
 use radiobox_voice::skill::{
     Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
 use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
 use serde_json::{json, Value};
+use uuid::Uuid;
 
 use radiobox_common::skill_prompts::{timer_tools, TIMER_PROMPT_FRAGMENT};
 
@@ -68,12 +68,11 @@ struct TimerPattern {
 }
 
 static TIMER_PATTERNS: LazyLock<Vec<TimerPattern>> = LazyLock::new(|| {
-    let mk = |re: &str, handler: fn(&regex::Captures<'_>) -> Option<ResolvedPlayable>| {
-        TimerPattern {
+    let mk =
+        |re: &str, handler: fn(&regex::Captures<'_>) -> Option<ResolvedPlayable>| TimerPattern {
             regex: Regex::new(re).unwrap(),
             handler,
-        }
-    };
+        };
     // Order matters within a skill: more-specific patterns first so
     // "cancel the timer" matches before any bare playback fallback (the
     // bare playback patterns live in PlaybackControlSkill, registered
@@ -105,20 +104,21 @@ static TIMER_PATTERNS: LazyLock<Vec<TimerPattern>> = LazyLock::new(|| {
             |c| {
                 let dur = c.name("dur1").or_else(|| c.name("dur2"))?.as_str();
                 let secs = parse_duration(dur)?;
-                Some(ResolvedPlayable::StartTimer { duration_secs: secs })
+                Some(ResolvedPlayable::StartTimer {
+                    duration_secs: secs,
+                })
             },
         ),
         // Belt-and-braces: bare "<set|start> timer <duration>" without a
         // linking "for"/"of". UTM smoke test surfaced this gap — "set
         // timer 10 seconds" used to fall through to the LLM audio path.
-        mk(
-            r"^(?:set|start) (?:a |the )?timer (?P<dur>.+)$",
-            |c| {
-                let dur = c.name("dur")?.as_str();
-                let secs = parse_duration(dur)?;
-                Some(ResolvedPlayable::StartTimer { duration_secs: secs })
-            },
-        ),
+        mk(r"^(?:set|start) (?:a |the )?timer (?P<dur>.+)$", |c| {
+            let dur = c.name("dur")?.as_str();
+            let secs = parse_duration(dur)?;
+            Some(ResolvedPlayable::StartTimer {
+                duration_secs: secs,
+            })
+        }),
     ]
 });
 
@@ -130,9 +130,7 @@ pub(crate) fn parse_duration(s: &str) -> Option<u64> {
     match s {
         "half an hour" | "half hour" | "a half hour" => return Some(1800),
         "half a minute" => return Some(30),
-        "an hour and a half" | "a hour and a half" | "one and a half hours" => {
-            return Some(5400)
-        }
+        "an hour and a half" | "a hour and a half" | "one and a half hours" => return Some(5400),
         _ => {}
     }
     if let Some(caps) = HALF_RE.captures(s) {
@@ -254,11 +252,7 @@ impl Skill<OrchestratorContext> for TimerSkill {
         Some(dispatch_timer(ctx, &resolved, IntentVia::Regex).await)
     }
 
-    async fn claim(
-        &self,
-        _ctx: &OrchestratorContext,
-        utt: &Utterance,
-    ) -> Option<Claim> {
+    async fn claim(&self, _ctx: &OrchestratorContext, utt: &Utterance) -> Option<Claim> {
         let resolved = Self::match_regex(utt)?;
         Some(
             Claim::empty()
@@ -315,9 +309,7 @@ impl Skill<OrchestratorContext> for TimerSkill {
             other => {
                 return Err(SkillFailure::new(
                     SkillFailureKind::Internal,
-                    format!(
-                        "timer scoped dispatch resolved a non-timer tool: {other:?}"
-                    ),
+                    format!("timer scoped dispatch resolved a non-timer tool: {other:?}"),
                 ));
             }
         }
@@ -549,8 +541,8 @@ mod tests {
 
     #[test]
     fn matches_start_timer_30_secs() {
-        let r = TimerSkill::match_regex(&Utterance::text("start timer 30 secs"))
-            .expect("should match");
+        let r =
+            TimerSkill::match_regex(&Utterance::text("start timer 30 secs")).expect("should match");
         assert!(matches!(
             r.playable,
             ResolvedPlayable::StartTimer { duration_secs: 30 }

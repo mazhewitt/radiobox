@@ -184,7 +184,10 @@ pub(crate) async fn dispatch_playback(
     if matches!(action, PlaybackAction::BackToLive) {
         return back_to_live::dispatch_back_to_live(ctx, resolved, via, provider).await;
     }
-    if matches!(action, PlaybackAction::VolumeUp | PlaybackAction::VolumeDown) {
+    if matches!(
+        action,
+        PlaybackAction::VolumeUp | PlaybackAction::VolumeDown
+    ) {
         return volume::dispatch_volume(ctx, resolved, via, action, provider).await;
     }
 
@@ -322,9 +325,7 @@ mod tests {
             PlaybackControlSkill::match_regex(&Utterance::text("set a five minute timer"))
                 .is_none()
         );
-        assert!(
-            PlaybackControlSkill::match_regex(&Utterance::text("stop everything")).is_none()
-        );
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("stop everything")).is_none());
     }
 
     #[test]
@@ -363,9 +364,15 @@ mod tests {
         assert_eq!(match_action("restart"), PlaybackAction::Restart);
         assert_eq!(match_action("restart the track"), PlaybackAction::Restart);
         assert_eq!(match_action("restart the episode"), PlaybackAction::Restart);
-        assert_eq!(match_action("restart the programme"), PlaybackAction::Restart);
+        assert_eq!(
+            match_action("restart the programme"),
+            PlaybackAction::Restart
+        );
         assert_eq!(match_action("restart track"), PlaybackAction::Restart);
-        assert_eq!(match_action("rewind to the beginning"), PlaybackAction::Restart);
+        assert_eq!(
+            match_action("rewind to the beginning"),
+            PlaybackAction::Restart
+        );
         assert_eq!(match_action("rewind to the start"), PlaybackAction::Restart);
         assert_eq!(match_action("start over"), PlaybackAction::Restart);
         assert_eq!(match_action("play again"), PlaybackAction::Restart);
@@ -378,7 +385,9 @@ mod tests {
         assert!(PlaybackControlSkill::match_regex(&Utterance::text("next radio show")).is_none());
         assert!(PlaybackControlSkill::match_regex(&Utterance::text("play radio 4")).is_none());
         // `^play (?:it )?again$` must reject trailing content.
-        assert!(PlaybackControlSkill::match_regex(&Utterance::text("play again Radio 4")).is_none());
+        assert!(
+            PlaybackControlSkill::match_regex(&Utterance::text("play again Radio 4")).is_none()
+        );
         assert!(PlaybackControlSkill::match_regex(&Utterance::text("play it again Sam")).is_none());
     }
 

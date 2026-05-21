@@ -57,6 +57,10 @@ async fn get_tool_schemas_returns_contract_names() {
             // (ASR-degraded safety net) — see
             // `feedback_add_play_spotify_to_aggregator`.
             "play_spotify",
+            // calculate and convert are part of the aggregator's tool union
+            // (ASR-degraded safety net for maths) — updated for S6 maths skill.
+            "calculate",
+            "convert",
         ]
     );
 }

@@ -138,6 +138,7 @@ pub async fn play_chosen(
         return Err(map_resolver_error(status, &body));
     }
 
-    serde_json::from_str(&body)
-        .map_err(|e| ResolverError::UpstreamBad(format!("failed to parse play/chosen response: {e}")))
+    serde_json::from_str(&body).map_err(|e| {
+        ResolverError::UpstreamBad(format!("failed to parse play/chosen response: {e}"))
+    })
 }

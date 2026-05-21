@@ -11,7 +11,10 @@ pub(crate) enum DependencyKey {
     Resolver,
 }
 
-pub(crate) async fn dependency_health(state: &Arc<ServerState>, key: DependencyKey) -> DependencyHealth {
+pub(crate) async fn dependency_health(
+    state: &Arc<ServerState>,
+    key: DependencyKey,
+) -> DependencyHealth {
     {
         let cache = state.health_cache.read().await;
         let cached = match key {

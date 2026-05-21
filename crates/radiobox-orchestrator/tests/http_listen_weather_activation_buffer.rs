@@ -20,8 +20,7 @@ use radiobox_orchestrator::server::ServerState;
 use serde_json::{json, Value};
 use tower::util::ServiceExt;
 
-const PROSE: &str =
-    "In Küsnacht today, mostly sunny with a high of 18 degrees and a low of 9.";
+const PROSE: &str = "In Küsnacht today, mostly sunny with a high of 18 degrees and a low of 9.";
 
 /// Spin briefly until the activation writer's spawned task lands a
 /// `<stem>.json` file under `dir`. Returns the stem.

@@ -297,16 +297,22 @@ async fn spawn_orchestrator(resolver_url: String) -> TestServer {
         asr_timeout_ms: 500,
         asr_fallback: AsrFallback::GemmaText,
         activations_enabled: false,
-        activations_dir: std::env::temp_dir()
-            .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),
+        activations_dir: std::env::temp_dir().join(format!(
+            "radiobox-test-activations-{}",
+            uuid::Uuid::new_v4()
+        )),
         activations_cap: 100,
         activations_max_wav_bytes: 400_000,
         wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
-        preferences_path: std::env::temp_dir()
-            .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
+        preferences_path: std::env::temp_dir().join(format!(
+            "radiobox-test-preferences-{}.json",
+            uuid::Uuid::new_v4()
+        )),
         skill_picker_enabled: false,
         skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
-        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_weights_path: std::path::PathBuf::from(
+            "/tmp/radiobox-test-picker-weights.json",
+        ),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
         listen_watchdog_ms: 20_000,
@@ -491,7 +497,10 @@ async fn assert_one_fixture(
             }
         }
         "play_audio" => {
-            let programme = result.get("programme").and_then(Value::as_str).unwrap_or("");
+            let programme = result
+                .get("programme")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             if !programme.eq_ignore_ascii_case(expected_entity) {
                 return Err(format!(
                     "programme mismatch for {wav_name}: expected {expected_entity:?}, got {:?}",
@@ -512,10 +521,7 @@ async fn assert_one_fixture(
 /// Spawn a resolver stub that handles the ranked on-demand endpoints.
 /// `candidates_response` is what `/resolve/candidates` returns.
 /// `play_chosen_status` controls whether `/play/chosen` succeeds.
-async fn spawn_ranking_resolver_stub(
-    candidates: Vec<Value>,
-    play_chosen_ok: bool,
-) -> TestServer {
+async fn spawn_ranking_resolver_stub(candidates: Vec<Value>, play_chosen_ok: bool) -> TestServer {
     let candidates = std::sync::Arc::new(candidates);
     let router = Router::new()
         .route(
@@ -609,16 +615,22 @@ async fn spawn_ranking_orchestrator(resolver_url: String) -> TestServer {
         asr_timeout_ms: 500,
         asr_fallback: AsrFallback::GemmaText,
         activations_enabled: false,
-        activations_dir: std::env::temp_dir()
-            .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),
+        activations_dir: std::env::temp_dir().join(format!(
+            "radiobox-test-activations-{}",
+            uuid::Uuid::new_v4()
+        )),
         activations_cap: 100,
         activations_max_wav_bytes: 400_000,
         wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
-        preferences_path: std::env::temp_dir()
-            .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
+        preferences_path: std::env::temp_dir().join(format!(
+            "radiobox-test-preferences-{}.json",
+            uuid::Uuid::new_v4()
+        )),
         skill_picker_enabled: false,
         skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
-        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_weights_path: std::path::PathBuf::from(
+            "/tmp/radiobox-test-picker-weights.json",
+        ),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
         listen_watchdog_ms: 20_000,
@@ -664,7 +676,10 @@ async fn ranking_deterministic_clear_picks_without_llm() {
     assert_eq!(status, StatusCode::OK, "expected 200, got {status}: {body}");
     assert_eq!(body.get("ok"), Some(&Value::Bool(true)), "body: {body}");
     let result = body.get("result").expect("result field");
-    assert_eq!(result.get("programme").and_then(Value::as_str), Some("Desert Island Discs"));
+    assert_eq!(
+        result.get("programme").and_then(Value::as_str),
+        Some("Desert Island Discs")
+    );
 }
 
 #[tokio::test]
@@ -706,7 +721,8 @@ async fn ranking_llm_returns_none_gives_404() {
     // LLM says null
     let ollama = spawn_ranking_ollama_stub(json!({
         "choices": [{"message": {"content": "{\"index\": null, \"reason\": \"none match\"}"}}]
-    })).await;
+    }))
+    .await;
 
     let mut env = EnvGuard::default();
     env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
@@ -716,7 +732,11 @@ async fn ranking_llm_returns_none_gives_404() {
     let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
     let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "definitely not a show").await;
 
-    assert_eq!(status, StatusCode::NOT_FOUND, "expected 404, got {status}: {body}");
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "expected 404, got {status}: {body}"
+    );
     assert_eq!(body.get("ok"), Some(&Value::Bool(false)));
 }
 
@@ -741,7 +761,11 @@ async fn ranking_ollama_unreachable_falls_back_to_deterministic() {
     let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "pm").await;
 
     // Should succeed via deterministic fallback
-    assert_eq!(status, StatusCode::OK, "expected 200 (fallback), got {status}: {body}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "expected 200 (fallback), got {status}: {body}"
+    );
     assert_eq!(body.get("ok"), Some(&Value::Bool(true)));
 }
 
@@ -755,7 +779,10 @@ async fn ranking_low_confidence_returns_404() {
         json!({ "programme_id": "b000bbbb", "title": "Gardeners Question Time", "href": "/sounds/play/b000bbbb" }),
     ];
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
-    let ollama = spawn_ranking_ollama_stub(json!({"choices": [{"message": {"content": "{\"index\": null}"}}]})).await;
+    let ollama = spawn_ranking_ollama_stub(
+        json!({"choices": [{"message": {"content": "{\"index\": null}"}}]}),
+    )
+    .await;
 
     let mut env = EnvGuard::default();
     env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
@@ -765,7 +792,11 @@ async fn ranking_low_confidence_returns_404() {
     // Query "pm" has no token overlap with the candidates
     let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "pm").await;
 
-    assert_eq!(status, StatusCode::NOT_FOUND, "expected 404, got {status}: {body}");
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "expected 404, got {status}: {body}"
+    );
     assert_eq!(body.get("ok"), Some(&Value::Bool(false)));
 }
 

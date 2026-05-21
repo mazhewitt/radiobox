@@ -37,7 +37,6 @@ use async_trait::async_trait;
 use radiobox_common::skill_prompts::{spotify_tools, SPOTIFY_PROMPT_FRAGMENT};
 use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::ollama;
-use uuid::Uuid;
 use radiobox_voice::skill::{
     Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
@@ -46,6 +45,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 use tokio::sync::RwLock;
 use tracing::warn;
+use uuid::Uuid;
 
 use super::OrchestratorContext;
 use crate::confirmation::speak_error;
@@ -155,11 +155,7 @@ impl Skill<OrchestratorContext> for SpotifySkill {
     }
 
     /// Cheap probe: case-insensitive `\bspotify\b`. No LLM, no I/O.
-    async fn claim(
-        &self,
-        _ctx: &OrchestratorContext,
-        utt: &Utterance,
-    ) -> Option<Claim> {
+    async fn claim(&self, _ctx: &OrchestratorContext, utt: &Utterance) -> Option<Claim> {
         if claim_regex_matches(&utt.text) {
             Some(Claim::empty().with_diagnostic("spotify-keyword"))
         } else {
@@ -216,14 +212,15 @@ impl Skill<OrchestratorContext> for SpotifySkill {
 
         if tool_call.name != "play_spotify" {
             // LLM returned a different tool name — silent (D7).
-            return Err(
-                SkillFailure::new(SkillFailureKind::Internal, format!(
+            return Err(SkillFailure::new(
+                SkillFailureKind::Internal,
+                format!(
                     "spotify scoped dispatch returned non-spotify tool: {}",
                     tool_call.name
-                ))
-                .silent()
-                .with_tool("play_spotify"),
-            );
+                ),
+            )
+            .silent()
+            .with_tool("play_spotify"));
         }
 
         let q = extract_structured_query(&tool_call);
@@ -786,9 +783,9 @@ mod tests {
             "spotifying", // not a real word, but proves \b semantics
             "play spotifyx",
             // Extended-keyword negatives: \b prevents substring matches.
-            "tracking down", // "track" inside "tracking" — no \b break
-            "soundtrack",    // "track" inside "soundtrack" — no \b break
-            "artistic",      // "artist" inside "artistic" — no \b break
+            "tracking down",  // "track" inside "tracking" — no \b break
+            "soundtrack",     // "track" inside "soundtrack" — no \b break
+            "artistic",       // "artist" inside "artistic" — no \b break
             "albumin levels", // "album" inside "albumin" — no \b break
         ];
         for u in no {
@@ -825,7 +822,11 @@ mod tests {
         let tools = skill.tool_subset();
         let names: Vec<&str> = tools
             .iter()
-            .filter_map(|t| t.get("function").and_then(|f| f.get("name")).and_then(Value::as_str))
+            .filter_map(|t| {
+                t.get("function")
+                    .and_then(|f| f.get("name"))
+                    .and_then(Value::as_str)
+            })
             .collect();
         assert_eq!(names, vec!["play_spotify"]);
     }
@@ -891,7 +892,11 @@ mod tests {
             .cloned()
             .expect("required array");
         let names: Vec<&str> = required.iter().filter_map(Value::as_str).collect();
-        assert_eq!(names, vec!["heard_text"], "only heard_text must be required");
+        assert_eq!(
+            names,
+            vec!["heard_text"],
+            "only heard_text must be required"
+        );
 
         let properties = schema
             .get("function")
@@ -899,7 +904,16 @@ mod tests {
             .and_then(|p| p.get("properties"))
             .and_then(Value::as_object)
             .expect("properties object");
-        for field in ["track", "album", "artist", "playlist", "genre", "year", "query", "heard_text"] {
+        for field in [
+            "track",
+            "album",
+            "artist",
+            "playlist",
+            "genre",
+            "year",
+            "query",
+            "heard_text",
+        ] {
             assert!(
                 properties.contains_key(field),
                 "schema missing property {field}"

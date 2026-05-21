@@ -45,7 +45,10 @@ async fn say_playback_stop_during_chime_overrides_to_silence() {
     let (status, json) = post_say_text(app, "stop").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json["tool"], Value::String("silence_chime".into()));
-    assert_eq!(json["result"]["command"], Value::String("silence_chime".into()));
+    assert_eq!(
+        json["result"]["command"],
+        Value::String("silence_chime".into())
+    );
 }
 
 /// voice-timers §7.4 — bare "stop" with NO chime active falls through to

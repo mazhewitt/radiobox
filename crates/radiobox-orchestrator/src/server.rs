@@ -13,17 +13,17 @@ use crate::config::Config;
 use crate::playback_intent::PlaybackIntent;
 use crate::preferences::Preferences;
 use crate::skills::{
-    BbcSkill, LlmFallthroughSkill, NowPlayingSkill, PickerConfig, PlaybackControlSkill,
+    BbcSkill, LlmFallthroughSkill, MathsSkill, NowPlayingSkill, PickerConfig, PlaybackControlSkill,
     ShoppingListSkill, SkillRouter, SpotifySkill, StopEverythingSkill, TimerSkill, WeatherSkill,
 };
 use crate::spotify::{Provider, SpotifyClient};
-use crate::weather_client::WeatherClient;
-use radiobox_asr_client::AsrClient;
-use radiobox_voice::VoiceConfig;
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
+use crate::weather_client::WeatherClient;
 use crate::whatsapp::BridgeClient;
 use crate::whatsapp_inbound::DedupLru;
+use radiobox_asr_client::AsrClient;
+use radiobox_voice::VoiceConfig;
 
 pub struct ServerState {
     pub config: Arc<Config>,
@@ -200,9 +200,8 @@ impl ServerState {
         let config = Arc::new(config);
         let chime = Arc::new(ChimeCoordinator::new(config.clone()));
 
-        let weather_client = Arc::new(
-            WeatherClient::new().expect("building open-meteo weather client"),
-        );
+        let weather_client =
+            Arc::new(WeatherClient::new().expect("building open-meteo weather client"));
         let voice_config = Arc::new(VoiceConfig::default());
 
         // Persistent ASR client. `AsrClient::new` parses the URL eagerly
@@ -248,7 +247,9 @@ impl ServerState {
         // `build_llm_aggregate`).
         let llm_aggregate = crate::skills::build_llm_aggregate();
 
-        let skill_list: Vec<Box<dyn radiobox_voice::skill::Skill<crate::skills::OrchestratorContext>>> = vec![
+        let skill_list: Vec<
+            Box<dyn radiobox_voice::skill::Skill<crate::skills::OrchestratorContext>>,
+        > = vec![
             // NowPlayingSkill registered FIRST so "what's playing on
             // <provider>" routes to now_playing (which has its own
             // provider-aware branch) rather than being stolen by the
@@ -286,6 +287,9 @@ impl ServerState {
             Box::new(TimerSkill::new()),
             Box::new(ShoppingListSkill::new()),
             Box::new(WeatherSkill::new()),
+            // MathsSkill: claim=None, try_dispatch=None; registered so
+            // skill_by_id("maths") resolves when the picker routes here.
+            Box::new(MathsSkill::new()),
         ];
         let fallthrough = LlmFallthroughSkill::new(llm_aggregate);
         // Bring the Skill trait into local scope so we can call `.id()`
@@ -316,11 +320,14 @@ impl ServerState {
             // `skill-routing` spec): the aggregator MUST retain every
             // picker-advertised skill's tools so audio-only and
             // picker-failure paths still reach them.
-            let scoped_skills: Vec<Box<dyn radiobox_voice::skill::Skill<crate::skills::OrchestratorContext>>> = vec![
+            let scoped_skills: Vec<
+                Box<dyn radiobox_voice::skill::Skill<crate::skills::OrchestratorContext>>,
+            > = vec![
                 Box::new(WeatherSkill::new()),
                 Box::new(BbcSkill::new()),
                 Box::new(TimerSkill::new()),
                 Box::new(ShoppingListSkill::new()),
+                Box::new(MathsSkill::new()),
             ];
             let picker_cfg = PickerConfig {
                 fallthrough_id,

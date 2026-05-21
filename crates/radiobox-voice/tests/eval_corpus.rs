@@ -90,17 +90,30 @@ async fn ambiguous_query_today_picks_today_programme() {
         .await
         .expect("rank call should not error");
     assert!(result.is_some(), "expected a pick for 'today'");
-    eprintln!("LLM picked: {} (index {})", candidates[result.unwrap()], result.unwrap());
+    eprintln!(
+        "LLM picked: {} (index {})",
+        candidates[result.unwrap()],
+        result.unwrap()
+    );
 }
 
 #[tokio::test]
 #[ignore = "requires live Ollama with gemma4:e4b"]
 async fn ambiguous_query_food_programme_picks_correctly() {
     let cfg = VoiceConfig::default();
-    let candidates = ["The Food Programme", "Food and Drink", "Saturday Kitchen", "The Great British Bake Off"];
+    let candidates = [
+        "The Food Programme",
+        "Food and Drink",
+        "Saturday Kitchen",
+        "The Great British Bake Off",
+    ];
     let result = radiobox_voice::ranker::rank_candidates("food programme", &candidates, &cfg)
         .await
         .expect("rank call should not error");
     assert!(result.is_some(), "expected a pick for 'food programme'");
-    eprintln!("LLM picked: {} (index {})", candidates[result.unwrap()], result.unwrap());
+    eprintln!(
+        "LLM picked: {} (index {})",
+        candidates[result.unwrap()],
+        result.unwrap()
+    );
 }

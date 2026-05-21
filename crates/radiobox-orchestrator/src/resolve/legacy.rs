@@ -99,8 +99,7 @@ pub async fn play(
     let url = format!("{}/play", resolver_base(cfg));
 
     let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
-    let span = SpanGuard::start("orchestrator", "orch.resolve", turn_id)
-        .attr("endpoint", "/play");
+    let span = SpanGuard::start("orchestrator", "orch.resolve", turn_id).attr("endpoint", "/play");
 
     let resp = with_turn_id_header(client.post(&url).json(&body))
         .send()

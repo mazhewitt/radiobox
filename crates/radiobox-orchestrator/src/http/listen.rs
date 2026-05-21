@@ -342,6 +342,7 @@ pub(super) async fn post_listen(
                     attach_tts_diagnostic(&mut result_value, tts);
                 }
                 maybe_speak_tts_fallback(&state, &mut result_value).await;
+                let activation_outcome = outcome_for_listen(StatusCode::OK, &result_value);
                 let response = ok(outcome.tool.as_deref(), result_value).into_response();
                 recv_span.end(true);
                 record_listen_activation(
@@ -353,7 +354,7 @@ pub(super) async fn post_listen(
                     intent_via_for_skill(outcome.via),
                     outcome.tool,
                     Some(outcome.activation_args),
-                    outcome_for_status(response.status()),
+                    activation_outcome,
                     started_at,
                     None,
                     route_path,
@@ -424,12 +425,36 @@ fn suppress_wakeword_no_toolcall_error_for_source(
     source: &str,
     failure: &radiobox_voice::SkillFailure,
 ) -> bool {
-    source == "wakeword" && failure.message.to_lowercase().contains("did not pick any tool")
+    source == "wakeword"
+        && failure
+            .message
+            .to_lowercase()
+            .contains("did not pick any tool")
 }
 
 fn outcome_for_status(status: StatusCode) -> crate::activations::Outcome {
     if status.is_success() {
         crate::activations::Outcome::Success
+    } else {
+        crate::activations::Outcome::Error
+    }
+}
+
+/// Treat refused turns (e.g. maths fallback-template, unsupported-unit) as
+/// `Outcome::Refused` for activations even though the HTTP response is 200 OK.
+/// A turn is refused when the skill produced a spoken response but no
+/// successful command — surfaced via `result.state` in `{fallback_template,
+/// unsupported_unit, unsupported_ingredient, evaluation_failed}`. The HTTP
+/// status alone can't distinguish refused from success.
+fn outcome_for_listen(status: StatusCode, result: &serde_json::Value) -> crate::activations::Outcome {
+    if status.is_success() {
+        match result.get("state").and_then(|v| v.as_str()) {
+            Some(
+                "fallback_template" | "unsupported_unit" | "unsupported_ingredient"
+                | "evaluation_failed",
+            ) => crate::activations::Outcome::Refused,
+            _ => crate::activations::Outcome::Success,
+        }
     } else {
         crate::activations::Outcome::Error
     }
@@ -506,11 +531,7 @@ enum AsrOutcome {
 
 /// Run ASR + regex pre-parser. Emits `voice.asr` and `voice.regex_match` spans
 /// per the latency-observability delta.
-async fn try_asr_fast_path(
-    state: &Arc<ServerState>,
-    wav: &[u8],
-    turn_id: Uuid,
-) -> AsrOutcome {
+async fn try_asr_fast_path(state: &Arc<ServerState>, wav: &[u8], turn_id: Uuid) -> AsrOutcome {
     let cfg = &state.config;
     let mut asr_span = SpanGuard::start("orchestrator", "voice.asr", turn_id);
     asr_span.set_attr("url", cfg.asr_url.clone());

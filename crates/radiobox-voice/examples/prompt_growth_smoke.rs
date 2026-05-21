@@ -168,7 +168,11 @@ async fn main() -> Result<()> {
         Some(n) => entries.into_iter().take(n).collect(),
         None => entries,
     };
-    eprintln!("Loaded {} fixtures (corpus={:?})", entries.len(), args.corpus);
+    eprintln!(
+        "Loaded {} fixtures (corpus={:?})",
+        entries.len(),
+        args.corpus
+    );
 
     let system_prompt = system_prompt_for(args.config);
     let tools = tools_for(args.config);
@@ -191,7 +195,12 @@ async fn main() -> Result<()> {
             Ok(b) => b,
             Err(e) => {
                 if args.verbose {
-                    eprintln!("[{}/{}] {} — MISSING: {e}", i + 1, entries.len(), entry.file);
+                    eprintln!(
+                        "[{}/{}] {} — MISSING: {e}",
+                        i + 1,
+                        entries.len(),
+                        entry.file
+                    );
                 }
                 rows.push(ResultRow {
                     fixture: entry.file.clone(),
@@ -253,10 +262,7 @@ async fn main() -> Result<()> {
             }
         }
 
-        let warm_samples: Vec<u128> = samples
-            .into_iter()
-            .skip(args.skip_cold as usize)
-            .collect();
+        let warm_samples: Vec<u128> = samples.into_iter().skip(args.skip_cold as usize).collect();
         let median = if warm_samples.is_empty() {
             0
         } else {

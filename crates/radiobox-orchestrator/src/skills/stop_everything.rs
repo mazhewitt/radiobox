@@ -9,9 +9,9 @@
 use std::sync::LazyLock;
 
 use async_trait::async_trait;
+use radiobox_common::skill_prompts::{stop_everything_tools, STOP_EVERYTHING_PROMPT_FRAGMENT};
 use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillOutcome, Utterance};
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
-use radiobox_common::skill_prompts::{stop_everything_tools, STOP_EVERYTHING_PROMPT_FRAGMENT};
 use regex::Regex;
 use serde_json::{json, Value};
 
@@ -136,7 +136,10 @@ mod tests {
     fn matches_stop_everything() {
         let resolved =
             StopEverythingSkill::match_regex(&Utterance::text("stop everything")).expect("match");
-        assert!(matches!(resolved.playable, ResolvedPlayable::StopEverything));
+        assert!(matches!(
+            resolved.playable,
+            ResolvedPlayable::StopEverything
+        ));
     }
 
     #[test]

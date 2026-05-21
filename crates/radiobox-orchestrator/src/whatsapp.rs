@@ -375,9 +375,7 @@ mod tests {
     async fn send_returns_send_failed_on_success_false() {
         let app = Router::new().route(
             "/api/send",
-            post(|| async {
-                Json(json!({ "success": false, "message": "group not found" }))
-            }),
+            post(|| async { Json(json!({ "success": false, "message": "group not found" })) }),
         );
         let (base, task) = spawn_stub(app).await;
         let client = BridgeClient::new(base);
@@ -425,9 +423,7 @@ mod tests {
     async fn health_reports_connected_on_200() {
         let app = Router::new().route(
             "/api/health",
-            axum::routing::get(|| async {
-                Json(json!({ "status": "ok", "connected": true }))
-            }),
+            axum::routing::get(|| async { Json(json!({ "status": "ok", "connected": true })) }),
         );
         let (base, task) = spawn_stub(app).await;
         let client = BridgeClient::new(base);
@@ -550,5 +546,4 @@ mod tests {
 
         task.abort();
     }
-
 }

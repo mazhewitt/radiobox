@@ -62,6 +62,7 @@ const CLASSES: &[&str] = &[
     "timer",
     "shopping-list",
     "llm_fallthrough",
+    "maths",
 ];
 
 fn skill_for_tool(tool: &str) -> &'static str {
@@ -72,14 +73,16 @@ fn skill_for_tool(tool: &str) -> &'static str {
         "start_timer" | "cancel_timer" | "pause_timer" | "resume_timer" | "extend_timer"
         | "query_timer" => "timer",
         "add_to_shopping_list" => "shopping-list",
+        "calculate" | "convert" => "maths",
         // Class-name shortcuts: convenient for hand-written rows in
         // `sounds/picker_aug.csv` where the user just wants to say "this
         // utterance trains the bbc class" without picking a specific tool.
-        "weather" | "bbc" | "timer" | "shopping-list" | "llm_fallthrough" => match tool {
+        "weather" | "bbc" | "timer" | "shopping-list" | "llm_fallthrough" | "maths" => match tool {
             "weather" => "weather",
             "bbc" => "bbc",
             "timer" => "timer",
             "shopping-list" => "shopping-list",
+            "maths" => "maths",
             _ => "llm_fallthrough",
         },
         // playback_control, now_playing, stop_everything → aggregator/fallthrough.
@@ -112,11 +115,8 @@ fn main() -> Result<()> {
     let manifest: Manifest = toml::from_str(&raw).context("parse manifest.toml")?;
 
     // Build (label_idx, tokens) pairs.
-    let class_idx: HashMap<&str, usize> = CLASSES
-        .iter()
-        .enumerate()
-        .map(|(i, &c)| (c, i))
-        .collect();
+    let class_idx: HashMap<&str, usize> =
+        CLASSES.iter().enumerate().map(|(i, &c)| (c, i)).collect();
 
     let total_entries = manifest.entry.len();
     let mut skipped = 0usize;
@@ -175,7 +175,10 @@ fn main() -> Result<()> {
         eprintln!("[train] aug added {} examples", added);
         added
     } else {
-        eprintln!("[train] no picker_aug.csv at {}; skipping", aug_path.display());
+        eprintln!(
+            "[train] no picker_aug.csv at {}; skipping",
+            aug_path.display()
+        );
         0
     };
 
@@ -191,9 +194,7 @@ fn main() -> Result<()> {
         eprintln!("[train] activations added {} examples", added);
         added
     } else {
-        eprintln!(
-            "[train] {ACTIVATIONS_DIR_ENV} set to empty; training on manifest only"
-        );
+        eprintln!("[train] {ACTIVATIONS_DIR_ENV} set to empty; training on manifest only");
         0
     };
 
@@ -228,7 +229,8 @@ fn main() -> Result<()> {
         .map(|(t, _)| t.clone())
         .collect();
     vocab.sort();
-    let vocab_idx: HashMap<&String, usize> = vocab.iter().enumerate().map(|(i, t)| (t, i)).collect();
+    let vocab_idx: HashMap<&String, usize> =
+        vocab.iter().enumerate().map(|(i, t)| (t, i)).collect();
     eprintln!("[train] vocab_size={}", vocab.len());
 
     // IDF: log((N + 1) / (df + 1)) + 1   (sklearn smoothed default).
@@ -408,9 +410,8 @@ fn parse_aug_csv(raw: &str) -> Result<Vec<AugRow>> {
         if line.trim().is_empty() || line.trim_start().starts_with('#') {
             continue;
         }
-        let fields = split_csv_row(line).with_context(|| {
-            format!("picker_aug.csv: parse line {} {:?}", i + 1, line)
-        })?;
+        let fields = split_csv_row(line)
+            .with_context(|| format!("picker_aug.csv: parse line {} {:?}", i + 1, line))?;
         if fields.len() != 2 {
             return Err(anyhow::anyhow!(
                 "picker_aug.csv: line {} expected 2 fields, got {} ({:?})",
@@ -484,8 +485,12 @@ fn load_activations(
     let mut skipped_no_transcript = 0usize;
     let mut skipped_no_command = 0usize;
     for p in &paths {
-        let Ok(raw) = fs::read_to_string(p) else { continue };
-        let Ok(v) = serde_json::from_str::<Value>(&raw) else { continue };
+        let Ok(raw) = fs::read_to_string(p) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
         let transcript = v
             .pointer("/asr/transcript")
             .and_then(|s| s.as_str())

@@ -96,16 +96,22 @@ async fn resolve_unpause_returns_playing_envelope() {
         asr_timeout_ms: 500,
         asr_fallback: AsrFallback::GemmaText,
         activations_enabled: false,
-        activations_dir: std::env::temp_dir()
-            .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),
+        activations_dir: std::env::temp_dir().join(format!(
+            "radiobox-test-activations-{}",
+            uuid::Uuid::new_v4()
+        )),
         activations_cap: 100,
         activations_max_wav_bytes: 400_000,
         wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
-        preferences_path: std::env::temp_dir()
-            .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
+        preferences_path: std::env::temp_dir().join(format!(
+            "radiobox-test-preferences-{}.json",
+            uuid::Uuid::new_v4()
+        )),
         skill_picker_enabled: false,
         skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
-        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_weights_path: std::path::PathBuf::from(
+            "/tmp/radiobox-test-picker-weights.json",
+        ),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
         listen_watchdog_ms: 20_000,
@@ -117,7 +123,11 @@ async fn resolve_unpause_returns_playing_envelope() {
     assert_eq!(value["state"], "playing");
 
     let requests = state.requests.lock().unwrap();
-    assert_eq!(requests.len(), 1, "should have recorded exactly one POST /unpause");
+    assert_eq!(
+        requests.len(),
+        1,
+        "should have recorded exactly one POST /unpause"
+    );
 }
 
 #[tokio::test]
@@ -143,23 +153,33 @@ async fn resolve_unpause_dry_run_skips_network() {
         asr_timeout_ms: 500,
         asr_fallback: AsrFallback::GemmaText,
         activations_enabled: false,
-        activations_dir: std::env::temp_dir()
-            .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),
+        activations_dir: std::env::temp_dir().join(format!(
+            "radiobox-test-activations-{}",
+            uuid::Uuid::new_v4()
+        )),
         activations_cap: 100,
         activations_max_wav_bytes: 400_000,
         wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
-        preferences_path: std::env::temp_dir()
-            .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
+        preferences_path: std::env::temp_dir().join(format!(
+            "radiobox-test-preferences-{}.json",
+            uuid::Uuid::new_v4()
+        )),
         skill_picker_enabled: false,
         skill_picker_kind: radiobox_orchestrator::skills::PickerKind::Llm,
-        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
+        skill_picker_weights_path: std::path::PathBuf::from(
+            "/tmp/radiobox-test-picker-weights.json",
+        ),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
         listen_watchdog_ms: 20_000,
     };
 
     let result = resolve::unpause(&cfg).await;
-    assert!(result.is_ok(), "dry-run unpause should succeed: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "dry-run unpause should succeed: {:?}",
+        result.err()
+    );
     let value = result.unwrap();
     assert_eq!(value["state"], "playing");
 }

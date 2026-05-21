@@ -44,10 +44,7 @@ pub async fn chat(
     tools: &[Value],
     think: bool,
 ) -> Result<ToolCall> {
-    let url = format!(
-        "{}/api/chat",
-        cfg.ollama_base_url.trim_end_matches('/')
-    );
+    let url = format!("{}/api/chat", cfg.ollama_base_url.trim_end_matches('/'));
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(cfg.request_timeout_secs))
         .build()?;
@@ -105,15 +102,8 @@ pub async fn chat(
 ///
 /// Always passes `think: false` — Gemma 4's reasoning is unwanted for
 /// short-form prose and burns the entire `num_predict` budget if left on.
-pub async fn chat_text(
-    system: &str,
-    user: &str,
-    cfg: &VoiceConfig,
-) -> Result<String> {
-    let url = format!(
-        "{}/api/chat",
-        cfg.ollama_base_url.trim_end_matches('/')
-    );
+pub async fn chat_text(system: &str, user: &str, cfg: &VoiceConfig) -> Result<String> {
+    let url = format!("{}/api/chat", cfg.ollama_base_url.trim_end_matches('/'));
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(cfg.request_timeout_secs))
         .build()?;
@@ -172,15 +162,8 @@ pub async fn chat_text(
 /// `num_predict` capped low because the response is one token of meaning.
 /// Reuses the same `/api/chat` surface as `chat_text` — no new endpoint,
 /// no second resident model (per the skill-routing capability).
-pub async fn pick_skill(
-    system: &str,
-    user: &str,
-    cfg: &VoiceConfig,
-) -> Result<String> {
-    let url = format!(
-        "{}/api/chat",
-        cfg.ollama_base_url.trim_end_matches('/')
-    );
+pub async fn pick_skill(system: &str, user: &str, cfg: &VoiceConfig) -> Result<String> {
+    let url = format!("{}/api/chat", cfg.ollama_base_url.trim_end_matches('/'));
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(cfg.request_timeout_secs))
         .build()?;
@@ -238,10 +221,7 @@ pub async fn pick_skill(
 /// startup; with `keep_alive: "24h"` the model stays loaded for the
 /// life of a household session.
 pub async fn warmup(cfg: &VoiceConfig) -> Result<()> {
-    let url = format!(
-        "{}/api/chat",
-        cfg.ollama_base_url.trim_end_matches('/')
-    );
+    let url = format!("{}/api/chat", cfg.ollama_base_url.trim_end_matches('/'));
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(cfg.request_timeout_secs))
         .build()?;
@@ -448,7 +428,10 @@ mod tests {
         // User content is a plain JSON string (sanity check carried over
         // from the pre-change `_never_array` test).
         let content = &body["messages"][1]["content"];
-        assert!(content.is_string(), "content must be a JSON string, got {content}");
+        assert!(
+            content.is_string(),
+            "content must be a JSON string, got {content}"
+        );
         assert_eq!(content.as_str(), Some("set a 12 second timer"));
     }
 
@@ -596,5 +579,4 @@ mod tests {
         let err = chat_text("s", "u", &cfg).await.unwrap_err();
         assert!(err.to_string().contains("empty content"));
     }
-
 }

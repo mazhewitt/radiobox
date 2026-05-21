@@ -6,8 +6,8 @@ use axum::http::StatusCode;
 use serde_json::{json, Value};
 
 use mcp_contract_common::{
-    json_post, lock_env, spawn_orchestrator, spawn_orchestrator_with_dry_run,
-    spawn_resolver_stub, EnvGuard,
+    json_post, lock_env, spawn_orchestrator, spawn_orchestrator_with_dry_run, spawn_resolver_stub,
+    EnvGuard,
 };
 
 /// Volume up and down via MCP POST now route to the provider-aware volume
@@ -145,7 +145,11 @@ async fn mcp_playback_control_restart_bbc_on_demand_returns_ok() {
     )
     .await;
 
-    assert_eq!(status, StatusCode::OK, "BBC on-demand restart must return 200: {body}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "BBC on-demand restart must return 200: {body}"
+    );
     assert_eq!(body["ok"], Value::Bool(true), "ok must be true: {body}");
     assert_eq!(
         body["tool"],
@@ -187,7 +191,11 @@ async fn mcp_playback_control_volume_up_bbc_returns_resolver_volume() {
     )
     .await;
 
-    assert_eq!(status, StatusCode::OK, "BBC volume_up must return 200: {body}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "BBC volume_up must return 200: {body}"
+    );
     assert_eq!(body["ok"], Value::Bool(true), "ok must be true: {body}");
     assert_eq!(
         body["result"]["action"],

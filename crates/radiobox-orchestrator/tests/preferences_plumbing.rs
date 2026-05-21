@@ -26,8 +26,8 @@ async fn server_state_threads_non_default_location_into_open_meteo() {
     std::env::set_var("OPEN_METEO_BASE_URL", open_meteo.base_url.clone());
 
     // Write a Bern preferences JSON to a tempfile and point cfg at it.
-    let prefs_path = std::env::temp_dir()
-        .join(format!("rb-prefs-bern-{}.json", uuid::Uuid::new_v4()));
+    let prefs_path =
+        std::env::temp_dir().join(format!("rb-prefs-bern-{}.json", uuid::Uuid::new_v4()));
     let prefs_body = json!({
         "version": 1,
         "weather": {
@@ -71,10 +71,8 @@ async fn server_state_succeeds_when_preferences_path_missing() {
     // file is absent. The orchestrator falls back to the baked
     // Küsnacht default per `Preferences::load_or_default`.
     let _guard = env_guard();
-    let nonexistent = std::env::temp_dir().join(format!(
-        "rb-prefs-missing-{}.json",
-        uuid::Uuid::new_v4()
-    ));
+    let nonexistent =
+        std::env::temp_dir().join(format!("rb-prefs-missing-{}.json", uuid::Uuid::new_v4()));
     // Defensive: make sure it really is missing.
     if nonexistent.exists() {
         std::fs::remove_file(&nonexistent).expect("clean nonexistent path");

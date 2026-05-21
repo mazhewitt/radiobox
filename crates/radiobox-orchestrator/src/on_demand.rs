@@ -14,7 +14,12 @@ const SEARCHING_ANNOUNCE_AFTER: Duration = Duration::from_millis(1500);
 
 pub(crate) fn ranking_enabled() -> bool {
     std::env::var("RADIOBOX_ON_DEMAND_RANKING")
-        .map(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "on" | "yes"))
+        .map(|v| {
+            matches!(
+                v.trim().to_lowercase().as_str(),
+                "1" | "true" | "on" | "yes"
+            )
+        })
         .unwrap_or(false)
 }
 

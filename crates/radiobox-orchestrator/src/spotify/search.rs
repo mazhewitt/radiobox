@@ -657,10 +657,7 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/v1/search"))
             .and(query_param("type", "track"))
-            .and(query_param(
-                "q",
-                "track:\"Wet Dream\" artist:\"Wet Leg\"",
-            ))
+            .and(query_param("q", "track:\"Wet Dream\" artist:\"Wet Leg\""))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "tracks": {"items": [
                     {"uri": "spotify:track:WET_DREAM", "name": "Wet Dream"}

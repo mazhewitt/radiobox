@@ -232,9 +232,7 @@ impl Picker {
     pub(super) async fn pick(&self, utt: &Utterance) -> PickerOutcome {
         let user = utt.text.trim();
         if user.is_empty() {
-            return PickerOutcome::InvalidResponse {
-                raw: String::new(),
-            };
+            return PickerOutcome::InvalidResponse { raw: String::new() };
         }
 
         match self.kind {
@@ -245,7 +243,8 @@ impl Picker {
     }
 
     async fn pick_llm(&self, user: &str) -> PickerOutcome {
-        self.pick_llm_with_mechanism(user, PickerMechanism::Llm).await
+        self.pick_llm_with_mechanism(user, PickerMechanism::Llm)
+            .await
     }
 
     /// LLM picker call. `mechanism` is the value reported on a successful
@@ -263,9 +262,7 @@ impl Picker {
                     error = %err,
                     "[router] skill-picker LLM call failed; falling through to aggregator"
                 );
-                return PickerOutcome::InvalidResponse {
-                    raw: String::new(),
-                };
+                return PickerOutcome::InvalidResponse { raw: String::new() };
             }
         };
 
@@ -290,9 +287,7 @@ impl Picker {
         let Some(classifier) = &self.classifier else {
             // Degraded at boot — should have been rewritten to Llm. Safety
             // net: treat as invalid so we fall through.
-            return PickerOutcome::InvalidResponse {
-                raw: String::new(),
-            };
+            return PickerOutcome::InvalidResponse { raw: String::new() };
         };
         let (id, confidence) = classifier.predict(user);
         if !self.valid_ids.contains(&id) {
@@ -497,6 +492,24 @@ mod tests {
             p.kind,
             PickerKind::Llm,
             "missing weights file must degrade to LLM"
+        );
+    }
+
+    #[test]
+    fn picker_prompt_includes_maths_description() {
+        let skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![Box::new(StubSkill {
+            id: "maths",
+            description: "quick arithmetic and unit conversions (calculate, convert)",
+        })];
+        let p = Picker::new(&skills, PickerConfig::llm("llm_fallthrough"));
+        let prompt = p.system_prompt();
+        assert!(
+            prompt.contains("maths"),
+            "picker prompt must include 'maths' id"
+        );
+        assert!(
+            prompt.contains("arithmetic and unit conversions"),
+            "picker prompt must include maths description text"
         );
     }
 }

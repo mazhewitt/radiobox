@@ -212,8 +212,7 @@ pub(super) async fn voice_error_response(
     confirmation_tts: Option<TtsDiagnostic>,
     existing_error_tts: Option<TtsDiagnostic>,
 ) -> Response {
-    voice_error_response_with_policy(state, error, confirmation_tts, existing_error_tts, true)
-        .await
+    voice_error_response_with_policy(state, error, confirmation_tts, existing_error_tts, true).await
 }
 
 pub async fn voice_error_response_with_policy(
@@ -225,9 +224,7 @@ pub async fn voice_error_response_with_policy(
 ) -> Response {
     let error_tts = match existing_error_tts {
         Some(tts) => Some(tts),
-        None if should_speak_error_tts => {
-            speak_error(state, spoken_error_message(&error)).await
-        }
+        None if should_speak_error_tts => speak_error(state, spoken_error_message(&error)).await,
         None => None,
     };
 
@@ -279,10 +276,7 @@ pub async fn voice_error_response_with_policy(
 }
 
 pub fn spoken_error_message(error: &AppError) -> &'static str {
-    let is_shopping_list = matches!(
-        error.tool().as_deref(),
-        Some("add_to_shopping_list")
-    );
+    let is_shopping_list = matches!(error.tool().as_deref(), Some("add_to_shopping_list"));
     match error {
         AppError::Validation { .. } if is_shopping_list => "I didn't catch what to add.",
         AppError::Validation { .. } => "Sorry, I could not use that request.",
@@ -355,10 +349,7 @@ pub fn map_resolve_error(tool: &str, error: crate::resolve::ResolverError) -> Ap
     }
 }
 
-pub fn map_resolver_error_for_skill(
-    tool: &str,
-    message: String,
-) -> radiobox_voice::SkillFailure {
+pub fn map_resolver_error_for_skill(tool: &str, message: String) -> radiobox_voice::SkillFailure {
     let err = map_resolver_error(Some(tool.to_string()), message);
     app_error_to_skill_failure(err)
 }

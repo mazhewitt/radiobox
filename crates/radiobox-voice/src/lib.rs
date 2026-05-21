@@ -38,8 +38,8 @@ use uuid::Uuid;
 /// with its cached aggregate.
 pub async fn intent(input: Input, cfg: &VoiceConfig) -> Result<ResolvedCommand> {
     let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
-    let span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
-        .attr("model", cfg.model.as_str());
+    let span =
+        SpanGuard::start("orchestrator", "voice.intent", turn_id).attr("model", cfg.model.as_str());
 
     let system_prompt = radiobox_common::skill_prompts::default_intent_prompt();
     let tools = radiobox_common::skill_prompts::default_intent_tools();
@@ -72,6 +72,8 @@ pub async fn intent(input: Input, cfg: &VoiceConfig) -> Result<ResolvedCommand> 
                 ResolvedPlayable::StopEverything => "stop_everything",
                 ResolvedPlayable::WeatherQuery { .. } => "weather_query",
                 ResolvedPlayable::PlaySpotify { .. } => "play_spotify",
+                ResolvedPlayable::Calculate { .. } => "calculate",
+                ResolvedPlayable::Convert { .. } => "convert",
             };
             span.attr("intent", intent_kind).end(true);
             Ok(resolved)

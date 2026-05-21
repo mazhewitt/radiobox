@@ -59,11 +59,7 @@ pub fn canned_id_for(text: &str) -> Option<&'static str> {
 /// All canned phrase ids the orchestrator may request via
 /// `/play-canned/<id>`. Used by the manifest-drift test.
 pub fn all_known_ids() -> Vec<&'static str> {
-    LOOKUP
-        .get_or_init(build_lookup)
-        .values()
-        .copied()
-        .collect()
+    LOOKUP.get_or_init(build_lookup).values().copied().collect()
 }
 
 #[cfg(test)]
@@ -72,8 +68,14 @@ mod tests {
 
     #[test]
     fn lookup_resolves_live_radio_confirmations() {
-        assert_eq!(canned_id_for("Playing BBC Radio 4"), Some("playing_radio_4"));
-        assert_eq!(canned_id_for("Playing BBC 6 Music"), Some("playing_radio_6_music"));
+        assert_eq!(
+            canned_id_for("Playing BBC Radio 4"),
+            Some("playing_radio_4")
+        );
+        assert_eq!(
+            canned_id_for("Playing BBC 6 Music"),
+            Some("playing_radio_6_music")
+        );
     }
 
     #[test]
@@ -102,7 +104,10 @@ mod tests {
             .join("canned")
             .join("manifest.toml");
         let raw = std::fs::read_to_string(&manifest_path).unwrap_or_else(|e| {
-            panic!("failed to read manifest at {}: {e}", manifest_path.display())
+            panic!(
+                "failed to read manifest at {}: {e}",
+                manifest_path.display()
+            )
         });
         let parsed: toml::Value = toml::from_str(&raw).expect("manifest is valid TOML");
 

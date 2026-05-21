@@ -421,7 +421,11 @@ mod tests {
 
         let svc = TimerService::new(&path, FixedClock::new(epoch()));
         svc.load_from_disk();
-        assert_eq!(svc.snapshot(), None, "malformed file must not crash or load");
+        assert_eq!(
+            svc.snapshot(),
+            None,
+            "malformed file must not crash or load"
+        );
     }
 
     #[test]
@@ -475,7 +479,9 @@ mod tests {
 
         let svc2 = TimerService::new(&path, clock.clone());
         svc2.load_from_disk();
-        let ev = svc2.tick().expect("expired-on-load timer must fire on first tick");
+        let ev = svc2
+            .tick()
+            .expect("expired-on-load timer must fire on first tick");
         assert_eq!(ev.timer.duration, Duration::from_secs(60));
         assert_eq!(svc2.snapshot(), None);
     }
@@ -509,7 +515,10 @@ mod tests {
         svc.pause();
         let second_pause = svc.snapshot().unwrap().paused_at;
 
-        assert_eq!(first_pause, second_pause, "second pause must not reset paused_at");
+        assert_eq!(
+            first_pause, second_pause,
+            "second pause must not reset paused_at"
+        );
     }
 
     #[test]

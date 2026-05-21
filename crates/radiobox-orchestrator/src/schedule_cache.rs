@@ -27,7 +27,9 @@ struct CachedEntry {
 
 impl ScheduleCache {
     pub fn new() -> Self {
-        Self { entries: HashMap::new() }
+        Self {
+            entries: HashMap::new(),
+        }
     }
 
     /// Look up an entry. Returns `None` if absent or expired.
@@ -43,7 +45,10 @@ impl ScheduleCache {
     pub fn insert(&mut self, station_pid: String, date: NaiveDate, schedule: Schedule) {
         self.entries.insert(
             (station_pid, date),
-            CachedEntry { schedule, inserted_at: Instant::now() },
+            CachedEntry {
+                schedule,
+                inserted_at: Instant::now(),
+            },
         );
     }
 }

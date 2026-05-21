@@ -32,10 +32,7 @@ async fn speak_for_voice(state: &Arc<ServerState>, text: &str) -> Option<TtsDiag
 /// playback there and return a diagnostic with `voice="canned"`. On 404/503
 /// or transport error, log `tts.canned_fallback` and return None so the
 /// caller can fall through to the Piper TTS path.
-async fn try_canned_short_circuit(
-    state: &Arc<ServerState>,
-    text: &str,
-) -> Option<TtsDiagnostic> {
+async fn try_canned_short_circuit(state: &Arc<ServerState>, text: &str) -> Option<TtsDiagnostic> {
     // Respect the global TTS disable flag — when TTS is off, neither Piper
     // nor the canned short-circuit may emit a diagnostic.
     state.tts_client.as_ref()?;
@@ -82,10 +79,7 @@ async fn try_canned_short_circuit(
 /// `/play-canned/<id>` instead of going through Piper. On 404/503/RPC failure
 /// the caller falls back to Piper — the diagnostic shape is identical except
 /// `voice="canned"` for the short-circuit path.
-pub async fn dispatch_confirmation(
-    state: &Arc<ServerState>,
-    text: &str,
-) -> Option<TtsDiagnostic> {
+pub async fn dispatch_confirmation(state: &Arc<ServerState>, text: &str) -> Option<TtsDiagnostic> {
     let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
     let span = SpanGuard::start("orchestrator", "orch.tts.confirm", turn_id);
     let result = match try_canned_short_circuit(state, text).await {
@@ -99,10 +93,7 @@ pub async fn dispatch_confirmation(
 /// Speak an error message via Piper. Emits an `orch.tts.error` span around
 /// the call. There is no canned short-circuit for errors today — every error
 /// phrase goes through Piper.
-pub async fn speak_error(
-    state: &Arc<ServerState>,
-    text: &str,
-) -> Option<TtsDiagnostic> {
+pub async fn speak_error(state: &Arc<ServerState>, text: &str) -> Option<TtsDiagnostic> {
     let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
     let span = SpanGuard::start("orchestrator", "orch.tts.error", turn_id);
     let result = speak_for_voice(state, text).await;
@@ -143,19 +134,25 @@ mod tests {
             asr_timeout_ms: 500,
             asr_fallback: crate::config::AsrFallback::GemmaText,
             activations_enabled: false,
-            activations_dir: std::env::temp_dir()
-                .join(format!("radiobox-test-activations-{}", uuid::Uuid::new_v4())),
+            activations_dir: std::env::temp_dir().join(format!(
+                "radiobox-test-activations-{}",
+                uuid::Uuid::new_v4()
+            )),
             activations_cap: 100,
             activations_max_wav_bytes: 400_000,
             wake_phrase_strip_regex: String::new(),
-            preferences_path: std::env::temp_dir()
-                .join(format!("radiobox-test-preferences-{}.json", uuid::Uuid::new_v4())),
+            preferences_path: std::env::temp_dir().join(format!(
+                "radiobox-test-preferences-{}.json",
+                uuid::Uuid::new_v4()
+            )),
             skill_picker_enabled: false,
-        skill_picker_kind: crate::skills::PickerKind::Llm,
-        skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-test-picker-weights.json"),
-        skill_picker_confidence_threshold: 0.7,
-        spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
-        listen_watchdog_ms: 20_000,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-picker-weights.json",
+            ),
+            skill_picker_confidence_threshold: 0.7,
+            spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
+            listen_watchdog_ms: 20_000,
         }
     }
 
@@ -171,16 +168,18 @@ mod tests {
         let tracked = calls.clone();
         let router = Router::new().route(
             "/play-canned/:id",
-            post(move |axum::extract::Path(id): axum::extract::Path<String>| {
-                let tracked = tracked.clone();
-                async move {
-                    tracked.lock().unwrap().push(id.clone());
-                    (
-                        axum::http::StatusCode::ACCEPTED,
-                        Json(json!({ "id": id, "dispatched": true })),
-                    )
-                }
-            }),
+            post(
+                move |axum::extract::Path(id): axum::extract::Path<String>| {
+                    let tracked = tracked.clone();
+                    async move {
+                        tracked.lock().unwrap().push(id.clone());
+                        (
+                            axum::http::StatusCode::ACCEPTED,
+                            Json(json!({ "id": id, "dispatched": true })),
+                        )
+                    }
+                },
+            ),
         );
         (spawn(router).await, calls)
     }
@@ -188,12 +187,14 @@ mod tests {
     async fn spawn_satellite_404() -> String {
         let router = Router::new().route(
             "/play-canned/:id",
-            post(|axum::extract::Path(id): axum::extract::Path<String>| async move {
-                (
-                    axum::http::StatusCode::NOT_FOUND,
-                    Json(json!({ "error": "unknown_canned_id", "id": id })),
-                )
-            }),
+            post(
+                |axum::extract::Path(id): axum::extract::Path<String>| async move {
+                    (
+                        axum::http::StatusCode::NOT_FOUND,
+                        Json(json!({ "error": "unknown_canned_id", "id": id })),
+                    )
+                },
+            ),
         );
         spawn(router).await
     }

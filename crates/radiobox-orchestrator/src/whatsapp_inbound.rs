@@ -357,17 +357,17 @@ mod tests {
             activations_cap: 10,
             activations_max_wav_bytes: 1024,
             wake_phrase_strip_regex: String::new(),
-            preferences_path: std::env::temp_dir()
-                .join(format!("radiobox-wa-test-prefs-{}.json", uuid::Uuid::new_v4())),
+            preferences_path: std::env::temp_dir().join(format!(
+                "radiobox-wa-test-prefs-{}.json",
+                uuid::Uuid::new_v4()
+            )),
             skill_picker_enabled: false,
             skill_picker_kind: crate::skills::PickerKind::Llm,
             skill_picker_weights_path: std::path::PathBuf::from(
                 "/tmp/radiobox-test-picker-weights.json",
             ),
             skill_picker_confidence_threshold: 0.7,
-            spotify_token_path: std::path::PathBuf::from(
-                "/tmp/radiobox-test-spotify-token.json",
-            ),
+            spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-test-spotify-token.json"),
             listen_watchdog_ms: 20_000,
         }
     }
@@ -403,7 +403,9 @@ mod tests {
                     }
                 }),
             );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
         let addr = listener.local_addr().expect("addr");
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
@@ -606,21 +608,19 @@ mod tests {
                 let calls = react_calls.clone();
                 async move {
                     calls.lock().unwrap().push(body);
-                    (
-                        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                        "bridge down",
-                    )
+                    (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "bridge down")
                 }
             }),
         );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
         let addr = listener.local_addr().expect("addr");
         let _task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
 
-        let state =
-            make_test_state(format!("http://{addr}"), "allowed@g.us", 256).await;
+        let state = make_test_state(format!("http://{addr}"), "allowed@g.us", 256).await;
         let resp = call_handler(state, payload("allowed@g.us", "M9", "stop")).await;
         assert_eq!(resp.status(), axum::http::StatusCode::OK);
 

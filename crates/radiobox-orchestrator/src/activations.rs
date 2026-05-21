@@ -193,10 +193,7 @@ fn filename_stem(recorded_at: &DateTime<Utc>, turn_id: &Uuid) -> String {
 fn serialize_event(event: &ActivationEvent) -> Vec<u8> {
     let mut obj = Map::new();
     obj.insert("schema".into(), Value::String(SCHEMA.into()));
-    obj.insert(
-        "turn_id".into(),
-        Value::String(event.turn_id.to_string()),
-    );
+    obj.insert("turn_id".into(), Value::String(event.turn_id.to_string()));
     obj.insert(
         "recorded_at".into(),
         Value::String(

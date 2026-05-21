@@ -192,8 +192,7 @@ impl Config {
         // Per-host control-group JID for inbound WhatsApp commands. Empty
         // means inbound dispatch is disabled — `POST /whatsapp/inbound` will
         // drop every webhook (200 OK, reason `control_jid_unset`) until set.
-        let control_group_jid =
-            std::env::var("RADIOBOX_CONTROL_GROUP_JID").unwrap_or_default();
+        let control_group_jid = std::env::var("RADIOBOX_CONTROL_GROUP_JID").unwrap_or_default();
         if control_group_jid.is_empty() {
             tracing::warn!(
                 "RADIOBOX_CONTROL_GROUP_JID is empty — inbound WhatsApp commands will be \
@@ -210,9 +209,7 @@ impl Config {
             Err(_) => 256,
             Ok(raw) => match raw.trim().parse::<usize>() {
                 Ok(n) if n > 0 => n,
-                _ => bail!(
-                    "RADIOBOX_WHATSAPP_INBOUND_LRU_SIZE='{raw}' is not a positive integer"
-                ),
+                _ => bail!("RADIOBOX_WHATSAPP_INBOUND_LRU_SIZE='{raw}' is not a positive integer"),
             },
         };
 
@@ -229,7 +226,12 @@ impl Config {
         // voice-timers §8.2 — emergency disable. Defaults to enabled;
         // set to "0"/"false"/"no" to short-circuit all timer tool calls.
         let timers_enabled = std::env::var("RADIOBOX_TIMERS_ENABLED")
-            .map(|v| !matches!(v.trim().to_lowercase().as_str(), "0" | "false" | "no" | "off"))
+            .map(|v| {
+                !matches!(
+                    v.trim().to_lowercase().as_str(),
+                    "0" | "false" | "no" | "off"
+                )
+            })
             .unwrap_or(true);
         if !timers_enabled {
             tracing::warn!(
@@ -275,7 +277,12 @@ impl Config {
         );
 
         let activations_enabled = std::env::var("RADIOBOX_ACTIVATIONS_ENABLED")
-            .map(|v| !matches!(v.trim().to_lowercase().as_str(), "0" | "false" | "no" | "off"))
+            .map(|v| {
+                !matches!(
+                    v.trim().to_lowercase().as_str(),
+                    "0" | "false" | "no" | "off"
+                )
+            })
             .unwrap_or(true);
         let activations_dir = std::env::var("RADIOBOX_ACTIVATIONS_DIR")
             .map(PathBuf::from)
@@ -284,18 +291,14 @@ impl Config {
             Err(_) => 100,
             Ok(raw) => match raw.trim().parse::<usize>() {
                 Ok(n) if n > 0 => n,
-                _ => bail!(
-                    "RADIOBOX_ACTIVATIONS_CAP='{raw}' is not a positive integer"
-                ),
+                _ => bail!("RADIOBOX_ACTIVATIONS_CAP='{raw}' is not a positive integer"),
             },
         };
         let activations_max_wav_bytes = match std::env::var("RADIOBOX_ACTIVATIONS_MAX_WAV_BYTES") {
             Err(_) => 400_000,
             Ok(raw) => match raw.trim().parse::<usize>() {
                 Ok(n) if n > 0 => n,
-                _ => bail!(
-                    "RADIOBOX_ACTIVATIONS_MAX_WAV_BYTES='{raw}' is not a positive integer"
-                ),
+                _ => bail!("RADIOBOX_ACTIVATIONS_MAX_WAV_BYTES='{raw}' is not a positive integer"),
             },
         };
         if activations_enabled {
@@ -338,7 +341,12 @@ impl Config {
             .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/preferences.json"));
 
         let skill_picker_enabled = std::env::var("RADIOBOX_SKILL_PICKER")
-            .map(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+            .map(|v| {
+                matches!(
+                    v.trim().to_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                )
+            })
             .unwrap_or(false);
         let skill_picker_kind = match std::env::var("RADIOBOX_SKILL_PICKER_KIND")
             .unwrap_or_else(|_| "hybrid".to_string())
@@ -357,12 +365,11 @@ impl Config {
         let skill_picker_weights_path = std::env::var("RADIOBOX_SKILL_PICKER_WEIGHTS")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/picker_weights.json"));
-        let skill_picker_confidence_threshold = std::env::var(
-            "RADIOBOX_SKILL_PICKER_CONFIDENCE_THRESHOLD",
-        )
-        .ok()
-        .and_then(|v| v.trim().parse::<f32>().ok())
-        .unwrap_or(0.7);
+        let skill_picker_confidence_threshold =
+            std::env::var("RADIOBOX_SKILL_PICKER_CONFIDENCE_THRESHOLD")
+                .ok()
+                .and_then(|v| v.trim().parse::<f32>().ok())
+                .unwrap_or(0.7);
         let spotify_token_path = std::env::var("RADIOBOX_SPOTIFY_TOKEN_PATH")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/spotify-token.json"));
@@ -505,8 +512,8 @@ mod tests {
     fn preferences_path_reads_from_env() {
         let _g = env_lock().lock().unwrap_or_else(|p| p.into_inner());
         let prev = std::env::var("RADIOBOX_PREFERENCES_PATH").ok();
-        let custom = std::env::temp_dir()
-            .join(format!("rb-prefs-test-{}.json", uuid::Uuid::new_v4()));
+        let custom =
+            std::env::temp_dir().join(format!("rb-prefs-test-{}.json", uuid::Uuid::new_v4()));
         std::env::set_var("RADIOBOX_PREFERENCES_PATH", &custom);
         std::env::set_var("RADIOBOX_ASR_URL", "http://127.0.0.1:8645");
 

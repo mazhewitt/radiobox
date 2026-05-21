@@ -27,8 +27,7 @@ struct RefreshResponse {
 }
 
 pub(super) fn read_token(path: &Path) -> Result<PersistedToken, String> {
-    let raw = fs::read_to_string(path)
-        .map_err(|e| format!("read {}: {}", path.display(), e))?;
+    let raw = fs::read_to_string(path).map_err(|e| format!("read {}: {}", path.display(), e))?;
     serde_json::from_str(&raw).map_err(|e| format!("parse {}: {}", path.display(), e))
 }
 
@@ -110,8 +109,9 @@ impl SpotifyClient {
             return Err(SpotifyError::Degraded { reason });
         }
 
-        let parsed: RefreshResponse = serde_json::from_str(&body)
-            .map_err(|e| SpotifyError::Unreachable(format!("parse token resp: {}: body={}", e, body)))?;
+        let parsed: RefreshResponse = serde_json::from_str(&body).map_err(|e| {
+            SpotifyError::Unreachable(format!("parse token resp: {}: body={}", e, body))
+        })?;
 
         guard.access_token = Some(parsed.access_token.clone());
         guard.access_expires_at =

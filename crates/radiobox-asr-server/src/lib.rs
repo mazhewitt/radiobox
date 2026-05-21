@@ -106,10 +106,7 @@ impl AsrService {
 
     /// Run inference on a complete in-memory WAV (16 kHz, mono, 16-bit PCM).
     /// Returns the lowercased, trimmed transcript and the server-measured duration.
-    pub async fn transcribe_wav(
-        &self,
-        wav_bytes: &[u8],
-    ) -> Result<(String, u32), TranscribeError> {
+    pub async fn transcribe_wav(&self, wav_bytes: &[u8]) -> Result<(String, u32), TranscribeError> {
         let start = Instant::now();
         let samples = decode_wav_to_f32(wav_bytes)?;
 
@@ -132,9 +129,7 @@ impl AsrService {
 
         let mut text = String::new();
         for segment in state.as_iter() {
-            let s = segment
-                .to_str()
-                .map_err(TranscribeError::Inference)?;
+            let s = segment.to_str().map_err(TranscribeError::Inference)?;
             text.push_str(s);
         }
         let transcript = text.trim().to_lowercase();
@@ -220,10 +215,7 @@ fn decode_wav_to_f32(wav_bytes: &[u8]) -> Result<Vec<f32>, TranscribeError> {
     let samples: Result<Vec<i16>, _> = reader.into_samples::<i16>().collect();
     let samples =
         samples.map_err(|e| TranscribeError::InvalidWav(format!("sample decode: {e}")))?;
-    Ok(samples
-        .into_iter()
-        .map(|s| s as f32 / 32_768.0)
-        .collect())
+    Ok(samples.into_iter().map(|s| s as f32 / 32_768.0).collect())
 }
 
 #[cfg(test)]
@@ -379,9 +371,8 @@ mod tests {
     fn empty_initial_prompt_normalises_to_none() {
         // Pure constructor logic: we don't need a real model file. Build the
         // Inner struct directly with the same normalisation as `load()`.
-        let normalised = |p: Option<String>| {
-            p.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
-        };
+        let normalised =
+            |p: Option<String>| p.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         assert_eq!(normalised(None), None);
         assert_eq!(normalised(Some(String::new())), None);
         assert_eq!(normalised(Some("   ".to_string())), None);
@@ -416,7 +407,8 @@ mod tests {
         let (transcript, dur_ms) = svc.transcribe_wav(&wav).await.expect("transcribe");
         eprintln!("transcript={transcript:?} dur_ms={dur_ms}");
         assert!(
-            transcript.contains("radio") && (transcript.contains("4") || transcript.contains("four")),
+            transcript.contains("radio")
+                && (transcript.contains("4") || transcript.contains("four")),
             "transcript should mention radio 4: {transcript:?}"
         );
     }

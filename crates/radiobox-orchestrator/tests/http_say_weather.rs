@@ -19,17 +19,12 @@ use radiobox_orchestrator::http::router;
 use radiobox_orchestrator::server::ServerState;
 use serde_json::Value;
 
-const PROSE: &str =
-    "In Küsnacht today, mostly sunny with a high of 18 degrees and a low of 9.";
+const PROSE: &str = "In Küsnacht today, mostly sunny with a high of 18 degrees and a low of 9.";
 
 /// `/say` with a text body + a wired-up `ServerState` whose Ollama base
 /// URL and open-meteo base URL point at the supplied stubs. Returns the
 /// parsed (status, body) JSON envelope.
-async fn run_say(
-    ollama_base: &str,
-    open_meteo_base: &str,
-    text: &str,
-) -> (StatusCode, Value) {
+async fn run_say(ollama_base: &str, open_meteo_base: &str, text: &str) -> (StatusCode, Value) {
     let _guard = env_guard();
     let prev_ollama = std::env::var("OLLAMA_BASE_URL").ok();
     let prev_open_meteo = std::env::var("OPEN_METEO_BASE_URL").ok();
@@ -60,8 +55,12 @@ async fn weather_today_happy_path_speaks_gemma_prose() {
     let open_meteo = spawn_open_meteo_stub().await;
     let (ollama, calls) = spawn_weather_ollama_stub("today", PROSE).await;
 
-    let (status, body) =
-        run_say(&ollama.base_url, &open_meteo.base_url, "what's the weather today").await;
+    let (status, body) = run_say(
+        &ollama.base_url,
+        &open_meteo.base_url,
+        "what's the weather today",
+    )
+    .await;
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["ok"], Value::Bool(true));
@@ -99,8 +98,12 @@ async fn weather_gemma_prose_500_falls_back_to_template() {
     let open_meteo = spawn_open_meteo_stub().await;
     let (ollama, calls) = spawn_weather_ollama_stub_prose_500("today").await;
 
-    let (status, body) =
-        run_say(&ollama.base_url, &open_meteo.base_url, "what's the weather today").await;
+    let (status, body) = run_say(
+        &ollama.base_url,
+        &open_meteo.base_url,
+        "what's the weather today",
+    )
+    .await;
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["tool"], Value::String("weather_query".into()));
@@ -127,12 +130,19 @@ async fn weather_open_meteo_down_speaks_error_template_and_skips_prose() {
     let dead_open_meteo = "http://127.0.0.1:1";
     let (ollama, calls) = spawn_weather_ollama_stub("today", "should not be used").await;
 
-    let (status, body) =
-        run_say(&ollama.base_url, dead_open_meteo, "what's the weather today").await;
+    let (status, body) = run_say(
+        &ollama.base_url,
+        dead_open_meteo,
+        "what's the weather today",
+    )
+    .await;
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["tool"], Value::String("weather_query".into()));
-    assert_eq!(body["result"]["state"], Value::String("fetch_failed".into()));
+    assert_eq!(
+        body["result"]["state"],
+        Value::String("fetch_failed".into())
+    );
     assert!(
         body["result"]["error"]
             .as_str()
@@ -162,8 +172,7 @@ async fn non_weather_utterance_does_not_route_to_weather() {
     let open_meteo = spawn_open_meteo_stub().await;
     let (ollama, calls) = spawn_weather_ollama_stub("today", PROSE).await;
 
-    let (status, body) =
-        run_say(&ollama.base_url, &open_meteo.base_url, "play radio 4").await;
+    let (status, body) = run_say(&ollama.base_url, &open_meteo.base_url, "play radio 4").await;
 
     // BBC live-radio dispatch will hit the resolver stub URL (point at
     // a dead port in test_config) and 5xx out, but the routing — not

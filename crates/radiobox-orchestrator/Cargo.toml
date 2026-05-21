@@ -34,6 +34,7 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 regex = "1"
 radiobox-asr-client = { path = "../radiobox-asr-client" }
+evalexpr = "13.1"
 
 [dev-dependencies]
 toml = "0.8"
