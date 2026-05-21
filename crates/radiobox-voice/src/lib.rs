@@ -16,8 +16,8 @@ pub mod tools;
 pub mod types;
 
 pub use skill::{
-    Confirmation, IntentVia, Skill, SkillContext, SkillFailure, SkillFailureKind, SkillOutcome,
-    Utterance,
+    Confirmation, IntentVia, Skill, SkillContext, SkillFailure, SkillFailureKind, SkillManifest,
+    SkillOutcome, Utterance,
 };
 pub use types::{
     Command, Input, PlaybackAction, ResolvedCommand, ResolvedPlayable, VoiceConfig, VoiceError,

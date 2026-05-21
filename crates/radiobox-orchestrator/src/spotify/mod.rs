@@ -114,21 +114,27 @@ impl SpotifyClient {
         }
     }
 
-    /// Constructor for `LlmAggregate::from_skills` prompt assembly only.
+    /// Construct a degraded SpotifyClient suitable for tests that need a
+    /// `SpotifySkill` instance for prompt-fragment / tool-subset shape
+    /// checks. The client is permanently degraded — it will never refresh
+    /// a token and any dispatch through it returns `SpotifyError::Degraded`.
     ///
-    /// Returns a client that is permanently degraded by design — it has no
-    /// token path, no refresh token, and will never be dispatched against.
-    /// It exists solely so `SpotifySkill` can supply `system_prompt_fragment`
-    /// and `tool_subset` to the aggregator without touching the real token
-    /// file. Real dispatch goes through `ctx.state.spotify_client`.
+    /// Used by:
+    /// - `skills/spotify.rs` unit tests
+    /// - `skills/assembly_snapshot_tests.rs`
+    /// - `tests/corpus_routing_matrix.rs` (the routing-matrix observability
+    ///   test that builds its own router from raw skills)
     ///
-    /// Unlike `from_token_file`, this constructor does NOT emit
-    /// `WARN SpotifyClient degraded` on construction.
-    pub fn for_prompt_assembly() -> Self {
+    /// Not for production use — `ServerState::new` MUST always call
+    /// `from_token_file` so a missing token surfaces as a boot-time WARN.
+    /// (Marked `pub` rather than `#[cfg(test)]` because integration tests
+    /// in `crates/radiobox-orchestrator/tests/` are a separate crate and
+    /// cannot access `pub(crate)`.)
+    pub fn degraded_for_test() -> Self {
         Self::new_with_state(
-            std::path::PathBuf::from("/dev/null/__spotify_prompt_assembly_stub__"),
+            std::path::PathBuf::from("/dev/null/__spotify_test_stub__"),
             None,
-            Some("prompt-assembly stub — not dispatched against".to_string()),
+            Some("test stub — not dispatched against".to_string()),
         )
     }
 
@@ -139,73 +145,5 @@ impl SpotifyClient {
         self.accounts_base = accounts;
         self.api_base = api;
         self
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::{Arc, Mutex};
-
-    use tracing::subscriber::with_default;
-    use tracing::Level;
-    use tracing_subscriber::layer::SubscriberExt;
-    use tracing_subscriber::Layer;
-
-    use super::SpotifyClient;
-
-    #[test]
-    fn for_prompt_assembly_does_not_warn() {
-        #[derive(Default)]
-        struct CaptureLayer {
-            events: Arc<Mutex<Vec<(Level, &'static str, String)>>>,
-        }
-        impl<S: tracing::Subscriber> Layer<S> for CaptureLayer {
-            fn on_event(
-                &self,
-                event: &tracing::Event<'_>,
-                _ctx: tracing_subscriber::layer::Context<'_, S>,
-            ) {
-                struct V(String);
-                impl tracing::field::Visit for V {
-                    fn record_debug(
-                        &mut self,
-                        _f: &tracing::field::Field,
-                        v: &dyn std::fmt::Debug,
-                    ) {
-                        use std::fmt::Write;
-                        let _ = write!(&mut self.0, "{:?} ", v);
-                    }
-                }
-                let mut v = V(String::new());
-                event.record(&mut v);
-                let meta = event.metadata();
-                self.events
-                    .lock()
-                    .unwrap()
-                    .push((*meta.level(), meta.target(), v.0));
-            }
-        }
-
-        let captured: Arc<Mutex<Vec<(Level, &'static str, String)>>> =
-            Arc::new(Mutex::new(Vec::new()));
-        let layer = CaptureLayer {
-            events: Arc::clone(&captured),
-        };
-        let subscriber = tracing_subscriber::registry().with(layer);
-
-        with_default(subscriber, || {
-            let _ = SpotifyClient::for_prompt_assembly();
-        });
-
-        let events = captured.lock().unwrap();
-        let spotify_warns: Vec<_> = events
-            .iter()
-            .filter(|(l, tgt, _)| *l == Level::WARN && *tgt == "spotify")
-            .collect();
-        assert!(
-            spotify_warns.is_empty(),
-            "for_prompt_assembly() must not emit any spotify-target WARN; got: {:?}",
-            spotify_warns
-        );
     }
 }

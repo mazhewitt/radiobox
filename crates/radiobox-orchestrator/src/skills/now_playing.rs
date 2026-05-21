@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 use async_trait::async_trait;
 use radiobox_common::skill_prompts::{now_playing_tools, NOW_PLAYING_PROMPT_FRAGMENT};
-use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillOutcome, Utterance};
+use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillManifest, SkillOutcome, Utterance};
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
 use serde_json::Value;
@@ -56,10 +56,24 @@ impl Default for NowPlayingSkill {
     }
 }
 
+/// Registered before SpotifySkill so "what's playing on spotify" routes
+/// to NowPlaying's provider-aware branch rather than being stolen by
+/// SpotifySkill's `\bspotify\b` keyword claim (UTM 2026-05-15 regression).
+static MANIFEST: SkillManifest = SkillManifest {
+    claims_via_regex: true,
+    picker_advertised: false,
+    aggregator_order: Some(2),
+    before: &["spotify"],
+};
+
 #[async_trait]
 impl Skill<OrchestratorContext> for NowPlayingSkill {
     fn id(&self) -> &'static str {
         "now-playing"
+    }
+
+    fn manifest(&self) -> &'static SkillManifest {
+        &MANIFEST
     }
 
     async fn try_dispatch(

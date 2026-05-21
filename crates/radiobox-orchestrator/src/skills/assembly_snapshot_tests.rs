@@ -13,8 +13,15 @@
 //! refuse-rule) live in [`radiobox_common::skill_prompts`] tests.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use super::build_llm_aggregate;
+use tokio::sync::RwLock;
+
+use super::{
+    BbcSkill, LlmAggregate, MathsSkill, NowPlayingSkill, PlaybackControlSkill, ShoppingListSkill,
+    SkillRegistry, SpotifySkill, StopEverythingSkill, TimerSkill, WeatherSkill,
+};
+use crate::spotify::{Provider, SpotifyClient};
 
 /// Grep-based guard: the pre-S2.5 monolithic `SYSTEM_PROMPT` const and
 /// `tool_definitions()` function must not exist anywhere in the
@@ -56,9 +63,28 @@ fn pre_s25_globals_are_removed_from_workspace() {
     }
 }
 
+/// Build a registry that mirrors `server.rs` but with a degraded
+/// SpotifyClient so we can exercise the aggregator without I/O.
+fn build_test_registry() -> SkillRegistry {
+    let spotify_client = Arc::new(SpotifyClient::degraded_for_test());
+    let current_provider = Arc::new(RwLock::new(Provider::Bbc));
+    SkillRegistry::builder()
+        .skill(Box::new(NowPlayingSkill::new()))
+        .skill(Box::new(PlaybackControlSkill::new()))
+        .skill(Box::new(BbcSkill::new()))
+        .skill(Box::new(SpotifySkill::new(spotify_client, current_provider)))
+        .skill(Box::new(StopEverythingSkill::new()))
+        .skill(Box::new(TimerSkill::new()))
+        .skill(Box::new(ShoppingListSkill::new()))
+        .skill(Box::new(WeatherSkill::new()))
+        .skill(Box::new(MathsSkill::new()))
+        .build()
+}
+
 #[test]
 fn per_skill_tool_ownership_is_exclusive() {
-    let aggregate = build_llm_aggregate();
+    let registry = build_test_registry();
+    let aggregate = LlmAggregate::from_registry(&registry);
     let mut counts: HashMap<String, usize> = HashMap::new();
     for tool in aggregate.tools() {
         let name = tool["function"]["name"]
@@ -72,4 +98,150 @@ fn per_skill_tool_ownership_is_exclusive() {
         duplicates.is_empty(),
         "tools contributed by more than one skill: {duplicates:?}"
     );
+}
+
+/// Pin the dispatch order to today's: NowPlaying → PlaybackControl → Bbc
+/// → Spotify → StopEverything → Timer → ShoppingList → Weather → Maths.
+/// Per the `skill-routing` spec, this preserves all existing claim
+/// precedence scenarios.
+#[test]
+fn registry_dispatch_order_matches_pre_change_order() {
+    use radiobox_voice::skill::Skill;
+    let registry = build_test_registry();
+    let ids: Vec<&'static str> = registry.dispatch_list().iter().map(|s| s.id()).collect();
+    assert_eq!(
+        ids,
+        vec![
+            "now-playing",
+            "playback-control",
+            "bbc",
+            "spotify",
+            "stop-everything",
+            "timer",
+            "shopping-list",
+            "weather",
+            "maths",
+        ]
+    );
+}
+
+/// Pin the picker-advertised id set to today's: bbc, weather, timer,
+/// shopping-list, maths. The fallthrough id is added by the picker's own
+/// wiring (`PickerConfig::fallthrough_id`) and is not part of the
+/// registry's view.
+#[test]
+fn registry_picker_advertised_set_matches_pre_change() {
+    use std::collections::HashSet;
+    let registry = build_test_registry();
+    let actual: HashSet<&'static str> =
+        registry.picker_advertised_ids().iter().copied().collect();
+    let expected: HashSet<&'static str> = ["bbc", "weather", "timer", "shopping-list", "maths"]
+        .into_iter()
+        .collect();
+    assert_eq!(actual, expected);
+}
+
+/// Pin the aggregator order to today's:
+/// Bbc → PlaybackControl → NowPlaying → ShoppingList → Timer → StopEverything → Weather → Spotify → Maths.
+#[test]
+fn registry_aggregator_order_matches_pre_change() {
+    use radiobox_voice::skill::Skill;
+    let registry = build_test_registry();
+    let ids: Vec<&'static str> = registry
+        .aggregator_skills_in_order()
+        .into_iter()
+        .map(|s| s.id())
+        .collect();
+    assert_eq!(
+        ids,
+        vec![
+            "bbc",
+            "playback-control",
+            "now-playing",
+            "shopping-list",
+            "timer",
+            "stop-everything",
+            "weather",
+            "spotify",
+            "maths",
+        ]
+    );
+}
+
+/// Spec invariant from `skill-routing/spec.md` ("Adding a new skill
+/// requires editing exactly one file in production code"): every skill
+/// constructor SHALL appear exactly once in `server.rs` — the single
+/// `SkillRegistry::builder()` call.
+///
+/// We narrow the grep to `server.rs` (rather than the whole crate) so
+/// the test doesn't have to distinguish inline `#[cfg(test)] mod tests`
+/// blocks from production code. The spec's promise is "one file change
+/// per new skill," and `server.rs` is that file.
+#[test]
+fn each_skill_constructor_appears_exactly_once_in_server_rs() {
+    use std::fs;
+    use std::path::PathBuf;
+
+    let server_rs = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("server.rs");
+    let contents = fs::read_to_string(&server_rs).expect("read server.rs");
+
+    let constructors = [
+        "NowPlayingSkill::new(",
+        "PlaybackControlSkill::new(",
+        "BbcSkill::new(",
+        "SpotifySkill::new(",
+        "StopEverythingSkill::new(",
+        "TimerSkill::new(",
+        "ShoppingListSkill::new(",
+        "WeatherSkill::new(",
+        "MathsSkill::new(",
+    ];
+
+    for ctor in constructors {
+        let count = contents.matches(ctor).count();
+        assert_eq!(
+            count, 1,
+            "constructor `{ctor}` appears {count} times in server.rs — \
+             per skill-routing spec, each skill SHALL be constructed in exactly \
+             one production site (the `SkillRegistry::builder()` call)"
+        );
+    }
+}
+
+/// Reject a picker-advertised skill without an aggregator slot.
+/// Surfaces the structural invariant from the `skill-routing` spec.
+#[test]
+#[should_panic(expected = "picker_advertised but not aggregator_advertised")]
+fn registry_rejects_picker_advertised_without_aggregator() {
+    use async_trait::async_trait;
+    use radiobox_voice::skill::{Skill, SkillFailure, SkillManifest, SkillOutcome, Utterance};
+
+    static M: SkillManifest = SkillManifest {
+        claims_via_regex: false,
+        picker_advertised: true,
+        aggregator_order: None,
+        before: &[],
+    };
+
+    struct BadSkill;
+    #[async_trait]
+    impl Skill<super::OrchestratorContext> for BadSkill {
+        fn id(&self) -> &'static str {
+            "weather"
+        }
+        fn manifest(&self) -> &'static SkillManifest {
+            &M
+        }
+        async fn try_dispatch(
+            &self,
+            _ctx: &super::OrchestratorContext,
+            _utt: &Utterance,
+        ) -> Option<Result<SkillOutcome, SkillFailure>> {
+            None
+        }
+    }
+
+    let _ = SkillRegistry::builder().skill(Box::new(BadSkill)).build();
 }

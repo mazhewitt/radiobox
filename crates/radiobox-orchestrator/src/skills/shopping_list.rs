@@ -14,7 +14,7 @@ use radiobox_common::skill_prompts::{shopping_list_tools, SHOPPING_LIST_PROMPT_F
 use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::ollama;
 use radiobox_voice::skill::{
-    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
 use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
@@ -75,10 +75,21 @@ impl Default for ShoppingListSkill {
     }
 }
 
+static MANIFEST: SkillManifest = SkillManifest {
+    claims_via_regex: true,
+    picker_advertised: true,
+    aggregator_order: Some(3),
+    before: &[],
+};
+
 #[async_trait]
 impl Skill<OrchestratorContext> for ShoppingListSkill {
     fn id(&self) -> &'static str {
         "shopping-list"
+    }
+
+    fn manifest(&self) -> &'static SkillManifest {
+        &MANIFEST
     }
 
     fn description(&self) -> &'static str {

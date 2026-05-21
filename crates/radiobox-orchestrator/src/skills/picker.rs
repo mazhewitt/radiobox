@@ -154,6 +154,18 @@ impl Picker {
         scoped_skills: &[Box<dyn Skill<OrchestratorContext>>],
         cfg: PickerConfig,
     ) -> Self {
+        let refs: Vec<&dyn Skill<OrchestratorContext>> =
+            scoped_skills.iter().map(|s| s.as_ref()).collect();
+        Self::from_refs(&refs, cfg)
+    }
+
+    /// Reference-based constructor used by `SkillRouter::with_picker_from_registry`,
+    /// so the picker can be built from the registry's already-owned skills
+    /// without a separate fresh `Box::new(WeatherSkill::new())` pass.
+    pub(super) fn from_refs(
+        scoped_skills: &[&dyn Skill<OrchestratorContext>],
+        cfg: PickerConfig,
+    ) -> Self {
         let mut lines = String::new();
         lines.push_str(
             "Decide which handler should take the user's utterance. Reply with one of these \
@@ -361,7 +373,14 @@ fn clean_picker_response(raw: &str) -> String {
 mod tests {
     use super::*;
     use async_trait::async_trait;
-    use radiobox_voice::skill::{SkillFailure, SkillOutcome};
+    use radiobox_voice::skill::{SkillFailure, SkillManifest, SkillOutcome};
+
+    static STUB_MANIFEST: SkillManifest = SkillManifest {
+        claims_via_regex: false,
+        picker_advertised: true,
+        aggregator_order: Some(0),
+        before: &[],
+    };
 
     struct StubSkill {
         id: &'static str,
@@ -372,6 +391,9 @@ mod tests {
     impl Skill<OrchestratorContext> for StubSkill {
         fn id(&self) -> &'static str {
             self.id
+        }
+        fn manifest(&self) -> &'static SkillManifest {
+            &STUB_MANIFEST
         }
         fn description(&self) -> &'static str {
             self.description

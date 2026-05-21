@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::ollama;
 use radiobox_voice::skill::{
-    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
 use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
@@ -233,10 +233,21 @@ impl Default for TimerSkill {
     }
 }
 
+static MANIFEST: SkillManifest = SkillManifest {
+    claims_via_regex: true,
+    picker_advertised: true,
+    aggregator_order: Some(4),
+    before: &[],
+};
+
 #[async_trait]
 impl Skill<OrchestratorContext> for TimerSkill {
     fn id(&self) -> &'static str {
         "timer"
+    }
+
+    fn manifest(&self) -> &'static SkillManifest {
+        &MANIFEST
     }
 
     fn description(&self) -> &'static str {

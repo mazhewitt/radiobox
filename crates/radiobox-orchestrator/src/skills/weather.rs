@@ -22,7 +22,7 @@ use radiobox_common::skill_prompts::{weather_tools, WEATHER_PROMPT_FRAGMENT};
 use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::ollama;
 use radiobox_voice::skill::{
-    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
 use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use serde_json::{json, Value};
@@ -73,10 +73,23 @@ Other rules:
 - Always populate `heard_text` with your verbatim transcription.
 - If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', 'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase is the trigger — never refuse or call a tool because of it.";
 
+/// Weather has no cheap regex claim (claims_via_regex=false) — it's
+/// picker-routed with an aggregator safety net.
+static MANIFEST: SkillManifest = SkillManifest {
+    claims_via_regex: false,
+    picker_advertised: true,
+    aggregator_order: Some(6),
+    before: &[],
+};
+
 #[async_trait]
 impl Skill<OrchestratorContext> for WeatherSkill {
     fn id(&self) -> &'static str {
         "weather"
+    }
+
+    fn manifest(&self) -> &'static SkillManifest {
+        &MANIFEST
     }
 
     fn description(&self) -> &'static str {
@@ -104,9 +117,10 @@ impl Skill<OrchestratorContext> for WeatherSkill {
     }
 
     /// Picker-routed path: scoped LLM call with weather-only prompt and
-    /// `tools=[weather_query]`. The aggregator MUST NOT see weather on
-    /// this path — `build_llm_aggregate_with(true)` enforces that at
-    /// router construction time.
+    /// `tools=[weather_query]`. The aggregator still carries weather
+    /// (`aggregator_order: Some(6)` in the manifest) as a safety net —
+    /// the picker is an overlay, not a replacement, so audio-only and
+    /// picker-failure paths still need to reach `weather_query`.
     async fn dispatch(
         &self,
         ctx: &OrchestratorContext,
