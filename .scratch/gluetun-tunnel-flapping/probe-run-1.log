@@ -1,0 +1,106 @@
+=== probe @ 2026-05-21T14:32:58Z ===
+--- container state ---
+NAMES             STATUS       RUNNING FOR   STARTED AT
+radiobox-gluetun  Up 46 hours  46 hours ago  1779209420
+--- restarts of OpenVPN inside container (since boot) ---
+count: 1003
+--- first 3 restart timestamps ---
+2026-05-21T12:28:01Z WARN [vpn] restarting VPN because it failed to pass the healthcheck: small periodic check: all check tries failed:
+2026-05-21T12:32:28Z WARN [vpn] restarting VPN because it failed to pass the healthcheck: startup check: all check tries failed: parallel attempt 1/2 failed: dialing: dial tcp4: lookup github.com: i/o timeout, parallel attempt 2/2 failed: dialing: dial tcp4: lookup cloudflare.com: i/o timeout
+2026-05-21T12:32:36Z WARN [vpn] restarting VPN because it failed to pass the healthcheck: startup check: all check tries failed: parallel attempt 1/2 failed: dialing: dial tcp4: lookup cloudflare.com: i/o timeout, parallel attempt 2/2 failed: dialing: dial tcp4: lookup github.com: i/o timeout
+--- last 5 restart timestamps ---
+2026-05-21T14:32:30Z WARN [vpn] restarting VPN because it failed to pass the healthcheck: startup check: all check tries failed: parallel attempt 1/2 failed: dialing: dial tcp4: lookup github.com: i/o timeout, parallel attempt 2/2 failed: dialing: dial tcp4: lookup cloudflare.com: i/o timeout
+2026-05-21T14:32:38Z WARN [vpn] restarting VPN because it failed to pass the healthcheck: startup check: all check tries failed: parallel attempt 1/2 failed: dialing: dial tcp4: lookup cloudflare.com: i/o timeout, parallel attempt 2/2 failed: dialing: dial tcp4: lookup github.com: i/o timeout
+2026-05-21T14:32:45Z WARN [vpn] restarting VPN because it failed to pass the healthcheck: startup check: all check tries failed: parallel attempt 1/2 failed: dialing: dial tcp4: lookup cloudflare.com: i/o timeout, parallel attempt 2/2 failed: dialing: dial tcp4: lookup github.com: i/o timeout
+2026-05-21T14:32:51Z WARN [vpn] restarting VPN because it failed to pass the healthcheck: startup check: all check tries failed: parallel attempt 1/2 failed: dialing: dial tcp4: lookup github.com: i/o timeout, parallel attempt 2/2 failed: dialing: dial tcp4: lookup cloudflare.com: i/o timeout
+2026-05-21T14:32:59Z WARN [vpn] restarting VPN because it failed to pass the healthcheck: startup check: all check tries failed: parallel attempt 1/2 failed: dialing: dial tcp4: lookup github.com: i/o timeout, parallel attempt 2/2 failed: dialing: dial tcp4: lookup cloudflare.com: i/o timeout
+--- last 5 healthcheck failure reasons ---
+2026-05-21T14:32:30Z WARN [vpn] restarting VPN because it failed to pass the healthcheck: startup check: all check tries failed: parallel attempt 1/2 failed: dialing: dial tcp4: lookup github.com: i/o timeout, parallel attempt 2/2 failed: dialing: dial tcp4: lookup cloudflare.com: i/o timeout
+2026-05-21T14:32:38Z WARN [vpn] restarting VPN because it failed to pass the healthcheck: startup check: all check tries failed: parallel attempt 1/2 failed: dialing: dial tcp4: lookup cloudflare.com: i/o timeout, parallel attempt 2/2 failed: dialing: dial tcp4: lookup github.com: i/o timeout
+2026-05-21T14:32:45Z WARN [vpn] restarting VPN because it failed to pass the healthcheck: startup check: all check tries failed: parallel attempt 1/2 failed: dialing: dial tcp4: lookup cloudflare.com: i/o timeout, parallel attempt 2/2 failed: dialing: dial tcp4: lookup github.com: i/o timeout
+2026-05-21T14:32:51Z WARN [vpn] restarting VPN because it failed to pass the healthcheck: startup check: all check tries failed: parallel attempt 1/2 failed: dialing: dial tcp4: lookup github.com: i/o timeout, parallel attempt 2/2 failed: dialing: dial tcp4: lookup cloudflare.com: i/o timeout
+2026-05-21T14:32:59Z WARN [vpn] restarting VPN because it failed to pass the healthcheck: startup check: all check tries failed: parallel attempt 1/2 failed: dialing: dial tcp4: lookup github.com: i/o timeout, parallel attempt 2/2 failed: dialing: dial tcp4: lookup cloudflare.com: i/o timeout
+--- control server snapshot ---
+{"status":"running"}
+
+{"public_ip":""}
+
+--- DNS resolution inside the gluetun netns ---
+;; connection timed out; no servers could be reached
+
+--- DNS config inside gluetun ---
+nameserver 127.0.0.1
+--- routing table ---
+0.0.0.0/1 via 10.100.0.1 dev tun0 
+default via 10.88.0.1 dev eth0 proto static metric 100 
+10.88.0.0/16 dev eth0 proto kernel scope link src 10.88.0.3 
+10.100.0.0/21 dev tun0 proto kernel scope link src 10.100.0.2 
+84.233.178.20 via 10.88.0.1 dev eth0 
+128.0.0.0/1 via 10.100.0.1 dev tun0 
+--- tun0 ---
+1008: tun0: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UNKNOWN group default qlen 500
+    inet 10.100.0.2/21 brd 10.100.7.255 scope global tun0
+       valid_lft forever preferred_lft forever
+--- containers sharing gluetun netns ---
+NAMES                  NETWORKS
+radiobox-piper         
+radiobox-gluetun       podman
+radiobox-bbc-chromium  
+radiobox-wakeword      
+radiobox-librespot     
+radiobox-resolver      
+radiobox-orchestrator  
+radiobox-whatsapp      
+--- can bbc-chromium (which lives in gluetun netns) reach BBC? ---
+sh: 1: wget: not found
+
+--- /tmp/gluetun.json (if present, may hold persisted state) ---
+/gluetun:
+total 7200
+drwxr-xr-x    1 root     root          4096 May 19 16:50 .
+dr-xr-xr-x    1 root     root          4096 May 19 16:50 ..
+drwxr-x---    2 root     root          4096 May  7 10:04 openvpn
+-rw-r--r--    1 root     root       7359032 May 19 16:50 servers.json
+
+/tmp:
+total 12
+drwxrwxrwt    1 root     root          4096 May 19 16:50 .
+dr-xr-xr-x    1 root     root          4096 May 19 16:50 ..
+drw-r--r--    2 root     root          4096 May 19 16:50 gluetun
+
+/tmp/gluetun:
+total 8
+drw-r--r--    2 root     root          4096 May 19 16:50 .
+drwxrwxrwt    1 root     root          4096 May 19 16:50 ..
+-rw-r--r--    1 nonrootuser 1000             0 May 21 14:33 ip
+--- gluetun container env (relevant subset) ---
+VPN_INTERFACE=tun0
+STORAGE_FILEPATH=/gluetun/servers.json
+VPN_TYPE=openvpn
+UPDATER_MIN_RATIO=0.8
+VPN_PORT_FORWARDING_DOWN_COMMAND=
+DNS_UPSTREAM_RESOLVER_TYPE=DoT
+OPENVPN_FLAGS=
+GLUETUN_FIREWALL=on
+VPN_PORT_FORWARDING_LISTENING_PORT=0
+HEALTH_RESTART_VPN=on
+OPENVPN_CIPHERS=
+VPN_PORT_FORWARDING_PASSWORD=
+DNS_CACHING=on
+OPENVPN_MSSFIX=
+OPENVPN_ENCRYPTED_KEY=
+OPENVPN_ENCRYPTED_KEY_SECRETFILE=/run/secrets/openvpn_encrypted_key
+SERVER_CITIES=
+OPENVPN_USER=hApCAj9npAs1RuvxViAJgco6
+OPENVPN_PROTOCOL=udp
+SERVER_CATEGORIES=
+OPENVPN_CUSTOM_CONFIG=/gluetun/openvpn/uk2961.nordvpn.com.tcp.ovpn
+VPN_PORT_FORWARDING_PROVIDER=
+HTTP_CONTROL_SERVER_AUTH_CONFIG_FILEPATH=/gluetun/auth/config.toml
+OPENVPN_KEY=
+OPENVPN_KEY_PASSPHRASE_SECRETFILE=/run/secrets/openvpn_key_passphrase
+PRIVATE_INTERNET_ACCESS_OPENVPN_ENCRYPTION_PRESET=
+HEALTH_SERVER_ADDRESS=127.0.0.1:9999
+DNS_UPSTREAM_RESOLVERS=cloudflare
+HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE={}
+OPENVPN_ENDPOINT_IP=

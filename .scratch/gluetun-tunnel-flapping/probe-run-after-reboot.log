@@ -1,0 +1,102 @@
+=== probe @ 2026-05-21T14:44:58Z ===
+--- container state ---
+NAMES             STATUS        RUNNING FOR    STARTED AT
+radiobox-gluetun  Up 2 minutes  2 minutes ago  1779374570
+--- restarts of OpenVPN inside container (since boot) ---
+count: 0
+--- first 3 restart timestamps ---
+--- last 5 restart timestamps ---
+--- last 5 healthcheck failure reasons ---
+--- control server snapshot ---
+{"status":"running"}
+
+{"public_ip":"89.18.217.81","region":"England","country":"United Kingdom","city":"Manchester","location":"53.4809,-2.2374","organization":"AS136787 PacketHub S.A.","postal_code":"M1","timezone":"Europe/London"}
+
+--- DNS resolution inside the gluetun netns ---
+Server:		127.0.0.1
+Address:	127.0.0.1:53
+
+Non-authoritative answer:
+Name:	github.com
+Address: 20.26.156.215
+
+Non-authoritative answer:
+89.18.217.81
+89.18.217.81
+
+--- DNS config inside gluetun ---
+nameserver 127.0.0.1
+--- routing table ---
+0.0.0.0/1 via 10.100.0.1 dev tun0 
+default via 10.88.0.1 dev eth0 proto static metric 100 
+10.88.0.0/16 dev eth0 proto kernel scope link src 10.88.0.2 
+10.100.0.0/21 dev tun0 proto kernel scope link src 10.100.0.2 
+84.233.178.20 via 10.88.0.1 dev eth0 
+128.0.0.0/1 via 10.100.0.1 dev tun0 
+--- tun0 ---
+3: tun0: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UNKNOWN group default qlen 500
+    inet 10.100.0.2/21 brd 10.100.7.255 scope global tun0
+       valid_lft forever preferred_lft forever
+--- containers sharing gluetun netns ---
+NAMES                  NETWORKS
+radiobox-piper         
+radiobox-gluetun       podman
+radiobox-librespot     
+radiobox-whatsapp      
+radiobox-bbc-chromium  
+radiobox-resolver      
+radiobox-orchestrator  
+radiobox-wakeword      
+--- can bbc-chromium (which lives in gluetun netns) reach BBC? ---
+sh: 1: wget: not found
+
+--- /tmp/gluetun.json (if present, may hold persisted state) ---
+/gluetun:
+total 7200
+drwxr-xr-x    1 root     root          4096 May 21 14:42 .
+dr-xr-xr-x    1 root     root          4096 May 21 14:42 ..
+drwxr-x---    2 root     root          4096 May  7 10:04 openvpn
+-rw-r--r--    1 root     root       7359032 May 21 14:42 servers.json
+
+/tmp:
+total 12
+drwxrwxrwt    1 root     root          4096 May 21 14:42 .
+dr-xr-xr-x    1 root     root          4096 May 21 14:42 ..
+drw-r--r--    2 root     root          4096 May 21 14:43 gluetun
+
+/tmp/gluetun:
+total 12
+drw-r--r--    2 root     root          4096 May 21 14:43 .
+drwxrwxrwt    1 root     root          4096 May 21 14:42 ..
+-rw-r--r--    1 nonrootuser 1000            12 May 21 14:43 ip
+--- gluetun container env (relevant subset) ---
+OPENVPN_KEY=
+VPN_TYPE=openvpn
+OPENVPN_AUTH=
+VPN_PORT_FORWARDING_USERNAME=
+OPENVPN_USER=hApCAj9npAs1RuvxViAJgco6
+HTTP_CONTROL_SERVER_LOG=on
+DNS_BLOCK_IPS=
+DNS_CACHING=on
+OPENVPN_KEY_PASSPHRASE=
+HEALTH_ICMP_TARGET_IPS=1.1.1.1,8.8.8.8
+FIREWALL_DEBUG=off
+OPENVPN_USER_SECRETFILE=/run/secrets/openvpn_user
+VPN_PORT_FORWARDING_DOWN_COMMAND=
+OPENVPN_CLIENTKEY_SECRETFILE=/run/secrets/openvpn_clientkey
+DNS_UPDATE_PERIOD=24h
+DNS_KEEP_NAMESERVER=off
+HEALTH_TARGET_ADDRESSES=cloudflare.com:443,github.com:443
+OPENVPN_PROCESS_USER=root
+DNS_UNBLOCK_HOSTNAMES=
+OPENVPN_PASSWORD=US4MhMDgWZhFdN6X27jvbfUb
+VPN_PORT_FORWARDING_PROVIDER=
+HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE={}
+OPENVPN_ENDPOINT_IP=
+FIREWALL_VPN_INPUT_PORTS=
+VPN_PORT_FORWARDING_LISTENING_PORT=0
+OPENVPN_FLAGS=
+OPENVPN_VERBOSITY=1
+SERVER_CITIES=
+OPENVPN_VERSION=2.6
+FIREWALL_OUTBOUND_SUBNETS=

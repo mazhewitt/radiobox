@@ -1,0 +1,8 @@
+--- BBC userinfo via the resolver (in gluetun netns) ---
+status=302
+x-ip_is_uk_combined=(absent)
+x-country=(absent)
+
+--- quick BBC Sounds homepage probe ---
+status=200
+location=(none)
