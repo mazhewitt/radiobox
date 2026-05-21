@@ -2,15 +2,15 @@
 //! silences an active chime, stops resolver playback. Owns its dispatch
 //! directly. Failure is silent (`SkillFailure::silent()`).
 //!
-//! Register **before** any other skill so the phrase never gets shadowed
-//! by `stop` matching playback or `stop the timer` matching the timer
-//! regex.
+//! The claim regex is `^stop everything$` (fully anchored exact match),
+//! so no other skill's regex can shadow it. The manifest's `before` is
+//! empty — registration order is irrelevant.
 
 use std::sync::LazyLock;
 
 use async_trait::async_trait;
 use radiobox_common::skill_prompts::{stop_everything_tools, STOP_EVERYTHING_PROMPT_FRAGMENT};
-use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillOutcome, Utterance};
+use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillManifest, SkillOutcome, Utterance};
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
 use serde_json::{json, Value};
@@ -50,10 +50,21 @@ impl Default for StopEverythingSkill {
     }
 }
 
+static MANIFEST: SkillManifest = SkillManifest {
+    claims_via_regex: true,
+    picker_advertised: false,
+    aggregator_order: Some(5),
+    before: &[],
+};
+
 #[async_trait]
 impl Skill<OrchestratorContext> for StopEverythingSkill {
     fn id(&self) -> &'static str {
         "stop-everything"
+    }
+
+    fn manifest(&self) -> &'static SkillManifest {
+        &MANIFEST
     }
 
     async fn try_dispatch(

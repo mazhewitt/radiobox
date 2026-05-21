@@ -9,7 +9,7 @@ use radiobox_common::skill_prompts::{maths_tools, MATHS_PROMPT_FRAGMENT};
 use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::ollama;
 use radiobox_voice::skill::{
-    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
 use radiobox_voice::tools::tool_call_to_command;
 use radiobox_voice::types::{Command, ResolvedPlayable};
@@ -80,10 +80,23 @@ impl Default for MathsSkill {
     }
 }
 
+/// Maths has no cheap regex claim — picker-routed with an aggregator
+/// safety net (parser-first inside dispatch, scoped LLM on parser miss).
+static MANIFEST: SkillManifest = SkillManifest {
+    claims_via_regex: false,
+    picker_advertised: true,
+    aggregator_order: Some(8),
+    before: &[],
+};
+
 #[async_trait]
 impl Skill<OrchestratorContext> for MathsSkill {
     fn id(&self) -> &'static str {
         "maths"
+    }
+
+    fn manifest(&self) -> &'static SkillManifest {
+        &MANIFEST
     }
 
     fn description(&self) -> &'static str {

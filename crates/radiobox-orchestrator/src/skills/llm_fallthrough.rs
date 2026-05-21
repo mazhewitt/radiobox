@@ -27,7 +27,7 @@ use async_trait::async_trait;
 use radiobox_common::skill_prompts::{SHARED_FOOTER, SHARED_HEADER};
 use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+    IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
 use radiobox_voice::{
     ollama, resolve, tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig,
@@ -47,11 +47,21 @@ pub struct LlmAggregate {
 }
 
 impl LlmAggregate {
-    /// Build an aggregate from registered skills. Skills are visited in
-    /// iteration order — registration order determines prompt-section
-    /// ordering and tool-array ordering. Fragments are joined with
-    /// `"\n\n"` between the shared header and shared footer.
+    /// Build an aggregate from skills in the order they appear. Production
+    /// code should prefer [`LlmAggregate::from_registry`] which derives
+    /// the order from each skill's `manifest().aggregator_order`; this
+    /// vector-based constructor stays as a convenience for tests that
+    /// hand-roll a skill list.
     pub fn from_skills(skills: &[Box<dyn Skill<OrchestratorContext>>]) -> Self {
+        let refs: Vec<&dyn Skill<OrchestratorContext>> =
+            skills.iter().map(|s| s.as_ref()).collect();
+        Self::from_skill_refs(&refs)
+    }
+
+    /// Reference-based constructor used by `LlmAggregate::from_registry`,
+    /// so the aggregator can read the registry's already-owned skills in
+    /// `aggregator_order` without cloning or re-instantiating them.
+    pub fn from_skill_refs(skills: &[&dyn Skill<OrchestratorContext>]) -> Self {
         let mut sections: Vec<String> = vec![SHARED_HEADER.to_string()];
         let mut tools: Vec<Value> = Vec::new();
         for skill in skills {
@@ -65,6 +75,19 @@ impl LlmAggregate {
             system_prompt: sections.join("\n\n"),
             tools,
         }
+    }
+
+    /// Build an aggregate from a registry, visiting skills in their
+    /// declared `aggregator_order`. The registry borrows the skills; we
+    /// only need read access to `system_prompt_fragment` + `tool_subset`,
+    /// both of which are static.
+    pub fn from_registry(registry: &super::SkillRegistry) -> Self {
+        let skills: Vec<&dyn Skill<OrchestratorContext>> = registry
+            .aggregator_skills_in_order()
+            .into_iter()
+            .map(|b| b.as_ref())
+            .collect();
+        Self::from_skill_refs(&skills)
     }
 
     pub fn system_prompt(&self) -> &str {
@@ -90,10 +113,25 @@ impl LlmFallthroughSkill {
     }
 }
 
+/// LlmFallthroughSkill occupies the registry's separate `.fallthrough(..)`
+/// slot — it is not in the dispatch list, the picker advertised set, or
+/// the aggregator union (it *is* the aggregator). The manifest exists for
+/// uniformity but the registry treats this skill distinctly.
+static MANIFEST: SkillManifest = SkillManifest {
+    claims_via_regex: false,
+    picker_advertised: false,
+    aggregator_order: None,
+    before: &[],
+};
+
 #[async_trait]
 impl Skill<OrchestratorContext> for LlmFallthroughSkill {
     fn id(&self) -> &'static str {
         "llm_fallthrough"
+    }
+
+    fn manifest(&self) -> &'static SkillManifest {
+        &MANIFEST
     }
 
     /// Always returns `Some` — this is the router's fallthrough slot.

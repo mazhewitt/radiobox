@@ -3,23 +3,20 @@
 //! and a tool handler that searches Spotify, transfers to librespot,
 //! and flips `current_provider = Spotify`.
 //!
-//! Routing shape:
-//! - SpotifySkill is registered in `skill_list` so its `claim` runs in
-//!   the first phase of the router. The claim regex is exhaustive
-//!   over the intended utterance set.
-//! - It is NOT in the picker-advertised set (`scoped_skills` in
-//!   `server.rs`) — `\bspotify\b`-style utterances always claim
-//!   before reaching the picker.
-//! - It IS in `build_llm_aggregate` (via `system_prompt_fragment` +
-//!   `tool_subset`) as an ASR-degraded safety net: when
-//!   `RADIOBOX_ASR_FALLBACK=gemma_text` (the test opt-in) the
-//!   aggregator receives the placeholder transcript and must still be
-//!   able to dispatch Spotify. See memory
+//! Routing shape (declared via the skill's `manifest()`):
+//! - `claims_via_regex: true` — `claim` runs in the router's first phase
+//!   on an exhaustive `\b(spotify|album|track|artist|playlist)\b` regex.
+//! - `picker_advertised: false` — `\bspotify\b`-style utterances always
+//!   claim before reaching the picker.
+//! - `aggregator_order: Some(7)` — included in the aggregator as an
+//!   ASR-degraded safety net: when `RADIOBOX_ASR_FALLBACK=gemma_text`
+//!   (the test opt-in) the aggregator receives the placeholder
+//!   transcript and must still be able to dispatch Spotify. See memory
 //!   `feedback_add_play_spotify_to_aggregator` /
-//!   `feedback_picker_as_overlay_not_replacement`. The aggregator
-//!   path uses [`dispatch_play_spotify`] (a free function that goes
-//!   through `ctx.state.spotify_client` directly, bypassing the
-//!   `SpotifySkill` instance).
+//!   `feedback_picker_as_overlay_not_replacement`. The aggregator path
+//!   uses [`dispatch_play_spotify`] (a free function that goes through
+//!   `ctx.state.spotify_client` directly, bypassing the `SpotifySkill`
+//!   instance).
 //!
 //! Failure mapping (per `add-spotify-playback/design.md` D7):
 //! - degraded → "Sorry, Spotify isn't authorised right now."
@@ -38,7 +35,7 @@ use radiobox_common::skill_prompts::{spotify_tools, SPOTIFY_PROMPT_FRAGMENT};
 use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::ollama;
 use radiobox_voice::skill::{
-    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
 use radiobox_voice::{tools::ToolCall, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
@@ -128,10 +125,25 @@ impl SpotifySkill {
     }
 }
 
+/// Spotify is claim-only on `\bspotify\b`; NOT picker-advertised (the
+/// keyword claim always wins in phase 1). IS in the aggregator at the
+/// end of the union as an ASR-degraded safety net (see
+/// `feedback_add_play_spotify_to_aggregator`).
+static MANIFEST: SkillManifest = SkillManifest {
+    claims_via_regex: true,
+    picker_advertised: false,
+    aggregator_order: Some(7),
+    before: &[],
+};
+
 #[async_trait]
 impl Skill<OrchestratorContext> for SpotifySkill {
     fn id(&self) -> &'static str {
         "spotify"
+    }
+
+    fn manifest(&self) -> &'static SkillManifest {
+        &MANIFEST
     }
 
     fn description(&self) -> &'static str {
@@ -1037,10 +1049,10 @@ mod tests {
         assert!(q.is_empty());
     }
 
-    /// Build a SpotifyClient suitable for prompt/tool shape-checks. Uses
-    /// the same stub constructor as `build_llm_aggregate` — no token
-    /// file, no WARN noise in test output.
+    /// Build a SpotifyClient suitable for prompt/tool shape-checks. The
+    /// client is permanently degraded — these tests inspect static
+    /// prompt fragments and tool schemas that never touch the client.
     fn build_offline_client() -> Arc<SpotifyClient> {
-        Arc::new(SpotifyClient::for_prompt_assembly())
+        Arc::new(SpotifyClient::degraded_for_test())
     }
 }

@@ -21,7 +21,7 @@ use radiobox_common::types::ContentType;
 use radiobox_voice::ollama;
 use radiobox_voice::resolve::resolve_station;
 use radiobox_voice::skill::{
-    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
 use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
@@ -138,10 +138,26 @@ impl Default for BbcSkill {
     }
 }
 
+/// Registered before SpotifySkill so the `\bbbc\b` keyword claim takes
+/// precedence: "play that BBC track about climate" routes to BBC even
+/// though Spotify's keyword regex matches `track`. BbcSkill is also
+/// picker-advertised; aggregator-included so audio-only and
+/// picker-failure paths still reach the BBC tools.
+static MANIFEST: SkillManifest = SkillManifest {
+    claims_via_regex: true,
+    picker_advertised: true,
+    aggregator_order: Some(0),
+    before: &["spotify"],
+};
+
 #[async_trait]
 impl Skill<OrchestratorContext> for BbcSkill {
     fn id(&self) -> &'static str {
         self.id
+    }
+
+    fn manifest(&self) -> &'static SkillManifest {
+        &MANIFEST
     }
 
     fn description(&self) -> &'static str {

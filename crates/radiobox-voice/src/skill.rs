@@ -127,6 +127,42 @@ impl SkillOutcome {
 /// handles) lives in the orchestrator crate.
 pub trait SkillContext: Send + Sync {}
 
+/// Per-skill routing declaration consumed by the orchestrator's
+/// `SkillRegistry`. Each `Skill` impl returns a `&'static SkillManifest`
+/// declaring its three routing properties plus the ids it must precede in
+/// claim-phase iteration.
+///
+/// The registry derives three operational views from the set of manifests:
+/// - the claim-phase dispatch list (topo-sorted by `before`),
+/// - the picker advertised set (the ids the picker LLM is allowed to return),
+/// - the aggregator skill set in `aggregator_order`.
+///
+/// See `openspec/specs/skill-routing/spec.md` for the structural invariants
+/// the registry enforces over these fields (notably the aggregator-safety-net
+/// rule: `picker_advertised && aggregator_order.is_none()` is forbidden).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SkillManifest {
+    /// True iff the skill's `claim` is a cheap regex/keyword probe that
+    /// may return `Some` before any LLM call.
+    ///
+    /// **Currently declarative only** — the registry and router do not
+    /// branch on this field at runtime. It exists so a skill's claim
+    /// strategy is readable at a glance and so future work can enforce
+    /// the `skill-routing` spec's "claim MUST NOT call an LLM" rule
+    /// structurally (today the rule is convention).
+    pub claims_via_regex: bool,
+    /// True iff the picker LLM should be offered this skill's id.
+    pub picker_advertised: bool,
+    /// `Some(n)` to include the skill's `system_prompt_fragment` and
+    /// `tool_subset` in the aggregator's union at position `n`; `None`
+    /// excludes it. A picker-advertised skill with `aggregator_order:
+    /// None` is rejected at registry construction.
+    pub aggregator_order: Option<u32>,
+    /// Skill ids this skill MUST precede in the claim-phase dispatch list.
+    /// Used by the registry's stable topo sort.
+    pub before: &'static [&'static str],
+}
+
 /// What a skill returns when dispatch fails. Mirrors the orchestrator's
 /// `AppError` enum shape — variant + tool + message — without pulling
 /// orchestrator-specific types into this crate. The orchestrator
@@ -270,6 +306,12 @@ pub trait Skill<Ctx: SkillContext>: Send + Sync {
     /// Kebab-case id written to `intent.skill` in activation records.
     fn id(&self) -> &'static str;
 
+    /// Routing declaration consumed by the orchestrator's `SkillRegistry`.
+    /// REQUIRED — no default impl, so omitting it is a compile error. The
+    /// registry derives the claim-phase dispatch list, the picker advertised
+    /// set, and the aggregator skill set from these manifests.
+    fn manifest(&self) -> &'static SkillManifest;
+
     /// One-line description shown to the skill-picker LLM. Defaults to
     /// `id()` so unmigrated skills work; migrated skills override with a
     /// human-readable hint.
@@ -343,6 +385,48 @@ pub trait Skill<Ctx: SkillContext>: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn assert_send_sync<T: Send + Sync>() {}
+
+    struct StubCtx;
+    impl SkillContext for StubCtx {}
+
+    struct StubSkillWithManifest;
+
+    static STUB_MANIFEST: SkillManifest = SkillManifest {
+        claims_via_regex: true,
+        picker_advertised: false,
+        aggregator_order: Some(0),
+        before: &[],
+    };
+
+    #[async_trait]
+    impl Skill<StubCtx> for StubSkillWithManifest {
+        fn id(&self) -> &'static str {
+            "stub"
+        }
+        fn manifest(&self) -> &'static SkillManifest {
+            &STUB_MANIFEST
+        }
+        async fn try_dispatch(
+            &self,
+            _ctx: &StubCtx,
+            _utt: &Utterance,
+        ) -> Option<Result<SkillOutcome, SkillFailure>> {
+            None
+        }
+    }
+
+    #[test]
+    fn manifest_is_send_sync_and_reachable_through_dyn_skill() {
+        assert_send_sync::<SkillManifest>();
+        let skill: Box<dyn Skill<StubCtx>> = Box::new(StubSkillWithManifest);
+        let m = skill.manifest();
+        assert!(m.claims_via_regex);
+        assert!(!m.picker_advertised);
+        assert_eq!(m.aggregator_order, Some(0));
+        assert!(m.before.is_empty());
+    }
 
     #[test]
     fn intent_via_serialises_lowercase() {

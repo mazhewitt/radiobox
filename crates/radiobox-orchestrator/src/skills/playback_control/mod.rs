@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use radiobox_common::skill_prompts::{playback_control_tools, PLAYBACK_CONTROL_PROMPT_FRAGMENT};
 use radiobox_common::tool_schemas::PlaybackControlRequestAction;
 use radiobox_voice::skill::{
-    IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
+    IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
 use radiobox_voice::{PlaybackAction, ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
@@ -110,10 +110,27 @@ impl Default for PlaybackControlSkill {
     }
 }
 
+/// Registered before BbcSkill and SpotifySkill so anchored playback
+/// phrases ("restart the track", "previous track", "play it again") are
+/// claimed here before SpotifySkill's exhaustive `\b(track|artist|…)\b`
+/// regex or BBC's keyword claim can steal them. All PLAYBACK_PATTERNS are
+/// fully anchored, so this earlier slot cannot accidentally claim
+/// content-provider utterances.
+static MANIFEST: SkillManifest = SkillManifest {
+    claims_via_regex: true,
+    picker_advertised: false,
+    aggregator_order: Some(1),
+    before: &["bbc", "spotify"],
+};
+
 #[async_trait]
 impl Skill<OrchestratorContext> for PlaybackControlSkill {
     fn id(&self) -> &'static str {
         "playback-control"
+    }
+
+    fn manifest(&self) -> &'static SkillManifest {
+        &MANIFEST
     }
 
     async fn try_dispatch(

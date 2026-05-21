@@ -13,8 +13,9 @@ use crate::config::Config;
 use crate::playback_intent::PlaybackIntent;
 use crate::preferences::Preferences;
 use crate::skills::{
-    BbcSkill, LlmFallthroughSkill, MathsSkill, NowPlayingSkill, PickerConfig, PlaybackControlSkill,
-    ShoppingListSkill, SkillRouter, SpotifySkill, StopEverythingSkill, TimerSkill, WeatherSkill,
+    BbcSkill, LlmAggregate, LlmFallthroughSkill, MathsSkill, NowPlayingSkill, PickerConfig,
+    PlaybackControlSkill, ShoppingListSkill, SkillRegistry, SkillRouter, SpotifySkill,
+    StopEverythingSkill, TimerSkill, WeatherSkill,
 };
 use crate::spotify::{Provider, SpotifyClient};
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
@@ -220,115 +221,66 @@ impl ServerState {
         ));
         let current_provider = Arc::new(RwLock::new(Provider::Bbc));
 
-        // Skills router. Registration order is the policy:
-        // - StopEverythingSkill first so "stop everything" never gets
-        //   shadowed by "stop" matching playback or "stop the timer".
-        // - Closed-vocab regex skills next (Timer, PlaybackControl,
-        //   NowPlaying, ShoppingList, Bbc live-station fast path).
-        // - WeatherSkill last among closed-vocab — it has no regex claim
-        //   (`try_dispatch` always returns `None`), it's registered so
-        //   the LLM aggregator picks up its prompt fragment + tool schema.
-        // - LlmFallthroughSkill is the fallthrough: pre-assembles its
-        //   prompt + tool list from the registered skills (in aggregation
-        //   order — see `build_llm_aggregate`) and dispatches whatever
-        //   tool the model picks.
+        // Single skill registration site. Each skill's `manifest()`
+        // declares its claim-precedence (`before`), picker membership,
+        // and aggregator slot; the registry derives the dispatch list,
+        // picker advertised set, and aggregator union from those
+        // manifests. The aggregator-safety-net invariant
+        // (picker_advertised → aggregator_order.is_some()) is enforced
+        // at `build()`.
         //
-        // Aggregation order mirrors today's `SYSTEM_PROMPT` section order
-        // (BBC → PlaybackControl → NowPlaying → ShoppingList → Timer →
-        // StopEverything → Weather) so the assembled prompt matches the
-        // pre-S2.5 baseline up to bullet-grouping. The snapshot test
-        // `assembled_prompt_matches_pre_s25_baseline` enforces it.
-        // The aggregator always contains every skill (including weather),
-        // regardless of the picker flag. With the picker on, the picker
-        // preempts the aggregator for picker-routable text utterances
-        // and routes weather to its scoped LLM call. Audio-only and
-        // picker-invalid-response paths fall through to the aggregator,
-        // which still needs weather as a safety net (see comment on
-        // `build_llm_aggregate`).
-        let llm_aggregate = crate::skills::build_llm_aggregate();
-
-        let skill_list: Vec<
-            Box<dyn radiobox_voice::skill::Skill<crate::skills::OrchestratorContext>>,
-        > = vec![
-            // NowPlayingSkill registered FIRST so "what's playing on
-            // <provider>" routes to now_playing (which has its own
-            // provider-aware branch) rather than being stolen by the
-            // Spotify keyword claim on the trailing "spotify" /
-            // "playlist" / etc. (UTM 2026-05-15: "what's playing on
-            // spotify?" used to claim SpotifySkill and try to play
-            // an empty-query search — validation error.)
-            Box::new(NowPlayingSkill::new()),
-            // PlaybackControlSkill registered BEFORE BbcSkill and
-            // SpotifySkill so that `^`-`$` anchored playback phrases
-            // ("restart the track", "previous track", "play it again")
-            // are claimed here before SpotifySkill's exhaustive keyword
-            // regex `\b(track|artist|…)\b` can steal them. All
-            // PLAYBACK_PATTERNS are fully anchored, so moving this skill
-            // earlier cannot accidentally claim content-provider
-            // utterances.
-            Box::new(PlaybackControlSkill::new()),
-            // BbcSkill registered BEFORE SpotifySkill so its `\bbbc\b`
-            // keyword claim takes precedence: an utterance like
-            // "play that BBC track about climate" routes to BBC, not
-            // Spotify, even though the Spotify keyword regex also
-            // matches `track`. BbcSkill's station-phrasing fast path
-            // (e.g. "play radio 4") is unaffected — same priority as
-            // before, just with the new fallback claim added.
-            Box::new(BbcSkill::new()),
-            // SpotifySkill claims regex-exhaustively on
-            // `\b(spotify|album|track|artist|playlist)\b` and is NOT
-            // advertised to the picker / aggregator (per the
-            // skill-routing spec delta in `add-spotify-playback`).
-            Box::new(SpotifySkill::new(
+        // Ordering rationale lives on each skill's `MANIFEST` static —
+        // e.g. `NowPlayingSkill` declares `before: &["spotify"]` so
+        // "what's playing on spotify" routes to now_playing and not
+        // the Spotify keyword claim; `PlaybackControlSkill` declares
+        // `before: &["bbc", "spotify"]` so anchored playback phrases
+        // are claimed before BBC/Spotify keyword regexes can steal
+        // them. The pinning tests in `skills/assembly_snapshot_tests.rs`
+        // (`registry_dispatch_order_matches_pre_change_order`,
+        // `registry_picker_advertised_set_matches_pre_change`,
+        // `registry_aggregator_order_matches_pre_change`) keep those
+        // orders honest.
+        let registry = SkillRegistry::builder()
+            .skill(Box::new(NowPlayingSkill::new()))
+            .skill(Box::new(PlaybackControlSkill::new()))
+            .skill(Box::new(BbcSkill::new()))
+            .skill(Box::new(SpotifySkill::new(
                 spotify_client.clone(),
                 current_provider.clone(),
-            )),
-            Box::new(StopEverythingSkill::new()),
-            Box::new(TimerSkill::new()),
-            Box::new(ShoppingListSkill::new()),
-            Box::new(WeatherSkill::new()),
-            // MathsSkill: claim=None, try_dispatch=None; registered so
-            // skill_by_id("maths") resolves when the picker routes here.
-            Box::new(MathsSkill::new()),
-        ];
+            )))
+            .skill(Box::new(StopEverythingSkill::new()))
+            .skill(Box::new(TimerSkill::new()))
+            .skill(Box::new(ShoppingListSkill::new()))
+            .skill(Box::new(WeatherSkill::new()))
+            .skill(Box::new(MathsSkill::new()))
+            .build();
+
+        // The aggregator reads each registered skill's static
+        // `system_prompt_fragment` + `tool_subset` from the registry,
+        // in `aggregator_order`. SpotifySkill's contribution comes from
+        // the *real* instance in the registry (carrying the real client
+        // + provider Arcs) — no dummy `SpotifyClient::for_prompt_assembly`
+        // needed, because the fragment and tool schemas don't touch the
+        // client at assembly time.
+        let llm_aggregate = LlmAggregate::from_registry(&registry);
         let fallthrough = LlmFallthroughSkill::new(llm_aggregate);
-        // Bring the Skill trait into local scope so we can call `.id()`
-        // without re-exporting it across the orchestrator surface.
         use radiobox_voice::skill::Skill as _;
         let fallthrough_id = fallthrough.id();
 
-        let mut router = SkillRouter::new(skill_list, Box::new(fallthrough));
+        let mut router = SkillRouter::from_registry(registry, Box::new(fallthrough));
         if config.skill_picker_enabled {
-            // Picker-advertised set = the four LLM-using skills:
-            // weather, bbc, timer, shopping_list. S3.6 matrix shipped
-            // this set with one known-regression override: BBC scoped
-            // costs one corpus utterance ("Play Six Music album" →
-            // `play_live_radio` instead of `play_audio`) but cuts
-            // open-vocab BBC latency 52% (9.05 s aggregator → 4.34 s
-            // scoped) across 15+ corpus rows. The latency win on the
-            // common path outweighs one narrow edge case; the failure
-            // is tracked in `.scratch/bbc-scoped-prefers-station-over-
-            // album-name/` and the fix lives in BBC's scoped prompt
-            // (few-shot anchor) or claim regex (widen to recognise
-            // "play <station> <suffix>" patterns).
-            //
-            // Regex-only skills (playback_control, now_playing,
-            // stop_everything) stay out of the picker and continue to
-            // claim via their own `try_dispatch`.
+            // Picker-advertised set is derived from the manifests —
+            // skills with `picker_advertised: true` (today: bbc,
+            // weather, timer, shopping-list, maths). Regex-only skills
+            // (playback-control, now-playing, stop-everything) and the
+            // claim-only Spotify skill stay out of the picker.
             //
             // Aggregator-safety-net invariant (codified in the
-            // `skill-routing` spec): the aggregator MUST retain every
-            // picker-advertised skill's tools so audio-only and
-            // picker-failure paths still reach them.
-            let scoped_skills: Vec<
-                Box<dyn radiobox_voice::skill::Skill<crate::skills::OrchestratorContext>>,
-            > = vec![
-                Box::new(WeatherSkill::new()),
-                Box::new(BbcSkill::new()),
-                Box::new(TimerSkill::new()),
-                Box::new(ShoppingListSkill::new()),
-                Box::new(MathsSkill::new()),
-            ];
+            // `skill-routing` spec): every picker-advertised skill
+            // MUST have `aggregator_order: Some(_)`; the registry
+            // panics at `build()` if not. Audio-only and
+            // picker-failure paths can therefore always reach those
+            // tools through the aggregator.
             let picker_cfg = PickerConfig {
                 fallthrough_id,
                 voice_config: VoiceConfig::default(),
@@ -336,7 +288,7 @@ impl ServerState {
                 classifier_weights_path: Some(config.skill_picker_weights_path.clone()),
                 confidence_threshold: config.skill_picker_confidence_threshold,
             };
-            router = router.with_picker(&scoped_skills, picker_cfg);
+            router = router.with_picker_from_registry(picker_cfg);
         }
         let skill_router = Arc::new(router);
 

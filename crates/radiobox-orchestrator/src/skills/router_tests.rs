@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillOutcome, Utterance};
+use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillManifest, SkillOutcome, Utterance};
 use serde_json::json;
 
 use super::{
@@ -71,10 +71,21 @@ impl Probe {
     }
 }
 
+static STUB_MANIFEST: SkillManifest = SkillManifest {
+    claims_via_regex: true,
+    picker_advertised: false,
+    aggregator_order: Some(0),
+    before: &[],
+};
+
 #[async_trait]
 impl Skill<OrchestratorContext> for StubSkill {
     fn id(&self) -> &'static str {
         self.id
+    }
+
+    fn manifest(&self) -> &'static SkillManifest {
+        &STUB_MANIFEST
     }
 
     async fn try_dispatch(

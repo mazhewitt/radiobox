@@ -26,6 +26,7 @@ pub mod maths;
 pub mod now_playing;
 mod picker;
 pub mod playback_control;
+pub mod registry;
 pub mod shared;
 pub mod shopping_list;
 pub mod spotify;
@@ -39,6 +40,7 @@ pub use maths::MathsSkill;
 pub use now_playing::NowPlayingSkill;
 pub use picker::{PickerConfig, PickerKind, PickerMechanism};
 pub use playback_control::PlaybackControlSkill;
+pub use registry::{SkillRegistry, SkillRegistryBuilder};
 pub use shopping_list::ShoppingListSkill;
 pub use spotify::SpotifySkill;
 pub use stop_everything::StopEverythingSkill;
@@ -46,52 +48,6 @@ pub use timer::TimerSkill;
 pub use weather::WeatherSkill;
 
 use picker::{Picker, PickerOutcome};
-
-/// Build the default `LlmAggregate` from a fresh set of skill instances
-/// in aggregation order. Aggregation order mirrors today's
-/// `SYSTEM_PROMPT` section order — BBC → PlaybackControl → NowPlaying →
-/// ShoppingList → Timer → StopEverything → Weather — so the assembled
-/// prompt matches the pre-S2.5 baseline up to bullet-grouping. The
-/// snapshot test `assembled_prompt_matches_pre_s25_baseline` enforces
-/// this.
-///
-/// Weather is included in the aggregator at all times, even when the
-/// skill-picker flag is on. The picker is an OVERLAY on the text-routable
-/// fast path: it preempts the aggregator for picker-routable utterances
-/// and routes weather to its scoped LLM call. Picker-invalid-response
-/// utterances and the `gemma_text` test-fallback path (placeholder text
-/// when ASR is unreachable) still need to reach a tool — so the aggregator
-/// retains weather as a safety net. The spec's "scoped call uses only
-/// its own tools" requirement applies to the scoped call, not to the
-/// aggregator's union.
-pub fn build_llm_aggregate() -> LlmAggregate {
-    // Spotify is included in the aggregator as an ASR-degraded safety
-    // net (see `feedback_add_play_spotify_to_aggregator`). Its
-    // `system_prompt_fragment` + `tool_subset` are static and don't
-    // touch the SpotifyClient, so the stub SpotifySkill here is only
-    // used for prompt/tool assembly. Real dispatch goes through
-    // `dispatch_play_spotify` (which reads `ctx.state.spotify_client`
-    // directly).
-    let dummy_provider =
-        std::sync::Arc::new(tokio::sync::RwLock::new(crate::spotify::Provider::Bbc));
-    let dummy_client = std::sync::Arc::new(crate::spotify::SpotifyClient::for_prompt_assembly());
-    let skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![
-        Box::new(BbcSkill::new()),
-        Box::new(PlaybackControlSkill::new()),
-        Box::new(NowPlayingSkill::new()),
-        Box::new(ShoppingListSkill::new()),
-        Box::new(TimerSkill::new()),
-        Box::new(StopEverythingSkill::new()),
-        Box::new(WeatherSkill::new()),
-        Box::new(SpotifySkill::new(dummy_client, dummy_provider)),
-        // Maths is included as an ASR-degraded safety net (per
-        // feedback_picker_as_overlay_not_replacement). Its try_dispatch=None
-        // so it never fires on the aggregator path; only its prompt fragment
-        // and tool subset contribute to the aggregator union.
-        Box::new(MathsSkill::new()),
-    ];
-    LlmAggregate::from_skills(&skills)
-}
 
 /// Which path produced the turn's outcome. Mirrors the spec's
 /// `route_path` diagnostic on the activations row.
@@ -212,12 +168,35 @@ impl SkillRouter {
         }
     }
 
+    /// Build a router from a fully-validated `SkillRegistry`. Consumes
+    /// the registry's dispatch list and pairs it with the
+    /// caller-constructed fallthrough (typically `LlmFallthroughSkill`
+    /// built from `LlmAggregate::from_registry(&registry)`).
+    pub fn from_registry(registry: SkillRegistry, fallthrough: BoxedSkill) -> Self {
+        Self::new(registry.into_dispatch_list(), fallthrough)
+    }
+
     /// Attach a picker constructed from the given advertised-skill set and
     /// configuration. The advertised set is the subset of skills with a
     /// scoped dispatch path; the picker emits one of these ids (or the
     /// aggregator id) per turn.
     pub fn with_picker(mut self, advertised: &[BoxedSkill], cfg: PickerConfig) -> Self {
         self.picker = Some(Picker::new(advertised, cfg));
+        self
+    }
+
+    /// Attach a picker whose advertised id set is taken from the
+    /// registry's manifests. Picks up dispatch-list skills with
+    /// `manifest.picker_advertised: true`; the picker reads each skill's
+    /// `id()` and `description()`.
+    pub fn with_picker_from_registry(mut self, cfg: PickerConfig) -> Self {
+        let advertised: Vec<&dyn Skill<OrchestratorContext>> = self
+            .skills
+            .iter()
+            .filter(|s| s.manifest().picker_advertised)
+            .map(|s| s.as_ref())
+            .collect();
+        self.picker = Some(Picker::from_refs(&advertised, cfg));
         self
     }
 

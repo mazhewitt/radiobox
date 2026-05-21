@@ -32,13 +32,15 @@ use std::time::Instant;
 use radiobox_orchestrator::config::{AsrFallback, Config};
 use radiobox_orchestrator::server::ServerState;
 use radiobox_orchestrator::skills::{
-    build_llm_aggregate, BbcSkill, LlmFallthroughSkill, MathsSkill, NowPlayingSkill,
-    OrchestratorContext, PickerConfig, PickerKind, PlaybackControlSkill, RoutePath, RouteResult,
-    ShoppingListSkill, SkillRouter, StopEverythingSkill, TimerSkill, WeatherSkill,
+    BbcSkill, LlmAggregate, LlmFallthroughSkill, MathsSkill, NowPlayingSkill, OrchestratorContext,
+    PickerConfig, PickerKind, PlaybackControlSkill, RoutePath, RouteResult, ShoppingListSkill,
+    SkillRouter, SpotifySkill, StopEverythingSkill, TimerSkill, WeatherSkill,
 };
+use radiobox_orchestrator::spotify::{Provider, SpotifyClient};
 use radiobox_voice::eval;
 use radiobox_voice::skill::{Skill, Utterance};
 use radiobox_voice::VoiceConfig;
+use tokio::sync::RwLock;
 
 fn manifest_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -169,7 +171,28 @@ fn build_skill_router_with_advertised(advertised: &[&str]) -> Arc<SkillRouter> {
 }
 
 fn build_skill_router_with_spec(spec: &ArmPickerSpec) -> Arc<SkillRouter> {
-    let llm_aggregate = build_llm_aggregate();
+    // Aggregator mirrors what `server.rs` constructs via
+    // `LlmAggregate::from_registry`: all nine skills in their declared
+    // `aggregator_order`. We construct the list by hand here (rather than
+    // running the full registry) because the corpus test owns its own
+    // dispatch-phase skill ordering and uses the aggregator only for the
+    // fallthrough path. SpotifyClient is degraded — the aggregator never
+    // dispatches against the client, only reads static prompt fragments
+    // and tool schemas.
+    let degraded_spotify = Arc::new(SpotifyClient::degraded_for_test());
+    let bbc_provider = Arc::new(RwLock::new(Provider::Bbc));
+    let aggregator_skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![
+        Box::new(BbcSkill::new()),
+        Box::new(PlaybackControlSkill::new()),
+        Box::new(NowPlayingSkill::new()),
+        Box::new(ShoppingListSkill::new()),
+        Box::new(TimerSkill::new()),
+        Box::new(StopEverythingSkill::new()),
+        Box::new(WeatherSkill::new()),
+        Box::new(SpotifySkill::new(degraded_spotify, bbc_provider)),
+        Box::new(MathsSkill::new()),
+    ];
+    let llm_aggregate = LlmAggregate::from_skills(&aggregator_skills);
     let fallthrough = LlmFallthroughSkill::new(llm_aggregate);
     let fallthrough_id = fallthrough.id();
 
