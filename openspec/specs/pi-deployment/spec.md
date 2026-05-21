@@ -247,7 +247,9 @@ The deploy-time epoch SHALL be evaluated via `lookup('pipe', 'date +%s')` and no
 
 The path map (which files belong to which service's build inputs) SHALL live in `deploy/ansible/roles/image_delivery/vars/main.yml` and SHALL fully cover each service's `podman build` context (Containerfile + source + build-arg-referenced files). Path-map drift SHALL be the only failure mode by which an unchanged-looking image silently masks a real source change; the `verify` role SHALL include an explicit assertion that the locally-tagged image's rev matches `git log -1 -- <paths>` for that service at the current HEAD.
 
-The image-tag layout SHALL remain `<service-prefix>-<rev>` (e.g. `debian-trixie-a1b2c3d`, `v1.0.0-a1b2c3d`). Only the *value* of the rev placeholder changes; tarball filenames under `.cache/radiobox/images/` and `/var/cache/radiobox/images/` retain the same shape. The gluetun special case (`ghcr.io/qdm12/gluetun:vX.Y.Z`) and the whatsapp upstream-bridge pin (`v0.2.0-<bridge-sha>`) SHALL be preserved; only the local-dirty suffix participates in the per-service rev for whatsapp.
+The image-tag layout SHALL remain `<service-prefix>-<rev>` (e.g. `debian-trixie-a1b2c3d`, `v1.0.0-a1b2c3d`). Only the *value* of the rev placeholder changes; tarball filenames under `.cache/radiobox/images/` and `/var/cache/radiobox/images/` retain the same shape. The gluetun special case (`ghcr.io/qdm12/gluetun:vX.Y.Z`) is preserved unchanged.
+
+For services that combine an operator-controlled upstream pin with local patches (today: `whatsapp`), the resolved image tag SHALL include BOTH the upstream pin AND a local-tree component derived from `git log -1 --format=%h -- <service-paths>`, so that a committed change touching the service's paths always changes the tag. The dirty suffix continues to participate as a third segment for uncommitted iteration. Concretely for `whatsapp` the tag layout is `v0.2.0-<bridge-sha-short>-<local-rev>[-dirty-<epoch>]`, where the upstream pin (`whatsapp_bridge_commit_sha`) SHALL be stored in `deploy/whatsapp/upstream.yml` (loaded by the role) so that bumping the pin is itself a commit touching `deploy/whatsapp/**` and therefore advances the `<local-rev>` segment. The previous tag shape `v0.2.0-<bridge-sha-short>[-dirty-<epoch>]` (upstream pin plus dirty suffix only) SHALL NOT be reachable, because under it a committed local patch resolves to the same tag as the pre-patch build and silently reuses the cached tarball.
 
 The `image_delivery` role SHALL emit an end-of-deploy summary listing each service's resolved tag and whether the tarball was transferred this run (`built`) or already-present on the target (`reused`). The summary runs on the success path; partial-failure diagnostics remain the responsibility of PLAY RECAP and the failed-task output.
 
@@ -294,6 +296,31 @@ The `image_delivery` role SHALL emit an end-of-deploy summary listing each servi
 - **WHEN** `image_delivery` runs to completion
 - **THEN** the play log contains one summary line per service of the form `<service> tag=<resolved-tag> action=<built|reused>`
 - **AND** the operator can identify which services were transferred this run from a single block of the log without diffing the full PLAY RECAP
+
+#### Scenario: Committing a whatsapp local patch always rebuilds the whatsapp image
+
+- **GIVEN** the working tree is clean and the previous deploy is on the Pi at `whatsapp tag=v0.2.0-<bridge-short>-<commit-A>`
+- **WHEN** a commit is made that modifies only `deploy/whatsapp/patches/radiobox_inbound.go` (giving HEAD a new short SHA `commit-B`)
+- **AND** `make deploy-pi` runs
+- **THEN** the end-of-deploy summary shows `whatsapp tag=v0.2.0-<bridge-short>-<commit-B> action=built`
+- **AND** the resulting cached tarball under `.cache/radiobox/images/` and `/var/cache/radiobox/images/` is `radiobox-whatsapp-v0.2.0-<bridge-short>-<commit-B>.tar`
+- **AND** `podman exec radiobox-whatsapp grep -aoc radiobox /usr/local/bin/whatsapp-bridge` returns greater than 0 (the patch's introduced symbols are present in the running binary)
+
+#### Scenario: Bumping the upstream whatsapp bridge pin changes the tag
+
+- **GIVEN** the working tree is clean and the previous deploy is on the Pi at `whatsapp tag=v0.2.0-<old-bridge>-<commit-A>`
+- **WHEN** a commit is made that updates `whatsapp_bridge_commit_sha` in `deploy/whatsapp/upstream.yml` to a new value
+- **AND** `make deploy-pi` runs
+- **THEN** the resolved `whatsapp_image_tag` is `v0.2.0-<new-bridge-short>-<commit-that-bumped>`
+- **AND** the end-of-deploy summary shows `whatsapp tag=v0.2.0-<new-bridge-short>-<commit-that-bumped> action=built`
+- **AND** the `creates:` guard does NOT find a cached tarball at the new tag and the build runs
+
+#### Scenario: Dirty whatsapp working tree still busts the cache each deploy
+
+- **GIVEN** the working tree carries uncommitted changes under `deploy/whatsapp/patches/`
+- **WHEN** two consecutive `make deploy-pi` runs execute against the same dirty source content
+- **THEN** both runs resolve `whatsapp_image_tag` to `v0.2.0-<bridge-short>-<last-commit>-dirty-<epoch>` with two *different* epoch values
+- **AND** each run rebuilds the whatsapp image (the `creates:` guard does not short-circuit between the two runs)
 
 ### Requirement: Pi orchestrator runs the skill picker in hybrid mode
 
