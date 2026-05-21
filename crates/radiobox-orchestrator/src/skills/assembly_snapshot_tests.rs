@@ -72,7 +72,10 @@ fn build_test_registry() -> SkillRegistry {
         .skill(Box::new(NowPlayingSkill::new()))
         .skill(Box::new(PlaybackControlSkill::new()))
         .skill(Box::new(BbcSkill::new()))
-        .skill(Box::new(SpotifySkill::new(spotify_client, current_provider)))
+        .skill(Box::new(SpotifySkill::new(
+            spotify_client,
+            current_provider,
+        )))
         .skill(Box::new(StopEverythingSkill::new()))
         .skill(Box::new(TimerSkill::new()))
         .skill(Box::new(ShoppingListSkill::new()))
@@ -133,8 +136,7 @@ fn registry_dispatch_order_matches_pre_change_order() {
 fn registry_picker_advertised_set_matches_pre_change() {
     use std::collections::HashSet;
     let registry = build_test_registry();
-    let actual: HashSet<&'static str> =
-        registry.picker_advertised_ids().iter().copied().collect();
+    let actual: HashSet<&'static str> = registry.picker_advertised_ids().iter().copied().collect();
     let expected: HashSet<&'static str> = ["bbc", "weather", "timer", "shopping-list", "maths"]
         .into_iter()
         .collect();

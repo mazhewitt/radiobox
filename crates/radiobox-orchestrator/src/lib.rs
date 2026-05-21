@@ -5,6 +5,7 @@ pub mod config;
 pub mod confirmation;
 pub mod health;
 pub mod http;
+pub mod listen_window;
 pub mod on_demand;
 pub mod playback_intent;
 pub mod preferences;

@@ -273,10 +273,13 @@ pub(crate) async fn dispatch_playback(
     // Skip / volume don't change the playing/stopped state.
     match request_action {
         PlaybackControlRequestAction::Pause | PlaybackControlRequestAction::Stop => {
-            crate::playback_intent::enter_user_stopped(&ctx.state).await;
+            ctx.state.listen_window.note_user_stopped().await;
         }
         PlaybackControlRequestAction::Resume => {
-            crate::playback_intent::enter_playing(&ctx.state, Provider::Bbc).await;
+            ctx.state
+                .listen_window
+                .note_provider_playing(Provider::Bbc)
+                .await;
         }
         _ => {}
     }

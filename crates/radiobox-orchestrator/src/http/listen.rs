@@ -211,8 +211,7 @@ pub(super) async fn post_listen(
                                 // gap in §5 — the prior unconditional
                                 // implicit unpause was bug #2 from the
                                 // proposal in another guise.)
-                                crate::playback_intent::end_listen(&state, None).await;
-                                state.chime.restore_after_listen().await;
+                                state.listen_window.complete(&state, None).await;
                                 recv_span.set_attr("stripped_empty", true);
                                 recv_span.end(true);
                                 record_listen_activation(
@@ -289,8 +288,7 @@ pub(super) async fn post_listen(
                     // recovers. (Critic-flagged: this path used to lack
                     // any unpause, a latent bug now made observable by
                     // the state machine.)
-                    crate::playback_intent::end_listen(&state, None).await;
-                    state.chime.restore_after_listen().await;
+                    state.listen_window.complete(&state, None).await;
                     return response;
                 }
                 AsrOutcome::FallThroughText(text) => (
@@ -322,12 +320,7 @@ pub(super) async fn post_listen(
                 // here. The `listen_token` from the multipart (when
                 // present) provides stale-window protection against
                 // back-to-back /listening/start races.
-                crate::playback_intent::end_listen(&state, listen_token).await;
-                // Unified-barge-in: restore the chime sink if
-                // /listening/start ducked it. Independent of
-                // PlaybackIntent — chime path doesn't transition the
-                // state machine.
-                state.chime.restore_after_listen().await;
+                state.listen_window.complete(&state, listen_token).await;
                 let mut result_value = outcome.result;
                 // Speak the skill's structured confirmation (canned-WAV-first
                 // with Piper fallback) when present, and attach the diagnostic
@@ -446,11 +439,16 @@ fn outcome_for_status(status: StatusCode) -> crate::activations::Outcome {
 /// successful command — surfaced via `result.state` in `{fallback_template,
 /// unsupported_unit, unsupported_ingredient, evaluation_failed}`. The HTTP
 /// status alone can't distinguish refused from success.
-fn outcome_for_listen(status: StatusCode, result: &serde_json::Value) -> crate::activations::Outcome {
+fn outcome_for_listen(
+    status: StatusCode,
+    result: &serde_json::Value,
+) -> crate::activations::Outcome {
     if status.is_success() {
         match result.get("state").and_then(|v| v.as_str()) {
             Some(
-                "fallback_template" | "unsupported_unit" | "unsupported_ingredient"
+                "fallback_template"
+                | "unsupported_unit"
+                | "unsupported_ingredient"
                 | "evaluation_failed",
             ) => crate::activations::Outcome::Refused,
             _ => crate::activations::Outcome::Success,

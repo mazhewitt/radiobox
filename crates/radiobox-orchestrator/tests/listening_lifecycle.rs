@@ -15,7 +15,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use http_common::*;
 use radiobox_orchestrator::http::router;
-use radiobox_orchestrator::playback_intent::{enter_playing, PlaybackIntent};
+use radiobox_orchestrator::playback_intent::PlaybackIntent;
 use radiobox_orchestrator::server::ServerState;
 use radiobox_orchestrator::spotify::Provider;
 use serde_json::{json, Value};
@@ -91,7 +91,10 @@ async fn listening_start_returns_token_and_ducks_when_playing() {
     cfg.resolver_url = resolver.base_url.clone();
     cfg.dry_run = false;
     let state = ServerState::new(cfg).expect("server state");
-    enter_playing(&state, Provider::Bbc).await;
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
 
     let app = router(state.clone());
     let response = app
@@ -106,9 +109,9 @@ async fn listening_start_returns_token_and_ducks_when_playing() {
         .as_u64()
         .expect("response carries listen_token");
     assert!(token > 0);
-    assert_eq!(*state.current_listen_token.read().await, Some(token));
+    assert_eq!(state.listen_window.current().await, Some(token));
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::ListenDucked { .. }
     ));
     assert_eq!(
@@ -134,7 +137,7 @@ async fn listening_start_when_idle_leaves_intent_unchanged() {
         .expect("listening/start");
     assert_eq!(response.status(), StatusCode::OK);
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::Idle
     ));
 }
@@ -146,7 +149,10 @@ async fn listening_cancel_after_duck_resumes_and_transitions_to_playing() {
     cfg.resolver_url = resolver.base_url.clone();
     cfg.dry_run = false;
     let state = ServerState::new(cfg).expect("server state");
-    enter_playing(&state, Provider::Bbc).await;
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
 
     let app = router(state.clone());
 
@@ -175,10 +181,10 @@ async fn listening_cancel_after_duck_resumes_and_transitions_to_playing() {
 
     assert_eq!(counts.unpause(), 1, "cancel should trigger one unpause");
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::Playing
     ));
-    assert_eq!(*state.current_listen_token.read().await, None);
+    assert_eq!(state.listen_window.current().await, None);
 
     // Second cancel for the same window is a 200 no-op.
     let cancel_req2 = Request::builder()
@@ -208,7 +214,7 @@ async fn listening_cancel_when_idle_is_noop() {
     assert_eq!(cancel_resp.status(), StatusCode::OK);
     assert_eq!(counts.unpause(), 0);
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::Idle
     ));
 }
@@ -222,7 +228,10 @@ async fn watchdog_fires_when_neither_listen_nor_cancel_arrives() {
     cfg.listen_watchdog_ms = 100; // short window for the test
     cfg.dry_run = false;
     let state = ServerState::new(cfg).expect("server state");
-    enter_playing(&state, Provider::Bbc).await;
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
 
     let app = router(state.clone());
     let start_resp = app
@@ -231,7 +240,7 @@ async fn watchdog_fires_when_neither_listen_nor_cancel_arrives() {
         .expect("listening/start");
     assert_eq!(start_resp.status(), StatusCode::OK);
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::ListenDucked { .. }
     ));
 
@@ -241,10 +250,10 @@ async fn watchdog_fires_when_neither_listen_nor_cancel_arrives() {
 
     assert_eq!(counts.unpause(), 1, "watchdog should trigger one unpause");
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::Playing
     ));
-    assert_eq!(*state.current_listen_token.read().await, None);
+    assert_eq!(state.listen_window.current().await, None);
 }
 
 #[tokio::test]
@@ -260,8 +269,11 @@ async fn stop_then_listening_cycle_does_not_resume() {
     let state = ServerState::new(cfg).expect("server state");
     // Simulate the prior stop dispatch: stop-shaped skill transitions
     // state to UserStopped.
-    enter_playing(&state, Provider::Bbc).await;
-    radiobox_orchestrator::playback_intent::enter_user_stopped(&state).await;
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
+    state.listen_window.note_user_stopped().await;
 
     let app = router(state.clone());
 
@@ -275,7 +287,7 @@ async fn stop_then_listening_cycle_does_not_resume() {
     let start_body = body_json(start_resp).await;
     let token = start_body["result"]["listen_token"].as_u64().unwrap();
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::UserStopped
     ));
 
@@ -295,7 +307,7 @@ async fn stop_then_listening_cycle_does_not_resume() {
         "UserStopped must not resume on end-of-listen"
     );
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::UserStopped
     ));
 }
@@ -311,8 +323,11 @@ async fn stop_then_watchdog_fire_does_not_resume() {
     cfg.dry_run = false;
     cfg.listen_watchdog_ms = 100;
     let state = ServerState::new(cfg).expect("server state");
-    enter_playing(&state, Provider::Bbc).await;
-    radiobox_orchestrator::playback_intent::enter_user_stopped(&state).await;
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
+    state.listen_window.note_user_stopped().await;
 
     let app = router(state.clone());
     let start_resp = app
@@ -326,7 +341,7 @@ async fn stop_then_watchdog_fire_does_not_resume() {
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert_eq!(counts.unpause(), 0);
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::UserStopped
     ));
 }
@@ -340,7 +355,10 @@ async fn watchdog_is_cancelled_by_listening_cancel() {
     cfg.listen_watchdog_ms = 100;
     cfg.dry_run = false;
     let state = ServerState::new(cfg).expect("server state");
-    enter_playing(&state, Provider::Bbc).await;
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
 
     let app = router(state.clone());
     let start_resp = app

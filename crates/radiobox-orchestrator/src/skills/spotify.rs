@@ -336,7 +336,10 @@ impl SpotifySkill {
 
         // 4. Provider switch (D1).
         *self.current_provider.write().await = Provider::Spotify;
-        crate::playback_intent::enter_playing(&ctx.state, Provider::Spotify).await;
+        ctx.state
+            .listen_window
+            .note_provider_playing(Provider::Spotify)
+            .await;
 
         let context_type = search.kind.as_str();
         let result = json!({
@@ -572,7 +575,10 @@ pub(crate) async fn dispatch_play_spotify(
     }
 
     *ctx.state.current_provider.write().await = Provider::Spotify;
-    crate::playback_intent::enter_playing(&ctx.state, Provider::Spotify).await;
+    ctx.state
+        .listen_window
+        .note_provider_playing(Provider::Spotify)
+        .await;
 
     let context_type = search.kind.as_str();
     let result = json!({

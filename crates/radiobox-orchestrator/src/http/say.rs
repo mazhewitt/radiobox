@@ -69,7 +69,7 @@ pub(super) async fn post_say(
                 // a /say racing a leaked listen window), end_listen
                 // ends it correctly: UserStopped survives, ListenDucked
                 // resumes. Resume policy lives here — not in skills.
-                crate::playback_intent::end_listen(&state, None).await;
+                state.listen_window.end_listen_tts_only(&state, None).await;
                 let mut result_value = outcome.result;
                 if let Some(confirmation) = outcome.confirmation {
                     let tts = dispatch_confirmation(&state, &confirmation.text).await;

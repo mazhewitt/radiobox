@@ -329,7 +329,10 @@ pub(super) async fn dispatch_live_station(
     *ctx.state.current_provider.write().await = crate::spotify::Provider::Bbc;
     // Playback intent: a successful play transitions to `Playing` and
     // clears `UserStopped` if it was set (per playback-intent spec).
-    crate::playback_intent::enter_playing(&ctx.state, crate::spotify::Provider::Bbc).await;
+    ctx.state
+        .listen_window
+        .note_provider_playing(crate::spotify::Provider::Bbc)
+        .await;
 
     Ok(SkillOutcome {
         via,
@@ -371,7 +374,10 @@ pub(super) async fn dispatch_audio(
             }
             // Content-provider switch (D1): BBC owns playback now.
             *ctx.state.current_provider.write().await = crate::spotify::Provider::Bbc;
-            crate::playback_intent::enter_playing(&ctx.state, crate::spotify::Provider::Bbc).await;
+            ctx.state
+                .listen_window
+                .note_provider_playing(crate::spotify::Provider::Bbc)
+                .await;
             Ok(SkillOutcome {
                 via,
                 tool: Some("play_audio".to_string()),

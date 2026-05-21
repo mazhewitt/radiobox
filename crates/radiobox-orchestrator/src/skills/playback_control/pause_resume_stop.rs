@@ -62,10 +62,13 @@ pub(super) async fn dispatch_spotify_playback(
         Ok(()) => {
             match request_action {
                 PlaybackControlRequestAction::Pause | PlaybackControlRequestAction::Stop => {
-                    crate::playback_intent::enter_user_stopped(&ctx.state).await;
+                    ctx.state.listen_window.note_user_stopped().await;
                 }
                 PlaybackControlRequestAction::Resume => {
-                    crate::playback_intent::enter_playing(&ctx.state, Provider::Spotify).await;
+                    ctx.state
+                        .listen_window
+                        .note_provider_playing(Provider::Spotify)
+                        .await;
                 }
                 _ => {}
             }

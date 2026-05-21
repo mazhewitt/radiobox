@@ -6,7 +6,9 @@ use std::sync::LazyLock;
 
 use async_trait::async_trait;
 use radiobox_common::skill_prompts::{now_playing_tools, NOW_PLAYING_PROMPT_FRAGMENT};
-use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillManifest, SkillOutcome, Utterance};
+use radiobox_voice::skill::{
+    IntentVia, Skill, SkillFailure, SkillManifest, SkillOutcome, Utterance,
+};
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
 use serde_json::Value;
