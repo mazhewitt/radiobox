@@ -1,0 +1,9 @@
+--- ports listening on Pi ---
+LISTEN 0      128          0.0.0.0:8080      0.0.0.0:*    users:(("radiobox",pid=25702,fd=9))                      
+LISTEN 0      4096       127.0.0.1:3000      0.0.0.0:*    users:(("conmon",pid=11884,fd=5))                        
+
+--- impact: orchestrator → resolver via Pi ---
+sh: 1: curl: not found
+no-curl-in-orchestrator
+
+--- direct from resolver: can it hit BBC? (resolver is in gluetun netns) ---

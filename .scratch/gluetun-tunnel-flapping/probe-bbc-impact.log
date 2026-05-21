@@ -1,0 +1,8 @@
+sh: 1: curl: not found
+
+--- BBC userinfo (UK check) ---
+sh: 1: curl: not found
+
+--- resolver smoke ---
+curl: (7) Failed to connect to radiobox-pi port 7000 after 0 ms: Could not connect to server
+
