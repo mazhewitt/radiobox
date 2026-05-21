@@ -96,6 +96,31 @@ The shopping-list path adds **one** per-host Ansible variable:
   configured value is logged at startup so operator can spot a typo in the
   journal.
 
+## Bumping the upstream bridge pin
+
+The whatsmeow bridge commit we build against lives in
+`deploy/whatsapp/upstream.yml` as `whatsapp_bridge_commit_sha`. To take a new
+upstream version:
+
+1. Edit `deploy/whatsapp/upstream.yml`, replacing the SHA with the new one
+   (full 40-char SHA from `verygoodplugins/whatsapp-mcp`).
+2. Commit. **The commit itself becomes part of the image tag** — the
+   `image_delivery` role resolves `whatsapp_image_tag` as
+   `v0.2.0-<bridge-short>-<local-short>[-dirty-<epoch>]`, where
+   `<local-short>` is `git log -1 --format=%h -- deploy/whatsapp/`. The commit
+   that bumps `upstream.yml` is what advances `<local-short>`, so a fresh
+   tarball builds on the next `make deploy-{pi,utm}`.
+3. Deploy. The end-of-deploy summary shows
+   `whatsapp tag=v0.2.0-<new-bridge>-<new-local> action=built`.
+
+Why the pin is in `deploy/whatsapp/upstream.yml` and not `group_vars/all.yml`:
+the image_delivery role tracks the last commit touching `deploy/whatsapp/**`
+to compute `<local-short>`. Storing the pin inside `deploy/whatsapp/` means
+every upstream bump trivially advances that signal. If the pin lived in
+`group_vars/all.yml`, a pure-upstream bump would not touch `deploy/whatsapp/`
+and the local-rev segment would lag, leaving the new tag on top of the
+previous cached tarball.
+
 ## WhatsApp control surface (`add-whatsapp-control`)
 
 The bridge also accepts COMMANDS *from* a dedicated Jarvis WhatsApp group

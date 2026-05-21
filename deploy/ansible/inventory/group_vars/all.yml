@@ -24,16 +24,13 @@ piper_image_repository: "localhost/radiobox-piper"
 wakeword_image_tag: "v1.0.0-{{ wakeword_source_rev }}"
 wakeword_image_repository: "localhost/radiobox-wakeword"
 
-# WhatsApp bridge: built from verygoodplugins/whatsapp-mcp at a pinned commit.
-# We do NOT use :latest — the Go bridge's HTTP API is undocumented and we want
-# explicit upgrade control. Bump whatsapp_bridge_commit_sha + the tag together.
-# v0.2.0 release commit (2026-04-22).
-whatsapp_bridge_commit_sha: "ba186471a057da8fa9c908e2e3edfcf9f483acc1"
-# The whatsapp tag is pinned to the upstream bridge commit, not derived from
-# monorepo state. Per-service dirty detection still applies: edits under
-# deploy/whatsapp/ (e.g. Containerfile tweaks) append `-dirty-<epoch>` so the
-# `creates:` guard correctly invalidates the cached tarball.
-whatsapp_image_tag: "v0.2.0-ba18647{{ whatsapp_dirty_suffix | default('') }}"
+# WhatsApp bridge: built from verygoodplugins/whatsapp-mcp at the pin in
+# deploy/whatsapp/upstream.yml (loaded by the image_delivery role). The tag
+# combines the upstream pin short SHA with whatsapp_local_rev (the short SHA
+# of the last commit touching deploy/whatsapp/**), so committing a local
+# patch always bumps the tag and invalidates the cached tarball. The
+# dirty-suffix path stays for uncommitted WIP iteration.
+whatsapp_image_tag: "v0.2.0-{{ whatsapp_bridge_commit_sha[:7] }}-{{ whatsapp_local_rev }}{{ whatsapp_dirty_suffix | default('') }}"
 whatsapp_image_repository: "localhost/radiobox-whatsapp"
 
 # librespot — upstream Spotify Connect receiver, pinned per
