@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillManifest, SkillOutcome, Utterance};
+use radiobox_voice::skill::{
+    IntentVia, Skill, SkillFailure, SkillManifest, SkillOutcome, Utterance,
+};
 use serde_json::json;
 
 use super::{

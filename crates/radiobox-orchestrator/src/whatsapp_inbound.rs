@@ -235,7 +235,7 @@ async fn dispatch_and_fanout(state: Arc<ServerState>, payload: InboundPayload) {
             // end_listen is a no-op for the once-per-window guard. The
             // call is here for symmetry with /say and /listen so that
             // resume policy stays in one place.
-            crate::playback_intent::end_listen(&state, None).await;
+            state.listen_window.end_listen_tts_only(&state, None).await;
             let mut result_value = outcome.result;
             crate::http::maybe_speak_tts_fallback(&state, &mut result_value).await;
             // Prose-output tools surface `tts_fallback_phrase` in the

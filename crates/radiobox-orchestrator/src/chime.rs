@@ -40,10 +40,6 @@ pub const DEFAULT_DUCK_DELTA_DB: u32 = 20;
 pub struct ChimeCoordinator {
     config: Arc<Config>,
     is_active: Arc<AtomicBool>,
-    /// True when `/listening/start` attenuated the chime sink for the
-    /// current wake/listen turn (unified-barge-in). Cleared by
-    /// `restore_after_listen` after the `/listen` pipeline resolves.
-    ducked_for_listen: Arc<AtomicBool>,
 }
 
 impl ChimeCoordinator {
@@ -51,40 +47,23 @@ impl ChimeCoordinator {
         Self {
             config,
             is_active: Arc::new(AtomicBool::new(false)),
-            ducked_for_listen: Arc::new(AtomicBool::new(false)),
         }
-    }
-
-    /// Mark the chime sink as ducked for the current wake/listen turn.
-    /// Called from `/listening/start` when [`Self::is_active`] is true.
-    /// Returns the previous value, so a re-entrant call is a no-op.
-    pub fn mark_ducked_for_listen(&self) -> bool {
-        self.ducked_for_listen.swap(true, Ordering::AcqRel)
-    }
-
-    /// Whether the chime sink was attenuated for the current listen window.
-    pub fn is_ducked_for_listen(&self) -> bool {
-        self.ducked_for_listen.load(Ordering::Acquire)
     }
 
     /// Restore the chime sink to full volume after `/listen` resolves,
-    /// UNLESS the chime has been silenced in the meantime by the chime
-    /// context override (`playback_control(stop)` while a chime is active).
-    /// Clears `ducked_for_listen` regardless. Best-effort: failures are
-    /// logged but don't propagate — the chime will run to natural end
-    /// (or auto-silence at 60s) at the attenuated volume.
-    pub async fn restore_after_listen(&self) {
-        if !self.ducked_for_listen.swap(false, Ordering::AcqRel) {
-            return;
-        }
+    /// when the caller has determined the sink was attenuated. Skips
+    /// the POST when the chime is no longer active (it was silenced in
+    /// the meantime, e.g. by a resolved `Stop` command). Best-effort:
+    /// failures are logged but don't propagate.
+    ///
+    /// The caller — today [`crate::listen_window::ListenWindow`] —
+    /// owns the "was the sink ducked?" flag.
+    pub async fn restore_chime_sink_if_active(&self) {
         if !self.is_active() {
-            // Chime was silenced (e.g. resolved `Stop` command silenced
-            // it via the existing chime context override). Nothing to
-            // restore — task 6.7.
             return;
         }
         if let Err(e) = crate::satellite_client::chime_restore(&self.config).await {
-            warn!(error = %e, "chime restore-after-listen failed");
+            warn!(error = %e, "chime restore_chime_sink_if_active failed");
         }
     }
 
@@ -453,28 +432,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn restore_after_listen_calls_satellite_chime_restore_when_active_and_ducked() {
+    async fn restore_after_listen_calls_satellite_chime_restore_when_active() {
+        // Caller (today `ListenWindow`) determined the sink was ducked
+        // and calls the flag-less restore. is_active gates the POST.
         let log = Arc::new(CallLog::default());
         let (sat_url, sat_task) = spawn_stub_satellite_with_duck_restore(log.clone()).await;
         let cfg = coord_config(sat_url, "http://127.0.0.1:1".to_string());
 
         let coord = Arc::new(ChimeCoordinator::new(cfg));
-        // Simulate /listening/start's chime-active branch having attenuated
-        // the chime and the chime still being in flight.
         coord.is_active.store(true, Ordering::Release);
-        coord.mark_ducked_for_listen();
 
-        coord.restore_after_listen().await;
+        coord.restore_chime_sink_if_active().await;
 
         let events = log.snapshot();
         assert!(
             events.iter().any(|e| e == "satellite/chime/restore"),
-            "restore_after_listen() must POST satellite /chime/restore when ducked + active; events: {events:?}"
-        );
-        // ducked_for_listen flag must be cleared after restore.
-        assert!(
-            !coord.is_ducked_for_listen(),
-            "ducked_for_listen must be cleared by restore_after_listen"
+            "restore_chime_sink_if_active() must POST satellite /chime/restore when active; events: {events:?}"
         );
 
         sat_task.abort();
@@ -482,67 +455,22 @@ mod tests {
 
     #[tokio::test]
     async fn restore_after_listen_skips_chime_restore_when_chime_no_longer_active() {
-        // Task 6.7: wake during chime + resolved Stop command silenced the
-        // chime. The coordinator's is_active is now false (the chime task
-        // returned). restore_after_listen MUST NOT POST /chime/restore.
+        // Wake during chime + resolved Stop command silenced the chime.
+        // is_active is now false. The restore POST MUST be skipped.
         let log = Arc::new(CallLog::default());
         let (sat_url, sat_task) = spawn_stub_satellite_with_duck_restore(log.clone()).await;
         let cfg = coord_config(sat_url, "http://127.0.0.1:1".to_string());
 
         let coord = Arc::new(ChimeCoordinator::new(cfg));
-        // /listening/start attenuated, then the resolved command silenced
-        // the chime before /listen completed (is_active flipped to false).
-        coord.mark_ducked_for_listen();
         coord.is_active.store(false, Ordering::Release);
 
-        coord.restore_after_listen().await;
+        coord.restore_chime_sink_if_active().await;
 
         let events = log.snapshot();
         assert!(
             !events.iter().any(|e| e == "satellite/chime/restore"),
-            "restore_after_listen() must NOT call /chime/restore when chime was silenced in the meantime; events: {events:?}"
+            "restore_chime_sink_if_active() must NOT call /chime/restore when chime was silenced in the meantime; events: {events:?}"
         );
-        assert!(
-            !coord.is_ducked_for_listen(),
-            "ducked_for_listen must still be cleared even when restore is skipped"
-        );
-
-        sat_task.abort();
-    }
-
-    #[tokio::test]
-    async fn restore_after_listen_is_noop_when_not_previously_ducked() {
-        let log = Arc::new(CallLog::default());
-        let (sat_url, sat_task) = spawn_stub_satellite_with_duck_restore(log.clone()).await;
-        let cfg = coord_config(sat_url, "http://127.0.0.1:1".to_string());
-
-        let coord = Arc::new(ChimeCoordinator::new(cfg));
-        // No mark_ducked_for_listen() — listening/start did not duck.
-        coord.is_active.store(true, Ordering::Release);
-
-        coord.restore_after_listen().await;
-
-        let events = log.snapshot();
-        assert!(
-            !events.iter().any(|e| e == "satellite/chime/restore"),
-            "restore_after_listen() must NOT call /chime/restore when nothing was ducked; events: {events:?}"
-        );
-
-        sat_task.abort();
-    }
-
-    #[tokio::test]
-    async fn mark_ducked_for_listen_is_idempotent() {
-        let log = Arc::new(CallLog::default());
-        let (sat_url, sat_task) = spawn_stub_satellite_with_duck_restore(log.clone()).await;
-        let cfg = coord_config(sat_url, "http://127.0.0.1:1".to_string());
-
-        let coord = Arc::new(ChimeCoordinator::new(cfg));
-        assert!(!coord.is_ducked_for_listen());
-        assert_eq!(coord.mark_ducked_for_listen(), false);
-        assert!(coord.is_ducked_for_listen());
-        // Second call returns prior state (true), without changing it.
-        assert_eq!(coord.mark_ducked_for_listen(), true);
 
         sat_task.abort();
     }

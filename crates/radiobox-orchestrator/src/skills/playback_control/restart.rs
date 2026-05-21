@@ -56,7 +56,10 @@ async fn dispatch_restart_spotify(
 
     match ctx.state.spotify_client.restart_track().await {
         Ok(()) => {
-            crate::playback_intent::enter_playing(&ctx.state, Provider::Spotify).await;
+            ctx.state
+                .listen_window
+                .note_provider_playing(Provider::Spotify)
+                .await;
             Ok(SkillOutcome {
                 via,
                 tool: Some("playback_control".to_string()),
@@ -180,7 +183,10 @@ async fn dispatch_restart_bbc_on_demand(
     use crate::resolve::{seek, SeekMode, SeekOutcome};
     match seek(&ctx.state.config, 0, SeekMode::Absolute).await {
         Ok(SeekOutcome::Ok { .. }) => {
-            crate::playback_intent::enter_playing(&ctx.state, Provider::Bbc).await;
+            ctx.state
+                .listen_window
+                .note_provider_playing(Provider::Bbc)
+                .await;
             Ok(SkillOutcome {
                 via,
                 tool: Some("playback_control".to_string()),
@@ -338,7 +344,10 @@ async fn dispatch_restart_bbc_live(
 
     match seek(&ctx.state.config, delta_s, SeekMode::RelativeBackFromLive).await {
         Ok(SeekOutcome::Ok { rewound_s, .. }) => {
-            crate::playback_intent::enter_playing(&ctx.state, Provider::Bbc).await;
+            ctx.state
+                .listen_window
+                .note_provider_playing(Provider::Bbc)
+                .await;
             let spoken = format!("going back to the start of {programme_title}");
             Ok(SkillOutcome {
                 via,

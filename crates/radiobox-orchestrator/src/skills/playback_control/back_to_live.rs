@@ -158,7 +158,10 @@ pub(super) async fn dispatch_back_to_live(
 
     // Successful swap or no-op — claim playing on the Bbc provider so a
     // subsequent pause/resume targets BBC, not Spotify.
-    crate::playback_intent::enter_playing(&ctx.state, Provider::Bbc).await;
+    ctx.state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
 
     let mut result = json!({
         "heard_text": resolved.heard_text,

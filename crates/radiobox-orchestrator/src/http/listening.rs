@@ -34,7 +34,7 @@ pub(super) async fn post_listening_start(
         match crate::satellite_client::chime_duck(state.config.as_ref(), 20).await {
             Ok(ducked) => {
                 if ducked {
-                    state.chime.mark_ducked_for_listen();
+                    state.listen_window.mark_chime_ducked().await;
                 } else {
                     tracing::warn!(
                         "listening/start: chime was active but satellite reports no chime to duck"
@@ -57,22 +57,14 @@ pub(super) async fn post_listening_start(
         ));
     }
 
-    // Mint the per-window listen token and arm the watchdog backstop
-    // BEFORE the actual pause call. The token feeds back to the satellite
-    // in the response body so it can be echoed on `/listen` and
-    // `/listening/cancel`. Arming up-front means a pause-call failure
-    // (which we 5xx on for BBC) still has a watchdog to release the
-    // duck if the satellite never POSTs.
-    let token = state
-        .listen_token_counter
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-        + 1;
-    *state.current_listen_token.write().await = Some(token);
-    // PlaybackIntent transition only fires when prior was Playing —
-    // Idle / UserStopped / ListenDucked are preserved so end_listen
-    // routes correctly.
-    let _ducked = crate::playback_intent::enter_listen_ducked(&state, token).await;
-    arm_listen_watchdog(state.clone(), token);
+    // Mint the per-window listen token, transition `Playing →
+    // ListenDucked`, and arm the watchdog — all under one lock in
+    // `ListenWindow::start`. The token feeds back to the satellite in
+    // the response body so it can be echoed on `/listen` and
+    // `/listening/cancel`. Arming the watchdog up-front means a
+    // pause-call failure (which we 5xx on for BBC) still has a
+    // backstop to release the duck if the satellite never POSTs.
+    let token = state.listen_window.start(&state).await;
 
     // Provider-aware barge-in: when Spotify owns playback, pause via
     // the Spotify Web API — the resolver only knows about BBC content
@@ -134,42 +126,12 @@ pub(super) async fn post_listening_cancel(
     payload: Option<Json<ListeningCancelRequest>>,
 ) -> impl IntoResponse {
     let token = payload.and_then(|Json(body)| body.token);
-    crate::playback_intent::end_listen(&state, token).await;
-    // Chime-restore counterpart for the cancel path: if the listen
-    // window was the chime-duck variant (no token armed), end_listen is
-    // a no-op for PlaybackIntent but the chime sink still needs
-    // restoring. Idempotent — safe to call when no duck is owed.
-    state.chime.restore_after_listen().await;
+    // `cancel` is idempotent on token mismatch / already-ended window
+    // and also restores the chime sink if a chime-active turn ducked
+    // it. Both branches of `/listening/start` (chime-active and
+    // playback-duck) are released through this one call.
+    state.listen_window.cancel(&state, token).await;
     (StatusCode::OK, Json(json!({})))
-}
-
-/// Arm the per-listen-window watchdog. After
-/// `config.listen_watchdog_ms`, if the listen window is still active
-/// (`current_listen_token == Some(token)`), call `end_listen` to release
-/// the duck. Stale firings (token mismatch — a later `/listening/start`
-/// minted a new token, or another end path already cleared the active
-/// window) are logged at DEBUG and exit without side effects. See
-/// `openspec/changes/playback-intent-state-machine/design.md` D3 / D4.
-fn arm_listen_watchdog(state: Arc<ServerState>, token: u64) {
-    let watchdog_ms = state.config.listen_watchdog_ms;
-    tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(watchdog_ms)).await;
-        let current = *state.current_listen_token.read().await;
-        if current == Some(token) {
-            tracing::warn!(
-                token,
-                watchdog_ms,
-                "listen_watchdog_fired; treating listen window as abandoned"
-            );
-            crate::playback_intent::end_listen(&state, Some(token)).await;
-        } else {
-            tracing::debug!(
-                token,
-                ?current,
-                "listen_watchdog_stale; another end path already closed the window"
-            );
-        }
-    });
 }
 
 pub async fn attempt_implicit_unpause(state: &Arc<ServerState>) {
@@ -229,8 +191,6 @@ pub(super) async fn finalize_listen_error(
         should_speak_error_tts,
     )
     .await;
-    crate::playback_intent::end_listen(state, None).await;
-    // Unified-barge-in: same chime-restore policy on the error path.
-    state.chime.restore_after_listen().await;
+    state.listen_window.complete(state, None).await;
     response
 }

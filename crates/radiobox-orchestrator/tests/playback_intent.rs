@@ -1,18 +1,11 @@
-//! Unit tests for the `PlaybackIntent` state machine.
-//!
-//! Covers the transitions described in
-//! `openspec/changes/playback-intent-state-machine/specs/audio-duck-on-wake/spec.md`:
-//! Stop after listen, Play after stop, Cancel after duck, watchdog firing,
-//! and stale-token handling. These tests build a real `ServerState` via
-//! the standard `http_common::test_config()` harness so the state-machine
-//! contract is exercised against the production state struct.
+//! State-machine tests for `ListenWindow` — the canonical home of the
+//! `PlaybackIntent` transitions. Filename retained for git history; the
+//! enum and helpers themselves now live in `crate::listen_window`.
 
 mod http_common;
 
 use http_common::*;
-use radiobox_orchestrator::playback_intent::{
-    end_listen, enter_listen_ducked, enter_playing, enter_user_stopped, PlaybackIntent,
-};
+use radiobox_orchestrator::playback_intent::PlaybackIntent;
 use radiobox_orchestrator::server::ServerState;
 use radiobox_orchestrator::spotify::Provider;
 
@@ -20,12 +13,15 @@ use radiobox_orchestrator::spotify::Provider;
 async fn idle_to_playing() {
     let state = ServerState::new(test_config()).expect("state");
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::Idle
     ));
-    enter_playing(&state, Provider::Bbc).await;
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::Playing
     ));
 }
@@ -33,10 +29,13 @@ async fn idle_to_playing() {
 #[tokio::test]
 async fn play_clears_user_stopped() {
     let state = ServerState::new(test_config()).expect("state");
-    enter_user_stopped(&state).await;
-    enter_playing(&state, Provider::Spotify).await;
+    state.listen_window.note_user_stopped().await;
+    state
+        .listen_window
+        .note_provider_playing(Provider::Spotify)
+        .await;
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::Playing
     ));
 }
@@ -45,32 +44,37 @@ async fn play_clears_user_stopped() {
 async fn listen_ducked_only_from_playing() {
     let state = ServerState::new(test_config()).expect("state");
 
-    // Idle → no transition.
-    assert!(!enter_listen_ducked(&state, 1).await);
+    // Idle → start mints a token, but intent stays Idle (no ListenDucked
+    // transition when prior wasn't Playing).
+    let _ = state.listen_window.start(&state).await;
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::Idle
     ));
+    state.listen_window.cancel(&state, None).await;
 
-    // UserStopped → no transition (the prior state is preserved so that
-    // end_listen can correctly identify the duck wasn't ours).
-    enter_user_stopped(&state).await;
-    assert!(!enter_listen_ducked(&state, 1).await);
+    // UserStopped → start preserves UserStopped.
+    state.listen_window.note_user_stopped().await;
+    let _ = state.listen_window.start(&state).await;
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::UserStopped
     ));
+    state.listen_window.cancel(&state, None).await;
 
     // Playing → ListenDucked, recording the provider currently in
     // ownership.
     *state.current_provider.write().await = Provider::Spotify;
-    enter_playing(&state, Provider::Spotify).await;
-    assert!(enter_listen_ducked(&state, 7).await);
-    let intent = *state.playback_intent.read().await;
+    state
+        .listen_window
+        .note_provider_playing(Provider::Spotify)
+        .await;
+    let token = state.listen_window.start(&state).await;
+    let intent = state.listen_window.intent().await;
     match intent {
-        PlaybackIntent::ListenDucked { prior, token } => {
+        PlaybackIntent::ListenDucked { prior, token: t } => {
             assert!(matches!(prior.provider, Provider::Spotify));
-            assert_eq!(token, 7);
+            assert_eq!(t, token);
         }
         other => panic!("expected ListenDucked, got {:?}", other),
     }
@@ -79,57 +83,63 @@ async fn listen_ducked_only_from_playing() {
 #[tokio::test]
 async fn end_listen_user_stopped_is_noop() {
     let state = ServerState::new(test_config()).expect("state");
-    // Arm the active window so end_listen treats this as a real end.
-    *state.current_listen_token.write().await = Some(1);
-    enter_user_stopped(&state).await;
+    // Arm an active window in UserStopped (start preserves the intent).
+    state.listen_window.note_user_stopped().await;
+    let token = state.listen_window.start(&state).await;
 
-    end_listen(&state, Some(1)).await;
+    state.listen_window.cancel(&state, Some(token)).await;
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::UserStopped
     ));
     // The active-window claim clears the token; subsequent calls become
     // explicit no-ops by token mismatch.
-    assert_eq!(*state.current_listen_token.read().await, None);
+    assert_eq!(state.listen_window.current().await, None);
 }
 
 #[tokio::test]
 async fn end_listen_idle_is_noop() {
     let state = ServerState::new(test_config()).expect("state");
-    *state.current_listen_token.write().await = Some(2);
+    let token = state.listen_window.start(&state).await;
 
-    end_listen(&state, Some(2)).await;
+    state.listen_window.cancel(&state, Some(token)).await;
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::Idle
     ));
-    assert_eq!(*state.current_listen_token.read().await, None);
+    assert_eq!(state.listen_window.current().await, None);
 }
 
 #[tokio::test]
 async fn end_listen_stale_token_is_noop() {
     let state = ServerState::new(test_config()).expect("state");
-    *state.current_listen_token.write().await = Some(42);
-    enter_playing(&state, Provider::Bbc).await;
-    enter_listen_ducked(&state, 42).await;
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
+    let token = state.listen_window.start(&state).await;
 
-    // Stale token — current is 42, caller passes 7 → no-op.
-    end_listen(&state, Some(7)).await;
+    // Stale token — current is `token`, caller passes a different
+    // number → no-op.
+    state
+        .listen_window
+        .cancel(&state, Some(token.wrapping_add(1)))
+        .await;
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::ListenDucked { .. }
     ));
-    assert_eq!(*state.current_listen_token.read().await, Some(42));
+    assert_eq!(state.listen_window.current().await, Some(token));
 }
 
 #[tokio::test]
 async fn end_listen_no_active_window_is_noop() {
     let state = ServerState::new(test_config()).expect("state");
-    // current_listen_token is None at boot. end_listen(None) is treated
-    // as "no active window to end" — no resume, no state change.
-    end_listen(&state, None).await;
+    // No window armed. cancel(None) treats this as "no active window to
+    // end" — no resume, no state change.
+    state.listen_window.cancel(&state, None).await;
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::Idle
     ));
 }
@@ -137,40 +147,50 @@ async fn end_listen_no_active_window_is_noop() {
 #[tokio::test]
 async fn end_listen_playing_is_noop() {
     // If a Play-shaped skill transitioned to Playing during the listen
-    // window (replacing whatever was previously ducked), end_listen sees
-    // Playing and does not issue an additional resume.
+    // window (replacing whatever was previously ducked), end-of-listen
+    // sees Playing and does not issue an additional resume.
     let state = ServerState::new(test_config()).expect("state");
-    *state.current_listen_token.write().await = Some(3);
-    enter_playing(&state, Provider::Bbc).await;
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
+    let token = state.listen_window.start(&state).await;
+    // Skill dispatch during the window:
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
 
-    end_listen(&state, Some(3)).await;
+    state.listen_window.cancel(&state, Some(token)).await;
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::Playing
     ));
-    assert_eq!(*state.current_listen_token.read().await, None);
+    assert_eq!(state.listen_window.current().await, None);
 }
 
 #[tokio::test]
 async fn end_listen_second_call_for_same_token_is_noop() {
     let state = ServerState::new(test_config()).expect("state");
-    *state.current_listen_token.write().await = Some(9);
-    enter_playing(&state, Provider::Bbc).await;
-    enter_listen_ducked(&state, 9).await;
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
+    let token = state.listen_window.start(&state).await;
 
-    // First call: resume attempt runs (it will fail silently against the
+    // First call: resume attempt runs (it fails silently against the
     // test resolver), state transitions to Playing, token cleared.
-    end_listen(&state, Some(9)).await;
+    state.listen_window.cancel(&state, Some(token)).await;
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::Playing
     ));
-    assert_eq!(*state.current_listen_token.read().await, None);
+    assert_eq!(state.listen_window.current().await, None);
 
     // Second call for the same token: cleared token → no-op, state held.
-    end_listen(&state, Some(9)).await;
+    state.listen_window.cancel(&state, Some(token)).await;
     assert!(matches!(
-        *state.playback_intent.read().await,
+        state.listen_window.intent().await,
         PlaybackIntent::Playing
     ));
 }

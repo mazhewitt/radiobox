@@ -10,7 +10,9 @@ use std::sync::LazyLock;
 
 use async_trait::async_trait;
 use radiobox_common::skill_prompts::{stop_everything_tools, STOP_EVERYTHING_PROMPT_FRAGMENT};
-use radiobox_voice::skill::{IntentVia, Skill, SkillFailure, SkillManifest, SkillOutcome, Utterance};
+use radiobox_voice::skill::{
+    IntentVia, Skill, SkillFailure, SkillManifest, SkillOutcome, Utterance,
+};
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
 use serde_json::{json, Value};
@@ -122,7 +124,7 @@ pub(crate) async fn dispatch_stop_everything(
     // Playback intent: the user said "stop everything" — durable
     // intent until they ask for play/resume again. No auto resume on
     // the next listen window.
-    crate::playback_intent::enter_user_stopped(&ctx.state).await;
+    ctx.state.listen_window.note_user_stopped().await;
 
     Ok(SkillOutcome {
         via,

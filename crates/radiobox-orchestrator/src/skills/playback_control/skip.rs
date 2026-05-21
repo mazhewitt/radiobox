@@ -69,7 +69,10 @@ pub(super) async fn dispatch_skip(
                 Ok(()) => {
                     // Skip implicitly resumes — the new track plays. Clear
                     // any UserStopped from a prior stop and mark Playing.
-                    crate::playback_intent::enter_playing(&ctx.state, Provider::Spotify).await;
+                    ctx.state
+                        .listen_window
+                        .note_provider_playing(Provider::Spotify)
+                        .await;
                     Ok(SkillOutcome {
                         via,
                         tool: Some("playback_control".to_string()),
