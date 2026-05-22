@@ -3,59 +3,24 @@ use radiobox_voice::ResolvedCommand;
 use serde_json::{json, Value};
 
 use crate::confirmation::speak_error;
+use crate::playback_ops::{restart as ops_restart, PlaybackOpsError, RestartOutcome};
 use crate::skills::OrchestratorContext;
-use crate::spotify::{Provider, SpotifyError};
+use crate::spotify::Provider;
 
 /// Provider- and content-kind-aware dispatch for `Restart`.
 ///
-/// - **Spotify**: `SpotifyClient::restart_track()` (seek to position 0 of the
-///   currently playing track). Silent on success. `NoActiveSession` → spoken
-///   "nothing's playing on Spotify".
-/// - **BBC idle/stopped**: spoken refusal "nothing's playing to restart".
-/// - **BBC on-demand** (episode/podcast, identified by absent `stationId` on
-///   resolver state): resolver `POST /seek` with `position_s: 0`. Silent on
-///   success.
-/// - **BBC live** (resolver state carries `stationId`): look up the BBC
-///   schedule for the active station, identify the currently airing programme,
-///   compute `delta_s` since `programme.start_time`, and `POST /seek` with
-///   `position_s: delta_s, mode: "relative_back_from_live"`. Spoken
-///   confirmation includes the programme title. `seek_out_of_buffer` and
-///   schedule-fetch failures both surface as spoken refusals.
+/// Delegates all routing logic to `playback_ops::restart`. Maps
+/// `RestartOutcome` / `PlaybackOpsError` into `SkillOutcome` / `SkillFailure`
+/// with spoken phrases and side effects.
 pub(super) async fn dispatch_restart(
     ctx: &OrchestratorContext,
     resolved: &ResolvedCommand,
     via: IntentVia,
-    provider: Provider,
 ) -> Result<SkillOutcome, SkillFailure> {
-    if provider == Provider::Spotify {
-        return dispatch_restart_spotify(ctx, resolved, via).await;
-    }
-    dispatch_restart_bbc(ctx, resolved, via).await
-}
+    match ops_restart(&ctx.state).await {
+        // ── Success outcomes ──────────────────────────────────────────────────
 
-async fn dispatch_restart_spotify(
-    ctx: &OrchestratorContext,
-    resolved: &ResolvedCommand,
-    via: IntentVia,
-) -> Result<SkillOutcome, SkillFailure> {
-    if let Some(reason) = ctx.state.spotify_client.is_degraded().await {
-        let mut failure = SkillFailure::new(
-            SkillFailureKind::Internal,
-            format!("spotify_unauthorised: {reason}"),
-        )
-        .with_tool("playback_control");
-        if let Some(diag) =
-            speak_error(&ctx.state, "Sorry, Spotify isn't authorised right now.").await
-        {
-            if let Ok(value) = serde_json::to_value(&diag) {
-                failure = failure.with_existing_error_tts(value);
-            }
-        }
-        return Err(failure.silent());
-    }
-
-    match ctx.state.spotify_client.restart_track().await {
-        Ok(()) => {
+        Ok(RestartOutcome::SpotifyOk) => {
             ctx.state
                 .listen_window
                 .note_provider_playing(Provider::Spotify)
@@ -64,14 +29,128 @@ async fn dispatch_restart_spotify(
                 via,
                 tool: Some("playback_control".to_string()),
                 result: json!({ "action": "restart", "provider": "spotify" }),
-                // Silent — the track restarting from 0 IS the confirmation
-                // (per design D3 in the playback-control-skip-volume change).
+                // Silent — the track restarting from 0 IS the confirmation.
                 confirmation: None,
                 activation_args: crate::skills::shared::activation_args_for(resolved),
                 attributed_skill: Some("playback-control"),
             })
         }
-        Err(SpotifyError::NoActiveSession) => {
+
+        Ok(RestartOutcome::BbcOnDemandOk) => {
+            ctx.state
+                .listen_window
+                .note_provider_playing(Provider::Bbc)
+                .await;
+            Ok(SkillOutcome {
+                via,
+                tool: Some("playback_control".to_string()),
+                result: json!({
+                    "action": "restart",
+                    "provider": "bbc",
+                    "kind": "on_demand",
+                }),
+                confirmation: None,
+                activation_args: crate::skills::shared::activation_args_for(resolved),
+                attributed_skill: Some("playback-control"),
+            })
+        }
+
+        Ok(RestartOutcome::BbcLiveOk {
+            rewound_s,
+            programme_title,
+        }) => {
+            ctx.state
+                .listen_window
+                .note_provider_playing(Provider::Bbc)
+                .await;
+            let spoken = format!("going back to the start of {programme_title}");
+            Ok(SkillOutcome {
+                via,
+                tool: Some("playback_control".to_string()),
+                result: json!({
+                    "action": "restart",
+                    "provider": "bbc",
+                    "kind": "live",
+                    "rewound_s": rewound_s,
+                    "programme_title": programme_title,
+                }),
+                confirmation: Some(radiobox_voice::skill::Confirmation::text(spoken)),
+                activation_args: crate::skills::shared::activation_args_for(resolved),
+                attributed_skill: Some("playback-control"),
+            })
+        }
+
+        // ── Refusal outcomes ──────────────────────────────────────────────────
+
+        Ok(RestartOutcome::NothingPlaying) => Ok(restart_refusal_envelope(
+            resolved,
+            via,
+            json!({ "action": "restart", "status": "nothing_playing" }),
+            "nothing's playing to restart",
+        )),
+
+        Ok(RestartOutcome::ResolverUnavailable) => Ok(restart_refusal_envelope(
+            resolved,
+            via,
+            json!({ "action": "restart", "status": "resolver_unavailable" }),
+            "Sorry, I can't reach the player right now.",
+        )),
+
+        Ok(RestartOutcome::ScheduleUnavailable) => Ok(restart_refusal_envelope(
+            resolved,
+            via,
+            json!({
+                "action": "restart",
+                "status": "schedule_unavailable",
+                "provider": "bbc",
+                "kind": "live",
+            }),
+            "couldn't find the start of this programme",
+        )),
+
+        Ok(RestartOutcome::RewindOutOfBuffer) => Ok(restart_refusal_envelope(
+            resolved,
+            via,
+            json!({
+                "action": "restart",
+                "status": "rewind_out_of_buffer",
+                "provider": "bbc",
+                "kind": "live",
+            }),
+            "can't rewind that far on live radio",
+        )),
+
+        Ok(RestartOutcome::OnDemandSeekFailed) => Ok(restart_refusal_envelope(
+            resolved,
+            via,
+            json!({
+                "action": "restart",
+                "status": "seek_failed",
+                "provider": "bbc",
+                "kind": "on_demand",
+            }),
+            "Sorry, I couldn't restart that.",
+        )),
+
+        // ── Error outcomes ────────────────────────────────────────────────────
+
+        Err(PlaybackOpsError::SpotifyUnauthorised(reason)) => {
+            let mut failure = SkillFailure::new(
+                SkillFailureKind::Internal,
+                format!("spotify_unauthorised: {reason}"),
+            )
+            .with_tool("playback_control");
+            if let Some(diag) =
+                speak_error(&ctx.state, "Sorry, Spotify isn't authorised right now.").await
+            {
+                if let Ok(value) = serde_json::to_value(&diag) {
+                    failure = failure.with_existing_error_tts(value);
+                }
+            }
+            Err(failure.silent())
+        }
+
+        Err(PlaybackOpsError::SpotifyNoActiveSession) => {
             let mut failure = SkillFailure::new(
                 SkillFailureKind::ResolveFailed,
                 "spotify_no_active_session: no active playback session".to_string(),
@@ -84,15 +163,16 @@ async fn dispatch_restart_spotify(
             }
             Err(failure.silent())
         }
-        Err(err) => {
+
+        Err(PlaybackOpsError::SpotifyRestartFailed(detail)) => {
             tracing::warn!(
                 target: "spotify",
-                error = %err,
+                error = %detail,
                 "spotify restart failed",
             );
             let mut failure = SkillFailure::new(
                 SkillFailureKind::Internal,
-                format!("spotify_restart_failed: {err}"),
+                format!("spotify_restart_failed: {detail}"),
             )
             .with_tool("playback_control");
             if let Some(diag) =
@@ -103,6 +183,29 @@ async fn dispatch_restart_spotify(
                 }
             }
             Err(failure.silent())
+        }
+
+        Err(PlaybackOpsError::ResolverSeekFailed(detail)) => {
+            tracing::warn!(target: "playback_control", error = %detail, "resolver seek failed during restart");
+            let mut failure = SkillFailure::new(
+                SkillFailureKind::Internal,
+                format!("resolver_seek_failed: {detail}"),
+            )
+            .with_tool("playback_control");
+            if let Some(diag) = speak_error(&ctx.state, "Sorry, I couldn't restart that.").await {
+                if let Ok(value) = serde_json::to_value(&diag) {
+                    failure = failure.with_existing_error_tts(value);
+                }
+            }
+            Err(failure.silent())
+        }
+
+        Err(
+            err @ (PlaybackOpsError::SpotifyDeviceNotFound(_)
+            | PlaybackOpsError::SpotifySkipFailed(_)
+            | PlaybackOpsError::ResolverVolumeFailed(_)),
+        ) => {
+            unreachable!("restart cannot produce {err:?}")
         }
     }
 }
@@ -129,277 +232,6 @@ fn restart_refusal_envelope(
     }
 }
 
-async fn dispatch_restart_bbc(
-    ctx: &OrchestratorContext,
-    resolved: &ResolvedCommand,
-    via: IntentVia,
-) -> Result<SkillOutcome, SkillFailure> {
-    // 1. Read resolver state to decide live vs on-demand vs idle.
-    let state = match crate::resolve::playback_state(&ctx.state.config).await {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(target: "playback_control", error = %err, "resolver state fetch failed during restart");
-            return Ok(restart_refusal_envelope(
-                resolved,
-                via,
-                json!({ "action": "restart", "status": "resolver_unavailable" }),
-                "Sorry, I can't reach the player right now.",
-            ));
-        }
-    };
-    let resolver_state = state
-        .get("state")
-        .and_then(|v| v.as_str())
-        .unwrap_or("idle");
-    if matches!(resolver_state, "idle" | "stopped") {
-        return Ok(restart_refusal_envelope(
-            resolved,
-            via,
-            json!({ "action": "restart", "status": "nothing_playing" }),
-            "nothing's playing to restart",
-        ));
-    }
-
-    // 2. Station ID presence is the live/on-demand discriminator. Only the
-    //    live-radio resolver path sets `stationId` on PlaybackState; on-demand
-    //    content leaves it absent.
-    let station_id = state
-        .get("stationId")
-        .and_then(|v| v.as_str())
-        .map(String::from);
-
-    if station_id.is_none() {
-        // On-demand: seek to absolute 0.
-        return dispatch_restart_bbc_on_demand(ctx, resolved, via).await;
-    }
-    dispatch_restart_bbc_live(ctx, resolved, via, station_id.unwrap()).await
-}
-
-async fn dispatch_restart_bbc_on_demand(
-    ctx: &OrchestratorContext,
-    resolved: &ResolvedCommand,
-    via: IntentVia,
-) -> Result<SkillOutcome, SkillFailure> {
-    use crate::resolve::{seek, SeekMode, SeekOutcome};
-    match seek(&ctx.state.config, 0, SeekMode::Absolute).await {
-        Ok(SeekOutcome::Ok { .. }) => {
-            ctx.state
-                .listen_window
-                .note_provider_playing(Provider::Bbc)
-                .await;
-            Ok(SkillOutcome {
-                via,
-                tool: Some("playback_control".to_string()),
-                result: json!({
-                    "action": "restart",
-                    "provider": "bbc",
-                    "kind": "on_demand",
-                }),
-                confirmation: None,
-                activation_args: crate::skills::shared::activation_args_for(resolved),
-                attributed_skill: Some("playback-control"),
-            })
-        }
-        Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => {
-            Ok(restart_refusal_envelope(
-                resolved,
-                via,
-                json!({ "action": "restart", "status": "nothing_playing" }),
-                "nothing's playing to restart",
-            ))
-        }
-        Ok(SeekOutcome::OutOfBuffer { .. }) => {
-            // Out-of-buffer doesn't apply to absolute on-demand seeks but the
-            // resolver returns it for malformed paths; surface as a generic
-            // refusal.
-            Ok(restart_refusal_envelope(
-                resolved,
-                via,
-                json!({ "action": "restart", "status": "seek_failed", "provider": "bbc", "kind": "on_demand" }),
-                "Sorry, I couldn't restart that.",
-            ))
-        }
-        Err(err) => {
-            tracing::warn!(target: "playback_control", error = %err, "resolver seek failed during restart");
-            let mut failure = SkillFailure::new(
-                SkillFailureKind::Internal,
-                format!("resolver_seek_failed: {err}"),
-            )
-            .with_tool("playback_control");
-            if let Some(diag) = speak_error(&ctx.state, "Sorry, I couldn't restart that.").await {
-                if let Ok(value) = serde_json::to_value(&diag) {
-                    failure = failure.with_existing_error_tts(value);
-                }
-            }
-            Err(failure.silent())
-        }
-    }
-}
-
-async fn dispatch_restart_bbc_live(
-    ctx: &OrchestratorContext,
-    resolved: &ResolvedCommand,
-    via: IntentVia,
-    station_id: String,
-) -> Result<SkillOutcome, SkillFailure> {
-    use crate::resolve::{schedule, seek, SeekMode, SeekOutcome};
-
-    // Look up today's schedule (cache-first).
-    let now = chrono::Utc::now();
-    let today = now.date_naive();
-    let cached = {
-        let cache = ctx.state.schedule_cache.read().await;
-        cache.get(&station_id, today)
-    };
-    let sched = match cached {
-        Some(s) => s,
-        None => match schedule(&ctx.state.config, &station_id, today).await {
-            Ok(s) => {
-                let mut cache = ctx.state.schedule_cache.write().await;
-                cache.insert(station_id.clone(), today, s.clone());
-                s
-            }
-            Err(err) => {
-                tracing::warn!(target: "playback_control", station_id = %station_id, error = %err, "schedule fetch failed");
-                return Ok(restart_refusal_envelope(
-                    resolved,
-                    via,
-                    json!({
-                        "action": "restart",
-                        "status": "schedule_unavailable",
-                        "provider": "bbc",
-                        "kind": "live",
-                    }),
-                    "couldn't find the start of this programme",
-                ));
-            }
-        },
-    };
-
-    // Identify the currently airing programme (start_time <= now < end_time).
-    // If today's schedule has no matching programme, fall back to yesterday's
-    // schedule — this handles BBC programmes that span midnight UTC (e.g. a
-    // show that started at 23:30 UTC the previous day and ends at 00:30 UTC today).
-    let current = sched
-        .programmes
-        .iter()
-        .find(|p| p.start_time <= now && now < p.end_time);
-    let programme = match current {
-        Some(p) => p.clone(),
-        None => {
-            // Try yesterday's schedule before giving up.
-            let yesterday = today.pred_opt().unwrap_or(today);
-            let cached_yesterday = {
-                let cache = ctx.state.schedule_cache.read().await;
-                cache.get(&station_id, yesterday)
-            };
-            let yesterday_sched = match cached_yesterday {
-                Some(s) => s,
-                None => match schedule(&ctx.state.config, &station_id, yesterday).await {
-                    Ok(s) => {
-                        let mut cache = ctx.state.schedule_cache.write().await;
-                        cache.insert(station_id.clone(), yesterday, s.clone());
-                        s
-                    }
-                    Err(_) => {
-                        // Yesterday's schedule also unavailable — give up.
-                        return Ok(restart_refusal_envelope(
-                            resolved,
-                            via,
-                            json!({
-                                "action": "restart",
-                                "status": "schedule_unavailable",
-                                "provider": "bbc",
-                                "kind": "live",
-                            }),
-                            "couldn't find the start of this programme",
-                        ));
-                    }
-                },
-            };
-            match yesterday_sched
-                .programmes
-                .iter()
-                .find(|p| p.start_time <= now && now < p.end_time)
-            {
-                Some(p) => p.clone(),
-                None => {
-                    return Ok(restart_refusal_envelope(
-                        resolved,
-                        via,
-                        json!({
-                            "action": "restart",
-                            "status": "schedule_unavailable",
-                            "provider": "bbc",
-                            "kind": "live",
-                        }),
-                        "couldn't find the start of this programme",
-                    ));
-                }
-            }
-        }
-    };
-    let delta_s = (now - programme.start_time).num_seconds().max(0) as u32;
-    let programme_title = programme.title.clone();
-
-    match seek(&ctx.state.config, delta_s, SeekMode::RelativeBackFromLive).await {
-        Ok(SeekOutcome::Ok { rewound_s, .. }) => {
-            ctx.state
-                .listen_window
-                .note_provider_playing(Provider::Bbc)
-                .await;
-            let spoken = format!("going back to the start of {programme_title}");
-            Ok(SkillOutcome {
-                via,
-                tool: Some("playback_control".to_string()),
-                result: json!({
-                    "action": "restart",
-                    "provider": "bbc",
-                    "kind": "live",
-                    "rewound_s": rewound_s.unwrap_or(delta_s),
-                    "programme_title": programme_title,
-                }),
-                confirmation: Some(radiobox_voice::skill::Confirmation::text(spoken)),
-                activation_args: crate::skills::shared::activation_args_for(resolved),
-                attributed_skill: Some("playback-control"),
-            })
-        }
-        Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(restart_refusal_envelope(
-            resolved,
-            via,
-            json!({
-                "action": "restart",
-                "status": "rewind_out_of_buffer",
-                "provider": "bbc",
-                "kind": "live",
-            }),
-            "can't rewind that far on live radio",
-        )),
-        Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => {
-            Ok(restart_refusal_envelope(
-                resolved,
-                via,
-                json!({ "action": "restart", "status": "nothing_playing" }),
-                "nothing's playing to restart",
-            ))
-        }
-        Err(err) => {
-            tracing::warn!(target: "playback_control", error = %err, "resolver seek failed during live restart");
-            let mut failure = SkillFailure::new(
-                SkillFailureKind::Internal,
-                format!("resolver_seek_failed: {err}"),
-            )
-            .with_tool("playback_control");
-            if let Some(diag) = speak_error(&ctx.state, "Sorry, I couldn't restart that.").await {
-                if let Ok(value) = serde_json::to_value(&diag) {
-                    failure = failure.with_existing_error_tts(value);
-                }
-            }
-            Err(failure.silent())
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use radiobox_voice::skill::IntentVia;
@@ -411,6 +243,7 @@ mod tests {
     use super::super::dispatch_playback;
     use super::super::tests_common::{bbc_ctx_with_resolver, restart_resolved, spotify_ctx};
 
+    /// Spotify restart success: silent envelope with provider=spotify.
     #[tokio::test]
     async fn spotify_restart_success_returns_silent_envelope() {
         let dir = TempDir::new().unwrap();
@@ -440,6 +273,7 @@ mod tests {
         );
     }
 
+    /// Spotify NoActiveSession: SkillFailure with no_active_session in message.
     #[tokio::test]
     async fn spotify_restart_no_active_session_returns_spoken_error() {
         let dir = TempDir::new().unwrap();
@@ -466,6 +300,7 @@ mod tests {
         );
     }
 
+    /// BBC idle: refusal envelope with status=nothing_playing and spoken phrase.
     #[tokio::test]
     async fn bbc_restart_on_idle_returns_refusal() {
         let resolver = MockServer::start().await;
@@ -487,16 +322,56 @@ mod tests {
         assert!(conf.text.contains("nothing"), "spoken: {}", conf.text);
     }
 
+    /// BBC on-demand: silent success envelope with kind=on_demand.
+    /// On-demand OutOfBuffer (defensive arm — resolver returns it for malformed
+    /// absolute seeks) → `OnDemandSeekFailed` outcome → refusal envelope with
+    /// `"seek_failed"` status and a spoken "Sorry, I couldn't restart that."
     #[tokio::test]
-    async fn bbc_restart_on_demand_seeks_to_zero() {
+    async fn bbc_restart_on_demand_seek_failed_returns_refusal() {
         let resolver = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/state"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "state": "playing",
                 "title": "Desert Island Discs",
-                "source": "tier3",
-                // No stationId -> on-demand path
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "ok": false,
+                "error": { "buffered_s": 1800 }
+            })))
+            .mount(&resolver)
+            .await;
+
+        let ctx = bbc_ctx_with_resolver(resolver.uri());
+        let cmd = restart_resolved();
+        let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+            .await
+            .expect("on-demand seek_failed is a refusal envelope, not Err");
+
+        assert_eq!(outcome.result["action"], "restart");
+        assert_eq!(outcome.result["status"], "seek_failed");
+        assert_eq!(outcome.result["provider"], "bbc");
+        assert_eq!(outcome.result["kind"], "on_demand");
+        let conf = outcome.confirmation.expect("on-demand seek_failed speaks");
+        assert!(
+            conf.text.contains("couldn't restart"),
+            "refusal should say couldn't restart: {}",
+            conf.text
+        );
+    }
+
+    #[tokio::test]
+    async fn bbc_restart_on_demand_silent_success() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "title": "Desert Island Discs",
             })))
             .mount(&resolver)
             .await;
@@ -525,9 +400,9 @@ mod tests {
         );
     }
 
+    /// BBC live success: spoken confirmation includes programme title.
     #[tokio::test]
-    async fn bbc_restart_live_seeks_back_to_programme_start() {
-        // The currently-airing programme started 10 minutes ago.
+    async fn bbc_restart_live_spoken_confirmation_includes_programme_title() {
         let now = chrono::Utc::now();
         let prog_start = now - chrono::Duration::minutes(10);
         let prog_end = prog_start + chrono::Duration::hours(1);
@@ -537,17 +412,12 @@ mod tests {
             .and(path("/state"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "state": "playing",
-                "title": "Radio 4",
-                "source": "tier2",
                 "stationId": "bbc_radio_fourfm",
             })))
             .mount(&resolver)
             .await;
-        // Schedule lookup — orchestrator hits today's date.
         Mock::given(method("GET"))
-            .and(path_regex(
-                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
-            ))
+            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "programmes": [{
                     "pid": "m000abc",
@@ -581,13 +451,13 @@ mod tests {
         let conf = outcome
             .confirmation
             .expect("live restart speaks programme title");
-        assert!(
-            conf.text.contains("PM"),
-            "spoken should mention programme: {}",
-            conf.text
+        assert_eq!(
+            conf.text, "going back to the start of PM",
+            "spoken must match exact template"
         );
     }
 
+    /// BBC live out-of-buffer: refusal with status=rewind_out_of_buffer and spoken phrase.
     #[tokio::test]
     async fn bbc_restart_live_out_of_buffer_returns_refusal() {
         let now = chrono::Utc::now();
@@ -604,9 +474,7 @@ mod tests {
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
-            .and(path_regex(
-                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
-            ))
+            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "programmes": [{
                     "pid": "m000abc",
@@ -641,6 +509,7 @@ mod tests {
         );
     }
 
+    /// BBC live schedule unavailable: refusal with status=schedule_unavailable and spoken phrase.
     #[tokio::test]
     async fn bbc_restart_live_schedule_unavailable_returns_refusal() {
         let resolver = MockServer::start().await;
@@ -653,9 +522,7 @@ mod tests {
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
-            .and(path_regex(
-                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
-            ))
+            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
             .respond_with(ResponseTemplate::new(503).set_body_json(json!({
                 "error": { "kind": "vpn_unavailable", "message": "..." }
             })))
@@ -677,97 +544,9 @@ mod tests {
         );
     }
 
-    /// Should-address 4: midnight UTC fallback for BBC live restart.
-    ///
-    /// When today's schedule has no programme matching "now", the orchestrator
-    /// must fall back to yesterday's schedule and find a spanning programme there.
-    /// This covers BBC programmes that start before midnight UTC and end after it.
-    #[tokio::test]
-    async fn bbc_restart_live_programme_spanning_midnight_found_in_yesterday_schedule() {
-        let now = chrono::Utc::now();
-        let today = now.date_naive();
-        let prog_start = now - chrono::Duration::minutes(30);
-        let prog_end = now + chrono::Duration::minutes(30);
-        let yesterday = today.pred_opt().unwrap_or(today);
-
-        let resolver = MockServer::start().await;
-
-        // Resolver state: live radio.
-        Mock::given(method("GET"))
-            .and(path("/state"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing",
-                "stationId": "bbc_radio_fourfm",
-            })))
-            .mount(&resolver)
-            .await;
-
-        // Today's schedule: no programmes (empty list).
-        let today_path = format!("/schedules/bbc_radio_fourfm/{}", today.format("%Y-%m-%d"));
-        Mock::given(method("GET"))
-            .and(path(&today_path))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programmes": [],
-            })))
-            .mount(&resolver)
-            .await;
-
-        // Yesterday's schedule: one programme spanning midnight UTC.
-        let yesterday_path = format!(
-            "/schedules/bbc_radio_fourfm/{}",
-            yesterday.format("%Y-%m-%d")
-        );
-        Mock::given(method("GET"))
-            .and(path(&yesterday_path))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programmes": [{
-                    "pid": "m000midnight",
-                    "title": "Late Night Jazz",
-                    "start_time": prog_start.to_rfc3339(),
-                    "end_time": prog_end.to_rfc3339(),
-                }],
-            })))
-            .mount(&resolver)
-            .await;
-
-        // Seek succeeds.
-        Mock::given(method("POST"))
-            .and(path("/seek"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "ok": true,
-                "rewound_s": 1800,
-            })))
-            .expect(1)
-            .mount(&resolver)
-            .await;
-
-        let ctx = bbc_ctx_with_resolver(resolver.uri());
-        let cmd = restart_resolved();
-        let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
-            .await
-            .expect("midnight fallback restart should succeed");
-
-        assert_eq!(outcome.result["action"], "restart");
-        assert_eq!(outcome.result["provider"], "bbc");
-        assert_eq!(outcome.result["kind"], "live");
-        assert_eq!(outcome.result["programme_title"], "Late Night Jazz");
-        let conf = outcome
-            .confirmation
-            .expect("live restart speaks programme title");
-        assert!(
-            conf.text.contains("Late Night Jazz"),
-            "spoken should mention programme title: {}",
-            conf.text
-        );
-    }
-
-    /// Should-address 3: resolver_unavailable is distinct from nothing_playing.
-    /// When the resolver /state endpoint is unreachable, the orchestrator must
-    /// return status:"resolver_unavailable" (not "nothing_playing") so callers
-    /// can distinguish a network fault from an idle player.
+    /// BBC resolver unreachable: status=resolver_unavailable (not nothing_playing).
     #[tokio::test]
     async fn bbc_restart_resolver_unreachable_returns_resolver_unavailable() {
-        // Point the context at a port that refuses connections.
         let ctx = bbc_ctx_with_resolver("http://127.0.0.1:1".to_string());
         let cmd = restart_resolved();
         let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
@@ -786,6 +565,78 @@ mod tests {
             conf.text.contains("reach") || conf.text.contains("player"),
             "spoken should mention reaching the player: {}",
             conf.text
+        );
+    }
+
+    /// BBC live midnight UTC fallback: programme in yesterday's schedule found.
+    #[tokio::test]
+    async fn bbc_restart_live_programme_spanning_midnight_found_in_yesterday_schedule() {
+        let now = chrono::Utc::now();
+        let today = now.date_naive();
+        let prog_start = now - chrono::Duration::minutes(30);
+        let prog_end = now + chrono::Duration::minutes(30);
+        let yesterday = today.pred_opt().unwrap_or(today);
+
+        let resolver = MockServer::start().await;
+
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "stationId": "bbc_radio_fourfm",
+            })))
+            .mount(&resolver)
+            .await;
+
+        let today_path = format!("/schedules/bbc_radio_fourfm/{}", today.format("%Y-%m-%d"));
+        Mock::given(method("GET"))
+            .and(path(&today_path))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "programmes": [],
+            })))
+            .mount(&resolver)
+            .await;
+
+        let yesterday_path = format!(
+            "/schedules/bbc_radio_fourfm/{}",
+            yesterday.format("%Y-%m-%d")
+        );
+        Mock::given(method("GET"))
+            .and(path(&yesterday_path))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "programmes": [{
+                    "pid": "m000midnight",
+                    "title": "Late Night Jazz",
+                    "start_time": prog_start.to_rfc3339(),
+                    "end_time": prog_end.to_rfc3339(),
+                }],
+            })))
+            .mount(&resolver)
+            .await;
+
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "ok": true,
+                "rewound_s": 1800,
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = bbc_ctx_with_resolver(resolver.uri());
+        let cmd = restart_resolved();
+        let outcome = dispatch_playback(&ctx, &cmd, IntentVia::Regex)
+            .await
+            .expect("midnight fallback restart should succeed");
+
+        assert_eq!(outcome.result["programme_title"], "Late Night Jazz");
+        let conf = outcome
+            .confirmation
+            .expect("live restart speaks programme title");
+        assert_eq!(
+            conf.text, "going back to the start of Late Night Jazz",
+            "spoken must match exact template"
         );
     }
 }

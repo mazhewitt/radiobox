@@ -7,6 +7,7 @@ pub mod health;
 pub mod http;
 pub mod listen_window;
 pub mod on_demand;
+pub mod playback_ops;
 pub mod playback_intent;
 pub mod preferences;
 pub mod ranking;

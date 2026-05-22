@@ -3,6 +3,7 @@ use radiobox_voice::{PlaybackAction, ResolvedCommand};
 use serde_json::json;
 
 use crate::confirmation::speak_error;
+use crate::playback_ops::{volume as playback_volume, PlaybackOpsError, VolumeOutcome};
 use crate::skills::OrchestratorContext;
 use crate::spotify::Provider;
 
@@ -20,7 +21,6 @@ pub(super) async fn dispatch_volume(
     resolved: &ResolvedCommand,
     via: IntentVia,
     action: PlaybackAction,
-    provider: Provider,
 ) -> Result<SkillOutcome, SkillFailure> {
     let action_name = playback_action_name(action);
     let delta: i32 = if action == PlaybackAction::VolumeUp {
@@ -28,30 +28,36 @@ pub(super) async fn dispatch_volume(
     } else {
         -10
     };
+    // Read current_provider for envelope labeling only — not for routing.
+    // Both providers route identically to the host ALSA mixer (§D9).
+    let provider = *ctx.state.current_provider.read().await;
     let provider_name = match provider {
         Provider::Spotify => "spotify",
         Provider::Bbc => "bbc",
     };
 
-    match crate::resolve::host_volume(&ctx.state.config, delta).await {
-        Ok(result) => Ok(SkillOutcome {
+    match playback_volume(&ctx.state, delta).await {
+        Ok(VolumeOutcome {
+            volume_percent,
+            clamped,
+        }) => Ok(SkillOutcome {
             via,
             tool: Some("playback_control".to_string()),
             result: json!({
                 "action": action_name,
                 "provider": provider_name,
-                "volume_percent": result.volume_percent,
-                "clamped": result.clamped,
+                "volume_percent": volume_percent,
+                "clamped": clamped,
             }),
             confirmation: None,
             activation_args: crate::skills::shared::activation_args_for(resolved),
             attributed_skill: Some("playback-control"),
         }),
-        Err(err) => {
-            tracing::warn!(target: "playback_control", error = %err, action = action_name, "host_volume failed");
+        Err(PlaybackOpsError::ResolverVolumeFailed(detail)) => {
+            tracing::warn!(target: "playback_control", error = %detail, action = action_name, "host_volume failed");
             let mut failure = SkillFailure::new(
                 SkillFailureKind::Internal,
-                format!("resolver_volume_failed: {err}"),
+                format!("resolver_volume_failed: {detail}"),
             )
             .with_tool("playback_control");
             if let Some(diag) =
@@ -62,6 +68,16 @@ pub(super) async fn dispatch_volume(
                 }
             }
             Err(failure.silent())
+        }
+        Err(
+            err @ (PlaybackOpsError::SpotifyUnauthorised(_)
+            | PlaybackOpsError::SpotifyNoActiveSession
+            | PlaybackOpsError::SpotifyDeviceNotFound(_)
+            | PlaybackOpsError::SpotifySkipFailed(_)
+            | PlaybackOpsError::SpotifyRestartFailed(_)
+            | PlaybackOpsError::ResolverSeekFailed(_)),
+        ) => {
+            unreachable!("volume cannot produce {err:?}")
         }
     }
 }
