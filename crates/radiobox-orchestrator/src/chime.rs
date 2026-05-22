@@ -31,7 +31,8 @@ use std::sync::Arc;
 use tracing::warn;
 
 use crate::config::Config;
-use crate::{resolve, satellite_client};
+use crate::resolve;
+use crate::satellite_client::SatelliteClient;
 
 /// Default attenuation applied to the resolver while the chime plays.
 /// Per design Decision 3, this is "clearly-audible-but-not-silent".
@@ -39,13 +40,15 @@ pub const DEFAULT_DUCK_DELTA_DB: u32 = 20;
 
 pub struct ChimeCoordinator {
     config: Arc<Config>,
+    satellite_client: Arc<SatelliteClient>,
     is_active: Arc<AtomicBool>,
 }
 
 impl ChimeCoordinator {
-    pub fn new(config: Arc<Config>) -> Self {
+    pub fn new(config: Arc<Config>, satellite_client: Arc<SatelliteClient>) -> Self {
         Self {
             config,
+            satellite_client,
             is_active: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -62,7 +65,7 @@ impl ChimeCoordinator {
         if !self.is_active() {
             return;
         }
-        if let Err(e) = crate::satellite_client::chime_restore(&self.config).await {
+        if let Err(e) = self.satellite_client.restore().await {
             warn!(error = %e, "chime restore_chime_sink_if_active failed");
         }
     }
@@ -105,7 +108,7 @@ impl ChimeCoordinator {
         if !self.is_active.load(Ordering::Acquire) {
             return;
         }
-        if let Err(e) = satellite_client::chime_stop(&self.config).await {
+        if let Err(e) = self.satellite_client.stop_chime().await {
             warn!(error = %e, "failed to silence chime via satellite /chime/stop");
         }
     }
@@ -119,7 +122,7 @@ impl ChimeCoordinator {
 
         // 2. Start chime. Blocks until the WAV ends or auto-silence on
         //    the satellite or `/chime/stop` interrupts.
-        match satellite_client::chime_start(&self.config, &self.config.chime_file).await {
+        match self.satellite_client.start_chime(&self.config.chime_file).await {
             Ok(resp) => tracing::info!(
                 completed = resp.completed,
                 interrupted = resp.interrupted,
@@ -250,6 +253,17 @@ mod tests {
         spawn_test_server(router).await
     }
 
+    /// Build a `ChimeCoordinator` whose `SatelliteClient` points at the
+    /// supplied in-process stub URL. Mirrors the production wiring
+    /// (`ServerState::new`) but with an explicit URL injection.
+    fn make_coord(satellite_url: String, resolver_url: String) -> Arc<ChimeCoordinator> {
+        let cfg = coord_config(satellite_url.clone(), resolver_url);
+        let sat_client = Arc::new(
+            SatelliteClient::with_base_url(satellite_url).expect("build satellite client"),
+        );
+        Arc::new(ChimeCoordinator::new(cfg, sat_client))
+    }
+
     fn coord_config(satellite_url: String, resolver_url: String) -> Arc<Config> {
         Arc::new(Config {
             http_listen: "127.0.0.1:0".to_string(),
@@ -305,9 +319,7 @@ mod tests {
         let log = Arc::new(CallLog::default());
         let (sat_url, sat_task) = spawn_stub_satellite(log.clone(), 50).await;
         let (res_url, res_task) = spawn_stub_resolver(log.clone()).await;
-        let cfg = coord_config(sat_url, res_url);
-
-        let coord = Arc::new(ChimeCoordinator::new(cfg));
+        let coord = make_coord(sat_url, res_url);
         assert!(!coord.is_active());
 
         coord.fire();
@@ -350,9 +362,7 @@ mod tests {
         // Long chime so we can call silence() while it's mid-flight.
         let (sat_url, sat_task) = spawn_stub_satellite(log.clone(), 5_000).await;
         let (res_url, res_task) = spawn_stub_resolver(log.clone()).await;
-        let cfg = coord_config(sat_url, res_url);
-
-        let coord = Arc::new(ChimeCoordinator::new(cfg));
+        let coord = make_coord(sat_url, res_url);
         coord.fire();
 
         // Wait for the duck to land + the chime to start playing.
@@ -437,9 +447,7 @@ mod tests {
         // and calls the flag-less restore. is_active gates the POST.
         let log = Arc::new(CallLog::default());
         let (sat_url, sat_task) = spawn_stub_satellite_with_duck_restore(log.clone()).await;
-        let cfg = coord_config(sat_url, "http://127.0.0.1:1".to_string());
-
-        let coord = Arc::new(ChimeCoordinator::new(cfg));
+        let coord = make_coord(sat_url, "http://127.0.0.1:1".to_string());
         coord.is_active.store(true, Ordering::Release);
 
         coord.restore_chime_sink_if_active().await;
@@ -459,9 +467,7 @@ mod tests {
         // is_active is now false. The restore POST MUST be skipped.
         let log = Arc::new(CallLog::default());
         let (sat_url, sat_task) = spawn_stub_satellite_with_duck_restore(log.clone()).await;
-        let cfg = coord_config(sat_url, "http://127.0.0.1:1".to_string());
-
-        let coord = Arc::new(ChimeCoordinator::new(cfg));
+        let coord = make_coord(sat_url, "http://127.0.0.1:1".to_string());
         coord.is_active.store(false, Ordering::Release);
 
         coord.restore_chime_sink_if_active().await;
@@ -480,9 +486,7 @@ mod tests {
         let log = Arc::new(CallLog::default());
         let (sat_url, sat_task) = spawn_stub_satellite(log.clone(), 0).await;
         let (res_url, res_task) = spawn_stub_resolver(log.clone()).await;
-        let cfg = coord_config(sat_url, res_url);
-
-        let coord = Arc::new(ChimeCoordinator::new(cfg));
+        let coord = make_coord(sat_url, res_url);
         assert!(!coord.is_active());
 
         coord.silence().await;
@@ -502,9 +506,7 @@ mod tests {
         let log = Arc::new(CallLog::default());
         let (sat_url, sat_task) = spawn_stub_satellite(log.clone(), 200).await;
         let (res_url, res_task) = spawn_stub_resolver(log.clone()).await;
-        let cfg = coord_config(sat_url, res_url);
-
-        let coord = Arc::new(ChimeCoordinator::new(cfg));
+        let coord = make_coord(sat_url, res_url);
         coord.fire();
         coord.fire(); // second fire while first is in flight: ignored
         wait_until_idle(&coord, Duration::from_secs(5)).await;

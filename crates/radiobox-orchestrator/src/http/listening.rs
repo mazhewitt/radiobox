@@ -31,7 +31,7 @@ pub(super) async fn post_listening_start(
     // run. The chime-restore counterpart lives in `chime.restore_after_
     // listen()` and is independent of `PlaybackIntent`.
     if state.chime.is_active() {
-        match crate::satellite_client::chime_duck(state.config.as_ref(), 20).await {
+        match state.satellite_client.duck(20).await {
             Ok(ducked) => {
                 if ducked {
                     state.listen_window.mark_chime_ducked().await;

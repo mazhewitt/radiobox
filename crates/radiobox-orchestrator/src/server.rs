@@ -12,6 +12,7 @@ use crate::chime::ChimeCoordinator;
 use crate::config::Config;
 use crate::listen_window::ListenWindow;
 use crate::preferences::Preferences;
+use crate::satellite_client::SatelliteClient;
 use crate::skills::{
     BbcSkill, LlmAggregate, LlmFallthroughSkill, MathsSkill, NowPlayingSkill, PickerConfig,
     PlaybackControlSkill, ShoppingListSkill, SkillRegistry, SkillRouter, SpotifySkill,
@@ -35,6 +36,10 @@ pub struct ServerState {
     pub last_playback: RwLock<NowPlayingState>,
     pub tts_client: Option<Arc<TtsClient>>,
     pub whatsapp_client: Arc<BridgeClient>,
+    /// HTTP client for the satellite container (chime + canned WAV
+    /// dispatch). One pooled `reqwest::Client` shared across every
+    /// satellite call site.
+    pub satellite_client: Arc<SatelliteClient>,
     pub timer_service: Arc<TimerService>,
     pub chime: Arc<ChimeCoordinator>,
     pub activation_writer: Arc<ActivationWriter>,
@@ -191,7 +196,13 @@ impl ServerState {
         let preferences = Arc::new(Preferences::load_or_default(&config.preferences_path));
 
         let config = Arc::new(config);
-        let chime = Arc::new(ChimeCoordinator::new(config.clone()));
+        let satellite_client = Arc::new(
+            SatelliteClient::new(&config).expect("building satellite http client"),
+        );
+        let chime = Arc::new(ChimeCoordinator::new(
+            config.clone(),
+            satellite_client.clone(),
+        ));
         let listen_window = ListenWindow::new(chime.clone(), config.listen_watchdog_ms);
 
         let weather_client =
@@ -299,6 +310,7 @@ impl ServerState {
             }),
             tts_client,
             whatsapp_client,
+            satellite_client,
             timer_service,
             chime,
             activation_writer,
