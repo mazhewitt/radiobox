@@ -192,16 +192,28 @@ pub(super) async fn post_listen(
                                     raw_transcript = %raw_transcript,
                                     "wake.stripped_empty: wake-phrase-only transcript — short-circuiting to late-boop"
                                 );
-                                if let Err(err) = crate::satellite_client::play_canned(
-                                    state.config.as_ref(),
-                                    "boop",
-                                )
-                                .await
-                                {
-                                    tracing::warn!(
-                                        error = %err,
-                                        "wake.stripped_empty: late-boop dispatch failed"
-                                    );
+                                match state.satellite_client.play_canned("boop").await {
+                                    Ok(()) => {}
+                                    // 404 / 503 used to be `Ok(NotAvailable)` and were
+                                    // silently swallowed here. Keep that observable
+                                    // behaviour (boop is a baked canned id; missing it
+                                    // is a build/manifest issue, not a runtime fault)
+                                    // but log at debug for diagnosability.
+                                    Err(
+                                        err @ (crate::satellite_client::SatelliteError::NotFound { .. }
+                                        | crate::satellite_client::SatelliteError::ServiceUnavailable { .. }),
+                                    ) => {
+                                        tracing::debug!(
+                                            error = %err,
+                                            "wake.stripped_empty: late-boop canned id unavailable"
+                                        );
+                                    }
+                                    Err(err) => {
+                                        tracing::warn!(
+                                            error = %err,
+                                            "wake.stripped_empty: late-boop dispatch failed"
+                                        );
+                                    }
                                 }
                                 // State-aware end-of-listen: UserStopped
                                 // survives the wake-only/strip-empty path,

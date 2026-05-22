@@ -1,8 +1,12 @@
 //! HTTP client for the satellite (wakeword) container's loopback API.
 //!
-//! Today the only endpoints in scope are `/chime/start` and `/chime/stop`,
-//! used by the timer-fire flow (`voice-timers` change, Section 4). The
-//! satellite is on the same host as the orchestrator container per
+//! Wraps the satellite's `/chime/start`, `/chime/stop`, `/chime/duck`,
+//! `/chime/restore`, and `/play-canned/<id>` endpoints in a single
+//! struct that owns a pooled `reqwest::Client` and the base URL. Mounted
+//! on `ServerState` as `Arc<SatelliteClient>`, parallel to
+//! `WeatherClient`, `BridgeClient`, and `SpotifyClient`.
+//!
+//! The satellite is on the same host as the orchestrator container per
 //! `project_radiobox` memory; we always reach it via loopback.
 
 use std::time::Duration;
@@ -11,19 +15,34 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
 
-/// Default request timeout. The satellite returns synchronously when the
-/// chime WAV finishes playing OR the satellite-side auto-silence timer
-/// (60s, see voice-timers §4.3) elapses. We pad by ~5s so we never time
-/// out the client BEFORE the satellite's own auto-silence fires.
-const CHIME_REQUEST_TIMEOUT: Duration = Duration::from_secs(70);
+/// Default per-request timeout for non-blocking satellite calls
+/// (`stop`, `duck`, `restore`, `play_canned`). The `start_chime`
+/// override (70s) lives in [`SatelliteClient::start_chime`] — it must
+/// outlast the satellite-side 60s auto-silence (see voice-timers
+/// §4.3) so we never time out BEFORE the satellite does.
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Timeout override for `POST /chime/start`. Padded by ~10s above the
+/// satellite-side 60s auto-silence timer so the orchestrator always
+/// lets the satellite finish (or fail) on its own schedule.
+const CHIME_START_TIMEOUT: Duration = Duration::from_secs(70);
 
 #[derive(Debug)]
 pub enum SatelliteError {
-    /// Could not reach the satellite HTTP endpoint at all (connect refused,
-    /// DNS, timeout, etc).
+    /// Connect refused, DNS failure, socket error, or other transport
+    /// failure that isn't a timeout.
     Unreachable(String),
-    /// Satellite responded with a non-2xx status.
-    HttpError { status: u16, body: String },
+    /// Request exceeded its configured timeout.
+    Timeout,
+    /// Satellite returned HTTP 404 (e.g. unknown `play-canned` id).
+    /// Caller-actionable: the canned-confirm path falls back to Piper.
+    NotFound { body: String },
+    /// Satellite returned HTTP 503 (e.g. canned manifest empty).
+    /// Caller-actionable: the canned-confirm path falls back to Piper.
+    ServiceUnavailable { body: String },
+    /// Satellite returned a non-2xx status not classified above
+    /// (5xx, unhandled 4xx, etc).
+    Server { status: u16, body: String },
     /// Satellite returned a body the orchestrator could not parse.
     BadResponse(String),
 }
@@ -32,7 +51,10 @@ impl std::fmt::Display for SatelliteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             SatelliteError::Unreachable(m) => write!(f, "satellite unreachable: {m}"),
-            SatelliteError::HttpError { status, body } => {
+            SatelliteError::Timeout => write!(f, "satellite request timed out"),
+            SatelliteError::NotFound { body } => write!(f, "satellite 404: {body}"),
+            SatelliteError::ServiceUnavailable { body } => write!(f, "satellite 503: {body}"),
+            SatelliteError::Server { status, body } => {
                 write!(f, "satellite returned HTTP {status}: {body}")
             }
             SatelliteError::BadResponse(m) => write!(f, "satellite bad response: {m}"),
@@ -41,6 +63,25 @@ impl std::fmt::Display for SatelliteError {
 }
 
 impl std::error::Error for SatelliteError {}
+
+fn classify_send_error(err: reqwest::Error) -> SatelliteError {
+    if err.is_timeout() {
+        SatelliteError::Timeout
+    } else {
+        SatelliteError::Unreachable(err.to_string())
+    }
+}
+
+fn classify_status(status: reqwest::StatusCode, body: String) -> SatelliteError {
+    match status {
+        reqwest::StatusCode::NOT_FOUND => SatelliteError::NotFound { body },
+        reqwest::StatusCode::SERVICE_UNAVAILABLE => SatelliteError::ServiceUnavailable { body },
+        s => SatelliteError::Server {
+            status: s.as_u16(),
+            body,
+        },
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 struct ChimeStartBody {
@@ -62,205 +103,386 @@ pub struct ChimeStartResponse {
     pub played_ms: u64,
 }
 
-/// POST `/chime/start` — block until the satellite finishes playing the
-/// chime WAV (or the satellite-side auto-silence elapses). The satellite
-/// is responsible for routing the WAV to `RADIOBOX_CHIME_DEVICE`.
-pub async fn chime_start(
-    cfg: &Config,
-    wav_file: &str,
-) -> Result<ChimeStartResponse, SatelliteError> {
-    if cfg.dry_run {
-        return Ok(ChimeStartResponse {
-            completed: true,
-            interrupted: false,
-            played_ms: 0,
-        });
-    }
-    let client = reqwest::Client::builder()
-        .timeout(CHIME_REQUEST_TIMEOUT)
-        .build()
-        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
+/// HTTP client for the satellite container.
+///
+/// Holds a single pooled `reqwest::Client` plus the satellite base URL.
+/// The `dry_run` flag short-circuits every method to a success-ish stub,
+/// preserving the legacy `cfg.dry_run` behaviour without leaking
+/// `Config` into the struct's interface.
+pub struct SatelliteClient {
+    http: reqwest::Client,
+    base_url: String,
+    dry_run: bool,
+}
 
-    let url = format!("{}/chime/start", cfg.satellite_url.trim_end_matches('/'));
-    let resp = client
-        .post(&url)
-        .json(&ChimeStartBody {
-            wav_file: wav_file.to_string(),
+impl SatelliteClient {
+    /// Production constructor. Reads `satellite_url` and `dry_run` from
+    /// `Config`.
+    pub fn new(cfg: &Config) -> Result<Self, SatelliteError> {
+        let mut client = Self::with_base_url(cfg.satellite_url.clone())?;
+        client.dry_run = cfg.dry_run;
+        Ok(client)
+    }
+
+    /// Test/explicit-URL constructor. Builds a pooled client with the
+    /// 5s default timeout and `dry_run: false`. Tests spin an in-process
+    /// axum server and hand the resulting `http://127.0.0.1:<port>` URL
+    /// to this constructor (mirroring `WeatherClient::with_base_url`).
+    pub fn with_base_url(base_url: String) -> Result<Self, SatelliteError> {
+        let http = reqwest::Client::builder()
+            .timeout(DEFAULT_TIMEOUT)
+            .build()
+            .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
+        Ok(Self {
+            http,
+            base_url,
+            dry_run: false,
         })
-        .send()
-        .await
-        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
-
-    let status = resp.status();
-    let body = resp.text().await.unwrap_or_default();
-    if !status.is_success() {
-        return Err(SatelliteError::HttpError {
-            status: status.as_u16(),
-            body,
-        });
     }
-    serde_json::from_str(&body).map_err(|e| SatelliteError::BadResponse(e.to_string()))
-}
 
-/// Outcome of a `/play-canned/<id>` call. Distinguishes "phrase id not in
-/// the satellite manifest" (404) — for which the orchestrator falls back to
-/// Piper — from transport-level errors.
-#[derive(Debug)]
-pub enum PlayCannedOutcome {
-    /// Satellite accepted the request and dispatched WAV playback in a
-    /// background thread. `duration_ms` is the round-trip RPC time.
-    Dispatched { duration_ms: u64 },
-    /// Satellite reports the manifest doesn't contain this id (HTTP 404)
-    /// or the manifest is empty (HTTP 503). Caller should fall back to Piper.
-    NotAvailable { reason: &'static str },
-}
-
-/// POST `/play-canned/<id>` — fire-and-forget request that dispatches a
-/// baked canned WAV on the satellite's canned-ack ALSA sink. Returns 202 on
-/// success, 404 on unknown id, 503 on empty manifest.
-pub async fn play_canned(
-    cfg: &Config,
-    phrase_id: &str,
-) -> Result<PlayCannedOutcome, SatelliteError> {
-    if cfg.dry_run {
-        return Ok(PlayCannedOutcome::Dispatched { duration_ms: 0 });
+    fn url(&self, path: &str) -> String {
+        format!("{}{}", self.base_url.trim_end_matches('/'), path)
     }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(2))
-        .build()
-        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
 
-    let url = format!(
-        "{}/play-canned/{}",
-        cfg.satellite_url.trim_end_matches('/'),
-        phrase_id
-    );
-    let started = std::time::Instant::now();
-    let resp = client
-        .post(&url)
-        .send()
-        .await
-        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
-    let duration_ms = started.elapsed().as_millis() as u64;
-
-    let status = resp.status();
-    if status == reqwest::StatusCode::ACCEPTED {
-        return Ok(PlayCannedOutcome::Dispatched { duration_ms });
-    }
-    if status == reqwest::StatusCode::NOT_FOUND {
-        return Ok(PlayCannedOutcome::NotAvailable {
-            reason: "unknown_canned_id",
-        });
-    }
-    if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
-        return Ok(PlayCannedOutcome::NotAvailable {
-            reason: "manifest_empty",
-        });
-    }
-    let body = resp.text().await.unwrap_or_default();
-    Err(SatelliteError::HttpError {
-        status: status.as_u16(),
-        body,
-    })
-}
-
-/// POST `/chime/duck` — attenuate the in-flight chime by `delta_db` dB.
-/// Returns `true` if a chime was active and attenuated, `false` if no
-/// chime was playing. Best-effort: a transport error is propagated; an
-/// empty/200-without-`ducked` body falls back to `false`.
-pub async fn chime_duck(cfg: &Config, delta_db: u32) -> Result<bool, SatelliteError> {
-    if cfg.dry_run {
-        return Ok(false);
-    }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(2))
-        .build()
-        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
-
-    let url = format!("{}/chime/duck", cfg.satellite_url.trim_end_matches('/'));
-    let resp = client
-        .post(&url)
-        .json(&serde_json::json!({ "delta_db": delta_db }))
-        .send()
-        .await
-        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
-
-    let status = resp.status();
-    let body = resp.text().await.unwrap_or_default();
-    if !status.is_success() {
-        return Err(SatelliteError::HttpError {
-            status: status.as_u16(),
-            body,
-        });
-    }
-    let parsed: serde_json::Value =
-        serde_json::from_str(&body).map_err(|e| SatelliteError::BadResponse(e.to_string()))?;
-    Ok(parsed
-        .get("ducked")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false))
-}
-
-/// POST `/chime/restore` — restore the in-flight chime to full volume.
-/// Returns `true` if a chime was active and restored, `false` if there
-/// was nothing to restore.
-pub async fn chime_restore(cfg: &Config) -> Result<bool, SatelliteError> {
-    if cfg.dry_run {
-        return Ok(false);
-    }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(2))
-        .build()
-        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
-
-    let url = format!("{}/chime/restore", cfg.satellite_url.trim_end_matches('/'));
-    let resp = client
-        .post(&url)
-        .send()
-        .await
-        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
-
-    let status = resp.status();
-    let body = resp.text().await.unwrap_or_default();
-    if !status.is_success() {
-        return Err(SatelliteError::HttpError {
-            status: status.as_u16(),
-            body,
-        });
-    }
-    let parsed: serde_json::Value =
-        serde_json::from_str(&body).map_err(|e| SatelliteError::BadResponse(e.to_string()))?;
-    Ok(parsed
-        .get("restored")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false))
-}
-
-/// POST `/chime/stop` — interrupt any in-flight chime playback. Returns
-/// 200 even if no chime was playing.
-pub async fn chime_stop(cfg: &Config) -> Result<(), SatelliteError> {
-    if cfg.dry_run {
-        return Ok(());
-    }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(5))
-        .build()
-        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
-
-    let url = format!("{}/chime/stop", cfg.satellite_url.trim_end_matches('/'));
-    let resp = client
-        .post(&url)
-        .send()
-        .await
-        .map_err(|e| SatelliteError::Unreachable(e.to_string()))?;
-
-    let status = resp.status();
-    if !status.is_success() {
+    /// POST `/chime/start` — block until the satellite finishes playing the
+    /// chime WAV (or the satellite-side auto-silence elapses). The satellite
+    /// is responsible for routing the WAV to `RADIOBOX_CHIME_DEVICE`.
+    pub async fn start_chime(
+        &self,
+        wav_file: &str,
+    ) -> Result<ChimeStartResponse, SatelliteError> {
+        if self.dry_run {
+            return Ok(ChimeStartResponse {
+                completed: true,
+                interrupted: false,
+                played_ms: 0,
+            });
+        }
+        let resp = self
+            .http
+            .post(self.url("/chime/start"))
+            .timeout(CHIME_START_TIMEOUT)
+            .json(&ChimeStartBody {
+                wav_file: wav_file.to_string(),
+            })
+            .send()
+            .await
+            .map_err(classify_send_error)?;
+        let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
-        return Err(SatelliteError::HttpError {
-            status: status.as_u16(),
-            body,
-        });
+        if !status.is_success() {
+            return Err(classify_status(status, body));
+        }
+        serde_json::from_str(&body).map_err(|e| SatelliteError::BadResponse(e.to_string()))
     }
-    Ok(())
+
+    /// POST `/chime/stop` — interrupt any in-flight chime playback. Returns
+    /// 200 even if no chime was playing.
+    pub async fn stop_chime(&self) -> Result<(), SatelliteError> {
+        if self.dry_run {
+            return Ok(());
+        }
+        let resp = self
+            .http
+            .post(self.url("/chime/stop"))
+            .send()
+            .await
+            .map_err(classify_send_error)?;
+        let status = resp.status();
+        if !status.is_success() {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(classify_status(status, body));
+        }
+        Ok(())
+    }
+
+    /// POST `/chime/duck` — attenuate the in-flight chime by `delta_db` dB.
+    /// Returns `true` if a chime was active and attenuated, `false` if no
+    /// chime was playing.
+    pub async fn duck(&self, delta_db: u32) -> Result<bool, SatelliteError> {
+        if self.dry_run {
+            return Ok(false);
+        }
+        let resp = self
+            .http
+            .post(self.url("/chime/duck"))
+            .json(&serde_json::json!({ "delta_db": delta_db }))
+            .send()
+            .await
+            .map_err(classify_send_error)?;
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(classify_status(status, body));
+        }
+        let parsed: serde_json::Value =
+            serde_json::from_str(&body).map_err(|e| SatelliteError::BadResponse(e.to_string()))?;
+        Ok(parsed
+            .get("ducked")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false))
+    }
+
+    /// POST `/chime/restore` — restore the in-flight chime to full volume.
+    /// Returns `true` if a chime was active and restored, `false` if there
+    /// was nothing to restore.
+    pub async fn restore(&self) -> Result<bool, SatelliteError> {
+        if self.dry_run {
+            return Ok(false);
+        }
+        let resp = self
+            .http
+            .post(self.url("/chime/restore"))
+            .send()
+            .await
+            .map_err(classify_send_error)?;
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(classify_status(status, body));
+        }
+        let parsed: serde_json::Value =
+            serde_json::from_str(&body).map_err(|e| SatelliteError::BadResponse(e.to_string()))?;
+        Ok(parsed
+            .get("restored")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false))
+    }
+
+    /// POST `/play-canned/<id>` — fire-and-forget request that dispatches a
+    /// baked canned WAV on the satellite's canned-ack ALSA sink. 202 →
+    /// `Ok(())`, 404 → `Err(NotFound)`, 503 → `Err(ServiceUnavailable)`,
+    /// other non-2xx → `Err(Server)`. Callers (today: `confirmation.rs`)
+    /// fall back to Piper on `NotFound`/`ServiceUnavailable`.
+    pub async fn play_canned(&self, phrase_id: &str) -> Result<(), SatelliteError> {
+        if self.dry_run {
+            return Ok(());
+        }
+        let resp = self
+            .http
+            .post(self.url(&format!("/play-canned/{phrase_id}")))
+            .send()
+            .await
+            .map_err(classify_send_error)?;
+        let status = resp.status();
+        if status == reqwest::StatusCode::ACCEPTED {
+            return Ok(());
+        }
+        let body = resp.text().await.unwrap_or_default();
+        Err(classify_status(status, body))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::extract::Path;
+    use axum::http::StatusCode;
+    use axum::routing::post;
+    use axum::{Json, Router};
+    use serde_json::{json, Value};
+
+    async fn spawn(router: Router) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        format!("http://{}", addr)
+    }
+
+    #[tokio::test]
+    async fn start_chime_happy_path_parses_response() {
+        let router = Router::new().route(
+            "/chime/start",
+            post(|Json(body): Json<Value>| async move {
+                assert_eq!(body["wav_file"].as_str(), Some("timer-fire.wav"));
+                Json(json!({
+                    "completed": true,
+                    "interrupted": false,
+                    "played_ms": 1234,
+                }))
+            }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        let resp = client.start_chime("timer-fire.wav").await.unwrap();
+        assert!(resp.completed);
+        assert!(!resp.interrupted);
+        assert_eq!(resp.played_ms, 1234);
+    }
+
+    #[tokio::test]
+    async fn stop_chime_happy_path() {
+        let router = Router::new().route(
+            "/chime/stop",
+            post(|| async { Json(json!({ "stopped": true })) }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        client.stop_chime().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn duck_parses_ducked_field() {
+        let router = Router::new().route(
+            "/chime/duck",
+            post(|Json(body): Json<Value>| async move {
+                assert_eq!(body["delta_db"].as_u64(), Some(20));
+                Json(json!({ "ducked": true }))
+            }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        assert!(client.duck(20).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn restore_parses_restored_field() {
+        let router = Router::new().route(
+            "/chime/restore",
+            post(|| async { Json(json!({ "restored": true })) }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        assert!(client.restore().await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn play_canned_202_returns_ok() {
+        let router = Router::new().route(
+            "/play-canned/:id",
+            post(|Path(id): Path<String>| async move {
+                (StatusCode::ACCEPTED, Json(json!({ "id": id })))
+            }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        client.play_canned("playing_radio_4").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn play_canned_404_maps_to_not_found() {
+        let router = Router::new().route(
+            "/play-canned/:id",
+            post(|| async {
+                (
+                    StatusCode::NOT_FOUND,
+                    Json(json!({ "error": "unknown_canned_id" })),
+                )
+            }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        let err = client.play_canned("nope").await.unwrap_err();
+        assert!(matches!(err, SatelliteError::NotFound { .. }), "got {err}");
+    }
+
+    #[tokio::test]
+    async fn play_canned_503_maps_to_service_unavailable() {
+        let router = Router::new().route(
+            "/play-canned/:id",
+            post(|| async {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(json!({ "error": "manifest_empty" })),
+                )
+            }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        let err = client.play_canned("anything").await.unwrap_err();
+        assert!(
+            matches!(err, SatelliteError::ServiceUnavailable { .. }),
+            "got {err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn stop_chime_500_maps_to_server() {
+        let router = Router::new().route(
+            "/chime/stop",
+            post(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "boom") }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        let err = client.stop_chime().await.unwrap_err();
+        assert!(
+            matches!(err, SatelliteError::Server { status: 500, .. }),
+            "got {err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn unreachable_address_yields_unreachable_error() {
+        // 127.0.0.1:1 — nothing's bound there, connect refused.
+        let client = SatelliteClient::with_base_url("http://127.0.0.1:1".into()).unwrap();
+        let err = client.stop_chime().await.unwrap_err();
+        assert!(
+            matches!(err, SatelliteError::Unreachable(_)),
+            "got {err}"
+        );
+    }
+
+    /// Server accepts the TCP connection but never responds. The client's
+    /// 5s default request timeout must fire and surface as
+    /// `SatelliteError::Timeout` (not `Unreachable`).
+    ///
+    /// Marked `#[ignore]` because it sleeps the full 5s — run manually
+    /// with `--ignored`. Mirrors the pattern from
+    /// `weather_client::tests::fetch_errors_within_3_5_seconds_when_server_hangs`.
+    #[tokio::test]
+    #[ignore = "real-time test: sleeps ~5s to verify the timeout fires"]
+    async fn hanging_server_yields_timeout_error() {
+        let router = Router::new().route(
+            "/chime/stop",
+            post(|| async {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                Json(json!({ "stopped": true }))
+            }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        let err = client.stop_chime().await.unwrap_err();
+        assert!(matches!(err, SatelliteError::Timeout), "got {err}");
+    }
+
+    /// Regression guard: `start_chime` must apply its 70s override on top
+    /// of the 5s client default. The stub satellite sleeps 6s (above the
+    /// 5s default, below the 70s override); the call must complete cleanly
+    /// instead of erroring with `Timeout`.
+    ///
+    /// Marked `#[ignore]` because it sleeps 6s — run manually with
+    /// `--ignored`.
+    #[tokio::test]
+    #[ignore = "real-time test: sleeps ~6s to verify the 70s start_chime override"]
+    async fn start_chime_70s_timeout_override_survives_client_default() {
+        let router = Router::new().route(
+            "/chime/start",
+            post(|_: Json<Value>| async {
+                tokio::time::sleep(Duration::from_secs(6)).await;
+                Json(json!({
+                    "completed": true,
+                    "interrupted": false,
+                    "played_ms": 6000,
+                }))
+            }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        let resp = client
+            .start_chime("timer-fire.wav")
+            .await
+            .expect("start_chime must wait past the 5s default");
+        assert!(resp.completed);
+    }
+
+    #[tokio::test]
+    async fn dry_run_short_circuits_every_method() {
+        let mut client = SatelliteClient::with_base_url("http://127.0.0.1:1".into()).unwrap();
+        client.dry_run = true;
+        assert!(client.start_chime("x.wav").await.unwrap().completed);
+        client.stop_chime().await.unwrap();
+        assert!(!client.duck(20).await.unwrap());
+        assert!(!client.restore().await.unwrap());
+        client.play_canned("anything").await.unwrap();
+    }
 }

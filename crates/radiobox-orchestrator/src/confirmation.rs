@@ -37,8 +37,10 @@ async fn try_canned_short_circuit(state: &Arc<ServerState>, text: &str) -> Optio
     // nor the canned short-circuit may emit a diagnostic.
     state.tts_client.as_ref()?;
     let id = crate::canned_lookup::canned_id_for(text)?;
-    match crate::satellite_client::play_canned(state.config.as_ref(), id).await {
-        Ok(crate::satellite_client::PlayCannedOutcome::Dispatched { duration_ms }) => {
+    let started = std::time::Instant::now();
+    match state.satellite_client.play_canned(id).await {
+        Ok(()) => {
+            let duration_ms = started.elapsed().as_millis() as u64;
             Some(TtsDiagnostic {
                 attempted: true,
                 success: true,
@@ -49,11 +51,20 @@ async fn try_canned_short_circuit(state: &Arc<ServerState>, text: &str) -> Optio
                 error: None,
             })
         }
-        Ok(crate::satellite_client::PlayCannedOutcome::NotAvailable { reason }) => {
+        Err(crate::satellite_client::SatelliteError::NotFound { .. }) => {
             tracing::warn!(
                 event = "tts.canned_fallback",
                 id = id,
-                reason = reason,
+                reason = "unknown_canned_id",
+                "satellite canned WAV unavailable; falling back to Piper"
+            );
+            None
+        }
+        Err(crate::satellite_client::SatelliteError::ServiceUnavailable { .. }) => {
+            tracing::warn!(
+                event = "tts.canned_fallback",
+                id = id,
+                reason = "manifest_empty",
                 "satellite canned WAV unavailable; falling back to Piper"
             );
             None

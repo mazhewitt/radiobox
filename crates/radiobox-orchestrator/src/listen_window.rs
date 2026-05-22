@@ -329,7 +329,21 @@ mod tests {
 
     fn make_window() -> Arc<ListenWindow> {
         let cfg = test_config();
-        let chime = Arc::new(ChimeCoordinator::new(cfg));
+        // `with_base_url` defaults `dry_run: false`, so the satellite client
+        // would attempt a real TCP connection if any method were called. The
+        // dead-port URL (`http://127.0.0.1:1` from `test_config`) is only safe
+        // because no test in this file calls a chime path that would in turn
+        // POST to the satellite (every relevant test either keeps
+        // `chime.is_active = false` so `restore_chime_sink_if_active` early-
+        // returns, or never reaches the chime branches at all). A new test
+        // that sets `is_active = true` and exercises restore/silence will
+        // hang ~5s on connect-refused — point a real `with_base_url` at an
+        // in-process stub server instead.
+        let sat_client = Arc::new(
+            crate::satellite_client::SatelliteClient::with_base_url(cfg.satellite_url.clone())
+                .expect("build satellite client"),
+        );
+        let chime = Arc::new(ChimeCoordinator::new(cfg, sat_client));
         // Long watchdog so it never fires during these tests.
         ListenWindow::new(chime, 60_000)
     }
