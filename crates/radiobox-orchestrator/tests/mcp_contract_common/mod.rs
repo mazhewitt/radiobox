@@ -153,8 +153,22 @@ pub async fn spawn_resolver_stub(healthy: bool) -> TestServer {
         )
         .route(
             "/seek",
-            post(|| async {
-                Json(json!({ "ok": true, "position_s": 0 }))
+            post(|axum::Json(body): axum::Json<Value>| async move {
+                let mode = body.get("mode").and_then(Value::as_str).unwrap_or("absolute");
+                match mode {
+                    // add-time-based-seek: on-demand mid-episode forward.
+                    "relative_on_demand" => Json(json!({
+                        "ok": true,
+                        "position_s": 600,
+                        "clamped": null,
+                    })),
+                    "relative_within_buffer" => Json(json!({
+                        "ok": true,
+                        "status": "seeked",
+                        "position_s": 600,
+                    })),
+                    _ => Json(json!({ "ok": true, "position_s": 0 })),
+                }
             }),
         )
         .route(

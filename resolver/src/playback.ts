@@ -1713,7 +1713,12 @@ export function getState(): PlaybackState {
 
 // ── Seek ─────────────────────────────────────────────────────────────────────
 
-export type SeekMode = 'absolute' | 'relative_back_from_live' | 'live_edge'
+export type SeekMode =
+  | 'absolute'
+  | 'relative_back_from_live'
+  | 'live_edge'
+  | 'relative_on_demand'
+  | 'relative_within_buffer'
 
 export interface SeekResult {
   ok: boolean
@@ -1721,14 +1726,19 @@ export interface SeekResult {
   positionS?: number
   // Set when the seek involved a kill+restart (master ↔ shim URL swap).
   swapped?: boolean
-  error?: { kind: 'seek_out_of_buffer' | 'no_active_playback' | 'no_active_live_playback' | 'validation' | 'internal'; bufferedS?: number; message?: string }
+  /** `'begin' | 'end' | null` for `relative_on_demand` clamp signal. */
+  clamped?: 'begin' | 'end' | null
+  /** Set by `relative_within_buffer` to indicate live forward outcome. */
+  status?: 'seeked' | 'at_live_edge' | 'swapped_to_live'
+  error?: { kind: 'seek_out_of_buffer' | 'no_active_playback' | 'no_active_live_playback' | 'wrong_kind' | 'validation' | 'internal'; bufferedS?: number; message?: string; expected?: string }
 }
 
 export async function seekPlayback(
   positionS: number | undefined,
   mode: SeekMode,
+  deltaS?: number,
 ): Promise<SeekResult> {
-  return playbackSerial(() => seekPlaybackBody(positionS, mode))
+  return playbackSerial(() => seekPlaybackBody(positionS, mode, deltaS))
 }
 
 /** Test seam: call seekPlaybackBody directly, bypassing the playbackSerial queue. */
@@ -1737,10 +1747,103 @@ export const __seekPlaybackBodyForTests = seekPlaybackBody
 async function seekPlaybackBody(
   positionS: number | undefined,
   mode: SeekMode,
+  deltaS?: number,
 ): Promise<SeekResult> {
   // live_edge handles its own state-eligibility check below.
   if (mode === 'live_edge') {
     return seekLiveEdgeBody()
+  }
+
+  // Time-based relative seek on BBC on-demand content.
+  // Resolver does the arithmetic + clamping; orchestrator sends ±delta_s only.
+  if (mode === 'relative_on_demand') {
+    if (currentState.state === 'idle' || currentState.state === 'stopped') {
+      return { ok: false, error: { kind: 'no_active_playback' } }
+    }
+    if (currentContentRef && (currentContentRef.stationId || isLiveShimUrl(currentContentRef))) {
+      return { ok: false, error: { kind: 'wrong_kind', expected: 'on_demand' } }
+    }
+    if (typeof deltaS !== 'number') {
+      return { ok: false, error: { kind: 'validation', message: 'delta_s required' } }
+    }
+    const timePos = await getMpvProperty<number>('time-pos')
+    const duration = await getMpvProperty<number>('duration')
+    if (typeof timePos !== 'number' || typeof duration !== 'number') {
+      // IPC unavailable — accept optimistically without clamp signal.
+      await sendIpcCommand({ command: ['seek', deltaS, 'relative'] })
+      return { ok: true, clamped: null }
+    }
+    const raw = timePos + deltaS
+    // Clamp at [0, duration - 2] to avoid mpv auto-advance on forward seeks.
+    const upper = Math.max(0, duration - 2)
+    let clamped: 'begin' | 'end' | null = null
+    if (raw < 0) clamped = 'begin'
+    else if (raw >= duration) clamped = 'end'
+    const target = Math.min(Math.max(raw, 0), upper)
+    await sendIpcCommand({ command: ['seek', target, 'absolute'] })
+    return { ok: true, positionS: target, clamped }
+  }
+
+  // Time-based relative seek on BBC live radio (sliding-buffer shim).
+  // Negative delta → delegates to relative_back_from_live path below.
+  // Positive delta → forward seek into shim buffer with auto-swap to master
+  // at the live edge.
+  if (mode === 'relative_within_buffer') {
+    if (currentState.state === 'idle' || currentState.state === 'stopped') {
+      return { ok: false, error: { kind: 'no_active_live_playback' } }
+    }
+    if (!currentContentRef || !currentContentRef.stationId) {
+      return { ok: false, error: { kind: 'no_active_live_playback' } }
+    }
+    if (typeof deltaS !== 'number') {
+      return { ok: false, error: { kind: 'validation', message: 'delta_s required' } }
+    }
+
+    // Negative delta = rewind: reuse the existing back-from-live path. We
+    // synthesise positionS = -deltaS and recurse internally rather than
+    // letting the caller juggle two modes.
+    if (deltaS < 0) {
+      const result = await seekPlaybackBody(-deltaS, 'relative_back_from_live')
+      if (result.ok) {
+        return { ok: true, status: 'seeked', rewoundS: result.rewoundS }
+      }
+      return result
+    }
+
+    // Zero or positive delta on live.
+    if (deltaS === 0) {
+      return { ok: true, status: 'seeked' }
+    }
+
+    // Forward: branch on whether mpv is on the shim or the master URL.
+    if (!isLiveShimUrl(currentContentRef)) {
+      // On master live URL: already at the edge, forward is meaningless.
+      return { ok: true, status: 'at_live_edge' }
+    }
+
+    // On the shim. Check headroom forward via demuxer-cache-state.seekable-ranges.
+    const cacheState = await getMpvProperty<{ 'seekable-ranges'?: Array<{ start: number, end: number }> }>('demuxer-cache-state')
+    const ranges = cacheState?.['seekable-ranges']
+    const timePos = await getMpvProperty<number>('time-pos')
+    if (Array.isArray(ranges) && ranges.length > 0 && typeof timePos === 'number') {
+      const latestEnd = Math.max(...ranges.map(r => r.end))
+      const availableForward = latestEnd - timePos
+      if (deltaS >= availableForward) {
+        // Forward seek would land at/past the live edge → swap to master.
+        const swapResult = await shimToMasterInlineBody('live_edge')
+        if (swapResult.ok) {
+          return { ok: true, status: 'swapped_to_live' }
+        }
+        return swapResult
+      }
+      await sendIpcCommand({ command: ['seek', deltaS, 'relative'] })
+      const after = await getMpvProperty<number>('time-pos')
+      return { ok: true, status: 'seeked', positionS: typeof after === 'number' ? after : undefined }
+    }
+
+    // IPC unavailable — accept optimistically.
+    await sendIpcCommand({ command: ['seek', deltaS, 'relative'] })
+    return { ok: true, status: 'seeked' }
   }
 
   if (currentState.state === 'idle' || currentState.state === 'stopped') {

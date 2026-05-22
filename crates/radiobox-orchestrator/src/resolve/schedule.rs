@@ -121,6 +121,123 @@ pub async fn seek(
     }
 }
 
+/// Mode for the `seek_relative` request. The resolver maps these to
+/// `relative_on_demand` and `relative_within_buffer` respectively.
+#[derive(Debug, Clone, Copy)]
+pub enum RelativeSeekKind {
+    OnDemand,
+    WithinBuffer,
+}
+
+/// Outcome of a `seek_relative` resolver call. Combines the on-demand
+/// (clamped) and live (status) response shapes into a single enum.
+#[derive(Debug, Clone)]
+pub enum RelativeSeekOutcome {
+    /// Seek completed cleanly. `clamped` is `"begin"`, `"end"`, or `None`.
+    Ok {
+        position_s: Option<u32>,
+        clamped: Option<String>,
+    },
+    /// Resolver reports nothing playing or stopped (HTTP 409).
+    NothingPlaying,
+    /// Resolver rejected the mode because the current content is the
+    /// wrong kind (live for `OnDemand`, on-demand for `WithinBuffer`).
+    WrongKind,
+    /// Forward seek on live radio while already at the live edge.
+    AtLiveEdge,
+    /// Forward seek on live radio crossed the live edge → shim→master swap.
+    SwappedToLive,
+    /// Seek exceeded the seekable buffer (rewind past oldest, or forward
+    /// past available buffer on the shim before a swap could happen).
+    OutOfBuffer,
+}
+
+/// POST /seek with `mode: "relative_on_demand"` or
+/// `mode: "relative_within_buffer"`. The resolver does arithmetic and
+/// clamping, so the orchestrator only sends the signed delta.
+pub async fn seek_relative(
+    cfg: &Config,
+    delta_s: i32,
+    kind: RelativeSeekKind,
+) -> Result<RelativeSeekOutcome, ResolverError> {
+    if cfg.dry_run {
+        return Ok(RelativeSeekOutcome::Ok {
+            position_s: Some(delta_s.unsigned_abs()),
+            clamped: None,
+        });
+    }
+
+    let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+    let url = format!("{}/seek", resolver_base(cfg));
+    let mode = match kind {
+        RelativeSeekKind::OnDemand => "relative_on_demand",
+        RelativeSeekKind::WithinBuffer => "relative_within_buffer",
+    };
+    let body = serde_json::json!({ "delta_s": delta_s, "mode": mode });
+
+    let resp = with_turn_id_header(client.post(&url))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+
+    let status = resp.status();
+    let payload = resp.text().await.unwrap_or_default();
+
+    if status == reqwest::StatusCode::CONFLICT {
+        if let Ok(parsed) = serde_json::from_str::<Value>(&payload) {
+            let err_kind = parsed
+                .get("error")
+                .and_then(|e| e.get("kind"))
+                .and_then(|v| v.as_str());
+            if err_kind == Some("wrong_kind") || err_kind == Some("no_active_live_playback") {
+                return Ok(RelativeSeekOutcome::WrongKind);
+            }
+        }
+        return Ok(RelativeSeekOutcome::NothingPlaying);
+    }
+    if !status.is_success() {
+        return Err(map_resolver_error(status, &payload));
+    }
+
+    let parsed: Value = serde_json::from_str(&payload).map_err(|e| {
+        ResolverError::UpstreamBad(format!("failed to parse seek_relative response: {e}"))
+    })?;
+    let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+    if !ok {
+        let err_kind = parsed
+            .get("error")
+            .and_then(|e| e.get("kind"))
+            .and_then(|v| v.as_str());
+        return Ok(match err_kind {
+            Some("seek_out_of_buffer") => RelativeSeekOutcome::OutOfBuffer,
+            _ => RelativeSeekOutcome::OutOfBuffer,
+        });
+    }
+
+    let result = parsed.get("result").unwrap_or(&parsed);
+    let status_str = result.get("status").and_then(|v| v.as_str());
+    if status_str == Some("at_live_edge") {
+        return Ok(RelativeSeekOutcome::AtLiveEdge);
+    }
+    if status_str == Some("swapped_to_live") {
+        return Ok(RelativeSeekOutcome::SwappedToLive);
+    }
+
+    let position_s = result
+        .get("position_s")
+        .and_then(|v| v.as_u64())
+        .map(|n| n as u32);
+    let clamped = result
+        .get("clamped")
+        .and_then(|v| v.as_str())
+        .map(String::from);
+    Ok(RelativeSeekOutcome::Ok {
+        position_s,
+        clamped,
+    })
+}
+
 /// A single programme entry in a BBC station schedule.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Programme {

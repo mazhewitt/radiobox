@@ -11,6 +11,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   __seekPlaybackBodyForTests,
+  __setContentRefForTests,
   __setGetMpvPropertyForTests,
   __setSendIpcCommandForTests,
   __setPlaybackStateForTests,
@@ -28,6 +29,7 @@ beforeEach(() => {
   // Restore real implementations between tests so stubs don't bleed
   __setGetMpvPropertyForTests(null)
   __setSendIpcCommandForTests(null)
+  __setContentRefForTests(null)
 })
 
 // ── Helper: build a getMpvProperty stub that returns seekable-ranges + time-pos
@@ -152,6 +154,191 @@ describe('seekPlaybackBody — absolute seek', () => {
     expect(result).toEqual({ ok: true, positionS: 0 })
     expect(sentCommands).toHaveLength(1)
     expect((sentCommands[0] as any).command).toEqual(['seek', 0, 'absolute'])
+  })
+})
+
+// ── add-time-based-seek: relative_on_demand mode ─────────────────────────────
+
+describe('seekPlaybackBody — relative_on_demand', () => {
+  it('clamps at end and signals clamped="end" when target >= duration', async () => {
+    const sentCommands: IpcCommand[] = []
+    // on-demand contentRef (no stationId)
+    __setContentRefForTests({
+      url: 'https://example.invalid/ondemand.m3u8',
+      title: 'Test Episode',
+      source: 'tier3',
+    } as any)
+    __setGetMpvPropertyForTests(async (prop: string) => {
+      if (prop === 'time-pos') return 1700
+      if (prop === 'duration') return 1800
+      return null
+    })
+    __setSendIpcCommandForTests(async (cmd: IpcCommand) => { sentCommands.push(cmd) })
+
+    const result = await __seekPlaybackBodyForTests(undefined, 'relative_on_demand', 300)
+
+    expect(result.ok).toBe(true)
+    expect(result.clamped).toBe('end')
+    // target = clamp(2000, 0, 1798) = 1798
+    expect(result.positionS).toBe(1798)
+    const seekCmd = sentCommands.find((c) => Array.isArray((c as any).command) && (c as any).command[0] === 'seek')
+    expect((seekCmd as any).command).toEqual(['seek', 1798, 'absolute'])
+  })
+
+  it('clamps at begin when target < 0', async () => {
+    __setContentRefForTests({
+      url: 'https://example.invalid/ondemand.m3u8',
+      title: 'Test Episode',
+      source: 'tier3',
+    } as any)
+    __setGetMpvPropertyForTests(async (prop: string) => {
+      if (prop === 'time-pos') return 60
+      if (prop === 'duration') return 1800
+      return null
+    })
+    __setSendIpcCommandForTests(async () => {})
+
+    const result = await __seekPlaybackBodyForTests(undefined, 'relative_on_demand', -300)
+
+    expect(result.ok).toBe(true)
+    expect(result.clamped).toBe('begin')
+    expect(result.positionS).toBe(0)
+  })
+
+  it('mid-episode forward seek returns clamped=null and correct position', async () => {
+    __setContentRefForTests({
+      url: 'https://example.invalid/ondemand.m3u8',
+      title: 'Test Episode',
+      source: 'tier3',
+    } as any)
+    __setGetMpvPropertyForTests(async (prop: string) => {
+      if (prop === 'time-pos') return 600
+      if (prop === 'duration') return 1800
+      return null
+    })
+    __setSendIpcCommandForTests(async () => {})
+
+    const result = await __seekPlaybackBodyForTests(undefined, 'relative_on_demand', 300)
+
+    expect(result.ok).toBe(true)
+    expect(result.clamped).toBeNull()
+    expect(result.positionS).toBe(900)
+  })
+
+  it('returns wrong_kind when current content is live', async () => {
+    __setContentRefForTests({
+      url: 'https://a.files.bbci.co.uk/ms6/live/.../bbc_radio_fourfm.m3u8',
+      title: 'Radio 4',
+      source: 'tier2',
+      stationId: 'bbc_radio_fourfm',
+    } as any)
+
+    const result = await __seekPlaybackBodyForTests(undefined, 'relative_on_demand', -180)
+
+    expect(result.ok).toBe(false)
+    expect(result.error?.kind).toBe('wrong_kind')
+    expect(result.error?.expected).toBe('on_demand')
+  })
+
+  it('returns no_active_playback when state is idle', async () => {
+    __setPlaybackStateForTests('idle')
+
+    const result = await __seekPlaybackBodyForTests(undefined, 'relative_on_demand', -180)
+
+    expect(result.ok).toBe(false)
+    expect(result.error?.kind).toBe('no_active_playback')
+  })
+})
+
+// ── add-time-based-seek: relative_within_buffer mode ─────────────────────────
+
+describe('seekPlaybackBody — relative_within_buffer', () => {
+  it('forward inside buffer on shim: returns status="seeked"', async () => {
+    const sentCommands: IpcCommand[] = []
+    __setContentRefForTests({
+      url: 'http://127.0.0.1:9090/live-shim/bbc_radio_fourfm.m3u8',
+      title: 'Radio 4',
+      source: 'tier2',
+      stationId: 'bbc_radio_fourfm',
+    } as any)
+    __setGetMpvPropertyForTests(async (prop: string) => {
+      if (prop === 'demuxer-cache-state') return { 'seekable-ranges': [{ start: 0, end: 21600 }] }
+      if (prop === 'time-pos') return 10000
+      return null
+    })
+    __setSendIpcCommandForTests(async (cmd: IpcCommand) => { sentCommands.push(cmd) })
+
+    const result = await __seekPlaybackBodyForTests(undefined, 'relative_within_buffer', 60)
+
+    expect(result.ok).toBe(true)
+    expect(result.status).toBe('seeked')
+    const seekCmd = sentCommands.find((c) => Array.isArray((c as any).command) && (c as any).command[0] === 'seek')
+    expect((seekCmd as any).command).toEqual(['seek', 60, 'relative'])
+  })
+
+  it('forward at edge on master: returns status="at_live_edge" without IPC', async () => {
+    const sentCommands: IpcCommand[] = []
+    __setContentRefForTests({
+      url: 'https://a.files.bbci.co.uk/ms6/live/.../bbc_radio_fourfm.m3u8',
+      title: 'Radio 4',
+      source: 'tier2',
+      stationId: 'bbc_radio_fourfm',
+    } as any)
+    __setSendIpcCommandForTests(async (cmd: IpcCommand) => { sentCommands.push(cmd) })
+
+    const result = await __seekPlaybackBodyForTests(undefined, 'relative_within_buffer', 60)
+
+    expect(result.ok).toBe(true)
+    expect(result.status).toBe('at_live_edge')
+    const seekCmds = sentCommands.filter((c) => Array.isArray((c as any).command) && (c as any).command[0] === 'seek')
+    expect(seekCmds).toHaveLength(0)
+  })
+
+  it('rewind inside buffer: delegates to relative_back_from_live and returns status="seeked"', async () => {
+    const sentCommands: IpcCommand[] = []
+    __setContentRefForTests({
+      url: 'http://127.0.0.1:9090/live-shim/bbc_radio_fourfm.m3u8',
+      title: 'Radio 4',
+      source: 'tier2',
+      stationId: 'bbc_radio_fourfm',
+    } as any)
+    __setGetMpvPropertyForTests(async (prop: string) => {
+      if (prop === 'demuxer-cache-state') return { 'seekable-ranges': [{ start: 0, end: 21600 }] }
+      if (prop === 'time-pos') return 10000
+      if (prop === 'playback-time') return 10000
+      if (prop === 'seekable') return false
+      return null
+    })
+    let pbCall = 0
+    __setGetMpvPropertyForTests(async (prop: string) => {
+      if (prop === 'demuxer-cache-state') return { 'seekable-ranges': [{ start: 0, end: 21600 }] }
+      if (prop === 'time-pos') return 10000
+      if (prop === 'playback-time') {
+        pbCall++
+        return pbCall === 1 ? 10000 : 9700
+      }
+      if (prop === 'seekable') return false
+      return null
+    })
+    __setSendIpcCommandForTests(async (cmd: IpcCommand) => { sentCommands.push(cmd) })
+
+    const result = await __seekPlaybackBodyForTests(undefined, 'relative_within_buffer', -300)
+
+    expect(result.ok).toBe(true)
+    expect(result.status).toBe('seeked')
+  })
+
+  it('returns no_active_live_playback when not playing live', async () => {
+    __setContentRefForTests({
+      url: 'https://example.invalid/ondemand.m3u8',
+      title: 'Test Episode',
+      source: 'tier3',
+    } as any)
+
+    const result = await __seekPlaybackBodyForTests(undefined, 'relative_within_buffer', 60)
+
+    expect(result.ok).toBe(false)
+    expect(result.error?.kind).toBe('no_active_live_playback')
   })
 })
 

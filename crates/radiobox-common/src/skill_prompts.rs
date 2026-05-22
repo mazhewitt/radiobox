@@ -153,7 +153,11 @@ pub const PLAYBACK_CONTROL_PROMPT_FRAGMENT: &str = "\
   - 'next' / 'skip' → action='next'
   - 'previous' / 'back' / 'go back' → action='previous'
   - 'restart' / 'play again' / 'start over' → action='restart'
-  - 'back to live' / 'go live' / 'catch up' / 'return to live' → action='back_to_live'";
+  - 'back to live' / 'go live' / 'catch up' / 'return to live' → action='back_to_live'
+  - 'rewind N seconds/minutes/hours' / 'go back N minutes' / 'skip back N seconds' → action='seek_relative', delta_s=-N (in seconds)
+  - 'forward N seconds/minutes/hours' / 'fast forward N minutes' / 'skip ahead N seconds' → action='seek_relative', delta_s=+N (in seconds)
+  - Examples: 'rewind 5 minutes' → action='seek_relative', delta_s=-300. 'fast forward 30 seconds' → action='seek_relative', delta_s=30. 'go back an hour' → action='seek_relative', delta_s=-3600.
+  - Bare 'rewind' / 'forward' with no quantity: still emit action='seek_relative' with delta_s=0 — the orchestrator will refuse and ask for an amount.";
 
 pub fn playback_control_tools() -> Vec<Value> {
     vec![playback_control_schema()]
@@ -174,9 +178,14 @@ fn playback_control_schema() -> Value {
                             "pause", "resume", "stop",
                             "next", "previous", "restart",
                             "back_to_live",
-                            "volume_up", "volume_down"
+                            "volume_up", "volume_down",
+                            "seek_relative"
                         ],
                         "description": "The control to apply."
+                    },
+                    "delta_s": {
+                        "type": "integer",
+                        "description": "Signed seconds for action='seek_relative' (negative=rewind, positive=forward). Ignored for other actions."
                     },
                     "heard_text": {
                         "type": "string",
@@ -824,13 +833,14 @@ mod s3_structural_tests {
             "back_to_live",
             "volume_up",
             "volume_down",
+            "seek_relative",
         ]
         .into_iter()
         .map(String::from)
         .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(
             enum_values, expected,
-            "playback_control.action enum drift — spec requires the nine snake_case PlaybackAction wire values"
+            "playback_control.action enum drift — spec requires the ten snake_case PlaybackAction wire values"
         );
     }
 

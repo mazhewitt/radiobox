@@ -21,7 +21,10 @@ pub use errors::ResolverError;
 pub use host_volume::{host_volume, HostVolumeResult};
 pub use legacy::{play, resolve};
 pub use playback::{pause, stop, unpause};
-pub use schedule::{schedule, seek, Programme, Schedule, SeekMode, SeekOutcome};
+pub use schedule::{
+    schedule, seek, seek_relative, Programme, RelativeSeekKind, RelativeSeekOutcome, Schedule,
+    SeekMode, SeekOutcome,
+};
 pub use search::search;
 pub use state::playback_state;
 pub use volume::{duck, restore};

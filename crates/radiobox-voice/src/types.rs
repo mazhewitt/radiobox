@@ -62,6 +62,13 @@ pub enum PlaybackAction {
     BackToLive,
     VolumeUp,
     VolumeDown,
+    /// Time-based seek by a signed delta (negative = rewind, positive =
+    /// forward). Triggered by phrases like "rewind 5 minutes" or
+    /// "fast forward 30 seconds". The orchestrator's
+    /// `playback_ops::seek_relative` does the provider routing.
+    SeekRelative {
+        delta_s: i32,
+    },
 }
 
 /// Model output after parsing — entity names are still free-text as the

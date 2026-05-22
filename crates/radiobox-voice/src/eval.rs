@@ -390,6 +390,7 @@ fn action_str(a: PlaybackAction) -> &'static str {
         PlaybackAction::BackToLive => "back_to_live",
         PlaybackAction::VolumeUp => "volume_up",
         PlaybackAction::VolumeDown => "volume_down",
+        PlaybackAction::SeekRelative { .. } => "seek_relative",
     }
 }
 

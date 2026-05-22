@@ -178,5 +178,6 @@ fn action_label(a: PlaybackAction) -> &'static str {
         PlaybackAction::BackToLive => "back to live",
         PlaybackAction::VolumeUp => "volume up",
         PlaybackAction::VolumeDown => "volume down",
+        PlaybackAction::SeekRelative { .. } => "seek relative",
     }
 }
