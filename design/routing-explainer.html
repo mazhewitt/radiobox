@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skill routing — one-page tour</title>
+<style>
+  :root {
+    --bg: #fafaf7;
+    --fg: #1b1b1b;
+    --muted: #5b5b5b;
+    --accent: #c44a2f;       /* claim — regex */
+    --accent2: #2a6fb0;      /* picker */
+    --accent3: #6a3aa3;      /* aggregator */
+    --warn: #8a6300;
+    --border: #d8d4cb;
+    --code-bg: #f1eee6;
+    --note-bg: #fff7df;
+  }
+  body {
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--fg);
+    max-width: 900px;
+    margin: 2.2rem auto;
+    padding: 0 1.4rem;
+  }
+  h1 { font-size: 1.7rem; margin: 0 0 .2rem; }
+  h2 {
+    font-size: 1.15rem;
+    margin: 2.2rem 0 .6rem;
+    padding-bottom: .25rem;
+    border-bottom: 1px solid var(--border);
+  }
+  h3 { font-size: 1rem; margin: 1.4rem 0 .3rem; }
+  .subtitle { color: var(--muted); margin: 0 0 1.4rem; }
+  code, pre {
+    font-family: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-size: 12.5px;
+  }
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: .8rem 1rem;
+    overflow-x: auto;
+    line-height: 1.5;
+  }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
+  pre code { background: none; padding: 0; }
+  .annot {
+    color: var(--muted);
+    font-style: italic;
+  }
+  .pill {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    color: white;
+    vertical-align: middle;
+    margin-right: 4px;
+  }
+  .p-claim { background: var(--accent); }
+  .p-picker { background: var(--accent2); }
+  .p-agg { background: var(--accent3); }
+  .legend { font-size: 13px; color: var(--muted); margin-top: .4rem; }
+  .legend span.pill { color: white; }
+  .diagram {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1rem;
+    font-family: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    white-space: pre;
+    overflow-x: auto;
+    line-height: 1.45;
+  }
+  .gotcha {
+    background: var(--note-bg);
+    border-left: 3px solid var(--warn);
+    padding: .55rem .9rem;
+    margin: .6rem 0;
+    border-radius: 3px;
+  }
+  .gotcha strong { color: var(--warn); }
+  .src {
+    color: var(--muted);
+    font-size: 11.5px;
+    margin-top: -.3rem;
+    margin-bottom: .6rem;
+  }
+  .src a { color: var(--muted); }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 13.5px;
+    margin: .5rem 0 1rem;
+  }
+  th, td {
+    text-align: left;
+    padding: .35rem .6rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th { background: var(--code-bg); font-weight: 600; }
+  td code { font-size: 12px; }
+</style>
+</head>
+<body>
+
+<h1>Skill routing in Radiobox</h1>
+<p class="subtitle">An utterance arrives at the router. Three phases run in order; the <em>first</em> one to produce an answer wins.</p>
+
+<h2>The three-phase flow</h2>
+<div class="legend">
+  <span class="pill p-claim">phase 1</span> claim (regex, cheap)
+  &nbsp;<span class="pill p-picker">phase 2</span> picker (classifier / LLM)
+  &nbsp;<span class="pill p-agg">phase 3</span> aggregator (full LLM, every tool)
+</div>
+
+<div class="diagram">
+   Utterance ("play radio 4", "what's the weather?", ...)
+        │
+        ▼
+   ┌────────────────────────────────────────────────────┐
+   │ PHASE 1 — claim()                                  │
+   │ Walk skills in dispatch order (topo-sorted).       │
+   │ Each skill runs a CHEAP probe — regex / keyword.   │
+   │ MUST NOT call an LLM. MUST NOT do network I/O.     │
+   │ First Some(Claim) wins → call that skill.dispatch  │
+   └────────────────────────────────────────────────────┘
+        │
+        │ all returned None
+        ▼
+   ┌────────────────────────────────────────────────────┐
+   │ PHASE 2 — picker.pick()  (only if flag enabled)    │
+   │ Sees only {id, description} of advertised skills.  │
+   │   Llm        → ~600 ms call to gemma4:e4b          │
+   │   Classifier → TF-IDF+LR, <50 ms                   │
+   │   Hybrid     → classifier first, LLM on low conf.  │
+   │ Output: one id from the advertised set, OR         │
+   │         the fallthrough id, OR invalid.            │
+   └────────────────────────────────────────────────────┘
+        │                       │
+        │ picked a real skill   │ picked fallthrough_id,
+        │                       │ invalid token, or
+        ▼                       │ picker disabled
+   skill.dispatch(empty Claim)  │
+   (runs its OWN scoped LLM     │
+    with just its tools)        │
+                                ▼
+                       ┌─────────────────────────────────┐
+                       │ PHASE 3 — aggregator fallthrough│
+                       │ LlmFallthroughSkill runs the    │
+                       │ UNION of every aggregator skill's│
+                       │ system_prompt_fragment + tools, │
+                       │ via ollama::chat (think:true).  │
+                       │ This is the safety net.         │
+                       └─────────────────────────────────┘
+</div>
+
+<h2>The three properties each skill declares</h2>
+<p>Every skill returns a <code>&amp;'static SkillManifest</code>. Those three booleans are what determine where it appears in the flow above.</p>
+
+<table>
+  <thead><tr><th>Field</th><th>What it controls</th><th>Example skills</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><code>claims_via_regex</code></td>
+      <td>Declarative tag — "my claim probe is a cheap regex". Today it's documentation only; the router doesn't branch on it.</td>
+      <td><code>bbc</code>, <code>spotify</code>, <code>timer</code></td>
+    </tr>
+    <tr>
+      <td><code>picker_advertised</code></td>
+      <td>Whether the picker is allowed to return this id. Adds <code>{id, description}</code> to the picker prompt.</td>
+      <td><code>bbc</code>, <code>weather</code>, <code>timer</code>, <code>shopping_list</code>, <code>maths</code></td>
+    </tr>
+    <tr>
+      <td><code>aggregator_order: Option&lt;u32&gt;</code></td>
+      <td><code>Some(n)</code> means contribute prompt fragment + tool schemas to the aggregator at position <code>n</code>. <code>None</code> means skip it.</td>
+      <td>Most skills. <code>spotify</code> is at position 7, deliberately last.</td>
+    </tr>
+    <tr>
+      <td><code>before: &amp;[&amp;str]</code></td>
+      <td>Ids this skill must precede in phase 1. Used by the registry's stable topo sort to settle claim-precedence collisions.</td>
+      <td><code>now_playing before spotify</code>, <code>bbc before spotify</code>, <code>playback_control before bbc, spotify</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>Structural invariant:</strong> <code>picker_advertised=true</code> with <code>aggregator_order=None</code> panics at boot. The reason: ASR-degraded turns, picker failures, and the flag-off path all fall through to the aggregator. A picker-advertised skill that isn't in the aggregator would become silently unreachable on those paths.</p>
+
+<h2>Annotated code — the four pieces</h2>
+
+<h3><span class="pill p-claim">1</span><span class="pill p-picker">2</span><span class="pill p-agg">3</span> The router loop</h3>
+<p class="src"><a href="crates/radiobox-orchestrator/src/skills/mod.rs#L216-L299">crates/radiobox-orchestrator/src/skills/mod.rs:216-299</a></p>
+<pre><code>pub async fn route(&amp;self, ctx: &amp;OrchestratorContext, utt: Utterance) -&gt; RouteResult {
+    // PHASE 1 — claim. First Some wins; no LLM call.
+    for skill in &amp;self.skills {
+        if let Some(claim) = skill.claim(ctx, &amp;utt).await {
+            let result = skill.dispatch(ctx, &amp;utt, claim).await;
+            return RouteResult { route_path: RoutePath::Claimed, ... };
+        }
+    }
+
+    // PHASE 2 — picker. Only if the picker is configured.
+    let (picker_pick, picker_invalid_response) = if let Some(picker) = &amp;self.picker {
+        match picker.pick(&amp;utt).await {
+            PickerOutcome::Picked { id, mechanism } if id != self.fallthrough.id() =&gt; {
+                if let Some(skill) = self.skill_by_id(&amp;id) {
+                    let claim = radiobox_voice::skill::Claim::empty();         // &lt;-- key
+                    let result = skill.dispatch(ctx, &amp;utt, claim).await;        // &lt;-- skill's own scoped LLM
+                    return RouteResult { route_path: RoutePath::PickerRouted, ... };
+                }
+                (Some(id), true)
+            }
+            PickerOutcome::Picked { id, .. } =&gt; (Some(id), false),  // picker explicitly chose fallthrough
+            PickerOutcome::InvalidResponse { .. } =&gt; (None, true),
+        }
+    } else { (None, false) };
+
+    // PHASE 3 — aggregator fallthrough. Contracted to always produce a result.
+    let result = self.fallthrough.try_dispatch(ctx, &amp;utt).await
+        .expect("fallthrough skill must always produce a result");
+    RouteResult { route_path: RoutePath::AggregatorFallthrough, ... }
+}</code></pre>
+<p class="annot">Note the <code>Claim::empty()</code> on the picker-routed path: the picker tells us <em>which</em> skill, but the skill then runs its own scoped LLM call (with just <em>its</em> tools) to extract entities. The picker is a router, not a parser.</p>
+
+<h3><span class="pill p-picker">2</span> The picker — three mechanisms, one contract</h3>
+<p class="src"><a href="crates/radiobox-orchestrator/src/skills/picker.rs#L244-L359">crates/radiobox-orchestrator/src/skills/picker.rs:244-359</a></p>
+<pre><code>pub(super) async fn pick(&amp;self, utt: &amp;Utterance) -&gt; PickerOutcome {
+    let user = utt.text.trim();
+    if user.is_empty() { return PickerOutcome::InvalidResponse { raw: "".into() }; }
+
+    match self.kind {
+        PickerKind::Llm        =&gt; self.pick_llm(user).await,
+        PickerKind::Classifier =&gt; self.pick_classifier_only(user),
+        PickerKind::Hybrid     =&gt; self.pick_hybrid(user).await,
+    }
+}
+
+async fn pick_hybrid(&amp;self, user: &amp;str) -&gt; PickerOutcome {
+    let (id, confidence) = classifier.predict(user);
+    if self.valid_ids.contains(&amp;id) &amp;&amp; confidence &gt;= self.confidence_threshold {
+        return PickerOutcome::Picked { id, mechanism: PickerMechanism::Classifier };
+    }
+    // sub-threshold → fall back to the LLM picker
+    self.pick_llm_with_mechanism(user, PickerMechanism::ClassifierFallbackLlm).await
+}</code></pre>
+<p class="annot">All three mechanisms produce the same enum. The picker prompt is one prerendered string of <code>- id — description</code> lines plus the fallthrough id. Any failure (LLM unreachable, weights missing, token outside the valid set, low confidence in <code>Classifier</code> mode) becomes <code>InvalidResponse</code> and the router falls through to phase 3.</p>
+
+<h3><span class="pill p-claim">1</span> A skill's <code>claim</code> — BBC's two-tier probe</h3>
+<p class="src"><a href="crates/radiobox-orchestrator/src/skills/bbc.rs#L179-L209">crates/radiobox-orchestrator/src/skills/bbc.rs:179-209</a></p>
+<pre><code>async fn claim(&amp;self, _ctx: &amp;OrchestratorContext, utt: &amp;Utterance) -&gt; Option&lt;Claim&gt; {
+    // (a) Closed-vocab fast path: "play radio 4", "6 music", ...
+    //     Claim WITH a pre-resolved command so dispatch skips the LLM entirely.
+    if let Some(resolved) = Self::match_regex(utt) {
+        return Some(Claim::empty().with_resolved(resolved).with_diagnostic("bbc-live"));
+    }
+
+    // (b) Keyword precedence over Spotify: "play that BBC track about climate".
+    //     Claim WITHOUT a resolved — dispatch will run the BBC scoped LLM call.
+    if Self::matches_bbc_keyword(utt) {
+        return Some(Claim::empty().with_diagnostic("bbc-keyword"));
+    }
+    None
+}
+
+async fn dispatch(&amp;self, ctx: &amp;_, utt: &amp;_, mut claim: Claim) -&gt; Result&lt;_,_&gt; {
+    if let Some(resolved) = claim.stored_resolved.take() {
+        return dispatch_live_station(ctx, &amp;resolved, IntentVia::Regex).await;  // no LLM
+    }
+    // ...otherwise run BbcSkill's own scoped LLM call with just the 3 BBC tools
+    ollama::chat(&amp;input, &amp;cfg, BBC_SCOPED_SYSTEM_PROMPT, &amp;bbc_tools(), /*think=*/ false).await
+}</code></pre>
+<p class="annot">Two-tier claim is a common shape: cheap regex → resolved (no LLM at all); or a keyword that asserts ownership without a full match → claim empty, dispatch runs a <em>scoped</em> LLM with just this skill's tools. Both paths bypass the aggregator.</p>
+
+<h3><span class="pill p-agg">3</span> The aggregator — union of every skill's contribution</h3>
+<p class="src"><a href="crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs#L64-L91">crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs:64-91</a></p>
+<pre><code>pub fn from_skill_refs(skills: &amp;[&amp;dyn Skill&lt;OrchestratorContext&gt;]) -&gt; Self {
+    let mut sections: Vec&lt;String&gt; = vec![SHARED_HEADER.to_string()];
+    let mut tools: Vec&lt;Value&gt; = Vec::new();
+    for skill in skills {                                  // in aggregator_order
+        if let Some(frag) = skill.system_prompt_fragment() { sections.push(frag.into()); }
+        tools.extend(skill.tool_subset());                 // flatten every tool
+    }
+    sections.push(SHARED_FOOTER.to_string());
+    Self { system_prompt: sections.join("\n\n"), tools }
+}</code></pre>
+<p class="annot">Assembled once at boot from the registry's <code>aggregator_skills_in_order()</code>. The fallthrough then calls <code>ollama::chat</code> with the full union (<code>think:true</code> — many tools to disambiguate) and dispatches whichever tool Gemma returns via a per-variant trampoline.</p>
+
+<h2>Where it's wired up</h2>
+<p class="src"><a href="crates/radiobox-orchestrator/src/server.rs#L236-L286">crates/radiobox-orchestrator/src/server.rs:236-286</a></p>
+<pre><code>let registry = SkillRegistry::builder()
+    .skill(Box::new(NowPlayingSkill::new()))         // before: ["spotify"]
+    .skill(Box::new(PlaybackControlSkill::new()))    // before: ["bbc", "spotify"]
+    .skill(Box::new(BbcSkill::new()))                // before: ["spotify"]
+    .skill(Box::new(SpotifySkill::new(..)))
+    .skill(Box::new(StopEverythingSkill::new()))
+    .skill(Box::new(TimerSkill::new()))
+    .skill(Box::new(ShoppingListSkill::new()))
+    .skill(Box::new(WeatherSkill::new()))
+    .skill(Box::new(MathsSkill::new()))
+    .build();                                        // panics on cycle / dup / bad invariant
+
+let llm_aggregate = LlmAggregate::from_registry(&amp;registry);
+let fallthrough   = LlmFallthroughSkill::new(llm_aggregate);
+let mut router    = SkillRouter::from_registry(registry, Box::new(fallthrough));
+if config.skill_picker_enabled {
+    router = router.with_picker_from_registry(picker_cfg);  // reads picker_advertised manifests
+}</code></pre>
+
+<h2>Gotchas</h2>
+
+<div class="gotcha">
+  <strong>The picker is opt-in.</strong> With <code>RADIOBOX_SKILL_PICKER</code> unset, the router skips phase 2 entirely — every unclaimed utterance goes straight to the aggregator. This is the pre-picker behaviour. <code>RADIOBOX_SKILL_PICKER_KIND</code> chooses <code>llm</code> / <code>classifier</code> / <code>hybrid</code>.
+</div>
+
+<div class="gotcha">
+  <strong>The picker doesn't extract entities.</strong> A picker pick still triggers the chosen skill's <em>own</em> scoped LLM call (via <code>Claim::empty()</code>). The picker only decides <em>which</em> skill; the skill parses entities with its own narrower prompt + tool subset. Two LLM calls on the picker-routed path is by design (scoped calls are ~4× faster than the aggregator's union call).
+</div>
+
+<div class="gotcha">
+  <strong>Picker output is sanitised, not parsed.</strong> <code>clean_picker_response</code> lowercases, trims, strips punctuation, and takes the first word. So <code>"Weather."</code>, <code>"`weather`"</code>, <code>"weather is best"</code> all become <code>weather</code>. Anything not in <code>valid_ids</code> after cleaning falls through.
+</div>
+
+<div class="gotcha">
+  <strong>Classifier degradation is silent (but logged).</strong> If <code>kind != Llm</code> and the weights file fails to load (missing path, parse error), the picker rewrites its kind to <code>Llm</code> at boot and warns once. You won't see a hard error — check the boot log if you expected the classifier path and didn't get it.
+</div>
+
+<div class="gotcha">
+  <strong>Spotify is picker-excluded on purpose.</strong> <code>SpotifySkill</code> has <code>picker_advertised:false</code> but <code>aggregator_order:Some(7)</code>. The regex <code>\bspotify\b</code> always wins in phase 1, so the picker is never offered Spotify. It still appears in the aggregator union as a safety net for ASR-degraded turns. See <code>feedback_add_play_spotify_to_aggregator</code>.
+</div>
+
+<div class="gotcha">
+  <strong><code>claim</code> MUST stay deterministic and offline.</strong> The router's contract says no LLM, no network I/O, must be deterministic. The default <code>claim</code> impl wraps <code>try_dispatch</code> and caches the result — that means <em>unmigrated</em> skills do their full work during phase 1. Don't add an LLM call to <code>try_dispatch</code> if your skill hasn't been migrated to the two-phase pattern, or you'll silently turn every claim probe into an LLM call.
+</div>
+
+<div class="gotcha">
+  <strong>Registration order is policy.</strong> There is no confidence ranking in phase 1 — first <code>Some(Claim)</code> wins, full stop. Precedence collisions (e.g. "what's playing on spotify" → <code>now_playing</code> not <code>spotify</code>) are encoded as <code>before:</code> constraints on the manifest, and the registry's stable topo sort enforces them. The pinning tests in <code>skills/assembly_snapshot_tests.rs</code> keep the order from drifting.
+</div>
+
+<div class="gotcha">
+  <strong>Picker-advertised skills must have a non-default <code>description()</code>.</strong> The default <code>description()</code> returns <code>id()</code>. The picker prompt is just <code>- id — description</code> lines, so a skill that forgot to override <code>description()</code> shows up as <code>- weather — weather</code> in the prompt — useless. A test in <code>picker.rs</code> guards against this.
+</div>
+
+<div class="gotcha">
+  <strong>Two different LLM-call shapes coexist.</strong> Scoped calls (BBC, Weather, Spotify, ...) use <code>think:false</code> — entity extraction, 1–3 tools, ~4× faster. The aggregator uses <code>think:true</code> — many tools to disambiguate. If you add a new skill, decide whether it's scoped or aggregator-only, and set <code>think</code> accordingly.
+</div>
+
+</body>
+</html>
