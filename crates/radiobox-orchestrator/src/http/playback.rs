@@ -4,9 +4,14 @@ use radiobox_common::tool_schemas::PlaybackControlRequestAction;
 use radiobox_common::types::ContentType;
 use serde_json::{json, Value};
 
+use crate::playback_ops::{
+    back_to_live_precheck, back_to_live_seek, restart as playback_restart, skip as playback_skip,
+    volume as playback_volume, BackToLivePrecheck, BackToLiveSeekOutcome, RestartOutcome,
+    SkipDirection, SkipOutcome, VolumeOutcome,
+};
 use crate::resolve::{self, PlaybackEnvelope};
 use crate::server::{NowPlayingState, ServerState};
-use crate::spotify::{Provider, SpotifyError};
+use crate::spotify::Provider;
 
 use super::errors::{map_resolve_error, AppError};
 
@@ -40,32 +45,29 @@ pub async fn execute_playback_control(
             }
         }
         // Next/Previous are provider-aware: Spotify→API skip; BBC→graceful
-        // refusal. Route via the same logic used by the voice path.
+        // refusal. Route via playback_ops::skip (shared with voice path).
         action @ (PlaybackControlRequestAction::Next | PlaybackControlRequestAction::Previous) => {
             let action_name = match action {
                 PlaybackControlRequestAction::Next => "next",
                 PlaybackControlRequestAction::Previous => "previous",
                 _ => unreachable!(),
             };
-            let provider = *state.current_provider.read().await;
-            return Ok(dispatch_skip_mcp(state, action, action_name, provider).await?);
+            return Ok(dispatch_skip_mcp(state, action, action_name).await?);
         }
         // Restart is provider- and content-kind-aware: Spotify→seek 0;
         // BBC on-demand→resolver seek 0; BBC live→schedule lookup + relative
-        // seek. Routes via the same logic as the voice path.
+        // seek. Routes via playback_ops::restart (shared with voice path).
         PlaybackControlRequestAction::Restart => {
-            let provider = *state.current_provider.read().await;
-            return Ok(dispatch_restart_mcp(state, provider).await?);
+            return Ok(dispatch_restart_mcp(state).await?);
         }
         // BackToLive — return to live edge of BBC live radio (no-op for other
         // providers/contexts). MCP path skips the parallel Piper TTS the voice
         // path uses (no TTS service in the MCP envelope).
         PlaybackControlRequestAction::BackToLive => {
-            let provider = *state.current_provider.read().await;
-            return Ok(dispatch_back_to_live_mcp(state, provider).await?);
+            return Ok(dispatch_back_to_live_mcp(state).await?);
         }
-        // Volume: provider-aware. Spotify → read-modify-write with mutex;
-        // BBC → POST /volume/host with ±10 delta.
+        // Volume: both providers route to host ALSA mixer via resolver
+        // `/volume/host` (§D9 forbids the Spotify Web API for volume).
         action @ (PlaybackControlRequestAction::VolumeUp
         | PlaybackControlRequestAction::VolumeDown) => {
             let action_name = match action {
@@ -78,8 +80,7 @@ pub async fn execute_playback_control(
             } else {
                 -10
             };
-            let provider = *state.current_provider.read().await;
-            return Ok(dispatch_volume_mcp(state, action_name, delta, provider).await?);
+            return Ok(dispatch_volume_mcp(state, action_name, delta).await?);
         }
     };
 
@@ -88,329 +89,183 @@ pub async fn execute_playback_control(
     Ok(serde_json::to_value(envelope).expect("envelope should serialize"))
 }
 
-/// Provider-aware MCP dispatch for Next/Previous actions.
+/// Thin MCP adapter for Next/Previous actions.
 ///
-/// Mirrors the logic in `dispatch_skip` (skills/playback_control.rs) but
-/// returns a plain `Value` envelope that `execute_playback_control` can
-/// return directly — no `SkillOutcome` wrapper needed for the MCP path.
+/// Delegates provider routing to `playback_ops::skip`, then maps
+/// `SkipOutcome` into the existing JSON envelope shapes and
+/// `PlaybackOpsError` into `AppError::PlaybackFailed` using the
+/// Display-driven prefix strings engineered onto that enum.
 async fn dispatch_skip_mcp(
     state: &Arc<ServerState>,
     action: PlaybackControlRequestAction,
     action_name: &'static str,
-    provider: Provider,
 ) -> Result<Value, AppError> {
-    match provider {
-        Provider::Bbc => {
-            // BBC live radio has no skip concept — graceful refusal.
-            Ok(json!({
-                "action": action_name,
-                "status": "not_supported_for_provider",
-                "provider": "bbc",
-            }))
-        }
-        Provider::Spotify => {
-            if let Some(reason) = state.spotify_client.is_degraded().await {
-                return Err(AppError::PlaybackFailed {
-                    tool: Some("playback_control".to_string()),
-                    message: format!("spotify_unauthorised: {reason}"),
-                });
-            }
-            let result = match action {
-                PlaybackControlRequestAction::Next => state.spotify_client.next().await,
-                PlaybackControlRequestAction::Previous => state.spotify_client.previous().await,
-                _ => unreachable!(),
-            };
-            match result {
-                Ok(()) => Ok(json!({
-                    "action": action_name,
-                    "provider": "spotify",
-                })),
-                Err(SpotifyError::NoActiveSession) => Err(AppError::PlaybackFailed {
-                    tool: Some("playback_control".to_string()),
-                    message: "spotify_no_active_session: no active playback session".to_string(),
-                }),
-                Err(err) => Err(AppError::PlaybackFailed {
-                    tool: Some("playback_control".to_string()),
-                    message: format!("spotify_skip_failed: {err}"),
-                }),
-            }
-        }
-    }
-}
-
-/// Provider- and content-kind-aware MCP dispatch for Restart.
-///
-/// Mirrors the voice path's `dispatch_restart` (skills/playback_control.rs)
-/// but returns a plain `Value` envelope. Spoken confirmations are dropped on
-/// the MCP path — only the structured `result` JSON is surfaced.
-async fn dispatch_restart_mcp(
-    state: &Arc<ServerState>,
-    provider: Provider,
-) -> Result<Value, AppError> {
-    match provider {
-        Provider::Spotify => {
-            if let Some(reason) = state.spotify_client.is_degraded().await {
-                return Err(AppError::PlaybackFailed {
-                    tool: Some("playback_control".to_string()),
-                    message: format!("spotify_unauthorised: {reason}"),
-                });
-            }
-            match state.spotify_client.restart_track().await {
-                Ok(()) => Ok(json!({ "action": "restart", "provider": "spotify" })),
-                Err(SpotifyError::NoActiveSession) => Err(AppError::PlaybackFailed {
-                    tool: Some("playback_control".to_string()),
-                    message: "spotify_no_active_session: no active playback session".to_string(),
-                }),
-                Err(err) => Err(AppError::PlaybackFailed {
-                    tool: Some("playback_control".to_string()),
-                    message: format!("spotify_restart_failed: {err}"),
-                }),
-            }
-        }
-        Provider::Bbc => {
-            // Read resolver state to decide live vs on-demand vs idle.
-            let resolver_state = match crate::resolve::playback_state(&state.config).await {
-                Ok(v) => v,
-                Err(err) => {
-                    tracing::warn!(target: "playback_control", error = %err, "resolver state fetch failed during MCP restart");
-                    return Ok(json!({
-                        "action": "restart",
-                        "status": "resolver_unavailable",
-                    }));
-                }
-            };
-            let state_str = resolver_state
-                .get("state")
-                .and_then(|v| v.as_str())
-                .unwrap_or("idle");
-            if matches!(state_str, "idle" | "stopped") {
-                return Ok(json!({ "action": "restart", "status": "nothing_playing" }));
-            }
-            let station_id = resolver_state
-                .get("stationId")
-                .and_then(|v| v.as_str())
-                .map(String::from);
-
-            if station_id.is_none() {
-                // BBC on-demand → absolute seek to 0.
-                use crate::resolve::{seek, SeekMode, SeekOutcome};
-                return match seek(&state.config, 0, SeekMode::Absolute).await {
-                    Ok(SeekOutcome::Ok { .. }) => Ok(json!({
-                        "action": "restart",
-                        "provider": "bbc",
-                        "kind": "on_demand",
-                    })),
-                    Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => {
-                        Ok(json!({ "action": "restart", "status": "nothing_playing" }))
-                    }
-                    Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(json!({
-                        "action": "restart",
-                        "status": "seek_failed",
-                        "provider": "bbc",
-                        "kind": "on_demand",
-                    })),
-                    Err(err) => Err(AppError::PlaybackFailed {
-                        tool: Some("playback_control".to_string()),
-                        message: format!("resolver_seek_failed: {err}"),
-                    }),
-                };
-            }
-
-            // BBC live → schedule lookup + relative seek.
-            let station_pid = station_id.unwrap();
-            let now = chrono::Utc::now();
-            let today = now.date_naive();
-            let cached = {
-                let cache = state.schedule_cache.read().await;
-                cache.get(&station_pid, today)
-            };
-            let sched = match cached {
-                Some(s) => s,
-                None => match crate::resolve::schedule(&state.config, &station_pid, today).await {
-                    Ok(s) => {
-                        let mut cache = state.schedule_cache.write().await;
-                        cache.insert(station_pid.clone(), today, s.clone());
-                        s
-                    }
-                    Err(_) => {
-                        return Ok(json!({
-                            "action": "restart",
-                            "status": "schedule_unavailable",
-                            "provider": "bbc",
-                            "kind": "live",
-                        }));
-                    }
-                },
-            };
-            // Identify the currently airing programme. If today's schedule has
-            // no match, fall back to yesterday's schedule — handles BBC programmes
-            // spanning midnight UTC (e.g. started 23:30, ends 00:30).
-            let current = sched
-                .programmes
-                .iter()
-                .find(|p| p.start_time <= now && now < p.end_time);
-            let programme = match current {
-                Some(p) => p.clone(),
-                None => {
-                    let yesterday = today.pred_opt().unwrap_or(today);
-                    let cached_yesterday = {
-                        let cache = state.schedule_cache.read().await;
-                        cache.get(&station_pid, yesterday)
-                    };
-                    let yesterday_sched = match cached_yesterday {
-                        Some(s) => s,
-                        None => {
-                            match crate::resolve::schedule(&state.config, &station_pid, yesterday)
-                                .await
-                            {
-                                Ok(s) => {
-                                    let mut cache = state.schedule_cache.write().await;
-                                    cache.insert(station_pid.clone(), yesterday, s.clone());
-                                    s
-                                }
-                                Err(_) => {
-                                    return Ok(json!({
-                                        "action": "restart",
-                                        "status": "schedule_unavailable",
-                                        "provider": "bbc",
-                                        "kind": "live",
-                                    }));
-                                }
-                            }
-                        }
-                    };
-                    match yesterday_sched
-                        .programmes
-                        .iter()
-                        .find(|p| p.start_time <= now && now < p.end_time)
-                    {
-                        Some(p) => p.clone(),
-                        None => {
-                            return Ok(json!({
-                                "action": "restart",
-                                "status": "schedule_unavailable",
-                                "provider": "bbc",
-                                "kind": "live",
-                            }));
-                        }
-                    }
-                }
-            };
-            let delta_s = (now - programme.start_time).num_seconds().max(0) as u32;
-            let programme_title = programme.title.clone();
-            use crate::resolve::{seek, SeekMode, SeekOutcome};
-            match seek(&state.config, delta_s, SeekMode::RelativeBackFromLive).await {
-                Ok(SeekOutcome::Ok { rewound_s, .. }) => Ok(json!({
-                    "action": "restart",
-                    "provider": "bbc",
-                    "kind": "live",
-                    "rewound_s": rewound_s.unwrap_or(delta_s),
-                    "programme_title": programme_title,
-                })),
-                Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(json!({
-                    "action": "restart",
-                    "status": "rewind_out_of_buffer",
-                    "provider": "bbc",
-                    "kind": "live",
-                })),
-                Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => {
-                    Ok(json!({ "action": "restart", "status": "nothing_playing" }))
-                }
-                Err(err) => Err(AppError::PlaybackFailed {
-                    tool: Some("playback_control".to_string()),
-                    message: format!("resolver_seek_failed: {err}"),
-                }),
-            }
-        }
-    }
-}
-
-/// MCP dispatch for BackToLive. Mirrors the voice path (`back_to_live.rs`)
-/// minus the parallel Piper TTS — MCP returns the structured envelope only.
-async fn dispatch_back_to_live_mcp(
-    state: &Arc<ServerState>,
-    provider: Provider,
-) -> Result<Value, AppError> {
-    if matches!(provider, Provider::Spotify) {
-        return Ok(json!({
-            "action": "back_to_live",
-            "status": "not_applicable",
-            "provider": "spotify",
-        }));
-    }
-    let resolver_state = match crate::resolve::playback_state(&state.config).await {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(target: "playback_control", error = %err, "resolver state fetch failed during MCP back_to_live");
-            return Ok(json!({ "action": "back_to_live", "status": "resolver_unavailable" }));
-        }
+    let direction = match action {
+        PlaybackControlRequestAction::Next => SkipDirection::Next,
+        PlaybackControlRequestAction::Previous => SkipDirection::Previous,
+        _ => unreachable!("dispatch_skip_mcp called with non-skip action"),
     };
-    let state_str = resolver_state
-        .get("state")
-        .and_then(|v| v.as_str())
-        .unwrap_or("idle");
-    if matches!(state_str, "idle" | "stopped") {
-        return Ok(json!({ "action": "back_to_live", "status": "nothing_playing" }));
-    }
-    if resolver_state
-        .get("stationId")
-        .and_then(|v| v.as_str())
-        .is_none()
-    {
-        return Ok(json!({
-            "action": "back_to_live",
-            "status": "not_applicable",
-            "provider": "bbc",
-            "kind": "on_demand",
-        }));
-    }
-    use crate::resolve::{seek, SeekMode, SeekOutcome};
-    match seek(&state.config, 0, SeekMode::LiveEdge).await {
-        Ok(SeekOutcome::Ok { swapped, .. }) => Ok(json!({
-            "action": "back_to_live",
-            "provider": "bbc",
-            "kind": "live",
-            "swapped": swapped.unwrap_or(false),
+
+    match playback_skip(state, direction).await {
+        Ok(SkipOutcome::SpotifyOk) => Ok(json!({
+            "action": action_name,
+            "provider": "spotify",
         })),
-        Ok(SeekOutcome::NoActiveLivePlayback) | Ok(SeekOutcome::NoActivePlayback) => Ok(json!({
-            "action": "back_to_live",
-            "status": "nothing_playing",
-        })),
-        Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(json!({
-            "action": "back_to_live",
-            "status": "seek_failed",
+        Ok(SkipOutcome::BbcNotSupported) => Ok(json!({
+            "action": action_name,
+            "status": "not_supported_for_provider",
+            "provider": "bbc",
         })),
         Err(err) => Err(AppError::PlaybackFailed {
             tool: Some("playback_control".to_string()),
-            message: format!("resolver_seek_failed: {err}"),
+            message: err.to_string(),
+        }),
+    }
+}
+
+/// Thin MCP adapter for Restart action.
+///
+/// Delegates provider routing and all seek logic to `playback_ops::restart`,
+/// then maps `RestartOutcome` into the existing JSON envelope shapes and
+/// `PlaybackOpsError` into `AppError::PlaybackFailed` using the
+/// Display-driven prefix strings. Spoken confirmations are not surfaced on
+/// the MCP path — only the structured `result` JSON is returned.
+async fn dispatch_restart_mcp(state: &Arc<ServerState>) -> Result<Value, AppError> {
+    match playback_restart(state).await {
+        Ok(RestartOutcome::SpotifyOk) => Ok(json!({
+            "action": "restart",
+            "provider": "spotify",
+        })),
+        Ok(RestartOutcome::BbcOnDemandOk) => Ok(json!({
+            "action": "restart",
+            "provider": "bbc",
+            "kind": "on_demand",
+        })),
+        Ok(RestartOutcome::BbcLiveOk {
+            rewound_s,
+            programme_title,
+        }) => Ok(json!({
+            "action": "restart",
+            "provider": "bbc",
+            "kind": "live",
+            "rewound_s": rewound_s,
+            "programme_title": programme_title,
+        })),
+        Ok(RestartOutcome::NothingPlaying) => Ok(json!({
+            "action": "restart",
+            "status": "nothing_playing",
+        })),
+        Ok(RestartOutcome::ResolverUnavailable) => Ok(json!({
+            "action": "restart",
+            "status": "resolver_unavailable",
+        })),
+        Ok(RestartOutcome::ScheduleUnavailable) => Ok(json!({
+            "action": "restart",
+            "status": "schedule_unavailable",
+            "provider": "bbc",
+            "kind": "live",
+        })),
+        Ok(RestartOutcome::RewindOutOfBuffer) => Ok(json!({
+            "action": "restart",
+            "status": "rewind_out_of_buffer",
+            "provider": "bbc",
+            "kind": "live",
+        })),
+        Ok(RestartOutcome::OnDemandSeekFailed) => Ok(json!({
+            "action": "restart",
+            "status": "seek_failed",
+            "provider": "bbc",
+            "kind": "on_demand",
+        })),
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
+        }),
+    }
+}
+
+/// MCP dispatch for BackToLive. Delegates provider routing and seek to
+/// `playback_ops::{back_to_live_precheck, back_to_live_seek}` — sequential,
+/// no TTS (MCP returns the structured envelope only).
+async fn dispatch_back_to_live_mcp(state: &Arc<ServerState>) -> Result<Value, AppError> {
+    match back_to_live_precheck(state).await {
+        BackToLivePrecheck::NotApplicableSpotify => {
+            return Ok(json!({
+                "action": "back_to_live",
+                "status": "not_applicable",
+                "provider": "spotify",
+            }));
+        }
+        BackToLivePrecheck::ResolverUnavailable => {
+            tracing::warn!(target: "playback_control", "resolver state fetch failed during MCP back_to_live");
+            return Ok(json!({ "action": "back_to_live", "status": "resolver_unavailable" }));
+        }
+        BackToLivePrecheck::NothingPlaying => {
+            return Ok(json!({ "action": "back_to_live", "status": "nothing_playing" }));
+        }
+        BackToLivePrecheck::OnDemandNoOp => {
+            return Ok(json!({
+                "action": "back_to_live",
+                "status": "not_applicable",
+                "provider": "bbc",
+                "kind": "on_demand",
+            }));
+        }
+        BackToLivePrecheck::LiveReady => {
+            // Continue to seek below.
+        }
+    }
+
+    match back_to_live_seek(state).await {
+        Ok(BackToLiveSeekOutcome::Ok { swapped }) => Ok(json!({
+            "action": "back_to_live",
+            "provider": "bbc",
+            "kind": "live",
+            "swapped": swapped,
+        })),
+        Ok(BackToLiveSeekOutcome::NothingPlaying) => {
+            Ok(json!({ "action": "back_to_live", "status": "nothing_playing" }))
+        }
+        Ok(BackToLiveSeekOutcome::OutOfBuffer) => {
+            Ok(json!({ "action": "back_to_live", "status": "seek_failed" }))
+        }
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
         }),
     }
 }
 
 /// MCP dispatch for VolumeUp/VolumeDown. Per §D9 both providers route to
 /// the host ALSA mixer via resolver `/volume/host`; envelope reports the
-/// caller's `current_provider` for visibility but the underlying call is
-/// the same.
+/// `current_provider` for visibility but the underlying call is the same.
+///
+/// Delegates to `playback_ops::volume`; maps `PlaybackOpsError` to
+/// `AppError::PlaybackFailed` using the Display-driven prefix string.
 async fn dispatch_volume_mcp(
     state: &Arc<ServerState>,
     action_name: &'static str,
     delta: i32,
-    provider: Provider,
 ) -> Result<Value, AppError> {
+    // Read current_provider for envelope labeling only — not for routing.
+    let provider = *state.current_provider.read().await;
     let provider_name = match provider {
         Provider::Spotify => "spotify",
         Provider::Bbc => "bbc",
     };
-    match crate::resolve::host_volume(&state.config, delta).await {
-        Ok(result) => Ok(json!({
+    match playback_volume(state, delta).await {
+        Ok(VolumeOutcome {
+            volume_percent,
+            clamped,
+        }) => Ok(json!({
             "action": action_name,
             "provider": provider_name,
-            "volume_percent": result.volume_percent,
-            "clamped": result.clamped,
+            "volume_percent": volume_percent,
+            "clamped": clamped,
         })),
         Err(err) => Err(AppError::PlaybackFailed {
             tool: Some("playback_control".to_string()),
-            message: format!("resolver_volume_failed: {err}"),
+            message: err.to_string(),
         }),
     }
 }
@@ -438,4 +293,1330 @@ fn update_state_from_envelope(current: &mut NowPlayingState, envelope: &Playback
     current.source = envelope.source.clone().or_else(|| current.source.clone());
     current.title = envelope.title.clone().or_else(|| current.title.clone());
     current.tier = envelope.tier.clone();
+}
+
+#[cfg(test)]
+mod skip_mcp_tests {
+    //! MCP-adapter tests for `dispatch_skip_mcp`. These guard the JSON
+    //! envelope shapes and the `AppError::PlaybackFailed.message` prefix
+    //! strings that downstream MCP clients depend on. The provider-routing
+    //! logic itself is covered in `crate::playback_ops::skip::tests` — these
+    //! tests only assert the adapter's wrapping.
+    use std::sync::Arc;
+
+    use serde_json::json;
+    use tempfile::TempDir;
+    use tokio::sync::RwLock;
+    use wiremock::matchers::{method, path, path_regex, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use crate::config::{AsrFallback, Config};
+    use crate::server::ServerState;
+    use crate::spotify::{Provider, SpotifyClient};
+
+    use super::super::errors::AppError;
+    use super::{dispatch_skip_mcp, PlaybackControlRequestAction};
+
+    fn test_config() -> Config {
+        Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url: "http://127.0.0.1:9".to_string(),
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: true,
+            tts_url: "http://127.0.0.1:9".to_string(),
+            tts_enabled: false,
+            tts_timeout_secs: 1,
+            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
+            timer_state_path: std::env::temp_dir().join(format!(
+                "radiobox-skip-mcp-test-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            satellite_url: "http://127.0.0.1:9".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: false,
+            asr_url: "http://127.0.0.1:9".to_string(),
+            asr_timeout_ms: 100,
+            asr_fallback: AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: std::env::temp_dir().join(format!(
+                "radiobox-skip-mcp-test-act-{}",
+                uuid::Uuid::new_v4()
+            )),
+            activations_cap: 10,
+            activations_max_wav_bytes: 1024,
+            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+            preferences_path: std::env::temp_dir().join(format!(
+                "radiobox-skip-mcp-test-prefs-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            skill_picker_enabled: false,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-picker-weights.json",
+            ),
+            skill_picker_confidence_threshold: 0.7,
+            spotify_token_path: std::path::PathBuf::from(
+                "/tmp/radiobox-skip-mcp-test-no-token.json",
+            ),
+            listen_watchdog_ms: 20_000,
+        }
+    }
+
+    fn bbc_state() -> Arc<ServerState> {
+        ServerState::new(test_config()).expect("state")
+    }
+
+    async fn spotify_state(
+        dir: &TempDir,
+        accounts: &MockServer,
+        api: &MockServer,
+    ) -> Arc<ServerState> {
+        let token_path = dir.path().join("spotify-token.json");
+        std::fs::write(
+            &token_path,
+            serde_json::to_string(&json!({
+                "refresh_token": "RT",
+                "client_id": "test_client_id",
+                "obtained_at": 0u64,
+                "scopes": "user-modify-playback-state",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT",
+                "refresh_token": "RT",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+            })))
+            .mount(accounts)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path_regex("/v1/me/player/devices"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "devices": [{"id": "dev-id", "name": "Radiobox", "is_active": true, "type": "Speaker"}]
+            })))
+            .mount(api)
+            .await;
+
+        let spotify_client = Arc::new(
+            SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()),
+        );
+
+        let base = ServerState::new(test_config()).expect("state");
+        let mut inner =
+            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        inner.spotify_client = spotify_client;
+        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        Arc::new(inner)
+    }
+
+    #[tokio::test]
+    async fn bbc_next_envelope_shape() {
+        let state = bbc_state();
+        let value = dispatch_skip_mcp(&state, PlaybackControlRequestAction::Next, "next")
+            .await
+            .expect("BBC skip refusal is Ok");
+        assert_eq!(value["action"], "next");
+        assert_eq!(value["status"], "not_supported_for_provider");
+        assert_eq!(value["provider"], "bbc");
+    }
+
+    #[tokio::test]
+    async fn bbc_previous_envelope_shape() {
+        let state = bbc_state();
+        let value = dispatch_skip_mcp(&state, PlaybackControlRequestAction::Previous, "previous")
+            .await
+            .expect("BBC skip refusal is Ok");
+        assert_eq!(value["action"], "previous");
+        assert_eq!(value["status"], "not_supported_for_provider");
+        assert_eq!(value["provider"], "bbc");
+    }
+
+    #[tokio::test]
+    async fn spotify_next_envelope_shape() {
+        let dir = TempDir::new().unwrap();
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+
+        Mock::given(method("POST"))
+            .and(path("/v1/me/player/next"))
+            .and(query_param("device_id", "dev-id"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&api)
+            .await;
+
+        let state = spotify_state(&dir, &accounts, &api).await;
+        let value = dispatch_skip_mcp(&state, PlaybackControlRequestAction::Next, "next")
+            .await
+            .expect("Spotify success");
+        assert_eq!(value["action"], "next");
+        assert_eq!(value["provider"], "spotify");
+        // No "status" field on success envelopes.
+        assert!(value.get("status").is_none());
+    }
+
+    /// `PlaybackOpsError::SpotifyNoActiveSession` → `AppError::PlaybackFailed`
+    /// with the exact `spotify_no_active_session:` prefix.
+    #[tokio::test]
+    async fn spotify_no_active_session_preserves_prefix() {
+        let dir = TempDir::new().unwrap();
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+
+        // 404 → SpotifyError::NoActiveSession → PlaybackOpsError::SpotifyNoActiveSession.
+        Mock::given(method("POST"))
+            .and(path("/v1/me/player/next"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&api)
+            .await;
+
+        let state = spotify_state(&dir, &accounts, &api).await;
+        let err = dispatch_skip_mcp(&state, PlaybackControlRequestAction::Next, "next")
+            .await
+            .expect_err("404 should produce PlaybackFailed");
+        match err {
+            AppError::PlaybackFailed { tool, message } => {
+                assert_eq!(tool.as_deref(), Some("playback_control"));
+                assert!(
+                    message.starts_with("spotify_no_active_session: "),
+                    "message must preserve prefix, got: {message}"
+                );
+            }
+            other => panic!("expected PlaybackFailed, got {other:?}"),
+        }
+    }
+
+    /// Degraded Spotify (missing token) → `spotify_unauthorised:` prefix.
+    #[tokio::test]
+    async fn spotify_degraded_preserves_unauthorised_prefix() {
+        let base = ServerState::new(test_config()).expect("state");
+        let mut inner =
+            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        let state = Arc::new(inner);
+
+        let err = dispatch_skip_mcp(&state, PlaybackControlRequestAction::Next, "next")
+            .await
+            .expect_err("degraded Spotify must error");
+        match err {
+            AppError::PlaybackFailed { message, .. } => {
+                assert!(
+                    message.starts_with("spotify_unauthorised: "),
+                    "message must preserve prefix, got: {message}"
+                );
+            }
+            other => panic!("expected PlaybackFailed, got {other:?}"),
+        }
+    }
+
+    /// Spotify 5xx → `spotify_skip_failed:` prefix.
+    #[tokio::test]
+    async fn spotify_5xx_preserves_skip_failed_prefix() {
+        let dir = TempDir::new().unwrap();
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+
+        Mock::given(method("POST"))
+            .and(path("/v1/me/player/next"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("internal error"))
+            .mount(&api)
+            .await;
+
+        let state = spotify_state(&dir, &accounts, &api).await;
+        let err = dispatch_skip_mcp(&state, PlaybackControlRequestAction::Next, "next")
+            .await
+            .expect_err("5xx must produce PlaybackFailed");
+        match err {
+            AppError::PlaybackFailed { message, .. } => {
+                assert!(
+                    message.starts_with("spotify_skip_failed: "),
+                    "message must preserve prefix, got: {message}"
+                );
+            }
+            other => panic!("expected PlaybackFailed, got {other:?}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod volume_mcp_tests {
+    //! MCP-adapter tests for `dispatch_volume_mcp`. Guard the JSON envelope
+    //! shapes and `AppError::PlaybackFailed.message` prefix strings.
+    //! Provider-routing logic is covered in `crate::playback_ops::volume::tests`
+    //! — these tests only assert the adapter's wrapping.
+    use std::sync::Arc;
+
+    use serde_json::json;
+    use tempfile::TempDir;
+    use tokio::sync::RwLock;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use crate::config::{AsrFallback, Config};
+    use crate::server::ServerState;
+    use crate::spotify::{Provider, SpotifyClient};
+
+    use super::super::errors::AppError;
+    use super::dispatch_volume_mcp;
+
+    fn test_config() -> Config {
+        Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url: "http://127.0.0.1:9".to_string(),
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: false, // must be false so we hit the real HTTP path
+            tts_url: "http://127.0.0.1:9".to_string(),
+            tts_enabled: false,
+            tts_timeout_secs: 1,
+            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
+            timer_state_path: std::env::temp_dir().join(format!(
+                "radiobox-vol-mcp-test-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            satellite_url: "http://127.0.0.1:9".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: false,
+            asr_url: "http://127.0.0.1:9".to_string(),
+            asr_timeout_ms: 100,
+            asr_fallback: AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: std::env::temp_dir().join(format!(
+                "radiobox-vol-mcp-test-act-{}",
+                uuid::Uuid::new_v4()
+            )),
+            activations_cap: 10,
+            activations_max_wav_bytes: 1024,
+            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+            preferences_path: std::env::temp_dir().join(format!(
+                "radiobox-vol-mcp-test-prefs-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            skill_picker_enabled: false,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-picker-weights.json",
+            ),
+            skill_picker_confidence_threshold: 0.7,
+            spotify_token_path: std::path::PathBuf::from(
+                "/tmp/radiobox-vol-mcp-test-no-token.json",
+            ),
+            listen_watchdog_ms: 20_000,
+        }
+    }
+
+    fn bbc_state_with_resolver(resolver_url: String) -> Arc<ServerState> {
+        let cfg = Config {
+            resolver_url,
+            ..test_config()
+        };
+        ServerState::new(cfg).expect("state")
+    }
+
+    async fn spotify_state_with_resolver(
+        dir: &TempDir,
+        accounts: &MockServer,
+        resolver_url: String,
+    ) -> Arc<ServerState> {
+        let token_path = dir.path().join("spotify-token.json");
+        std::fs::write(
+            &token_path,
+            serde_json::to_string(&json!({
+                "refresh_token": "RT",
+                "client_id": "test_client_id",
+                "obtained_at": 0u64,
+                "scopes": "user-modify-playback-state",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT",
+                "refresh_token": "RT",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+            })))
+            .mount(accounts)
+            .await;
+
+        let spotify_client = Arc::new(
+            SpotifyClient::from_token_file(token_path)
+                .with_endpoints(accounts.uri(), "http://127.0.0.1:9".to_string()),
+        );
+
+        let cfg = Config {
+            resolver_url,
+            ..test_config()
+        };
+        let base = ServerState::new(cfg).expect("state");
+        let mut inner =
+            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        inner.spotify_client = spotify_client;
+        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        Arc::new(inner)
+    }
+
+    /// BBC provider: envelope shape has `provider: "bbc"` and correct fields.
+    #[tokio::test]
+    async fn bbc_volume_up_envelope_shape() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/volume/host"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "volume_percent": 55,
+                "clamped": false,
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = dispatch_volume_mcp(&state, "volume_up", 10)
+            .await
+            .expect("BBC volume up should succeed");
+
+        assert_eq!(value["action"], "volume_up");
+        assert_eq!(value["provider"], "bbc");
+        assert_eq!(value["volume_percent"], 55u64);
+        assert_eq!(value["clamped"], false);
+    }
+
+    /// Spotify provider: `current_provider=Spotify` → envelope labels `provider: "spotify"`.
+    /// No Spotify Web API call is made; volume goes through resolver (§D9).
+    #[tokio::test]
+    async fn spotify_volume_up_envelope_shape() {
+        let dir = TempDir::new().unwrap();
+        let accounts = MockServer::start().await;
+        let resolver = MockServer::start().await;
+
+        Mock::given(method("POST"))
+            .and(path("/volume/host"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "volume_percent": 70,
+                "clamped": false,
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let state = spotify_state_with_resolver(&dir, &accounts, resolver.uri()).await;
+        let value = dispatch_volume_mcp(&state, "volume_up", 10)
+            .await
+            .expect("Spotify volume up should succeed");
+
+        assert_eq!(value["action"], "volume_up");
+        assert_eq!(value["provider"], "spotify");
+        assert_eq!(value["volume_percent"], 70u64);
+        assert_eq!(value["clamped"], false);
+    }
+
+    /// Resolver 5xx → `AppError::PlaybackFailed` with `resolver_volume_failed:` prefix.
+    #[tokio::test]
+    async fn resolver_5xx_maps_to_playback_failed_with_prefix() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/volume/host"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("internal server error"))
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let err = dispatch_volume_mcp(&state, "volume_up", 10)
+            .await
+            .expect_err("5xx should produce PlaybackFailed");
+
+        match err {
+            AppError::PlaybackFailed { tool, message } => {
+                assert_eq!(tool.as_deref(), Some("playback_control"));
+                assert!(
+                    message.starts_with("resolver_volume_failed: "),
+                    "message must have resolver_volume_failed: prefix, got: {message}"
+                );
+            }
+            other => panic!("expected PlaybackFailed, got {other:?}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod back_to_live_mcp_tests {
+    //! MCP-adapter tests for `dispatch_back_to_live_mcp`. Guard the JSON
+    //! envelope shapes and `AppError::PlaybackFailed.message` prefix strings.
+    //! Provider-routing logic is covered in `crate::playback_ops::back_to_live::tests`
+    //! — these tests only assert the adapter's wrapping.
+    use std::sync::Arc;
+
+    use serde_json::json;
+    use tempfile::TempDir;
+    use tokio::sync::RwLock;
+    use wiremock::matchers::{method, path, path_regex};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use crate::config::{AsrFallback, Config};
+    use crate::server::ServerState;
+    use crate::spotify::{Provider, SpotifyClient};
+
+    use super::super::errors::AppError;
+    use super::dispatch_back_to_live_mcp;
+
+    fn test_config() -> Config {
+        Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url: "http://127.0.0.1:9".to_string(),
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: false, // must be false so we hit the real HTTP path
+            tts_url: "http://127.0.0.1:9".to_string(),
+            tts_enabled: false,
+            tts_timeout_secs: 1,
+            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
+            timer_state_path: std::env::temp_dir().join(format!(
+                "radiobox-btl-mcp-test-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            satellite_url: "http://127.0.0.1:9".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: false,
+            asr_url: "http://127.0.0.1:9".to_string(),
+            asr_timeout_ms: 100,
+            asr_fallback: AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: std::env::temp_dir().join(format!(
+                "radiobox-btl-mcp-test-act-{}",
+                uuid::Uuid::new_v4()
+            )),
+            activations_cap: 10,
+            activations_max_wav_bytes: 1024,
+            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+            preferences_path: std::env::temp_dir().join(format!(
+                "radiobox-btl-mcp-test-prefs-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            skill_picker_enabled: false,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-picker-weights.json",
+            ),
+            skill_picker_confidence_threshold: 0.7,
+            spotify_token_path: std::path::PathBuf::from(
+                "/tmp/radiobox-btl-mcp-test-no-token.json",
+            ),
+            listen_watchdog_ms: 20_000,
+        }
+    }
+
+    fn bbc_state() -> Arc<ServerState> {
+        ServerState::new(test_config()).expect("state")
+    }
+
+    fn bbc_state_with_resolver(resolver_url: String) -> Arc<ServerState> {
+        let cfg = Config {
+            resolver_url,
+            ..test_config()
+        };
+        ServerState::new(cfg).expect("state")
+    }
+
+    async fn spotify_state(
+        dir: &TempDir,
+        accounts: &MockServer,
+        api: &MockServer,
+    ) -> Arc<ServerState> {
+        let token_path = dir.path().join("spotify-token.json");
+        std::fs::write(
+            &token_path,
+            serde_json::to_string(&json!({
+                "refresh_token": "RT",
+                "client_id": "test_client_id",
+                "obtained_at": 0u64,
+                "scopes": "user-modify-playback-state",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT",
+                "refresh_token": "RT",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+            })))
+            .mount(accounts)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path_regex("/v1/me/player/devices"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "devices": [{"id": "dev-id", "name": "Radiobox", "is_active": true, "type": "Speaker"}]
+            })))
+            .mount(api)
+            .await;
+
+        let spotify_client = Arc::new(
+            SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()),
+        );
+
+        let base = ServerState::new(test_config()).expect("state");
+        let mut inner =
+            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        inner.spotify_client = spotify_client;
+        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        Arc::new(inner)
+    }
+
+    /// Spotify provider → not_applicable envelope.
+    #[tokio::test]
+    async fn spotify_returns_not_applicable_envelope() {
+        let dir = TempDir::new().unwrap();
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        let state = spotify_state(&dir, &accounts, &api).await;
+
+        let value = dispatch_back_to_live_mcp(&state)
+            .await
+            .expect("Spotify refusal is Ok");
+
+        assert_eq!(value["action"], "back_to_live");
+        assert_eq!(value["status"], "not_applicable");
+        assert_eq!(value["provider"], "spotify");
+    }
+
+    /// BBC + resolver unreachable → resolver_unavailable envelope.
+    #[tokio::test]
+    async fn resolver_unreachable_returns_resolver_unavailable_envelope() {
+        // Port 1: privileged/closed → connection refused immediately.
+        let state = bbc_state_with_resolver("http://127.0.0.1:1".to_string());
+
+        let value = dispatch_back_to_live_mcp(&state)
+            .await
+            .expect("unreachable resolver is Ok(resolver_unavailable)");
+
+        assert_eq!(value["action"], "back_to_live");
+        assert_eq!(value["status"], "resolver_unavailable");
+    }
+
+    /// BBC + resolver idle → nothing_playing envelope.
+    #[tokio::test]
+    async fn bbc_idle_returns_nothing_playing_envelope() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "state": "idle" })))
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = dispatch_back_to_live_mcp(&state)
+            .await
+            .expect("idle is Ok(nothing_playing)");
+
+        assert_eq!(value["action"], "back_to_live");
+        assert_eq!(value["status"], "nothing_playing");
+    }
+
+    /// BBC + on-demand (no stationId) → not_applicable/on_demand envelope.
+    #[tokio::test]
+    async fn bbc_on_demand_returns_not_applicable_on_demand_envelope() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "title": "Desert Island Discs",
+            })))
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = dispatch_back_to_live_mcp(&state)
+            .await
+            .expect("on-demand is Ok(not_applicable)");
+
+        assert_eq!(value["action"], "back_to_live");
+        assert_eq!(value["status"], "not_applicable");
+        assert_eq!(value["provider"], "bbc");
+        assert_eq!(value["kind"], "on_demand");
+    }
+
+    /// BBC live + seek ok → success envelope with provider/kind/swapped.
+    #[tokio::test]
+    async fn bbc_live_seek_ok_returns_success_envelope() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "stationId": "bbc_radio_fourfm",
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "ok": true,
+                "mode": "live_edge",
+                "swapped": true,
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = dispatch_back_to_live_mcp(&state)
+            .await
+            .expect("live seek should succeed");
+
+        assert_eq!(value["action"], "back_to_live");
+        assert_eq!(value["provider"], "bbc");
+        assert_eq!(value["kind"], "live");
+        assert_eq!(value["swapped"], true);
+        // No status field on success.
+        assert!(value.get("status").is_none());
+    }
+
+    /// BBC live + seek 5xx → `AppError::PlaybackFailed` with `resolver_seek_failed:` prefix.
+    #[tokio::test]
+    async fn bbc_live_seek_5xx_returns_resolver_seek_failed_prefix() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "stationId": "bbc_radio_fourfm",
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("internal server error"))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let err = dispatch_back_to_live_mcp(&state)
+            .await
+            .expect_err("5xx seek must produce PlaybackFailed");
+
+        match err {
+            AppError::PlaybackFailed { tool, message } => {
+                assert_eq!(tool.as_deref(), Some("playback_control"));
+                assert!(
+                    message.starts_with("resolver_seek_failed: "),
+                    "message must have resolver_seek_failed: prefix, got: {message}"
+                );
+            }
+            other => panic!("expected PlaybackFailed, got {other:?}"),
+        }
+    }
+
+    /// MCP path never fires TTS. Since tts_enabled=false in test_config,
+    /// tts_client is None, and dispatch_confirmation returns None immediately.
+    /// We assert via bbc_state() (no tts server) — the test simply completing
+    /// without panic proves no TTS HTTP call was attempted.
+    #[tokio::test]
+    async fn mcp_back_to_live_never_fires_tts() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "stationId": "bbc_radio_fourfm",
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "ok": true,
+                "mode": "live_edge",
+                "swapped": false,
+            })))
+            .mount(&resolver)
+            .await;
+
+        // tts_url points at a closed port. If any TTS call were made it would
+        // fail at the network layer; tts_enabled=false means no call is made.
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = dispatch_back_to_live_mcp(&state)
+            .await
+            .expect("MCP live seek should succeed without TTS");
+
+        assert_eq!(value["action"], "back_to_live");
+        assert_eq!(value["provider"], "bbc");
+        assert_eq!(value["kind"], "live");
+        assert_eq!(value["swapped"], false);
+        // No tts field in MCP response — MCP path never sets it.
+        assert!(value.get("tts").is_none(), "MCP response must not have tts field");
+    }
+}
+
+#[cfg(test)]
+mod restart_mcp_tests {
+    //! MCP-adapter tests for `dispatch_restart_mcp`. Guard the JSON envelope
+    //! shapes and `AppError::PlaybackFailed.message` prefix strings that
+    //! downstream MCP clients depend on. Provider-routing logic is covered in
+    //! `crate::playback_ops::restart::tests` — these tests only assert the
+    //! adapter's wrapping.
+    use std::sync::Arc;
+
+    use serde_json::json;
+    use tempfile::TempDir;
+    use tokio::sync::RwLock;
+    use wiremock::matchers::{method, path, path_regex};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use crate::config::{AsrFallback, Config};
+    use crate::resolve::Programme;
+    use crate::server::ServerState;
+    use crate::spotify::{Provider, SpotifyClient};
+
+    use super::super::errors::AppError;
+    use super::dispatch_restart_mcp;
+
+    fn test_config() -> Config {
+        Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url: "http://127.0.0.1:9".to_string(),
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: false,
+            tts_url: "http://127.0.0.1:9".to_string(),
+            tts_enabled: false,
+            tts_timeout_secs: 1,
+            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
+            timer_state_path: std::env::temp_dir().join(format!(
+                "radiobox-restart-mcp-test-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            satellite_url: "http://127.0.0.1:9".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: false,
+            asr_url: "http://127.0.0.1:9".to_string(),
+            asr_timeout_ms: 100,
+            asr_fallback: AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: std::env::temp_dir().join(format!(
+                "radiobox-restart-mcp-test-act-{}",
+                uuid::Uuid::new_v4()
+            )),
+            activations_cap: 10,
+            activations_max_wav_bytes: 1024,
+            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+            preferences_path: std::env::temp_dir().join(format!(
+                "radiobox-restart-mcp-test-prefs-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            skill_picker_enabled: false,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-picker-weights.json",
+            ),
+            skill_picker_confidence_threshold: 0.7,
+            spotify_token_path: std::path::PathBuf::from(
+                "/tmp/radiobox-restart-mcp-test-no-token.json",
+            ),
+            listen_watchdog_ms: 20_000,
+        }
+    }
+
+    fn bbc_state_with_resolver(resolver_url: String) -> Arc<ServerState> {
+        let cfg = Config {
+            resolver_url,
+            ..test_config()
+        };
+        ServerState::new(cfg).expect("state")
+    }
+
+    async fn spotify_state(
+        dir: &TempDir,
+        accounts: &MockServer,
+        api: &MockServer,
+    ) -> Arc<ServerState> {
+        let token_path = dir.path().join("spotify-token.json");
+        std::fs::write(
+            &token_path,
+            serde_json::to_string(&json!({
+                "refresh_token": "RT",
+                "client_id": "test_client_id",
+                "obtained_at": 0u64,
+                "scopes": "user-modify-playback-state",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT",
+                "refresh_token": "RT",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+            })))
+            .mount(accounts)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path_regex("/v1/me/player/devices"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "devices": [{"id": "dev-id", "name": "Radiobox", "is_active": true, "type": "Speaker"}]
+            })))
+            .mount(api)
+            .await;
+
+        let spotify_client = Arc::new(
+            SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()),
+        );
+
+        let base = ServerState::new(test_config()).expect("state");
+        let mut inner =
+            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        inner.spotify_client = spotify_client;
+        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        Arc::new(inner)
+    }
+
+    /// Pre-populate the schedule cache with a programme covering now.
+    async fn prepopulate_today_with_current_programme(
+        state: &Arc<ServerState>,
+        station_id: &str,
+        programme_title: &str,
+    ) {
+        use crate::resolve::Schedule;
+        let now = chrono::Utc::now();
+        let today = now.date_naive();
+        let programme = Programme {
+            pid: "m000test".to_string(),
+            title: programme_title.to_string(),
+            start_time: now - chrono::Duration::minutes(10),
+            end_time: now + chrono::Duration::minutes(50),
+        };
+        let sched = Schedule {
+            programmes: vec![programme],
+        };
+        let mut cache = state.schedule_cache.write().await;
+        cache.insert(station_id.to_string(), today, sched);
+    }
+
+    // ── Spotify success ───────────────────────────────────────────────────────
+
+    /// Spotify seek ok → `{"action":"restart","provider":"spotify"}`.
+    #[tokio::test]
+    async fn spotify_ok_envelope_shape() {
+        let dir = TempDir::new().unwrap();
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player/seek"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&api)
+            .await;
+
+        let state = spotify_state(&dir, &accounts, &api).await;
+        let value = dispatch_restart_mcp(&state)
+            .await
+            .expect("Spotify restart should succeed");
+
+        assert_eq!(value["action"], "restart");
+        assert_eq!(value["provider"], "spotify");
+        assert!(value.get("status").is_none(), "no status on success");
+    }
+
+    // ── BBC on-demand success ─────────────────────────────────────────────────
+
+    /// BBC on-demand seek ok → `{"action":"restart","provider":"bbc","kind":"on_demand"}`.
+    #[tokio::test]
+    async fn bbc_on_demand_ok_envelope_shape() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "title": "Desert Island Discs",
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "ok": true,
+                "position_s": 0,
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = dispatch_restart_mcp(&state)
+            .await
+            .expect("BBC on-demand restart should succeed");
+
+        assert_eq!(value["action"], "restart");
+        assert_eq!(value["provider"], "bbc");
+        assert_eq!(value["kind"], "on_demand");
+        assert!(value.get("status").is_none(), "no status on success");
+    }
+
+    /// On-demand OutOfBuffer (resolver returns `ok:false` for malformed
+    /// absolute seek) → `OnDemandSeekFailed` outcome → envelope with
+    /// `"status":"seek_failed"`, `"provider":"bbc"`, `"kind":"on_demand"`.
+    #[tokio::test]
+    async fn bbc_on_demand_seek_failed_envelope_shape() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "title": "Desert Island Discs",
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "ok": false,
+                "error": { "buffered_s": 1800 }
+            })))
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = dispatch_restart_mcp(&state)
+            .await
+            .expect("on-demand seek_failed is Ok JSON, not AppError");
+
+        assert_eq!(value["action"], "restart");
+        assert_eq!(value["status"], "seek_failed");
+        assert_eq!(value["provider"], "bbc");
+        assert_eq!(value["kind"], "on_demand");
+    }
+
+    // ── BBC live success ──────────────────────────────────────────────────────
+
+    /// BBC live seek ok → envelope includes `rewound_s` and `programme_title`.
+    #[tokio::test]
+    async fn bbc_live_ok_envelope_shape() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "stationId": "bbc_radio_fourfm",
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "ok": true,
+                "rewound_s": 600,
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        prepopulate_today_with_current_programme(&state, "bbc_radio_fourfm", "PM").await;
+
+        let value = dispatch_restart_mcp(&state)
+            .await
+            .expect("BBC live restart should succeed");
+
+        assert_eq!(value["action"], "restart");
+        assert_eq!(value["provider"], "bbc");
+        assert_eq!(value["kind"], "live");
+        assert_eq!(value["rewound_s"], 600u64);
+        assert_eq!(value["programme_title"], "PM");
+        assert!(value.get("status").is_none(), "no status on success");
+    }
+
+    // ── Refusal envelopes ─────────────────────────────────────────────────────
+
+    /// Idle state → `{"action":"restart","status":"nothing_playing"}`.
+    #[tokio::test]
+    async fn bbc_idle_returns_nothing_playing_envelope() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "state": "idle" })))
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = dispatch_restart_mcp(&state)
+            .await
+            .expect("idle is Ok(nothing_playing)");
+
+        assert_eq!(value["action"], "restart");
+        assert_eq!(value["status"], "nothing_playing");
+    }
+
+    /// Resolver unreachable → `{"action":"restart","status":"resolver_unavailable"}`.
+    #[tokio::test]
+    async fn resolver_unreachable_returns_resolver_unavailable_envelope() {
+        let state = bbc_state_with_resolver("http://127.0.0.1:1".to_string());
+        let value = dispatch_restart_mcp(&state)
+            .await
+            .expect("unreachable resolver is Ok(resolver_unavailable)");
+
+        assert_eq!(value["action"], "restart");
+        assert_eq!(value["status"], "resolver_unavailable");
+    }
+
+    /// Schedule fetch 503 → `{"action":"restart","status":"schedule_unavailable","provider":"bbc","kind":"live"}`.
+    #[tokio::test]
+    async fn schedule_unavailable_envelope_shape() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "stationId": "bbc_radio_fourfm",
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+            .respond_with(ResponseTemplate::new(503).set_body_string("vpn unavailable"))
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = dispatch_restart_mcp(&state)
+            .await
+            .expect("schedule fail is Ok(schedule_unavailable)");
+
+        assert_eq!(value["action"], "restart");
+        assert_eq!(value["status"], "schedule_unavailable");
+        assert_eq!(value["provider"], "bbc");
+        assert_eq!(value["kind"], "live");
+    }
+
+    /// Live seek out-of-buffer → `{"action":"restart","status":"rewind_out_of_buffer","provider":"bbc","kind":"live"}`.
+    #[tokio::test]
+    async fn rewind_out_of_buffer_envelope_shape() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "stationId": "bbc_radio_fourfm",
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "ok": false,
+                "error": { "kind": "seek_out_of_buffer", "buffered_s": 2000 },
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        prepopulate_today_with_current_programme(&state, "bbc_radio_fourfm", "PM").await;
+
+        let value = dispatch_restart_mcp(&state)
+            .await
+            .expect("out-of-buffer is Ok(rewind_out_of_buffer)");
+
+        assert_eq!(value["action"], "restart");
+        assert_eq!(value["status"], "rewind_out_of_buffer");
+        assert_eq!(value["provider"], "bbc");
+        assert_eq!(value["kind"], "live");
+    }
+
+    // ── Error prefix preservation ─────────────────────────────────────────────
+
+    /// Degraded Spotify → `AppError::PlaybackFailed` with `spotify_unauthorised:` prefix.
+    #[tokio::test]
+    async fn spotify_degraded_preserves_unauthorised_prefix() {
+        let base = ServerState::new(test_config()).expect("state");
+        let mut inner =
+            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        let state = Arc::new(inner);
+
+        let err = dispatch_restart_mcp(&state)
+            .await
+            .expect_err("degraded Spotify must error");
+        match err {
+            AppError::PlaybackFailed { tool, message } => {
+                assert_eq!(tool.as_deref(), Some("playback_control"));
+                assert!(
+                    message.starts_with("spotify_unauthorised: "),
+                    "message must preserve prefix, got: {message}"
+                );
+            }
+            other => panic!("expected PlaybackFailed, got {other:?}"),
+        }
+    }
+
+    /// Spotify 500 → `AppError::PlaybackFailed` with `spotify_restart_failed:` prefix.
+    #[tokio::test]
+    async fn spotify_5xx_preserves_restart_failed_prefix() {
+        let dir = TempDir::new().unwrap();
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player/seek"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("internal error"))
+            .mount(&api)
+            .await;
+
+        let state = spotify_state(&dir, &accounts, &api).await;
+        let err = dispatch_restart_mcp(&state)
+            .await
+            .expect_err("Spotify 5xx must error");
+        match err {
+            AppError::PlaybackFailed { message, .. } => {
+                assert!(
+                    message.starts_with("spotify_restart_failed: "),
+                    "message must preserve prefix, got: {message}"
+                );
+            }
+            other => panic!("expected PlaybackFailed, got {other:?}"),
+        }
+    }
+
+    /// BBC live seek 500 → `AppError::PlaybackFailed` with `resolver_seek_failed:` prefix.
+    #[tokio::test]
+    async fn bbc_live_seek_5xx_preserves_resolver_seek_failed_prefix() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "stationId": "bbc_radio_fourfm",
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("internal server error"))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        prepopulate_today_with_current_programme(&state, "bbc_radio_fourfm", "PM").await;
+
+        let err = dispatch_restart_mcp(&state)
+            .await
+            .expect_err("5xx seek must produce PlaybackFailed");
+        match err {
+            AppError::PlaybackFailed { tool, message } => {
+                assert_eq!(tool.as_deref(), Some("playback_control"));
+                assert!(
+                    message.starts_with("resolver_seek_failed: "),
+                    "message must have resolver_seek_failed: prefix, got: {message}"
+                );
+            }
+            other => panic!("expected PlaybackFailed, got {other:?}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod playback_ops_error_to_app_error_mapping {
+    //! Task 10.1: error-string preservation gate. Guards the MCP envelope
+    //! contract — every `PlaybackOpsError` variant maps through the single
+    //! `Err(err) => AppError::PlaybackFailed { message: err.to_string() }`
+    //! arm in each `dispatch_*_mcp` adapter, and the resulting message must
+    //! preserve the exact prefix strings downstream MCP clients depend on.
+    //!
+    //! This test exercises the conversion contract directly without going
+    //! through a full adapter call. The per-verb MCP test modules above
+    //! (`skip_mcp_tests`, `volume_mcp_tests`, `restart_mcp_tests`) cover the
+    //! end-to-end adapter pipeline for the variants reachable from each verb;
+    //! this test additionally covers `SpotifyDeviceNotFound` (currently
+    //! unreachable from any verb's Spotify path — `next`/`previous`/
+    //! `restart_track` all map 404 to `NoActiveSession` — but the variant
+    //! exists for future-proofing).
+    use crate::playback_ops::PlaybackOpsError;
+
+    use super::super::errors::AppError;
+
+    fn map(err: PlaybackOpsError) -> AppError {
+        AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
+        }
+    }
+
+    #[test]
+    fn every_variant_preserves_its_mcp_contract_prefix() {
+        let cases: Vec<(PlaybackOpsError, &str)> = vec![
+            (
+                PlaybackOpsError::SpotifyUnauthorised("token expired".into()),
+                "spotify_unauthorised: token expired",
+            ),
+            (
+                PlaybackOpsError::SpotifyNoActiveSession,
+                "spotify_no_active_session: no active playback session",
+            ),
+            (
+                PlaybackOpsError::SpotifyDeviceNotFound("device not found: kitchen".into()),
+                "spotify_device_not_found: device not found: kitchen",
+            ),
+            (
+                PlaybackOpsError::SpotifySkipFailed("429 rate limited".into()),
+                "spotify_skip_failed: 429 rate limited",
+            ),
+            (
+                PlaybackOpsError::SpotifyRestartFailed("500 internal".into()),
+                "spotify_restart_failed: 500 internal",
+            ),
+            (
+                PlaybackOpsError::ResolverSeekFailed("connection refused".into()),
+                "resolver_seek_failed: connection refused",
+            ),
+            (
+                PlaybackOpsError::ResolverVolumeFailed("timeout".into()),
+                "resolver_volume_failed: timeout",
+            ),
+        ];
+        for (err, expected) in cases {
+            let err_label = format!("{err:?}");
+            match map(err) {
+                AppError::PlaybackFailed { tool, message } => {
+                    assert_eq!(tool.as_deref(), Some("playback_control"));
+                    assert_eq!(
+                        message, expected,
+                        "MCP message must equal Display string for {err_label}"
+                    );
+                }
+                other => panic!("expected PlaybackFailed for {err_label}, got {other:?}"),
+            }
+        }
+    }
 }

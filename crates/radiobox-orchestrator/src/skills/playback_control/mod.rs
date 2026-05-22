@@ -4,10 +4,12 @@
 //!
 //! - `pause_resume_stop` — Spotify branch for Pause/Stop/Resume (BBC branch
 //!   goes via `http::execute_playback_control`, shared with the post_tool path)
-//! - `skip` — Next / Previous (provider-aware)
-//! - `restart` — Restart (provider- and live/on-demand-aware, with BBC
-//!   schedule lookup for live rewinds)
-//! - `volume` — VolumeUp / VolumeDown (both providers via host ALSA mixer)
+//! - `skip`, `restart`, `volume`, `back_to_live` — thin voice adapters that
+//!   call `crate::playback_ops::*` for provider-aware routing and wrap the
+//!   structured outcome into a `SkillOutcome` (plus per-verb concerns: spoken
+//!   confirmations, parallel Piper TTS for `back_to_live`, `note_provider_playing`
+//!   side effects). The MCP path (`http/playback.rs`) calls the same
+//!   `playback_ops::*` functions — that's the single owner of provider routing.
 
 use std::sync::LazyLock;
 
@@ -193,19 +195,19 @@ pub(crate) async fn dispatch_playback(
     // before falling through to the request_action mapping used by
     // Pause/Resume/Stop.
     if matches!(action, PlaybackAction::Next | PlaybackAction::Previous) {
-        return skip::dispatch_skip(ctx, resolved, via, action, action_name, provider).await;
+        return skip::dispatch_skip(ctx, resolved, via, action, action_name).await;
     }
     if matches!(action, PlaybackAction::Restart) {
-        return restart::dispatch_restart(ctx, resolved, via, provider).await;
+        return restart::dispatch_restart(ctx, resolved, via).await;
     }
     if matches!(action, PlaybackAction::BackToLive) {
-        return back_to_live::dispatch_back_to_live(ctx, resolved, via, provider).await;
+        return back_to_live::dispatch_back_to_live(ctx, resolved, via).await;
     }
     if matches!(
         action,
         PlaybackAction::VolumeUp | PlaybackAction::VolumeDown
     ) {
-        return volume::dispatch_volume(ctx, resolved, via, action, provider).await;
+        return volume::dispatch_volume(ctx, resolved, via, action).await;
     }
 
     let (request_action, confirmation_text) = match action {
