@@ -23,6 +23,7 @@ use radiobox_voice::{PlaybackAction, ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
 use serde_json::{json, Value};
 
+use super::duration::parse_duration;
 use super::shared::{chime_override_for_stop, normalise_utterance};
 use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
@@ -32,21 +33,36 @@ use crate::spotify::Provider;
 mod back_to_live;
 mod pause_resume_stop;
 mod restart;
+mod seek;
 mod skip;
 #[cfg(test)]
 mod tests_common;
 mod volume;
 
+/// A playback regex entry. Static entries provide a fixed `PlaybackAction`;
+/// dynamic entries (like `SeekRelative`) compute the action from regex
+/// captures via `handler`, allowing the duration capture to feed into
+/// `parse_duration`. A `handler` returning `None` means "regex matched but
+/// the dynamic field (e.g. duration) couldn't be parsed — fall through to
+/// the next pattern / aggregator."
 struct PlaybackPattern {
     regex: Regex,
-    action: PlaybackAction,
+    action: Option<PlaybackAction>,
+    handler: Option<fn(&regex::Captures<'_>) -> Option<PlaybackAction>>,
 }
 
 static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
     let mk = |re: &str, action: PlaybackAction| PlaybackPattern {
         regex: Regex::new(re).unwrap(),
-        action,
+        action: Some(action),
+        handler: None,
     };
+    let mk_dyn =
+        |re: &str, handler: fn(&regex::Captures<'_>) -> Option<PlaybackAction>| PlaybackPattern {
+            regex: Regex::new(re).unwrap(),
+            action: None,
+            handler: Some(handler),
+        };
     vec![
         // `bye` is a common ASR mishearing of "stop" after the wake
         // phrase strips ("hey jarvis, stop" → ASR sometimes hears
@@ -79,6 +95,27 @@ static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
             r"^(?:back to live|go live|return to live|catch up(?: to live)?)$",
             PlaybackAction::BackToLive,
         ),
+        // SeekRelative — time-based rewind. "go back" alone is claimed
+        // above by Previous, so it requires a duration here.
+        mk_dyn(
+            r"^(?:rewind|go back|skip back) (?P<dur>.+)$",
+            |c| {
+                let dur = c.name("dur")?.as_str();
+                let secs = parse_duration(dur)?;
+                let delta = i32::try_from(secs).ok()?.checked_neg()?;
+                Some(PlaybackAction::SeekRelative { delta_s: delta })
+            },
+        ),
+        // SeekRelative — time-based forward.
+        mk_dyn(
+            r"^(?:forward|fast forward|skip ahead|skip forward) (?P<dur>.+)$",
+            |c| {
+                let dur = c.name("dur")?.as_str();
+                let secs = parse_duration(dur)?;
+                let delta = i32::try_from(secs).ok()?;
+                Some(PlaybackAction::SeekRelative { delta_s: delta })
+            },
+        ),
     ]
 });
 
@@ -95,12 +132,23 @@ impl PlaybackControlSkill {
         }
         let normalised = normalise_utterance(&utt.text);
         for entry in PLAYBACK_PATTERNS.iter() {
-            if entry.regex.is_match(&normalised) {
-                return Some(ResolvedCommand {
-                    playable: ResolvedPlayable::Playback(entry.action),
-                    heard_text: utt.text.trim().to_string(),
-                });
-            }
+            let Some(caps) = entry.regex.captures(&normalised) else {
+                continue;
+            };
+            let action = match (entry.action, entry.handler) {
+                (Some(a), _) => a,
+                (None, Some(handler)) => match handler(&caps) {
+                    Some(a) => a,
+                    // Handler couldn't compute the action (e.g. duration
+                    // didn't parse). Fall through to the next pattern.
+                    None => continue,
+                },
+                (None, None) => continue,
+            };
+            return Some(ResolvedCommand {
+                playable: ResolvedPlayable::Playback(action),
+                heard_text: utt.text.trim().to_string(),
+            });
         }
         None
     }
@@ -209,6 +257,9 @@ pub(crate) async fn dispatch_playback(
     ) {
         return volume::dispatch_volume(ctx, resolved, via, action).await;
     }
+    if let PlaybackAction::SeekRelative { delta_s } = action {
+        return seek::dispatch_seek_relative(ctx, resolved, via, delta_s).await;
+    }
 
     let (request_action, confirmation_text) = match action {
         PlaybackAction::Pause => (PlaybackControlRequestAction::Pause, "Paused"),
@@ -221,7 +272,8 @@ pub(crate) async fn dispatch_playback(
         | PlaybackAction::Restart
         | PlaybackAction::BackToLive
         | PlaybackAction::VolumeUp
-        | PlaybackAction::VolumeDown => unreachable!(),
+        | PlaybackAction::VolumeDown
+        | PlaybackAction::SeekRelative { .. } => unreachable!(),
     };
 
     if provider == Provider::Spotify {
@@ -307,6 +359,7 @@ pub(super) fn playback_action_name(action: PlaybackAction) -> &'static str {
         PlaybackAction::BackToLive => "back_to_live",
         PlaybackAction::VolumeUp => "volume_up",
         PlaybackAction::VolumeDown => "volume_down",
+        PlaybackAction::SeekRelative { .. } => "seek_relative",
     }
 }
 
@@ -467,5 +520,102 @@ mod tests {
         assert_eq!(match_action("stop"), PlaybackAction::Stop);
         assert_eq!(match_action("pause"), PlaybackAction::Pause);
         assert_eq!(match_action("louder"), PlaybackAction::VolumeUp);
+    }
+
+    // ── add-time-based-seek: regex coverage for SeekRelative ────────────
+
+    #[test]
+    fn seek_relative_rewind_minutes() {
+        assert_eq!(
+            match_action("rewind 5 minutes"),
+            PlaybackAction::SeekRelative { delta_s: -300 }
+        );
+    }
+
+    #[test]
+    fn seek_relative_skip_forward_seconds() {
+        assert_eq!(
+            match_action("skip forward 30 seconds"),
+            PlaybackAction::SeekRelative { delta_s: 30 }
+        );
+    }
+
+    #[test]
+    fn seek_relative_rewind_an_hour() {
+        assert_eq!(
+            match_action("rewind an hour"),
+            PlaybackAction::SeekRelative { delta_s: -3600 }
+        );
+    }
+
+    #[test]
+    fn seek_relative_fast_forward_compound_word() {
+        assert_eq!(
+            match_action("fast forward twenty-five minutes"),
+            PlaybackAction::SeekRelative { delta_s: 1500 }
+        );
+    }
+
+    #[test]
+    fn seek_relative_forward_alias() {
+        assert_eq!(
+            match_action("forward 1 minute"),
+            PlaybackAction::SeekRelative { delta_s: 60 }
+        );
+        assert_eq!(
+            match_action("skip ahead 10 seconds"),
+            PlaybackAction::SeekRelative { delta_s: 10 }
+        );
+    }
+
+    #[test]
+    fn seek_relative_go_back_with_duration_routes_to_seek_not_previous() {
+        assert_eq!(
+            match_action("go back 30 seconds"),
+            PlaybackAction::SeekRelative { delta_s: -30 }
+        );
+    }
+
+    /// Bare "rewind" alone — must NOT claim. There's no canonical default
+    /// (15s? 30s?), so we fall through to the aggregator.
+    #[test]
+    fn seek_relative_bare_rewind_does_not_claim() {
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("rewind")).is_none());
+    }
+
+    /// Bare "forward" alone — must NOT claim.
+    #[test]
+    fn seek_relative_bare_forward_does_not_claim() {
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("forward")).is_none());
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("fast forward")).is_none());
+    }
+
+    /// Bare "go back" — claims as `Previous`, not seek (Previous pattern
+    /// is registered first; this guards the precedence invariant).
+    #[test]
+    fn seek_relative_bare_go_back_claims_as_previous() {
+        assert_eq!(match_action("go back"), PlaybackAction::Previous);
+    }
+
+    /// Unparseable duration — regex captures but parse_duration returns
+    /// None, so the entry's handler returns None and we fall through.
+    #[test]
+    fn seek_relative_rewind_a_bit_does_not_claim() {
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("rewind a bit")).is_none());
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("forward some")).is_none());
+    }
+
+    /// Jarvis-prefixed seek must claim — the wake-phrase strip lives in
+    /// `normalise_utterance` and is shared with the other playback verbs.
+    #[test]
+    fn seek_relative_jarvis_prefixed_variants() {
+        assert_eq!(
+            match_action("jarvis rewind 5 minutes"),
+            PlaybackAction::SeekRelative { delta_s: -300 }
+        );
+        assert_eq!(
+            match_action("Jarvis, fast forward 30 seconds"),
+            PlaybackAction::SeekRelative { delta_s: 30 }
+        );
     }
 }

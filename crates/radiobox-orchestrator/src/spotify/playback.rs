@@ -214,6 +214,21 @@ impl SpotifyClient {
             .await
     }
 
+    /// PUT /v1/me/player/seek?position_ms=<n>&device_id=<dev> — absolute
+    /// seek to a position. Used by `playback_ops::seek_relative` after the
+    /// orchestrator reads `currently_playing`, clamps, and computes
+    /// `new_ms`. 404 → NoActiveSession.
+    pub async fn seek_to_position_ms(&self, position_ms: u32) -> Result<(), SpotifyError> {
+        let device_id = self.resolve_device_id().await?;
+        let path = format!(
+            "/v1/me/player/seek?position_ms={}&device_id={}",
+            position_ms,
+            urlencode(&device_id)
+        );
+        self.player_action_no_active_session(&path, Method::PUT)
+            .await
+    }
+
     /// Like `player_action` but maps 404 → `NoActiveSession` instead of
     /// `DeviceNotFound`. Used for skip/seek/volume commands where a 404
     /// means there is no active playback session (not that the device is

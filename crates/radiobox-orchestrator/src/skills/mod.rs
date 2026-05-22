@@ -21,6 +21,7 @@ use crate::server::ServerState;
 
 pub mod bbc;
 pub mod classifier;
+pub mod duration;
 pub mod llm_fallthrough;
 pub mod maths;
 pub mod now_playing;

@@ -36,6 +36,7 @@ pub enum PlaybackOpsError {
 // Submodules land in later task groups (tasks 2–9).
 pub mod back_to_live;
 pub mod restart;
+pub mod seek_relative;
 pub mod skip;
 pub mod volume;
 
@@ -43,6 +44,7 @@ pub use back_to_live::{
     back_to_live_precheck, back_to_live_seek, BackToLivePrecheck, BackToLiveSeekOutcome,
 };
 pub use restart::{restart, RestartOutcome};
+pub use seek_relative::{best_effort_title, seek_relative, SeekRelativeOutcome};
 pub use skip::{skip, SkipDirection, SkipOutcome};
 pub use volume::{volume, VolumeDelta, VolumeOutcome};
 
@@ -111,6 +113,7 @@ mod tests {
             "src/skills/playback_control/restart.rs",
             "src/skills/playback_control/volume.rs",
             "src/skills/playback_control/back_to_live.rs",
+            "src/skills/playback_control/seek.rs",
             "src/http/playback.rs",
         ];
 

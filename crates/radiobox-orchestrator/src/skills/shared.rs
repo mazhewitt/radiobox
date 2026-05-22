@@ -83,20 +83,20 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
         ResolvedPlayable::LiveStation(id) => json!({ "station": id }),
         ResolvedPlayable::Audio(name) => json!({ "name": name }),
         ResolvedPlayable::Search(query) => json!({ "query": query }),
-        ResolvedPlayable::Playback(action) => {
-            let s = match action {
-                PlaybackAction::Pause => "pause",
-                PlaybackAction::Resume => "resume",
-                PlaybackAction::Stop => "stop",
-                PlaybackAction::Next => "next",
-                PlaybackAction::Previous => "previous",
-                PlaybackAction::Restart => "restart",
-                PlaybackAction::BackToLive => "back_to_live",
-                PlaybackAction::VolumeUp => "volume_up",
-                PlaybackAction::VolumeDown => "volume_down",
-            };
-            json!({ "action": s })
-        }
+        ResolvedPlayable::Playback(action) => match action {
+            PlaybackAction::Pause => json!({ "action": "pause" }),
+            PlaybackAction::Resume => json!({ "action": "resume" }),
+            PlaybackAction::Stop => json!({ "action": "stop" }),
+            PlaybackAction::Next => json!({ "action": "next" }),
+            PlaybackAction::Previous => json!({ "action": "previous" }),
+            PlaybackAction::Restart => json!({ "action": "restart" }),
+            PlaybackAction::BackToLive => json!({ "action": "back_to_live" }),
+            PlaybackAction::VolumeUp => json!({ "action": "volume_up" }),
+            PlaybackAction::VolumeDown => json!({ "action": "volume_down" }),
+            PlaybackAction::SeekRelative { delta_s } => {
+                json!({ "action": "seek_relative", "delta_s": delta_s })
+            }
+        },
         ResolvedPlayable::NowPlaying => json!({}),
         ResolvedPlayable::AddToShoppingList(item) => json!({ "item": item }),
         ResolvedPlayable::StartTimer { duration_secs } => json!({ "duration_secs": duration_secs }),

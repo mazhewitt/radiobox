@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use radiobox_common::skill_prompts::{timer_tools, TIMER_PROMPT_FRAGMENT};
 
+use super::duration::parse_duration;
 use super::shared::normalise_utterance;
 use super::OrchestratorContext;
 
@@ -121,85 +122,6 @@ static TIMER_PATTERNS: LazyLock<Vec<TimerPattern>> = LazyLock::new(|| {
         }),
     ]
 });
-
-/// Parse a duration phrase like "10 minutes", "an hour", "half an hour",
-/// "an hour and a half" into seconds. Returns `None` for unrecognised
-/// forms.
-pub(crate) fn parse_duration(s: &str) -> Option<u64> {
-    let s = s.trim();
-    match s {
-        "half an hour" | "half hour" | "a half hour" => return Some(1800),
-        "half a minute" => return Some(30),
-        "an hour and a half" | "a hour and a half" | "one and a half hours" => return Some(5400),
-        _ => {}
-    }
-    if let Some(caps) = HALF_RE.captures(s) {
-        let n_str = caps.name("n")?.as_str();
-        let unit = caps.name("u")?.as_str();
-        let n = word_to_int(n_str)?;
-        let unit_secs = unit_to_secs(unit)?;
-        return Some(n * unit_secs + unit_secs / 2);
-    }
-    let caps = NUMBER_UNIT_RE.captures(s)?;
-    let n_str = caps.name("n")?.as_str();
-    let unit = caps.name("u")?.as_str();
-    let n = word_to_int(n_str)?;
-    let unit_secs = unit_to_secs(unit)?;
-    Some(n * unit_secs)
-}
-
-static HALF_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?P<n>[a-z]+|\d+) and a half (?P<u>seconds?|minutes?|hours?)$").unwrap()
-});
-
-static NUMBER_UNIT_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"^(?P<n>\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|ninety)\s+(?P<u>seconds?|minutes?|hours?|secs?|mins?|hrs?)$"
-    ).unwrap()
-});
-
-fn unit_to_secs(u: &str) -> Option<u64> {
-    Some(match u {
-        "second" | "seconds" | "sec" | "secs" => 1,
-        "minute" | "minutes" | "min" | "mins" => 60,
-        "hour" | "hours" | "hr" | "hrs" => 3600,
-        _ => return None,
-    })
-}
-
-fn word_to_int(s: &str) -> Option<u64> {
-    if let Ok(n) = s.parse::<u64>() {
-        return Some(n);
-    }
-    Some(match s {
-        "a" | "an" | "one" => 1,
-        "two" => 2,
-        "three" => 3,
-        "four" => 4,
-        "five" => 5,
-        "six" => 6,
-        "seven" => 7,
-        "eight" => 8,
-        "nine" => 9,
-        "ten" => 10,
-        "eleven" => 11,
-        "twelve" => 12,
-        "thirteen" => 13,
-        "fourteen" => 14,
-        "fifteen" => 15,
-        "sixteen" => 16,
-        "seventeen" => 17,
-        "eighteen" => 18,
-        "nineteen" => 19,
-        "twenty" => 20,
-        "thirty" => 30,
-        "forty" => 40,
-        "fifty" => 50,
-        "sixty" => 60,
-        "ninety" => 90,
-        _ => return None,
-    })
-}
 
 pub struct TimerSkill;
 

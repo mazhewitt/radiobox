@@ -19,6 +19,18 @@ pub async fn execute_playback_control(
     state: &Arc<ServerState>,
     action: PlaybackControlRequestAction,
 ) -> Result<Value, AppError> {
+    execute_playback_control_with_delta(state, action, None).await
+}
+
+/// MCP entry that carries the optional `delta_s` payload. Plain
+/// [`execute_playback_control`] delegates here with `None`. The voice
+/// path's `playback_control_voice_mcp` adapter sets `delta_s` when the
+/// action is `SeekRelative`.
+pub async fn execute_playback_control_with_delta(
+    state: &Arc<ServerState>,
+    action: PlaybackControlRequestAction,
+    delta_s: Option<i32>,
+) -> Result<Value, AppError> {
     let envelope = match action {
         PlaybackControlRequestAction::Pause => resolve::pause(state.config.as_ref())
             .await
@@ -81,6 +93,11 @@ pub async fn execute_playback_control(
                 -10
             };
             return Ok(dispatch_volume_mcp(state, action_name, delta).await?);
+        }
+        // SeekRelative — provider- and content-kind-aware time-based seek.
+        // Wired through to `playback_ops::seek_relative` in task 9.1.
+        PlaybackControlRequestAction::SeekRelative => {
+            return Ok(dispatch_seek_relative_mcp(state, delta_s).await?);
         }
     };
 
@@ -262,6 +279,104 @@ async fn dispatch_volume_mcp(
             "provider": provider_name,
             "volume_percent": volume_percent,
             "clamped": clamped,
+        })),
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
+        }),
+    }
+}
+
+/// MCP dispatch for `SeekRelative`. Delegates provider routing and the
+/// actual seek to `playback_ops::seek_relative`. Wired up in tasks 5 + 9.
+async fn dispatch_seek_relative_mcp(
+    state: &Arc<ServerState>,
+    delta_s: Option<i32>,
+) -> Result<Value, AppError> {
+    use crate::playback_ops::{seek_relative, SeekRelativeOutcome};
+
+    let delta = match delta_s {
+        Some(d) => d,
+        None => {
+            return Ok(json!({
+                "action": "seek_relative",
+                "status": "missing_amount",
+            }));
+        }
+    };
+
+    match seek_relative(state, delta).await {
+        Ok(SeekRelativeOutcome::Seeked {
+            provider,
+            kind,
+            delta_s,
+            position_s,
+        }) => Ok(json!({
+            "action": "seek_relative",
+            "status": "seeked",
+            "provider": provider,
+            "kind": kind,
+            "delta_s": delta_s,
+            "position_s": position_s,
+        })),
+        Ok(SeekRelativeOutcome::ClampedEnd {
+            provider,
+            kind,
+            delta_s,
+            position_s,
+        }) => Ok(json!({
+            "action": "seek_relative",
+            "status": "clamped_end",
+            "provider": provider,
+            "kind": kind,
+            "delta_s": delta_s,
+            "position_s": position_s,
+        })),
+        Ok(SeekRelativeOutcome::ClampedBegin {
+            provider,
+            kind,
+            delta_s,
+            position_s,
+        }) => Ok(json!({
+            "action": "seek_relative",
+            "status": "clamped_begin",
+            "provider": provider,
+            "kind": kind,
+            "delta_s": delta_s,
+            "position_s": position_s,
+        })),
+        Ok(SeekRelativeOutcome::AtLiveEdge { delta_s }) => Ok(json!({
+            "action": "seek_relative",
+            "status": "at_live_edge",
+            "provider": "bbc",
+            "kind": "live",
+            "delta_s": delta_s,
+        })),
+        Ok(SeekRelativeOutcome::SwappedToLive { delta_s }) => Ok(json!({
+            "action": "seek_relative",
+            "status": "swapped_to_live",
+            "provider": "bbc",
+            "kind": "live",
+            "delta_s": delta_s,
+        })),
+        Ok(SeekRelativeOutcome::RewindOutOfBuffer { delta_s }) => Ok(json!({
+            "action": "seek_relative",
+            "status": "rewind_out_of_buffer",
+            "provider": "bbc",
+            "kind": "live",
+            "delta_s": delta_s,
+        })),
+        Ok(SeekRelativeOutcome::NothingPlaying) => Ok(json!({
+            "action": "seek_relative",
+            "status": "nothing_playing",
+        })),
+        Ok(SeekRelativeOutcome::ResolverUnavailable) => Ok(json!({
+            "action": "seek_relative",
+            "status": "resolver_unavailable",
+        })),
+        Ok(SeekRelativeOutcome::MissingAmount) => Ok(json!({
+            "action": "seek_relative",
+            "status": "missing_amount",
         })),
         Err(err) => Err(AppError::PlaybackFailed {
             tool: Some("playback_control".to_string()),

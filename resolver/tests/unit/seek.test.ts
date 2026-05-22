@@ -247,7 +247,7 @@ describe('POST /seek — success responses (tasks 3.2, 3.5)', () => {
     expect(body.ok).toBe(true)
     expect(body.position_s).toBe(0)
 
-    expect(vi.mocked(seekPlayback)).toHaveBeenCalledWith(0, 'absolute')
+    expect(vi.mocked(seekPlayback)).toHaveBeenCalledWith(0, 'absolute', undefined)
     await server.close()
   })
 
@@ -264,7 +264,7 @@ describe('POST /seek — success responses (tasks 3.2, 3.5)', () => {
     expect(body.ok).toBe(true)
     expect(body.rewound_s).toBe(3000)
 
-    expect(vi.mocked(seekPlayback)).toHaveBeenCalledWith(3000, 'relative_back_from_live')
+    expect(vi.mocked(seekPlayback)).toHaveBeenCalledWith(3000, 'relative_back_from_live', undefined)
     await server.close()
   })
 })
@@ -289,6 +289,132 @@ describe('POST /seek — seek_out_of_buffer (task 3.3)', () => {
     expect(body.ok).toBe(false)
     expect(body.error.kind).toBe('seek_out_of_buffer')
     expect(body.error.buffered_s).toBe(2000)
+    await server.close()
+  })
+})
+
+// ── add-time-based-seek: relative_on_demand wire mapping ────────────────────────
+
+describe('POST /seek — relative_on_demand (add-time-based-seek)', () => {
+  it('accepts delta_s and forwards it to seekPlayback as the third arg', async () => {
+    vi.mocked(seekPlayback).mockResolvedValue({ ok: true, positionS: 120, clamped: null })
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/seek`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_s: -180, mode: 'relative_on_demand' }),
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.ok).toBe(true)
+    expect(body.position_s).toBe(120)
+    expect(body.clamped).toBeNull()
+    expect(vi.mocked(seekPlayback)).toHaveBeenCalledWith(undefined, 'relative_on_demand', -180)
+    await server.close()
+  })
+
+  it('returns 400 when delta_s is missing on relative_on_demand', async () => {
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/seek`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'relative_on_demand' }),
+    })
+    expect(res.status).toBe(400)
+    await server.close()
+  })
+
+  it('returns 409 wrong_kind when seekPlayback reports wrong_kind', async () => {
+    vi.mocked(seekPlayback).mockResolvedValue({
+      ok: false,
+      error: { kind: 'wrong_kind', expected: 'on_demand' },
+    })
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/seek`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_s: 60, mode: 'relative_on_demand' }),
+    })
+    expect(res.status).toBe(409)
+    const body = await res.json()
+    expect(body.ok).toBe(false)
+    expect(body.error.kind).toBe('wrong_kind')
+    expect(body.error.expected).toBe('on_demand')
+    await server.close()
+  })
+
+  it('surfaces clamped="end" in the response', async () => {
+    vi.mocked(seekPlayback).mockResolvedValue({ ok: true, positionS: 1800, clamped: 'end' })
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/seek`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_s: 9999, mode: 'relative_on_demand' }),
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.clamped).toBe('end')
+    await server.close()
+  })
+})
+
+describe('POST /seek — relative_within_buffer (add-time-based-seek)', () => {
+  it('forwards positive delta_s and surfaces status="seeked"', async () => {
+    vi.mocked(seekPlayback).mockResolvedValue({ ok: true, status: 'seeked', positionS: 360 })
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/seek`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_s: 60, mode: 'relative_within_buffer' }),
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.status).toBe('seeked')
+    expect(body.position_s).toBe(360)
+    expect(vi.mocked(seekPlayback)).toHaveBeenCalledWith(undefined, 'relative_within_buffer', 60)
+    await server.close()
+  })
+
+  it('surfaces status="at_live_edge" on forward at edge', async () => {
+    vi.mocked(seekPlayback).mockResolvedValue({ ok: true, status: 'at_live_edge' })
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/seek`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_s: 60, mode: 'relative_within_buffer' }),
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.status).toBe('at_live_edge')
+    await server.close()
+  })
+
+  it('surfaces status="swapped_to_live" when forward seek crosses the edge', async () => {
+    vi.mocked(seekPlayback).mockResolvedValue({ ok: true, status: 'swapped_to_live' })
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/seek`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_s: 600, mode: 'relative_within_buffer' }),
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.status).toBe('swapped_to_live')
+    await server.close()
+  })
+
+  it('returns 409 no_active_live_playback when not live', async () => {
+    vi.mocked(seekPlayback).mockResolvedValue({
+      ok: false,
+      error: { kind: 'no_active_live_playback' },
+    })
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/seek`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_s: 60, mode: 'relative_within_buffer' }),
+    })
+    expect(res.status).toBe(409)
     await server.close()
   })
 })

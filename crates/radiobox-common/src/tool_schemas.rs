@@ -18,7 +18,7 @@ pub struct SearchBbcSoundsArgs {
     pub heard_text: String,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaybackControlRequestAction {
     Pause,
@@ -32,12 +32,20 @@ pub enum PlaybackControlRequestAction {
     BackToLive,
     VolumeUp,
     VolumeDown,
+    /// Time-based seek. `delta_s` lives on the parent
+    /// [`PlaybackControlArgs`] — signed integer seconds (negative =
+    /// rewind, positive = forward).
+    SeekRelative,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlaybackControlArgs {
     pub action: PlaybackControlRequestAction,
     pub heard_text: String,
+    /// Required for `SeekRelative`; ignored otherwise. Signed integer
+    /// seconds (negative = rewind, positive = forward).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta_s: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
