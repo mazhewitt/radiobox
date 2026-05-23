@@ -35,6 +35,7 @@ def test_phrase_parser_skips_cues_section(tmp_path):
             """
             [cues]
             boop = "Boop."
+            tick = "Tick."
 
             [acks]
             right_you_are = "Right you are."
@@ -59,6 +60,10 @@ def test_phrase_parser_skips_cues_section(tmp_path):
     assert "right_you_are" in ids
     assert "stopped" in ids
     assert "boop" not in ids, (
+        f"bake script must not enumerate [cues] entries for Piper rendering; "
+        f"got ids={sorted(ids)}"
+    )
+    assert "tick" not in ids, (
         f"bake script must not enumerate [cues] entries for Piper rendering; "
         f"got ids={sorted(ids)}"
     )

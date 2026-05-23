@@ -1,8 +1,8 @@
 """Tests for the dispatch sequence in run_loop.
 
-The post-VAD canned ack replaces the wake-detect earcon: the sequence is
-``/listening/start`` (alsa mode only) → VAD-endpointed capture → on
-speech-detected, ``play_canned_ack`` (non-blocking) → dispatch.
+Per `defer-speech-ack-with-tick`: speech-detected fires the speech-end tick
+AND schedules the deferred ack (in parallel with /listen dispatch); no-speech
+bail fires neither cue.
 """
 import logging
 import wave
@@ -46,11 +46,7 @@ def _write_silence_wav(path: Path, duration_ms: int) -> None:
 
 
 class _OneShotWakeModel:
-    """Wake-detect model that fires on the first frame, then stays silent.
-
-    Used to bypass OpenWakeWord's tflite/onnx runtime in unit tests on hosts
-    without those wheels installed.
-    """
+    """Fires on the first frame, then stays silent."""
 
     def __init__(self):
         self._fired = False
@@ -65,57 +61,78 @@ class _OneShotWakeModel:
         pass
 
 
-def test_canned_ack_played_when_speech_detected(monkeypatch):
-    """Real speech fixture → wake fires once → VAD sees speech → canned ack plays."""
+def test_tick_and_deferred_ack_fire_on_speech_detected(monkeypatch):
+    """Speech fixture → wake fires → VAD sees speech → tick AND deferred-ack
+    scheduling both run in parallel with dispatch."""
     if not RADIO4_WAV.exists():
         pytest.skip(f"fixture missing: {RADIO4_WAV}")
 
     cfg = _fixture_cfg(RADIO4_WAV)
-    ack_calls: list[None] = []
+    tick_calls: list = []
+    schedule_calls: list[int] = []
     dispatch_calls: list[tuple[int, float]] = []
 
-    def fake_play_canned_ack():
-        ack_calls.append(None)
+    def fake_play_tick(cfg_arg):
+        tick_calls.append(cfg_arg)
+
+    def fake_schedule(grace_ms, turn_id=""):
+        schedule_calls.append((grace_ms, turn_id))
 
     def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id=""):
         dispatch_calls.append((len(wav_bytes), confidence))
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
-    assert len(ack_calls) == 1, (
-        f"expected exactly one canned ack on speech-detected, got {len(ack_calls)}"
+    assert len(tick_calls) == 1, (
+        f"expected exactly one tick on speech-detected, got {len(tick_calls)}"
     )
+    assert len(schedule_calls) == 1, (
+        f"expected exactly one deferred-ack schedule, got {schedule_calls}"
+    )
+    grace_ms_called, turn_id_called = schedule_calls[0]
+    assert grace_ms_called == cfg.ack_grace_ms, (
+        f"expected grace_ms={cfg.ack_grace_ms}, got {grace_ms_called}"
+    )
+    assert turn_id_called, "schedule_deferred_ack must receive a non-empty turn_id for correlation"
     assert len(dispatch_calls) == 1, (
         f"expected exactly one dispatch on speech-detected, got {len(dispatch_calls)}"
     )
 
 
-def test_canned_ack_not_played_on_no_speech_bail(monkeypatch, tmp_path):
-    """Silence-only fixture → wake fires → VAD bails on no speech → no ack."""
+def test_neither_tick_nor_ack_on_no_speech_bail(monkeypatch, tmp_path):
+    """Silence-only fixture → wake fires → VAD bails on no speech → no tick,
+    no deferred-ack scheduling, no dispatch."""
     silence_wav = tmp_path / "silence.wav"
     _write_silence_wav(silence_wav, duration_ms=2000)
     cfg = _fixture_cfg(silence_wav)
 
-    ack_calls: list[None] = []
+    tick_calls: list = []
+    schedule_calls: list[int] = []
     dispatch_calls: list = []
 
-    def fake_play_canned_ack():
-        ack_calls.append(None)
+    def fake_play_tick(cfg_arg):
+        tick_calls.append(cfg_arg)
+
+    def fake_schedule(grace_ms, turn_id=""):
+        schedule_calls.append(grace_ms)
 
     def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id=""):
         dispatch_calls.append(len(wav_bytes))
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
-    assert ack_calls == [], "canned ack must not play on no-speech bail-out"
+    assert tick_calls == [], "tick must not play on no-speech bail-out"
+    assert schedule_calls == [], "deferred ack must not be scheduled on no-speech bail-out"
     assert dispatch_calls == [], "dispatch must not run on no-speech bail-out"
 
 
@@ -159,8 +176,11 @@ def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch,
         events.append(("post", url, kwargs.get("timeout")))
         return FakeResponse()
 
-    def fake_play_canned_ack():
-        events.append(("canned_ack",))
+    def fake_play_tick(cfg_arg):
+        events.append(("tick",))
+
+    def fake_schedule(grace_ms, turn_id=""):
+        events.append(("schedule", grace_ms))
 
     def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
         events.append(("dispatch_async", len(wav_bytes), confidence))
@@ -169,7 +189,8 @@ def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch,
         m.setattr(wakeword, "alsa_frames", lambda device: frames)
         m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
 
         with caplog.at_level(logging.WARNING):
@@ -177,6 +198,7 @@ def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch,
 
     assert "listening/start failed; proceeding without pause" in caplog.text
     assert events[0] == ("post", "http://127.0.0.1:9999/listening/start", 0.5)
-    # Silence input → VAD bails → no canned ack, no dispatch.
-    assert ("canned_ack",) not in events
+    # Silence input → VAD bails → no tick, no schedule, no dispatch.
+    assert ("tick",) not in events
+    assert not any(isinstance(e, tuple) and e[0] == "schedule" for e in events)
     assert all(e[0] != "dispatch_async" for e in events if isinstance(e, tuple))
