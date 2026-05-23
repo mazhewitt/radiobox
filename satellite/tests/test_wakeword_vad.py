@@ -250,16 +250,21 @@ def test_run_loop_emits_no_speech_diagnostic(monkeypatch, caplog, tmp_path):
 
         return _Resp()
 
-    ack_calls: list = []
+    tick_calls: list = []
+    schedule_calls: list[int] = []
 
-    def fake_play_canned_ack():
-        ack_calls.append(None)
+    def fake_play_tick(cfg_arg):
+        tick_calls.append(cfg_arg)
+
+    def fake_schedule(grace_ms, turn_id=""):
+        schedule_calls.append(grace_ms)
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "alsa_frames", lambda device: frames_iter)
         m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         m.setattr(wakeword, "dispatch", fake_dispatch)
 
@@ -267,7 +272,8 @@ def test_run_loop_emits_no_speech_diagnostic(monkeypatch, caplog, tmp_path):
             wakeword.run_loop(cfg)
 
     assert dispatch_calls == [], "should not POST /listen on no-speech bailout"
-    assert ack_calls == [], "canned ack must not play on no-speech bail-out"
+    assert tick_calls == [], "tick must not play on no-speech bail-out"
+    assert schedule_calls == [], "deferred ack must not be scheduled on no-speech bail-out"
     assert any("wake.no_speech" in rec.message for rec in caplog.records), (
         f"expected wake.no_speech diagnostic, got: "
         f"{[r.message for r in caplog.records]}"

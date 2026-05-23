@@ -35,6 +35,9 @@ class WakewordDefaultTests(unittest.TestCase):
             "RADIOBOX_ACK_DEVICE=",
             "RADIOBOX_WAKE_ENABLED=",
             "RADIOBOX_WAKE_CONFIDENCE=",
+            "RADIOBOX_ACK_GRACE_MS=",
+            "RADIOBOX_TICK_ENABLED=",
+            "RADIOBOX_TICK_VOLUME_DB=",
         ):
             self.assertIn(key, script)
 

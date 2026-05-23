@@ -5,7 +5,7 @@ no-speech bail branch, non-blocking, after capture terminates without
 speech_seen=True. The new contract:
 
   POST /listening/start  →  preroll-slice + open capture  →  vad endpoint
-    if speech_seen:   play_canned_ack() + dispatch (concurrent)
+    if speech_seen:   play_tick() + schedule_deferred_ack() + dispatch (concurrent)
     if no_speech:     play_late_boop() (fire-and-forget) + re-arm
 """
 from __future__ import annotations
@@ -126,8 +126,11 @@ def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
     def fake_play_late_boop():
         events.append("late_boop")
 
-    def fake_play_canned_ack():
-        events.append("ack")
+    def fake_play_tick(cfg_arg):
+        events.append("tick")
+
+    def fake_schedule(grace_ms, turn_id=""):
+        events.append(("schedule", grace_ms))
 
     def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
         events.append(("dispatch_async", len(wav_bytes)))
@@ -137,7 +140,8 @@ def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         wakeword.run_loop(cfg)
 
@@ -168,8 +172,11 @@ def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
     assert "late_boop" not in events, (
         f"speech-captured path must NOT play the late-boop; events={events}"
     )
-    # Post-capture canned ack fires for the confirmation cue.
-    assert "ack" in events, f"post-capture canned ack must fire; events={events}"
+    # Post-capture: tick fires immediately, deferred ack is scheduled.
+    assert "tick" in events, f"speech-end tick must fire; events={events}"
+    assert any(
+        isinstance(e, tuple) and e[0] == "schedule" for e in events
+    ), f"deferred ack must be scheduled on speech-end; events={events}"
 
 
 # --- fixture mode (tasks 2.5, 3.3) ----------------------------------------
@@ -191,8 +198,11 @@ def test_fixture_mode_does_not_play_late_boop(monkeypatch, tmp_path):
     def fake_play_late_boop():
         events.append("late_boop")
 
-    def fake_play_canned_ack():
-        events.append("ack")
+    def fake_play_tick(cfg_arg):
+        events.append("tick")
+
+    def fake_schedule(grace_ms, turn_id=""):
+        events.append(("schedule", grace_ms))
 
     def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id=""):
         events.append(("dispatch", len(wav_bytes)))
@@ -201,7 +211,8 @@ def test_fixture_mode_does_not_play_late_boop(monkeypatch, tmp_path):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
@@ -223,8 +234,11 @@ def test_fixture_mode_silence_does_not_play_late_boop(monkeypatch, tmp_path):
     def fake_play_late_boop():
         events.append("late_boop")
 
-    def fake_play_canned_ack():
-        events.append("ack")
+    def fake_play_tick(cfg_arg):
+        events.append("tick")
+
+    def fake_schedule(grace_ms, turn_id=""):
+        events.append(("schedule", grace_ms))
 
     def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id=""):
         events.append(("dispatch", len(wav_bytes)))
@@ -232,7 +246,8 @@ def test_fixture_mode_silence_does_not_play_late_boop(monkeypatch, tmp_path):
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
@@ -266,8 +281,11 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
     def fake_play_late_boop():
         events.append("late_boop")
 
-    def fake_play_canned_ack():
-        events.append("ack")
+    def fake_play_tick(cfg_arg):
+        events.append("tick")
+
+    def fake_schedule(grace_ms, turn_id=""):
+        events.append(("schedule", grace_ms))
 
     def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
         events.append(("dispatch_async", len(wav_bytes)))
@@ -277,7 +295,8 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         # Pretend the boop manifest entry is present so the playback-intent
         # branch ("late_boop_available() => False → cancel + skip second
@@ -291,7 +310,10 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
         f"no-speech bail must trigger exactly one late-boop; got {len(late_boops)}; "
         f"events={events}"
     )
-    assert "ack" not in events, f"no canned ack on no-speech bail; events={events}"
+    assert "tick" not in events, f"no tick on no-speech bail; events={events}"
+    assert not any(
+        isinstance(e, tuple) and e[0] == "schedule" for e in events
+    ), f"no deferred ack scheduling on no-speech bail; events={events}"
     assert not any(
         isinstance(e, tuple) and e[0] == "dispatch_async" for e in events
     ), f"no dispatch on no-speech bail; events={events}"
@@ -326,8 +348,11 @@ def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
     def fake_play_late_boop():
         events.append("late_boop")
 
-    def fake_play_canned_ack():
-        events.append("ack")
+    def fake_play_tick(cfg_arg):
+        events.append("tick")
+
+    def fake_schedule(grace_ms, turn_id=""):
+        events.append(("schedule", grace_ms))
 
     def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
         events.append("dispatch_async")
@@ -337,7 +362,8 @@ def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         wakeword.run_loop(cfg)
 
@@ -388,8 +414,11 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
     def fake_play_late_boop():
         events.append("late_boop")
 
-    def fake_play_canned_ack():
-        events.append("ack")
+    def fake_play_tick(cfg_arg):
+        events.append("tick")
+
+    def fake_schedule(grace_ms, turn_id=""):
+        events.append(("schedule", grace_ms))
 
     def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
         events.append(("dispatch_async", len(wav_bytes)))
@@ -399,7 +428,8 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         # Skip the boop-drain sleep in tests so the second window opens fast.
         m.setattr(wakeword.time, "sleep", lambda _s: None)
@@ -413,14 +443,18 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
     assert any(
         isinstance(e, tuple) and e[0] == "dispatch_async" for e in events
     ), f"second window must dispatch the captured command; events={events}"
-    # No canned ack on the boop-then-listen dispatch path — the boop is the
-    # user-facing "I'm listening" feedback, and the orchestrator's
-    # post-action confirmation follows. Pi evidence 2026-05-12 showed
-    # firing the ack here causes audible overlap with the boop's tail.
-    assert events.count("ack") == 0, (
-        f"second window's dispatch path must NOT fire the satellite-local "
-        f"canned ack (it overlaps with the boop's trailing emission); "
-        f"events={events}"
+    # defer-speech-ack-with-tick: NEITHER the speech-end tick NOR the
+    # deferred-ack scheduling fires on the after-boop dispatch path — the
+    # boop is the user-facing "I'm listening" feedback and the
+    # orchestrator's post-action confirmation lands within a few hundred
+    # ms for fast-path commands (Pi evidence 2026-05-12).
+    assert "tick" not in events, (
+        f"after-boop dispatch must NOT fire the speech-end tick; events={events}"
+    )
+    assert not any(
+        isinstance(e, tuple) and e[0] == "schedule" for e in events
+    ), (
+        f"after-boop dispatch must NOT schedule the deferred ack; events={events}"
     )
 
 

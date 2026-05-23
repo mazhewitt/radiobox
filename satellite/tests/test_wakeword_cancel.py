@@ -117,7 +117,10 @@ def test_after_boop_no_speech_posts_cancel_with_captured_token(monkeypatch):
     def fake_play_late_boop():
         pass
 
-    def fake_play_canned_ack():
+    def fake_play_tick(cfg_arg):
+        pass
+
+    def fake_schedule(grace_ms, turn_id=""):
         pass
 
     def fake_dispatch_async(*args, **kwargs):
@@ -128,7 +131,8 @@ def test_after_boop_no_speech_posts_cancel_with_captured_token(monkeypatch):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         m.setattr(wakeword.time, "sleep", lambda _s: None)
         # Boop asset present so the second window runs and we hit the
@@ -169,7 +173,10 @@ def test_first_window_no_speech_with_boop_suppressed_posts_cancel(monkeypatch):
     def fake_play_late_boop():
         boop_calls.append(None)
 
-    def fake_play_canned_ack():
+    def fake_play_tick(cfg_arg):
+        pass
+
+    def fake_schedule(grace_ms, turn_id=""):
         pass
 
     def fake_dispatch_async(*args, **kwargs):
@@ -180,7 +187,8 @@ def test_first_window_no_speech_with_boop_suppressed_posts_cancel(monkeypatch):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         m.setattr(wakeword.time, "sleep", lambda _s: None)
         # Boop manifest empty — late_boop_available() returns False, so
@@ -224,7 +232,8 @@ def test_cancel_404_is_logged_at_warn_and_loop_continues(monkeypatch, caplog):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_canned_ack", lambda: None)
+        m.setattr(wakeword, "play_tick", lambda _cfg: None)
+        m.setattr(wakeword, "schedule_deferred_ack", lambda _ms, turn_id="": None)
         m.setattr(wakeword, "dispatch_async", lambda *a, **k: None)
         m.setattr(wakeword.time, "sleep", lambda _s: None)
         m.setattr(

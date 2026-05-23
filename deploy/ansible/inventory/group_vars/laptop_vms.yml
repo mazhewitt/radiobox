@@ -46,9 +46,12 @@ gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 # ring buffer, removes pre-capture boop, late-boop-then-listen second
 # window. Tag bump is required: ansible's `creates:` cache otherwise
 # reuses the previous tarball and Podman skips reloading the container.
+# Bumped 2026-05-23 to v1.0.0-20260523a: defer-speech-ack-with-tick
+# replaces the eager speech ack with a speech-end tick + deferred-ack
+# scheduler (cancelled by /play-canned), three new env vars.
 chromium_image_tag: "debian-trixie-20260505-en-gb"
 piper_image_tag: "v1.0.0-20260508a"
-wakeword_image_tag: "v1.0.0-20260512g"
+wakeword_image_tag: "v1.0.0-20260523a"
 
 # whisper-asr-server (laptop dev shape): UTM points at the host laptop via the
 # UTM shared-network gateway (192.168.64.1) where `make asr-server-dev` runs the

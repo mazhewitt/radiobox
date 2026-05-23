@@ -18,6 +18,7 @@
 # documents the asset's purpose; it is not used at runtime.
 [cues]
 boop = "Boop."
+tick = "Tick."
 
 [acks]
 right_you_are = "Right you are."

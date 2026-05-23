@@ -193,7 +193,10 @@ def test_dispatched_wav_includes_preroll_before_wake_detect(monkeypatch):
     def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
         dispatched.append(wav_bytes)
 
-    def fake_play_canned_ack():
+    def fake_play_tick(cfg_arg):
+        pass
+
+    def fake_schedule(grace_ms, turn_id=""):
         pass
 
     def fake_play_late_boop():
@@ -203,7 +206,8 @@ def test_dispatched_wav_includes_preroll_before_wake_detect(monkeypatch):
         m.setattr(wakeword, "alsa_frames", lambda device: iter(all_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _DelayedWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_canned_ack", fake_play_canned_ack)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         wakeword.run_loop(cfg)
@@ -227,3 +231,75 @@ def test_dispatched_wav_includes_preroll_before_wake_detect(monkeypatch):
     assert 7777 in dispatched_pcm[: N_PRE * wakeword.FRAME_SAMPLES + wakeword.FRAME_SAMPLES].tolist() or (
         dispatched_pcm == 7777
     ).any(), "wake-trigger frame must also be present in the dispatched WAV"
+
+
+# --- preroll-rescue: defer ack but suppress tick (defer-speech-ack-with-tick) ---
+
+
+def test_preroll_rescue_schedules_deferred_ack_but_not_tick(monkeypatch, caplog):
+    """Preroll-rescue branch (wake fires AFTER a short command lands in the
+    preroll, live capture sees only silence): tick MUST NOT fire (no
+    user-anchored speech-end moment), but the deferred ack MUST be scheduled
+    so slow paths still get the +grace_ms cue.
+    """
+    cfg = _alsa_cfg(preroll_ms=600, capture_ms=500, vad_no_speech_ms=200)
+
+    # All-silence frames — first window VAD will bail on no-speech.
+    silence_frames = [
+        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(20)
+    ]
+    events: list = []
+
+    def fake_post(url, **kwargs):
+        # /listening/start → nothing playing (so rescue path is allowed).
+        return _OkResponse()
+
+    def fake_play_tick(cfg_arg):
+        events.append("tick")
+
+    def fake_schedule(grace_ms, turn_id=""):
+        events.append(("schedule", grace_ms))
+
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+        events.append(("dispatch_async", len(wav_bytes)))
+
+    def fake_play_late_boop():
+        events.append("late_boop")
+
+    # Force the rescue gate: pretend the offline VAD found plenty of
+    # post-wake voiced speech in the preroll.
+    def fake_count_speech(*args, **kwargs):
+        return 100  # 100 chunks * 32ms = 3200ms voiced
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "alsa_frames", lambda device: iter(silence_frames))
+        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(wakeword, "play_tick", fake_play_tick)
+        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
+        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
+        m.setattr(wakeword, "count_speech_chunks_offline", fake_count_speech)
+        # Inject a non-trivial preroll slice so slice_from returns >0 bytes.
+        # The PrerollBuffer fills during the silence frames above.
+        with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
+            wakeword.run_loop(cfg)
+
+    # Preroll-rescue dispatched (one WAV) — late_boop must NOT fire.
+    dispatches = [e for e in events if isinstance(e, tuple) and e[0] == "dispatch_async"]
+    assert len(dispatches) == 1, (
+        f"preroll-rescue must dispatch exactly one WAV; events={events}"
+    )
+    assert "late_boop" not in events, (
+        f"preroll-rescue must NOT trigger the late-boop; events={events}"
+    )
+    # tick MUST NOT fire on this branch.
+    assert "tick" not in events, (
+        f"preroll-rescue must NOT play the speech-end tick; events={events}"
+    )
+    # deferred ack MUST be scheduled with cfg.ack_grace_ms.
+    schedules = [e for e in events if isinstance(e, tuple) and e[0] == "schedule"]
+    assert schedules == [("schedule", cfg.ack_grace_ms)], (
+        f"preroll-rescue must schedule deferred ack with cfg.ack_grace_ms; "
+        f"events={events}"
+    )
