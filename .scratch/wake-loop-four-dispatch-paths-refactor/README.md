@@ -8,13 +8,20 @@ The satellite wake loop (`satellite/src/wakeword.py:run_loop`) has 4
 distinct dispatch paths after `unified-barge-in` (2026-05-12) shipped:
 
 1. **Live-VAD speech path**: first VAD window endpoints with
-   `speech_seen=true`. Dispatch is `preroll + live_capture`, with the
-   satellite-local canned ack ("aye alright", "right you are"). Used
-   for one-shot during silence: "hey jarvis play radio 4".
+   `speech_seen=true`. Dispatch is `preroll + live_capture`, with a
+   speech-end tick + deferred speech ack scheduled at
+   `+RADIOBOX_ACK_GRACE_MS` (default 1500 ms) — the ack is cancelled
+   by `/play-canned/<id>` if a result-bearing dispatch arrives first.
+   Used for one-shot during silence: "hey jarvis play radio 4".
+   *(Updated 2026-05-23 by `defer-speech-ack-with-tick`; previously
+   fired the eager `play_canned_ack()` which overlapped fast results.)*
 
 2. **Post-wake preroll rescue**: first window bails on no-speech, but
    offline VAD on the post-wake-detect portion of the preroll shows
-   ≥96 ms of voiced speech. Dispatch is `preroll only`, no canned ack.
+   ≥96 ms of voiced speech. Dispatch is `preroll only`. No tick (no
+   user-anchored speech-end moment), but the deferred ack IS scheduled
+   at `+RADIOBOX_ACK_GRACE_MS` so slow result paths still get the
+   "still working" cue (cancelled by `/play-canned/<id>` on fast paths).
    Catches the case where the wake detector fires LATE relative to a
    short command — "hey jarvis stop" said in <600 ms, where "stop"
    ends before capture-open. Suppressed when `/listening/start` reports
@@ -23,8 +30,10 @@ distinct dispatch paths after `unified-barge-in` (2026-05-12) shipped:
 3. **Boop-then-listen second window**: first window bails AND
    preroll-rescue doesn't apply. Late-boop fires as a "go ahead"
    prompt, capture re-opens with 3 s patience. If second window
-   captures speech → dispatch second window only, no canned ack
-   (the boop already served as "I'm listening" feedback).
+   captures speech → dispatch second window only, NO tick AND NO
+   deferred ack on this branch (the boop already served as "I'm
+   listening" feedback; the orchestrator's post-action confirmation
+   follows within a few hundred ms for fast-path commands).
 
 4. **No-speech-after-boop**: second window also bails. Return to
    wake-listening with no dispatch. True cancel.
@@ -106,6 +115,8 @@ under them can change.
 ## Related
 
 - `openspec/changes/unified-barge-in/` (this change)
+- `openspec/changes/archive/2026-05-23-defer-speech-ack-with-tick/`
+  (shipped 2026-05-23; resolved the ack-overlap-on-fast-paths failure
+  mode that the now-deleted `canned-ack-overlaps-confirmation` scratch
+  raised — Option D + Option E both landed)
 - `.scratch/preroll-radio-bleed-needs-aec/` (the AEC dependency)
-- `.scratch/canned-ack-overlaps-confirmation/` (the related fast-path
-  ack overlap; option D vs E decision lives there)
