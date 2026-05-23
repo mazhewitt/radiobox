@@ -52,9 +52,13 @@ gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 # Bumped 2026-05-23 to v1.0.0-20260523b: cancel-deferred-ack-on-piper-
 # fallback adds the loopback POST /cancel-ack endpoint so the
 # orchestrator can suppress the deferred ack on dynamic-prose answers.
+# Bumped 2026-05-23 to v1.0.0-20260523c: weather-skill-followups bakes
+# the new `weather_fetching` canned WAV into the satellite image; the
+# previous pin would reuse the cached tarball and the orchestrator's
+# /play-canned/weather_fetching would 404 at runtime.
 chromium_image_tag: "debian-trixie-20260505-en-gb"
 piper_image_tag: "v1.0.0-20260508a"
-wakeword_image_tag: "v1.0.0-20260523b"
+wakeword_image_tag: "v1.0.0-20260523c"
 
 # whisper-asr-server (laptop dev shape): UTM points at the host laptop via the
 # UTM shared-network gateway (192.168.64.1) where `make asr-server-dev` runs the
