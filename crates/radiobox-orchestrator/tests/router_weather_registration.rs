@@ -37,8 +37,12 @@ async fn run_say_with_stubs(
     let _guard = env_guard();
     let prev_ollama = std::env::var("OLLAMA_BASE_URL").ok();
     let prev_open_meteo = std::env::var("OPEN_METEO_BASE_URL").ok();
+    let prev_weather_now = std::env::var("RADIOBOX_WEATHER_NOW_HHMM").ok();
     std::env::set_var("OLLAMA_BASE_URL", ollama_base);
     std::env::set_var("OPEN_METEO_BASE_URL", open_meteo_base);
+    // Pin "now" to midday so the late-evening Today→Tomorrow
+    // fall-through (weather-skill-followups §6.4) never fires here.
+    std::env::set_var("RADIOBOX_WEATHER_NOW_HHMM", "12:00");
 
     let cfg = test_config();
     let state = ServerState::new(cfg).expect("server state");
@@ -54,6 +58,11 @@ async fn run_say_with_stubs(
         std::env::set_var("OPEN_METEO_BASE_URL", v);
     } else {
         std::env::remove_var("OPEN_METEO_BASE_URL");
+    }
+    if let Some(v) = prev_weather_now {
+        std::env::set_var("RADIOBOX_WEATHER_NOW_HHMM", v);
+    } else {
+        std::env::remove_var("RADIOBOX_WEATHER_NOW_HHMM");
     }
 
     (status, body)

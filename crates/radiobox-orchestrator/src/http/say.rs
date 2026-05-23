@@ -43,7 +43,10 @@ pub(super) async fn post_say(
         };
 
         let utterance = radiobox_voice::Utterance::text(request.text);
-        let ctx = crate::skills::OrchestratorContext::new(state.clone());
+        let ctx = crate::skills::OrchestratorContext::with_channel(
+            state.clone(),
+            crate::skills::Channel::Say,
+        );
         let route_result = state.skill_router.route(&ctx, utterance).await;
         let crate::skills::RouteResult {
             skill_id,

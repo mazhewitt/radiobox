@@ -274,25 +274,106 @@ pub async fn spawn_ollama_returning_tool(name: &'static str, arguments: Value) -
     spawn_server(router).await
 }
 
-/// Stub open-meteo: returns a fixed one-day forecast for any
-/// `/v1/forecast` request. The body matches the shape `WeatherClient`
-/// parses (daily arrays of temperatures, precipitation, weather codes)
-/// and is tuned to render cleanly through the `template_summary`
-/// fallback path (mostly-sunny, 18°/9° highs/lows). Location label
-/// is decided by `Preferences`, not the stub.
-pub async fn spawn_open_meteo_stub() -> TestServer {
-    let router = Router::new().route(
-        "/v1/forecast",
-        get(|| async {
-            Json(json!({
+/// Build a horizon-aware open-meteo response body. Looks at the request's
+/// query string for `forecast_days=N` and shapes the body to match the
+/// real API: 1 day with hourly+current_weather for Today, 2 days with
+/// 48 hourly entries for Tomorrow, 5 days daily-only for ThisWeek.
+/// Defaults to a 1-day body if the parameter is missing.
+fn open_meteo_body_for(qs: &str) -> serde_json::Value {
+    let days = qs
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("forecast_days="))
+        .and_then(|v| v.parse::<u32>().ok())
+        .unwrap_or(1);
+    match days {
+        2 => {
+            // Tomorrow shape: 2 daily entries, 48 hourly entries
+            // (24 today + 24 tomorrow), current_weather populated.
+            let mut hourly_time: Vec<String> = (0..24)
+                .map(|h| format!("2026-05-13T{:02}:00", h))
+                .collect();
+            hourly_time.extend((0..24).map(|h| format!("2026-05-14T{:02}:00", h)));
+            json!({
+                "daily": {
+                    "time": ["2026-05-13", "2026-05-14"],
+                    "temperature_2m_max": [18.4, 19.2],
+                    "temperature_2m_min": [9.1, 10.3],
+                    "precipitation_sum": [0.0, 1.2],
+                    "weather_code": [1, 80]
+                },
+                "current_weather": {
+                    "time": "2026-05-13T15:00",
+                    "temperature": 16.4,
+                    "weathercode": 2
+                },
+                "hourly": {
+                    "time": hourly_time,
+                    "temperature_2m": vec![12.0; 48],
+                    "precipitation": vec![0.0; 48],
+                    "weather_code": vec![1u32; 48],
+                    "apparent_temperature": vec![11.5; 48]
+                }
+            })
+        }
+        5 => {
+            // ThisWeek shape: 5 daily entries, no hourly, no
+            // current_weather — `WeatherClient::fetch` bails if the
+            // server returns either on a ThisWeek request.
+            json!({
+                "daily": {
+                    "time": [
+                        "2026-05-13", "2026-05-14", "2026-05-15",
+                        "2026-05-16", "2026-05-17"
+                    ],
+                    "temperature_2m_max": [18.4, 19.2, 16.0, 14.4, 17.1],
+                    "temperature_2m_min": [9.1, 10.3, 8.7, 7.2, 9.8],
+                    "precipitation_sum": [0.0, 1.2, 4.5, 6.7, 0.3],
+                    "weather_code": [1, 80, 61, 63, 2]
+                }
+            })
+        }
+        _ => {
+            // Today shape (default): 1 daily entry, 24 hourly entries,
+            // current_weather populated.
+            let hourly_time: Vec<String> = (0..24)
+                .map(|h| format!("2026-05-13T{:02}:00", h))
+                .collect();
+            json!({
                 "daily": {
                     "time": ["2026-05-13"],
                     "temperature_2m_max": [18.4],
                     "temperature_2m_min": [9.1],
                     "precipitation_sum": [0.0],
                     "weather_code": [1]
+                },
+                "current_weather": {
+                    "time": "2026-05-13T15:00",
+                    "temperature": 16.4,
+                    "weathercode": 2
+                },
+                "hourly": {
+                    "time": hourly_time,
+                    "temperature_2m": vec![12.0; 24],
+                    "precipitation": vec![0.0; 24],
+                    "weather_code": vec![1u32; 24],
+                    "apparent_temperature": vec![11.5; 24]
                 }
-            }))
+            })
+        }
+    }
+}
+
+/// Stub open-meteo: returns a horizon-aware forecast body shaped to
+/// match what the real API returns for `forecast_days=1`, `2`, or `5`.
+/// Tuned to render cleanly through the `template_summary` fallback path
+/// (mostly-sunny, 18°/9° highs/lows). Location label is decided by
+/// `Preferences`, not the stub.
+pub async fn spawn_open_meteo_stub() -> TestServer {
+    let router = Router::new().route(
+        "/v1/forecast",
+        get(move |req: axum::http::Request<axum::body::Body>| async move {
+            let qs = req.uri().query().unwrap_or("").to_string();
+            Json(open_meteo_body_for(&qs))
         }),
     );
     spawn_server(router).await
@@ -313,16 +394,9 @@ pub async fn spawn_open_meteo_stub_capturing(
             let captured = captured_clone.clone();
             async move {
                 let qs = req.uri().query().unwrap_or("").to_string();
+                let body = open_meteo_body_for(&qs);
                 *captured.lock().expect("query string lock") = Some(qs);
-                Json(json!({
-                    "daily": {
-                        "time": ["2026-05-13"],
-                        "temperature_2m_max": [18.4],
-                        "temperature_2m_min": [9.1],
-                        "precipitation_sum": [0.0],
-                        "weather_code": [1]
-                    }
-                }))
+                Json(body)
             }
         }),
     );

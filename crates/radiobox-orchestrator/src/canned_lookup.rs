@@ -62,6 +62,16 @@ pub fn all_known_ids() -> Vec<&'static str> {
     LOOKUP.get_or_init(build_lookup).values().copied().collect()
 }
 
+/// Canned phrase ids dispatched directly via `satellite_client.play_canned(<id>)`
+/// — i.e. NOT routed through `dispatch_confirmation` / `canned_id_for`. These
+/// have no confirmation-string key so they don't belong in `LOOKUP`, but they
+/// must still exist in `sounds/canned/manifest.toml` or the satellite will
+/// 404 at runtime. The drift test checks each id here exists in the manifest.
+pub const DIRECT_PLAY_IDS: &[&str] = &[
+    // weather skill — pre-fetch interstitial (Decision 3 of weather-skill-followups).
+    "weather_fetching",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,7 +143,16 @@ mod tests {
             );
         }
 
-        // 2. Every id under [live_radio] and [playback] in the manifest
+        // 2. Every id in DIRECT_PLAY_IDS must exist in the manifest
+        //    (direct play_canned calls bypass LOOKUP).
+        for id in DIRECT_PLAY_IDS {
+            assert!(
+                all_manifest_ids.contains(*id),
+                "DIRECT_PLAY_IDS id {id} missing from manifest"
+            );
+        }
+
+        // 3. Every id under [live_radio] and [playback] in the manifest
         //    must be in the lookup table.
         for section in ["live_radio", "playback"] {
             let entries = parsed

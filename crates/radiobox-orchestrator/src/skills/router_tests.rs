@@ -11,8 +11,9 @@ use radiobox_voice::skill::{
 use serde_json::json;
 
 use super::{
-    BbcSkill, MathsSkill, NowPlayingSkill, OrchestratorContext, PlaybackControlSkill,
-    ShoppingListSkill, SkillRouter, SpotifySkill, StopEverythingSkill, TimerSkill, WeatherSkill,
+    BbcSkill, Channel, MathsSkill, NowPlayingSkill, OrchestratorContext, PlaybackControlSkill,
+    ShoppingListSkill, SkillRouter, SpotifySkill, StopEverythingSkill, TimerSkill, WaReplyTarget,
+    WeatherSkill,
 };
 use crate::config::{AsrFallback, Config};
 use crate::server::ServerState;
@@ -631,4 +632,29 @@ fn maths_skill_description_contains_expected_text() {
         desc, "quick arithmetic and unit conversions (calculate, convert)",
         "MathsSkill description must match the picker-prompt string exactly"
     );
+}
+
+/// Channel discriminator on `OrchestratorContext` (weather-skill-followups §2):
+/// the three turn entry points must produce contexts with distinct channels,
+/// and the default (no explicit channel) must be `Voice` so existing call
+/// sites and tests stay terse.
+#[test]
+fn context_channel_defaults_to_voice_and_three_constructors_set_expected_channels() {
+    let voice = test_ctx();
+    assert_eq!(voice.channel, Channel::Voice);
+    assert!(voice.wa_reply_to.is_none());
+
+    let say = OrchestratorContext::with_channel(voice.state.clone(), Channel::Say);
+    assert_eq!(say.channel, Channel::Say);
+    assert!(say.wa_reply_to.is_none());
+
+    let wa = OrchestratorContext::with_wa_reply_to(
+        voice.state.clone(),
+        WaReplyTarget {
+            chat_jid: "test@s.whatsapp.net".to_string(),
+            message_id: "msg-1".to_string(),
+        },
+    );
+    assert_eq!(wa.channel, Channel::Whatsapp);
+    assert!(wa.wa_reply_to.is_some());
 }
