@@ -14,6 +14,19 @@
 //! meteoswiss_icon_ch2 is ever unavailable, the response shape changes
 //! and `fetch` errors out — the orchestrator's existing fetch-failure
 //! path speaks the error template.
+//!
+//! Retry policy (weather-skill-followups §3): a failed first attempt
+//! sleeps 300 ms and retries exactly once with another 3-second timeout.
+//! Worst-case wall-clock for the failure path is ~6.3 s.
+//!
+//! Hourly/current data (weather-skill-followups §4): for `Horizon::Today`
+//! and `Horizon::Tomorrow`, the request also asks for `current_weather=true`
+//! and an hourly block (`temperature_2m,precipitation,weather_code,
+//! apparent_temperature`); `Horizon::ThisWeek` stays daily-only. For
+//! `Horizon::Tomorrow` the hourly arrays are sliced to tomorrow's 24
+//! entries before returning, using the date string from `daily.time[1]`
+//! (open-meteo's view of "tomorrow" in the location's timezone, courtesy
+//! of `timezone=auto`).
 
 use std::time::Duration;
 
@@ -41,6 +54,13 @@ impl Horizon {
         }
     }
 
+    /// Whether this horizon needs the intraday data block (hourly arrays
+    /// plus `current_weather`). Today and Tomorrow want it for the
+    /// "story" prose prompts; ThisWeek does not.
+    fn wants_intraday(self) -> bool {
+        matches!(self, Horizon::Today | Horizon::Tomorrow)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Horizon::Today => "today",
@@ -59,16 +79,50 @@ pub struct DayForecast {
     pub weather_code: u32,
 }
 
+/// open-meteo's `current_weather` block — present only for Today/Tomorrow.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CurrentWeather {
+    /// ISO timestamp in the location's timezone (e.g. "2026-05-23T15:00").
+    pub time: String,
+    pub temperature: f64,
+    pub weathercode: u32,
+}
+
+/// open-meteo's `hourly` block — present only for Today/Tomorrow. For
+/// Tomorrow the arrays are pre-sliced to the 24 hours of tomorrow in the
+/// location's timezone.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HourlyForecast {
+    /// ISO timestamps in the location's timezone (e.g. "2026-05-23T15:00").
+    pub time: Vec<String>,
+    pub temperature_2m: Vec<f64>,
+    pub precipitation: Vec<f64>,
+    pub weather_code: Vec<u32>,
+    pub apparent_temperature: Vec<f64>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Forecast {
     pub horizon: &'static str,
     pub location_name: String,
     pub days: Vec<DayForecast>,
+    /// Set for `Horizon::Today` / `Horizon::Tomorrow`. `None` for
+    /// `Horizon::ThisWeek` and for any horizon when the response omits
+    /// the block.
+    pub current: Option<CurrentWeather>,
+    /// Set for `Horizon::Today` / `Horizon::Tomorrow`. For Tomorrow the
+    /// arrays are sliced to tomorrow's local date before returning. For
+    /// `Horizon::ThisWeek` this is `None`.
+    pub hourly: Option<HourlyForecast>,
 }
 
 #[derive(Debug, Deserialize)]
 struct OpenMeteoResponse {
     daily: OpenMeteoDaily,
+    #[serde(default)]
+    current_weather: Option<CurrentWeather>,
+    #[serde(default)]
+    hourly: Option<OpenMeteoHourly>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -80,15 +134,25 @@ struct OpenMeteoDaily {
     weather_code: Vec<u32>,
 }
 
+#[derive(Debug, Deserialize)]
+struct OpenMeteoHourly {
+    time: Vec<String>,
+    temperature_2m: Vec<f64>,
+    precipitation: Vec<f64>,
+    weather_code: Vec<u32>,
+    apparent_temperature: Vec<f64>,
+}
+
 pub struct WeatherClient {
     http: reqwest::Client,
     base_url: String,
 }
 
 impl WeatherClient {
-    /// New client with a 3-second hard timeout. The orchestrator can't
-    /// afford to block longer — see latency budget in the plan: the user
-    /// is waiting for a spoken reply.
+    /// New client with a 3-second hard timeout per attempt. The
+    /// orchestrator can't afford to block longer per attempt — see latency
+    /// budget in the plan: the user is waiting for a spoken reply. A
+    /// single retry with 300 ms backoff is layered on top inside `fetch`.
     ///
     /// The base URL defaults to open-meteo's public API; integration tests
     /// override it via `OPEN_METEO_BASE_URL`, mirroring the
@@ -107,30 +171,33 @@ impl WeatherClient {
         Ok(Self { http, base_url })
     }
 
-    pub async fn fetch(
-        &self,
-        lat: f64,
-        lon: f64,
-        horizon: Horizon,
-        location_name: &str,
-    ) -> Result<Forecast> {
-        // Single MeteoSwiss model. open-meteo renamed `icon_ch2` →
-        // `meteoswiss_icon_ch2` around 2026-05 (verified on UTM
-        // 2026-05-13). Multi-model requests return suffixed field
-        // names — see the module doc for why we stay single-model.
-        let url = format!(
-            "{}/v1/forecast?latitude={lat}&longitude={lon}\
+    fn build_url(&self, lat: f64, lon: f64, horizon: Horizon) -> String {
+        let base = self.base_url.trim_end_matches('/');
+        let days = horizon.forecast_days();
+        // `timezone=auto` is REQUIRED so open-meteo returns timestamps and
+        // day boundaries in the location's local time — the orchestrator
+        // relies on this when slicing the hourly array for Tomorrow.
+        let mut url = format!(
+            "{base}/v1/forecast?latitude={lat}&longitude={lon}\
              &models=meteoswiss_icon_ch2\
              &daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code\
-             &forecast_days={days}&timezone=auto",
-            self.base_url.trim_end_matches('/'),
-            days = horizon.forecast_days(),
+             &forecast_days={days}&timezone=auto"
         );
-        debug!(url = %url, horizon = horizon.as_str(), "weather: fetch");
+        if horizon.wants_intraday() {
+            url.push_str("&current_weather=true");
+            url.push_str(
+                "&hourly=temperature_2m,precipitation,weather_code,apparent_temperature",
+            );
+        }
+        url
+    }
 
+    /// Single HTTP attempt. Maps reqwest errors and non-2xx into
+    /// `anyhow::Error` so the retry loop can treat them uniformly.
+    async fn fetch_once(&self, url: &str) -> Result<String> {
         let resp = self
             .http
-            .get(&url)
+            .get(url)
             .send()
             .await
             .with_context(|| format!("GET {url}"))?;
@@ -139,10 +206,34 @@ impl WeatherClient {
             let body = resp.text().await.unwrap_or_default();
             anyhow::bail!("open-meteo returned {status}: {body}");
         }
-        let parsed: OpenMeteoResponse = resp
-            .json()
+        resp.text()
             .await
-            .with_context(|| "decoding open-meteo response")?;
+            .with_context(|| "reading open-meteo body")
+    }
+
+    pub async fn fetch(
+        &self,
+        lat: f64,
+        lon: f64,
+        horizon: Horizon,
+        location_name: &str,
+    ) -> Result<Forecast> {
+        let url = self.build_url(lat, lon, horizon);
+        debug!(url = %url, horizon = horizon.as_str(), "weather: fetch");
+
+        // One-retry loop. First failure is silent — only the final
+        // outcome is interesting. Backoff is fixed 300 ms; exponential
+        // adds complexity for no real benefit at one retry.
+        let body = match self.fetch_once(&url).await {
+            Ok(b) => b,
+            Err(_first_err) => {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                self.fetch_once(&url).await?
+            }
+        };
+
+        let parsed: OpenMeteoResponse =
+            serde_json::from_str(&body).with_context(|| "decoding open-meteo response")?;
 
         let daily = parsed.daily;
         let n = daily.time.len();
@@ -164,13 +255,17 @@ impl WeatherClient {
             })
             .collect();
 
+        // For Tomorrow we asked for two days (today + tomorrow). Identify
+        // tomorrow's local date from the daily array BEFORE truncating
+        // `days`, so the hourly slice below picks the right entries.
+        let tomorrow_date: Option<String> = matches!(horizon, Horizon::Tomorrow)
+            .then(|| daily.time.get(1).cloned())
+            .flatten();
+
         // For "tomorrow", drop today so days[0] is the requested day.
         if matches!(horizon, Horizon::Tomorrow) && days.len() >= 2 {
             days.remove(0);
         }
-        // Defensive: enforce the horizon's day count even if the server
-        // returns extra entries. Real open-meteo respects `forecast_days`,
-        // but the contract here is "exactly the days asked for".
         let want = match horizon {
             Horizon::Today => 1,
             Horizon::Tomorrow => 1,
@@ -181,11 +276,67 @@ impl WeatherClient {
             anyhow::bail!("open-meteo returned no daily entries");
         }
 
+        // ThisWeek must NOT carry hourly/current_weather. The request
+        // doesn't ask for them, so a well-behaved open-meteo returns
+        // `None`; assert that contract here.
+        if matches!(horizon, Horizon::ThisWeek) {
+            if parsed.current_weather.is_some() {
+                anyhow::bail!(
+                    "open-meteo unexpectedly returned current_weather on a ThisWeek request"
+                );
+            }
+            if parsed.hourly.is_some() {
+                anyhow::bail!("open-meteo unexpectedly returned hourly on a ThisWeek request");
+            }
+        }
+
+        // Normalise hourly: for Tomorrow, retain only entries whose ISO
+        // time string starts with tomorrow's local date. For Today we
+        // pass through the full 24-hour array; dispatch_weather slices it
+        // to "from-now" at prose-composition time.
+        let hourly = parsed.hourly.map(|h| {
+            if let Some(date) = tomorrow_date.as_deref() {
+                slice_hourly_by_date(h, date)
+            } else {
+                HourlyForecast {
+                    time: h.time,
+                    temperature_2m: h.temperature_2m,
+                    precipitation: h.precipitation,
+                    weather_code: h.weather_code,
+                    apparent_temperature: h.apparent_temperature,
+                }
+            }
+        });
+
         Ok(Forecast {
             horizon: horizon.as_str(),
             location_name: location_name.to_string(),
             days,
+            current: parsed.current_weather,
+            hourly,
         })
+    }
+}
+
+/// Retain only the hourly entries whose `time` ISO string starts with
+/// `date` (formatted `YYYY-MM-DD`). open-meteo's hourly timestamps look
+/// like `"2026-05-23T15:00"` in the location's timezone (thanks to
+/// `timezone=auto`), so a prefix match is exact.
+fn slice_hourly_by_date(h: OpenMeteoHourly, date: &str) -> HourlyForecast {
+    let keep: Vec<usize> = h
+        .time
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| t.starts_with(date).then_some(i))
+        .collect();
+    let pick_f = |src: &[f64]| keep.iter().map(|&i| src[i]).collect::<Vec<_>>();
+    let pick_u = |src: &[u32]| keep.iter().map(|&i| src[i]).collect::<Vec<_>>();
+    HourlyForecast {
+        time: keep.iter().map(|&i| h.time[i].clone()).collect(),
+        temperature_2m: pick_f(&h.temperature_2m),
+        precipitation: pick_f(&h.precipitation),
+        weather_code: pick_u(&h.weather_code),
+        apparent_temperature: pick_f(&h.apparent_temperature),
     }
 }
 
@@ -194,6 +345,7 @@ mod tests {
     use super::*;
     use axum::{routing::get, Json, Router};
     use serde_json::{json, Value};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
     async fn spawn_open_meteo(body: Value, captured: Arc<Mutex<Option<String>>>) -> String {
@@ -231,10 +383,69 @@ mod tests {
         })
     }
 
+    /// Open-meteo response for a 1-day Today request, with hourly +
+    /// current_weather. Hourly has 24 entries dated 2026-05-12.
+    fn canned_today_with_hourly() -> Value {
+        let hours: Vec<String> = (0..24)
+            .map(|h| format!("2026-05-12T{:02}:00", h))
+            .collect();
+        json!({
+            "daily": {
+                "time": ["2026-05-12"],
+                "temperature_2m_max": [18.5],
+                "temperature_2m_min": [9.1],
+                "precipitation_sum": [0.0],
+                "weather_code": [1]
+            },
+            "current_weather": {
+                "time": "2026-05-12T15:00",
+                "temperature": 16.4,
+                "weathercode": 2
+            },
+            "hourly": {
+                "time": hours,
+                "temperature_2m": vec![12.0; 24],
+                "precipitation": vec![0.0; 24],
+                "weather_code": vec![1u32; 24],
+                "apparent_temperature": vec![11.5; 24]
+            }
+        })
+    }
+
+    /// Open-meteo response for a 2-day Tomorrow request, with hourly +
+    /// current_weather. Hourly has 48 entries (24 today + 24 tomorrow).
+    fn canned_tomorrow_with_hourly() -> Value {
+        let mut hours: Vec<String> = (0..24)
+            .map(|h| format!("2026-05-12T{:02}:00", h))
+            .collect();
+        hours.extend((0..24).map(|h| format!("2026-05-13T{:02}:00", h)));
+        json!({
+            "daily": {
+                "time": ["2026-05-12", "2026-05-13"],
+                "temperature_2m_max": [18.5, 19.2],
+                "temperature_2m_min": [9.1, 10.3],
+                "precipitation_sum": [0.0, 1.2],
+                "weather_code": [1, 80]
+            },
+            "current_weather": {
+                "time": "2026-05-12T15:00",
+                "temperature": 16.4,
+                "weathercode": 2
+            },
+            "hourly": {
+                "time": hours,
+                "temperature_2m": vec![12.0; 48],
+                "precipitation": vec![0.0; 48],
+                "weather_code": vec![1u32; 48],
+                "apparent_temperature": vec![11.5; 48]
+            }
+        })
+    }
+
     #[tokio::test]
     async fn today_returns_one_day_and_requests_one_forecast_day() {
         let captured = Arc::new(Mutex::new(None));
-        let base = spawn_open_meteo(canned_5day(), captured.clone()).await;
+        let base = spawn_open_meteo(canned_today_with_hourly(), captured.clone()).await;
         let client = WeatherClient::with_base_url(base).unwrap();
 
         let f = client
@@ -246,18 +457,27 @@ mod tests {
         assert_eq!(f.days.len(), 1);
         assert_eq!(f.days[0].date, "2026-05-12");
         assert!((f.days[0].temp_max_c - 18.5).abs() < 1e-9);
+        assert!(f.current.is_some(), "Today must carry current_weather");
+        let hourly = f.hourly.expect("Today must carry hourly");
+        assert_eq!(hourly.time.len(), 24);
 
         let qs = captured.lock().unwrap().clone().expect("query string");
         assert!(qs.contains("forecast_days=1"), "got: {qs}");
         assert!(qs.contains("models=meteoswiss_icon_ch2"), "got: {qs}");
         assert!(qs.contains("latitude=47.3769"), "got: {qs}");
         assert!(qs.contains("longitude=8.5417"), "got: {qs}");
+        assert!(qs.contains("timezone=auto"), "got: {qs}");
+        assert!(qs.contains("current_weather=true"), "got: {qs}");
+        assert!(
+            qs.contains("hourly=temperature_2m"),
+            "Today must request hourly; got: {qs}"
+        );
     }
 
     #[tokio::test]
-    async fn tomorrow_drops_today_and_requests_two_days() {
+    async fn tomorrow_drops_today_and_slices_hourly_to_tomorrow() {
         let captured = Arc::new(Mutex::new(None));
-        let base = spawn_open_meteo(canned_5day(), captured.clone()).await;
+        let base = spawn_open_meteo(canned_tomorrow_with_hourly(), captured.clone()).await;
         let client = WeatherClient::with_base_url(base).unwrap();
 
         let f = client
@@ -268,13 +488,28 @@ mod tests {
         assert_eq!(f.days.len(), 1);
         assert_eq!(f.days[0].date, "2026-05-13");
         assert_eq!(f.days[0].weather_code, 80);
+        assert!(f.current.is_some(), "Tomorrow carries current_weather");
+        let hourly = f.hourly.expect("Tomorrow carries hourly");
+        assert_eq!(
+            hourly.time.len(),
+            24,
+            "tomorrow's hourly slice must have exactly 24 entries"
+        );
+        assert!(
+            hourly.time.iter().all(|t| t.starts_with("2026-05-13")),
+            "every hourly entry must be dated tomorrow; got: {:?}",
+            hourly.time
+        );
 
         let qs = captured.lock().unwrap().clone().expect("query string");
         assert!(qs.contains("forecast_days=2"), "got: {qs}");
+        assert!(qs.contains("timezone=auto"), "got: {qs}");
+        assert!(qs.contains("current_weather=true"), "got: {qs}");
+        assert!(qs.contains("hourly=temperature_2m"), "got: {qs}");
     }
 
     #[tokio::test]
-    async fn this_week_returns_five_days() {
+    async fn this_week_returns_five_days_and_no_hourly() {
         let captured = Arc::new(Mutex::new(None));
         let base = spawn_open_meteo(canned_5day(), captured.clone()).await;
         let client = WeatherClient::with_base_url(base).unwrap();
@@ -285,13 +520,25 @@ mod tests {
             .unwrap();
         assert_eq!(f.horizon, "this_week");
         assert_eq!(f.days.len(), 5);
+        assert!(f.current.is_none(), "ThisWeek must NOT carry current");
+        assert!(f.hourly.is_none(), "ThisWeek must NOT carry hourly");
 
         let qs = captured.lock().unwrap().clone().expect("query string");
         assert!(qs.contains("forecast_days=5"), "got: {qs}");
+        assert!(qs.contains("timezone=auto"), "got: {qs}");
+        assert!(
+            !qs.contains("current_weather="),
+            "ThisWeek must NOT request current_weather; got: {qs}"
+        );
+        assert!(
+            !qs.contains("hourly="),
+            "ThisWeek must NOT request hourly; got: {qs}"
+        );
     }
 
     #[tokio::test]
-    async fn http_error_bubbles_up() {
+    async fn http_error_bubbles_up_after_retry() {
+        // Server returns 500 on every attempt; retry exhausts.
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let router = Router::new().route(
@@ -371,14 +618,100 @@ mod tests {
         );
     }
 
-    /// Verifies the 3-second hard timeout on the HTTP client. Server
-    /// sleeps 4 seconds before responding; fetch must error within
-    /// ~3.5 seconds (3s reqwest timeout plus a small slack). Marked
-    /// `#[ignore]` so it doesn't slow `cargo test` on the laptop —
-    /// run manually with `--ignored`.
+    /// §3.4: first attempt 503, second attempt 200 → `Ok(Forecast)` with
+    /// no spurious WARN. The retry loop in `fetch` swallows the first
+    /// failure silently.
     #[tokio::test]
-    #[ignore = "real-time test: sleeps ~3 seconds to verify the timeout fires"]
-    async fn fetch_errors_within_3_5_seconds_when_server_hangs() {
+    async fn first_attempt_503_then_second_attempt_200_succeeds() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_router = attempts.clone();
+        let router = Router::new().route(
+            "/v1/forecast",
+            get(move || {
+                let attempts = attempts_router.clone();
+                async move {
+                    let n = attempts.fetch_add(1, Ordering::SeqCst);
+                    if n == 0 {
+                        return (
+                            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                            [("content-type", "text/plain")],
+                            "transient".to_string(),
+                        )
+                            .into_response();
+                    }
+                    (
+                        axum::http::StatusCode::OK,
+                        [("content-type", "application/json")],
+                        canned_today_with_hourly().to_string(),
+                    )
+                        .into_response()
+                }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let base = format!("http://{}", addr);
+
+        let client = WeatherClient::with_base_url(base).unwrap();
+        let f = client
+            .fetch(47.0, 8.0, Horizon::Today, "Zürich")
+            .await
+            .expect("retry should rescue a single transient");
+        assert_eq!(f.horizon, "today");
+        assert_eq!(
+            attempts.load(Ordering::SeqCst),
+            2,
+            "fetch must make exactly two attempts on a single transient"
+        );
+    }
+
+    /// §3.5: two consecutive failures → error propagated unchanged.
+    #[tokio::test]
+    async fn two_consecutive_failures_propagate_error() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_router = attempts.clone();
+        let router = Router::new().route(
+            "/v1/forecast",
+            get(move || {
+                let attempts = attempts_router.clone();
+                async move {
+                    attempts.fetch_add(1, Ordering::SeqCst);
+                    (
+                        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                        [("content-type", "text/plain")],
+                        "still down",
+                    )
+                }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let base = format!("http://{}", addr);
+
+        let client = WeatherClient::with_base_url(base).unwrap();
+        let err = client
+            .fetch(47.0, 8.0, Horizon::Today, "Zürich")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("open-meteo returned"));
+        assert_eq!(
+            attempts.load(Ordering::SeqCst),
+            2,
+            "fetch must attempt exactly twice and then surface the failure"
+        );
+    }
+
+    use axum::response::IntoResponse;
+
+    /// Verifies the 3-second hard timeout on the HTTP client. Server
+    /// sleeps so both attempts time out. With the retry layer, the worst
+    /// case is roughly 3s + 0.3s + 3s = 6.3s; allow a small slack on top.
+    /// Marked `#[ignore]` so it doesn't slow `cargo test`.
+    #[tokio::test]
+    #[ignore = "real-time test: sleeps ~6+ seconds to verify timeout + retry"]
+    async fn fetch_errors_within_retry_budget_when_server_hangs() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let router = Router::new().route(
@@ -405,12 +738,12 @@ mod tests {
             .unwrap_err();
         let elapsed = started.elapsed();
         assert!(
-            elapsed <= std::time::Duration::from_millis(3_500),
-            "fetch should bail within 3.5s; took {elapsed:?} (err: {err})"
+            elapsed <= std::time::Duration::from_millis(6_800),
+            "fetch should bail within ~6.8s including retry; took {elapsed:?} (err: {err})"
         );
         assert!(
-            elapsed >= std::time::Duration::from_millis(2_500),
-            "fetch shouldn't bail before the 3s timeout; took {elapsed:?} (err: {err})"
+            elapsed >= std::time::Duration::from_millis(5_500),
+            "fetch shouldn't bail before two 3s timeouts plus backoff; took {elapsed:?} (err: {err})"
         );
     }
 }

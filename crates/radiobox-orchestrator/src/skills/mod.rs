@@ -111,6 +111,21 @@ pub struct WaReplyTarget {
     pub message_id: String,
 }
 
+/// Originating channel for a turn. Skills consult this to decide whether
+/// they can speak via the satellite (canned WAVs, Piper TTS) or must
+/// respond text-only. Set once at context construction; never mutated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    /// Wakeword → ASR → /listen. Speaks via satellite canned WAVs + Piper.
+    Voice,
+    /// HTTP /say (test harness, scripted utterances). Renders prose to the
+    /// response body; satellite is silent.
+    Say,
+    /// WhatsApp inbound. Fans out reactions + reply to `wa_reply_to`;
+    /// satellite is silent.
+    Whatsapp,
+}
+
 /// Handles a skill needs at dispatch time. Carries the orchestrator's
 /// `Arc<ServerState>` so skills can reach resolver, timer state,
 /// now-playing state, and the activations hook through one parameter.
@@ -121,6 +136,9 @@ pub struct WaReplyTarget {
 #[derive(Clone)]
 pub struct OrchestratorContext {
     pub state: Arc<ServerState>,
+    /// Originating channel for this turn. Defaults to `Channel::Voice` so
+    /// the bulk of test setups and the `/listen` path stay terse.
+    pub channel: Channel,
     /// When set, the dispatching layer fans out the turn result back to
     /// WhatsApp (reaction + optional prose reply). `None` for voice and
     /// `/say` callers. See `whatsapp_inbound.rs`.
@@ -131,6 +149,15 @@ impl OrchestratorContext {
     pub fn new(state: Arc<ServerState>) -> Self {
         Self {
             state,
+            channel: Channel::Voice,
+            wa_reply_to: None,
+        }
+    }
+
+    pub fn with_channel(state: Arc<ServerState>, channel: Channel) -> Self {
+        Self {
+            state,
+            channel,
             wa_reply_to: None,
         }
     }
@@ -138,6 +165,7 @@ impl OrchestratorContext {
     pub fn with_wa_reply_to(state: Arc<ServerState>, target: WaReplyTarget) -> Self {
         Self {
             state,
+            channel: Channel::Whatsapp,
             wa_reply_to: Some(target),
         }
     }

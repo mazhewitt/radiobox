@@ -28,6 +28,14 @@ will_do       = "Will do."
 [markers]
 searching = "Searching."
 
+# Pre-fetch interstitials — short canned phrases dispatched mid-skill before
+# a long-running fetch (e.g. open-meteo), so the user hears acknowledgement
+# while the network and prose-composition work proceeds in the background.
+# Dispatched directly via `satellite_client.play_canned(<id>)`; NOT routed
+# through `canned_lookup` (no confirmation string maps to these).
+[interstitials]
+weather_fetching = "Checking the forecast."
+
 [playback]
 stopped = "Stopped."
 paused  = "Paused."
