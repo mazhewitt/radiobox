@@ -29,5 +29,13 @@ image_service_paths:
     - "tts/"
   wakeword:
     - "satellite/"
+    # Satellite Containerfile COPYs sounds/canned/ and sounds/chimes/ into
+    # /opt/radiobox/canned/ and /usr/share/radiobox/chimes/ respectively
+    # (see satellite/Containerfile). Without these paths in the rev map,
+    # canned-WAV manifest changes (e.g. weather_fetching.wav) silently
+    # ship with a stale satellite image and the orchestrator's
+    # /play-canned/<id> calls 404 at runtime.
+    - "sounds/canned/"
+    - "sounds/chimes/"
   whatsapp:
     - "deploy/whatsapp/"
