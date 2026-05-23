@@ -249,6 +249,39 @@ impl SatelliteClient {
             .unwrap_or(false))
     }
 
+    /// POST `/cancel-ack` — suppress the satellite's pending deferred
+    /// speech ack on the Piper-fallback path (the answer is going to be
+    /// Piper-rendered prose that does NOT route through the satellite).
+    ///
+    /// The satellite returns 202 unconditionally; we widen acceptance
+    /// to ANY 2xx here because this is a best-effort fire-and-forget
+    /// call and a future satellite version using 200 should still count
+    /// as "ack suppressed" rather than degrading to the cancel-failed
+    /// WARN path. (Contrast with `play_canned` below, which intentionally
+    /// requires exactly 202 because the satellite's response shape carries
+    /// dispatch confirmation in the body.)
+    ///
+    /// Idempotent on the satellite side: a call with no armed timer is
+    /// a no-op. Callers (today: `confirmation.rs`) use this fire-and-
+    /// forget and log WARN on `Err`.
+    pub async fn cancel_ack(&self) -> Result<(), SatelliteError> {
+        if self.dry_run {
+            return Ok(());
+        }
+        let resp = self
+            .http
+            .post(self.url("/cancel-ack"))
+            .send()
+            .await
+            .map_err(classify_send_error)?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let body = resp.text().await.unwrap_or_default();
+        Err(classify_status(status, body))
+    }
+
     /// POST `/play-canned/<id>` — fire-and-forget request that dispatches a
     /// baked canned WAV on the satellite's canned-ack ALSA sink. 202 →
     /// `Ok(())`, 404 → `Err(NotFound)`, 503 → `Err(ServiceUnavailable)`,
@@ -484,5 +517,48 @@ mod tests {
         assert!(!client.duck(20).await.unwrap());
         assert!(!client.restore().await.unwrap());
         client.play_canned("anything").await.unwrap();
+        client.cancel_ack().await.unwrap();
+    }
+
+    // ---- cancel_ack ----
+    //
+    // Tests 2.1 + 2.2 from
+    // openspec/changes/cancel-deferred-ack-on-piper-fallback/tasks.md.
+
+    #[tokio::test]
+    async fn cancel_ack_202_returns_ok() {
+        // Task 2.1 — happy path: satellite returns 202, client returns Ok.
+        let router = Router::new().route(
+            "/cancel-ack",
+            post(|| async { StatusCode::ACCEPTED }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        client.cancel_ack().await.expect("202 must surface as Ok");
+    }
+
+    #[tokio::test]
+    async fn cancel_ack_transport_error_returns_err() {
+        // Task 2.2 — transport failure must return Err (not panic) so
+        // callers can log and proceed with Piper.
+        // 127.0.0.1:1 is closed → connect refused.
+        let client = SatelliteClient::with_base_url("http://127.0.0.1:1".into()).unwrap();
+        let err = client.cancel_ack().await.unwrap_err();
+        assert!(
+            matches!(err, SatelliteError::Unreachable(_)),
+            "expected Unreachable on connect-refused, got {err}",
+        );
+    }
+
+    #[tokio::test]
+    async fn cancel_ack_accepts_any_2xx() {
+        // Spec says "treating any 2xx as success" — 200 should also be Ok.
+        let router = Router::new().route(
+            "/cancel-ack",
+            post(|| async { StatusCode::OK }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        client.cancel_ack().await.expect("200 must surface as Ok");
     }
 }

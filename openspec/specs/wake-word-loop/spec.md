@@ -516,10 +516,10 @@ When the VAD-endpointed first-window capture loop terminates with `speech_seen=t
 
 Both cues SHALL be non-blocking with respect to the `/listen` upload: the dispatch SHALL fire in parallel and SHALL NOT wait for either cue.
 
-The deferred speech ack timer SHALL be **cancelled before firing** by either of the following result-bearing arrivals:
+The deferred speech ack timer SHALL be **cancelled before firing** by any of the following result-bearing arrivals:
 
 - A POST to `/play-canned/<id>` (orchestrator-driven canned confirmation).
-- A POST to the satellite's `/say` endpoint (Piper-rendered confirmation), if exposed.
+- A POST to `/cancel-ack` (orchestrator-driven Piper-fallback suppression — used when the orchestrator has decided the response will be Piper-rendered prose that does not route through the satellite).
 
 Once the deferred ack has started playing (i.e. the timer fired), it SHALL play to completion. The satellite SHALL NOT stop the ack mid-playback in response to a subsequent result-bearing arrival.
 
@@ -557,6 +557,15 @@ The tick and the deferred ack SHALL share the canned-ack ALSA sink (the `plug_C5
 - **AND** the satellite plays `sounds/canned/playing_radio_4.wav` on the canned-ack ALSA sink
 - **AND** no ack WAV (`aye_alright` / `right_you_are` / `will_do`) is played for this turn
 - **AND** the satellite logs `ack.cancelled_by_result` at INFO
+
+#### Scenario: Piper-fallback cancel-ack suppresses the deferred ack on dynamic-prose turns
+
+- **WHEN** the tick has played and the deferred ack is scheduled at `T_end + 1500 ms`
+- **AND** the orchestrator decides the response is Piper-rendered prose (e.g. waste-collection answer, weather summary) and POSTs `/cancel-ack` at `T_end + 700 ms`
+- **THEN** the satellite cancels the pending deferred-ack timer before it fires
+- **AND** the satellite returns HTTP 202
+- **AND** no ack WAV is played for this turn
+- **AND** the Piper-rendered prose (which does NOT route through the satellite) plays on its own audio sink without colliding with an ack
 
 #### Scenario: Slow LLM turn fires the deferred ack, then the result
 
@@ -622,5 +631,41 @@ The tick and the deferred ack SHALL share the canned-ack ALSA sink (the `plug_C5
 - **AND** a speech-end event occurs on the main wake-capture branch
 - **THEN** the satellite does NOT play the tick
 - **AND** the satellite still schedules the deferred speech ack on the standard timer
-- **AND** the satellite still dispatches the captured WAV to `/listen`
+
+### Requirement: Satellite exposes a loopback `POST /cancel-ack` endpoint
+
+The satellite's loopback HTTP server (alongside `GET /health`, `POST /chime/start`, `POST /chime/stop`, `POST /play-canned/<id>`) SHALL expose `POST /cancel-ack`. The endpoint SHALL invoke the same `cancel_pending_ack` helper used by `/play-canned/<id>` (with reason `orchestrator_speech`) and SHALL return HTTP 202 unconditionally — including when no deferred ack is currently armed (idempotent no-op). The endpoint SHALL accept an empty body and SHALL ignore any body sent. The endpoint SHALL bind to root-netns loopback only and SHALL NOT be exposed on the LAN, matching the binding scope of `/health` and `/play-canned/<id>`.
+
+When called while the deferred ack timer is armed, the satellite SHALL cancel the timer before it fires, SHALL log `ack.cancelled_by_orchestrator_speech` at INFO, and SHALL return 202. When called while the deferred ack is already mid-playback (timer fired), the satellite SHALL NOT interrupt the ack — the existing "ack plays to completion" rule from "Speech-end tick and deferred speech ack" applies — and SHALL still return 202. When called while no ack is armed (no wake event in flight, or already cancelled), the satellite SHALL return 202 without logging an error.
+
+#### Scenario: Cancel-ack while armed cancels the timer
+
+- **WHEN** the satellite has scheduled a deferred ack at `T_end + RADIOBOX_ACK_GRACE_MS`
+- **AND** the orchestrator POSTs `/cancel-ack` at `T_end + 200 ms`
+- **THEN** the satellite cancels the pending timer before it fires
+- **AND** the satellite returns HTTP 202
+- **AND** the satellite logs `ack.cancelled_by_orchestrator_speech` at INFO
+- **AND** no ack WAV is played for this turn
+
+#### Scenario: Cancel-ack with no armed timer is a no-op
+
+- **WHEN** no wake event is in flight (no deferred ack armed)
+- **AND** the orchestrator POSTs `/cancel-ack`
+- **THEN** the satellite returns HTTP 202
+- **AND** does not log an error
+- **AND** does not affect any subsequent turn
+
+#### Scenario: Cancel-ack while ack is mid-playback does not interrupt
+
+- **WHEN** the deferred ack has fired and is mid-playback
+- **AND** the orchestrator POSTs `/cancel-ack`
+- **THEN** the satellite does NOT stop the ack mid-playback
+- **AND** the satellite returns HTTP 202
+- **AND** the ack WAV plays to completion (same semantics as the existing "ack plays to completion" rule)
+
+#### Scenario: Cancel-ack endpoint is loopback-only
+
+- **WHEN** the satellite is running with the loopback HTTP server bound
+- **AND** an external host attempts to POST `/cancel-ack` over the LAN
+- **THEN** the connection is refused (the endpoint is bound to root-netns loopback only)
 

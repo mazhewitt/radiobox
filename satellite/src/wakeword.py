@@ -704,7 +704,17 @@ def cancel_pending_ack(reason: str) -> None:
         _pending_ack_fire_ts = None
         _pending_ack_turn_id = ""
     if fire_ts is None:
-        LOG.info("ack.cancelled_by_result reason=%s turn_id=%s", reason, turn_id)
+        if reason == "orchestrator_speech":
+            # Distinct event from `ack.cancelled_by_result` so the
+            # Piper-fallback suppression path is greppable on its own
+            # (see cancel-deferred-ack-on-piper-fallback change).
+            LOG.info(
+                "ack.cancelled_by_orchestrator_speech turn_id=%s", turn_id
+            )
+        else:
+            LOG.info(
+                "ack.cancelled_by_result reason=%s turn_id=%s", reason, turn_id
+            )
     else:
         elapsed_ms = (time.monotonic() - fire_ts) * 1000.0
         LOG.info(
@@ -1629,6 +1639,7 @@ def run_health_server(cfg: Config, port: int = 8081) -> None:
     - POST /chime/start        — play `wav_file` from CHIME_DIR (blocks)
     - POST /chime/stop         — interrupt any in-flight chime
     - POST /play-canned/<id>   — dispatch baked canned WAV (fire-and-forget)
+    - POST /cancel-ack         — cancel pending deferred ack (Piper-fallback)
     """
     import http.server
     import socketserver
@@ -1701,6 +1712,16 @@ def run_health_server(cfg: Config, port: int = 8081) -> None:
             if self.path == "/chime/restore":
                 restored = restore_chime()
                 self._send_json(200, {"restored": restored})
+                return
+            if self.path == "/cancel-ack":
+                # Orchestrator signals that the response will be Piper-
+                # rendered prose (doesn't route through the satellite),
+                # so the deferred speech ack must be suppressed.
+                # Idempotent: a no-op when no timer is armed.
+                cancel_pending_ack("orchestrator_speech")
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
                 return
             if self.path.startswith("/play-canned/"):
                 phrase_id = self.path[len("/play-canned/"):]
