@@ -19,7 +19,8 @@ use crate::skills::{
     StopEverythingSkill, TimerSkill, WasteCollectionSkill, WeatherSkill,
 };
 use crate::spotify::{Provider, SpotifyClient};
-use crate::waste_schedule::{self, WasteSchedule};
+use crate::skills::mr_green_loader::{MrGreenApiLoader, ReqwestMrGreenClient};
+use crate::waste_schedule::{self, EmbeddedYamlLoader, StreamLoaderRegistry, WasteSchedule};
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
 use crate::weather_client::WeatherClient;
@@ -88,6 +89,13 @@ pub struct ServerState {
     /// skill replies with the freshness failure on every query in that
     /// case, and the orchestrator logs a warn at boot.
     pub waste_schedule: Option<Arc<WasteSchedule>>,
+    /// Per-stream loader registry — dispatches municipal queries to
+    /// the embedded YAML and Mr. Green queries to the live API.
+    /// Replaces the direct `waste_schedule` read at the dispatch
+    /// boundary (`WasteCollectionSkill::dispatch`); the
+    /// `waste_schedule` field stays alongside it for code that still
+    /// reads the raw municipal calendar.
+    pub waste_loader_registry: Arc<StreamLoaderRegistry>,
 }
 
 #[derive(Debug, Default)]
@@ -174,6 +182,27 @@ pub struct NowPlayingState {
 }
 
 impl ServerState {
+    /// Swap the registry on a freshly-constructed `ServerState`. Only
+    /// safe before the state is cloned into any handlers — uses
+    /// `Arc::try_unwrap` and panics if any other reference exists.
+    /// Used by integration tests that need a deterministic
+    /// `FakeMrGreenClient` instead of the live API.
+    pub fn with_waste_loader_registry(
+        self: Arc<Self>,
+        registry: Arc<StreamLoaderRegistry>,
+    ) -> Arc<Self> {
+        match Arc::try_unwrap(self) {
+            Ok(mut state) => {
+                state.waste_loader_registry = registry;
+                Arc::new(state)
+            }
+            Err(_) => panic!(
+                "ServerState already cloned — call with_waste_loader_registry before \
+                 sharing the Arc"
+            ),
+        }
+    }
+
     pub fn new(config: Config) -> Result<Arc<Self>> {
         let client = Client::builder().timeout(Duration::from_secs(5)).build()?;
 
@@ -266,6 +295,26 @@ impl ServerState {
                  (see docs/agents/waste-calendar-refresh.md)"
             );
         }
+        // Per-stream loader registry: embedded YAML for municipal
+        // streams, live Mr. Green API for `Stream::MrGreen`. Per
+        // `feedback_bbc_calls_via_gluetun`, Mr. Green uses a plain
+        // `reqwest::Client` (Swiss service, not subject to UK-egress
+        // gating). If the reqwest builder fails (extremely unlikely —
+        // it would mean missing TLS roots), we fall back to a
+        // Mr-Green-less registry and log; the dispatch path then
+        // renders the network-failure message for Mr. Green queries.
+        let yaml_loader = EmbeddedYamlLoader::new(waste_schedule.clone());
+        let waste_loader_registry = match ReqwestMrGreenClient::new() {
+            Ok(client) => Arc::new(
+                StreamLoaderRegistry::new(Box::new(yaml_loader))
+                    .with_mr_green(Box::new(MrGreenApiLoader::new(client))),
+            ),
+            Err(err) => {
+                tracing::warn!(error = %err, "failed to construct Mr. Green HTTP client — \
+                                Mr. Green queries will return the network-failure message");
+                Arc::new(StreamLoaderRegistry::new(Box::new(yaml_loader)))
+            }
+        };
 
         let registry = SkillRegistry::builder()
             .skill(Box::new(NowPlayingSkill::new()))
@@ -350,6 +399,7 @@ impl ServerState {
             whatsapp_inbound_lru: Mutex::new(DedupLru::new(whatsapp_inbound_lru_size)),
             inbound_last_seen_at: RwLock::new(None),
             waste_schedule,
+            waste_loader_registry,
         }))
     }
 }

@@ -1,0 +1,29 @@
+{
+  "success": true,
+  "message": "Pickup dates retrieved successfully",
+  "data": [
+    {
+      "zip": 8700,
+      "town": "Küsnacht",
+      "date": [
+        "30. Mai 2026",
+        "08. Juni 2026",
+        "22. Juni 2026",
+        "06. Juli 2026",
+        "20. Juli 2026",
+        "10. August 2026",
+        "24. August 2026",
+        "07. September 2026",
+        "21. September 2026",
+        "12. Oktober 2026",
+        "26. Oktober 2026",
+        "09. November 2026",
+        "23. November 2026",
+        "07. Dezember 2026",
+        "21. Dezember 2026"
+      ]
+    }
+  ],
+  "uniqCode": false,
+  "errors": null
+}

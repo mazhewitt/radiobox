@@ -15,7 +15,7 @@
 use std::sync::LazyLock;
 
 use async_trait::async_trait;
-use chrono::{Datelike, Duration, Local, NaiveDate};
+use chrono::{Datelike, Duration, Local, NaiveDate, Weekday};
 use radiobox_common::skill_prompts::{waste_collection_tools, WASTE_COLLECTION_PROMPT_FRAGMENT};
 use radiobox_voice::skill::{
     Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
@@ -27,7 +27,7 @@ use serde_json::{json, Value};
 use super::shared::normalise_utterance;
 use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
-use crate::waste_schedule::{FreshnessFailure, Stream, WasteSchedule};
+use crate::waste_schedule::{LoadError, Stream, StreamLoaderRegistry};
 
 /// What flavour of waste-collection question the user asked. Drives the
 /// reply template: a `Next` query renders "X is next on …", an `IsToday`
@@ -38,13 +38,35 @@ enum WasteIntent {
     NextAny,
     IsToday(Stream),
     IsTomorrow(Stream),
+    /// "Is it <stream> day on <weekday>?" — matches the next upcoming
+    /// instance of that weekday and reports whether it is a collection
+    /// date for the given stream.
+    IsOnWeekday(Stream, Weekday),
+    /// "How many <stream> days this month?" — filters the loader's
+    /// upcoming-date list to the current calendar month.
+    CountInMonth(Stream),
 }
 
 impl WasteIntent {
     fn stream(self) -> Option<Stream> {
         match self {
-            WasteIntent::Next(s) | WasteIntent::IsToday(s) | WasteIntent::IsTomorrow(s) => Some(s),
+            WasteIntent::Next(s)
+            | WasteIntent::IsToday(s)
+            | WasteIntent::IsTomorrow(s)
+            | WasteIntent::IsOnWeekday(s, _)
+            | WasteIntent::CountInMonth(s) => Some(s),
             WasteIntent::NextAny => None,
+        }
+    }
+
+    fn diagnostic_id(self) -> &'static str {
+        match self {
+            WasteIntent::Next(_) => "next",
+            WasteIntent::NextAny => "next_any",
+            WasteIntent::IsToday(_) => "is_today",
+            WasteIntent::IsTomorrow(_) => "is_tomorrow",
+            WasteIntent::IsOnWeekday(_, _) => "is_on_weekday",
+            WasteIntent::CountInMonth(_) => "count_in_month",
         }
     }
 }
@@ -75,6 +97,13 @@ const fn st(token: &'static str, stream: Stream, unambiguous: bool) -> StreamTok
 }
 
 static STREAM_TOKENS: &[StreamToken] = &[
+    // Mr. Green brand-name tokens. Longest-match first so the table
+    // doesn't accidentally absorb the trailing word ("green" alone
+    // would be ambiguous with "green waste"). All Mr. Green tokens
+    // are unambiguous because the brand name is unique.
+    st("mister green", Stream::MrGreen, true),
+    st("mr. green", Stream::MrGreen, true),
+    st("mr green", Stream::MrGreen, true),
     // Multi-word entries first (longest-match wins).
     st("green waste", Stream::Gruengut, true),
     st("garden waste", Stream::Gruengut, true),
@@ -211,6 +240,7 @@ fn intent_from_tool_stream(stream: &str) -> Option<WasteIntent> {
         "christbaum" => Some(WasteIntent::Next(Stream::Christbaum)),
         "laub" => Some(WasteIntent::Next(Stream::Laub)),
         "sonderabfall_kuesnacht" => Some(WasteIntent::Next(Stream::SonderabfallKuesnacht)),
+        "mr_green" => Some(WasteIntent::Next(Stream::MrGreen)),
         "any" => Some(WasteIntent::NextAny),
         _ => None,
     }
@@ -232,12 +262,64 @@ static NEXT_RE: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+// Cross-stream "next collection/pickup" with no stream noun. Per spec
+// scenario "Cross-stream 'next pickup' claims as next_any": "what's
+// the next pickup?" must resolve to NextAny, NOT to MrGreen. So the
+// pattern accepts both "collection" and "pickup" as the trailing noun.
 static NEXT_ANY_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:what(?:'s|\s+is)?(?:\s+the)?\s+next\s+collection|when(?:'s|\s+is)?(?:\s+the)?\s+next\s+(?:waste\s+)?collection)\??$").unwrap()
+    Regex::new(
+        r"^(?:what(?:'s|\s+is)?(?:\s+the)?\s+next\s+(?:collection|pickup)|when(?:'s|\s+is)?(?:\s+the)?\s+next\s+(?:waste\s+)?(?:collection|pickup))\??$",
+    )
+    .unwrap()
 });
 static GERMAN_NEXT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:wann\s+(?:ist|kommt)\s+(?:die|der)\s+n[äa]chste\s+(?P<frag>.+?))(?:\s*sammlung|\s*abfuhr)?\??$").unwrap()
 });
+// "Is it Mr Green day on Monday?" / "Is it cardboard collection on
+// Thursday?" — bind a stream fragment to a target weekday.
+static IS_ON_WEEKDAY_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\bis\s+(?:it\s+)?(?P<frag>.+?)\s+(?:day\s+|collection\s+|pickup\s+)?on\s+(?P<weekday>monday|tuesday|wednesday|thursday|friday|saturday|sunday)\??$",
+    )
+    .unwrap()
+});
+// "Is Tuesday a Mr Green day?" — inverted shape.
+static WEEKDAY_IS_DAY_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\bis\s+(?P<weekday>monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+a\s+(?P<frag>.+?)\s+(?:day|collection|pickup)\??$",
+    )
+    .unwrap()
+});
+// "How many Mr Green days this month?" / "how many cardboard
+// pickups this month?". The trailing noun ("days", "pickups",
+// "collections") plus "this month" anchors it to the count-month
+// intent.
+static COUNT_MONTH_EN_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\bhow\s+many\s+(?P<frag>.+?)\s+(?:days|pickups|collections)\s+(?:this|in\s+(?:this|the))\s+month\??$",
+    )
+    .unwrap()
+});
+// "Wie viele Mr Green Tage diesen Monat?" — DE shape.
+static COUNT_MONTH_DE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\bwie\s+viele\s+(?P<frag>.+?)(?:[\s-](?:tage|abholungen|sammlungen))?\s+(?:diesen|in\s+diesem)\s+monat\??$",
+    )
+    .unwrap()
+});
+
+fn parse_weekday(s: &str) -> Option<Weekday> {
+    match s.to_lowercase().as_str() {
+        "monday" => Some(Weekday::Mon),
+        "tuesday" => Some(Weekday::Tue),
+        "wednesday" => Some(Weekday::Wed),
+        "thursday" => Some(Weekday::Thu),
+        "friday" => Some(Weekday::Fri),
+        "saturday" => Some(Weekday::Sat),
+        "sunday" => Some(Weekday::Sun),
+        _ => None,
+    }
+}
 
 /// Parse `utt` into a `WasteIntent`. Returns `None` when the utterance
 /// doesn't look like a waste-collection query. Ambiguous single-word
@@ -247,12 +329,46 @@ static GERMAN_NEXT_RE: LazyLock<Regex> = LazyLock::new(|| {
 fn parse_intent(utt: &str) -> Option<WasteIntent> {
     let n = normalise_utterance(utt);
 
-    // 1. Stream-less "what's the next collection".
+    // 1. Stream-less "what's the next collection/pickup".
     if NEXT_ANY_RE.is_match(&n) {
         return Some(WasteIntent::NextAny);
     }
 
-    // 2. Yes/no.
+    // 2. Count-month — "how many <stream> days/pickups/collections
+    //    this month?" / "wie viele <stream> diesen Monat?". Mr. Green
+    //    brand-name tokens flow through the same vocab.
+    if let Some(caps) = COUNT_MONTH_EN_RE.captures(&n) {
+        if let Some(s) = resolve_stream_with_context(&caps["frag"], &n) {
+            return Some(WasteIntent::CountInMonth(s));
+        }
+    }
+    if let Some(caps) = COUNT_MONTH_DE_RE.captures(&n) {
+        if let Some(s) = parse_stream(&caps["frag"]) {
+            return Some(WasteIntent::CountInMonth(s));
+        }
+    }
+
+    // 3. Weekday yes/no — "is it <stream> day on <weekday>?" / "is
+    //    <weekday> a <stream> day?". Reported via IsOnWeekday so the
+    //    reply names the specific weekday's date.
+    if let Some(caps) = IS_ON_WEEKDAY_RE.captures(&n) {
+        if let (Some(s), Some(wd)) = (
+            resolve_stream_with_context(&caps["frag"], &n),
+            parse_weekday(&caps["weekday"]),
+        ) {
+            return Some(WasteIntent::IsOnWeekday(s, wd));
+        }
+    }
+    if let Some(caps) = WEEKDAY_IS_DAY_RE.captures(&n) {
+        if let (Some(s), Some(wd)) = (
+            resolve_stream_with_context(&caps["frag"], &n),
+            parse_weekday(&caps["weekday"]),
+        ) {
+            return Some(WasteIntent::IsOnWeekday(s, wd));
+        }
+    }
+
+    // 4. Today/tomorrow yes/no.
     if let Some(caps) = IS_TODAY_RE.captures(&n) {
         if let Some(s) = resolve_stream_with_context(&caps["frag"], &n) {
             return Some(WasteIntent::IsToday(s));
@@ -264,7 +380,7 @@ fn parse_intent(utt: &str) -> Option<WasteIntent> {
         }
     }
 
-    // 3. German "wann ist die nächste …" — compound nouns
+    // 5. German "wann ist die nächste …" — compound nouns
     //    (Kartonsammlung, Grüngutabfuhr, Laubabfuhr) already carry the
     //    collection noun, so ambiguity isn't an issue here.
     if let Some(caps) = GERMAN_NEXT_RE.captures(&n) {
@@ -273,7 +389,7 @@ fn parse_intent(utt: &str) -> Option<WasteIntent> {
         }
     }
 
-    // 4. "when's the next <stream>" / "next <stream>". Apply the
+    // 6. "when's the next <stream>" / "next <stream>". Apply the
     //    ambiguity rule: single ambiguous tokens (paper, leaves, ...)
     //    require an explicit collection noun somewhere in the utterance.
     if let Some(caps) = NEXT_RE.captures(&n) {
@@ -346,7 +462,7 @@ impl Skill<OrchestratorContext> for WasteCollectionSkill {
 
     fn description(&self) -> &'static str {
         "household waste-collection schedule — cardboard, paper, refuse, green waste, Christmas \
-         tree, leaves"
+         tree, leaves, Mr. Green private pickup"
     }
 
     /// Legacy seam — kept `None` so the aggregator retains the
@@ -447,12 +563,9 @@ async fn dispatch_intent(
     intent: WasteIntent,
     via: IntentVia,
 ) -> Result<SkillOutcome, SkillFailure> {
-    let schedule = match ctx.state.waste_schedule.as_deref() {
-        Some(s) => s,
-        None => return render_no_schedule(ctx, via).await,
-    };
     let today = today_local();
-    let prose = render_for_intent(intent, today, schedule);
+    let registry = ctx.state.waste_loader_registry.as_ref();
+    let prose = render_for_intent(intent, today, registry);
     let activation = activation_args(intent);
     let _ = dispatch_confirmation(&ctx.state, &prose).await;
     Ok(SkillOutcome {
@@ -473,12 +586,7 @@ async fn dispatch_intent(
 fn activation_args(intent: WasteIntent) -> Value {
     json!({
         "stream": intent.stream().map(Stream::id).unwrap_or("any"),
-        "intent": match intent {
-            WasteIntent::Next(_) => "next",
-            WasteIntent::NextAny => "next_any",
-            WasteIntent::IsToday(_) => "is_today",
-            WasteIntent::IsTomorrow(_) => "is_tomorrow",
-        },
+        "intent": intent.diagnostic_id(),
     })
 }
 
@@ -504,28 +612,6 @@ async fn render_unknown_stream(
     })
 }
 
-async fn render_no_schedule(
-    ctx: &OrchestratorContext,
-    via: IntentVia,
-) -> Result<SkillOutcome, SkillFailure> {
-    let year = today_local().year();
-    let prose = no_schedule_prose(year);
-    let _ = dispatch_confirmation(&ctx.state, &prose).await;
-    Ok(SkillOutcome {
-        via,
-        tool: Some("waste_collection_query".to_string()),
-        result: json!({
-            "command": "waste_collection_query",
-            "state": "no_schedule",
-            "year": year,
-            "spoken": prose,
-        }),
-        confirmation: None,
-        activation_args: json!({"intent": "no_schedule"}),
-        attributed_skill: Some("waste-collection"),
-    })
-}
-
 fn today_local() -> NaiveDate {
     let now = Local::now();
     NaiveDate::from_ymd_opt(now.year(), now.month(), now.day()).expect("valid local date")
@@ -533,50 +619,280 @@ fn today_local() -> NaiveDate {
 
 // ── Rendering ───────────────────────────────────────────────────────────
 
-fn render_for_intent(intent: WasteIntent, today: NaiveDate, schedule: &WasteSchedule) -> String {
+/// User-facing message when the Mr. Green API call fails. Per the
+/// freshness-failure spec: never fall back to LLM guessing; this exact
+/// phrasing is what the user hears.
+const MR_GREEN_NETWORK_PROSE: &str = "I can't reach Mr. Green right now.";
+
+/// Render an intent against the per-stream loader registry. Each
+/// branch handles its own `LoadError` mapping so the failure message
+/// reflects the stream that actually failed.
+fn render_for_intent(
+    intent: WasteIntent,
+    today: NaiveDate,
+    registry: &StreamLoaderRegistry,
+) -> String {
     match intent {
-        WasteIntent::Next(stream) => match schedule.next_date_for(stream, today) {
-            Ok(date) => render_next_date(stream, today, date),
-            Err(err) => render_freshness_failure(err, today),
+        WasteIntent::Next(stream) => match registry.dates(stream, today) {
+            Ok(dates) => render_next_date(stream, today, dates[0]),
+            Err(err) => render_load_error(stream, err, today),
         },
-        WasteIntent::NextAny => match schedule.next_any(today) {
-            Ok((stream, date)) => format!(
-                "The next collection is {label}, on {date_phrase}.",
-                label = stream.english(),
-                date_phrase = full_date_phrase(today, date),
-            ),
-            Err(err) => render_freshness_failure(err, today),
-        },
-        WasteIntent::IsToday(stream) => match schedule.next_date_for(stream, today) {
-            Ok(date) if date == today => format!(
+        WasteIntent::NextAny => render_next_any(registry, today),
+        WasteIntent::IsToday(stream) => match registry.dates(stream, today) {
+            Ok(dates) if dates[0] == today => format!(
                 "Yes, {label} collection is today, {weekday}.",
                 label = stream.english(),
                 weekday = weekday_name(today),
             ),
-            Ok(date) => format!(
+            Ok(dates) => format!(
                 "No, {label} is next on {date_phrase}.",
                 label = stream.english(),
-                date_phrase = full_date_phrase(today, date),
+                date_phrase = full_date_phrase(today, dates[0]),
             ),
-            Err(err) => render_freshness_failure(err, today),
+            Err(err) => render_load_error(stream, err, today),
         },
         WasteIntent::IsTomorrow(stream) => {
             let tomorrow = today + Duration::days(1);
-            match schedule.next_date_for(stream, today) {
-                Ok(date) if date == tomorrow => format!(
+            match registry.dates(stream, today) {
+                Ok(dates) if dates[0] == tomorrow => format!(
                     "Yes, {label} collection is tomorrow, {weekday} the {ordinal}.",
                     label = stream.english(),
                     weekday = weekday_name(tomorrow),
                     ordinal = ordinal(tomorrow.day()),
                 ),
-                Ok(date) => format!(
+                Ok(dates) => format!(
                     "No, {label} is next on {date_phrase}.",
                     label = stream.english(),
-                    date_phrase = full_date_phrase(today, date),
+                    date_phrase = full_date_phrase(today, dates[0]),
                 ),
-                Err(err) => render_freshness_failure(err, today),
+                Err(err) => render_load_error(stream, err, today),
             }
         }
+        WasteIntent::IsOnWeekday(stream, weekday) => match registry.dates(stream, today) {
+            Ok(dates) => render_is_on_weekday(stream, today, weekday, &dates),
+            Err(err) => render_load_error(stream, err, today),
+        },
+        WasteIntent::CountInMonth(stream) => match registry.dates(stream, today) {
+            Ok(dates) => render_count_month(stream, today, &dates),
+            Err(err) => render_load_error(stream, err, today),
+        },
+    }
+}
+
+/// Cross-stream "next collection" — iterate every stream through the
+/// registry, find the soonest first-date. Mr. Green's failure is
+/// isolated per the freshness-failure spec: a network failure tags an
+/// acknowledgement onto the municipal answer rather than failing the
+/// whole reply.
+fn render_next_any(registry: &StreamLoaderRegistry, today: NaiveDate) -> String {
+    let mut best_municipal: Option<(Stream, NaiveDate)> = None;
+    let mut best_mr_green: Option<NaiveDate> = None;
+    let mut mr_green_failed = false;
+    let mut last_yaml_exhausted: Option<NaiveDate> = None;
+    let mut municipal_yaml_missing = false;
+
+    for &stream in Stream::all() {
+        match registry.dates(stream, today) {
+            Ok(dates) => {
+                let first = dates[0];
+                if stream == Stream::MrGreen {
+                    best_mr_green = Some(first);
+                } else {
+                    best_municipal = match best_municipal {
+                        None => Some((stream, first)),
+                        Some((_, d)) if first < d => Some((stream, first)),
+                        cur => cur,
+                    };
+                }
+            }
+            Err(LoadError::YamlExhausted { last_date, .. }) => {
+                if let Some(d) = last_date {
+                    last_yaml_exhausted = Some(last_yaml_exhausted.map_or(d, |cur| cur.max(d)));
+                }
+            }
+            Err(LoadError::YamlMissing) if stream == Stream::MrGreen => {
+                // Mr. Green is unwired (e.g. boot-time failure to
+                // build the reqwest client, or test harnesses with
+                // no client attached). Silent — this is "no source
+                // configured", not a transient outage worth surfacing
+                // on a cross-stream answer.
+            }
+            Err(LoadError::YamlMissing) => {
+                // No municipal YAML for the current year. Tracked
+                // separately from YamlExhausted so the no-answer
+                // branch below can render the "no waste calendar"
+                // prose rather than fabricating a past date.
+                municipal_yaml_missing = true;
+            }
+            Err(_) if stream == Stream::MrGreen => {
+                mr_green_failed = true;
+            }
+            Err(_) => {
+                // Other transient errors on municipal streams are
+                // silently dropped — `next_any` just picks the next
+                // eligible stream, matching the prior behaviour.
+            }
+        }
+    }
+
+    // Pick the soonest across both pools.
+    let best: Option<(Stream, NaiveDate)> = match (best_municipal, best_mr_green) {
+        (None, None) => None,
+        (Some(m), None) => Some(m),
+        (None, Some(d)) => Some((Stream::MrGreen, d)),
+        (Some((_, md)), Some(gd)) if gd < md => Some((Stream::MrGreen, gd)),
+        (Some(m), Some(_)) => Some(m),
+    };
+
+    match best {
+        Some((stream, date)) => {
+            let core = format!(
+                "The next collection is {label}, on {date_phrase}.",
+                label = stream.english(),
+                date_phrase = full_date_phrase(today, date),
+            );
+            if mr_green_failed && stream != Stream::MrGreen {
+                format!("{core} I couldn't check Mr. Green just now.")
+            } else {
+                core
+            }
+        }
+        None => {
+            // Nothing answerable from any stream. Three sub-cases the
+            // user can hit; pick the message that matches the actual
+            // cause rather than fabricating a freshness date.
+            let ack = if mr_green_failed {
+                " I couldn't check Mr. Green just now."
+            } else {
+                ""
+            };
+            if let Some(last) = last_yaml_exhausted {
+                let next_year = last.year() + 1;
+                format!(
+                    "I don't have collection dates after {last}. The waste calendar needs updating for {next_year}.{ack}",
+                )
+            } else if municipal_yaml_missing {
+                format!("{prose}{ack}", prose = no_schedule_prose(today.year()))
+            } else {
+                // Only Mr. Green failed and there is no municipal
+                // calendar context to anchor on — degrade cleanly.
+                MR_GREEN_NETWORK_PROSE.to_string()
+            }
+        }
+    }
+}
+
+fn render_is_on_weekday(
+    stream: Stream,
+    today: NaiveDate,
+    weekday: Weekday,
+    dates: &[NaiveDate],
+) -> String {
+    // First upcoming instance of the named weekday (today included).
+    let mut day = today;
+    let mut target: Option<NaiveDate> = None;
+    for _ in 0..7 {
+        if day.weekday() == weekday {
+            target = Some(day);
+            break;
+        }
+        day += Duration::days(1);
+    }
+    let target = target.expect("loop guarantees a target");
+    let label = stream.english();
+    let weekday_str = weekday_name(target);
+    if dates.contains(&target) {
+        format!(
+            "Yes, {label} is on {weekday_str} the {ordinal}.",
+            ordinal = ordinal(target.day()),
+        )
+    } else {
+        // Name the actual next date for context.
+        format!(
+            "No, the next {label} date is {date_phrase}.",
+            date_phrase = full_date_phrase(today, dates[0]),
+        )
+    }
+}
+
+fn render_count_month(stream: Stream, today: NaiveDate, dates: &[NaiveDate]) -> String {
+    let month = today.month();
+    let year = today.year();
+    let in_month: Vec<NaiveDate> = dates
+        .iter()
+        .copied()
+        .filter(|d| d.month() == month && d.year() == year)
+        .collect();
+    let label = stream.english();
+    match in_month.len() {
+        0 => format!(
+            "There are no more {label} pickups this month.",
+        ),
+        1 => format!(
+            "There is 1 {label} pickup this month: {date_phrase}.",
+            date_phrase = full_date_phrase(today, in_month[0]),
+        ),
+        n => {
+            let parts: Vec<String> = in_month
+                .iter()
+                .map(|d| full_date_phrase(today, *d))
+                .collect();
+            format!(
+                "There are {n} {label} pickups this month: {list}.",
+                list = join_with_and(&parts),
+            )
+        }
+    }
+}
+
+fn join_with_and(items: &[String]) -> String {
+    match items.len() {
+        0 => String::new(),
+        1 => items[0].clone(),
+        2 => format!("{} and {}", items[0], items[1]),
+        _ => {
+            let head = items[..items.len() - 1].join(", ");
+            format!("{head}, and {}", items[items.len() - 1])
+        }
+    }
+}
+
+/// Map a `LoadError` to the right user-facing message for `stream`.
+/// Mr. Green network-class failures (Network/BadStatus/Decode/Empty)
+/// always render the brand-specific failure message; YAML-exhausted
+/// renders the "calendar needs updating" message; BadDateString is an
+/// invariant violation and panics loudly.
+fn render_load_error(stream: Stream, err: LoadError, today: NaiveDate) -> String {
+    match err {
+        LoadError::YamlExhausted { last_date, .. } => {
+            let last = last_date.unwrap_or_else(|| today.with_day(31).unwrap_or(today));
+            let next_year = last.year() + 1;
+            format!(
+                "I don't have collection dates after {last}. The waste calendar needs updating for {next_year}.",
+            )
+        }
+        LoadError::YamlMissing if stream == Stream::MrGreen => {
+            // Mr. Green unwired — render consistently with a network
+            // failure rather than the YAML-flavour "no waste calendar"
+            // message.
+            MR_GREEN_NETWORK_PROSE.to_string()
+        }
+        LoadError::YamlMissing => no_schedule_prose(today.year()),
+        LoadError::Network | LoadError::BadStatus(_) | LoadError::Decode | LoadError::Empty
+            if stream == Stream::MrGreen =>
+        {
+            MR_GREEN_NETWORK_PROSE.to_string()
+        }
+        LoadError::Network | LoadError::BadStatus(_) | LoadError::Decode | LoadError::Empty => {
+            // Shouldn't happen for municipal (YAML can't fail at
+            // runtime), but if it does we degrade to the freshness-
+            // failure message rather than expose internal state.
+            no_schedule_prose(today.year())
+        }
+        LoadError::BadDateString(s) => panic!(
+            "Mr. Green API returned an undecodable date string ({s:?}) — \
+             this is an invariant violation, see mr_green_loader::parse_de_date",
+        ),
     }
 }
 
@@ -635,21 +951,6 @@ fn future_date_phrase(today: NaiveDate, date: NaiveDate) -> String {
     )
 }
 
-fn render_freshness_failure(err: FreshnessFailure, today: NaiveDate) -> String {
-    let last = err
-        .last_covered
-        .unwrap_or_else(|| today.with_day(31).unwrap_or(today));
-    // The "needs updating for" year is the year AFTER the last covered
-    // date — i.e. the year the calendar would need to grow into. Using
-    // `today.year() + 1` is wrong in the boundary case where today is
-    // already in the year following the calendar (e.g. today=2027-01-05
-    // with a 2026 calendar should say "updating for 2027", not 2028).
-    let next = last.year() + 1;
-    format!(
-        "I don't have collection dates after {last}. The waste calendar needs updating for {next}.",
-    )
-}
-
 fn weekday_name(d: NaiveDate) -> &'static str {
     match d.weekday() {
         chrono::Weekday::Mon => "Monday",
@@ -701,10 +1002,33 @@ fn capitalise(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+    use crate::skills::mr_green_loader::{
+        test_doubles::FakeMrGreenClient, MrGreenApiLoader, MrGreenClient,
+    };
+    use crate::waste_schedule::{EmbeddedYamlLoader, WasteSchedule};
 
     fn schedule() -> WasteSchedule {
         crate::waste_schedule::load_for_year(2026).expect("2026 schedule embedded")
+    }
+
+    /// YAML-only registry — Mr. Green queries return YamlMissing,
+    /// which the render layer treats as the network-failure message
+    /// for Mr. Green-specific intents.
+    fn yaml_only_registry() -> StreamLoaderRegistry {
+        StreamLoaderRegistry::new(Box::new(EmbeddedYamlLoader::new(Some(Arc::new(
+            schedule(),
+        )))))
+    }
+
+    /// Registry with a configurable Mr. Green client attached.
+    fn registry_with_mr_green<C: MrGreenClient + 'static>(client: C) -> StreamLoaderRegistry {
+        StreamLoaderRegistry::new(Box::new(EmbeddedYamlLoader::new(Some(Arc::new(
+            schedule(),
+        )))))
+        .with_mr_green(Box::new(MrGreenApiLoader::new(client)))
     }
 
     // ── parse_stream ──
@@ -963,9 +1287,9 @@ mod tests {
 
     #[test]
     fn renders_specific_stream_future_date() {
-        let s = schedule();
+        let reg = yaml_only_registry();
         let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
-        let prose = render_for_intent(WasteIntent::Next(Stream::Karton), today, &s);
+        let prose = render_for_intent(WasteIntent::Next(Stream::Karton), today, &reg);
         // 2026-07-02 is a Thursday, more than 7 days out — no "next" prefix.
         assert!(prose.contains("Cardboard collection is Thursday"));
         assert!(prose.contains("the 2nd of July"));
@@ -973,47 +1297,47 @@ mod tests {
 
     #[test]
     fn renders_today_when_today_is_collection_day() {
-        let s = schedule();
+        let reg = yaml_only_registry();
         // 2026-05-19 is a Tuesday — Kehricht collection day.
         let today = NaiveDate::from_ymd_opt(2026, 5, 19).unwrap();
-        let prose = render_for_intent(WasteIntent::Next(Stream::Kehricht), today, &s);
+        let prose = render_for_intent(WasteIntent::Next(Stream::Kehricht), today, &reg);
         assert!(prose.contains("today"));
         assert!(prose.contains("Tuesday"));
     }
 
     #[test]
     fn renders_tomorrow_when_tomorrow_is_collection_day() {
-        let s = schedule();
+        let reg = yaml_only_registry();
         // 2026-05-20 (Wed). Next Kehricht is Friday 2026-05-22. That's
         // not "tomorrow" — but next Karton is 2026-05-21 (Thu), which
         // IS tomorrow.
         let today = NaiveDate::from_ymd_opt(2026, 5, 20).unwrap();
-        let prose = render_for_intent(WasteIntent::Next(Stream::Karton), today, &s);
+        let prose = render_for_intent(WasteIntent::Next(Stream::Karton), today, &reg);
         assert!(prose.contains("tomorrow"));
         assert!(prose.contains("Thursday"));
     }
 
     #[test]
     fn renders_next_any_picks_soonest() {
-        let s = schedule();
+        let reg = yaml_only_registry();
         // 2026-05-18 (Mon). Next Kehricht is Tue 19 — that's the soonest
         // upcoming across streams.
         let today = NaiveDate::from_ymd_opt(2026, 5, 18).unwrap();
-        let prose = render_for_intent(WasteIntent::NextAny, today, &s);
-        assert!(prose.contains("refuse"));
-        assert!(prose.contains("tomorrow"));
+        let prose = render_for_intent(WasteIntent::NextAny, today, &reg);
+        assert!(prose.contains("refuse"), "got: {prose}");
+        assert!(prose.contains("tomorrow"), "got: {prose}");
     }
 
     #[test]
     fn renders_freshness_failure() {
-        let s = schedule();
+        let reg = yaml_only_registry();
         // Today is in 2027 but the schedule only covers 2026. The
         // "needs updating for" year MUST be 2027 (the year after the
         // last covered date 2026-12-31), not 2028. See critic-blocking
         // #1 — the bug was computing the year from `today` instead of
         // `last_covered`.
         let today = NaiveDate::from_ymd_opt(2027, 1, 5).unwrap();
-        let prose = render_for_intent(WasteIntent::NextAny, today, &s);
+        let prose = render_for_intent(WasteIntent::NextAny, today, &reg);
         assert!(prose.starts_with("I don't have collection dates after"));
         assert!(
             prose.contains("2027"),
@@ -1032,9 +1356,9 @@ mod tests {
         //   today=2027-01-05, only 2026 calendar embedded
         //   → "I don't have collection dates after 2026-12-10.
         //      The waste calendar needs updating for 2027."
-        let s = schedule();
+        let reg = yaml_only_registry();
         let today = NaiveDate::from_ymd_opt(2027, 1, 5).unwrap();
-        let prose = render_for_intent(WasteIntent::Next(Stream::Papier), today, &s);
+        let prose = render_for_intent(WasteIntent::Next(Stream::Papier), today, &reg);
         assert!(
             prose.contains("2026-12-10"),
             "Papier last-covered date should be named: {prose}"
@@ -1047,20 +1371,20 @@ mod tests {
 
     #[test]
     fn renders_is_tomorrow_yes() {
-        let s = schedule();
+        let reg = yaml_only_registry();
         // 2026-05-20 (Wed); tomorrow is 2026-05-21 = next Karton.
         let today = NaiveDate::from_ymd_opt(2026, 5, 20).unwrap();
-        let prose = render_for_intent(WasteIntent::IsTomorrow(Stream::Karton), today, &s);
+        let prose = render_for_intent(WasteIntent::IsTomorrow(Stream::Karton), today, &reg);
         assert!(prose.starts_with("Yes, cardboard"));
         assert!(prose.contains("tomorrow"));
     }
 
     #[test]
     fn renders_is_tomorrow_no_with_next_date() {
-        let s = schedule();
+        let reg = yaml_only_registry();
         // 2026-05-20 (Wed); next Papier is 2026-05-28 (Thu) — not tomorrow.
         let today = NaiveDate::from_ymd_opt(2026, 5, 20).unwrap();
-        let prose = render_for_intent(WasteIntent::IsTomorrow(Stream::Papier), today, &s);
+        let prose = render_for_intent(WasteIntent::IsTomorrow(Stream::Papier), today, &reg);
         assert!(prose.starts_with("No, paper"));
         assert!(prose.contains("28th of May"));
     }
@@ -1105,6 +1429,337 @@ mod tests {
         let prose = no_schedule_prose(2099);
         assert!(prose.contains("2099"));
         assert!(prose.contains("needs updating"));
+    }
+
+    // ── Mr. Green claim/vocab (task 5.1, 5.4) ──
+
+    #[test]
+    fn parse_intent_mr_green_next_day_claims_as_mr_green() {
+        // Spec scenario: "when is the next Mr Green day?" → Next(MrGreen).
+        assert_eq!(
+            parse_intent("when is the next Mr Green day?"),
+            Some(WasteIntent::Next(Stream::MrGreen))
+        );
+        // Variant brand-name forms.
+        assert_eq!(
+            parse_intent("when is the next mister green collection?"),
+            Some(WasteIntent::Next(Stream::MrGreen))
+        );
+        assert_eq!(
+            parse_intent("when's the next mr. green pickup?"),
+            Some(WasteIntent::Next(Stream::MrGreen))
+        );
+    }
+
+    #[test]
+    fn parse_intent_mr_green_is_on_weekday_claims_as_is_on_weekday() {
+        // Spec scenario: "is it Mr Green day on Monday?" → IsOnWeekday(MrGreen, Mon).
+        assert_eq!(
+            parse_intent("is it Mr Green day on Monday?"),
+            Some(WasteIntent::IsOnWeekday(Stream::MrGreen, Weekday::Mon))
+        );
+        assert_eq!(
+            parse_intent("is Tuesday a Mr Green day?"),
+            Some(WasteIntent::IsOnWeekday(Stream::MrGreen, Weekday::Tue))
+        );
+    }
+
+    #[test]
+    fn parse_intent_mr_green_de_phrasing() {
+        // Spec scenario: "wann ist die nächste Mr Green Abholung?" → Next(MrGreen).
+        assert_eq!(
+            parse_intent("wann ist die nächste Mr Green Abholung?"),
+            Some(WasteIntent::Next(Stream::MrGreen))
+        );
+    }
+
+    // ── Count-month (tasks 4.4, 5.2, 5.4) ──
+
+    #[test]
+    fn parse_intent_count_month_mr_green_claims() {
+        assert_eq!(
+            parse_intent("how many Mr Green days this month?"),
+            Some(WasteIntent::CountInMonth(Stream::MrGreen))
+        );
+    }
+
+    #[test]
+    fn parse_intent_count_month_cardboard_claims() {
+        // Spec scenario: count-month for municipal stream — cardboard.
+        assert_eq!(
+            parse_intent("how many cardboard pickups this month?"),
+            Some(WasteIntent::CountInMonth(Stream::Karton))
+        );
+        assert_eq!(
+            parse_intent("how many paper collections this month?"),
+            Some(WasteIntent::CountInMonth(Stream::Papier))
+        );
+    }
+
+    #[test]
+    fn parse_intent_count_month_de_phrasing_claims() {
+        assert_eq!(
+            parse_intent("wie viele Mr Green Tage diesen Monat?"),
+            Some(WasteIntent::CountInMonth(Stream::MrGreen))
+        );
+    }
+
+    // ── Cross-stream pickup phrasing (task 5.3, 5.5) ──
+
+    #[test]
+    fn parse_intent_cross_stream_pickup_routes_to_next_any() {
+        // Spec scenario: "what's the next pickup?" (no brand, no stream
+        // noun) MUST resolve to NextAny — NOT MrGreen.
+        assert_eq!(
+            parse_intent("what's the next pickup?"),
+            Some(WasteIntent::NextAny)
+        );
+        assert_eq!(
+            parse_intent("when is the next pickup?"),
+            Some(WasteIntent::NextAny)
+        );
+        // The legacy "collection" form still routes to NextAny.
+        assert_eq!(
+            parse_intent("what's the next collection?"),
+            Some(WasteIntent::NextAny)
+        );
+    }
+
+    #[test]
+    fn intent_from_tool_stream_maps_mr_green() {
+        assert_eq!(
+            intent_from_tool_stream("mr_green"),
+            Some(WasteIntent::Next(Stream::MrGreen))
+        );
+    }
+
+    // ── Count-month rendering shapes (task 4.3, 4.4) ──
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn renders_count_month_single_for_mr_green() {
+        // One Mr. Green date in current month → "There is 1 ...".
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        let reg = registry_with_mr_green(FakeMrGreenClient::with_dates(vec![
+            NaiveDate::from_ymd_opt(2026, 5, 30).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 6, 8).unwrap(),
+        ]));
+        let prose = render_for_intent(WasteIntent::CountInMonth(Stream::MrGreen), today, &reg);
+        assert!(prose.starts_with("There is 1 Mr. Green pickup this month"), "got: {prose}");
+        assert!(prose.contains("Saturday"), "got: {prose}");
+        assert!(prose.contains("30th"), "got: {prose}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn renders_count_month_multi_for_mr_green() {
+        // Two May dates.
+        let today = NaiveDate::from_ymd_opt(2026, 5, 14).unwrap();
+        let reg = registry_with_mr_green(FakeMrGreenClient::with_dates(vec![
+            NaiveDate::from_ymd_opt(2026, 5, 16).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 5, 30).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 6, 8).unwrap(),
+        ]));
+        let prose = render_for_intent(WasteIntent::CountInMonth(Stream::MrGreen), today, &reg);
+        assert!(prose.starts_with("There are 2 Mr. Green pickups this month"), "got: {prose}");
+        assert!(prose.contains("16th"));
+        assert!(prose.contains("30th"));
+        assert!(prose.contains(" and "), "list must use ` and ` separator: {prose}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn renders_count_month_zero_for_mr_green() {
+        // No more May dates.
+        let today = NaiveDate::from_ymd_opt(2026, 5, 31).unwrap();
+        let reg = registry_with_mr_green(FakeMrGreenClient::with_dates(vec![
+            NaiveDate::from_ymd_opt(2026, 6, 8).unwrap(),
+        ]));
+        let prose = render_for_intent(WasteIntent::CountInMonth(Stream::MrGreen), today, &reg);
+        assert_eq!(prose, "There are no more Mr. Green pickups this month.");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn renders_count_month_failure_for_mr_green() {
+        // Network failure is distinct from zero — user MUST hear the
+        // brand-specific failure prose, never "no more pickups".
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        let reg = registry_with_mr_green(FakeMrGreenClient::with_error(LoadError::Network));
+        let prose = render_for_intent(WasteIntent::CountInMonth(Stream::MrGreen), today, &reg);
+        assert_eq!(prose, MR_GREEN_NETWORK_PROSE);
+    }
+
+    #[test]
+    fn renders_count_month_for_municipal_cardboard() {
+        // Karton dates in 2026: 2026-07-02 is the next after 2026-05-23.
+        // No karton in May 2026 from that date → 0 in current month.
+        // Use a date in July to get 1.
+        let today = NaiveDate::from_ymd_opt(2026, 7, 1).unwrap();
+        let reg = yaml_only_registry();
+        let prose = render_for_intent(WasteIntent::CountInMonth(Stream::Karton), today, &reg);
+        assert!(prose.contains("cardboard"), "got: {prose}");
+        // 2026-07-02 is in July.
+        assert!(prose.contains("2nd"), "got: {prose}");
+    }
+
+    // ── Mr. Green dispatch + failure isolation (tasks 3.4, 6.1, 6.2, 6.3, 8.1, 8.2) ──
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn renders_mr_green_next_with_live_dates() {
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        let reg = registry_with_mr_green(FakeMrGreenClient::with_dates(vec![
+            NaiveDate::from_ymd_opt(2026, 5, 30).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 6, 8).unwrap(),
+        ]));
+        let prose = render_for_intent(WasteIntent::Next(Stream::MrGreen), today, &reg);
+        assert!(prose.starts_with("Mr. Green collection is"), "got: {prose}");
+        assert!(prose.contains("Saturday"), "got: {prose}");
+        assert!(prose.contains("30th"), "got: {prose}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn renders_mr_green_is_on_weekday_yes() {
+        // Today is Monday 2026-05-25; next Saturday is 2026-05-30,
+        // which IS in the fixture Mr. Green date list. Spec scenario:
+        // "is Mr Green day on Saturday?" with a matching upcoming
+        // Saturday → "yes" naming that Saturday's date.
+        let today = NaiveDate::from_ymd_opt(2026, 5, 25).unwrap();
+        let reg = registry_with_mr_green(FakeMrGreenClient::with_dates(vec![
+            NaiveDate::from_ymd_opt(2026, 5, 30).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 6, 8).unwrap(),
+        ]));
+        let prose = render_for_intent(
+            WasteIntent::IsOnWeekday(Stream::MrGreen, Weekday::Sat),
+            today,
+            &reg,
+        );
+        assert!(prose.starts_with("Yes"), "got: {prose}");
+        assert!(prose.contains("Saturday"), "got: {prose}");
+        assert!(prose.contains("30th"), "got: {prose}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn renders_mr_green_is_on_weekday_no() {
+        // Next Wednesday from 2026-05-23 is 2026-05-27; not a Mr. Green
+        // date.
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        let reg = registry_with_mr_green(FakeMrGreenClient::with_dates(vec![
+            NaiveDate::from_ymd_opt(2026, 5, 30).unwrap(),
+        ]));
+        let prose = render_for_intent(
+            WasteIntent::IsOnWeekday(Stream::MrGreen, Weekday::Wed),
+            today,
+            &reg,
+        );
+        assert!(prose.starts_with("No"), "got: {prose}");
+        assert!(prose.contains("30th"), "got: {prose}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn renders_mr_green_network_failure_specific_query() {
+        // Spec scenario "Mr. Green — network timeout": the reply names
+        // no date and uses the brand-specific failure message.
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        let reg = registry_with_mr_green(FakeMrGreenClient::with_error(LoadError::Network));
+        let prose = render_for_intent(WasteIntent::Next(Stream::MrGreen), today, &reg);
+        assert_eq!(prose, MR_GREEN_NETWORK_PROSE);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn renders_mr_green_bad_status_uses_same_failure_message() {
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        let reg = registry_with_mr_green(FakeMrGreenClient::with_error(LoadError::BadStatus(500)));
+        let prose = render_for_intent(WasteIntent::Next(Stream::MrGreen), today, &reg);
+        assert_eq!(prose, MR_GREEN_NETWORK_PROSE);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cardboard_unaffected_by_mr_green_failure() {
+        // Spec scenario "Failure isolation": cardboard answers normally
+        // when Mr. Green is unreachable.
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        let reg = registry_with_mr_green(FakeMrGreenClient::with_error(LoadError::Network));
+        let prose = render_for_intent(WasteIntent::Next(Stream::Karton), today, &reg);
+        assert!(prose.starts_with("Cardboard collection"), "got: {prose}");
+        assert!(!prose.contains("Mr. Green"), "got: {prose}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn next_any_appends_mr_green_failure_ack() {
+        // Spec scenario "next_any — Mr. Green API failure with municipal
+        // data available": names soonest municipal date and adds the
+        // "couldn't check Mr. Green" ack.
+        let today = NaiveDate::from_ymd_opt(2026, 5, 18).unwrap();
+        let reg = registry_with_mr_green(FakeMrGreenClient::with_error(LoadError::Network));
+        let prose = render_for_intent(WasteIntent::NextAny, today, &reg);
+        // Soonest municipal on 2026-05-18 is Kehricht (Tue 2026-05-19).
+        assert!(prose.contains("refuse"), "got: {prose}");
+        assert!(prose.contains("Mr. Green"), "ack missing: {prose}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn next_any_picks_mr_green_when_soonest() {
+        // Mr. Green 2026-05-19 is sooner than Karton 2026-07-02 and the
+        // closest municipal (Kehricht Tue 2026-05-19). Today is 2026-05-18,
+        // Kehricht next is 2026-05-19 same as Mr. Green. Municipal wins
+        // tie per the `Some(m), Some(_)` arm. Tighten Mr. Green to
+        // 2026-05-18 (today) to ensure Mr. Green wins.
+        let today = NaiveDate::from_ymd_opt(2026, 5, 18).unwrap();
+        let reg = registry_with_mr_green(FakeMrGreenClient::with_dates(vec![
+            NaiveDate::from_ymd_opt(2026, 5, 18).unwrap(),
+        ]));
+        let prose = render_for_intent(WasteIntent::NextAny, today, &reg);
+        assert!(prose.contains("Mr. Green"), "got: {prose}");
+        assert!(!prose.contains("couldn't check"), "got: {prose}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn next_any_yaml_missing_plus_mr_green_failure_uses_no_schedule_prose() {
+        // Compound failure mode (covered by critic finding): no
+        // embedded YAML for the current year AND Mr. Green is down.
+        // The user MUST hear the no-calendar message PLUS the
+        // Mr. Green ack — never a fabricated freshness date.
+        let yaml_missing = EmbeddedYamlLoader::new(None);
+        let reg = StreamLoaderRegistry::new(Box::new(yaml_missing)).with_mr_green(Box::new(
+            MrGreenApiLoader::new(FakeMrGreenClient::with_error(LoadError::Network)),
+        ));
+        let today = NaiveDate::from_ymd_opt(2099, 6, 15).unwrap();
+        let prose = render_for_intent(WasteIntent::NextAny, today, &reg);
+        assert!(prose.contains("don't have a waste calendar"), "got: {prose}");
+        assert!(prose.contains("Mr. Green"), "Mr. Green ack missing: {prose}");
+        assert!(!prose.contains("collection dates after"), "must not fabricate a freshness date: {prose}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn next_any_yaml_exhausted_falls_through_to_mr_green() {
+        // Spec scenario "next_any — all municipal streams exhausted but
+        // Mr. Green is current": reply names the Mr. Green date and does
+        // NOT emit the YAML-exhausted message.
+        let today = NaiveDate::from_ymd_opt(2027, 1, 5).unwrap();
+        let reg = registry_with_mr_green(FakeMrGreenClient::with_dates(vec![
+            NaiveDate::from_ymd_opt(2027, 1, 10).unwrap(),
+        ]));
+        let prose = render_for_intent(WasteIntent::NextAny, today, &reg);
+        assert!(prose.contains("Mr. Green"), "got: {prose}");
+        assert!(!prose.contains("needs updating"), "got: {prose}");
+    }
+
+    // ── Non-claim regression (task 5.5) ──
+
+    #[test]
+    fn bare_next_pickup_does_not_resolve_to_mr_green() {
+        // CRITICAL: brand-name-less generic queries MUST NOT resolve as
+        // MrGreen. They must resolve to NextAny (cross-stream).
+        match parse_intent("when is the next pickup?") {
+            Some(WasteIntent::NextAny) => (),
+            other => panic!("expected NextAny, got {other:?}"),
+        }
+        match parse_intent("what's the next pickup?") {
+            Some(WasteIntent::NextAny) => (),
+            other => panic!("expected NextAny, got {other:?}"),
+        }
+        // "when is the next collection?" — same shape, legacy form.
+        match parse_intent("when is the next collection?") {
+            Some(WasteIntent::NextAny) => (),
+            other => panic!("expected NextAny, got {other:?}"),
+        }
     }
 
     #[test]
