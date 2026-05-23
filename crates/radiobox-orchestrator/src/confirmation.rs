@@ -22,6 +22,22 @@ use crate::tts::TtsDiagnostic;
 
 async fn speak_for_voice(state: &Arc<ServerState>, text: &str) -> Option<TtsDiagnostic> {
     let tts_client = state.tts_client.as_ref()?;
+    // Piper-rendered prose does NOT route through the satellite, so the
+    // satellite's deferred speech ack would collide on top of the answer
+    // at `T_end + RADIOBOX_ACK_GRACE_MS`. Suppress it via a best-effort
+    // fire-and-forget POST /cancel-ack before invoking Piper. Failures
+    // (transport / non-2xx) are logged WARN but never block or fail the
+    // Piper call — the cancel is a hint, the prose is the actual answer.
+    let satellite = state.satellite_client.clone();
+    tokio::spawn(async move {
+        if let Err(err) = satellite.cancel_ack().await {
+            tracing::warn!(
+                event = "ack.cancel_failed",
+                error = %err,
+                "satellite /cancel-ack failed; the deferred ack may collide with prose"
+            );
+        }
+    });
     Some(match tts_client.speak(text).await {
         Ok(response) => TtsDiagnostic::success(response),
         Err(error) => TtsDiagnostic::failure(error),
@@ -114,13 +130,14 @@ pub async fn speak_error(state: &Arc<ServerState>, text: &str) -> Option<TtsDiag
 
 #[cfg(test)]
 mod tests {
-    use super::dispatch_confirmation;
+    use super::{dispatch_confirmation, speak_error};
     use crate::config::Config;
     use crate::server::ServerState;
     use axum::routing::post;
     use axum::{Json, Router};
     use serde_json::{json, Value};
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     fn cfg_with_satellite(satellite_url: String, tts_url: String) -> Config {
         Config {
@@ -210,6 +227,133 @@ mod tests {
         spawn(router).await
     }
 
+    /// Track every call made to the mock satellite so tests can assert on
+    /// both `/play-canned/<id>` and `/cancel-ack` (Section 3 of the
+    /// cancel-deferred-ack-on-piper-fallback change).
+    ///
+    /// `cancel_ack_at` and `piper_speak_at` carry monotonic timestamps
+    /// (relative to a per-test instant) so we can assert the spec's
+    /// "cancel-before-Piper" ordering rather than mere co-occurrence.
+    #[derive(Default)]
+    struct SatelliteCalls {
+        play_canned: Vec<String>,
+        cancel_ack: usize,
+        cancel_ack_at: Option<std::time::Instant>,
+    }
+
+    /// Mock satellite that answers both endpoints:
+    /// - `/play-canned/<id>` → 202 (records the id)
+    /// - `/cancel-ack`       → 202 (counts the call)
+    async fn spawn_satellite_full_202() -> (String, Arc<Mutex<SatelliteCalls>>) {
+        let calls = Arc::new(Mutex::new(SatelliteCalls::default()));
+        let canned_tracked = calls.clone();
+        let cancel_tracked = calls.clone();
+        let router = Router::new()
+            .route(
+                "/play-canned/:id",
+                post(
+                    move |axum::extract::Path(id): axum::extract::Path<String>| {
+                        let tracked = canned_tracked.clone();
+                        async move {
+                            tracked.lock().unwrap().play_canned.push(id.clone());
+                            (
+                                axum::http::StatusCode::ACCEPTED,
+                                Json(json!({ "id": id, "dispatched": true })),
+                            )
+                        }
+                    },
+                ),
+            )
+            .route(
+                "/cancel-ack",
+                post(move || {
+                    let tracked = cancel_tracked.clone();
+                    async move {
+                        let mut guard = tracked.lock().unwrap();
+                        guard.cancel_ack += 1;
+                        guard.cancel_ack_at = Some(std::time::Instant::now());
+                        axum::http::StatusCode::ACCEPTED
+                    }
+                }),
+            );
+        (spawn(router).await, calls)
+    }
+
+    /// Satellite mock where `/play-canned/:id` returns 404 (covers the
+    /// canned-id-known-but-WAV-missing scenario from the spoken-response
+    /// spec) and `/cancel-ack` returns 202. Used to exercise the spec
+    /// scenario "Piper fallback after canned 404 issues cancel-ack."
+    async fn spawn_satellite_canned_404_cancel_202() -> (String, Arc<Mutex<SatelliteCalls>>) {
+        let calls = Arc::new(Mutex::new(SatelliteCalls::default()));
+        let cancel_tracked = calls.clone();
+        let router = Router::new()
+            .route(
+                "/play-canned/:id",
+                post(
+                    |axum::extract::Path(id): axum::extract::Path<String>| async move {
+                        (
+                            axum::http::StatusCode::NOT_FOUND,
+                            Json(json!({ "error": "unknown_canned_id", "id": id })),
+                        )
+                    },
+                ),
+            )
+            .route(
+                "/cancel-ack",
+                post(move || {
+                    let tracked = cancel_tracked.clone();
+                    async move {
+                        let mut guard = tracked.lock().unwrap();
+                        guard.cancel_ack += 1;
+                        guard.cancel_ack_at = Some(std::time::Instant::now());
+                        axum::http::StatusCode::ACCEPTED
+                    }
+                }),
+            );
+        (spawn(router).await, calls)
+    }
+
+    /// Same as `spawn_satellite_full_202` but `/cancel-ack` returns 500
+    /// so test 3.4 can verify the failure doesn't propagate.
+    async fn spawn_satellite_cancel_500() -> (String, Arc<Mutex<SatelliteCalls>>) {
+        let calls = Arc::new(Mutex::new(SatelliteCalls::default()));
+        let cancel_tracked = calls.clone();
+        let router = Router::new().route(
+            "/cancel-ack",
+            post(move || {
+                let tracked = cancel_tracked.clone();
+                async move {
+                    let mut guard = tracked.lock().unwrap();
+                    guard.cancel_ack += 1;
+                    guard.cancel_ack_at = Some(std::time::Instant::now());
+                    (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "boom")
+                }
+            }),
+        );
+        (spawn(router).await, calls)
+    }
+
+    /// Poll the calls struct until `pred` returns true, up to `deadline`.
+    /// Used to wait for the fire-and-forget cancel spawn to land — the
+    /// HTTP request is initiated before `dispatch_confirmation` returns
+    /// but may complete a few ms later.
+    async fn wait_for(calls: &Arc<Mutex<SatelliteCalls>>, pred: impl Fn(&SatelliteCalls) -> bool) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            if pred(&calls.lock().unwrap()) {
+                return;
+            }
+            if std::time::Instant::now() >= deadline {
+                let snap = calls.lock().unwrap();
+                panic!(
+                    "wait_for timed out: play_canned={:?} cancel_ack={}",
+                    snap.play_canned, snap.cancel_ack
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
     async fn spawn_piper_stub() -> (String, Arc<Mutex<usize>>) {
         let count = Arc::new(Mutex::new(0usize));
         let tracked = count.clone();
@@ -230,6 +374,39 @@ mod tests {
             }),
         );
         (spawn(router).await, count)
+    }
+
+    /// Piper stub that records a monotonic timestamp on each `/speak`
+    /// call so the ordering test can assert cancel-before-Piper. Also
+    /// sleeps `delay` before responding — used to widen the window for
+    /// the spawned cancel to land before the speak request, making the
+    /// ordering assertion non-racy.
+    async fn spawn_piper_stub_timestamped(
+        delay: Duration,
+    ) -> (String, Arc<Mutex<Option<std::time::Instant>>>) {
+        let at = Arc::new(Mutex::new(None::<std::time::Instant>));
+        let tracked = at.clone();
+        let router = Router::new().route(
+            "/speak",
+            post(move |Json(_): Json<Value>| {
+                let tracked = tracked.clone();
+                let delay = delay;
+                async move {
+                    if !delay.is_zero() {
+                        tokio::time::sleep(delay).await;
+                    }
+                    *tracked.lock().unwrap() = Some(std::time::Instant::now());
+                    Json(json!({
+                        "success": true,
+                        "duration_ms": 1234,
+                        "audio_out": "default",
+                        "voice": "en_GB-northern_english_male-medium",
+                        "chars": 18,
+                    }))
+                }
+            }),
+        );
+        (spawn(router).await, at)
     }
 
     #[tokio::test]
@@ -287,5 +464,151 @@ mod tests {
             sat_calls.lock().unwrap().is_empty(),
             "satellite must not be called for non-canned text"
         );
+    }
+
+    // ---- Section 3: cancel-ack on the Piper-fallback path ----
+
+    #[tokio::test]
+    async fn piper_fallback_path_issues_cancel_ack_before_piper(/* task 3.1 */) {
+        let (sat_url, sat_calls) = spawn_satellite_full_202().await;
+        // 50 ms Piper delay widens the window so the spawned cancel
+        // reliably lands on the satellite before the speak response —
+        // exercising the spec's "before invoking Piper" requirement
+        // rather than mere co-occurrence.
+        let (piper_url, piper_at) = spawn_piper_stub_timestamped(Duration::from_millis(50)).await;
+        let state = Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+
+        // Dynamic prose with no canned mapping — exercises the Piper
+        // fallback decision point.
+        let diag = dispatch_confirmation(
+            &state,
+            "Mr Green collection is next Saturday, the 30th of May.",
+        )
+        .await
+        .expect("Piper diagnostic on fallback");
+        assert!(diag.success);
+
+        // …and the orchestrator fired /cancel-ack at the satellite.
+        wait_for(&sat_calls, |c| c.cancel_ack >= 1).await;
+        let snap = sat_calls.lock().unwrap();
+        assert_eq!(snap.cancel_ack, 1, "expected exactly one cancel-ack");
+        assert!(
+            snap.play_canned.is_empty(),
+            "no /play-canned on the Piper-fallback path; got {:?}",
+            snap.play_canned,
+        );
+
+        // Ordering assertion: cancel must arrive before the Piper /speak.
+        let cancel_at = snap.cancel_ack_at.expect("cancel timestamp recorded");
+        let speak_at = piper_at.lock().unwrap().expect("Piper /speak timestamp recorded");
+        assert!(
+            cancel_at < speak_at,
+            "cancel must land before Piper /speak (cancel_at={cancel_at:?}, speak_at={speak_at:?})",
+        );
+    }
+
+    #[tokio::test]
+    async fn piper_fallback_after_canned_404_issues_cancel_ack() {
+        // Spec scenario `Piper fallback after canned 404 issues cancel-ack`:
+        // text matches a canned id, but the satellite returns 404
+        // (baked WAV missing). The orchestrator falls through to Piper
+        // and MUST cancel the deferred ack along the way.
+        let (sat_url, sat_calls) = spawn_satellite_canned_404_cancel_202().await;
+        let (piper_url, piper_at) = spawn_piper_stub_timestamped(Duration::from_millis(50)).await;
+        let state = Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+
+        // "Playing BBC Radio 4" maps to `playing_radio_4` in
+        // canned_lookup; the mock satellite 404s on that path.
+        let diag = dispatch_confirmation(&state, "Playing BBC Radio 4")
+            .await
+            .expect("Piper diagnostic after canned 404 fallback");
+        assert!(diag.success);
+        assert_eq!(
+            diag.voice.as_deref(),
+            Some("en_GB-northern_english_male-medium"),
+            "diagnostic voice must be Piper after the canned 404",
+        );
+
+        wait_for(&sat_calls, |c| c.cancel_ack >= 1).await;
+        let snap = sat_calls.lock().unwrap();
+        let cancel_at = snap.cancel_ack_at.expect("cancel timestamp recorded");
+        let speak_at = piper_at.lock().unwrap().expect("Piper /speak timestamp recorded");
+        assert!(
+            cancel_at < speak_at,
+            "cancel must land before Piper /speak on canned-404 fallback",
+        );
+    }
+
+    #[tokio::test]
+    async fn canned_success_path_does_not_issue_cancel_ack(/* task 3.2 + 3.6 */) {
+        let (sat_url, sat_calls) = spawn_satellite_full_202().await;
+        let (piper_url, piper_count) = spawn_piper_stub().await;
+        let state = Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+
+        // "Playing BBC Radio 4" maps to `playing_radio_4` per canned_lookup.
+        let diag = dispatch_confirmation(&state, "Playing BBC Radio 4")
+            .await
+            .expect("canned diagnostic");
+        assert_eq!(diag.voice.as_deref(), Some("canned"));
+        assert_eq!(*piper_count.lock().unwrap(), 0, "Piper not called");
+
+        // Give any (incorrectly spawned) cancel a chance to land — then
+        // verify it never did. 200 ms is comfortably more than a
+        // localhost HTTP round-trip even under CI load; if a stray spawn
+        // exists it will land in this window.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let snap = sat_calls.lock().unwrap();
+        assert_eq!(
+            snap.cancel_ack, 0,
+            "canned-success path must NOT issue /cancel-ack — \
+             /play-canned already cancels the deferred ack",
+        );
+        assert_eq!(snap.play_canned, vec!["playing_radio_4".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn speak_error_issues_cancel_ack(/* task 3.3 */) {
+        let (sat_url, sat_calls) = spawn_satellite_full_202().await;
+        let (piper_url, piper_count) = spawn_piper_stub().await;
+        let state = Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+
+        let diag = speak_error(&state, "I didn't catch that.")
+            .await
+            .expect("Piper diagnostic from speak_error");
+        assert!(diag.success);
+        assert_eq!(*piper_count.lock().unwrap(), 1);
+
+        wait_for(&sat_calls, |c| c.cancel_ack >= 1).await;
+        assert_eq!(sat_calls.lock().unwrap().cancel_ack, 1);
+    }
+
+    #[tokio::test]
+    async fn cancel_ack_transport_failure_does_not_affect_piper(/* task 3.4 */) {
+        // Satellite /cancel-ack returns 500; Piper still succeeds and the
+        // TTS diagnostic must reflect only the Piper attempt.
+        let (sat_url, sat_calls) = spawn_satellite_cancel_500().await;
+        let (piper_url, piper_count) = spawn_piper_stub().await;
+        let state = Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+
+        let diag = dispatch_confirmation(
+            &state,
+            "The weather today is mild with light showers.",
+        )
+        .await
+        .expect("Piper diagnostic survives cancel failure");
+        assert!(
+            diag.success,
+            "TTS diagnostic must reflect Piper outcome, not the cancel failure",
+        );
+        assert_eq!(
+            diag.voice.as_deref(),
+            Some("en_GB-northern_english_male-medium"),
+            "diagnostic voice must be Piper, untouched by the cancel error",
+        );
+        assert_eq!(*piper_count.lock().unwrap(), 1, "Piper still called once");
+
+        // Cancel was attempted (and failed) — verify it was actually
+        // dispatched so we know the spawn path ran.
+        wait_for(&sat_calls, |c| c.cancel_ack >= 1).await;
     }
 }
