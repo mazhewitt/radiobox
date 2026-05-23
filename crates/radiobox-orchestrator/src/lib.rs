@@ -21,6 +21,7 @@ pub mod timer;
 pub mod tts;
 pub mod voice_bridge;
 pub mod wake_phrase;
+pub mod waste_schedule;
 pub mod weather_client;
 pub mod whatsapp;
 pub mod whatsapp_inbound;

@@ -376,6 +376,9 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
             "convert".into(),
             Some(format!("{value} {from_unit} → {to_unit}")),
         ),
+        ResolvedPlayable::WasteCollectionQuery { stream } => {
+            ("waste_collection_query".into(), Some(stream.clone()))
+        }
     }
 }
 

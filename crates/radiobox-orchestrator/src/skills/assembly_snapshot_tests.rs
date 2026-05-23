@@ -19,7 +19,7 @@ use tokio::sync::RwLock;
 
 use super::{
     BbcSkill, LlmAggregate, MathsSkill, NowPlayingSkill, PlaybackControlSkill, ShoppingListSkill,
-    SkillRegistry, SpotifySkill, StopEverythingSkill, TimerSkill, WeatherSkill,
+    SkillRegistry, SpotifySkill, StopEverythingSkill, TimerSkill, WasteCollectionSkill, WeatherSkill,
 };
 use crate::spotify::{Provider, SpotifyClient};
 
@@ -81,6 +81,7 @@ fn build_test_registry() -> SkillRegistry {
         .skill(Box::new(ShoppingListSkill::new()))
         .skill(Box::new(WeatherSkill::new()))
         .skill(Box::new(MathsSkill::new()))
+        .skill(Box::new(WasteCollectionSkill::new()))
         .build()
 }
 
@@ -124,6 +125,7 @@ fn registry_dispatch_order_matches_pre_change_order() {
             "shopping-list",
             "weather",
             "maths",
+            "waste-collection",
         ]
     );
 }
@@ -137,9 +139,16 @@ fn registry_picker_advertised_set_matches_pre_change() {
     use std::collections::HashSet;
     let registry = build_test_registry();
     let actual: HashSet<&'static str> = registry.picker_advertised_ids().iter().copied().collect();
-    let expected: HashSet<&'static str> = ["bbc", "weather", "timer", "shopping-list", "maths"]
-        .into_iter()
-        .collect();
+    let expected: HashSet<&'static str> = [
+        "bbc",
+        "weather",
+        "timer",
+        "shopping-list",
+        "maths",
+        "waste-collection",
+    ]
+    .into_iter()
+    .collect();
     assert_eq!(actual, expected);
 }
 
@@ -166,6 +175,7 @@ fn registry_aggregator_order_matches_pre_change() {
             "weather",
             "spotify",
             "maths",
+            "waste-collection",
         ]
     );
 }
@@ -199,6 +209,7 @@ fn each_skill_constructor_appears_exactly_once_in_server_rs() {
         "ShoppingListSkill::new(",
         "WeatherSkill::new(",
         "MathsSkill::new(",
+        "WasteCollectionSkill::new(",
     ];
 
     for ctor in constructors {

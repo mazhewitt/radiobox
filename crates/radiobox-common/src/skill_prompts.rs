@@ -679,6 +679,71 @@ pub fn maths_tools() -> Vec<Value> {
     vec![calculate_schema(), convert_schema()]
 }
 
+// ── Waste collection ────────────────────────────────────────────────────
+//
+// Aggregator-safety-net surface for the household waste-collection
+// calendar (Küsnacht). Primary route is the regex claim in
+// `WasteCollectionSkill`; this fragment + tool ensures ASR-degraded
+// turns and picker-invalid-response paths still reach the skill.
+
+pub const WASTE_COLLECTION_PROMPT_FRAGMENT: &str = "\
+- `waste_collection_query` — when the user asks about a household waste pickup (cardboard / paper / refuse / green waste / Christmas tree / leaves, or their German equivalents Karton / Papier / Kehricht / Grüngut / Christbaum / Laub). Pick the matching `stream` from {karton, papier, kehricht, gruengut, christbaum, laub, sonderabfall_kuesnacht}, or use `stream='any'` when the user asks 'what's the next collection?' without naming a stream.
+
+Waste examples (always emit a tool call):
+- 'when is the next cardboard collection' → waste_collection_query(stream='karton')
+- 'when's the next paper pickup' → waste_collection_query(stream='papier')
+- 'wann ist die nächste Kartonsammlung' → waste_collection_query(stream='karton')
+- 'is the bin day tomorrow' → waste_collection_query(stream='kehricht')
+- 'when does green waste go out' → waste_collection_query(stream='gruengut')
+- 'when do they pick up the Christmas trees' → waste_collection_query(stream='christbaum')
+- 'when is the leaf collection' → waste_collection_query(stream='laub')
+- 'what's the next collection' → waste_collection_query(stream='any')";
+
+pub fn waste_collection_tools() -> Vec<Value> {
+    vec![waste_collection_query_schema()]
+}
+
+fn waste_collection_query_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "waste_collection_query",
+            "description": "Look up the next household waste-collection date for the configured \
+                            municipality (Küsnacht). Use whenever the user asks when a specific \
+                            waste stream is collected (cardboard, paper, refuse, green waste, \
+                            Christmas tree, leaves, or German equivalents) or asks 'what's the \
+                            next collection?'. The orchestrator computes the date from a \
+                            hand-curated calendar — do not invent dates.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "stream": {
+                        "type": "string",
+                        "enum": [
+                            "karton",
+                            "papier",
+                            "kehricht",
+                            "gruengut",
+                            "christbaum",
+                            "laub",
+                            "sonderabfall_kuesnacht",
+                            "any"
+                        ],
+                        "description": "Canonical stream id. Map English / colloquial / German \
+                                        family phrasings to one of the listed values. Use 'any' \
+                                        only when the user does not name a stream."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["stream", "heard_text"]
+            }
+        }
+    })
+}
+
 pub fn calculate_schema() -> Value {
     json!({
         "type": "function",
@@ -780,6 +845,7 @@ pub fn default_intent_prompt() -> String {
         WEATHER_PROMPT_FRAGMENT,
         SPOTIFY_PROMPT_FRAGMENT,
         MATHS_PROMPT_FRAGMENT,
+        WASTE_COLLECTION_PROMPT_FRAGMENT,
         SHARED_FOOTER,
     ]
     .join("\n\n")
@@ -795,6 +861,7 @@ pub fn default_intent_tools() -> Vec<Value> {
     tools.extend(weather_tools());
     tools.extend(spotify_tools());
     tools.extend(maths_tools());
+    tools.extend(waste_collection_tools());
     tools
 }
 

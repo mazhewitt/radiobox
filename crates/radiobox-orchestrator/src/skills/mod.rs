@@ -33,6 +33,7 @@ pub mod shopping_list;
 pub mod spotify;
 pub mod stop_everything;
 pub mod timer;
+pub mod waste_collection;
 pub mod weather;
 pub use bbc::BbcSkill;
 pub use llm_fallthrough::LlmAggregate;
@@ -46,6 +47,7 @@ pub use shopping_list::ShoppingListSkill;
 pub use spotify::SpotifySkill;
 pub use stop_everything::StopEverythingSkill;
 pub use timer::TimerSkill;
+pub use waste_collection::WasteCollectionSkill;
 pub use weather::WeatherSkill;
 
 use picker::{Picker, PickerOutcome};

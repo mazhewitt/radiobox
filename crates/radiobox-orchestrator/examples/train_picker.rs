@@ -63,6 +63,7 @@ const CLASSES: &[&str] = &[
     "shopping-list",
     "llm_fallthrough",
     "maths",
+    "waste-collection",
 ];
 
 fn skill_for_tool(tool: &str) -> &'static str {
@@ -74,15 +75,18 @@ fn skill_for_tool(tool: &str) -> &'static str {
         | "query_timer" => "timer",
         "add_to_shopping_list" => "shopping-list",
         "calculate" | "convert" => "maths",
+        "waste_collection_query" => "waste-collection",
         // Class-name shortcuts: convenient for hand-written rows in
         // `sounds/picker_aug.csv` where the user just wants to say "this
         // utterance trains the bbc class" without picking a specific tool.
-        "weather" | "bbc" | "timer" | "shopping-list" | "llm_fallthrough" | "maths" => match tool {
+        "weather" | "bbc" | "timer" | "shopping-list" | "llm_fallthrough" | "maths"
+        | "waste-collection" => match tool {
             "weather" => "weather",
             "bbc" => "bbc",
             "timer" => "timer",
             "shopping-list" => "shopping-list",
             "maths" => "maths",
+            "waste-collection" => "waste-collection",
             _ => "llm_fallthrough",
         },
         // playback_control, now_playing, stop_everything → aggregator/fallthrough.
