@@ -33,6 +33,6 @@
 
 - [x] 5.1 Add an end-to-end test (or extend an existing one) that exercises a voice utterance "set volume 7" through the full orchestrator path, asserting the resolver receives `{ "absolute_percent": 70 }`.
 - [x] 5.2 Run `make test-local`.
-- [ ] 5.3 Deploy to UTM (`make deploy-utm`) and verify by speaking the four phrasings (digit + word, levels 0/5/10) into the satellite. Confirm: master mixer lands at expected percent, no TTS speaks on success, idle state silent, out-of-range refusal speaks. **— user-owned manual step; not run during apply.**
+- [x] 5.3 Deploy to UTM (`make deploy-utm`) and verify by speaking the four phrasings (digit + word, levels 0/5/10) into the satellite. Confirm: master mixer lands at expected percent, no TTS speaks on success, idle state silent, out-of-range refusal speaks. **— user-owned manual step; not run during apply.** (Verified by user.)
 
 Note: kitchen-rig perceptual-feel observation is deferred to `.scratch/volume-set-perceptual-feel/` — not blocking this change.
