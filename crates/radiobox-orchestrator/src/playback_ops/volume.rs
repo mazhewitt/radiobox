@@ -46,6 +46,23 @@ pub async fn volume(
     }
 }
 
+/// Set the host ALSA volume to an absolute `percent` (0–100).
+///
+/// Delegates to `resolve::host_volume_absolute`. Use for `VolumeSet` actions
+/// where the target level is known rather than a signed delta.
+pub async fn volume_set(
+    state: &Arc<ServerState>,
+    percent: u8,
+) -> Result<VolumeOutcome, PlaybackOpsError> {
+    match crate::resolve::host_volume_absolute(&state.config, percent).await {
+        Ok(result) => Ok(VolumeOutcome {
+            volume_percent: result.volume_percent,
+            clamped: result.clamped,
+        }),
+        Err(err) => Err(PlaybackOpsError::ResolverVolumeFailed(format!("{err}"))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -216,6 +233,62 @@ mod tests {
 
         let state = state_with_resolver(resolver.uri());
         let err = volume(&state, 10)
+            .await
+            .expect_err("5xx should produce an error");
+
+        assert!(
+            matches!(err, PlaybackOpsError::ResolverVolumeFailed(_)),
+            "expected ResolverVolumeFailed, got {err:?}"
+        );
+    }
+
+    // ── Test 5: volume_set happy path ────────────────────────────────────────
+
+    #[tokio::test]
+    async fn volume_set_happy_path_posts_absolute_percent() {
+        use super::volume_set;
+
+        let resolver = MockServer::start().await;
+
+        Mock::given(method("POST"))
+            .and(path("/volume/host"))
+            .and(body_json(json!({ "absolute_percent": 70 })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "volume_percent": 70,
+                "clamped": false,
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let state = state_with_resolver(resolver.uri());
+        let outcome = volume_set(&state, 70).await.expect("should succeed");
+
+        assert_eq!(
+            outcome,
+            VolumeOutcome {
+                volume_percent: 70,
+                clamped: false
+            }
+        );
+    }
+
+    // ── Test 6: volume_set resolver 5xx → ResolverVolumeFailed ───────────────
+
+    #[tokio::test]
+    async fn volume_set_resolver_5xx_maps_to_resolver_volume_failed() {
+        use super::volume_set;
+
+        let resolver = MockServer::start().await;
+
+        Mock::given(method("POST"))
+            .and(path("/volume/host"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("internal server error"))
+            .mount(&resolver)
+            .await;
+
+        let state = state_with_resolver(resolver.uri());
+        let err = volume_set(&state, 70)
             .await
             .expect_err("5xx should produce an error");
 

@@ -79,9 +79,12 @@ mod tests {
     // Keep in sync with the default in `config.rs` (the source of truth at
     // runtime). Strategy: "hey,"-style prefix followed by any j-word covers
     // jarvis / java / javid / jevis / jarbis / jerves / etc. — every
-    // observed Whisper mis-hearing of "jarvis" starts with `j`.
+    // observed Whisper mis-hearing of "jarvis" starts with `j`. The third
+    // alternation handles the "now this is" mistranscription of "Jarvis,"
+    // — observed on UTM 2026-05-22, see
+    // `.scratch/wake-strip-now-this-is-jarvis-mishearing/`.
     const DEFAULT_PATTERN: &str =
-        r"(\b(hey|hi|ok|okay|ay|may|my)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+";
+        r"(\b(hey|hi|ok|okay|ay|may|my)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+|^\s*-?\s*now\s+this\s+is[,.!?\s\-]+";
 
     #[test]
     fn default_strip_removes_hey_jarvis_prefix() {
@@ -319,5 +322,45 @@ mod tests {
     fn strip_handles_command_after_leading_dash_and_wake() {
         let out = strip("- hey jarvis, stop", DEFAULT_PATTERN);
         assert_eq!(out, StripOutcome::Stripped("stop".to_string()));
+    }
+
+    // UTM 2026-05-22: Whisper transcribed "Jarvis, set volume 7" as
+    // "now this is set volume 7." — observed during the
+    // add-absolute-volume-set verification turn. The wake-word fired
+    // (source=wakeword), so a non-content leading phrase is
+    // overwhelmingly a mis-transcription of the wake word.
+    #[test]
+    fn strip_handles_now_this_is_jarvis_mishearing() {
+        let out = strip("now this is set volume 7.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("set volume 7.".to_string()));
+    }
+
+    #[test]
+    fn strip_handles_now_this_is_with_comma_variant() {
+        let out = strip("now this is, play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("play radio 4".to_string()));
+    }
+
+    #[test]
+    fn strip_handles_now_this_is_case_insensitive() {
+        let out = strip("Now This Is, stop", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("stop".to_string()));
+    }
+
+    /// Defence against over-reach: only the exact "now this is" phrase
+    /// strips. Other "now"-prefixed phrasings ("now playing", "now
+    /// then") MUST NOT match — they're legitimate content or different
+    /// commands.
+    #[test]
+    fn strip_does_not_eat_now_playing_or_now_then() {
+        assert_eq!(
+            strip("now playing radio 4", DEFAULT_PATTERN),
+            StripOutcome::Missed
+        );
+        assert_eq!(strip("now then", DEFAULT_PATTERN), StripOutcome::Missed);
+        assert_eq!(
+            strip("now this works", DEFAULT_PATTERN),
+            StripOutcome::Missed
+        );
     }
 }

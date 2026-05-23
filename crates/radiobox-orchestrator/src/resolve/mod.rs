@@ -18,7 +18,7 @@ mod volume;
 pub use candidates::{fetch_candidates, play_chosen, resolve_chosen};
 pub use envelopes::{PlaybackEnvelope, PlaybackErrorDetails};
 pub use errors::ResolverError;
-pub use host_volume::{host_volume, HostVolumeResult};
+pub use host_volume::{host_volume, host_volume_absolute, HostVolumeResult};
 pub use legacy::{play, resolve};
 pub use playback::{pause, stop, unpause};
 pub use schedule::{

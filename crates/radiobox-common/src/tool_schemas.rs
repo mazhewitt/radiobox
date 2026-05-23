@@ -32,6 +32,9 @@ pub enum PlaybackControlRequestAction {
     BackToLive,
     VolumeUp,
     VolumeDown,
+    /// Absolute volume set. `level` lives on the parent
+    /// [`PlaybackControlArgs`] — integer 0–10 (mapped to 0–100% host percent).
+    VolumeSet,
     /// Time-based seek. `delta_s` lives on the parent
     /// [`PlaybackControlArgs`] — signed integer seconds (negative =
     /// rewind, positive = forward).
@@ -46,6 +49,9 @@ pub struct PlaybackControlArgs {
     /// seconds (negative = rewind, positive = forward).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delta_s: Option<i32>,
+    /// Required for `VolumeSet`; ignored otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

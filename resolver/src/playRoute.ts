@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { withSpan } from './span.js'
-import { startPlayback, stopPlayback, pausePlayback, unpausePlayback, getState, initAudioOut, initPlaybackDevice, ContentRef, duckPlayback, restorePlayback, seekPlayback, setHostVolume } from './playback.js'
+import { startPlayback, stopPlayback, pausePlayback, unpausePlayback, getState, initAudioOut, initPlaybackDevice, ContentRef, duckPlayback, restorePlayback, seekPlayback, setHostVolume, setHostVolumeAbsolute } from './playback.js'
 import type { Candidate } from './resolver/vpidExtraction.js'
 import { ResolverError, ResolveKind, type Resolved } from './types.js'
 import type { Resolver } from './resolver/index.js'
@@ -210,24 +210,34 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
     }
   })
 
-  // POST /volume/host — adjust the host ALSA Master volume by a signed delta.
+  // POST /volume/host — adjust the host ALSA Master volume.
   // This is separate from the mpv per-instance volume knob (duck/restore).
-  // Schema: { delta_percent: integer } in [-100, 100].
+  // Accepts exactly one of:
+  //   { delta_percent: integer }    signed delta in [-100, 100]
+  //   { absolute_percent: integer } absolute target in [0, 100]
   // Returns: { volume_percent: integer, clamped: boolean }
   app.post('/volume/host', {
     schema: {
       body: {
         type: 'object',
-        required: ['delta_percent'],
         properties: {
           delta_percent: { type: 'integer', minimum: -100, maximum: 100 },
+          absolute_percent: { type: 'integer', minimum: 0, maximum: 100 },
         },
+        additionalProperties: false,
       },
     },
   }, async (req, reply) => {
-    const { delta_percent } = req.body as { delta_percent: number }
+    const body = req.body as { delta_percent?: number; absolute_percent?: number }
+    const hasDelta = body.delta_percent !== undefined
+    const hasAbsolute = body.absolute_percent !== undefined
+    if ((hasDelta && hasAbsolute) || (!hasDelta && !hasAbsolute)) {
+      return reply.status(400).send({ error: { kind: 'validation', message: 'exactly one of delta_percent or absolute_percent required' } })
+    }
     try {
-      const result = await setHostVolume(delta_percent)
+      const result = hasDelta
+        ? await setHostVolume(body.delta_percent!)
+        : await setHostVolumeAbsolute(body.absolute_percent!)
       return reply.status(200).send({
         volume_percent: result.volumePercent,
         clamped: result.clamped,

@@ -96,6 +96,9 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
             PlaybackAction::SeekRelative { delta_s } => {
                 json!({ "action": "seek_relative", "delta_s": delta_s })
             }
+            PlaybackAction::VolumeSet(level) => {
+                json!({ "action": "volume_set", "level": level })
+            }
         },
         ResolvedPlayable::NowPlaying => json!({}),
         ResolvedPlayable::AddToShoppingList(item) => json!({ "item": item }),

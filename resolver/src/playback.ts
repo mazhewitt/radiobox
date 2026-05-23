@@ -1957,4 +1957,4 @@ process.on('SIGINT', () => {
 
 // ── Host ALSA mixer volume control ────────────────────────────────────────────
 
-export { setHostVolume, VolumeHostResult } from './hostVolume.js'
+export { setHostVolume, setHostVolumeAbsolute, VolumeHostResult } from './hostVolume.js'

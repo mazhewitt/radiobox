@@ -332,7 +332,11 @@ impl Config {
                 // "java stop." We're already on the source=wakeword
                 // path so a leading j-word is overwhelmingly the wake
                 // phrase, not real content.
-                r"(\b(hey|hi|ok|okay|ay|may|my)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+"
+                // Third branch: "now this is" — Whisper-base.en
+                // mishearing of "Jarvis," observed on UTM 2026-05-22.
+                // Only the exact 3-word phrase strips; "now playing"
+                // / "now then" / etc. fall through unchanged.
+                r"(\b(hey|hi|ok|okay|ay|may|my)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+|^\s*-?\s*now\s+this\s+is[,.!?\s\-]+"
                     .to_string()
             });
 

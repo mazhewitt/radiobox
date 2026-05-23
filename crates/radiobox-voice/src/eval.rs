@@ -391,6 +391,7 @@ fn action_str(a: PlaybackAction) -> &'static str {
         PlaybackAction::VolumeUp => "volume_up",
         PlaybackAction::VolumeDown => "volume_down",
         PlaybackAction::SeekRelative { .. } => "seek_relative",
+        PlaybackAction::VolumeSet(_) => "volume_set",
     }
 }
 
