@@ -69,6 +69,9 @@ pub enum PlaybackAction {
     SeekRelative {
         delta_s: i32,
     },
+    /// Absolute volume set in the range 0–10 (maps to 0–100% ALSA mixer).
+    /// Triggered by phrases like "set volume 7" or "volume to five".
+    VolumeSet(u8),
 }
 
 /// Model output after parsing — entity names are still free-text as the

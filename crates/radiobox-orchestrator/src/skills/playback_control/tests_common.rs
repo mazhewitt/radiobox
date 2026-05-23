@@ -181,3 +181,10 @@ pub(super) fn volume_up_resolved() -> ResolvedCommand {
         heard_text: "louder".to_string(),
     }
 }
+
+pub(super) fn volume_set_resolved(level: u8) -> ResolvedCommand {
+    ResolvedCommand {
+        playable: ResolvedPlayable::Playback(PlaybackAction::VolumeSet(level)),
+        heard_text: format!("set volume {level}"),
+    }
+}

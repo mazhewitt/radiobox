@@ -46,7 +46,7 @@ pub use back_to_live::{
 pub use restart::{restart, RestartOutcome};
 pub use seek_relative::{best_effort_title, seek_relative, SeekRelativeOutcome};
 pub use skip::{skip, SkipDirection, SkipOutcome};
-pub use volume::{volume, VolumeDelta, VolumeOutcome};
+pub use volume::{volume, volume_set, VolumeDelta, VolumeOutcome};
 
 #[cfg(test)]
 mod tests {

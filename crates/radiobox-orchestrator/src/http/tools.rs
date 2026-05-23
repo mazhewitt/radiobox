@@ -63,14 +63,13 @@ pub(super) async fn post_tool(
         "playback_control" => {
             let args: PlaybackControlArgs = serde_json::from_value(body)
                 .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
-            // SeekRelative carries `delta_s` as a sibling field on the args
-            // (see add-time-based-seek change). Plumb it through the new
-            // `execute_playback_control_with_delta` entry point — the legacy
-            // `execute_playback_control` shim ignores delta_s.
+            // SeekRelative carries `delta_s`; VolumeSet carries `level` — both
+            // are sibling fields on the args. Plumb both through.
             let result = crate::http::playback::execute_playback_control_with_delta(
                 &state,
                 args.action,
                 args.delta_s,
+                args.level,
             )
             .await?;
             Ok(ok(Some("playback_control"), result))

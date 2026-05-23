@@ -68,6 +68,31 @@ async function getCurrentVolume(): Promise<number> {
 }
 
 /**
+ * Set the host ALSA Master volume to an absolute percentage in [0, 100].
+ *
+ * Values outside [0, 100] are clamped; `clamped` is set to true in that case.
+ * `unmute` is included for the same reason as in setHostVolume — dropping to 0%
+ * toggles channels to [off] and a subsequent raise would be inaudible (observed
+ * on UTM 2026-05-17).
+ */
+export async function setHostVolumeAbsolute(absolutePercent: number): Promise<VolumeHostResult> {
+  const clamped = absolutePercent < 0 || absolutePercent > 100
+  const clampedValue = Math.min(100, Math.max(0, absolutePercent))
+
+  const { stdout } = await execAsync(`amixer -D ${ALSA_DEVICE} sset ${ALSA_MIXER_CONTROL} ${clampedValue}% unmute`)
+
+  const finalPercent = parseAmixerPercent(stdout)
+  if (finalPercent === null) {
+    throw new Error(`amixer: could not parse post-adjustment volume from output:\n${stdout}`)
+  }
+
+  return {
+    volumePercent: finalPercent,
+    clamped,
+  }
+}
+
+/**
  * Adjust the host ALSA Master volume by `deltaPercent` (signed integer in [-100, 100]).
  *
  * Uses `amixer -D <device> sset Master <n>%[+|-]` syntax.

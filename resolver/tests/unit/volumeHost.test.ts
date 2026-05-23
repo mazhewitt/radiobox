@@ -53,6 +53,7 @@ vi.mock('../../src/playback.js', () => ({
     current_volume_percent: 100,
   })),
   setHostVolume: vi.fn(),
+  setHostVolumeAbsolute: vi.fn(),
   getState: vi.fn(() => ({
     state: 'playing',
     title: 'Radio 4',
@@ -144,7 +145,7 @@ vi.mock('../../src/resolveRoute.js', () => ({
 
 // ── Imports after mocks ────────────────────────────────────────────────────────
 
-import { setHostVolume } from '../../src/playback.js'
+import { setHostVolume, setHostVolumeAbsolute } from '../../src/playback.js'
 import { exec } from 'node:child_process'
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -271,7 +272,7 @@ describe('POST /volume/host — success responses (task 4.3, 4.4)', () => {
 // To test the real implementation, we need a separate describe block that
 // uses the actual module. We do this by importing from hostVolume.ts directly.
 
-import { setHostVolume as realSetHostVolume } from '../../src/hostVolume.js'
+import { setHostVolume as realSetHostVolume, setHostVolumeAbsolute as realSetHostVolumeAbsolute } from '../../src/hostVolume.js'
 
 describe('setHostVolume — amixer integration (task 4.3)', () => {
   beforeEach(() => {
@@ -344,6 +345,125 @@ describe('setHostVolume — amixer integration (task 4.3)', () => {
   })
 })
 
+// ── Route-level tests for absolute_percent (task 1.4) ────────────────────────
+
+describe('POST /volume/host — absolute_percent routing (task 1.4)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('absolute_percent=70 returns 200 with volume_percent=70, clamped=false', async () => {
+    vi.mocked(setHostVolumeAbsolute).mockResolvedValue({ volumePercent: 70, clamped: false })
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/volume/host`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ absolute_percent: 70 }),
+    })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.volume_percent).toBe(70)
+    expect(body.clamped).toBe(false)
+    expect(vi.mocked(setHostVolumeAbsolute)).toHaveBeenCalledWith(70)
+    await server.close()
+  })
+
+  it('absolute_percent=150 is rejected by schema with 400', async () => {
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/volume/host`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ absolute_percent: 150 }),
+    })
+    expect(res.status).toBe(400)
+    await server.close()
+  })
+
+  it('both delta_percent and absolute_percent returns 400 with "exactly one of" message', async () => {
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/volume/host`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ delta_percent: 10, absolute_percent: 70 }),
+    })
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.error.kind).toBe('validation')
+    expect(body.error.message).toMatch(/exactly one of/)
+    await server.close()
+  })
+
+  it('neither field returns 400', async () => {
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/volume/host`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    expect(res.status).toBe(400)
+    await server.close()
+  })
+})
+
+// ── setHostVolumeAbsolute unit tests (task 1.3) ───────────────────────────────
+
+describe('setHostVolumeAbsolute — amixer integration (task 1.3)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('happy path: absolute_percent=70 shells amixer with 70% unmute and returns volumePercent=70, clamped=false', async () => {
+    vi.mocked(exec).mockImplementation((_cmd: any, cb: any) => {
+      cb(null, `  Mono: Playback 45875 [70%] [on]\n`, '')
+      return {} as any
+    })
+
+    const result = await realSetHostVolumeAbsolute(70)
+    expect(result.volumePercent).toBe(70)
+    expect(result.clamped).toBe(false)
+
+    const ssetCall = vi.mocked(exec).mock.calls[0]?.[0] as string
+    expect(ssetCall).toMatch(/amixer/)
+    expect(ssetCall).toMatch(/sset/)
+    expect(ssetCall).toMatch(/70%/)
+    expect(ssetCall).toMatch(/unmute/)
+  })
+
+  it('clamp at 0: absolute_percent=0 returns volumePercent=0, clamped=false', async () => {
+    vi.mocked(exec).mockImplementation((_cmd: any, cb: any) => {
+      cb(null, `  Mono: Playback 0 [0%] [on]\n`, '')
+      return {} as any
+    })
+
+    const result = await realSetHostVolumeAbsolute(0)
+    expect(result.volumePercent).toBe(0)
+    expect(result.clamped).toBe(false)
+  })
+
+  it('clamp at 100: absolute_percent=150 clamps amixer command to 100%, returns volumePercent=100, clamped=true', async () => {
+    vi.mocked(exec).mockImplementation((_cmd: any, cb: any) => {
+      cb(null, `  Mono: Playback 65536 [100%] [on]\n`, '')
+      return {} as any
+    })
+
+    const result = await realSetHostVolumeAbsolute(150)
+    expect(result.volumePercent).toBe(100)
+    expect(result.clamped).toBe(true)
+
+    const ssetCall = vi.mocked(exec).mock.calls[0]?.[0] as string
+    expect(ssetCall).toMatch(/100%/)
+  })
+
+  it('amixer failure: rejects when exec throws', async () => {
+    vi.mocked(exec).mockImplementation((_cmd: any, cb: any) => {
+      cb(new Error('amixer: Mixer attach default error'), '', '')
+      return {} as any
+    })
+
+    await expect(realSetHostVolumeAbsolute(70)).rejects.toThrow()
+  })
+})
+
 // ── mpv IPC not touched (task 4.4) ────────────────────────────────────────────
 
 describe('POST /volume/host — mpv volume property untouched (task 4.4)', () => {
@@ -362,6 +482,23 @@ describe('POST /volume/host — mpv volume property untouched (task 4.4)', () =>
     await realSetHostVolume(10)
 
     // All exec calls should be to amixer, not to anything mpv-IPC-related.
+    expect(vi.mocked(exec).mock.calls.length).toBeGreaterThanOrEqual(1)
+    for (const call of vi.mocked(exec).mock.calls) {
+      const cmd = call[0] as string
+      expect(cmd).toMatch(/amixer/)
+      expect(cmd).not.toMatch(/mpv/)
+      expect(cmd).not.toMatch(/ipc/)
+    }
+  })
+
+  it('setHostVolumeAbsolute does NOT call mpv IPC set_property volume', async () => {
+    vi.mocked(exec).mockImplementation((_cmd: any, cb: any) => {
+      cb(null, `  Mono: Playback 32768 [50%] [on]\n`, '')
+      return {} as any
+    })
+
+    await realSetHostVolumeAbsolute(50)
+
     expect(vi.mocked(exec).mock.calls.length).toBeGreaterThanOrEqual(1)
     for (const call of vi.mocked(exec).mock.calls) {
       const cmd = call[0] as string

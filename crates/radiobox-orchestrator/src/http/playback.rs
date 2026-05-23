@@ -6,8 +6,8 @@ use serde_json::{json, Value};
 
 use crate::playback_ops::{
     back_to_live_precheck, back_to_live_seek, restart as playback_restart, skip as playback_skip,
-    volume as playback_volume, BackToLivePrecheck, BackToLiveSeekOutcome, RestartOutcome,
-    SkipDirection, SkipOutcome, VolumeOutcome,
+    volume as playback_volume, volume_set as playback_volume_set, BackToLivePrecheck,
+    BackToLiveSeekOutcome, RestartOutcome, SkipDirection, SkipOutcome, VolumeOutcome,
 };
 use crate::resolve::{self, PlaybackEnvelope};
 use crate::server::{NowPlayingState, ServerState};
@@ -19,17 +19,18 @@ pub async fn execute_playback_control(
     state: &Arc<ServerState>,
     action: PlaybackControlRequestAction,
 ) -> Result<Value, AppError> {
-    execute_playback_control_with_delta(state, action, None).await
+    execute_playback_control_with_delta(state, action, None, None).await
 }
 
-/// MCP entry that carries the optional `delta_s` payload. Plain
-/// [`execute_playback_control`] delegates here with `None`. The voice
-/// path's `playback_control_voice_mcp` adapter sets `delta_s` when the
-/// action is `SeekRelative`.
+/// MCP entry that carries optional `delta_s` and `level` payloads. Plain
+/// [`execute_playback_control`] delegates here with `None` for both. The
+/// voice path's `playback_control_voice_mcp` adapter sets `delta_s` when the
+/// action is `SeekRelative`, and `level` when the action is `VolumeSet`.
 pub async fn execute_playback_control_with_delta(
     state: &Arc<ServerState>,
     action: PlaybackControlRequestAction,
     delta_s: Option<i32>,
+    level: Option<u8>,
 ) -> Result<Value, AppError> {
     let envelope = match action {
         PlaybackControlRequestAction::Pause => resolve::pause(state.config.as_ref())
@@ -98,6 +99,11 @@ pub async fn execute_playback_control_with_delta(
         // Wired through to `playback_ops::seek_relative` in task 9.1.
         PlaybackControlRequestAction::SeekRelative => {
             return Ok(dispatch_seek_relative_mcp(state, delta_s).await?);
+        }
+        // VolumeSet — absolute host ALSA volume. Both providers route to
+        // `/volume/host` (§D9). `level` is the 0–10 user-facing integer.
+        PlaybackControlRequestAction::VolumeSet => {
+            return Ok(dispatch_volume_set_mcp(state, level).await?);
         }
     };
 
@@ -277,6 +283,56 @@ async fn dispatch_volume_mcp(
         }) => Ok(json!({
             "action": action_name,
             "provider": provider_name,
+            "volume_percent": volume_percent,
+            "clamped": clamped,
+        })),
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
+        }),
+    }
+}
+
+/// MCP dispatch for `VolumeSet`. Per §D9 both providers route to the host
+/// ALSA mixer via resolver `/volume/host`; envelope reports `current_provider`
+/// for visibility. `level` is the 0–10 user-facing integer mapped linearly
+/// to 0–100 host percent.
+async fn dispatch_volume_set_mcp(
+    state: &Arc<ServerState>,
+    level: Option<u8>,
+) -> Result<Value, AppError> {
+    let level = match level {
+        Some(l) => l,
+        None => {
+            return Ok(json!({
+                "action": "volume_set",
+                "status": "missing_level",
+            }));
+        }
+    };
+
+    if level > 10 {
+        return Ok(json!({
+            "action": "volume_set",
+            "status": "level_out_of_range",
+        }));
+    }
+
+    let percent = level * 10;
+    let provider = *state.current_provider.read().await;
+    let provider_name = match provider {
+        Provider::Spotify => "spotify",
+        Provider::Bbc => "bbc",
+    };
+
+    match playback_volume_set(state, percent).await {
+        Ok(VolumeOutcome {
+            volume_percent,
+            clamped,
+        }) => Ok(json!({
+            "action": "volume_set",
+            "provider": provider_name,
+            "level": level,
             "volume_percent": volume_percent,
             "clamped": clamped,
         })),
@@ -1733,5 +1789,224 @@ mod playback_ops_error_to_app_error_mapping {
                 other => panic!("expected PlaybackFailed for {err_label}, got {other:?}"),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod volume_set_mcp_tests {
+    //! MCP-adapter tests for `dispatch_volume_set_mcp`. Guard the JSON envelope
+    //! shapes for the three key cases: BBC happy, out-of-range, missing level.
+    use std::sync::Arc;
+
+    use serde_json::json;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use crate::config::{AsrFallback, Config};
+    use crate::server::ServerState;
+
+    use super::{execute_playback_control_with_delta, PlaybackControlRequestAction};
+
+    fn test_config() -> Config {
+        Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url: "http://127.0.0.1:9".to_string(),
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: false,
+            tts_url: "http://127.0.0.1:9".to_string(),
+            tts_enabled: false,
+            tts_timeout_secs: 1,
+            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
+            timer_state_path: std::env::temp_dir().join(format!(
+                "radiobox-vol-set-mcp-test-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            satellite_url: "http://127.0.0.1:9".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: false,
+            asr_url: "http://127.0.0.1:9".to_string(),
+            asr_timeout_ms: 100,
+            asr_fallback: AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: std::env::temp_dir().join(format!(
+                "radiobox-vol-set-mcp-test-act-{}",
+                uuid::Uuid::new_v4()
+            )),
+            activations_cap: 10,
+            activations_max_wav_bytes: 1024,
+            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+            preferences_path: std::env::temp_dir().join(format!(
+                "radiobox-vol-set-mcp-test-prefs-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            skill_picker_enabled: false,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-picker-weights.json",
+            ),
+            skill_picker_confidence_threshold: 0.7,
+            spotify_token_path: std::path::PathBuf::from(
+                "/tmp/radiobox-vol-set-mcp-test-no-token.json",
+            ),
+            listen_watchdog_ms: 20_000,
+        }
+    }
+
+    fn bbc_state_with_resolver(resolver_url: String) -> Arc<ServerState> {
+        let cfg = Config {
+            resolver_url,
+            ..test_config()
+        };
+        ServerState::new(cfg).expect("state")
+    }
+
+    /// BBC happy: level=7 → POST `{ "absolute_percent": 70 }` → envelope with
+    /// provider/level/volume_percent.
+    #[tokio::test]
+    async fn bbc_volume_set_happy_envelope_shape() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/volume/host"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "volume_percent": 70,
+                "clamped": false,
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = execute_playback_control_with_delta(
+            &state,
+            PlaybackControlRequestAction::VolumeSet,
+            None,
+            Some(7),
+        )
+        .await
+        .expect("BBC volume set should succeed");
+
+        assert_eq!(value["action"], "volume_set");
+        assert_eq!(value["provider"], "bbc");
+        assert_eq!(value["level"], 7u64);
+        assert_eq!(value["volume_percent"], 70u64);
+        assert_eq!(value["clamped"], false);
+    }
+
+    /// Boundary: level=0 → POST `{ "absolute_percent": 0 }` (spec scenario "Set volume 0 lands at 0%").
+    #[tokio::test]
+    async fn bbc_volume_set_level_zero_posts_absolute_percent_zero() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/volume/host"))
+            .and(wiremock::matchers::body_json(json!({ "absolute_percent": 0 })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "volume_percent": 0,
+                "clamped": false,
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = execute_playback_control_with_delta(
+            &state,
+            PlaybackControlRequestAction::VolumeSet,
+            None,
+            Some(0),
+        )
+        .await
+        .expect("BBC volume set 0 should succeed");
+
+        assert_eq!(value["level"], 0u64);
+        assert_eq!(value["volume_percent"], 0u64);
+    }
+
+    /// Boundary: level=10 → POST `{ "absolute_percent": 100 }` (spec scenario "Set volume 10 lands at 100%").
+    #[tokio::test]
+    async fn bbc_volume_set_level_ten_posts_absolute_percent_hundred() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/volume/host"))
+            .and(wiremock::matchers::body_json(json!({ "absolute_percent": 100 })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "volume_percent": 100,
+                "clamped": false,
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = execute_playback_control_with_delta(
+            &state,
+            PlaybackControlRequestAction::VolumeSet,
+            None,
+            Some(10),
+        )
+        .await
+        .expect("BBC volume set 10 should succeed");
+
+        assert_eq!(value["level"], 10u64);
+        assert_eq!(value["volume_percent"], 100u64);
+    }
+
+    /// Out-of-range: level=12 → `status: "level_out_of_range"`, no resolver call.
+    #[tokio::test]
+    async fn volume_set_out_of_range_returns_status_without_resolver_call() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/volume/host"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "volume_percent": 100,
+                "clamped": false,
+            })))
+            .expect(0)
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = execute_playback_control_with_delta(
+            &state,
+            PlaybackControlRequestAction::VolumeSet,
+            None,
+            Some(12),
+        )
+        .await
+        .expect("out-of-range is Ok (graceful)");
+
+        assert_eq!(value["action"], "volume_set");
+        assert_eq!(value["status"], "level_out_of_range");
+    }
+
+    /// Missing level: level=None → `status: "missing_level"`, no resolver call.
+    #[tokio::test]
+    async fn volume_set_missing_level_returns_status_without_resolver_call() {
+        let resolver = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/volume/host"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "volume_percent": 100,
+                "clamped": false,
+            })))
+            .expect(0)
+            .mount(&resolver)
+            .await;
+
+        let state = bbc_state_with_resolver(resolver.uri());
+        let value = execute_playback_control_with_delta(
+            &state,
+            PlaybackControlRequestAction::VolumeSet,
+            None,
+            None,
+        )
+        .await
+        .expect("missing level is Ok (graceful)");
+
+        assert_eq!(value["action"], "volume_set");
+        assert_eq!(value["status"], "missing_level");
     }
 }

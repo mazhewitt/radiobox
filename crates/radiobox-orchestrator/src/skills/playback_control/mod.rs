@@ -80,6 +80,31 @@ static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
             r"^(?:quieter|turn (?:it|that) down|volume down)$",
             PlaybackAction::VolumeDown,
         ),
+        mk_dyn(
+            r"^(?:set (?:the )?)?volume(?: to)? (?P<lvl>10|[0-9]|zero|one|two|three|four|five|six|seven|eight|nine|ten)$",
+            |c| {
+                let lvl = c.name("lvl")?.as_str();
+                let level: u8 = if let Ok(n) = lvl.parse() {
+                    n
+                } else {
+                    match lvl {
+                        "zero" => 0,
+                        "one" => 1,
+                        "two" => 2,
+                        "three" => 3,
+                        "four" => 4,
+                        "five" => 5,
+                        "six" => 6,
+                        "seven" => 7,
+                        "eight" => 8,
+                        "nine" => 9,
+                        "ten" => 10,
+                        _ => return None,
+                    }
+                };
+                Some(PlaybackAction::VolumeSet(level))
+            },
+        ),
         mk(
             r"^(?:previous|previous track|go back)$",
             PlaybackAction::Previous,
@@ -260,6 +285,9 @@ pub(crate) async fn dispatch_playback(
     if let PlaybackAction::SeekRelative { delta_s } = action {
         return seek::dispatch_seek_relative(ctx, resolved, via, delta_s).await;
     }
+    if let PlaybackAction::VolumeSet(level) = action {
+        return volume::dispatch_volume_set(ctx, resolved, via, level).await;
+    }
 
     let (request_action, confirmation_text) = match action {
         PlaybackAction::Pause => (PlaybackControlRequestAction::Pause, "Paused"),
@@ -273,7 +301,8 @@ pub(crate) async fn dispatch_playback(
         | PlaybackAction::BackToLive
         | PlaybackAction::VolumeUp
         | PlaybackAction::VolumeDown
-        | PlaybackAction::SeekRelative { .. } => unreachable!(),
+        | PlaybackAction::SeekRelative { .. }
+        | PlaybackAction::VolumeSet(_) => unreachable!(),
     };
 
     if provider == Provider::Spotify {
@@ -360,6 +389,7 @@ pub(super) fn playback_action_name(action: PlaybackAction) -> &'static str {
         PlaybackAction::VolumeUp => "volume_up",
         PlaybackAction::VolumeDown => "volume_down",
         PlaybackAction::SeekRelative { .. } => "seek_relative",
+        PlaybackAction::VolumeSet(_) => "volume_set",
     }
 }
 
@@ -617,5 +647,81 @@ mod tests {
             match_action("Jarvis, fast forward 30 seconds"),
             PlaybackAction::SeekRelative { delta_s: 30 }
         );
+    }
+
+    // ── add-absolute-volume-set: regex coverage for VolumeSet ────────────
+
+    #[test]
+    fn volume_set_digit_form() {
+        assert_eq!(match_action("volume 7"), PlaybackAction::VolumeSet(7));
+    }
+
+    #[test]
+    fn volume_set_word_form() {
+        assert_eq!(match_action("volume seven"), PlaybackAction::VolumeSet(7));
+    }
+
+    #[test]
+    fn volume_set_edge_zero() {
+        assert_eq!(match_action("set volume 0"), PlaybackAction::VolumeSet(0));
+    }
+
+    #[test]
+    fn volume_set_edge_ten() {
+        assert_eq!(match_action("set volume 10"), PlaybackAction::VolumeSet(10));
+    }
+
+    #[test]
+    fn volume_set_set_the_volume_to_digit() {
+        assert_eq!(
+            match_action("set the volume to 3"),
+            PlaybackAction::VolumeSet(3)
+        );
+    }
+
+    #[test]
+    fn volume_set_set_the_volume_to_word() {
+        assert_eq!(
+            match_action("set the volume to nine"),
+            PlaybackAction::VolumeSet(9)
+        );
+    }
+
+    #[test]
+    fn volume_set_volume_to_digit() {
+        assert_eq!(match_action("volume to 5"), PlaybackAction::VolumeSet(5));
+    }
+
+    #[test]
+    fn volume_set_jarvis_prefixed() {
+        assert_eq!(
+            match_action("jarvis set volume 4"),
+            PlaybackAction::VolumeSet(4)
+        );
+    }
+
+    #[test]
+    fn volume_set_rejects_bare_volume() {
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("volume")).is_none());
+    }
+
+    #[test]
+    fn volume_set_rejects_volume_eleven_word() {
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("volume eleven")).is_none());
+    }
+
+    #[test]
+    fn volume_set_rejects_volume_11_digit() {
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("volume 11")).is_none());
+    }
+
+    #[test]
+    fn volume_set_rejects_set_volume_no_level() {
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("set volume")).is_none());
+    }
+
+    #[test]
+    fn volume_set_rejects_set_the_volume_no_level() {
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("set the volume")).is_none());
     }
 }
