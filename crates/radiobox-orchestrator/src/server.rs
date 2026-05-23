@@ -16,9 +16,10 @@ use crate::satellite_client::SatelliteClient;
 use crate::skills::{
     BbcSkill, LlmAggregate, LlmFallthroughSkill, MathsSkill, NowPlayingSkill, PickerConfig,
     PlaybackControlSkill, ShoppingListSkill, SkillRegistry, SkillRouter, SpotifySkill,
-    StopEverythingSkill, TimerSkill, WeatherSkill,
+    StopEverythingSkill, TimerSkill, WasteCollectionSkill, WeatherSkill,
 };
 use crate::spotify::{Provider, SpotifyClient};
+use crate::waste_schedule::{self, WasteSchedule};
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
 use crate::weather_client::WeatherClient;
@@ -82,6 +83,11 @@ pub struct ServerState {
     /// "is the bridge actually pushing?" diagnostics. `None` until the
     /// first receipt after process start.
     pub inbound_last_seen_at: RwLock<Option<String>>,
+    /// Hand-curated household waste-collection calendar for the current
+    /// year. `None` when no embedded YAML covers the current year — the
+    /// skill replies with the freshness failure on every query in that
+    /// case, and the orchestrator logs a warn at boot.
+    pub waste_schedule: Option<Arc<WasteSchedule>>,
 }
 
 #[derive(Debug, Default)]
@@ -244,6 +250,23 @@ impl ServerState {
         // `registry_picker_advertised_set_matches_pre_change`,
         // `registry_aggregator_order_matches_pre_change`) keep those
         // orders honest.
+        // Load the household waste-collection calendar for the current
+        // year (per `add-waste-collection-skill`). Missing YAML → log a
+        // warn and leave the schedule as `None`; the skill replies with
+        // the freshness failure on every query rather than failing boot.
+        let current_year = <chrono::DateTime<chrono::Local> as chrono::Datelike>::year(
+            &chrono::Local::now(),
+        );
+        let waste_schedule = waste_schedule::load_for_year(current_year).map(Arc::new);
+        if waste_schedule.is_none() {
+            tracing::warn!(
+                year = current_year,
+                "no waste-collection schedule embedded for {current_year} — \
+                 commit `crates/radiobox-orchestrator/data/waste/kuesnacht_{current_year}.yaml` \
+                 (see docs/agents/waste-calendar-refresh.md)"
+            );
+        }
+
         let registry = SkillRegistry::builder()
             .skill(Box::new(NowPlayingSkill::new()))
             .skill(Box::new(PlaybackControlSkill::new()))
@@ -257,6 +280,7 @@ impl ServerState {
             .skill(Box::new(ShoppingListSkill::new()))
             .skill(Box::new(WeatherSkill::new()))
             .skill(Box::new(MathsSkill::new()))
+            .skill(Box::new(WasteCollectionSkill::new()))
             .build();
 
         // The aggregator reads each registered skill's static
@@ -325,6 +349,7 @@ impl ServerState {
             schedule_cache: Arc::new(RwLock::new(crate::schedule_cache::ScheduleCache::new())),
             whatsapp_inbound_lru: Mutex::new(DedupLru::new(whatsapp_inbound_lru_size)),
             inbound_last_seen_at: RwLock::new(None),
+            waste_schedule,
         }))
     }
 }

@@ -118,6 +118,10 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                 heard_text,
             }
         }
+        "waste_collection_query" => Command::WasteCollectionQuery {
+            stream: str_arg(&call.name, args, "stream")?.to_string(),
+            heard_text,
+        },
         other => {
             return Err(VoiceError::UnknownTool {
                 name: other.to_string(),
@@ -304,12 +308,14 @@ mod tests {
 
     #[test]
     fn default_intent_tools_count() {
-        // 6 original + 7 voice-timers + 1 weather + 1 spotify + 2 maths.
-        // `play_spotify` was added to the aggregator union as an
-        // ASR-degraded safety net — see `feedback_add_play_spotify_to_aggregator`.
+        // 6 original + 7 voice-timers + 1 weather + 1 spotify + 2 maths
+        // + 1 waste-collection. `play_spotify` was added to the
+        // aggregator union as an ASR-degraded safety net — see
+        // `feedback_add_play_spotify_to_aggregator`. `waste_collection_query`
+        // was added by `add-waste-collection-skill`.
         assert_eq!(
             radiobox_common::skill_prompts::default_intent_tools().len(),
-            17
+            18
         );
     }
 
@@ -370,6 +376,47 @@ mod tests {
         ))
         .unwrap();
         assert!(matches!(c, Command::StopEverything { .. }));
+    }
+
+    #[test]
+    fn waste_collection_query_parses() {
+        let c = tool_call_to_command(&call(
+            "waste_collection_query",
+            json!({
+                "stream": "karton",
+                "heard_text": "when is the next cardboard collection"
+            }),
+        ))
+        .unwrap();
+        assert!(matches!(
+            c,
+            Command::WasteCollectionQuery { ref stream, .. } if stream == "karton"
+        ));
+    }
+
+    #[test]
+    fn waste_collection_query_any_stream_parses() {
+        let c = tool_call_to_command(&call(
+            "waste_collection_query",
+            json!({"stream": "any", "heard_text": "what's the next collection"}),
+        ))
+        .unwrap();
+        assert!(matches!(
+            c,
+            Command::WasteCollectionQuery { ref stream, .. } if stream == "any"
+        ));
+    }
+
+    #[test]
+    fn waste_collection_query_missing_stream_errors() {
+        let err = tool_call_to_command(&call(
+            "waste_collection_query",
+            json!({"heard_text": "when is the next collection"}),
+        ))
+        .unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("waste_collection_query"));
+        assert!(msg.contains("stream"));
     }
 
     #[test]

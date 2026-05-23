@@ -61,6 +61,10 @@ async fn get_tool_schemas_returns_contract_names() {
             // (ASR-degraded safety net for maths) — updated for S6 maths skill.
             "calculate",
             "convert",
+            // waste_collection_query is part of the aggregator's tool union
+            // (ASR-degraded safety net for waste-collection lookups) — added
+            // by `add-waste-collection-skill`.
+            "waste_collection_query",
         ]
     );
 }

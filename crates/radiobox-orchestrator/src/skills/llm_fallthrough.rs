@@ -236,6 +236,9 @@ pub(super) async fn dispatch_resolved(
         ResolvedPlayable::Calculate { .. } | ResolvedPlayable::Convert { .. } => {
             super::maths::dispatch_maths_resolved(ctx, &resolved, via).await
         }
+        ResolvedPlayable::WasteCollectionQuery { .. } => {
+            super::waste_collection::dispatch_waste_resolved(ctx, &resolved, via).await
+        }
     }
 }
 

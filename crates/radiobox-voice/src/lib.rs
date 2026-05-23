@@ -74,6 +74,7 @@ pub async fn intent(input: Input, cfg: &VoiceConfig) -> Result<ResolvedCommand> 
                 ResolvedPlayable::PlaySpotify { .. } => "play_spotify",
                 ResolvedPlayable::Calculate { .. } => "calculate",
                 ResolvedPlayable::Convert { .. } => "convert",
+                ResolvedPlayable::WasteCollectionQuery { .. } => "waste_collection_query",
             };
             span.attr("intent", intent_kind).end(true);
             Ok(resolved)

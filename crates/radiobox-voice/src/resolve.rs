@@ -109,6 +109,11 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
             to_unit,
             ingredient,
         },
+        // Waste-collection — pass the (lower-cased) stream id through.
+        // Orchestrator validates and dispatches.
+        Command::WasteCollectionQuery { stream, .. } => ResolvedPlayable::WasteCollectionQuery {
+            stream: stream.to_lowercase(),
+        },
     };
 
     Ok(ResolvedCommand {

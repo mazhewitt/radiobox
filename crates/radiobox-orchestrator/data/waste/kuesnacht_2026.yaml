@@ -1,0 +1,82 @@
+# Küsnacht waste collection calendar, hand-transcribed from
+# "Abfallkalender 2026 - Entsorgung leicht gemacht" (the PDF distributed
+# by the Tiefbau und Sicherheit department).
+#
+# Cross-check on commit: every karton/papier date MUST be a Thursday,
+# every gruengut winter_dates entry MUST be a Wednesday, and counts
+# MUST match the document's stated cadences (8/year for karton & papier,
+# 3 for christbaum). The constraint tests in `waste_schedule::tests`
+# enforce these.
+#
+# Refresh ritual: see docs/agents/waste-calendar-refresh.md.
+
+municipality: kuesnacht
+year: 2026
+
+# Karton (n) — 8 collections/year, Thursdays.
+karton:
+  - 2026-01-15
+  - 2026-02-26
+  - 2026-04-09
+  - 2026-05-21
+  - 2026-07-02
+  - 2026-08-27
+  - 2026-10-22
+  - 2026-12-03
+
+# Papier (h) — 8 collections/year, Thursdays.
+papier:
+  - 2026-01-22
+  - 2026-03-05
+  - 2026-04-16
+  - 2026-05-28
+  - 2026-07-09
+  - 2026-09-03
+  - 2026-10-29
+  - 2026-12-10
+
+# Christbaum — 3 dates, Wednesdays (the first two are biweekly Grüngut
+# Wednesdays in January; the third is the first Wednesday in February).
+christbaum:
+  - 2026-01-07
+  - 2026-01-21
+  - 2026-02-04
+
+# Sonderabfallmobil — Küsnacht-location stops only (Sammelstelle
+# Gartenstrasse). Regional stops at Erlenbach/Zollikon/Zumikon/Zollikerberg
+# are not included; the household uses the Küsnacht site.
+sonderabfall_kuesnacht:
+  - 2026-01-15
+  - 2026-06-18
+  - 2026-11-05
+
+# Kehricht (L) — every Tuesday and Friday, except Ausfalltage
+# (Berchtoldstag, Karfreitag, Tag der Arbeit, Weihnachten).
+kehricht:
+  weekdays: [tue, fri]
+  skipped:
+    - 2026-01-02
+    - 2026-04-03
+    - 2026-05-01
+    - 2026-12-25
+
+# Grüngut (D) — every Wednesday March through November; biweekly
+# (specific dates) in January, February, December.
+gruengut:
+  weekly_months: [3, 4, 5, 6, 7, 8, 9, 10, 11]
+  weekly_weekday: wed
+  winter_dates:
+    - 2026-01-07
+    - 2026-01-21
+    - 2026-02-04
+    - 2026-02-18
+    - 2026-12-09
+    - 2026-12-23
+
+# Laub — every Grüngut Wednesday inside the window. Window from the PDF
+# legend ("7. Oktober bis 23. Dezember") and Christmas-tree section's
+# corresponding language.
+laub:
+  window:
+    start: 2026-10-07
+    end: 2026-12-23

@@ -164,6 +164,12 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
                  endpoints; use `radiobox server` and POST instead"
             );
         }
+        ResolvedPlayable::WasteCollectionQuery { .. } => {
+            bail!(
+                "waste-collection queries are only supported via the HTTP server's /say and \
+                 /listen endpoints; use `radiobox server` and POST instead"
+            );
+        }
     }
 }
 

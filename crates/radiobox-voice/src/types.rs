@@ -163,6 +163,15 @@ pub enum Command {
         ingredient: Option<String>,
         heard_text: String,
     },
+    /// Household waste-collection lookup. `stream` is one of the
+    /// configured stream ids (`karton`, `papier`, `kehricht`, `gruengut`,
+    /// `christbaum`, `laub`, `sonderabfall_kuesnacht`), or `any` for
+    /// "what's the next collection?". Aggregator-safety-net path; the
+    /// primary path is the regex-claim in `WasteCollectionSkill`.
+    WasteCollectionQuery {
+        stream: String,
+        heard_text: String,
+    },
 }
 
 impl Command {
@@ -185,6 +194,7 @@ impl Command {
             Command::PlaySpotify { .. } => "play_spotify",
             Command::Calculate { .. } => "calculate",
             Command::Convert { .. } => "convert",
+            Command::WasteCollectionQuery { .. } => "waste_collection_query",
         }
     }
 
@@ -206,7 +216,8 @@ impl Command {
             | Command::WeatherQuery { heard_text, .. }
             | Command::PlaySpotify { heard_text, .. }
             | Command::Calculate { heard_text, .. }
-            | Command::Convert { heard_text, .. } => heard_text,
+            | Command::Convert { heard_text, .. }
+            | Command::WasteCollectionQuery { heard_text, .. } => heard_text,
         }
     }
 }
@@ -266,6 +277,13 @@ pub enum ResolvedPlayable {
         from_unit: String,
         to_unit: String,
         ingredient: Option<String>,
+    },
+    /// Household waste-collection lookup. `stream` is the canonical
+    /// stream id (`karton`, `papier`, `kehricht`, `gruengut`,
+    /// `christbaum`, `laub`, `sonderabfall_kuesnacht`) or `any` for
+    /// "what's the next collection?".
+    WasteCollectionQuery {
+        stream: String,
     },
 }
 
