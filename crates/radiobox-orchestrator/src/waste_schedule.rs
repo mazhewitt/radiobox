@@ -12,6 +12,8 @@
 //! `FreshnessFailure` when today is past everything the YAML can answer
 //! for). No I/O, no globals — easy to unit-test against frozen dates.
 
+use std::sync::Arc;
+
 use chrono::{Datelike, Duration, NaiveDate, Weekday};
 use serde::Deserialize;
 
@@ -27,6 +29,11 @@ pub enum Stream {
     Kehricht,
     Gruengut,
     Laub,
+    /// Private biweekly recycling pickup (Mr. Green Home Plus). Dates
+    /// are fetched per-ask from the Mr. Green API by
+    /// `MrGreenApiLoader`; `WasteSchedule` itself has no data for this
+    /// stream (any YAML-side call returns a freshness failure).
+    MrGreen,
 }
 
 impl Stream {
@@ -40,6 +47,7 @@ impl Stream {
             Stream::Kehricht => "kehricht",
             Stream::Gruengut => "gruengut",
             Stream::Laub => "laub",
+            Stream::MrGreen => "mr_green",
         }
     }
 
@@ -53,10 +61,13 @@ impl Stream {
             Stream::Kehricht => "refuse",
             Stream::Gruengut => "green waste",
             Stream::Laub => "leaves",
+            Stream::MrGreen => "Mr. Green",
         }
     }
 
     /// Iterate every stream — used by `next_any` and the constraint tests.
+    /// `Stream::MrGreen` is included so `next_any` considers private
+    /// pickup dates alongside municipal ones.
     pub fn all() -> &'static [Stream] {
         &[
             Stream::Karton,
@@ -66,6 +77,7 @@ impl Stream {
             Stream::Kehricht,
             Stream::Gruengut,
             Stream::Laub,
+            Stream::MrGreen,
         ]
     }
 }
@@ -206,11 +218,23 @@ impl WasteSchedule {
             Stream::Kehricht => self.next_kehricht(today),
             Stream::Gruengut => self.next_gruengut(today),
             Stream::Laub => self.next_laub(today),
+            // YAML has no Mr. Green data — that stream is routed to the
+            // live API by `StreamLoaderRegistry`. Calls that land here
+            // (e.g. `next_any` iterating every stream) report a freshness
+            // failure with no last-covered date, which `next_any` then
+            // silently drops in favour of the next eligible stream.
+            Stream::MrGreen => Err(freshness(None, Stream::MrGreen)),
         }
     }
 
     /// Soonest upcoming date across every stream. Used for "what's the
     /// next collection?".
+    ///
+    /// Production dispatch now goes through `StreamLoaderRegistry` +
+    /// `render_next_any` (in `skills::waste_collection`) so it can
+    /// fold in Mr. Green and isolate per-stream failures. This method
+    /// is retained for the YAML-only unit tests that pinned the
+    /// municipal cross-stream behaviour before the registry refactor.
     pub fn next_any(&self, today: NaiveDate) -> Result<(Stream, NaiveDate), FreshnessFailure> {
         let mut best: Option<(Stream, NaiveDate)> = None;
         for &s in Stream::all() {
@@ -303,6 +327,221 @@ fn freshness(last_covered: Option<NaiveDate>, stream: Stream) -> FreshnessFailur
     FreshnessFailure {
         last_covered,
         stream: Some(stream),
+    }
+}
+
+// ── StreamLoader abstraction ────────────────────────────────────────────
+//
+// Per-stream data sources behind one trait. Municipal streams come from
+// the embedded YAML (`EmbeddedYamlLoader`); Mr. Green comes from the
+// live API (`crate::skills::mr_green_loader::MrGreenApiLoader`). The
+// `StreamLoaderRegistry` dispatches by `Stream` variant so the dispatch
+// handler can ask for "dates for stream X" without caring which source
+// answers.
+//
+// Returning a `Vec<NaiveDate>` rather than a single next-date keeps the
+// trait uniform for the count-month intent ("how many <stream> days
+// this month?") — the caller filters by month and counts.
+
+/// Failure surface for a `StreamLoader`. The variants distinguish
+/// recoverable per-source failures (YAML horizon vs. Mr. Green network)
+/// from invariant violations (`BadDateString` — never reaches the user;
+/// surfaces as a loud test failure).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadError {
+    /// Today is past everything the YAML can answer for this stream.
+    /// `last_date` is the last collection date the YAML knows about (or
+    /// the rule-based horizon for Kehricht/Gruengut/Laub).
+    YamlExhausted {
+        stream: Stream,
+        last_date: Option<NaiveDate>,
+    },
+    /// No embedded YAML covers the current calendar year — the
+    /// orchestrator logged a warn at boot.
+    YamlMissing,
+    /// Mr. Green API request failed at the transport level (timeout,
+    /// DNS, connection refused, …).
+    Network,
+    /// Mr. Green API returned a non-2xx status code.
+    BadStatus(u16),
+    /// Mr. Green API response body did not deserialize into the
+    /// expected schema, or the German date strings failed to parse.
+    Decode,
+    /// Mr. Green API returned `success: true` with an empty `data`
+    /// array (or an entry with no dates). Surfaced as the user-facing
+    /// network-failure message — we don't pretend this means "no
+    /// pickups".
+    Empty,
+    /// A German date string from the Mr. Green response did not match
+    /// any of the 12 expected month names. Invariant violation: must
+    /// never reach the user; surfaces as a loud test failure.
+    BadDateString(String),
+}
+
+/// Per-stream date source. Returns every scheduled date for `stream`
+/// on or after `today`, in ascending order, up to the source's
+/// horizon. Empty results are encoded as `LoadError` — never `Ok(vec![])`.
+pub trait StreamLoader: Send + Sync {
+    fn dates(&self, stream: Stream, today: NaiveDate) -> Result<Vec<NaiveDate>, LoadError>;
+}
+
+impl WasteSchedule {
+    /// Every scheduled date for `stream` on or after `today`, in
+    /// ascending order, up to the schedule horizon (Dec 31 of the
+    /// schedule's year, or the Laub window end). Empty when today is
+    /// past everything the YAML knows for the stream.
+    ///
+    /// Used by `EmbeddedYamlLoader::dates` (count-month and next-date
+    /// dispatch) — distinct from the legacy [`Self::next_date_for`] /
+    /// [`Self::next_any`] which return only the soonest date.
+    pub fn upcoming_dates_for(&self, stream: Stream, today: NaiveDate) -> Vec<NaiveDate> {
+        match stream {
+            Stream::Karton => self.karton.iter().copied().filter(|d| *d >= today).collect(),
+            Stream::Papier => self.papier.iter().copied().filter(|d| *d >= today).collect(),
+            Stream::Christbaum => self
+                .christbaum
+                .iter()
+                .copied()
+                .filter(|d| *d >= today)
+                .collect(),
+            Stream::SonderabfallKuesnacht => self
+                .sonderabfall_kuesnacht
+                .iter()
+                .copied()
+                .filter(|d| *d >= today)
+                .collect(),
+            Stream::Kehricht => self.enumerate_kehricht(today),
+            Stream::Gruengut => self.enumerate_gruengut(today),
+            Stream::Laub => self.enumerate_laub(today),
+            // YAML has no Mr. Green data.
+            Stream::MrGreen => Vec::new(),
+        }
+    }
+
+    /// Schedule horizon for `stream` — used to populate
+    /// `LoadError::YamlExhausted::last_date` when no upcoming dates
+    /// remain. For static-list streams the horizon is the last listed
+    /// date; for rule-based streams it is Dec 31 of the schedule year
+    /// (or the Laub window end).
+    pub fn horizon_for(&self, stream: Stream) -> Option<NaiveDate> {
+        match stream {
+            Stream::Karton => self.karton.last().copied(),
+            Stream::Papier => self.papier.last().copied(),
+            Stream::Christbaum => self.christbaum.last().copied(),
+            Stream::SonderabfallKuesnacht => self.sonderabfall_kuesnacht.last().copied(),
+            Stream::Kehricht | Stream::Gruengut => Some(self.year_end_of_schedule()),
+            Stream::Laub => Some(self.laub.window.end),
+            Stream::MrGreen => None,
+        }
+    }
+
+    fn enumerate_kehricht(&self, today: NaiveDate) -> Vec<NaiveDate> {
+        let weekdays: Vec<Weekday> = self
+            .kehricht
+            .weekdays
+            .iter()
+            .map(|w| w.to_chrono())
+            .collect();
+        let last = self.year_end_of_schedule();
+        let mut out = Vec::new();
+        let mut day = today;
+        while day <= last {
+            if weekdays.contains(&day.weekday()) && !self.kehricht.skipped.contains(&day) {
+                out.push(day);
+            }
+            day += Duration::days(1);
+        }
+        out
+    }
+
+    fn enumerate_gruengut(&self, today: NaiveDate) -> Vec<NaiveDate> {
+        let last = self.year_end_of_schedule();
+        let mut out = Vec::new();
+        let mut day = today;
+        while day <= last {
+            if self.is_gruengut_day(day) {
+                out.push(day);
+            }
+            day += Duration::days(1);
+        }
+        out
+    }
+
+    fn enumerate_laub(&self, today: NaiveDate) -> Vec<NaiveDate> {
+        let window_start = self.laub.window.start;
+        let window_end = self.laub.window.end;
+        let mut day = if today < window_start { window_start } else { today };
+        let mut out = Vec::new();
+        while day <= window_end {
+            if self.is_gruengut_day(day) {
+                out.push(day);
+            }
+            day += Duration::days(1);
+        }
+        out
+    }
+}
+
+/// `StreamLoader` impl for the embedded YAML calendar. Wraps the
+/// optional schedule held in `ServerState` — when no YAML covers the
+/// current year, every call returns `LoadError::YamlMissing`.
+pub struct EmbeddedYamlLoader {
+    schedule: Option<Arc<WasteSchedule>>,
+}
+
+impl EmbeddedYamlLoader {
+    pub fn new(schedule: Option<Arc<WasteSchedule>>) -> Self {
+        Self { schedule }
+    }
+}
+
+impl StreamLoader for EmbeddedYamlLoader {
+    fn dates(&self, stream: Stream, today: NaiveDate) -> Result<Vec<NaiveDate>, LoadError> {
+        let schedule = self.schedule.as_deref().ok_or(LoadError::YamlMissing)?;
+        let dates = schedule.upcoming_dates_for(stream, today);
+        if dates.is_empty() {
+            return Err(LoadError::YamlExhausted {
+                stream,
+                last_date: schedule.horizon_for(stream),
+            });
+        }
+        Ok(dates)
+    }
+}
+
+/// Dispatches each `Stream` to its configured loader. Construction is
+/// builder-style: start with the YAML loader (always present), then
+/// `with_mr_green` to attach the live-API loader once it's available.
+/// A registry with no Mr. Green loader configured reports
+/// `LoadError::YamlMissing` for Mr. Green queries — that's the same
+/// signal the orchestrator uses for "no source for this stream", and
+/// the dispatch layer renders it as the network-failure message.
+pub struct StreamLoaderRegistry {
+    yaml: Box<dyn StreamLoader>,
+    mr_green: Option<Box<dyn StreamLoader>>,
+}
+
+impl StreamLoaderRegistry {
+    pub fn new(yaml: Box<dyn StreamLoader>) -> Self {
+        Self {
+            yaml,
+            mr_green: None,
+        }
+    }
+
+    pub fn with_mr_green(mut self, loader: Box<dyn StreamLoader>) -> Self {
+        self.mr_green = Some(loader);
+        self
+    }
+
+    pub fn dates(&self, stream: Stream, today: NaiveDate) -> Result<Vec<NaiveDate>, LoadError> {
+        match stream {
+            Stream::MrGreen => match self.mr_green.as_deref() {
+                Some(loader) => loader.dates(stream, today),
+                None => Err(LoadError::YamlMissing),
+            },
+            _ => self.yaml.dates(stream, today),
+        }
     }
 }
 
@@ -520,5 +759,110 @@ mod tests {
     #[test]
     fn load_unknown_year_returns_none() {
         assert!(load_for_year(2099).is_none());
+    }
+
+    // ── StreamLoader trait + EmbeddedYamlLoader + StreamLoaderRegistry ──
+
+    fn yaml_loader() -> EmbeddedYamlLoader {
+        EmbeddedYamlLoader::new(Some(Arc::new(schedule())))
+    }
+
+    #[test]
+    fn yaml_loader_returns_upcoming_karton_dates() {
+        let l = yaml_loader();
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        let got = l.dates(Stream::Karton, today).unwrap();
+        // 8 Karton dates per year; on 2026-05-23 the first three are
+        // already past, so 5 remain.
+        assert!(got.iter().all(|d| *d >= today));
+        assert_eq!(got.first().copied(), Some(NaiveDate::from_ymd_opt(2026, 7, 2).unwrap()));
+    }
+
+    #[test]
+    fn yaml_loader_yaml_exhausted_carries_last_date() {
+        let l = yaml_loader();
+        let today = NaiveDate::from_ymd_opt(2027, 1, 5).unwrap();
+        let err = l.dates(Stream::Karton, today).unwrap_err();
+        match err {
+            LoadError::YamlExhausted { stream, last_date } => {
+                assert_eq!(stream, Stream::Karton);
+                assert_eq!(last_date, Some(NaiveDate::from_ymd_opt(2026, 12, 3).unwrap()));
+            }
+            other => panic!("expected YamlExhausted, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn yaml_loader_missing_schedule_returns_yaml_missing() {
+        let l = EmbeddedYamlLoader::new(None);
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        assert_eq!(
+            l.dates(Stream::Karton, today),
+            Err(LoadError::YamlMissing)
+        );
+    }
+
+    #[test]
+    fn yaml_loader_enumerates_kehricht_skipping_holidays() {
+        let l = yaml_loader();
+        // 2026-04-02 (Thu) — next configured day is Fri 04-03, but
+        // Karfreitag is in `skipped`. The enumerated list MUST omit
+        // 2026-04-03 and start at 2026-04-07 (next Tue).
+        let today = NaiveDate::from_ymd_opt(2026, 4, 2).unwrap();
+        let got = l.dates(Stream::Kehricht, today).unwrap();
+        assert!(!got.contains(&NaiveDate::from_ymd_opt(2026, 4, 3).unwrap()));
+        assert_eq!(got.first().copied(), Some(NaiveDate::from_ymd_opt(2026, 4, 7).unwrap()));
+    }
+
+    #[test]
+    fn upcoming_dates_for_mr_green_is_empty_from_yaml() {
+        let s = schedule();
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        assert!(s.upcoming_dates_for(Stream::MrGreen, today).is_empty());
+    }
+
+    #[test]
+    fn registry_dispatches_yaml_for_municipal_streams() {
+        let reg = StreamLoaderRegistry::new(Box::new(yaml_loader()));
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        let got = reg.dates(Stream::Karton, today).unwrap();
+        assert_eq!(got.first().copied(), Some(NaiveDate::from_ymd_opt(2026, 7, 2).unwrap()));
+    }
+
+    #[test]
+    fn registry_without_mr_green_returns_yaml_missing_for_mr_green() {
+        let reg = StreamLoaderRegistry::new(Box::new(yaml_loader()));
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        assert_eq!(reg.dates(Stream::MrGreen, today), Err(LoadError::YamlMissing));
+    }
+
+    // A trivial stub loader used by registry tests; the real Mr. Green
+    // loader lives in `skills::mr_green_loader`.
+    struct StubLoader(Result<Vec<NaiveDate>, LoadError>);
+    impl StreamLoader for StubLoader {
+        fn dates(&self, _stream: Stream, _today: NaiveDate) -> Result<Vec<NaiveDate>, LoadError> {
+            self.0.clone()
+        }
+    }
+
+    #[test]
+    fn registry_with_mr_green_dispatches_to_attached_loader() {
+        let expected = NaiveDate::from_ymd_opt(2026, 5, 30).unwrap();
+        let reg = StreamLoaderRegistry::new(Box::new(yaml_loader()))
+            .with_mr_green(Box::new(StubLoader(Ok(vec![expected]))));
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        assert_eq!(reg.dates(Stream::MrGreen, today), Ok(vec![expected]));
+        // Municipal still goes through YAML.
+        assert!(reg.dates(Stream::Karton, today).is_ok());
+    }
+
+    #[test]
+    fn registry_propagates_mr_green_network_failure() {
+        let reg = StreamLoaderRegistry::new(Box::new(yaml_loader()))
+            .with_mr_green(Box::new(StubLoader(Err(LoadError::Network))));
+        let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
+        assert_eq!(reg.dates(Stream::MrGreen, today), Err(LoadError::Network));
+        // Cardboard still resolves — failure isolation at the registry level.
+        assert!(reg.dates(Stream::Karton, today).is_ok());
     }
 }

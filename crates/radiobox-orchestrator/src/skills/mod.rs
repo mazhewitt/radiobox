@@ -24,6 +24,7 @@ pub mod classifier;
 pub mod duration;
 pub mod llm_fallthrough;
 pub mod maths;
+pub mod mr_green_loader;
 pub mod now_playing;
 mod picker;
 pub mod playback_control;
