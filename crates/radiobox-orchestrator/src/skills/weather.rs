@@ -31,7 +31,7 @@ use uuid::Uuid;
 
 use super::{Channel, OrchestratorContext};
 use crate::confirmation::dispatch_confirmation;
-use crate::weather_client::{Forecast, Horizon, HourlyForecast};
+use crate::weather_client::{Forecast, GeocodeError, GeocodeHit, Horizon, HourlyForecast};
 
 /// Weather is LLM-routed only — there is no closed-vocab regex path.
 ///
@@ -68,6 +68,8 @@ const WEATHER_SCOPED_SYSTEM_PROMPT: &str = "\
 You are the weather intent parser for a household voice assistant. The user asked about the weather, temperature, forecast, or rain. Emit exactly one tool call to `weather_query`.
 
 - `weather_query` — pick `horizon='today'` for 'today', 'right now', 'this morning', or when no horizon is given. Pick `horizon='tomorrow'` for 'tomorrow'. Pick `horizon='this_week'` for 'this week', 'for the week', 'this weekend', or any multi-day phrasing.
+
+When the user names a place (such as 'in Flims', 'in Lugano', 'in London'), set the optional `location` argument to that place name verbatim, without the leading preposition. Do NOT set `location` when the user does not name a place; phrases like 'what's the weather', 'what's the weather here', 'is it raining', 'weather in town' must omit `location` entirely so the household default applies.
 
 Other rules:
 - Always populate `heard_text` with your verbatim transcription.
@@ -248,34 +250,82 @@ pub(super) async fn dispatch_weather(
     resolved: &ResolvedCommand,
     via: IntentVia,
 ) -> Result<SkillOutcome, SkillFailure> {
-    let horizon_str = match &resolved.playable {
-        ResolvedPlayable::WeatherQuery { horizon } => horizon.as_str(),
+    let (horizon_str, location_override): (&str, Option<&str>) = match &resolved.playable {
+        ResolvedPlayable::WeatherQuery { horizon, location } => {
+            (horizon.as_str(), location.as_deref())
+        }
         _ => unreachable!("dispatch_weather called with non-WeatherQuery variant"),
     };
     let requested_horizon = parse_horizon(horizon_str);
-    let loc = &ctx.state.preferences.weather.location;
+    let default_loc = &ctx.state.preferences.weather.location;
 
-    // §5.1 / §5.2: voice-channel turns get a "Checking the forecast."
-    // interstitial dispatched before the open-meteo fetch so the user
-    // hears acknowledgement within ~1 s of wake-ack. Fire-and-forget on
-    // the same satellite seam confirmation uses; errors map to WARN and
-    // never block the rest of the dispatch.
-    if ctx.channel == Channel::Voice {
-        match ctx.state.satellite_client.play_canned("weather_fetching").await {
-            Ok(()) => {}
-            Err(e) => {
+    // Pick the lat/lon/name we'll fetch the forecast for.
+    // - `None`        → household default (existing behaviour). Voice
+    //                   channel gets the `weather_fetching` interstitial
+    //                   before the fetch.
+    // - `Some(name)`  → geocode the user-supplied place name. On Voice,
+    //                   §5.3 runs the interstitial and the geocoder
+    //                   concurrently via `tokio::join!` so cold-cache
+    //                   latency hides behind the interstitial. On other
+    //                   channels the geocoder runs serially with no
+    //                   interstitial. Empty results / HTTP failure →
+    //                   speak `"I couldn't find <name>."` and return
+    //                   `result.state = "geocode_failed"`.
+    let (lat, lon, served_name) = if let Some(name) = location_override {
+        match resolve_location_override(ctx, name).await {
+            Ok(Some(hit)) => (hit.lat, hit.lon, hit.canonical_name),
+            Ok(None) => {
+                let prose = format!("I couldn't find {name}.");
+                if ctx.channel == Channel::Voice {
+                    let _ = dispatch_confirmation(&ctx.state, &prose).await;
+                }
+                return Ok(geocode_failed_outcome(via, requested_horizon, name, &prose));
+            }
+            Err(GeocodeError::Http(e)) => {
+                let err_chain = format!("{e:#}");
                 warn!(
-                    err = %e,
-                    "weather: pre-fetch interstitial dispatch failed, continuing without it"
+                    err = %err_chain,
+                    name = %name,
+                    "weather: geocoder fetch failed, speaking not-found template"
                 );
+                let prose = format!("I couldn't find {name}.");
+                if ctx.channel == Channel::Voice {
+                    let _ = dispatch_confirmation(&ctx.state, &prose).await;
+                }
+                return Ok(geocode_failed_outcome(via, requested_horizon, name, &prose));
             }
         }
-    }
+    } else {
+        // §5.1 / §5.2: voice-channel turns get a "Checking the forecast."
+        // interstitial dispatched before the open-meteo fetch so the user
+        // hears acknowledgement within ~1 s of wake-ack. The call is
+        // awaited (so a slow satellite adds latency on this path), but
+        // errors are suppressed to a WARN — they don't block the fetch.
+        // The location-override path (resolve_location_override above)
+        // overlaps this dispatch with the geocoder call via tokio::join!.
+        if ctx.channel == Channel::Voice {
+            match ctx
+                .state
+                .satellite_client
+                .play_canned("weather_fetching")
+                .await
+            {
+                Ok(()) => {}
+                Err(e) => {
+                    warn!(
+                        err = %e,
+                        "weather: pre-fetch interstitial dispatch failed, continuing without it"
+                    );
+                }
+            }
+        }
+        (default_loc.lat, default_loc.lon, default_loc.name.clone())
+    };
 
     let forecast_res = ctx
         .state
         .weather_client
-        .fetch(loc.lat, loc.lon, requested_horizon, &loc.name)
+        .fetch(lat, lon, requested_horizon, &served_name)
         .await;
     let mut forecast = match forecast_res {
         Ok(f) => f,
@@ -285,16 +335,16 @@ pub(super) async fn dispatch_weather(
             // shippers see DNS / TLS / connection-reset causes, not just
             // the top-level Display.
             let err_chain = format!("{e:#}");
-            warn!(err = %err_chain, horizon = requested_horizon.as_str(), location = %loc.name,
+            warn!(err = %err_chain, horizon = requested_horizon.as_str(), location = %served_name,
                   "weather: open-meteo fetch failed");
-            let prose = error_template(&loc.name);
+            let prose = error_template(&served_name);
             if ctx.channel == Channel::Voice {
                 let _ = dispatch_confirmation(&ctx.state, &prose).await;
             }
             return Ok(weather_outcome(
                 via,
                 requested_horizon,
-                &loc.name,
+                &served_name,
                 json!({
                     "command": "weather_query",
                     "state": "fetch_failed",
@@ -321,7 +371,7 @@ pub(super) async fn dispatch_weather(
         match ctx
             .state
             .weather_client
-            .fetch(loc.lat, loc.lon, Horizon::Tomorrow, &loc.name)
+            .fetch(lat, lon, Horizon::Tomorrow, &served_name)
             .await
         {
             Ok(tomorrow) => {
@@ -388,16 +438,73 @@ pub(super) async fn dispatch_weather(
     Ok(weather_outcome(
         via,
         requested_horizon,
-        &loc.name,
+        &served_name,
         json!({
             "command": "weather_query",
             "state": "ok",
             "horizon": served_horizon.as_str(),
-            "location": loc.name,
+            "location": served_name,
             "spoken": prose,
             "forecast": forecast,
         }),
     ))
+}
+
+/// Resolve a per-query location override via the geocoder. On the Voice
+/// channel, dispatch the `weather_fetching` interstitial concurrently
+/// with the geocoder fetch so cold-cache latency hides behind the
+/// existing pre-fetch acknowledgement (design.md decision 5). On other
+/// channels, geocode serially with no interstitial.
+async fn resolve_location_override(
+    ctx: &OrchestratorContext,
+    name: &str,
+) -> Result<Option<GeocodeHit>, GeocodeError> {
+    if ctx.channel == Channel::Voice {
+        let interstitial = ctx.state.satellite_client.play_canned("weather_fetching");
+        let geocode = ctx.state.geocoder.resolve(name);
+        let (interstitial_res, geocode_res) = tokio::join!(interstitial, geocode);
+        if let Err(e) = interstitial_res {
+            warn!(
+                err = %e,
+                "weather: pre-fetch interstitial dispatch failed, continuing without it"
+            );
+        }
+        geocode_res
+    } else {
+        ctx.state.geocoder.resolve(name).await
+    }
+}
+
+/// Geocode-failure outcome envelope (§5.5 of the change). The result
+/// carries `state = "geocode_failed"` and `location_requested` (the
+/// user's verbatim string). `activation_args.location` also carries the
+/// verbatim string — there is no canonical to override with on failure,
+/// and the spec's routing requirement says `intent.args.location` SHALL
+/// be the user-supplied string when `location` is present in the tool
+/// call.
+fn geocode_failed_outcome(
+    via: IntentVia,
+    horizon: Horizon,
+    name_requested: &str,
+    spoken: &str,
+) -> SkillOutcome {
+    SkillOutcome {
+        via,
+        tool: Some("weather_query".to_string()),
+        result: json!({
+            "command": "weather_query",
+            "state": "geocode_failed",
+            "horizon": horizon.as_str(),
+            "location_requested": name_requested,
+            "spoken": spoken,
+        }),
+        confirmation: None,
+        activation_args: json!({
+            "horizon": horizon.as_str(),
+            "location": name_requested,
+        }),
+        attributed_skill: Some("weather"),
+    }
 }
 
 /// Returns the orchestrator's current local hour and minute. Test override
@@ -644,6 +751,36 @@ mod tests {
     /// indicate the aggregator's union of tool subsets has bled into
     /// the scoped path — exactly the bug the spike is designed to
     /// prevent.
+    /// The picker-scoped prompt MUST teach the model both arms of the
+    /// location rule: when to set `location` AND when to omit it. The
+    /// aggregator's `WEATHER_PROMPT_FRAGMENT` is covered by an analogous
+    /// test on the wire surface (http_tool_schemas) — the *scoped*
+    /// prompt is private to this module, so the test lives here.
+    #[test]
+    fn weather_scoped_prompt_teaches_location_omit_rule_with_examples() {
+        // The scoped prompt avoids literal `→ weather_query(...)` syntax
+        // examples — Gemma mimics them as prose under the narrow
+        // single-tool surface (observed 2026-05-24 on gemma4:e4b-nvfp4).
+        // Rules are stated in prose; the test pins the two key surfaces:
+        // the named-location instruction and the omit instruction with
+        // its no-location phrases.
+        let p = WEATHER_SCOPED_SYSTEM_PROMPT;
+        assert!(
+            p.contains("Do NOT set `location`") || p.contains("must omit `location`"),
+            "scoped prompt must state the omit rule explicitly; got:\n{p}"
+        );
+        // Named-location instruction surface.
+        assert!(
+            p.contains("'in Flims'") || p.contains("'in Lugano'"),
+            "scoped prompt must reference at least one named-location example phrase; got:\n{p}"
+        );
+        // No-location example phrases.
+        assert!(
+            p.contains("'what's the weather'") && p.contains("'what's the weather here'"),
+            "scoped prompt must enumerate the no-location example phrases; got:\n{p}"
+        );
+    }
+
     #[test]
     fn weather_scoped_tool_list_is_exactly_weather_query() {
         let tools = weather_tools();
@@ -1157,6 +1294,7 @@ mod channel_dispatch_tests {
         ResolvedCommand {
             playable: ResolvedPlayable::WeatherQuery {
                 horizon: "today".to_string(),
+                location: None,
             },
             heard_text: "what's the weather".to_string(),
         }
@@ -1305,5 +1443,347 @@ mod channel_dispatch_tests {
         assert!(*om_count.lock().unwrap() >= 1);
         assert_eq!(outcome.result["state"], "ok");
         assert!(outcome.result["spoken"].is_string());
+    }
+
+    // -----------------------------------------------------------------------
+    // Task group 7: per-query location override integration tests.
+    // -----------------------------------------------------------------------
+
+    /// Mock geocoder: serves a fixed JSON body and records each request's
+    /// query string into the returned Vec.
+    async fn spawn_geocoder(body: Value) -> (String, Arc<Mutex<Vec<String>>>) {
+        let queries = Arc::new(Mutex::new(Vec::<String>::new()));
+        let tracked = queries.clone();
+        let body = Arc::new(body);
+        let router = Router::new().route(
+            "/v1/search",
+            get(move |req: axum::http::Request<axum::body::Body>| {
+                let body = body.clone();
+                let tracked = tracked.clone();
+                async move {
+                    tracked
+                        .lock()
+                        .unwrap()
+                        .push(req.uri().query().unwrap_or("").to_string());
+                    Json((*body).clone())
+                }
+            }),
+        );
+        (spawn(router).await, queries)
+    }
+
+    /// Mock open-meteo that records each request's query string (rather than
+    /// just counting calls). Used by tests that need to assert on lat/lon in
+    /// the URL.
+    async fn spawn_open_meteo_capturing(body: Value) -> (String, Arc<Mutex<Vec<String>>>) {
+        let queries = Arc::new(Mutex::new(Vec::<String>::new()));
+        let tracked = queries.clone();
+        let body = Arc::new(body);
+        let router = Router::new().route(
+            "/v1/forecast",
+            get(move |req: axum::http::Request<axum::body::Body>| {
+                let body = body.clone();
+                let tracked = tracked.clone();
+                async move {
+                    tracked
+                        .lock()
+                        .unwrap()
+                        .push(req.uri().query().unwrap_or("").to_string());
+                    Json((*body).clone())
+                }
+            }),
+        );
+        (spawn(router).await, queries)
+    }
+
+    /// Build a `ServerState` with both `OPEN_METEO_BASE_URL` and
+    /// `OPEN_METEO_GEOCODING_BASE_URL` pointing at mock servers. The env
+    /// mutex is held for the whole region so concurrent test threads don't
+    /// race on the env vars.
+    fn build_state_with_geocoder(
+        satellite_url: String,
+        open_meteo_url: &str,
+        geocoder_url: &str,
+    ) -> Arc<ServerState> {
+        let _guard = env_mutex().lock().unwrap();
+        std::env::set_var("OPEN_METEO_BASE_URL", open_meteo_url);
+        std::env::set_var("OPEN_METEO_GEOCODING_BASE_URL", geocoder_url);
+        let state = ServerState::new(test_config(satellite_url)).unwrap();
+        std::env::remove_var("OPEN_METEO_BASE_URL");
+        std::env::remove_var("OPEN_METEO_GEOCODING_BASE_URL");
+        state
+    }
+
+    fn geocode_flims_body() -> Value {
+        json!({"results": [
+            {"name": "Flims", "country_code": "CH", "latitude": 46.83705, "longitude": 9.28458}
+        ]})
+    }
+
+    fn geocode_empty_body() -> Value {
+        json!({"results": []})
+    }
+
+    fn weather_command_with_location(name: &str) -> ResolvedCommand {
+        ResolvedCommand {
+            playable: ResolvedPlayable::WeatherQuery {
+                horizon: "today".to_string(),
+                location: Some(name.to_string()),
+            },
+            heard_text: format!("what's the weather in {name}"),
+        }
+    }
+
+    /// 7.2: Voice channel + location override fires interstitial, calls
+    /// geocoder once with name=Flims&count=5, then calls open-meteo with
+    /// the geocoded lat/lon. Outcome is state=ok with location=Flims.
+    #[tokio::test]
+    async fn voice_channel_location_fires_interstitial_geocoder_and_openmeteo_to_flims_coords() {
+        let (sat_url, sat_calls) = spawn_satellite_202().await;
+        let (geocoder_url, geocoder_queries) = spawn_geocoder(geocode_flims_body()).await;
+        let (om_url, om_queries) = spawn_open_meteo_capturing(canned_today_body()).await;
+        let state = build_state_with_geocoder(sat_url, &om_url, &geocoder_url);
+        let ctx = OrchestratorContext::with_channel(state, Channel::Voice);
+        let cmd = weather_command_with_location("Flims");
+
+        let outcome = dispatch_weather(&ctx, &cmd, IntentVia::Llm)
+            .await
+            .expect("dispatch_weather must succeed for known location");
+
+        // Satellite: exactly one call — the weather_fetching interstitial.
+        let recorded = sat_calls.lock().unwrap().clone();
+        assert_eq!(
+            recorded,
+            vec!["weather_fetching".to_string()],
+            "Voice+location turn must fire exactly weather_fetching interstitial; got {recorded:?}"
+        );
+
+        // Geocoder: exactly one call, query contains name=Flims and count=5.
+        let geo_qs = geocoder_queries.lock().unwrap().clone();
+        assert_eq!(geo_qs.len(), 1, "geocoder must be called exactly once; got {geo_qs:?}");
+        let geo_q = &geo_qs[0];
+        assert!(
+            geo_q.contains("name=Flims"),
+            "geocoder query must include name=Flims; got: {geo_q}"
+        );
+        assert!(
+            geo_q.contains("count=5"),
+            "geocoder query must include count=5; got: {geo_q}"
+        );
+
+        // Open-meteo: exactly one call, with Flims lat/lon.
+        let om_qs = om_queries.lock().unwrap().clone();
+        assert_eq!(om_qs.len(), 1, "open-meteo must be called exactly once; got {om_qs:?}");
+        let om_q = &om_qs[0];
+        assert!(
+            om_q.contains("latitude=46.83705"),
+            "open-meteo query must include Flims latitude; got: {om_q}"
+        );
+        assert!(
+            om_q.contains("longitude=9.28458"),
+            "open-meteo query must include Flims longitude; got: {om_q}"
+        );
+
+        // Outcome envelope.
+        assert_eq!(outcome.result["state"], "ok");
+        assert_eq!(outcome.result["location"], "Flims");
+        assert_eq!(outcome.activation_args["location"], "Flims");
+    }
+
+    /// 7.3: Unknown location triggers geocode-failed outcome. Open-meteo
+    /// is never called. Satellite gets exactly weather_fetching (tts is
+    /// disabled so dispatch_confirmation is a no-op).
+    #[tokio::test]
+    async fn voice_channel_unknown_location_speaks_not_found_template_and_skips_openmeteo() {
+        let (sat_url, sat_calls) = spawn_satellite_202().await;
+        let (geocoder_url, geocoder_queries) = spawn_geocoder(geocode_empty_body()).await;
+        let (om_url, om_count) = spawn_open_meteo(canned_today_body()).await;
+        let state = build_state_with_geocoder(sat_url, &om_url, &geocoder_url);
+        let ctx = OrchestratorContext::with_channel(state, Channel::Voice);
+        let cmd = weather_command_with_location("Tweedlebumph");
+
+        let outcome = dispatch_weather(&ctx, &cmd, IntentVia::Llm)
+            .await
+            .expect("dispatch_weather must return Ok on geocode failure");
+
+        // Satellite: exactly weather_fetching (interstitial fired in
+        // resolve_location_override; dispatch_confirmation is a no-op
+        // because tts_enabled=false in test_config).
+        let recorded = sat_calls.lock().unwrap().clone();
+        assert_eq!(
+            recorded,
+            vec!["weather_fetching".to_string()],
+            "on geocode failure satellite must only see weather_fetching; got {recorded:?}"
+        );
+
+        // Geocoder: one call.
+        assert_eq!(
+            geocoder_queries.lock().unwrap().len(),
+            1,
+            "geocoder must be called exactly once"
+        );
+
+        // Open-meteo: zero calls.
+        assert_eq!(
+            *om_count.lock().unwrap(),
+            0,
+            "open-meteo must NOT be called when geocoding fails"
+        );
+
+        // Outcome envelope.
+        assert_eq!(outcome.result["state"], "geocode_failed");
+        assert_eq!(outcome.result["location_requested"], "Tweedlebumph");
+        assert_eq!(outcome.result["spoken"], "I couldn't find Tweedlebumph.");
+        assert_eq!(outcome.activation_args["location"], "Tweedlebumph");
+    }
+
+    /// 7.4: Regression — no location on command → geocoder is never called.
+    #[tokio::test]
+    async fn voice_channel_no_location_does_not_call_geocoder() {
+        let (sat_url, sat_calls) = spawn_satellite_202().await;
+        let (geocoder_url, geocoder_queries) = spawn_geocoder(geocode_flims_body()).await;
+        let (om_url, om_count) = spawn_open_meteo(canned_today_body()).await;
+        let state = build_state_with_geocoder(sat_url, &om_url, &geocoder_url);
+        let ctx = OrchestratorContext::with_channel(state, Channel::Voice);
+        let cmd = weather_today_command();
+
+        let outcome = dispatch_weather(&ctx, &cmd, IntentVia::Llm)
+            .await
+            .expect("dispatch_weather must succeed for default location");
+
+        // Satellite: weather_fetching interstitial fires for default-location path.
+        let recorded = sat_calls.lock().unwrap().clone();
+        assert_eq!(
+            recorded,
+            vec!["weather_fetching".to_string()],
+            "no-location Voice turn must fire exactly weather_fetching; got {recorded:?}"
+        );
+
+        // Geocoder: zero calls (default location bypasses geocoder).
+        let geo_qs = geocoder_queries.lock().unwrap().clone();
+        assert!(
+            geo_qs.is_empty(),
+            "geocoder must NOT be called for a no-location command; got {geo_qs:?}"
+        );
+
+        // Open-meteo: hit at least once.
+        assert!(
+            *om_count.lock().unwrap() >= 1,
+            "open-meteo must be hit for the default-location path"
+        );
+
+        assert_eq!(outcome.result["state"], "ok");
+    }
+
+    /// 7.5: Say channel + location override — geocoder and open-meteo called
+    /// serially, no satellite calls at all.
+    #[tokio::test]
+    async fn say_channel_with_location_calls_geocoder_and_openmeteo_serially_no_satellite() {
+        let lugano_geocode = json!({"results": [
+            {"name": "Lugano", "country_code": "CH", "latitude": 46.0037, "longitude": 8.9511}
+        ]});
+        let (sat_url, sat_calls) = spawn_satellite_202().await;
+        let (geocoder_url, geocoder_queries) = spawn_geocoder(lugano_geocode).await;
+        let (om_url, om_queries) = spawn_open_meteo_capturing(canned_today_body()).await;
+        let state = build_state_with_geocoder(sat_url, &om_url, &geocoder_url);
+        let ctx = OrchestratorContext::with_channel(state, Channel::Say);
+        let cmd = weather_command_with_location("Lugano");
+
+        let _outcome = dispatch_weather(&ctx, &cmd, IntentVia::Llm)
+            .await
+            .expect("dispatch_weather must succeed for Say+location");
+
+        // Satellite: zero calls.
+        let recorded = sat_calls.lock().unwrap().clone();
+        assert!(
+            recorded.is_empty(),
+            "Say channel must NOT touch satellite; got {recorded:?}"
+        );
+
+        // Geocoder: exactly one call.
+        assert_eq!(
+            geocoder_queries.lock().unwrap().len(),
+            1,
+            "geocoder must be called exactly once"
+        );
+
+        // Open-meteo: exactly one call with Lugano lat/lon.
+        let om_qs = om_queries.lock().unwrap().clone();
+        assert_eq!(om_qs.len(), 1, "open-meteo must be called exactly once; got {om_qs:?}");
+        let om_q = &om_qs[0];
+        assert!(
+            om_q.contains("latitude=46.0037"),
+            "open-meteo query must include Lugano latitude; got: {om_q}"
+        );
+        assert!(
+            om_q.contains("longitude=8.9511"),
+            "open-meteo query must include Lugano longitude; got: {om_q}"
+        );
+    }
+
+    /// 7.6 Test A: bias list picks in-bias result (CH) over global-rank leader (GB).
+    /// Geocoder returns [{Flimston, GB, 51.6, -4.9}, {Flims, CH, 46.83, 9.28}].
+    /// Default bias includes CH so open-meteo is hit with 46.83, not 51.6.
+    #[tokio::test]
+    async fn bias_list_e2e_picks_in_bias_over_global_rank() {
+        let geocode_body = json!({"results": [
+            {"name": "Flimston", "country_code": "GB", "latitude": 51.6, "longitude": -4.9},
+            {"name": "Flims", "country_code": "CH", "latitude": 46.83, "longitude": 9.28}
+        ]});
+        let (sat_url, _sat_calls) = spawn_satellite_202().await;
+        let (geocoder_url, _geocoder_queries) = spawn_geocoder(geocode_body).await;
+        let (om_url, om_queries) = spawn_open_meteo_capturing(canned_today_body()).await;
+        let state = build_state_with_geocoder(sat_url, &om_url, &geocoder_url);
+        let ctx = OrchestratorContext::with_channel(state, Channel::Voice);
+        let cmd = weather_command_with_location("Flims");
+
+        let _outcome = dispatch_weather(&ctx, &cmd, IntentVia::Llm)
+            .await
+            .expect("dispatch_weather must succeed");
+
+        let om_qs = om_queries.lock().unwrap().clone();
+        assert_eq!(om_qs.len(), 1, "open-meteo must be called once; got {om_qs:?}");
+        let om_q = &om_qs[0];
+        assert!(
+            om_q.contains("latitude=46.83"),
+            "bias must pick CH Flims (lat=46.83), not GB Flimston (lat=51.6); got: {om_q}"
+        );
+        assert!(
+            !om_q.contains("latitude=51.6"),
+            "bias must NOT pick GB Flimston; got: {om_q}"
+        );
+    }
+
+    /// 7.6 Test B: when no result matches the bias list, results[0] is used.
+    /// Geocoder returns [{Springfield, US, 39.78, -89.65}, {Springfield, GB, 52.11, -2.05}].
+    /// Neither US nor GB is in the default bias [CH,DE,IT,FR,AT], so results[0] wins.
+    #[tokio::test]
+    async fn bias_list_e2e_falls_back_to_results_0_when_no_match() {
+        let geocode_body = json!({"results": [
+            {"name": "Springfield", "country_code": "US", "latitude": 39.78, "longitude": -89.65},
+            {"name": "Springfield", "country_code": "GB", "latitude": 52.11, "longitude": -2.05}
+        ]});
+        let (sat_url, _sat_calls) = spawn_satellite_202().await;
+        let (geocoder_url, _geocoder_queries) = spawn_geocoder(geocode_body).await;
+        let (om_url, om_queries) = spawn_open_meteo_capturing(canned_today_body()).await;
+        let state = build_state_with_geocoder(sat_url, &om_url, &geocoder_url);
+        let ctx = OrchestratorContext::with_channel(state, Channel::Voice);
+        let cmd = weather_command_with_location("Springfield");
+
+        let _outcome = dispatch_weather(&ctx, &cmd, IntentVia::Llm)
+            .await
+            .expect("dispatch_weather must succeed");
+
+        let om_qs = om_queries.lock().unwrap().clone();
+        assert_eq!(om_qs.len(), 1, "open-meteo must be called once; got {om_qs:?}");
+        let om_q = &om_qs[0];
+        assert!(
+            om_q.contains("latitude=39.78"),
+            "no-bias-match must pick results[0] (US Springfield lat=39.78); got: {om_q}"
+        );
+        assert!(
+            !om_q.contains("latitude=52.11"),
+            "must NOT pick results[1] (GB Springfield); got: {om_q}"
+        );
     }
 }

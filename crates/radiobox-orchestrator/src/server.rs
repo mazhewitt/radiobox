@@ -23,7 +23,7 @@ use crate::skills::mr_green_loader::{MrGreenApiLoader, ReqwestMrGreenClient};
 use crate::waste_schedule::{self, EmbeddedYamlLoader, StreamLoaderRegistry, WasteSchedule};
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
-use crate::weather_client::WeatherClient;
+use crate::weather_client::{Geocoder, WeatherClient};
 use crate::whatsapp::BridgeClient;
 use crate::whatsapp_inbound::DedupLru;
 use radiobox_asr_client::AsrClient;
@@ -48,6 +48,10 @@ pub struct ServerState {
     pub skill_router: Arc<SkillRouter>,
     pub preferences: Arc<Preferences>,
     pub weather_client: Arc<WeatherClient>,
+    /// Open-meteo geocoder for per-query location override on
+    /// `weather_query`. Pre-seeded at startup with the household default
+    /// so default-location queries never incur a geocoder fetch.
+    pub geocoder: Arc<Geocoder>,
     pub voice_config: Arc<VoiceConfig>,
     /// Persistent ASR gRPC client. Constructed once from `config.asr_url`
     /// at boot so every `/listen` reuses one `tonic::transport::Channel`
@@ -242,6 +246,18 @@ impl ServerState {
 
         let weather_client =
             Arc::new(WeatherClient::new().expect("building open-meteo weather client"));
+        let geocoder = {
+            let g = Geocoder::new(preferences.weather.geocode_country_bias.clone())
+                .expect("building open-meteo geocoder");
+            // Pre-seed with the household default so default-location
+            // queries never incur a geocoder fetch. Cache key is the
+            // lowercased trimmed name; we pass the configured name as the
+            // canonical so prose reflects the operator's spelling
+            // (e.g. "Küsnacht" rather than open-meteo's canonical).
+            let loc = &preferences.weather.location;
+            g.prime(&loc.name, loc.lat, loc.lon, loc.name.clone());
+            Arc::new(g)
+        };
         let voice_config = Arc::new(VoiceConfig::default());
 
         // Persistent ASR client. `AsrClient::new` parses the URL eagerly
@@ -390,6 +406,7 @@ impl ServerState {
             skill_router,
             preferences,
             weather_client,
+            geocoder,
             voice_config,
             asr,
             spotify_client,

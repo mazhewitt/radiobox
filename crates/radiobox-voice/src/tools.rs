@@ -62,20 +62,34 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
         "query_timer" => Command::QueryTimer { heard_text },
         "stop_everything" => Command::StopEverything { heard_text },
         "weather_query" => {
-            let raw = str_arg(&call.name, args, "horizon")?;
-            let horizon = match raw {
-                "today" | "tomorrow" | "this_week" => raw.to_string(),
-                _ => {
+            // The prompts say "default to today when the user doesn't
+            // specify a horizon" — but Gemma sometimes interprets that
+            // as "omit the field" rather than "set it to today". Defend
+            // against that by treating missing/empty horizon as "today"
+            // instead of failing the whole turn.
+            let horizon = match args.get("horizon").and_then(Value::as_str) {
+                Some("today") | Some("tomorrow") | Some("this_week") => {
+                    args.get("horizon").and_then(Value::as_str).unwrap().to_string()
+                }
+                None => "today".to_string(),
+                Some(other) => {
                     return Err(VoiceError::BadArgument {
                         tool: call.name.clone(),
                         arg: "horizon".to_string(),
-                        got: raw.to_string(),
+                        got: other.to_string(),
                     }
                     .into());
                 }
             };
+            let location = args
+                .get("location")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
             Command::WeatherQuery {
                 horizon,
+                location,
                 heard_text,
             }
         }
@@ -460,6 +474,62 @@ mod tests {
     }
 
     #[test]
+    fn weather_query_with_location_parses() {
+        let c = tool_call_to_command(&call(
+            "weather_query",
+            json!({"horizon": "today", "location": "Flims", "heard_text": "what's the weather in Flims"}),
+        ))
+        .unwrap();
+        match c {
+            Command::WeatherQuery {
+                horizon, location, ..
+            } => {
+                assert_eq!(horizon, "today");
+                assert_eq!(location.as_deref(), Some("Flims"));
+            }
+            other => panic!("expected WeatherQuery, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn weather_query_no_location_key_yields_none() {
+        let c = tool_call_to_command(&call(
+            "weather_query",
+            json!({"horizon": "today", "heard_text": "what's the weather"}),
+        ))
+        .unwrap();
+        match c {
+            Command::WeatherQuery {
+                horizon, location, ..
+            } => {
+                assert_eq!(horizon, "today");
+                assert_eq!(location, None);
+            }
+            other => panic!("expected WeatherQuery, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn weather_query_empty_location_becomes_none() {
+        for empty in &["", "  "] {
+            let c = tool_call_to_command(&call(
+                "weather_query",
+                json!({"horizon": "today", "location": empty, "heard_text": "weather"}),
+            ))
+            .unwrap();
+            match c {
+                Command::WeatherQuery { location, .. } => {
+                    assert_eq!(
+                        location, None,
+                        "empty/whitespace location {empty:?} should become None"
+                    );
+                }
+                other => panic!("expected WeatherQuery, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn weather_query_bad_horizon_rejected() {
         let err = tool_call_to_command(&call(
             "weather_query",
@@ -469,14 +539,44 @@ mod tests {
         assert!(err.to_string().contains("horizon"));
     }
 
+    /// Gemma sometimes drops `horizon` when the user gives no temporal cue
+    /// (e.g. "what's the weather in toodle bumpf"). The parser defaults to
+    /// "today" rather than failing the whole turn — matches what the
+    /// scoped/aggregator prompts tell the model to do.
     #[test]
-    fn weather_query_missing_horizon_rejected() {
-        let err = tool_call_to_command(&call(
+    fn weather_query_missing_horizon_defaults_to_today() {
+        let c = tool_call_to_command(&call(
             "weather_query",
             json!({"heard_text": "what's the weather"}),
         ))
-        .unwrap_err();
-        assert!(err.to_string().contains("horizon"));
+        .unwrap();
+        match c {
+            Command::WeatherQuery {
+                horizon, location, ..
+            } => {
+                assert_eq!(horizon, "today");
+                assert_eq!(location, None);
+            }
+            other => panic!("expected WeatherQuery, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn weather_query_missing_horizon_with_location_defaults_to_today() {
+        let c = tool_call_to_command(&call(
+            "weather_query",
+            json!({"location": "Toodle Bumpf", "heard_text": "what's the weather in toodle bumpf"}),
+        ))
+        .unwrap();
+        match c {
+            Command::WeatherQuery {
+                horizon, location, ..
+            } => {
+                assert_eq!(horizon, "today");
+                assert_eq!(location.as_deref(), Some("Toodle Bumpf"));
+            }
+            other => panic!("expected WeatherQuery, got {other:?}"),
+        }
     }
 
     #[test]

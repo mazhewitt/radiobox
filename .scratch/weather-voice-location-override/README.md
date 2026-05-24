@@ -1,6 +1,6 @@
 # Weather: ad-hoc location override from voice ("weather in Flims")
 
-Status: needs-triage
+Status: shipped
 Reported: 2026-05-13
 Reporter: mazda (UTM manual validation)
 

@@ -109,7 +109,14 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
         ResolvedPlayable::ExtendTimer { delta_secs } => json!({ "delta_secs": delta_secs }),
         ResolvedPlayable::QueryTimer => json!({}),
         ResolvedPlayable::StopEverything => json!({}),
-        ResolvedPlayable::WeatherQuery { horizon } => json!({ "horizon": horizon }),
+        ResolvedPlayable::WeatherQuery { horizon, location } => {
+            let mut obj = serde_json::Map::new();
+            obj.insert("horizon".into(), Value::String(horizon.clone()));
+            if let Some(name) = location {
+                obj.insert("location".into(), Value::String(name.clone()));
+            }
+            Value::Object(obj)
+        }
         ResolvedPlayable::PlaySpotify {
             track,
             album,

@@ -126,12 +126,16 @@ pub enum Command {
     StopEverything {
         heard_text: String,
     },
-    /// Weather forecast for the household's default location. The
-    /// orchestrator fetches the structured forecast and composes the
-    /// spoken reply — the model only picks the horizon. Wire-format
-    /// horizon string (`"today"`, `"tomorrow"`, `"this_week"`).
+    /// Weather forecast. The orchestrator fetches the structured forecast
+    /// and composes the spoken reply — the model picks the horizon and
+    /// optionally names a place. Wire-format horizon string
+    /// (`"today"`, `"tomorrow"`, `"this_week"`). `location` is the
+    /// user-supplied place name when they named one ("what's the weather
+    /// in Flims"); `None` when they didn't ("what's the weather"), in
+    /// which case the orchestrator serves the household default.
     WeatherQuery {
         horizon: String,
+        location: Option<String>,
         heard_text: String,
     },
     /// Spotify playback. Aggregator-routed safety net for ASR-degraded
@@ -251,9 +255,12 @@ pub enum ResolvedPlayable {
     StopEverything,
     /// Weather forecast — orchestrator does the open-meteo fetch and
     /// composes the prose via Gemma. Horizon is in wire form
-    /// (`"today"` / `"tomorrow"` / `"this_week"`).
+    /// (`"today"` / `"tomorrow"` / `"this_week"`). `location` is the
+    /// user-supplied place name (verbatim) when they named one; `None`
+    /// when the orchestrator should serve the household default.
     WeatherQuery {
         horizon: String,
+        location: Option<String>,
     },
     /// Spotify playback via the aggregator path (ASR-degraded safety
     /// net). Orchestrator calls `SpotifyClient::search_structured` +

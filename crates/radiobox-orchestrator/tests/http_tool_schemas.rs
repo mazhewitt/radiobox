@@ -70,6 +70,56 @@ async fn get_tool_schemas_returns_contract_names() {
 }
 
 #[tokio::test]
+async fn weather_query_schema_carries_optional_location_with_omit_rule() {
+    let app = router(ServerState::new(test_config()).expect("server state"));
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/mcp/tools")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body bytes");
+    let tools: Vec<Value> = serde_json::from_slice(&body).expect("tool schema JSON");
+    let weather = tools
+        .iter()
+        .find(|t| t["function"]["name"] == "weather_query")
+        .expect("weather_query tool is present");
+
+    let props = &weather["function"]["parameters"]["properties"];
+    let location = props
+        .get("location")
+        .expect("weather_query schema must carry a `location` property");
+    assert_eq!(
+        location["type"], "string",
+        "location must be a string property"
+    );
+    let description = location["description"]
+        .as_str()
+        .expect("location property must carry a description");
+    assert!(
+        description.contains("Omit when the user does not name a place"),
+        "location description must teach the omit rule; got: {description}"
+    );
+
+    // `location` is NOT in the `required` list — the field is optional.
+    let required = weather["function"]["parameters"]["required"]
+        .as_array()
+        .expect("weather_query parameters.required is an array");
+    assert!(
+        !required.iter().any(|v| v == "location"),
+        "location must NOT be required; got required: {required:?}"
+    );
+}
+
+#[tokio::test]
 async fn health_includes_whatsapp_block() {
     let _guard = env_guard();
     let previous = std::env::var("OLLAMA_BASE_URL").ok();

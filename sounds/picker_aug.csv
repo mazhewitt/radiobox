@@ -31,6 +31,14 @@ weather_query,Will it be warm at the weekend?
 weather_query,What's it like outside?
 weather_query,Weather please
 weather_query,Show me the weather
+weather_query,What's the weather in Flims
+weather_query,What's the weather in Lugano
+weather_query,Weather in Bern tomorrow
+weather_query,Is it raining in Bern tomorrow
+weather_query,Weather in London
+weather_query,Weather in Paris today
+weather_query,How warm is it in Geneva
+weather_query,Forecast for Zurich this week
 start_timer,Five minute timer
 start_timer,java it timer 10 minutes
 start_timer,Give me twenty minutes
@@ -65,7 +73,7 @@ maths,what's 60 percent of 400 ml
 waste-collection,When is the next cardboard collection?
 waste-collection,Is it paper or cardboard pickup this week?
 waste-collection,What time does the rubbish need to be on the street?
-waste-collection,Can I put the garbage out tonight, or does it have to wait until Tuesday?
+waste-collection,Can I put the garbage out tonight or does it have to wait until Tuesday
 waste-collection,Did I miss the green waste collection today?
 waste-collection,When is the next general trash day?
 waste-collection,Is there a compost pickup tomorrow?

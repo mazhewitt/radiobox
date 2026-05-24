@@ -106,6 +106,8 @@ pub struct StopEverythingArgs {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WeatherQueryArgs {
     pub horizon: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
     pub heard_text: String,
 }
 
