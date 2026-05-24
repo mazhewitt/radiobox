@@ -392,6 +392,29 @@ tool = "weather_query"
 entity = "this_week"
 transcript = "What's this week's weather forecast"
 
+# Named-location weather entries (weather-voice-location-override). The
+# `entity` field uses the pipe-separated form `horizon|location` produced
+# by `radiobox-voice::eval::expected_entity` when a per-query location
+# override is set.
+
+[[entry]]
+file = "whats-the-weather-like-in-flims-this-weekend.wav"
+tool = "weather_query"
+entity = "this_week|Flims"
+transcript = "What's the weather like in Flims this weekend"
+
+[[entry]]
+file = "whats-the-weather-like-in-bern.wav"
+tool = "weather_query"
+entity = "today|Bern"
+transcript = "What's the weather like in Bern"
+
+[[entry]]
+file = "is-it-raining-in-geneva.wav"
+tool = "weather_query"
+entity = "today|Geneva"
+transcript = "Is it raining in Geneva"
+
 # Originally added as a BBC near-miss (`expect_unresolved = true` —
 # utterance extends past the 6 Music trigger so the live-station regex
 # fast path must NOT match it). Re-classified as `play_spotify` when

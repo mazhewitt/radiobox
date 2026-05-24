@@ -342,8 +342,16 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
         }
         ResolvedPlayable::QueryTimer => ("query_timer".into(), None),
         ResolvedPlayable::StopEverything => ("stop_everything".into(), None),
-        ResolvedPlayable::WeatherQuery { horizon } => {
-            ("weather_query".into(), Some(horizon.clone()))
+        ResolvedPlayable::WeatherQuery { horizon, location } => {
+            // Entity-string format for the eval corpus:
+            // - `"<horizon>"` when the user did not name a place
+            // - `"<horizon>|<location>"` when a per-query location was set
+            // Corpus-replay manifests must follow the same convention.
+            let arg = match location {
+                Some(name) => format!("{horizon}|{name}"),
+                None => horizon.clone(),
+            };
+            ("weather_query".into(), Some(arg))
         }
         ResolvedPlayable::PlaySpotify {
             track,

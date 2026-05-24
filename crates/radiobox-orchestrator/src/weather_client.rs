@@ -28,6 +28,8 @@
 //! (open-meteo's view of "tomorrow" in the location's timezone, courtesy
 //! of `timezone=auto`).
 
+use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -317,6 +319,182 @@ impl WeatherClient {
         })
     }
 }
+
+// ---------------------------------------------------------------------------
+// Geocoder
+// ---------------------------------------------------------------------------
+
+/// A successfully resolved location.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GeocodeHit {
+    pub lat: f64,
+    pub lon: f64,
+    pub canonical_name: String,
+}
+
+#[derive(thiserror::Error, Debug)]
+pub enum GeocodeError {
+    #[error("geocoder HTTP error: {0:#}")]
+    Http(#[from] anyhow::Error),
+}
+
+const DEFAULT_GEOCODING_BASE_URL: &str = "https://geocoding-api.open-meteo.com";
+
+/// Thin wrapper around the open-meteo geocoding endpoint.
+///
+/// Owns a separate `reqwest::Client` (1 s timeout) and an in-memory
+/// `HashMap` cache (keyed on lowercased-trimmed name). Negative results
+/// (`None`) are cached so repeated failed lookups don't hit the network.
+pub struct Geocoder {
+    http: reqwest::Client,
+    base_url: String,
+    /// ISO-3166-1 alpha-2 codes, uppercase. First result whose country
+    /// code appears here wins; if none match, `results[0]` is used.
+    bias: Vec<String>,
+    cache: Mutex<HashMap<String, Option<GeocodeHit>>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GeocodingResponse {
+    #[serde(default)]
+    results: Vec<GeocodingResult>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GeocodingResult {
+    name: String,
+    latitude: f64,
+    longitude: f64,
+    country_code: String,
+}
+
+impl Geocoder {
+    /// Construct from environment. Reads `OPEN_METEO_GEOCODING_BASE_URL`
+    /// or falls back to the public geocoding endpoint.
+    pub fn new(bias: Vec<String>) -> anyhow::Result<Self> {
+        let base_url = std::env::var("OPEN_METEO_GEOCODING_BASE_URL")
+            .unwrap_or_else(|_| DEFAULT_GEOCODING_BASE_URL.to_string());
+        Self::with_base_url(base_url, bias)
+    }
+
+    /// Construct with an explicit base URL. Used in tests.
+    pub fn with_base_url(base_url: String, bias: Vec<String>) -> anyhow::Result<Self> {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(1))
+            .build()
+            .context("building geocoder http client")?;
+        Ok(Self {
+            http,
+            base_url,
+            bias,
+            cache: Mutex::new(HashMap::new()),
+        })
+    }
+
+    /// Pre-seed the cache. Call at startup with the household default
+    /// location so the default-location path never hits the network.
+    pub fn prime(&self, name: &str, lat: f64, lon: f64, canonical: impl Into<String>) {
+        let key = name.trim().to_lowercase();
+        if key.is_empty() {
+            return;
+        }
+        self.cache.lock().unwrap().insert(
+            key,
+            Some(GeocodeHit {
+                lat,
+                lon,
+                canonical_name: canonical.into(),
+            }),
+        );
+    }
+
+    /// Single HTTP attempt to the geocoding endpoint. Returns the raw
+    /// response body or an error.
+    async fn resolve_once(&self, url: &str) -> anyhow::Result<String> {
+        let resp = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .with_context(|| format!("GET {url}"))?;
+        let status = resp.status();
+        if !status.is_success() {
+            let body = resp.text().await.unwrap_or_default();
+            anyhow::bail!("geocoding-api returned {status}: {body}");
+        }
+        resp.text().await.with_context(|| "reading geocoding body")
+    }
+
+    /// Resolve a place name to lat/lon.
+    ///
+    /// 1. Empty name → `Ok(None)`.
+    /// 2. Cache hit (positive or negative) → return cached value.
+    /// 3. HTTP GET with one 300 ms retry on first failure.
+    /// 4. Select best result using bias list.
+    /// 5. Cache and return.
+    pub async fn resolve(&self, name: &str) -> Result<Option<GeocodeHit>, GeocodeError> {
+        let key = name.trim().to_lowercase();
+        if key.is_empty() {
+            return Ok(None);
+        }
+
+        // Cache lookup — clone out of the lock so the guard doesn't escape.
+        {
+            let cache = self.cache.lock().unwrap();
+            if let Some(cached) = cache.get(&key) {
+                return Ok(cached.clone());
+            }
+        }
+
+        // Build URL using reqwest's Url helper for proper percent-encoding.
+        let base = self.base_url.trim_end_matches('/');
+        let url = {
+            let mut u = reqwest::Url::parse(&format!("{base}/v1/search"))
+                .with_context(|| format!("parsing geocoder base URL: {base}"))?;
+            u.query_pairs_mut()
+                .append_pair("name", name.trim())
+                .append_pair("count", "5")
+                .append_pair("language", "en");
+            u.to_string()
+        };
+        debug!(url = %url, "geocoder: resolve");
+
+        let body = match self.resolve_once(&url).await {
+            Ok(b) => b,
+            Err(_first_err) => {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                self.resolve_once(&url)
+                    .await
+                    .with_context(|| format!("geocoding '{name}'"))?
+            }
+        };
+
+        let parsed: GeocodingResponse =
+            serde_json::from_str(&body).with_context(|| "decoding geocoding response")?;
+
+        if parsed.results.is_empty() {
+            self.cache.lock().unwrap().insert(key, None);
+            return Ok(None);
+        }
+
+        // Select: first in-bias result wins; fall back to results[0].
+        let pick = parsed
+            .results
+            .iter()
+            .find(|r| self.bias.contains(&r.country_code.to_uppercase()))
+            .unwrap_or(&parsed.results[0]);
+
+        let hit = GeocodeHit {
+            lat: pick.latitude,
+            lon: pick.longitude,
+            canonical_name: pick.name.clone(),
+        };
+        self.cache.lock().unwrap().insert(key, Some(hit.clone()));
+        Ok(Some(hit))
+    }
+}
+
+// ---------------------------------------------------------------------------
 
 /// Retain only the hourly entries whose `time` ISO string starts with
 /// `date` (formatted `YYYY-MM-DD`). open-meteo's hourly timestamps look
@@ -704,6 +882,264 @@ mod tests {
     }
 
     use axum::response::IntoResponse;
+
+    // -----------------------------------------------------------------------
+    // Geocoder tests (group 3.4 – 3.11)
+    // -----------------------------------------------------------------------
+
+    /// Spawn a mock geocoding server that always returns the same JSON body.
+    /// Returns the base URL and the captured query string from the last request.
+    async fn spawn_geocoder(
+        body: Value,
+        captured: Arc<Mutex<Option<String>>>,
+    ) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = Arc::new(body);
+        let router = Router::new().route(
+            "/v1/search",
+            get(move |req: axum::http::Request<axum::body::Body>| {
+                let body = body.clone();
+                let captured = captured.clone();
+                async move {
+                    let qs = req.uri().query().unwrap_or("").to_string();
+                    *captured.lock().unwrap() = Some(qs);
+                    Json((*body).clone())
+                }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        format!("http://{}", addr)
+    }
+
+    /// Build a typical geocoding response.
+    fn geocode_response(hits: Vec<(&str, &str, f64, f64)>) -> Value {
+        let arr: Vec<_> = hits
+            .into_iter()
+            .map(|(name, cc, lat, lon)| {
+                json!({
+                    "name": name,
+                    "country_code": cc,
+                    "latitude": lat,
+                    "longitude": lon,
+                })
+            })
+            .collect();
+        json!({ "results": arr })
+    }
+
+    /// 3.4 — Cache hit returns the seeded value without any HTTP request.
+    /// Port 9 is a reserved/closed port on most systems; any HTTP attempt
+    /// would fail immediately, which would surface as an error.
+    #[tokio::test]
+    async fn geocoder_cache_hit_returns_seeded_value_without_http() {
+        let g = Geocoder::with_base_url(
+            "http://127.0.0.1:9".to_string(),
+            vec!["CH".into()],
+        )
+        .unwrap();
+        g.prime("Lugano", 46.0037, 8.9511, "Lugano");
+
+        let hit = g.resolve("lugano").await.unwrap().unwrap();
+        assert_eq!(hit.canonical_name, "Lugano");
+        assert!((hit.lat - 46.0037).abs() < 1e-9);
+        assert!((hit.lon - 8.9511).abs() < 1e-9);
+    }
+
+    /// 3.5 — Bias picks the in-bias result over a higher-ranked global one.
+    #[tokio::test]
+    async fn geocoder_bias_picks_in_bias_over_global_rank() {
+        let captured = Arc::new(Mutex::new(None));
+        let body = geocode_response(vec![
+            ("Flimston", "GB", 51.6, -4.9),
+            ("Flims", "CH", 46.83, 9.28),
+        ]);
+        let base = spawn_geocoder(body, captured.clone()).await;
+        let g = Geocoder::with_base_url(
+            base,
+            vec!["CH".into(), "DE".into(), "IT".into(), "FR".into(), "AT".into()],
+        )
+        .unwrap();
+
+        let hit = g.resolve("Flims").await.unwrap().unwrap();
+        assert_eq!(hit.canonical_name, "Flims");
+        assert!((hit.lat - 46.83).abs() < 1e-6);
+        assert!((hit.lon - 9.28).abs() < 1e-6);
+    }
+
+    /// 3.6 — When no result matches the bias, falls back to results[0].
+    #[tokio::test]
+    async fn geocoder_global_fallback_picks_results_0_when_no_bias_match() {
+        let captured = Arc::new(Mutex::new(None));
+        let body = geocode_response(vec![
+            ("London", "GB", 51.5074, -0.1278),
+            ("London", "US", 37.1289, -84.0833),
+        ]);
+        let base = spawn_geocoder(body, captured.clone()).await;
+        let g = Geocoder::with_base_url(base, vec!["CH".into()]).unwrap();
+
+        let hit = g.resolve("London").await.unwrap().unwrap();
+        assert_eq!(hit.canonical_name, "London");
+        assert!((hit.lat - 51.5074).abs() < 1e-6, "should be GB London, got lat={}", hit.lat);
+    }
+
+    /// 3.7 — Empty results returns Ok(None) and is negative-cached (second
+    /// call doesn't issue another HTTP request).
+    #[tokio::test]
+    async fn geocoder_empty_results_returns_none_and_negative_caches() {
+        let request_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let rc = request_count.clone();
+        let router = Router::new().route(
+            "/v1/search",
+            get(move || {
+                let rc = rc.clone();
+                async move {
+                    rc.fetch_add(1, Ordering::SeqCst);
+                    Json(json!({ "results": [] }))
+                }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let base = format!("http://{}", addr);
+        let g = Geocoder::with_base_url(base, vec!["CH".into()]).unwrap();
+
+        let first = g.resolve("xyzzy").await.unwrap();
+        assert!(first.is_none(), "expected None for unknown place");
+
+        let second = g.resolve("xyzzy").await.unwrap();
+        assert!(second.is_none());
+        assert_eq!(
+            request_count.load(Ordering::SeqCst),
+            1,
+            "second call must be served from cache, not HTTP"
+        );
+    }
+
+    /// 3.8 — First attempt 503, second attempt 200 → Ok(GeocodeHit).
+    #[tokio::test]
+    async fn geocoder_first_503_then_200_succeeds() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_router = attempts.clone();
+        let router = Router::new().route(
+            "/v1/search",
+            get(move || {
+                let attempts = attempts_router.clone();
+                async move {
+                    let n = attempts.fetch_add(1, Ordering::SeqCst);
+                    if n == 0 {
+                        return (
+                            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                            [("content-type", "text/plain")],
+                            "transient".to_string(),
+                        )
+                            .into_response();
+                    }
+                    (
+                        axum::http::StatusCode::OK,
+                        [("content-type", "application/json")],
+                        geocode_response(vec![("Lugano", "CH", 46.0037, 8.9511)]).to_string(),
+                    )
+                        .into_response()
+                }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let base = format!("http://{}", addr);
+        let g = Geocoder::with_base_url(base, vec!["CH".into()]).unwrap();
+
+        let hit = g
+            .resolve("Lugano")
+            .await
+            .expect("retry should rescue transient")
+            .unwrap();
+        assert_eq!(hit.canonical_name, "Lugano");
+        assert_eq!(
+            attempts.load(Ordering::SeqCst),
+            2,
+            "must make exactly two attempts on a single transient"
+        );
+    }
+
+    /// 3.9 — Two consecutive 503s return Err(GeocodeError::Http(_)).
+    #[tokio::test]
+    async fn geocoder_two_consecutive_503s_return_error() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_router = attempts.clone();
+        let router = Router::new().route(
+            "/v1/search",
+            get(move || {
+                let attempts = attempts_router.clone();
+                async move {
+                    attempts.fetch_add(1, Ordering::SeqCst);
+                    (
+                        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                        [("content-type", "text/plain")],
+                        "still down",
+                    )
+                }
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let base = format!("http://{}", addr);
+        let g = Geocoder::with_base_url(base, vec!["CH".into()]).unwrap();
+
+        let err = g.resolve("Lugano").await.unwrap_err();
+        assert!(
+            matches!(err, GeocodeError::Http(_)),
+            "expected GeocodeError::Http, got: {err:?}"
+        );
+        assert_eq!(
+            attempts.load(Ordering::SeqCst),
+            2,
+            "must attempt exactly twice"
+        );
+    }
+
+    /// 3.10 — Cache key is case-insensitive; "Lugano", "LUGANO", "  Lugano  "
+    /// all hit the same entry, and no HTTP request is ever issued.
+    #[tokio::test]
+    async fn geocoder_cache_key_is_case_insensitive() {
+        let g = Geocoder::with_base_url(
+            "http://127.0.0.1:9".to_string(),
+            vec!["CH".into()],
+        )
+        .unwrap();
+        g.prime("Lugano", 46.0037, 8.9511, "Lugano");
+
+        for variant in &["Lugano", "LUGANO", "  Lugano  "] {
+            let hit = g
+                .resolve(variant)
+                .await
+                .unwrap_or_else(|e| panic!("resolve({variant:?}) failed: {e:?}"))
+                .unwrap_or_else(|| panic!("resolve({variant:?}) returned None"));
+            assert_eq!(
+                hit.canonical_name, "Lugano",
+                "variant {variant:?} returned wrong canonical"
+            );
+        }
+    }
+
+    /// 3.11 — Empty bias list always picks results[0].
+    #[tokio::test]
+    async fn geocoder_empty_bias_always_picks_results_0() {
+        let captured = Arc::new(Mutex::new(None));
+        let body = geocode_response(vec![
+            ("Springfield", "US", 37.2153, -93.2982),
+            ("Springfield", "CH", 47.0, 8.0),
+        ]);
+        let base = spawn_geocoder(body, captured.clone()).await;
+        let g = Geocoder::with_base_url(base, vec![]).unwrap();
+
+        let hit = g.resolve("Springfield").await.unwrap().unwrap();
+        assert_eq!(hit.canonical_name, "Springfield");
+        assert!((hit.lat - 37.2153).abs() < 1e-6, "should be results[0] (US), got lat={}", hit.lat);
+    }
 
     /// Verifies the 3-second hard timeout on the HTTP client. Server
     /// sleeps so both attempts time out. With the retry layer, the worst

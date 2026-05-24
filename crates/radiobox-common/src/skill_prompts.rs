@@ -493,18 +493,26 @@ fn stop_everything_schema() -> Value {
 pub const WEATHER_PROMPT_FRAGMENT: &str = "\
 - `weather_query` — when the user asks about the weather, temperature, forecast, or rain. Pick `horizon='today'` for 'today', 'right now', 'this morning', or when no horizon is given. Pick `horizon='tomorrow'` for 'tomorrow'. Pick `horizon='this_week'` for 'this week', 'for the week', 'this weekend', or any multi-day phrasing.
 
+When the user names a place ('in Flims', 'in Lugano', 'in London'), set `location` to that place name (verbatim, without the leading preposition). **Omit `location` entirely when the user doesn't name a place** — 'what's the weather', 'what's the weather here', 'is it raining in town' all use the household default and must NOT set `location`.
+
 Weather examples (always emit a tool call):
 - 'what's the weather' → weather_query(horizon='today')
 - 'what's the weather today' → weather_query(horizon='today')
+- 'what's the weather here' → weather_query(horizon='today')
+- 'weather in town' → weather_query(horizon='today')
 - 'what's the weather like today' → weather_query(horizon='today')
 - 'how warm is it' → weather_query(horizon='today')
 - 'is it going to rain' → weather_query(horizon='today')
+- 'what's the weather in Flims' → weather_query(horizon='today', location='Flims')
+- 'what's the weather like in Lugano today' → weather_query(horizon='today', location='Lugano')
 - 'what's the weather tomorrow' → weather_query(horizon='tomorrow')
 - 'is it going to rain tomorrow' → weather_query(horizon='tomorrow')
+- 'is it raining in Lugano tomorrow' → weather_query(horizon='tomorrow', location='Lugano')
 - 'give me the weather forecast for tomorrow' → weather_query(horizon='tomorrow')
 - 'what's the weather like this week' → weather_query(horizon='this_week')
 - 'what's this week's weather forecast' → weather_query(horizon='this_week')
-- 'what's the forecast for the week' → weather_query(horizon='this_week')";
+- 'what's the forecast for the week' → weather_query(horizon='this_week')
+- 'what's the weather in Bern this week' → weather_query(horizon='this_week', location='Bern')";
 
 pub fn weather_tools() -> Vec<Value> {
     vec![weather_query_schema()]
@@ -515,12 +523,13 @@ fn weather_query_schema() -> Value {
         "type": "function",
         "function": {
             "name": "weather_query",
-            "description": "Report the weather forecast for the household's default location. \
-                            Use whenever the user asks about the weather, temperature, forecast, \
-                            or rain for today, tomorrow, or this week (e.g. 'what's the weather', \
-                            'is it going to rain tomorrow', 'what's the forecast for this week', \
-                            'how warm is it'). The orchestrator fetches the structured forecast \
-                            and produces the spoken response — do not invent numbers.",
+            "description": "Report the weather forecast. By default for the household's location; \
+                            when the user names a place, pass it as `location` and the orchestrator \
+                            geocodes it. Use whenever the user asks about the weather, temperature, \
+                            forecast, or rain (e.g. 'what's the weather', 'is it going to rain \
+                            tomorrow', 'what's the forecast for this week', 'how warm is it in \
+                            Lugano'). The orchestrator fetches the structured forecast and \
+                            produces the spoken response — do not invent numbers.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -529,6 +538,12 @@ fn weather_query_schema() -> Value {
                         "enum": ["today", "tomorrow", "this_week"],
                         "description": "Which forecast window the user asked for. Default to \
                                         'today' when the user doesn't specify a horizon."
+                    },
+                    "location": {
+                        "type": "string",
+                        "description": "Optional named location the user asked about (e.g. \
+                                        'Flims', 'Lugano'). Omit when the user does not name a \
+                                        place — the orchestrator uses the household default."
                     },
                     "heard_text": {
                         "type": "string",

@@ -27,6 +27,33 @@ pub struct Preferences {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WeatherPrefs {
     pub location: Location,
+    /// ISO-3166-1 alpha2 country codes preferred by the geocoder when
+    /// multiple results match a per-query location name. Empty list
+    /// disables bias (always pick results[0]). Case-insensitive on read;
+    /// normalised to uppercase in memory.
+    #[serde(
+        default = "default_country_bias",
+        deserialize_with = "deserialize_country_bias"
+    )]
+    pub geocode_country_bias: Vec<String>,
+}
+
+fn default_country_bias() -> Vec<String> {
+    vec![
+        "CH".to_string(),
+        "DE".to_string(),
+        "IT".to_string(),
+        "FR".to_string(),
+        "AT".to_string(),
+    ]
+}
+
+fn deserialize_country_bias<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw: Vec<String> = Vec::deserialize(deserializer)?;
+    Ok(raw.into_iter().map(|s| s.trim().to_uppercase()).collect())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -46,6 +73,7 @@ impl Default for Preferences {
                     lat: 47.31805,
                     lon: 8.58401,
                 },
+                geocode_country_bias: default_country_bias(),
             },
         }
     }
@@ -115,6 +143,67 @@ mod tests {
         assert_eq!(p.weather.location.name, "Küsnacht");
         assert!((p.weather.location.lat - 47.31805).abs() < 1e-6);
         assert!((p.weather.location.lon - 8.58401).abs() < 1e-6);
+        assert_eq!(
+            p.weather.geocode_country_bias,
+            vec!["CH", "DE", "IT", "FR", "AT"]
+        );
+    }
+
+    #[test]
+    fn bias_absent_in_file_uses_baked_default() {
+        let dir = TempDir::new().unwrap();
+        let path = tmp_file(
+            &dir,
+            "prefs.json",
+            r#"{
+                "version": 1,
+                "weather": {
+                    "location": { "name": "Bern", "lat": 46.9481, "lon": 7.4474 }
+                }
+            }"#,
+        );
+        let p = Preferences::load_or_default(&path);
+        assert_eq!(p.weather.location.name, "Bern");
+        assert_eq!(
+            p.weather.geocode_country_bias,
+            vec!["CH", "DE", "IT", "FR", "AT"]
+        );
+    }
+
+    #[test]
+    fn bias_empty_array_preserved() {
+        let dir = TempDir::new().unwrap();
+        let path = tmp_file(
+            &dir,
+            "prefs.json",
+            r#"{
+                "version": 1,
+                "weather": {
+                    "location": { "name": "Bern", "lat": 46.9481, "lon": 7.4474 },
+                    "geocode_country_bias": []
+                }
+            }"#,
+        );
+        let p = Preferences::load_or_default(&path);
+        assert!(p.weather.geocode_country_bias.is_empty());
+    }
+
+    #[test]
+    fn bias_case_normalised_to_uppercase() {
+        let dir = TempDir::new().unwrap();
+        let path = tmp_file(
+            &dir,
+            "prefs.json",
+            r#"{
+                "version": 1,
+                "weather": {
+                    "location": { "name": "Bern", "lat": 46.9481, "lon": 7.4474 },
+                    "geocode_country_bias": ["ch", " de ", "It"]
+                }
+            }"#,
+        );
+        let p = Preferences::load_or_default(&path);
+        assert_eq!(p.weather.geocode_country_bias, vec!["CH", "DE", "IT"]);
     }
 
     #[test]
