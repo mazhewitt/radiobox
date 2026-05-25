@@ -127,3 +127,57 @@ fn try_send_drop_oldest(ch: &mut FanoutChannel, frame: MonoFrame) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossbeam_channel::{bounded, Receiver, Sender};
+
+    fn ch(cap: usize) -> (Sender<MonoFrame>, Receiver<MonoFrame>, FanoutChannel) {
+        let (tx, rx) = bounded::<MonoFrame>(cap);
+        let drain_rx = rx.clone();
+        let chan = FanoutChannel {
+            tx: tx.clone(),
+            drain_rx,
+            name: "test",
+            drop_count: 0,
+        };
+        (tx, rx, chan)
+    }
+
+    #[test]
+    fn under_capacity_delivers_normally() {
+        let (_tx, rx, mut chan) = ch(2);
+        try_send_drop_oldest(&mut chan, vec![1, 2, 3]);
+        assert_eq!(chan.drop_count, 0);
+        assert_eq!(rx.try_recv().ok(), Some(vec![1, 2, 3]));
+    }
+
+    #[test]
+    fn full_channel_drops_oldest_then_delivers_new() {
+        let (_tx, rx, mut chan) = ch(1);
+        chan.tx.try_send(vec![1]).unwrap(); // fills the queue
+        try_send_drop_oldest(&mut chan, vec![2]);
+        // Oldest (1) was drained; newest (2) is now sole occupant.
+        assert_eq!(chan.drop_count, 0, "single full-then-drain is not a drop");
+        assert_eq!(rx.try_recv().ok(), Some(vec![2]));
+    }
+
+    #[test]
+    fn full_then_drained_then_filled_again_keeps_newest() {
+        // Sequence: fill → drop-oldest → fill → drop-oldest. After two
+        // drop-oldest cycles the queue should contain only the most-recent
+        // frame, drop_count still 0 (drain succeeded both times).
+        let (_tx, rx, mut chan) = ch(1);
+        chan.tx.try_send(vec![1]).unwrap();
+        try_send_drop_oldest(&mut chan, vec![2]); // drains 1, sends 2
+        try_send_drop_oldest(&mut chan, vec![3]); // drains 2, sends 3
+        assert_eq!(chan.drop_count, 0);
+        assert_eq!(rx.try_recv().ok(), Some(vec![3]));
+        // The "second-try Full" branch (where a racing worker re-fills the
+        // queue between our drain and our re-send) is hard to construct
+        // single-threaded — it's a true race and the failure mode is just
+        // an extra drop_count increment. Exercised in production by the
+        // worker thread racing the reader; not regression-prone.
+    }
+}

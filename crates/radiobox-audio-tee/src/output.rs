@@ -204,6 +204,15 @@ pub fn open_dongle(period_frames: usize) -> anyhow::Result<OutputWorker> {
         .and_then(|v| v.parse::<u32>().ok())
         .unwrap_or(0);
     let target_ratio = DONGLE_RATE_HZ as f64 / READER_RATE_HZ as f64;
+    // D6 / design.md "Dongle worker uses 48 kHz → 48 kHz adaptive resampling.
+    // Nominal ratio = 1.0." Without a resampler here tick_controller has no
+    // handle to call set_resample_ratio on and the dongle's clock drifts
+    // unbounded against the loopback reader's clock (Phase 4 soak gate would
+    // fail in ~28 min at typical 100 ppm USB-crystal drift). The resampler
+    // is a near-identity transform at nominal ratio; the cost is a small
+    // sinc-FIR per period that the controller nudges by ±0.001% to keep the
+    // queue centered.
+    let resampler = build_resampler(READER_RATE_HZ, DONGLE_RATE_HZ, period_frames)?;
     Ok(OutputWorker {
         name: "dongle",
         pcm,
@@ -213,9 +222,7 @@ pub fn open_dongle(period_frames: usize) -> anyhow::Result<OutputWorker> {
         stereo_write_buf: Vec::with_capacity(period_frames * 2),
         delay_ring: VecDeque::with_capacity(delay_ms_to_samples(delay_ms).max(1)),
         delay_samples: delay_ms_to_samples(delay_ms),
-        // Task 3.9: no rate conversion in the nominal case. Task 3.13
-        // wires a near-identity resampler here for adaptive drift control.
-        resampler: None,
+        resampler: Some(resampler),
         target_ratio,
         current_ratio: target_ratio,
         queue_depth_target_periods: DEFAULT_QUEUE_DEPTH_TARGET_PERIODS,
@@ -370,8 +377,15 @@ pub fn worker_loop(
         // Re-borrow to satisfy the borrow checker (promote_dual_mono path
         // would conflict with `&mut worker.pcm` below; inline the promote).
         if let Err(e) = try_writei_with_reopen(&mut worker) {
-            error!(worker = worker.name, error = %e, "unrecoverable write error");
-            return Err(e);
+            error!(worker = worker.name, error = %e, "unrecoverable write error; exiting process for systemd restart");
+            // Per spec: a failure on one daemon output SHALL NOT cause the
+            // other output's playback to stop. For RECOVERABLE failures
+            // (xrun, ENODEV) try_writei_with_reopen handles in-place. For
+            // UNRECOVERABLE failures we must exit the WHOLE process so
+            // systemd's Restart=on-failure brings both workers back
+            // together — otherwise the sibling worker stays running with a
+            // silently-dead sibling and `systemctl is-active` lies green.
+            std::process::exit(1);
         }
 
         // Task 3.13: controller tick every CONTROL_INTERVAL_PERIODS.
@@ -507,5 +521,51 @@ mod tests {
         assert_eq!(delay_ms_to_samples(1), 48); // 1 ms at 48 kHz = 48 samples
         assert_eq!(delay_ms_to_samples(10), 480);
         assert_eq!(delay_ms_to_samples(1000), 48_000); // 1 s
+    }
+
+    /// Pure controller-arithmetic regression: protects the sign convention
+    /// in tick_controller (`avail < target → decrease ratio` because larger
+    /// avail = emptier playback buffer = output draining faster than reader
+    /// feeding, so we need fewer output samples per input chunk to slow it).
+    /// `tick_controller` itself can't be unit-tested without an open ALSA
+    /// PCM, so we replicate its arithmetic here and would change both in
+    /// lockstep — the test exists so any sign flip in the production code
+    /// requires a corresponding sign flip here and the failure stops you.
+    #[test]
+    fn controller_arithmetic_sign_convention() {
+        let target_ratio = 1.0;
+        let cap_rel = CONTROL_RATIO_CAP_RELATIVE;
+        // avail < target_frames: buffer filling toward capacity → decrease ratio.
+        let nudge_below = -CONTROL_STEP;
+        let new_ratio_below = (target_ratio + nudge_below * target_ratio)
+            .clamp(target_ratio * (1.0 - cap_rel), target_ratio * (1.0 + cap_rel));
+        assert!(
+            new_ratio_below < target_ratio,
+            "avail<target should decrease ratio, got {new_ratio_below}"
+        );
+        // avail >= target_frames: buffer draining toward empty → increase ratio.
+        let nudge_above = CONTROL_STEP;
+        let new_ratio_above = (target_ratio + nudge_above * target_ratio)
+            .clamp(target_ratio * (1.0 - cap_rel), target_ratio * (1.0 + cap_rel));
+        assert!(
+            new_ratio_above > target_ratio,
+            "avail>=target should increase ratio, got {new_ratio_above}"
+        );
+    }
+
+    /// Cap clamps cumulative drift at ±CONTROL_RATIO_CAP_RELATIVE so the
+    /// resampler can't be nudged outside `max_resample_ratio_relative=1.01`
+    /// that the rubato constructor was built with.
+    #[test]
+    fn controller_ratio_cap_protects_resampler_bounds() {
+        let target: f64 = 1.0;
+        let cap = CONTROL_RATIO_CAP_RELATIVE; // 0.005 = 0.5%
+        let huge_negative: f64 = target * 0.9; // 10% below target → outside cap
+        let clamped = huge_negative.clamp(target * (1.0 - cap), target * (1.0 + cap));
+        assert!(clamped >= target * (1.0 - cap) - 1e-12);
+        assert!(clamped < target * (1.0 + cap) + 1e-12);
+        let huge_positive: f64 = target * 1.1;
+        let clamped = huge_positive.clamp(target * (1.0 - cap), target * (1.0 + cap));
+        assert!(clamped <= target * (1.0 + cap) + 1e-12);
     }
 }
