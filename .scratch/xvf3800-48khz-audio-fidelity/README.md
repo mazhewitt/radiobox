@@ -1,6 +1,8 @@
 # XVF3800 48 kHz firmware flash for audio fidelity on the A10
 
 Status: shelved — blocked on Seeed response to <https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/issues/19> (filed 2026-05-19). Real path is a `ua-io48-sqr` rebuild of the (Seeed-modified) XMOS UA firmware; we can't build it ourselves because `BLD_MODIFIED=TRUE` and Seeed's patches aren't published. See "Update 2026-05-19" + "Second update 2026-05-19" at the bottom for the full corrected scope and the live-device intel that drove the issue.
+
+**Stopgap branch:** [`xvf3800-tee-aec-reference-external-dac-playback`](../xvf3800-tee-aec-reference-external-dac-playback/README.md) explores tee'ing the USB-OUT stream — chip keeps the AEC reference, an external USB-C DAC carries the actual 48 kHz acoustic playback to the A10. Distinct from the dismissed "separate USB DAC for playback only" alternative below; see that issue for the architecture and the click-track calibration plan.
 Reported: 2026-05-17
 Reporter: mazda (follow-up from `wire-xvf3800-mic` lab-bench validation)
 Supersedes / consolidates:
@@ -154,10 +156,15 @@ in one go. Run it before allocating a weekend.
 
 ### Alternatives previously dismissed — re-confirmed dead
 
-- **Separate USB DAC for playback only.** Kills the on-chip AEC
-  reference: chip never sees what the external DAC plays, so AEC
-  has nothing to subtract during playback. Wake loop degrades
-  exactly when the radio is on.
+- **Separate USB DAC for playback only (chip bypassed entirely).**
+  Kills the on-chip AEC reference: chip never sees what the external
+  DAC plays, so AEC has nothing to subtract during playback. Wake
+  loop degrades exactly when the radio is on. — Note: the variant
+  where the USB-OUT stream is *tee'd* (chip still receives the
+  digital audio as AEC reference, dongle drives the speaker) is
+  materially different and is tracked separately in
+  [`xvf3800-tee-aec-reference-external-dac-playback`](../xvf3800-tee-aec-reference-external-dac-playback/README.md).
+  Clock-drift question still open there.
 - **6-channel raw USB firmware + host-side AEC.** Wrong tier of
   effort for a fidelity bump.
 - **Move music to a separate Spotify Connect endpoint.** Reverses
