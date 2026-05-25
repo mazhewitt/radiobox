@@ -1,0 +1,5 @@
+# Placeholder — real multi-stage Containerfile lands in task 3.16.
+# Until then, `make deploy-pi` will not produce a working audio-tee image.
+# Phase 2 tasks 3.4 → 3.17 are sequential; do not invoke the image_delivery
+# role for this service mid-stream.
+FROM scratch

@@ -6,6 +6,7 @@ members = [
     "crates/radiobox-voice",
     "crates/radiobox-asr-server",
     "crates/radiobox-asr-client",
+    "crates/radiobox-audio-tee",
     # Throwaway spike for openspec/changes/utility-domains-spike — removed
     # alongside the spike directory at archive time if its recommendation is
     # "abandon".
