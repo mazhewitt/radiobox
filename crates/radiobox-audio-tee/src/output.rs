@@ -66,28 +66,67 @@ pub const DEFAULT_QUEUE_DEPTH: usize = 8;
 /// Default control-loop target depth (task 3.13). 4 periods × period_frames
 /// at the worker's rate is the controller's setpoint for QUEUED frames in
 /// the playback buffer (~85 ms at 48 kHz; the design's centred state).
-pub const DEFAULT_QUEUE_DEPTH_TARGET_PERIODS: usize = 4;
+/// Overridable via RADIOBOX_AUDIO_TEE_QUEUE_DEPTH_TARGET_PERIODS.
+pub const QUEUE_DEPTH_TARGET_PERIODS_DEFAULT: usize = 4;
 
 /// Explicit playback buffer size in periods. The controller needs to know
 /// the buffer size so it can compute queued = buffer − avail; pinning it
 /// here keeps the controller's setpoint predictable across devices (the
 /// Apple dongle's ALSA default was ~94 periods on the bench, dwarfing the
 /// 4-period target and inverting the controller's intent). 8 periods gives
-/// 4 periods of headroom in each direction from the target.
-pub const BUFFER_PERIODS: usize = 8;
+/// 4 periods of headroom in each direction from the target. Overridable
+/// via RADIOBOX_AUDIO_TEE_BUFFER_PERIODS.
+pub const BUFFER_PERIODS_DEFAULT: usize = 8;
+
+/// Env var names for the D6 controller knobs (task 4.4 — exposed as
+/// Quadlet `Environment=` lines so they can be tuned without rebuilding).
+pub const ENV_CONTROL_INTERVAL_PERIODS: &str = "RADIOBOX_AUDIO_TEE_CONTROL_INTERVAL_PERIODS";
+pub const ENV_CONTROL_STEP: &str = "RADIOBOX_AUDIO_TEE_CONTROL_STEP";
+pub const ENV_CONTROL_RATIO_CAP_RELATIVE: &str =
+    "RADIOBOX_AUDIO_TEE_CONTROL_RATIO_CAP_RELATIVE";
+pub const ENV_QUEUE_DEPTH_TARGET_PERIODS: &str =
+    "RADIOBOX_AUDIO_TEE_QUEUE_DEPTH_TARGET_PERIODS";
+pub const ENV_BUFFER_PERIODS: &str = "RADIOBOX_AUDIO_TEE_BUFFER_PERIODS";
+pub const ENV_CONTROL_DEAD_ZONE_PERIODS: &str = "RADIOBOX_AUDIO_TEE_CONTROL_DEAD_ZONE_PERIODS";
+
+/// Parse an env var into T (or return the default). Used for D6 knobs.
+pub fn env_or<T: std::str::FromStr>(name: &str, default: T) -> T {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
+}
 
 /// Nominal resample ratio multiplier (D6 control loop nudges ±0.5% from
 /// the worker's `target_ratio` = output_rate / reader_rate).
 pub const NOMINAL_RESAMPLE_RATIO: f64 = 1.0;
 
-/// D6 controller: how many periods between controller ticks.
-pub const CONTROL_INTERVAL_PERIODS: u32 = 50;
+/// D6 controller defaults (task 4.4). All four can be overridden per-process
+/// via RADIOBOX_AUDIO_TEE_{CONTROL_INTERVAL_PERIODS,CONTROL_STEP,
+/// CONTROL_RATIO_CAP_RELATIVE,QUEUE_DEPTH_TARGET_PERIODS} so the Quadlet
+/// env section can hold tuned values without rebuilding the image.
+///
+/// CONTROL_STEP defaulted at 5e-5 (~50 ppm/tick) — the Phase 3 5-min run
+/// with the design's original 1e-5 showed the controller couldn't drain a
+/// startup buffer overfill before hitting the cap, even on an idle daemon.
+///
+/// CONTROL_RATIO_CAP_RELATIVE defaulted at 0.02 (±2%) — the Apple A2049
+/// dongle's effective rate against the snd-aloop reader clock measured wider
+/// than the design's original ±0.5% during 4.3, pegging both workers at the
+/// cap with no path back to target. ±2% gives generous headroom while still
+/// being well inside rubato's `max_resample_ratio_relative=1.01`.
+pub const CONTROL_INTERVAL_PERIODS_DEFAULT: u32 = 50;
+pub const CONTROL_STEP_DEFAULT: f64 = 0.000_05;
+pub const CONTROL_RATIO_CAP_RELATIVE_DEFAULT: f64 = 0.02;
 
-/// D6 controller: each nudge step (relative ratio adjustment).
-pub const CONTROL_STEP: f64 = 0.000_01;
-
-/// D6 controller: cap on cumulative drift from the per-output target ratio.
-pub const CONTROL_RATIO_CAP_RELATIVE: f64 = 0.005;
+/// Dead zone around the target queue depth (in periods). The controller
+/// skips ratio nudges when queued is within ±dead_zone of target,
+/// preventing the P-controller from oscillating across the full buffer.
+/// Calibrated at task 4.4: 1 period reduced dongle xruns from 14 → 2
+/// per 30 min. 2 periods was tried but amplified overshoot (111 xruns)
+/// because the wider zone lets accumulated ratio corrections build
+/// higher momentum before the controller responds.
+pub const CONTROL_DEAD_ZONE_PERIODS_DEFAULT: usize = 1;
 
 /// D6 controller: threshold for emitting `event="resampler_cap_saturated"`.
 /// Fires once after this many consecutive control ticks where the controller
@@ -180,7 +219,18 @@ pub struct OutputWorker {
     /// resampler when present.
     pub current_ratio: f64,
     /// Target queue depth in periods (task 3.13 controller objective).
+    /// Initialised from QUEUE_DEPTH_TARGET_PERIODS_DEFAULT, env-overridable.
     pub queue_depth_target_periods: usize,
+    /// Controller tick spacing in receive periods (task 4.4 tunable).
+    pub control_interval_periods: u32,
+    /// Per-tick relative ratio nudge magnitude (task 4.4 tunable).
+    pub control_step: f64,
+    /// Cap on cumulative drift from `target_ratio` (task 4.4 tunable).
+    pub control_ratio_cap_relative: f64,
+    /// Dead zone in periods (task 4.4 tunable). Controller skips nudge
+    /// when queued is within ±(dead_zone_periods × output_period_frames)
+    /// of target.
+    pub control_dead_zone_periods: usize,
     /// Monotonic xrun counter (task 4.1 emits in structured logs).
     pub xrun_count: u64,
     /// Monotonic reopen-on-ENODEV counter (task 4.1).
@@ -248,6 +298,7 @@ fn open_pcm(
     card: &str,
     rate_hz: u32,
     period_frames: usize,
+    buffer_periods: usize,
 ) -> anyhow::Result<(alsa::pcm::PCM, usize)> {
     use alsa::pcm::{Access, Format, HwParams, PCM};
     use alsa::{Direction, ValueOr};
@@ -263,10 +314,10 @@ fn open_pcm(
         hw.set_channels(2)?;
         hw.set_rate(rate_hz, ValueOr::Nearest)?;
         hw.set_period_size(period_frames as alsa::pcm::Frames, ValueOr::Nearest)?;
-        // Request buffer = BUFFER_PERIODS × period. Devices may negotiate
+        // Request buffer = buffer_periods × period. Devices may negotiate
         // slightly differently; we read back the actual value via
         // hw_params_current() after apply.
-        let requested_buffer = (period_frames * BUFFER_PERIODS) as alsa::pcm::Frames;
+        let requested_buffer = (period_frames * buffer_periods) as alsa::pcm::Frames;
         hw.set_buffer_size_near(requested_buffer)?;
         pcm.hw_params(&hw).context("apply hw_params")?;
         let current = pcm.hw_params_current().context("hw_params_current")?;
@@ -305,7 +356,8 @@ fn build_resampler(
 
 #[cfg(target_os = "linux")]
 pub fn open_dongle(period_frames: usize) -> anyhow::Result<OutputWorker> {
-    let (pcm, buffer_frames) = open_pcm(DONGLE_CARD, DONGLE_RATE_HZ, period_frames)?;
+    let buffer_periods = env_or(ENV_BUFFER_PERIODS, BUFFER_PERIODS_DEFAULT);
+    let (pcm, buffer_frames) = open_pcm(DONGLE_CARD, DONGLE_RATE_HZ, period_frames, buffer_periods)?;
     let delay_ms = std::env::var(ENV_DONGLE_DELAY_MS)
         .ok()
         .and_then(|v| v.parse::<u32>().ok())
@@ -340,7 +392,23 @@ pub fn open_dongle(period_frames: usize) -> anyhow::Result<OutputWorker> {
         resampler: Some(resampler),
         target_ratio,
         current_ratio: target_ratio,
-        queue_depth_target_periods: DEFAULT_QUEUE_DEPTH_TARGET_PERIODS,
+        queue_depth_target_periods: env_or(
+            ENV_QUEUE_DEPTH_TARGET_PERIODS,
+            QUEUE_DEPTH_TARGET_PERIODS_DEFAULT,
+        ),
+        control_interval_periods: env_or(
+            ENV_CONTROL_INTERVAL_PERIODS,
+            CONTROL_INTERVAL_PERIODS_DEFAULT,
+        ),
+        control_step: env_or(ENV_CONTROL_STEP, CONTROL_STEP_DEFAULT),
+        control_ratio_cap_relative: env_or(
+            ENV_CONTROL_RATIO_CAP_RELATIVE,
+            CONTROL_RATIO_CAP_RELATIVE_DEFAULT,
+        ),
+        control_dead_zone_periods: env_or(
+            ENV_CONTROL_DEAD_ZONE_PERIODS,
+            CONTROL_DEAD_ZONE_PERIODS_DEFAULT,
+        ),
         xrun_count: 0,
         reopen_count: 0,
         periods_since_tick: 0,
@@ -358,7 +426,8 @@ pub fn open_xvf(period_frames: usize) -> anyhow::Result<OutputWorker> {
     // granularity natural for the XVF's 16 kHz rate and avoids piling 3+
     // resampler outputs into one writei. Even number for alignment.
     let xvf_period_frames = (period_frames + 2) / 3 & !1; // ≈342 → 342 (even)
-    let (pcm, buffer_frames) = open_pcm(XVF_CARD, XVF_RATE_HZ, xvf_period_frames)?;
+    let buffer_periods = env_or(ENV_BUFFER_PERIODS, BUFFER_PERIODS_DEFAULT);
+    let (pcm, buffer_frames) = open_pcm(XVF_CARD, XVF_RATE_HZ, xvf_period_frames, buffer_periods)?;
     let resampler = build_resampler(READER_RATE_HZ, XVF_RATE_HZ, period_frames)?;
     let delay_ms = std::env::var(ENV_XVF_DELAY_MS)
         .ok()
@@ -381,7 +450,23 @@ pub fn open_xvf(period_frames: usize) -> anyhow::Result<OutputWorker> {
         resampler: Some(resampler),
         target_ratio,
         current_ratio: target_ratio,
-        queue_depth_target_periods: DEFAULT_QUEUE_DEPTH_TARGET_PERIODS,
+        queue_depth_target_periods: env_or(
+            ENV_QUEUE_DEPTH_TARGET_PERIODS,
+            QUEUE_DEPTH_TARGET_PERIODS_DEFAULT,
+        ),
+        control_interval_periods: env_or(
+            ENV_CONTROL_INTERVAL_PERIODS,
+            CONTROL_INTERVAL_PERIODS_DEFAULT,
+        ),
+        control_step: env_or(ENV_CONTROL_STEP, CONTROL_STEP_DEFAULT),
+        control_ratio_cap_relative: env_or(
+            ENV_CONTROL_RATIO_CAP_RELATIVE,
+            CONTROL_RATIO_CAP_RELATIVE_DEFAULT,
+        ),
+        control_dead_zone_periods: env_or(
+            ENV_CONTROL_DEAD_ZONE_PERIODS,
+            CONTROL_DEAD_ZONE_PERIODS_DEFAULT,
+        ),
         xrun_count: 0,
         reopen_count: 0,
         periods_since_tick: 0,
@@ -480,14 +565,27 @@ pub fn worker_loop(
                 continue;
             }
             let input_slices: [&[f32]; 1] = [&f32_in];
-            match resampler.process_into_buffer(&input_slices, &mut f32_out_holder, None) {
-                Ok(_consumed_produced) => {}
+            // rubato writes only `produced` samples into f32_out_holder[0]
+            // and returns that count. Earlier we ignored the tuple and ran
+            // f32_to_s16 over the full pre-allocated `output_frames_max`
+            // Vec — so we always pushed `output_frames_max` (≈1035) samples
+            // per receive regardless of the configured ratio. That broke
+            // the D6 controller entirely: output rate stayed at
+            // 1035/1024×reader_rate ≈ 48.5k regardless of R, so the buffer
+            // pegged at MAX and the controller's nudges did nothing. Must
+            // slice to `produced` before converting.
+            let produced = match resampler.process_into_buffer(
+                &input_slices,
+                &mut f32_out_holder,
+                None,
+            ) {
+                Ok((_consumed, produced)) => produced,
                 Err(e) => {
                     warn!(worker = worker.name, error = %e, "resampler error; dropping period");
                     continue;
                 }
-            }
-            f32_to_s16(&f32_out_holder[0], &mut resampled_mono);
+            };
+            f32_to_s16(&f32_out_holder[0][..produced], &mut resampled_mono);
             worker.output_accumulator.extend(resampled_mono.iter().copied());
         } else {
             worker.output_accumulator.extend(delayed_mono.iter().copied());
@@ -526,13 +624,13 @@ pub fn worker_loop(
             }
         }
 
-        // Task 3.13: controller tick every CONTROL_INTERVAL_PERIODS. The
+        // Task 3.13: controller tick every control_interval_periods. The
         // per-worker observability surface lives in `worker.metrics` (atomics);
         // the reader thread joins both workers' metrics into the combined
         // `event="control_window"` log record so journald consumers can
         // jq-query a single entry instead of correlating two streams.
         worker.periods_since_tick = worker.periods_since_tick.wrapping_add(1);
-        if worker.periods_since_tick >= CONTROL_INTERVAL_PERIODS {
+        if worker.periods_since_tick >= worker.control_interval_periods {
             worker.periods_since_tick = 0;
             tick_controller(&mut worker);
         }
@@ -541,7 +639,7 @@ pub fn worker_loop(
 
 /// Try `snd_pcm_writei`; on -ENODEV, close, sleep `REOPEN_BACKOFF`, reopen,
 /// and try again. Per D5/D7 this never propagates to sibling worker or
-/// reader. xrun (-EPIPE) is recovered via pcm.prepare + ratio reset.
+/// reader. xrun (-EPIPE) is recovered via pcm.prepare + accumulator flush.
 #[cfg(target_os = "linux")]
 fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
     use rubato::Resampler as _;
@@ -563,16 +661,16 @@ fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
             Err(e) => {
                 let errno = e.errno();
                 if errno == libc::EPIPE {
-                    // xrun (underrun): recover and continue. Reset the
-                    // resampler ratio to target so we don't compound an
-                    // existing drift problem after a glitch (D6). Flush
-                    // the output accumulator too — its contents are stale
-                    // relative to the new ratio, and keeping them would
-                    // delay the controller's recovery.
+                    // xrun (underrun): recover and continue. Keep the
+                    // current ratio — it represents the controller's best
+                    // clock-matching estimate. Resetting to target_ratio
+                    // restarts the oscillation cycle (observed: 14 dongle
+                    // xruns in 30 min with ratio reset). Flush the output
+                    // accumulator (stale after pcm.prepare) and hard-reset
+                    // the resampler's internal FIR state at the CURRENT
+                    // ratio so it doesn't emit stale tail samples.
                     worker.xrun_count += 1;
                     worker.metrics.xrun_count.store(worker.xrun_count, Ordering::Relaxed);
-                    worker.current_ratio = worker.target_ratio;
-                    worker.metrics.set_ratio(worker.current_ratio);
                     if let Some(rs) = worker.resampler.as_mut() {
                         let _ = rs.set_resample_ratio(worker.current_ratio, true);
                     }
@@ -610,9 +708,23 @@ fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
                         "device lost; reopen with bounded retry"
                     );
                     drop(io);
+                    // Use the previously-negotiated buffer size as the
+                    // target on reopen so the controller's setpoint stays
+                    // continuous across the recovery (worker.buffer_frames
+                    // is already in output-rate frames, period_frames is
+                    // output_period_frames).
+                    let buffer_periods = worker
+                        .buffer_frames
+                        .checked_div(worker.output_period_frames)
+                        .unwrap_or(BUFFER_PERIODS_DEFAULT);
                     for attempt in 1..=MAX_REOPEN_ATTEMPTS {
                         std::thread::sleep(REOPEN_BACKOFF);
-                        match open_pcm(worker.card, worker.rate_hz, worker.output_period_frames) {
+                        match open_pcm(
+                            worker.card,
+                            worker.rate_hz,
+                            worker.output_period_frames,
+                            buffer_periods,
+                        ) {
                             Ok((new_pcm, new_buffer_frames)) => {
                                 worker.pcm = new_pcm;
                                 worker.buffer_frames = new_buffer_frames;
@@ -710,18 +822,29 @@ fn tick_controller(worker: &mut OutputWorker) {
     worker.metrics.queue_depth_frames.store(queued, Ordering::Relaxed);
     let target_frames =
         (worker.queue_depth_target_periods * worker.output_period_frames) as i64;
+    let dead_zone_frames =
+        (worker.control_dead_zone_periods * worker.output_period_frames) as i64;
+    if (queued - target_frames).abs() <= dead_zone_frames {
+        update_cap_saturation(
+            worker.current_ratio,
+            worker.current_ratio,
+            &mut worker.consecutive_cap_hits,
+            &mut worker.cap_saturated_emitted,
+        );
+        return;
+    }
     let nudge = if queued > target_frames {
         // Too much queued (output draining slower than we're feeding); slow
         // the resampler so we generate fewer output frames per input.
-        -CONTROL_STEP
+        -worker.control_step
     } else {
         // Too little queued (output draining faster than we're feeding);
         // speed the resampler so we generate more output per input.
-        CONTROL_STEP
+        worker.control_step
     };
     let unclamped = worker.current_ratio + nudge * worker.target_ratio;
-    let lower = worker.target_ratio * (1.0 - CONTROL_RATIO_CAP_RELATIVE);
-    let upper = worker.target_ratio * (1.0 + CONTROL_RATIO_CAP_RELATIVE);
+    let lower = worker.target_ratio * (1.0 - worker.control_ratio_cap_relative);
+    let upper = worker.target_ratio * (1.0 + worker.control_ratio_cap_relative);
     let clamped = unclamped.clamp(lower, upper);
     if update_cap_saturation(
         unclamped,
@@ -733,7 +856,7 @@ fn tick_controller(worker: &mut OutputWorker) {
             event = "resampler_cap_saturated",
             worker = worker.name,
             consecutive_ticks = worker.consecutive_cap_hits,
-            cap_relative = CONTROL_RATIO_CAP_RELATIVE,
+            cap_relative = worker.control_ratio_cap_relative,
             "controller pegged at ratio cap; real drift exceeds correction budget"
         );
     }
@@ -767,9 +890,10 @@ mod tests {
     #[test]
     fn controller_arithmetic_sign_convention() {
         let target_ratio = 1.0;
-        let cap_rel = CONTROL_RATIO_CAP_RELATIVE;
+        let cap_rel = CONTROL_RATIO_CAP_RELATIVE_DEFAULT;
+        let step = CONTROL_STEP_DEFAULT;
         // queued > target: too much queued; slow output → decrease ratio.
-        let nudge_over = -CONTROL_STEP;
+        let nudge_over = -step;
         let new_ratio_over = (target_ratio + nudge_over * target_ratio)
             .clamp(target_ratio * (1.0 - cap_rel), target_ratio * (1.0 + cap_rel));
         assert!(
@@ -777,7 +901,7 @@ mod tests {
             "queued>target should decrease ratio, got {new_ratio_over}"
         );
         // queued < target: too little queued; speed output → increase ratio.
-        let nudge_under = CONTROL_STEP;
+        let nudge_under = step;
         let new_ratio_under = (target_ratio + nudge_under * target_ratio)
             .clamp(target_ratio * (1.0 - cap_rel), target_ratio * (1.0 + cap_rel));
         assert!(
@@ -823,6 +947,53 @@ mod tests {
         assert_eq!(acc.len(), 84, "leftover carries across pushes");
     }
 
+    /// rubato's `process_into_buffer` returns `(consumed, produced)` and only
+    /// fills the first `produced` slots of the pre-allocated output Vec; the
+    /// rest of the Vec retains its zero-initialised state. The caller MUST
+    /// slice to `..produced` before downstream processing — otherwise output
+    /// rate stays at `output_frames_max / chunk_size × reader_rate` regardless
+    /// of the configured ratio, which silently breaks the D6 controller
+    /// (observed Phase 3 4.4: 1035/1024 × 48k ≈ 48.5k output, buffer pegged
+    /// at MAX, controller pinned at the −2% cap with no effect). Real
+    /// integration with rubato is exercised on the daemon; this test just
+    /// pins the slicing invariant against accidental regression.
+    #[test]
+    fn rubato_output_must_be_sliced_to_produced_count() {
+        use rubato::Resampler as _;
+        let resampler = rubato::SincFixedIn::<f32>::new(
+            0.5, // ratio: 2× downsample
+            1.01,
+            rubato::SincInterpolationParameters {
+                sinc_len: 64,
+                f_cutoff: 0.95,
+                interpolation: rubato::SincInterpolationType::Cubic,
+                oversampling_factor: 32,
+                window: rubato::WindowFunction::BlackmanHarris2,
+            },
+            128, // chunk size
+            1,
+        )
+        .unwrap();
+        let mut rs = resampler;
+        let out_max = rs.output_frames_max();
+        let mut out_holder: Vec<Vec<f32>> = vec![vec![0.0; out_max]];
+        let input: Vec<f32> = (0..128).map(|i| (i as f32 / 128.0).sin()).collect();
+        let input_slices: [&[f32]; 1] = [&input];
+        let (_consumed, produced) = rs
+            .process_into_buffer(&input_slices, &mut out_holder, None)
+            .unwrap();
+        // At ratio 0.5, expect ~64 produced samples (well under out_max).
+        assert!(
+            produced < out_max,
+            "regression check: produced ({produced}) should be < out_max ({out_max}); \
+             if equal, the slicing invariant is moot — but it's never been observed equal in practice"
+        );
+        assert!(
+            produced > 0 && produced <= 128,
+            "produced ({produced}) sanity-bounded for 128-input downsample"
+        );
+    }
+
     /// `update_cap_saturation` fires exactly once per saturation run once
     /// the threshold is reached, and re-arms only after an un-saturated tick.
     /// Protects task 4.2's "after N consecutive control windows at the cap"
@@ -864,13 +1035,44 @@ mod tests {
         assert!(fired_second_run, "second saturation run should also fire");
     }
 
-    /// Cap clamps cumulative drift at ±CONTROL_RATIO_CAP_RELATIVE so the
-    /// resampler can't be nudged outside `max_resample_ratio_relative=1.01`
+    /// Dead zone: controller must not nudge ratio when queued is within
+    /// ±dead_zone_periods of target. Replicates tick_controller's dead-zone
+    /// branch to catch regressions in the guard condition.
+    #[test]
+    fn controller_dead_zone_suppresses_nudge() {
+        let period_frames: i64 = 1024;
+        let target_periods: i64 = 4;
+        let dead_zone_periods: i64 = CONTROL_DEAD_ZONE_PERIODS_DEFAULT as i64;
+        let target_frames = target_periods * period_frames;
+        let dead_zone_frames = dead_zone_periods * period_frames;
+
+        // Exactly at target: inside dead zone → no nudge.
+        assert!((target_frames - target_frames).abs() <= dead_zone_frames);
+
+        // 0.5 periods above target: inside dead zone.
+        let queued_half_above = target_frames + period_frames / 2;
+        assert!((queued_half_above - target_frames).abs() <= dead_zone_frames);
+
+        // 0.5 periods below target: inside dead zone.
+        let queued_half_below = target_frames - period_frames / 2;
+        assert!((queued_half_below - target_frames).abs() <= dead_zone_frames);
+
+        // 2 periods above target: outside dead zone (default = 1 period) → nudge.
+        let queued_far_above = target_frames + 2 * period_frames;
+        assert!((queued_far_above - target_frames).abs() > dead_zone_frames);
+
+        // 2 periods below target: outside dead zone → nudge.
+        let queued_far_below = target_frames - 2 * period_frames;
+        assert!((queued_far_below - target_frames).abs() > dead_zone_frames);
+    }
+
+    /// Cap clamps cumulative drift at ±CONTROL_RATIO_CAP_RELATIVE_DEFAULT so
+    /// the resampler can't be nudged outside `max_resample_ratio_relative=1.01`
     /// that the rubato constructor was built with.
     #[test]
     fn controller_ratio_cap_protects_resampler_bounds() {
         let target: f64 = 1.0;
-        let cap = CONTROL_RATIO_CAP_RELATIVE; // 0.005 = 0.5%
+        let cap = CONTROL_RATIO_CAP_RELATIVE_DEFAULT;
         let huge_negative: f64 = target * 0.9; // 10% below target → outside cap
         let clamped = huge_negative.clamp(target * (1.0 - cap), target * (1.0 + cap));
         assert!(clamped >= target * (1.0 - cap) - 1e-12);

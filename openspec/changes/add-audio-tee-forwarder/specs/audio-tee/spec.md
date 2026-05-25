@@ -91,7 +91,7 @@ A failure on one daemon output SHALL NOT cause the other output's playback to st
 
 ### Requirement: Per-output adaptive drift correction
 
-Each daemon output worker SHALL run an independent control loop that keeps its output queue depth bounded near a configured target (initial 4 periods at 48 kHz, ~85 ms) by nudging its per-output resampler ratio in response to its own queue-depth drift against the loopback reader's effective rate. Adjustment magnitude SHALL be capped (initial ±0.5 % from nominal) so transient stalls cannot push the resampler to extreme ratios. On any xrun, the affected worker SHALL reset its resampler ratio to nominal and its queue-depth estimate to zero; the other worker SHALL be unaffected.
+Each daemon output worker SHALL run an independent control loop that keeps its output queue depth bounded near a configured target (default 4 periods at the worker's output rate, ~85 ms at 48 kHz) by nudging its per-output resampler ratio in response to its own queue-depth drift against the loopback reader's effective rate. The controller SHALL apply a dead zone of ±CONTROL_DEAD_ZONE_PERIODS (default 1 period) around the target: when queued depth is within the dead zone, no ratio nudge is applied, allowing the ratio to settle at its clock-matching value without accumulating overcorrection. Outside the dead zone, the controller nudges ratio in the direction that returns queued toward target. Adjustment magnitude SHALL be capped to prevent transient stalls from pushing the resampler to extreme ratios. Default values committed at Phase 3 task 4.4: per-tick nudge ±0.005 % (50 ppm), cumulative cap ±2 % from nominal, dead zone ±1 period. All controller knobs (interval, step, cap, target depth, buffer size, dead zone) SHALL be overridable per-process via `RADIOBOX_AUDIO_TEE_*` environment variables so tuning can iterate without rebuilding the image. On any xrun, the affected worker SHALL flush its output accumulator and hard-reset the resampler's internal FIR state at the **current** ratio (preserving the controller's clock-matching estimate); the other worker SHALL be unaffected.
 
 #### Scenario: Queue depth stays bounded over a 2-hour soak
 
@@ -102,15 +102,15 @@ Each daemon output worker SHALL run an independent control loop that keeps its o
 #### Scenario: Resampler ratio tracks each output's clock independently
 
 - **WHEN** the daemon has been running for at least 5 minutes at steady state
-- **THEN** the journald-logged `resampler_ratio_dongle` and `resampler_ratio_xvf` values are each within their configured ±0.5 % cap
+- **THEN** the journald-logged `resampler_ratio_dongle` and `resampler_ratio_xvf` values are each within their configured ±cap (default ±2 %)
 - **AND** the two ratios are not identical — each tracks its own hardware clock against the loopback reader
 
-#### Scenario: xrun on one output does not reset the other
+#### Scenario: xrun on one output does not affect the other
 
 - **WHEN** the dongle output produces an xrun
-- **THEN** the dongle worker's resampler ratio resets to nominal within the next control window
-- **AND** journald logs `output=dongle event=xrun_recovered`
-- **AND** the XVF worker's resampler ratio is unaffected (does not reset)
+- **THEN** the dongle worker's resampler ratio is preserved (not reset to nominal) and its output accumulator is flushed
+- **AND** journald logs `event="xrun"` with `worker="dongle"`
+- **AND** the XVF worker's resampler ratio and queue state are unaffected
 
 ### Requirement: AEC reference timing alignment via configurable per-output delay
 

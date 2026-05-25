@@ -39,6 +39,30 @@ Environment=RUST_LOG=info,radiobox_audio_tee=debug
 # commits the calibrated value here at task 5.4.
 Environment=RADIOBOX_AUDIO_TEE_XVF_DELAY_MS=0
 Environment=RADIOBOX_AUDIO_TEE_DONGLE_DELAY_MS=0
+# D6 controller tunables (task 4.4). Defaults committed here after the Phase 3
+# 5-min observation: the design's original ±0.5% cap + 10 ppm/tick step couldn't
+# drain the Apple dongle's startup buffer overfill (queued pegged at max, both
+# workers cap-saturated). Wider cap + faster step lets the controller settle
+# from arbitrary startup states within ~30 s.
+#  - CONTROL_INTERVAL_PERIODS: ticks every N reader periods (50 ≈ 1 s).
+#  - CONTROL_STEP: per-tick relative ratio nudge. 5e-5 ≈ 50 ppm; still 400×
+#    inside the cap, so steady-state oscillation is bounded by jitter.
+#  - CONTROL_RATIO_CAP_RELATIVE: cumulative drift cap (±2%). Inside rubato's
+#    `max_resample_ratio_relative=1.01` head-room and well above any real
+#    hw clock drift (USB UAC1 spec ≤ ±50 ppm).
+#  - QUEUE_DEPTH_TARGET_PERIODS: controller's setpoint in periods (4 ≈ 85 ms).
+#  - BUFFER_PERIODS: explicit ALSA buffer size in periods (8 = 4 above + 4
+#    below target). Pinning is needed because ALSA otherwise picks a buffer
+#    that varies by device (Apple dongle's default was ~94 periods).
+Environment=RADIOBOX_AUDIO_TEE_CONTROL_INTERVAL_PERIODS=50
+Environment=RADIOBOX_AUDIO_TEE_CONTROL_STEP=0.00005
+Environment=RADIOBOX_AUDIO_TEE_CONTROL_RATIO_CAP_RELATIVE=0.02
+Environment=RADIOBOX_AUDIO_TEE_QUEUE_DEPTH_TARGET_PERIODS=4
+Environment=RADIOBOX_AUDIO_TEE_BUFFER_PERIODS=8
+# Dead zone: controller skips nudge when queued is within ±N periods of
+# target. 1 period reduced xruns from 14→2 / 30 min. Wider zones (2+)
+# amplify overshoot — don't increase without proportional damping.
+Environment=RADIOBOX_AUDIO_TEE_CONTROL_DEAD_ZONE_PERIODS=1
 
 [Service]
 Restart=on-failure

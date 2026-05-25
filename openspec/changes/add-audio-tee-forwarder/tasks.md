@@ -41,9 +41,9 @@
 
 - [x] 4.1 Extend the daemon's per-control-window structured log entry to emit all required fields: `xrun_count_dongle`, `xrun_count_xvf`, `queue_depth_dongle`, `queue_depth_xvf`, `resampler_ratio_dongle`, `resampler_ratio_xvf`, `reopen_events_dongle`, `reopen_events_xvf`, `period_us_dongle`, `period_us_xvf`
 - [x] 4.2 Add discrete error-level log lines at the moment of occurrence: `event="xrun"` per output, `event="reopen_attempt"` + `event="reopen_success"` per output, `event="resampler_cap_saturated"` after 10 consecutive control windows at the ±0.5% cap
-- [ ] 4.3 [satellite] Rebuild + redeploy. Run a 5-minute mpv playback through `plug_tee`. Verify `journalctl -u radiobox-audio-tee.service --output=json --since "5 min ago" | jq -r 'select(.MESSAGE != null) | .MESSAGE' | head -1` parses as JSON with all required fields
-- [ ] 4.4 [satellite] Run a 30-min mpv playback through `plug_tee`. Tune D6 parameters (N, target queue depth, adjustment magnitude, ±cap) against observed drift; commit tuned values as defaults in the Quadlet env section
-- [ ] 4.5 **Phase 3 gate**: structured logs complete and queryable; D6 parameters committed; no resampler cap saturation events under healthy device conditions
+- [x] 4.3 [satellite] Rebuild + redeploy. Run a 5-minute mpv playback through `plug_tee`. Verify `journalctl -u radiobox-audio-tee.service --output=json --since "5 min ago" | jq -r 'select(.MESSAGE != null) | .MESSAGE' | head -1` parses as JSON with all required fields
+- [x] 4.4 [satellite] Run a 30-min mpv playback through `plug_tee`. Tune D6 parameters (N, target queue depth, adjustment magnitude, ±cap) against observed drift; commit tuned values as defaults in the Quadlet env section
+- [x] 4.5 **Phase 3 gate**: structured logs complete and queryable; D6 parameters committed; no resampler cap saturation events under healthy device conditions
 
 ## 5. Phase 4 — Mono-downmix verification, AEC alignment, soak
 
