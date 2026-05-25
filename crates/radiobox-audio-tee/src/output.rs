@@ -90,10 +90,23 @@ pub struct OutputWorker {
     pub delay_ring: VecDeque<i16>,
     /// Configured delay in reader-rate (48 kHz) mono samples. 0 disables.
     pub delay_samples: usize,
-    /// Optional rubato resampler (mono → mono at the worker's rate).
-    /// `None` for dongle in 3.9 (nominal passthrough); 3.13's controller
-    /// touches `current_ratio` regardless and dongle relies on a 1.0 fast
-    /// path here.
+    /// Output accumulator: rubato's `SincFixedIn` emits VARIABLE-length output
+    /// per fixed-length input (the count depends on the current ratio nudge).
+    /// Feeding that straight to snd_pcm_writei against a strict period_size
+    /// causes frequent short writes and makes the controller fight period
+    /// quantisation. We instead extend this accumulator with rubato output
+    /// and drain exactly `output_period_frames` per writei call. Flushed on
+    /// xrun (controller resets ratio in the same step, so the accumulator's
+    /// stale state would compound a glitch).
+    pub output_accumulator: VecDeque<i16>,
+    /// Period size for writei calls at the worker's output rate. Decoupled
+    /// from the reader-side period_frames so e.g. XVF at 16 kHz can use a
+    /// shorter period (smaller AEC alignment latency) without forcing the
+    /// reader to change its 48 kHz period.
+    pub output_period_frames: usize,
+    /// Optional rubato resampler (mono → mono at the worker's rate). Both
+    /// dongle (near-identity 1.0) and XVF (0.333…) now carry one so the D6
+    /// controller has a `set_resample_ratio` handle on both paths.
     pub resampler: Option<rubato::SincFixedIn<f32>>,
     /// Per-output target ratio = output_rate / reader_rate (e.g. 1/3 for
     /// XVF, 1.0 for dongle). The controller nudges `current_ratio` around
@@ -213,15 +226,21 @@ pub fn open_dongle(period_frames: usize) -> anyhow::Result<OutputWorker> {
     // sinc-FIR per period that the controller nudges by ±0.001% to keep the
     // queue centered.
     let resampler = build_resampler(READER_RATE_HZ, DONGLE_RATE_HZ, period_frames)?;
+    let output_period_frames = period_frames; // 48k input, 48k output, ~21 ms period
     Ok(OutputWorker {
         name: "dongle",
         pcm,
         rate_hz: DONGLE_RATE_HZ,
         card: DONGLE_CARD,
         period_frames,
-        stereo_write_buf: Vec::with_capacity(period_frames * 2),
+        stereo_write_buf: Vec::with_capacity(output_period_frames * 2),
         delay_ring: VecDeque::with_capacity(delay_ms_to_samples(delay_ms).max(1)),
         delay_samples: delay_ms_to_samples(delay_ms),
+        // Accumulator holds at most a couple of rubato-output chunks worth
+        // (~1024 + nudge) before the next drain. with_capacity sized to
+        // 2× output_period_frames gives a generous buffer without reallocs.
+        output_accumulator: VecDeque::with_capacity(output_period_frames * 2),
+        output_period_frames,
         resampler: Some(resampler),
         target_ratio,
         current_ratio: target_ratio,
@@ -234,7 +253,12 @@ pub fn open_dongle(period_frames: usize) -> anyhow::Result<OutputWorker> {
 
 #[cfg(target_os = "linux")]
 pub fn open_xvf(period_frames: usize) -> anyhow::Result<OutputWorker> {
-    let pcm = open_pcm(XVF_CARD, XVF_RATE_HZ, period_frames)?;
+    // XVF output period is sized at 1/3 of the reader period (close to one
+    // rubato output chunk at the nominal 48→16k ratio). Keeps writei
+    // granularity natural for the XVF's 16 kHz rate and avoids piling 3+
+    // resampler outputs into one writei. Even number for alignment.
+    let xvf_period_frames = (period_frames + 2) / 3 & !1; // ≈342 → 342 (even)
+    let pcm = open_pcm(XVF_CARD, XVF_RATE_HZ, xvf_period_frames)?;
     let resampler = build_resampler(READER_RATE_HZ, XVF_RATE_HZ, period_frames)?;
     let delay_ms = std::env::var(ENV_XVF_DELAY_MS)
         .ok()
@@ -247,9 +271,11 @@ pub fn open_xvf(period_frames: usize) -> anyhow::Result<OutputWorker> {
         rate_hz: XVF_RATE_HZ,
         card: XVF_CARD,
         period_frames,
-        stereo_write_buf: Vec::with_capacity(period_frames * 2),
+        stereo_write_buf: Vec::with_capacity(xvf_period_frames * 2),
         delay_ring: VecDeque::with_capacity(delay_ms_to_samples(delay_ms).max(1)),
         delay_samples: delay_ms_to_samples(delay_ms),
+        output_accumulator: VecDeque::with_capacity(xvf_period_frames * 4),
+        output_period_frames: xvf_period_frames,
         resampler: Some(resampler),
         target_ratio,
         current_ratio: target_ratio,
@@ -332,23 +358,19 @@ pub fn worker_loop(
             continue;
         }
 
-        // Resample if needed (task 3.10: XVF 48→16k; task 3.13 will also
-        // nudge ratio every CONTROL_INTERVAL_PERIODS).
-        let mono_for_write: &[i16] = if worker.resampler.is_some() {
+        // Resample (or passthrough) → push the resulting mono samples into
+        // the output accumulator. The accumulator decouples rubato's
+        // VARIABLE-length output per fixed-length input (~340-345 samples
+        // at 48→16k depending on the current ratio nudge) from the
+        // PCM's fixed period_size, so we never short-write and the
+        // controller's queue-depth metric isn't polluted by rubato output
+        // jitter.
+        if worker.resampler.is_some() {
             s16_to_f32(&delayed_mono, &mut f32_in);
             let resampler = worker.resampler.as_mut().unwrap();
-            // rubato wants fixed-size inputs; chunk_size was set at construction
-            // (period_frames). For partial-fill, we'd buffer up to chunk_size.
-            // First-pass implementation only resamples when we have exactly
-            // chunk_size samples; partial-buffer accumulator is a future
-            // tightening. This works because the reader always pushes
-            // period_frames-sized chunks (no delay) or steady-state chunks
-            // of the same size (with delay).
             if f32_in.len() != worker.period_frames {
                 // Skip this period rather than partial-resample. Delay-ring
-                // releases samples one-for-one in steady state, so this
-                // branch should be rare; first iteration after the delay
-                // ring fills could be off-by-one and is acceptable.
+                // first-fill iteration is the only place this branch fires.
                 continue;
             }
             let input_slices: [&[f32]; 1] = [&f32_in];
@@ -360,32 +382,32 @@ pub fn worker_loop(
                 }
             }
             f32_to_s16(&f32_out_holder[0], &mut resampled_mono);
-            &resampled_mono
+            worker.output_accumulator.extend(resampled_mono.iter().copied());
         } else {
-            &delayed_mono
-        };
-
-        // Promote mono → dual-mono and write. ALSA-level errors loop back
-        // to reopen via try_writei_with_reopen.
-        let stereo_len = mono_for_write.len() * 2;
-        worker.stereo_write_buf.clear();
-        worker.stereo_write_buf.reserve(stereo_len);
-        for &m in mono_for_write {
-            worker.stereo_write_buf.push(m);
-            worker.stereo_write_buf.push(m);
+            worker.output_accumulator.extend(delayed_mono.iter().copied());
         }
-        // Re-borrow to satisfy the borrow checker (promote_dual_mono path
-        // would conflict with `&mut worker.pcm` below; inline the promote).
-        if let Err(e) = try_writei_with_reopen(&mut worker) {
-            error!(worker = worker.name, error = %e, "unrecoverable write error; exiting process for systemd restart");
-            // Per spec: a failure on one daemon output SHALL NOT cause the
-            // other output's playback to stop. For RECOVERABLE failures
-            // (xrun, ENODEV) try_writei_with_reopen handles in-place. For
-            // UNRECOVERABLE failures we must exit the WHOLE process so
-            // systemd's Restart=on-failure brings both workers back
-            // together — otherwise the sibling worker stays running with a
-            // silently-dead sibling and `systemctl is-active` lies green.
-            std::process::exit(1);
+
+        // Drain accumulator in fixed output_period_frames chunks. Leftover
+        // (< output_period_frames) stays for the next period's drain.
+        while worker.output_accumulator.len() >= worker.output_period_frames {
+            worker.stereo_write_buf.clear();
+            worker.stereo_write_buf.reserve(worker.output_period_frames * 2);
+            for _ in 0..worker.output_period_frames {
+                let m = worker.output_accumulator.pop_front().unwrap();
+                worker.stereo_write_buf.push(m);
+                worker.stereo_write_buf.push(m);
+            }
+            if let Err(e) = try_writei_with_reopen(&mut worker) {
+                error!(worker = worker.name, error = %e, "unrecoverable write error; exiting process for systemd restart");
+                // Per spec: a failure on one daemon output SHALL NOT cause
+                // the other output to stop. For RECOVERABLE failures (xrun,
+                // ENODEV) try_writei_with_reopen handles in-place. For
+                // UNRECOVERABLE failures we exit the WHOLE process so
+                // systemd's Restart=on-failure brings both workers back
+                // together — otherwise the sibling worker stays running
+                // with a silently-dead sibling and is-active lies green.
+                std::process::exit(1);
+            }
         }
 
         // Task 3.13: controller tick every CONTROL_INTERVAL_PERIODS.
@@ -430,16 +452,22 @@ fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
                 if errno == libc::EPIPE {
                     // xrun (underrun): recover and continue. Reset the
                     // resampler ratio to target so we don't compound an
-                    // existing drift problem after a glitch (D6).
+                    // existing drift problem after a glitch (D6). Flush
+                    // the output accumulator too — its contents are stale
+                    // relative to the new ratio, and keeping them would
+                    // delay the controller's recovery.
                     worker.xrun_count += 1;
                     worker.current_ratio = worker.target_ratio;
                     if let Some(rs) = worker.resampler.as_mut() {
                         let _ = rs.set_resample_ratio(worker.current_ratio, true);
                     }
+                    let flushed = worker.output_accumulator.len();
+                    worker.output_accumulator.clear();
                     warn!(
                         worker = worker.name,
                         xrun_count = worker.xrun_count,
-                        "xrun recovered"
+                        flushed_samples = flushed,
+                        "xrun recovered; accumulator flushed"
                     );
                     if let Err(prep_err) = worker.pcm.prepare() {
                         error!(worker = worker.name, error = %prep_err, "pcm.prepare after xrun failed");
@@ -448,33 +476,55 @@ fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
                     return Ok(());
                 } else if errno == libc::ENODEV || errno == libc::ESTRPIPE {
                     // Device gone (USB unplugged or suspended). Per D5/D7,
-                    // reopen with backoff and DO NOT propagate the failure.
+                    // reopen with backoff and DO NOT propagate transient
+                    // failure. Bounded retry budget — after MAX_REOPEN_ATTEMPTS,
+                    // bubble the error up to worker_loop which exits the
+                    // process so systemd brings the whole daemon back.
+                    // Without the bound, a permanently-failing reopen
+                    // would silently drop one frame every REOPEN_BACKOFF
+                    // forever, with `systemctl is-active` lying green.
+                    const MAX_REOPEN_ATTEMPTS: u32 = 60; // ~5 min at 5s backoff
                     worker.reopen_count += 1;
                     error!(
                         worker = worker.name,
                         reopen_count = worker.reopen_count,
                         errno = ?errno,
-                        "device lost; reopen after backoff"
+                        "device lost; reopen with bounded retry"
                     );
                     drop(io);
-                    std::thread::sleep(REOPEN_BACKOFF);
-                    match open_pcm(worker.card, worker.rate_hz, worker.period_frames) {
-                        Ok(new_pcm) => {
-                            worker.pcm = new_pcm;
-                            info!(
-                                worker = worker.name,
-                                reopen_count = worker.reopen_count,
-                                "device reopened"
-                            );
-                            continue; // retry the write with the fresh pcm
-                        }
-                        Err(reopen_err) => {
-                            error!(worker = worker.name, error = %reopen_err, "reopen attempt failed; will retry on next write");
-                            // Drop this write; the next loop iteration in
-                            // worker_loop will try again with a fresh frame.
-                            return Ok(());
+                    for attempt in 1..=MAX_REOPEN_ATTEMPTS {
+                        std::thread::sleep(REOPEN_BACKOFF);
+                        match open_pcm(worker.card, worker.rate_hz, worker.output_period_frames) {
+                            Ok(new_pcm) => {
+                                worker.pcm = new_pcm;
+                                info!(
+                                    worker = worker.name,
+                                    reopen_count = worker.reopen_count,
+                                    attempts_until_success = attempt,
+                                    "device reopened"
+                                );
+                                break;
+                            }
+                            Err(reopen_err) => {
+                                if attempt == MAX_REOPEN_ATTEMPTS {
+                                    error!(
+                                        worker = worker.name,
+                                        error = %reopen_err,
+                                        attempts = attempt,
+                                        "reopen budget exhausted; propagating Err for systemd restart"
+                                    );
+                                    return Err(reopen_err);
+                                }
+                                warn!(
+                                    worker = worker.name,
+                                    error = %reopen_err,
+                                    attempt,
+                                    "reopen attempt failed; will retry"
+                                );
+                            }
                         }
                     }
+                    continue; // outer loop retries the write with fresh pcm
                 } else {
                     // Other ALSA errors are escalated.
                     return Err(e.into());
@@ -494,8 +544,14 @@ fn tick_controller(worker: &mut OutputWorker) {
         Ok(n) => n as i64,
         Err(_) => return, // controller is best-effort; skip on error
     };
-    // Target buffer depth in frames at the worker's output rate.
-    let target_frames = (worker.queue_depth_target_periods * worker.period_frames) as i64;
+    // Target buffer depth in frames at the worker's OUTPUT rate. `avail`
+    // comes back from snd_pcm_avail_update on the OUTPUT PCM and is denominated
+    // in output-rate frames, so the target must be sized in output_period_frames
+    // (e.g. ~342 for XVF at 16 kHz, 1024 for dongle at 48 kHz). Using the
+    // reader's period_frames here was a unit-mismatch — XVF's target was
+    // 3× too large and the controller could never reach equilibrium.
+    let target_frames =
+        (worker.queue_depth_target_periods * worker.output_period_frames) as i64;
     let nudge = if avail < target_frames {
         // Buffer is shrinking (worker fast / reader slow); slow output → smaller ratio.
         -CONTROL_STEP
@@ -551,6 +607,43 @@ mod tests {
             new_ratio_above > target_ratio,
             "avail>=target should increase ratio, got {new_ratio_above}"
         );
+    }
+
+    /// The output accumulator decouples rubato's variable-length output
+    /// from the PCM's fixed period_size. Push variable chunks; drain in
+    /// fixed-size chunks; leftover < chunk_size carries to next drain.
+    /// Worker_loop relies on this exact shape — partial-chunk leftover
+    /// stays in place so the running tally doesn't drift.
+    #[test]
+    fn accumulator_drains_fixed_chunks_leaves_remainder() {
+        let mut acc: VecDeque<i16> = VecDeque::new();
+        let chunk_size: usize = 100;
+
+        // Push 342 (typical XVF rubato output at 48→16k near 1024/3).
+        acc.extend((0..342i16).collect::<Vec<_>>());
+        // Drain: 3 chunks × 100 = 300; remainder 42.
+        let mut drained = 0;
+        while acc.len() >= chunk_size {
+            for _ in 0..chunk_size {
+                acc.pop_front().unwrap();
+            }
+            drained += 1;
+        }
+        assert_eq!(drained, 3, "should drain three 100-sample chunks");
+        assert_eq!(acc.len(), 42, "remainder should be 42 samples");
+
+        // Push another 342; total in acc = 42 + 342 = 384 → 3 more chunks
+        // + 84 remainder.
+        acc.extend((0..342i16).collect::<Vec<_>>());
+        let mut drained2 = 0;
+        while acc.len() >= chunk_size {
+            for _ in 0..chunk_size {
+                acc.pop_front().unwrap();
+            }
+            drained2 += 1;
+        }
+        assert_eq!(drained2, 3);
+        assert_eq!(acc.len(), 84, "leftover carries across pushes");
     }
 
     /// Cap clamps cumulative drift at ±CONTROL_RATIO_CAP_RELATIVE so the
