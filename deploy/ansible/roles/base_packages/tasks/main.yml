@@ -40,3 +40,40 @@
   ansible.builtin.apt:
     name: "{{ bbc_bridge_packages }}"
     state: present
+
+# audio-tee: snd-aloop kernel module wiring.
+# The audio-tee daemon (Pi-only, gated by audio_tee_enabled) reads from
+# hw:Loopback,1,0; writers push to dmix_aloop → hw:Loopback,0,0. The module
+# parameters live in /etc/modprobe.d so modprobe (and any modules-load.d
+# auto-load on next boot) honour the pinned index. modprobe is run inline
+# on every deploy because it's idempotent — kernel no-ops if already loaded
+# — and it lets first-deploy reach the Phase 1 gate without rebooting.
+# Gated on audio_tee_enabled so UTM (no XVF, no dongle) doesn't load an
+# unused loopback card.
+- name: Install snd-aloop module parameters
+  ansible.builtin.copy:
+    src: snd-aloop.modprobe.conf
+    dest: /etc/modprobe.d/snd-aloop.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: audio_tee_enabled | default(false)
+
+- name: Install snd-aloop modules-load drop-in
+  ansible.builtin.copy:
+    src: snd-aloop.modules-load.conf
+    dest: /etc/modules-load.d/snd-aloop.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: audio_tee_enabled | default(false)
+
+- name: Ensure snd-aloop is loaded now (first deploy + idempotent)
+  # modprobe is kernel-side idempotent — a second load is a no-op — so
+  # changed_when:false is honest. Inline command instead of
+  # community.general.modprobe to avoid pulling in another collection
+  # just for this one call; requirements.yml only declares community.sops.
+  ansible.builtin.command:
+    cmd: modprobe snd-aloop
+  changed_when: false
+  when: audio_tee_enabled | default(false)

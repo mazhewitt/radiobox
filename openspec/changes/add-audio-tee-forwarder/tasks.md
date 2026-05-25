@@ -7,10 +7,10 @@
 
 ## 2. Phase 1 — Topology proof on the Pi (snd-aloop + dmix on aloop)
 
-- [ ] 2.1 [satellite] Create the snd-aloop modprobe drop-in: `deploy/ansible/roles/<base>/files/snd-aloop.conf` with `snd-aloop\noptions snd-aloop index=10`
-- [ ] 2.2 [satellite] Add an Ansible task to install `/etc/modules-load.d/snd-aloop.conf` on the Pi and run `modprobe snd-aloop` on first deploy (idempotent on later deploys)
-- [ ] 2.3 [satellite] Update `satellite/etc/asound.conf` to add `dmix_aloop` (`ipc_key 47114713`, slave `hw:Loopback,0,0`, 48 kHz S16_LE stereo, period 1024, buffer 4096) and `plug_tee` (`type plug; slave.pcm "dmix_aloop"`). Do NOT add `hw_dongle` or any fan-out yet — daemon comes in Phase 2.
-- [ ] 2.4 [satellite] Sync the same change to `tts/etc/asound.conf` and `resolver/etc/asound.conf` (per the lockstep contract in the file header)
+- [x] 2.1 [satellite] Create the snd-aloop modprobe drop-in: `deploy/ansible/roles/<base>/files/snd-aloop.conf` with `snd-aloop\noptions snd-aloop index=10`
+- [x] 2.2 [satellite] Add an Ansible task to install `/etc/modules-load.d/snd-aloop.conf` on the Pi and run `modprobe snd-aloop` on first deploy (idempotent on later deploys)
+- [x] 2.3 [satellite] Update `satellite/etc/asound.conf` to add `dmix_aloop` (`ipc_key 47114713`, slave `hw:Loopback,0,0`, 48 kHz S16_LE stereo, period 1024, buffer 4096) and `plug_tee` (`type plug; slave.pcm "dmix_aloop"`). Do NOT add `hw_dongle` or any fan-out yet — daemon comes in Phase 2.
+- [x] 2.4 [satellite] Sync the same change to `tts/etc/asound.conf` and `resolver/etc/asound.conf` (per the lockstep contract in the file header)
 - [ ] 2.5 [satellite] Deploy via `make deploy-pi`; verify `lsmod | grep -E '^snd_aloop'` returns a match and `cat /proc/asound/cards` shows a Loopback card at index 10
 - [ ] 2.6 [satellite] **Phase 1 gate**: start a throwaway aloop drain (`arecord -D hw:Loopback,1,0 -f S16_LE -r 48000 -c 2 > /dev/null &`), then run two `aplay -D plug_tee /tmp/sine.wav &` concurrently — both exit 0; `arecord` captures sane 48 kHz S16_LE stereo PCM containing the mixed sine. Kill the drain after verification. Does NOT validate fan-out.
 
