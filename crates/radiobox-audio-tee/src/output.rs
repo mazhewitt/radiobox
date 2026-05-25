@@ -297,8 +297,17 @@ pub fn worker_loop(
 
     let mut delayed_mono: Vec<i16> = Vec::with_capacity(worker.period_frames * 2);
     let mut f32_in: Vec<f32> = Vec::with_capacity(worker.period_frames);
-    let mut f32_out_holder: Vec<Vec<f32>> = vec![Vec::with_capacity(worker.period_frames)];
-    let mut resampled_mono: Vec<i16> = Vec::with_capacity(worker.period_frames);
+    // rubato wants the output Vec's len() (not just capacity) to be ≥ the
+    // resampler's output_frames_max. Pre-allocate to that size with zeros;
+    // rubato writes into the existing length. Without this, process_into_buffer
+    // returns "Insufficient buffer size 0 for output channel 0".
+    let out_max = worker
+        .resampler
+        .as_ref()
+        .map(|rs| rs.output_frames_max())
+        .unwrap_or(worker.period_frames);
+    let mut f32_out_holder: Vec<Vec<f32>> = vec![vec![0.0; out_max]];
+    let mut resampled_mono: Vec<i16> = Vec::with_capacity(out_max);
 
     loop {
         let mono = match rx.recv() {
