@@ -95,6 +95,12 @@ resolver_alsa_device: "hw:CARD=Array"
 # / most consumer cards); the Pi must override.
 resolver_alsa_mixer_control: "PCM"
 
+# add-audio-tee-forwarder: enable the audio-tee daemon container. The Pi has
+# both the XVF3800 (AEC reference) and the Apple USB-C dongle (physical
+# playback into the A10), so the fan-out daemon is meaningful here. UTM has
+# neither and leaves this at the group_vars/all.yml default (false).
+audio_tee_enabled: true
+
 # Persistent PCM playback baseline applied by xvf3800_init on every deploy.
 # The role's default is 30 (50%) — calibrated for the lab setup where the
 # A10's analog dial was assumed to compensate. The kitchen install needs

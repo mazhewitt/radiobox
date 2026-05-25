@@ -109,6 +109,7 @@
     orchestrator_source_rev: "{{ (_service_last_commit_map['orchestrator'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['orchestrator'] | length > 0 else '' }}"
     piper_source_rev: "{{ (_service_last_commit_map['piper'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['piper'] | length > 0 else '' }}"
     wakeword_source_rev: "{{ (_service_last_commit_map['wakeword'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['wakeword'] | length > 0 else '' }}"
+    audio_tee_source_rev: "{{ (_service_last_commit_map['audio_tee'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['audio_tee'] | length > 0 else '' }}"
     whatsapp_local_rev: "{{ (_service_last_commit_map['whatsapp'] | trim) or _head_short_sha }}"
     whatsapp_dirty_suffix: "{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['whatsapp'] | length > 0 else '' }}"
   run_once: true
@@ -122,6 +123,7 @@
     - { key: orchestrator, value: { rev: "{{ orchestrator_source_rev }}", commit: "{{ _service_last_commit_map['orchestrator'] }}", dirty: "{{ _service_dirty_map['orchestrator'] }}" } }
     - { key: piper,        value: { rev: "{{ piper_source_rev }}",        commit: "{{ _service_last_commit_map['piper'] }}",        dirty: "{{ _service_dirty_map['piper'] }}" } }
     - { key: wakeword,     value: { rev: "{{ wakeword_source_rev }}",     commit: "{{ _service_last_commit_map['wakeword'] }}",     dirty: "{{ _service_dirty_map['wakeword'] }}" } }
+    - { key: audio_tee,    value: { rev: "{{ audio_tee_source_rev }}",    commit: "{{ _service_last_commit_map['audio_tee'] }}",    dirty: "{{ _service_dirty_map['audio_tee'] }}" } }
     - { key: whatsapp,     value: { rev: "v0.2.0-{{ whatsapp_bridge_commit_sha[:7] }}-{{ whatsapp_local_rev }}{{ whatsapp_dirty_suffix }}", commit: "{{ _service_last_commit_map['whatsapp'] }}", dirty: "{{ _service_dirty_map['whatsapp'] }}" } }
   loop_control:
     label: "{{ item.key }}"
