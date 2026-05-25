@@ -16,9 +16,9 @@
 
 ## 3. Phase 2 — Stable card id, forwarder daemon, fan-out verified
 
-- [ ] 3.1 [satellite] Create `deploy/ansible/roles/<role>/files/85-radiobox-dongle.rules` with the udev rule matching `ATTRS{idVendor}=="05ac"`, `ATTRS{idProduct}=="110a"`, setting `ATTR{id}="Dongle"`
-- [ ] 3.2 [satellite] Add Ansible task to install the udev rule, trigger `udevadm control --reload && udevadm trigger`; reboot the Pi; verify `cat /proc/asound/cards` shows `Dongle` short-id for the Apple dongle
-- [ ] 3.3 [satellite] Extend `satellite/etc/asound.conf` (and sync to tts/ + resolver/) with `hw_dongle { type hw; card "Dongle"; device 0 }` — referenced by name in the daemon
+- [x] 3.1 [satellite] Create `deploy/ansible/roles/<role>/files/85-radiobox-dongle.rules` with the udev rule matching `ATTRS{idVendor}=="05ac"`, `ATTRS{idProduct}=="110a"`, setting `ATTR{id}="Dongle"`
+- [x] 3.2 [satellite] Add Ansible task to install the udev rule, trigger `udevadm control --reload && udevadm trigger`; reboot the Pi; verify `cat /proc/asound/cards` shows `Dongle` short-id for the Apple dongle
+- [x] 3.3 [satellite] Extend `satellite/etc/asound.conf` (and sync to tts/ + resolver/) with `hw_dongle { type hw; card "Dongle"; device 0 }` — referenced by name in the daemon
 - [ ] 3.4 Scaffold `crates/radiobox-audio-tee/` (Cargo.toml + src/main.rs + Containerfile placeholder); add to workspace `[workspace] members` in root `Cargo.toml`; `cargo build -p radiobox-audio-tee` passes
 - [ ] 3.5 Add daemon dependencies: `alsa`, `rubato`, `crossbeam-channel`, `tracing`, `tracing-subscriber`, `tracing-journald`, `anyhow`. `cargo build -p radiobox-audio-tee` passes with deps resolved
 - [ ] 3.6 Implement reader thread: opens `hw:Loopback,1,0` at 48 kHz S16_LE stereo, blocking 1024-frame reads, emits structured tracing event per N periods. Unit test with a mock ALSA source (or integration test that reads from a known-good loopback)
