@@ -87,6 +87,8 @@ ssh -L 9222:127.0.0.1:9222 <vm-user>@<vm-ip>
 | `RADIOBOX_TIMER_STATE_PATH` | JSON file used to persist single-timer state across orchestrator restarts. | `/var/lib/radiobox/timer.json` |
 | `RADIOBOX_SATELLITE_URL` | Loopback URL for the satellite's `/chime/start`, `/chime/stop`, `/play-canned/*` endpoints. | `http://127.0.0.1:8081` |
 | `RADIOBOX_CHIME_FILE` | Filename (within `RADIOBOX_CHIME_DIR` on the satellite) played when a timer fires. | `timer-fire.wav` |
+| `RADIOBOX_HUE_APP_KEY_PATH` | JSON file storing the Hue Bridge application key and bridge IP (minted by `make pair-hue`). | `/var/lib/radiobox/hue/hue-app-key.json` |
+| `RADIOBOX_HUE_GROUPS_CACHE_PATH` | JSON file caching Hue room/zone name → group UUID mappings (auto-populated at orchestrator startup). | `/var/lib/radiobox/hue/hue-groups.json` |
 
 ## Voice timers — supported phrasings
 

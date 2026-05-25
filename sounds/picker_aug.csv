@@ -1,4 +1,17 @@
 tool,transcript
+control_lights,Turn the kitchen lights on
+control_lights,Turn the kitchen lights off
+control_lights,Kitchen lights on
+control_lights,Kitchen lights off
+control_lights,Lights on in the kitchen
+control_lights,Lights off in the kitchen
+control_lights,Turn the balcony lights on
+control_lights,Turn the balcony lights off
+control_lights,Balcony lights on
+control_lights,Balcony lights off
+control_lights,Outside lights off
+control_lights,Outside lights on
+control_lights,Turn the outside lights off
 add_to_shopping_list,Put milk on the shopping list
 add_to_shopping_list,Put bread on the list
 add_to_shopping_list,Add eggs to my shopping list

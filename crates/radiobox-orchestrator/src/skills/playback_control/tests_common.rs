@@ -64,6 +64,9 @@ pub(super) fn test_config() -> Config {
         ),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-dispatch-test-no-token.json"),
+        lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+        hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+        hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
         listen_watchdog_ms: 20_000,
     }
 }
@@ -141,6 +144,9 @@ pub(super) async fn spotify_ctx(
     // set current_provider to Spotify.
     let cfg = Config {
         spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-dispatch-test-no-token.json"),
+        lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+        hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+        hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
         listen_watchdog_ms: 20_000,
         ..test_config()
     };

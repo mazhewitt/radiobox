@@ -172,6 +172,7 @@ struct Utterance { text: String, audio: Option<Vec<u8>> }
 A skill may be:
 
 - **Pure regex** (no LLM, no tools): `playback_control`, `stop_everything`, `now_playing` — closed grammars handled deterministically. Free at runtime, unit-testable, no token cost.
+- **Regex-only** (shipped S5, 2026-05-25): `control_lights` — voice on/off control for Shelly relays and Hue bridges; deterministic claim regex on zone name + "lights" keyword, direct HTTP dispatch to local LAN endpoints, live Piper confirmation, no aggregator fallback needed.
 - **Mixed: regex fast path + scoped LLM call** (post-S3.5/S3.6): `bbc`, `timer`, `shopping-list`, `weather`. The skill's `claim` matches a deterministic regex when one applies; `dispatch` either runs the cached fast path or issues a scoped LLM call with the skill's own prompt fragment + its own tool subset. The picker (when `RADIOBOX_SKILL_PICKER=1`) selects which scoped skill handles paraphrases the regex misses.
 
 Three routing paths per turn (recorded as `route_path` in the activations buffer):

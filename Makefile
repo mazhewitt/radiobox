@@ -62,6 +62,9 @@ spotify-auth: ## Run the PKCE OAuth bootstrap for the kitchen Spotify account. S
 	   cargo run -p radiobox-orchestrator --bin spotify-auth -- --client-id "$$CLIENT_ID"; \
 	 fi
 
+pair-hue: ## Pair the Hue Bridge and write ./hue-app-key.json (or HUE_OUT). Pass ARGS="--bridge <ip>" / "--import-existing <file>" / "--app-key <value>". For the imported `rusty_hue` file from pi3: ARGS="--import-existing ./hue-bridge-info.json".
+	@cargo run -p radiobox-orchestrator --bin radiobox-hue-pair -- --out "$${HUE_OUT:-./hue-app-key.json}" $$ARGS
+
 train-picker: ## Re-train the picker classifier from sounds/manifest.toml, writing crates/radiobox-orchestrator/data/picker_weights.json. Run when the corpus changes meaningfully.
 	@cargo run -p radiobox-orchestrator --example train_picker
 

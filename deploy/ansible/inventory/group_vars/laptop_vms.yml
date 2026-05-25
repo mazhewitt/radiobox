@@ -89,3 +89,32 @@ radiobox_skill_picker_kind: "hybrid"
 # On the Pi this is overridden to `plug_C50` to match the kitchen
 # audio loop's dmix slave (see project_pi_audio_three_sinks).
 librespot_alsa_device: "default"
+
+# control-lights-skill: UTM mirrors the Pi's zone shape (same backends,
+# same canonical names + aliases) so the regex, picker, and aggregator
+# paths exercise the same routes. The IPs here are NOT reachable from
+# UTM — every `set` call will fail / time out, which is fine for routing
+# regression testing. Replace with real LAN IPs if you want to test
+# against actual hardware from the laptop VM.
+radiobox_lights_zones:
+  # UTM is on the same household LAN as the Pi (same Wi-Fi, same
+  # subnet), so the real Shelly relays + Hue Bridge are reachable from
+  # the dev VM. Utterances spoken into UTM's wake/audio loop will
+  # physically flip the kitchen + balcony lights — this is intentional
+  # for the §11 dry-run before the Pi smoke.
+  - name: kitchen
+    aliases:
+      - "the kitchen"
+    backend: shelly
+    devices:
+      - ip: 192.168.2.197    # under-counter, SHSW-1 Gen1
+        channel: 0
+      - ip: 192.168.2.38     # ceiling, SHSW-1 Gen1
+        channel: 0
+  - name: balcony
+    aliases:
+      - outside
+      - "outside lights"
+      - "the balcony"
+    backend: hue
+    hue_name: balcony

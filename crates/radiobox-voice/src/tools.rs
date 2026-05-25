@@ -136,6 +136,28 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
             stream: str_arg(&call.name, args, "stream")?.to_string(),
             heard_text,
         },
+        "control_lights_zone_set" => {
+            // `state` is enum {on, off} in the schema; anything else is
+            // a validation error rather than an unknown tool.
+            let state = str_arg(&call.name, args, "state")?;
+            let on = match state {
+                "on" => true,
+                "off" => false,
+                other => {
+                    return Err(VoiceError::BadArgument {
+                        tool: call.name.clone(),
+                        arg: "state".to_string(),
+                        got: other.to_string(),
+                    }
+                    .into())
+                }
+            };
+            Command::ControlLightsZoneSet {
+                zone: str_arg(&call.name, args, "zone")?.to_string(),
+                on,
+                heard_text,
+            }
+        }
         other => {
             return Err(VoiceError::UnknownTool {
                 name: other.to_string(),
@@ -323,13 +345,16 @@ mod tests {
     #[test]
     fn default_intent_tools_count() {
         // 6 original + 7 voice-timers + 1 weather + 1 spotify + 2 maths
-        // + 1 waste-collection. `play_spotify` was added to the
-        // aggregator union as an ASR-degraded safety net — see
-        // `feedback_add_play_spotify_to_aggregator`. `waste_collection_query`
-        // was added by `add-waste-collection-skill`.
+        // + 1 waste-collection + 1 control-lights. `play_spotify` was
+        // added to the aggregator union as an ASR-degraded safety net —
+        // see `feedback_add_play_spotify_to_aggregator`.
+        // `waste_collection_query` was added by `add-waste-collection-skill`.
+        // `control_lights_zone_set` was added by `control-lights-skill`
+        // as the aggregator-safety-net entry for lights utterances when
+        // the regex claim misses.
         assert_eq!(
             radiobox_common::skill_prompts::default_intent_tools().len(),
-            18
+            19
         );
     }
 
@@ -364,6 +389,48 @@ mod tests {
         ))
         .unwrap();
         assert!(matches!(c, Command::CancelTimer { .. }));
+    }
+
+    #[test]
+    fn control_lights_zone_set_parses_on() {
+        let c = tool_call_to_command(&call(
+            "control_lights_zone_set",
+            json!({"zone": "kitchen", "state": "on", "heard_text": "kitchen lights on"}),
+        ))
+        .unwrap();
+        match c {
+            Command::ControlLightsZoneSet { zone, on, .. } => {
+                assert_eq!(zone, "kitchen");
+                assert!(on);
+            }
+            other => panic!("expected ControlLightsZoneSet, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn control_lights_zone_set_parses_off() {
+        let c = tool_call_to_command(&call(
+            "control_lights_zone_set",
+            json!({"zone": "balcony", "state": "off", "heard_text": "balcony lights off"}),
+        ))
+        .unwrap();
+        match c {
+            Command::ControlLightsZoneSet { zone, on, .. } => {
+                assert_eq!(zone, "balcony");
+                assert!(!on);
+            }
+            other => panic!("expected ControlLightsZoneSet, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn control_lights_zone_set_rejects_brightness_state() {
+        let err = tool_call_to_command(&call(
+            "control_lights_zone_set",
+            json!({"zone": "kitchen", "state": "50", "heard_text": "kitchen lights fifty percent"}),
+        ))
+        .unwrap_err();
+        assert!(err.to_string().contains("state"));
     }
 
     #[test]

@@ -102,6 +102,24 @@ pub struct Config {
     /// Override via `RADIOBOX_SPOTIFY_TOKEN_PATH`. Default
     /// `/var/lib/radiobox/spotify-token.json`.
     pub spotify_token_path: PathBuf,
+    /// YAML file declaring lighting zones for the `control_lights` skill.
+    /// Absent file → no zones, skill never claims. See
+    /// `crates/radiobox-orchestrator/src/skills/control_lights/config.rs`
+    /// for the schema. Override via `RADIOBOX_LIGHTS_CONFIG_PATH`.
+    /// Default `/var/lib/radiobox/lights.yaml`.
+    pub lights_config_path: PathBuf,
+    /// JSON file holding the Hue Bridge application key (written by
+    /// `make pair-hue`). Mirrors the Spotify-token mount. Required when
+    /// any Hue zone is configured; absent file → orchestrator refuses
+    /// to start. Override via `RADIOBOX_HUE_APP_KEY_PATH`. Default
+    /// `/var/lib/radiobox/hue-app-key.json`.
+    pub hue_app_key_path: PathBuf,
+    /// On-disk cache of `name → grouped_light` UUIDs discovered from
+    /// the Hue Bridge at startup. Used to start successfully when the
+    /// Bridge is briefly unreachable. Override via
+    /// `RADIOBOX_HUE_GROUPS_CACHE_PATH`. Default
+    /// `/var/lib/radiobox/hue-groups.json`.
+    pub hue_groups_cache_path: PathBuf,
     /// Watchdog duration (ms) for the `/listening/start` → end-of-listen
     /// timeout. If neither `/listen` nor `/listening/cancel` arrives
     /// within this window, the watchdog fires and ends the listen
@@ -377,6 +395,15 @@ impl Config {
         let spotify_token_path = std::env::var("RADIOBOX_SPOTIFY_TOKEN_PATH")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/spotify-token.json"));
+        let lights_config_path = std::env::var("RADIOBOX_LIGHTS_CONFIG_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/lights.yaml"));
+        let hue_app_key_path = std::env::var("RADIOBOX_HUE_APP_KEY_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/hue-app-key.json"));
+        let hue_groups_cache_path = std::env::var("RADIOBOX_HUE_GROUPS_CACHE_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/hue-groups.json"));
         let listen_watchdog_ms = match std::env::var("RADIOBOX_LISTEN_WATCHDOG_MS") {
             Err(_) => 20_000,
             Ok(raw) => match raw.trim().parse::<u64>() {
@@ -423,6 +450,9 @@ impl Config {
             skill_picker_weights_path,
             skill_picker_confidence_threshold,
             spotify_token_path,
+            lights_config_path,
+            hue_app_key_path,
+            hue_groups_cache_path,
             listen_watchdog_ms,
         })
     }

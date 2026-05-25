@@ -21,6 +21,7 @@ use crate::server::ServerState;
 
 pub mod bbc;
 pub mod classifier;
+pub mod control_lights;
 pub mod duration;
 pub mod llm_fallthrough;
 pub mod maths;
@@ -37,6 +38,7 @@ pub mod timer;
 pub mod waste_collection;
 pub mod weather;
 pub use bbc::BbcSkill;
+pub use control_lights::ControlLightsSkill;
 pub use llm_fallthrough::LlmAggregate;
 pub use llm_fallthrough::LlmFallthroughSkill;
 pub use maths::MathsSkill;

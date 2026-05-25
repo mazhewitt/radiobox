@@ -178,3 +178,28 @@
     owner: root
     group: root
     mode: "0600"
+
+# control-lights-skill: per-host state directory for the Hue app_key file
+# (provisioned out-of-band via `make pair-hue --pi-host=...`) and the
+# orchestrator-managed group-name cache. Mirrors the Spotify token-state
+# pattern: directory bind-mount so the orchestrator can atomic-write the
+# cache file without EBUSY across mounts.
+- name: Ensure Hue state directory exists
+  ansible.builtin.file:
+    path: "{{ radiobox_lib_dir }}/hue"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+# control-lights-skill: render the lights.yaml zone config from inventory.
+# Always render — even when no zones are configured — so the Quadlet
+# bind mount has a target file. The orchestrator treats an empty zones
+# list as "no zones" and ControlLightsSkill never registers.
+- name: Render lights.yaml
+  ansible.builtin.copy:
+    dest: "{{ radiobox_lights_config_path | default('/var/lib/radiobox/lights.yaml') }}"
+    content: "{{ {'zones': radiobox_lights_zones | default([])} | to_nice_yaml(indent=2) }}"
+    owner: root
+    group: root
+    mode: "0644"

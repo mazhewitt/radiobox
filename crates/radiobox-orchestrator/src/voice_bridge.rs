@@ -170,6 +170,13 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
                  /listen endpoints; use `radiobox server` and POST instead"
             );
         }
+        ResolvedPlayable::ControlLightsZoneSet { .. } => {
+            bail!(
+                "lighting control is only supported via the HTTP server's /say and /listen \
+                 endpoints (needs the LightsRuntime built at orchestrator boot); use \
+                 `radiobox server` and POST instead"
+            );
+        }
     }
 }
 

@@ -18,6 +18,8 @@ gluetun.env
 spotify-token.json
 *.spotify-token.json
 spotify-token.json.tmp
+hue-bridge-info.json
+hue-app-key.json
 deploy/ansible/inventory/**/*_unencrypted.yml
 deploy/ansible/inventory/**/*.decrypted.yml
 deploy/ansible/inventory/**/*.decrypted.yaml

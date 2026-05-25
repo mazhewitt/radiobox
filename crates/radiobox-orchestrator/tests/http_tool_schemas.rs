@@ -65,6 +65,13 @@ async fn get_tool_schemas_returns_contract_names() {
             // (ASR-degraded safety net for waste-collection lookups) — added
             // by `add-waste-collection-skill`.
             "waste_collection_query",
+            // control_lights_zone_set is part of the aggregator's tool union
+            // (ASR-degraded safety net for lighting) — added by
+            // `control-lights-skill`. Always contributed to /mcp/tools even
+            // on hosts without zones configured; an unconfigured host's
+            // ControlLightsSkill simply never registers in the dispatch
+            // list, so the tool is unreachable in practice there.
+            "control_lights_zone_set",
         ]
     );
 }

@@ -23,6 +23,13 @@ Volume=radiobox-activations.volume:/var/lib/radiobox/activations
 # mount — not a single-file bind — is required so the rename happens
 # inside the same mount (cross-mount rename = EBUSY).
 Volume=/var/lib/radiobox/spotify:/var/lib/radiobox/spotify:Z
+# control-lights-skill: bind-mount the lights config (read-only — the
+# orchestrator never rewrites it) and the Hue state directory
+# (read-write so the orchestrator can persist the discovered
+# name → grouped_light cache). The lights config is optional — when the
+# file is absent the orchestrator boots without lighting capability.
+Volume=/var/lib/radiobox/lights.yaml:/var/lib/radiobox/lights.yaml:ro,Z
+Volume=/var/lib/radiobox/hue:/var/lib/radiobox/hue:Z
 Pull=never
 PodmanArgs=--replace
 

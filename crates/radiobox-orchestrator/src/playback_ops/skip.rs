@@ -122,6 +122,9 @@ mod tests {
             spotify_token_path: std::path::PathBuf::from(
                 "/tmp/radiobox-playback-ops-test-no-token.json",
             ),
+            lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+            hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+            hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
             listen_watchdog_ms: 20_000,
         }
     }
@@ -179,6 +182,9 @@ mod tests {
             spotify_token_path: std::path::PathBuf::from(
                 "/tmp/radiobox-playback-ops-test-no-token.json",
             ),
+            lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+            hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+            hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
             listen_watchdog_ms: 20_000,
             ..test_config()
         };
@@ -220,6 +226,9 @@ mod tests {
             spotify_token_path: std::path::PathBuf::from(
                 "/tmp/radiobox-playback-ops-test-no-token-degraded.json",
             ),
+            lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+            hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+            hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
             listen_watchdog_ms: 20_000,
             ..test_config()
         };
