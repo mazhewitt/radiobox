@@ -1,6 +1,7 @@
 # Image tags pinned in laptop_vms/pi group_vars defeat dynamic rev-tagging
 
-Status: needs-triage
+Status: ready-for-agent
+Last bite: 2026-05-25 (third recorded incident — see `## Incident log` below)
 
 ## What
 
@@ -80,13 +81,117 @@ dynamic-rev work landed.
   break the dirty detection? Test by removing the pin against a dirty
   satellite tree and seeing what tag is computed.
 
+## Incident log
+
+This issue keeps biting and the symptoms differ per incident — worth
+recording each one so the next debug starts ahead of where the previous
+one left off.
+
+### 2026-05-23 — `defer-speech-ack-with-tick` (laptop_vms pins, wakeword)
+
+Original report (above). Pin in `laptop_vms.yml:51` held
+`wakeword_image_tag` at `v1.0.0-20260512g` while the satellite code
+had moved on. `make deploy-utm` shipped clean (`changed=0`), `/health`
+was missing fields, container was 11 days stale. ~15 min to diagnose.
+
+### 2026-05-25 — `control_lights_skill` orchestrator deploy (different mode)
+
+Different failure mode, same family. The orchestrator tag is NOT
+pinned in group_vars (it's computed from `orchestrator_source_rev` in
+`all.yml`), but the `creates:` guard on the tarball cache had the
+same blast radius. Sequence:
+
+1. Earlier in the day, `make update-pi` ran on a dirty tree (changes
+   under `crates/radiobox-orchestrator/**` not yet committed). Tag
+   computed as `eb0afa0-dirty-1779699595`. Image built. Tarball saved
+   at `.cache/radiobox/images/radiobox-orchestrator-debian-bookworm-eb0afa0-dirty-1779699595.tar`,
+   shipped to the Pi.
+2. Work continued; significant additional code landed (full
+   aggregator-path plumbing, critic-fix rewrites — material
+   behavioural changes).
+3. `git commit` produced SHA `b365e3e`. Tree was now clean. Tag
+   computed as `b365e3e` (no -dirty suffix).
+4. `make update-pi` ran. Ansible's `creates:` guard checked for
+   `.cache/.../radiobox-orchestrator-debian-bookworm-b365e3e.tar` —
+   didn't exist — so it DID try to build. But podman's content-
+   addressed layer cache returned the SAME image hash as the prior
+   dirty build (`421925338f1a`), because nothing podman could see had
+   changed at the layer level. Tarball was saved under the new
+   `b365e3e` tag, shipped to the Pi.
+5. On Pi: `b365e3e` tag now resolves to the same hash as the earlier
+   dirty tag. Container restarted onto the "new" image. In THIS case
+   the image content happened to include the committed code (because
+   the dirty build at step 1 included everything-up-to-then, and the
+   post-step-1 work happened to be byte-identical at the layer level
+   to the committed state at step 3). But that's coincidence — if
+   the post-step-1 work had touched any code path that affected the
+   build layer differently, the Pi would silently be running stale
+   bytes with a fresh-looking tag.
+
+Diagnosing cost: ~10 min of `podman inspect` / `podman images` /
+`/mcp/tools` probing. The empirical proof was hitting `/mcp/tools`
+and confirming the new `control_lights_zone_set` tool was present —
+serendipitously the failure didn't materialise.
+
+### Common pattern
+
+In both incidents, the deploy "succeeded" by the playbook's lights
+(`changed=0` or `changed=N` for unrelated tasks). The operator has no
+signal that the image bytes might not match the tag. The mechanism
+differs (pin vs cache vs layer-dedup) but the contract failure is
+identical: **tag-on-running-container is not a witness for content-of-
+running-container.**
+
+## Sharper scope (now that we have two data points)
+
+The pin removal in the original "Scope" section is still right, but
+underspec'd. A more complete fix has three parts:
+
+1. **Remove the literal pins** (`wakeword_image_tag`, `piper_image_tag`,
+   `chromium_image_tag` in `laptop_vms.yml` and `radiobox_pi.yml` if
+   present) — fall through to the `all.yml` dynamic values. Addresses
+   the 2026-05-23 mode.
+
+2. **Stop using `creates:` as the rebuild gate** for image tarballs —
+   it caches off the tag name, not off the source-tree content. Two
+   defensible alternatives:
+   - **a)** Make the rebuild always happen but rely on podman's
+     content-addressed cache to fast-path no-op rebuilds. Wastes ~1s
+     per service per deploy; bulletproof.
+   - **b)** Replace the `creates:` guard with a content-hash check:
+     compute a stable hash of the source tree under the service's
+     paths (`git ls-tree -r HEAD -- crates/radiobox-orchestrator | sha256sum`,
+     plus a hash of any uncommitted diff) and use THAT as the tarball
+     filename suffix. Then the `creates:` guard is sound.
+
+3. **Add a post-deploy assertion** that the running container's image
+   ID matches what Ansible just shipped. Cheap to write
+   (`podman inspect | jq` after the service restart task), expensive
+   in operator-trust value: every deploy ends with a green
+   "image-id-matches" line or a loud red mismatch.
+
+## Open questions
+
+- Why doesn't podman's `--pull never` plus the tag-rename produce a
+  visible error when the tag's image hash changes underneath a
+  running container? It just keeps running the old image. (Probably
+  intentional behaviour, but worth confirming.)
+- For the orchestrator-specific 2026-05-25 mode: is there a way to
+  detect the "dirty build under a different tag" race at deploy time?
+  E.g. an Ansible task that refuses to deploy if the git tree is
+  dirty AND the operator hasn't passed `ALLOW_DIRTY=1`.
+
 ## Related
 
-- Memory: `feedback_image_tag_pinned_in_group_vars` (newly added)
+- Memory: `feedback_image_tag_pinned_in_group_vars` (covers the 2026-05-23 mode)
 - Memory: `feedback_ansible_fact_cache_image_tag` (related but distinct
   failure mode — the fact cache stales `ansible_date_time.epoch`,
   separate from the pin)
 - `deploy/ansible/roles/image_delivery/tasks/main.yml` — dynamic
-  rev-tag computation (currently overridden by group_vars pins)
+  rev-tag computation (currently overridden by group_vars pins for
+  wakeword/piper/chromium; orchestrator path uses dynamic tags but
+  the `creates:` guard has the cache-vs-content gap described above)
 - `deploy/ansible/inventory/group_vars/laptop_vms.yml:49-51` — the
-  literal pins
+  literal pins (wakeword/piper/chromium)
+- `.scratch/control-lights-skill/` (closed; the 2026-05-25 incident
+  surfaced during this change's Pi deploy)
