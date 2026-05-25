@@ -13,17 +13,68 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::Arc;
 
 /// Mono frame: PERIOD_FRAMES samples of S16_LE. Owned per-frame for now
 /// (heap alloc on the hot path); pool/reuse comes if profiling shows it.
 pub type MonoFrame = Vec<i16>;
 
+/// Shared metrics surface for a worker — read by the reader thread when it
+/// emits the per-control-window combined log record (task 4.1). Workers
+/// update fields with `Ordering::Relaxed`; staleness is acceptable for
+/// observability and we avoid any cross-thread serialisation cost on the
+/// audio hot path. f64 ratio is stored as bits because AtomicF64 is not
+/// stable.
+pub struct WorkerMetrics {
+    pub name: &'static str,
+    /// Monotonic xrun (-EPIPE on writei) count.
+    pub xrun_count: AtomicU64,
+    /// Monotonic reopen event count (one increment per ENODEV event, not
+    /// per attempt — see `reopen_attempts` for per-attempt counter).
+    pub reopen_events: AtomicU64,
+    /// Last sampled `snd_pcm_avail_update` at controller tick, output-rate frames.
+    pub queue_depth_frames: AtomicI64,
+    /// `current_ratio` as f64 bits — read via `f64::from_bits`.
+    ratio_bits: AtomicU64,
+    /// Last inter-writei interval in microseconds.
+    pub period_us: AtomicU64,
+}
+
+impl WorkerMetrics {
+    pub fn new(name: &'static str, initial_ratio: f64) -> Self {
+        Self {
+            name,
+            xrun_count: AtomicU64::new(0),
+            reopen_events: AtomicU64::new(0),
+            queue_depth_frames: AtomicI64::new(0),
+            ratio_bits: AtomicU64::new(initial_ratio.to_bits()),
+            period_us: AtomicU64::new(0),
+        }
+    }
+    pub fn set_ratio(&self, r: f64) {
+        self.ratio_bits.store(r.to_bits(), Ordering::Relaxed);
+    }
+    pub fn ratio(&self) -> f64 {
+        f64::from_bits(self.ratio_bits.load(Ordering::Relaxed))
+    }
+}
+
 /// Default bounded queue depth between reader and each worker (task 3.11).
 pub const DEFAULT_QUEUE_DEPTH: usize = 8;
 
-/// Default control-loop target depth for snd_pcm_avail (task 3.13).
-/// 4 periods × period_frames at the worker's rate.
+/// Default control-loop target depth (task 3.13). 4 periods × period_frames
+/// at the worker's rate is the controller's setpoint for QUEUED frames in
+/// the playback buffer (~85 ms at 48 kHz; the design's centred state).
 pub const DEFAULT_QUEUE_DEPTH_TARGET_PERIODS: usize = 4;
+
+/// Explicit playback buffer size in periods. The controller needs to know
+/// the buffer size so it can compute queued = buffer − avail; pinning it
+/// here keeps the controller's setpoint predictable across devices (the
+/// Apple dongle's ALSA default was ~94 periods on the bench, dwarfing the
+/// 4-period target and inverting the controller's intent). 8 periods gives
+/// 4 periods of headroom in each direction from the target.
+pub const BUFFER_PERIODS: usize = 8;
 
 /// Nominal resample ratio multiplier (D6 control loop nudges ±0.5% from
 /// the worker's `target_ratio` = output_rate / reader_rate).
@@ -37,6 +88,15 @@ pub const CONTROL_STEP: f64 = 0.000_01;
 
 /// D6 controller: cap on cumulative drift from the per-output target ratio.
 pub const CONTROL_RATIO_CAP_RELATIVE: f64 = 0.005;
+
+/// D6 controller: threshold for emitting `event="resampler_cap_saturated"`.
+/// Fires once after this many consecutive control ticks where the controller
+/// wanted to push past ±CONTROL_RATIO_CAP_RELATIVE (i.e. real drift exceeds
+/// what the controller is allowed to chase). Higher = quieter under normal
+/// jitter; lower = earlier warning. 10 ticks at CONTROL_INTERVAL_PERIODS=50
+/// ≈ 10 s of sustained pegging — short enough to catch a stuck device but
+/// long enough that startup transients don't trigger it.
+pub const CAP_SATURATION_TICK_THRESHOLD: u32 = 10;
 
 /// Dongle card name (set by the udev rule in
 /// /etc/udev/rules.d/85-radiobox-dongle.rules).
@@ -104,6 +164,10 @@ pub struct OutputWorker {
     /// shorter period (smaller AEC alignment latency) without forcing the
     /// reader to change its 48 kHz period.
     pub output_period_frames: usize,
+    /// Negotiated PCM buffer size in output-rate frames (read back from
+    /// `hw_params_current()` after apply). Used in the controller to derive
+    /// queued = buffer_frames − avail.
+    pub buffer_frames: usize,
     /// Optional rubato resampler (mono → mono at the worker's rate). Both
     /// dongle (near-identity 1.0) and XVF (0.333…) now carry one so the D6
     /// controller has a `set_resample_ratio` handle on both paths.
@@ -123,6 +187,18 @@ pub struct OutputWorker {
     pub reopen_count: u64,
     /// Periods written since last controller tick (task 3.13).
     pub periods_since_tick: u32,
+    /// Shared metrics surface read by the reader thread's combined log
+    /// record. Cloned Arc; cheap to update with relaxed atomics.
+    pub metrics: Arc<WorkerMetrics>,
+    /// Timestamp of the previous writei call; used to derive period_us.
+    pub last_writei_at: Option<std::time::Instant>,
+    /// Consecutive controller ticks that wanted to push past the ±cap.
+    /// Used to fire `event="resampler_cap_saturated"` at the threshold and
+    /// only once until the next un-saturated tick resets it (task 4.2).
+    pub consecutive_cap_hits: u32,
+    /// Set true when we've already emitted the cap-saturated event this run
+    /// of consecutive hits. Reset alongside consecutive_cap_hits.
+    pub cap_saturated_emitted: bool,
 }
 
 #[cfg(target_os = "linux")]
@@ -161,14 +237,25 @@ impl OutputWorker {
     }
 }
 
+/// Open an ALSA playback PCM with explicit period AND buffer sizes, and
+/// return the actually-negotiated buffer size in frames. We pin buffer size
+/// (= 8 × period_size by default) so the D6 controller can compute queued
+/// = buffer_size − avail correctly. Without an explicit set, ALSA picks a
+/// buffer that varies by device — observed ~94k frames on the Apple dongle
+/// — and the controller has no reliable target on the queued side.
 #[cfg(target_os = "linux")]
-fn open_pcm(card: &str, rate_hz: u32, period_frames: usize) -> anyhow::Result<alsa::pcm::PCM> {
+fn open_pcm(
+    card: &str,
+    rate_hz: u32,
+    period_frames: usize,
+) -> anyhow::Result<(alsa::pcm::PCM, usize)> {
     use alsa::pcm::{Access, Format, HwParams, PCM};
     use alsa::{Direction, ValueOr};
     use anyhow::Context;
 
     let pcm = PCM::new(card, Direction::Playback, false)
         .with_context(|| format!("open ALSA playback {}", card))?;
+    let buffer_frames: usize;
     {
         let hw = HwParams::any(&pcm).context("HwParams::any")?;
         hw.set_access(Access::RWInterleaved)?;
@@ -176,10 +263,17 @@ fn open_pcm(card: &str, rate_hz: u32, period_frames: usize) -> anyhow::Result<al
         hw.set_channels(2)?;
         hw.set_rate(rate_hz, ValueOr::Nearest)?;
         hw.set_period_size(period_frames as alsa::pcm::Frames, ValueOr::Nearest)?;
+        // Request buffer = BUFFER_PERIODS × period. Devices may negotiate
+        // slightly differently; we read back the actual value via
+        // hw_params_current() after apply.
+        let requested_buffer = (period_frames * BUFFER_PERIODS) as alsa::pcm::Frames;
+        hw.set_buffer_size_near(requested_buffer)?;
         pcm.hw_params(&hw).context("apply hw_params")?;
+        let current = pcm.hw_params_current().context("hw_params_current")?;
+        buffer_frames = current.get_buffer_size().context("get_buffer_size")? as usize;
     }
     pcm.prepare().context("pcm.prepare")?;
-    Ok(pcm)
+    Ok((pcm, buffer_frames))
 }
 
 #[cfg(target_os = "linux")]
@@ -211,7 +305,7 @@ fn build_resampler(
 
 #[cfg(target_os = "linux")]
 pub fn open_dongle(period_frames: usize) -> anyhow::Result<OutputWorker> {
-    let pcm = open_pcm(DONGLE_CARD, DONGLE_RATE_HZ, period_frames)?;
+    let (pcm, buffer_frames) = open_pcm(DONGLE_CARD, DONGLE_RATE_HZ, period_frames)?;
     let delay_ms = std::env::var(ENV_DONGLE_DELAY_MS)
         .ok()
         .and_then(|v| v.parse::<u32>().ok())
@@ -227,6 +321,7 @@ pub fn open_dongle(period_frames: usize) -> anyhow::Result<OutputWorker> {
     // queue centered.
     let resampler = build_resampler(READER_RATE_HZ, DONGLE_RATE_HZ, period_frames)?;
     let output_period_frames = period_frames; // 48k input, 48k output, ~21 ms period
+    let metrics = Arc::new(WorkerMetrics::new("dongle", target_ratio));
     Ok(OutputWorker {
         name: "dongle",
         pcm,
@@ -241,6 +336,7 @@ pub fn open_dongle(period_frames: usize) -> anyhow::Result<OutputWorker> {
         // 2× output_period_frames gives a generous buffer without reallocs.
         output_accumulator: VecDeque::with_capacity(output_period_frames * 2),
         output_period_frames,
+        buffer_frames,
         resampler: Some(resampler),
         target_ratio,
         current_ratio: target_ratio,
@@ -248,6 +344,10 @@ pub fn open_dongle(period_frames: usize) -> anyhow::Result<OutputWorker> {
         xrun_count: 0,
         reopen_count: 0,
         periods_since_tick: 0,
+        metrics,
+        last_writei_at: None,
+        consecutive_cap_hits: 0,
+        cap_saturated_emitted: false,
     })
 }
 
@@ -258,13 +358,14 @@ pub fn open_xvf(period_frames: usize) -> anyhow::Result<OutputWorker> {
     // granularity natural for the XVF's 16 kHz rate and avoids piling 3+
     // resampler outputs into one writei. Even number for alignment.
     let xvf_period_frames = (period_frames + 2) / 3 & !1; // ≈342 → 342 (even)
-    let pcm = open_pcm(XVF_CARD, XVF_RATE_HZ, xvf_period_frames)?;
+    let (pcm, buffer_frames) = open_pcm(XVF_CARD, XVF_RATE_HZ, xvf_period_frames)?;
     let resampler = build_resampler(READER_RATE_HZ, XVF_RATE_HZ, period_frames)?;
     let delay_ms = std::env::var(ENV_XVF_DELAY_MS)
         .ok()
         .and_then(|v| v.parse::<u32>().ok())
         .unwrap_or(0);
     let target_ratio = XVF_RATE_HZ as f64 / READER_RATE_HZ as f64;
+    let metrics = Arc::new(WorkerMetrics::new("xvf", target_ratio));
     Ok(OutputWorker {
         name: "xvf",
         pcm,
@@ -276,6 +377,7 @@ pub fn open_xvf(period_frames: usize) -> anyhow::Result<OutputWorker> {
         delay_samples: delay_ms_to_samples(delay_ms),
         output_accumulator: VecDeque::with_capacity(xvf_period_frames * 4),
         output_period_frames: xvf_period_frames,
+        buffer_frames,
         resampler: Some(resampler),
         target_ratio,
         current_ratio: target_ratio,
@@ -283,6 +385,10 @@ pub fn open_xvf(period_frames: usize) -> anyhow::Result<OutputWorker> {
         xrun_count: 0,
         reopen_count: 0,
         periods_since_tick: 0,
+        metrics,
+        last_writei_at: None,
+        consecutive_cap_hits: 0,
+        cap_saturated_emitted: false,
     })
 }
 
@@ -316,7 +422,7 @@ pub fn worker_loop(
     rx: crossbeam_channel::Receiver<MonoFrame>,
 ) -> anyhow::Result<()> {
     use rubato::Resampler as _;
-    use tracing::{debug, error, info, warn};
+    use tracing::{error, info, warn};
 
     info!(
         worker = worker.name,
@@ -390,6 +496,16 @@ pub fn worker_loop(
         // Drain accumulator in fixed output_period_frames chunks. Leftover
         // (< output_period_frames) stays for the next period's drain.
         while worker.output_accumulator.len() >= worker.output_period_frames {
+            // Record period_us = wall-clock delta from prior writei. Updates
+            // `metrics.period_us` for the reader's combined log record. First
+            // tick has no prior, so we skip the write.
+            let now = std::time::Instant::now();
+            if let Some(prev) = worker.last_writei_at {
+                let delta_us = now.duration_since(prev).as_micros().min(u64::MAX as u128) as u64;
+                worker.metrics.period_us.store(delta_us, Ordering::Relaxed);
+            }
+            worker.last_writei_at = Some(now);
+
             worker.stereo_write_buf.clear();
             worker.stereo_write_buf.reserve(worker.output_period_frames * 2);
             for _ in 0..worker.output_period_frames {
@@ -410,18 +526,15 @@ pub fn worker_loop(
             }
         }
 
-        // Task 3.13: controller tick every CONTROL_INTERVAL_PERIODS.
+        // Task 3.13: controller tick every CONTROL_INTERVAL_PERIODS. The
+        // per-worker observability surface lives in `worker.metrics` (atomics);
+        // the reader thread joins both workers' metrics into the combined
+        // `event="control_window"` log record so journald consumers can
+        // jq-query a single entry instead of correlating two streams.
         worker.periods_since_tick = worker.periods_since_tick.wrapping_add(1);
         if worker.periods_since_tick >= CONTROL_INTERVAL_PERIODS {
             worker.periods_since_tick = 0;
             tick_controller(&mut worker);
-            debug!(
-                worker = worker.name,
-                xrun_count = worker.xrun_count,
-                reopen_count = worker.reopen_count,
-                current_ratio = worker.current_ratio,
-                "worker controller tick"
-            );
         }
     }
 }
@@ -457,13 +570,16 @@ fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
                     // relative to the new ratio, and keeping them would
                     // delay the controller's recovery.
                     worker.xrun_count += 1;
+                    worker.metrics.xrun_count.store(worker.xrun_count, Ordering::Relaxed);
                     worker.current_ratio = worker.target_ratio;
+                    worker.metrics.set_ratio(worker.current_ratio);
                     if let Some(rs) = worker.resampler.as_mut() {
                         let _ = rs.set_resample_ratio(worker.current_ratio, true);
                     }
                     let flushed = worker.output_accumulator.len();
                     worker.output_accumulator.clear();
-                    warn!(
+                    error!(
+                        event = "xrun",
                         worker = worker.name,
                         xrun_count = worker.xrun_count,
                         flushed_samples = flushed,
@@ -485,7 +601,9 @@ fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
                     // forever, with `systemctl is-active` lying green.
                     const MAX_REOPEN_ATTEMPTS: u32 = 60; // ~5 min at 5s backoff
                     worker.reopen_count += 1;
+                    worker.metrics.reopen_events.store(worker.reopen_count, Ordering::Relaxed);
                     error!(
+                        event = "reopen_attempt",
                         worker = worker.name,
                         reopen_count = worker.reopen_count,
                         errno = ?errno,
@@ -495,9 +613,11 @@ fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
                     for attempt in 1..=MAX_REOPEN_ATTEMPTS {
                         std::thread::sleep(REOPEN_BACKOFF);
                         match open_pcm(worker.card, worker.rate_hz, worker.output_period_frames) {
-                            Ok(new_pcm) => {
+                            Ok((new_pcm, new_buffer_frames)) => {
                                 worker.pcm = new_pcm;
+                                worker.buffer_frames = new_buffer_frames;
                                 info!(
+                                    event = "reopen_success",
                                     worker = worker.name,
                                     reopen_count = worker.reopen_count,
                                     attempts_until_success = attempt,
@@ -515,7 +635,8 @@ fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
                                     );
                                     return Err(reopen_err);
                                 }
-                                warn!(
+                                error!(
+                                    event = "reopen_attempt",
                                     worker = worker.name,
                                     error = %reopen_err,
                                     attempt,
@@ -534,34 +655,90 @@ fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
     }
 }
 
+/// Cap-saturation state update (task 4.2). Returns `true` exactly once per
+/// run of consecutive saturated ticks once the run reaches
+/// `CAP_SATURATION_TICK_THRESHOLD` — the caller should emit
+/// `event="resampler_cap_saturated"` on that single `true`. Subsequent
+/// saturated ticks in the same run return false (one event per saturation
+/// run, not per tick); an un-saturated tick clears the run so the next
+/// saturation run can fire again. Extracted from `tick_controller` so the
+/// threshold/re-emit semantics are unit-testable without an ALSA PCM.
+pub fn update_cap_saturation(
+    unclamped: f64,
+    clamped: f64,
+    consecutive_hits: &mut u32,
+    already_emitted: &mut bool,
+) -> bool {
+    let saturated = (unclamped - clamped).abs() > 1e-12;
+    if saturated {
+        *consecutive_hits = consecutive_hits.saturating_add(1);
+        if *consecutive_hits >= CAP_SATURATION_TICK_THRESHOLD && !*already_emitted {
+            *already_emitted = true;
+            return true;
+        }
+        false
+    } else {
+        *consecutive_hits = 0;
+        *already_emitted = false;
+        false
+    }
+}
+
 /// D6 controller tick: sample snd_pcm_avail, compare to target, nudge
 /// `current_ratio` by ±CONTROL_STEP, cap at ±CONTROL_RATIO_CAP_RELATIVE
-/// from `target_ratio`. Adjusts the resampler if present.
+/// from `target_ratio`. Adjusts the resampler if present. Also publishes
+/// `queue_depth_frames` and `ratio` to the worker's shared metrics for the
+/// reader's combined log record, and tracks consecutive cap-pegging to fire
+/// `event="resampler_cap_saturated"` once per saturation run (task 4.2).
 #[cfg(target_os = "linux")]
 fn tick_controller(worker: &mut OutputWorker) {
     use rubato::Resampler as _;
+    use tracing::error;
     let avail = match worker.pcm.avail_update() {
         Ok(n) => n as i64,
         Err(_) => return, // controller is best-effort; skip on error
     };
-    // Target buffer depth in frames at the worker's OUTPUT rate. `avail`
-    // comes back from snd_pcm_avail_update on the OUTPUT PCM and is denominated
-    // in output-rate frames, so the target must be sized in output_period_frames
-    // (e.g. ~342 for XVF at 16 kHz, 1024 for dongle at 48 kHz). Using the
-    // reader's period_frames here was a unit-mismatch — XVF's target was
-    // 3× too large and the controller could never reach equilibrium.
+    // `avail` from snd_pcm_avail_update is the number of FREE frames in the
+    // playback buffer (i.e. how many the app can write without blocking).
+    // The control objective in D6 is to keep the QUEUED depth near target,
+    // so we derive `queued = buffer_frames − avail` and compare that. The
+    // previous version compared `avail` directly to the queued-target and
+    // therefore always saw `avail >> target` (on the dongle ALSA picked a
+    // ~94-period buffer; target was 4 periods), so the controller would
+    // monotonically push the ratio up until cap — wrong direction.
+    let queued = (worker.buffer_frames as i64 - avail).max(0);
+    worker.metrics.queue_depth_frames.store(queued, Ordering::Relaxed);
     let target_frames =
         (worker.queue_depth_target_periods * worker.output_period_frames) as i64;
-    let nudge = if avail < target_frames {
-        // Buffer is shrinking (worker fast / reader slow); slow output → smaller ratio.
+    let nudge = if queued > target_frames {
+        // Too much queued (output draining slower than we're feeding); slow
+        // the resampler so we generate fewer output frames per input.
         -CONTROL_STEP
     } else {
+        // Too little queued (output draining faster than we're feeding);
+        // speed the resampler so we generate more output per input.
         CONTROL_STEP
     };
-    let new_ratio = worker.current_ratio + nudge * worker.target_ratio;
+    let unclamped = worker.current_ratio + nudge * worker.target_ratio;
     let lower = worker.target_ratio * (1.0 - CONTROL_RATIO_CAP_RELATIVE);
     let upper = worker.target_ratio * (1.0 + CONTROL_RATIO_CAP_RELATIVE);
-    worker.current_ratio = new_ratio.clamp(lower, upper);
+    let clamped = unclamped.clamp(lower, upper);
+    if update_cap_saturation(
+        unclamped,
+        clamped,
+        &mut worker.consecutive_cap_hits,
+        &mut worker.cap_saturated_emitted,
+    ) {
+        error!(
+            event = "resampler_cap_saturated",
+            worker = worker.name,
+            consecutive_ticks = worker.consecutive_cap_hits,
+            cap_relative = CONTROL_RATIO_CAP_RELATIVE,
+            "controller pegged at ratio cap; real drift exceeds correction budget"
+        );
+    }
+    worker.current_ratio = clamped;
+    worker.metrics.set_ratio(worker.current_ratio);
     if let Some(rs) = worker.resampler.as_mut() {
         let _ = rs.set_resample_ratio(worker.current_ratio, true);
     }
@@ -580,32 +757,32 @@ mod tests {
     }
 
     /// Pure controller-arithmetic regression: protects the sign convention
-    /// in tick_controller (`avail < target → decrease ratio` because larger
-    /// avail = emptier playback buffer = output draining faster than reader
-    /// feeding, so we need fewer output samples per input chunk to slow it).
-    /// `tick_controller` itself can't be unit-tested without an open ALSA
-    /// PCM, so we replicate its arithmetic here and would change both in
-    /// lockstep — the test exists so any sign flip in the production code
-    /// requires a corresponding sign flip here and the failure stops you.
+    /// in tick_controller. The semantic is on QUEUED frames (= buffer − avail):
+    /// queued > target means the output is draining slower than we're feeding,
+    /// so we need to SLOW the resampler (smaller ratio → fewer output frames
+    /// per input). queued < target means the opposite. `tick_controller`
+    /// itself isn't directly unit-testable (needs a live ALSA PCM); we
+    /// replicate its arithmetic here so any sign flip in the production code
+    /// breaks this test.
     #[test]
     fn controller_arithmetic_sign_convention() {
         let target_ratio = 1.0;
         let cap_rel = CONTROL_RATIO_CAP_RELATIVE;
-        // avail < target_frames: buffer filling toward capacity → decrease ratio.
-        let nudge_below = -CONTROL_STEP;
-        let new_ratio_below = (target_ratio + nudge_below * target_ratio)
+        // queued > target: too much queued; slow output → decrease ratio.
+        let nudge_over = -CONTROL_STEP;
+        let new_ratio_over = (target_ratio + nudge_over * target_ratio)
             .clamp(target_ratio * (1.0 - cap_rel), target_ratio * (1.0 + cap_rel));
         assert!(
-            new_ratio_below < target_ratio,
-            "avail<target should decrease ratio, got {new_ratio_below}"
+            new_ratio_over < target_ratio,
+            "queued>target should decrease ratio, got {new_ratio_over}"
         );
-        // avail >= target_frames: buffer draining toward empty → increase ratio.
-        let nudge_above = CONTROL_STEP;
-        let new_ratio_above = (target_ratio + nudge_above * target_ratio)
+        // queued < target: too little queued; speed output → increase ratio.
+        let nudge_under = CONTROL_STEP;
+        let new_ratio_under = (target_ratio + nudge_under * target_ratio)
             .clamp(target_ratio * (1.0 - cap_rel), target_ratio * (1.0 + cap_rel));
         assert!(
-            new_ratio_above > target_ratio,
-            "avail>=target should increase ratio, got {new_ratio_above}"
+            new_ratio_under > target_ratio,
+            "queued<target should increase ratio, got {new_ratio_under}"
         );
     }
 
@@ -644,6 +821,47 @@ mod tests {
         }
         assert_eq!(drained2, 3);
         assert_eq!(acc.len(), 84, "leftover carries across pushes");
+    }
+
+    /// `update_cap_saturation` fires exactly once per saturation run once
+    /// the threshold is reached, and re-arms only after an un-saturated tick.
+    /// Protects task 4.2's "after N consecutive control windows at the cap"
+    /// semantics — a regression here would either spam the journald sink or
+    /// silently drop the alert during a real drift event.
+    #[test]
+    fn cap_saturation_fires_once_per_run_then_rearms() {
+        let mut hits: u32 = 0;
+        let mut emitted = false;
+        let lower: f64 = 0.995;
+        let upper: f64 = 1.005;
+        let unclamped_above: f64 = 1.01; // would push past upper cap
+        let clamped_above = unclamped_above.clamp(lower, upper);
+        // Need CAP_SATURATION_TICK_THRESHOLD consecutive saturated ticks
+        // before the first fire.
+        for tick in 1..CAP_SATURATION_TICK_THRESHOLD {
+            let fired = update_cap_saturation(unclamped_above, clamped_above, &mut hits, &mut emitted);
+            assert!(!fired, "should not fire at tick {tick} (below threshold)");
+        }
+        let fired = update_cap_saturation(unclamped_above, clamped_above, &mut hits, &mut emitted);
+        assert!(fired, "should fire on threshold tick");
+        // Further saturated ticks in same run: silent.
+        for _ in 0..5 {
+            let fired_again = update_cap_saturation(unclamped_above, clamped_above, &mut hits, &mut emitted);
+            assert!(!fired_again, "should not refire within same saturation run");
+        }
+        // Un-saturated tick clears state.
+        let unclamped_inside: f64 = 1.0;
+        let clamped_inside = unclamped_inside.clamp(lower, upper);
+        let fired_reset = update_cap_saturation(unclamped_inside, clamped_inside, &mut hits, &mut emitted);
+        assert!(!fired_reset);
+        assert_eq!(hits, 0, "un-saturated tick resets consecutive_hits");
+        assert!(!emitted, "un-saturated tick re-arms emitter");
+        // New saturation run: must fire again after threshold.
+        for _ in 1..CAP_SATURATION_TICK_THRESHOLD {
+            update_cap_saturation(unclamped_above, clamped_above, &mut hits, &mut emitted);
+        }
+        let fired_second_run = update_cap_saturation(unclamped_above, clamped_above, &mut hits, &mut emitted);
+        assert!(fired_second_run, "second saturation run should also fire");
     }
 
     /// Cap clamps cumulative drift at ±CONTROL_RATIO_CAP_RELATIVE so the

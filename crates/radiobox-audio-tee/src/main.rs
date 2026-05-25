@@ -19,11 +19,18 @@ fn main() -> Result<()> {
 fn run() -> Result<()> {
     use crate::output::{open_dongle, open_xvf, worker_loop, DEFAULT_QUEUE_DEPTH};
     use crate::reader::{run_with_fanout, FanoutChannel, PERIOD_FRAMES};
+    use std::sync::Arc;
 
     // Open both outputs first so an early failure (e.g. dongle unplugged)
     // surfaces before we spend cycles on the reader / workers spawn dance.
     let dongle = open_dongle(PERIOD_FRAMES)?;
     let xvf = open_xvf(PERIOD_FRAMES)?;
+
+    // Clone the metrics Arcs out BEFORE moving the workers into their
+    // spawn closures so the reader's FanoutChannel can hold its own
+    // reference. The worker thread retains the original via its OutputWorker.
+    let dongle_metrics = Arc::clone(&dongle.metrics);
+    let xvf_metrics = Arc::clone(&xvf.metrics);
 
     let (dongle_tx, dongle_rx) = crossbeam_channel::bounded(DEFAULT_QUEUE_DEPTH);
     let (xvf_tx, xvf_rx) = crossbeam_channel::bounded(DEFAULT_QUEUE_DEPTH);
@@ -47,12 +54,14 @@ fn run() -> Result<()> {
             drain_rx: dongle_drain,
             name: "dongle",
             drop_count: 0,
+            metrics: dongle_metrics,
         },
         FanoutChannel {
             tx: xvf_tx,
             drain_rx: xvf_drain,
             name: "xvf",
             drop_count: 0,
+            metrics: xvf_metrics,
         },
     ];
 
@@ -85,12 +94,14 @@ fn init_tracing() {
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("info,radiobox_audio_tee=debug"));
 
-    // Task 3.15: prefer the journald sink on Linux so structured fields
-    // land in journalctl --output=json with their key/value shape intact
-    // (lets task 4.x consumers query xrun_count, queue_depth, etc. as
-    // first-class fields). Fall back to stderr fmt if journald isn't
-    // reachable (e.g. running locally outside systemd) so the daemon
-    // still produces visible logs.
+    // Task 3.15 / 4.3: prefer tracing-journald on Linux so structured fields
+    // land in journalctl --output=json as first-class entries. In practice
+    // the journald socket isn't reliably exposed inside the daemon's podman
+    // container (the layer init returns ENOENT on /run/systemd/journal/socket),
+    // so the fallback path is the steady-state shape on the Pi. The fallback
+    // emits JSON-formatted lines on stderr; podman's default log-driver=journald
+    // captures each line into the journald MESSAGE field, where `journalctl
+    // --output=json | jq -r .MESSAGE | jq` recovers the structured fields.
     #[cfg(target_os = "linux")]
     {
         match tracing_journald::layer() {
@@ -105,7 +116,7 @@ fn init_tracing() {
             }
             Err(e) => {
                 eprintln!(
-                    "tracing-journald layer failed ({e}); falling back to stderr fmt"
+                    "tracing-journald layer failed ({e}); falling back to stderr JSON fmt"
                 );
             }
         }
@@ -114,5 +125,6 @@ fn init_tracing() {
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_target(true)
+        .json()
         .init();
 }
