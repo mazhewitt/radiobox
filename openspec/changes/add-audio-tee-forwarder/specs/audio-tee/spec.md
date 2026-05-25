@@ -42,7 +42,7 @@ The `radiobox-audio-tee` daemon SHALL deliver every sample frame received from `
 #### Scenario: Stereo input is downmixed before fan-out
 
 - **WHEN** a stereo source is written to `plug_tee` containing only left-channel content (R=0)
-- **THEN** the captured XVF3800 AEC reference channel (via the chip's output mux) contains the left-channel signal attenuated by 6 dB (the −3 dB downmix headroom plus the (L+R)/2 average where R=0 contributes nothing)
+- **THEN** the captured XVF3800 AEC reference channel (via the chip's output mux) contains the left-channel signal attenuated by ~9 dB (the −3 dB downmix headroom from the 1/√2 factor, plus −6 dB from the (L+R)/2 average where R=0 halves L — combined: L/2 × 0.7071 ≈ 0.354·L)
 - **AND** both channels of the dongle output carry the same mono signal (verifiable by capturing the dongle's analog output)
 
 ### Requirement: Mono downmix preserves AEC reference correctness
