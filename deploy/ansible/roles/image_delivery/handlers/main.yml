@@ -62,6 +62,15 @@
     - "prune whatsapp tarballs"
     - "restart whatsapp"
 
+- name: load audio-tee image
+  ansible.builtin.command:
+    cmd: "podman load -i /var/cache/radiobox/images/radiobox-audio-tee-{{ audio_tee_image_tag }}.tar"
+  register: audio_tee_load
+  changed_when: "'Loaded image' in audio_tee_load.stdout"
+  notify:
+    - "prune audio-tee tarballs"
+    - "restart audio-tee"
+
 # --- Prune handlers ---
 #
 # Six service-symmetric clusters. Each cluster is four tasks that all share the
@@ -212,6 +221,33 @@
   loop: "{{ _wakeword_remove }}"
   listen: "prune wakeword tarballs"
 
+# audio-tee
+- name: audio-tee tarballs — enumerate
+  ansible.builtin.find:
+    paths: /var/cache/radiobox/images
+    patterns: "radiobox-audio-tee-*.tar"
+    file_type: file
+  register: _audio_tee_tarballs
+  listen: "prune audio-tee tarballs"
+
+- name: audio-tee tarballs — decide
+  ansible.builtin.set_fact:
+    _audio_tee_keep: "{{ (_audio_tee_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
+    _audio_tee_remove: "{{ (_audio_tee_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  listen: "prune audio-tee tarballs"
+
+- name: audio-tee tarballs — log kept/removed
+  ansible.builtin.debug:
+    msg: "audio-tee — kept: {{ _audio_tee_keep | map('basename') | list }}, removed: {{ _audio_tee_remove | map('basename') | list }}"
+  listen: "prune audio-tee tarballs"
+
+- name: audio-tee tarballs — delete old
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ _audio_tee_remove }}"
+  listen: "prune audio-tee tarballs"
+
 # whatsapp
 - name: whatsapp tarballs — enumerate
   ansible.builtin.find:
@@ -273,4 +309,9 @@
 - name: restart whatsapp
   ansible.builtin.systemd_service:
     name: radiobox-whatsapp
+    state: restarted
+
+- name: restart audio-tee
+  ansible.builtin.systemd_service:
+    name: radiobox-audio-tee
     state: restarted

@@ -282,7 +282,7 @@ pub fn worker_loop(
     mut worker: OutputWorker,
     rx: crossbeam_channel::Receiver<MonoFrame>,
 ) -> anyhow::Result<()> {
-    use anyhow::Context;
+    use rubato::Resampler as _;
     use tracing::{debug, error, info, warn};
 
     info!(
@@ -337,7 +337,7 @@ pub fn worker_loop(
             }
             let input_slices: [&[f32]; 1] = [&f32_in];
             match resampler.process_into_buffer(&input_slices, &mut f32_out_holder, None) {
-                Ok(()) => {}
+                Ok(_consumed_produced) => {}
                 Err(e) => {
                     warn!(worker = worker.name, error = %e, "resampler error; dropping period");
                     continue;
@@ -386,7 +386,7 @@ pub fn worker_loop(
 /// reader. xrun (-EPIPE) is recovered via pcm.prepare + ratio reset.
 #[cfg(target_os = "linux")]
 fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
-    use alsa::nix::errno::Errno;
+    use rubato::Resampler as _;
     use tracing::{error, info, warn};
     loop {
         let io = worker.pcm.io_i16()?;
@@ -404,7 +404,7 @@ fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
             }
             Err(e) => {
                 let errno = e.errno();
-                if errno == Errno::EPIPE {
+                if errno == libc::EPIPE {
                     // xrun (underrun): recover and continue. Reset the
                     // resampler ratio to target so we don't compound an
                     // existing drift problem after a glitch (D6).
@@ -423,7 +423,7 @@ fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
                         return Err(prep_err.into());
                     }
                     return Ok(());
-                } else if errno == Errno::ENODEV || errno == Errno::ESTRPIPE {
+                } else if errno == libc::ENODEV || errno == libc::ESTRPIPE {
                     // Device gone (USB unplugged or suspended). Per D5/D7,
                     // reopen with backoff and DO NOT propagate the failure.
                     worker.reopen_count += 1;
@@ -466,6 +466,7 @@ fn try_writei_with_reopen(worker: &mut OutputWorker) -> anyhow::Result<()> {
 /// from `target_ratio`. Adjusts the resampler if present.
 #[cfg(target_os = "linux")]
 fn tick_controller(worker: &mut OutputWorker) {
+    use rubato::Resampler as _;
     let avail = match worker.pcm.avail_update() {
         Ok(n) => n as i64,
         Err(_) => return, // controller is best-effort; skip on error

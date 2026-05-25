@@ -1,0 +1,51 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-audio-tee.container.j2
+# Generates: radiobox-audio-tee.service
+# Rendered by Ansible from inventory vars; only installed when audio_tee_enabled is true.
+#
+# Pi-only daemon (no UTM counterpart — UTM has neither XVF3800 nor Apple dongle).
+# Reads dmix_aloop's loopback (hw:Loopback,1,0), downmixes to mono per design D13,
+# fans out to hw:CARD=Dongle (48 kHz native → A10) and hw:CARD=Array (16 kHz with
+# rubato resample → XVF3800 AEC reference).
+
+[Unit]
+Description=Radiobox audio-tee forwarder daemon
+# `sound.target` ensures kernel sound subsystem is up; `systemd-modules-load.service`
+# ensures snd-aloop has been auto-loaded from /etc/modules-load.d/snd-aloop.conf
+# (otherwise hw:Loopback,1,0 wouldn't exist yet). Mirrors the spec scenario
+# "audio-tee waits for the module" (specs/pi-deployment/spec.md).
+After=sound.target systemd-modules-load.service
+Wants=sound.target
+
+[Container]
+Image=localhost/radiobox-audio-tee:{{ audio_tee_image_tag }}
+ContainerName=radiobox-audio-tee
+# Daemon doesn't serve a network port — audio data path is entirely via
+# /dev/snd. Network=none reduces attack surface.
+Network=none
+{{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
+{{ _wake_audio_group_directive | default('# GroupAdd omitted: no capture hardware on this host') }}
+Pull=never
+# CRITICAL: --ipc=host is mandatory for dmix_aloop SysV-SHM sharing with the
+# satellite/piper/resolver writers (design D8). Without it, dmix instances
+# diverge across IPC namespaces and the daemon never sees writers' samples
+# (worse: writers contend for hw:Loopback and the whole stack stalls). The
+# Phase 5 IPC audit (tasks 6.1–6.2) re-verifies every plug_tee writer.
+PodmanArgs=--replace --ipc=host
+# Tracing — journald layer is preferred (task 3.15); falls back to stderr fmt
+# if the journald socket isn't reachable.
+Environment=RUST_LOG=info,radiobox_audio_tee=debug
+# AEC alignment delay knobs (task 3.14). Default 0 = no delay; Phase 4
+# task 5.3 measures the chip-internal AEC-ref-to-mic causal delay and
+# commits the calibrated value here at task 5.4.
+Environment=RADIOBOX_AUDIO_TEE_XVF_DELAY_MS=0
+Environment=RADIOBOX_AUDIO_TEE_DONGLE_DELAY_MS=0
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+ExecStartPre=-/usr/bin/podman rm -f radiobox-audio-tee
+
+[Install]
+WantedBy=multi-user.target

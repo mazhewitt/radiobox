@@ -305,6 +305,35 @@
   become: false
   run_once: true
 
+- name: Build audio-tee image (arm64)
+  ansible.builtin.command:
+    cmd: >
+      podman build --platform=linux/arm64
+      --ignorefile crates/radiobox-audio-tee/.dockerignore
+      -t "localhost/radiobox-audio-tee:{{ audio_tee_image_tag }}"
+      -f crates/radiobox-audio-tee/Containerfile
+      .
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-audio-tee-{{ audio_tee_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  when: audio_tee_enabled | default(false)
+
+- name: Export audio-tee image archive
+  ansible.builtin.command:
+    cmd: >
+      podman save -o "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-audio-tee-{{ audio_tee_image_tag }}.tar"
+      "localhost/radiobox-audio-tee:{{ audio_tee_image_tag }}"
+  args:
+    chdir: "{{ playbook_dir }}/../.."
+    creates: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-audio-tee-{{ audio_tee_image_tag }}.tar"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  when: audio_tee_enabled | default(false)
+
 - name: Build wakeword image (arm64)
   ansible.builtin.command:
     cmd: >
@@ -401,6 +430,17 @@
   register: _copy_wakeword
   notify: "load wakeword image"
 
+- name: Copy audio-tee image archive to target (skipped if unchanged)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../.cache/radiobox/images/radiobox-audio-tee-{{ audio_tee_image_tag }}.tar"
+    dest: "/var/cache/radiobox/images/radiobox-audio-tee-{{ audio_tee_image_tag }}.tar"
+    owner: root
+    group: root
+    mode: "0644"
+  when: audio_tee_enabled | default(false)
+  register: _copy_audio_tee
+  notify: "load audio-tee image"
+
 # --- End-of-deploy summary ---
 #
 # One line per service showing the resolved tag and whether the tarball was
@@ -419,6 +459,7 @@
         orchestrator tag={{ orchestrator_image_tag }} action={{ 'built' if _copy_orchestrator.changed else 'reused' }}
         piper        tag={{ piper_image_tag }}        action={{ 'built' if _copy_piper.changed else 'reused' }}
         wakeword     tag={{ wakeword_image_tag }}     action={{ 'built' if _copy_wakeword.changed else 'reused' }}
+        audio-tee    tag={{ audio_tee_image_tag }}    action={{ 'skipped (audio_tee_enabled=false)' if not (audio_tee_enabled | default(false)) else ('built' if (_copy_audio_tee.changed | default(false)) else 'reused') }}
         whatsapp     tag={{ whatsapp_image_tag }}     action={{ 'built' if _copy_whatsapp.changed else 'reused' }}
   run_once: true
 
