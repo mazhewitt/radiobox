@@ -114,6 +114,9 @@ async fn resolve_unpause_returns_playing_envelope() {
         ),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
+        lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+        hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+        hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
         listen_watchdog_ms: 20_000,
     };
 
@@ -171,6 +174,9 @@ async fn resolve_unpause_dry_run_skips_network() {
         ),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
+        lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+        hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+        hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
         listen_watchdog_ms: 20_000,
     };
 

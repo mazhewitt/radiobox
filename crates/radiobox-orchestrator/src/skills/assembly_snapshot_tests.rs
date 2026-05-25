@@ -18,10 +18,15 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use super::{
-    BbcSkill, LlmAggregate, MathsSkill, NowPlayingSkill, PlaybackControlSkill, ShoppingListSkill,
-    SkillRegistry, SpotifySkill, StopEverythingSkill, TimerSkill, WasteCollectionSkill, WeatherSkill,
+    BbcSkill, ControlLightsSkill, LlmAggregate, MathsSkill, NowPlayingSkill, PlaybackControlSkill,
+    ShoppingListSkill, SkillRegistry, SpotifySkill, StopEverythingSkill, TimerSkill,
+    WasteCollectionSkill, WeatherSkill,
+};
+use crate::skills::control_lights::{
+    DeviceError as LightsDeviceError, LightZone, LightsRuntime, ZoneOutcome,
 };
 use crate::spotify::{Provider, SpotifyClient};
+use async_trait::async_trait;
 
 /// Grep-based guard: the pre-S2.5 monolithic `SYSTEM_PROMPT` const and
 /// `tool_definitions()` function must not exist anywhere in the
@@ -63,12 +68,47 @@ fn pre_s25_globals_are_removed_from_workspace() {
     }
 }
 
+/// Stub backend so the snapshot tests can build a runtime without
+/// HTTP. Returns Ok on every call.
+struct NoopLightZone;
+#[async_trait]
+impl LightZone for NoopLightZone {
+    fn name(&self) -> &str {
+        "kitchen"
+    }
+    async fn set(&self, _on: bool) -> ZoneOutcome {
+        ZoneOutcome::Ok {
+            partial_failures: Vec::<LightsDeviceError>::new(),
+        }
+    }
+}
+
+fn stub_lights_runtime() -> Arc<LightsRuntime> {
+    Arc::new(
+        LightsRuntime::build(vec![(
+            vec!["kitchen".to_string()],
+            Arc::new(NoopLightZone) as Arc<dyn LightZone>,
+        )])
+        .expect("runtime with one zone"),
+    )
+}
+
 /// Build a registry that mirrors `server.rs` but with a degraded
-/// SpotifyClient so we can exercise the aggregator without I/O.
+/// SpotifyClient so we can exercise the aggregator without I/O. Without
+/// lights — the no-lights-configured production shape.
 fn build_test_registry() -> SkillRegistry {
+    build_test_registry_with_lights(None)
+}
+
+/// Variant that conditionally registers `ControlLightsSkill`. Lights-on
+/// snapshot tests use `Some(stub_lights_runtime())` to assert the
+/// with-zones production order.
+fn build_test_registry_with_lights(
+    lights_runtime: Option<Arc<LightsRuntime>>,
+) -> SkillRegistry {
     let spotify_client = Arc::new(SpotifyClient::degraded_for_test());
     let current_provider = Arc::new(RwLock::new(Provider::Bbc));
-    SkillRegistry::builder()
+    let mut b = SkillRegistry::builder()
         .skill(Box::new(NowPlayingSkill::new()))
         .skill(Box::new(PlaybackControlSkill::new()))
         .skill(Box::new(BbcSkill::new()))
@@ -81,8 +121,11 @@ fn build_test_registry() -> SkillRegistry {
         .skill(Box::new(ShoppingListSkill::new()))
         .skill(Box::new(WeatherSkill::new()))
         .skill(Box::new(MathsSkill::new()))
-        .skill(Box::new(WasteCollectionSkill::new()))
-        .build()
+        .skill(Box::new(WasteCollectionSkill::new()));
+    if let Some(rt) = lights_runtime {
+        b = b.skill(Box::new(ControlLightsSkill::new(rt)));
+    }
+    b.build()
 }
 
 #[test]
@@ -210,6 +253,11 @@ fn each_skill_constructor_appears_exactly_once_in_server_rs() {
         "WeatherSkill::new(",
         "MathsSkill::new(",
         "WasteCollectionSkill::new(",
+        // control_lights is conditionally registered (only when
+        // `lights_runtime` is `Some`) but the constructor invocation
+        // still appears exactly once in server.rs, inside the
+        // `if let Some(rt) = lights_runtime` block.
+        "ControlLightsSkill::new(",
     ];
 
     for ctor in constructors {
@@ -221,6 +269,77 @@ fn each_skill_constructor_appears_exactly_once_in_server_rs() {
              one production site (the `SkillRegistry::builder()` call)"
         );
     }
+}
+
+// ── With-lights variant: pins the production order on a host that has
+//    lights.yaml zones configured. ControlLightsSkill declares
+//    `before: ["bbc", "spotify"]` so the toposort hoists it ahead of
+//    BBC + Spotify in the dispatch list; it sits at aggregator_order=10
+//    (after waste_collection at 9). On hosts without zones (no-lights
+//    snapshot tests above) the skill is absent and these orderings stay
+//    identical to the pre-change baselines.
+
+#[test]
+fn registry_dispatch_order_includes_lights_before_bbc_and_spotify() {
+    use radiobox_voice::skill::Skill;
+    let registry = build_test_registry_with_lights(Some(stub_lights_runtime()));
+    let ids: Vec<&'static str> = registry.dispatch_list().iter().map(|s| s.id()).collect();
+    let lights_idx = ids
+        .iter()
+        .position(|id| *id == "control_lights")
+        .expect("control_lights must be in dispatch list when lights runtime is provided");
+    let bbc_idx = ids.iter().position(|id| *id == "bbc").expect("bbc present");
+    let spotify_idx = ids
+        .iter()
+        .position(|id| *id == "spotify")
+        .expect("spotify present");
+    assert!(
+        lights_idx < bbc_idx,
+        "control_lights must dispatch before bbc; got ids={ids:?}"
+    );
+    assert!(
+        lights_idx < spotify_idx,
+        "control_lights must dispatch before spotify; got ids={ids:?}"
+    );
+}
+
+#[test]
+fn registry_picker_advertised_set_includes_control_lights_when_configured() {
+    let registry = build_test_registry_with_lights(Some(stub_lights_runtime()));
+    let ids: std::collections::HashSet<&'static str> =
+        registry.picker_advertised_ids().iter().copied().collect();
+    assert!(
+        ids.contains("control_lights"),
+        "control_lights must be picker-advertised when the runtime is provided; got: {ids:?}"
+    );
+}
+
+#[test]
+fn registry_aggregator_order_pins_control_lights_at_position_10() {
+    use radiobox_voice::skill::Skill;
+    let registry = build_test_registry_with_lights(Some(stub_lights_runtime()));
+    let ids: Vec<&'static str> = registry
+        .aggregator_skills_in_order()
+        .into_iter()
+        .map(|s| s.id())
+        .collect();
+    // Pre-change order plus control_lights at the tail (slot 10).
+    assert_eq!(
+        ids,
+        vec![
+            "bbc",
+            "playback-control",
+            "now-playing",
+            "shopping-list",
+            "timer",
+            "stop-everything",
+            "weather",
+            "spotify",
+            "maths",
+            "waste-collection",
+            "control_lights",
+        ]
+    );
 }
 
 /// Reject a picker-advertised skill without an aggregator slot.

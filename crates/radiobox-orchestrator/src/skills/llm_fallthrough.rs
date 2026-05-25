@@ -239,6 +239,9 @@ pub(super) async fn dispatch_resolved(
         ResolvedPlayable::WasteCollectionQuery { .. } => {
             super::waste_collection::dispatch_waste_resolved(ctx, &resolved, via).await
         }
+        ResolvedPlayable::ControlLightsZoneSet { .. } => {
+            super::control_lights::dispatch_lights_resolved(ctx, &resolved, via).await
+        }
     }
 }
 

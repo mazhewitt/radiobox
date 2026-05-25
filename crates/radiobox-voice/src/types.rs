@@ -176,6 +176,16 @@ pub enum Command {
         stream: String,
         heard_text: String,
     },
+    /// Voice on/off for a configured lighting zone. Aggregator-safety-net
+    /// path for `ControlLightsSkill`; the primary path is the regex
+    /// claim. `zone` is the canonical zone name (`kitchen`, `balcony`)
+    /// the LLM resolved from a possibly-aliased utterance; `on=true`
+    /// means turn on.
+    ControlLightsZoneSet {
+        zone: String,
+        on: bool,
+        heard_text: String,
+    },
 }
 
 impl Command {
@@ -199,6 +209,7 @@ impl Command {
             Command::Calculate { .. } => "calculate",
             Command::Convert { .. } => "convert",
             Command::WasteCollectionQuery { .. } => "waste_collection_query",
+            Command::ControlLightsZoneSet { .. } => "control_lights_zone_set",
         }
     }
 
@@ -221,7 +232,8 @@ impl Command {
             | Command::PlaySpotify { heard_text, .. }
             | Command::Calculate { heard_text, .. }
             | Command::Convert { heard_text, .. }
-            | Command::WasteCollectionQuery { heard_text, .. } => heard_text,
+            | Command::WasteCollectionQuery { heard_text, .. }
+            | Command::ControlLightsZoneSet { heard_text, .. } => heard_text,
         }
     }
 }
@@ -291,6 +303,12 @@ pub enum ResolvedPlayable {
     /// "what's the next collection?".
     WasteCollectionQuery {
         stream: String,
+    },
+    /// Voice on/off for a configured lighting zone. Carries the canonical
+    /// zone name (alias-resolved by the LLM) and the binary state.
+    ControlLightsZoneSet {
+        zone: String,
+        on: bool,
     },
 }
 

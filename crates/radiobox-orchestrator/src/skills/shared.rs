@@ -167,5 +167,8 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
             Value::Object(obj)
         }
         ResolvedPlayable::WasteCollectionQuery { stream } => json!({ "stream": stream }),
+        ResolvedPlayable::ControlLightsZoneSet { zone, on } => {
+            json!({ "zone": zone, "state": if *on { "on" } else { "off" } })
+        }
     }
 }

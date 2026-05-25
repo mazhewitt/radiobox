@@ -839,6 +839,56 @@ pub fn convert_schema() -> Value {
     })
 }
 
+// ── Control lights ──────────────────────────────────────────────────────
+//
+// Voice on/off control for configured lighting zones (kitchen / balcony
+// MVP; future zones simply add YAML entries). The primary route is the
+// regex claim in `ControlLightsSkill`; this fragment + tool ensures
+// ASR-degraded turns and picker-invalid-response paths still reach the
+// skill.
+
+pub const CONTROL_LIGHTS_PROMPT_FRAGMENT: &str = "\
+- `control_lights_zone_set` — when the user asks to turn a configured lighting zone on or off. Only binary on/off is supported; ignore brightness / scene / colour requests. Configured zones today: `kitchen` (Shelly relays) and `balcony` (Hue group; alias `outside`).
+
+Lights examples (always emit a tool call):
+- 'turn the kitchen lights on' → control_lights_zone_set(zone='kitchen', state='on')
+- 'kitchen lights off' → control_lights_zone_set(zone='kitchen', state='off')
+- 'balcony lights on' → control_lights_zone_set(zone='balcony', state='on')
+- 'turn the outside lights off' → control_lights_zone_set(zone='balcony', state='off')";
+
+pub fn control_lights_tools() -> Vec<Value> {
+    vec![control_lights_zone_set_schema()]
+}
+
+fn control_lights_zone_set_schema() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "control_lights_zone_set",
+            "description": "Turn a configured lighting zone fully on or off. Use only when the user names a configured zone (kitchen, balcony, or a known alias) AND requests a binary on/off state. Do NOT use this tool for brightness percentages, scenes, colour, or unknown zones — those are out of scope.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "zone": {
+                        "type": "string",
+                        "description": "Canonical zone name (`kitchen` or `balcony`). Translate aliases the user spoke (e.g. `outside` → `balcony`) to the canonical name."
+                    },
+                    "state": {
+                        "type": "string",
+                        "enum": ["on", "off"],
+                        "description": "Binary on/off only. Reject brightness / scene phrasings — no tool call in that case."
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["zone", "state", "heard_text"]
+            }
+        }
+    })
+}
+
 // ── Default aggregate (for `intent()` / CLI / tests) ─────────────────────
 
 /// Assemble the system prompt + tool list that today's orchestrator
@@ -861,6 +911,7 @@ pub fn default_intent_prompt() -> String {
         SPOTIFY_PROMPT_FRAGMENT,
         MATHS_PROMPT_FRAGMENT,
         WASTE_COLLECTION_PROMPT_FRAGMENT,
+        CONTROL_LIGHTS_PROMPT_FRAGMENT,
         SHARED_FOOTER,
     ]
     .join("\n\n")
@@ -877,6 +928,7 @@ pub fn default_intent_tools() -> Vec<Value> {
     tools.extend(spotify_tools());
     tools.extend(maths_tools());
     tools.extend(waste_collection_tools());
+    tools.extend(control_lights_tools());
     tools
 }
 

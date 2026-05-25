@@ -93,6 +93,13 @@ pub struct ServerState {
     /// skill replies with the freshness failure on every query in that
     /// case, and the orchestrator logs a warn at boot.
     pub waste_schedule: Option<Arc<WasteSchedule>>,
+    /// Lighting zones for `ControlLightsSkill`. `Some` when the host has
+    /// at least one zone configured in lights.yaml. Held on
+    /// `ServerState` so the aggregator-path dispatch
+    /// (`dispatch_lights_resolved`) can look up zones by canonical name
+    /// — the regex-claim path goes through the skill instance's own
+    /// `Arc<LightsRuntime>` instead.
+    pub lights_runtime: Option<Arc<crate::skills::control_lights::LightsRuntime>>,
     /// Per-stream loader registry — dispatches municipal queries to
     /// the embedded YAML and Mr. Green queries to the live API.
     /// Replaces the direct `waste_schedule` read at the dispatch
@@ -208,6 +215,18 @@ impl ServerState {
     }
 
     pub fn new(config: Config) -> Result<Arc<Self>> {
+        Self::new_with_lights(config, None)
+    }
+
+    /// Construct with a pre-built `LightsRuntime`. Used by `run_server`
+    /// which performs the async Hue discovery (load app_key, query
+    /// bridge, resolve YAML names) before `ServerState::new` runs. Tests
+    /// call `new(config)` which passes `None` and the `ControlLightsSkill`
+    /// stays out of the registry.
+    pub fn new_with_lights(
+        config: Config,
+        lights_runtime: Option<Arc<crate::skills::control_lights::LightsRuntime>>,
+    ) -> Result<Arc<Self>> {
         let client = Client::builder().timeout(Duration::from_secs(5)).build()?;
 
         let tts_client = if config.tts_enabled {
@@ -332,7 +351,7 @@ impl ServerState {
             }
         };
 
-        let registry = SkillRegistry::builder()
+        let mut registry_builder = SkillRegistry::builder()
             .skill(Box::new(NowPlayingSkill::new()))
             .skill(Box::new(PlaybackControlSkill::new()))
             .skill(Box::new(BbcSkill::new()))
@@ -345,8 +364,12 @@ impl ServerState {
             .skill(Box::new(ShoppingListSkill::new()))
             .skill(Box::new(WeatherSkill::new()))
             .skill(Box::new(MathsSkill::new()))
-            .skill(Box::new(WasteCollectionSkill::new()))
-            .build();
+            .skill(Box::new(WasteCollectionSkill::new()));
+        if let Some(rt) = lights_runtime.as_ref() {
+            registry_builder = registry_builder
+                .skill(Box::new(crate::skills::ControlLightsSkill::new(rt.clone())));
+        }
+        let registry = registry_builder.build();
 
         // The aggregator reads each registered skill's static
         // `system_prompt_fragment` + `tool_subset` from the registry,
@@ -417,6 +440,7 @@ impl ServerState {
             inbound_last_seen_at: RwLock::new(None),
             waste_schedule,
             waste_loader_registry,
+            lights_runtime,
         }))
     }
 }
@@ -425,7 +449,8 @@ pub async fn run_server(config: Config) -> Result<()> {
     let listen_addr = config.listen_addr()?;
     tracing::info!("radiobox server listening on {}", listen_addr);
 
-    let state = ServerState::new(config)?;
+    let lights_runtime = crate::skills::control_lights::init_lights_runtime(&config).await?;
+    let state = ServerState::new_with_lights(config, lights_runtime)?;
 
     // Prime Ollama so the first voice turn isn't cold. The native
     // `/api/chat` endpoint honours the per-request `keep_alive` field

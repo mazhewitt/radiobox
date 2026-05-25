@@ -57,3 +57,28 @@ radiobox_asr_url: "http://192.168.1.117:8645"
 # `.scratch/asr-client-creates-new-grpc-channel-per-call/`.
 radiobox_asr_timeout_ms: "1500"
 radiobox_asr_fallback: "error"
+
+# control-lights-skill: lighting zones the orchestrator can voice-control.
+# Kitchen is two Shelly Gen1 relays (SHSW-1, fw 1.14.0, channel 0 each):
+#   under-counter 192.168.2.197, ceiling 192.168.2.38.
+# Balcony is a Hue room ("balcony", grouped_light
+# c769e484-62fb-4715-88fd-c90191e66f14); the orchestrator resolves the
+# UUID at startup so renaming the room in the Hue app doesn't require
+# redeploying.
+radiobox_lights_zones:
+  - name: kitchen
+    aliases:
+      - "the kitchen"
+    backend: shelly
+    devices:
+      - ip: 192.168.2.197
+        channel: 0
+      - ip: 192.168.2.38
+        channel: 0
+  - name: balcony
+    aliases:
+      - outside
+      - "outside lights"
+      - "the balcony"
+    backend: hue
+    hue_name: balcony

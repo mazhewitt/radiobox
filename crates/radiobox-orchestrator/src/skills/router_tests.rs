@@ -161,6 +161,9 @@ fn test_ctx() -> OrchestratorContext {
         ),
         skill_picker_confidence_threshold: 0.7,
         spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
+        lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+        hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+        hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
         listen_watchdog_ms: 20_000,
     };
     OrchestratorContext::new(ServerState::new(cfg).unwrap())
@@ -310,8 +313,40 @@ async fn claim_cost_bounded() {
 
     // Production skill list (mirrors the corrected registration order in
     // server.rs: NowPlaying, PlaybackControl, BBC, Spotify, StopEverything,
-    // Timer, ShoppingList, Weather). All skills must satisfy the claim budget.
+    // Timer, ShoppingList, Weather, ControlLights). All skills must satisfy
+    // the claim budget — including the lights skill, whose regex is a
+    // three-condition AND built dynamically from a config-driven alias
+    // alternation. The skill is conditionally registered in production
+    // (only when `lights.yaml` has zones), so the benchmark uses a
+    // single-zone stub runtime to exercise the realistic alias regex.
     let ctx_for_spotify = test_ctx();
+    use crate::skills::control_lights::{
+        ControlLightsSkill, DeviceError as LightsDeviceError, LightZone, LightsRuntime,
+        ZoneOutcome,
+    };
+    use async_trait::async_trait;
+    use std::sync::Arc;
+
+    struct ClaimBenchZone;
+    #[async_trait]
+    impl LightZone for ClaimBenchZone {
+        fn name(&self) -> &str {
+            "kitchen"
+        }
+        async fn set(&self, _on: bool) -> ZoneOutcome {
+            ZoneOutcome::Ok {
+                partial_failures: Vec::<LightsDeviceError>::new(),
+            }
+        }
+    }
+    let lights_runtime = Arc::new(
+        LightsRuntime::build(vec![(
+            vec!["kitchen".to_string(), "the kitchen".to_string()],
+            Arc::new(ClaimBenchZone) as Arc<dyn LightZone>,
+        )])
+        .expect("runtime with one zone"),
+    );
+
     let skills: Vec<(
         &'static str,
         Box<dyn radiobox_voice::skill::Skill<OrchestratorContext>>,
@@ -330,6 +365,10 @@ async fn claim_cost_bounded() {
         ("timer", Box::new(TimerSkill::new())),
         ("shopping_list", Box::new(ShoppingListSkill::new())),
         ("weather", Box::new(WeatherSkill::new())),
+        (
+            "control_lights",
+            Box::new(ControlLightsSkill::new(lights_runtime)),
+        ),
     ];
 
     let ctx = test_ctx();
@@ -567,6 +606,104 @@ async fn playback_control_routes_before_spotify_in_production_order() {
             "'{utterance}' must be Claimed, not fallthrough"
         );
     }
+}
+
+// ── ControlLightsSkill precedence over Spotify ─────────────────────────────
+//
+// "kitchen lights on" must route to control_lights even though SpotifySkill's
+// extended-keyword regex would also fire on any utterance containing `track`,
+// `album`, etc. The lights skill's `before: ["bbc", "spotify"]` constraint
+// in its manifest pushes it earlier in the dispatch order; this test pins
+// the end-to-end behaviour through the real `SkillRouter`.
+
+#[tokio::test]
+async fn lights_utterance_routes_to_control_lights_not_spotify() {
+    use crate::skills::control_lights::{
+        ControlLightsSkill, DeviceError, LightZone, LightsRuntime, ZoneOutcome,
+    };
+    use async_trait::async_trait;
+    use std::sync::Arc;
+
+    let ctx = test_ctx();
+
+    // Stub backend so the test doesn't issue real HTTP.
+    struct StubZone;
+    #[async_trait]
+    impl LightZone for StubZone {
+        fn name(&self) -> &str {
+            "kitchen"
+        }
+        async fn set(&self, _on: bool) -> ZoneOutcome {
+            ZoneOutcome::Ok {
+                partial_failures: Vec::<DeviceError>::new(),
+            }
+        }
+    }
+    let runtime = Arc::new(
+        LightsRuntime::build(vec![(
+            vec!["kitchen".to_string(), "the kitchen".to_string()],
+            Arc::new(StubZone) as Arc<dyn LightZone>,
+        )])
+        .expect("runtime with one zone"),
+    );
+
+    // Production order: ControlLights is registered with `before:
+    // ["bbc", "spotify"]`, so by the SkillRegistry's topo sort it ends
+    // up earlier than both. Here we register it BEFORE BBC and Spotify
+    // explicitly to mirror what the registry would do.
+    let skills: Vec<Box<dyn radiobox_voice::skill::Skill<OrchestratorContext>>> = vec![
+        Box::new(NowPlayingSkill::new()),
+        Box::new(PlaybackControlSkill::new()),
+        Box::new(ControlLightsSkill::new(runtime)),
+        Box::new(BbcSkill::new()),
+        Box::new(SpotifySkill::new(
+            ctx.state.spotify_client.clone(),
+            ctx.state.current_provider.clone(),
+        )),
+    ];
+    let (fallthrough, _) = StubSkill::fallthrough("llm-fallthrough");
+    let router = SkillRouter::new(skills, Box::new(fallthrough));
+
+    for utt in [
+        "turn the kitchen lights on",
+        "kitchen lights off",
+        "the kitchen lights on",
+    ] {
+        let result = router.route(&ctx, Utterance::text(utt)).await;
+        assert_eq!(
+            result.skill_id, "control_lights",
+            "'{utt}' must route to control_lights, got: {}",
+            result.skill_id
+        );
+        assert_eq!(result.route_path, super::RoutePath::Claimed);
+    }
+}
+
+/// When no zones are configured (the default for hosts without
+/// lighting hardware), `ControlLightsSkill` is NOT registered and
+/// lights utterances fall through to the aggregator. This pins the
+/// graceful-degrade behaviour.
+#[tokio::test]
+async fn lights_utterance_falls_through_when_skill_unregistered() {
+    let ctx = test_ctx();
+    let skills: Vec<Box<dyn radiobox_voice::skill::Skill<OrchestratorContext>>> = vec![
+        Box::new(NowPlayingSkill::new()),
+        Box::new(PlaybackControlSkill::new()),
+        Box::new(BbcSkill::new()),
+        Box::new(SpotifySkill::new(
+            ctx.state.spotify_client.clone(),
+            ctx.state.current_provider.clone(),
+        )),
+    ];
+    let (fallthrough, _) = StubSkill::fallthrough("llm-fallthrough");
+    let router = SkillRouter::new(skills, Box::new(fallthrough));
+    let result = router
+        .route(&ctx, Utterance::text("turn the kitchen lights on"))
+        .await;
+    assert_eq!(
+        result.skill_id, "llm-fallthrough",
+        "without ControlLightsSkill the lights utterance must fall through"
+    );
 }
 
 /// Picker-advertised skills must override `description()` to a non-default

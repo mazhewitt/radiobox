@@ -116,6 +116,13 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
         Command::WasteCollectionQuery { stream, .. } => ResolvedPlayable::WasteCollectionQuery {
             stream: stream.to_lowercase(),
         },
+        // Lights — lower-case the canonical zone so the orchestrator's
+        // alias map lookup is unambiguous regardless of how the LLM
+        // capitalised it.
+        Command::ControlLightsZoneSet { zone, on, .. } => ResolvedPlayable::ControlLightsZoneSet {
+            zone: zone.trim().to_lowercase(),
+            on,
+        },
     };
 
     Ok(ResolvedCommand {

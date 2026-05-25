@@ -1,6 +1,8 @@
 # Voice control of kitchen + balcony lights (Shelly + Hue)
 
-Status: needs-triage
+Status: shipped — see `openspec/changes/control-lights-skill/` for the full record.
+Promoted: 2026-05-24 → openspec change `control-lights-skill`
+Implemented: 2026-05-25 (cargo green, awaiting Pi smoke test §11)
 Reported: 2026-05-24
 Reporter: mazda
 
