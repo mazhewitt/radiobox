@@ -88,10 +88,13 @@ pub async fn execute_playback_control_with_delta(
                 PlaybackControlRequestAction::VolumeDown => "volume_down",
                 _ => unreachable!(),
             };
+            // ±8 matches the per-level step of the calibrated absolute scale
+            // (level N → 28 + 8 * (N - 1)). Keeps "louder"/"quieter" coherent
+            // with `volume <N>` voice commands.
             let delta: i32 = if matches!(action, PlaybackControlRequestAction::VolumeUp) {
-                10
+                8
             } else {
-                -10
+                -8
             };
             return Ok(dispatch_volume_mcp(state, action_name, delta).await?);
         }
@@ -318,7 +321,9 @@ async fn dispatch_volume_set_mcp(
         }));
     }
 
-    let percent = level * 10;
+    // Calibrated mapping for the Pi's Apple-dongle Headphone control (dB-linear,
+    // dead zone below ~25%). Level 0 stays at 0% so "volume zero" is true mute.
+    let percent = if level == 0 { 0 } else { 28 + 8 * (level - 1) };
     let provider = *state.current_provider.read().await;
     let provider_name = match provider {
         Provider::Spotify => "spotify",
@@ -741,7 +746,8 @@ mod volume_mcp_tests {
     use crate::spotify::{Provider, SpotifyClient};
 
     use super::super::errors::AppError;
-    use super::dispatch_volume_mcp;
+    use super::{dispatch_volume_mcp, execute_playback_control_with_delta};
+    use radiobox_common::tool_schemas::PlaybackControlRequestAction;
 
     fn test_config() -> Config {
         Config {
@@ -901,6 +907,47 @@ mod volume_mcp_tests {
         assert_eq!(value["provider"], "spotify");
         assert_eq!(value["volume_percent"], 70u64);
         assert_eq!(value["clamped"], false);
+    }
+
+    /// VolumeUp/VolumeDown step size must match the per-user-level step of the
+    /// calibrated absolute scale (8 amixer-% per level). Verified via the public
+    /// `execute_playback_control_with_delta` path so the literal in the dispatch
+    /// switch is what's actually exercised.
+    #[tokio::test]
+    async fn volume_up_and_down_post_delta_eight_percent() {
+        for (action, expected_delta, returned_percent) in [
+            (PlaybackControlRequestAction::VolumeUp, 8i32, 68u64),
+            (PlaybackControlRequestAction::VolumeDown, -8i32, 52u64),
+        ] {
+            let resolver = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/volume/host"))
+                .and(wiremock::matchers::body_json(
+                    json!({ "delta_percent": expected_delta }),
+                ))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "volume_percent": returned_percent,
+                    "clamped": false,
+                })))
+                .expect(1)
+                .mount(&resolver)
+                .await;
+
+            let state = bbc_state_with_resolver(resolver.uri());
+            let value = execute_playback_control_with_delta(&state, action, None, None)
+                .await
+                .unwrap_or_else(|e| {
+                    panic!("{action:?} should succeed, got: {e:?}")
+                });
+
+            let expected_action = if expected_delta > 0 {
+                "volume_up"
+            } else {
+                "volume_down"
+            };
+            assert_eq!(value["action"], expected_action);
+            assert_eq!(value["volume_percent"], returned_percent);
+        }
     }
 
     /// Resolver 5xx → `AppError::PlaybackFailed` with `resolver_volume_failed:` prefix.
@@ -1879,15 +1926,15 @@ mod volume_set_mcp_tests {
         ServerState::new(cfg).expect("state")
     }
 
-    /// BBC happy: level=7 → POST `{ "absolute_percent": 70 }` → envelope with
-    /// provider/level/volume_percent.
+    /// BBC happy: envelope shape carries action/provider/level/volume_percent/clamped.
+    /// Body→percent mapping itself is covered by `volume_set_calibrated_table_…`.
     #[tokio::test]
     async fn bbc_volume_set_happy_envelope_shape() {
         let resolver = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/volume/host"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "volume_percent": 70,
+                "volume_percent": 60,
                 "clamped": false,
             })))
             .expect(1)
@@ -1899,15 +1946,15 @@ mod volume_set_mcp_tests {
             &state,
             PlaybackControlRequestAction::VolumeSet,
             None,
-            Some(7),
+            Some(5),
         )
         .await
         .expect("BBC volume set should succeed");
 
         assert_eq!(value["action"], "volume_set");
         assert_eq!(value["provider"], "bbc");
-        assert_eq!(value["level"], 7u64);
-        assert_eq!(value["volume_percent"], 70u64);
+        assert_eq!(value["level"], 5u64);
+        assert_eq!(value["volume_percent"], 60u64);
         assert_eq!(value["clamped"], false);
     }
 
@@ -1995,6 +2042,67 @@ mod volume_set_mcp_tests {
 
         assert_eq!(value["action"], "volume_set");
         assert_eq!(value["status"], "level_out_of_range");
+    }
+
+    /// Volume-scale calibration: each user-level 0..=10 must POST the
+    /// calibrated amixer `absolute_percent` per the table below.
+    ///
+    /// Mapping is hard-coded: level 0 → 0% (true mute); level N ∈ 1..=10
+    /// → 28 + 8 * (N - 1). Pi's Apple-dongle Headphone control is dB-linear
+    /// with a dead zone below ~25%; this puts family-comfort at level 5
+    /// (~60% / -24 dB) and keeps level 1 audibly on (~28% / -44 dB).
+    #[tokio::test]
+    async fn volume_set_calibrated_table_maps_levels_to_amixer_percent() {
+        let table: [(u8, u8); 11] = [
+            (0, 0),
+            (1, 28),
+            (2, 36),
+            (3, 44),
+            (4, 52),
+            (5, 60),
+            (6, 68),
+            (7, 76),
+            (8, 84),
+            (9, 92),
+            (10, 100),
+        ];
+
+        for (level, expected_percent) in table {
+            let resolver = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/volume/host"))
+                .and(wiremock::matchers::body_json(
+                    json!({ "absolute_percent": expected_percent }),
+                ))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "volume_percent": expected_percent,
+                    "clamped": false,
+                })))
+                .expect(1)
+                .mount(&resolver)
+                .await;
+
+            let state = bbc_state_with_resolver(resolver.uri());
+            let value = execute_playback_control_with_delta(
+                &state,
+                PlaybackControlRequestAction::VolumeSet,
+                None,
+                Some(level),
+            )
+            .await
+            .unwrap_or_else(|e| {
+                panic!("volume_set level={level} should succeed, got: {e:?}")
+            });
+
+            assert_eq!(
+                value["level"], level as u64,
+                "envelope level mismatch for input level={level}"
+            );
+            assert_eq!(
+                value["volume_percent"], expected_percent as u64,
+                "envelope volume_percent mismatch for input level={level}"
+            );
+        }
     }
 
     /// Missing level: level=None → `status: "missing_level"`, no resolver call.
