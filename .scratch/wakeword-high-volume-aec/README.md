@@ -166,6 +166,149 @@ Once Phase 0 is live, run a structured experiment on the Pi using
 5. **Record the numbers** in a comment on this issue. These are the
    baseline for all subsequent tuning.
 
+### Phase 1 results — 2026-05-26 kitchen Pi
+
+Phase 1 ran four tests via `phase1_sweep.sh` (in this folder) plus a
+follow-up matched-pair wake test where the user spoke the wake phrase
+over Spotify playback at three volume levels. All recordings landed in
+`phase1_sweep/`.
+
+#### Test 1 — click alignment
+
+10-click train (200 ms intervals) played via `plug_tee` at vol 70,
+production mux recorded into `clicks_vol70_prod.wav`. L (AEC'd output)
+channel showed essentially clean cancellation — only one weak click
+visible at the very end, peak −44 dBFS. R (residual signal) channel
+showed clicks at 200 ms spacing as expected.
+
+**Conclusion: AEC reference alignment is fine.** If alignment were off
+by N ms, clicks would leak through L with that offset; they don't.
+`AUDIO_MGR_SYS_DELAY` tuning is **not** the right Phase 2 move.
+
+#### Test 2 — ERLE sweep with pink noise (4 volumes × prod+raw mux)
+
+Recordings in `phase1_sweep/erle_vol{30,50,70,90}_{prod,raw}.wav`.
+Reproduces the Phase 0 finding via WAV capture rather than live log
+sampling: residual climbs ~12 dB per 20 % volume step.
+
+**`aec_analyse.py` has a calibration bug**, surfaced here. Its formula
+`ERLE = 20*log10(raw_mic / aec_output)` assumes both paths have the
+same gain — they don't. The production path (raw mic → mic preamp +90
+gain → beamform sum → AEC → AGC) adds roughly +45 dB the raw mux
+capture lacks. Result: the script reports impossibly-negative ERLE at
+every volume. Fix: add an idle-baseline calibration step (record both
+muxes at silence) to compute the path-gain offset, then subtract it
+from per-volume ERLE. Workaround for this session: infer the offset
+empirically (~+45 dB from implausibly-quiet raw mic readings),
+corrected ERLE comes out around +20 dB at vol 30 falling to ~0 dB by
+vol 90 — consistent with Phase 0.
+
+#### Test 3 — pink noise + Chat 50 chirp SNR
+
+Recorded `snr_vol90_prod.wav` but not deeply analysed. The Chat 50 at
+its default mixer level (PCM 11/24 = −1 dB) was inaudible against the
+vol 90 pink noise. Test only useful after Chat 50 calibration, which
+turned out to be a dead end (see Test 4).
+
+#### Test 4 — wake detection with Chat 50 as near-end source
+
+Initial run: Chat 50 (PCM 24/24 = +12 dB, max) playing the wake WAV
+into a quiet room — wake fired with confidence 0.951 (which
+inadvertently started Radio 4 via the "play radio 4" content of the
+fixture). With pink noise underneath at vol 90 and PCM at default,
+operator described Chat 50 as "barely audible to focused listening" —
+even at hardware max, the Chat 50 cannot reach conversational SPL. It
+is **not viable as an automated near-end source** for the
+high-volume failure scenario.
+
+#### Pivot: user-spoken matched-pair test (Spotify, vol 50/70/90)
+
+The realistic test the operator actually wanted. Same Spotify track
+from the start, user speaks "Hey Jarvis stop playing" at ~5–6 s in,
+twice per volume:
+- Pass 1: wakeword running, journal captures wake event + confidence
+- Pass 2: wakeword stopped, 20 s production-mux recording for Audacity
+  inspection (`wake_capture_vol{50,70,90}.wav`)
+
+| Volume | Wake fired? | Confidence | VAD speech ms | Dispatch | Capture peak (L / R dBFS) | Audacity |
+|---:|:---|---:|---:|:---|---:|:---|
+| 50 | NO  | —     | —   | —                  | −1.5 / −2.9   | clean |
+| 70 | YES | 0.777 | 608 | OK — music stopped | 0.0 / −1.5    | **clipping L** |
+| 90 | YES | 0.596 | 288 | LLM rejected (ASR garbled) | 0.0 / 0.0 | **both clipping** |
+
+The orchestrator's response at vol 90 was literally:
+> "I cannot fulfill this request as it does not contain a clear command"
+
+That's the real-world cascade failure: clipping garbles the user's
+voice → ASR transcribes nonsense → LLM rejects unclear intent → music
+doesn't stop. **The user-facing symptom "wake fails at high volume" is
+mostly downstream of input clipping**, not AEC under-cancellation per
+se.
+
+#### Side finding: BBC vs Spotify level mismatch
+
+A music-source sweep (BBC Radio 1 via orchestrator) earlier produced
+residuals stuck at the ambient floor (−60 to −48 dB) across all
+volumes — initially suggesting the AEC handles music dramatically
+better than pink noise. The Spotify wake-test at vol 50 produced
+residuals of −33 dB, much closer to pink-noise readings at the same
+volume control setting. So **the BBC Tier 2 playback path is
+substantially quieter** than Spotify's librespot path at the same
+`/volume/host` setting. Loudness comparisons across content types
+require source-level normalisation before they're meaningful.
+
+#### Chip state at end of session (live query)
+
+| Parameter | Current | Baseline | Notes |
+|:---|---:|---:|:---|
+| ALSA `PCM Playback` (card Array) | 37/60 = −23 dB | unknown (Seeed default?) | Attenuates the AEC reference by 23 dB before the chip's AEC sees it |
+| `AUDIO_MGR_REF_GAIN` | 8 | 8 (Seeed) | Probably ×8 linear = +18 dB internal compensation; net reference is ~5 dB below playback chain |
+| `AUDIO_MGR_MIC_GAIN` | 90 | 90 (Seeed) | Mic preamp; potential contributor to input clipping at loud speaker SPL |
+| `PP_AGCGAIN` | 4.33 | 2.0 (Ansible default) | **Auto-drifted upward from baseline** (doubled). Post-AEC gain; likely the proximate cause of L-channel clipping when speaker is loud |
+| `AUDIO_MGR_SYS_DELAY` | 12 | 12 (Seeed) | Unchanged; alignment test (Test 1) confirms this is fine |
+
+#### Reframed Phase 2 candidates (revised priority)
+
+The original Phase 0 framing put REF_GAIN as the prime suspect (AEC
+under-scales reference for high-volume echo). Phase 1's clipping
+finding moves REF_GAIN down the list — the proximate cause is gain
+stages saturating the path BEFORE the AEC has clean signal to work
+on. Revised priority:
+
+| Knob | Current | Try | Why first |
+|:---|---:|---:|:---|
+| ALSA `PCM Playback` (Array) | 37/60 (62 %) | 60/60 (100 %) | Send reference at full digital level so AEC's prediction matches what was actually sent to the speaker. Cheapest, most reversible. Forces REF_GAIN re-tune. |
+| `PP_AGCGAIN` | 4.33 (drifted) | pin to 1.0–1.5 | Stop post-AEC AGC pushing the clean voice path into clipping. Directly addresses the L-channel clipping in Test 4. |
+| `AUDIO_MGR_MIC_GAIN` | 90 | 50–60 | Reduce mic preamp so loud acoustic input doesn't saturate input. Trade-off: quietly-spoken users get lower SNR. Test with the same matched-pair protocol. |
+| `AUDIO_MGR_REF_GAIN` | 8 | re-tune after PCM bump | Once PCM is 100 %, REF_GAIN compensates only for speaker-chain gain, not for the ALSA attenuation. |
+
+**Regression metric for Phase 2**: re-run the matched-pair Spotify
+test at vol 50/70/90. Success = all three volumes produce wake event
++ clean VAD capture + dispatchable ASR + no clipping in production-mux
+WAVs (peak ≤ −3 dBFS at every level).
+
+#### Hypotheses that survived Phase 1, and those that didn't
+
+```
+   Hypothesis                            Verdict after Phase 1
+   ───────────────────────────────────   ────────────────────────────────
+   1. Linear AEC under-cancellation      DEMOTED — pink-noise data was
+      (REF_GAIN too low)                  partly clipping artefact, not
+                                          pure AEC leak
+   2. Delay/alignment drift              REFUTED — click test clean at
+      (SYS_DELAY / XVF_DELAY)             vol 70; no measurable offset
+   3. Speaker non-linearity              STILL OPEN — speakers may
+      (hard ceiling)                      still distort at vol 90, but
+                                          we can't see it under the
+                                          input clipping
+   4. Input clipping (capture path       NEW PRIMARY HYPOTHESIS —
+      saturates before AEC)               directly observed in Test 4
+                                          WAVs at vol 70 and 90
+   5. Post-wake VAD/ASR failure          CONTRIBUTING — at vol 90 wake
+                                          fired but downstream pipeline
+                                          couldn't recover
+```
+
 ### Phase 2 — Targeted tuning (one knob at a time, after Phase 0+1 baseline)
 
 Based on baseline results, try the most promising knob first and
