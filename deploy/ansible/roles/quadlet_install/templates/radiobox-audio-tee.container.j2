@@ -37,7 +37,7 @@ Environment=RUST_LOG=info,radiobox_audio_tee=debug
 # AEC alignment delay knobs (task 3.14). Default 0 = no delay; Phase 4
 # task 5.3 measures the chip-internal AEC-ref-to-mic causal delay and
 # commits the calibrated value here at task 5.4.
-Environment=RADIOBOX_AUDIO_TEE_XVF_DELAY_MS=0
+Environment=RADIOBOX_AUDIO_TEE_XVF_DELAY_MS=70
 Environment=RADIOBOX_AUDIO_TEE_DONGLE_DELAY_MS=0
 # D6 controller tunables (task 4.4). Defaults committed here after the Phase 3
 # 5-min observation: the design's original ±0.5% cap + 10 ppm/tick step couldn't
