@@ -4,8 +4,8 @@
 
 [Unit]
 Description=Radiobox wake-word service
-After=network-online.target radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
-Wants=network-online.target radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
+After=network-online.target radiobox-audio-tee.service radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
+Wants=network-online.target radiobox-audio-tee.service radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
 
 [Container]
 Image=localhost/radiobox-wakeword:{{ wakeword_image_tag }}

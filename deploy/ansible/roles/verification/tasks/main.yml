@@ -192,7 +192,25 @@
   failed_when: (pi_orch_spans.stdout | trim | int) == 0
   when: inventory_hostname in groups['pi'] | default([])
 
+- name: "Pi: plug_tee writer containers use --ipc=host (dmix SysV-SHM sharing)"
+  ansible.builtin.shell:
+    cmd: >-
+      podman inspect {{ item }} --format '{% raw %}{{ .HostConfig.IpcMode }}{% endraw %}'
+      | grep -qx host
+    executable: /bin/bash
+  loop:
+    - radiobox-wakeword
+    - radiobox-piper
+    - radiobox-resolver
+    - radiobox-librespot
+    - radiobox-orchestrator
+    - radiobox-audio-tee
+  register: pi_ipc_check
+  changed_when: false
+  failed_when: pi_ipc_check.rc != 0
+  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false)
+
 - name: "Pi: audio loop verification summary"
   ansible.builtin.debug:
-    msg: "Pi audio loop checks passed: arecord/audio-GID/piper-2xx/no-dmix/span-pipeline-active"
+    msg: "Pi audio loop checks passed: arecord/audio-GID/piper-2xx/no-dmix/span-pipeline-active/ipc-host"
   when: inventory_hostname in groups['pi'] | default([])

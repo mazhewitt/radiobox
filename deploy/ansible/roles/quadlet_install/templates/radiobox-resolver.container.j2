@@ -4,8 +4,8 @@
 
 [Unit]
 Description=Radiobox unified resolver (Tier 1/2/3)
-After=radiobox-gluetun.service
-Wants=radiobox-gluetun.service
+After=radiobox-gluetun.service radiobox-audio-tee.service
+Wants=radiobox-gluetun.service radiobox-audio-tee.service
 BindsTo=radiobox-gluetun.service
 PartOf=radiobox-gluetun.service
 
