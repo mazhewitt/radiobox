@@ -203,7 +203,7 @@ def test_dispatched_wav_includes_preroll_before_wake_detect(monkeypatch):
         pass
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device: iter(all_frames))
+        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(all_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _DelayedWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_tick", fake_play_tick)
@@ -272,7 +272,7 @@ def test_preroll_rescue_schedules_deferred_ack_but_not_tick(monkeypatch, caplog)
         return 100  # 100 chunks * 32ms = 3200ms voiced
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device: iter(silence_frames))
+        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_tick", fake_play_tick)

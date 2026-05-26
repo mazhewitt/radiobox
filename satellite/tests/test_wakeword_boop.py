@@ -136,7 +136,7 @@ def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
         events.append(("dispatch_async", len(wav_bytes)))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device: tracked_frames())
+        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: tracked_frames())
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
@@ -291,7 +291,7 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
         events.append(("dispatch_async", len(wav_bytes)))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device: tracked_frames())
+        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: tracked_frames())
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
@@ -358,7 +358,7 @@ def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
         events.append("dispatch_async")
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device: tracked_frames())
+        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: tracked_frames())
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
@@ -424,7 +424,7 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
         events.append(("dispatch_async", len(wav_bytes)))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device: tracked_frames())
+        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: tracked_frames())
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_late_boop", fake_play_late_boop)

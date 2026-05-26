@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import math
 import os
 import queue
 import random
@@ -295,14 +296,87 @@ def load_config() -> Config:
     )
 
 
-def alsa_frames(device: str) -> Iterator[np.ndarray]:
-    """Yield FRAME_SAMPLES-sized int16 mono frames from the given capture device."""
+# dBFS floor applied when the R-channel window contains only digital silence
+# (mean_sq == 0), preventing log10(0) which would return −inf.
+AEC_RESIDUAL_FLOOR_DBFS: float = -120.0
+
+
+class _AecResidualAccumulator:
+    """Rolling sum-of-squares accumulator for the AEC residual (R) channel.
+
+    Updated inside the PortAudio callback; read by residual_rms_dbfs().
+    """
+
+    def __init__(self) -> None:
+        self.sum_sq: float = 0.0
+        self.count: int = 0
+        self.has_data: bool = False
+
+    def add(self, samples: np.ndarray) -> None:
+        """Fold int16 samples into the rolling accumulator."""
+        self.sum_sq += float(np.sum(samples.astype(np.float64) ** 2))
+        self.count += len(samples)
+        self.has_data = True
+
+    def reset(self) -> None:
+        self.sum_sq = 0.0
+        self.count = 0
+        self.has_data = False
+
+
+# Module-level accumulator — shared between the PortAudio callback thread and
+# the main loop.  Access is non-atomic but the worst case is a slightly stale
+# window boundary, which is acceptable for a diagnostic metric.
+_aec_residual = _AecResidualAccumulator()
+
+
+def residual_rms_dbfs() -> float | None:
+    """Return the dBFS RMS of the AEC residual window and reset the accumulator.
+
+    Returns None when hardware_aec is False (no stereo capture has run) so the
+    caller can suppress log emission on mono hosts.
+
+    Applies AEC_RESIDUAL_FLOOR_DBFS (−120 dB) when the window is digitally
+    silent (mean_sq == 0) to avoid log10(0).
+    """
+    # Snapshot the three fields in a single statement so a concurrent
+    # callback's two-store add() (writes sum_sq then count) cannot leave us
+    # with an inflated sum_sq paired with a stale count for this RMS read.
+    sum_sq, count, has_data = (
+        _aec_residual.sum_sq,
+        _aec_residual.count,
+        _aec_residual.has_data,
+    )
+    if not has_data:
+        return None
+    _aec_residual.reset()
+    if count == 0 or sum_sq == 0.0:
+        return AEC_RESIDUAL_FLOOR_DBFS
+    mean_sq = sum_sq / count
+    rms = math.sqrt(mean_sq)
+    return 20.0 * math.log10(rms / 32768.0)
+
+
+def alsa_frames(device: str, *, hardware_aec: bool = False) -> Iterator[np.ndarray]:
+    """Yield FRAME_SAMPLES-sized int16 mono frames from the given capture device.
+
+    When hardware_aec=True, the stream is opened in stereo (channels=2). The
+    L channel is yielded unchanged; the R channel (AEC residual) is folded into
+    the module-level _aec_residual accumulator so residual_rms_dbfs() can
+    surface it on the periodic logging cadence.
+    """
     q: queue.Queue[np.ndarray] = queue.Queue(maxsize=64)
+    n_channels = 2 if hardware_aec else 1
 
     def _callback(indata, frames, time_info, status):
         if status:
             LOG.warning("input stream status: %s", status)
-        # Copy to detach from the PortAudio callback buffer, which is reused.
+        # Fold R channel into the rolling residual accumulator (stereo only).
+        # Done before the L-channel queue put so callers that immediately read
+        # the accumulator after consuming a frame see up-to-date R-channel data.
+        if hardware_aec:
+            _aec_residual.add(indata[:, 1])
+        # Copy L channel to detach from the PortAudio callback buffer.
         samples = indata[:, 0].copy()
         try:
             q.put_nowait(samples)
@@ -324,7 +398,7 @@ def alsa_frames(device: str) -> Iterator[np.ndarray]:
     with sd.InputStream(
         device=sd_device,
         samplerate=SAMPLE_RATE,
-        channels=1,
+        channels=n_channels,
         dtype="int16",
         # Let PortAudio/ALSA choose callback block sizes and prefer higher
         # buffering to reduce overflow risk in virtualized audio paths.
@@ -1262,13 +1336,16 @@ def run_loop(cfg: Config) -> None:
     vad.reset()
 
     if cfg.input_mode == "alsa":
-        frames = alsa_frames(cfg.capture_device)
+        frames = alsa_frames(cfg.capture_device, hardware_aec=cfg.hardware_aec)
     else:
         assert cfg.fixture_path is not None
         frames = fixture_frames(cfg.fixture_path)
 
     capture_frames = max(1, (cfg.capture_ms * SAMPLE_RATE) // (FRAME_SAMPLES * 1000))
     preroll = PrerollBuffer(cfg.preroll_ms)
+    # Frame counter for the ~10 s AEC residual logging cadence (125 × 80 ms = 10 s).
+    _aec_frame_counter = 0
+    _AEC_LOG_INTERVAL = 125
 
     while True:
         try:
@@ -1279,12 +1356,27 @@ def run_loop(cfg: Config) -> None:
         # Stamp each frame as it arrives so slice_from(T - PREROLL_MS) is precise.
         preroll.append(frame.copy(), time.monotonic_ns())
 
+        # Periodic AEC residual emission: every 125 frames (~10 s), call
+        # residual_rms_dbfs() and log iff residual data is available (stereo path).
+        _aec_frame_counter += 1
+        if _aec_frame_counter >= _AEC_LOG_INTERVAL:
+            _aec_frame_counter = 0
+            rms_db = residual_rms_dbfs()
+            if rms_db is not None:
+                LOG.info("aec.residual rms_db=%.1f", rms_db)
+
         scores = model.predict(frame)
         best_score = max(scores.values()) if scores else 0.0
         if best_score < cfg.confidence:
             continue
 
         wake_detect_ns = time.monotonic_ns()
+        # Discard the partial pre-wake AEC residual window: it's <10 s and
+        # the post-capture window will be contaminated by in-capture speech
+        # unless we drop both the accumulator and the counter here, then
+        # again at each exit path of the wake branch below.
+        _aec_frame_counter = 0
+        _aec_residual.reset()
         LOG.info(
             "wake detected model=%s confidence=%.3f capturing %d ms",
             cfg.model_name,
@@ -1522,9 +1614,13 @@ def run_loop(cfg: Config) -> None:
                     post_listening_cancel(cfg, listen_token)
             if hasattr(model, "reset"):
                 model.reset()
+            _aec_frame_counter = 0
+            _aec_residual.reset()
             continue
 
         if not captured:
+            _aec_frame_counter = 0
+            _aec_residual.reset()
             continue
 
         # Speech was detected and we are about to dispatch — fire the
@@ -1552,6 +1648,9 @@ def run_loop(cfg: Config) -> None:
         # Reset model state so the captured tail doesn't immediately re-trigger.
         if hasattr(model, "reset"):
             model.reset()
+        # Drop in-capture R-channel residual so the next idle 10 s window is clean.
+        _aec_frame_counter = 0
+        _aec_residual.reset()
 
 
 def idle_forever() -> None:

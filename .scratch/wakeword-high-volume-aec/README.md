@@ -74,13 +74,72 @@ the log.
 
 **What this tells us without any experiment:**
 
-- At idle (no playback): residual should be near the noise floor
-  (~−80 dBFS or lower).
-- During playback: residual shows how much the AEC is leaking. If
-  it rises from −60 dBFS at 30% volume to −20 dBFS at 70%, we
-  know exactly where AEC falls off.
+- At idle (no playback): residual sits at the ambient floor. The
+  original guess was ~−80 dBFS (digital noise floor); the empirical
+  baseline measured 2026-05-26 in the kitchen is **~−62 dB ±3 dB** —
+  the XVF3800's R channel is not pure digital silence at idle, it
+  picks up mic self-noise + room ambient (refrigerator, distant
+  traffic, birds). Treat ~−62 dB as "AEC has nothing to do", not
+  some abstract floor.
+- Environmental transients (a passing car, a bird call) lift the
+  10-second rolling RMS by 5–10 dB. Each volume level needs at
+  least 6 samples (60 s) to separate AEC behaviour from ambient
+  noise; report median + range, not a single value.
+- The dynamic range available for "AEC under-cancelling" detection
+  is therefore ~25 dB above baseline (~−60 dB → ~−35 dB where
+  wake likely fails), not the ~60 dB the original prediction
+  implied. Still very detectable, but tune expectations: a 20 dB
+  rise from idle to volume 9 is a significant AEC leak, not a
+  minor one.
 - During a wake attempt: residual vs. L channel energy gives the
   effective SNR the wake word model is working with.
+
+### Phase 0 baseline — 2026-05-26 kitchen Pi
+
+Pink noise at −6 dBFS digital, played through `plug_tee` (audio-tee
+daemon → dongle + XVF3800 AEC reference). 60 s steady-state per
+volume level driven via resolver `/volume/host` HTTP. R-channel RMS
+read from the new wakeword `aec.residual rms_db=...` journald
+metric. Five to six 10 s windows per level after discarding the
+first (volume-change transient); reported as median ± range.
+
+| Volume (user-facing) | dongle absolute_percent | R-channel residual (dBFS) | Δ from idle | Δ per 20 % step |
+|---:|---:|---:|---:|---:|
+| idle | n/a | −65   ±3 (env. ambient) | — | — |
+| 3 | 30 % | −44.2 ±0.2 | +21 | — |
+| 5 | 50 % | −32.6 ±0.2 | +32 | +11.6 |
+| 7 | 70 % | −20.6 ±0.1 | +44 | +12.0 |
+| 9 | 90 % | − 8.1 ±0.1 | +57 | +12.5 |
+
+**Interpretation:**
+
+- **AEC under-cancellation dominates.** Residual climbs ~12 dB per
+  20 % volume step. A perfectly functioning AEC would hold residual
+  near the idle ambient ceiling regardless of volume. We are losing
+  ~12 dB of cancellation per step, almost linearly — the
+  `AUDIO_MGR_REF_GAIN=8.0` hypothesis from §2 above is the right
+  first target. Try bumping it and re-running this exact sweep;
+  expect a uniform N dB drop at every volume if the AEC filter is
+  fine and just needs more reference gain.
+- **Volume 9 residual = −8 dB ≈ normal speech level at the mic.**
+  This is the mechanical cause of wake failure at high volume —
+  OpenWakeWord is being asked to discriminate the user's voice
+  against an echo of the same magnitude. SNR is roughly 0 dB.
+- **Speaker non-linearity is *starting* to bite, but isn't dominant
+  yet.** The Δ-per-step values rise 11.6 → 12.0 → 12.5 across the
+  sweep. A purely linear filter underscaled by a constant would
+  show flat Δ; the slight upward bend means distortion products are
+  beginning to appear at the top, but the loss is still mostly
+  linear. Most of the headroom is therefore in linear knobs
+  (`REF_GAIN`, `SYS_DELAY`), not in NLP or hard caps.
+- **Pink-noise + 10 s RMS hides timing/alignment errors entirely.**
+  An adaptive AEC converges to steady-state regardless of small
+  delay-alignment offsets given a stationary spectrum. To probe
+  `AUDIO_MGR_SYS_DELAY` / `XVF_DELAY_MS` (the timing hypotheses)
+  we need a transient-rich signal (sweep, chirps, or actual speech)
+  AND a shorter analysis window than 10 s. That is Phase 1's job;
+  the tooling under `deploy/scripts/xvf_aec_measure.sh` already
+  generates the right signals.
 
 ### Phase 1 — Controlled measurement with known signals
 
