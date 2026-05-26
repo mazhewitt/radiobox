@@ -1,9 +1,10 @@
 # XVF3800 fidelity via tee'd USB stream: chip as AEC reference, external DAC for playback
 
-Status: needs-triage
+Status: resolved
 Filed: 2026-05-24
 Reporter: mazda
 Related: [`xvf3800-48khz-audio-fidelity`](../xvf3800-48khz-audio-fidelity/README.md) (this is the stopgap branch off that issue while Seeed sit on the `ua-io48-sqr` request)
+Resolved by: [`add-audio-tee-forwarder`](../../openspec/changes/add-audio-tee-forwarder/)
 
 ## Problem
 
@@ -100,6 +101,28 @@ Outcome: either "the default 12 is fine, drop the issue" or "calibration moves w
 - HiFiBerry HAT alternatives. Considered separately: HAT doesn't beat the dongle on fidelity (A10's analog front-end is the bottleneck) and doesn't help AEC (still two clock domains, USB-async XVF3800 + I2S HAT). Cost without benefit.
 - Replacing the XVF3800 with a HAT + host-side AEC. Throws away beamforming and 2 weeks of XVF3800 integration work.
 - Anything that requires un-shelving the `ua-io48-sqr` Seeed dependency. That's still the proper fix; this is a stopgap.
+
+## Outcome — Architecture validated; Phase 5 production cutover live
+
+The tee'd architecture proved viable across all gates. The daemon implementation (designed by the concurrent-writer + rate-mismatch constraints) uses:
+
+- **Reader thread** consuming from `hw:Loopback,1,0` (48 kHz S16_LE stereo) → stereo-to-mono downmix (D13) → bounded queues to per-output workers.
+- **Per-output workers**: Dongle (48 kHz passthrough with drift correction) and XVF (48→16 kHz rubato resample with drift correction).
+- **Per-output adaptive resampler control** (D6) keeping queue depths near 4 periods (85 ms target) despite independent crystal drift (±50 ppm typical). Calibrated at Phase 3; per-output ratio nudges by ±50 ppm per tick, capped at ±2%.
+- **Fixed AEC alignment delay** (D12) on the XVF branch, calibrated at Phase 4 via chip-internal mux feedback cross-correlation (70 ms measured).
+- **Error isolation** (D5/D7): per-worker reopen-on-ENODEV, xrun recovery preserves ratio, bounded retry budget (~5 min). One stuck device does not block the other.
+- **Structured journald logging** (D6/task 4.1): control-window events every ~1 second with queue depths, ratios, xrun counts; discrete error events for reopen/cap-saturation.
+
+**Gate results:**
+
+- Phase 2: udev stable card ID (`hw:CARD=Dongle`), AEC far-end gain non-zero, fan-out audible to A10.
+- Phase 3: instrumentation complete, D6 parameters tuned (50 ppm step, ±2% cap, 1-period dead zone); 5-min run shows no cap saturation under healthy operation.
+- Phase 4: mono downmix verified (−9 dB L-only attenuation via chip-internal mux); 2-hour BBC soak zero daemon restarts, queue-depth p95 = 2.5 periods (within ±2-period gate); 30-min Spotify soak stable; wake confidence maintained at normal volume; Option-A volume probe (dongle CTL ±20% step) shows brief AEC disruption but recovery within 2 s.
+- Phase 5: all writer containers have `--ipc=host`; Option-A volume (dongle Headphone CTL) deployed; all smoke tests pass; `make verify-pi` green (28/28 ok).
+
+**In production since 2026-05-26:** the daemon runs on radiobox-pi with audio-tee enabled. All five concurrent writers (canned-ack, piper TTS, mpv BBC, librespot Spotify, voice-timers chime) route through `plug_tee`. Wake-word capture and AEC function correctly under sustained playback. Fidelity at the A10 is unchanged (single driver still sums L+R → mono) but the physical 48 kHz path is now end-to-end coherent.
+
+**Cross-cutting note:** AEC delay calibration now has a documented procedure (`deploy/scripts/xvf_aec_calibrate.sh`) and measured value (70 ms via internal-mux cross-correlation). `AUDIO_MGR_SYS_DELAY` stays at Seeed factory default (12) pending future re-measurement if firmware or hardware changes.
 
 ## If this works
 
