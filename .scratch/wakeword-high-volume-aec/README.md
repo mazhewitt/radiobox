@@ -40,13 +40,52 @@ touch the phone to pause, which defeats the point.
 
 ## Plan
 
-Measure first, tune second. Get baseline ERLE numbers at each volume
-level before changing any parameters, so we can see what's actually
-happening and whether tuning helps.
+Measure first, tune second. The XVF3800 already gives us two channels
+on its capture endpoint — L = AEC'd beamform (what the wake word sees),
+R = AEC residuals (what the AEC couldn't cancel). We're currently
+opening mono and throwing the R channel away. Step 0 is to stop
+throwing it away.
 
-### Phase 1 — Baseline measurement
+### Phase 0 — Live AEC residual monitoring
 
-On the Pi, using `deploy/scripts/xvf_aec_measure.sh`:
+The XVF3800's production mux already exposes AEC residuals on the R
+capture channel. The wake word loop currently opens at 16 kHz mono
+(ALSA's plug layer downmixes 2→1, discarding R). Change this to open
+stereo on hardware-AEC hosts, feed L to OpenWakeWord as before, and
+log the R channel's RMS energy periodically.
+
+This gives continuous AEC visibility in journald with zero manual
+measurement sessions — just play music at different volumes and watch
+the log.
+
+**Implementation:**
+
+1. `alsa_frames()` — open with `channels=2` when `hardware_aec` is
+   true. In the callback, put L channel on the existing queue (no
+   interface change to the frame iterator). Compute rolling RMS of R
+   channel and store in a module-level metric.
+2. `run_loop()` — log `aec.residual rms_db=%.1f` every ~10 seconds
+   (125 frames at 80 ms/frame). This goes to journald structured
+   logging alongside the existing wake event stream.
+3. Tests — existing mocks replace `alsa_frames` with lambdas that
+   yield mono frames; these continue to work since the iterator
+   interface doesn't change. Update mock signatures to accept the
+   new keyword arg.
+
+**What this tells us without any experiment:**
+
+- At idle (no playback): residual should be near the noise floor
+  (~−80 dBFS or lower).
+- During playback: residual shows how much the AEC is leaking. If
+  it rises from −60 dBFS at 30% volume to −20 dBFS at 70%, we
+  know exactly where AEC falls off.
+- During a wake attempt: residual vs. L channel energy gives the
+  effective SNR the wake word model is working with.
+
+### Phase 1 — Controlled measurement with known signals
+
+Once Phase 0 is live, run a structured experiment on the Pi using
+`deploy/scripts/xvf_aec_measure.sh`:
 
 1. **Generate test signals** (`gen` command). Creates:
    - `speaker_pink_20s.wav` — pink noise for the system speakers
@@ -68,7 +107,7 @@ On the Pi, using `deploy/scripts/xvf_aec_measure.sh`:
 5. **Record the numbers** in a comment on this issue. These are the
    baseline for all subsequent tuning.
 
-### Phase 2 — Targeted tuning (one knob at a time)
+### Phase 2 — Targeted tuning (one knob at a time, after Phase 0+1 baseline)
 
 Based on baseline results, try the most promising knob first and
 re-measure. Only change one parameter per run.
@@ -103,8 +142,9 @@ that point:
 
 ## Files
 
-- `deploy/scripts/xvf_aec_measure.sh` — measurement orchestration (on Pi)
-- `deploy/scripts/aec_analyse.py` — offline analysis (numpy, runs anywhere)
+- `satellite/src/wakeword.py` — wake word loop (Phase 0: stereo capture + residual logging)
+- `deploy/scripts/xvf_aec_measure.sh` — measurement orchestration (Phase 1, on Pi)
+- `deploy/scripts/aec_analyse.py` — offline analysis (Phase 1, numpy, runs anywhere)
 - `deploy/scripts/xvf_aec_calibrate.sh` — existing mux switching tool
 - `deploy/ansible/roles/xvf3800_init/defaults/main.yml` — AEC parameter baseline
 
