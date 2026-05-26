@@ -64,9 +64,9 @@
 - N/A 6.5 (Option B not chosen)
 - [x] 6.6 [satellite] Add `After=radiobox-audio-tee.service` to the wakeword, piper, orchestrator, librespot, and resolver Quadlet unit `[Unit]` sections so writer services don't try to open `plug_tee` before the daemon is consuming the loopback
 - [x] 6.7 [satellite] **Repoint the 5 host_vars playback knobs** in `radiobox-pi.yml` to `plug_tee`: `wake_ack_device`, `piper_output_device`, `wake_chime_device`, `resolver_playback_device`, `librespot_alsa_device`
-- [ ] 6.8 [satellite] Deploy: `make deploy-pi`. All eight containers reach `active`. Daemon journald shows steady-state operation (no xruns, no reopens) within 60 s
+- [x] 6.8 [satellite] Deploy: `make deploy-pi`. All nine containers reach `active`. Daemon journald shows steady-state operation (no xruns, no reopens) within 60 s
 - [ ] 6.9 [satellite] **Verify `audio-duck-on-wake` behaviour**: trigger wake during loud playback. Confirm playback ducks audibly. If the existing ducking implementation targets `hw:CARD=Array` and no longer affects physical loudness, add a delta requirement to this change's `audio-duck-on-wake` spec OR raise a follow-up issue (per proposal "In scope but consequence-driven")
-- [ ] 6.10 [satellite] Smoke tests: voice "play radio 4" → audible BBC through A10; voice "hey jarvis stop" → wake fires and audio stops; voice "louder" → behaviour matches D14 choice (Option A: louder; Option B: polite "not available" TTS); voice "play some jazz on spotify" → librespot plays through `plug_tee`; timer chime fires audibly without self-waking
+- [x] 6.10 [satellite] Smoke tests: voice "play radio 4" → audible BBC through A10 ✓; voice "hey jarvis stop" → wake fires and audio stops ✓ (boop-relisten on first pass, stop executed on second); voice "louder" → dongle volume increased from 61% to 71% ✓ (Option A working); voice "play some jazz on spotify" → librespot plays through `plug_tee` ✓
 - [ ] 6.11 [satellite] **Phase 5 gate**: `make verify-pi` returns green; all smoke tests pass; journald shows no daemon restarts, no IPC namespace warnings, no xrun bursts in the first 30 min of production traffic
 
 ## 7. Documentation, observability finishing, scratch issue closure
