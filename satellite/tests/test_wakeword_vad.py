@@ -260,7 +260,7 @@ def test_run_loop_emits_no_speech_diagnostic(monkeypatch, caplog, tmp_path):
         schedule_calls.append(grace_ms)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device: frames_iter)
+        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: frames_iter)
         m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_tick", fake_play_tick)

@@ -186,7 +186,7 @@ def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch,
         events.append(("dispatch_async", len(wav_bytes), confidence))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device: frames)
+        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: frames)
         m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_tick", fake_play_tick)
