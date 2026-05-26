@@ -4,8 +4,8 @@
 
 [Unit]
 Description=Radiobox orchestrator (Rust + axum)
-After=radiobox-resolver.service radiobox-piper.service
-Wants=radiobox-resolver.service radiobox-piper.service
+After=radiobox-audio-tee.service radiobox-resolver.service radiobox-piper.service
+Wants=radiobox-audio-tee.service radiobox-resolver.service radiobox-piper.service
 
 [Container]
 Image=localhost/radiobox-orchestrator:{{ orchestrator_image_tag }}
@@ -31,7 +31,9 @@ Volume=/var/lib/radiobox/spotify:/var/lib/radiobox/spotify:Z
 Volume=/var/lib/radiobox/lights.yaml:/var/lib/radiobox/lights.yaml:ro,Z
 Volume=/var/lib/radiobox/hue:/var/lib/radiobox/hue:Z
 Pull=never
-PodmanArgs=--replace
+# --ipc=host for dmix SysV-SHM sharing if the orchestrator ever writes to
+# plug_tee directly (currently canned ack is played by the wakeword service).
+PodmanArgs=--replace --ipc=host
 
 [Service]
 Restart=on-failure

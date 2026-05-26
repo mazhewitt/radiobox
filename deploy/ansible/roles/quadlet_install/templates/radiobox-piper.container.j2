@@ -4,8 +4,8 @@
 
 [Unit]
 Description=Radiobox Piper TTS service
-After=network-online.target
-Wants=network-online.target
+After=network-online.target radiobox-audio-tee.service
+Wants=network-online.target radiobox-audio-tee.service
 
 [Container]
 Image=localhost/radiobox-piper:{{ piper_image_tag }}

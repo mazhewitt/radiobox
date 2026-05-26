@@ -14,8 +14,8 @@
 
 [Unit]
 Description=Radiobox librespot (Spotify Connect receiver)
-After=network-online.target
-Wants=network-online.target
+After=network-online.target radiobox-audio-tee.service
+Wants=network-online.target radiobox-audio-tee.service
 
 [Container]
 # Image pinned per D4 — manual upgrades only, tested on UTM first.

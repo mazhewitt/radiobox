@@ -43,19 +43,21 @@ wake_hardware_aec: "true"
 # can submit any rate/channel layout (piper 22050 mono, mpv 48k stereo,
 # canned ack 22050 mono) and ALSA converts to the shared S16_LE/16k/2ch
 # dmix slave (16 kHz to match the device's native rate on default firmware).
-wake_ack_device: "plug_XVF3800"
-piper_output_device: "plug_XVF3800"
+# audio-tee cutover: all playback routes through plug_tee (dmix_aloop → daemon
+# → dongle 48 kHz + XVF3800 AEC reference 16 kHz). See design.md D5/D8.
+wake_ack_device: "plug_tee"
+piper_output_device: "plug_tee"
 # voice-timers §6.2 — dedicated chime sink (distinct ALSA alias, shared
 # dmix slave). Defined in satellite/etc/asound.conf alongside the other
 # XVF3800 plugs; using a different alias name keeps the chime visibly
 # separable from the other playback sinks even though they all mix to
 # the same USB DAC.
-wake_chime_device: "plug_XVF3800_chime"
+wake_chime_device: "plug_tee"
 
 # Resolver/mpv stream playback device on the Pi. mpv accepts ALSA names via
 # `--audio-device=alsa/<name>`. Without this override mpv defaults to the
 # ALSA `default` PCM (HDMI on this Pi), so you'd hear piper TTS but no stream.
-resolver_playback_device: "plug_XVF3800"
+resolver_playback_device: "plug_tee"
 
 # librespot (Spotify Connect receiver) — same dmix slave as the rest of
 # the kitchen audio loop. Without this, librespot grabs the hardware
@@ -65,7 +67,7 @@ resolver_playback_device: "plug_XVF3800"
 # That's audibly muddy on the A10 MkII W; the 48 kHz HA-variant firmware
 # flash is tracked separately in
 # .scratch/wire-xvf3800-when-it-arrives/02-48khz-output-for-spotify.md.
-librespot_alsa_device: "plug_XVF3800"
+librespot_alsa_device: "plug_tee"
 
 # Pin librespot's Connect-protocol internal volume at 100 on container
 # startup (override of group_vars/all.yml default "75"). Spotify's
@@ -84,16 +86,15 @@ librespot_initial_volume: "100"
 # the resolver targets ALSA `default` (HDMI on this Pi), so "louder"/
 # "quieter" voice commands would silently adjust the wrong sink.
 #
-# IMPORTANT: this MUST be a CTL (mixer) device, not a PCM plugin name.
-# `plug_XVF3800` is correct for mpv (`resolver_playback_device` above) but
-# would fail with "Mixer attach ... No such file or directory" when used
-# as `amixer -D`. The CTL identifier for the XVF3800 card is `hw:CARD=Array`.
-resolver_alsa_device: "hw:CARD=Array"
-
-# The XVF3800 exposes its playback volume as the simple-mixer control
-# named `PCM` (not `Master`). The resolver defaults to `Master` (HDA Intel
-# / most consumer cards); the Pi must override.
-resolver_alsa_mixer_control: "PCM"
+# audio-tee Option A (D14): voice volume retargeted to the Apple dongle.
+# The dongle's Headphone mixer controls physical loudness at the A10. The
+# XVF3800's AEC reference amplitude is unaffected by dongle volume (it
+# tracks the daemon's USB-IN write level, not the analog output), so AEC
+# convergence is stable under gradual volume changes. Sudden large jumps
+# (>20%) can briefly overwhelm the AEC adaptive tracker — observed in the
+# Phase 4 volume probe — but the chip recovers within seconds.
+resolver_alsa_device: "hw:CARD=Dongle"
+resolver_alsa_mixer_control: "Headphone"
 
 # add-audio-tee-forwarder: enable the audio-tee daemon container. The Pi has
 # both the XVF3800 (AEC reference) and the Apple USB-C dongle (physical
@@ -101,15 +102,11 @@ resolver_alsa_mixer_control: "PCM"
 # neither and leaves this at the group_vars/all.yml default (false).
 audio_tee_enabled: true
 
-# Persistent PCM playback baseline applied by xvf3800_init on every deploy.
-# The role's default is 30 (50%) — calibrated for the lab setup where the
-# A10's analog dial was assumed to compensate. The kitchen install needs
-# more digital headroom to reach comfortable SPL with the A10 at typical
-# positions: 39 ≈ 65%, calibrated 2026-05-19 after an A10 factory reset
-# resolved an unrelated ~15 dB amp-side attenuation. The XVF3800 resets
-# its USB-Audio mixer state on every enumeration so this is the only place
-# the value survives reboots and replugs.
-xvf3800_init_pcm_baseline: 39
+# audio-tee Option A: pin XVF3800 chip volume at unity (100%) so
+# AEC_FAR_EXTGAIN stays constant regardless of dongle volume. The chip's
+# DAC output is physically disconnected (jack unplugged from A10) so this
+# value only affects the AEC reference scaling, not physical loudness.
+xvf3800_init_pcm_baseline: 100
 
 # Shopping-list prod target: the real family "Shopping list" WhatsApp group
 # (legacy Swiss-creator JID format from 2015). UTM (dev) points at a separate
