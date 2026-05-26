@@ -71,8 +71,8 @@
 
 ## 7. Documentation, observability finishing, scratch issue closure
 
-- [ ] 7.1 Write `crates/radiobox-audio-tee/README.md` documenting: the architecture (link to design.md D5), env-var knobs (`RADIOBOX_AUDIO_TEE_XVF_DELAY_MS`, D6 tunables), failure semantics, journald field reference, and pointers to the calibration script
-- [ ] 7.2 Write `deploy/ansible/roles/<audio_tee_role>/README.md` documenting: the required hardware cabling (XVF jack disconnected, Apple dongle wired into A10 Aux In, powered USB-C hub providing Pi PD), the udev rule, the snd-aloop module dependency, the IPC namespace audit, and the full rollback procedure (D10)
-- [ ] 7.3 Extend `make verify-pi` health checks: `systemctl is-active radiobox-audio-tee.service`; daemon has emitted a structured log line in the last 60 s; no xrun events in the last 5 min; queue-depth p95 fields present and within ±2 periods of target
-- [ ] 7.4 Update `.scratch/xvf3800-tee-aec-reference-external-dac-playback/README.md` with the outcome: tee architecture validated via the aloop + Rust forwarder + mono downmix shape; closes when this change archives. Cross-link to `add-audio-tee-forwarder`
+- [x] 7.1 Write `crates/radiobox-audio-tee/README.md` documenting: the architecture (link to design.md D5), env-var knobs (`RADIOBOX_AUDIO_TEE_XVF_DELAY_MS`, D6 tunables), failure semantics, journald field reference, and pointers to the calibration script
+- [x] 7.2 Write `deploy/ansible/roles/<audio_tee_role>/README.md` documenting: the required hardware cabling (XVF jack disconnected, Apple dongle wired into A10 Aux In, powered USB-C hub providing Pi PD), the udev rule, the snd-aloop module dependency, the IPC namespace audit, and the full rollback procedure (D10)
+- [x] 7.3 Extend `make verify-pi` health checks: `systemctl is-active radiobox-audio-tee.service`; daemon has emitted a structured log line in the last 60 s; no xrun events in the last 5 min; queue-depth p95 fields present and within ±2 periods of target
+- [x] 7.4 Update `.scratch/xvf3800-tee-aec-reference-external-dac-playback/README.md` with the outcome: tee architecture validated via the aloop + Rust forwarder + mono downmix shape; closes when this change archives. Cross-link to `add-audio-tee-forwarder`
 - [ ] 7.5 Update memory `project_pi_audio_three_sinks` (now four+ sinks, all routed through `plug_tee`) and add a new memory `project_audio_tee_daemon` summarising the architecture in 1–2 paragraphs so future agents pick it up cold
