@@ -56,6 +56,10 @@ pub enum ContextKind {
     /// `spotify:track:<id>` — single-track playback via `uris=[...]`
     /// on `PUT /v1/me/player/play` (not `context_uri`).
     Track,
+    /// `spotify:show:<id>` context — plays a podcast show via
+    /// Spotify Connect's built-in resume behaviour (most recent
+    /// episode on first listen; last position on subsequent listens).
+    Show,
 }
 
 impl ContextKind {
@@ -65,6 +69,7 @@ impl ContextKind {
             ContextKind::Playlist => "playlist",
             ContextKind::Artist => "artist",
             ContextKind::Track => "track",
+            ContextKind::Show => "show",
         }
     }
 }
@@ -80,6 +85,9 @@ pub struct StructuredQuery {
     pub album: Option<String>,
     pub artist: Option<String>,
     pub playlist: Option<String>,
+    /// Spotify show (podcast) name. Maps to `type=show` and a bare
+    /// freeform `q=<X>` (Spotify's search syntax has no `show:` filter).
+    pub show: Option<String>,
     pub genre: Option<String>,
     pub year: Option<String>,
     /// Freeform fallback. Used when no structured fields are set, OR
@@ -95,6 +103,7 @@ impl StructuredQuery {
             self.album.as_deref(),
             self.artist.as_deref(),
             self.playlist.as_deref(),
+            self.show.as_deref(),
             self.genre.as_deref(),
             self.year.as_deref(),
             self.query.as_deref(),
@@ -131,6 +140,7 @@ impl StructuredQuery {
             self.track.as_deref(),
             self.album.as_deref(),
             self.playlist.as_deref(),
+            self.show.as_deref(),
             self.artist.as_deref(),
             self.genre.as_deref(),
             self.year.as_deref(),

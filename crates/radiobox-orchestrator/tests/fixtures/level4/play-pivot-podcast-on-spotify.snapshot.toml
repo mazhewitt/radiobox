@@ -1,0 +1,16 @@
+# Snapshot for level4 regression contract (add-spotify-podcasts task 5.3).
+#
+# Utterance: "play Pivot podcast on spotify" — the `<X> podcast` shape
+# combined with the explicit `on spotify` suffix.
+# Regex-claim path: both `\bspotify\b` and `\bpodcast\b` match; either
+# keyword alone would claim, so the combined utterance routes the
+# same way.
+# Scoped-LLM extraction: `show = "Pivot"` (marker `podcast` and
+# suffix `on spotify` both stripped).
+# Dispatch: `spotify:show:<id>` context URI.
+#
+# WAV pending family recording; manual UTM verification per task 9.3.
+expected_tool = "play_spotify"
+expected_entity = "Pivot"
+expects_stream_url = false
+expect_refusal = false

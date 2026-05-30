@@ -92,6 +92,8 @@ pub(super) async fn post_tool(
                 #[serde(default)]
                 playlist: Option<String>,
                 #[serde(default)]
+                show: Option<String>,
+                #[serde(default)]
                 genre: Option<String>,
                 #[serde(default)]
                 year: Option<String>,
@@ -107,6 +109,7 @@ pub(super) async fn post_tool(
                 album: args.album,
                 artist: args.artist,
                 playlist: args.playlist,
+                show: args.show,
                 genre: args.genre,
                 year: args.year,
                 query: args.query,

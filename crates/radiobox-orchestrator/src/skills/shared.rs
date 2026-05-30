@@ -122,6 +122,7 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
             album,
             artist,
             playlist,
+            show,
             genre,
             year,
             query,
@@ -138,6 +139,9 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
             }
             if let Some(v) = playlist {
                 obj.insert("playlist".into(), Value::String(v.clone()));
+            }
+            if let Some(v) = show {
+                obj.insert("show".into(), Value::String(v.clone()));
             }
             if let Some(v) = genre {
                 obj.insert("genre".into(), Value::String(v.clone()));

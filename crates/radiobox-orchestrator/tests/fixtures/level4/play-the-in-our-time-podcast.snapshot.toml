@@ -1,0 +1,20 @@
+# Snapshot for level4 regression contract (add-spotify-podcasts task 5.5).
+#
+# Utterance: "play the in our time podcast" — BBC overlap case.
+# `b006qykl` (In Our Time) exists in `resolver/podcasts.yaml` as a
+# tier1 BBC podcast, but the `podcast` marker forces Spotify routing
+# per add-spotify-podcasts D4 (the marker is a behavioural signal
+# for Connect-side resume semantics, not a provider tag).
+#
+# Regex-claim path: `\bpodcast\b` triggers the Spotify skill.
+# Scoped-LLM extraction: `show = "in our time"` (marker stripped).
+# Dispatch: `spotify:show:<id>` context URI on the Spotify result —
+# `play_audio` is NOT invoked, `podcasts.yaml` is NOT consulted.
+#
+# WAV pending family recording. Manual UTM verification per task 9.3
+# (the marker-forces-Spotify rule) AND task 9.4 (the unmarkered
+# "play in our time" still routes to BBC).
+expected_tool = "play_spotify"
+expected_entity = "in our time"
+expects_stream_url = false
+expect_refusal = false

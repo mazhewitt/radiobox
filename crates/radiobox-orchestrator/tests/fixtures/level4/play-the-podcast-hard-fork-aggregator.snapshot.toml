@@ -1,0 +1,22 @@
+# Snapshot for level4 regression contract (add-spotify-podcasts task 5.6).
+#
+# Aggregator-path parity scenario. Exercises the ASR-degraded turn
+# where the orchestrator's aggregator (NOT the regex-claim primary
+# path) receives the utterance and must still emit
+# `play_spotify(show = "Hard Fork")` rather than hallucinating a
+# `play_audio(name = "Hard Fork")` call against BBC.
+#
+# Utterance: "play the podcast Hard Fork" (same surface as task 5.1,
+# but exercised via the aggregator union — `tool_subset` exposes the
+# `show` slot per task 4.1 and `SPOTIFY_PROMPT_FRAGMENT` teaches the
+# `podcast` marker rule per task 4.2).
+# Dispatch path: `dispatch_play_spotify` reads the `show` field from
+# `ResolvedPlayable::PlaySpotify` and reaches the same
+# `search_structured` → `play_context` code path as the regex-claim
+# primary path (no duplicated logic per task 4.3).
+#
+# WAV pending family recording; manual UTM verification per task 9.3.
+expected_tool = "play_spotify"
+expected_entity = "Hard Fork"
+expects_stream_url = false
+expect_refusal = false

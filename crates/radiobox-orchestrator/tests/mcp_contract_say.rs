@@ -247,10 +247,10 @@ async fn say_programme_failure_speaks_error_not_confirmation() {
     let log = event_log();
     let tts = spawn_tts_stub(log.clone(), StatusCode::OK).await;
     let resolver =
-        spawn_conditional_voice_resolver_stub(log.clone(), "Unknown Podcast".to_string()).await;
+        spawn_conditional_voice_resolver_stub(log.clone(), "Unknown Programme".to_string()).await;
     let ollama = spawn_ollama_tool_stub(
         "play_audio",
-        json!({ "name": "Unknown Podcast", "heard_text": "play unknown podcast" }),
+        json!({ "name": "Unknown Programme", "heard_text": "play unknown programme" }),
     )
     .await;
     let mut env = EnvGuard::default();
@@ -267,7 +267,7 @@ async fn say_programme_failure_speaks_error_not_confirmation() {
     let (status, body) = json_post(
         &orchestrator.base_url,
         "/say",
-        json!({ "text": "play unknown podcast" }),
+        json!({ "text": "play unknown programme" }),
     )
     .await;
 
@@ -284,7 +284,7 @@ async fn say_programme_failure_speaks_error_not_confirmation() {
     assert_eq!(
         events(&log),
         vec![
-            "resolver:play:Unknown Podcast".to_string(),
+            "resolver:play:Unknown Programme".to_string(),
             "tts:Sorry, I could not find that BBC audio.".to_string()
         ]
     );

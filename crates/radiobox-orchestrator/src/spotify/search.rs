@@ -15,6 +15,8 @@ struct SearchResponse {
     playlists: Option<SearchPage<RawPlaylist>>,
     #[serde(default)]
     tracks: Option<SearchPage<RawTrack>>,
+    #[serde(default)]
+    shows: Option<SearchPage<RawShow>>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -59,6 +61,12 @@ struct RawPlaylist {
 #[derive(Deserialize, Debug)]
 struct RawPlaylistOwner {
     id: String,
+}
+
+#[derive(Deserialize, Debug)]
+struct RawShow {
+    uri: String,
+    name: String,
 }
 
 impl SpotifyClient {
@@ -124,13 +132,15 @@ impl SpotifyClient {
 }
 
 /// Resolve a parsed search response into a single pick using the
-/// structured-field cascade (design Decision 4):
+/// structured-field cascade (design Decision 4 + add-spotify-podcasts D1):
 ///
 /// 1. `track` field → top track.
 /// 2. `album` field → top album.
-/// 3. `playlist` field → Spotify-owned playlist (else top
+/// 3. `show` field → top show (podcast).
+/// 4. `genre` / `year` field → top album, else top track.
+/// 5. `playlist` field → Spotify-owned playlist (else top
 ///    playlist by any owner).
-/// 4. `artist`-only or no fields → fallback heuristic
+/// 6. `artist`-only or no fields → fallback heuristic
 ///    (artist-exact → Spotify-owned playlist → top album →
 ///    fallback playlist).
 fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome {
@@ -149,6 +159,10 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
     let artists: Vec<RawArtist> = parsed
         .artists
         .map(|a| a.items.into_iter().flatten().collect())
+        .unwrap_or_default();
+    let shows: Vec<RawShow> = parsed
+        .shows
+        .map(|s| s.items.into_iter().flatten().collect())
         .unwrap_or_default();
 
     // 1. Track field set → top track.
@@ -175,7 +189,21 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
         return SearchOutcome::Empty;
     }
 
-    // 3a. Genre/year-only path: prefer top album, else top track
+    // 3. Show field set → top show. Placed before genre/year and
+    //    playlist so `show` short-circuits identically to `track` /
+    //    `album` (per add-spotify-podcasts task 1.4).
+    if has_value(&q.show) {
+        if let Some(s) = shows.first() {
+            return SearchOutcome::Pick(SearchResult {
+                uri: s.uri.clone(),
+                name: s.name.clone(),
+                kind: ContextKind::Show,
+            });
+        }
+        return SearchOutcome::Empty;
+    }
+
+    // 4. Genre/year-only path: prefer top album, else top track
     //     (per spec scenario "User asks to play a genre or
     //     mood"). Routed *before* the playlist/legacy paths
     //     because genre/year intent is about content, not curated
@@ -201,7 +229,7 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
         return SearchOutcome::Empty;
     }
 
-    // 3. Playlist field set → Spotify-owned playlist preferred,
+    // 5. Playlist field set → Spotify-owned playlist preferred,
     //    else top playlist.
     if has_value(&q.playlist) {
         if let Some(p) = playlists
@@ -224,7 +252,7 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
         return SearchOutcome::Empty;
     }
 
-    // 4. Fallback heuristic. The artist-exact-match shortcut uses
+    // 6. Fallback heuristic. The artist-exact-match shortcut uses
     //    either the `artist` field or the freeform `query` (which
     //    is what callers pre-migration pass in).
     let label = q
@@ -308,6 +336,17 @@ fn build_search_query(q: &StructuredQuery) -> (String, &'static str) {
         }
     }
 
+    // Show is a bare-query type (Spotify has no `show:` field filter)
+    // and short-circuits the cascade after track/album. When `show` is
+    // dominant, return just the show name so a stray `playlist` /
+    // `artist` / `genre` / `year` on the same StructuredQuery doesn't
+    // garble the `q=` blob that Spotify will run against `type=show`.
+    if !has_value(&q.track) && !has_value(&q.album) {
+        if let Some(v) = trimmed(&q.show) {
+            return (v.to_string(), "show");
+        }
+    }
+
     let mut parts: Vec<String> = Vec::new();
     push_field(&mut parts, "track", &q.track);
     push_field(&mut parts, "album", &q.album);
@@ -329,6 +368,7 @@ fn build_search_query(q: &StructuredQuery) -> (String, &'static str) {
 
     // `playlist:` isn't a documented Spotify field filter — pass the
     // playlist name as a bare query when we want playlist results.
+    // (`show` is handled by the dominant-field short-circuit above.)
     if let Some(v) = trimmed(&q.playlist) {
         parts.push(v.to_string());
     }
@@ -343,6 +383,8 @@ fn build_search_query(q: &StructuredQuery) -> (String, &'static str) {
         "track"
     } else if has_value(&q.album) {
         "album"
+    } else if has_value(&q.show) {
+        "show"
     } else if has_value(&q.playlist) {
         "playlist"
     } else if has_value(&q.artist) {
@@ -828,5 +870,83 @@ mod tests {
         let (qs, _) = super::build_search_query(&q);
         assert!(qs.contains("track:\"song name with spaces\""));
         assert!(qs.contains("artist:singleword"));
+    }
+
+    #[tokio::test]
+    async fn search_show_field_picks_top_show() {
+        let (_dir, token_path, accounts, api) = standard_search_setup().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/search"))
+            .and(query_param("type", "show"))
+            .and(query_param("q", "hard fork"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "shows": {"items": [{"uri": "spotify:show:HARD_FORK", "name": "Hard Fork"}]}
+            })))
+            .expect(1)
+            .mount(&api)
+            .await;
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let q = StructuredQuery {
+            show: Some("hard fork".to_string()),
+            ..Default::default()
+        };
+        match client.search_structured(&q).await.expect("ok") {
+            SearchOutcome::Pick(r) => {
+                assert_eq!(r.kind, ContextKind::Show);
+                assert_eq!(r.uri, "spotify:show:HARD_FORK");
+            }
+            other => panic!("expected Pick(Show), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn show_only_emits_bare_query_with_show_type() {
+        let q = StructuredQuery {
+            show: Some("hard fork".to_string()),
+            ..Default::default()
+        };
+        let (qs, types) = super::build_search_query(&q);
+        assert_eq!(qs, "hard fork");
+        assert_eq!(types, "show");
+    }
+
+    #[test]
+    fn freeform_fallback_does_not_include_show_in_type() {
+        let q = StructuredQuery::from_query("that obscure thing");
+        let (_qs, types) = super::build_search_query(&q);
+        assert_eq!(types, "artist,album,playlist");
+    }
+
+    #[test]
+    fn show_takes_precedence_over_query() {
+        let q = StructuredQuery {
+            show: Some("hard fork".to_string()),
+            query: Some("foo".to_string()),
+            ..Default::default()
+        };
+        let (qs, types) = super::build_search_query(&q);
+        assert_eq!(types, "show");
+        assert_eq!(qs, "hard fork");
+    }
+
+    #[test]
+    fn show_short_circuits_playlist_and_artist_and_genre() {
+        // Defensive guard: when the LLM mis-emits multiple fields, the
+        // `show` dominant-field short-circuit must isolate the show name
+        // so Spotify's `type=show` search isn't garbled with playlist /
+        // artist / genre scraps. The cascade is track > album > show
+        // (per task 1.4) so track + show OR album + show still picks
+        // the higher field — only the show + lower-precedence combos
+        // round-trip through the short-circuit.
+        let q = StructuredQuery {
+            show: Some("hard fork".to_string()),
+            playlist: Some("daily mix".to_string()),
+            artist: Some("kevin roose".to_string()),
+            genre: Some("technology".to_string()),
+            ..Default::default()
+        };
+        let (qs, types) = super::build_search_query(&q);
+        assert_eq!(types, "show");
+        assert_eq!(qs, "hard fork");
     }
 }
