@@ -106,6 +106,7 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                 album: pick("album"),
                 artist: pick("artist"),
                 playlist: pick("playlist"),
+                show: pick("show"),
                 genre: pick("genre"),
                 year: pick("year"),
                 query: pick("query"),

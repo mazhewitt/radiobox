@@ -5,7 +5,7 @@
 //!
 //! Routing shape (declared via the skill's `manifest()`):
 //! - `claims_via_regex: true` — `claim` runs in the router's first phase
-//!   on an exhaustive `\b(spotify|album|track|artist|playlist)\b` regex.
+//!   on an exhaustive `\b(spotify|album|track|artist|playlist|podcast)\b` regex.
 //! - `picker_advertised: false` — `\bspotify\b`-style utterances always
 //!   claim before reaching the picker.
 //! - `aggregator_order: Some(7)` — included in the aggregator as an
@@ -62,13 +62,14 @@ const DEVICE_NAME: &str = "Radiobox";
 pub(crate) const SPOTIFY_SCOPED_SYSTEM_PROMPT: &str = "\
 You are the Spotify intent parser for a household kitchen voice assistant. The user wants to play music from their Spotify account. Emit exactly one tool call to `play_spotify`.
 
-Extract STRUCTURED FIELDS from the utterance and pass them to the tool. The available fields are `track`, `album`, `artist`, `playlist`, `genre`, `year`, and a freeform `query` fallback. Strip the word 'spotify' / 'on spotify' suffix and filler words ('please', 'for me', 'would you', 'I want to', 'play', 'put on') from every field.
+Extract STRUCTURED FIELDS from the utterance and pass them to the tool. The available fields are `track`, `album`, `artist`, `playlist`, `show`, `genre`, `year`, and a freeform `query` fallback. Strip the word 'spotify' / 'on spotify' suffix and filler words ('please', 'for me', 'would you', 'I want to', 'play', 'put on') from every field.
 
 Field selection rules:
 - `track` + `artist` — when the user says 'play <song> by <artist>'. Example: 'play running up that hill by placebo' → `track='running up that hill', artist='placebo'`.
 - `album` + `artist` — when the user says 'play <album> by <artist>' or names an album. Example: 'play the white album by the beatles' → `album='white album', artist='the beatles'`.
 - `artist` alone — when the user names only an artist. Example: 'play Blur' → `artist='Blur'`. 'play Charli XCX' → `artist='Charli XCX'`. 'play a-ha' → `artist='a-ha'`.
 - `playlist` — when the user names a specific playlist. Example: 'play release radar' → `playlist='release radar'`. 'play Daily Mix 1' → `playlist='Daily Mix 1'`.
+- `show` — when the user signals podcast intent via an explicit podcast marker (see below). Example: 'play the podcast Hard Fork' → `show='Hard Fork'`. 'play the Hard Fork podcast' → `show='Hard Fork'`. 'play Pivot podcast on Spotify' → `show='Pivot'`.
 - `genre` (and `year` if mentioned) — when the user names a genre or mood. Example: 'play some jazz from the 60s' → `genre='jazz', year='1960-1969'`. 'put on some upbeat music' → `genre='upbeat'`.
 - `query` — ONLY as a fallback when none of the structured fields fit (e.g. ambiguous descriptions). Leave empty when a structured field is set.
 
@@ -76,7 +77,8 @@ Explicit type markers (apply these BEFORE the 'X by Y' lexical-cue tiebreaker be
 - If the utterance contains 'the track <X>' or '<X> track', set `track=<X>` (and `artist=<Y>` if a 'by <Y>' clause is present). Example: 'play the track Wet Dream by Wet Leg' → track='Wet Dream', artist='Wet Leg'.
 - If the utterance contains 'the album <X>' or '<X> album', set `album=<X>` (and `artist=<Y>` if a 'by <Y>' clause is present). Example: 'Hey jarvis play the Sam's Town Album on Spotify' → album='Sam's Town'.
 - If the utterance contains 'the playlist <X>' or '<X> playlist', set `playlist=<X>`. Example: 'play the best of the Killers playlist on Spotify' → playlist='best of the Killers'.
-The marker noun itself ('track' / 'album' / 'playlist') is stripped from every field value.
+- If the utterance contains 'the podcast <X>' or '<X> podcast' or 'the <X> podcast', set `show=<X>`. The marker noun 'podcast' is stripped. There is no `by <Y>` clause for podcasts — pass any trailing clause (e.g. host name) through as part of the show name. Example: 'play the podcast Hard Fork' → show='Hard Fork'. 'play the Hard Fork podcast' → show='Hard Fork'. 'play Pivot podcast on Spotify' → show='Pivot'.
+The marker noun itself ('track' / 'album' / 'playlist' / 'podcast') is stripped from every field value.
 
 When the user says 'X by Y' and NO explicit type marker is present, decide whether X is a track or album by lexical cues: short phrase / song title shape → `track`; album-ish phrasing ('the white album', 'OK Computer', a known album name) → `album`. When in doubt, prefer `track`.
 
@@ -98,12 +100,20 @@ Other rules:
 /// album" / "play a Charli XCX track" / "play some Charli XCX" all
 /// claim Spotify without needing the literal word "spotify".
 ///
+/// Further extended to `podcast` (per `add-spotify-podcasts` D2): the
+/// word "podcast" adjacent to a name signals Spotify resume semantics —
+/// the user wants Connect-side resume, not a BBC programme lookup. The
+/// keywords `show` and `episode` are deliberately absent: `show`
+/// false-matches imperative utterances like "show me the weather" and
+/// "show me the news"; `episode` has no useful surface without
+/// specific-episode-lookup support (out of scope).
+///
 /// Trade-off: if BBC ever introduces a programme whose name contains
-/// one of these words (e.g. "The Album Show"), it'd be mis-claimed.
-/// Today the household's BBC vocabulary doesn't collide; revisit if
-/// `activations` shows real mis-routes.
+/// one of these words (e.g. "The Album Show" or "The Podcast"), it'd be
+/// mis-claimed. Today the household's BBC vocabulary doesn't collide;
+/// revisit if `activations` shows real mis-routes.
 static SPOTIFY_CLAIM_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(spotify|album|track|artist|playlist)\b")
+    Regex::new(r"(?i)\b(spotify|album|track|artist|playlist|podcast)\b")
         .expect("compile spotify claim regex")
 });
 
@@ -485,6 +495,7 @@ pub(crate) async fn dispatch_play_spotify(
             album,
             artist,
             playlist,
+            show,
             genre,
             year,
             query,
@@ -493,6 +504,7 @@ pub(crate) async fn dispatch_play_spotify(
             album: album.clone(),
             artist: artist.clone(),
             playlist: playlist.clone(),
+            show: show.clone(),
             genre: genre.clone(),
             year: year.clone(),
             query: query.clone(),
@@ -723,6 +735,7 @@ pub fn extract_structured_query(tool_call: &ToolCall) -> StructuredQuery {
         album: pick("album"),
         artist: pick("artist"),
         playlist: pick("playlist"),
+        show: pick("show"),
         genre: pick("genre"),
         year: pick("year"),
         query: pick("query"),
@@ -782,6 +795,12 @@ mod tests {
             "play Mr Brightside by the Killers on Spotify",
             "play the 'best of the Killers' playlist on Spotify",
             "play the track Wet Dream by Wet Leg",
+            // Podcast keyword (task 3.1). `\bpodcast\b` claims Spotify
+            // so utterances like "play the podcast Hard Fork" don't need
+            // the literal word "spotify".
+            "play the podcast Hard Fork",
+            "play the Hard Fork podcast",
+            "play Pivot podcast on Spotify",
         ];
         for u in yes {
             assert!(claim_regex_matches(u), "should claim: {u}");
@@ -805,6 +824,17 @@ mod tests {
             "soundtrack",     // "track" inside "soundtrack" — no \b break
             "artistic",       // "artist" inside "artistic" — no \b break
             "albumin levels", // "album" inside "albumin" — no \b break
+            // `show` and `episode` are intentionally absent from the
+            // claim regex (D2: `show` false-matches imperatives;
+            // `episode` has no useful surface yet).
+            "show me the weather",
+            "show me the news",
+            "a new episode aired",
+            // `\b` only fires between a word char and a non-word char;
+            // in "podcaster" both `t` and `e` are word chars, so
+            // `\bpodcast\b` doesn't match. Substring guard for the new
+            // keyword.
+            "podcaster",
         ];
         for u in no {
             assert!(!claim_regex_matches(u), "should NOT claim: {u}");
@@ -927,6 +957,7 @@ mod tests {
             "album",
             "artist",
             "playlist",
+            "show",
             "genre",
             "year",
             "query",
@@ -943,8 +974,9 @@ mod tests {
     fn scoped_prompt_mentions_each_structured_field() {
         // The scoped prompt must name every structured field so the LLM
         // knows the slot exists. Drift between schema and prompt is a
-        // class of bug we want a unit test to catch.
-        for field in ["track", "album", "artist", "playlist", "genre", "year"] {
+        // class of bug we want a unit test to catch. `show` is the
+        // podcast field added in `add-spotify-podcasts`.
+        for field in ["track", "album", "artist", "playlist", "show", "genre", "year"] {
             assert!(
                 SPOTIFY_SCOPED_SYSTEM_PROMPT.contains(field),
                 "scoped prompt missing structured field: {field}"
@@ -954,12 +986,11 @@ mod tests {
 
     #[test]
     fn scoped_prompt_mentions_explicit_marker_rule() {
-        // Per `spotify-explicit-type-markers`: the scoped prompt must
-        // teach the LLM to honour explicit type markers ("the track X",
-        // "the album X", "the playlist X") as deterministic field
-        // selectors. A prompt edit that drops the rule should fail this
-        // test, not silently regress the four family phrasings.
-        for needle in ["the track", "the album", "the playlist"] {
+        // Per `spotify-explicit-type-markers` and `add-spotify-podcasts`:
+        // the scoped prompt must teach the LLM to honour explicit type
+        // markers ("the track X", "the album X", "the playlist X",
+        // "the podcast X") as deterministic field selectors.
+        for needle in ["the track", "the album", "the playlist", "the podcast"] {
             assert!(
                 SPOTIFY_SCOPED_SYSTEM_PROMPT.contains(needle),
                 "scoped prompt missing explicit-marker rule needle: {needle:?}"
@@ -970,8 +1001,9 @@ mod tests {
     #[test]
     fn prompt_fragment_mentions_explicit_marker_rule() {
         // Same rule must be mirrored on the aggregator-path fragment so
-        // ASR-degraded turns get identical routing (per design D1).
-        for needle in ["the track", "the album", "the playlist"] {
+        // ASR-degraded turns get identical routing (per design D5).
+        // `show` / `"the podcast"` added for `add-spotify-podcasts`.
+        for needle in ["the track", "the album", "the playlist", "the podcast"] {
             assert!(
                 SPOTIFY_PROMPT_FRAGMENT.contains(needle),
                 "SPOTIFY_PROMPT_FRAGMENT missing explicit-marker rule needle: {needle:?}"
@@ -1039,6 +1071,29 @@ mod tests {
         assert_eq!(q.album, None);
         assert_eq!(q.playlist, None);
         assert_eq!(q.query, None);
+    }
+
+    #[test]
+    fn extract_structured_query_show_field() {
+        // Contract: when the LLM honours the explicit podcast-marker rule
+        // (e.g. "play the podcast Hard Fork" → show='Hard Fork'), the
+        // orchestrator reads the `show` field correctly. This pins the
+        // post-LLM read so the `add-spotify-podcasts` path is unambiguous.
+        let call = ToolCall {
+            name: "play_spotify".to_string(),
+            arguments: json!({
+                "show": "Hard Fork",
+                "heard_text": "play the podcast Hard Fork",
+            }),
+        };
+        let q = extract_structured_query(&call);
+        assert_eq!(q.show.as_deref(), Some("Hard Fork"));
+        assert_eq!(q.track, None);
+        assert_eq!(q.album, None);
+        assert_eq!(q.artist, None);
+        assert_eq!(q.playlist, None);
+        assert_eq!(q.query, None);
+        assert!(!q.is_empty(), "show field must make query non-empty");
     }
 
     #[test]

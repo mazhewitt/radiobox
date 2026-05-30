@@ -128,6 +128,51 @@ fn spotify_claim_fires_on_every_play_spotify_entry() {
     );
 }
 
+/// add-spotify-podcasts task 6.1 — claim regex blast radius for the
+/// `\bpodcast\b` keyword extension. Asserts that podcast-marked
+/// utterances claim Spotify (so the regex-claim path picks them up
+/// without needing the literal word `spotify`) AND that nearby
+/// imperative forms (`show me ...`, `episode`, BBC's "podcaster"
+/// substring) do NOT claim. This is the keyword-level regression net
+/// for design D2.
+#[test]
+fn spotify_claim_covers_podcast_marker_without_stealing_imperatives() {
+    let yes = [
+        "play the podcast Hard Fork",
+        "play the Hard Fork podcast",
+        "play Pivot podcast on Spotify",
+        "play in our time podcast",
+        "podcast",                       // bare keyword
+        "play the desert island discs podcast",
+    ];
+    let no = [
+        // `show` and `episode` are intentionally absent from the
+        // claim regex per D2: they false-match imperatives.
+        "show me the weather",
+        "show me the news",
+        "show me what's on TV",
+        "what's the next episode of the archers",
+        "the latest episode aired today",
+        // `podcaster` is a substring of `podcast` + `er` with no \b
+        // break inside (both `t` and `e` are word chars), so
+        // `\bpodcast\b` correctly skips it.
+        "podcaster",
+        "podcasting today",
+    ];
+    for u in yes {
+        assert!(
+            claim_regex_matches(u),
+            "podcast positive case should claim: {u:?}"
+        );
+    }
+    for u in no {
+        assert!(
+            !claim_regex_matches(u),
+            "podcast negative case should NOT claim: {u:?}"
+        );
+    }
+}
+
 /// Sanity: the bbc-keyword regex on the BBC skill doesn't fire on any
 /// Spotify-corpus utterance. None of the Spotify WAVs mention "BBC",
 /// so this is currently trivially true — but if a future fixture adds

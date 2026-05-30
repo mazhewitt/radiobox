@@ -74,7 +74,7 @@ impl SpotifyClient {
         // results in HTTP 400.
         let body = match kind {
             ContextKind::Track => serde_json::json!({ "uris": [context_uri] }),
-            ContextKind::Album | ContextKind::Playlist | ContextKind::Artist => {
+            ContextKind::Album | ContextKind::Playlist | ContextKind::Artist | ContextKind::Show => {
                 serde_json::json!({ "context_uri": context_uri })
             }
         };
@@ -500,6 +500,59 @@ mod tests {
         };
         client
             .play_context("spotify:album:ABC", &ContextKind::Album, &device)
+            .await
+            .expect("play_context");
+    }
+
+    #[tokio::test]
+    async fn play_context_show_uses_context_uri_body() {
+        // add-spotify-podcasts spec scenario "Show context URI plays
+        // without an episode lookup": Show MUST dispatch via
+        // `context_uri`, NOT `uris=[...]`. Spotify Connect handles
+        // episode selection server-side; the orchestrator never fetches
+        // `/v1/shows/{id}/episodes`.
+        let dir = TempDir::new().unwrap();
+        let token_path = write_token(&dir, "RT");
+
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
+            })))
+            .mount(&accounts)
+            .await;
+
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&api)
+            .await;
+
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player/play"))
+            .and(body_json(
+                json!({"context_uri": "spotify:show:5L9aXxRO2X3iSJjvgFhEsa"}),
+            ))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&api)
+            .await;
+
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let device = DeviceInfo {
+            id: "kitchen-id".to_string(),
+            is_active: true,
+        };
+        client
+            .play_context(
+                "spotify:show:5L9aXxRO2X3iSJjvgFhEsa",
+                &ContextKind::Show,
+                &device,
+            )
             .await
             .expect("play_context");
     }

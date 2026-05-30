@@ -358,6 +358,7 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
             album,
             artist,
             playlist,
+            show,
             genre,
             year,
             query,
@@ -367,6 +368,7 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
                 .or_else(|| album.clone())
                 .or_else(|| artist.clone())
                 .or_else(|| playlist.clone())
+                .or_else(|| show.clone())
                 .or_else(|| genre.clone())
                 .or_else(|| year.clone())
                 .or_else(|| query.clone());

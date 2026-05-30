@@ -1,0 +1,18 @@
+# Snapshot for level4 regression contract (add-spotify-podcasts task 5.4).
+#
+# Utterance: "play pivot on spotify" — bare form, no `podcast` marker.
+# Regex-claim path: `\bspotify\b` triggers the Spotify skill.
+# Scoped-LLM extraction: NO `show` field — falls into the music
+# heuristic. The LLM should emit `artist = "Pivot"` (or `playlist =
+# "Pivot"`); the search builder routes to
+# `type=artist,album,playlist&q=Pivot` and the resolver applies the
+# legacy artist-exact / Spotify-owned-playlist / top-album cascade.
+# Per spec scenario "Show marker requires the podcast keyword —
+# bare 'play X on spotify' routes to music", `type=show` MUST NOT
+# appear in the issued URL on this utterance.
+#
+# WAV pending family recording; manual UTM verification per task 9.3.
+expected_tool = "play_spotify"
+expected_entity = "Pivot"
+expects_stream_url = false
+expect_refusal = false

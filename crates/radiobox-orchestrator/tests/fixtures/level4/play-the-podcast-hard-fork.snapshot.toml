@@ -1,0 +1,17 @@
+# Snapshot for level4 regression contract (add-spotify-podcasts task 5.1).
+#
+# Utterance: "play the podcast Hard Fork" (no word `spotify`).
+# Regex-claim path: `\bpodcast\b` triggers the Spotify skill.
+# Scoped-LLM extraction: `show = "Hard Fork"` (marker noun `podcast`
+# stripped; no `by <Y>` clause for podcasts).
+# Dispatch: `PUT /v1/me/player/play` with
+# `{"context_uri": "spotify:show:<id>"}` (Spotify Connect resumes
+# server-side; no `/v1/shows/{id}/episodes` lookup).
+#
+# WAV pending family recording — verified end-to-end via task 9.3
+# (manual UTM voice test). This snapshot pins the routing contract
+# so the golden-set entry can be wired in once the WAV exists.
+expected_tool = "play_spotify"
+expected_entity = "Hard Fork"
+expects_stream_url = false
+expect_refusal = false

@@ -574,11 +574,11 @@ fn weather_query_schema() -> Value {
 // `play_audio` call against BBC.
 
 pub const SPOTIFY_PROMPT_FRAGMENT: &str = "\
-- `play_spotify` — when the user mentions Spotify, or names a track / album / artist / playlist / genre as a music-account concept. \
-Examples: 'play X on spotify', 'put on the new Charli XCX album', 'play Daily Mix 1', 'play running up that hill by placebo'. \
-Prefer the structured fields (`track`, `album`, `artist`, `playlist`, `genre`, `year`) over the freeform `query`. Strip the word 'spotify' / 'on spotify' and filler words ('please', 'for me') from every field. \
-Explicit type markers: 'the track <X>' or '<X> track' → set `track=<X>`; 'the album <X>' or '<X> album' → set `album=<X>`; 'the playlist <X>' or '<X> playlist' → set `playlist=<X>`. The marker noun itself is stripped from the field value. A 'by <Y>' clause sets `artist=<Y>`. Explicit markers take precedence over any 'X by Y' lexical-cue guessing. \
-Pick `play_spotify` over `play_audio` whenever the utterance contains the words 'spotify', 'album', 'track', 'artist', or 'playlist' — those are music-account concepts, not BBC programme titles.";
+- `play_spotify` — when the user mentions Spotify, or names a track / album / artist / playlist / podcast / genre as a music-account concept. \
+Examples: 'play X on spotify', 'put on the new Charli XCX album', 'play Daily Mix 1', 'play running up that hill by placebo', 'play the podcast Hard Fork'. \
+Prefer the structured fields (`track`, `album`, `artist`, `playlist`, `show`, `genre`, `year`) over the freeform `query`. Strip the word 'spotify' / 'on spotify' and filler words ('please', 'for me') from every field. \
+Explicit type markers: 'the track <X>' or '<X> track' → set `track=<X>`; 'the album <X>' or '<X> album' → set `album=<X>`; 'the playlist <X>' or '<X> playlist' → set `playlist=<X>`; 'the podcast <X>' or '<X> podcast' → set `show=<X>`. The marker noun itself is stripped from the field value. A 'by <Y>' clause sets `artist=<Y>` (not applicable for podcast markers). Explicit markers take precedence over any 'X by Y' lexical-cue guessing. \
+Pick `play_spotify` over `play_audio` whenever the utterance contains the words 'spotify', 'album', 'track', 'artist', 'playlist', or 'podcast' — those are music-account concepts, not BBC programme titles.";
 
 pub fn spotify_tools() -> Vec<Value> {
     vec![play_spotify_schema()]
@@ -634,6 +634,15 @@ pub fn play_spotify_schema() -> Value {
                                         playlist on Spotify' → playlist='best of the \
                                         Killers' (the marker noun 'playlist' is \
                                         stripped)."
+                    },
+                    "show": {
+                        "type": "string",
+                        "description": "Podcast show name when the user signals podcast \
+                                        intent (e.g. 'play the podcast Hard Fork' → \
+                                        show='Hard Fork'). Explicit podcast marker \
+                                        examples: 'the podcast <X>' / '<X> podcast' / \
+                                        'the <X> podcast' → show='<X>' (the marker \
+                                        noun 'podcast' is stripped)."
                     },
                     "genre": {
                         "type": "string",

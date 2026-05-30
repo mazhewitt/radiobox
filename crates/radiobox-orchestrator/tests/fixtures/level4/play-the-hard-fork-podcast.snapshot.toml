@@ -1,0 +1,14 @@
+# Snapshot for level4 regression contract (add-spotify-podcasts task 5.2).
+#
+# Utterance: "play the Hard Fork podcast" — the `the <X> podcast`
+# marker shape.
+# Regex-claim path: `\bpodcast\b` triggers the Spotify skill.
+# Scoped-LLM extraction: `show = "Hard Fork"` (marker noun stripped).
+# Dispatch: same `spotify:show:<id>` context URI as the
+# `the podcast <X>` form — equivalent routing.
+#
+# WAV pending family recording; manual UTM verification per task 9.3.
+expected_tool = "play_spotify"
+expected_entity = "Hard Fork"
+expects_stream_url = false
+expect_refusal = false
