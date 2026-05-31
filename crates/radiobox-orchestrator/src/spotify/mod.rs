@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use tracing::warn;
 
+mod episodes;
 mod http_client;
 mod playback;
 mod search;
@@ -33,6 +34,8 @@ mod search;
 mod tests_common;
 mod token;
 mod types;
+
+pub use episodes::show_id_from_uri;
 
 pub use types::{
     ContextKind, DeviceInfo, NowPlaying, Provider, SearchOutcome, SearchResult, SpotifyError,

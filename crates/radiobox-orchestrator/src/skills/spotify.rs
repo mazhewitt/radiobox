@@ -46,7 +46,10 @@ use uuid::Uuid;
 
 use super::OrchestratorContext;
 use crate::confirmation::speak_error;
-use crate::spotify::{Provider, SearchOutcome, SpotifyClient, SpotifyError, StructuredQuery};
+use crate::spotify::{
+    show_id_from_uri, ContextKind, Provider, SearchOutcome, SearchResult, SpotifyClient,
+    SpotifyError, StructuredQuery,
+};
 
 /// Device name we tell librespot to advertise; matched against
 /// `/v1/me/player/devices` on every play (per design D2).
@@ -77,7 +80,7 @@ Explicit type markers (apply these BEFORE the 'X by Y' lexical-cue tiebreaker be
 - If the utterance contains 'the track <X>' or '<X> track', set `track=<X>` (and `artist=<Y>` if a 'by <Y>' clause is present). Example: 'play the track Wet Dream by Wet Leg' → track='Wet Dream', artist='Wet Leg'.
 - If the utterance contains 'the album <X>' or '<X> album', set `album=<X>` (and `artist=<Y>` if a 'by <Y>' clause is present). Example: 'Hey jarvis play the Sam's Town Album on Spotify' → album='Sam's Town'.
 - If the utterance contains 'the playlist <X>' or '<X> playlist', set `playlist=<X>`. Example: 'play the best of the Killers playlist on Spotify' → playlist='best of the Killers'.
-- If the utterance contains 'the podcast <X>' or '<X> podcast' or 'the <X> podcast', set `show=<X>`. The marker noun 'podcast' is stripped. There is no `by <Y>` clause for podcasts — pass any trailing clause (e.g. host name) through as part of the show name. Example: 'play the podcast Hard Fork' → show='Hard Fork'. 'play the Hard Fork podcast' → show='Hard Fork'. 'play Pivot podcast on Spotify' → show='Pivot'.
+- If the utterance contains 'the podcast <X>' or '<X> podcast' or 'the <X> podcast', set `show=<X>`. The marker noun 'podcast' is stripped. Also strip leading recency filler from `show`: remove leading 'latest', 'newest', or 'the' before setting the field value. Example: 'play the latest Hard Fork podcast' → show='Hard Fork' (NOT 'latest Hard Fork'). 'play the newest Pivot podcast on Spotify' → show='Pivot'. There is no `by <Y>` clause for podcasts — pass any trailing clause (e.g. host name) through as part of the show name. Example: 'play the podcast Hard Fork' → show='Hard Fork'. 'play the Hard Fork podcast' → show='Hard Fork'. 'play Pivot podcast on Spotify' → show='Pivot'.
 The marker noun itself ('track' / 'album' / 'playlist' / 'podcast') is stripped from every field value.
 
 When the user says 'X by Y' and NO explicit type marker is present, decide whether X is a track or album by lexical cues: short phrase / song title shape → `track`; album-ish phrasing ('the white album', 'OK Computer', a known album name) → `album`. When in doubt, prefer `track`.
@@ -195,14 +198,13 @@ impl Skill<OrchestratorContext> for SpotifySkill {
         // skip the LLM call entirely and speak the auth error.
         if let Some(reason) = self.spotify.is_degraded().await {
             warn!(target: "spotify", reason, "play_spotify dispatch aborted — client degraded");
-            return Err(self
-                .speak_and_silent_failure(
-                    ctx,
-                    SkillFailureKind::Internal,
-                    "spotify_unauthorised",
-                    SPOTIFY_NOT_AUTHORISED,
-                )
-                .await);
+            return Err(speak_silent_failure(
+                ctx,
+                SkillFailureKind::Internal,
+                "spotify_unauthorised",
+                SPOTIFY_NOT_AUTHORISED,
+            )
+            .await);
         }
 
         // Scoped LLM call: `tools=[play_spotify]` only.
@@ -279,202 +281,137 @@ impl SpotifySkill {
         q: StructuredQuery,
         heard_text: &str,
     ) -> Result<SkillOutcome, SkillFailure> {
-        if q.is_empty() {
-            // No structured field AND no freeform query — prompt for
-            // a target rather than silently failing (D7).
-            return Err(self
-                .speak_and_silent_failure(
-                    ctx,
-                    SkillFailureKind::Validation,
-                    "validation",
-                    SPOTIFY_PROMPT_FOR_TARGET,
-                )
-                .await);
+        resolve_and_play(
+            ctx,
+            &self.spotify,
+            &self.current_provider,
+            q,
+            heard_text,
+            IntentVia::Llm,
+        )
+        .await
+    }
+}
+
+/// Shared resolve→play composition for both Spotify entry points: the
+/// regex-claim [`SpotifySkill::play_spotify_handler`] and the aggregator
+/// [`dispatch_play_spotify`]. Takes the client/provider handles directly
+/// so it is agnostic to whether they came from a live `SpotifySkill`
+/// instance (`&self.spotify`) or from `ctx.state`. The two entry points
+/// stay as thin wrappers (one is a `&self` method, the other a free
+/// function reading `ctx.state`); only this genuinely-shared middle is
+/// deduplicated. See `add-spotify-podcast-latest` design D3.
+///
+/// Steps: validate non-empty → structured search → device lookup →
+/// transfer + play → flip `current_provider = Spotify`. Errors map via
+/// the shared [`map_spotify_error_ctx`].
+async fn resolve_and_play(
+    ctx: &OrchestratorContext,
+    spotify: &SpotifyClient,
+    current_provider: &RwLock<Provider>,
+    q: StructuredQuery,
+    heard_text: &str,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    if q.is_empty() {
+        // No structured field AND no freeform query — prompt for a
+        // target rather than silently failing (D7).
+        return Err(speak_silent_failure(
+            ctx,
+            SkillFailureKind::Validation,
+            "validation",
+            SPOTIFY_PROMPT_FOR_TARGET,
+        )
+        .await);
+    }
+    let label = q.display_label();
+
+    // 1. Structured search. The builder serialises filled fields into
+    //    Spotify's `q=field:"value"` syntax and selects `type=` to
+    //    match the dominant field. resolve_outcome then picks per the
+    //    cascade (track → album → playlist → fallback heuristic).
+    let outcome = match spotify.search_structured(&q).await {
+        Ok(o) => o,
+        Err(err) => return Err(map_spotify_error_ctx(ctx, err, &label).await),
+    };
+    let search = match outcome {
+        SearchOutcome::Pick(r) => r,
+        SearchOutcome::Empty => {
+            return Err(map_spotify_error_ctx(
+                ctx,
+                SpotifyError::NoResults {
+                    query: label.clone(),
+                },
+                &label,
+            )
+            .await);
         }
-        let label = q.display_label();
+    };
 
-        // 1. Structured search. The builder serialises filled fields
-        //    into Spotify's `q=field:"value"` syntax and selects
-        //    `type=` to match the dominant field. resolve_outcome
-        //    then picks per the cascade (track → album → playlist →
-        //    fallback heuristic).
-        let outcome = match self.spotify.search_structured(&q).await {
-            Ok(o) => o,
-            Err(err) => return Err(self.map_spotify_error(ctx, err, &label).await),
-        };
-        let search = match outcome {
-            SearchOutcome::Pick(r) => r,
-            SearchOutcome::Empty => {
-                return Err(self
-                    .map_spotify_error(
-                        ctx,
-                        SpotifyError::NoResults {
-                            query: label.clone(),
-                        },
-                        &label,
-                    )
-                    .await);
-            }
-        };
+    // 1b. Show → latest-episode expansion (add-spotify-podcast-latest
+    //     D1). "play the podcast X" should play the most-recent
+    //     episode, not whatever Spotify Connect's resume heuristic
+    //     picks (oldest/intro on a never-played show). On lookup
+    //     failure or no episodes, fall back to the show pick itself
+    //     (played via `context_uri`) so the play still starts.
+    let search = expand_show_to_latest_episode(spotify, search).await;
 
-        // 2. Device lookup by name (D2 — no cached id).
-        let device = match self.spotify.lookup_device_by_name(DEVICE_NAME).await {
-            Ok(Some(d)) => d,
-            Ok(None) => {
-                return Err(self
-                    .speak_and_silent_failure(
-                        ctx,
-                        SkillFailureKind::ResolveFailed,
-                        "spotify_device_not_found",
-                        SPOTIFY_SPEAKER_OFFLINE,
-                    )
-                    .await);
-            }
-            Err(err) => return Err(self.map_spotify_error(ctx, err, &label).await),
-        };
-
-        // 3. Transfer + play. Pass `search.kind` so play_context picks
-        //    the right body shape (uris=[...] for Track,
-        //    context_uri=... for everything else).
-        if let Err(err) = self
-            .spotify
-            .play_context(&search.uri, &search.kind, &device)
-            .await
-        {
-            return Err(self.map_spotify_error(ctx, err, &label).await);
+    // 2. Device lookup by name (D2 — no cached id).
+    let device = match spotify.lookup_device_by_name(DEVICE_NAME).await {
+        Ok(Some(d)) => d,
+        Ok(None) => {
+            return Err(speak_silent_failure(
+                ctx,
+                SkillFailureKind::ResolveFailed,
+                "spotify_device_not_found",
+                SPOTIFY_SPEAKER_OFFLINE,
+            )
+            .await);
         }
+        Err(err) => return Err(map_spotify_error_ctx(ctx, err, &label).await),
+    };
 
-        // 4. Provider switch (D1).
-        *self.current_provider.write().await = Provider::Spotify;
-        ctx.state
-            .listen_window
-            .note_provider_playing(Provider::Spotify)
-            .await;
+    // 3. Transfer + play. Pass `search.kind` so play_context picks the
+    //    right body shape (uris=[...] for Track/Episode,
+    //    context_uri=... for everything else).
+    if let Err(err) = spotify
+        .play_context(&search.uri, &search.kind, &device)
+        .await
+    {
+        return Err(map_spotify_error_ctx(ctx, err, &label).await);
+    }
 
-        let context_type = search.kind.as_str();
-        let result = json!({
+    // 4. Provider switch (D1).
+    *current_provider.write().await = Provider::Spotify;
+    ctx.state
+        .listen_window
+        .note_provider_playing(Provider::Spotify)
+        .await;
+
+    let context_type = search.kind.as_str();
+    let result = json!({
+        "context_type": context_type,
+        "context_uri": search.uri,
+        "context_name": search.name,
+        "device_name": DEVICE_NAME,
+        "state": "playing",
+        "heard_text": heard_text,
+    });
+
+    Ok(SkillOutcome {
+        via,
+        tool: Some("play_spotify".to_string()),
+        result,
+        // Music is the ack — no spoken confirmation (per design / proposal).
+        confirmation: None,
+        activation_args: json!({
+            "query": label,
             "context_type": context_type,
             "context_uri": search.uri,
             "context_name": search.name,
-            "device_name": DEVICE_NAME,
-            "state": "playing",
-            "heard_text": heard_text,
-        });
-
-        Ok(SkillOutcome {
-            via: IntentVia::Llm,
-            tool: Some("play_spotify".to_string()),
-            result,
-            // Music is the ack — no spoken confirmation (per design /
-            // proposal).
-            confirmation: None,
-            activation_args: json!({
-                "query": label,
-                "context_type": context_type,
-                "context_uri": search.uri,
-                "context_name": search.name,
-            }),
-            attributed_skill: Some("spotify"),
-        })
-    }
-
-    async fn map_spotify_error(
-        &self,
-        ctx: &OrchestratorContext,
-        err: SpotifyError,
-        query: &str,
-    ) -> SkillFailure {
-        match err {
-            SpotifyError::Degraded { reason } => {
-                warn!(target: "spotify", reason, "play_spotify failed: degraded");
-                self.speak_and_silent_failure(
-                    ctx,
-                    SkillFailureKind::Internal,
-                    "spotify_unauthorised",
-                    SPOTIFY_NOT_AUTHORISED,
-                )
-                .await
-            }
-            SpotifyError::NoResults { .. } => {
-                let spoken = format!("I couldn't find anything for {} on Spotify.", query);
-                self.speak_and_silent_failure_text(
-                    ctx,
-                    SkillFailureKind::UnknownEntity,
-                    "spotify_no_results",
-                    &spoken,
-                )
-                .await
-            }
-            SpotifyError::DeviceNotFound { .. } => {
-                self.speak_and_silent_failure(
-                    ctx,
-                    SkillFailureKind::ResolveFailed,
-                    "spotify_device_not_found",
-                    SPOTIFY_SPEAKER_OFFLINE,
-                )
-                .await
-            }
-            SpotifyError::Unreachable(reason) => {
-                warn!(target: "spotify", reason, "play_spotify failed: unreachable");
-                self.speak_and_silent_failure(
-                    ctx,
-                    SkillFailureKind::Internal,
-                    "spotify_unreachable",
-                    SPOTIFY_UNREACHABLE,
-                )
-                .await
-            }
-            SpotifyError::Rejected { status, body } => {
-                warn!(target: "spotify", status, body, "play_spotify failed: 4xx");
-                self.speak_and_silent_failure(
-                    ctx,
-                    SkillFailureKind::Internal,
-                    "spotify_play_failed",
-                    SPOTIFY_UNREACHABLE,
-                )
-                .await
-            }
-            SpotifyError::Validation(message) => {
-                SkillFailure::new(SkillFailureKind::Validation, message).with_tool("play_spotify")
-            }
-            SpotifyError::NoActiveSession => {
-                self.speak_and_silent_failure(
-                    ctx,
-                    SkillFailureKind::ResolveFailed,
-                    "spotify_no_active_session",
-                    SPOTIFY_SPEAKER_OFFLINE,
-                )
-                .await
-            }
-        }
-    }
-
-    async fn speak_and_silent_failure(
-        &self,
-        ctx: &OrchestratorContext,
-        kind: SkillFailureKind,
-        diagnostic: &'static str,
-        spoken_text: &'static str,
-    ) -> SkillFailure {
-        self.speak_and_silent_failure_text(ctx, kind, diagnostic, spoken_text)
-            .await
-    }
-
-    async fn speak_and_silent_failure_text(
-        &self,
-        ctx: &OrchestratorContext,
-        kind: SkillFailureKind,
-        diagnostic: &str,
-        spoken_text: &str,
-    ) -> SkillFailure {
-        let mut failure = SkillFailure::new(kind, diagnostic).with_tool("play_spotify");
-        if let Some(diag) = speak_error(&ctx.state, spoken_text).await {
-            if let Ok(value) = serde_json::to_value(&diag) {
-                failure = failure.with_existing_error_tts(value);
-            }
-        }
-        failure.silent()
-    }
+        }),
+        attributed_skill: Some("spotify"),
+    })
 }
 
 /// Aggregator-path Spotify dispatch. Used by [`dispatch_resolved`] when
@@ -529,92 +466,64 @@ pub(crate) async fn dispatch_play_spotify(
         .await);
     }
 
-    if q.is_empty() {
-        return Err(speak_silent_failure(
-            ctx,
-            SkillFailureKind::Validation,
-            "validation",
-            SPOTIFY_PROMPT_FOR_TARGET,
-        )
-        .await);
-    }
-    let label = q.display_label();
-
-    let outcome = match ctx.state.spotify_client.search_structured(&q).await {
-        Ok(o) => o,
-        Err(err) => return Err(map_spotify_error_ctx(ctx, err, &label).await),
-    };
-    let search = match outcome {
-        SearchOutcome::Pick(r) => r,
-        SearchOutcome::Empty => {
-            return Err(map_spotify_error_ctx(
-                ctx,
-                SpotifyError::NoResults {
-                    query: label.clone(),
-                },
-                &label,
-            )
-            .await);
-        }
-    };
-
-    let device = match ctx
-        .state
-        .spotify_client
-        .lookup_device_by_name(DEVICE_NAME)
-        .await
-    {
-        Ok(Some(d)) => d,
-        Ok(None) => {
-            return Err(speak_silent_failure(
-                ctx,
-                SkillFailureKind::ResolveFailed,
-                "spotify_device_not_found",
-                SPOTIFY_SPEAKER_OFFLINE,
-            )
-            .await);
-        }
-        Err(err) => return Err(map_spotify_error_ctx(ctx, err, &label).await),
-    };
-
-    if let Err(err) = ctx
-        .state
-        .spotify_client
-        .play_context(&search.uri, &search.kind, &device)
-        .await
-    {
-        return Err(map_spotify_error_ctx(ctx, err, &label).await);
-    }
-
-    *ctx.state.current_provider.write().await = Provider::Spotify;
-    ctx.state
-        .listen_window
-        .note_provider_playing(Provider::Spotify)
-        .await;
-
-    let context_type = search.kind.as_str();
-    let result = json!({
-        "context_type": context_type,
-        "context_uri": search.uri,
-        "context_name": search.name,
-        "device_name": DEVICE_NAME,
-        "state": "playing",
-        "heard_text": resolved.heard_text,
-    });
-
-    Ok(SkillOutcome {
+    resolve_and_play(
+        ctx,
+        &ctx.state.spotify_client,
+        &ctx.state.current_provider,
+        q,
+        &resolved.heard_text,
         via,
-        tool: Some("play_spotify".to_string()),
-        result,
-        confirmation: None,
-        activation_args: json!({
-            "query": label,
-            "context_type": context_type,
-            "context_uri": search.uri,
-            "context_name": search.name,
-        }),
-        attributed_skill: Some("spotify"),
-    })
+    )
+    .await
+}
+
+/// Expand a resolved Spotify show pick to its latest episode.
+///
+/// If `search.kind` is not [`ContextKind::Show`], the pick is returned
+/// unchanged (pass-through for tracks, albums, artists, playlists, and
+/// already-resolved episodes).
+///
+/// For a show pick, extracts the show ID from `search.uri` and calls
+/// [`SpotifyClient::latest_episode`]. On success the episode `SearchResult`
+/// is returned; on any failure (transport error, 5xx, empty episode list,
+/// or malformed URI) the original show pick is returned unchanged so the
+/// caller can still start playback via `context_uri` (per design D1 —
+/// fail-open rather than blocking the play entirely).
+pub(crate) async fn expand_show_to_latest_episode(
+    spotify: &SpotifyClient,
+    search: SearchResult,
+) -> SearchResult {
+    if search.kind != ContextKind::Show {
+        return search;
+    }
+    let Some(show_id) = show_id_from_uri(&search.uri) else {
+        warn!(
+            target: "spotify",
+            uri = %search.uri,
+            "expand_show_to_latest_episode: malformed show URI — falling back to show pick"
+        );
+        return search;
+    };
+    match spotify.latest_episode(show_id).await {
+        Ok(Some(episode)) => episode,
+        Ok(None) => {
+            warn!(
+                target: "spotify",
+                show_id,
+                "expand_show_to_latest_episode: no episodes found — falling back to show pick"
+            );
+            search
+        }
+        Err(err) => {
+            warn!(
+                target: "spotify",
+                show_id,
+                error = %err,
+                "expand_show_to_latest_episode: episode lookup failed — falling back to show pick"
+            );
+            search
+        }
+    }
 }
 
 async fn map_spotify_error_ctx(
@@ -1007,6 +916,33 @@ mod tests {
             assert!(
                 SPOTIFY_PROMPT_FRAGMENT.contains(needle),
                 "SPOTIFY_PROMPT_FRAGMENT missing explicit-marker rule needle: {needle:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn scoped_prompt_strips_show_recency_filler() {
+        // Per `add-spotify-podcast-latest` task 5.1: the scoped prompt must
+        // teach the LLM to strip recency filler ("latest", "newest", "the")
+        // from the `show` field so "play the latest Hard Fork podcast"
+        // → show='hard fork', NOT show='latest hard fork'.
+        for needle in ["latest", "newest"] {
+            assert!(
+                SPOTIFY_SCOPED_SYSTEM_PROMPT.contains(needle),
+                "scoped prompt missing show filler-strip needle: {needle:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn prompt_fragment_strips_show_recency_filler() {
+        // Parity with `scoped_prompt_strips_show_recency_filler`: the
+        // aggregator-path fragment must carry the same show filler-strip
+        // rule so ASR-degraded turns get identical extraction.
+        for needle in ["latest", "newest"] {
+            assert!(
+                SPOTIFY_PROMPT_FRAGMENT.contains(needle),
+                "SPOTIFY_PROMPT_FRAGMENT missing show filler-strip needle: {needle:?}"
             );
         }
     }
