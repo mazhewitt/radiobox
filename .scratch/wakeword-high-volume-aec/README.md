@@ -85,26 +85,50 @@ the log.
 ### Phase 1 — Controlled measurement with known signals
 
 Once Phase 0 is live, run a structured experiment on the Pi using
-`deploy/scripts/xvf_aec_measure.sh`:
+`deploy/scripts/xvf_aec_measure.sh`.
 
-1. **Generate test signals** (`gen` command). Creates:
+**Mux config for the experiment** (set by the script, restored on exit):
+
+- L = `MUX_PROCESSED_MICS[6]:0` — beamformed mic input, pre-AEC (baseline)
+- R = `MUX_USER_CHOSEN_CHANNELS[8]:0` — fully processed output, post-AEC
+  (what the wake word and ASR currently receive)
+
+Both ends of the AEC pipeline are captured in one stereo recording, so:
+
+- **ERLE** drops out per window as `20·log10(rms(L) / rms(R))` — how
+  much energy the AEC removed.
+- **Voice preservation** drops out as `chirp_db(R) − chirp_db(L)` —
+  whether the AEC is also suppressing the phone reference signal we
+  *wanted* preserved. 0 dB = perfect; negative = AEC ate the voice.
+
+Caveat: `MUX_PROCESSED_MICS` is inferred to be pre-AEC from XMOS naming
+convention but firmware docs don't confirm it. If L turns out to already
+be AEC'd (i.e. `rms(L) ≈ rms(R)` even at high volume), fall back to
+`MUX_MICS_W_GAIN[3]` or a raw mic for the baseline.
+
+**Steps:**
+
+1. **Stop the wake word service** — it reads from the same capture
+   endpoint and the experiment mux changes what that endpoint emits.
+   ```
+   systemctl stop radiobox-wakeword.service
+   ```
+2. **Generate test signals** (`gen` command). Creates:
    - `speaker_pink_20s.wav` — pink noise for the system speakers
-   - `speaker_sweep_20s.wav` — 100–4000 Hz sweep (reveals frequency-dependent AEC gaps)
+   - `speaker_sweep_20s.wav` — 100–4000 Hz sweep (frequency-dependent AEC gaps)
    - `phone_ref.wav` — repeated 2.5 kHz chirps to play from a phone near the mic
-2. **Copy `phone_ref.wav` to phone.**
-3. **Run the automated sweep** (`sweep baseline 8`). Records 8 seconds at
-   each of 0%, 30%, 50%, 70%, 90% dongle volume. At each level it
-   captures both production mux (L=AEC'd output, R=AEC residuals) and
-   raw mux (L=raw mic, R=far-end reference). Run this twice:
-   - Once with **speaker only** (no phone) — isolates AEC residual energy.
-   - Once with **speaker + phone chirps** — measures whether the phone
-     signal is still detectable above the residual (simulates a user
-     trying to wake).
-4. **Analyse** with `deploy/scripts/aec_analyse.py`. Reports ERLE and
-   phone-signal SNR at each volume. Key thresholds:
-   - ERLE < 10 dB = AEC struggling
-   - Phone SNR < 6 dB = wake word would have difficulty hearing a voice
-5. **Record the numbers** in a comment on this issue. These are the
+3. **Copy `phone_ref.wav` to phone.**
+4. **Run the automated sweep** (`sweep baseline 8`). Records 8 seconds
+   at each of 0%, 30%, 50%, 70%, 90% dongle volume. Run twice:
+   - Once with **speaker only** (no phone) — isolates ERLE and AEC bleed.
+   - Once with **speaker + phone chirps** — adds voice preservation.
+5. **Analyse** with `deploy/scripts/aec_analyse.py`. Reports per volume:
+   - L RMS, R RMS, ERLE
+   - Phone chirp energy in L vs R, voice preservation ratio
+   - Thresholds: ERLE < 10 dB = AEC struggling; voice preservation
+     < −6 dB = AEC over-cancelling.
+6. **Restart the wake word service.**
+7. **Record the numbers** in a comment on this issue. These are the
    baseline for all subsequent tuning.
 
 ### Phase 2 — Targeted tuning (one knob at a time, after Phase 0+1 baseline)

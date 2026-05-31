@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Analyse AEC measurement recordings from xvf_aec_measure.sh.
 
-Reads pairs of recordings (_prod.wav and _raw.wav) at each volume level and
-reports:
-  - Residual echo energy (how much speaker signal leaks through AEC)
-  - ERLE (Echo Return Loss Enhancement) in dB
-  - Phone reference signal detection (if phone_ref.wav was playing)
-  - Effective SNR for the wake word detector
+Each recording is a stereo WAV from the XVF3800's experiment mux:
+  L = MUX_PROCESSED_MICS       (beamformed mic input, pre-AEC baseline)
+  R = MUX_USER_CHOSEN_CHANNELS (fully processed output, post-AEC)
+
+For each recording at volume V the script reports:
+  - L RMS, R RMS in dBFS
+  - ERLE = 20 * log10(rms_L / rms_R) — how much energy AEC removed
+  - Phone chirp energy in L vs R — whether AEC also suppressed the
+    voice signal we wanted preserved (negative = voice suppressed)
 
 Usage:
     python3 aec_analyse.py /tmp/aec_measure/ --label mytest
@@ -51,20 +54,20 @@ def rms_db(signal: np.ndarray) -> float:
     return 20 * np.log10(r / 32768.0)
 
 
-def detect_chirps(signal: np.ndarray, sr: int, chirp_freq: float = 2500.0,
-                  chirp_dur: float = 0.2, gap_dur: float = 0.3) -> dict:
-    """Detect repeated chirp pattern from phone_ref.wav in a recording.
+def chirp_band_energy_db(signal: np.ndarray, sr: int,
+                         chirp_freq: float = 2500.0,
+                         window_ms: int = 50) -> tuple[float, int]:
+    """Energy in the chirp frequency band, plus a count of chirps detected.
 
-    Returns dict with chirp_count, mean_chirp_power_db, mean_gap_power_db, snr_db.
+    Returns (mean_chirp_band_db, chirp_count).
+    Slides a window over the signal, computes power in a ±10% band around
+    chirp_freq, and counts excursions above a noise-floor threshold.
     """
-    period_samples = int((chirp_dur + gap_dur) * sr)
-    chirp_samples = int(chirp_dur * sr)
-
-    # Bandpass around chirp frequency using DFT on windows.
-    window_ms = 50
     window_samples = int(window_ms * sr / 1000)
     hop = window_samples // 2
     n_windows = max(1, (len(signal) - window_samples) // hop)
+    if n_windows < 2:
+        return -120.0, 0
 
     chirp_bin_lo = int(chirp_freq * 0.9 * window_samples / sr)
     chirp_bin_hi = int(chirp_freq * 1.1 * window_samples / sr) + 1
@@ -79,8 +82,7 @@ def detect_chirps(signal: np.ndarray, sr: int, chirp_freq: float = 2500.0,
         powers[i] = np.mean(spectrum[chirp_bin_lo:chirp_bin_hi] ** 2)
 
     if np.max(powers) < 1e-6:
-        return {"chirp_count": 0, "mean_chirp_power_db": -120.0,
-                "mean_gap_power_db": -120.0, "snr_db": 0.0}
+        return -120.0, 0
 
     threshold = np.max(powers) * 0.15
     above = powers > threshold
@@ -93,115 +95,120 @@ def detect_chirps(signal: np.ndarray, sr: int, chirp_freq: float = 2500.0,
         elif not v:
             in_chirp = False
 
-    chirp_power = np.mean(powers[above]) if np.any(above) else 1e-10
-    gap_power = np.mean(powers[~above]) if np.any(~above) else 1e-10
+    chirp_power = np.mean(powers[above]) if np.any(above) else np.mean(powers)
+    return 10 * np.log10(max(chirp_power, 1e-10)), chirp_count
 
-    chirp_db = 10 * np.log10(max(chirp_power, 1e-10))
-    gap_db = 10 * np.log10(max(gap_power, 1e-10))
+
+def analyse_recording(label: str, vol: str, path: Path) -> dict:
+    """Analyse one stereo recording (L=pre-AEC, R=post-AEC)."""
+    left, right, sr = read_wav_channels(path)
+
+    l_rms_db = rms_db(left)
+    r_rms_db = rms_db(right)
+    l_rms_lin = rms(left)
+    r_rms_lin = rms(right)
+
+    if l_rms_lin > 1e-10 and r_rms_lin > 1e-10:
+        erle = 20 * np.log10(l_rms_lin / r_rms_lin)
+    else:
+        erle = None
+
+    l_chirp_db, l_chirps = chirp_band_energy_db(left, sr)
+    r_chirp_db, r_chirps = chirp_band_energy_db(right, sr)
+
+    # Voice preservation: how much of the phone chirp's energy survives the
+    # AEC. 0 dB = perfectly preserved, negative = AEC ate the voice.
+    if l_chirps > 2 and r_chirps > 2:
+        voice_preservation_db = r_chirp_db - l_chirp_db
+    else:
+        voice_preservation_db = None
 
     return {
-        "chirp_count": chirp_count,
-        "mean_chirp_power_db": round(chirp_db, 1),
-        "mean_gap_power_db": round(gap_db, 1),
-        "snr_db": round(chirp_db - gap_db, 1),
+        "label": label,
+        "volume": vol,
+        "l_rms_db": round(l_rms_db, 1),
+        "r_rms_db": round(r_rms_db, 1),
+        "erle_db": round(erle, 1) if erle is not None else None,
+        "l_chirps": l_chirps,
+        "r_chirps": r_chirps,
+        "l_chirp_db": round(l_chirp_db, 1) if l_chirps > 0 else None,
+        "r_chirp_db": round(r_chirp_db, 1) if r_chirps > 0 else None,
+        "voice_preservation_db": round(voice_preservation_db, 1)
+            if voice_preservation_db is not None else None,
     }
 
 
-def analyse_volume_level(label: str, vol: str, prod_path: Path,
-                         raw_path: Path | None) -> dict:
-    """Analyse a single volume level's recordings."""
-    result = {"label": label, "volume": vol}
-
-    prod_l, prod_r, sr = read_wav_channels(prod_path)
-    result["aec_output_rms_db"] = round(rms_db(prod_l), 1)
-    result["aec_residual_rms_db"] = round(rms_db(prod_r), 1)
-
-    if raw_path and raw_path.exists():
-        raw_l, raw_r, _ = read_wav_channels(raw_path)
-        raw_mic_rms = rms(raw_l)
-        aec_out_rms = rms(prod_l)
-        if aec_out_rms > 1e-10 and raw_mic_rms > 1e-10:
-            erle = 20 * np.log10(raw_mic_rms / aec_out_rms)
-            result["erle_db"] = round(erle, 1)
-        else:
-            result["erle_db"] = None
-        result["raw_mic_rms_db"] = round(rms_db(raw_l), 1)
-        result["far_end_ref_rms_db"] = round(rms_db(raw_r), 1)
-    else:
-        result["erle_db"] = None
-
-    chirp_info = detect_chirps(prod_l, sr)
-    result["phone_chirps_detected"] = chirp_info["chirp_count"]
-    if chirp_info["chirp_count"] > 2:
-        result["phone_snr_db"] = chirp_info["snr_db"]
-    else:
-        result["phone_snr_db"] = None
-
-    return result
-
-
-def find_recordings(directory: Path, label: str | None) -> list[tuple[str, str, Path, Path | None]]:
-    """Find recording pairs in the directory. Returns (label, vol, prod_path, raw_path)."""
+def find_recordings(directory: Path, label: str | None) -> list[tuple[str, str, Path]]:
+    """Find sweep recordings. Returns (label, volume, path) tuples."""
     pairs = []
-    for prod in sorted(directory.glob("*_prod.wav")):
-        name = prod.stem.replace("_prod", "")
+    for path in sorted(directory.glob("*_vol*.wav")):
+        # Skip the legacy _prod / _raw pair format from the old script.
+        if path.stem.endswith("_prod") or path.stem.endswith("_raw"):
+            continue
+        name = path.stem
         parts = name.rsplit("_vol", 1)
-        if len(parts) == 2:
-            rec_label, vol = parts
-        else:
-            rec_label, vol = name, "?"
-
+        if len(parts) != 2:
+            continue
+        rec_label, vol = parts
         if label and rec_label != label:
             continue
-
-        raw = prod.parent / f"{name}_raw.wav"
-        pairs.append((rec_label, vol, prod, raw if raw.exists() else None))
+        pairs.append((rec_label, vol, path))
     return pairs
 
 
 def print_report(results: list[dict]) -> None:
     print()
-    print("=" * 72)
+    print("=" * 80)
     print("AEC Effectiveness Report")
-    print("=" * 72)
+    print("L = MUX_PROCESSED_MICS (pre-AEC)   R = MUX_USER_CHOSEN_CHANNELS (post-AEC)")
+    print("=" * 80)
     print()
 
-    header = f"{'Volume':>8}  {'AEC Out':>10}  {'Residual':>10}  {'ERLE':>8}  {'Phone SNR':>10}  {'Chirps':>6}"
-    units  = f"{'':>8}  {'(dBFS)':>10}  {'(dBFS)':>10}  {'(dB)':>8}  {'(dB)':>10}  {'':>6}"
+    header = (
+        f"{'Vol':>4}  {'L (pre)':>8}  {'R (post)':>9}  {'ERLE':>7}  "
+        f"{'L chirp':>9}  {'R chirp':>9}  {'Voice':>8}"
+    )
+    units = (
+        f"{'%':>4}  {'(dBFS)':>8}  {'(dBFS)':>9}  {'(dB)':>7}  "
+        f"{'(dB)':>9}  {'(dB)':>9}  {'(dB)':>8}"
+    )
     print(header)
     print(units)
-    print("-" * 72)
+    print("-" * 80)
 
     for r in results:
         vol = r["volume"]
-        aec_out = f"{r['aec_output_rms_db']:>7.1f}" if r["aec_output_rms_db"] > -100 else "   quiet"
-        residual = f"{r['aec_residual_rms_db']:>7.1f}" if r["aec_residual_rms_db"] > -100 else "   quiet"
-        erle = f"{r['erle_db']:>5.1f}" if r.get("erle_db") is not None else "    n/a"
-        phone_snr = f"{r['phone_snr_db']:>7.1f}" if r.get("phone_snr_db") is not None else "      n/a"
-        chirps = f"{r['phone_chirps_detected']:>4}" if r["phone_chirps_detected"] > 0 else "    -"
+        l_db = f"{r['l_rms_db']:>7.1f}"
+        r_db = f"{r['r_rms_db']:>8.1f}"
+        erle = f"{r['erle_db']:>6.1f}" if r["erle_db"] is not None else "    n/a"
+        l_chirp = f"{r['l_chirp_db']:>8.1f}" if r["l_chirp_db"] is not None else "     n/a"
+        r_chirp = f"{r['r_chirp_db']:>8.1f}" if r["r_chirp_db"] is not None else "     n/a"
+        voice = (f"{r['voice_preservation_db']:>7.1f}"
+                 if r["voice_preservation_db"] is not None else "     n/a")
 
-        print(f"{vol:>8}  {aec_out:>10}  {residual:>10}  {erle:>8}  {phone_snr:>10}  {chirps:>6}")
+        print(f"{vol:>4}  {l_db:>8}  {r_db:>9}  {erle:>7}  "
+              f"{l_chirp:>9}  {r_chirp:>9}  {voice:>8}")
 
     print()
     print("Key:")
-    print("  AEC Out   = RMS of AEC'd beamform output (what wake word sees)")
-    print("  Residual  = RMS of AEC residuals (what AEC couldn't cancel)")
-    print("  ERLE      = Echo Return Loss Enhancement (raw mic dB - AEC output dB)")
-    print("              Higher = better cancellation. <10 dB is poor, >20 dB is good.")
-    print("  Phone SNR = Ratio of phone chirp energy to background in AEC'd output")
-    print("              This is what the wake word has to work with.")
-    print("  Chirps    = Number of phone chirp bursts detected in AEC'd output")
+    print("  L (pre)   RMS of the beamformed mic input — what the AEC sees coming in.")
+    print("  R (post)  RMS of the fully processed output — what wake/ASR receive.")
+    print("  ERLE      Echo Return Loss Enhancement = 20*log10(rms_L/rms_R).")
+    print("            How much energy the AEC removed. >20 dB good, <10 dB poor.")
+    print("  L chirp   Phone chirp band energy in pre-AEC channel (reference).")
+    print("  R chirp   Phone chirp band energy in post-AEC channel.")
+    print("  Voice     R_chirp − L_chirp. 0 dB = voice preserved. Negative = AEC")
+    print("            also suppressed the voice we wanted to keep.")
     print()
 
-    # Flag problems.
     for r in results:
-        if r.get("erle_db") is not None and r["erle_db"] < 10:
-            print(f"  WARNING: ERLE at {r['volume']}% is only {r['erle_db']:.1f} dB — AEC is struggling.")
-        if r.get("phone_snr_db") is not None and r["phone_snr_db"] < 6:
-            print(f"  WARNING: Phone SNR at {r['volume']}% is only {r['phone_snr_db']:.1f} dB — "
-                  f"wake word would have trouble hearing a voice.")
-        if r["phone_chirps_detected"] == 0 and r["volume"] != "0":
-            pass  # Phone may not have been playing; don't warn.
+        if r["erle_db"] is not None and r["erle_db"] < 10 and r["volume"] != "0":
+            print(f"  WARNING: ERLE at {r['volume']}% is only {r['erle_db']:.1f} dB — "
+                  f"AEC is leaking speaker signal.")
+        if (r["voice_preservation_db"] is not None
+                and r["voice_preservation_db"] < -6):
+            print(f"  WARNING: Voice attenuated by {-r['voice_preservation_db']:.1f} dB at "
+                  f"{r['volume']}% — AEC is over-cancelling, eating the user's voice.")
 
 
 def main():
@@ -222,9 +229,9 @@ def main():
         sys.exit(1)
 
     results = []
-    for rec_label, vol, prod_path, raw_path in pairs:
-        print(f"Analysing: {prod_path.name} ...", file=sys.stderr)
-        results.append(analyse_volume_level(rec_label, vol, prod_path, raw_path))
+    for rec_label, vol, path in pairs:
+        print(f"Analysing: {path.name} ...", file=sys.stderr)
+        results.append(analyse_recording(rec_label, vol, path))
 
     print_report(results)
 
