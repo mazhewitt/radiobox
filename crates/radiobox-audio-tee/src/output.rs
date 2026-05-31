@@ -270,7 +270,7 @@ impl OutputWorker {
     /// samples that should be processed downstream this iteration. When
     /// `delay_samples` is 0 the ring is bypassed and the input slice is
     /// returned via a copy into `out`. When non-zero the ring fills until
-    /// `delay_samples` are buffered, then each push releases one sample
+    /// `delay_samples` are buffered, then each push releases one sampleI asked it to stop, it stopped
     /// per pushed sample so steady-state latency = delay_samples.
     pub fn apply_delay(&mut self, mono_in: &[i16], out: &mut Vec<i16>) {
         out.clear();

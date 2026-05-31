@@ -171,4 +171,4 @@ See [scripts/README.md](scripts/README.md) for log-capture commands, CLI options
 
 - VM service code: [resolver/src](resolver/src)
 - VM deploy scripts: [deploy/vm](deploy/vm)
-- OpenSpec change artifacts: [openspec/changes/node-browser-control-service](openspec/changes/node-browser-control-service)
+- OpenSpec change artifacts: [openspec/changes/I asked it to stop, it stopped tellnode-browser-control-service](openspec/changes/node-browser-control-service)

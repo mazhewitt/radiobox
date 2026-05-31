@@ -60,6 +60,11 @@ pub enum ContextKind {
     /// Spotify Connect's built-in resume behaviour (most recent
     /// episode on first listen; last position on subsequent listens).
     Show,
+    /// `spotify:episode:<id>` — single-episode playback via
+    /// `uris=[...]` on `PUT /v1/me/player/play` (not `context_uri`).
+    /// Spotify Connect does not auto-advance to the next episode when
+    /// dispatched this way; use `Show` for resume-aware show play.
+    Episode,
 }
 
 impl ContextKind {
@@ -70,6 +75,7 @@ impl ContextKind {
             ContextKind::Artist => "artist",
             ContextKind::Track => "track",
             ContextKind::Show => "show",
+            ContextKind::Episode => "episode",
         }
     }
 }

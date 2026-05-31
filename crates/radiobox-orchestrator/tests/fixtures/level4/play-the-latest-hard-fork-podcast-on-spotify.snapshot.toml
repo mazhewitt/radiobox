@@ -1,0 +1,18 @@
+# Snapshot for level4 regression contract (add-spotify-podcast-latest task 5.3).
+#
+# Utterance: "play the latest hard fork podcast on spotify"
+# Regex-claim path: both `\bspotify\b` and `\bpodcast\b` match.
+# Scoped-LLM extraction: show = "Hard Fork"
+#   — recency filler "latest" and article "the" stripped from the `show`
+#     field before setting it (per task 5.1 show filler-strip rule).
+#   — marker noun "podcast" stripped as usual.
+# Dispatch: `PUT /v1/me/player/play` with `{"context_uri": "spotify:show:<id>"}`,
+#   then expanded to latest episode via `expand_show_to_latest_episode`.
+#
+# WAV pending family recording — verified via prompt-parity unit tests
+# (task 5.2) and snapshot schema check. End-to-end verification per
+# manual UTM voice test when WAV is recorded.
+expected_tool = "play_spotify"
+expected_entity = "Hard Fork"
+expects_stream_url = false
+expect_refusal = false
