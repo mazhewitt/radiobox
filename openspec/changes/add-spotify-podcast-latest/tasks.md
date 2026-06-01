@@ -34,5 +34,12 @@
 ## 6. Validate & verify
 
 - [x] 6.1 `openspec validate add-spotify-podcast-latest --strict` passes.
-- [x] 6.2 `make test-local` green (orchestrator unit + skill tests). [Verified via `cargo test -p radiobox-orchestrator --lib` → 782 passed / 0 failed, + `cargo test -p radiobox-common` → 19 passed.]
+- [x] 6.2 `make test-local` green (orchestrator unit + skill tests). [Verified via `cargo test -p radiobox-orchestrator --lib` → 782 passed / 0 failed, + `cargo test -p radiobox-common` → 19 passed; `--test level4_e2e` → 2 passed.]
 - [ ] 6.3 UTM verification: "play the latest Hard Fork podcast" plays the most-recent episode (not the 2022 intro); update `.scratch/spotify-podcast-latest-episode/` with the activation. **[DEFERRED — requires deploying to UTM + live Spotify; hardware/manual step for the user.]**
+
+## Critic findings (post-implementation review) — disposition
+
+- **[Blocking, FIXED]** Stale dispatch comment in `play-the-latest-hard-fork-podcast-on-spotify.snapshot.toml` (said `context_uri`; actual is `{"uris":["spotify:episode:<id>"]}` with show-context only as fallback). Corrected.
+- **[Should, FIXED]** Prompt-parity tests asserted only example words (`latest`/`newest`). Now also assert the strip *instruction* ("strip leading recency filler") and `the`, in both prompts.
+- **[Should, DEFERRED]** No test drives `dispatch_play_spotify` (aggregator entry) end-to-end through `expand_show_to_latest_episode`. **Why deferred:** the show→episode behaviour IS tested at the shared seam (`expand_show_*` × 4, wiremock); both entry points are thin wrappers over the single `resolve_and_play` that calls the helper, so the aggregator path is correct by construction. An end-to-end test would need a wiremock-backed `spotify_client` injected into `ServerState` (no swap seam exists today) plus hand-rolled token + 5 endpoint mocks, since `with_endpoints`/`tests_common` are `pub(crate)`/`pub(super)`. Disproportionate scaffolding for a by-construction-correct path (`feedback_no_overengineering`).
+- **[Blocking→reclassified Should, DEFERRED]** New + aggregator podcast fixtures not wired into `level4_e2e::golden_set()`. **Why deferred:** the level4 harness only validates fixture *schema* and asserts the golden WAV exists on disk — it runs no LLM/dispatch. Wiring a fixture without a recorded WAV makes `check_snapshot` fail ("golden WAV missing"); all 5 sibling podcast fixtures are unwired for this exact reason. The fixture is schema-valid (parses under `load_snapshot`). It gets wired when the family records the WAV — same lifecycle as the other podcast fixtures. Recency-strip behaviour is meanwhile guarded by the prompt-parity unit tests.
