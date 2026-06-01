@@ -8,7 +8,9 @@ The orchestrator SHALL accept voice utterances of the form "play \<query\> on Sp
 
 When the utterance contains an explicit type-marker noun adjacent to the target name — i.e. `the track <X>` / `<X> track`, `the album <X>` / `<X> album`, `the playlist <X>` / `<X> playlist`, or `the podcast <X>` / `<X> podcast` (and the `the <X> <marker>` variant of any of these) — the scoped LLM SHALL set the matching structured field deterministically (`track`, `album`, `playlist`, or `show` respectively) regardless of lexical-cue guessing. The marker noun itself SHALL be stripped from the field value. When a `by <Y>` clause is also present and the marker is `track` or `album`, `artist` SHALL be set from `Y`. The `by <Y>` clause SHALL NOT apply when the marker is `podcast` — podcast names are passed through to Spotify's search verbatim, including any trailing host or descriptor clause.
 
-The same explicit-marker rule SHALL apply on the aggregator (ASR-degraded safety-net) path so the routing is identical regardless of whether the utterance was claimed by the regex-claim path or dispatched via the aggregator tool union. This parity covers all four marker nouns (`track`, `album`, `playlist`, `podcast`).
+For show (podcast) plays, after a show resolves to `spotify:show:<id>` the orchestrator SHALL fetch the most-recent episode (`GET /v1/shows/{id}/episodes?limit=1`, position 0) and play that single episode via `{"uris": ["spotify:episode:<id>"]}` by default, rather than the show context. When the episode lookup fails or returns no episodes, the orchestrator SHALL fall back to playing the show context (`{"context_uri": "spotify:show:<id>"}`) so the play still starts. The scoped LLM SHALL strip recency filler ("latest", "newest", "the") from the `show` field, the same way it strips filler from `track` / `album` / `playlist`. A `spotify:episode:<id>` URI SHALL be dispatched with the `{"uris": [...]}` body (not `context_uri`), the same body shape used for a single track.
+
+The same explicit-marker rule SHALL apply on the aggregator (ASR-degraded safety-net) path so the routing is identical regardless of whether the utterance was claimed by the regex-claim path or dispatched via the aggregator tool union. This parity covers all four marker nouns (`track`, `album`, `playlist`, `podcast`). The show → latest-episode expansion (and its fallback) SHALL also be identical on both paths.
 
 Utterances that include an explicit type-marker noun (`track`, `album`, `playlist`, `podcast`) SHALL claim the Spotify skill even when the literal word `spotify` is absent — the claim regex `\b(spotify|album|track|artist|playlist|podcast)\b` covers this surface and SHALL NOT be narrowed. The words `show` and `episode` SHALL NOT appear in the claim regex (`show` false-matches imperative utterances like "show me the weather"; `episode` has no useful surface without specific-episode-lookup support).
 
@@ -96,51 +98,49 @@ Utterances that include an explicit type-marker noun (`track`, `album`, `playlis
 - **AND** picks the top track from the response
 - **AND** issues `PUT /v1/me/player/play` with `{"uris": ["spotify:track:<id>"]}` and the librespot device's id
 
-#### Scenario: Explicit podcast marker — "play the podcast X"
+#### Scenario: Explicit podcast marker — "play the podcast X" plays the latest episode
 
 - **WHEN** the user utters "play the podcast Hard Fork" (no word `spotify` in the utterance)
 - **THEN** the claim regex claims the Spotify skill on the `podcast` keyword
 - **AND** the scoped LLM emits `play_spotify(show = "Hard Fork")` with the marker noun `podcast` stripped
-- **AND** the orchestrator issues `GET /v1/search?type=show&q=Hard%20Fork`
-- **AND** picks the top show from the response
-- **AND** issues `PUT /v1/me/player/play` with `{"context_uri": "spotify:show:<id>"}` and the librespot device's id
+- **AND** the orchestrator issues `GET /v1/search?type=show&q=Hard%20Fork` and picks the top show
+- **AND** fetches the most-recent episode via `GET /v1/shows/<id>/episodes?limit=1`
+- **AND** issues `PUT /v1/me/player/play` with `{"uris": ["spotify:episode:<id>"]}` and the librespot device's id
 
-#### Scenario: Explicit podcast marker — "play the X podcast"
+#### Scenario: Explicit podcast marker — "play the X podcast" plays the latest episode
 
 - **WHEN** the user utters "play the Hard Fork podcast"
 - **THEN** the scoped LLM emits `play_spotify(show = "Hard Fork")` with the marker noun `podcast` stripped
-- **AND** the orchestrator issues `GET /v1/search?type=show&q=Hard%20Fork`
-- **AND** picks the top show from the response
-- **AND** issues `PUT /v1/me/player/play` with `{"context_uri": "spotify:show:<id>"}` and the librespot device's id
+- **AND** the orchestrator issues `GET /v1/search?type=show&q=Hard%20Fork` and picks the top show
+- **AND** fetches the most-recent episode via `GET /v1/shows/<id>/episodes?limit=1`
+- **AND** issues `PUT /v1/me/player/play` with `{"uris": ["spotify:episode:<id>"]}` and the librespot device's id
 
-#### Scenario: Explicit podcast marker — "X podcast"
+#### Scenario: Explicit podcast marker — "X podcast" plays the latest episode
 
 - **WHEN** the user utters "play Pivot podcast on Spotify"
 - **THEN** the scoped LLM emits `play_spotify(show = "Pivot")` with the marker noun `podcast` stripped
-- **AND** the orchestrator issues `GET /v1/search?type=show&q=Pivot`
-- **AND** picks the top show from the response
-- **AND** issues `PUT /v1/me/player/play` with `{"context_uri": "spotify:show:<id>"}`
+- **AND** the orchestrator issues `GET /v1/search?type=show&q=Pivot` and picks the top show
+- **AND** fetches the most-recent episode via `GET /v1/shows/<id>/episodes?limit=1`
+- **AND** issues `PUT /v1/me/player/play` with `{"uris": ["spotify:episode:<id>"]}` and the librespot device's id
 
-#### Scenario: Show marker requires the podcast keyword — bare "play X on spotify" routes to music
+#### Scenario: "latest" is stripped from the show field
 
-- **WHEN** the user utters "play pivot on spotify" with no `podcast` marker
-- **THEN** the scoped LLM SHALL NOT set the `show` field
-- **AND** the orchestrator SHALL route via the existing music cascade (`type=artist,album,playlist`)
-- **AND** SHALL NOT issue any `type=show` request on this utterance
+- **WHEN** the user utters "play the latest hard fork podcast on spotify"
+- **THEN** the scoped LLM emits `play_spotify(show = "hard fork")` with the recency filler "latest" stripped
+- **AND** the orchestrator issues `GET /v1/search?type=show&q=hard%20fork`
 
-#### Scenario: Explicit-marker rule applies on the aggregator (ASR-degraded) path
+#### Scenario: Episode lookup failure falls back to the show context
 
-- **WHEN** the orchestrator's aggregator runs on a degraded-ASR turn whose tool-call surface includes `play_spotify`
-- **AND** the LLM is presented with the utterance "play the album Sam's Town"
-- **THEN** the LLM emits `play_spotify(album = "Sam's Town")` (NOT `play_spotify(track = ..., artist = ...)` or `play_audio(...)`)
-- **AND** `dispatch_play_spotify` reads the `album` field and follows the same `search_structured` → `play_context` path as the regex-claimed primary path
+- **WHEN** a show resolves to `spotify:show:<id>`
+- **AND** the `GET /v1/shows/<id>/episodes` lookup fails or returns no episodes
+- **THEN** the orchestrator issues `PUT /v1/me/player/play` with `{"context_uri": "spotify:show:<id>"}`
+- **AND** the play still starts on the librespot device
 
-#### Scenario: Podcast marker rule applies on the aggregator (ASR-degraded) path
+#### Scenario: Latest-episode default is identical on the aggregator path
 
-- **WHEN** the orchestrator's aggregator runs on a degraded-ASR turn whose tool-call surface includes `play_spotify`
-- **AND** the LLM is presented with the utterance "play the podcast Hard Fork"
-- **THEN** the LLM emits `play_spotify(show = "Hard Fork")` (NOT `play_audio(name = "Hard Fork")`)
-- **AND** `dispatch_play_spotify` reads the `show` field and follows the same `search_structured` → `play_context` path as the regex-claimed primary path
+- **WHEN** the aggregator (ASR-degraded safety-net) path dispatches `play_spotify(show = "Hard Fork")`
+- **THEN** the orchestrator resolves the show, fetches the most-recent episode, and plays `{"uris": ["spotify:episode:<id>"]}`
+- **AND** the behaviour matches the regex-claim path (including the show-context fallback on lookup failure)
 
 ### Requirement: Spotify Connect receiver runs as a pinned-version librespot container outside the gluetun netns
 
