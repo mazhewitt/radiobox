@@ -35,7 +35,7 @@
 
 - [x] 6.1 `openspec validate add-spotify-podcast-latest --strict` passes.
 - [x] 6.2 `make test-local` green (orchestrator unit + skill tests). [Verified via `cargo test -p radiobox-orchestrator --lib` → 782 passed / 0 failed, + `cargo test -p radiobox-common` → 19 passed; `--test level4_e2e` → 2 passed.]
-- [ ] 6.3 UTM verification: "play the latest Hard Fork podcast" plays the most-recent episode (not the 2022 intro); update `.scratch/spotify-podcast-latest-episode/` with the activation. **[DEFERRED — requires deploying to UTM + live Spotify; hardware/manual step for the user.]**
+- [x] 6.3 UTM verification: "play the latest Hard Fork podcast" plays the most-recent episode (not the 2022 intro); update `.scratch/spotify-podcast-latest-episode/` with the activation. **[PASSED 2026-06-01 — `context_type:"episode"`, `spotify:episode:2GlihpS4mM2Hbu5Rq4R8GS` ("Interesting Times: Why Are We Still Driving?", Hard Fork's genuine latest cross-post, 2026-05-29). See `.scratch/spotify-podcast-latest-episode/03-utm-verification.md`.]**
 
 ## Critic findings (post-implementation review) — disposition
 
