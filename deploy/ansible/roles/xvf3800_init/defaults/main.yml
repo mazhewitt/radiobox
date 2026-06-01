@@ -4,12 +4,19 @@
 # via `save_configuration 1` so it survives unplug/replug independent of the
 # Pi reboot cycle.
 #
-# Values are Seeed defaults plus the host-output-volume pin. Tune
-# AUDIO_MGR_SYS_DELAY upward (current 12 ≈ <10 ms) if radio bleeds into wake
-# captures during music playback — that param compensates for host-side
-# playback latency (mpv buffer + ALSA latency, typically 50-200 ms) before
-# the audio reaches the AEC reference. See change `wire-xvf3800-mic`
-# design.md D3 for the rationale.
+# Values are Seeed defaults plus our pins. Tune AUDIO_MGR_SYS_DELAY upward
+# (current 12 ≈ <10 ms) if radio bleeds into wake captures during music
+# playback — that param compensates for host-side playback latency (mpv
+# buffer + ALSA latency, typically 50-200 ms) before the audio reaches the
+# AEC reference. See change `wire-xvf3800-mic` design.md D3 for the rationale.
+#
+# PP_ECHOONOFF=0 is non-default. Factory default (1) silently kills voice
+# during double-talk with music — measured on kitchen Pi 2026-05-31: ~50%
+# of "Hey Jarvis" attempts had L_peak ≤ −52 dBFS (essentially muted) while
+# raw mic 0 showed clean voice at −11 dBFS. Disabling post-process echo
+# suppression preserves voice consistently at −4 to −12 dBFS; AEC adaptive
+# filter still runs so music residual stays at ~−35 dBFS (vs ~−63 silent
+# patches), well below voice. See .scratch/wakeword-high-volume-aec/.
 
 # Master enable for the role; set to false to skip even when the device is
 # detected (useful while iterating outside Ansible).
@@ -32,3 +39,4 @@ xvf3800_init_baseline:
   AUDIO_MGR_REF_GAIN: 8.0
   AUDIO_MGR_SYS_DELAY: 12
   PP_AGCGAIN: 2.0
+  PP_ECHOONOFF: 0
