@@ -6,8 +6,11 @@
 #   — recency filler "latest" and article "the" stripped from the `show`
 #     field before setting it (per task 5.1 show filler-strip rule).
 #   — marker noun "podcast" stripped as usual.
-# Dispatch: `PUT /v1/me/player/play` with `{"context_uri": "spotify:show:<id>"}`,
-#   then expanded to latest episode via `expand_show_to_latest_episode`.
+# Dispatch: the show pick is expanded to its latest episode via
+#   `expand_show_to_latest_episode`, then played as
+#   `PUT /v1/me/player/play` with `{"uris": ["spotify:episode:<id>"]}`.
+#   Only if the episode lookup fails or the show has no episodes does it
+#   fall back to `{"context_uri": "spotify:show:<id>"}`.
 #
 # WAV pending family recording — verified via prompt-parity unit tests
 # (task 5.2) and snapshot schema check. End-to-end verification per

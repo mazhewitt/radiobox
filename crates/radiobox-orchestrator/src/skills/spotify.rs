@@ -925,8 +925,14 @@ mod tests {
         // Per `add-spotify-podcast-latest` task 5.1: the scoped prompt must
         // teach the LLM to strip recency filler ("latest", "newest", "the")
         // from the `show` field so "play the latest Hard Fork podcast"
-        // → show='hard fork', NOT show='latest hard fork'.
-        for needle in ["latest", "newest"] {
+        // → show='hard fork', NOT show='latest hard fork'. Assert on the
+        // strip *instruction* (not just the example words) so a future edit
+        // that drops the rule but keeps an example trips the test.
+        assert!(
+            SPOTIFY_SCOPED_SYSTEM_PROMPT.contains("strip leading recency filler"),
+            "scoped prompt missing the show filler-strip instruction"
+        );
+        for needle in ["latest", "newest", "the"] {
             assert!(
                 SPOTIFY_SCOPED_SYSTEM_PROMPT.contains(needle),
                 "scoped prompt missing show filler-strip needle: {needle:?}"
@@ -939,7 +945,11 @@ mod tests {
         // Parity with `scoped_prompt_strips_show_recency_filler`: the
         // aggregator-path fragment must carry the same show filler-strip
         // rule so ASR-degraded turns get identical extraction.
-        for needle in ["latest", "newest"] {
+        assert!(
+            SPOTIFY_PROMPT_FRAGMENT.contains("strip leading recency filler"),
+            "SPOTIFY_PROMPT_FRAGMENT missing the show filler-strip instruction"
+        );
+        for needle in ["latest", "newest", "the"] {
             assert!(
                 SPOTIFY_PROMPT_FRAGMENT.contains(needle),
                 "SPOTIFY_PROMPT_FRAGMENT missing show filler-strip needle: {needle:?}"
