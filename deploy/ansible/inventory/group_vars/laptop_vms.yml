@@ -58,7 +58,7 @@ gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 # /play-canned/weather_fetching would 404 at runtime.
 chromium_image_tag: "debian-trixie-20260505-en-gb"
 piper_image_tag: "v1.0.0-20260508a"
-wakeword_image_tag: "v1.0.0-20260523c"
+wakeword_image_tag: "v1.0.0-20260602a"
 
 # whisper-asr-server (laptop dev shape): UTM points at the host laptop via the
 # UTM shared-network gateway (192.168.64.1) where `make asr-server-dev` runs the

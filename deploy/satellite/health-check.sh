@@ -277,12 +277,37 @@ check_wakeword() {
         return
     fi
 
-    local result
-    result="$(run_remote_root "curl -fsSL --max-time ${HEALTH_CHECK_TIMEOUT_S} ${WAKEWORD_HEALTH_URL}" 2>/dev/null || true)"
+    # Probe /health capturing the HTTP status code. We deliberately do NOT use
+    # curl -f here: a stalled audio capture loop returns HTTP 503 with a
+    # well-formed body (audio_loop_alive=false), and -f would discard it as a
+    # bare "unreachable". Splitting the trailing HTTPSTATUS:<code> marker lets
+    # us classify the stall distinctly. (self-healing-unattended-operation)
+    local raw result http_code
+    raw="$(run_remote_root "curl -sSL --max-time ${HEALTH_CHECK_TIMEOUT_S} -w 'HTTPSTATUS:%{http_code}' ${WAKEWORD_HEALTH_URL}" 2>/dev/null || true)"
+    http_code="${raw##*HTTPSTATUS:}"
+    result="${raw%HTTPSTATUS:*}"
 
-    if [[ -z "$result" ]]; then
+    # The status marker must be present and well-formed. If curl exits non-zero
+    # mid-response (connection reset, TLS error, SIGPIPE) the `|| true` above
+    # leaves `raw` as a marker-less body and `http_code` as that whole body — a
+    # strict 3-digit check rejects it so a partial JSON response can't be
+    # mis-read as healthy. Also covers empty output and curl's "000" sentinel.
+    if [[ ! "$http_code" =~ ^[0-9]{3}$ || "$http_code" == "000" ]]; then
         WAKEWORD_STATUS="failed"
         WAKEWORD_MESSAGE="wakeword unit active but health endpoint unreachable"
+        return
+    fi
+
+    # HTTP 503 = stalled audio capture loop (the watchdog carve-out). Classify
+    # as failed (not a parse error) and surface the stall explicitly so the
+    # operator sees the loop froze rather than the unit being down. The
+    # container watchdog (HealthOnFailure=kill) restarts it automatically.
+    if [[ "$http_code" == "503" ]]; then
+        local ms_ago
+        ms_ago="$(echo "$result" | python3 -c "import sys,json; v=json.load(sys.stdin).get('audio_loop_last_tick_ms_ago'); print(v if isinstance(v,int) else 'null')" 2>/dev/null || echo "null")"
+        WAKEWORD_STATUS="failed"
+        WAKEWORD_MESSAGE="wakeword audio capture loop stalled (health 503); container watchdog restarts it"
+        WAKEWORD_DETAIL="{\"audio_loop_alive\":false,\"audio_loop_last_tick_ms_ago\":${ms_ago}}"
         return
     fi
 
@@ -523,4 +548,8 @@ main() {
     fi
 }
 
-main "$@"
+# Only run when executed directly, not when sourced (lets tests source the
+# script and exercise individual check_* functions with stubbed remotes).
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

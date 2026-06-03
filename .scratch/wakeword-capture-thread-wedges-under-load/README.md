@@ -1,8 +1,9 @@
 # Wakeword capture thread wedges into a 100%-CPU native spin under load
 
-Status: needs-triage
+Status: ready-for-agent
 Reported: 2026-05-31
 Reporter: mazda
+Epic: [[self-healing-unattended-operation]] (root-cause/prevent half; pairs with [[wakeword-frozen-loop-watchdog]] which recovers from it)
 
 ## Problem
 

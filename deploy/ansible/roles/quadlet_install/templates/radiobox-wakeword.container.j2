@@ -22,8 +22,35 @@ Pull=never
 # each container creates its own dmix instance and they contend for the
 # exclusive USB Audio device. Must match piper and resolver units.
 PodmanArgs=--replace --ipc=host
+# Self-healing watchdog (self-healing-unattended-operation epic). The loopback
+# /health endpoint returns 503 once the capture loop has stalled (audio_loop
+# liveness); dependency degradations stay 200. HealthOnFailure=kill + the
+# [Service] Restart= policy below restart the container after HealthRetries
+# consecutive failing probes, recovering the wedge with no operator on a fixed
+# kitchen install. HealthStartPeriod covers the HTTP-server bind window (model
+# warmup needs no grace here — /health reports alive until the loop starts
+# ticking, via `_audio_loop_started`). This stanza is intentionally generic
+# (only the port differs) so the follow-up cross-service change can reuse it.
+#
+# --connect-timeout/--max-time are load-bearing, not cosmetic: the probe must
+# FAIL FAST when the health endpoint is unresponsive, not only when it returns
+# non-2xx. `get_health_snapshot` calls `sd.query_devices()` (ALSA enumeration)
+# on the server thread, and the very fault we recover from is a wedged audio
+# subsystem — which can hang that enumeration. Without a timeout, `curl` blocks
+# indefinitely, `podman healthcheck run` never completes, the health timer
+# never re-fires, and the unit stays "healthy" forever (verified on UTM
+# 2026-06-03). 10s < HealthInterval so each probe resolves within its window.
+HealthCmd=curl -fsS --connect-timeout 3 --max-time 10 http://127.0.0.1:8081/health
+HealthInterval=15s
+HealthRetries=2
+HealthStartPeriod=30s
+HealthOnFailure=kill
 
 [Service]
+# Restart-storm guard: on-failure + the StartLimit* burst means a genuinely
+# unrecoverable fault (e.g. an unplugged capture device that keeps the loop
+# stalled across restarts) backs off after the burst and settles `failed` —
+# observable to device-health — instead of thrashing in a tight loop.
 Restart=on-failure
 RestartSec=5s
 StartLimitIntervalSec=300s

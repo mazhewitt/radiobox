@@ -1,0 +1,116 @@
+# Quadlet healthcheck + auto-restart for every long-running container
+
+Status: ready-for-agent
+Reported: 2026-06-01
+Reporter: mazda (via reliability theme triage)
+Epic: [[self-healing-unattended-operation]]
+
+## Problem
+
+**No `.container` template uses `HealthCmd` / `HealthOnFailure` anywhere.**
+Verified 2026-06-01 across all nine Quadlet templates in
+`deploy/ansible/roles/quadlet_install/templates/`:
+
+```
+radiobox-audio-tee / bbc-chromium / gluetun / librespot / orchestrator /
+piper / resolver / wakeword / whatsapp  — zero HealthCmd, zero HealthOnFailure
+```
+
+So a container that wedges while still `active (running)` under systemd is
+**never recycled automatically**. The only signal systemd has is process exit;
+a hot-loop or a logically-dead-but-alive process defeats it entirely. The Pi
+is a fixed, unattended kitchen install — there is no operator to notice and
+`systemctl restart`.
+
+This is the *systemic* version of the two wakeword freeze issues
+([[wakeword-frozen-loop-watchdog]], [[wakeword-capture-thread-wedges-under-load]]):
+those fix one service; this establishes the **pattern** so every service can
+self-recover, and applies it across the stack.
+
+## Relationship to existing health infrastructure
+
+We already have two health *layers*, but neither closes the loop:
+
+- `device-health` spec → `deploy/satellite/health-check.sh`: an **operator-pull**,
+  side-effect-free checker. Tells a human the box is sick; doesn't fix it.
+- `vm-service-health` spec → resolver `/health`: consumed by the **orchestrator**
+  to gate Tier 2/3. Routing input, not a recovery mechanism.
+
+This issue adds the missing **self-healing** layer: podman-native healthchecks
+wired to restart-on-unhealthy, reusing the `/health` endpoints those specs
+already define where they exist.
+
+## Scope
+
+Add a podman healthcheck to each long-running service's Quadlet unit:
+
+```ini
+[Container]
+HealthCmd=curl -fsS http://127.0.0.1:<port>/health
+HealthInterval=15s
+HealthRetries=2
+HealthOnFailure=kill      # systemd then restarts the unit per its Restart= policy
+```
+
+Per service:
+
+| Service       | Health signal today                              | Work |
+|---------------|--------------------------------------------------|------|
+| orchestrator  | `/health` exists                                 | wire HealthCmd |
+| resolver      | `/health` exists (vpn/browser readiness)         | wire HealthCmd; **HTTP 200 even when degraded** — see caveat |
+| piper         | `/health` exists                                 | wire HealthCmd |
+| wakeword      | `/health` gains 503-on-stall via [[wakeword-frozen-loop-watchdog]] | wire HealthCmd (that issue owns the wakeword unit edit; this issue is the template/pattern + the other services) |
+| audio-tee     | no HTTP server — Rust daemon                      | needs a cheap liveness probe (heartbeat file / tiny loopback) before it can be healthchecked |
+| librespot     | Connect device presence drifts                    | covered by [[librespot-connect-session-drift]] |
+| gluetun       | has its own internal healthcheck (`HEALTH_*`)     | leave as-is / out of scope here |
+| bbc-chromium  | lifecycle managed by resolver                     | likely out of scope |
+| whatsapp      | MCP bridge                                         | evaluate; lower priority |
+
+### Caveat: don't conflate "degraded" with "dead"
+
+`vm-service-health` deliberately returns **HTTP 200 even when the VPN is down or
+the browser crashed** — degraded state is in the payload, not the status code,
+so the orchestrator can make routing decisions. A naive `curl -fsS .../health`
+healthcheck therefore must **NOT** treat resolver-degraded as unhealthy, or
+we'll restart-loop the resolver every time the VPN blips (cf.
+[[gluetun-tunnel-flapping]], where a 2h Nord-side DNS drop would have triggered
+endless restarts). The healthcheck for resolver must key off *liveness*
+(server responds at all) and let the existing degraded-routing path handle
+VPN/browser state. This is the central design decision for this issue.
+
+## Why this matters
+
+- Converts "voice surface dead until someone SSHes in" into "self-recovers in
+  ~30 s" for the whole stack, not just wakeword.
+- One reviewed pattern + per-service application is far cheaper than
+  rediscovering the healthcheck design once per future freeze.
+- Mirrors cleanly to UTM (dev) and Pi (prod) — single deployment shape.
+
+## Open questions (resolve in design)
+
+1. Does the on-Pi podman version honour `HealthOnFailure=kill` such that the
+   systemd unit actually restarts? If not, fall back to a per-service sidecar
+   timer that probes `/health` and `systemctl restart`s on failure. (Same
+   question [[wakeword-frozen-loop-watchdog]] raises — answer once, here.)
+2. audio-tee liveness probe shape: heartbeat file + a `test -f / -newermt`
+   HealthCmd, or add a tiny loopback HTTP endpoint? The daemon already logs a
+   periodic stats line — reuse that cadence.
+3. Restart storm guard: pair `HealthOnFailure` with `StartLimitIntervalSec` /
+   `StartLimitBurst` so a genuinely-broken service backs off instead of
+   thrashing (and surfaces as failed to `health-check.sh`).
+
+## Acceptance
+
+- Each in-scope service's Quadlet template carries a healthcheck; `podman
+  healthcheck run <unit>` returns success on a healthy container.
+- Inducing a freeze (STOP the worker / stall the loop) flips the container
+  unhealthy and systemd restarts it within ~2 probe intervals, verified on UTM.
+- Resolver in VPN-degraded state does **not** restart-loop (regression guard
+  for the caveat above).
+- `make test-from-scratch-deployment` passes (touches Quadlet templates).
+
+## Out of scope
+
+- The wakeword audio-loop liveness signal itself ([[wakeword-frozen-loop-watchdog]]).
+- The capture-thread root-cause fix ([[wakeword-capture-thread-wedges-under-load]]).
+- librespot drift detection ([[librespot-connect-session-drift]]).

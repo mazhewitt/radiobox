@@ -95,6 +95,57 @@ DEFAULT_VAD_MIN_SPEECH_MS = 200
 VAD_CHUNK_SAMPLES = 512
 VAD_CHUNK_MS = (VAD_CHUNK_SAMPLES * 1000) // SAMPLE_RATE  # 32
 
+# --- Capture-loop self-healing (self-healing-unattended-operation epic) ------
+# Bounded wait for the next captured chunk. Short relative to
+# FREEZE_THRESHOLD_MS so in-process stream-reopen wins the race against the
+# container watchdog under a transient xrun/stall. Tuned on UTM/Pi (design O2).
+READ_TIMEOUT_S = 1.5
+# Reopen back-off when the capture stream stalls or fails to open. Reset to the
+# initial value as soon as a stream delivers a chunk; grows (capped) while the
+# device stays unavailable so a genuinely-absent device does not busy-loop.
+REOPEN_BACKOFF_INITIAL_S = 0.5
+REOPEN_BACKOFF_MAX_S = 10.0
+# Audio-loop liveness: the loop is considered stalled (→ /health 503) once it
+# has started ticking and then goes silent for longer than this. 30 s ≈ 3× the
+# ~10 s AEC residual heartbeat cadence, so a single slow iteration never trips
+# a false 503 while a real freeze still surfaces within ~30–45 s end to end.
+FREEZE_THRESHOLD_MS = 30000
+
+# Monotonic timestamp of the last detect-loop iteration that consumed a chunk,
+# written on the frame-consuming thread (run_loop), never in the PortAudio
+# callback. `_audio_loop_started` gates the staleness check so a service that
+# has not yet entered the loop (warmup, disabled, fixture-in-test) reports
+# alive rather than a spurious stall.
+_last_audio_loop_ns: int = time.monotonic_ns()
+_audio_loop_started: bool = False
+
+
+def note_audio_loop_tick() -> None:
+    """Record that the detect loop just consumed a frame (liveness heartbeat).
+
+    Called once per detect-loop iteration on the frame-consuming thread. A
+    single atomic write of a module global; no lock needed (CPython GIL makes
+    the int rebind atomic, and the reader tolerates a one-iteration skew).
+    """
+    global _last_audio_loop_ns, _audio_loop_started
+    _last_audio_loop_ns = time.monotonic_ns()
+    _audio_loop_started = True
+
+
+def audio_loop_liveness(enabled: bool) -> tuple[bool, int]:
+    """Return (audio_loop_alive, last_tick_ms_ago) for the health snapshot.
+
+    A stalled audio loop is the service failing its core function and is the
+    one condition that drives /health to 503. It is deliberately distinct from
+    a degraded dependency: when the service is disabled, or the loop has not
+    started ticking yet, the loop is reported alive (HTTP 200) regardless of
+    elapsed time.
+    """
+    age_ms = int((time.monotonic_ns() - _last_audio_loop_ns) / 1e6)
+    if not enabled or not _audio_loop_started:
+        return True, age_ms
+    return age_ms <= FREEZE_THRESHOLD_MS, age_ms
+
 CANNED_DIR = Path(os.environ.get("RADIOBOX_CANNED_DIR", "/opt/radiobox/canned"))
 ACK_DEVICE = os.environ.get("RADIOBOX_ACK_DEVICE")
 
@@ -367,10 +418,16 @@ def alsa_frames(device: str, *, hardware_aec: bool = False) -> Iterator[np.ndarr
     """
     q: queue.Queue[np.ndarray] = queue.Queue(maxsize=64)
     n_channels = 2 if hardware_aec else 1
+    # Set by the callback when PortAudio reports an overflow/xrun status. The
+    # consumer reacts by tearing down and reopening the stream rather than
+    # only logging it — a raised status precedes the 100%-CPU native wedge
+    # seen on the shared XVF3800 under loud playback.
+    status_flag = threading.Event()
 
     def _callback(indata, frames, time_info, status):
         if status:
             LOG.warning("input stream status: %s", status)
+            status_flag.set()
         # Fold R channel into the rolling residual accumulator (stereo only).
         # Done before the L-channel queue put so callers that immediately read
         # the accumulator after consuming a frame see up-to-date R-channel data.
@@ -391,30 +448,81 @@ def alsa_frames(device: str, *, hardware_aec: bool = False) -> Iterator[np.ndarr
     # "default" is meaningful on Linux/ALSA but unknown on macOS CoreAudio;
     # passing None lets PortAudio pick the host API's default input device.
     sd_device = None if not device or device == "default" else device
-    LOG.info(
-        "opening capture device %r @ %d Hz (sounddevice=%r)",
-        device, SAMPLE_RATE, sd_device,
-    )
-    with sd.InputStream(
-        device=sd_device,
-        samplerate=SAMPLE_RATE,
-        channels=n_channels,
-        dtype="int16",
-        # Let PortAudio/ALSA choose callback block sizes and prefer higher
-        # buffering to reduce overflow risk in virtualized audio paths.
-        blocksize=0,
-        latency="high",
-        callback=_callback,
-    ):
+
+    pending = np.empty(0, dtype=np.int16)
+    reopen_backoff = REOPEN_BACKOFF_INITIAL_S
+    first_open = True
+
+    # Outer loop owns the stream lifecycle: (re)open, consume until a stall or
+    # status flag, tear down, back off, reopen. The detect loop never exits and
+    # the process never needs a restart to recover a stalled capture device.
+    while True:
+        if not first_open:
+            # Rate-limit reopen attempts so a permanently-absent device does
+            # not busy-loop. Reset to the initial back-off once a stream
+            # actually delivers a chunk (below).
+            time.sleep(reopen_backoff)
+            reopen_backoff = min(reopen_backoff * 2, REOPEN_BACKOFF_MAX_S)
+        first_open = False
+        status_flag.clear()
+
+        # A reopen is a discontinuity. Discard any partial frame and any chunks
+        # the dying stream's callback queued (including the overflow-era frame
+        # that set the status flag) so the fresh stream does not splice stale
+        # samples into the first post-reopen frame.
         pending = np.empty(0, dtype=np.int16)
         while True:
-            chunk = q.get()
-            if pending.size:
-                chunk = np.concatenate((pending, chunk))
-            while chunk.size >= FRAME_SAMPLES:
-                yield chunk[:FRAME_SAMPLES]
-                chunk = chunk[FRAME_SAMPLES:]
-            pending = chunk
+            try:
+                q.get_nowait()
+            except queue.Empty:
+                break
+
+        LOG.info(
+            "opening capture device %r @ %d Hz (sounddevice=%r)",
+            device, SAMPLE_RATE, sd_device,
+        )
+        try:
+            with sd.InputStream(
+                device=sd_device,
+                samplerate=SAMPLE_RATE,
+                channels=n_channels,
+                dtype="int16",
+                # Let PortAudio/ALSA choose callback block sizes and prefer
+                # higher buffering to reduce overflow risk in virtualized
+                # audio paths.
+                blocksize=0,
+                latency="high",
+                callback=_callback,
+            ):
+                while True:
+                    if status_flag.is_set():
+                        LOG.warning(
+                            "capture overflow/xrun status flagged; "
+                            "reopening capture stream"
+                        )
+                        break
+                    try:
+                        chunk = q.get(timeout=READ_TIMEOUT_S)
+                    except queue.Empty:
+                        LOG.warning(
+                            "no capture frames within %.1fs; "
+                            "reopening capture stream",
+                            READ_TIMEOUT_S,
+                        )
+                        break
+                    # A delivered chunk means the stream is healthy: reset the
+                    # reopen back-off so the next genuine stall starts fresh.
+                    reopen_backoff = REOPEN_BACKOFF_INITIAL_S
+                    if pending.size:
+                        chunk = np.concatenate((pending, chunk))
+                    while chunk.size >= FRAME_SAMPLES:
+                        yield chunk[:FRAME_SAMPLES]
+                        chunk = chunk[FRAME_SAMPLES:]
+                    pending = chunk
+        except Exception as exc:  # noqa: BLE001 - reopen on any stream error
+            LOG.warning(
+                "capture stream error (%s); reopening after back-off", exc
+            )
 
 
 def fixture_frames(path: Path) -> Iterator[np.ndarray]:
@@ -1347,12 +1455,26 @@ def run_loop(cfg: Config) -> None:
     _aec_frame_counter = 0
     _AEC_LOG_INTERVAL = 125
 
+    # Arm the liveness clock before the first frame. If the capture device is
+    # absent at startup, alsa_frames blocks in its reopen loop and no frame
+    # ever arrives — without this, `_audio_loop_started` would stay false and
+    # /health would report a permanent false 200, so the watchdog could never
+    # restart a stuck-from-boot container. Stamping here makes the age grow
+    # from loop entry so a never-ticking loop trips 503 after the threshold.
+    note_audio_loop_tick()
+
     while True:
         try:
             frame = next(frames)
         except StopIteration:
             LOG.info("input stream ended")
             return
+        # Audio-loop liveness heartbeat: stamp once per consumed frame on this
+        # (frame-consuming) thread so /health can distinguish a live loop from
+        # one that has wedged while the unit still reports active. Never stamped
+        # in the PortAudio callback — that would keep ticking even if the
+        # detect loop itself were starved.
+        note_audio_loop_tick()
         # Stamp each frame as it arrives so slice_from(T - PREROLL_MS) is precise.
         preroll.append(frame.copy(), time.monotonic_ns())
 
@@ -1689,29 +1811,34 @@ def get_health_snapshot(cfg: Config) -> dict:
         "orchestrator": orchestrator,
         "last_check": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
+
+    # Audio-loop liveness. A stalled capture loop is the one condition that
+    # drives /health to 503 (see do_GET); dependency degradations below
+    # (orchestrator unreachable / disabled / fixture) stay HTTP 200.
+    audio_loop_alive, last_tick_ms_ago = audio_loop_liveness(cfg.enabled)
+    result["audio_loop_alive"] = audio_loop_alive
+    result["audio_loop_last_tick_ms_ago"] = last_tick_ms_ago
+    if not audio_loop_alive:
+        result["reason"] = "audio_loop_stalled"
     
-    # Check capture device visibility (only for alsa mode)
-    if cfg.input_mode == "alsa":
-        try:
-            import sounddevice as sd
-            devices = sd.query_devices()
-            result["capture_device_visible"] = any(
-                dev.get("max_input_channels", 0) > 0 
-                for dev in devices
-            )
-        except Exception as err:
-            LOG.debug("failed to query capture devices: %s", err)
-    
-    # Check playback device visibility
+    # Query the device list once and derive both visibility flags from it. This
+    # runs on every /health probe (which now gates container restarts), so a
+    # single enumeration avoids cost and avoids two calls disagreeing if the
+    # device list changes mid-probe.
     try:
         import sounddevice as sd
         devices = sd.query_devices()
-        result["playback_device_visible"] = any(
-            dev.get("max_output_channels", 0) > 0 
-            for dev in devices
-        )
     except Exception as err:
-        LOG.debug("failed to query playback devices: %s", err)
+        LOG.debug("failed to query audio devices: %s", err)
+        devices = []
+
+    if cfg.input_mode == "alsa":
+        result["capture_device_visible"] = any(
+            dev.get("max_input_channels", 0) > 0 for dev in devices
+        )
+    result["playback_device_visible"] = any(
+        dev.get("max_output_channels", 0) > 0 for dev in devices
+    )
     
     # Check orchestrator reachability
     try:
@@ -1769,8 +1896,13 @@ def run_health_server(cfg: Config, port: int = 8081) -> None:
 
         def do_GET(self):
             if self.path == "/health":
-                payload = health_handler(cfg).encode("utf-8")
-                self.send_response(200)
+                snapshot = get_health_snapshot(cfg)
+                # Carve-out to the "always 200 when running" rule: a stalled
+                # audio loop returns 503 so the container watchdog restarts it.
+                # Dependency degradations keep audio_loop_alive=True → 200.
+                status = 503 if snapshot.get("audio_loop_alive") is False else 200
+                payload = json.dumps(snapshot, indent=2).encode("utf-8")
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
@@ -1891,11 +2023,11 @@ def main() -> int:
             default_chime, CHIME_DIR,
         )
 
-    if not cfg.enabled:
-        idle_forever()
-        return 0
-
-    # Start health server in a background thread
+    # Start the health server in ALL modes (including disabled) so the
+    # container healthcheck always has an endpoint to probe. In disabled mode
+    # audio_loop_liveness() reports alive (enabled=False), so /health returns
+    # 200 and HealthOnFailure=kill does not thrash a deliberately-disabled
+    # deployment. Must be started before the disabled idle path below.
     health_thread = threading.Thread(
         target=run_health_server,
         args=(cfg,),
@@ -1903,6 +2035,10 @@ def main() -> int:
         name="wakeword-health-server"
     )
     health_thread.start()
+
+    if not cfg.enabled:
+        idle_forever()
+        return 0
 
     try:
         run_loop(cfg)
