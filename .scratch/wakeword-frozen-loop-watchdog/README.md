@@ -1,6 +1,8 @@
 # Wakeword: detect audio-loop freeze in /health for auto-restart
 
-Status: needs-triage
+Status: ready-for-agent
+Epic: [[self-healing-unattended-operation]] (keystone — recover-from-freeze half; pairs with [[wakeword-capture-thread-wedges-under-load]] which prevents it)
+Triage resolution (2026-06-01): the open Quadlet question below is answered — **no** `.container` template currently uses `HealthCmd`/`HealthOnFailure` anywhere on Pi or UTM (verified across all 9 templates in `deploy/ansible/roles/quadlet_install/templates/`). Establishing that pattern here is net-new infra, generalised in [[service-healthcheck-auto-restart-all-containers]]. Confirm the on-Pi podman version supports `HealthOnFailure=kill` during the design step; fall back to a sidecar timer if not.
 
 ## Symptom
 

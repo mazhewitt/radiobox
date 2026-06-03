@@ -1,5 +1,6 @@
 """Tests for the health-check.sh script aggregation and classification logic."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -120,10 +121,93 @@ class TestHealthCheckDegradationRules:
         """Script detects wakeword degradation (disabled, no device, orchestrator)."""
         script_path = Path(__file__).parent.parent / "health-check.sh"
         content = script_path.read_text()
-        
+
         assert "enabled" in content.lower(), "Should check wakeword enabled status"
         assert "capture" in content.lower(), "Should check capture device"
         assert "orchestrator" in content.lower(), "Should check orchestrator reachability"
+
+    def test_wakeword_503_stall_classified_failed(self):
+        """A wakeword /health 503 (stalled audio loop) is classified failed, not a
+        parse error: the probe captures the HTTP status code (not curl -f, which
+        would discard the 503 body) and the 503 branch sets a failed status with
+        a stall-specific message. (self-healing-unattended-operation)"""
+        script_path = Path(__file__).parent.parent / "health-check.sh"
+        content = script_path.read_text()
+
+        # The wakeword probe must capture the HTTP status code rather than -f.
+        assert "HTTPSTATUS:%{http_code}" in content, (
+            "wakeword probe should capture the HTTP status code so a 503 stall "
+            "is distinguishable from an unreachable endpoint"
+        )
+        assert 'curl -fsSL --max-time ${HEALTH_CHECK_TIMEOUT_S} ${WAKEWORD_HEALTH_URL}' not in content, (
+            "wakeword probe must not use curl -f, which discards the 503 body"
+        )
+        # There must be an explicit 503 branch classifying the stall as failed.
+        assert '"503"' in content, "Should branch on HTTP 503 for the wakeword stall"
+        assert "audio capture loop stalled" in content, (
+            "503 branch should emit a stall-specific message"
+        )
+        assert "audio_loop_last_tick_ms_ago" in content, (
+            "503 detail should surface the stall age"
+        )
+
+
+class TestCheckWakewordFunctional:
+    """Functionally exercise check_wakeword() by sourcing the script and stubbing
+    the remote. Covers the HTTPSTATUS split + 503 classification + the
+    marker-less partial-response guard (which static text checks would miss)."""
+
+    @staticmethod
+    def _run_check_wakeword(canned: str) -> dict:
+        script = Path(__file__).parent.parent / "health-check.sh"
+        # Source the (source-guarded) script, override the remote so no SSH/curl
+        # happens, feed a canned `curl -w HTTPSTATUS:%{http_code}` response, run
+        # check_wakeword, and print the resulting classification.
+        harness = f'''
+            set +e
+            source "{script}"
+            run_remote_root() {{ printf '%s' "$CANNED"; }}
+            systemctl_is_active() {{ echo active; }}
+            check_wakeword
+            printf 'STATUS=%s\\n' "$WAKEWORD_STATUS"
+            printf 'MSG=%s\\n' "$WAKEWORD_MESSAGE"
+            printf 'DETAIL=%s\\n' "$WAKEWORD_DETAIL"
+        '''
+        out = subprocess.run(
+            ["bash", "-c", harness],
+            capture_output=True, text=True, env={**os.environ, "CANNED": canned},
+        ).stdout
+        result = {}
+        for line in out.splitlines():
+            if "=" in line:
+                k, _, v = line.partition("=")
+                result[k] = v
+        return result
+
+    _HEALTHY_FIELDS = (
+        '"running":true,"enabled":true,"input_mode":"alsa","capture_ms":4000,'
+        '"vad_tail_ms":300,"vad_no_speech_ms":500,"capture_device_visible":true,'
+        '"playback_device_visible":true,"orchestrator":{"reachable":true}'
+    )
+
+    def test_503_stall_classified_failed(self):
+        body = "{" + self._HEALTHY_FIELDS + ',"audio_loop_alive":false,"audio_loop_last_tick_ms_ago":41234}'
+        res = self._run_check_wakeword(body + "HTTPSTATUS:503")
+        assert res["STATUS"] == "failed"
+        assert "audio capture loop stalled" in res["MSG"]
+        assert "41234" in res["DETAIL"]
+
+    def test_200_healthy(self):
+        body = "{" + self._HEALTHY_FIELDS + ',"audio_loop_alive":true,"audio_loop_last_tick_ms_ago":12}'
+        res = self._run_check_wakeword(body + "HTTPSTATUS:200")
+        assert res["STATUS"] == "healthy", res
+
+    def test_markerless_partial_response_is_unreachable_not_healthy(self):
+        # curl died mid-response: a valid JSON fragment with no HTTPSTATUS marker
+        # must NOT be mis-read as healthy.
+        res = self._run_check_wakeword("{" + self._HEALTHY_FIELDS + ',"audio_loop_alive":true}')
+        assert res["STATUS"] == "failed"
+        assert "unreachable" in res["MSG"]
 
 
 class TestHealthCheckTimeouts:

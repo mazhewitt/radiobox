@@ -1,4 +1,5 @@
 """Tests for wakeword /health endpoint and health snapshot functionality."""
+import dataclasses
 import logging
 import threading
 import time
@@ -9,6 +10,22 @@ import pytest
 
 import wakeword
 from wakeword import Config, get_health_snapshot
+
+
+@pytest.fixture(autouse=True)
+def _reset_audio_loop_liveness():
+    """Isolate audio-loop liveness module state between tests.
+
+    Other suites (e.g. the AEC residual tests) drive run_loop, which sets the
+    module-level `_audio_loop_started`/`_last_audio_loop_ns` heartbeat. Reset
+    to "not started" so each health test starts from a clean, alive baseline
+    and the cross-test state cannot spuriously flip a 200 case to 503.
+    """
+    saved = (wakeword._last_audio_loop_ns, wakeword._audio_loop_started)
+    wakeword._last_audio_loop_ns = time.monotonic_ns()
+    wakeword._audio_loop_started = False
+    yield
+    wakeword._last_audio_loop_ns, wakeword._audio_loop_started = saved
 
 
 @pytest.fixture
@@ -137,6 +154,159 @@ class TestRunHealthServer:
         import requests
         resp = requests.get("http://127.0.0.1:18082/unknown", timeout=2)
         assert resp.status_code == 404
+
+
+class TestAudioLoopLiveness:
+    """Audio-loop liveness signal + the /health 503 carve-out (D3/D4)."""
+
+    def test_snapshot_fresh_tick_is_alive(self, base_config):
+        """A recent detect-loop tick reports audio_loop_alive=True + small age."""
+        wakeword.note_audio_loop_tick()
+        snapshot = get_health_snapshot(base_config)
+        assert snapshot["audio_loop_alive"] is True
+        assert snapshot["audio_loop_last_tick_ms_ago"] < 1000
+
+    def test_snapshot_stalled_loop_is_not_alive(self, base_config):
+        """A loop that last ticked beyond the freeze threshold is not alive."""
+        wakeword._audio_loop_started = True
+        wakeword._last_audio_loop_ns = (
+            time.monotonic_ns() - (wakeword.FREEZE_THRESHOLD_MS + 10_000) * 1_000_000
+        )
+        snapshot = get_health_snapshot(base_config)
+        assert snapshot["audio_loop_alive"] is False
+        assert snapshot["audio_loop_last_tick_ms_ago"] > wakeword.FREEZE_THRESHOLD_MS
+
+    def test_health_endpoint_503_on_stalled_loop(self, base_config):
+        """/health flips to HTTP 503 (well-formed JSON) when the loop stalls."""
+        wakeword._audio_loop_started = True
+        wakeword._last_audio_loop_ns = (
+            time.monotonic_ns() - (wakeword.FREEZE_THRESHOLD_MS + 10_000) * 1_000_000
+        )
+        server_thread = threading.Thread(
+            target=wakeword.run_health_server,
+            args=(base_config,),
+            kwargs={"port": 18083},
+            daemon=True,
+        )
+        server_thread.start()
+        time.sleep(0.2)
+
+        import requests
+        resp = requests.get("http://127.0.0.1:18083/health", timeout=2)
+        assert resp.status_code == 503
+        data = resp.json()
+        assert data["audio_loop_alive"] is False
+        assert data["audio_loop_last_tick_ms_ago"] > wakeword.FREEZE_THRESHOLD_MS
+
+    def test_health_endpoint_200_when_alive(self, base_config):
+        """/health stays HTTP 200 with a fresh tick."""
+        wakeword.note_audio_loop_tick()
+        server_thread = threading.Thread(
+            target=wakeword.run_health_server,
+            args=(base_config,),
+            kwargs={"port": 18084},
+            daemon=True,
+        )
+        server_thread.start()
+        time.sleep(0.2)
+
+        import requests
+        resp = requests.get("http://127.0.0.1:18084/health", timeout=2)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["audio_loop_alive"] is True
+        assert data["audio_loop_last_tick_ms_ago"] < 1000
+
+    # --- 3.5: degraded dependencies stay HTTP 200 (carve-out boundary) -------
+
+    def test_disabled_stays_200_even_if_loop_stale(self, base_config):
+        """Disabled mode never 503s, even with a stale loop timestamp."""
+        wakeword._audio_loop_started = True
+        wakeword._last_audio_loop_ns = (
+            time.monotonic_ns() - (wakeword.FREEZE_THRESHOLD_MS + 10_000) * 1_000_000
+        )
+        cfg = dataclasses.replace(base_config, enabled=False)
+        snapshot = get_health_snapshot(cfg)
+        assert snapshot["audio_loop_alive"] is True
+
+    def test_orchestrator_unreachable_stays_alive(self, base_config):
+        """Orchestrator unreachable is a degradation, not a stall → still alive."""
+        wakeword.note_audio_loop_tick()
+        snapshot = get_health_snapshot(base_config)
+        assert snapshot["orchestrator"]["reachable"] is False
+        assert snapshot["audio_loop_alive"] is True
+
+    def test_fixture_mode_stays_alive(self, base_config, tmp_path):
+        """Fixture mode (null-audio host) reports alive, not a stall."""
+        wakeword.note_audio_loop_tick()
+        fixture_wav = tmp_path / "fixture.wav"
+        fixture_wav.write_text("dummy")
+        cfg = dataclasses.replace(
+            base_config, input_mode="fixture", fixture_path=fixture_wav
+        )
+        snapshot = get_health_snapshot(cfg)
+        assert snapshot["audio_loop_alive"] is True
+
+    def test_health_endpoint_200_when_disabled(self, base_config):
+        """Disabled mode serves /health 200 (not connection-refused), so the
+        container watchdog does not thrash a deliberately-disabled deployment.
+        Spec: 'Disabled mode reports disabled without failing the endpoint'."""
+        cfg = dataclasses.replace(base_config, enabled=False)
+        server_thread = threading.Thread(
+            target=wakeword.run_health_server,
+            args=(cfg,),
+            kwargs={"port": 18085},
+            daemon=True,
+        )
+        server_thread.start()
+        time.sleep(0.2)
+
+        import requests
+        resp = requests.get("http://127.0.0.1:18085/health", timeout=2)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["enabled"] is False
+        assert data["audio_loop_alive"] is True
+
+    def test_loop_marks_started_before_first_frame(self, base_config, monkeypatch):
+        """Cold-start with an absent capture device: run_loop arms the liveness
+        clock before the first frame, so a never-ticking loop is detectable as
+        a stall (→ 503 → restart) instead of a permanent false 200."""
+        import threading as _t
+
+        release = _t.Event()
+
+        def _blocking_frames():
+            # Never yields a frame until released — models a device that is
+            # absent at startup (alsa_frames blocks in its reopen loop).
+            release.wait(5.0)
+            return
+            yield  # pragma: no cover - makes this a generator
+
+        class _StubModel:
+            def predict(self, frame):
+                return {}
+
+            def reset(self):
+                pass
+
+        monkeypatch.setattr(wakeword, "alsa_frames", lambda device, **kw: _blocking_frames())
+        monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _StubModel())
+
+        wakeword._audio_loop_started = False
+        t = _t.Thread(target=lambda: wakeword.run_loop(base_config), daemon=True)
+        t.start()
+        try:
+            # Allow model construction + VAD warm + reaching the pre-loop tick.
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline and not wakeword._audio_loop_started:
+                time.sleep(0.05)
+            assert wakeword._audio_loop_started is True, (
+                "run_loop must arm the liveness clock before the first frame"
+            )
+        finally:
+            release.set()
+            t.join(timeout=2.0)
 
 
 class TestHealthEndpointIntegration:
