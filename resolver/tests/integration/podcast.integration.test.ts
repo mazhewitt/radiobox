@@ -124,39 +124,43 @@ describeLive('POST /play (kind:audio) — curated short-circuit', () => {
 
 // 5.5 — Non-curated brands resolve via Tier 3 + MediaSelector pc/cvid path
 //
-// PM, Today, and More or Less have no public RSS feeds so they surface as
-// tier3 candidates. The Kitchen Cabinet has an RSS feed so it should be
-// RSS-promoted to tier1 at merge time. All four previously failed with
-// selectionunavailable; after the audio-mediaselector-pc-cvid-shape change
-// they must return HTTP 200 with state: "playing".
+// "Today" has no public RSS feed, so it surfaces as a tier3 MediaSelector
+// pc/cvid candidate and exercises that path. "PM" and "More or Less" ARE
+// RSS-discoverable (directly, or via a near-match the single-call scorer
+// promotes), so the RSS probe may promote them to tier1 at merge — both tiers
+// are acceptable as long as the result is a playable stream. Asserting a fixed
+// tier for these would break whenever BBC's RSS surface shifts (e.g. More or
+// Less moved tier3→tier1 once it became RSS-discoverable). "The Kitchen
+// Cabinet" has a clear RSS feed and is asserted tier1 below. All previously
+// failed with selectionunavailable; after the audio-mediaselector-pc-cvid-shape
+// change they must return HTTP 200 with a playable stream.
 describeLive('POST /resolve (kind:audio) — non-curated brands via pc/cvid', () => {
-  const NON_RSS_BRANDS = ['today', 'more or less']
+  it('resolves "today" via Tier 3 MediaSelector pc/cvid', async () => {
+    const { status, body } = await post('/resolve', {
+      kind: 'audio',
+      name: 'today',
+    })
 
-  for (const name of NON_RSS_BRANDS) {
-    it(`resolves "${name}" via Tier 3 MediaSelector pc/cvid`, async () => {
+    expect(status).toBe(200)
+    expect(body.tier).toBe('tier3')
+    expect(body.stream_url).toMatch(/(\.m3u8|\.mpd)/)
+  }, { timeout: 60_000 })
+
+  // RSS-promotable brands: the RSS probe may promote a (near-)match to tier1
+  // under the simple single-call scorer. Assert each resolves to a playable
+  // stream regardless of tier — content-surface drift must not break these.
+  for (const name of ['PM', 'more or less']) {
+    it(`resolves "${name}" to a playable stream (tier1 or tier3)`, async () => {
       const { status, body } = await post('/resolve', {
         kind: 'audio',
         name,
       })
 
       expect(status).toBe(200)
-      expect(body.tier).toBe('tier3')
-      expect(body.stream_url).toMatch(/(\.m3u8|\.mpd)/)
+      expect(['tier1', 'tier3']).toContain(body.tier)
+      expect(body.stream_url).toMatch(/(\.m3u8|\.mpd|\.mp3|bbci\.co\.uk)/)
     }, { timeout: 60_000 })
   }
-
-  // PM's RSS probe may promote a near-match brand candidate to tier1 under the
-  // simple single-call scorer. Assert it resolves (HTTP 200) regardless of tier.
-  it('resolves "PM" to a playable stream (tier1 or tier3 depending on search results)', async () => {
-    const { status, body } = await post('/resolve', {
-      kind: 'audio',
-      name: 'PM',
-    })
-
-    expect(status).toBe(200)
-    expect(['tier1', 'tier3']).toContain(body.tier)
-    expect(body.stream_url).toMatch(/(\.m3u8|\.mpd|\.mp3|bbci\.co\.uk)/)
-  }, { timeout: 60_000 })
 
   it('resolves "the kitchen cabinet" — RSS-promoted to tier1 at merge', async () => {
     const { status, body } = await post('/resolve', {
