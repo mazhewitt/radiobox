@@ -16,6 +16,8 @@ struct CurrentItem {
     name: String,
     duration_ms: Option<u64>,
     artists: Option<Vec<CurrentArtist>>,
+    #[serde(default)]
+    uri: Option<String>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -179,6 +181,43 @@ impl SpotifyClient {
         })
     }
 
+    /// The `uri` of the currently-playing item, or `None` when nothing is
+    /// playing (204) or the item has no URI. Passes
+    /// `additional_types=episode` so podcast episodes are returned (the
+    /// default response only includes track items). Used by the episode
+    /// selector's relative-ordinal path to locate the playing cursor in
+    /// the fetched page. See `add-spotify-episode-selector` design D3.
+    pub async fn currently_playing_uri(&self) -> Result<Option<String>, SpotifyError> {
+        let resp = self
+            .api_request(
+                Method::GET,
+                "/v1/me/player/currently-playing?additional_types=episode",
+                None,
+            )
+            .await?;
+        let status = resp.status();
+        if status == StatusCode::NO_CONTENT {
+            return Ok(None);
+        }
+        let text = resp.text().await.unwrap_or_default();
+        if status.is_server_error() {
+            return Err(SpotifyError::Unreachable(format!(
+                "/currently-playing HTTP {}: {}",
+                status, text
+            )));
+        }
+        if !status.is_success() {
+            return Err(SpotifyError::Rejected {
+                status: status.as_u16(),
+                body: text,
+            });
+        }
+        let parsed: CurrentlyPlayingResponse = serde_json::from_str(&text).map_err(|e| {
+            SpotifyError::Unreachable(format!("parse currently-playing: {}: {}", e, text))
+        })?;
+        Ok(parsed.item.and_then(|i| i.uri))
+    }
+
     /// Look up the configured device name and return its id, or
     /// `NoActiveSession` if the device is not in the device list.
     async fn resolve_device_id(&self) -> Result<String, SpotifyError> {
@@ -269,8 +308,44 @@ mod tests {
     use wiremock::matchers::{body_json, header, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    use super::super::tests_common::{build_client, setup_with_device, write_token};
+    use super::super::tests_common::{
+        build_client, setup_with_device, standard_search_setup, write_token,
+    };
     use super::super::{ContextKind, DeviceInfo, NowPlaying, SpotifyError};
+
+    #[tokio::test]
+    async fn currently_playing_uri_requests_episode_additional_types_and_returns_uri() {
+        let (_dir, token_path, accounts, api) = standard_search_setup().await;
+        // The `additional_types=episode` query param is load-bearing: without
+        // it Spotify returns only track items, so podcast episodes never
+        // surface and the relative-ordinal path always misses. Pin it.
+        Mock::given(method("GET"))
+            .and(path("/v1/me/player/currently-playing"))
+            .and(query_param("additional_types", "episode"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "item": {"uri": "spotify:episode:E4", "name": "Ep 4"}
+            })))
+            .expect(1)
+            .mount(&api)
+            .await;
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let uri = client.currently_playing_uri().await.expect("should succeed");
+        assert_eq!(uri.as_deref(), Some("spotify:episode:E4"));
+    }
+
+    #[tokio::test]
+    async fn currently_playing_uri_204_is_none() {
+        let (_dir, token_path, accounts, api) = standard_search_setup().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/me/player/currently-playing"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&api)
+            .await;
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let uri = client.currently_playing_uri().await.expect("should succeed");
+        assert!(uri.is_none());
+    }
 
     #[tokio::test]
     async fn play_context_transfers_when_device_inactive_then_plays() {

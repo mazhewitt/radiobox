@@ -47,8 +47,9 @@ use uuid::Uuid;
 use super::OrchestratorContext;
 use crate::confirmation::speak_error;
 use crate::spotify::{
-    show_id_from_uri, ContextKind, Provider, SearchOutcome, SearchResult, SpotifyClient,
-    SpotifyError, StructuredQuery,
+    classify_episode_selector, select_episode, show_id_from_uri, ContextKind, EpisodeSelector,
+    Provider, SearchOutcome, SearchResult, SelectErr, SpotifyClient, SpotifyError, StructuredQuery,
+    EPISODE_PAGE_LIMIT,
 };
 
 /// Device name we tell librespot to advertise; matched against
@@ -82,6 +83,8 @@ Explicit type markers (apply these BEFORE the 'X by Y' lexical-cue tiebreaker be
 - If the utterance contains 'the playlist <X>' or '<X> playlist', set `playlist=<X>`. Example: 'play the best of the Killers playlist on Spotify' → playlist='best of the Killers'.
 - If the utterance contains 'the podcast <X>' or '<X> podcast' or 'the <X> podcast', set `show=<X>`. The marker noun 'podcast' is stripped. Also strip leading recency filler from `show`: remove leading 'latest', 'newest', or 'the' before setting the field value. Example: 'play the latest Hard Fork podcast' → show='Hard Fork' (NOT 'latest Hard Fork'). 'play the newest Pivot podcast on Spotify' → show='Pivot'. There is no `by <Y>` clause for podcasts — pass any trailing clause (e.g. host name) through as part of the show name. Example: 'play the podcast Hard Fork' → show='Hard Fork'. 'play the Hard Fork podcast' → show='Hard Fork'. 'play Pivot podcast on Spotify' → show='Pivot'.
 The marker noun itself ('track' / 'album' / 'playlist' / 'podcast') is stripped from every field value.
+
+Episode selector (only alongside a podcast `show`): when the user names WHICH episode to play — a position ('previous', 'next', 'first', 'second', 'episode 5', a bare number) or a relative date ('yesterday', 'Monday', 'last week') — set `episode` to that selector token VERBATIM, stripped of the filler words 'the', 'episode', and 'one'. Examples: 'play the previous Hard Fork' → show='Hard Fork', episode='previous'. 'play episode 5 of Hard Fork' → show='Hard Fork', episode='5'. 'play yesterday's Pivot' → show='Pivot', episode='yesterday'. 'play Monday's Pivot' → show='Pivot', episode='Monday'. Leave `episode` UNSET for a bare podcast request like 'play the podcast Hard Fork'.
 
 When the user says 'X by Y' and NO explicit type marker is present, decide whether X is a track or album by lexical cues: short phrase / song title shape → `track`; album-ish phrasing ('the white album', 'OK Computer', a known album name) → `album`. When in doubt, prefer `track`.
 
@@ -348,13 +351,19 @@ async fn resolve_and_play(
         }
     };
 
-    // 1b. Show → latest-episode expansion (add-spotify-podcast-latest
-    //     D1). "play the podcast X" should play the most-recent
-    //     episode, not whatever Spotify Connect's resume heuristic
-    //     picks (oldest/intro on a never-played show). On lookup
-    //     failure or no episodes, fall back to the show pick itself
-    //     (played via `context_uri`) so the play still starts.
-    let search = expand_show_to_latest_episode(spotify, search).await;
+    // 1b. Show → episode resolution. With no `episode` selector this is
+    //     the latest-episode default (add-spotify-podcast-latest D1):
+    //     "play the podcast X" plays the most-recent episode. With a
+    //     selector present it resolves the chosen episode by ordinal or
+    //     relative date (add-spotify-episode-selector). On lookup failure
+    //     or no episodes, falls back to the show pick itself (played via
+    //     `context_uri`) so the play still starts. When a selector is
+    //     present but resolves nothing, this speaks a specific error and
+    //     returns `Err` — it does NOT silently fall back to latest (D5).
+    let search = match resolve_show_episode(ctx, spotify, search, q.episode.as_deref()).await {
+        Ok(s) => s,
+        Err(failure) => return Err(failure),
+    };
 
     // 2. Device lookup by name (D2 — no cached id).
     let device = match spotify.lookup_device_by_name(DEVICE_NAME).await {
@@ -435,6 +444,7 @@ pub(crate) async fn dispatch_play_spotify(
             show,
             genre,
             year,
+            episode,
             query,
         } => StructuredQuery {
             track: track.clone(),
@@ -444,6 +454,7 @@ pub(crate) async fn dispatch_play_spotify(
             show: show.clone(),
             genre: genre.clone(),
             year: year.clone(),
+            episode: episode.clone(),
             query: query.clone(),
         },
         other => {
@@ -524,6 +535,154 @@ pub(crate) async fn expand_show_to_latest_episode(
             search
         }
     }
+}
+
+/// Resolve a show pick to the episode to play, honouring an optional
+/// `episode` selector (add-spotify-episode-selector task 4.1).
+///
+/// - Non-show pick, or no selector → the latest-episode default via
+///   [`expand_show_to_latest_episode`] (unchanged add-spotify-podcast-latest
+///   behaviour).
+/// - Unclassifiable selector token → also the latest default (the spec
+///   treats an unrecognised token as "no selector").
+/// - Classified selector → fetch one page, read `currently-playing` only on
+///   the relative-ordinal path, and [`select_episode`]. A resolved episode
+///   becomes the play target; a `SelectErr` is mapped to a spoken `Err`
+///   (no play, no silent latest-fallback — D5).
+/// - Episode-list lookup failure or an empty page → fall back to the show
+///   pick itself (`context_uri`), the same lookup-failure fallback the
+///   no-selector path uses.
+async fn resolve_show_episode(
+    ctx: &OrchestratorContext,
+    spotify: &SpotifyClient,
+    search: SearchResult,
+    episode: Option<&str>,
+) -> Result<SearchResult, SkillFailure> {
+    match resolve_show_episode_pick(spotify, search, episode, today_local()).await {
+        Ok(pick) => Ok(pick),
+        // A selector was present but resolved nothing — speak a specific
+        // error and do NOT play (D5). The two messages are the only
+        // spoken outcomes; the play call below is never reached.
+        Err(SelectorMiss::CoarsePrecision) => Err(speak_silent_failure(
+            ctx,
+            SkillFailureKind::ResolveFailed,
+            "spotify_episode_coarse_precision",
+            SPOTIFY_EPISODE_COARSE_PRECISION,
+        )
+        .await),
+        Err(SelectorMiss::NotFound) => Err(speak_silent_failure(
+            ctx,
+            SkillFailureKind::ResolveFailed,
+            "spotify_episode_not_found",
+            SPOTIFY_EPISODE_NOT_FOUND,
+        )
+        .await),
+    }
+}
+
+/// A selector resolved no playable episode. Mapped to a spoken response by
+/// the ctx-aware [`resolve_show_episode`] wrapper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SelectorMiss {
+    /// → "I couldn't find that episode."
+    NotFound,
+    /// → "I can't pick an episode by day for that show."
+    CoarsePrecision,
+}
+
+/// Ctx-free core of the show→episode resolution. `today` is injected so the
+/// relative-date path is deterministic under test. Returns the
+/// `SearchResult` to play (a resolved episode, or — on lookup failure /
+/// empty page — the original show pick for the `context_uri` fallback), or
+/// a [`SelectorMiss`] when an explicit selector matched nothing.
+///
+/// This is the genuinely-shared resolution both entry points reach through
+/// `resolve_and_play`, so the wiremock matrix below covers the regex-claim
+/// handler and the aggregator `dispatch_play_spotify` path identically.
+pub(crate) async fn resolve_show_episode_pick(
+    spotify: &SpotifyClient,
+    search: SearchResult,
+    episode: Option<&str>,
+    today: chrono::NaiveDate,
+) -> Result<SearchResult, SelectorMiss> {
+    let selector_token = episode.map(str::trim).filter(|s| !s.is_empty());
+    // Only a show pick with a non-empty selector takes the selector path.
+    let Some(token) = selector_token.filter(|_| search.kind == ContextKind::Show) else {
+        return Ok(expand_show_to_latest_episode(spotify, search).await);
+    };
+
+    let selector = classify_episode_selector(token);
+    if matches!(selector, EpisodeSelector::Unrecognised) {
+        // Unclassifiable token → "no selector" → default latest (spec).
+        return Ok(expand_show_to_latest_episode(spotify, search).await);
+    }
+
+    let Some(show_id) = show_id_from_uri(&search.uri) else {
+        // A real Show pick always parses; an explicit selector on a
+        // malformed URI can't be resolved, so speak rather than guess.
+        warn!(
+            target: "spotify",
+            uri = %search.uri,
+            "resolve_show_episode: malformed show URI with selector — not-found"
+        );
+        return Err(SelectorMiss::NotFound);
+    };
+
+    let episodes = match spotify.list_episodes(show_id, EPISODE_PAGE_LIMIT).await {
+        Ok(eps) if !eps.is_empty() => eps,
+        // Empty page / lookup failure → show-context fallback (the play
+        // still starts). This is the carved-out lookup-failure fallback,
+        // distinct from a selector that resolves nothing.
+        Ok(_) => {
+            warn!(
+                target: "spotify",
+                show_id,
+                "resolve_show_episode: no episodes — falling back to show context"
+            );
+            return Ok(search);
+        }
+        Err(err) => {
+            warn!(
+                target: "spotify",
+                show_id,
+                error = %err,
+                "resolve_show_episode: episode list lookup failed — falling back to show context"
+            );
+            return Ok(search);
+        }
+    };
+
+    // Read the playing cursor only on the relative-ordinal path (D3).
+    let playing_index = if matches!(selector, EpisodeSelector::RelativeOrdinal(_)) {
+        match spotify.currently_playing_uri().await {
+            Ok(Some(uri)) => episodes.iter().position(|e| e.uri == uri),
+            Ok(None) => None,
+            Err(err) => {
+                warn!(target: "spotify", error = %err, "resolve_show_episode: currently-playing read failed");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    match select_episode(&episodes, &selector, playing_index, today) {
+        Ok(ep) => Ok(SearchResult {
+            uri: ep.uri.clone(),
+            name: ep.name.clone(),
+            kind: ContextKind::Episode,
+        }),
+        Err(SelectErr::CoarsePrecision) => Err(SelectorMiss::CoarsePrecision),
+        Err(SelectErr::OutOfRange)
+        | Err(SelectErr::NothingPlaying)
+        | Err(SelectErr::NoEpisodeOnOrBeforeDate) => Err(SelectorMiss::NotFound),
+    }
+}
+
+/// Today's date in the household's local timezone, for relative-date
+/// episode selection.
+fn today_local() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
 }
 
 async fn map_spotify_error_ctx(
@@ -624,6 +783,12 @@ const SPOTIFY_NOT_AUTHORISED: &str = "Sorry, Spotify isn't authorised right now.
 const SPOTIFY_SPEAKER_OFFLINE: &str = "The kitchen speaker isn't online for Spotify.";
 const SPOTIFY_UNREACHABLE: &str = "Sorry, Spotify isn't reachable right now.";
 const SPOTIFY_PROMPT_FOR_TARGET: &str = "What would you like to play on Spotify?";
+/// Episode selector resolved no playable episode (out-of-range ordinal,
+/// nothing playing for a relative step, or no episode on/before a date).
+const SPOTIFY_EPISODE_NOT_FOUND: &str = "I couldn't find that episode.";
+/// Date selection on a show whose episodes only report month/year
+/// precision — we can't honour a by-day request.
+const SPOTIFY_EPISODE_COARSE_PRECISION: &str = "I can't pick an episode by day for that show.";
 
 /// Pull every structured field out of the parsed tool call into a
 /// [`StructuredQuery`]. Empty/missing fields stay `None`. Empty cases
@@ -647,6 +812,7 @@ pub fn extract_structured_query(tool_call: &ToolCall) -> StructuredQuery {
         show: pick("show"),
         genre: pick("genre"),
         year: pick("year"),
+        episode: pick("episode"),
         query: pick("query"),
     }
 }
@@ -869,6 +1035,7 @@ mod tests {
             "show",
             "genre",
             "year",
+            "episode",
             "query",
             "heard_text",
         ] {
@@ -885,10 +1052,31 @@ mod tests {
         // knows the slot exists. Drift between schema and prompt is a
         // class of bug we want a unit test to catch. `show` is the
         // podcast field added in `add-spotify-podcasts`.
-        for field in ["track", "album", "artist", "playlist", "show", "genre", "year"] {
+        for field in [
+            "track", "album", "artist", "playlist", "show", "genre", "year", "episode",
+        ] {
             assert!(
                 SPOTIFY_SCOPED_SYSTEM_PROMPT.contains(field),
                 "scoped prompt missing structured field: {field}"
+            );
+        }
+    }
+
+    #[test]
+    fn scoped_prompt_and_fragment_carry_episode_selector_rule() {
+        // Task 5.3: the `episode` selector rule must appear in BOTH the
+        // scoped prompt and the aggregator-path fragment so the regex-claim
+        // and ASR-degraded paths extract the selector identically. Assert
+        // on the rule label and its verbatim-strip instruction, not just an
+        // example, so dropping the rule trips the test.
+        for prompt in [SPOTIFY_SCOPED_SYSTEM_PROMPT, SPOTIFY_PROMPT_FRAGMENT] {
+            assert!(
+                prompt.contains("Episode selector"),
+                "prompt missing the episode-selector rule label"
+            );
+            assert!(
+                prompt.contains("VERBATIM"),
+                "prompt missing the verbatim selector-token instruction"
             );
         }
     }
@@ -1040,6 +1228,38 @@ mod tests {
         assert_eq!(q.playlist, None);
         assert_eq!(q.query, None);
         assert!(!q.is_empty(), "show field must make query non-empty");
+    }
+
+    #[test]
+    fn extract_structured_query_show_and_episode_selector() {
+        // Contract: "play the previous Hard Fork" → show + episode='previous'.
+        let call = ToolCall {
+            name: "play_spotify".to_string(),
+            arguments: json!({
+                "show": "Hard Fork",
+                "episode": "previous",
+                "heard_text": "play the previous Hard Fork",
+            }),
+        };
+        let q = extract_structured_query(&call);
+        assert_eq!(q.show.as_deref(), Some("Hard Fork"));
+        assert_eq!(q.episode.as_deref(), Some("previous"));
+    }
+
+    #[test]
+    fn extract_structured_query_episode_alone_is_empty() {
+        // `episode` is a selector, not a play target: with no show/target
+        // the query is still empty (handler prompts "what to play").
+        let call = ToolCall {
+            name: "play_spotify".to_string(),
+            arguments: json!({
+                "episode": "previous",
+                "heard_text": "play the previous one",
+            }),
+        };
+        let q = extract_structured_query(&call);
+        assert_eq!(q.episode.as_deref(), Some("previous"));
+        assert!(q.is_empty(), "episode selector alone must not satisfy is_empty");
     }
 
     #[test]

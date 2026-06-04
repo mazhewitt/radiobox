@@ -109,6 +109,7 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                 show: pick("show"),
                 genre: pick("genre"),
                 year: pick("year"),
+                episode: pick("episode"),
                 query: pick("query"),
                 heard_text,
             }

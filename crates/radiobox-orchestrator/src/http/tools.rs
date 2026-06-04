@@ -98,6 +98,8 @@ pub(super) async fn post_tool(
                 #[serde(default)]
                 year: Option<String>,
                 #[serde(default)]
+                episode: Option<String>,
+                #[serde(default)]
                 query: Option<String>,
                 #[serde(default)]
                 heard_text: String,
@@ -112,6 +114,7 @@ pub(super) async fn post_tool(
                 show: args.show,
                 genre: args.genre,
                 year: args.year,
+                episode: args.episode,
                 query: args.query,
             };
             if q.is_empty() {

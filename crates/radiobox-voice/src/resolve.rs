@@ -87,6 +87,7 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
             show,
             genre,
             year,
+            episode,
             query,
             ..
         } => ResolvedPlayable::PlaySpotify {
@@ -97,6 +98,7 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
             show,
             genre,
             year,
+            episode,
             query,
         },
         // Maths — no entity resolution needed; orchestrator evaluates directly.

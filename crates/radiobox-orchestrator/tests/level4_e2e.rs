@@ -82,6 +82,11 @@ struct Snapshot {
     expected_tool: Option<String>,
     #[serde(default)]
     expected_entity: Option<String>,
+    /// Expected `episode` selector token (add-spotify-episode-selector).
+    /// Absent on non-selector rows; `#[serde(default)]` keeps older
+    /// fixtures parsing.
+    #[serde(default)]
+    expected_episode: Option<String>,
     #[serde(default)]
     expects_stream_url: bool,
     #[serde(default)]
@@ -179,6 +184,69 @@ fn level4_offline_spotify_mocked_llm_tool_call() {
         "spotify mocked tool-call drift:\n - {}",
         failures.join("\n - ")
     );
+}
+
+/// add-spotify-episode-selector task 6: the episode-selector snapshot
+/// rows carry the expected `show` + `episode` pairing, and a tool call
+/// built from those fields round-trips through `extract_structured_query`
+/// (pins the post-LLM read). The negative row asserts `episode` stays
+/// unset for a bare podcast request (over-extraction guard).
+#[test]
+fn episode_selector_snapshots_carry_show_and_episode() {
+    use radiobox_orchestrator::skills::spotify::extract_structured_query;
+    use radiobox_voice::tools::ToolCall;
+    use serde_json::json;
+
+    fn load(stem: &str) -> Snapshot {
+        let path = manifest_dir().join(format!("tests/fixtures/level4/{stem}.snapshot.toml"));
+        let raw = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("missing selector snapshot {stem}: {e}"));
+        toml::from_str(&raw).unwrap_or_else(|e| panic!("invalid selector snapshot {stem}: {e}"))
+    }
+
+    // (fixture stem, expected show, expected episode token)
+    let positives = [
+        ("play-the-previous-hard-fork", "Hard Fork", "previous"),
+        ("play-episode-5-of-hard-fork", "Hard Fork", "5"),
+        ("play-yesterdays-pivot", "Pivot", "yesterday"),
+        ("play-mondays-pivot", "Pivot", "Monday"),
+    ];
+    for (stem, show, episode) in positives {
+        let snap = load(stem);
+        assert_eq!(snap.expected_tool.as_deref(), Some("play_spotify"), "{stem}");
+        assert_eq!(snap.expected_entity.as_deref(), Some(show), "{stem} show");
+        assert_eq!(
+            snap.expected_episode.as_deref(),
+            Some(episode),
+            "{stem} episode"
+        );
+        // Round-trip the post-LLM read: a tool call carrying the fixture's
+        // show + episode must yield exactly those structured fields.
+        let q = extract_structured_query(&ToolCall {
+            name: "play_spotify".to_string(),
+            arguments: json!({
+                "show": show,
+                "episode": episode,
+                "heard_text": format!("(mocked) {stem}"),
+            }),
+        });
+        assert_eq!(q.show.as_deref(), Some(show), "{stem} extracted show");
+        assert_eq!(q.episode.as_deref(), Some(episode), "{stem} extracted episode");
+    }
+
+    // Negative row: bare podcast request → episode unset.
+    let neg = load("play-the-podcast-hard-fork-no-episode");
+    assert_eq!(neg.expected_entity.as_deref(), Some("Hard Fork"));
+    assert!(
+        neg.expected_episode.is_none(),
+        "negative row must not set expected_episode"
+    );
+    let q = extract_structured_query(&ToolCall {
+        name: "play_spotify".to_string(),
+        arguments: json!({ "show": "Hard Fork", "heard_text": "(mocked) bare podcast" }),
+    });
+    assert_eq!(q.show.as_deref(), Some("Hard Fork"));
+    assert!(q.episode.is_none(), "bare podcast must leave episode unset");
 }
 
 fn check_snapshot(g: &Golden) -> Result<(), String> {

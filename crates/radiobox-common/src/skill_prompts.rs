@@ -578,6 +578,7 @@ pub const SPOTIFY_PROMPT_FRAGMENT: &str = "\
 Examples: 'play X on spotify', 'put on the new Charli XCX album', 'play Daily Mix 1', 'play running up that hill by placebo', 'play the podcast Hard Fork'. \
 Prefer the structured fields (`track`, `album`, `artist`, `playlist`, `show`, `genre`, `year`) over the freeform `query`. Strip the word 'spotify' / 'on spotify' and filler words ('please', 'for me') from every field. \
 Explicit type markers: 'the track <X>' or '<X> track' → set `track=<X>`; 'the album <X>' or '<X> album' → set `album=<X>`; 'the playlist <X>' or '<X> playlist' → set `playlist=<X>`; 'the podcast <X>' or '<X> podcast' → set `show=<X>`. For `show`, also strip leading recency filler ('latest', 'newest', 'the') before setting the field value — e.g. 'play the latest Hard Fork podcast' → show='Hard Fork' (not 'latest Hard Fork'); 'play the newest Pivot podcast on Spotify' → show='Pivot'. The marker noun itself is stripped from the field value. A 'by <Y>' clause sets `artist=<Y>` (not applicable for podcast markers). Explicit markers take precedence over any 'X by Y' lexical-cue guessing. \
+Episode selector: when the user names WHICH episode of a podcast to play — a position ('previous', 'next', 'first', 'second', 'episode 5') or a relative date ('yesterday', 'Monday', 'last week') — set `episode` to that selector token VERBATIM, stripped of the filler words 'the', 'episode', and 'one'. Examples: 'play the previous Hard Fork' → show='Hard Fork', episode='previous'; 'play episode 5 of Hard Fork' → show='Hard Fork', episode='5'; 'play yesterday's Pivot' → show='Pivot', episode='yesterday'. Leave `episode` unset for a bare podcast request ('play the podcast Hard Fork'). \
 Pick `play_spotify` over `play_audio` whenever the utterance contains the words 'spotify', 'album', 'track', 'artist', 'playlist', or 'podcast' — those are music-account concepts, not BBC programme titles.";
 
 pub fn spotify_tools() -> Vec<Value> {
@@ -643,6 +644,21 @@ pub fn play_spotify_schema() -> Value {
                                         examples: 'the podcast <X>' / '<X> podcast' / \
                                         'the <X> podcast' → show='<X>' (the marker \
                                         noun 'podcast' is stripped)."
+                    },
+                    "episode": {
+                        "type": "string",
+                        "description": "Which episode of a podcast SHOW to play, when \
+                                        the user names a position or date alongside a \
+                                        podcast. Set the selector token VERBATIM, \
+                                        stripped of the filler words 'the', 'episode', \
+                                        and 'one'. Examples: 'play the previous Hard \
+                                        Fork' → show='Hard Fork', episode='previous'; \
+                                        'play episode 5 of Hard Fork' → show='Hard \
+                                        Fork', episode='5'; 'play yesterday's Pivot' → \
+                                        show='Pivot', episode='yesterday'; 'play \
+                                        Monday's Pivot' → show='Pivot', \
+                                        episode='Monday'. Leave UNSET for a bare \
+                                        podcast request ('play the podcast Hard Fork')."
                     },
                     "genre": {
                         "type": "string",

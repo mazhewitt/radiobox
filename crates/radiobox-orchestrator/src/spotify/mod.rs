@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use tracing::warn;
 
+mod episode_date;
 mod episodes;
 mod http_client;
 mod playback;
@@ -35,7 +36,13 @@ mod tests_common;
 mod token;
 mod types;
 
-pub use episodes::show_id_from_uri;
+pub use episodes::{show_id_from_uri, EpisodeMeta};
+// Selection internals are crate-private: the only caller is the Spotify
+// skill layer. Keeping them `pub(crate)` prevents an external caller from
+// reaching `select_episode`'s `Unrecognised` "default latest" arm.
+pub(crate) use episodes::{
+    classify_episode_selector, select_episode, EpisodeSelector, SelectErr, EPISODE_PAGE_LIMIT,
+};
 
 pub use types::{
     ContextKind, DeviceInfo, NowPlaying, Provider, SearchOutcome, SearchResult, SpotifyError,

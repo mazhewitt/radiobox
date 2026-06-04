@@ -1,0 +1,17 @@
+# Snapshot for level4 regression contract (add-spotify-episode-selector task 6.1).
+#
+# Utterance: "play Monday's Pivot"
+# Scoped-LLM extraction: show = "Pivot", episode = "Monday"
+#   — a weekday name is a relative-date selector token, set verbatim.
+# Dispatch: orchestrator resolves "Monday" to the most recent past Monday
+#   (strictly before today) and selects the episode whose `release_date` is
+#   nearest on-or-before that date → plays
+#   `{"uris": ["spotify:episode:<id>"]}`. No currently-playing read.
+#
+# WAV pending family recording — verified via unit tests (tasks 2–5) and
+# the selector-snapshot field check (task 6).
+expected_tool = "play_spotify"
+expected_entity = "Pivot"
+expected_episode = "Monday"
+expects_stream_url = false
+expect_refusal = false
