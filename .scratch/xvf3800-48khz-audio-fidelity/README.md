@@ -1,345 +1,227 @@
-# XVF3800 48 kHz firmware flash for audio fidelity on the A10
+# XVF3800 48 kHz firmware — AEC + audio fidelity on the A10
 
-Status: shelved — blocked on Seeed response to <https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/issues/19> (filed 2026-05-19). Real path is a `ua-io48-sqr` rebuild of the (Seeed-modified) XMOS UA firmware; we can't build it ourselves because `BLD_MODIFIED=TRUE` and Seeed's patches aren't published. See "Update 2026-05-19" + "Second update 2026-05-19" at the bottom for the full corrected scope and the live-device intel that drove the issue.
+Status: **PROMOTED 2026-06-04** → openspec change `xvf3800-48khz-audio-profile`
+(`openspec/changes/xvf3800-48khz-audio-profile/`). The switching mechanism +
+Safe-Mode-gated flash tooling are implemented (Groups 1–6, locally verified);
+the firmware flash and the `tee-48k` vs `direct-48k` A/B are operator/hardware
+steps (Group 7 / Migration Plan Phases 0–3). Archive this scratch note once the
+A/B winner is recorded.
 
-**Stopgap branch:** [`xvf3800-tee-aec-reference-external-dac-playback`](../xvf3800-tee-aec-reference-external-dac-playback/README.md) explores tee'ing the USB-OUT stream — chip keeps the AEC reference, an external USB-C DAC carries the actual 48 kHz acoustic playback to the A10. Distinct from the dismissed "separate USB DAC for playback only" alternative below; see that issue for the architecture and the click-track calibration plan.
-Reported: 2026-05-17
-Reporter: mazda (follow-up from `wire-xvf3800-mic` lab-bench validation)
-Supersedes / consolidates:
-[`wire-xvf3800-when-it-arrives/02-48khz-output-for-spotify.md`](../wire-xvf3800-when-it-arrives/02-48khz-output-for-spotify.md)
-(originally raised for Spotify; now broader — applies to all music).
+Previously: **UNBLOCKED 2026-06-03**, ready-for-agent. Seeed published the exact
+`ua-io48-sqr` USB-mode bin we asked for in issue #19. Decision space pruned to
+**three viable options** (below). The long history of dead approaches
+(i2s-rewire, self-build, separate-DAC bypass) is tombstoned at the bottom.
 
-## Problem
+Reported: 2026-05-17 · Reporter: mazda (follow-up from `wire-xvf3800-mic`)
+Origin: <https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/issues/19>
+Consolidates: `wire-xvf3800-when-it-arrives/02-48khz-output-for-spotify.md`
 
-The XVF3800's default USB firmware (XMOS UA, the one we shipped in
-`wire-xvf3800-mic`) runs the whole audio pipeline at **16 kHz / S16_LE**.
-That was confirmed via `arecord --dump-hw-params hw:CARD=Array,DEV=0`
-on 2026-05-17. Everything the Pi sends gets resampled to 16 kHz at the
-ALSA plug → dmix boundary before reaching the device's 3.5 mm jack.
+## The enabling event
 
-The A10 MkII W is genuinely capable (BMR tweeter + woofer + passive
-radiators) and 16 kHz playback is audibly muddy on music — even on BBC
-talk content during the lab test the high-frequency content was thin.
-Speech (Piper TTS, canned acks) tolerates 16 kHz fine; music and
-voice-of-Radio-4-style content do not.
+On issue #19, @Wkstr (Seeed) published:
 
-## Proposed fix
+> `respeaker_xvf3800_usb_dfu_firmware_v2.0.9_48k.bin`
+> — *"built with the ua-io48-sqr configuration, exposing the XVF3800 as a
+> 48 kHz stereo USB audio device … retaining ReSpeaker-specific features
+> (LED ring control, mute button, onboard DAC). AEC remains fully
+> functional."* (release v2.0.9, also adds `fixedbeamonoff`.)
 
-DFU-flash the **i2s / Home Assistant firmware variant** that Seeed
-ships in [`xmos_firmwares/i2s/`](https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/tree/master/xmos_firmwares).
-That variant runs at **48 kHz / 2-channel** and routes the USB-IN
-audio through the on-board I2S DAC to the 3.5 mm jack — same physical
-output we're using today, just at the higher rate.
+In the repo at `xmos_firmwares/usb/respeaker_xvf3800_usb_dfu_firmware_v2.0.9_48k.bin`.
+Plain UA-mode DFU on the same USB cable — **no** i2s-rewire, XTC-Tools
+self-build, or source reverse-engineering required. The firmware question is
+closed; what remains is which playback/AEC topology we want.
 
-DFU command per Seeed's docs:
+## Problem (what we're actually trying to improve)
+
+Two things, with different root causes:
+
+1. **AEC during music is band-limited.** With the 16 kHz firmware the tee feeds
+   the chip an AEC reference **downsampled 48k → 16k**, i.e. nothing above
+   8 kHz. Loud music has lots of HF energy the reference can't represent, so the
+   chip can't cancel that echo — same battlefield as the `PP_ECHOONOFF` / AGC
+   wake-during-music work. A full-band (48k, 24 kHz Nyquist) reference is the
+   fix the new firmware unlocks.
+2. **Occasional audible glitches** from clock drift in the tee. The tee stitches
+   **two clock domains** (Apple dongle xtal ≠ XVF xtal) together in software;
+   the D6 drift-correction controller fights it, and its residual is the
+   occasional glitch.
+
+Note the reframe vs the original 2026-05-17 issue: **fidelity is already solved.**
+The `audio-tee` daemon (shipped 2026-05-26) + dongle already deliver real 48 kHz
+at the A10 speaker today. So this is now a **simplification + AEC-quality** play,
+not a sound-quality-floor play.
+
+## The three viable options
+
+All three share the published firmware as the enabling event. **Crucially,
+options 2 and 3 run on the *same* flashed `ua-io48` firmware** — you A/B between
+them with host_vars only, no reflash. Only option 1 (full rollback) needs a DFU.
+
+| | **1 — status quo / rollback** | **2 — tee + 48k AEC reference** | **3 — ReSpeaker DAC + native AEC** |
+|---|---|---|---|
+| Firmware | `ua-io16-sqr` (today) | `ua-io48-sqr` v2.0.9 | `ua-io48-sqr` v2.0.9 |
+| Speaker (audible) | Apple dongle 48k | Apple dongle 48k *(unchanged)* | XVF onboard DAC → 3.5mm |
+| AEC reference | XVF USB, **48k→16k downsampled** | XVF USB, **native 48k full-band** | **internal** (same clock as DAC) |
+| Tee daemon | required | required (XVF branch passes 48k, no resample) | **deleted** |
+| Clock domains | 2 (dongle + XVF) | 2 (dongle + XVF) | **1** |
+| Audible drift glitch | present | **still present** (dongle path unchanged) | **gone by construction** |
+| AEC during music | poor (band-limited ref) | **better** (full-band ref) | **best in theory** (native, single-clock) — unproven |
+| Volume control | Dongle (`Headphone hw:CARD=Dongle`) | Dongle (unchanged) | moves to XVF (`Headphone` on `Array`) |
+| `AEC_FAR_EXTGAIN` | manual / tee-side | manual / tee-side | auto-tracks host vol (User Guide §4.2.6) |
+| Switch cost from flashed-48k | reflash 16k + host_vars | host_vars only | host_vars only |
+| Risk | none (baseline) | low — audible path untouched | medium — new DAC, new vol path, unproven AEC |
+
+### Reading the table
+
+- **Option 1** is the do-nothing / escape hatch. It's also where we land if 2 and
+  3 both prove worse. Keep it permanently available.
+- **Option 2** is the low-audible-risk AEC win. The proven dongle→A10 path is
+  untouched; only the reference goes full-band. Directly targets wake-during-music.
+  **But it keeps the tee, two clocks, and the audible glitch** — it does not
+  simplify the setup, it only improves AEC.
+- **Option 3** is the only option that kills the glitch *and* deletes the tee
+  daemon + dongle entirely. Maximum simplification and (in theory) best AEC. The
+  cost: the audible path moves from the Apple dongle DAC to the on-board
+  TLV320AIC3104 (quality unknown), volume control relocates, and the native AEC
+  path is unproven on this board's `ua-io48` build.
+
+### The key open question between 2 and 3
+
+Does the audible glitch actually bother us enough to take on option 3's
+audible-path risk? If the glitch is rare/tolerable, option 2 gives most of the
+AEC benefit at near-zero audible risk. If the glitch is the thing we most want
+gone, only option 3 removes it — and we accept re-proving the speaker DAC + AEC.
+Because 2 ↔ 3 is a host_vars flip on one flashed firmware, **we don't have to
+choose up front — flash once, then A/B both.**
+
+## Constraint: one mic, so reversibility is mandatory
+
+Only the production kitchen unit exists — no spare to de-risk on. Two
+conservative decisions (explore session 2026-06-03):
+
+- **Safe-Mode DFU recovery verified FIRST.** Before flashing 48k, prove the
+  mute-held-at-boot DFU path by round-trip re-flashing the *current* 16k bin onto
+  the kitchen unit. The flash script must refuse to flash 48k unless that
+  round-trip logged green. Covers both the flash and the `save_configuration 1`
+  brick risk (repo issue #8).
+- **Reversible profile toggle.** A single host_var
+  `xvf_audio_profile: tee-16k | tee-48k | direct-48k`, defaulting to `tee-16k`
+  so nothing moves until flipped. `tee-48k` = option 2, `direct-48k` = option 3.
+
+## The switch surface (mostly already host_vars)
+
+`deploy/ansible/inventory/host_vars/radiobox-pi.yml` already centralizes it:
+
+| host_var | `tee-16k` (opt 1) | `tee-48k` (opt 2) | `direct-48k` (opt 3) |
+|---|---|---|---|
+| firmware | ua-io16 | ua-io48 | ua-io48 |
+| `audio_tee_enabled` | `true` | `true` | `false` (daemon off) |
+| `wake_ack_device` | `plug_tee` | `plug_tee` | `plug_XVF3800` |
+| `piper_output_device` | `plug_tee` | `plug_tee` | `plug_XVF3800` |
+| `wake_chime_device` | `plug_tee` | `plug_tee` | `plug_XVF3800` |
+| `resolver_playback_device` | `plug_tee` | `plug_tee` | `plug_XVF3800` |
+| `librespot_alsa_device` | `plug_tee` | `plug_tee` | `plug_XVF3800` |
+| `resolver_alsa_device` | `hw:CARD=Dongle` | `hw:CARD=Dongle` | `plug_XVF3800` |
+| `wake_capture_device` | `plug_XVF3800` | `plug_XVF3800` | `plug_XVF3800` *(never changes)* |
+| asound XVF dmix slave `rate` | `16000` | `48000` | `48000` |
+| tee XVF branch resample | 48k→16k | **48k→48k (pass-through)** | n/a |
+| AEC ref delay (tee XVF_DELAY) | ~70 ms | ~70 ms (re-cal) | n/a (internal) |
+
+`wake_capture_device` is always the XVF mics. In `direct-48k` the whole
+`radiobox-audio-tee` Quadlet unit + dongle fall out of the graph.
+
+## Order of operations
+
 ```
-sudo dfu-util -R -e -a 1 -D respeaker_xvf3800_i2s_dfu_firmware_v1.0.x.bin
+PHASE 0 — prove the net (before touching 48k)
+  1. Archive known-good: xvf_host VERSION/BLD_MSG (expect ua-io16-sqr v2.0.6) + full config dump
+  2. Obtain exact matching 16k restore bin
+  3. Practice Safe Mode: hold mute @ boot → dfu-util -l sees DFU endpoint →
+     re-flash SAME 16k bin → device returns identical.  ← GATE. Not green ⇒ STOP.
+
+PHASE 1 — flash once
+  4. dfu-util -R -e -a 1 -D respeaker_xvf3800_usb_dfu_firmware_v2.0.9_48k.bin
+
+PHASE 2 — A/B options 2 and 3 (host_vars only, no reflash between them)
+  5. xvf_audio_profile → tee-48k ; make deploy-pi ; re-cal AEC ref delay
+     → verify wake loop, A/B listen, run bleed/double-talk test
+  6. xvf_audio_profile → direct-48k ; make deploy-pi
+     → verify wake loop + 48k playback, A/B listen, run bleed/double-talk test
+  7. Pick the winner. If both worse than baseline → PHASE 3.
+
+PHASE 3 — rollback path (only if needed)
+  8. xvf_audio_profile → tee-16k ; re-flash 16k bin ; make deploy-pi
 ```
 
-## Open questions
+## Open unknowns (genuine, not formalities)
 
-- Does the i2s firmware still expose USB capture (the wake-word loop
-  depends on it)? The wiki says yes (it's still a USB device) but
-  the channel layout might differ. Validate before flashing.
-- AEC tuning (`AUDIO_MGR_SYS_DELAY`, `AUDIO_MGR_REF_GAIN`) may need
-  re-fitting at the new rate — re-run task 5.4 of `wire-xvf3800-mic`
-  after the flash.
-- `satellite/etc/asound.conf` dmix slave is currently
-  `format S16_LE, rate 16000, channels 2`. With 48 kHz firmware the
-  slave should match — that's another atomic change.
-- Issue [#8 on Seeed's repo](https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/issues/8)
-  warns that `save_configuration 1` can corrupt the device into a
-  state where only Safe Mode (mute-held-at-boot) DFU recovers it.
-  Confirm Safe Mode procedure works on our unit BEFORE flashing.
+- **Native AEC on the real `ua-io48` build is unproven on this board.** Single-clock
+  theory says option 3 beats the 70 ms-stitched tee, but Phase 2 is a real test.
+- **TLV320AIC3104 DAC quality (option 3) vs the Apple dongle DAC is unknown.** The
+  reason fidelity feels solved today is partly the dongle; option 3 swaps it out.
+- **`AEC_FAR_EXTGAIN` auto-tracks host volume in UA mode** — interacts with the
+  `project_dongle_volume_and_aec_gain` finding (volume changes now disturb AEC
+  gain, where before they didn't on the dongle path).
+- **`save_configuration 1` brick risk** (repo issue #8) applies to the AEC re-tune
+  step too; Safe Mode net covers it.
+- **Wake-word model:** OWW still gets 16k via the plug downsample (same as today's
+  tee XVF branch), so no retrain — but re-baseline arm's-length confidence since
+  the mic→DSP path changed.
 
-## Acceptance
+## Device intel from the live Pi (`xvf_host` reads, 2026-05-19) — still valid
 
-- Music played via librespot or mpv through the new firmware is
-  audibly fuller than the 16 kHz baseline.
-- Wake-word loop still fires at confidence ≥0.85 from arm's length
-  (no regression vs the 16 kHz baseline captured 2026-05-17).
-- `make verify-pi` still green on all 48 probes.
+| Command | Value |
+|---|---|
+| `VERSION` | `2 0 6` |
+| `BLD_MSG` | `ua-io16-sqr` |
+| `BLD_MODIFIED` | `TRUE` (Seeed-patched fork) |
+| `USB_BIT_DEPTH` | `16 16` |
+| `AEC_NUM_MICS` | `4` |
+| `AEC_NUM_FARENDS` | `1` (AEC pipeline alive) |
+| `AEC_MIC_ARRAY_TYPE` | `2` (squarecular — matches `-sqr`) |
+| `/proc/asound/Array/stream0` | playback+capture both `Rates: 16000`, S16_LE, 2ch |
+| Control endpoint | USB interface 3, vendor class |
 
-## Risk
+This is the known-good restore point for Phase 0.
 
-- Brick: low if Safe Mode is verified working in advance, but
-  non-zero. DFU flashes are not free.
-- Test session length: probably ~30 min including re-tune of AEC
-  params and re-running the bleed test from `preroll-radio-bleed-needs-aec`.
+## Next step
 
-## Update 2026-05-19 — corrected scope after Seeed-docs dig
+Promote to an OpenSpec change: the reversible three-way `xvf_audio_profile`
+toggle + a safe-mode-gated flash script, defaulting to `tee-16k`. The tee daemon
+stays in tree (deprecated only if option 3 wins) so options 1 and 2 remain live.
 
-The "Proposed fix" / "Acceptance" / "Risk" sections above assume the
-i2s firmware is a drop-in 48 kHz USB upgrade on the same physical
-USB cable. **That is wrong.** Source check against Seeed wiki + repo +
-CNX-Software write-up:
+---
 
-- **There is no 48 kHz USB firmware for the XVF3800.** All USB-mode
-  firmware variants (the `xmos_firmwares/usb/` tree, currently v2.0.5
-  through v2.0.8) cap at 16 kHz / S16_LE / 2ch. The on-device hard
-  ceiling for USB Audio Class is 16 kHz; CNX-Software quotes it as
-  "Maximum Sampling Rate – 16Khz" for the on-board speaker output.
-- **The i2s firmware (`xmos_firmwares/i2s/`) is a different operating
-  mode entirely, not a higher-rate USB mode.** Seeed wiki:
-  "Dual Operation Modes: USB plug-and-play mode … and INT-Device
-  (I2S) mode for integration with embedded systems — configurable
-  via USB or I2C commands by switching the firmware accordingly."
-  Pick one — they are mutually exclusive.
-- The 48 kHz `i2s_master` firmware variant is designed for the chip
-  to talk **I2S** to a host (XIAO ESP32-S3, ESPHome boards). After a
-  flash, `hw:CARD=Array` disappears, `plug_XVF3800` aliases break,
-  wake-loop USB capture device is gone. Audio has to be re-routed
-  through the Pi's I2S GPIO pins instead.
+## Tombstone — dead approaches (kept for the institutional why, not the detail)
 
-### What the fix actually requires
+All superseded by the published `ua-io48-sqr` bin or established as strictly
+worse. Do not re-open without new information.
 
-This is a hardware re-wiring project, not a firmware flash:
+- **i2s firmware mode + Pi GPIO rewire** (`xmos_firmwares/i2s/`, `i2s_master`).
+  Mutually exclusive with USB mode; loses `hw:CARD=Array`, needs 7 jumper wires
+  into the empty XIAO socket, a custom Pi dtoverlay (Pi as I2S slave), an ALSA
+  card rename, and a USB→I2C control-tool switch. Hardware mess in a fixed
+  install. **Dead** — the USB-mode 48k bin gives 48k with none of this.
+- **Self-build `ua-io48-sqr` from XMOS source.** `BLD_MODIFIED=TRUE`; Seeed's
+  fork (LED ring, mute button, TLV320AIC3104 init, board GPIO) is private and
+  hash `4711e91…` is on no public repo. Would mean reverse-engineering Seeed's
+  patches on clean XMOS `sw_xvf3800` + XTC Tools. **Dead** — Seeed shipped the
+  bin, so there's nothing to build.
+- **Separate USB DAC for playback only, chip bypassed entirely.** Kills the AEC
+  reference (chip never sees what the external DAC plays) → wake loop degrades
+  exactly when the radio is on. **Dead.** (The *tee'd* variant that keeps the
+  chip's reference is option 1/2, not this.)
+- **6-channel raw USB firmware + host-side AEC.** Wrong tier of effort for a
+  fidelity/AEC bump; also the `Wkstr/...@v2.0.10` beta fork exposes 6ch USB which
+  is incompatible with the 2ch stereo we (and the Poly-VC requesters) want. **Dead.**
+- **Move music to a separate Spotify Connect endpoint.** Reverses the
+  `project_kitchen_spotify_account` decision to make the Pi the music endpoint.
+  **Dead.**
 
-1. **Jumpers (the cheap bit).** The XVF3800 board's XIAO ESP32-S3
-   socket breaks out the chip's I2S + I2C + reset signals at standard
-   2.54 mm pitch. With no XIAO fitted, jumper wires from the socket
-   pads to the Pi 5 GPIO header — ~7 wires (BCLK, LRCLK, DATA_RX,
-   DATA_TX, SDA, SCL, GND) at minimum.
-2. **Pi 5 as I2S slave.** Chip is master at 48 kHz (firmware filename
-   includes `i2s_master`). Pi must consume external BCLK/LRCLK,
-   which most stock dtoverlays don't do — need a custom overlay,
-   probably built on `simple-audio-card` with `bitclock-master` and
-   `frame-master` set to the codec side.
-3. **ALSA stack rewrite.** Whole XVF3800 block in
-   `satellite/etc/asound.conf` (lines 116–168) becomes a different
-   ALSA card name; all `wake_capture_device` /
-   `piper_output_device` / `librespot_alsa_device` /
-   `wake_chime_device` / `resolver_playback_device` host_vars
-   re-point in lockstep.
-4. **Control-path switch from USB to I2C.** `xvf_host` over USB is
-   the current AEC tuning surface (`xvf3800_init` role). In i2s
-   firmware mode the chip's USB enumeration is almost certainly gone
-   entirely (unverified). Seeed ship `xvf_i2c_dfu` in the same
-   bundle — that's the i2c counterpart, but the role's "set
-   AUDIO_MGR_* + save_configuration 1" sequence needs rewriting
-   against the i2c tool.
-5. **DFU recovery verification before any flash.** If USB-class is
-   gone, Safe Mode (mute-held-at-boot) DFU is the only un-brick
-   path. Plausible that DFU rides a separate USB interface that
-   survives the mode switch, but **not confirmed on our unit**.
+### Sources
 
-### Cheap experiment that settles most of the uncertainty
-
-If a spare XVF3800 is available (NOT the kitchen one):
-
-1. Flash spare with `respeaker_xvf3800_i2s_master_dfu_firmware_v1.0.5_48k.bin`.
-2. Plug into laptop USB, no other wiring.
-3. `lsusb` — does it still enumerate at all? `dfu-util -l` — does
-   the DFU control endpoint stay alive?
-4. Hold mute, replug — does Safe Mode DFU come up cleanly?
-5. `arecord -L` / `arecord --dump-hw-params` — is there ANY USB
-   audio device left, or is the chip strictly I2S-only over USB
-   control?
-
-That 20-minute test answers the brick-recovery question, the
-control-path question, and the "do we lose USB entirely" question
-in one go. Run it before allocating a weekend.
-
-### Why this is shelved, not promoted
-
-- Hardware mess: 7 jumper wires from the kitchen Pi GPIO header
-  into an empty XIAO socket on the XVF3800 board is a real cabling
-  mess in a fixed install.
-- The cheap fix (firmware-only) doesn't exist — the actual fix is
-  a half-day of dtoverlay/ALSA/control-tool work *after* the spare
-  unit experiment de-risks it.
-- A10's 16 kHz path is "audibly muddy on music" but not broken;
-  speech and BBC talk are fine. The kitchen is voice-first; music
-  is the secondary use case.
-- Better-rested weekend job. Don't graft this onto a weekday
-  iteration cycle.
-
-### Alternatives previously dismissed — re-confirmed dead
-
-- **Separate USB DAC for playback only (chip bypassed entirely).**
-  Kills the on-chip AEC reference: chip never sees what the external
-  DAC plays, so AEC has nothing to subtract during playback. Wake
-  loop degrades exactly when the radio is on. — Note: the variant
-  where the USB-OUT stream is *tee'd* (chip still receives the
-  digital audio as AEC reference, dongle drives the speaker) is
-  materially different and is tracked separately in
-  [`xvf3800-tee-aec-reference-external-dac-playback`](../xvf3800-tee-aec-reference-external-dac-playback/README.md).
-  Clock-drift question still open there.
-- **6-channel raw USB firmware + host-side AEC.** Wrong tier of
-  effort for a fidelity bump.
-- **Move music to a separate Spotify Connect endpoint.** Reverses
-  the recent `project_kitchen_spotify_account` decision to make the
-  Pi the music endpoint.
-
-### Sources for the corrected understanding
-
+- Issue #19 (the request + Seeed's firmware drop): <https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/issues/19>
+- Firmware bin: `xmos_firmwares/usb/respeaker_xvf3800_usb_dfu_firmware_v2.0.9_48k.bin`
 - Seeed wiki: <https://wiki.seeedstudio.com/respeaker_xvf3800_introduction/>
-- Seeed wiki (XIAO ESP32-S3 I2S test): <https://wiki.seeedstudio.com/respeaker_xvf3800_xiao_i2s/>
-- CNX-Software product feature: <https://www.cnx-software.com/2025/07/29/respeaker-xmos-xvf3800-4-mic-array-board-features-esp32-s3-module-works-over-usb/>
-- DeepWiki summary: <https://deepwiki.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY>
-- Repo firmware tree: <https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/tree/master/xmos_firmwares>
-
-## Second update 2026-05-19 — the actual path: `-io48` UA firmware rebuild
-
-Both the original "flash and edit dmix" plan and the i2s-rewire alternative
-are wrong/dead. The XMOS upstream framework natively supports a 48 kHz
-UAC2 build of the existing USB-mode firmware — Seeed simply chose to
-publish only the 16 kHz build.
-
-From the **XMOS XVF3800 User Guide v3.2.1, §2.2 Table 2.1 "Build
-configuration settings for UA":**
-
-| Option           | Values         | Description |
-|------------------|----------------|-------------|
-| USB sample rate  | `-io16 / -io48`| "to choose between a 16 kHz or 48 kHz rate for the USB rate. Input and output rates must be the same. This setting is only used in UA configurations." |
-| Mic topology     | `-sqr / -lin`  | squarecular or linear array |
-| Audio output     | `-spatial`     | stereo speaker location indicator (optional) |
-| I/O expander     | `-io-exp`      | XK-VOICE-SQ66 I2C-to-IO expander (almost certainly needed for ReSpeaker board) |
-
-And per §4.2.6, in the UA variant: "when the host sets the output
-volume, the AEC_FAR_EXTGAIN is internally set to be the same as the
-gain set by the host, so the user shouldn't need to set this command
-externally." — AEC reference is wired transparently in UA mode at any
-build rate.
-
-### Why this beats both earlier ideas
-
-- vs original "DFU-flash an existing 48k UA build" — there is no
-  prebuilt 48k UA `.bin`. Seeed only ships `-io16` builds in their
-  `xmos_firmwares/usb/` directory. We have to build it.
-- vs i2s rewire — no cabling, no Pi dtoverlay, no ALSA card rename,
-  no custom control tool. AEC stays in UA mode where the framework
-  handles the reference signal automatically. (i2s mode can also do
-  AEC per User Guide §2.4.1 "By default the system uses the left
-  channel (channel 0 on I2S) as the AEC reference signal", but
-  Seeed's published i2s build is positioned for the ESP32-S3 / HA
-  integration pattern where the host runs AEC — unverified whether
-  on-chip AEC is even enabled in their build.)
-- vs custom xC firmware to splice an SRC into the AEC reference path
-  — already handled by XMOS framework; no source modification
-  needed beyond the build target string.
-
-### What the rebuild plan actually looks like
-
-1. **Get XMOS XVF3800 release package source.** Available from XMOS
-   under click-through licence. Includes `sources/app_xvf3800/` plus
-   `sources/modules/fwk_xvf/` and the rest of `fwk_voice` (parts of
-   which are already public at <https://github.com/xmos/fwk_voice>).
-2. **Install XTC Tools.** Free download, supports Windows/macOS/Linux.
-3. **Reproduce Seeed's hardware config.** This is the friction
-   point. The XK-VOICE-SQ66 dev board and the ReSpeaker board differ
-   in: TLV320AIC3104 DAC I2C address, mute LED GPIO, mute button
-   GPIO, possibly clock crystal layout. Seeed's published `v2.0.x`
-   firmware has these constants baked in. We either:
-   - File an issue at <https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY>
-     asking Seeed to publish a `-io48` build or release their HW
-     constants block. Cheap first move.
-   - Or reverse-derive constants from the board schematic +
-     `xmos_firmwares/usb/respeaker_xvf3800_usb_dfu_firmware_v2.0.x.bin`
-     by diffing against an upstream build. More work.
-4. **Build with `-io48`.** Probably also `-io-exp` and `-sqr` per
-   ReSpeaker board topology.
-5. **DFU flash.** `dfu-util -R -e -a 1 -D application_xvf3800_ua-io48-sqr-io-exp.bin`
-6. **`satellite/etc/asound.conf`: dmix_XVF3800 slave** `rate 48000`
-   (one-liner, line 134). The plug layer above dmix already accepts
-   any input rate; only the slave needs to match the chip's new
-   native rate.
-7. **Sounddevice / wake loop side: no Python change.** Plug layer
-   resamples 48k chip → 16k for OpenWakeWord automatically (it
-   already does the inverse downsample today).
-8. **AEC retune.** AUDIO_MGR_SYS_DELAY may shift slightly (clock
-   domain changed; mpv/Piper buffering math is the same on host
-   side but chip-side pipeline rate is different).
-9. **`make verify-pi`** + arm's-length wake-confidence baseline +
-   A/B Spotify/Radio3 listen.
-
-### Order-of-magnitude effort estimate (revised)
-
-| Phase | Time | Risk |
-|-------|------|------|
-| File Seeed issue, wait for response | days, but ~0 of our time | None |
-| If Seeed publishes `-io48`: DFU flash + dmix edit + retune | evening | Standard DFU brick risk |
-| If we build ourselves: XTC Tools setup + reverse Seeed constants + first build | half day to a day | Low if -io16 round-trip-builds first as sanity check |
-| End-to-end verify on Pi | half day | None new |
-
-Best case: a Wednesday evening once Seeed responds.
-Worst case: a weekend self-build, still much smaller than the
-i2s-rewire path.
-
-### Concrete first action (when un-shelving)
-
-### Intel from the live Pi (`xvf_host` reads, 2026-05-19)
-
-Read directly from the deployed XVF3800 on the kitchen Pi:
-
-| Command            | Value                                      |
-|--------------------|--------------------------------------------|
-| `VERSION`          | `2 0 6`                                    |
-| `BLD_MSG`          | **`ua-io16-sqr`** ← build target string    |
-| `BLD_HOST`         | `NA`                                       |
-| `BLD_REPO_HASH`    | `4711e91ead2eaf956e1730a524ec8384e38569d3` |
-| `BLD_MODIFIED`     | **`TRUE`** ← Seeed has patched the source  |
-| `USB_BIT_DEPTH`    | `16 16` (IN 16, OUT 16)                    |
-| `AEC_NUM_MICS`     | `4`                                        |
-| `AEC_NUM_FARENDS`  | `1` (AEC pipeline alive)                   |
-| `AEC_MIC_ARRAY_TYPE` | `2` (squarecular — matches `-sqr`)       |
-| `/proc/asound/Array/stream0` | playback + capture both `Rates: 16000`, S16_LE, 2ch |
-| Control endpoint   | USB interface 3, vendor class              |
-
-**What this tells us about the rebuild target:** swap `-io16` → `-io48`,
-keep `-sqr`, no other flags. Build string is exactly `ua-io48-sqr`.
-
-**What this tells us about feasibility:** `BLD_MODIFIED=TRUE` means Seeed
-built from a privately modified fork of XMOS `sw_xvf3800`. Their patches
-almost certainly include LED-ring driver (LED_EFFECT / LED_RING_COLOR
-are not standard XMOS commands), mute button handler, TLV320AIC3104
-DAC init, and ReSpeaker board GPIO mapping. None of which are
-published. Reproducing these on clean upstream is reverse-engineering
-work that doesn't pay off.
-
-Verified separately: XMOS does NOT publish `sw_xvf3800` on public
-GitHub (only `fwk_voice` and `host_xvf_control` + vocalfusion setup
-helpers). XMOS source is click-through release-package only; Seeed's
-modified fork is private. Hash `4711e91…` is not on any public repo.
-
-### Conclusion: only realistic path is to ask Seeed
-
-File this on <https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/issues>:
-
-> **Publish a `ua-io48-sqr` build alongside the existing `ua-io16-sqr` firmware**
->
-> The XMOS XVF3800 framework (User Guide v3.2.1 §2.2 Table 2.1)
-> documents `-io48` as a supported UA build target with full AEC
-> support — `AEC_FAR_EXTGAIN` is wired transparently in UA mode at
-> any rate (§4.2.6). The currently published
-> `respeaker_xvf3800_usb_dfu_firmware_v2.0.x.bin` caps USB Audio
-> Class at 16 kHz, which makes the on-board TLV320AIC3104 DAC
-> operate at 8 kHz audio bandwidth on music content.
->
-> On the kitchen install, reading directly from the device:
-> ```
-> BLD_MSG       = ua-io16-sqr
-> BLD_REPO_HASH = 4711e91ead2eaf956e1730a524ec8384e38569d3
-> BLD_MODIFIED  = TRUE
-> ```
-> i.e. the published firmware is a modified build of an XMOS source
-> revision that is not available on public GitHub. So community
-> rebuilds with `-io48` are not feasible from upstream alone — they'd
-> miss the ReSpeaker-specific LED ring control, mute button handling,
-> and TLV320AIC3104 init.
->
-> Would Seeed be willing to:
->   1. Publish a parallel `respeaker_xvf3800_usb_dfu_firmware_v2.0.x_48k.bin`
->      built with `ua-io48-sqr` flags from the same source tree, or
->   2. Release the source patches applied on top of clean XMOS
->      `sw_xvf3800` so community builds can produce `-io48` firmware?
-
-If (1), the work on the Radiobox side collapses to: DFU flash + one
-dmix slave rate edit + AEC re-tune. Likely a Wednesday evening.
-
-If (2), it's a self-build weekend with XTC Tools + Seeed's patch on
-clean XMOS source.
-
-If neither, this stays shelved indefinitely or we revisit the
-hardware-rewire/separate-DAC routes (both of which we've already
-established are worse).
+- XMOS XVF3800 User Guide v3.2.1 §2.2 (build flags), §4.2.6 (`AEC_FAR_EXTGAIN` in UA mode)
+- `save_configuration 1` brick warning: repo issue #8

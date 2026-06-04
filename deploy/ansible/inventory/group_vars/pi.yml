@@ -24,6 +24,9 @@ base_packages:
   - iproute2
   - python3
   - systemd-resolved
+  # XVF3800 firmware flashing (deploy/scripts/xvf_flash.sh): the v2.0.9_48k
+  # DFU upgrade is `dfu-util -R -e -a 1 -D`. Pi-only — only the Pi has the chip.
+  - dfu-util
 
 # Resolver/Chromium runtime (mirror laptop_vms so the orchestrator container can
 # reach the in-namespace resolver via the loopback URL).

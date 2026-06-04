@@ -4,8 +4,10 @@
 
 [Unit]
 Description=Radiobox unified resolver (Tier 1/2/3)
-After=radiobox-gluetun.service radiobox-audio-tee.service
-Wants=radiobox-gluetun.service radiobox-audio-tee.service
+{# audio-tee ordering only when the daemon is installed (tee-* profiles). In
+   direct-48k the tee unit is absent, so writers must not order on it. #}
+After=radiobox-gluetun.service{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
+Wants=radiobox-gluetun.service{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
 BindsTo=radiobox-gluetun.service
 PartOf=radiobox-gluetun.service
 
@@ -14,6 +16,9 @@ Image=localhost/radiobox-resolver:{{ resolver_image_tag }}
 ContainerName=radiobox-resolver
 Network=container:radiobox-gluetun
 EnvironmentFile=/etc/radiobox/resolver.env
+# xvf_audio_profile: ALSA dmix_XVF3800 slave rate (igetenv in asound.conf).
+# Must match every other plug_XVF3800 opener (piper/wakeword/librespot).
+Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(16000) }}
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
 {{ _resolver_audio_group_directive | default('# GroupAdd omitted: no capture hardware on this host') }}
 Volume=/var/lib/radiobox/bbc-storage-state.json:/app/bbc-storage-state.json:Z

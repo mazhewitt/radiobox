@@ -39,6 +39,12 @@ Environment=RUST_LOG=info,radiobox_audio_tee=debug
 # commits the calibrated value here at task 5.4.
 Environment=RADIOBOX_AUDIO_TEE_XVF_DELAY_MS=70
 Environment=RADIOBOX_AUDIO_TEE_DONGLE_DELAY_MS=0
+# xvf_audio_profile (openspec xvf3800-48khz-audio-profile): true in tee-48k
+# feeds the chip a NATIVE 48 kHz AEC reference (no 48k→16k downsample); false
+# in tee-16k keeps today's 48k→16k resample. Rendered from the profile so the
+# XVF worker opens hw:CARD=Array at the matching rate. (Daemon is absent
+# entirely in direct-48k, gated by audio_tee_enabled.)
+Environment=RADIOBOX_AUDIO_TEE_XVF_PASSTHROUGH={{ audio_tee_xvf_passthrough | default(false) }}
 # D6 controller tunables (task 4.4). Defaults committed here after the Phase 3
 # 5-min observation: the design's original ±0.5% cap + 10 ppm/tick step couldn't
 # drain the Apple dongle's startup buffer overfill (queued pegged at max, both

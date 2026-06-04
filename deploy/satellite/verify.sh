@@ -1000,6 +1000,74 @@ else
   probe_fail "Probe ZW6: fixture-mode wakeword round-trip failed — check: $WAKEWORD_LOG_HINT"
 fi
 
+# ── XVF3800 audio-profile probes (openspec xvf3800-48khz-audio-profile) ───────
+# Skip entirely on hosts without the profile marker (UTM, mac_studios) — these
+# assertions only apply to the Pi satellite running the xvf_audio_profile model.
+
+xvf_profile="$(read_remote_env_value xvf-audio-profile RADIOBOX_XVF_AUDIO_PROFILE || true)"
+xvf_tee_enabled="$(read_remote_env_value xvf-audio-profile RADIOBOX_XVF_AUDIO_TEE_ENABLED || true)"
+xvf_expected_rate="$(read_remote_env_value xvf-audio-profile RADIOBOX_XVF_DMIX_RATE || true)"
+
+xvf_tee_unit_present() {
+  run_remote_root "test -f /etc/containers/systemd/radiobox-audio-tee.container" 2>/dev/null
+}
+
+# Any playback *_device that resolves to the Apple dongle would mean the
+# direct-48k routing leaked a dongle reference (it must route to plug_XVF3800).
+xvf_no_dongle_playback_reference() {
+  run_remote_root "! grep -rEi 'hw:CARD=Dongle' /etc/radiobox/resolver.env /etc/radiobox/wakeword.env /etc/radiobox/piper.env 2>/dev/null" 2>/dev/null
+}
+
+# Live XVF native rate (16000 on ua-io16, 48000 on ua-io48). Read from
+# /proc/asound/Array/pcm0c/sub0/hw_params — populated by the RUNNING wakeword
+# capture. We deliberately do NOT `arecord --dump-hw-params` here: the XVF
+# capture endpoint is exclusive-open, so opening it while the wakeword holds it
+# returns EBUSY and the probe would silently read nothing. The proc file
+# reflects the rate the live capture stream negotiated = the firmware native
+# rate. Shows "closed" if nothing is capturing (handled by the caller).
+xvf_live_capture_rate() {
+  run_remote_root "awk -F': ' '/^rate:/{print \$2; exit}' /proc/asound/Array/pcm0c/sub0/hw_params 2>/dev/null | grep -oE '[0-9]+' | head -1" 2>/dev/null | tr -d '\r\n'
+}
+
+if [[ -z "$xvf_profile" ]]; then
+  probe_pass "Probe XVF1: skipped — no xvf-audio-profile marker on this host (not a profile-managed Pi)"
+  probe_pass "Probe XVF2: skipped — no xvf-audio-profile marker on this host"
+else
+  # Probe XVF1 (task 4.2): topology matches the profile's tee gating.
+  if [[ "$xvf_tee_enabled" == "True" || "$xvf_tee_enabled" == "true" ]]; then
+    if xvf_tee_unit_present \
+       && run_remote_root "grep -q -- '--ipc=host' /etc/containers/systemd/radiobox-audio-tee.container" 2>/dev/null; then
+      probe_pass "Probe XVF1: tee-* profile '$xvf_profile' — audio-tee unit present with --ipc=host"
+    else
+      probe_fail "Probe XVF1: tee-* profile '$xvf_profile' expects the audio-tee Quadlet present with --ipc=host"
+    fi
+  else
+    # direct-48k: tee unit absent AND no playback device references the dongle.
+    if ! xvf_tee_unit_present && xvf_no_dongle_playback_reference; then
+      probe_pass "Probe XVF1: direct-48k profile '$xvf_profile' — audio-tee unit absent and no dongle playback reference"
+    else
+      probe_fail "Probe XVF1: direct-48k profile '$xvf_profile' expects the audio-tee Quadlet ABSENT and no hw:CARD=Dongle playback reference"
+    fi
+  fi
+
+  # Probe XVF2 (task 6.1): firmware native rate matches the selected profile.
+  if run_remote_root "arecord -l 2>/dev/null | grep -qi 'Array'" 2>/dev/null; then
+    xvf_rate="$(xvf_live_capture_rate || true)"
+    if [[ -z "$xvf_rate" ]]; then
+      # No numeric rate in hw_params → the capture stream isn't open right now
+      # (wakeword not actively capturing). We can only read the firmware rate
+      # from a live capture, so skip rather than false-fail.
+      probe_pass "Probe XVF2: skipped — XVF capture stream not currently open (no rate in /proc/asound/Array/pcm0c/sub0/hw_params); rate check needs the wakeword capture active"
+    elif [[ "$xvf_rate" == "$xvf_expected_rate" ]]; then
+      probe_pass "Probe XVF2: XVF firmware native rate ${xvf_rate} matches profile '$xvf_profile' (expected ${xvf_expected_rate})"
+    else
+      probe_fail "Probe XVF2: firmware/profile rate MISMATCH — device reports ${xvf_rate} Hz but profile '$xvf_profile' expects ${xvf_expected_rate} Hz. Either flash the matching firmware (deploy/scripts/xvf_flash.sh) or select a profile for the installed firmware (tee-16k for ua-io16)."
+    fi
+  else
+    probe_pass "Probe XVF2: skipped — no hw:CARD=Array enumerated on this host"
+  fi
+fi
+
 if (( failures > 0 )); then
   die "$failures verification probe(s) failed. See individual FAIL lines above."
 fi

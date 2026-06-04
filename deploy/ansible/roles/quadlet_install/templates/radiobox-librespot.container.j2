@@ -14,8 +14,9 @@
 
 [Unit]
 Description=Radiobox librespot (Spotify Connect receiver)
-After=network-online.target radiobox-audio-tee.service
-Wants=network-online.target radiobox-audio-tee.service
+{# audio-tee ordering only when the daemon is installed (tee-* profiles). #}
+After=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
+Wants=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
 
 [Container]
 # Image pinned per D4 — manual upgrades only, tested on UTM first.
@@ -23,6 +24,10 @@ Wants=network-online.target radiobox-audio-tee.service
 # updates lag by days/weeks. Do NOT use `:latest`.
 Image={{ librespot_image }}
 ContainerName=radiobox-librespot
+# xvf_audio_profile: ALSA dmix_XVF3800 slave rate (igetenv in the host-mounted
+# asound.conf). Must match every other plug_XVF3800 opener (resolver/piper/
+# wakeword) or the dmix SysV-SHM slaves diverge (project_alsa_dmix_ipc_namespace).
+Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(16000) }}
 # zeroconf (mDNS) discovery for Spotify Connect requires a real LAN
 # interface — host networking is the documented librespot shape.
 # We are explicitly outside gluetun's netns; host networking is fine.

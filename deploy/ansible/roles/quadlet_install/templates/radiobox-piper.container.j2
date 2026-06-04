@@ -4,14 +4,18 @@
 
 [Unit]
 Description=Radiobox Piper TTS service
-After=network-online.target radiobox-audio-tee.service
-Wants=network-online.target radiobox-audio-tee.service
+{# audio-tee ordering only when the daemon is installed (tee-* profiles). #}
+After=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
+Wants=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
 
 [Container]
 Image=localhost/radiobox-piper:{{ piper_image_tag }}
 ContainerName=radiobox-piper
 Network=host
 EnvironmentFile=/etc/radiobox/piper.env
+# xvf_audio_profile: ALSA dmix_XVF3800 slave rate (igetenv in asound.conf).
+# Must match every other plug_XVF3800 opener (resolver/wakeword/librespot).
+Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(16000) }}
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
 Pull=never
 # --ipc=host lets piper share ALSA dmix shared memory with resolver mpv and the

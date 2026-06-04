@@ -147,6 +147,61 @@ pub const XVF_CARD: &str = "hw:CARD=Array";
 /// XVF3800 native rate on default firmware (ua-io16-sqr).
 pub const XVF_RATE_HZ: u32 = 16_000;
 
+/// XVF3800 native rate on the 48 kHz firmware (ua-io48-sqr). Selected by the
+/// `tee-48k` profile via ENV_XVF_PASSTHROUGH.
+pub const XVF_RATE_HZ_48K: u32 = 48_000;
+
+/// Env flag (rendered from `xvf_audio_profile`) selecting the XVF reference
+/// branch mode. Truthy → `tee-48k` pass-through: open the XVF at 48 kHz and
+/// feed it the native 48 kHz reference with NO 48k→16k downsample stage.
+/// Absent/falsey → `tee-16k`: today's 48k→16k resample. The variable lives in
+/// the existing `RADIOBOX_AUDIO_TEE_*` namespace (design D5).
+pub const ENV_XVF_PASSTHROUGH: &str = "RADIOBOX_AUDIO_TEE_XVF_PASSTHROUGH";
+
+/// XVF reference-branch operating mode (task 3.2). Derived from the
+/// pass-through env flag; consumed by `open_xvf` to pick the PCM rate and
+/// whether a 48k→16k downsample stage is interposed. The XVF is still a
+/// separate clock domain from the snd-aloop reader in BOTH modes, so a
+/// near-identity drift resampler is retained even in pass-through (same as
+/// the dongle worker) — "no resample" here means specifically "no 48k→16k
+/// downsample", per the spec scenario "tee-48k delivers a full-band AEC
+/// reference".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct XvfBranchConfig {
+    /// PCM open rate for hw:CARD=Array. 16 kHz (tee-16k) or 48 kHz (tee-48k).
+    pub output_rate_hz: u32,
+    /// True when a 48k→16k downsample stage is present (tee-16k). False in
+    /// pass-through (tee-48k): the reference stays full-band.
+    pub resample: bool,
+}
+
+/// Pure resolver for `XvfBranchConfig` from the raw env-var value (or `None`
+/// when unset). Hardware-independent so it can be unit-tested on the dev
+/// laptop. Truthy = pass-through; everything else preserves today's resample.
+pub fn resolve_xvf_branch_config(raw: Option<String>) -> XvfBranchConfig {
+    let passthrough = raw
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false);
+    if passthrough {
+        XvfBranchConfig {
+            output_rate_hz: XVF_RATE_HZ_48K,
+            resample: false,
+        }
+    } else {
+        XvfBranchConfig {
+            output_rate_hz: XVF_RATE_HZ,
+            resample: true,
+        }
+    }
+}
+
+/// Read `ENV_XVF_PASSTHROUGH` from the process environment and resolve the
+/// XVF branch config. Thin wrapper over `resolve_xvf_branch_config` so the
+/// decision logic stays unit-testable without touching the real environment.
+pub fn xvf_branch_config_from_env() -> XvfBranchConfig {
+    resolve_xvf_branch_config(std::env::var(ENV_XVF_PASSTHROUGH).ok())
+}
+
 /// Dongle native rate (Apple A2049 USB Audio Class 1.0).
 pub const DONGLE_RATE_HZ: u32 = 48_000;
 
@@ -421,24 +476,41 @@ pub fn open_dongle(period_frames: usize) -> anyhow::Result<OutputWorker> {
 
 #[cfg(target_os = "linux")]
 pub fn open_xvf(period_frames: usize) -> anyhow::Result<OutputWorker> {
-    // XVF output period is sized at 1/3 of the reader period (close to one
-    // rubato output chunk at the nominal 48→16k ratio). Keeps writei
-    // granularity natural for the XVF's 16 kHz rate and avoids piling 3+
-    // resampler outputs into one writei. Even number for alignment.
-    let xvf_period_frames = (period_frames + 2) / 3 & !1; // ≈342 → 342 (even)
+    let branch = xvf_branch_config_from_env();
+    let xvf_rate = branch.output_rate_hz;
+    // Output period sizing:
+    //  - tee-16k (resample 48k→16k): 1/3 of the reader period (close to one
+    //    rubato output chunk at the nominal 48→16k ratio), even for alignment.
+    //  - tee-48k (pass-through, 48k=48k): full reader period like the dongle.
+    // In BOTH modes a resampler is retained — the XVF is a separate clock
+    // domain from the snd-aloop reader, so the D6 controller needs a ratio
+    // handle. Pass-through builds a NEAR-IDENTITY 48k→48k resampler (no
+    // 48k→16k downsample), exactly as the dongle worker does.
+    let xvf_period_frames = if branch.resample {
+        (period_frames + 2) / 3 & !1 // ≈342 → 342 (even)
+    } else {
+        period_frames
+    };
     let buffer_periods = env_or(ENV_BUFFER_PERIODS, BUFFER_PERIODS_DEFAULT);
-    let (pcm, buffer_frames) = open_pcm(XVF_CARD, XVF_RATE_HZ, xvf_period_frames, buffer_periods)?;
-    let resampler = build_resampler(READER_RATE_HZ, XVF_RATE_HZ, period_frames)?;
+    let (pcm, buffer_frames) = open_pcm(XVF_CARD, xvf_rate, xvf_period_frames, buffer_periods)?;
+    let resampler = build_resampler(READER_RATE_HZ, xvf_rate, period_frames)?;
     let delay_ms = std::env::var(ENV_XVF_DELAY_MS)
         .ok()
         .and_then(|v| v.parse::<u32>().ok())
         .unwrap_or(0);
-    let target_ratio = XVF_RATE_HZ as f64 / READER_RATE_HZ as f64;
+    let target_ratio = xvf_rate as f64 / READER_RATE_HZ as f64;
+    tracing::info!(
+        worker = "xvf",
+        output_rate_hz = xvf_rate,
+        resample_48k_to_16k = branch.resample,
+        passthrough = !branch.resample,
+        "XVF branch mode resolved from RADIOBOX_AUDIO_TEE_XVF_PASSTHROUGH"
+    );
     let metrics = Arc::new(WorkerMetrics::new("xvf", target_ratio));
     Ok(OutputWorker {
         name: "xvf",
         pcm,
-        rate_hz: XVF_RATE_HZ,
+        rate_hz: xvf_rate,
         card: XVF_CARD,
         period_frames,
         stereo_write_buf: Vec::with_capacity(xvf_period_frames * 2),
@@ -1064,6 +1136,44 @@ mod tests {
         // 2 periods below target: outside dead zone → nudge.
         let queued_far_below = target_frames - 2 * period_frames;
         assert!((queued_far_below - target_frames).abs() > dead_zone_frames);
+    }
+
+    /// XVF branch config resolver (task 3.1/3.2). The pass-through flag flips
+    /// the XVF worker between today's 48k→16k downsample (`tee-16k`) and a
+    /// native-48k reference with no downsample stage (`tee-48k`). This is the
+    /// hardware-independent decision surface — `open_xvf` consumes it but
+    /// can't be unit-tested (needs a live ALSA PCM), so the rate/resample
+    /// derivation lives here and is pinned by this test.
+    #[test]
+    fn xvf_branch_config_default_is_today_resample() {
+        // No env set → today's behaviour: 16 kHz output via a 48k→16k stage.
+        let cfg = resolve_xvf_branch_config(None);
+        assert_eq!(cfg.output_rate_hz, 16_000, "default XVF output rate is 16 kHz");
+        assert!(cfg.resample, "default XVF branch keeps the 48k→16k resample stage");
+    }
+
+    #[test]
+    fn xvf_branch_config_passthrough_is_native_48k_no_downsample() {
+        for truthy in ["1", "true", "TRUE", "yes", "  true  "] {
+            let cfg = resolve_xvf_branch_config(Some(truthy.to_string()));
+            assert_eq!(
+                cfg.output_rate_hz, 48_000,
+                "pass-through XVF output rate is 48 kHz for {truthy:?}"
+            );
+            assert!(
+                !cfg.resample,
+                "pass-through XVF branch has NO 48k→16k resample stage for {truthy:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn xvf_branch_config_falsey_values_stay_on_resample() {
+        for falsey in ["0", "false", "no", "", "garbage"] {
+            let cfg = resolve_xvf_branch_config(Some(falsey.to_string()));
+            assert_eq!(cfg.output_rate_hz, 16_000, "{falsey:?} must not enable pass-through");
+            assert!(cfg.resample, "{falsey:?} must keep the resample stage");
+        }
     }
 
     /// Cap clamps cumulative drift at ±CONTROL_RATIO_CAP_RELATIVE_DEFAULT so

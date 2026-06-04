@@ -140,7 +140,28 @@
     owner: root
     group: root
     mode: "0644"
-  when: audio_tee_enabled | default(false)
+  # `| bool`: with jinja2_native off, the profile-derived audio_tee_enabled
+  # arrives as the string "True"/"False" (host_vars/radiobox-pi.yml), so coerce
+  # explicitly — a bare "False" string is truthy. direct-48k → not installed.
+  when: audio_tee_enabled | default(false) | bool
   notify:
     - reload systemd
     - restart audio-tee
+
+# When a profile DISABLES the tee (direct-48k), skipping the install task above
+# is not enough — an already-running unit keeps holding hw:CARD=Array and would
+# contend with the direct onboard-DAC path. Stop + remove it so the spec's
+# "audio-tee Quadlet not installed/started" actually holds on a profile switch.
+- name: Stop audio-tee service when the profile disables it
+  ansible.builtin.command: systemctl stop radiobox-audio-tee.service
+  when: not (audio_tee_enabled | default(false) | bool)
+  failed_when: false
+  changed_when: false
+
+- name: Remove audio-tee Quadlet unit when the profile disables it
+  ansible.builtin.file:
+    path: "{{ quadlet_dest_dir }}/radiobox-audio-tee.container"
+    state: absent
+  when: not (audio_tee_enabled | default(false) | bool)
+  notify:
+    - reload systemd
