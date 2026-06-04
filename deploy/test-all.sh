@@ -104,6 +104,12 @@ run_local() {
     cd "$REPO_ROOT"
     python3 -m unittest discover -s deploy/_lib/tests -t .
   )
+  (
+    # Hardware-free proof of the xvf_flash.sh Safe-Mode flash gate
+    # (openspec xvf3800-48khz-audio-profile, task 5.5).
+    cd "$REPO_ROOT"
+    bash deploy/scripts/tests/test_xvf_flash.sh
+  )
   ok "local isolated and mocked tests passed"
 }
 

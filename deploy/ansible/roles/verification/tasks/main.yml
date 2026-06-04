@@ -208,14 +208,14 @@
   register: pi_ipc_check
   changed_when: false
   failed_when: pi_ipc_check.rc != 0
-  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false)
+  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false) | bool
 
 - name: "Pi: audio-tee daemon is active (when audio_tee_enabled)"
   ansible.builtin.systemd_service:
     name: radiobox-audio-tee
   register: audio_tee_status
   failed_when: audio_tee_status.status.ActiveState != 'active'
-  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false)
+  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false) | bool
 
 - name: "Pi: audio-tee daemon has emitted a structured log line in the last 60 seconds"
   ansible.builtin.shell:
@@ -227,7 +227,7 @@
   register: audio_tee_logs
   changed_when: false
   failed_when: audio_tee_logs.rc != 0
-  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false)
+  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false) | bool
 
 - name: "Pi: audio-tee daemon queue-depth metrics are present"
   ansible.builtin.shell:
@@ -240,9 +240,9 @@
   register: audio_tee_metrics
   changed_when: false
   failed_when: audio_tee_metrics.rc != 0
-  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false)
+  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false) | bool
 
 - name: "Pi: audio loop verification summary"
   ansible.builtin.debug:
-    msg: "Pi audio loop checks passed: arecord/audio-GID/piper-2xx/no-dmix/span-pipeline-active/ipc-host{% if audio_tee_enabled | default(false) %}/audio-tee-active/audio-tee-logs/audio-tee-metrics{% endif %}"
+    msg: "Pi audio loop checks passed: arecord/audio-GID/piper-2xx/no-dmix/span-pipeline-active/ipc-host{% if audio_tee_enabled | default(false) | bool %}/audio-tee-active/audio-tee-logs/audio-tee-metrics{% endif %}"
   when: inventory_hostname in groups['pi'] | default([])

@@ -319,7 +319,7 @@
   delegate_to: localhost
   become: false
   run_once: true
-  when: audio_tee_enabled | default(false)
+  when: audio_tee_enabled | default(false) | bool
 
 - name: Export audio-tee image archive
   ansible.builtin.command:
@@ -332,7 +332,7 @@
   delegate_to: localhost
   become: false
   run_once: true
-  when: audio_tee_enabled | default(false)
+  when: audio_tee_enabled | default(false) | bool
 
 - name: Build wakeword image (arm64)
   ansible.builtin.command:
@@ -437,7 +437,7 @@
     owner: root
     group: root
     mode: "0644"
-  when: audio_tee_enabled | default(false)
+  when: audio_tee_enabled | default(false) | bool
   register: _copy_audio_tee
   notify: "load audio-tee image"
 
@@ -459,7 +459,7 @@
         orchestrator tag={{ orchestrator_image_tag }} action={{ 'built' if _copy_orchestrator.changed else 'reused' }}
         piper        tag={{ piper_image_tag }}        action={{ 'built' if _copy_piper.changed else 'reused' }}
         wakeword     tag={{ wakeword_image_tag }}     action={{ 'built' if _copy_wakeword.changed else 'reused' }}
-        audio-tee    tag={{ audio_tee_image_tag }}    action={{ 'skipped (audio_tee_enabled=false)' if not (audio_tee_enabled | default(false)) else ('built' if (_copy_audio_tee.changed | default(false)) else 'reused') }}
+        audio-tee    tag={{ audio_tee_image_tag }}    action={{ 'skipped (audio_tee_enabled=false)' if not (audio_tee_enabled | default(false) | bool) else ('built' if (_copy_audio_tee.changed | default(false)) else 'reused') }}
         whatsapp     tag={{ whatsapp_image_tag }}     action={{ 'built' if _copy_whatsapp.changed else 'reused' }}
   run_once: true
 

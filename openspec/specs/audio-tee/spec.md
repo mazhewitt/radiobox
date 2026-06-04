@@ -1,5 +1,7 @@
-## ADDED Requirements
+## Purpose
 
+The `radiobox-audio-tee` daemon fans the satellite's single `plug_tee` ALSA sink out to two USB audio devices at their native rates — the Apple USB-C dongle (48 kHz speaker) and the ReSpeaker XVF3800 (AEC far-end reference) — with a stereo-to-mono downmix, per-output adaptive drift correction, per-output failure isolation, and AEC reference timing alignment. (Used by the `tee-16k`/`tee-48k` profiles; the `direct-48k` profile bypasses it — see the `xvf-audio-profile` capability.)
+## Requirements
 ### Requirement: Shared playback sink for the satellite audio stack
 
 The Pi satellite SHALL expose a single ALSA playback sink named `plug_tee` that accepts concurrent writes from multiple processes and presents itself as a normal stereo PCM. Callers SHALL be able to submit any rate, format, and channel layout supported by ALSA's `plug` PCM type; the sink SHALL convert to an internal canonical format of S16_LE / 48 kHz / 2-channel before fan-out. From a caller's perspective `plug_tee` SHALL behave identically to the legacy `plug_XVF3800` sink — any process able to write to `plug_XVF3800` SHALL be able to write to `plug_tee` without code changes.
@@ -18,16 +20,19 @@ The Pi satellite SHALL expose a single ALSA playback sink named `plug_tee` that 
 
 ### Requirement: Fan-out to dongle and XVF3800 with mono downmix and per-branch rate conversion
 
-The `radiobox-audio-tee` daemon SHALL deliver every sample frame received from `plug_tee` to both physical outputs simultaneously, as dual-mono after an internal stereo-to-mono downmix. Specifically:
+The `radiobox-audio-tee` daemon SHALL deliver every sample frame received from `plug_tee` to both physical outputs simultaneously, as dual-mono after an internal stereo-to-mono downmix. The XVF reference-branch output rate SHALL be selected by the active `xvf_audio_profile` (see the `xvf-audio-profile` capability). Specifically:
 
 - The daemon SHALL downmix incoming stereo loopback samples to a single mono channel using the formula `mono = (L + R) / 2 × 0.7071` (−3 dB headroom to avoid clipping when L and R are correlated). The downmix SHALL occur in the daemon's reader thread before frames are enqueued to either output worker.
 - The daemon SHALL write the resulting mono signal to the Apple USB-C dongle (`hw:CARD=Dongle`, 48 kHz S16_LE) as **dual-mono stereo** — the same mono sample on both L and R channels — at the dongle's native rate without resampling.
-- The daemon SHALL write the same mono signal to the ReSpeaker XVF3800 (`hw:CARD=Array`, 16 kHz S16_LE) as **dual-mono stereo**, with the L channel serving as the chip's AEC far-end reference (per XVF3800 firmware spec — see "Mono downmix preserves AEC reference correctness"). The XVF branch SHALL resample from 48 kHz to 16 kHz using an anti-aliased polyphase FIR.
-- Sample frames written to one output SHALL correspond to the same input frames written to the other, modulo the resampler's transform on the XVF branch and the calibrated per-output `delay_ms` ring buffers (see "AEC reference timing alignment").
+- The daemon SHALL write the same mono signal to the ReSpeaker XVF3800 (`hw:CARD=Array`, S16_LE) as **dual-mono stereo**, with the L channel serving as the chip's AEC far-end reference (per XVF3800 firmware spec — see "Mono downmix preserves AEC reference correctness"). The XVF branch's rate behaviour SHALL depend on the active profile:
+  - In the `tee-16k` profile (16 kHz XVF firmware), the XVF branch SHALL resample from 48 kHz to 16 kHz using an anti-aliased polyphase FIR.
+  - In the `tee-48k` profile (48 kHz XVF firmware), the XVF branch SHALL deliver the canonical 48 kHz signal with **no 48k→16k downsample stage**, providing a full-band (24 kHz-bandwidth) AEC reference. (A near-identity 48 kHz→48 kHz drift resampler is retained for D6 clock-drift correction, exactly as the dongle worker does — the XVF remains a separate clock domain from the snd-aloop reader; "without resampling" here means specifically "without the 48k→16k rate conversion", not "without any resampler". See design §D5.) The XVF worker SHALL select this pass-through mode via a `RADIOBOX_AUDIO_TEE_*` environment variable rendered from the profile, without a separate daemon binary.
+  - In the `direct-48k` profile the daemon is not part of the playback path at all (`audio_tee_enabled=false`); playback routes directly to the XVF3800 onboard DAC via `plug_XVF3800` and the chip supplies its own internal AEC reference, so this requirement's fan-out does not apply.
+- Sample frames written to one output SHALL correspond to the same input frames written to the other, modulo any resampler transform on the XVF branch (none in `tee-48k`) and the calibrated per-output `delay_ms` ring buffers (see "AEC reference timing alignment").
 
 #### Scenario: Same mono content reaches both outputs
 
-- **WHEN** a known 5-second sine sweep is played through `plug_tee` as stereo content
+- **WHEN** a known 5-second sine sweep is played through `plug_tee` as stereo content (tee daemon active — `tee-16k` or `tee-48k`)
 - **THEN** the XVF3800's playback endpoint reports `RUNNING` for the full 5-second window (`cat /proc/asound/Array/pcm0p/sub0/status` shows non-idle state throughout)
 - **AND** the dongle's playback endpoint similarly reports `RUNNING` for the full window
 - **AND** the audible output through the A10 contains the full sweep at 48 kHz fidelity, as a mono signal (both stereo channels of the dongle carry the downmix result)
@@ -38,6 +43,12 @@ The `radiobox-audio-tee` daemon SHALL deliver every sample frame received from `
 - **THEN** `xvf_host` reports `AEC_FAR_EXTGAIN` as non-zero
 - **AND** the chip's internal AEC subtracts the played mono signal from the mic feed (verifiable by capturing the mic stream during loud playback and confirming the played content is attenuated relative to a no-AEC baseline)
 - **AND** the captured AEC reference (read via the chip's `AUDIO_MGR_OP_*` mux) matches the daemon's mono output (cross-correlates with the daemon's mono stream at >0.95 normalized correlation within the calibrated delay window)
+
+#### Scenario: tee-48k delivers a full-band AEC reference
+
+- **WHEN** the `tee-48k` profile is active (48 kHz XVF firmware) and music with strong content above 8 kHz is played through `plug_tee`
+- **THEN** the XVF branch writes to `hw:CARD=Array` at a 48000 rate (verifiable via `/proc/asound/Array/stream0` showing a 48000 playback rate) with no 48k→16k resample stage in the XVF worker
+- **AND** the chip's AEC reference contains the content above 8 kHz that the 16 kHz downsampled reference would have removed (the daemon's 48 kHz XVF output cross-correlates with the dongle's full-band output at >0.95 across the full audible band)
 
 #### Scenario: Stereo input is downmixed before fan-out
 
@@ -232,3 +243,4 @@ The previous single-path playback aliases (`plug_XVF3800`, `plug_C50`, and their
 - **AND** physically replugs the XVF3800 3.5 mm jack into the A10
 - **THEN** within 60 seconds of the deploy completing, all five writer services are emitting audio through the XVF3800 single-path stack as they did before this change
 - **AND** `make verify-pi` reports green for the single-path configuration
+

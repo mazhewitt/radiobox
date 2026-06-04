@@ -4,14 +4,18 @@
 
 [Unit]
 Description=Radiobox wake-word service
-After=network-online.target radiobox-audio-tee.service radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
-Wants=network-online.target radiobox-audio-tee.service radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
+{# audio-tee ordering only when the daemon is installed (tee-* profiles). #}
+After=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }} radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
+Wants=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }} radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
 
 [Container]
 Image=localhost/radiobox-wakeword:{{ wakeword_image_tag }}
 ContainerName=radiobox-wakeword
 Network=host
 EnvironmentFile=/etc/radiobox/wakeword.env
+# xvf_audio_profile: ALSA dmix_XVF3800 slave rate (igetenv in asound.conf).
+# Must match every other plug_XVF3800 opener (resolver/piper/librespot).
+Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(16000) }}
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
 {{ _wake_audio_group_directive | default('# GroupAdd omitted: no capture hardware on this host') }}
 Volume={{ fixture_dir }}:{{ fixture_dir }}:ro

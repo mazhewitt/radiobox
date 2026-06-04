@@ -57,7 +57,7 @@
     owner: root
     group: root
     mode: "0644"
-  when: audio_tee_enabled | default(false)
+  when: audio_tee_enabled | default(false) | bool
 
 - name: Install snd-aloop modules-load drop-in
   ansible.builtin.copy:
@@ -66,7 +66,7 @@
     owner: root
     group: root
     mode: "0644"
-  when: audio_tee_enabled | default(false)
+  when: audio_tee_enabled | default(false) | bool
 
 - name: Ensure snd-aloop is loaded now (first deploy + idempotent)
   # modprobe is kernel-side idempotent — a second load is a no-op — so
@@ -76,7 +76,7 @@
   ansible.builtin.command:
     cmd: modprobe snd-aloop
   changed_when: false
-  when: audio_tee_enabled | default(false)
+  when: audio_tee_enabled | default(false) | bool
 
 # audio-tee: pin the Apple USB-C → 3.5 mm dongle to ALSA card short-id
 # `Dongle`. Without this rule the kernel derives the short-id from the
@@ -89,7 +89,7 @@
     owner: root
     group: root
     mode: "0644"
-  when: audio_tee_enabled | default(false)
+  when: audio_tee_enabled | default(false) | bool
   register: dongle_udev_rule
 
 - name: Reload udev rules
@@ -97,7 +97,7 @@
     cmd: udevadm control --reload-rules
   changed_when: false
   when:
-    - audio_tee_enabled | default(false)
+    - audio_tee_enabled | default(false) | bool
     - dongle_udev_rule is changed
 
 - name: Trigger sound-subsystem change events to apply card-id rename
@@ -105,5 +105,5 @@
     cmd: udevadm trigger --action=change --subsystem-match=sound
   changed_when: false
   when:
-    - audio_tee_enabled | default(false)
+    - audio_tee_enabled | default(false) | bool
     - dongle_udev_rule is changed

@@ -4,8 +4,10 @@
 
 [Unit]
 Description=Radiobox orchestrator (Rust + axum)
-After=radiobox-audio-tee.service radiobox-resolver.service radiobox-piper.service
-Wants=radiobox-audio-tee.service radiobox-resolver.service radiobox-piper.service
+{# audio-tee ordering only when the daemon is installed (tee-* profiles);
+   absent in direct-48k so the orchestrator doesn't order on a missing unit. #}
+After={{ 'radiobox-audio-tee.service ' if audio_tee_enabled | default(false) | bool else '' }}radiobox-resolver.service radiobox-piper.service
+Wants={{ 'radiobox-audio-tee.service ' if audio_tee_enabled | default(false) | bool else '' }}radiobox-resolver.service radiobox-piper.service
 
 [Container]
 Image=localhost/radiobox-orchestrator:{{ orchestrator_image_tag }}
