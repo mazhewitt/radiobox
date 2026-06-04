@@ -125,6 +125,7 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
             show,
             genre,
             year,
+            episode,
             query,
         } => {
             let mut obj = serde_json::Map::new();
@@ -148,6 +149,9 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
             }
             if let Some(v) = year {
                 obj.insert("year".into(), Value::String(v.clone()));
+            }
+            if let Some(v) = episode {
+                obj.insert("episode".into(), Value::String(v.clone()));
             }
             if let Some(v) = query {
                 obj.insert("query".into(), Value::String(v.clone()));

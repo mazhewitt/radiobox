@@ -1,0 +1,20 @@
+# Snapshot for level4 regression contract (add-spotify-episode-selector task 6.1).
+#
+# Utterance: "play the previous Hard Fork"
+# Regex-claim path: `\bspotify\b`-family doesn't match, but the show is a
+# podcast — claimed in practice via the `podcast`/`spotify` keyword on the
+# real spoken form; here the contract pins the post-LLM extraction.
+# Scoped-LLM extraction: show = "Hard Fork", episode = "previous"
+#   — the episode selector token "previous" is set verbatim (filler 'the'
+#     stripped); see the episode-selector scoped-prompt rule (task 5.2).
+# Dispatch: orchestrator fetches one episode page, reads currently-playing,
+#   and selects the older neighbour (index +1, newest-first) of the playing
+#   episode → plays `{"uris": ["spotify:episode:<id>"]}`.
+#
+# WAV pending family recording — verified via prompt-parity + selection
+# unit tests (tasks 2–5) and the selector-snapshot field check (task 6).
+expected_tool = "play_spotify"
+expected_entity = "Hard Fork"
+expected_episode = "previous"
+expects_stream_url = false
+expect_refusal = false

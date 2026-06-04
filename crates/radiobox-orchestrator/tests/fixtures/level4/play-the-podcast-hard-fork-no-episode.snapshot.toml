@@ -1,0 +1,17 @@
+# Snapshot for level4 regression contract (add-spotify-episode-selector task 6.2).
+#
+# NEGATIVE row — guards against episode-selector over-extraction.
+# Utterance: "play the podcast Hard Fork" (a bare podcast request).
+# Scoped-LLM extraction: show = "Hard Fork", episode UNSET.
+#   — there is no positional/date selector in the utterance, so the
+#     `episode` field must stay empty; the orchestrator keeps the
+#     latest-episode default (add-spotify-podcast-latest), it does NOT
+#     read currently-playing or parse a date.
+# Dispatch: latest episode (position 0) → `{"uris": ["spotify:episode:<id>"]}`.
+#
+# WAV pending family recording — verified via unit tests (tasks 2–5) and
+# the selector-snapshot field check (task 6).
+expected_tool = "play_spotify"
+expected_entity = "Hard Fork"
+expects_stream_url = false
+expect_refusal = false

@@ -96,6 +96,12 @@ pub struct StructuredQuery {
     pub show: Option<String>,
     pub genre: Option<String>,
     pub year: Option<String>,
+    /// Episode selector for a resolved show: a positional/ordinal token
+    /// ("previous", "next", "second", "5") or a relative-date token
+    /// ("yesterday", "Monday", "last week"). Classified deterministically
+    /// orchestrator-side. Only meaningful alongside `show`; ignored for
+    /// non-show picks. See `add-spotify-episode-selector` design D1.
+    pub episode: Option<String>,
     /// Freeform fallback. Used when no structured fields are set, OR
     /// as the human-readable label in error messages.
     pub query: Option<String>,
@@ -103,6 +109,10 @@ pub struct StructuredQuery {
 
 impl StructuredQuery {
     /// True when no field carries content (all `None` or empty).
+    ///
+    /// `episode` is deliberately excluded: it is a *selector* over a
+    /// resolved show, not a play target on its own. "play the previous"
+    /// with no show is still empty → the handler prompts for a target.
     pub fn is_empty(&self) -> bool {
         let any = [
             self.track.as_deref(),

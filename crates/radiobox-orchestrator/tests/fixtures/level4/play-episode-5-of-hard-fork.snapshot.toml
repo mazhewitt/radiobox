@@ -1,0 +1,17 @@
+# Snapshot for level4 regression contract (add-spotify-episode-selector task 6.1).
+#
+# Utterance: "play episode 5 of Hard Fork"
+# Scoped-LLM extraction: show = "Hard Fork", episode = "5"
+#   — the marker noun 'episode' is stripped; the bare ordinal "5" is the
+#     verbatim selector token (absolute ordinal, 1-based newest-first).
+# Dispatch: orchestrator fetches one episode page and selects index 4
+#   (position 5, newest-first) → plays `{"uris": ["spotify:episode:<id>"]}`.
+#   No currently-playing read (absolute ordinals don't need the cursor).
+#
+# WAV pending family recording — verified via unit tests (tasks 2–5) and
+# the selector-snapshot field check (task 6).
+expected_tool = "play_spotify"
+expected_entity = "Hard Fork"
+expected_episode = "5"
+expects_stream_url = false
+expect_refusal = false

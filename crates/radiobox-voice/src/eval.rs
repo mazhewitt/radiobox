@@ -361,6 +361,8 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
             show,
             genre,
             year,
+            // Episode is a selector, not a routing-target entity.
+            episode: _,
             query,
         } => {
             let entity = track

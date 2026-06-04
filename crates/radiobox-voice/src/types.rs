@@ -150,6 +150,10 @@ pub enum Command {
         show: Option<String>,
         genre: Option<String>,
         year: Option<String>,
+        /// Episode selector for a resolved show (ordinal / relative-date
+        /// token). Only meaningful with `show`. See
+        /// `add-spotify-episode-selector`.
+        episode: Option<String>,
         query: Option<String>,
         heard_text: String,
     },
@@ -286,6 +290,10 @@ pub enum ResolvedPlayable {
         show: Option<String>,
         genre: Option<String>,
         year: Option<String>,
+        /// Episode selector for a resolved show (ordinal / relative-date
+        /// token). Only meaningful with `show`. See
+        /// `add-spotify-episode-selector`.
+        episode: Option<String>,
         query: Option<String>,
     },
     /// Arithmetic expression — orchestrator evaluates deterministically.
