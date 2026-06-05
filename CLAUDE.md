@@ -38,9 +38,9 @@ Slice 5 (Orchestrator container) and Slice 6 (Resolver consolidation) complete.
 
 ## Testing
 
-`make test-all` = local + UTM. `make test-local` for offline-only iteration.
+`make test-local` for offline iteration, then `make test-all` (= local + UTM) before calling a change done.
 
-Run `make test-from-scratch-deployment` only for bootstrap-only changes that `update.yml` (= `deploy-utm` + `test-all`) never re-runs. Gate: `bootstrap_lima_vm.py`, `bootstrap.yml`, the `base_packages`/`podman_systemd`/`gluetun_netns` roles, new system provisioning (packages, users, udev/ALSA, modules, file/dir+perms), and structural Quadlet changes (adding/removing/renaming a `.container`/`.network`/`.volume`, or its mounts/network/cross-unit ordering). Skip for value-only `group_vars`/`host_vars` edits and existing-unit directive/`.env.j2` tweaks — `update.yml` re-applies and `verify` checks those every deploy.
+`make test-from-scratch-deployment` only for structural bootstrap changes `update.yml` (= `deploy-utm` + `test-all`) never re-runs: `bootstrap*`/role provisioning (packages, users, udev/ALSA, modules, perms) or adding/removing/renaming a Quadlet `.container`/`.network`/`.volume`. Skip it for value-only `group_vars`/`host_vars` and existing-unit/`.env.j2` tweaks — `update.yml` re-applies those every deploy.
 
 ## Bug Fixes
 
