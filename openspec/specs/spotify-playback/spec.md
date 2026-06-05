@@ -362,40 +362,6 @@ Drift from the pinned value is accepted: if a family member nudges the Spotify m
 - **AND** the orchestrator POSTs `{ "delta_percent": 10 }` to the resolver's `/volume/host`
 - **AND** the host ALSA Master is raised by 10%, making everything in the room louder
 
-### Requirement: Spotify show playback dispatches via show context URI for Connect-side resume
-
-When the search resolves to a Spotify show, the orchestrator SHALL play it by issuing `PUT /v1/me/player/play` with `{"context_uri": "spotify:show:<id>"}` on the resolved `device_id` of the named librespot device. The orchestrator SHALL NOT fetch the show's episode list to construct a `spotify:episode:<id>` URI. Spotify Connect's server-side behaviour SHALL handle episode selection: the most recent episode SHALL play when the kitchen account has no prior history for the show, and the last-listened episode SHALL resume at its last-recorded position when history exists. The orchestrator SHALL NOT call the `/v1/shows/{id}/episodes` endpoint, SHALL NOT call `/v1/me/episodes`, and SHALL NOT read any `resume_point` field. No `user-read-playback-position` scope SHALL be added to the auth bootstrap.
-
-#### Scenario: Show context URI plays without an episode lookup
-
-- **WHEN** the orchestrator dispatches `play_spotify(show = "Hard Fork")`
-- **AND** the `type=show` search returns one or more shows
-- **AND** the top show has Spotify URI `spotify:show:5L9aXxRO2X3iSJjvgFhEsa`
-- **THEN** the orchestrator SHALL issue `PUT /v1/me/player` with `{"device_ids": ["<resolved>"], "play": false}`
-- **AND** SHALL issue `PUT /v1/me/player/play` with `{"context_uri": "spotify:show:5L9aXxRO2X3iSJjvgFhEsa"}` against the same `device_id`
-- **AND** SHALL NOT issue any request to `/v1/shows/5L9aXxRO2X3iSJjvgFhEsa/episodes`
-- **AND** SHALL NOT issue any request to `/v1/me/episodes`
-
-#### Scenario: First listen on the kitchen account starts the most recent episode
-
-- **GIVEN** the kitchen Spotify account has never played any episode of the requested show
-- **WHEN** the orchestrator dispatches a show context as above
-- **THEN** Spotify Connect SHALL begin playback of the most recent episode of the show on the Radiobox device
-- **AND** no orchestrator-side logic SHALL be required to select that episode
-
-#### Scenario: Resume picks up at the last-recorded position
-
-- **GIVEN** the kitchen Spotify account previously played the show "Hard Fork" and paused 14:32 into an episode that has not been completed
-- **WHEN** the orchestrator dispatches the show context for "Hard Fork"
-- **THEN** Spotify Connect SHALL resume that same episode at 14:32 on the Radiobox device
-- **AND** no orchestrator-side state SHALL be persisted to support this resume
-
-#### Scenario: Episode auto-advance after completion
-
-- **GIVEN** the kitchen Spotify account has fully completed the most recent episode of a show
-- **WHEN** the orchestrator dispatches the show context
-- **THEN** Spotify Connect SHALL begin playback of the next unplayed episode (typically the next-most-recent unfinished episode in the show's release order)
-
 ### Requirement: Podcast marker forces Spotify routing without BBC cross-check
 
 When the user utterance includes the `podcast` marker noun adjacent to the target name (or any of the marker patterns listed in the modified "Voice-initiated Spotify track, album, artist, playlist, and show playback" requirement), the orchestrator SHALL route to `play_spotify` and SHALL NOT consult the BBC resolver's `podcasts.yaml` tier1 catalog as a routing fallback. The marker noun `podcast` is treated as a behavioural signal (the user wants Spotify's resume semantics) rather than a provider tag. If Spotify's `type=show` search returns zero results, the orchestrator SHALL surface the existing zero-result spoken response ("I couldn't find anything for \<query\>") and SHALL NOT silently reroute the request to the BBC `play_audio` path.
