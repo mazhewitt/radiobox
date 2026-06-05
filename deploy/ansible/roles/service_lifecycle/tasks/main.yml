@@ -68,7 +68,7 @@
     state: started
   register: gluetun_start
 
-- name: Wait for Gluetun health endpoint
+- name: Wait for Gluetun health endpoint (first attempt)
   ansible.builtin.shell:
     cmd: "podman exec radiobox-gluetun wget -qO- --timeout=5 http://127.0.0.1:9999/ >/dev/null"
     executable: /bin/bash
@@ -77,6 +77,59 @@
   delay: 2
   until: gluetun_ready.rc == 0
   changed_when: false
+  failed_when: false
+
+# If the first wait window timed out, gluetun is wedged in a state a plain
+# process-restart can't clear (e.g. the route-to-server wedge:
+# `route add ... status 2`). Recreate it once: the Quadlet's ExecStartPre
+# rebuilds the bbc netns pin and `podman rm -f`s the stale container, so a unit
+# restart is a full recreate + netns rebuild. Mirrors the runtime HealthCmd path.
+# `reset-failed` first because a fast crashloop can exhaust StartLimitBurst and
+# leave the unit in `start-limit-hit`/`failed`, where a plain `restart` errors
+# out — which would abort the play in exactly the degraded case this gate is
+# meant to tolerate. `failed_when: false` for the same reason: a still-wedged
+# gluetun must surface as the warning below, not a failed task.
+- name: Recreate Gluetun if first health wait timed out
+  ansible.builtin.shell:
+    cmd: "systemctl reset-failed radiobox-gluetun 2>/dev/null || true; systemctl restart radiobox-gluetun"
+    executable: /bin/bash
+  register: gluetun_recreate
+  changed_when: true
+  failed_when: false
+  when: gluetun_ready.rc != 0
+
+- name: Re-wait for Gluetun health endpoint after recreate
+  ansible.builtin.shell:
+    cmd: "podman exec radiobox-gluetun wget -qO- --timeout=5 http://127.0.0.1:9999/ >/dev/null"
+    executable: /bin/bash
+  register: gluetun_ready_retry
+  retries: 60
+  delay: 2
+  until: gluetun_ready_retry.rc == 0
+  changed_when: false
+  failed_when: false
+  when: gluetun_ready.rc != 0
+
+- name: Record Gluetun health outcome
+  ansible.builtin.set_fact:
+    gluetun_healthy: "{{ gluetun_ready.rc == 0 or (gluetun_ready_retry.rc | default(1) | int) == 0 }}"
+
+# A gluetun still degraded after one recreate is a WARNING, not a failed deploy.
+# The container is running (so the bbc netns exists and the rest of the stack —
+# including resolver Tier 1 — deploys and stays active); only the BBC UK-egress
+# tier (Tier 2/3) is unavailable until the tunnel recovers, and it degrades
+# gracefully. Mirrors the warmup-aware grace verify.sh already implements
+# (gluetun_recently_activated). The runtime HealthCmd keeps retrying recovery
+# after the deploy returns.
+- name: Warn if Gluetun remains degraded after recovery attempt
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: radiobox-gluetun did not become healthy after a recreate-and-retry.
+      The BBC UK-egress tier (resolver Tier 2/3) will be unavailable until the
+      tunnel recovers; the rest of the stack has deployed and is active. Inspect
+      `journalctl -u radiobox-gluetun` and the upstream VPN server. The runtime
+      healthcheck will continue attempting recovery.
+  when: not (gluetun_healthy | bool)
 
 - name: Ensure bbc netns is bound to Gluetun container
   ansible.builtin.systemd_service:

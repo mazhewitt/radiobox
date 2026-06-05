@@ -6,6 +6,16 @@
 Description=Radiobox Gluetun VPN for bbc network slice
 Wants=network-online.target
 After=network-online.target
+# Restart-storm guard. These MUST live in [Unit], not [Service]: systemd only
+# reads StartLimitIntervalSec from the [Unit] section — placed under [Service]
+# it is silently ignored and falls back to DefaultStartLimitIntervalSec (10s),
+# which with RestartSec=5 can never be exceeded, so the unit would loop forever
+# instead of settling. With 300s/10 a genuinely fast-crashing gluetun (e.g.
+# revoked credentials) settles in `failed` rather than thrashing the shared bbc
+# netns; observable to the device-health checker. (A slow health-driven recreate
+# of a running-but-degraded tunnel is intentionally NOT capped — keep recovering.)
+StartLimitIntervalSec=300s
+StartLimitBurst=10
 
 [Container]
 Image=localhost/radiobox-gluetun:{{ gluetun_image_tag }}
@@ -19,8 +29,29 @@ AddDevice=/dev/net/tun
 Volume=/var/run/netns/bbc:/var/run/netns/bbc:rshared
 Volume={{ radiobox_env_dir }}/openvpn:/gluetun/openvpn:ro,Z
 PodmanArgs=--replace
+# --- Self-healing healthcheck (deliberately diverges from the uniform
+# first-party 30s/15s/2 stanza). Gluetun owns the bbc netns and exposes no
+# first-party HTTP /health, so we probe gluetun's own control-server health
+# port (:9999) — the same endpoint the deploy gate uses. On HealthRetries
+# consecutive failures HealthOnFailure=kill terminates the container; the
+# [Service] Restart= policy then restarts the unit. Because the ExecStartPre
+# steps below wipe the bbc netns pin and `podman rm -f` the prior container,
+# that restart is a FULL RECREATE + netns rebuild — so this single mechanism
+# clears BOTH documented wedge sub-modes (the DNS-through-tunnel flap AND the
+# route-to-server wedge) with no sub-mode detection. Timing is more generous
+# than the first-party idiom because OpenVPN reconnect + route setup
+# legitimately takes tens of seconds; a tighter window would recreate a
+# merely-warming tunnel and storm the shared bbc netns.
+HealthCmd=wget -qO- --timeout=5 http://127.0.0.1:9999/ >/dev/null 2>&1 || exit 1
+HealthInterval=30s
+HealthRetries=3
+HealthStartPeriod=120s
+HealthOnFailure=kill
 
 [Service]
+# Restart=always (vs the first-party units' Restart=on-failure): a VPN container
+# the whole bbc netns depends on should come back even on a clean (rc 0) exit.
+# The StartLimit* guard (in [Unit] above) caps the loop under either policy.
 Restart=always
 RestartSec=5
 # Always wipe + recreate the placeholder before starting gluetun. The
@@ -36,6 +67,17 @@ RestartSec=5
 ExecStartPre=+/bin/bash -lc 'install -d -m 755 /var/run/netns; if [[ -e /var/run/netns/bbc ]]; then umount /var/run/netns/bbc 2>/dev/null || umount -l /var/run/netns/bbc 2>/dev/null || true; rm -f /var/run/netns/bbc; fi; install -m 644 /dev/null /var/run/netns/bbc'
 ExecStartPre=-/usr/bin/podman rm -f radiobox-bbc-chromium
 ExecStartPre=-/usr/bin/podman rm -f radiobox-gluetun
+# Pull the bbc stack back up AFTER gluetun is cleanly (re)started. The dependents
+# `BindsTo` gluetun (stop when it dies) but nothing restarts them when gluetun
+# auto-returns from a HealthOnFailure=kill or crash, so without this the runtime
+# self-heal recovers gluetun but leaves resolver/chromium/socks down. This runs
+# only once gluetun's container is up, so it does NOT race the recreate the way
+# Upholds= does (resolver/chromium are Network=container:gluetun, so podman
+# refuses to recreate gluetun while they exist — they must be torn down first by
+# BindsTo, then re-started here). `--no-block` queues the jobs (deps are
+# After=gluetun); each unit's own After= preserves start ordering. Idempotent on
+# the deploy path, where service_lifecycle also starts them. See design.md.
+ExecStartPost=-/usr/bin/systemctl start --no-block radiobox-bbc-netns.service radiobox-bbc-socks.service radiobox-bbc-socks-relay.service radiobox-bbc-chromium.service radiobox-bbc-cdp-relay.service radiobox-resolver.service
 
 [Install]
 WantedBy=multi-user.target

@@ -1,7 +1,12 @@
 # Gluetun deploy health-wait fails; stale netns route wedges the VPN
 
-Status: **needs-triage** (acute outage RESOLVED by reboot 2026-06-04; the
-deploy-robustness gap remains the real work)
+Status: **resolved** 2026-06-05 by OpenSpec change `gluetun-self-heal-recreate`.
+The deploy gate now recreate-then-retries on a timeout and treats a still-degraded
+gluetun as a WARNING (not `failed=1`), so a route-wedge no longer aborts an
+otherwise-good deploy. Runtime `HealthOnFailure=kill` → recreate (a full netns
+rebuild via `ExecStartPre`) clears the route-to-server wedge without a reboot.
+Validated on UTM (4.4: blackholed endpoint → gate warned, `failed=0`) and the
+production Pi (deploy `failed=0`, verify clean).
 
 Reported: 2026-06-04 · Reporter: mazda (surfaced during the `tee-48k` deploy,
 openspec change `xvf3800-48khz-audio-profile` — independent of that change)

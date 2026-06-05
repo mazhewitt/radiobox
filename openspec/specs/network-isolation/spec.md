@@ -132,10 +132,6 @@ The provisioning workflow SHALL expose a validation entry point (`deploy/satelli
 - **THEN** it reports the missing namespace as the first failure
 - **AND** it exits with a non-zero status
 
-### Requirement: Daily-driver SOCKS path remains usable from the laptop
-
-**REMOVED** (slice 7): The slice-2 SOCKS shim was the daily-driver crutch that kept laptop-side `LocalMpv` playback alive. Slice 7 retires `LocalMpv` and the `RADIOBOX_PLAYBACK_TARGET=local` selector. Audio playback now happens inside the resolver container on the VM. The bbc-side microsocks service (`radiobox-bbc-socks.service`) is intentionally retained: it serves as the SOCKS egress path for the `/resolve` debug side-door's Tier 2 MediaSelector calls from within the bbc netns. Its retirement is deferred to when `/resolve` itself is fully deprecated.
-
 ### Requirement: Gluetun and bbc-chromium services are Quadlet-managed `.container` units
 
 The container lifecycle for Gluetun, the Chromium container, and the resolver container that all join Gluetun's `bbc` namespace SHALL be sourced from Quadlet `.container` files under `/etc/containers/systemd/`, which generate their corresponding `.service` units. Runtime service names SHALL be `radiobox-gluetun.service`, `radiobox-bbc-chromium.service`, and `radiobox-resolver.service`. The legacy `radiobox-vm-service.service` and its Quadlet source SHALL be removed by the provisioner.
@@ -233,4 +229,25 @@ The resolver SHALL run inside the `bbc` network namespace by joining Gluetun's n
 - **AND** within 30 seconds, `curl -sf http://127.0.0.1:3000/health` returns 200 from root
 - **AND** within 30 seconds, `curl -sf http://127.0.0.1:9222/json/version` returns 200 from root
 - **AND** no operator-initiated cleanup of stale state is required
+
+### Requirement: The deploy-time gluetun health gate recovers a wedge instead of hard-failing
+
+The canonical deployment automation's gluetun readiness gate SHALL attempt recovery before failing the deploy. (The gate is the `Wait for Gluetun health endpoint` step that polls gluetun's control-server health after restarting the container.) On timeout, it SHALL perform a single container recreate
+(`systemctl restart radiobox-gluetun`, whose `ExecStartPre` rebuilds the `bbc`
+netns) and re-wait. A gluetun that remains degraded after the recovery attempt
+SHALL surface as a warning rather than aborting an otherwise-successful deploy
+(`failed=1`), because the rest of the stack deploys correctly without a warm
+tunnel and only the BBC UK-egress tier is affected, which degrades gracefully.
+
+#### Scenario: Transient gluetun wedge during deploy is recovered automatically
+
+- **WHEN** the deploy restarts gluetun into a wedged state (e.g. a route-add conflict) and the readiness gate's first wait window times out
+- **THEN** the deploy recreates the gluetun container once and re-waits for the control-server health endpoint
+- **AND** if gluetun becomes healthy, the deploy continues to completion without operator intervention
+
+#### Scenario: Persistently degraded gluetun does not abort an otherwise-good deploy
+
+- **WHEN** gluetun is still degraded after the deploy's recovery attempt (e.g. an upstream VPN-server outage)
+- **THEN** the deploy reports the degraded gluetun as a warning, not a failed task
+- **AND** the remaining stack (env, quadlets, audio stack, non-BBC services) is left fully deployed and active
 
