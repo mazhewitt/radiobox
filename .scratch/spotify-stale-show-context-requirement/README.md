@@ -1,6 +1,6 @@
 # Spotify spec self-contradicts: stale "show context URI" requirement
 
-Status: ready-for-agent
+Status: resolved (2026-06-05) → `openspec/changes/reconcile-spotify-show-dispatch-spec` (awaiting archive)
 Reported: 2026-06-04
 Reporter: mazda
 Related: openspec/changes/archive/2026-06-01-add-spotify-podcast-latest/, openspec/changes/archive/2026-06-04-add-spotify-episode-selector/
@@ -56,6 +56,6 @@ references the removed scenarios.
 
 ## Acceptance
 
-- [ ] `spotify-playback` no longer contains contradictory show-dispatch requirements.
-- [ ] The lookup-failure → show-context fallback remains documented (in the Voice-initiated and/or episode-selector requirement).
-- [ ] `openspec validate --strict` clean.
+- [x] `spotify-playback` no longer contains contradictory show-dispatch requirements.
+- [x] The lookup-failure → show-context fallback remains documented (in the Voice-initiated and/or episode-selector requirement).
+- [x] `openspec validate --strict` clean.
