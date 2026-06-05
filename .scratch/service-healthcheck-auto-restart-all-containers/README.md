@@ -1,8 +1,42 @@
 # Quadlet healthcheck + auto-restart for every long-running container
 
-Status: ready-for-agent
+Status: implemented + validated (2026-06-05) → `openspec/changes/generalise-container-healthchecks` (awaiting archive)
+
+> **Implemented + validated 2026-06-05.** All three units carry the `Health*`
+> stanza; UTM shows all `healthy`, an induced freeze → kill → systemd restart in
+> ~2 probe intervals, and the resolver-degraded regression guard holds
+> (`/health` 200, not restarted). From-scratch gate green. Critic caught two
+> blockers fixed in-flight: `curl` was absent from the orchestrator
+> (debian-slim) and resolver (node-slim) images — the in-container probe execs
+> it — and the orchestrator `/health` probed its deps serially (could exceed
+> `--max-time` and false-kill); now concurrent (`tokio::join!`). The piper image
+> had a divergent baked `HEALTHCHECK`; removed in favour of the canonical Quadlet
+> stanza. **Spin-off:** the from-scratch gate exposed an unrelated pre-existing
+> orchestrator boot crash (control_lights fatal on missing Hue app_key); fixed to
+> degrade — see [[librespot-connect-session-drift]]'s sibling note and the epic.
 Reported: 2026-06-01
 Reporter: mazda (via reliability theme triage)
+
+> **Promoted 2026-06-04 (explore session).** Scoped to the three first-party
+> HTTP services only — orchestrator (:8080), resolver (:3000), piper (:8091) —
+> copying the shipped wakeword `Health*` stanza, port-swapped. Findings that
+> reshaped the scope:
+> - **Guards already exist stack-wide.** `Restart=on-failure` + `StartLimit*`
+>   are present on all five first-party templates today; only the `Health*`
+>   stanza is new. Q4 (restart-storm guard) and Q1 in the open-questions list
+>   were already solved.
+> - **Resolver: probe `/health`, never `/status`.** `/health` is always-200-
+>   while-alive (degraded state in the payload); `/status` 503s on browser-
+>   unavailable. Elevated to a normative requirement + regression scenario so a
+>   VPN blip can't restart-loop the resolver. This is the central correctness
+>   decision.
+> - **audio-tee dropped.** Deprecated — `direct-48k` xvf_audio_profile is
+>   replacing it. No healthcheck on a daemon being removed.
+> - **librespot dropped to its own change.** Does NOT fit the in-container probe
+>   pattern (upstream image; drift only observable via the orchestrator's
+>   Spotify Web API). See `[[librespot-connect-session-drift]]`.
+> - On-Pi `HealthOnFailure=kill` viability (open Q1 below) is **answered** by
+>   the shipped wakeword unit — no sidecar timer needed.
 Epic: [[self-healing-unattended-operation]]
 
 ## Problem

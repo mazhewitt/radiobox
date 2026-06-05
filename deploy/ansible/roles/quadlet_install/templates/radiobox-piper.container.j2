@@ -25,6 +25,23 @@ Pull=never
 # contend for the exclusive USB Audio device (mpv exits with code 2 mid-stream
 # when piper opens it). Must match resolver and wakeword units.
 PodmanArgs=--replace --ipc=host
+# Self-healing healthcheck (self-healing-unattended-operation epic, member #3).
+# Generalises the wakeword watchdog stanza onto the piper/tts service: probe the
+# loopback /health endpoint; on HealthRetries consecutive failures
+# HealthOnFailure=kill terminates the container and the [Service] Restart=
+# policy below restarts it, recovering an "alive but dead" wedge with no
+# operator. HealthStartPeriod covers the HTTP-server bind window.
+#
+# --connect-timeout/--max-time are load-bearing, not cosmetic: they FAIL FAST
+# when /health is unresponsive (a wedged subsystem can hang the handler);
+# without them `curl` blocks forever, `podman healthcheck run` never completes,
+# the timer never re-fires, and the unit stays falsely "healthy". 10s <
+# HealthInterval so each probe resolves in-window.
+HealthCmd=curl -fsS --connect-timeout 3 --max-time 10 http://127.0.0.1:8091/health
+HealthInterval=15s
+HealthRetries=2
+HealthStartPeriod=30s
+HealthOnFailure=kill
 
 [Service]
 Restart=on-failure

@@ -36,6 +36,25 @@ Pull=never
 # --ipc=host for dmix SysV-SHM sharing if the orchestrator ever writes to
 # plug_tee directly (currently canned ack is played by the wakeword service).
 PodmanArgs=--replace --ipc=host
+# Self-healing healthcheck (self-healing-unattended-operation epic, member #3).
+# Generalises the wakeword watchdog stanza onto the orchestrator: probe the
+# loopback /health endpoint; on HealthRetries consecutive failures
+# HealthOnFailure=kill terminates the container and the [Service] Restart=
+# policy below restarts it, recovering an "alive but dead" wedge with no
+# operator on a fixed kitchen install. HealthStartPeriod covers the HTTP-server
+# bind window.
+#
+# --connect-timeout/--max-time are load-bearing, not cosmetic: the probe must
+# FAIL FAST when /health is unresponsive, not only when it returns non-2xx. The
+# fault we recover from can hang the handler itself; without an in-command
+# timeout `curl` blocks forever, `podman healthcheck run` never completes, the
+# timer never re-fires, and the unit stays falsely "healthy" (verified on UTM
+# 2026-06-03 for wakeword). 10s < HealthInterval so each probe resolves in-window.
+HealthCmd=curl -fsS --connect-timeout 3 --max-time 10 http://127.0.0.1:8080/health
+HealthInterval=15s
+HealthRetries=2
+HealthStartPeriod=30s
+HealthOnFailure=kill
 
 [Service]
 Restart=on-failure

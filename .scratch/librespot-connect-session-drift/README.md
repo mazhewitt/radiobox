@@ -1,9 +1,30 @@
 # Librespot drifts off Spotify Connect after hours; needs auto-recovery
 
-Status: ready-for-agent
+Status: ready-for-agent (own change — does NOT ride #3's in-container pattern)
 Reported: 2026-06-01
 Reporter: mazda (via reliability theme triage)
 Epic: [[self-healing-unattended-operation]]
+
+> **Finding 2026-06-04 (explore session, while promoting #3).** This issue does
+> **not** fit the podman in-container `HealthCmd` pattern that
+> `[[service-healthcheck-auto-restart-all-containers]]` establishes, despite the
+> epic filing it as "rides #3's pattern":
+> - librespot is an **upstream `giof71/librespot` image** we don't control — we
+>   can't add a `/health`, a heartbeat file, or a self-exit watchdog to it.
+> - the only **authoritative drift signal** (a `transfer` command returning 500)
+>   is observable **only through the orchestrator's Spotify Web API session**,
+>   not from inside the container. A loopback HealthCmd literally cannot see
+>   drift — the process is fine and the device stays *listed*.
+> - the orchestrator already experiences it: transfer failures surface as
+>   `SpotifyError::DeviceNotFound` / `transfer HTTP {}` at
+>   `crates/radiobox-orchestrator/src/spotify/playback.rs:58-64`.
+>
+> So recovery is **orchestrator-reactive** (on transfer-500 → restart the
+> sibling librespot unit), a different mechanism with two genuine unknowns to
+> pin down at promotion: (a) how the orchestrator restarts a *sibling container*
+> (host hook? `systemctl --user`?), and (b) how to reproduce drift on demand.
+> Keep this as its own change; it was excluded from
+> `generalise-container-healthchecks`.
 
 ## Problem
 

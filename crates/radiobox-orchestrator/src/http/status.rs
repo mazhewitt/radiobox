@@ -25,10 +25,19 @@ pub(super) async fn get_tool_schemas() -> Json<Vec<Value>> {
 
 pub(super) async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthResponse> {
     eprintln!("[health] check requested — 11.3 smoke marker");
-    let ollama = dependency_health(&state, DependencyKey::Ollama).await;
-    let resolver = dependency_health(&state, DependencyKey::Resolver).await;
-    let tts = dependency_health_tts(&state).await;
-    let whatsapp = dependency_health_whatsapp(&state).await;
+    // Probe the four dependencies concurrently, not serially. The Quadlet
+    // HealthCmd now wires /health to HealthOnFailure=kill, so /health latency is
+    // liveness-critical: a serial sum of per-dependency timeouts (each ~5s on a
+    // wedged-but-listening dependency) could exceed the probe's `--max-time 10`
+    // and false-kill a perfectly alive orchestrator. join! bounds the worst case
+    // to a single probe's timeout. No cache lock is held across an await in the
+    // dependency_health_* helpers, so concurrent access is safe.
+    let (ollama, resolver, tts, whatsapp) = tokio::join!(
+        dependency_health(&state, DependencyKey::Ollama),
+        dependency_health(&state, DependencyKey::Resolver),
+        dependency_health_tts(&state),
+        dependency_health_whatsapp(&state),
+    );
 
     Json(HealthResponse {
         orchestrator: OrchestratorHealth {

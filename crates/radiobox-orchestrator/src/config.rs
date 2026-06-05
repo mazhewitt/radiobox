@@ -109,10 +109,10 @@ pub struct Config {
     /// Default `/var/lib/radiobox/lights.yaml`.
     pub lights_config_path: PathBuf,
     /// JSON file holding the Hue Bridge application key (written by
-    /// `make pair-hue`). Mirrors the Spotify-token mount. Required when
-    /// any Hue zone is configured; absent file → orchestrator refuses
-    /// to start. Override via `RADIOBOX_HUE_APP_KEY_PATH`. Default
-    /// `/var/lib/radiobox/hue-app-key.json`.
+    /// `make pair-hue`). Mirrors the Spotify-token mount. Absent/unparseable
+    /// file → Hue zones are skipped and lighting runs degraded (other
+    /// backends unaffected); the orchestrator still boots. Override via
+    /// `RADIOBOX_HUE_APP_KEY_PATH`. Default `/var/lib/radiobox/hue-app-key.json`.
     pub hue_app_key_path: PathBuf,
     /// On-disk cache of `name → grouped_light` UUIDs discovered from
     /// the Hue Bridge at startup. Used to start successfully when the
