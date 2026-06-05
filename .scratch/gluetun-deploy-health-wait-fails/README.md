@@ -61,6 +61,24 @@ netns/firewall from scratch without a full reboot.
 - Turns a gluetun route/warmup hiccup into a **hard deploy failure**
   (`failed=1`) even though the rest of the stack deployed fine.
 
+## Related recurrence 2026-06-05 (UTM) — different sub-mode, restart sufficed
+
+The same deploy gate (`Wait for Gluetun health endpoint`) hung again on **UTM**
+(22h gluetun uptime), but it was a **different sub-mode** than this Pi issue:
+- This issue (Pi 2026-06-04): `Host is unreachable` — gluetun couldn't reach the
+  VPN *server* from inside its netns (route-to-server wedged); a plain restart did
+  **not** clear it, only reboot/recreate did.
+- 2026-06-05 (UTM): the tunnel **was up** (`Initialization Sequence Completed`,
+  reached the server) but DNS-through-tunnel failed (`lookup github.com: i/o
+  timeout`) and gluetun flapped — the signature of `[[gluetun-tunnel-flapping]]`,
+  where it now lives. There a plain **`systemctl restart radiobox-gluetun` DID
+  recover it** (clean tun0, UK IP, flap stopped).
+
+Takeaway for the self-heal follow-up below: the recovery action is sub-mode-
+dependent — a container restart fixes the tunnel-up/DNS-wedged flap, but the
+route-to-server-wedged case needs a full recreate. A robust self-heal handler
+should recreate (not just restart) to cover both.
+
 ## The real follow-up: deploy/restart robustness
 
 The acute outage is resolved, but the failure mode will recur on the next deploy
