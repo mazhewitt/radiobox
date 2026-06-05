@@ -40,7 +40,7 @@ Slice 5 (Orchestrator container) and Slice 6 (Resolver consolidation) complete.
 
 `make test-all` = local + UTM. `make test-local` for offline-only iteration.
 
-Run `make test-from-scratch-deployment` before merging changes under `deploy/ansible/**`, `deploy/vm/bootstrap_lima_vm.py`, or any Quadlet unit files (`.container`, `.network`, `.volume` templates). UTM never re-bootstraps, so this is the only gate for provisioning regressions.
+Run `make test-from-scratch-deployment` only for bootstrap-only changes that `update.yml` (= `deploy-utm` + `test-all`) never re-runs. Gate: `bootstrap_lima_vm.py`, `bootstrap.yml`, the `base_packages`/`podman_systemd`/`gluetun_netns` roles, new system provisioning (packages, users, udev/ALSA, modules, file/dir+perms), and structural Quadlet changes (adding/removing/renaming a `.container`/`.network`/`.volume`, or its mounts/network/cross-unit ordering). Skip for value-only `group_vars`/`host_vars` edits and existing-unit directive/`.env.j2` tweaks — `update.yml` re-applies and `verify` checks those every deploy.
 
 ## Bug Fixes
 
