@@ -56,3 +56,7 @@ sounds/canned/.tmp*
 # named Podman volume `radiobox-activations`, never inside the repo.
 radiobox/activations/
 radiobox-activations/
+
+# Transient deploy/verify/test log output + ad-hoc debug scripts from
+# investigations. Local-only; never tracked.
+.scratch/_logs/
