@@ -1,6 +1,6 @@
 # Radiobox
 
-Voice-controlled BBC audio player. See DESIGN.md for full architecture.
+Voice-controlled BBC audio player. See design/DESIGN.md for full architecture.
 
 ## Tech stack
 
