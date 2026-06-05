@@ -82,9 +82,11 @@ ENV LD_LIBRARY_PATH=/opt/piper
 # Expose the HTTP port
 EXPOSE 8091
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD curl -f http://127.0.0.1:8091/health || exit 1
+# No image-level HEALTHCHECK: the canonical liveness probe is the Quadlet
+# HealthCmd in radiobox-piper.container.j2 (self-healing-unattended-operation
+# epic), uniform across orchestrator/resolver/piper. A baked HEALTHCHECK here
+# would be shadowed under Quadlet and, run standalone, used a too-short
+# --start-period and lacked the load-bearing --connect-timeout/--max-time.
 
 # Run the TTS service
 CMD ["radiobox-tts"]

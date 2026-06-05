@@ -54,9 +54,14 @@ FROM debian:bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
+        curl \
         mpv \
         openssh-client \
     && rm -rf /var/lib/apt/lists/*
+# curl is required by the Quadlet HealthCmd (self-healing-unattended-operation
+# epic): the loopback /health probe runs inside this container. debian-slim
+# ships no curl by default, so without it the healthcheck fail-execs every tick
+# and HealthOnFailure=kill would restart a healthy orchestrator on a timer.
 
 COPY --from=builder /workspace/target/release/radiobox /usr/local/bin/radiobox
 

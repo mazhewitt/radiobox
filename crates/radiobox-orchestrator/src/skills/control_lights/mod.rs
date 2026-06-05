@@ -15,6 +15,7 @@
 //! short-circuit) — the `{zone × state}` set will grow with future
 //! zones and the bake step would scale poorly.
 
+use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use async_trait::async_trait;
@@ -47,16 +48,37 @@ pub use zone::{DeviceError, LightZone, ZoneOutcome};
 /// caller should NOT register `ControlLightsSkill` in that case.
 ///
 /// Failure modes (each surfaces an `Err` so the orchestrator refuses
-/// to start with a misconfigured lights setup):
+/// to start with a genuinely-malformed lights setup):
 /// - lights.yaml malformed
-/// - Hue zones present but app_key file missing/unparseable
-/// - Hue zones present, bridge unreachable, and no cache
 /// - Hue zone name not present on the bridge (or cache)
 /// - Same name on both a Hue room and a Hue zone (ambiguous)
+///
+/// Degraded (NOT fatal — boots without the affected lighting, like the
+/// Spotify token mount; see the self-healing-unattended-operation epic):
+/// - Hue app_key file missing/unparseable → Hue zones are skipped, other
+///   backends (Shelly) still register. The fixed unattended Pi must not
+///   fail to boot the whole voice surface because one optional lighting
+///   credential hasn't been paired yet.
 pub async fn init_lights_runtime(
     config: &Config,
 ) -> anyhow::Result<Option<Arc<LightsRuntime>>> {
-    let cfg = LightsConfig::load_or_empty(&config.lights_config_path)?;
+    init_lights_runtime_inner(
+        &config.lights_config_path,
+        &config.hue_app_key_path,
+        &config.hue_groups_cache_path,
+    )
+    .await
+}
+
+/// Path-based core of [`init_lights_runtime`], split out so the degrade
+/// behaviour can be exercised with temp-file fixtures without building a
+/// full [`Config`].
+async fn init_lights_runtime_inner(
+    lights_config_path: &Path,
+    hue_app_key_path: &Path,
+    hue_groups_cache_path: &Path,
+) -> anyhow::Result<Option<Arc<LightsRuntime>>> {
+    let cfg = LightsConfig::load_or_empty(lights_config_path)?;
     if cfg.is_empty() {
         return Ok(None);
     }
@@ -69,17 +91,34 @@ pub async fn init_lights_runtime(
     );
 
     // Build Hue prerequisites lazily — only when at least one Hue zone
-    // is configured.
+    // is configured. A missing/unparseable app_key degrades to `None`
+    // (Hue zones skipped below) rather than aborting orchestrator boot.
     let any_hue = cfg
         .zones
         .iter()
         .any(|z| matches!(&z.backend, BackendConfig::Hue { .. }));
     let hue_state = if any_hue {
-        let app_key = HueAppKey::load(&config.hue_app_key_path)?;
-        let hue_http = hue::build_hue_client()?;
-        let groups =
-            hue::build_groups_map(&hue_http, app_key.bridge_ip, &app_key.app_key, &config.hue_groups_cache_path).await?;
-        Some((app_key, hue_http, groups))
+        match HueAppKey::load(hue_app_key_path) {
+            Ok(app_key) => {
+                let hue_http = hue::build_hue_client()?;
+                let groups = hue::build_groups_map(
+                    &hue_http,
+                    app_key.bridge_ip,
+                    &app_key.app_key,
+                    hue_groups_cache_path,
+                )
+                .await?;
+                Some((app_key, hue_http, groups))
+            }
+            Err(err) => {
+                warn!(
+                    error = format!("{err:#}"),
+                    path = %hue_app_key_path.display(),
+                    "Hue app_key missing/unparseable; skipping Hue zones — lighting runs degraded (other backends unaffected). Pair with `make pair-hue` to enable Hue.",
+                );
+                None
+            }
+        }
     } else {
         None
     };
@@ -103,9 +142,15 @@ pub async fn init_lights_runtime(
                 ))
             }
             BackendConfig::Hue { hue_name } => {
-                let (app_key, hue_http, groups) = hue_state
-                    .as_ref()
-                    .expect("any_hue guarded the Hue state construction");
+                // Hue unavailable (app_key missing) → skip this zone so the
+                // orchestrator still boots with whatever other backends work.
+                let Some((app_key, hue_http, groups)) = hue_state.as_ref() else {
+                    warn!(
+                        zone = %zone.name,
+                        "skipping Hue zone — Hue app_key unavailable",
+                    );
+                    continue;
+                };
                 let entry = groups.lookup(hue_name).ok_or_else(|| {
                     let actual = groups.names_in_order().join(", ");
                     anyhow::anyhow!(
@@ -678,6 +723,80 @@ mod tests {
     async fn build_runtime_returns_none_when_no_zones() {
         let rt = LightsRuntime::build(vec![]);
         assert!(rt.is_none());
+    }
+
+    /// Regression for the from-scratch boot crash: a Hue zone is configured
+    /// but the app_key file is absent (paired out-of-band via `make pair-hue`,
+    /// not part of bootstrap). The orchestrator must DEGRADE — skip the Hue
+    /// zone, keep other backends, and boot — not refuse to start.
+    #[tokio::test]
+    async fn missing_hue_app_key_degrades_skipping_hue_keeping_shelly() {
+        let dir = tempfile::tempdir().unwrap();
+        let lights = dir.path().join("lights.yaml");
+        std::fs::write(
+            &lights,
+            r#"zones:
+- name: kitchen
+  aliases: [the kitchen]
+  backend: shelly
+  devices:
+  - ip: 192.168.2.197
+    channel: 0
+- name: balcony
+  aliases: [outside]
+  backend: hue
+  hue_name: balcony
+"#,
+        )
+        .unwrap();
+        // app_key file deliberately does NOT exist.
+        let missing_app_key = dir.path().join("hue-app-key.json");
+        let cache = dir.path().join("hue-groups.json");
+
+        let rt = init_lights_runtime_inner(&lights, &missing_app_key, &cache)
+            .await
+            .expect("missing Hue app_key must degrade, not error")
+            .expect("the Shelly zone keeps lighting registered");
+
+        assert!(
+            rt.find_by_canonical("kitchen").is_some(),
+            "Shelly zone retained when Hue is unavailable"
+        );
+        assert!(
+            rt.find_by_canonical("balcony").is_none(),
+            "Hue zone skipped when the app_key is missing"
+        );
+    }
+
+    /// All-Hue config with no app_key → every zone is skipped → no zones →
+    /// `Ok(None)` (skill not registered) and the orchestrator still boots.
+    #[tokio::test]
+    async fn hue_only_config_with_missing_app_key_returns_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let lights = dir.path().join("lights.yaml");
+        std::fs::write(
+            &lights,
+            r#"zones:
+- name: balcony
+  aliases: [outside]
+  backend: hue
+  hue_name: balcony
+"#,
+        )
+        .unwrap();
+
+        let rt = init_lights_runtime_inner(
+            &lights,
+            &dir.path().join("absent.json"),
+            &dir.path().join("cache.json"),
+        )
+        .await
+        .expect("missing Hue app_key must degrade, not error");
+
+        assert!(
+            rt.is_none(),
+            "all-Hue config with no app_key resolves to zero zones"
+        );
     }
 
     #[test]

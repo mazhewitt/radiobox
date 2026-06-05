@@ -1,6 +1,6 @@
 # Epic: Self-healing unattended operation
 
-Status: epic — in progress (members #1 + #2 shipped 2026-06-03; #3–#5 open)
+Status: epic — in progress (#1 + #2 shipped 2026-06-03; #3 promoted 2026-06-04; #4–#5 open)
 Reported: 2026-06-01
 Reporter: mazda (reliability & stability theme)
 
@@ -38,13 +38,28 @@ This epic closes that gap: detect "alive but dead" and recover automatically.
    2026-06-03* in the same change. Bounded `q.get()` + `sd.InputStream` reopen on
    xrun prevents the freeze at source. Shipped as the pair with #1 (prevent +
    recover). `.scratch/` note deleted on close.
-3. **[[service-healthcheck-auto-restart-all-containers]]** — *systemic, ready-for-agent.*
-   Generalise the healthcheck+restart pattern across orchestrator, resolver,
-   piper, audio-tee. Turns "one service self-heals" into "the stack self-heals".
-   Central caveat: don't restart-loop the resolver on VPN-degraded (200-by-design).
-4. **[[librespot-connect-session-drift]]** — *known pain, ready-for-agent (mechanism) / needs design (probe).*
-   Connect device drifts after hours; only a restart recovers. Rides #3's
-   pattern with a librespot-specific liveness probe.
+3. **[[service-healthcheck-auto-restart-all-containers]]** — *IMPLEMENTED +
+   VALIDATED 2026-06-05* via `openspec/changes/generalise-container-healthchecks`
+   (awaiting archive). Scoped to the three first-party HTTP services
+   (orchestrator :8080, resolver :3000, piper :8091); copies the shipped wakeword
+   `Health*` stanza, port-swapped. **audio-tee dropped** — deprecated, replaced
+   by `direct-48k`; no healthcheck on a daemon being removed. Central caveat is a
+   normative requirement: probe resolver `/health` (200-by-design), never
+   `/status`. Validated on UTM: all three `healthy`; induced freeze → kill →
+   systemd restart in ~2 probe intervals; resolver-degraded regression guard
+   holds. From-scratch gate green. Two critic-driven fixes landed with it: `curl`
+   added to the orchestrator+resolver images (the probe execs it), and the
+   orchestrator `/health` probes its deps concurrently (`tokio::join!`) so a
+   slow dependency can't exceed `--max-time` and false-kill a live brain.
+   **Spun off:** the from-scratch gate exposed a *separate* pre-existing crash —
+   control_lights fail-fasts on a missing Hue app_key — now fixed to **degrade**
+   (boot without Hue), see that issue's note.
+4. **[[librespot-connect-session-drift]]** — *own change; does NOT ride #3's pattern.*
+   Connect device drifts after hours; only a restart recovers. Exploration
+   2026-06-04 found this can't use the in-container probe (upstream image; drift
+   only observable via the orchestrator's Spotify Web API). Recovery is
+   orchestrator-reactive (transfer-500 → restart sibling), with repro + sibling-
+   restart unknowns to design. Excluded from #3's change.
 5. **[[orchestrator-llm-picks-no-tool]]** — *UX reliability, needs-info.*
    Empty-transcript / validation turns bubble up as HTTP 500 and the user hears
    nothing — indistinguishable from "wake broken". Convert to a spoken "didn't
@@ -56,9 +71,11 @@ This epic closes that gap: detect "alive but dead" and recover automatically.
 
 - ~~**First change:** #1 + #2 together~~ — **DONE 2026-06-03** (highest-severity,
   confirmed total outage; two halves of the same wakeword fault).
-- **Next (now front of queue):** #3 — generalise the reusable pattern; #1's
-  Quadlet edit is the first instance of it, so there's a natural hand-off.
-- **Then:** #4 (depends on #3's mechanism), #5 (independent, do anytime).
+- ~~**Next:** #3 — generalise the reusable pattern~~ — **PROMOTED 2026-06-04** as
+  `generalise-container-healthchecks` (orchestrator/resolver/piper; audio-tee
+  dropped as deprecated). Awaiting `/opsx:apply`.
+- **Then:** #4 — now known to be a *separate* mechanism (orchestrator-reactive),
+  not a rider on #3's in-container probe; #5 (independent, do anytime).
 
 ## Deliberately adjacent, not in this epic
 

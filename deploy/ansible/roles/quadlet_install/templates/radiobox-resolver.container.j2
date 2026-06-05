@@ -29,6 +29,29 @@ Pull=never
 # ipc=host each container creates its own dmix instance and they contend for
 # the exclusive USB Audio device. Must match piper and wakeword units.
 PodmanArgs=--replace --ipc=host
+# Self-healing healthcheck (self-healing-unattended-operation epic, member #3).
+# Generalises the wakeword watchdog stanza onto the resolver. The probe runs
+# inside the gluetun netns (Network=container:radiobox-gluetun), where the
+# resolver listens on :3000.
+#
+# CENTRAL CORRECTNESS DECISION (design D1): the probe MUST hit /health, never
+# /status. /health returns HTTP 200 whenever the server process is alive — VPN
+# and headless-browser degradation are carried in the JSON payload by design, so
+# the orchestrator can route Tier 2/3 on them. /status, by contrast, returns 503
+# when the browser is unavailable. Probing /status (or treating /health-degraded
+# as unhealthy) would restart-loop the resolver on every VPN blip and tear down a
+# perfectly-running server — the exact failure this decision exists to prevent.
+#
+# --connect-timeout/--max-time are load-bearing, not cosmetic: they FAIL FAST
+# when /health is unresponsive (a wedged subsystem can hang the handler);
+# without them `curl` blocks forever, the probe never completes, the timer never
+# re-fires, and the unit stays falsely "healthy". 10s < HealthInterval so each
+# probe resolves in-window.
+HealthCmd=curl -fsS --connect-timeout 3 --max-time 10 http://127.0.0.1:3000/health
+HealthInterval=15s
+HealthRetries=2
+HealthStartPeriod=30s
+HealthOnFailure=kill
 
 [Service]
 Restart=on-failure

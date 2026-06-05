@@ -17,9 +17,13 @@ RUN npm run build
 
 FROM node:22-bookworm-slim AS runtime
 
-# Install mpv and alsa-utils (amixer) for in-container audio control.
-# alsa-utils provides `amixer` for host ALSA mixer volume control.
-RUN apt-get update && apt-get install -y --no-install-recommends mpv alsa-utils && rm -rf /var/lib/apt/lists/*
+# Install mpv and alsa-utils (amixer) for in-container audio control, plus curl.
+# alsa-utils provides `amixer` for host ALSA mixer volume control. curl is
+# required by the Quadlet HealthCmd (self-healing-unattended-operation epic):
+# the loopback /health probe runs inside this container, and node-slim ships no
+# curl — without it the healthcheck fail-execs and HealthOnFailure=kill would
+# restart a healthy resolver on a timer.
+RUN apt-get update && apt-get install -y --no-install-recommends mpv alsa-utils curl && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
@@ -34,8 +38,8 @@ COPY podcasts.yaml ./
 # satellite asound.conf or each opener creates its own dmix instance.
 COPY etc/asound.conf /etc/asound.conf
 
-# Build-time check: confirm mpv and amixer are on PATH
-RUN mpv --version && amixer --version
+# Build-time check: confirm mpv, amixer and curl (healthcheck) are on PATH
+RUN mpv --version && amixer --version && curl --version
 
 # Run as root inside the container (the default). Rootful Podman + the
 # Quadlet's AddDevice=/dev/snd gives root inside the container access to the
