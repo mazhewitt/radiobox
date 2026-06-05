@@ -1,6 +1,12 @@
 # Gluetun on Pi: tunnel up, egress UDP/53 + TCP/853 dropped — OpenVPN flapping every ~7s
 
-Status: recurring — container restart recovers (lighter than reboot); candidate for unit-level restart-on-unhealthy
+Status: **resolved** 2026-06-05 by OpenSpec change `gluetun-self-heal-recreate`
+(unit-level restart-on-unhealthy shipped: podman `HealthCmd` on `:9999` +
+`HealthOnFailure=kill` → recreate; `HEALTH_RESTART_VPN=off` stops the internal 7s
+flap; `ExecStartPost` restores the bbc stack). Validated on UTM (induced wedge:
+SIGKILL 137 → recreate → UK egress) and the production Pi (verify Probe A/E green).
+The underlying Nord-side DNS-port drop on uk2961 is a vendor issue, untouched —
+this change makes the symptom self-heal unattended.
 Reported: 2026-05-21
 Reporter: mazda (via diagnose)
 

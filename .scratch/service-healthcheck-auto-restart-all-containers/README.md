@@ -96,7 +96,7 @@ Per service:
 | wakeword      | `/health` gains 503-on-stall via [[wakeword-frozen-loop-watchdog]] | wire HealthCmd (that issue owns the wakeword unit edit; this issue is the template/pattern + the other services) |
 | audio-tee     | no HTTP server — Rust daemon                      | needs a cheap liveness probe (heartbeat file / tiny loopback) before it can be healthchecked |
 | librespot     | Connect device presence drifts                    | covered by [[librespot-connect-session-drift]] |
-| gluetun       | has its own internal healthcheck (`HEALTH_*`)     | leave as-is / out of scope here |
+| gluetun       | has its own internal healthcheck (`HEALTH_*`)     | ~~leave as-is / out of scope here~~ → **DONE** in `gluetun-self-heal-recreate` (2026-06-05): podman `HealthCmd` on `:9999` + `HealthOnFailure=kill` → unit recreate; `HEALTH_RESTART_VPN=off`; `ExecStartPost` restores the netns-dependent bbc stack |
 | bbc-chromium  | lifecycle managed by resolver                     | likely out of scope |
 | whatsapp      | MCP bridge                                         | evaluate; lower priority |
 
