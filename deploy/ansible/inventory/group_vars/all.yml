@@ -95,7 +95,7 @@ wake_capture_ms: "4000"
 wake_capture_device: "default"
 wake_input: "alsa"
 wake_enabled: "true"
-wake_confidence: "0.5"
+wake_confidence: "0.6"
 
 # TTS defaults
 tts_enabled: "true"
@@ -110,7 +110,7 @@ ollama_base_url: "http://REPLACE_WITH_OLLAMA_LAN_IP:11434"
 # named Podman volume `radiobox-activations` at /var/lib/radiobox/activations.
 radiobox_activations_enabled: "true"
 radiobox_activations_dir: "/var/lib/radiobox/activations"
-radiobox_activations_cap: "100"
+radiobox_activations_cap: "1000"
 radiobox_activations_max_wav_bytes: "400000"
 
 # Resolver
