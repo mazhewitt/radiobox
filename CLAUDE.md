@@ -20,21 +20,14 @@ Voice-controlled BBC audio player. See DESIGN.md for full architecture.
 
 - Specs describe user-facing capabilities, not implementation components
 - Rust crates are split by dependency tree for incremental build speed
-- Two languages with a clear boundary: Rust on Mac Studio, Node on VM
 - Browser automation uses the accessibility tree (ARIA roles), never CSS selectors
 - Content access prefers the simplest tier that works (RSS > API > browser)
 
 ## Development environment
 
-- Development happens on a MacBook laptop, not the Mac Studio (which is the deployment target for the brain)
-- The VM runs on the Mac Studio — deployment is via rsync/scp over LAN
-- When testing anything that requires a UK IP (Tier 2 API calls, Tier 3 browser automation, BBC Sounds playback), remind the user to turn on the UK VPN in the VM before proceeding
-- If using NordVPN in the VM, enable LAN discovery before connecting (`nordvpn set lan-discovery enable`) to keep SSH/LAN access after VPN connect
-
-## Current phase
-
-Phase 3: Migration to on-VM containers (Podman/Quadlet).
-Slice 5 (Orchestrator container) and Slice 6 (Resolver consolidation) complete.
+- Development happens on a MacBook laptop
+- The VM runs on the laptop — with dev ASR and Ollama on laptop
+- Prod is RadioBox Pi with ASR and ollama on Mac Studio
 
 ## Testing
 
