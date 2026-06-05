@@ -1,8 +1,44 @@
 # Gluetun on Pi: tunnel up, egress UDP/53 + TCP/853 dropped — OpenVPN flapping every ~7s
 
-Status: resolved-by-reboot — keep for monitoring (see Recovery)
+Status: recurring — container restart recovers (lighter than reboot); candidate for unit-level restart-on-unhealthy
 Reported: 2026-05-21
 Reporter: mazda (via diagnose)
+
+## Recurrence 2026-06-05 (UTM, ~16:31Z) — container restart recovered it
+
+Same flap signature recurred, this time on **UTM** (not the Pi), after the
+gluetun container had been up ~22h:
+
+- Tunnel established fine each cycle (`uk2961.nordvpn.com` TCP/443 →
+  `84.233.178.20`, `Initialization Sequence Completed`), but gluetun's startup
+  healthcheck failed `lookup github.com / cloudflare.com: i/o timeout` and it
+  `restarting VPN because it failed to pass the healthcheck` in a loop.
+- Surfaced as the deploy step **`Wait for Gluetun health endpoint`** hanging
+  (see sibling issue `[[gluetun-deploy-health-wait-fails]]`).
+- **Recovery: `systemctl restart radiobox-gluetun`** (a *container* restart, not
+  a full host reboot like 2026-05-21). After it: tun0 came up clean, public IP
+  `89.18.217.81 (Manchester, UK)`, flap stopped, resolver `/health` →
+  `vpn.connected=true, detected_country=GB`. Recovered in <1 min.
+
+**Key new finding for the self-healing epic ([[self-healing-unattended-operation]]):**
+gluetun's own `HEALTH_RESTART_VPN=on` restarts only the **OpenVPN process**, which
+is *insufficient* — the wedged state survives the VPN restart, so it loops
+indefinitely. Only a **container/unit restart** clears it. This is precisely why
+gluetun was excluded from `generalise-container-healthchecks` (it has no podman
+`HealthCmd` — `podman healthcheck run radiobox-gluetun` returns 125 "no defined
+healthcheck"; it uses its internal health server). The real fix is unit-level
+**restart-on-unhealthy**: wire systemd to restart the *container* when gluetun's
+control-server health reports unhealthy, rather than relying on its internal
+VPN-only restart. (Today the route-add-already-exists errors reappeared during the
+flap and vanished after the container restart — consistent with the 2026-05-21
+note that those are cosmetic, not causal.)
+
+Whether the underlying trigger is again a Nord-side DNS-port drop on uk2961 (as in
+2026-05-21) wasn't re-probed this time — recovery was prioritised. If it recurs
+without a Nord-side change, escalate per "Suggested next steps" below.
+
+---
+
 
 ## Recovery (2026-05-21T14:45Z, post Pi reboot)
 
