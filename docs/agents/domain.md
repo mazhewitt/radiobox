@@ -11,7 +11,7 @@ How the engineering skills should consume Radiobox's domain documentation when e
 5. **`design/DESIGN.md`** — overall architecture, component boundaries, deployment model. Read the sections relevant to the area you're working in.
 6. **`docs/adr/`** — ADRs that touch the area you're about to work in. Currently empty for Radiobox; decisions still live in commit messages and in `openspec/changes/archive/`.
 
-If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The producer skills (`/grill-with-docs`, `openspec-new-change`) create them lazily when terms or decisions actually get resolved.
+If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The producer skills (`/grill-with-docs`, `/opsx:new`) create them lazily when terms or decisions actually get resolved.
 
 ## File structure (multi-context)
 

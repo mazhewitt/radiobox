@@ -19,7 +19,7 @@ The two layers are not parallel trackers; `.scratch/` is the funnel, OpenSpec is
 
 When triage decides an item is `ready-for-agent` or `ready-for-human`, it gets promoted:
 
-1. Run the relevant OpenSpec skill (`openspec-new-change`, `openspec-propose`, or `openspec-ff`) to generate the change directory under `openspec/changes/<name>/`
+1. Run the relevant OpenSpec command (`/opsx:new`, `/opsx:propose`, or `/opsx:ff`) to generate the change directory under `openspec/changes/<name>/`
 2. Carry over the relevant content from the `.scratch/` file(s) into the new `proposal.md`
 3. Delete the `.scratch/<slug>/` directory (or move it to `.scratch/archive/` if there's history worth keeping)
 
@@ -35,4 +35,4 @@ The user will normally pass a path or slug. If they reference an `openspec/chang
 
 ## When a skill says "verify against the spec"
 
-Use `openspec-verify-change` for OpenSpec changes. `.scratch/` items don't have a verification step — they're informal until promoted.
+Use `/opsx:verify` for OpenSpec changes. `.scratch/` items don't have a verification step — they're informal until promoted.
