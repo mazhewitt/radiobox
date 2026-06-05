@@ -61,6 +61,11 @@ pub enum Outcome {
 pub struct ActivationEvent {
     pub turn_id: Uuid,
     pub recorded_at: DateTime<Utc>,
+    /// OpenWakeWord confidence reported by the satellite at capture time.
+    /// `None` when the satellite omitted it (e.g. CLI-injected audio or an
+    /// older build). Persisted so the retry-cluster / false-positive analysis
+    /// can join confidence against outcome without consulting journald.
+    pub wake_confidence: Option<f32>,
     pub wav: Vec<u8>,
     pub asr: Option<AsrInfo>,
     pub intent: IntentInfo,
@@ -204,6 +209,13 @@ fn serialize_event(event: &ActivationEvent) -> Vec<u8> {
         ),
     );
     obj.insert(
+        "wake_confidence".into(),
+        match event.wake_confidence {
+            Some(c) => json!(c),
+            None => Value::Null,
+        },
+    );
+    obj.insert(
         "asr".into(),
         match &event.asr {
             None => Value::Null,
@@ -295,6 +307,7 @@ mod tests {
         ActivationEvent {
             turn_id: Uuid::new_v4(),
             recorded_at,
+            wake_confidence: Some(0.75),
             wav: vec![0u8; wav_len],
             asr: Some(AsrInfo {
                 engine: "test".into(),
@@ -431,6 +444,18 @@ mod tests {
         event.current_provider = crate::spotify::Provider::Bbc;
         let parsed: Value = serde_json::from_slice(&serialize_event(&event)).unwrap();
         assert_eq!(parsed["routing"]["current_provider"], json!("bbc"));
+    }
+
+    #[test]
+    fn wake_confidence_serialised_when_present_and_null_when_absent() {
+        let event = make_event(0, 0);
+        let parsed: Value = serde_json::from_slice(&serialize_event(&event)).unwrap();
+        assert_eq!(parsed["wake_confidence"], json!(0.75));
+
+        let mut event2 = make_event(0, 0);
+        event2.wake_confidence = None;
+        let parsed2: Value = serde_json::from_slice(&serialize_event(&event2)).unwrap();
+        assert!(parsed2["wake_confidence"].is_null());
     }
 
     #[test]

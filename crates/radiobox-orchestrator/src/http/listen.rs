@@ -62,6 +62,7 @@ pub(super) async fn post_listen(
                         None,
                         false,
                         None,
+                        None,
                     ).await;
                     return response;
                 }
@@ -90,6 +91,7 @@ pub(super) async fn post_listen(
                         crate::skills::RoutePath::AggregatorFallthrough,
                         None,
                         false,
+                        None,
                         None,
                     ).await;
                     return response;
@@ -123,6 +125,12 @@ pub(super) async fn post_listen(
             source = "cli".to_string();
         }
 
+        // Parsed once for the activation record; `None` when the satellite
+        // omitted the field or sent an unparseable value.
+        let wake_confidence_f32 = wake_confidence
+            .as_deref()
+            .and_then(|s| s.parse::<f32>().ok());
+
         let bytes = match bytes {
             Some(bytes) => bytes,
             None => {
@@ -147,6 +155,7 @@ pub(super) async fn post_listen(
                     None,
                     false,
                     None,
+                    wake_confidence_f32,
                 ).await;
                 return response;
             }
@@ -242,6 +251,7 @@ pub(super) async fn post_listen(
                                     None,
                                     false,
                                     None,
+                                    wake_confidence_f32,
                                 ).await;
                                 return ok(None, json!({"stripped_empty": true}))
                                     .into_response();
@@ -291,6 +301,7 @@ pub(super) async fn post_listen(
                         None,
                         false,
                         None,
+                        wake_confidence_f32,
                     ).await;
                     // Low-frequency error path: Piper synthesis avoids
                     // expanding the canned-ack asset set for a rare failure.
@@ -366,6 +377,7 @@ pub(super) async fn post_listen(
                     picker_pick,
                     picker_invalid_response,
                     picker_kind,
+                    wake_confidence_f32,
                 ).await;
                 response
             }
@@ -403,6 +415,7 @@ pub(super) async fn post_listen(
                     picker_pick,
                     picker_invalid_response,
                     picker_kind,
+                    wake_confidence_f32,
                 ).await;
                 response
             }
@@ -493,6 +506,7 @@ async fn record_listen_activation(
     picker_pick: Option<String>,
     picker_invalid_response: bool,
     picker_kind: Option<crate::skills::PickerMechanism>,
+    wake_confidence: Option<f32>,
 ) {
     if !state.activation_writer.enabled() {
         return;
@@ -505,6 +519,7 @@ async fn record_listen_activation(
     let event = crate::activations::ActivationEvent {
         turn_id,
         recorded_at: chrono::Utc::now(),
+        wake_confidence,
         wav,
         asr,
         intent: crate::activations::IntentInfo {
