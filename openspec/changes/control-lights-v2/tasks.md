@@ -54,7 +54,7 @@
 
 ## 9. app_key lifecycle (SOPS / Ansible / tooling)
 
-- [ ] 9.1 Add `{app_key, bridge_ip}` to the Pi SOPS inventory — **operator step**: needs the real app_key + the SOPS decryption key (cannot be fabricated). Run `make rotate-hue` (or the manual `sops set` in the runbook).
+- [x] 9.1 Add `{app_key, bridge_ip}` to the Pi SOPS inventory (`hue_app_key` + `hue_bridge_ip` in pi.sops.yml; verified decrypt round-trip)
 - [x] 9.2 Ansible lights task renders the app_key JSON (mode 0640, root) when present; no-op + non-destructive when absent
 - [x] 9.3 `make rotate-hue`: run pair flow, update SOPS entry behind operator confirmation
 - [x] 9.4 `docs/runbooks/hue-rekey.md`: re-pair → SOPS-update → redeploy recipe
