@@ -873,33 +873,118 @@ pub fn convert_schema() -> Value {
 // skill.
 
 pub const CONTROL_LIGHTS_PROMPT_FRAGMENT: &str = "\
-- `control_lights_zone_set` — when the user asks to turn a configured lighting zone on/off OR to set its colour, white tone, or scene. For on/off pass `state`. For a colour/white/scene request pass `description` with the colour words as the user said them (e.g. 'sea green', 'candlelight', 'dim evening', 'really bright warm white') — do NOT translate it to a hex/temperature, the orchestrator resolves it. A colour command implies the zone turns on. Zones are configured per install (e.g. `kitchen`, `balcony`, `living room`); pass the room the user named even if it's not in the examples below, and let the orchestrator validate it. Hue zones support colour; Shelly relay zones (e.g. `kitchen`) are on/off only.
+- `control_lights_zone_set` — when the user asks to turn a configured lighting zone on/off OR to set its colour, white tone, or scene.
+  - `zone`: map the room the user named to the CLOSEST configured zone listed in the tool's `zone` description, even when the words don't match exactly. 'sitting room' / 'lounge' → 'living room'; 'outside' → 'balcony'; 'the kids' room' → the closest bedroom / play area. Always pick the nearest configured zone — never invent a zone that isn't listed.
+  - For on/off pass `state`. For a colour/white/scene request pass `description`. A colour command implies the zone turns on.
+  - `description`: the user's colour word is often NOT one of the vocabulary names. You MUST translate it to the CLOSEST name in the known vocabulary listed in the tool's `description` field and emit THAT name — never echo the user's original colour word when it is not in the list, and never emit a hex/temperature. Think: which listed colour is this shade? A fruit/gem/object colour maps to its colour ('lemon' → 'yellow', 'emerald' → 'green', 'scarlet' → 'red', 'sky' → 'sky blue').
+  - Hue zones support colour; Shelly relay zones (e.g. `kitchen`) are on/off only.
 
 Lights examples (always emit a tool call):
 - 'turn the kitchen lights on' → control_lights_zone_set(zone='kitchen', state='on')
 - 'kitchen lights off' → control_lights_zone_set(zone='kitchen', state='off')
 - 'balcony lights on' → control_lights_zone_set(zone='balcony', state='on')
 - 'turn the outside lights off' → control_lights_zone_set(zone='balcony', state='off')
+- 'turn the sitting room lights on' → control_lights_zone_set(zone='living room', state='on')
 - 'set the balcony lights to sea green' → control_lights_zone_set(zone='balcony', description='sea green')
+- 'set the balcony lights to lemon' → control_lights_zone_set(zone='balcony', description='yellow')  (lemon is not a vocabulary name → nearest is 'yellow')
+- 'make the living room lights emerald' → control_lights_zone_set(zone='living room', description='green')  (emerald → nearest 'green')
+- 'set the balcony lights to scarlet' → control_lights_zone_set(zone='balcony', description='red')  (scarlet → nearest 'red')
 - 'make the balcony really bright warm white' → control_lights_zone_set(zone='balcony', description='really bright warm white')
 - 'balcony party mode' → control_lights_zone_set(zone='balcony', description='party mode')";
 
+/// The colour / white-tone / scene names advertised to the LLM so it can
+/// normalise an unknown spoken colour ("banana") onto a known entry
+/// ("yellow"). This mirror lives in `radiobox-common` because the static
+/// `default_intent_*` path (CLI / eval) cannot reach the orchestrator's
+/// `colour.rs` (crate layering: common ← voice ← orchestrator). The
+/// orchestrator's live path uses `colour::known_vocabulary()` directly;
+/// an orchestrator-side equality test asserts the two never drift (the
+/// same mirror-plus-test pattern as `playback_control` action enum). Keep
+/// in lock-step with `colour::NAMED_COLOURS` / `WHITE_TONES` / `SCENES`
+/// (the homophone alias "see green" is intentionally excluded).
+pub const CONTROL_LIGHTS_COLOUR_VOCAB: &[&str] = &[
+    // Representative named colours (the resolver accepts the full W3C set via
+    // csscolorparser; this is the curated guidance palette for the LLM, incl.
+    // a few light/dark/pale forms so qualifiers are seen as first-class).
+    "red", "green", "lime", "blue", "yellow", "cyan", "magenta", "orange", "amber", "gold",
+    "pink", "hot pink", "deep pink", "purple", "violet", "indigo", "turquoise", "teal",
+    "sea green", "forest green", "spring green", "olive", "lime green", "sky blue", "light blue",
+    "light cyan", "pale turquoise", "light green", "royal blue", "navy", "dark blue", "steel blue",
+    "coral", "salmon", "tomato", "crimson", "maroon", "brown", "chocolate", "tan", "beige",
+    "khaki", "lavender", "plum", "orchid", "peach", "mint", "ivory", "silver", "gray", "grey",
+    "white",
+    // White tones
+    "candlelight", "moonlight", "warm white", "soft white", "neutral white", "cool white",
+    "daylight", "warm", "cool", "cold",
+    // Scenes (the bare "party" alias is intentionally not advertised — only
+    // "party mode", whose canonical confirmation reads "party mode").
+    "dim evening", "party mode",
+];
+
+/// Representative configured zones for the static `default_intent_*` path,
+/// which has no live `LightsRuntime`. Mirrors the production roster so the
+/// CLI/eval surface can exercise near-miss snapping (e.g. 'sitting room' →
+/// 'living room'). The orchestrator's live path builds this list from the
+/// actual runtime zones instead (see `ControlLightsSkill::tool_subset`).
+pub const CONTROL_LIGHTS_REPRESENTATIVE_ZONES: &[&str] = &[
+    "kitchen",
+    "balcony",
+    "living room",
+    "dining area",
+    "dining sofa",
+    "lily bedroom",
+    "master bedroom",
+    "over dining table",
+    "play area",
+    "study",
+];
+
 pub fn control_lights_tools() -> Vec<Value> {
-    vec![control_lights_zone_set_schema()]
+    let zones: Vec<String> = CONTROL_LIGHTS_REPRESENTATIVE_ZONES
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    vec![control_lights_zone_set_schema(
+        &zones,
+        CONTROL_LIGHTS_COLOUR_VOCAB,
+    )]
 }
 
-fn control_lights_zone_set_schema() -> Value {
+/// Build the `control_lights_zone_set` tool schema from a live (or
+/// representative) zone roster and the known colour vocabulary, so the
+/// LLM-facing vocabulary stays in lock-step with what the orchestrator can
+/// actually resolve. `zones` are canonical zone names; `colour_vocab` is
+/// the set of resolvable colour / white-tone / scene names.
+pub fn control_lights_zone_set_schema(zones: &[String], colour_vocab: &[&str]) -> Value {
+    let zone_list = zones.join(", ");
+    let colour_list = colour_vocab.join(", ");
+    let zone_desc = format!(
+        "Canonical zone name. Must be one of the configured zones: {zone_list}. \
+         Map the room the user named to the CLOSEST of these by meaning — a spoken \
+         synonym (e.g. 'sitting room', 'lounge', 'outside') maps to whichever listed \
+         zone is nearest — and emit that configured name verbatim. Never emit a zone \
+         that is not in this list."
+    );
+    let description_desc = format!(
+        "Colour / white-tone / scene for the zone. Map the colour the user named to the \
+         CLOSEST entry in this known vocabulary and emit that entry verbatim (e.g. 'banana' \
+         → 'yellow', 'aubergine' → 'purple'): {colour_list}. Do NOT invent hex or \
+         colour-temperature values and do NOT pass a word outside this list. A brightness \
+         modifier the user spoke ('bright', 'dim', '30 percent') may be prefixed (e.g. \
+         'really bright warm white'). Provide this instead of `state` for a colour command; \
+         it implies the zone turns on."
+    );
     json!({
         "type": "function",
         "function": {
             "name": "control_lights_zone_set",
-            "description": "Control a configured lighting zone: turn it on/off, or set a colour / white tone / scene. Use only when the user names a configured zone (kitchen, balcony, or a known alias). Pass EITHER `state` (on/off) OR `description` (the colour/white/scene words verbatim, e.g. 'sea green', 'candlelight', 'dim evening'). Do not invent hex or colour-temperature values — pass the words. Do not use this tool for unknown zones.",
+            "description": "Control a configured lighting zone: turn it on/off, or set a colour / white tone / scene. Map the spoken room to the closest configured zone and the spoken colour to the closest vocabulary entry. Pass EITHER `state` (on/off) OR `description` (a colour/white/scene vocabulary entry).",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "zone": {
                         "type": "string",
-                        "description": "Canonical zone name (`kitchen` or `balcony`). Translate aliases the user spoke (e.g. `outside` → `balcony`) to the canonical name."
+                        "description": zone_desc
                     },
                     "state": {
                         "type": "string",
@@ -908,7 +993,7 @@ fn control_lights_zone_set_schema() -> Value {
                     },
                     "description": {
                         "type": "string",
-                        "description": "Colour / white-tone / scene words as the user said them (e.g. 'sea green', 'candlelight', 'dim evening', 'really bright warm white'). Provide this instead of `state` for a colour command; it implies the zone turns on. The orchestrator resolves the actual colour value."
+                        "description": description_desc
                     },
                     "heard_text": {
                         "type": "string",

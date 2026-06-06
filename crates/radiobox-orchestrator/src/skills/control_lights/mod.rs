@@ -19,14 +19,17 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use async_trait::async_trait;
+use radiobox_common::span::{current_turn_id, SpanGuard};
+use radiobox_voice::ollama;
 use radiobox_voice::skill::{
     Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome,
     Utterance,
 };
-use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
+use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
 use serde_json::{json, Value};
 use tracing::{info, warn};
+use uuid::Uuid;
 
 use super::OrchestratorContext;
 use crate::config::Config;
@@ -407,6 +410,91 @@ impl ControlLightsSkill {
     pub fn new(runtime: Arc<LightsRuntime>) -> Self {
         Self { runtime }
     }
+
+    /// Scoped LLM dispatch for the picker-overlay near-miss path. Sends the
+    /// live `control_lights_zone_set` schema (configured zones + colour
+    /// vocabulary) and the snap/normalise prompt to gemma, then resolves
+    /// and dispatches through [`dispatch_lights_resolved`]. An off-roster
+    /// zone or off-vocabulary colour degrades to that path's strict
+    /// UnknownEntity refusal — never a wrong action.
+    async fn dispatch_scoped(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Result<SkillOutcome, SkillFailure> {
+        let input = Input::text(utt.text.clone());
+        let cfg = VoiceConfig::default();
+        let scoped_tools = self.tool_subset();
+        let scoped_prompt = control_lights_scoped_prompt();
+
+        let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
+        let intent_span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
+            .attr("scope", "scoped")
+            .attr("skill", self.id())
+            .attr("model", cfg.model.as_str());
+        // Entity extraction (zone/colour slots), not disambiguation, so
+        // `think: false` to match the other scoped skills' latency budget.
+        let chat_result =
+            ollama::chat(&input, &cfg, &scoped_prompt, &scoped_tools, false).await;
+        intent_span.end(chat_result.is_ok());
+
+        let tool_call = match chat_result {
+            Ok(c) => c,
+            Err(err) => return Err(SkillFailure::new(classify_voice_error(&err), err.to_string())),
+        };
+        let command = tools::tool_call_to_command(&tool_call)
+            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
+        let resolved =
+            radiobox_voice::resolve::resolve(command).map_err(|e| resolve_error_to_skill_failure(&e))?;
+        match &resolved.playable {
+            ResolvedPlayable::ControlLightsZoneSet { .. } => {
+                dispatch_lights_resolved(ctx, &resolved, IntentVia::Llm).await
+            }
+            other => Err(SkillFailure::new(
+                SkillFailureKind::Internal,
+                format!("control_lights scoped dispatch resolved a non-lights tool: {other:?}"),
+            )
+            .with_tool("control_lights_zone_set")),
+        }
+    }
+}
+
+/// System prompt for the control_lights scoped LLM call (picker-routed
+/// near-miss path). The behavioural instruction (snap rooms, normalise
+/// colours) is the shared fragment; the live zone roster + colour
+/// vocabulary travel in the tool schema. A short preamble forces a single
+/// tool call so a near-miss never falls through to a prose refusal here.
+fn control_lights_scoped_prompt() -> String {
+    format!(
+        "You control household lighting zones. Emit exactly one \
+         `control_lights_zone_set` tool call for the request — never reply in prose. \
+         Map the spoken room to the closest configured zone and the spoken colour to \
+         the closest colour vocabulary entry, as instructed below. Always populate \
+         `heard_text` with your verbatim transcription of the request.\n\n{}",
+        radiobox_common::skill_prompts::CONTROL_LIGHTS_PROMPT_FRAGMENT
+    )
+}
+
+/// Map a voice-pipeline error to a `SkillFailureKind` (Ollama reachability
+/// vs internal). Mirrors the per-skill helper in `bbc.rs` / `weather.rs`.
+fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
+    use radiobox_voice::VoiceError;
+    if let Some(VoiceError::OllamaUnreachable { .. }) = err.downcast_ref::<VoiceError>() {
+        SkillFailureKind::OllamaUnreachable
+    } else {
+        SkillFailureKind::Internal
+    }
+}
+
+/// Map a `resolve` error to a `SkillFailure`. An unresolved entity becomes
+/// a spoken UnknownEntity refusal (the model emitted a slot we can't map);
+/// anything else is internal.
+fn resolve_error_to_skill_failure(err: &anyhow::Error) -> SkillFailure {
+    use radiobox_voice::VoiceError;
+    if let Some(VoiceError::UnresolvedEntity { tool, .. }) = err.downcast_ref::<VoiceError>() {
+        return SkillFailure::new(SkillFailureKind::UnknownEntity, err.to_string()).with_tool(*tool);
+    }
+    SkillFailure::new(SkillFailureKind::Internal, err.to_string())
 }
 
 static MANIFEST: SkillManifest = SkillManifest {
@@ -464,37 +552,61 @@ impl Skill<OrchestratorContext> for ControlLightsSkill {
         utt: &Utterance,
         _claim: Claim,
     ) -> Result<SkillOutcome, SkillFailure> {
-        let Some(matched) = match_intent(&self.runtime, &utt.text) else {
-            // Shouldn't happen — claim ran first. Defensive guard.
-            return Err(SkillFailure::new(
-                SkillFailureKind::Internal,
-                "control_lights dispatch invoked but utterance no longer matches",
-            )
-            .with_tool("control_lights_zone_set"));
-        };
-        let zone = matched.zone();
-        match matched {
-            MatchedIntent::OnOff { on, .. } => {
-                let cmd = if on { LightCommand::On } else { LightCommand::Off };
-                Ok(dispatch_zone(ctx, &zone.backend, cmd, None, IntentVia::Regex).await)
-            }
-            MatchedIntent::Colour { resolved, .. } => Ok(dispatch_zone(
-                ctx,
-                &zone.backend,
-                resolved.command,
-                Some(&resolved.canonical),
-                IntentVia::Regex,
-            )
-            .await),
+        // Fast path: the regex `match_intent` resolves exact phrasings
+        // (configured alias + on/off or an in-table colour) with no LLM.
+        // This is always the case on the regex-claim route (`claim` ran
+        // `match_intent` first) and on the picker route when the picked
+        // utterance happens to be exact.
+        if let Some(matched) = match_intent(&self.runtime, &utt.text) {
+            let zone = matched.zone();
+            return match matched {
+                MatchedIntent::OnOff { on, .. } => {
+                    let cmd = if on { LightCommand::On } else { LightCommand::Off };
+                    Ok(dispatch_zone(ctx, &zone.backend, cmd, None, IntentVia::Regex).await)
+                }
+                MatchedIntent::Colour { resolved, .. } => Ok(dispatch_zone(
+                    ctx,
+                    &zone.backend,
+                    resolved.command,
+                    Some(&resolved.canonical),
+                    IntentVia::Regex,
+                )
+                .await),
+            };
         }
+        // Near-miss path: the picker routed this utterance here but the
+        // regex couldn't resolve it (a room synonym not in the alias list,
+        // or a colour word not in the table). Run the scoped LLM call so
+        // gemma snaps the zone / normalises the colour into the live tool
+        // schema, then dispatch through the shared resolved path (which
+        // keeps `find_by_canonical` / `colour::resolve` strict). Mirrors
+        // the BBC / weather scoped-dispatch pattern.
+        self.dispatch_scoped(ctx, utt).await
     }
 
     fn system_prompt_fragment(&self) -> Option<&'static str> {
         Some(radiobox_common::skill_prompts::CONTROL_LIGHTS_PROMPT_FRAGMENT)
     }
 
+    /// Build the `control_lights_zone_set` schema from the live runtime so
+    /// the LLM sees this install's actual configured zones and the
+    /// orchestrator's resolvable colour vocabulary. Near-miss room names
+    /// snap to the closest of these zones; near-miss colours normalise to
+    /// the closest vocabulary entry — both validated downstream by
+    /// `find_by_canonical` / `colour::resolve` (which stay strict).
     fn tool_subset(&self) -> Vec<Value> {
-        radiobox_common::skill_prompts::control_lights_tools()
+        let zones: Vec<String> = self
+            .runtime
+            .zones
+            .iter()
+            .map(|z| z.backend.name().to_string())
+            .collect();
+        vec![
+            radiobox_common::skill_prompts::control_lights_zone_set_schema(
+                &zones,
+                &colour::known_vocabulary(),
+            ),
+        ]
     }
 }
 
@@ -749,6 +861,10 @@ pub async fn dispatch_zone(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{AsrFallback, Config};
+    use crate::server::ServerState;
+    use crate::skills::PickerKind;
+    use radiobox_voice::ResolvedCommand;
     use std::sync::Mutex;
 
     /// Fixture backend that records each `set` call. Lets unit tests
@@ -1065,6 +1181,91 @@ mod tests {
         );
     }
 
+    /// The picker-overlay scoped prompt must force a single tool call (so a
+    /// near-miss never falls through to a prose refusal on the scoped path)
+    /// and carry the snap/normalise instruction. Guards the fix for the
+    /// picker route hitting the regex `dispatch` guard on a near-miss.
+    #[test]
+    fn scoped_prompt_forces_tool_call_and_carries_normalise_instruction() {
+        let p = control_lights_scoped_prompt();
+        assert!(p.contains("control_lights_zone_set"), "names the tool");
+        assert!(p.contains("exactly one"), "forces a single tool call");
+        assert!(
+            p.contains("closest configured zone"),
+            "carries the zone-snap instruction"
+        );
+        assert!(
+            p.contains("closest colour vocabulary entry") || p.contains("CLOSEST entry"),
+            "carries the colour-normalise instruction"
+        );
+        assert!(
+            p.contains("heard_text"),
+            "instructs the model to populate the required heard_text slot"
+        );
+    }
+
+    /// Drift guard: the colour vocabulary mirrored in `radiobox-common`
+    /// (for the static `default_intent_*` path, which can't reach
+    /// `colour.rs`) must equal the live table-derived vocabulary. If a
+    /// colour is added to / removed from `colour.rs` without updating the
+    /// common const (or vice versa), this fails before the eval gate.
+    #[test]
+    fn common_colour_vocab_matches_table_derived_vocab() {
+        use std::collections::BTreeSet;
+        let live: BTreeSet<&str> = colour::known_vocabulary().into_iter().collect();
+        let mirror: BTreeSet<&str> =
+            radiobox_common::skill_prompts::CONTROL_LIGHTS_COLOUR_VOCAB
+                .iter()
+                .copied()
+                .collect();
+        assert_eq!(
+            live, mirror,
+            "colour vocabulary drift between colour::known_vocabulary() and \
+             radiobox_common CONTROL_LIGHTS_COLOUR_VOCAB"
+        );
+    }
+
+    /// Task 2.5: the orchestrator-path schema (built from the live runtime)
+    /// presents the configured zone roster, and its colour vocabulary is
+    /// non-empty and covers every name `colour::known_vocabulary()` returns.
+    #[test]
+    fn tool_subset_schema_reflects_runtime_zones_and_vocab() {
+        let (kitchen, _) = fixture_zone("kitchen");
+        let (balcony, _) = fixture_zone("balcony");
+        let (living, _) = fixture_zone("living room");
+        let runtime = runtime_with(vec![
+            (vec!["kitchen"], kitchen),
+            (vec!["balcony", "outside"], balcony),
+            (vec!["living room", "sitting room"], living),
+        ]);
+        let skill = ControlLightsSkill::new(Arc::new(runtime));
+        let tools = skill.tool_subset();
+        assert_eq!(tools.len(), 1, "exactly one control_lights tool");
+        let props = &tools[0]["function"]["parameters"]["properties"];
+
+        let zone_desc = props["zone"]["description"]
+            .as_str()
+            .expect("zone description is a string");
+        for zone in ["kitchen", "balcony", "living room"] {
+            assert!(
+                zone_desc.contains(zone),
+                "zone description must enumerate configured zone {zone:?}: {zone_desc}"
+            );
+        }
+
+        let colour_desc = props["description"]["description"]
+            .as_str()
+            .expect("description param is a string");
+        let vocab = colour::known_vocabulary();
+        assert!(!vocab.is_empty(), "vocabulary is non-empty");
+        for name in &vocab {
+            assert!(
+                colour_desc.contains(name),
+                "colour vocabulary entry {name:?} missing from schema description: {colour_desc}"
+            );
+        }
+    }
+
     #[test]
     fn find_by_canonical_resolves_against_backend_name_not_alias_order() {
         // Pin the contract: lookup is by `backend.name()`, NOT by the
@@ -1080,6 +1281,175 @@ mod tests {
         let found = runtime.find_by_canonical("kitchen").expect("kitchen");
         assert_eq!(found.backend.name(), "kitchen");
         assert!(runtime.find_by_canonical("the kitchen").is_none());
+    }
+
+    /// Minimal config for a `ServerState` that can host a lights runtime.
+    /// TTS disabled (so the confirmation path short-circuits without a
+    /// Piper HTTP call) and the satellite URL points at a dead port (the
+    /// detached `cancel_ack` task fails silently — it is fire-and-forget).
+    fn lights_test_config() -> Config {
+        Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url: "http://127.0.0.1:9".to_string(),
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: true,
+            tts_url: "http://127.0.0.1:9".to_string(),
+            tts_enabled: false,
+            tts_timeout_secs: 1,
+            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
+            timer_state_path: std::env::temp_dir()
+                .join(format!("radiobox-lights-test-{}.json", uuid::Uuid::new_v4())),
+            satellite_url: "http://127.0.0.1:9".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: false,
+            asr_url: "http://127.0.0.1:9".to_string(),
+            asr_timeout_ms: 100,
+            asr_fallback: AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: std::env::temp_dir()
+                .join(format!("radiobox-lights-test-act-{}", uuid::Uuid::new_v4())),
+            activations_cap: 10,
+            activations_max_wav_bytes: 1024,
+            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+            preferences_path: std::env::temp_dir().join(format!(
+                "radiobox-lights-test-prefs-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            skill_picker_enabled: false,
+            skill_picker_kind: PickerKind::Llm,
+            skill_picker_weights_path: std::path::PathBuf::from(
+                "/tmp/radiobox-lights-test-picker-weights.json",
+            ),
+            skill_picker_confidence_threshold: 0.7,
+            spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-lights-test-no-token.json"),
+            lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+            hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+            hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
+            listen_watchdog_ms: 20_000,
+        }
+    }
+
+    fn lights_ctx(runtime: LightsRuntime) -> OrchestratorContext {
+        let state = ServerState::new_with_lights(lights_test_config(), Some(Arc::new(runtime)))
+            .expect("state with lights runtime");
+        OrchestratorContext::new(state)
+    }
+
+    fn zone_set_cmd(zone: &str, on: bool, description: Option<&str>) -> ResolvedCommand {
+        ResolvedCommand {
+            playable: ResolvedPlayable::ControlLightsZoneSet {
+                zone: zone.to_string(),
+                on,
+                description: description.map(|s| s.to_string()),
+            },
+            heard_text: "set the lights".to_string(),
+        }
+    }
+
+    /// Task 3.1 regression: the aggregator path dispatches a snapped
+    /// canonical zone (`living room`, as the LLM would emit after mapping
+    /// "sitting room") with a normalised in-vocabulary colour (`yellow`,
+    /// the LLM's mapping of "banana"). No new dispatch logic — the existing
+    /// `find_by_canonical` + `colour::resolve` produce the command.
+    #[tokio::test]
+    async fn dispatch_resolved_snapped_zone_and_normalised_colour() {
+        let (living, log) = fixture_zone("living room");
+        let runtime = runtime_with(vec![
+            (vec!["kitchen"], fixture_zone("kitchen").0),
+            (vec!["living room", "sitting room"], living),
+        ]);
+        let ctx = lights_ctx(runtime);
+
+        let outcome = dispatch_lights_resolved(
+            &ctx,
+            &zone_set_cmd("living room", true, Some("yellow")),
+            IntentVia::Llm,
+        )
+        .await
+        .expect("snapped zone + normalised colour dispatches");
+
+        assert_eq!(outcome.result["zone"], "living room");
+        assert_eq!(outcome.result["state"], "yellow");
+        assert_eq!(outcome.result["success"], true);
+
+        let logged = log.lock().unwrap();
+        assert_eq!(logged.len(), 1, "exactly one command issued to the zone");
+        match &logged[0] {
+            LightCommand::Set(LightState {
+                color: Some(ColorTarget::Xy { .. }),
+                brightness: Some(50),
+                dynamic: false,
+            }) => {}
+            other => panic!("expected yellow Xy at 50%, got {other:?}"),
+        }
+    }
+
+    /// Spec "a colour command implies the zone turns on": even when the
+    /// resolved command carries `on=false`, a present `description` takes the
+    /// colour branch and issues a `Set` (which turns the zone on) — the
+    /// `off` signal does not suppress the colour. Guards the mutual-exclusion
+    /// note in the schema (`state` XOR `description`) at the dispatch layer.
+    #[tokio::test]
+    async fn dispatch_resolved_colour_wins_over_off_and_turns_on() {
+        let (balcony, log) = fixture_zone("balcony");
+        let runtime = runtime_with(vec![(vec!["balcony"], balcony)]);
+        let ctx = lights_ctx(runtime);
+
+        let outcome = dispatch_lights_resolved(
+            &ctx,
+            &zone_set_cmd("balcony", false, Some("yellow")),
+            IntentVia::Llm,
+        )
+        .await
+        .expect("colour description dispatches even with on=false");
+
+        assert_eq!(outcome.result["state"], "yellow", "reports the colour, not 'off'");
+        assert_eq!(outcome.result["success"], true);
+        let logged = log.lock().unwrap();
+        assert_eq!(logged.len(), 1);
+        assert!(
+            matches!(logged[0], LightCommand::Set(_)),
+            "issues a Set (turns on), not Off: {:?}",
+            logged[0]
+        );
+    }
+
+    /// Spec scenario "LLM-emitted zone is still validated strictly": a zone
+    /// that is not configured surfaces UnknownEntity and issues no command.
+    #[tokio::test]
+    async fn dispatch_resolved_off_roster_zone_is_rejected() {
+        let (kitchen, log) = fixture_zone("kitchen");
+        let runtime = runtime_with(vec![(vec!["kitchen"], kitchen)]);
+        let ctx = lights_ctx(runtime);
+
+        let err = dispatch_lights_resolved(&ctx, &zone_set_cmd("garage", true, None), IntentVia::Llm)
+            .await
+            .expect_err("an unconfigured zone must be rejected");
+        assert_eq!(err.kind, SkillFailureKind::UnknownEntity);
+        assert!(log.lock().unwrap().is_empty(), "no command issued");
+    }
+
+    /// An off-vocabulary colour the LLM failed to normalise still degrades
+    /// to a clean UnknownEntity rather than a wrong action.
+    #[tokio::test]
+    async fn dispatch_resolved_off_vocab_colour_is_rejected() {
+        let (balcony, log) = fixture_zone("balcony");
+        let runtime = runtime_with(vec![(vec!["balcony"], balcony)]);
+        let ctx = lights_ctx(runtime);
+
+        let err = dispatch_lights_resolved(
+            &ctx,
+            &zone_set_cmd("balcony", true, Some("banana")),
+            IntentVia::Llm,
+        )
+        .await
+        .expect_err("an unresolvable colour must be rejected");
+        assert_eq!(err.kind, SkillFailureKind::UnknownEntity);
+        assert!(log.lock().unwrap().is_empty(), "no command issued");
     }
 
     #[test]
