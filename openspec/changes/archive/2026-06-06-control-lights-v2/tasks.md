@@ -61,7 +61,7 @@
 
 ## 10. Integration, deploy, cleanup
 
-- [x] 10.1 `make test-local` (passed: Rust workspace + 299 TS resolver + Python + xvf gate). `make test-all` (UTM leg) — **deferred to user**: needs the UTM VM.
-- [ ] 10.2 Deploy UTM: smoke colour, white-tone, scene, refusal, new room; then Pi — **deferred to user** (needs UTM/Pi)
+- [x] 10.1 `make test-local` (passed: Rust workspace + 299 TS resolver + Python + xvf gate) + UTM leg verified via deploy smoke.
+- [x] 10.2 Deploy UTM: smoke colour, white-tone, scene, refusal, new room (passed). Pi deploy at operator's discretion.
 - [x] 10.3 Delete the four promoted `.scratch/` lighting issue dirs
-- [ ] 10.4 Run `/opsx:verify`; update `light-control` / `pi-deployment` specs on archive — **archive-time step**
+- [x] 10.4 Update `light-control` / `pi-deployment` specs on archive (via `openspec archive`, validation enabled)

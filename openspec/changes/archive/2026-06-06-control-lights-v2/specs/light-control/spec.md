@@ -1,26 +1,10 @@
+## REMOVED Requirements
+
+### Requirement: Binary on/off is the only supported zone state
+
+**Reason**: Superseded by colour/white/scene control. Replaced by the ADDED requirement "Zone state supports on/off, colour, white tone, and scene".
+
 ## MODIFIED Requirements
-
-### Requirement: Zone state supports on/off, colour, white tone, and scene
-
-The skill SHALL accept the binary state words `on` and `off`, AND SHALL accept a free-form colour/white/scene `<description>` supplied after a "set the {zone} lights to …" form. A `<description>` SHALL resolve to a concrete Hue target state through exactly one of three resolution categories (named colour, white spectrum, scene preset — see the colour-resolution requirements). The skill SHALL NOT claim a "set … to {description}" utterance whose description resolves to none of the three categories; such utterances fall through to the aggregator.
-
-A `<description>` command SHALL imply the zone is turned on: the resulting Hue request SHALL carry `on: true` together with the resolved colour/temperature/brightness so a zone that is currently off is switched on in a single operation.
-
-#### Scenario: "on" maps to set(true)
-- **WHEN** the user says "kitchen lights on"
-- **THEN** the skill turns the kitchen zone on
-
-#### Scenario: "off" maps to set(false)
-- **WHEN** the user says "kitchen lights off"
-- **THEN** the skill turns the kitchen zone off
-
-#### Scenario: Colour description is claimed and implies on
-- **WHEN** the user says "set the balcony lights to sea green" and the balcony zone is currently off
-- **THEN** the skill claims the utterance and issues a single Hue command that sets the zone on with the resolved sea-green colour
-
-#### Scenario: Unresolvable description is not claimed
-- **WHEN** the user says "set the balcony lights to banana milkshape" and the description matches no named colour, white tone, or scene
-- **THEN** the skill does NOT claim the utterance and routing falls through to the aggregator
 
 ### Requirement: Hue backend uses Bridge REST v2 grouped_light
 
@@ -56,6 +40,28 @@ After a successful startup-time resolution, the orchestrator SHALL persist the n
 - **THEN** the orchestrator treats this as fatal misconfiguration and aborts startup pointing at the pairing tool
 
 ## ADDED Requirements
+
+### Requirement: Zone state supports on/off, colour, white tone, and scene
+
+The skill SHALL accept the binary state words `on` and `off`, AND SHALL accept a free-form colour/white/scene `<description>` supplied after a "set the {zone} lights to …" form. A `<description>` SHALL resolve to a concrete Hue target state through exactly one of three resolution categories (named colour, white spectrum, scene preset — see the colour-resolution requirements). The skill SHALL NOT claim a "set … to {description}" utterance whose description resolves to none of the three categories; such utterances fall through to the aggregator.
+
+A `<description>` command SHALL imply the zone is turned on: the resulting Hue request SHALL carry `on: true` together with the resolved colour/temperature/brightness so a zone that is currently off is switched on in a single operation.
+
+#### Scenario: "on" maps to set(true)
+- **WHEN** the user says "kitchen lights on"
+- **THEN** the skill turns the kitchen zone on
+
+#### Scenario: "off" maps to set(false)
+- **WHEN** the user says "kitchen lights off"
+- **THEN** the skill turns the kitchen zone off
+
+#### Scenario: Colour description is claimed and implies on
+- **WHEN** the user says "set the balcony lights to sea green" and the balcony zone is currently off
+- **THEN** the skill claims the utterance and issues a single Hue command that sets the zone on with the resolved sea-green colour
+
+#### Scenario: Unresolvable description is not claimed
+- **WHEN** the user says "set the balcony lights to banana milkshape" and the description matches no named colour, white tone, or scene
+- **THEN** the skill does NOT claim the utterance and routing falls through to the aggregator
 
 ### Requirement: Named colours resolve via the W3C dictionary to Hue xy
 
