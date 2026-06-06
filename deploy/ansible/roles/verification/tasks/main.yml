@@ -138,6 +138,71 @@
     msg: "All services verified healthy on {{ inventory_hostname }}"
 
 # ---------------------------------------------------------------------------
+# Restart-storm guard placement (container-self-healing).
+#
+# systemd honours StartLimitIntervalSec only from the [Unit] section; placed
+# under [Service] it is silently ignored and falls back to
+# DefaultStartLimitIntervalSec (10s), which with RestartSec=5 can never be
+# exceeded — the "settles to failed instead of thrashing" guarantee then never
+# fires. These assertions read the *effective* value from the rendered unit so a
+# future regression that moves the knob back into [Service] fails the deploy.
+# `systemctl show` reads the static unit file, so it returns the configured
+# value even when a unit is not active. The 300s interval renders either as raw
+# microseconds (300000000) or the friendly "5min" depending on systemd version;
+# both are accepted, while the 10s fallback (10000000 / "10s") fails.
+# ---------------------------------------------------------------------------
+
+- name: "Restart-storm guard: StartLimitIntervalSec honoured (effective 300s) on every guarded unit"
+  ansible.builtin.command:
+    cmd: "systemctl show {{ item }} -p StartLimitIntervalUSec --value"
+  register: startlimit_check
+  changed_when: false
+  failed_when: startlimit_check.stdout | trim not in ['300000000', '5min']
+  loop: &guarded_units
+    - radiobox-gluetun
+    - radiobox-resolver
+    - radiobox-orchestrator
+    - radiobox-piper
+    - radiobox-wakeword
+    - radiobox-bbc-chromium
+    - radiobox-librespot
+    - radiobox-whatsapp
+
+# StartLimitBurst still takes effect from [Service] (legacy compat), so a
+# regression that moved it back wouldn't be caught by the interval check alone —
+# assert it explicitly per the spec scenario ("AND StartLimitBurst reports 10").
+- name: "Restart-storm guard: StartLimitBurst honoured (10) on every guarded unit"
+  ansible.builtin.command:
+    cmd: "systemctl show {{ item }} -p StartLimitBurst --value"
+  register: startlimitburst_check
+  changed_when: false
+  failed_when: startlimitburst_check.stdout | trim != '10'
+  loop: *guarded_units
+
+- name: "Restart-storm guard: audio-tee StartLimitIntervalSec honoured (when enabled)"
+  ansible.builtin.command:
+    cmd: "systemctl show radiobox-audio-tee -p StartLimitIntervalUSec --value"
+  register: startlimit_audio_tee
+  changed_when: false
+  failed_when: startlimit_audio_tee.stdout | trim not in ['300000000', '5min']
+  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false) | bool
+
+- name: "Restart-storm guard: audio-tee StartLimitBurst honoured (when enabled)"
+  ansible.builtin.command:
+    cmd: "systemctl show radiobox-audio-tee -p StartLimitBurst --value"
+  register: startlimitburst_audio_tee
+  changed_when: false
+  failed_when: startlimitburst_audio_tee.stdout | trim != '10'
+  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false) | bool
+
+- name: "gluetun self-heal regression guard: HEALTH_RESTART_VPN stays off"
+  ansible.builtin.command:
+    cmd: "grep -q '^HEALTH_RESTART_VPN=off$' /etc/radiobox/gluetun.env"
+  register: gluetun_health_flag
+  changed_when: false
+  failed_when: gluetun_health_flag.rc != 0
+
+# ---------------------------------------------------------------------------
 # Pi-only audio loop assertions.
 #
 # These checks target the in-container ALSA / USB audio passthrough that only

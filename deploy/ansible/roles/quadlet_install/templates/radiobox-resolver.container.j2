@@ -10,6 +10,10 @@ After=radiobox-gluetun.service{{ ' radiobox-audio-tee.service' if audio_tee_enab
 Wants=radiobox-gluetun.service{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
 BindsTo=radiobox-gluetun.service
 PartOf=radiobox-gluetun.service
+# Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
+# under [Service] (silently falls back to 10s). See radiobox-gluetun for rationale.
+StartLimitIntervalSec=300s
+StartLimitBurst=10
 
 [Container]
 Image=localhost/radiobox-resolver:{{ resolver_image_tag }}
@@ -56,8 +60,6 @@ HealthOnFailure=kill
 [Service]
 Restart=on-failure
 RestartSec=5s
-StartLimitIntervalSec=300s
-StartLimitBurst=10
 ExecStartPre=-/usr/bin/podman rm -f radiobox-resolver
 
 [Install]

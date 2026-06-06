@@ -10,6 +10,10 @@ After=radiobox-gluetun.service
 Wants=radiobox-gluetun.service
 BindsTo=radiobox-gluetun.service
 PartOf=radiobox-gluetun.service
+# Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
+# under [Service] (silently falls back to 10s). See radiobox-gluetun for rationale.
+StartLimitIntervalSec=300s
+StartLimitBurst=10
 
 [Container]
 Image=localhost/radiobox-resolver:__RESOLVER_IMAGE_TAG__
@@ -30,8 +34,6 @@ PodmanArgs=--replace --ipc=host
 [Service]
 Restart=on-failure
 RestartSec=5s
-StartLimitIntervalSec=300s
-StartLimitBurst=10
 ExecStartPre=-/usr/bin/podman rm -f radiobox-resolver
 
 [Install]

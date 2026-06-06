@@ -1,6 +1,6 @@
 # StartLimitIntervalSec is in [Service] across all radiobox Quadlets — silently ignored
 
-Status: ready-for-agent
+Status: resolved (2026-06-06) → openspec/changes/deploy-reliability-and-wake-gap-quick-wins (deployed to Pi; from-scratch + live verify assertions pass)
 Reported: 2026-06-05
 Reporter: claude (found during gluetun-self-heal-recreate validation, task 4.2)
 

@@ -23,6 +23,10 @@ Description=Radiobox WhatsApp bridge (whatsmeow)
 After=network-online.target radiobox-whatsapp-data-volume.service
 Wants=network-online.target
 Requires=radiobox-whatsapp-data-volume.service
+# Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
+# under [Service] (silently falls back to 10s). See radiobox-gluetun for rationale.
+StartLimitIntervalSec=300s
+StartLimitBurst=10
 
 [Container]
 Image=localhost/radiobox-whatsapp:{{ whatsapp_image_tag }}
@@ -44,8 +48,6 @@ PodmanArgs=--replace
 [Service]
 Restart=on-failure
 RestartSec=5s
-StartLimitIntervalSec=300s
-StartLimitBurst=10
 ExecStartPre=-/usr/bin/podman rm -f radiobox-whatsapp
 
 [Install]

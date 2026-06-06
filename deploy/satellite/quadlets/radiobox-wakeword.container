@@ -6,6 +6,10 @@
 Description=Radiobox wake-word service
 After=network-online.target radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
 Wants=network-online.target radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
+# Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
+# under [Service] (silently falls back to 10s). See radiobox-gluetun for rationale.
+StartLimitIntervalSec=300s
+StartLimitBurst=10
 
 [Container]
 Image=localhost/radiobox-wakeword:__WAKEWORD_IMAGE_TAG__
@@ -21,8 +25,6 @@ PodmanArgs=--replace
 [Service]
 Restart=on-failure
 RestartSec=5s
-StartLimitIntervalSec=300s
-StartLimitBurst=10
 ExecStartPre=-/usr/bin/podman rm -f radiobox-wakeword
 
 [Install]
