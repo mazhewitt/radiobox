@@ -873,13 +873,16 @@ pub fn convert_schema() -> Value {
 // skill.
 
 pub const CONTROL_LIGHTS_PROMPT_FRAGMENT: &str = "\
-- `control_lights_zone_set` — when the user asks to turn a configured lighting zone on or off. Only binary on/off is supported; ignore brightness / scene / colour requests. Configured zones today: `kitchen` (Shelly relays) and `balcony` (Hue group; alias `outside`).
+- `control_lights_zone_set` — when the user asks to turn a configured lighting zone on/off OR to set its colour, white tone, or scene. For on/off pass `state`. For a colour/white/scene request pass `description` with the colour words as the user said them (e.g. 'sea green', 'candlelight', 'dim evening', 'really bright warm white') — do NOT translate it to a hex/temperature, the orchestrator resolves it. A colour command implies the zone turns on. Configured Hue zones support colour; Shelly relay zones (e.g. `kitchen`) are on/off only.
 
 Lights examples (always emit a tool call):
 - 'turn the kitchen lights on' → control_lights_zone_set(zone='kitchen', state='on')
 - 'kitchen lights off' → control_lights_zone_set(zone='kitchen', state='off')
 - 'balcony lights on' → control_lights_zone_set(zone='balcony', state='on')
-- 'turn the outside lights off' → control_lights_zone_set(zone='balcony', state='off')";
+- 'turn the outside lights off' → control_lights_zone_set(zone='balcony', state='off')
+- 'set the balcony lights to sea green' → control_lights_zone_set(zone='balcony', description='sea green')
+- 'make the balcony really bright warm white' → control_lights_zone_set(zone='balcony', description='really bright warm white')
+- 'balcony party mode' → control_lights_zone_set(zone='balcony', description='party mode')";
 
 pub fn control_lights_tools() -> Vec<Value> {
     vec![control_lights_zone_set_schema()]
@@ -890,7 +893,7 @@ fn control_lights_zone_set_schema() -> Value {
         "type": "function",
         "function": {
             "name": "control_lights_zone_set",
-            "description": "Turn a configured lighting zone fully on or off. Use only when the user names a configured zone (kitchen, balcony, or a known alias) AND requests a binary on/off state. Do NOT use this tool for brightness percentages, scenes, colour, or unknown zones — those are out of scope.",
+            "description": "Control a configured lighting zone: turn it on/off, or set a colour / white tone / scene. Use only when the user names a configured zone (kitchen, balcony, or a known alias). Pass EITHER `state` (on/off) OR `description` (the colour/white/scene words verbatim, e.g. 'sea green', 'candlelight', 'dim evening'). Do not invent hex or colour-temperature values — pass the words. Do not use this tool for unknown zones.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -901,14 +904,18 @@ fn control_lights_zone_set_schema() -> Value {
                     "state": {
                         "type": "string",
                         "enum": ["on", "off"],
-                        "description": "Binary on/off only. Reject brightness / scene phrasings — no tool call in that case."
+                        "description": "Binary on/off. Provide this OR `description`, not both."
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "Colour / white-tone / scene words as the user said them (e.g. 'sea green', 'candlelight', 'dim evening', 'really bright warm white'). Provide this instead of `state` for a colour command; it implies the zone turns on. The orchestrator resolves the actual colour value."
                     },
                     "heard_text": {
                         "type": "string",
                         "description": "Your verbatim transcription of the user's utterance."
                     }
                 },
-                "required": ["zone", "state", "heard_text"]
+                "required": ["zone", "heard_text"]
             }
         }
     })

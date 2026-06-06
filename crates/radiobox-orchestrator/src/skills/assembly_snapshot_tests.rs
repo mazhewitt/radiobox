@@ -76,7 +76,7 @@ impl LightZone for NoopLightZone {
     fn name(&self) -> &str {
         "kitchen"
     }
-    async fn set(&self, _on: bool) -> ZoneOutcome {
+    async fn set(&self, _cmd: super::control_lights::LightCommand) -> ZoneOutcome {
         ZoneOutcome::Ok {
             partial_failures: Vec::<LightsDeviceError>::new(),
         }

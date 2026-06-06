@@ -18,8 +18,8 @@
 
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -29,9 +29,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tracing::{info, warn};
 
-use super::zone::{DeviceError, LightZone, ZoneOutcome};
+use super::zone::{ColorTarget, DeviceError, LightCommand, LightState, LightZone, ZoneOutcome};
 
 const HUE_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// How often a Hue-disabled (degraded) boot re-attempts group discovery so
+/// the box self-heals once the bridge returns, with no operator restart.
+const REDISCOVERY_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Live `name → group` map shared between the [`HueZone`] backends and the
+/// background re-discovery task. A `HueZone` resolves its `grouped_light`
+/// UUID from this map at command time, so a zone registered while the bridge
+/// was unreachable becomes active the moment the map is populated — no
+/// restart, no zone re-registration.
+pub type SharedGroups = Arc<RwLock<HueGroupsCache>>;
 
 /// Persisted app-key file (mirrors the Spotify token mount point). Read
 /// once at startup if any Hue zone is configured.
@@ -215,25 +226,76 @@ async fn fetch_into_cache(
     Ok(())
 }
 
-/// Build the in-memory groups map at startup, preferring the live Bridge
-/// and falling back to the cache when the Bridge is unreachable.
+/// Result of a startup group-discovery attempt. `Err` is reserved for
+/// genuinely-fatal misconfiguration (auth/permission, ambiguous name,
+/// malformed bridge response) — those must abort boot. A transient bridge
+/// outage with no cache is NOT fatal: it yields [`DiscoveryOutcome::Degraded`]
+/// so the orchestrator boots Hue-disabled and self-heals.
+pub enum DiscoveryOutcome {
+    /// A live (or cache-fallback) group map is available.
+    Resolved(HueGroupsCache),
+    /// Bridge unreachable and no cache present — boot Hue-disabled, then
+    /// re-discover on a schedule. Carries a human-readable reason.
+    Degraded(String),
+}
+
+/// How to treat a discovery error: abort boot, or boot degraded/cached.
+enum Disposition {
+    /// Auth/permission (4xx) or a config/response error (ambiguous name,
+    /// missing `data`) — abort boot.
+    Fatal,
+    /// Transport failure (connect/timeout/DNS) or 5xx — the bridge is
+    /// momentarily unavailable; use the cache if present, else degrade.
+    Transient,
+}
+
+/// Classify a discovery error. 4xx → fatal auth; 5xx → transient; a bare
+/// transport error (no HTTP status) → transient; anything with no
+/// `reqwest::Error` in the chain (our own `bail!`, e.g. room/zone name
+/// ambiguity or a malformed response) → fatal config error.
+fn classify_discovery_error(err: &anyhow::Error) -> Disposition {
+    if let Some(code) = downcast_reqwest_status(err) {
+        return if (400..500).contains(&code) {
+            Disposition::Fatal
+        } else {
+            Disposition::Transient
+        };
+    }
+    if chain_has_reqwest_error(err) {
+        Disposition::Transient
+    } else {
+        Disposition::Fatal
+    }
+}
+
+/// True when a `reqwest::Error` appears anywhere in the error chain (used to
+/// tell a transport failure apart from our own config `bail!`).
+fn chain_has_reqwest_error(err: &anyhow::Error) -> bool {
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(err.as_ref());
+    while let Some(e) = current {
+        if e.downcast_ref::<reqwest::Error>().is_some() {
+            return true;
+        }
+        current = e.source();
+    }
+    false
+}
+
+/// Build the in-memory groups map at startup.
 ///
-/// - Bridge reachable, discovery succeeds → write the cache, return it.
-/// - Bridge unreachable (connect refused / timeout / DNS) + cache present
-///   → load cache, warn, keep going.
-/// - Bridge unreachable + no cache → fail startup with the bridge error.
-/// - Bridge reachable but returns 4xx (e.g. 401 — app_key revoked) → fail
-///   startup; a stale cache cannot fix bad credentials and silently
-///   running on stale UUIDs would hide the auth problem.
-/// - Bridge reachable but returns 5xx / malformed JSON → fall back to
-///   cache when present (treat as transient infrastructure failure),
-///   otherwise fail.
+/// - Bridge reachable, discovery succeeds → write the cache, `Resolved`.
+/// - Transient failure (connect/timeout/DNS/5xx) + cache present → load
+///   cache, warn, `Resolved`.
+/// - Transient failure + no cache → `Degraded` (boot Hue-disabled, self-heal).
+/// - 4xx (e.g. 401 — app_key revoked) → `Err` (fatal; a stale cache cannot
+///   fix bad credentials and silently running on stale UUIDs would hide it).
+/// - Ambiguous room/zone name or malformed response → `Err` (fatal config).
 pub async fn build_groups_map(
     http: &Client,
     bridge_ip: IpAddr,
     app_key: &str,
     cache_path: &Path,
-) -> Result<HueGroupsCache> {
+) -> Result<DiscoveryOutcome> {
     match discover_groups(http, bridge_ip, app_key).await {
         Ok(cache) => {
             if let Err(err) = cache.save(cache_path) {
@@ -248,37 +310,78 @@ pub async fn build_groups_map(
                 groups = cache.groups.len(),
                 "hue group-name map refreshed from bridge"
             );
-            Ok(cache)
+            Ok(DiscoveryOutcome::Resolved(cache))
         }
-        Err(bridge_err) => {
-            // 4xx (especially 401: revoked app_key) must NOT fall back to
-            // a stale cache — that would hide the auth problem. 5xx and
-            // transport errors are transient; the cache is a fine
-            // bootstrap source while the bridge recovers.
-            let status = downcast_reqwest_status(&bridge_err);
-            if let Some(code) = status {
-                if (400..500).contains(&code) {
-                    return Err(bridge_err.context(format!(
-                        "hue bridge returned {code} during discovery — refusing to use a stale cache for an auth/permission failure. Re-pair with `make pair-hue` if the app_key has been revoked."
-                    )));
+        Err(bridge_err) => match classify_discovery_error(&bridge_err) {
+            Disposition::Fatal => Err(bridge_err.context(
+                "fatal hue discovery error (auth/permission, ambiguous name, or malformed response) — \
+                 re-pair with `make pair-hue` if the app_key has been revoked, or rename a duplicate room/zone in the Hue app",
+            )),
+            Disposition::Transient => {
+                if cache_path.exists() {
+                    let cache = HueGroupsCache::load(cache_path)?;
+                    warn!(
+                        error = %bridge_err,
+                        cache_path = %cache_path.display(),
+                        groups = cache.groups.len(),
+                        "hue bridge unreachable / transient error at startup — using cached group map (will refresh on next successful start)"
+                    );
+                    Ok(DiscoveryOutcome::Resolved(cache))
+                } else {
+                    Ok(DiscoveryOutcome::Degraded(format!(
+                        "hue bridge {bridge_ip} unreachable and no cache at {} — booting Hue-disabled; will self-heal on the next successful discovery",
+                        cache_path.display()
+                    )))
                 }
             }
-            if !cache_path.exists() {
-                return Err(bridge_err.context(format!(
-                    "hue bridge unreachable and no cache at {} — run `make pair-hue` once the bridge is reachable",
-                    cache_path.display()
-                )));
-            }
-            let cache = HueGroupsCache::load(cache_path)?;
-            warn!(
-                error = %bridge_err,
-                cache_path = %cache_path.display(),
-                groups = cache.groups.len(),
-                "hue bridge unreachable / transient error at startup — using cached group map (will refresh on next successful start)"
-            );
-            Ok(cache)
-        }
+        },
     }
+}
+
+/// Spawn the background re-discovery loop for a degraded boot. Retries
+/// discovery on [`REDISCOVERY_INTERVAL`]; on the first success it populates
+/// the shared groups map (activating any registered Hue zones) and persists
+/// the cache, then exits. A 4xx (revoked key) ends the loop — it can't be
+/// self-healed without re-pairing.
+pub fn spawn_rediscovery(
+    http: Arc<Client>,
+    bridge_ip: IpAddr,
+    app_key: String,
+    cache_path: PathBuf,
+    groups: SharedGroups,
+) {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(REDISCOVERY_INTERVAL).await;
+            match discover_groups(&http, bridge_ip, &app_key).await {
+                Ok(cache) => {
+                    let n = cache.groups.len();
+                    if let Err(err) = cache.save(&cache_path) {
+                        warn!(error = %err, "failed to persist hue cache after self-heal");
+                    }
+                    if let Ok(mut guard) = groups.write() {
+                        *guard = cache;
+                    }
+                    info!(
+                        bridge = %bridge_ip,
+                        groups = n,
+                        "hue bridge reachable again — Hue zones activated (self-heal)"
+                    );
+                    break;
+                }
+                Err(err) => {
+                    if matches!(classify_discovery_error(&err), Disposition::Fatal) {
+                        warn!(
+                            error = %format!("{err:#}"),
+                            "hue self-heal hit a fatal discovery error (likely revoked app_key) — stopping retries; re-pair with `make pair-hue`"
+                        );
+                        break;
+                    }
+                    warn!(error = %err, "hue self-heal discovery failed; will retry");
+                }
+            }
+        }
+    });
 }
 
 /// Walk an anyhow chain looking for a `reqwest::Error` carrying an HTTP
@@ -322,35 +425,99 @@ pub fn resolve_zone_names<'a>(
     Ok(resolved)
 }
 
+/// Build the `grouped_light` PUT body from a [`LightCommand`].
+///
+/// - `On`/`Off` → `{"on":{"on":<bool>}}` (unchanged from the MVP).
+/// - `Set` → always `on:true` (a colour/scene command implies the zone is
+///   switched on) plus, as resolved: `color.xy`, `color_temperature.mirek`,
+///   and/or `dimming.brightness`. A `dynamic` scene additionally requests a
+///   colour-loop effect so the bridge animates rather than holding a single
+///   static colour.
+fn grouped_light_body(cmd: &LightCommand) -> Value {
+    match cmd {
+        LightCommand::On => json!({"on": {"on": true}}),
+        LightCommand::Off => json!({"on": {"on": false}}),
+        LightCommand::Set(LightState {
+            color,
+            brightness,
+            dynamic,
+        }) => {
+            // A colour/scene command always turns the zone on in the same
+            // request — no read-modify-write of the current power state.
+            let mut body = json!({"on": {"on": true}});
+            let map = body.as_object_mut().expect("object literal");
+            match color {
+                Some(ColorTarget::Xy { x, y }) => {
+                    map.insert("color".into(), json!({"xy": {"x": x, "y": y}}));
+                }
+                Some(ColorTarget::Mirek(mirek)) => {
+                    map.insert("color_temperature".into(), json!({"mirek": mirek}));
+                }
+                None => {}
+            }
+            if let Some(b) = brightness {
+                map.insert("dimming".into(), json!({"brightness": b}));
+            }
+            if *dynamic {
+                // Hue v2 `prism` is the colour-cycling effect — closest to
+                // a "party" loop. Bridges/lights that don't support it
+                // ignore the field; the resolved colour + brightness still
+                // apply. (The dynamic-loop fidelity is the one scene the
+                // design flags as best-effort.)
+                map.insert("effects".into(), json!({"effect": "prism"}));
+            }
+            body
+        }
+    }
+}
+
 pub struct HueZone {
     name: String,
     bridge_ip: IpAddr,
-    grouped_light_id: String,
+    /// The bridge-side room/zone name this voice zone maps to. The
+    /// `grouped_light` UUID is resolved from [`HueZone::groups`] at command
+    /// time so a zone registered while the bridge was unreachable activates
+    /// automatically once discovery populates the shared map.
+    hue_name: String,
     app_key: String,
     http: Arc<Client>,
+    groups: SharedGroups,
 }
 
 impl HueZone {
     pub fn new(
         name: String,
         bridge_ip: IpAddr,
-        grouped_light_id: String,
+        hue_name: String,
         app_key: String,
         http: Arc<Client>,
+        groups: SharedGroups,
     ) -> Self {
         Self {
             name,
             bridge_ip,
-            grouped_light_id,
+            hue_name,
             app_key,
             http,
+            groups,
         }
     }
 
-    fn url(&self) -> String {
+    /// Resolve the current `grouped_light` UUID for this zone's bridge name,
+    /// or `None` when the bridge groups haven't been discovered yet
+    /// (degraded boot before self-heal).
+    fn resolved_id(&self) -> Option<String> {
+        self.groups
+            .read()
+            .ok()?
+            .lookup(&self.hue_name)
+            .map(|e| e.grouped_light_id.clone())
+    }
+
+    fn url(&self, grouped_light_id: &str) -> String {
         format!(
             "https://{}/clip/v2/resource/grouped_light/{}",
-            self.bridge_ip, self.grouped_light_id
+            self.bridge_ip, grouped_light_id
         )
     }
 }
@@ -361,9 +528,25 @@ impl LightZone for HueZone {
         &self.name
     }
 
-    async fn set(&self, on: bool) -> ZoneOutcome {
-        let url = self.url();
-        let body = json!({"on": {"on": on}});
+    async fn set(&self, cmd: LightCommand) -> ZoneOutcome {
+        // Resolve the group UUID lazily. `None` means the bridge groups
+        // aren't discovered yet (degraded boot) — report failure rather
+        // than a state change; self-heal will activate the zone shortly.
+        let Some(grouped_light_id) = self.resolved_id() else {
+            warn!(
+                zone = self.name.as_str(),
+                hue_name = self.hue_name.as_str(),
+                "hue zone command before bridge discovery completed — zone inactive (self-heal pending)"
+            );
+            return ZoneOutcome::AllFailed {
+                errors: vec![DeviceError {
+                    device: self.name.clone(),
+                    reason: "bridge not yet discovered".to_string(),
+                }],
+            };
+        };
+        let url = self.url(&grouped_light_id);
+        let body = grouped_light_body(&cmd);
         let result = self
             .http
             .put(&url)
@@ -414,12 +597,21 @@ mod tests {
             .split_once(':')
             .unwrap();
         // Just to satisfy fields — the test issues its own PUT.
+        let groups: SharedGroups = Arc::new(RwLock::new(HueGroupsCache::default()));
+        groups.write().unwrap().groups.insert(
+            "balcony".into(),
+            GroupEntry {
+                grouped_light_id: group_id.into(),
+                kind: "room".into(),
+            },
+        );
         HueZone::new(
             "balcony".into(),
             host.parse().unwrap(),
-            group_id.into(),
+            "balcony".into(),
             key.into(),
             Arc::new(Client::new()),
+            groups,
         )
     }
 
@@ -467,6 +659,151 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status().as_u16(), 401);
+    }
+
+    fn balcony_zone_with(groups: SharedGroups) -> HueZone {
+        HueZone::new(
+            "balcony".into(),
+            "127.0.0.1".parse().unwrap(),
+            "balcony".into(),
+            "key".into(),
+            Arc::new(Client::new()),
+            groups,
+        )
+    }
+
+    #[tokio::test]
+    async fn degraded_zone_is_inactive_then_activates_on_discovery() {
+        // Boot with an empty shared map (bridge was unreachable, no cache):
+        // the zone is registered but inactive — a command fails without a
+        // state change rather than panicking.
+        let groups: SharedGroups = Arc::new(RwLock::new(HueGroupsCache::default()));
+        let zone = balcony_zone_with(groups.clone());
+        assert!(zone.resolved_id().is_none(), "no group before discovery");
+        match zone.set(LightCommand::Off).await {
+            ZoneOutcome::AllFailed { errors } => {
+                assert!(errors[0].reason.contains("not yet discovered"));
+            }
+            other => panic!("expected AllFailed while degraded, got {other:?}"),
+        }
+
+        // Self-heal populates the shared map → the SAME zone object now
+        // resolves its UUID, with no re-registration / restart.
+        groups.write().unwrap().groups.insert(
+            "balcony".into(),
+            GroupEntry {
+                grouped_light_id: "balcony-gl".into(),
+                kind: "room".into(),
+            },
+        );
+        assert_eq!(zone.resolved_id().as_deref(), Some("balcony-gl"));
+    }
+
+    #[tokio::test]
+    async fn classify_4xx_is_fatal() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/x"))
+            .respond_with(ResponseTemplate::new(403))
+            .mount(&server)
+            .await;
+        let err: anyhow::Error = Client::new()
+            .get(format!("{}/x", server.uri()))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .err()
+            .map(anyhow::Error::from)
+            .unwrap()
+            .context("discovery");
+        assert!(matches!(
+            super::classify_discovery_error(&err),
+            super::Disposition::Fatal
+        ));
+    }
+
+    #[tokio::test]
+    async fn classify_transport_is_transient() {
+        let err = Client::new()
+            .get("http://127.0.0.1:1/x")
+            .timeout(Duration::from_millis(50))
+            .send()
+            .await
+            .err()
+            .map(anyhow::Error::from)
+            .expect("connect error");
+        assert!(matches!(
+            super::classify_discovery_error(&err),
+            super::Disposition::Transient
+        ));
+    }
+
+    #[test]
+    fn classify_config_bail_is_fatal() {
+        // Our own ambiguity / malformed-response error has no reqwest::Error
+        // in the chain → fatal config error, never degraded.
+        let err = anyhow::anyhow!("hue bridge has both a room and a zone named `living`");
+        assert!(matches!(
+            super::classify_discovery_error(&err),
+            super::Disposition::Fatal
+        ));
+    }
+
+    #[test]
+    fn body_off_is_plain_on_false() {
+        let body = grouped_light_body(&LightCommand::Off);
+        assert_eq!(body, json!({"on": {"on": false}}));
+    }
+
+    #[test]
+    fn body_on_is_plain_on_true() {
+        let body = grouped_light_body(&LightCommand::On);
+        assert_eq!(body, json!({"on": {"on": true}}));
+    }
+
+    #[test]
+    fn body_named_colour_carries_on_color_and_dimming() {
+        // "sea green" resolved to its xy with brightness 50.
+        let cmd = LightCommand::Set(LightState {
+            color: Some(ColorTarget::Xy { x: 0.168, y: 0.533 }),
+            brightness: Some(50),
+            dynamic: false,
+        });
+        let body = grouped_light_body(&cmd);
+        assert_eq!(body["on"]["on"], json!(true));
+        assert_eq!(body["color"]["xy"]["x"], json!(0.168));
+        assert_eq!(body["color"]["xy"]["y"], json!(0.533));
+        assert_eq!(body["dimming"]["brightness"], json!(50));
+        assert!(body.get("color_temperature").is_none());
+    }
+
+    #[test]
+    fn body_white_tone_carries_on_mirek_and_dimming() {
+        // "candlelight" resolved to mirek 500 / brightness 20.
+        let cmd = LightCommand::Set(LightState {
+            color: Some(ColorTarget::Mirek(500)),
+            brightness: Some(20),
+            dynamic: false,
+        });
+        let body = grouped_light_body(&cmd);
+        assert_eq!(body["on"]["on"], json!(true));
+        assert_eq!(body["color_temperature"]["mirek"], json!(500));
+        assert_eq!(body["dimming"]["brightness"], json!(20));
+        assert!(body.get("color").is_none());
+    }
+
+    #[test]
+    fn body_dynamic_scene_requests_an_effect() {
+        let cmd = LightCommand::Set(LightState {
+            color: Some(ColorTarget::Xy { x: 0.385, y: 0.190 }),
+            brightness: Some(80),
+            dynamic: true,
+        });
+        let body = grouped_light_body(&cmd);
+        assert_eq!(body["on"]["on"], json!(true));
+        assert_eq!(body["effects"]["effect"], json!("prism"));
+        assert_eq!(body["dimming"]["brightness"], json!(80));
     }
 
     #[tokio::test]

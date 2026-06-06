@@ -222,6 +222,27 @@
     group: root
     mode: "0750"
 
+# control-lights-v2: provision the Hue app_key from the SOPS-encrypted
+# inventory when present, so a Pi reinstall / first deploy brings Hue
+# control up with no manual `make pair-hue` scp. The encrypted values
+# (`hue_app_key`, `hue_bridge_ip`) live in <group>.sops.yml. When they are
+# absent this task is SKIPPED and any existing on-host app_key (e.g. from a
+# prior `make pair-hue`) is left untouched — the deploy never fails for a
+# missing Hue key. Rotate with `make rotate-hue` (see docs/runbooks/hue-rekey.md).
+- name: Provision Hue app_key from SOPS (when configured)
+  ansible.builtin.copy:
+    dest: "{{ radiobox_hue_app_key_path | default(radiobox_lib_dir + '/hue/hue-app-key.json') }}"
+    content: "{{ {'app_key': hue_app_key, 'bridge_ip': hue_bridge_ip} | to_json }}"
+    owner: root
+    group: root
+    mode: "0640"
+  when:
+    - hue_app_key is defined
+    - hue_app_key | length > 0
+    - hue_bridge_ip is defined
+    - hue_bridge_ip | length > 0
+  no_log: true
+
 # control-lights-skill: render the lights.yaml zone config from inventory.
 # Always render — even when no zones are configured — so the Quadlet
 # bind mount has a target file. The orchestrator treats an empty zones

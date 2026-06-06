@@ -15,6 +15,10 @@ path = "src/bin/spotify_auth.rs"
 name = "radiobox-hue-pair"
 path = "src/bin/hue_pair.rs"
 
+[[bin]]
+name = "radiobox-hue-zones"
+path = "src/bin/hue_list_zones.rs"
+
 [dependencies]
 sha2 = "0.10"
 base64 = "0.22"

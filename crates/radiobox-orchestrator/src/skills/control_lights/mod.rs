@@ -32,6 +32,7 @@ use super::OrchestratorContext;
 use crate::config::Config;
 use crate::confirmation::speak_error;
 
+pub mod colour;
 pub mod config;
 pub mod hue;
 pub mod shelly;
@@ -40,7 +41,7 @@ pub mod zone;
 pub use config::{BackendConfig, LightsConfig, ZoneConfig};
 pub use hue::{HueAppKey, HueGroupsCache, HueZone};
 pub use shelly::{ShellyDevice, ShellyZone};
-pub use zone::{DeviceError, LightZone, ZoneOutcome};
+pub use zone::{ColorTarget, DeviceError, LightCommand, LightState, LightZone, ZoneOutcome};
 
 /// Load YAML, build per-backend zones (Shelly inline; Hue requires
 /// async bridge discovery), and return the runtime ready for skill
@@ -50,8 +51,10 @@ pub use zone::{DeviceError, LightZone, ZoneOutcome};
 /// Failure modes (each surfaces an `Err` so the orchestrator refuses
 /// to start with a genuinely-malformed lights setup):
 /// - lights.yaml malformed
-/// - Hue zone name not present on the bridge (or cache)
+/// - Hue zone name not present on the bridge **when the bridge is reachable**
+///   (a name typo with a live bridge is operator error)
 /// - Same name on both a Hue room and a Hue zone (ambiguous)
+/// - Hue bridge returns 4xx during discovery (revoked/invalid app_key)
 ///
 /// Degraded (NOT fatal — boots without the affected lighting, like the
 /// Spotify token mount; see the self-healing-unattended-operation epic):
@@ -59,6 +62,10 @@ pub use zone::{DeviceError, LightZone, ZoneOutcome};
 ///   backends (Shelly) still register. The fixed unattended Pi must not
 ///   fail to boot the whole voice surface because one optional lighting
 ///   credential hasn't been paired yet.
+/// - Hue app_key present but the bridge is unreachable with no groups cache
+///   → Hue zones register but stay inactive, the HTTP listener still binds,
+///   and a background task re-attempts discovery so the zones activate when
+///   the bridge returns — no operator restart.
 pub async fn init_lights_runtime(
     config: &Config,
 ) -> anyhow::Result<Option<Arc<LightsRuntime>>> {
@@ -97,18 +104,47 @@ async fn init_lights_runtime_inner(
         .zones
         .iter()
         .any(|z| matches!(&z.backend, BackendConfig::Hue { .. }));
-    let hue_state = if any_hue {
+    // `hue_state` carries the app_key, the dedicated client, and the shared
+    // groups map. The map is populated when the bridge is reachable at boot
+    // and stays empty (with a self-heal task running) when the bridge is
+    // unreachable with no cache — Hue zones register either way and activate
+    // when the map fills.
+    let hue_state: Option<(HueAppKey, Arc<reqwest::Client>, hue::SharedGroups)> = if any_hue {
         match HueAppKey::load(hue_app_key_path) {
             Ok(app_key) => {
                 let hue_http = hue::build_hue_client()?;
-                let groups = hue::build_groups_map(
+                let shared: hue::SharedGroups =
+                    Arc::new(std::sync::RwLock::new(hue::HueGroupsCache::default()));
+                // `?` here only propagates a FATAL discovery error (4xx auth,
+                // ambiguous room/zone name, malformed response) — those abort
+                // boot. A transient outage degrades instead.
+                match hue::build_groups_map(
                     &hue_http,
                     app_key.bridge_ip,
                     &app_key.app_key,
                     hue_groups_cache_path,
                 )
-                .await?;
-                Some((app_key, hue_http, groups))
+                .await?
+                {
+                    hue::DiscoveryOutcome::Resolved(cache) => {
+                        *shared.write().expect("hue groups lock") = cache;
+                    }
+                    hue::DiscoveryOutcome::Degraded(reason) => {
+                        warn!(
+                            reason = reason.as_str(),
+                            bridge = %app_key.bridge_ip,
+                            "Hue bridge unreachable at boot with no cache — Hue zones registered but inactive; binding listener and scheduling periodic re-discovery (self-heal). Pair/repair with `make pair-hue` if it never recovers.",
+                        );
+                        hue::spawn_rediscovery(
+                            hue_http.clone(),
+                            app_key.bridge_ip,
+                            app_key.app_key.clone(),
+                            hue_groups_cache_path.to_path_buf(),
+                            shared.clone(),
+                        );
+                    }
+                }
+                Some((app_key, hue_http, shared))
             }
             Err(err) => {
                 warn!(
@@ -151,21 +187,30 @@ async fn init_lights_runtime_inner(
                     );
                     continue;
                 };
-                let entry = groups.lookup(hue_name).ok_or_else(|| {
-                    let actual = groups.names_in_order().join(", ");
-                    anyhow::anyhow!(
-                        "hue zone `{}` resolves to bridge name `{}` which is not present — names on the bridge: [{}]",
-                        zone.name,
-                        hue_name,
-                        actual,
-                    )
-                })?;
+                // When the bridge was reachable at boot the map is populated,
+                // so a configured name that isn't on the bridge is a fatal
+                // misconfiguration (abort boot). When the map is empty we
+                // booted degraded — DON'T validate; the zone resolves lazily
+                // and self-heal will activate it.
+                {
+                    let guard = groups.read().expect("hue groups lock");
+                    if !guard.groups.is_empty() && guard.lookup(hue_name).is_none() {
+                        let actual = guard.names_in_order().join(", ");
+                        anyhow::bail!(
+                            "hue zone `{}` resolves to bridge name `{}` which is not present — names on the bridge: [{}]",
+                            zone.name,
+                            hue_name,
+                            actual,
+                        );
+                    }
+                }
                 Arc::new(HueZone::new(
                     zone.name.clone(),
                     app_key.bridge_ip,
-                    entry.grouped_light_id.clone(),
+                    hue_name.clone(),
                     app_key.app_key.clone(),
                     hue_http.clone(),
+                    groups.clone(),
                 ))
             }
         };
@@ -255,19 +300,39 @@ impl LightsRuntime {
     }
 }
 
-/// Three-condition AND match. Returns the matched zone (canonical name +
-/// reference into the runtime) and the requested state.
+/// A matched lights intent — either a binary on/off command or a resolved
+/// colour/white/scene command.
+pub enum MatchedIntent<'a> {
+    OnOff {
+        zone: &'a ZoneRuntime,
+        on: bool,
+    },
+    Colour {
+        zone: &'a ZoneRuntime,
+        resolved: colour::ResolvedLight,
+    },
+}
+
+impl<'a> MatchedIntent<'a> {
+    fn zone(&self) -> &'a ZoneRuntime {
+        match self {
+            MatchedIntent::OnOff { zone, .. } | MatchedIntent::Colour { zone, .. } => zone,
+        }
+    }
+}
+
+/// Three-condition AND match. Returns the matched zone and the requested
+/// command.
 ///
 /// Conditions, all required:
 /// 1. `\b(lights?|lamp)\b`
-/// 2. `\b(on|off)\b` — strict; brightness words / percentages don't claim.
+/// 2. Either `\b(on|off)\b` (binary) OR a `<description>` that resolves to a
+///    named colour / white tone / scene (see [`colour::resolve`]). A
+///    description that resolves to none of those does NOT claim.
 /// 3. Any configured alias (case-insensitive, word-bounded).
 ///
 /// Articles ("the kitchen") are tolerated implicitly by word boundaries.
-pub fn match_intent<'a>(
-    runtime: &'a LightsRuntime,
-    text: &str,
-) -> Option<(&'a ZoneRuntime, bool)> {
+pub fn match_intent<'a>(runtime: &'a LightsRuntime, text: &str) -> Option<MatchedIntent<'a>> {
     static LIGHTS_RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\b(lights?|lamp)\b").unwrap());
     static STATE_RE: LazyLock<Regex> =
@@ -276,30 +341,36 @@ pub fn match_intent<'a>(
     if !LIGHTS_RE.is_match(text) {
         return None;
     }
-    let state_match = STATE_RE.captures(text)?;
-    let state_str = state_match.get(0)?.as_str().to_lowercase();
-    let on = match state_str.as_str() {
-        "on" => true,
-        "off" => false,
-        _ => return None,
-    };
-    // Find the longest alias that matches (longest-first ensures
-    // "outside lights" beats "outside" when both are configured).
+
+    // Resolve the zone first (condition 3) — required for both command
+    // shapes. Longest alias wins ("outside lights" beats "outside").
     let lc = text.to_lowercase();
     let mut candidate: Option<(&ZoneRuntime, usize)> = None;
     for zone in &runtime.zones {
         for alias in &zone.aliases_lc {
-            if let Some(idx) = find_word_bounded(&lc, alias) {
+            if find_word_bounded(&lc, alias).is_some() {
                 let len = alias.len();
                 if candidate.map(|(_, l)| len > l).unwrap_or(true) {
                     candidate = Some((zone, len));
                 }
-                let _ = idx;
             }
         }
     }
     let (zone, _) = candidate?;
-    Some((zone, on))
+
+    // Binary on/off takes precedence when present and unambiguous; a colour
+    // description never overrides an explicit on/off verb. Otherwise try to
+    // resolve a colour/white/scene description.
+    if let Some(state_match) = STATE_RE.captures(text) {
+        let on = match state_match.get(0)?.as_str().to_lowercase().as_str() {
+            "on" => true,
+            "off" => false,
+            _ => return None,
+        };
+        return Some(MatchedIntent::OnOff { zone, on });
+    }
+    let resolved = colour::resolve(text)?;
+    Some(MatchedIntent::Colour { zone, resolved })
 }
 
 /// Substring search with word boundaries — equivalent to `\bALIAS\b` but
@@ -368,7 +439,7 @@ impl Skill<OrchestratorContext> for ControlLightsSkill {
     }
 
     fn description(&self) -> &'static str {
-        "turn configured lighting zones on or off (kitchen, balcony) — binary on/off only, no dim/scene/colour"
+        "control configured lighting zones (kitchen, balcony): on/off, plus colour / white tone / scene on colour-capable (Hue) zones"
     }
 
     /// Claim-only skill: `try_dispatch` returns `None` so the registry's
@@ -383,7 +454,7 @@ impl Skill<OrchestratorContext> for ControlLightsSkill {
     }
 
     async fn claim(&self, _ctx: &OrchestratorContext, utt: &Utterance) -> Option<Claim> {
-        let (_zone, _on) = match_intent(&self.runtime, &utt.text)?;
+        let _matched = match_intent(&self.runtime, &utt.text)?;
         Some(Claim::empty().with_diagnostic("lights-regex"))
     }
 
@@ -393,7 +464,7 @@ impl Skill<OrchestratorContext> for ControlLightsSkill {
         utt: &Utterance,
         _claim: Claim,
     ) -> Result<SkillOutcome, SkillFailure> {
-        let Some((zone, on)) = match_intent(&self.runtime, &utt.text) else {
+        let Some(matched) = match_intent(&self.runtime, &utt.text) else {
             // Shouldn't happen — claim ran first. Defensive guard.
             return Err(SkillFailure::new(
                 SkillFailureKind::Internal,
@@ -401,7 +472,21 @@ impl Skill<OrchestratorContext> for ControlLightsSkill {
             )
             .with_tool("control_lights_zone_set"));
         };
-        Ok(dispatch_zone(ctx, &zone.backend, on, IntentVia::Regex).await)
+        let zone = matched.zone();
+        match matched {
+            MatchedIntent::OnOff { on, .. } => {
+                let cmd = if on { LightCommand::On } else { LightCommand::Off };
+                Ok(dispatch_zone(ctx, &zone.backend, cmd, None, IntentVia::Regex).await)
+            }
+            MatchedIntent::Colour { resolved, .. } => Ok(dispatch_zone(
+                ctx,
+                &zone.backend,
+                resolved.command,
+                Some(&resolved.canonical),
+                IntentVia::Regex,
+            )
+            .await),
+        }
     }
 
     fn system_prompt_fragment(&self) -> Option<&'static str> {
@@ -425,8 +510,12 @@ pub(crate) async fn dispatch_lights_resolved(
     resolved: &ResolvedCommand,
     via: IntentVia,
 ) -> Result<SkillOutcome, SkillFailure> {
-    let (zone_name, on) = match &resolved.playable {
-        ResolvedPlayable::ControlLightsZoneSet { zone, on } => (zone, *on),
+    let (zone_name, on, description) = match &resolved.playable {
+        ResolvedPlayable::ControlLightsZoneSet {
+            zone,
+            on,
+            description,
+        } => (zone, *on, description.as_deref()),
         other => {
             return Err(SkillFailure::new(
                 SkillFailureKind::Internal,
@@ -467,33 +556,89 @@ pub(crate) async fn dispatch_lights_resolved(
         )
         .with_tool("control_lights_zone_set"));
     };
+    // A colour/white/scene description resolves deterministically here —
+    // the LLM only extracted the slot. An unresolvable description on the
+    // aggregator path is a validation error (we already committed to the
+    // lights tool), surfaced as a spoken failure upstream.
+    if let Some(desc) = description {
+        let Some(resolved_light) = colour::resolve(desc) else {
+            warn!(
+                zone = zone_name.as_str(),
+                description = desc,
+                "control_lights_zone_set description did not resolve to a colour/white/scene"
+            );
+            return Err(SkillFailure::new(
+                SkillFailureKind::UnknownEntity,
+                format!("don't know the colour/scene `{desc}`"),
+            )
+            .with_tool("control_lights_zone_set"));
+        };
+        info!(
+            zone = zone_name.as_str(),
+            description = resolved_light.canonical.as_str(),
+            "dispatching lights colour via aggregator path"
+        );
+        return Ok(dispatch_zone(
+            ctx,
+            &zone.backend,
+            resolved_light.command,
+            Some(&resolved_light.canonical),
+            via,
+        )
+        .await);
+    }
     info!(
         zone = zone_name.as_str(),
         state = if on { "on" } else { "off" },
         "dispatching lights via aggregator path"
     );
-    Ok(dispatch_zone(ctx, &zone.backend, on, via).await)
+    let cmd = if on { LightCommand::On } else { LightCommand::Off };
+    Ok(dispatch_zone(ctx, &zone.backend, cmd, None, via).await)
 }
 
 /// Issue the zone command and the spoken confirmation concurrently. The
 /// device call is NOT gated on Piper readiness — per the spec, the bulb
 /// must flip on the zone's latency budget regardless of TTS cold-start
 /// jitter.
+///
+/// `canonical` is the resolved colour/white/scene description for a `Set`
+/// command (e.g. `"sea green"`, `"bright warm white"`). It drives the
+/// `"Setting the {zone} lights to {description}."` confirmation and the
+/// `state` reported in the result. For on/off it is `None`.
 pub async fn dispatch_zone(
     ctx: &OrchestratorContext,
     zone: &Arc<dyn LightZone>,
-    on: bool,
+    cmd: LightCommand,
+    canonical: Option<&str>,
     via: IntentVia,
 ) -> SkillOutcome {
-    let state_word = if on { "on" } else { "off" };
     let zone_name = zone.name().to_string();
-    let outcome = zone.set(on).await;
+    // The `state` string reported in the JSON result and the activation
+    // args. On/off speak the literal verb; a colour command reports its
+    // canonical description.
+    let state_word: String = match (&cmd, canonical) {
+        (LightCommand::On, _) => "on".to_string(),
+        (LightCommand::Off, _) => "off".to_string(),
+        (LightCommand::Set(_), Some(desc)) => desc.to_string(),
+        (LightCommand::Set(_), None) => "set".to_string(),
+    };
+    let is_colour = matches!(cmd, LightCommand::Set(_));
+    let outcome = zone.set(cmd).await;
     let (success, spoken, partial_count) = match &outcome {
-        ZoneOutcome::Ok { partial_failures } => (
-            true,
-            format!("{} lights {}", zone_name, state_word),
-            partial_failures.len(),
-        ),
+        ZoneOutcome::Ok { partial_failures } => {
+            let spoken = if is_colour {
+                // Fixed colour-confirmation syntax (spec): canonical zone
+                // name + canonical resolved description.
+                format!(
+                    "Setting the {} lights to {}.",
+                    zone_name,
+                    canonical.unwrap_or("that")
+                )
+            } else {
+                format!("{} lights {}", zone_name, state_word)
+            };
+            (true, spoken, partial_failures.len())
+        }
         ZoneOutcome::AllFailed { errors } => {
             for e in errors {
                 warn!(
@@ -506,6 +651,16 @@ pub async fn dispatch_zone(
             (
                 false,
                 format!("{} lights aren't responding", zone_name),
+                0,
+            )
+        }
+        ZoneOutcome::Unsupported => {
+            // Colour/scene command on a backend that can't change colour
+            // (e.g. a Shelly relay). NO state change happened; speak a
+            // polite refusal.
+            (
+                false,
+                format!("the {} lights can't change colour", zone_name),
                 0,
             )
         }
@@ -597,10 +752,10 @@ mod tests {
     use std::sync::Mutex;
 
     /// Fixture backend that records each `set` call. Lets unit tests
-    /// inspect the dispatched value without spinning up real HTTP.
+    /// inspect the dispatched command without spinning up real HTTP.
     struct RecordingZone {
         name: String,
-        log: Arc<Mutex<Vec<bool>>>,
+        log: Arc<Mutex<Vec<LightCommand>>>,
         outcome: ZoneOutcome,
     }
 
@@ -609,8 +764,8 @@ mod tests {
         fn name(&self) -> &str {
             &self.name
         }
-        async fn set(&self, on: bool) -> ZoneOutcome {
-            self.log.lock().unwrap().push(on);
+        async fn set(&self, cmd: LightCommand) -> ZoneOutcome {
+            self.log.lock().unwrap().push(cmd);
             self.outcome.clone()
         }
     }
@@ -625,7 +780,7 @@ mod tests {
         .unwrap()
     }
 
-    fn fixture_zone(name: &str) -> (Arc<dyn LightZone>, Arc<Mutex<Vec<bool>>>) {
+    fn fixture_zone(name: &str) -> (Arc<dyn LightZone>, Arc<Mutex<Vec<LightCommand>>>) {
         let log = Arc::new(Mutex::new(Vec::new()));
         let backend = RecordingZone {
             name: name.into(),
@@ -637,22 +792,65 @@ mod tests {
         (Arc::new(backend) as Arc<dyn LightZone>, log)
     }
 
+    /// Assert a match is an on/off command for `zone` with state `on`.
+    fn assert_onoff(m: Option<MatchedIntent<'_>>, zone: &str, on: bool) {
+        match m {
+            Some(MatchedIntent::OnOff { zone: z, on: o }) => {
+                assert_eq!(z.backend.name(), zone);
+                assert_eq!(o, on);
+            }
+            other => panic!("expected OnOff({zone}, {on}), got {:?}", other.is_some()),
+        }
+    }
+
     #[test]
     fn match_on_with_canonical_zone() {
         let (kitchen, _) = fixture_zone("kitchen");
         let runtime = runtime_with(vec![(vec!["kitchen", "the kitchen"], kitchen)]);
-        let (zone, on) = match_intent(&runtime, "turn the kitchen lights on").unwrap();
-        assert_eq!(zone.backend.name(), "kitchen");
-        assert!(on);
+        assert_onoff(
+            match_intent(&runtime, "turn the kitchen lights on"),
+            "kitchen",
+            true,
+        );
     }
 
     #[test]
     fn match_off_with_alias() {
         let (balcony, _) = fixture_zone("balcony");
         let runtime = runtime_with(vec![(vec!["balcony", "outside"], balcony)]);
-        let (zone, on) = match_intent(&runtime, "outside lights off").unwrap();
-        assert_eq!(zone.backend.name(), "balcony");
-        assert!(!on);
+        assert_onoff(match_intent(&runtime, "outside lights off"), "balcony", false);
+    }
+
+    #[test]
+    fn colour_phrasing_without_on_off_claims_as_colour() {
+        let (balcony, _) = fixture_zone("balcony");
+        let runtime = runtime_with(vec![(vec!["balcony", "outside"], balcony)]);
+        match match_intent(&runtime, "balcony lights purple") {
+            Some(MatchedIntent::Colour { zone, resolved }) => {
+                assert_eq!(zone.backend.name(), "balcony");
+                assert_eq!(resolved.canonical, "purple");
+            }
+            _ => panic!("expected a colour match"),
+        }
+    }
+
+    #[test]
+    fn set_to_colour_phrasing_claims_as_colour() {
+        let (balcony, _) = fixture_zone("balcony");
+        let runtime = runtime_with(vec![(vec!["balcony", "outside"], balcony)]);
+        match match_intent(&runtime, "set the balcony lights to sea green") {
+            Some(MatchedIntent::Colour { resolved, .. }) => {
+                assert_eq!(resolved.canonical, "sea green");
+            }
+            _ => panic!("expected a colour match"),
+        }
+    }
+
+    #[test]
+    fn unresolvable_colour_does_not_claim() {
+        let (balcony, _) = fixture_zone("balcony");
+        let runtime = runtime_with(vec![(vec!["balcony", "outside"], balcony)]);
+        assert!(match_intent(&runtime, "set the balcony lights to banana milkshake").is_none());
     }
 
     #[test]
@@ -692,9 +890,8 @@ mod tests {
             (vec!["balcony", "outside lights"], balcony),
             (vec!["outside"], outside),
         ]);
-        let (zone, _) =
-            match_intent(&runtime, "outside lights off").expect("should claim");
-        assert_eq!(zone.backend.name(), "balcony");
+        let matched = match_intent(&runtime, "outside lights off").expect("should claim");
+        assert_eq!(matched.zone().backend.name(), "balcony");
     }
 
     #[test]
@@ -710,6 +907,26 @@ mod tests {
         let (kitchen, _) = fixture_zone("kitchen");
         let runtime = runtime_with(vec![(vec!["kitchen"], kitchen)]);
         assert!(match_intent(&runtime, "kitchen lamp on").is_some());
+    }
+
+    #[test]
+    fn newly_configured_room_is_addressable() {
+        // N-zone support: a third zone added to the runtime (e.g. `study`)
+        // is voice-addressable and resolves to its canonical name.
+        let (kitchen, _) = fixture_zone("kitchen");
+        let (balcony, _) = fixture_zone("balcony");
+        let (study, _) = fixture_zone("study");
+        let runtime = runtime_with(vec![
+            (vec!["kitchen"], kitchen),
+            (vec!["balcony", "outside"], balcony),
+            (vec!["study", "the study"], study),
+        ]);
+        assert_onoff(match_intent(&runtime, "study lights off"), "study", false);
+        assert_onoff(
+            match_intent(&runtime, "turn the study lights on"),
+            "study",
+            true,
+        );
     }
 
     #[test]
@@ -765,6 +982,55 @@ mod tests {
         assert!(
             rt.find_by_canonical("balcony").is_none(),
             "Hue zone skipped when the app_key is missing"
+        );
+    }
+
+    /// Regression for the boot crash (BREAKING spec change): a Hue zone is
+    /// configured, the app_key IS present, but the bridge is unreachable and
+    /// there is no groups cache. The orchestrator must DEGRADE — register
+    /// the Hue zone (inactive) plus any other backends and boot — not abort.
+    /// A later discovery (self-heal) activates the zone without a restart.
+    #[tokio::test]
+    async fn unreachable_bridge_no_cache_degrades_and_registers_zone() {
+        let dir = tempfile::tempdir().unwrap();
+        let lights = dir.path().join("lights.yaml");
+        std::fs::write(
+            &lights,
+            r#"zones:
+- name: kitchen
+  aliases: [the kitchen]
+  backend: shelly
+  devices:
+  - ip: 192.168.2.197
+    channel: 0
+- name: balcony
+  aliases: [outside]
+  backend: hue
+  hue_name: balcony
+"#,
+        )
+        .unwrap();
+        // app_key present and valid, pointing at an unreachable bridge
+        // (127.0.0.1:1 → connection refused, fast). No cache file.
+        let app_key = dir.path().join("hue-app-key.json");
+        std::fs::write(
+            &app_key,
+            r#"{"app_key":"valid-key","bridge_ip":"127.0.0.1"}"#,
+        )
+        .unwrap();
+        let cache = dir.path().join("hue-groups.json");
+
+        let rt = init_lights_runtime_inner(&lights, &app_key, &cache)
+            .await
+            .expect("unreachable bridge with no cache must degrade, not abort")
+            .expect("zones are registered");
+
+        // BOTH zones registered — the Hue zone is present (inactive) so it
+        // self-heals; the Shelly zone works immediately.
+        assert!(rt.find_by_canonical("kitchen").is_some());
+        assert!(
+            rt.find_by_canonical("balcony").is_some(),
+            "degraded Hue zone is still registered (activates on self-heal)"
         );
     }
 

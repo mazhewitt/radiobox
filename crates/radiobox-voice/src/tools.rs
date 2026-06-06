@@ -139,25 +139,44 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
             heard_text,
         },
         "control_lights_zone_set" => {
-            // `state` is enum {on, off} in the schema; anything else is
-            // a validation error rather than an unknown tool.
-            let state = str_arg(&call.name, args, "state")?;
-            let on = match state {
-                "on" => true,
-                "off" => false,
-                other => {
-                    return Err(VoiceError::BadArgument {
-                        tool: call.name.clone(),
-                        arg: "state".to_string(),
-                        got: other.to_string(),
-                    }
-                    .into())
+            // A lights command is EITHER a binary `state` ({on, off}) OR a
+            // colour/white/scene `description`. A description present takes
+            // precedence (a colour command implies on); otherwise `state`
+            // is required and must be on/off.
+            let zone = str_arg(&call.name, args, "zone")?.to_string();
+            let description = args
+                .get("description")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            if let Some(description) = description {
+                Command::ControlLightsZoneSet {
+                    zone,
+                    on: true,
+                    description: Some(description),
+                    heard_text,
                 }
-            };
-            Command::ControlLightsZoneSet {
-                zone: str_arg(&call.name, args, "zone")?.to_string(),
-                on,
-                heard_text,
+            } else {
+                let state = str_arg(&call.name, args, "state")?;
+                let on = match state {
+                    "on" => true,
+                    "off" => false,
+                    other => {
+                        return Err(VoiceError::BadArgument {
+                            tool: call.name.clone(),
+                            arg: "state".to_string(),
+                            got: other.to_string(),
+                        }
+                        .into())
+                    }
+                };
+                Command::ControlLightsZoneSet {
+                    zone,
+                    on,
+                    description: None,
+                    heard_text,
+                }
             }
         }
         other => {
@@ -420,6 +439,49 @@ mod tests {
             Command::ControlLightsZoneSet { zone, on, .. } => {
                 assert_eq!(zone, "balcony");
                 assert!(!on);
+            }
+            other => panic!("expected ControlLightsZoneSet, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn control_lights_zone_set_parses_colour_description() {
+        let c = tool_call_to_command(&call(
+            "control_lights_zone_set",
+            json!({"zone": "balcony", "description": "sea green", "heard_text": "balcony lights sea green"}),
+        ))
+        .unwrap();
+        match c {
+            Command::ControlLightsZoneSet {
+                zone,
+                on,
+                description,
+                ..
+            } => {
+                assert_eq!(zone, "balcony");
+                // A colour command implies on.
+                assert!(on);
+                assert_eq!(description.as_deref(), Some("sea green"));
+            }
+            other => panic!("expected ControlLightsZoneSet, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn control_lights_zone_set_description_takes_precedence_over_state() {
+        // If both arrive, the colour description wins (a colour command
+        // implies on; we never silently drop it).
+        let c = tool_call_to_command(&call(
+            "control_lights_zone_set",
+            json!({"zone": "balcony", "state": "off", "description": "amber", "heard_text": "balcony amber"}),
+        ))
+        .unwrap();
+        match c {
+            Command::ControlLightsZoneSet {
+                description, on, ..
+            } => {
+                assert_eq!(description.as_deref(), Some("amber"));
+                assert!(on);
             }
             other => panic!("expected ControlLightsZoneSet, got {other:?}"),
         }

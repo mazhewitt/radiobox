@@ -68,6 +68,13 @@ radiobox_asr_fallback: "error"
 # c769e484-62fb-4715-88fd-c90191e66f14); the orchestrator resolves the
 # UUID at startup so renaming the room in the Hue app doesn't require
 # redeploying.
+#
+# The Hue app_key is provisioned from SOPS: the encrypted `hue_app_key`
+# and `hue_bridge_ip` values live in pi.sops.yml and are rendered to
+# /var/lib/radiobox/hue/hue-app-key.json (mode 0640) on deploy. When they
+# are absent the deploy leaves any existing on-host key untouched. Rotate
+# with `make rotate-hue` — see docs/runbooks/hue-rekey.md. Enumerate the
+# bridge's room/zone names for new zones with `make list-hue-zones`.
 radiobox_lights_zones:
   - name: kitchen
     aliases:

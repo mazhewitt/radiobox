@@ -181,14 +181,19 @@ pub enum Command {
         stream: String,
         heard_text: String,
     },
-    /// Voice on/off for a configured lighting zone. Aggregator-safety-net
+    /// Voice control for a configured lighting zone. Aggregator-safety-net
     /// path for `ControlLightsSkill`; the primary path is the regex
     /// claim. `zone` is the canonical zone name (`kitchen`, `balcony`)
-    /// the LLM resolved from a possibly-aliased utterance; `on=true`
-    /// means turn on.
+    /// the LLM resolved from a possibly-aliased utterance. Either a binary
+    /// `on`/`off` command or a colour/white/scene `description` (resolved
+    /// deterministically by the orchestrator). When `description` is
+    /// `Some`, it is a colour command and `on` is ignored (a colour command
+    /// always implies the zone is turned on).
     ControlLightsZoneSet {
         zone: String,
         on: bool,
+        #[serde(default)]
+        description: Option<String>,
         heard_text: String,
     },
 }
@@ -314,11 +319,15 @@ pub enum ResolvedPlayable {
     WasteCollectionQuery {
         stream: String,
     },
-    /// Voice on/off for a configured lighting zone. Carries the canonical
-    /// zone name (alias-resolved by the LLM) and the binary state.
+    /// Voice control for a configured lighting zone. Carries the canonical
+    /// zone name (alias-resolved by the LLM) and either the binary state
+    /// (`description: None`) or a colour/white/scene `description` the
+    /// orchestrator resolves deterministically (`on` ignored in that case).
     ControlLightsZoneSet {
         zone: String,
         on: bool,
+        #[serde(default)]
+        description: Option<String>,
     },
 }
 

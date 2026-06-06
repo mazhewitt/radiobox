@@ -19,7 +19,7 @@ use reqwest::Client;
 use tokio::task::JoinSet;
 use tracing::warn;
 
-use super::zone::{DeviceError, LightZone, ZoneOutcome};
+use super::zone::{DeviceError, LightCommand, LightZone, ZoneOutcome};
 
 /// Per-device timeout. LAN latency is sub-100 ms in practice; the relay
 /// itself responds promptly. 1500 ms is the spec's stated value and
@@ -62,7 +62,15 @@ impl LightZone for ShellyZone {
         &self.name
     }
 
-    async fn set(&self, on: bool) -> ZoneOutcome {
+    async fn set(&self, cmd: LightCommand) -> ZoneOutcome {
+        // Shelly Gen1 relays are binary on/off only. A colour/white/scene
+        // command is politely refused with NO state change — we must not
+        // toggle the relay as a side effect of an unsupported request.
+        let on = match cmd {
+            LightCommand::On => true,
+            LightCommand::Off => false,
+            LightCommand::Set(_) => return ZoneOutcome::Unsupported,
+        };
         if self.devices.is_empty() {
             warn!(
                 zone = self.name.as_str(),
@@ -298,10 +306,52 @@ mod tests {
     #[tokio::test]
     async fn zero_devices_is_all_failed() {
         let z = ShellyZone::new("empty".into(), vec![], Arc::new(Client::new()));
-        match z.set(true).await {
+        match z.set(LightCommand::On).await {
             ZoneOutcome::AllFailed { errors } => assert!(errors.is_empty()),
             other => panic!("expected AllFailed, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn colour_command_is_unsupported_with_no_state_change() {
+        use super::super::zone::{ColorTarget, LightState};
+        // A colour command to a Shelly relay zone must be refused with
+        // NO HTTP call (no relay toggle). The early return happens before
+        // the fan-out, so the configured device IP is never contacted.
+        let z = ShellyZone::new(
+            "kitchen".into(),
+            vec![ShellyDevice {
+                ip: "192.168.2.197".parse().unwrap(),
+                channel: 0,
+            }],
+            Arc::new(Client::new()),
+        );
+        let cmd = LightCommand::Set(LightState {
+            color: Some(ColorTarget::Mirek(370)),
+            brightness: Some(60),
+            dynamic: false,
+        });
+        match z.set(cmd).await {
+            ZoneOutcome::Unsupported => {}
+            other => panic!("expected Unsupported (no relay change), got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn on_off_still_toggles_the_relay() {
+        // On/off is unaffected by the colour-refusal guard.
+        let a = MockServer::start().await;
+        mount_ok(&a, 0, "on").await;
+        let zone = TestZone {
+            name: "kitchen".into(),
+            urls: vec![("a".into(), format!("{}/relay/0", a.uri()))],
+            http: Client::new(),
+        };
+        match zone.set(true).await {
+            ZoneOutcome::Ok { .. } => {}
+            other => panic!("expected Ok, got {other:?}"),
+        }
+        assert_eq!(a.received_requests().await.unwrap().len(), 1);
     }
 
     #[test]
