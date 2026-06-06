@@ -24,6 +24,8 @@
 //!   amber);
 //! - a brightness modifier ("bright", "dim", "N percent") layers on top.
 
+use csscolorparser::NAMED_COLORS;
+
 use super::zone::{ColorTarget, LightCommand, LightState};
 
 /// The resolved outcome of a `<description>`: the backend command plus the
@@ -40,68 +42,42 @@ pub struct ResolvedLight {
 const DEFAULT_COLOUR_BRIGHTNESS: u8 = 50;
 
 // ---------------------------------------------------------------------------
-// Category A — named colours (W3C/CSS subset). Spoken-friendly key (lower,
-// spaces collapsed at lookup time) → sRGB hex. This is the common subset of
-// the W3C named-colour list plus a couple of widely-spoken aliases (e.g.
-// "amber"); resolution still only ever matches a named entry, never an
-// invented value. Extend freely — adding a row is the only step.
+// Category A — named colours. The full W3C / CSS Color-4 named set is the
+// source of truth, resolved via `csscolorparser::NAMED_COLORS` (so spoken
+// multi-word names like "light cyan", "pale turquoise", "dark slate gray"
+// all resolve to their own distinct shade — the qualifier is never dropped).
+// Matching scans the spoken text for the LONGEST run of words that, joined
+// without spaces, is a CSS name (see `match_named_colour`).
+//
+// `EXTRA_COLOURS` covers colours people say that are NOT in the CSS set, plus
+// ASR homophones. Spoken key (lowercased, spaced) → sRGB bytes.
 // ---------------------------------------------------------------------------
-const NAMED_COLOURS: &[(&str, &str)] = &[
-    ("red", "#FF0000"),
-    ("green", "#008000"),
-    ("lime", "#00FF00"),
-    ("blue", "#0000FF"),
-    ("yellow", "#FFFF00"),
-    ("cyan", "#00FFFF"),
-    ("aqua", "#00FFFF"),
-    ("magenta", "#FF00FF"),
-    ("fuchsia", "#FF00FF"),
-    ("orange", "#FFA500"),
-    ("amber", "#FFBF00"),
-    ("gold", "#FFD700"),
-    ("pink", "#FFC0CB"),
-    ("hot pink", "#FF69B4"),
-    ("deep pink", "#FF1493"),
-    ("purple", "#800080"),
-    ("violet", "#EE82EE"),
-    ("indigo", "#4B0082"),
-    ("turquoise", "#40E0D0"),
-    ("teal", "#008080"),
-    ("sea green", "#2E8B57"),
-    ("see green", "#2E8B57"), // ASR homophone of "sea green" (/siː/)
-    ("forest green", "#228B22"),
-    ("spring green", "#00FF7F"),
-    ("olive", "#808000"),
-    ("lime green", "#32CD32"),
-    ("sky blue", "#87CEEB"),
-    ("light blue", "#ADD8E6"),
-    ("royal blue", "#4169E1"),
-    ("navy", "#000080"),
-    ("steel blue", "#4682B4"),
-    ("dodger blue", "#1E90FF"),
-    ("coral", "#FF7F50"),
-    ("salmon", "#FA8072"),
-    ("tomato", "#FF6347"),
-    ("crimson", "#DC143C"),
-    ("maroon", "#800000"),
-    ("brown", "#A52A2A"),
-    ("chocolate", "#D2691E"),
-    ("tan", "#D2B48C"),
-    ("beige", "#F5F5DC"),
-    ("khaki", "#F0E68C"),
-    ("lavender", "#E6E6FA"),
-    ("plum", "#DDA0DD"),
-    ("orchid", "#DA70D6"),
-    ("peach", "#FFDAB9"),
-    ("mint", "#98FF98"),
-    ("ivory", "#FFFFF0"),
-    ("silver", "#C0C0C0"),
-    ("gray", "#808080"),
-    ("grey", "#808080"),
+const EXTRA_COLOURS: &[(&str, [u8; 3])] = &[
+    ("amber", [255, 191, 0]),     // not a CSS name; widely spoken
+    ("mint", [152, 255, 152]),    // CSS only has "mintcream"; keep the vivid mint
+    ("peach", [255, 218, 185]),   // CSS only has "peachpuff"; "peach" is the spoken form
+    ("see green", [46, 139, 87]), // ASR homophone of "sea green" (= CSS seagreen)
+];
+
+/// Curated representative palette advertised to the language model for
+/// near-miss normalisation of NON-CSS colour words ("banana" → "yellow").
+/// Resolution accepts the entire W3C set; this is just the guidance list the
+/// LLM maps onto, kept small enough for the prompt/schema. Every entry MUST
+/// be resolvable (asserted by a drift test). Includes a few light/dark/pale
+/// forms so the model sees that qualifiers are first-class.
+const REPRESENTATIVE_COLOURS: &[&str] = &[
+    "red", "green", "lime", "blue", "yellow", "cyan", "magenta", "orange", "amber", "gold",
+    "pink", "hot pink", "deep pink", "purple", "violet", "indigo", "turquoise", "teal",
+    "sea green", "forest green", "spring green", "olive", "lime green", "sky blue", "light blue",
+    "light cyan", "pale turquoise", "light green", "royal blue", "navy", "dark blue", "steel blue",
+    "coral", "salmon", "tomato", "crimson", "maroon", "brown", "chocolate", "tan", "beige",
+    "khaki", "lavender", "plum", "orchid", "peach", "mint", "ivory", "silver", "gray", "grey",
+    "white",
 ];
 
 /// Named colours that read perceptually dim at the flat default and so get
-/// a bumped brightness so they appear comparable. Key matches `NAMED_COLOURS`.
+/// a bumped brightness so they appear comparable. Key matches the spoken
+/// (lowercased) colour name.
 const DIM_COLOUR_BRIGHTNESS: &[(&str, u8)] = &[
     ("violet", 40),
     ("purple", 40),
@@ -192,9 +168,19 @@ pub fn hex_to_xy(hex: &str) -> Option<(f64, f64)> {
     if h.len() != 6 {
         return None;
     }
-    let r = u8::from_str_radix(&h[0..2], 16).ok()? as f64 / 255.0;
-    let g = u8::from_str_radix(&h[2..4], 16).ok()? as f64 / 255.0;
-    let b = u8::from_str_radix(&h[4..6], 16).ok()? as f64 / 255.0;
+    let r = u8::from_str_radix(&h[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&h[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&h[4..6], 16).ok()?;
+    rgb_to_xy([r, g, b])
+}
+
+/// Convert sRGB bytes to a Hue CIE `xy` chromaticity (same gamma + matrix as
+/// [`hex_to_xy`]). Returns `None` for zero-luminance (pure black) where `xy`
+/// is undefined.
+pub fn rgb_to_xy(rgb: [u8; 3]) -> Option<(f64, f64)> {
+    let r = rgb[0] as f64 / 255.0;
+    let g = rgb[1] as f64 / 255.0;
+    let b = rgb[2] as f64 / 255.0;
 
     let expand = |c: f64| {
         if c > 0.04045 {
@@ -312,6 +298,70 @@ fn parse_percent(text: &str) -> Option<u8> {
     None
 }
 
+/// The set of colour / white-tone / scene names the resolver recognises,
+/// derived directly from the three tables (`NAMED_COLOURS`, `WHITE_TONES`,
+/// `SCENES`) so it can never drift from what [`resolve`] actually accepts.
+///
+/// This is the vocabulary presented to the language model so it can map an
+/// unknown spoken colour ("banana") onto a known entry ("yellow"). Every
+/// returned name is guaranteed resolvable by [`resolve`] (asserted by a
+/// drift test). Two table entries are deliberately filtered out — they
+/// resolve fine but are noise (or ambiguity) in a list shown to the model:
+/// - "see green" — the ASR-homophone alias of "sea green";
+/// - "party" — the bare 1-word alias of the "party mode" scene. Exposing
+///   both would let the model emit "party", whose canonical confirmation is
+///   "party" rather than "party mode"; we advertise only "party mode".
+pub fn known_vocabulary() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = Vec::new();
+    names.extend(REPRESENTATIVE_COLOURS.iter().copied());
+    names.extend(WHITE_TONES.iter().map(|(word, _, _)| *word));
+    names.extend(
+        SCENES
+            .iter()
+            .map(|s| s.phrase)
+            .filter(|phrase| *phrase != "party"),
+    );
+    names
+}
+
+/// Look up a spoken colour by its spaced form (e.g. "pale turquoise") and
+/// its space-stripped form (e.g. "paleturquoise"). CSS names are the
+/// space-stripped key; `EXTRA_COLOURS` are keyed by the spaced form.
+fn lookup_colour(spaced: &str, joined: &str) -> Option<[u8; 3]> {
+    if let Some(rgb) = NAMED_COLORS.get(joined.into()) {
+        return Some(*rgb);
+    }
+    EXTRA_COLOURS
+        .iter()
+        .find(|(k, _)| *k == spaced)
+        .map(|(_, rgb)| *rgb)
+}
+
+/// Scan `tokens` for the LONGEST run of adjacent words that names a colour
+/// (CSS or `EXTRA_COLOURS`). Returns `(word_count, rgb, spoken)` for the best
+/// match, or `None`. "pale turquoise" (2 words) beats "turquoise" (1) so the
+/// qualifier is never dropped.
+fn match_named_colour(tokens: &[&str]) -> Option<(usize, [u8; 3], String)> {
+    let max_n = tokens.len().min(3);
+    let mut best: Option<(usize, [u8; 3], String)> = None;
+    for start in 0..tokens.len() {
+        for n in (1..=max_n).rev() {
+            if start + n > tokens.len() {
+                continue;
+            }
+            let words = &tokens[start..start + n];
+            let spaced = words.join(" ");
+            let joined = words.concat();
+            if let Some(rgb) = lookup_colour(&spaced, &joined) {
+                if best.as_ref().map(|(w, _, _)| n > *w).unwrap_or(true) {
+                    best = Some((n, rgb, spaced));
+                }
+            }
+        }
+    }
+    best
+}
+
 /// Resolve a raw spoken `<description>` to a [`ResolvedLight`], or `None`
 /// when it matches no named colour, white tone, or scene (the skill then
 /// does not claim and routing falls through to the aggregator).
@@ -341,14 +391,9 @@ pub fn resolve(description: &str) -> Option<ResolvedLight> {
             consider(word_count(s.phrase), Category::Scene, MatchKind::Scene(s));
         }
     }
-    for (name, hex) in NAMED_COLOURS {
-        if contains_phrase(&text, name) {
-            consider(
-                word_count(name),
-                Category::Named,
-                MatchKind::Named { name, hex },
-            );
-        }
+    let tokens: Vec<&str> = text.split(' ').collect();
+    if let Some((words, rgb, spoken)) = match_named_colour(&tokens) {
+        consider(words, Category::Named, MatchKind::Named { rgb, spoken });
     }
     for (word, mirek, default_b) in WHITE_TONES {
         if contains_phrase(&text, word) {
@@ -383,12 +428,12 @@ pub fn resolve(description: &str) -> Option<ResolvedLight> {
                 canonical: s.phrase.to_string(),
             })
         }
-        MatchKind::Named { name, hex } => {
-            let (x, y) = hex_to_xy(hex)?;
+        MatchKind::Named { rgb, spoken } => {
+            let (x, y) = rgb_to_xy(rgb)?;
             let bright = brightness
                 .map(|(b, _)| b)
-                .unwrap_or_else(|| default_brightness_for(name));
-            let canonical = with_modifier(brightness.and_then(|(_, m)| m), name);
+                .unwrap_or_else(|| default_brightness_for(&spoken));
+            let canonical = with_modifier(brightness.and_then(|(_, m)| m), &spoken);
             Some(ResolvedLight {
                 command: LightCommand::Set(LightState {
                     color: Some(ColorTarget::Xy { x, y }),
@@ -420,8 +465,8 @@ pub fn resolve(description: &str) -> Option<ResolvedLight> {
 enum MatchKind {
     Scene(&'static ScenePreset),
     Named {
-        name: &'static str,
-        hex: &'static str,
+        rgb: [u8; 3],
+        spoken: String,
     },
     White {
         word: &'static str,
@@ -617,6 +662,76 @@ mod tests {
         let see = resolve("see green").unwrap();
         let sea = resolve("sea green").unwrap();
         assert_eq!(see.command, sea.command, "same xy as sea green");
+    }
+
+    #[test]
+    fn full_w3c_names_resolve_and_qualifier_is_not_dropped() {
+        // The reported bug: "light cyan" / "pale turquoise" set plain
+        // cyan / turquoise because the qualifier was dropped. The longest
+        // CSS n-gram must win, giving the distinct W3C shade.
+        let cyan = resolve("set the lights to cyan").unwrap();
+        let light_cyan = resolve("set the lights to light cyan").unwrap();
+        assert_eq!(light_cyan.canonical, "light cyan");
+        assert_ne!(
+            cyan.command, light_cyan.command,
+            "light cyan must differ from cyan (#E0FFFF vs #00FFFF)"
+        );
+
+        let turq = resolve("set the lights to turquoise").unwrap();
+        let pale = resolve("set the lights to pale turquoise").unwrap();
+        assert_eq!(pale.canonical, "pale turquoise");
+        assert_ne!(
+            turq.command, pale.command,
+            "pale turquoise must differ from turquoise"
+        );
+
+        // The exact reported xy for light cyan (#E0FFFF = 224,255,255).
+        if let LightCommand::Set(LightState {
+            color: Some(ColorTarget::Xy { x, y }),
+            ..
+        }) = light_cyan.command
+        {
+            let (ex, ey) = rgb_to_xy([224, 255, 255]).unwrap();
+            approx(x, ex);
+            approx(y, ey);
+        } else {
+            panic!("light cyan should resolve to an xy colour");
+        }
+    }
+
+    #[test]
+    fn extra_non_css_colours_still_resolve() {
+        // amber / mint / peach are not CSS names but are household-spoken.
+        assert!(resolve("amber").is_some());
+        assert!(resolve("mint").is_some());
+        assert!(resolve("peach").is_some());
+    }
+
+    #[test]
+    fn known_vocabulary_is_non_empty_and_fully_resolvable() {
+        // Drift guard: the vocabulary shown to the LLM must be derived from
+        // the resolution tables, so every name it lists resolves cleanly.
+        let vocab = known_vocabulary();
+        assert!(!vocab.is_empty(), "vocabulary must not be empty");
+        for name in &vocab {
+            assert!(
+                resolve(name).is_some(),
+                "vocabulary name {name:?} is not resolvable by resolve()"
+            );
+        }
+        // Noise/ambiguity aliases are intentionally excluded from the list.
+        assert!(
+            !vocab.contains(&"see green"),
+            "the homophone alias should not be in the LLM-facing vocabulary"
+        );
+        assert!(
+            !vocab.contains(&"party"),
+            "the bare 'party' alias should not be exposed (only 'party mode')"
+        );
+        // Spot-check coverage across the three categories.
+        assert!(vocab.contains(&"yellow"), "named colours present");
+        assert!(vocab.contains(&"warm white"), "white tones present");
+        assert!(vocab.contains(&"party mode"), "scenes present");
     }
 
     #[test]

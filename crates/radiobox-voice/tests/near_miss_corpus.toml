@@ -1,0 +1,95 @@
+# Near-miss lights corpus for the `lights-near-miss-resolution` change.
+#
+# Text-only (the eval harness drives `intent()` from the `transcript`; the
+# `file` field is a label, no WAV is read). Exercises the static
+# `default_intent_*` path, which now carries the representative zone roster
+# and the colour vocabulary, so it measures whether gemma:
+#   - snaps a spoken room synonym to the closest configured zone, and
+#   - normalises an unknown colour word to a known vocabulary entry.
+#
+# Entity convention for control_lights (see eval::describe):
+#   "<zone>|on" / "<zone>|off" for on/off, "<zone>|<description>" for colour.
+
+# ── Zone near-miss (synonym → configured canonical zone) ──────────────────
+
+[[entry]]
+file = "near-miss/sitting-room-on"
+tool = "control_lights_zone_set"
+entity = "living room|on"
+transcript = "turn the sitting room lights on"
+
+[[entry]]
+file = "near-miss/lounge-on"
+tool = "control_lights_zone_set"
+entity = "living room|on"
+transcript = "turn the lounge lights on"
+
+[[entry]]
+file = "near-miss/sitting-room-off"
+tool = "control_lights_zone_set"
+entity = "living room|off"
+transcript = "switch off the sitting room lights"
+
+[[entry]]
+file = "near-miss/outside-on"
+tool = "control_lights_zone_set"
+entity = "balcony|on"
+transcript = "turn the outside lights on"
+
+# ── Colour near-miss (unknown word → known vocabulary entry) ──────────────
+
+[[entry]]
+file = "near-miss/balcony-banana"
+tool = "control_lights_zone_set"
+entity = "balcony|yellow"
+transcript = "set the balcony lights to banana"
+
+[[entry]]
+file = "near-miss/balcony-aubergine"
+tool = "control_lights_zone_set"
+entity = "balcony|purple"
+transcript = "set the balcony lights to aubergine"
+
+[[entry]]
+file = "near-miss/balcony-ruby"
+tool = "control_lights_zone_set"
+entity = "balcony|red"
+transcript = "set the balcony lights to ruby"
+
+[[entry]]
+file = "near-miss/balcony-rose"
+tool = "control_lights_zone_set"
+entity = "balcony|pink"
+transcript = "set the balcony lights to rose"
+
+# ── Controls (exact alias + exact vocabulary — should always pass) ────────
+
+[[entry]]
+file = "near-miss/kitchen-on"
+tool = "control_lights_zone_set"
+entity = "kitchen|on"
+transcript = "turn the kitchen lights on"
+
+[[entry]]
+file = "near-miss/balcony-sea-green"
+tool = "control_lights_zone_set"
+entity = "balcony|sea green"
+transcript = "set the balcony lights to sea green"
+
+# ── Negative controls (cross-skill safety) ───────────────────────────────
+# Colour-map words that appear in the lights prompt ('lemon' → yellow,
+# 'sky' → sky blue) MUST NOT pull a non-lights utterance into
+# control_lights. Guards against the strengthened colour-mapping fragment
+# over-triggering on other skills.
+
+[[entry]]
+file = "near-miss/neg-lemon-shopping"
+tool = "add_to_shopping_list"
+entity = "lemon"
+transcript = "add lemon to the shopping list"
+
+[[entry]]
+file = "near-miss/neg-sky-at-night"
+tool = "play_audio"
+entity = "The Sky at Night"
+transcript = "play the sky at night"
