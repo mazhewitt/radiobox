@@ -16,25 +16,13 @@ use crate::spotify::{Provider, SpotifyError};
 
 use super::PlaybackOpsError;
 
-/// Below this many seconds behind the live edge we treat the stream as "at
-/// live" and announce the station only (no clock-time). Above it the resume
-/// is meaningfully time-shifted (e.g. the user paused live radio for a
-/// while) and we announce the broadcast clock-time.
-const LIVE_BEHIND_THRESHOLD_S: f64 = 30.0;
-/// Sanity ceiling: a behind-live offset larger than this is almost certainly
-/// a stale/garbage `duration` from the resolver — degrade to station-only.
-const LIVE_BEHIND_MAX_S: f64 = 6.0 * 3600.0;
-
 /// Result of a provider-named resume. Carries exactly what the confirmation
 /// layer needs to speak the right phrase.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResumeProviderOutcome {
-    /// BBC live radio resumed. `clock_time` is `Some((hour24, minute))` when
-    /// the stream is meaningfully behind the live edge; `None` at live edge.
-    BbcLive {
-        station_id: String,
-        clock_time: Option<(u32, u32)>,
-    },
+    /// BBC live radio resumed by rejoining the live edge (a fresh resolve;
+    /// see `resume_bbc`). Confirmation is station-only ("Resuming Radio 4").
+    BbcLive { station_id: String },
     /// BBC on-demand programme resumed.
     BbcOnDemand { title: String },
     /// Spotify resumed (warm unpause or cold replay). Music is the ack — no
@@ -115,40 +103,46 @@ async fn resume_bbc(
     state: &Arc<ServerState>,
     last: crate::server::LastBbc,
 ) -> Result<ResumeProviderOutcome, PlaybackOpsError> {
-    // Warm probe — is the mpv session still alive (paused/playing)?
-    let resolver_state = crate::resolve::playback_state(&state.config).await.ok();
-    let state_str = resolver_state
-        .as_ref()
-        .and_then(|v| v.get("state").and_then(|s| s.as_str()))
-        .unwrap_or("idle");
-    let warm = matches!(state_str, "paused" | "playing");
-
-    if warm {
-        // Unpause in place — position preserved.
-        crate::resolve::unpause(&state.config)
-            .await
-            .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))?;
-        return Ok(bbc_outcome_from_state(&last, resolver_state.as_ref()));
-    }
-
-    // Cold replay from per-provider memory.
     match last.kind {
         BbcContentKind::Live => {
+            // Live radio: ALWAYS rejoin the live edge with a fresh resolve —
+            // never warm-unpause. A paused live HLS stream sits behind the
+            // live edge on the sliding-window master URL; unpausing resumes a
+            // position that falls out of the window, so it plays briefly then
+            // EOFs to silence (and a subsequent "back to live" can't recover
+            // it). Re-resolving starts a fresh, sustainable stream at the live
+            // edge. (Resuming *behind* live with the broadcast clock-time would
+            // need DVR/shim support — tracked as a follow-up.)
             crate::resolve::play(&state.config, ContentType::LiveRadio, &last.station_or_title)
                 .await
                 .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))?;
-            // Rejoined the live edge — no cursor.
             Ok(ResumeProviderOutcome::BbcLive {
                 station_id: last.station_or_title,
-                clock_time: None,
             })
         }
         BbcContentKind::OnDemand => {
+            // On-demand: warm-unpause-first (position preserved); cold replay +
+            // seek to the stored cursor when the session has died. On-demand
+            // streams are seekable, so resuming the exact position is reliable.
+            let resolver_state = crate::resolve::playback_state(&state.config).await.ok();
+            let state_str = resolver_state
+                .as_ref()
+                .and_then(|v| v.get("state").and_then(|s| s.as_str()))
+                .unwrap_or("idle");
+            let warm = matches!(state_str, "paused" | "playing");
+            if warm {
+                crate::resolve::unpause(&state.config)
+                    .await
+                    .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))?;
+                return Ok(ResumeProviderOutcome::BbcOnDemand {
+                    title: last.station_or_title,
+                });
+            }
             crate::resolve::play(&state.config, ContentType::Audio, &last.station_or_title)
                 .await
                 .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))?;
-            // Seek to the stored cursor so the resume lands where the user
-            // left off (skip when 0 / unknown — fresh content starts there).
+            // Seek to the stored cursor so the resume lands where the user left
+            // off (skip when 0 / unknown — fresh content starts there).
             if let Some(pos) = last.position_s {
                 if pos >= 1.0 {
                     use crate::resolve::{seek, SeekMode};
@@ -162,43 +156,6 @@ async fn resume_bbc(
             })
         }
     }
-}
-
-/// Build the confirmation outcome for a warm BBC resume from the recorded
-/// memory and the live `/state` snapshot.
-fn bbc_outcome_from_state(
-    last: &crate::server::LastBbc,
-    resolver_state: Option<&serde_json::Value>,
-) -> ResumeProviderOutcome {
-    match last.kind {
-        BbcContentKind::OnDemand => ResumeProviderOutcome::BbcOnDemand {
-            title: last.station_or_title.clone(),
-        },
-        BbcContentKind::Live => {
-            let clock_time = resolver_state.and_then(broadcast_clock_time);
-            ResumeProviderOutcome::BbcLive {
-                station_id: last.station_or_title.clone(),
-                clock_time,
-            }
-        }
-    }
-}
-
-/// Compute the broadcast wall-clock time of the resumed live cursor from the
-/// resolver `/state` snapshot: `behind_live = duration − mediaTime`,
-/// `broadcast = now − behind_live`. Returns `None` (→ station-only phrasing)
-/// at the live edge or when the fields are absent / nonsensical. See
-/// design D5.
-fn broadcast_clock_time(resolver_state: &serde_json::Value) -> Option<(u32, u32)> {
-    let media_time = resolver_state.get("mediaTime").and_then(|v| v.as_f64())?;
-    let duration = resolver_state.get("duration").and_then(|v| v.as_f64())?;
-    let behind = duration - media_time;
-    if !(LIVE_BEHIND_THRESHOLD_S..=LIVE_BEHIND_MAX_S).contains(&behind) {
-        return None;
-    }
-    let broadcast = chrono::Local::now() - chrono::Duration::seconds(behind as i64);
-    use chrono::Timelike;
-    Some((broadcast.hour(), broadcast.minute()))
 }
 
 async fn resume_spotify(
@@ -394,6 +351,45 @@ mod tests {
             outcome,
             ResumeProviderOutcome::BbcOnDemand {
                 title: "The Food Programme".to_string()
+            }
+        );
+        assert_eq!(*state.current_provider.read().await, Provider::Bbc);
+    }
+
+    /// Live: ALWAYS rejoin the live edge via a fresh /play — never warm-unpause
+    /// (a paused live HLS stream can't be unpaused → silence). No /unpause.
+    #[tokio::test]
+    async fn live_resume_rejoins_live_edge_never_unpauses() {
+        let resolver = MockServer::start().await;
+        // A warm probe / unpause here would be the old buggy behaviour.
+        Mock::given(method("POST"))
+            .and(path("/unpause"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/play"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing", "title": "BBC Radio 4"
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let state = state_with_resolver(resolver.uri());
+        *state.current_provider.write().await = Provider::Spotify;
+        *state.last_bbc.write().await = Some(LastBbc {
+            kind: BbcContentKind::Live,
+            station_or_title: "bbc_radio_fourfm".to_string(),
+            position_s: None,
+        });
+
+        let outcome = resume_provider(&state, ResumeTarget::Bbc).await.expect("ok");
+        assert_eq!(
+            outcome,
+            ResumeProviderOutcome::BbcLive {
+                station_id: "bbc_radio_fourfm".to_string()
             }
         );
         assert_eq!(*state.current_provider.read().await, Provider::Bbc);

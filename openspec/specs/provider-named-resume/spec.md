@@ -54,23 +54,34 @@ The orchestrator SHALL maintain two in-memory, non-persisted fields in shared ap
 
 ### Requirement: Provider-named resume resolves the resume target
 
-For a `ResumeProvider(P)` action the orchestrator SHALL:
+For a `ResumeProvider(P)` action the orchestrator SHALL resolve the target as follows.
 
-1. If provider `P`'s underlying session is still warm — for BBC the resolver `/state` is `paused` or `playing`; for Spotify a `resume()` call does not return `NoActiveSession` — resume it in place WITHOUT re-resolving, preserving the existing position.
-2. Otherwise, if `last_P` is set, re-resolve from `last_P` (BBC via resolver `/play`; Spotify via `play_context`) and SHALL then seek to the stored cursor so the resume lands where the user left off. BBC live content rejoins live when no cursor is stored.
+**BBC live radio** SHALL ALWAYS rejoin the live edge with a fresh resolve (resolver `/play`, content type live radio) — it SHALL NOT warm-unpause. A paused live HLS stream sits behind the live edge on the sliding-window master URL; unpausing resumes a position that has fallen out of the window, so it plays briefly then EOFs to silence (and a subsequent "back to live" cannot recover it). A fresh resolve starts a sustainable stream at the live edge.
+
+**BBC on-demand** and **Spotify**:
+
+1. If provider `P`'s underlying session is still warm — for BBC on-demand the resolver `/state` is `paused` or `playing`; for Spotify a `resume()` call does not return `NoActiveSession` — resume it in place WITHOUT re-resolving, preserving the existing position. (On-demand streams are seekable, so resuming the exact position is reliable.)
+2. Otherwise, if `last_P` is set, re-resolve from `last_P` (BBC on-demand via resolver `/play`; Spotify via `play_context`) and SHALL then seek to the stored cursor so the resume lands where the user left off.
 3. Otherwise (`last_P` is `None`), the action SHALL fail with a provider-specific spoken error and SHALL NOT start playback.
 
-On success (paths 1 and 2) the orchestrator SHALL set `current_provider = P` and mark the provider as playing so the wake/listen duck does not implicitly resume the other provider. The outgoing provider needs no explicit pause on the voice path (the wake/listen duck already paused it); on the MCP / text path the orchestrator SHALL defensively pause the other provider before resuming `P`.
+On any successful resume the orchestrator SHALL set `current_provider = P` and mark the provider as playing so the wake/listen duck does not implicitly resume the other provider. The outgoing provider needs no explicit pause on the voice path (the wake/listen duck already paused it); on the MCP / `/say` text path — which has no listen-window duck — the orchestrator SHALL defensively pause the other provider before resuming `P` (only once the named provider is confirmed resumable, so a "nothing playing" resume does not stop the other provider).
 
-#### Scenario: Warm BBC session resumes in place
+#### Scenario: BBC live resume rejoins the live edge
+
+- **WHEN** the user utters "resume the bbc" (or "resume the radio") and `last_bbc` holds a live station
+- **THEN** the orchestrator re-resolves the live station via resolver `/play` and does NOT call unpause
+- **AND** playback rejoins the live edge
+- **AND** `current_provider` is set to `Provider::Bbc`
+
+#### Scenario: Warm BBC on-demand session resumes in place
 
 - **WHEN** the user utters "resume the bbc"
-- **AND** the resolver `/state` reports `paused`
+- **AND** `last_bbc` holds an on-demand programme and the resolver `/state` reports `paused`
 - **THEN** the orchestrator calls resolver unpause and does NOT re-resolve
 - **AND** the playback position is preserved
 - **AND** `current_provider` is set to `Provider::Bbc`
 
-#### Scenario: Cold BBC session replays from memory and seeks to cursor
+#### Scenario: Cold BBC on-demand session replays from memory and seeks to cursor
 
 - **WHEN** the user utters "resume the bbc"
 - **AND** the resolver `/state` reports `idle` but `last_bbc` holds an on-demand programme with a cursor
@@ -116,22 +127,18 @@ On success (paths 1 and 2) the orchestrator SHALL set `current_provider = P` and
 
 On a successful provider-named resume the orchestrator SHALL speak a confirmation derived from the resume target:
 
-- Live radio resumed with a position cursor → "Resuming \<station\> from \<broadcast clock-time of the cursor\>" (e.g. "Resuming BBC Radio 4 from four forty-four pm"). The clock-time SHALL be the broadcast time corresponding to the resumed audio position, rendered as spoken words.
+- Live radio (always rejoined at the live edge) → "Resuming \<station\>" (e.g. "Resuming Radio 4").
 - On-demand programme or podcast → "Resuming \<title\>" (e.g. "Resuming The Food Programme").
-- Live radio resumed with no cursor (at live edge) → "Resuming \<station\>" (e.g. "Resuming Radio 4").
 
-#### Scenario: Live radio with cursor announces broadcast time
+> Note: a broadcast clock-time phrasing for resuming *behind* live ("Resuming BBC Radio 4 from four forty-four pm") is deferred — it requires DVR/shim playback of the paused position, which the master live URL cannot sustain. Until then, live resume rejoins the live edge with station-only confirmation.
 
-- **WHEN** a "resume the bbc" resolves to live radio whose cursor maps to 16:44 broadcast time
-- **THEN** the confirmation is "Resuming BBC Radio 4 from four forty-four pm"
+#### Scenario: Live radio announces station only
+
+- **WHEN** a "resume the bbc" rejoins the live edge for BBC Radio 4
+- **THEN** the confirmation is "Resuming Radio 4"
 
 #### Scenario: On-demand programme announces title only
 
 - **WHEN** a resume resolves to an on-demand programme titled "The Food Programme"
 - **THEN** the confirmation is "Resuming The Food Programme"
-
-#### Scenario: Live radio at live edge announces station only
-
-- **WHEN** a "resume the bbc" resolves to live radio with no stored cursor
-- **THEN** the confirmation is "Resuming Radio 4"
 

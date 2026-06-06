@@ -512,16 +512,9 @@ pub(crate) async fn dispatch_resume_provider_mcp(
             use crate::playback_ops::ResumeProviderOutcome;
             let mut env = json!({ "action": "resume_provider", "target": target_name });
             match outcome {
-                ResumeProviderOutcome::BbcLive {
-                    station_id,
-                    clock_time,
-                } => {
+                ResumeProviderOutcome::BbcLive { station_id } => {
                     env["outcome"] = json!("bbc_live");
                     env["station_id"] = json!(station_id);
-                    if let Some((h, m)) = clock_time {
-                        env["broadcast_hour"] = json!(h);
-                        env["broadcast_minute"] = json!(m);
-                    }
                 }
                 ResumeProviderOutcome::BbcOnDemand { title } => {
                     env["outcome"] = json!("bbc_on_demand");
