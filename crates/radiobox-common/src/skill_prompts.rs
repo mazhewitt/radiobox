@@ -873,7 +873,7 @@ pub fn convert_schema() -> Value {
 // skill.
 
 pub const CONTROL_LIGHTS_PROMPT_FRAGMENT: &str = "\
-- `control_lights_zone_set` — when the user asks to turn a configured lighting zone on/off OR to set its colour, white tone, or scene. For on/off pass `state`. For a colour/white/scene request pass `description` with the colour words as the user said them (e.g. 'sea green', 'candlelight', 'dim evening', 'really bright warm white') — do NOT translate it to a hex/temperature, the orchestrator resolves it. A colour command implies the zone turns on. Configured Hue zones support colour; Shelly relay zones (e.g. `kitchen`) are on/off only.
+- `control_lights_zone_set` — when the user asks to turn a configured lighting zone on/off OR to set its colour, white tone, or scene. For on/off pass `state`. For a colour/white/scene request pass `description` with the colour words as the user said them (e.g. 'sea green', 'candlelight', 'dim evening', 'really bright warm white') — do NOT translate it to a hex/temperature, the orchestrator resolves it. A colour command implies the zone turns on. Zones are configured per install (e.g. `kitchen`, `balcony`, `living room`); pass the room the user named even if it's not in the examples below, and let the orchestrator validate it. Hue zones support colour; Shelly relay zones (e.g. `kitchen`) are on/off only.
 
 Lights examples (always emit a tool call):
 - 'turn the kitchen lights on' → control_lights_zone_set(zone='kitchen', state='on')

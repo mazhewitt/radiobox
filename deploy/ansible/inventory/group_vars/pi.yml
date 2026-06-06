@@ -92,3 +92,55 @@ radiobox_lights_zones:
       - "the balcony"
     backend: hue
     hue_name: balcony
+  # All Hue rooms/zones on the household bridge (from `make list-hue-zones`).
+  - name: living room
+    aliases:
+      - "the living room"
+      - lounge
+    backend: hue
+    hue_name: Living Room
+  - name: dining area
+    aliases:
+      - "the dining area"
+      - dining
+    backend: hue
+    hue_name: Dining Area
+  - name: dining sofa
+    aliases:
+      - "the dining sofa"
+    backend: hue
+    hue_name: Dining Sofa
+  - name: lily bedroom
+    aliases:
+      - "lily's bedroom"
+      - "lily's room"
+    backend: hue
+    hue_name: Lily Bedroom
+  - name: master bedroom
+    aliases:
+      - "the master bedroom"
+      - "the bedroom"
+    backend: hue
+    hue_name: Master bedroom
+  - name: over dining table
+    aliases:
+      - "over the dining table"
+      - "dining table"
+    backend: hue
+    hue_name: Over dining table
+  - name: play area
+    aliases:
+      - "the play area"
+    backend: hue
+    hue_name: Play area
+  - name: study
+    aliases:
+      - "the study"
+    backend: hue
+    hue_name: Study
+  - name: torensroom
+    aliases:
+      - "toren's room"
+      - "torens room"
+    backend: hue
+    hue_name: torensroom
