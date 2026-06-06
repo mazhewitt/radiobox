@@ -1,6 +1,6 @@
 # Instrument wake-to-command gap (prereq for late-fire tuning)
 
-Status: ready-for-agent
+Status: resolved (2026-06-06) → openspec/changes/deploy-reliability-and-wake-gap-quick-wins (wakeword image with the gap span deployed to Pi)
 
 ## What
 

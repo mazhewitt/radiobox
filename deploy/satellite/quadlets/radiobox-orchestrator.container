@@ -7,6 +7,10 @@
 Description=Radiobox orchestrator (Rust + axum)
 After=radiobox-resolver.service radiobox-piper.service
 Wants=radiobox-resolver.service radiobox-piper.service
+# Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
+# under [Service] (silently falls back to 10s). See radiobox-gluetun for rationale.
+StartLimitIntervalSec=300s
+StartLimitBurst=10
 
 [Container]
 Image=localhost/radiobox-orchestrator:__ORCHESTRATOR_IMAGE_TAG__
@@ -19,8 +23,6 @@ PodmanArgs=--replace
 [Service]
 Restart=on-failure
 RestartSec=5s
-StartLimitIntervalSec=300s
-StartLimitBurst=10
 ExecStartPre=-/usr/bin/podman rm -f radiobox-orchestrator
 
 [Install]

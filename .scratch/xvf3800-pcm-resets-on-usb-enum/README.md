@@ -1,8 +1,41 @@
 # XVF3800 PCM playback level resets to UAC default on USB enumeration
 
-Status: ready-for-agent
+Status: ready-for-agent (2026-06-06) — deferred out of openspec/changes/deploy-reliability-and-wake-gap-quick-wins after hardware testing disproved the simple udev-rule fix; needs the delayed/retried apply below
 Reported: 2026-05-31
 Reporter: mazda
+
+## UPDATE 2026-06-06 — hardware testing disproved the simple fix
+
+The proposed udev rule below (and even the stock `90-alsa-restore.rules`) does
+**not** work. Tested end-to-end on the kitchen Pi:
+
+- A udev `add` rule keyed on `2886:001a` with `ENV{DEVTYPE}=="usb_device"` and a
+  `sleep 1` was installed and confirmed (via `udevadm test`) to **match** the
+  device add event and collect the RUN. But after a real replug, numid 5 was
+  still **37** (numid 6 = 60).
+- Root cause: `90-alsa-restore.rules` runs `alsactl restore` on the `controlC*`
+  sound add (after our usb_device add) and restores `/var/lib/alsa/asound.state`
+  — but even after `alsactl store` persisted 60, a real replug still left numid 5
+  at 37. The XVF3800 firmware re-asserts its UAC default (numid 5 → ~37; numid 6
+  unaffected → 60, hence the L/R asymmetry) at the **tail end** of enumeration,
+  *after* every synchronous restorer (our rule AND alsa-restore) has run.
+- Proven facts: `alsactl restore Array` and a manual `amixer cset numid=5 60`
+  both stick when the device is settled; a settled value is stable for ≥8 s with
+  no spontaneous reset. So the value is only clobbered *during* enumeration.
+
+### Robust fix (for the next agent)
+
+Fire a **delayed, decoupled, retried** apply from the udev add — e.g.
+`RUN+="/usr/bin/systemd-run --no-block /bin/sh -c 'for i in 1 2 3 4 5; do sleep 2; /usr/bin/amixer -c Array cset numid=5 <baseline>; /usr/bin/amixer -c Array cset numid=6 <baseline>; done'"`.
+This runs off the udev worker (no blocking) and keeps re-applying for ~10 s, so
+the last write lands *after* the firmware's 37-reset, where it then sticks.
+Thread `<baseline>` from `xvf3800_init_pcm_baseline` (role default should be added
+to `defaults/main.yml`; kitchen Pi host_var = 100 → amixer clamps to 60). Confirm
+with a real replug + `amixer -c Array cget numid=5/6` → both 60. Fixes 1 & 3 of
+the original bundle shipped; this was split back out because it is a materially
+larger change than the one-liner specified.
+
+---
 
 ## Problem
 

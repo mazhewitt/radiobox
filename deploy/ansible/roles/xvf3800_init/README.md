@@ -63,8 +63,13 @@ baseline; the role will re-apply and re-save.
   pinned, wire a register + diff that writes only when the device value
   differs and saves only when at least one write actually happened.
 - Hot-plug persistence of the PCM playback volume. The role re-applies
-  `amixer cset numid=5/6 60` on every deploy, but the device resets to
-  the USB-Audio-Class default (37/40 of 60) on every USB enumeration,
-  not just on reboot. A udev rule keyed off the XVF3800's VID:PID
-  would re-max on every plug-in event; today, a USB hot-plug between
-  deploys leaves the speaker too quiet until the next `make update-pi`.
+  `amixer cset numid=5/6` on every deploy, but the device resets numid 5 to
+  the USB-Audio-Class default (~37) on every USB enumeration, not just on
+  reboot. A first attempt at a udev rule (and even the stock
+  `90-alsa-restore.rules`) does NOT win: hardware testing on the kitchen Pi
+  (2026-06-06) showed the XVF3800 firmware re-asserts 37 at the *tail end* of
+  enumeration, after both the udev `add` rule and `alsactl restore` have run.
+  Once settled the value is stable, so the fix needs a *delayed/retried* apply
+  (e.g. `systemd-run --no-block` from the udev add running an
+  `amixer cset` retry loop over ~10 s). Tracked in
+  `.scratch/xvf3800-pcm-resets-on-usb-enum/`.

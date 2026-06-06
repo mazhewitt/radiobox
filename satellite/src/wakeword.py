@@ -1345,12 +1345,19 @@ def vad_endpointed_capture(
     no_speech_ms: int,
     threshold: float,
     min_speech_ms: int = 0,
-) -> tuple[list[np.ndarray], bool, int, bool]:
+) -> tuple[list[np.ndarray], bool, int, bool, int | None]:
     """Capture frames from `frames_iter` until VAD endpoints, hard cap is hit, or no speech is detected.
 
-    Returns ``(captured_frames, speech_seen, speech_ms, no_speech_bailed)``.
-    Caller dispatches when ``speech_seen`` is true; otherwise logs a diagnostic
-    and returns to the listening loop.
+    Returns ``(captured_frames, speech_seen, speech_ms, no_speech_bailed,
+    first_speech_ns)``. Caller dispatches when ``speech_seen`` is true;
+    otherwise logs a diagnostic and returns to the listening loop.
+
+    ``first_speech_ns`` is the ``time.monotonic_ns()`` stamp of the first VAD
+    sub-chunk whose probability crossed ``threshold`` in this live capture, or
+    ``None`` if no chunk ever crossed it (no command spoken). The caller pairs
+    it with the wake-detect stamp to compute ``wake_to_command_gap_ms``; the
+    ``None`` case is what makes "no command" distinguishable from "command at
+    t=0" (the attribute is then omitted rather than emitted as 0).
 
     ``min_speech_ms`` requires that many milliseconds of *consecutive* speech
     chunks before the silence-tail endpoint will fire. Brief blips (mic clicks,
@@ -1375,6 +1382,7 @@ def vad_endpointed_capture(
     speech_chunks = 0
     consecutive_speech = 0
     chunks_seen = 0
+    first_speech_ns: int | None = None
 
     for _ in range(max_frames):
         try:
@@ -1392,9 +1400,22 @@ def vad_endpointed_capture(
                 prob = float(vad.process_array(sub))
             except Exception as err:  # pragma: no cover - defensive
                 LOG.warning("VAD process failed; falling back to hard-cap: %s", err)
-                return captured, speech_seen, speech_chunks * VAD_CHUNK_MS, False
+                return (
+                    captured,
+                    speech_seen,
+                    speech_chunks * VAD_CHUNK_MS,
+                    False,
+                    first_speech_ns,
+                )
 
             if prob >= threshold:
+                # Stamp the first threshold crossing. This is the VAD-*response*
+                # onset (wall-clock when process_array returned a positive for
+                # this sub-chunk), so it includes one VAD-chunk processing
+                # latency (~1 ms on Pi) over the true acoustic onset — fine for
+                # the wake-to-command gap, which is a coarse tuning signal.
+                if first_speech_ns is None:
+                    first_speech_ns = time.monotonic_ns()
                 speech_chunks += 1
                 consecutive_speech += 1
                 silence_run = 0
@@ -1406,13 +1427,25 @@ def vad_endpointed_capture(
                 if speech_seen:
                     silence_run += 1
                     if silence_run >= tail_chunks:
-                        return captured, True, speech_chunks * VAD_CHUNK_MS, False
+                        return (
+                            captured,
+                            True,
+                            speech_chunks * VAD_CHUNK_MS,
+                            False,
+                            first_speech_ns,
+                        )
                 else:
                     if chunks_seen >= no_speech_chunks:
-                        return captured, False, 0, True
+                        return captured, False, 0, True, first_speech_ns
 
     # End-of-stream or hard cap.
-    return captured, speech_seen, speech_chunks * VAD_CHUNK_MS, False
+    return (
+        captured,
+        speech_seen,
+        speech_chunks * VAD_CHUNK_MS,
+        False,
+        first_speech_ns,
+    )
 
 
 def dispatch_async(cfg: Config, wav_bytes: bytes, *, confidence: float, turn_id: str = "") -> None:
@@ -1567,18 +1600,28 @@ def run_loop(cfg: Config) -> None:
                 "preroll_bytes": int(preroll_slice.nbytes),
             },
         ) as span_attrs:
-            captured, speech_seen, speech_ms, no_speech_bailed = vad_endpointed_capture(
-                frames,
-                vad,
-                max_frames=capture_frames,
-                tail_ms=cfg.vad_tail_ms,
-                no_speech_ms=cfg.vad_no_speech_ms,
-                threshold=cfg.vad_threshold,
-                min_speech_ms=cfg.vad_min_speech_ms,
+            captured, speech_seen, speech_ms, no_speech_bailed, first_speech_ns = (
+                vad_endpointed_capture(
+                    frames,
+                    vad,
+                    max_frames=capture_frames,
+                    tail_ms=cfg.vad_tail_ms,
+                    no_speech_ms=cfg.vad_no_speech_ms,
+                    threshold=cfg.vad_threshold,
+                    min_speech_ms=cfg.vad_min_speech_ms,
+                )
             )
             span_attrs["vad_endpointed"] = bool(speech_seen and not no_speech_bailed)
             span_attrs["vad_speech_ms"] = int(speech_ms)
             span_attrs["vad_no_speech_bailed"] = bool(no_speech_bailed)
+            # Wake-to-command gap: ms from the wake-detect event to the first
+            # VAD chunk that crossed threshold in this live capture. Omitted
+            # (not 0/-1) when no chunk crossed, so "no command" stays
+            # distinguishable from "command at t=0".
+            if first_speech_ns is not None:
+                span_attrs["wake_to_command_gap_ms"] = (
+                    first_speech_ns - wake_detect_ns
+                ) // 1_000_000
 
         # Reset VAD state so the next utterance starts fresh.
         vad.reset()
@@ -1683,22 +1726,32 @@ def run_loop(cfg: Config) -> None:
                         "no_speech_ms": second_no_speech_ms,
                     },
                 ) as span_attrs:
-                    captured2, speech_seen2, speech_ms2, no_speech_bailed2 = (
-                        vad_endpointed_capture(
-                            frames,
-                            vad,
-                            max_frames=capture_frames,
-                            tail_ms=cfg.vad_tail_ms,
-                            no_speech_ms=second_no_speech_ms,
-                            threshold=cfg.vad_threshold,
-                            min_speech_ms=cfg.vad_min_speech_ms,
-                        )
+                    (
+                        captured2,
+                        speech_seen2,
+                        speech_ms2,
+                        no_speech_bailed2,
+                        first_speech_ns2,
+                    ) = vad_endpointed_capture(
+                        frames,
+                        vad,
+                        max_frames=capture_frames,
+                        tail_ms=cfg.vad_tail_ms,
+                        no_speech_ms=second_no_speech_ms,
+                        threshold=cfg.vad_threshold,
+                        min_speech_ms=cfg.vad_min_speech_ms,
                     )
                     span_attrs["vad_endpointed"] = bool(
                         speech_seen2 and not no_speech_bailed2
                     )
                     span_attrs["vad_speech_ms"] = int(speech_ms2)
                     span_attrs["vad_no_speech_bailed"] = bool(no_speech_bailed2)
+                    # Gap measured from the original wake-detect event (the boop
+                    # + drain delay is legitimately part of the gap here).
+                    if first_speech_ns2 is not None:
+                        span_attrs["wake_to_command_gap_ms"] = (
+                            first_speech_ns2 - wake_detect_ns
+                        ) // 1_000_000
                 vad.reset()
                 if speech_seen2 and not no_speech_bailed2 and captured2:
                     LOG.info(

@@ -7,6 +7,10 @@ Description=Radiobox Piper TTS service
 {# audio-tee ordering only when the daemon is installed (tee-* profiles). #}
 After=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
 Wants=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
+# Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
+# under [Service] (silently falls back to 10s). See radiobox-gluetun for rationale.
+StartLimitIntervalSec=300s
+StartLimitBurst=10
 
 [Container]
 Image=localhost/radiobox-piper:{{ piper_image_tag }}
@@ -46,8 +50,6 @@ HealthOnFailure=kill
 [Service]
 Restart=on-failure
 RestartSec=5s
-StartLimitIntervalSec=300s
-StartLimitBurst=10
 ExecStartPre=-/usr/bin/podman rm -f radiobox-piper
 
 [Install]

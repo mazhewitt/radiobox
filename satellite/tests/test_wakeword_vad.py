@@ -1,6 +1,7 @@
 """Tests for VAD-endpointed capture in the wakeword loop."""
 from __future__ import annotations
 
+import json
 import logging
 import wave
 from pathlib import Path
@@ -55,16 +56,19 @@ def test_vad_endpoints_before_hard_cap_for_real_utterance(vad):
         wakeword.FRAME_SAMPLES * 1000
     )
 
-    captured, speech_seen, speech_ms, no_speech_bailed = vad_endpointed_capture(
-        iter(fixture_frames),
-        vad,
-        max_frames=capture_frames,
-        tail_ms=300,
-        no_speech_ms=1500,
-        threshold=0.5,
+    captured, speech_seen, speech_ms, no_speech_bailed, first_speech_ns = (
+        vad_endpointed_capture(
+            iter(fixture_frames),
+            vad,
+            max_frames=capture_frames,
+            tail_ms=300,
+            no_speech_ms=1500,
+            threshold=0.5,
+        )
     )
 
     assert speech_seen, "expected VAD to detect speech in the fixture"
+    assert first_speech_ns is not None
     assert not no_speech_bailed
     captured_ms = len(captured) * (
         wakeword.FRAME_SAMPLES * 1000 // wakeword.SAMPLE_RATE
@@ -86,18 +90,21 @@ def test_vad_no_speech_bailout_on_silence(vad):
     )
     silence_frames = [silence.copy() for _ in range(capture_frames)]
 
-    captured, speech_seen, speech_ms, no_speech_bailed = vad_endpointed_capture(
-        iter(silence_frames),
-        vad,
-        max_frames=capture_frames,
-        tail_ms=300,
-        no_speech_ms=1000,
-        threshold=0.5,
+    captured, speech_seen, speech_ms, no_speech_bailed, first_speech_ns = (
+        vad_endpointed_capture(
+            iter(silence_frames),
+            vad,
+            max_frames=capture_frames,
+            tail_ms=300,
+            no_speech_ms=1000,
+            threshold=0.5,
+        )
     )
 
     assert no_speech_bailed
     assert not speech_seen
     assert speech_ms == 0
+    assert first_speech_ns is None, "no chunk crossed threshold — gap must be absent"
     captured_ms = len(captured) * (
         wakeword.FRAME_SAMPLES * 1000 // wakeword.SAMPLE_RATE
     )
@@ -146,14 +153,16 @@ def test_vad_min_speech_ms_filters_brief_blip_before_real_speech(vad):
             frames.append(pending[: wakeword.FRAME_SAMPLES].copy())
             pending = pending[wakeword.FRAME_SAMPLES :]
 
-    captured, speech_seen, speech_ms, no_speech_bailed = vad_endpointed_capture(
-        iter(frames),
-        vad,
-        max_frames=len(frames),
-        tail_ms=300,
-        no_speech_ms=10_000,  # disable the no-speech bail for this test
-        threshold=0.5,
-        min_speech_ms=200,
+    captured, speech_seen, speech_ms, no_speech_bailed, first_speech_ns = (
+        vad_endpointed_capture(
+            iter(frames),
+            vad,
+            max_frames=len(frames),
+            tail_ms=300,
+            no_speech_ms=10_000,  # disable the no-speech bail for this test
+            threshold=0.5,
+            min_speech_ms=200,
+        )
     )
 
     assert speech_seen, "expected VAD to register the sustained command portion"
@@ -181,19 +190,237 @@ def test_vad_hard_cap_when_speech_runs_long(vad):
     )
     frames = [tone.copy() for _ in range(capture_frames)]
 
-    captured, speech_seen, speech_ms, no_speech_bailed = vad_endpointed_capture(
-        iter(frames),
-        vad,
-        max_frames=capture_frames,
-        tail_ms=300,
-        no_speech_ms=1500,
-        threshold=0.5,
+    captured, speech_seen, speech_ms, no_speech_bailed, first_speech_ns = (
+        vad_endpointed_capture(
+            iter(frames),
+            vad,
+            max_frames=capture_frames,
+            tail_ms=300,
+            no_speech_ms=1500,
+            threshold=0.5,
+        )
     )
 
     assert not no_speech_bailed
     assert len(captured) == capture_frames, (
         "hard-cap path should capture every frame up to max_frames"
     )
+
+
+def _speech_frames(n_command_chunks: int = 46) -> list[np.ndarray]:
+    """Build FRAME_SAMPLES-sized frames carrying a sustained tone VAD reads as speech."""
+    chunk_samples = wakeword.VAD_CHUNK_SAMPLES
+    t = np.arange(chunk_samples, dtype=np.float32) / wakeword.SAMPLE_RATE
+    tone = (np.sin(2 * np.pi * 300.0 * t) * (0.4 * 32767)).astype(np.int16)
+    silence = np.zeros(chunk_samples, dtype=np.int16)
+    chunks = [tone.copy() for _ in range(n_command_chunks)] + [
+        silence.copy() for _ in range(15)
+    ]
+    frames: list[np.ndarray] = []
+    pending = np.empty(0, dtype=np.int16)
+    for chunk in chunks:
+        pending = np.concatenate([pending, chunk]) if pending.size else chunk
+        while pending.size >= wakeword.FRAME_SAMPLES:
+            frames.append(pending[: wakeword.FRAME_SAMPLES].copy())
+            pending = pending[wakeword.FRAME_SAMPLES :]
+    return frames
+
+
+def test_vad_capture_first_speech_ns_stamped_at_first_crossing_and_gap_matches(
+    vad, monkeypatch
+):
+    """first_speech_ns is stamped on the FIRST monotonic_ns() call (the first
+    threshold crossing), and the run_loop gap formula yields the known offset.
+
+    An incrementing clock (1 ms/call) is used so that stamping anywhere other
+    than the first crossing — or stamping more than once — would change the
+    observed value. The flat-sentinel form could not distinguish those.
+    """
+    frames = _speech_frames()
+    BASE_NS = 1_000_000_000
+    STEP_NS = 1_000_000  # 1 ms per call
+
+    counter = {"n": 0}
+
+    def fake_clock() -> int:
+        v = BASE_NS + counter["n"] * STEP_NS
+        counter["n"] += 1
+        return v
+
+    monkeypatch.setattr(wakeword.time, "monotonic_ns", fake_clock)
+
+    captured, speech_seen, speech_ms, no_speech_bailed, first_speech_ns = (
+        vad_endpointed_capture(
+            iter(frames),
+            vad,
+            max_frames=len(frames),
+            tail_ms=300,
+            no_speech_ms=10_000,
+            threshold=0.5,
+        )
+    )
+
+    assert speech_seen
+    # Stamped on the very first monotonic_ns() call inside the function.
+    assert first_speech_ns == BASE_NS
+    # Replicate run_loop's gap computation against a wake-detect 5 ms earlier:
+    # the formula must yield exactly that known offset.
+    wake_detect_ns = BASE_NS - 5 * STEP_NS
+    assert (first_speech_ns - wake_detect_ns) // 1_000_000 == 5
+
+
+def test_run_loop_omits_gap_attr_on_no_speech(monkeypatch, capsys):
+    """The wake.capture span omits wake_to_command_gap_ms when no speech is captured."""
+    cfg = Config(
+        enabled=True,
+        input_mode="alsa",
+        capture_device="default",
+        fixture_path=None,
+        model_name="hey_jarvis",
+        confidence=0.5,
+        capture_ms=4000,
+        orchestrator_url="http://127.0.0.1:9999",
+        request_timeout_s=30,
+        listening_start_timeout_s=0.5,
+        vad_tail_ms=300,
+        vad_no_speech_ms=200,
+        vad_threshold=0.5,
+    )
+
+    silence = np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16)
+    frames_iter = iter([silence.copy() for _ in range(200)])
+
+    class FakeModel:
+        def __init__(self):
+            self._fired = False
+
+        def predict(self, frame):
+            if not self._fired:
+                self._fired = True
+                return {"hey_jarvis": 0.9}
+            return {"hey_jarvis": 0.0}
+
+        def reset(self):
+            pass
+
+    def fake_post(url, **kwargs):
+        class _Resp:
+            status_code = 200
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"result": {}}
+
+        return _Resp()
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: frames_iter)
+        m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
+        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(wakeword, "dispatch_async", lambda *a, **k: None)
+        m.setattr(wakeword, "dispatch", lambda *a, **k: None)
+        m.setattr(wakeword, "late_boop_available", lambda: False)
+        wakeword.run_loop(cfg)
+
+    spans = [
+        json.loads(line)
+        for line in capsys.readouterr().err.splitlines()
+        if "radiobox.span/v1" in line
+    ]
+    capture_spans = [s for s in spans if s["stage"] == "wake.capture"]
+    assert capture_spans, "expected a wake.capture span"
+    assert "wake_to_command_gap_ms" not in capture_spans[0]["attrs"], (
+        "gap attr must be omitted (not 0/-1) when no speech was captured"
+    )
+
+
+def test_run_loop_emits_gap_on_capture_after_boop(monkeypatch, capsys):
+    """The wake.capture_after_boop span carries wake_to_command_gap_ms.
+
+    vad_endpointed_capture is stubbed so the first window no-speech-bails (boop
+    fires) and the second window returns speech — deterministic regardless of
+    how the local VAD classifies synthetic audio.
+    """
+    cfg = Config(
+        enabled=True,
+        input_mode="alsa",
+        capture_device="default",
+        fixture_path=None,
+        model_name="hey_jarvis",
+        confidence=0.5,
+        capture_ms=4000,
+        orchestrator_url="http://127.0.0.1:9999",
+        request_timeout_s=30,
+        listening_start_timeout_s=0.5,
+        vad_tail_ms=300,
+        vad_no_speech_ms=200,
+        vad_threshold=0.5,
+    )
+
+    silence = np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16)
+    frames_iter = iter([silence.copy() for _ in range(200)])
+
+    class FakeModel:
+        def __init__(self):
+            self._fired = False
+
+        def predict(self, frame):
+            if not self._fired:
+                self._fired = True
+                return {"hey_jarvis": 0.9}
+            return {"hey_jarvis": 0.0}
+
+        def reset(self):
+            pass
+
+    def fake_post(url, **kwargs):
+        class _Resp:
+            status_code = 200
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"result": {}}
+
+        return _Resp()
+
+    calls = {"n": 0}
+
+    def fake_vad(frames_arg, vad_arg, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            # First window: no speech → bail (triggers the late-boop path).
+            return ([], False, 0, True, None)
+        # Second window: speech captured, gap stamped at a real monotonic time.
+        return ([silence.copy()], True, 500, False, wakeword.time.monotonic_ns())
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: frames_iter)
+        m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
+        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(wakeword, "vad_endpointed_capture", fake_vad)
+        m.setattr(wakeword, "count_speech_chunks_offline", lambda *a, **k: 0)
+        m.setattr(wakeword, "late_boop_available", lambda: True)
+        m.setattr(wakeword, "play_late_boop", lambda: None)
+        m.setattr(wakeword.time, "sleep", lambda _s: None)
+        m.setattr(wakeword, "dispatch_async", lambda *a, **k: None)
+        m.setattr(wakeword, "dispatch", lambda *a, **k: None)
+        m.setattr(wakeword, "schedule_deferred_ack", lambda *a, **k: None)
+        wakeword.run_loop(cfg)
+
+    spans = [
+        json.loads(line)
+        for line in capsys.readouterr().err.splitlines()
+        if "radiobox.span/v1" in line
+    ]
+    boop_spans = [s for s in spans if s["stage"] == "wake.capture_after_boop"]
+    assert boop_spans, "expected a wake.capture_after_boop span"
+    gap = boop_spans[0]["attrs"].get("wake_to_command_gap_ms")
+    assert gap is not None, "after-boop span must carry the gap when speech is captured"
+    assert isinstance(gap, int) and gap >= 0
 
 
 def test_run_loop_emits_no_speech_diagnostic(monkeypatch, caplog, tmp_path):
