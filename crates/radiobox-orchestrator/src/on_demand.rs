@@ -128,6 +128,14 @@ pub(crate) async fn execute(
         .map_err(|err| map_resolve_error(tool, err))?;
 
     record_playback_envelope(state, tool, &envelope).await;
+    // Ranked on-demand is always BBC on-demand content.
+    crate::http::record_last_bbc(
+        state,
+        &radiobox_common::types::ContentType::Audio,
+        name,
+        &envelope,
+    )
+    .await;
 
     Ok(json!({
         "heard_text": heard_text,

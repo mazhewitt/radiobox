@@ -608,6 +608,54 @@ async fn playback_control_routes_before_spotify_in_production_order() {
     }
 }
 
+/// `provider-named-resume`: "resume spotify" / "resume the bbc" must route to
+/// playback-control through the real router, NOT to SpotifySkill (whose
+/// `\bspotify\b` keyword would otherwise claim "resume spotify" and *play* a
+/// search result). End-to-end guard, not just an isolated `claim()` call.
+#[tokio::test]
+async fn provider_named_resume_routes_to_playback_control_not_spotify() {
+    let ctx = test_ctx();
+
+    // Production order (mirrors server.rs): NowPlaying, PlaybackControl, BBC,
+    // Spotify, …
+    let skills: Vec<Box<dyn radiobox_voice::skill::Skill<OrchestratorContext>>> = vec![
+        Box::new(NowPlayingSkill::new()),
+        Box::new(PlaybackControlSkill::new()),
+        Box::new(BbcSkill::new()),
+        Box::new(SpotifySkill::new(
+            ctx.state.spotify_client.clone(),
+            ctx.state.current_provider.clone(),
+        )),
+        Box::new(StopEverythingSkill::new()),
+        Box::new(TimerSkill::new()),
+        Box::new(ShoppingListSkill::new()),
+        Box::new(WeatherSkill::new()),
+    ];
+    let (fallthrough, _) = StubSkill::fallthrough("llm-fallthrough");
+    let router = SkillRouter::new(skills, Box::new(fallthrough));
+
+    for utterance in &[
+        "resume spotify",
+        "resume the bbc",
+        "resume bbc",
+        "resume the radio",
+        "resume radio",
+        "jarvis resume spotify",
+    ] {
+        let result = router.route(&ctx, Utterance::text(*utterance)).await;
+        assert_eq!(
+            result.skill_id, "playback-control",
+            "'{utterance}' must route to playback-control, got: {}",
+            result.skill_id
+        );
+        assert_eq!(
+            result.route_path,
+            super::RoutePath::Claimed,
+            "'{utterance}' must be Claimed, not fallthrough"
+        );
+    }
+}
+
 // ── ControlLightsSkill precedence over Spotify ─────────────────────────────
 //
 // "kitchen lights on" must route to control_lights even though SpotifySkill's

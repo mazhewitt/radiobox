@@ -39,6 +39,20 @@ pub enum PlaybackControlRequestAction {
     /// [`PlaybackControlArgs`] — signed integer seconds (negative =
     /// rewind, positive = forward).
     SeekRelative,
+    /// Resume a *named* provider ("resume the BBC", "resume Spotify").
+    /// `target` lives on the parent [`PlaybackControlArgs`]. Switches the
+    /// active provider to the named one. See `provider-named-resume`.
+    ResumeProvider,
+}
+
+/// Which provider a `ResumeProvider` action targets. Lives in `radiobox-common`
+/// (not `radiobox-voice`'s `ResumeTarget`) so the MCP tool schema can name it;
+/// the orchestrator maps the two. See `provider-named-resume`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResumeProviderTarget {
+    Bbc,
+    Spotify,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,6 +66,9 @@ pub struct PlaybackControlArgs {
     /// Required for `VolumeSet`; ignored otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<u8>,
+    /// Required for `ResumeProvider`; ignored otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<ResumeProviderTarget>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

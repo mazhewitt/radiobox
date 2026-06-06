@@ -111,6 +111,23 @@ impl SpotifyClient {
         self.player_action("/v1/me/player/pause").await
     }
 
+    /// Cold-replay a stored context on the configured device. Used by
+    /// provider-named resume ("resume Spotify") when a bare `resume()`
+    /// returned `NoActiveSession` (the Connect session died). Looks up the
+    /// device by name, then starts the context. `NoActiveSession` if the
+    /// device is no longer present. See `provider-named-resume` design D2.
+    pub async fn replay_context(
+        &self,
+        context_uri: &str,
+        kind: &ContextKind,
+    ) -> Result<(), SpotifyError> {
+        let device = match self.lookup_device_by_name(&self.device_name).await? {
+            Some(d) => d,
+            None => return Err(SpotifyError::NoActiveSession),
+        };
+        self.play_context(context_uri, kind, &device).await
+    }
+
     /// 3.9 — PUT /v1/me/player/play (no body — resumes current context).
     pub async fn resume(&self) -> Result<(), SpotifyError> {
         self.player_action("/v1/me/player/play").await

@@ -68,6 +68,14 @@ pub struct ServerState {
     /// successful content-provider dispatches — never by pause/stop.
     /// See `openspec/changes/add-spotify-playback/design.md` D1.
     pub current_provider: Arc<RwLock<Provider>>,
+    /// Per-provider memory of the last successful BBC play (`None` at boot,
+    /// never persisted). Read by provider-named resume ("resume the BBC")
+    /// to decide warm-unpause vs cold-replay vs "nothing playing". See
+    /// `provider-named-resume` design D1.
+    pub last_bbc: RwLock<Option<LastBbc>>,
+    /// Per-provider memory of the last successful Spotify play (`None` at
+    /// boot, never persisted). Read by "resume Spotify". See design D1.
+    pub last_spotify: RwLock<Option<LastSpotify>>,
     /// Single owner of the wake → listen → resume state machine: token
     /// mint, intent transitions (Idle/Playing/UserStopped/ListenDucked),
     /// chime duck flag, and the watchdog task. Every entry point that
@@ -171,6 +179,47 @@ pub struct DependencyHealth {
     pub enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+}
+
+/// Whether a recorded BBC play was a live station or on-demand content.
+/// Drives the provider-named-resume confirmation wording (live → station/
+/// clock-time; on-demand → title) and the cold-replay re-resolve content
+/// type. See `provider-named-resume` capability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BbcContentKind {
+    Live,
+    OnDemand,
+}
+
+/// Per-provider memory of the most recent successful BBC play. `None` until
+/// BBC plays this session; the sole basis for the "nothing playing on the
+/// BBC" resume error. Not persisted across restarts. See
+/// `provider-named-resume` design D1.
+#[derive(Debug, Clone)]
+pub struct LastBbc {
+    pub kind: BbcContentKind,
+    /// Live: the canonical station id (e.g. `bbc_radio_fourfm`). On-demand:
+    /// the programme title/name used to re-resolve.
+    pub station_or_title: String,
+    /// On-demand resume position in seconds, refreshed whenever BBC is
+    /// paused (listen-duck or explicit pause). `None` for live — a cold
+    /// live replay rejoins the live edge.
+    pub position_s: Option<f64>,
+}
+
+/// Per-provider memory of the most recent successful Spotify play. `None`
+/// until Spotify plays this session; the sole basis for the "nothing
+/// playing on Spotify" resume error. Not persisted. See
+/// `provider-named-resume` design D1.
+#[derive(Debug, Clone)]
+pub struct LastSpotify {
+    pub uri: String,
+    pub kind: crate::spotify::ContextKind,
+    pub name: String,
+    /// Cold-replay seek target. `None` ⇒ a cold replay restarts the
+    /// context from the top (warm Connect resume preserves position for
+    /// the common case). See design Risks/Trade-offs.
+    pub position_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -434,6 +483,8 @@ impl ServerState {
             asr,
             spotify_client,
             current_provider,
+            last_bbc: RwLock::new(None),
+            last_spotify: RwLock::new(None),
             listen_window,
             schedule_cache: Arc::new(RwLock::new(crate::schedule_cache::ScheduleCache::new())),
             whatsapp_inbound_lru: Mutex::new(DedupLru::new(whatsapp_inbound_lru_size)),

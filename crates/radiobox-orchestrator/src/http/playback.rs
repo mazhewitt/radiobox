@@ -10,7 +10,7 @@ use crate::playback_ops::{
     BackToLiveSeekOutcome, RestartOutcome, SkipDirection, SkipOutcome, VolumeOutcome,
 };
 use crate::resolve::{self, PlaybackEnvelope};
-use crate::server::{NowPlayingState, ServerState};
+use crate::server::{BbcContentKind, LastBbc, NowPlayingState, ServerState};
 use crate::spotify::Provider;
 
 use super::errors::{map_resolve_error, AppError};
@@ -108,10 +108,23 @@ pub async fn execute_playback_control_with_delta(
         PlaybackControlRequestAction::VolumeSet => {
             return Ok(dispatch_volume_set_mcp(state, level).await?);
         }
+        // ResumeProvider — provider-named resume. The generic entry carries no
+        // `target`; real MCP calls route via `http/tools.rs` directly to
+        // `dispatch_resume_provider_mcp` with the target. This arm guards the
+        // generic path (returns a missing-target envelope).
+        PlaybackControlRequestAction::ResumeProvider => {
+            return Ok(dispatch_resume_provider_mcp(state, None).await?);
+        }
     };
 
     let mut current = state.last_playback.write().await;
     update_state_from_envelope(&mut current, &envelope);
+    drop(current);
+    // Refresh the BBC cold-replay cursor on explicit pause so a later
+    // "resume the BBC" after the session dies lands where the user left off.
+    if matches!(action, PlaybackControlRequestAction::Pause) {
+        refresh_last_bbc_position(state, envelope.position_s).await;
+    }
     Ok(serde_json::to_value(envelope).expect("envelope should serialize"))
 }
 
@@ -460,6 +473,111 @@ pub async fn record_playback_envelope(
     current.playback_target = None;
     current.media_time = envelope.position_s;
     current.duration = envelope.duration_s;
+}
+
+/// Record per-provider BBC memory on a successful play. The sole basis for
+/// the provider-named-resume "nothing playing on the BBC" decision and the
+/// cold-replay target. Live plays store `None` position (cold replay rejoins
+/// live); on-demand stores the play-start position (0), refreshed on pause
+/// by [`refresh_last_bbc_position`]. See `provider-named-resume` design D1.
+/// MCP dispatch for `ResumeProvider` (provider-named resume). Maps the
+/// common-crate `ResumeProviderTarget` onto the voice `ResumeTarget`, calls
+/// the shared `playback_ops::resume_provider` core (which defensively pauses
+/// the outgoing provider — there is no listen-window duck on the MCP path),
+/// and renders the structured outcome. See `provider-named-resume` task 6.
+pub(crate) async fn dispatch_resume_provider_mcp(
+    state: &Arc<ServerState>,
+    target: Option<radiobox_common::tool_schemas::ResumeProviderTarget>,
+) -> Result<Value, AppError> {
+    use radiobox_common::tool_schemas::ResumeProviderTarget;
+    use radiobox_voice::ResumeTarget;
+
+    let rt = match target {
+        Some(ResumeProviderTarget::Bbc) => ResumeTarget::Bbc,
+        Some(ResumeProviderTarget::Spotify) => ResumeTarget::Spotify,
+        None => {
+            return Ok(json!({
+                "action": "resume_provider",
+                "status": "missing_target",
+            }))
+        }
+    };
+    let target_name = match rt {
+        ResumeTarget::Bbc => "bbc",
+        ResumeTarget::Spotify => "spotify",
+    };
+
+    match crate::playback_ops::resume_provider(state, rt).await {
+        Ok(outcome) => {
+            use crate::playback_ops::ResumeProviderOutcome;
+            let mut env = json!({ "action": "resume_provider", "target": target_name });
+            match outcome {
+                ResumeProviderOutcome::BbcLive {
+                    station_id,
+                    clock_time,
+                } => {
+                    env["outcome"] = json!("bbc_live");
+                    env["station_id"] = json!(station_id);
+                    if let Some((h, m)) = clock_time {
+                        env["broadcast_hour"] = json!(h);
+                        env["broadcast_minute"] = json!(m);
+                    }
+                }
+                ResumeProviderOutcome::BbcOnDemand { title } => {
+                    env["outcome"] = json!("bbc_on_demand");
+                    env["title"] = json!(title);
+                }
+                ResumeProviderOutcome::Spotify { name } => {
+                    env["outcome"] = json!("spotify");
+                    env["name"] = json!(name);
+                }
+                ResumeProviderOutcome::NothingPlaying { .. } => {
+                    env["outcome"] = json!("nothing_playing");
+                    env["status"] = json!("nothing_playing");
+                }
+            }
+            Ok(env)
+        }
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
+        }),
+    }
+}
+
+pub async fn record_last_bbc(
+    state: &Arc<ServerState>,
+    content_type: &ContentType,
+    name: &str,
+    envelope: &PlaybackEnvelope,
+) {
+    let (kind, station_or_title, position_s) = match content_type {
+        ContentType::LiveRadio => (BbcContentKind::Live, name.to_string(), None),
+        _ => (
+            BbcContentKind::OnDemand,
+            envelope.title.clone().unwrap_or_else(|| name.to_string()),
+            Some(envelope.position_s.unwrap_or(0.0)),
+        ),
+    };
+    *state.last_bbc.write().await = Some(LastBbc {
+        kind,
+        station_or_title,
+        position_s,
+    });
+}
+
+/// Refresh the stored on-demand BBC cursor when BBC is paused (listen-duck
+/// or explicit pause), so a later cold "resume the BBC" lands where the user
+/// left off. No-op for live memory (cold live replay rejoins live) or when
+/// the resolver did not report a position.
+pub async fn refresh_last_bbc_position(state: &Arc<ServerState>, position_s: Option<f64>) {
+    let Some(pos) = position_s else { return };
+    let mut guard = state.last_bbc.write().await;
+    if let Some(last) = guard.as_mut() {
+        if last.kind == BbcContentKind::OnDemand {
+            last.position_s = Some(pos);
+        }
+    }
 }
 
 fn update_state_from_envelope(current: &mut NowPlayingState, envelope: &PlaybackEnvelope) {
@@ -2131,5 +2249,347 @@ mod volume_set_mcp_tests {
 
         assert_eq!(value["action"], "volume_set");
         assert_eq!(value["status"], "missing_level");
+    }
+}
+
+#[cfg(test)]
+mod last_bbc_memory_tests {
+    //! Unit tests for per-provider BBC memory recording (provider-named-resume
+    //! task 2.5). Exercises the shared `record_last_bbc` / `refresh_last_bbc_position`
+    //! recorders and the boot-empty invariant. The Spotify recorder is exercised
+    //! by `skills::spotify` play tests; the boot-None invariant covers both.
+    use std::sync::Arc;
+
+    use crate::config::{AsrFallback, Config};
+    use crate::resolve::PlaybackEnvelope;
+    use crate::server::{BbcContentKind, ServerState};
+    use radiobox_common::types::ContentType;
+
+    use super::{record_last_bbc, refresh_last_bbc_position};
+
+    fn test_config() -> Config {
+        Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url: "http://127.0.0.1:9".to_string(),
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: true,
+            tts_url: "http://127.0.0.1:9".to_string(),
+            tts_enabled: false,
+            tts_timeout_secs: 1,
+            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
+            timer_state_path: std::env::temp_dir().join(format!(
+                "radiobox-lastbbc-test-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            satellite_url: "http://127.0.0.1:9".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: false,
+            asr_url: "http://127.0.0.1:9".to_string(),
+            asr_timeout_ms: 100,
+            asr_fallback: AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: std::env::temp_dir().join(format!(
+                "radiobox-lastbbc-test-act-{}",
+                uuid::Uuid::new_v4()
+            )),
+            activations_cap: 10,
+            activations_max_wav_bytes: 1024,
+            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+            preferences_path: std::env::temp_dir().join(format!(
+                "radiobox-lastbbc-test-prefs-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            skill_picker_enabled: false,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-picker-weights.json",
+            ),
+            skill_picker_confidence_threshold: 0.7,
+            spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-lastbbc-test-no-token.json"),
+            lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+            hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+            hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
+            listen_watchdog_ms: 20_000,
+        }
+    }
+
+    fn envelope(title: Option<&str>, position_s: Option<f64>) -> PlaybackEnvelope {
+        PlaybackEnvelope {
+            state: "playing".to_string(),
+            title: title.map(ToString::to_string),
+            tier: None,
+            source: None,
+            position_s,
+            duration_s: None,
+            started_at: None,
+            error: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn boot_leaves_both_memories_empty() {
+        let state = ServerState::new(test_config()).expect("state");
+        assert!(state.last_bbc.read().await.is_none());
+        assert!(state.last_spotify.read().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn live_play_records_station_with_no_cursor() {
+        let state = ServerState::new(test_config()).expect("state");
+        record_last_bbc(
+            &state,
+            &ContentType::LiveRadio,
+            "bbc_radio_fourfm",
+            &envelope(Some("BBC Radio 4"), Some(120.0)),
+        )
+        .await;
+        let last = state.last_bbc.read().await.clone().expect("recorded");
+        assert_eq!(last.kind, BbcContentKind::Live);
+        assert_eq!(last.station_or_title, "bbc_radio_fourfm");
+        assert_eq!(last.position_s, None, "live memory has no cursor");
+    }
+
+    #[tokio::test]
+    async fn on_demand_play_records_title_and_zero_cursor() {
+        let state = ServerState::new(test_config()).expect("state");
+        record_last_bbc(
+            &state,
+            &ContentType::Audio,
+            "the food programme",
+            &envelope(Some("The Food Programme"), None),
+        )
+        .await;
+        let last = state.last_bbc.read().await.clone().expect("recorded");
+        assert_eq!(last.kind, BbcContentKind::OnDemand);
+        assert_eq!(last.station_or_title, "The Food Programme");
+        assert_eq!(last.position_s, Some(0.0));
+    }
+
+    #[tokio::test]
+    async fn pause_refreshes_on_demand_cursor_only() {
+        let state = ServerState::new(test_config()).expect("state");
+        // On-demand: cursor advances to the paused position.
+        record_last_bbc(
+            &state,
+            &ContentType::Audio,
+            "more or less",
+            &envelope(Some("More or Less"), Some(0.0)),
+        )
+        .await;
+        refresh_last_bbc_position(&state, Some(312.5)).await;
+        assert_eq!(
+            state.last_bbc.read().await.as_ref().unwrap().position_s,
+            Some(312.5)
+        );
+
+        // Live: refresh is a no-op (stays None — cold replay rejoins live).
+        record_last_bbc(
+            &state,
+            &ContentType::LiveRadio,
+            "bbc_radio_fourfm",
+            &envelope(Some("BBC Radio 4"), None),
+        )
+        .await;
+        refresh_last_bbc_position(&state, Some(99.0)).await;
+        assert_eq!(state.last_bbc.read().await.as_ref().unwrap().position_s, None);
+    }
+}
+
+#[cfg(test)]
+mod resume_provider_mcp_tests {
+    //! MCP-adapter tests for `dispatch_resume_provider_mcp` (provider-named
+    //! resume, task 6.3): envelope shapes + the defensive pause of the
+    //! outgoing provider on the duck-less MCP path. Provider-routing logic
+    //! itself is covered in `playback_ops::resume::tests`.
+    use std::sync::Arc;
+
+    use serde_json::json;
+    use tempfile::TempDir;
+    use tokio::sync::RwLock;
+    use wiremock::matchers::{method, path, path_regex};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use radiobox_common::tool_schemas::ResumeProviderTarget;
+
+    use crate::config::{AsrFallback, Config};
+    use crate::server::{BbcContentKind, LastBbc, ServerState};
+    use crate::spotify::{Provider, SpotifyClient};
+
+    use super::dispatch_resume_provider_mcp;
+
+    fn test_config() -> Config {
+        Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url: "http://127.0.0.1:9".to_string(),
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: false,
+            tts_url: "http://127.0.0.1:9".to_string(),
+            tts_enabled: false,
+            tts_timeout_secs: 1,
+            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
+            timer_state_path: std::env::temp_dir().join(format!(
+                "radiobox-resume-mcp-test-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            satellite_url: "http://127.0.0.1:9".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: false,
+            asr_url: "http://127.0.0.1:9".to_string(),
+            asr_timeout_ms: 100,
+            asr_fallback: AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: std::env::temp_dir().join(format!(
+                "radiobox-resume-mcp-test-act-{}",
+                uuid::Uuid::new_v4()
+            )),
+            activations_cap: 10,
+            activations_max_wav_bytes: 1024,
+            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+            preferences_path: std::env::temp_dir().join(format!(
+                "radiobox-resume-mcp-test-prefs-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            skill_picker_enabled: false,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-picker-weights.json",
+            ),
+            skill_picker_confidence_threshold: 0.7,
+            spotify_token_path: std::path::PathBuf::from(
+                "/tmp/radiobox-resume-mcp-test-no-token.json",
+            ),
+            lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+            hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+            hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
+            listen_watchdog_ms: 20_000,
+        }
+    }
+
+    /// State wired to a wiremock resolver AND a non-degraded Spotify client,
+    /// starting on `Provider::Spotify`.
+    async fn dual_state(
+        resolver_url: String,
+        accounts: &MockServer,
+        api: &MockServer,
+        dir: &TempDir,
+    ) -> Arc<ServerState> {
+        let token_path = dir.path().join("spotify-token.json");
+        std::fs::write(
+            &token_path,
+            serde_json::to_string(&json!({
+                "refresh_token": "RT", "client_id": "cid", "obtained_at": 0u64,
+                "scopes": "user-modify-playback-state",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
+            })))
+            .mount(accounts)
+            .await;
+        Mock::given(method("GET"))
+            .and(path_regex("/v1/me/player/devices"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "devices": [{"id": "dev-id", "name": "Radiobox", "is_active": true, "type": "Speaker"}]
+            })))
+            .mount(api)
+            .await;
+
+        let spotify_client =
+            Arc::new(SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()));
+        let base = ServerState::new(Config {
+            resolver_url,
+            ..test_config()
+        })
+        .expect("state");
+        let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc refs"));
+        inner.spotify_client = spotify_client;
+        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        Arc::new(inner)
+    }
+
+    #[tokio::test]
+    async fn missing_target_returns_missing_target_status() {
+        let state = ServerState::new(test_config()).expect("state");
+        let value = dispatch_resume_provider_mcp(&state, None)
+            .await
+            .expect("ok envelope");
+        assert_eq!(value["action"], "resume_provider");
+        assert_eq!(value["status"], "missing_target");
+    }
+
+    /// MCP resume of BBC (warm) defensively pauses the active Spotify session
+    /// (no listen-window duck on this path) and returns the on-demand envelope.
+    #[tokio::test]
+    async fn resume_bbc_defensively_pauses_spotify() {
+        let dir = TempDir::new().unwrap();
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        let resolver = MockServer::start().await;
+
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"state": "paused"})))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/unpause"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"state": "playing"})))
+            .mount(&resolver)
+            .await;
+        // The defensive pause: Spotify must be paused before BBC resumes.
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player/pause"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&api)
+            .await;
+
+        let state = dual_state(resolver.uri(), &accounts, &api, &dir).await;
+        *state.last_bbc.write().await = Some(LastBbc {
+            kind: BbcContentKind::OnDemand,
+            station_or_title: "The Food Programme".to_string(),
+            position_s: Some(60.0),
+        });
+
+        let value = dispatch_resume_provider_mcp(&state, Some(ResumeProviderTarget::Bbc))
+            .await
+            .expect("ok envelope");
+        assert_eq!(value["action"], "resume_provider");
+        assert_eq!(value["target"], "bbc");
+        assert_eq!(value["outcome"], "bbc_on_demand");
+        assert_eq!(value["title"], "The Food Programme");
+        assert_eq!(*state.current_provider.read().await, Provider::Bbc);
+        // Spotify pause expect(1) is verified when `api` drops.
+    }
+
+    #[tokio::test]
+    async fn resume_spotify_never_played_is_nothing_playing_envelope() {
+        let dir = TempDir::new().unwrap();
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        // last_spotify is None → no API calls expected at all.
+        let state = dual_state("http://127.0.0.1:9".to_string(), &accounts, &api, &dir).await;
+        *state.current_provider.write().await = Provider::Bbc;
+
+        let value = dispatch_resume_provider_mcp(&state, Some(ResumeProviderTarget::Spotify))
+            .await
+            .expect("ok envelope");
+        assert_eq!(value["action"], "resume_provider");
+        assert_eq!(value["outcome"], "nothing_playing");
+        assert_eq!(value["status"], "nothing_playing");
+        // No switch on nothing-playing.
+        assert_eq!(*state.current_provider.read().await, Provider::Bbc);
     }
 }

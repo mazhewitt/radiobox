@@ -184,6 +184,7 @@ fn action_label(a: PlaybackAction) -> &'static str {
     match a {
         PlaybackAction::Pause => "pause",
         PlaybackAction::Resume => "resume",
+        PlaybackAction::ResumeProvider(_) => "resume provider",
         PlaybackAction::Stop => "stop",
         PlaybackAction::Next => "next",
         PlaybackAction::Previous => "previous",

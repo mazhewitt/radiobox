@@ -397,6 +397,16 @@ async fn resolve_and_play(
         .note_provider_playing(Provider::Spotify)
         .await;
 
+    // Per-provider memory for "resume Spotify". Warm resume (Connect) keeps
+    // position for the common case, so position_ms starts `None`; a cold
+    // replay restarts the context. See provider-named-resume design D1.
+    *ctx.state.last_spotify.write().await = Some(crate::server::LastSpotify {
+        uri: search.uri.clone(),
+        kind: search.kind.clone(),
+        name: search.name.clone(),
+        position_ms: None,
+    });
+
     let context_type = search.kind.as_str();
     let result = json!({
         "context_type": context_type,

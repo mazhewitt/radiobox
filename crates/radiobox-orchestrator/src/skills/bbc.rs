@@ -466,6 +466,7 @@ pub(crate) async fn execute_resolve_and_play(
         .map_err(|err| map_resolve_error(tool, err))?;
 
     record_playback_envelope(state, tool, &envelope).await;
+    crate::http::record_last_bbc(state, &content_type, name, &envelope).await;
 
     Ok(json!({
         "heard_text": heard_text,
@@ -519,7 +520,7 @@ fn play_confirmation_text(playable: &ResolvedPlayable) -> String {
     }
 }
 
-fn station_label(id: &str) -> &'static str {
+pub(crate) fn station_label(id: &str) -> &'static str {
     match id {
         "bbc_radio_one" => "BBC Radio 1",
         "bbc_radio_two" => "BBC Radio 2",
