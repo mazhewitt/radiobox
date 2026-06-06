@@ -40,7 +40,34 @@ Use `host_vars/*.sops.yml` only when a secret genuinely belongs to one host.
 ## Backing up the key
 
 Keep the primary key only at `~/.config/sops/age/keys.txt`.
-Create at least one encrypted backup and store it outside git, for example on Synology and on removable media:
+Create at least one encrypted backup and store it outside git.
+
+### To the Aduki NAS (recommended)
+
+`deploy/scripts/sops-key-nas.sh` backs the key up to, and restores it from, the
+Aduki NAS over SSH. It passphrase-encrypts with `age -p` before upload (the
+plaintext key never leaves the laptop) and sha256-verifies the uploaded copy.
+
+```sh
+deploy/scripts/sops-key-nas.sh backup     # encrypt -> upload to NAS
+deploy/scripts/sops-key-nas.sh restore     # download -> decrypt locally
+```
+
+Credentials are read from the repo `.env` (`ADUKI_NAS_USERNAME`,
+`ADUKI_NAS_PASSWORD`); no need to `source .env` first. By default the encrypted
+blob lands at `aduki-nas:/volume1/ImportantFiles/radiobox-backups/radiobox-sops-age-key.txt.age`.
+`restore` writes the decrypted key to `keys.txt.restored` so it won't clobber a
+live key — review it, then `mv` it into place. Override paths via
+`NAS_REMOTE_DIR`, `NAS_BACKUP_NAME`, `AGE_KEY_FILE`, `RESTORE_OUT`, `ADUKI_NAS_HOST`.
+
+The NAS is a Synology with the SFTP subsystem disabled and no home directory for
+the service account, so the script streams over an `ssh … cat` exec channel to an
+absolute path on a shared folder rather than using sftp/scp.
+
+Store the age passphrase in your password manager — it is separate from the NAS
+password, and the NAS copy is useless without it.
+
+### Manual (removable media or any other location)
 
 ```sh
 age -p -o ~/Downloads/radiobox-sops-age-key.txt.age ~/.config/sops/age/keys.txt
