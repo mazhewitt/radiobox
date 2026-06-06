@@ -48,14 +48,20 @@ Check your LAN configuration and ensure the Bridge is reachable from the host wh
 
 If 30 seconds is too short, physically press the link button **before** running the tool, then run the command immediately. The tool will succeed within the timeout window.
 
-### Orchestrator fails to start with "Hue Bridge unreachable"
+### Bridge unreachable at startup
 
-If the orchestrator starts but the Bridge becomes unavailable later (e.g., power loss, network outage), the orchestrator will:
+The orchestrator never aborts boot because the Hue Bridge is merely
+unreachable. Behaviour:
 
-- On next successful startup with the Bridge reachable: refresh the cached group-name → UUID mappings.
-- If the Bridge is still unreachable at startup: fall back to the cached mappings from the last successful startup, logging a warning.
+- Bridge reachable at startup: refresh the cached group-name → UUID mappings.
+- Bridge unreachable, cache present: use the cached mappings, logging a warning.
+- Bridge unreachable, **no** cache (fresh install): boot with the Hue zones
+  registered but **inactive**, bind the HTTP listener so the rest of the
+  voice surface works, and re-attempt discovery on a schedule. The zones
+  activate automatically once the Bridge returns — no restart.
 
-If there's no cache (fresh install), the orchestrator fails startup with an error pointing you back to this runbook.
+A `4xx` (revoked/invalid app_key) IS fatal at startup — re-pair and rotate
+the key (see [`hue-rekey.md`](hue-rekey.md)).
 
 ## Configuring zones
 

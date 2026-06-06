@@ -69,6 +69,12 @@ spotify-auth: ## Run the PKCE OAuth bootstrap for the kitchen Spotify account. S
 pair-hue: ## Pair the Hue Bridge and write ./hue-app-key.json (or HUE_OUT). Pass ARGS="--bridge <ip>" / "--import-existing <file>" / "--app-key <value>". For the imported `rusty_hue` file from pi3: ARGS="--import-existing ./hue-bridge-info.json".
 	@cargo run -p radiobox-orchestrator --bin radiobox-hue-pair -- --out "$${HUE_OUT:-./hue-app-key.json}" $$ARGS
 
+list-hue-zones: ## Print a lights.yaml zone skeleton for every Hue room/zone the bridge exposes. Reads ./hue-app-key.json (or HUE_OUT). Pass ARGS="--app-key-file <path>".
+	@cargo run -q -p radiobox-orchestrator --bin radiobox-hue-zones -- --app-key-file "$${HUE_OUT:-./hue-app-key.json}" $$ARGS
+
+rotate-hue: ## Re-pair the Hue bridge and update the SOPS-encrypted app_key (HUE_SOPS_GROUP=pi|laptop_vms). Behind a confirmation prompt; needs sops + jq. See docs/runbooks/hue-rekey.md.
+	@bash deploy/scripts/rotate-hue.sh
+
 train-picker: ## Re-train the picker classifier from sounds/manifest.toml, writing crates/radiobox-orchestrator/data/picker_weights.json. Run when the corpus changes meaningfully.
 	@cargo run -p radiobox-orchestrator --example train_picker
 

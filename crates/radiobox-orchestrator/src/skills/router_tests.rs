@@ -321,8 +321,8 @@ async fn claim_cost_bounded() {
     // single-zone stub runtime to exercise the realistic alias regex.
     let ctx_for_spotify = test_ctx();
     use crate::skills::control_lights::{
-        ControlLightsSkill, DeviceError as LightsDeviceError, LightZone, LightsRuntime,
-        ZoneOutcome,
+        ControlLightsSkill, DeviceError as LightsDeviceError, LightCommand, LightZone,
+        LightsRuntime, ZoneOutcome,
     };
     use async_trait::async_trait;
     use std::sync::Arc;
@@ -333,7 +333,7 @@ async fn claim_cost_bounded() {
         fn name(&self) -> &str {
             "kitchen"
         }
-        async fn set(&self, _on: bool) -> ZoneOutcome {
+        async fn set(&self, _cmd: LightCommand) -> ZoneOutcome {
             ZoneOutcome::Ok {
                 partial_failures: Vec::<LightsDeviceError>::new(),
             }
@@ -619,7 +619,7 @@ async fn playback_control_routes_before_spotify_in_production_order() {
 #[tokio::test]
 async fn lights_utterance_routes_to_control_lights_not_spotify() {
     use crate::skills::control_lights::{
-        ControlLightsSkill, DeviceError, LightZone, LightsRuntime, ZoneOutcome,
+        ControlLightsSkill, DeviceError, LightCommand, LightZone, LightsRuntime, ZoneOutcome,
     };
     use async_trait::async_trait;
     use std::sync::Arc;
@@ -633,7 +633,7 @@ async fn lights_utterance_routes_to_control_lights_not_spotify() {
         fn name(&self) -> &str {
             "kitchen"
         }
-        async fn set(&self, _on: bool) -> ZoneOutcome {
+        async fn set(&self, _cmd: LightCommand) -> ZoneOutcome {
             ZoneOutcome::Ok {
                 partial_failures: Vec::<DeviceError>::new(),
             }

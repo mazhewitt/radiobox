@@ -391,9 +391,16 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
         ResolvedPlayable::WasteCollectionQuery { stream } => {
             ("waste_collection_query".into(), Some(stream.clone()))
         }
-        ResolvedPlayable::ControlLightsZoneSet { zone, on } => (
+        ResolvedPlayable::ControlLightsZoneSet {
+            zone,
+            on,
+            description,
+        } => (
             "control_lights_zone_set".into(),
-            Some(format!("{zone}|{}", if *on { "on" } else { "off" })),
+            Some(match description {
+                Some(desc) => format!("{zone}|{desc}"),
+                None => format!("{zone}|{}", if *on { "on" } else { "off" }),
+            }),
         ),
     }
 }

@@ -123,9 +123,18 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
         // Lights — lower-case the canonical zone so the orchestrator's
         // alias map lookup is unambiguous regardless of how the LLM
         // capitalised it.
-        Command::ControlLightsZoneSet { zone, on, .. } => ResolvedPlayable::ControlLightsZoneSet {
+        Command::ControlLightsZoneSet {
+            zone,
+            on,
+            description,
+            ..
+        } => ResolvedPlayable::ControlLightsZoneSet {
             zone: zone.trim().to_lowercase(),
             on,
+            // Keep the colour description verbatim (the orchestrator's
+            // deterministic resolver normalises it); only the zone needs
+            // case-folding for the alias lookup.
+            description,
         },
     };
 
