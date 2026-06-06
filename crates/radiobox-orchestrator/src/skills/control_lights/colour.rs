@@ -68,6 +68,7 @@ const NAMED_COLOURS: &[(&str, &str)] = &[
     ("turquoise", "#40E0D0"),
     ("teal", "#008080"),
     ("sea green", "#2E8B57"),
+    ("see green", "#2E8B57"), // ASR homophone of "sea green" (/siː/)
     ("forest green", "#228B22"),
     ("spring green", "#00FF7F"),
     ("olive", "#808000"),
@@ -608,6 +609,14 @@ mod tests {
     fn unresolvable_description_is_none() {
         assert!(resolve("banana milkshake").is_none());
         assert!(resolve("").is_none());
+    }
+
+    #[test]
+    fn see_green_homophone_resolves_to_sea_green() {
+        // ASR commonly hears "sea green" as "see green" (homophones).
+        let see = resolve("see green").unwrap();
+        let sea = resolve("sea green").unwrap();
+        assert_eq!(see.command, sea.command, "same xy as sea green");
     }
 
     #[test]
