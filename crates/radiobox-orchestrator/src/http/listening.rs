@@ -99,6 +99,9 @@ pub(super) async fn post_listening_start(
         .await
         .map_err(|err| map_resolve_error("listening_start", err))?;
     let paused = envelope.state == "paused";
+    // Switching away (or any wake-duck) pauses BBC at its current position.
+    // Snapshot it so a later cold "resume the BBC" can seek back here.
+    crate::http::refresh_last_bbc_position(&state, envelope.position_s).await;
     Ok(ok(
         Some("listening_start"),
         json!({

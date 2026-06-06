@@ -46,12 +46,27 @@ impl Default for VoiceConfig {
     }
 }
 
+/// Which provider a provider-named resume targets. Lives here (not the
+/// orchestrator's `Provider`) so `PlaybackAction` stays in the lower
+/// `radiobox-voice` crate; the orchestrator maps it onto `Provider`. See
+/// `provider-named-resume`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResumeTarget {
+    Bbc,
+    Spotify,
+}
+
 /// Playback control actions the model may emit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaybackAction {
     Pause,
     Resume,
+    /// Resume a *named* provider ("resume the BBC", "resume Spotify"),
+    /// switching `current_provider` to it. Distinct from bare `Resume`
+    /// which routes by the current provider. See `provider-named-resume`.
+    ResumeProvider(ResumeTarget),
     Stop,
     Next,
     Previous,

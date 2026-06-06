@@ -19,7 +19,7 @@ use radiobox_common::tool_schemas::PlaybackControlRequestAction;
 use radiobox_voice::skill::{
     IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
-use radiobox_voice::{PlaybackAction, ResolvedCommand, ResolvedPlayable};
+use radiobox_voice::{PlaybackAction, ResolvedCommand, ResolvedPlayable, ResumeTarget};
 use regex::Regex;
 use serde_json::{json, Value};
 
@@ -33,6 +33,7 @@ use crate::spotify::Provider;
 mod back_to_live;
 mod pause_resume_stop;
 mod restart;
+mod resume_provider;
 mod seek;
 mod skip;
 #[cfg(test)]
@@ -71,6 +72,21 @@ static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
         mk(r"^(?:stop|bye)$", PlaybackAction::Stop),
         mk(r"^pause$", PlaybackAction::Pause),
         mk(r"^resume$", PlaybackAction::Resume),
+        // Provider-named resume — claimed here (ordered before bbc/spotify
+        // via the manifest) so "resume spotify" never reaches play_spotify.
+        // All anchored, so they cannot steal "play …" content utterances.
+        mk(
+            r"^resume (?:the )?bbc$",
+            PlaybackAction::ResumeProvider(ResumeTarget::Bbc),
+        ),
+        mk(
+            r"^resume (?:the )?radio$",
+            PlaybackAction::ResumeProvider(ResumeTarget::Bbc),
+        ),
+        mk(
+            r"^resume spotify$",
+            PlaybackAction::ResumeProvider(ResumeTarget::Spotify),
+        ),
         mk(r"^(?:next|skip)$", PlaybackAction::Next),
         mk(
             r"^(?:louder|turn (?:it|that) up|volume up)$",
@@ -270,6 +286,9 @@ pub(crate) async fn dispatch_playback(
     if matches!(action, PlaybackAction::Next | PlaybackAction::Previous) {
         return skip::dispatch_skip(ctx, resolved, via, action, action_name).await;
     }
+    if let PlaybackAction::ResumeProvider(target) = action {
+        return resume_provider::dispatch_resume_provider(ctx, resolved, via, target).await;
+    }
     if matches!(action, PlaybackAction::Restart) {
         return restart::dispatch_restart(ctx, resolved, via).await;
     }
@@ -295,7 +314,8 @@ pub(crate) async fn dispatch_playback(
         PlaybackAction::Stop => (PlaybackControlRequestAction::Stop, "Stopped"),
         // All other variants are handled above — this arm is exhaustive for the
         // compiler but should never be reached at runtime.
-        PlaybackAction::Next
+        PlaybackAction::ResumeProvider(_)
+        | PlaybackAction::Next
         | PlaybackAction::Previous
         | PlaybackAction::Restart
         | PlaybackAction::BackToLive
@@ -381,6 +401,7 @@ pub(super) fn playback_action_name(action: PlaybackAction) -> &'static str {
     match action {
         PlaybackAction::Pause => "pause",
         PlaybackAction::Resume => "resume",
+        PlaybackAction::ResumeProvider(_) => "resume_provider",
         PlaybackAction::Stop => "stop",
         PlaybackAction::Next => "next",
         PlaybackAction::Previous => "previous",
@@ -414,6 +435,63 @@ mod tests {
         // phrase strips. Punctuation is stripped by normalise_utterance.
         assert_eq!(match_action("bye"), PlaybackAction::Stop);
         assert_eq!(match_action("bye!"), PlaybackAction::Stop);
+    }
+
+    // ── provider-named-resume: §3.3 recognition ────────────────────────
+
+    #[test]
+    fn resume_provider_bbc_phrasings() {
+        for p in ["resume the bbc", "resume bbc", "resume the radio", "resume radio"] {
+            assert_eq!(
+                match_action(p),
+                PlaybackAction::ResumeProvider(ResumeTarget::Bbc),
+                "{p:?} should resume BBC"
+            );
+        }
+    }
+
+    #[test]
+    fn resume_provider_spotify_claims_here_not_play_spotify() {
+        // Claimed by playback-control's regex → never falls through to
+        // SpotifySkill's `\bspotify\b` → play_spotify.
+        assert_eq!(
+            match_action("resume spotify"),
+            PlaybackAction::ResumeProvider(ResumeTarget::Spotify)
+        );
+        assert!(
+            PlaybackControlSkill::match_regex(&Utterance::text("resume spotify")).is_some(),
+            "playback-control must claim 'resume spotify'"
+        );
+    }
+
+    #[test]
+    fn bare_resume_is_not_provider_named() {
+        assert_eq!(match_action("resume"), PlaybackAction::Resume);
+    }
+
+    #[test]
+    fn jarvis_prefixed_provider_resume() {
+        assert_eq!(
+            match_action("jarvis resume the bbc"),
+            PlaybackAction::ResumeProvider(ResumeTarget::Bbc)
+        );
+        assert_eq!(
+            match_action("Jarvis, resume spotify."),
+            PlaybackAction::ResumeProvider(ResumeTarget::Spotify)
+        );
+    }
+
+    /// Anchoring guard: provider-named resume must not steal "play …" or
+    /// trailing-content utterances.
+    #[test]
+    fn resume_provider_rejects_overreach() {
+        assert!(
+            PlaybackControlSkill::match_regex(&Utterance::text("resume the bbc news")).is_none()
+        );
+        assert!(PlaybackControlSkill::match_regex(&Utterance::text("play spotify")).is_none());
+        assert!(
+            PlaybackControlSkill::match_regex(&Utterance::text("resume spotify playlist")).is_none()
+        );
     }
 
     #[test]

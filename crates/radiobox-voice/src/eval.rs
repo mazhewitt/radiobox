@@ -409,6 +409,7 @@ fn action_str(a: PlaybackAction) -> &'static str {
     match a {
         PlaybackAction::Pause => "pause",
         PlaybackAction::Resume => "resume",
+        PlaybackAction::ResumeProvider(_) => "resume_provider",
         PlaybackAction::Stop => "stop",
         PlaybackAction::Next => "next",
         PlaybackAction::Previous => "previous",

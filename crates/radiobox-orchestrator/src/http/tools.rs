@@ -63,6 +63,16 @@ pub(super) async fn post_tool(
         "playback_control" => {
             let args: PlaybackControlArgs = serde_json::from_value(body)
                 .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
+            // ResumeProvider carries `target` (provider-named resume) and
+            // needs the dedicated dispatch so the target reaches the core.
+            if matches!(
+                args.action,
+                radiobox_common::tool_schemas::PlaybackControlRequestAction::ResumeProvider
+            ) {
+                let result =
+                    crate::http::playback::dispatch_resume_provider_mcp(&state, args.target).await?;
+                return Ok(ok(Some("playback_control"), result));
+            }
             // SeekRelative carries `delta_s`; VolumeSet carries `level` — both
             // are sibling fields on the args. Plumb both through.
             let result = crate::http::playback::execute_playback_control_with_delta(

@@ -86,6 +86,13 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
         ResolvedPlayable::Playback(action) => match action {
             PlaybackAction::Pause => json!({ "action": "pause" }),
             PlaybackAction::Resume => json!({ "action": "resume" }),
+            PlaybackAction::ResumeProvider(target) => json!({
+                "action": "resume_provider",
+                "target": match target {
+                    radiobox_voice::ResumeTarget::Bbc => "bbc",
+                    radiobox_voice::ResumeTarget::Spotify => "spotify",
+                },
+            }),
             PlaybackAction::Stop => json!({ "action": "stop" }),
             PlaybackAction::Next => json!({ "action": "next" }),
             PlaybackAction::Previous => json!({ "action": "previous" }),

@@ -27,7 +27,9 @@ pub use errors::{
     take_skill_failure_tts_diagnostics, voice_error_response_with_policy, AppError,
 };
 pub use listening::{attempt_implicit_unpause, maybe_speak_tts_fallback};
-pub use playback::{execute_playback_control, record_playback_envelope};
+pub use playback::{
+    execute_playback_control, record_last_bbc, record_playback_envelope, refresh_last_bbc_position,
+};
 pub use shopping::execute_add_to_shopping_list;
 
 pub fn router(state: Arc<ServerState>) -> Router {
