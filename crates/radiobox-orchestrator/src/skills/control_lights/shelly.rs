@@ -52,7 +52,11 @@ pub struct ShellyZone {
 
 impl ShellyZone {
     pub fn new(name: String, devices: Vec<ShellyDevice>, http: Arc<Client>) -> Self {
-        Self { name, devices, http }
+        Self {
+            name,
+            devices,
+            http,
+        }
     }
 }
 
@@ -200,11 +204,7 @@ mod tests {
                 let http = self.http.clone();
                 let label = label.clone();
                 tasks.spawn(async move {
-                    let res = http
-                        .get(url)
-                        .timeout(PER_DEVICE_TIMEOUT)
-                        .send()
-                        .await;
+                    let res = http.get(url).timeout(PER_DEVICE_TIMEOUT).send().await;
                     match res {
                         Ok(r) if r.status().is_success() => Ok(label),
                         Ok(r) => Err(DeviceError {

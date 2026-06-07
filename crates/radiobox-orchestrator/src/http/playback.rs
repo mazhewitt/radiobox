@@ -703,8 +703,7 @@ mod skip_mcp_tests {
         );
 
         let base = ServerState::new(test_config()).expect("state");
-        let mut inner =
-            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.spotify_client = spotify_client;
         inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
         Arc::new(inner)
@@ -791,8 +790,7 @@ mod skip_mcp_tests {
     #[tokio::test]
     async fn spotify_degraded_preserves_unauthorised_prefix() {
         let base = ServerState::new(test_config()).expect("state");
-        let mut inner =
-            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
         let state = Arc::new(inner);
 
@@ -961,8 +959,7 @@ mod volume_mcp_tests {
             ..test_config()
         };
         let base = ServerState::new(cfg).expect("state");
-        let mut inner =
-            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.spotify_client = spotify_client;
         inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
         Arc::new(inner)
@@ -1049,9 +1046,7 @@ mod volume_mcp_tests {
             let state = bbc_state_with_resolver(resolver.uri());
             let value = execute_playback_control_with_delta(&state, action, None, None)
                 .await
-                .unwrap_or_else(|e| {
-                    panic!("{action:?} should succeed, got: {e:?}")
-                });
+                .unwrap_or_else(|e| panic!("{action:?} should succeed, got: {e:?}"));
 
             let expected_action = if expected_delta > 0 {
                 "volume_up"
@@ -1219,8 +1214,7 @@ mod back_to_live_mcp_tests {
         );
 
         let base = ServerState::new(test_config()).expect("state");
-        let mut inner =
-            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.spotify_client = spotify_client;
         inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
         Arc::new(inner)
@@ -1409,7 +1403,10 @@ mod back_to_live_mcp_tests {
         assert_eq!(value["kind"], "live");
         assert_eq!(value["swapped"], false);
         // No tts field in MCP response — MCP path never sets it.
-        assert!(value.get("tts").is_none(), "MCP response must not have tts field");
+        assert!(
+            value.get("tts").is_none(),
+            "MCP response must not have tts field"
+        );
     }
 }
 
@@ -1539,8 +1536,7 @@ mod restart_mcp_tests {
         );
 
         let base = ServerState::new(test_config()).expect("state");
-        let mut inner =
-            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.spotify_client = spotify_client;
         inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
         Arc::new(inner)
@@ -1748,7 +1744,9 @@ mod restart_mcp_tests {
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
-            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+            .and(path_regex(
+                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
+            ))
             .respond_with(ResponseTemplate::new(503).set_body_string("vpn unavailable"))
             .mount(&resolver)
             .await;
@@ -1805,8 +1803,7 @@ mod restart_mcp_tests {
     #[tokio::test]
     async fn spotify_degraded_preserves_unauthorised_prefix() {
         let base = ServerState::new(test_config()).expect("state");
-        let mut inner =
-            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
         let state = Arc::new(inner);
 
@@ -2080,7 +2077,9 @@ mod volume_set_mcp_tests {
         let resolver = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/volume/host"))
-            .and(wiremock::matchers::body_json(json!({ "absolute_percent": 0 })))
+            .and(wiremock::matchers::body_json(
+                json!({ "absolute_percent": 0 }),
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "volume_percent": 0,
                 "clamped": false,
@@ -2109,7 +2108,9 @@ mod volume_set_mcp_tests {
         let resolver = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/volume/host"))
-            .and(wiremock::matchers::body_json(json!({ "absolute_percent": 100 })))
+            .and(wiremock::matchers::body_json(
+                json!({ "absolute_percent": 100 }),
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "volume_percent": 100,
                 "clamped": false,
@@ -2206,9 +2207,7 @@ mod volume_set_mcp_tests {
                 Some(level),
             )
             .await
-            .unwrap_or_else(|e| {
-                panic!("volume_set level={level} should succeed, got: {e:?}")
-            });
+            .unwrap_or_else(|e| panic!("volume_set level={level} should succeed, got: {e:?}"));
 
             assert_eq!(
                 value["level"], level as u64,
@@ -2308,7 +2307,9 @@ mod last_bbc_memory_tests {
             ),
             skill_picker_confidence_threshold: 0.7,
             no_route_wake_confidence: 0.80,
-            spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-lastbbc-test-no-token.json"),
+            spotify_token_path: std::path::PathBuf::from(
+                "/tmp/radiobox-lastbbc-test-no-token.json",
+            ),
             lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
             hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
             hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
@@ -2394,7 +2395,10 @@ mod last_bbc_memory_tests {
         )
         .await;
         refresh_last_bbc_position(&state, Some(99.0)).await;
-        assert_eq!(state.last_bbc.read().await.as_ref().unwrap().position_s, None);
+        assert_eq!(
+            state.last_bbc.read().await.as_ref().unwrap().position_s,
+            None
+        );
     }
 }
 
@@ -2506,8 +2510,9 @@ mod resume_provider_mcp_tests {
             .mount(api)
             .await;
 
-        let spotify_client =
-            Arc::new(SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()));
+        let spotify_client = Arc::new(
+            SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()),
+        );
         let base = ServerState::new(Config {
             resolver_url,
             ..test_config()

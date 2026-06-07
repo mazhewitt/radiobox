@@ -128,8 +128,7 @@ mod tests {
 
         for rel in files {
             let path = Path::new(manifest_dir).join(rel);
-            let body = fs::read_to_string(&path)
-                .unwrap_or_else(|e| panic!("read {path:?}: {e}"));
+            let body = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path:?}: {e}"));
 
             // Strip from the first `#[cfg(test)]` onwards — test code is allowed
             // to reach into the provider APIs for fixture construction.

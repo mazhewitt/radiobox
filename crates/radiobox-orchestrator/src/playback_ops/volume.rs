@@ -101,10 +101,8 @@ mod tests {
             asr_timeout_ms: 100,
             asr_fallback: AsrFallback::GemmaText,
             activations_enabled: false,
-            activations_dir: std::env::temp_dir().join(format!(
-                "radiobox-volume-test-act-{}",
-                uuid::Uuid::new_v4()
-            )),
+            activations_dir: std::env::temp_dir()
+                .join(format!("radiobox-volume-test-act-{}", uuid::Uuid::new_v4())),
             activations_cap: 10,
             activations_max_wav_bytes: 1024,
             wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
@@ -119,9 +117,7 @@ mod tests {
             ),
             skill_picker_confidence_threshold: 0.7,
             no_route_wake_confidence: 0.80,
-            spotify_token_path: std::path::PathBuf::from(
-                "/tmp/radiobox-volume-test-no-token.json",
-            ),
+            spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-volume-test-no-token.json"),
             lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
             hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
             hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),

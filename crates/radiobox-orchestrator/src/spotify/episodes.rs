@@ -245,9 +245,8 @@ impl SpotifyClient {
                 body: text,
             });
         }
-        let parsed: EpisodesPage = serde_json::from_str(&text).map_err(|e| {
-            SpotifyError::Unreachable(format!("parse episodes: {}: {}", e, text))
-        })?;
+        let parsed: EpisodesPage = serde_json::from_str(&text)
+            .map_err(|e| SpotifyError::Unreachable(format!("parse episodes: {}: {}", e, text)))?;
         Ok(parsed
             .items
             .into_iter()
@@ -887,7 +886,10 @@ mod tests {
 
     #[test]
     fn classify_zero_and_filler_are_unrecognised() {
-        assert_eq!(classify_episode_selector("0"), EpisodeSelector::Unrecognised);
+        assert_eq!(
+            classify_episode_selector("0"),
+            EpisodeSelector::Unrecognised
+        );
         assert_eq!(
             classify_episode_selector("the"),
             EpisodeSelector::Unrecognised

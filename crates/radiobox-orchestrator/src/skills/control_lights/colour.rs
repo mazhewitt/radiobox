@@ -66,12 +66,57 @@ const EXTRA_COLOURS: &[(&str, [u8; 3])] = &[
 /// be resolvable (asserted by a drift test). Includes a few light/dark/pale
 /// forms so the model sees that qualifiers are first-class.
 const REPRESENTATIVE_COLOURS: &[&str] = &[
-    "red", "green", "lime", "blue", "yellow", "cyan", "magenta", "orange", "amber", "gold",
-    "pink", "hot pink", "deep pink", "purple", "violet", "indigo", "turquoise", "teal",
-    "sea green", "forest green", "spring green", "olive", "lime green", "sky blue", "light blue",
-    "light cyan", "pale turquoise", "light green", "royal blue", "navy", "dark blue", "steel blue",
-    "coral", "salmon", "tomato", "crimson", "maroon", "brown", "chocolate", "tan", "beige",
-    "khaki", "lavender", "plum", "orchid", "peach", "mint", "ivory", "silver", "gray", "grey",
+    "red",
+    "green",
+    "lime",
+    "blue",
+    "yellow",
+    "cyan",
+    "magenta",
+    "orange",
+    "amber",
+    "gold",
+    "pink",
+    "hot pink",
+    "deep pink",
+    "purple",
+    "violet",
+    "indigo",
+    "turquoise",
+    "teal",
+    "sea green",
+    "forest green",
+    "spring green",
+    "olive",
+    "lime green",
+    "sky blue",
+    "light blue",
+    "light cyan",
+    "pale turquoise",
+    "light green",
+    "royal blue",
+    "navy",
+    "dark blue",
+    "steel blue",
+    "coral",
+    "salmon",
+    "tomato",
+    "crimson",
+    "maroon",
+    "brown",
+    "chocolate",
+    "tan",
+    "beige",
+    "khaki",
+    "lavender",
+    "plum",
+    "orchid",
+    "peach",
+    "mint",
+    "ivory",
+    "silver",
+    "gray",
+    "grey",
     "white",
 ];
 
@@ -738,7 +783,10 @@ mod tests {
     fn trailing_punctuation_does_not_break_matching() {
         // ASR/LLM text may carry punctuation — it must not defeat the
         // word-boundary scan.
-        assert_eq!(resolve("set it to sea green.").unwrap().canonical, "sea green");
+        assert_eq!(
+            resolve("set it to sea green.").unwrap().canonical,
+            "sea green"
+        );
         assert_eq!(resolve("amber!").unwrap().canonical, "amber");
     }
 }

@@ -137,6 +137,14 @@ pub(crate) async fn execute(
     )
     .await;
 
+    // Best-effort: ranked on-demand is always BBC speech content.
+    state
+        .apply_content_eq(crate::eq::classify_bbc(
+            name,
+            crate::server::BbcContentKind::OnDemand,
+        ))
+        .await;
+
     Ok(json!({
         "heard_text": heard_text,
         "title": envelope.title,

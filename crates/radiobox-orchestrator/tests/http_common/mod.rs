@@ -293,9 +293,8 @@ fn open_meteo_body_for(qs: &str) -> serde_json::Value {
         2 => {
             // Tomorrow shape: 2 daily entries, 48 hourly entries
             // (24 today + 24 tomorrow), current_weather populated.
-            let mut hourly_time: Vec<String> = (0..24)
-                .map(|h| format!("2026-05-13T{:02}:00", h))
-                .collect();
+            let mut hourly_time: Vec<String> =
+                (0..24).map(|h| format!("2026-05-13T{:02}:00", h)).collect();
             hourly_time.extend((0..24).map(|h| format!("2026-05-14T{:02}:00", h)));
             json!({
                 "daily": {
@@ -339,9 +338,8 @@ fn open_meteo_body_for(qs: &str) -> serde_json::Value {
         _ => {
             // Today shape (default): 1 daily entry, 24 hourly entries,
             // current_weather populated.
-            let hourly_time: Vec<String> = (0..24)
-                .map(|h| format!("2026-05-13T{:02}:00", h))
-                .collect();
+            let hourly_time: Vec<String> =
+                (0..24).map(|h| format!("2026-05-13T{:02}:00", h)).collect();
             json!({
                 "daily": {
                     "time": ["2026-05-13"],
@@ -375,10 +373,12 @@ fn open_meteo_body_for(qs: &str) -> serde_json::Value {
 pub async fn spawn_open_meteo_stub() -> TestServer {
     let router = Router::new().route(
         "/v1/forecast",
-        get(move |req: axum::http::Request<axum::body::Body>| async move {
-            let qs = req.uri().query().unwrap_or("").to_string();
-            Json(open_meteo_body_for(&qs))
-        }),
+        get(
+            move |req: axum::http::Request<axum::body::Body>| async move {
+                let qs = req.uri().query().unwrap_or("").to_string();
+                Json(open_meteo_body_for(&qs))
+            },
+        ),
     );
     spawn_server(router).await
 }

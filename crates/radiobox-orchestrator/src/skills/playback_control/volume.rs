@@ -1,4 +1,6 @@
-use radiobox_voice::skill::{Confirmation, IntentVia, SkillFailure, SkillFailureKind, SkillOutcome};
+use radiobox_voice::skill::{
+    Confirmation, IntentVia, SkillFailure, SkillFailureKind, SkillOutcome,
+};
 use radiobox_voice::{PlaybackAction, ResolvedCommand};
 use serde_json::json;
 
@@ -371,7 +373,10 @@ mod tests {
         assert_eq!(outcome.result["level"], 7u64);
         assert_eq!(outcome.result["volume_percent"], 70u64);
         assert_eq!(outcome.result["clamped"], false);
-        assert!(outcome.confirmation.is_none(), "volume_set success must be silent");
+        assert!(
+            outcome.confirmation.is_none(),
+            "volume_set success must be silent"
+        );
     }
 
     /// End-to-end: voice utterance "set volume 7" lands at the resolver with
@@ -385,7 +390,9 @@ mod tests {
         let resolver = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/volume/host"))
-            .and(wiremock::matchers::body_json(json!({ "absolute_percent": 70 })))
+            .and(wiremock::matchers::body_json(
+                json!({ "absolute_percent": 70 }),
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "volume_percent": 70,
                 "clamped": false,
@@ -418,7 +425,9 @@ mod tests {
         let resolver = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/volume/host"))
-            .and(wiremock::matchers::body_json(json!({ "absolute_percent": 0 })))
+            .and(wiremock::matchers::body_json(
+                json!({ "absolute_percent": 0 }),
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "volume_percent": 0,
                 "clamped": false,
@@ -522,7 +531,10 @@ mod tests {
         assert_eq!(outcome.result["level"], 7u64);
         assert_eq!(outcome.result["volume_percent"], 70u64);
         assert_eq!(outcome.result["clamped"], false);
-        assert!(outcome.confirmation.is_none(), "volume_set success must be silent");
+        assert!(
+            outcome.confirmation.is_none(),
+            "volume_set success must be silent"
+        );
     }
 
     /// level=10 → POST `{ "absolute_percent": 100 }`, clamped=true propagates.

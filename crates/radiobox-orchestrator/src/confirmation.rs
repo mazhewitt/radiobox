@@ -504,7 +504,10 @@ mod tests {
 
         // Ordering assertion: cancel must arrive before the Piper /speak.
         let cancel_at = snap.cancel_ack_at.expect("cancel timestamp recorded");
-        let speak_at = piper_at.lock().unwrap().expect("Piper /speak timestamp recorded");
+        let speak_at = piper_at
+            .lock()
+            .unwrap()
+            .expect("Piper /speak timestamp recorded");
         assert!(
             cancel_at < speak_at,
             "cancel must land before Piper /speak (cancel_at={cancel_at:?}, speak_at={speak_at:?})",
@@ -536,7 +539,10 @@ mod tests {
         wait_for(&sat_calls, |c| c.cancel_ack >= 1).await;
         let snap = sat_calls.lock().unwrap();
         let cancel_at = snap.cancel_ack_at.expect("cancel timestamp recorded");
-        let speak_at = piper_at.lock().unwrap().expect("Piper /speak timestamp recorded");
+        let speak_at = piper_at
+            .lock()
+            .unwrap()
+            .expect("Piper /speak timestamp recorded");
         assert!(
             cancel_at < speak_at,
             "cancel must land before Piper /speak on canned-404 fallback",
@@ -594,12 +600,9 @@ mod tests {
         let (piper_url, piper_count) = spawn_piper_stub().await;
         let state = Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
 
-        let diag = dispatch_confirmation(
-            &state,
-            "The weather today is mild with light showers.",
-        )
-        .await
-        .expect("Piper diagnostic survives cancel failure");
+        let diag = dispatch_confirmation(&state, "The weather today is mild with light showers.")
+            .await
+            .expect("Piper diagnostic survives cancel failure");
         assert!(
             diag.success,
             "TTS diagnostic must reflect Piper outcome, not the cancel failure",

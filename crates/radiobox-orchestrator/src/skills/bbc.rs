@@ -468,6 +468,16 @@ pub(crate) async fn execute_resolve_and_play(
     record_playback_envelope(state, tool, &envelope).await;
     crate::http::record_last_bbc(state, &content_type, name, &envelope).await;
 
+    // Best-effort: match the A10 speaker EQ to the content (music vs speech).
+    let kind = match content_type {
+        ContentType::LiveRadio => crate::server::BbcContentKind::Live,
+        _ => crate::server::BbcContentKind::OnDemand,
+    };
+    let station_id = radiobox_common::stations::resolve_station(name).unwrap_or(name);
+    state
+        .apply_content_eq(crate::eq::classify_bbc(station_id, kind))
+        .await;
+
     Ok(json!({
         "heard_text": heard_text,
         "title": envelope.title,

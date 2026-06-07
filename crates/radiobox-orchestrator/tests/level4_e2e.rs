@@ -213,7 +213,11 @@ fn episode_selector_snapshots_carry_show_and_episode() {
     ];
     for (stem, show, episode) in positives {
         let snap = load(stem);
-        assert_eq!(snap.expected_tool.as_deref(), Some("play_spotify"), "{stem}");
+        assert_eq!(
+            snap.expected_tool.as_deref(),
+            Some("play_spotify"),
+            "{stem}"
+        );
         assert_eq!(snap.expected_entity.as_deref(), Some(show), "{stem} show");
         assert_eq!(
             snap.expected_episode.as_deref(),
@@ -231,7 +235,11 @@ fn episode_selector_snapshots_carry_show_and_episode() {
             }),
         });
         assert_eq!(q.show.as_deref(), Some(show), "{stem} extracted show");
-        assert_eq!(q.episode.as_deref(), Some(episode), "{stem} extracted episode");
+        assert_eq!(
+            q.episode.as_deref(),
+            Some(episode),
+            "{stem} extracted episode"
+        );
     }
 
     // Negative row: bare podcast request → episode unset.

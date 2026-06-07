@@ -142,7 +142,7 @@ fn spotify_claim_covers_podcast_marker_without_stealing_imperatives() {
         "play the Hard Fork podcast",
         "play Pivot podcast on Spotify",
         "play in our time podcast",
-        "podcast",                       // bare keyword
+        "podcast", // bare keyword
         "play the desert island discs podcast",
     ];
     let no = [

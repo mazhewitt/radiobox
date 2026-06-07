@@ -83,8 +83,7 @@ mod tests {
     // alternation handles the "now this is" mistranscription of "Jarvis,"
     // — observed on UTM 2026-05-22, see
     // `.scratch/wake-strip-now-this-is-jarvis-mishearing/`.
-    const DEFAULT_PATTERN: &str =
-        r"(\b(hey|hi|ok|okay|ay|may|my)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+|^\s*-?\s*now\s+this\s+is[,.!?\s\-]+";
+    const DEFAULT_PATTERN: &str = r"(\b(hey|hi|ok|okay|ay|may|my)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+|^\s*-?\s*now\s+this\s+is[,.!?\s\-]+";
 
     #[test]
     fn default_strip_removes_hey_jarvis_prefix() {

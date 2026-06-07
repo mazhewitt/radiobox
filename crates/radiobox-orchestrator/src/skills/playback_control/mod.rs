@@ -145,15 +145,12 @@ static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
         ),
         // SeekRelative — time-based rewind. "go back" alone is claimed
         // above by Previous, so it requires a duration here.
-        mk_dyn(
-            r"^(?:rewind|go back|skip back) (?P<dur>.+)$",
-            |c| {
-                let dur = c.name("dur")?.as_str();
-                let secs = parse_duration(dur)?;
-                let delta = i32::try_from(secs).ok()?.checked_neg()?;
-                Some(PlaybackAction::SeekRelative { delta_s: delta })
-            },
-        ),
+        mk_dyn(r"^(?:rewind|go back|skip back) (?P<dur>.+)$", |c| {
+            let dur = c.name("dur")?.as_str();
+            let secs = parse_duration(dur)?;
+            let delta = i32::try_from(secs).ok()?.checked_neg()?;
+            Some(PlaybackAction::SeekRelative { delta_s: delta })
+        }),
         // SeekRelative — time-based forward.
         mk_dyn(
             r"^(?:forward|fast forward|skip ahead|skip forward) (?P<dur>.+)$",
@@ -448,7 +445,12 @@ mod tests {
 
     #[test]
     fn resume_provider_bbc_phrasings() {
-        for p in ["resume the bbc", "resume bbc", "resume the radio", "resume radio"] {
+        for p in [
+            "resume the bbc",
+            "resume bbc",
+            "resume the radio",
+            "resume radio",
+        ] {
             assert_eq!(
                 match_action(p),
                 PlaybackAction::ResumeProvider(ResumeTarget::Bbc),
@@ -497,7 +499,8 @@ mod tests {
         );
         assert!(PlaybackControlSkill::match_regex(&Utterance::text("play spotify")).is_none());
         assert!(
-            PlaybackControlSkill::match_regex(&Utterance::text("resume spotify playlist")).is_none()
+            PlaybackControlSkill::match_regex(&Utterance::text("resume spotify playlist"))
+                .is_none()
         );
     }
 
@@ -572,9 +575,9 @@ mod tests {
             "play radio 4",
             "set a five minute timer",
             "stop everything",
-            "turn up the radio",     // content verb, not a volume command
-            "lower the lights",      // belongs to control-lights
-            "raise the alarm",       // not a volume command
+            "turn up the radio", // content verb, not a volume command
+            "lower the lights",  // belongs to control-lights
+            "raise the alarm",   // not a volume command
             "play something quieter",
         ] {
             assert!(

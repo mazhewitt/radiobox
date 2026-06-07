@@ -78,7 +78,10 @@ impl SpotifyClient {
             ContextKind::Track | ContextKind::Episode => {
                 serde_json::json!({ "uris": [context_uri] })
             }
-            ContextKind::Album | ContextKind::Playlist | ContextKind::Artist | ContextKind::Show => {
+            ContextKind::Album
+            | ContextKind::Playlist
+            | ContextKind::Artist
+            | ContextKind::Show => {
                 serde_json::json!({ "context_uri": context_uri })
             }
         };
@@ -346,7 +349,10 @@ mod tests {
             .mount(&api)
             .await;
         let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let uri = client.currently_playing_uri().await.expect("should succeed");
+        let uri = client
+            .currently_playing_uri()
+            .await
+            .expect("should succeed");
         assert_eq!(uri.as_deref(), Some("spotify:episode:E4"));
     }
 
@@ -360,7 +366,10 @@ mod tests {
             .mount(&api)
             .await;
         let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let uri = client.currently_playing_uri().await.expect("should succeed");
+        let uri = client
+            .currently_playing_uri()
+            .await
+            .expect("should succeed");
         assert!(uri.is_none());
     }
 

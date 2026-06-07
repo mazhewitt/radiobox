@@ -233,8 +233,7 @@ fn import_from_disk(path: &Path) -> Result<Imported> {
         bail!("--import-existing path does not exist: {}", path.display());
     };
 
-    let raw = fs::read_to_string(&target)
-        .with_context(|| format!("read {}", target.display()))?;
+    let raw = fs::read_to_string(&target).with_context(|| format!("read {}", target.display()))?;
 
     // Try JSON envelopes first.
     if let Ok(value) = serde_json::from_str::<Value>(&raw) {
@@ -280,10 +279,7 @@ fn write_app_key_file(out: &Path, app_key: &str, bridge_ip: &str) -> Result<()> 
             let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o750));
         }
     }
-    let payload = serde_json::to_string_pretty(&AppKeyFile {
-        app_key,
-        bridge_ip,
-    })?;
+    let payload = serde_json::to_string_pretty(&AppKeyFile { app_key, bridge_ip })?;
     fs::write(out, payload).with_context(|| format!("write {}", out.display()))?;
     fs::set_permissions(out, fs::Permissions::from_mode(0o640))
         .with_context(|| format!("chmod 0640 {}", out.display()))?;

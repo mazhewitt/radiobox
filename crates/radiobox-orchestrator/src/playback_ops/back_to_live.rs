@@ -198,8 +198,8 @@ mod tests {
 
     /// Switch an existing `ServerState` to Spotify provider.
     async fn with_spotify_provider(state: Arc<ServerState>) -> Arc<ServerState> {
-        let mut inner = Arc::try_unwrap(state)
-            .unwrap_or_else(|_| panic!("no other Arc references"));
+        let mut inner =
+            Arc::try_unwrap(state).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
         Arc::new(inner)
     }
@@ -234,9 +234,7 @@ mod tests {
         let resolver = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/state"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(json!({ "state": "idle" })),
-            )
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "state": "idle" })))
             .expect(1)
             .mount(&resolver)
             .await;
@@ -252,9 +250,7 @@ mod tests {
         let resolver = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/state"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(json!({ "state": "stopped" })),
-            )
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "state": "stopped" })))
             .expect(1)
             .mount(&resolver)
             .await;
@@ -320,7 +316,9 @@ mod tests {
             .await;
 
         let state = state_with_resolver(resolver.uri());
-        let result = back_to_live_seek(&state).await.expect("seek should succeed");
+        let result = back_to_live_seek(&state)
+            .await
+            .expect("seek should succeed");
         assert_eq!(result, BackToLiveSeekOutcome::Ok { swapped: true });
     }
 
@@ -340,7 +338,9 @@ mod tests {
             .await;
 
         let state = state_with_resolver(resolver.uri());
-        let result = back_to_live_seek(&state).await.expect("seek should succeed");
+        let result = back_to_live_seek(&state)
+            .await
+            .expect("seek should succeed");
         assert_eq!(result, BackToLiveSeekOutcome::Ok { swapped: false });
     }
 
@@ -358,7 +358,9 @@ mod tests {
             .await;
 
         let state = state_with_resolver(resolver.uri());
-        let result = back_to_live_seek(&state).await.expect("seek should return NothingPlaying not Err");
+        let result = back_to_live_seek(&state)
+            .await
+            .expect("seek should return NothingPlaying not Err");
         assert_eq!(result, BackToLiveSeekOutcome::NothingPlaying);
     }
 
@@ -377,7 +379,9 @@ mod tests {
             .await;
 
         let state = state_with_resolver(resolver.uri());
-        let result = back_to_live_seek(&state).await.expect("seek should return OutOfBuffer not Err");
+        let result = back_to_live_seek(&state)
+            .await
+            .expect("seek should return OutOfBuffer not Err");
         assert_eq!(result, BackToLiveSeekOutcome::OutOfBuffer);
     }
 

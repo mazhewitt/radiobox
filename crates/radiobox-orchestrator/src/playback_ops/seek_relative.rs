@@ -187,7 +187,11 @@ async fn seek_spotify(
     let new_ms = raw.clamp(0, upper);
 
     // Issue the absolute seek.
-    match state.spotify_client.seek_to_position_ms(new_ms as u32).await {
+    match state
+        .spotify_client
+        .seek_to_position_ms(new_ms as u32)
+        .await
+    {
         Ok(()) => {}
         Err(SpotifyError::NoActiveSession) => return Err(PlaybackOpsError::SpotifyNoActiveSession),
         Err(SpotifyError::DeviceNotFound { name }) => {
@@ -260,7 +264,9 @@ async fn seek_bbc_on_demand(
         Ok(RelativeSeekOutcome::NothingPlaying) => Ok(SeekRelativeOutcome::NothingPlaying),
         Ok(RelativeSeekOutcome::WrongKind) => Ok(SeekRelativeOutcome::NothingPlaying),
         Ok(RelativeSeekOutcome::AtLiveEdge) => Ok(SeekRelativeOutcome::AtLiveEdge { delta_s }),
-        Ok(RelativeSeekOutcome::SwappedToLive) => Ok(SeekRelativeOutcome::SwappedToLive { delta_s }),
+        Ok(RelativeSeekOutcome::SwappedToLive) => {
+            Ok(SeekRelativeOutcome::SwappedToLive { delta_s })
+        }
         Ok(RelativeSeekOutcome::OutOfBuffer) => {
             Ok(SeekRelativeOutcome::RewindOutOfBuffer { delta_s })
         }
@@ -444,8 +450,7 @@ mod tests {
             .await;
 
         let spotify_client = Arc::new(
-            SpotifyClient::from_token_file(token_path)
-                .with_endpoints(accounts.uri(), api.uri()),
+            SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()),
         );
 
         let cfg = Config {
@@ -459,8 +464,7 @@ mod tests {
             ..test_config()
         };
         let base = ServerState::new(cfg).expect("state");
-        let mut inner =
-            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.spotify_client = spotify_client;
         inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
         Arc::new(inner)
