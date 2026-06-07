@@ -100,7 +100,7 @@ describeLive('POST /resolve (kind:audio) — curated short-circuit', () => {
       )
       // Title comes from the RSS enclosure metadata; it is brand- and
       // episode-specific and not asserted here.
-    }, { timeout: 30_000 })
+    }, 30_000)
   }
 })
 
@@ -119,7 +119,7 @@ describeLive('POST /play (kind:audio) — curated short-circuit', () => {
     if (body.state) {
       expect(body.state).toMatch(/playing|loading/)
     }
-  }, { timeout: 30_000 })
+  }, 30_000)
 })
 
 // 5.5 — Non-curated brands resolve via Tier 3 + MediaSelector pc/cvid path
@@ -144,7 +144,7 @@ describeLive('POST /resolve (kind:audio) — non-curated brands via pc/cvid', ()
     expect(status).toBe(200)
     expect(body.tier).toBe('tier3')
     expect(body.stream_url).toMatch(/(\.m3u8|\.mpd)/)
-  }, { timeout: 60_000 })
+  }, 60_000)
 
   // RSS-promotable brands: the RSS probe may promote a (near-)match to tier1
   // under the simple single-call scorer. Assert each resolves to a playable
@@ -159,7 +159,7 @@ describeLive('POST /resolve (kind:audio) — non-curated brands via pc/cvid', ()
       expect(status).toBe(200)
       expect(['tier1', 'tier3']).toContain(body.tier)
       expect(body.stream_url).toMatch(/(\.m3u8|\.mpd|\.mp3|bbci\.co\.uk)/)
-    }, { timeout: 60_000 })
+    }, 60_000)
   }
 
   it('resolves "the kitchen cabinet" — RSS-promoted to tier1 at merge', async () => {
@@ -174,7 +174,7 @@ describeLive('POST /resolve (kind:audio) — non-curated brands via pc/cvid', ()
     expect(body.stream_url).toMatch(
       /(podcasts\.files\.bbci\.co\.uk|open\.live\.bbc\.co\.uk\/mediaselector)/,
     )
-  }, { timeout: 60_000 })
+  }, 60_000)
 })
 
 // Unknown audio name returns 404
@@ -188,7 +188,7 @@ describeLive('POST /resolve (kind:audio) — unknown', () => {
     expect(status).toBe(404)
     expect(body.error).toBeDefined()
     expect(body.error.kind).toBe('unknown_entity')
-  }, { timeout: 30_000 })
+  }, 30_000)
 })
 
 // Stop after audio play (cleanup)
@@ -214,5 +214,5 @@ describeLive('POST /stop after audio play', () => {
       }, 10_000)
       expect(stopped).toBe(true)
     }
-  }, { timeout: 45_000 })
+  }, 45_000)
 })
