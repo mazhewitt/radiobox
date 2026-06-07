@@ -382,11 +382,39 @@ pub(super) async fn post_listen(
                 response
             }
             Err(failure) => {
+                // No-route = the LLM aggregator picked no tool (gemma replied
+                // with prose). This outcome gets a dedicated apology ("Sorry,
+                // I didn't get that.") rather than the generic Internal error
+                // phrase, gated on a confident-enough wake.
+                let is_no_route = failure
+                    .message
+                    .to_lowercase()
+                    .contains("did not pick any tool");
                 let should_speak = failure.speak_error_on_failure
-                    && !suppress_wakeword_no_toolcall_error_for_source(&source, &failure);
+                    && !suppress_wakeword_no_toolcall_error(
+                        &source,
+                        &failure,
+                        wake_confidence_f32,
+                        state.config.no_route_wake_confidence,
+                    );
                 let err_msg = failure.message.clone();
                 let (confirmation_tts, existing_error_tts) =
                     take_skill_failure_tts_diagnostics(&failure);
+                // For the no-route case, synthesize the apology here and hand it
+                // to finalize as the already-spoken error TTS, so the generic
+                // policy path doesn't also voice "Sorry, something went wrong."
+                // (`skill_failure_to_app_error` maps NoToolCall → Internal).
+                // `generic_should_speak` then stays false for this path; real
+                // errors keep the generic spoken-error policy unchanged.
+                let (existing_error_tts, generic_should_speak) =
+                    if should_speak && is_no_route && existing_error_tts.is_none() {
+                        (
+                            speak_error(&state, "Sorry, I didn't get that.").await,
+                            false,
+                        )
+                    } else {
+                        (existing_error_tts, should_speak)
+                    };
                 let app_error = skill_failure_to_app_error(failure);
                 recv_span.set_attr("outcome", app_error.kind().to_string());
                 recv_span.set_attr("route_path", route_path.as_str().to_string());
@@ -396,7 +424,7 @@ pub(super) async fn post_listen(
                     app_error,
                     confirmation_tts,
                     existing_error_tts,
-                    should_speak,
+                    generic_should_speak,
                 )
                 .await;
                 record_listen_activation(
@@ -433,21 +461,32 @@ fn intent_via_for_skill(via: radiobox_voice::IntentVia) -> crate::activations::I
     }
 }
 
-/// Wake-word-source-aware suppression for the post-router error path.
-/// Mirrors `suppress_wakeword_no_toolcall_error_tts` from the legacy path:
-/// when the LLM produced no tool call (e.g. gemma refused with prose) and
-/// the request came from the wake-word satellite, swallow the error TTS so
-/// the user doesn't hear "sorry, I cannot understand speech right now"
-/// every time a non-command utterance reaches the orchestrator.
-fn suppress_wakeword_no_toolcall_error_for_source(
+/// Confidence-gated suppression for the wakeword no-route error path.
+///
+/// When the LLM produced no tool call (gemma replied with prose — message
+/// carries the "did not pick any tool" marker) on a `source=wakeword` turn,
+/// we used to *always* swallow the apology so accidental wakes (kitchen
+/// chatter, the radio) stay quiet. That also silenced genuine misses.
+///
+/// We now suppress only when the wake was *not confident enough*: a present
+/// `wake_confidence` below `threshold`. A confident wake (≥ threshold), an
+/// absent confidence (CLI / push-to-talk, or an older satellite that omits
+/// the field — fail-open), or any non-wakeword source all speak. Failures
+/// without the no-route marker (real errors) are never suppressed here.
+///
+/// Returns `true` to stay silent, `false` to speak.
+fn suppress_wakeword_no_toolcall_error(
     source: &str,
     failure: &radiobox_voice::SkillFailure,
+    wake_confidence: Option<f32>,
+    threshold: f32,
 ) -> bool {
     source == "wakeword"
         && failure
             .message
             .to_lowercase()
             .contains("did not pick any tool")
+        && wake_confidence.is_some_and(|c| c < threshold)
 }
 
 fn outcome_for_status(status: StatusCode) -> crate::activations::Outcome {
@@ -649,5 +688,122 @@ mod asr_fast_path_tests {
             AsrOutcome::FallThroughText(_) => "FallThroughText",
             AsrOutcome::ServeError(_) => "ServeError",
         }
+    }
+}
+
+#[cfg(test)]
+mod suppress_no_route_tests {
+    //! `audible-no-route-feedback`: the wakeword no-route apology fires only
+    //! on a confident-enough wake. This locks the `source × wake_confidence ×
+    //! threshold → suppress?` table for `suppress_wakeword_no_toolcall_error`.
+    //! `true` = stay silent; `false` = speak the apology.
+    use super::*;
+    use radiobox_voice::{SkillFailure, SkillFailureKind};
+
+    const THRESHOLD: f32 = 0.80;
+
+    /// A `NoToolCall` failure carries the "did not pick any tool" marker.
+    fn no_toolcall_failure() -> SkillFailure {
+        SkillFailure::new(
+            SkillFailureKind::Internal,
+            "model did not pick any tool — it replied with prose".to_string(),
+        )
+    }
+
+    /// A genuine error (e.g. resolver down) without the no-route marker.
+    fn other_failure() -> SkillFailure {
+        SkillFailure::new(
+            SkillFailureKind::ResolverUnreachable,
+            "resolver unreachable".to_string(),
+        )
+    }
+
+    #[test]
+    fn confident_wakeword_miss_speaks() {
+        // 0.92 ≥ 0.80 → not suppressed → speaks.
+        assert!(!suppress_wakeword_no_toolcall_error(
+            "wakeword",
+            &no_toolcall_failure(),
+            Some(0.92),
+            THRESHOLD,
+        ));
+    }
+
+    #[test]
+    fn low_confidence_wakeword_miss_stays_silent() {
+        // 0.55 < 0.80 → suppressed → silent.
+        assert!(suppress_wakeword_no_toolcall_error(
+            "wakeword",
+            &no_toolcall_failure(),
+            Some(0.55),
+            THRESHOLD,
+        ));
+    }
+
+    #[test]
+    fn missing_confidence_fails_open() {
+        // None → not suppressed → speaks (fail-open).
+        assert!(!suppress_wakeword_no_toolcall_error(
+            "wakeword",
+            &no_toolcall_failure(),
+            None,
+            THRESHOLD,
+        ));
+    }
+
+    #[test]
+    fn non_wakeword_source_always_speaks() {
+        // Even a tiny confidence on a non-wakeword source speaks.
+        assert!(!suppress_wakeword_no_toolcall_error(
+            "cli",
+            &no_toolcall_failure(),
+            Some(0.01),
+            THRESHOLD,
+        ));
+    }
+
+    #[test]
+    fn threshold_boundary_equal_speaks() {
+        // `< threshold` suppresses, so `== threshold` speaks.
+        assert!(!suppress_wakeword_no_toolcall_error(
+            "wakeword",
+            &no_toolcall_failure(),
+            Some(0.80),
+            THRESHOLD,
+        ));
+    }
+
+    #[test]
+    fn threshold_boundary_just_below_suppresses() {
+        assert!(suppress_wakeword_no_toolcall_error(
+            "wakeword",
+            &no_toolcall_failure(),
+            Some(0.79),
+            THRESHOLD,
+        ));
+    }
+
+    #[test]
+    fn non_default_threshold_suppresses_normally_confident_wake() {
+        // Spec scenario "Threshold is env-tunable": a 0.95 threshold suppresses
+        // a 0.90 wake that would have spoken under the 0.80 default.
+        assert!(suppress_wakeword_no_toolcall_error(
+            "wakeword",
+            &no_toolcall_failure(),
+            Some(0.90),
+            0.95,
+        ));
+    }
+
+    #[test]
+    fn non_no_route_failure_never_suppressed() {
+        // Real errors (no "did not pick any tool" marker) always speak, even on
+        // a low-confidence wakeword turn.
+        assert!(!suppress_wakeword_no_toolcall_error(
+            "wakeword",
+            &other_failure(),
+            Some(0.10),
+            THRESHOLD,
+        ));
     }
 }

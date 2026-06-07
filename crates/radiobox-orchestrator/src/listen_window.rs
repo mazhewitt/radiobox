@@ -322,6 +322,7 @@ mod tests {
             skill_picker_kind: crate::skills::PickerKind::Llm,
             skill_picker_weights_path: PathBuf::from("/tmp/radiobox-test-picker-weights-lw.json"),
             skill_picker_confidence_threshold: 0.7,
+            no_route_wake_confidence: 0.80,
             spotify_token_path: PathBuf::from("/tmp/radiobox-test-spotify-token-lw.json"),
             lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
             hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),

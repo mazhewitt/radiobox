@@ -169,6 +169,7 @@ mod tests {
                 "/tmp/radiobox-test-picker-weights.json",
             ),
             skill_picker_confidence_threshold: 0.7,
+            no_route_wake_confidence: 0.80,
             spotify_token_path: std::path::PathBuf::from(
                 "/tmp/radiobox-back-to-live-test-no-token.json",
             ),

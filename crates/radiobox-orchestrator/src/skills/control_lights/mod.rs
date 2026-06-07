@@ -1325,6 +1325,7 @@ mod tests {
                 "/tmp/radiobox-lights-test-picker-weights.json",
             ),
             skill_picker_confidence_threshold: 0.7,
+            no_route_wake_confidence: 0.80,
             spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-lights-test-no-token.json"),
             lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
             hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),

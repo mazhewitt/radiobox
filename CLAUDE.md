@@ -22,6 +22,7 @@ Voice-controlled BBC audio player. See design/DESIGN.md for full architecture.
 - Rust crates are split by dependency tree for incremental build speed
 - Browser automation uses the accessibility tree (ARIA roles), never CSS selectors
 - Content access prefers the simplest tier that works (RSS > API > browser)
+- Development is done on main unless explicity directed
 
 ## Development environment
 
