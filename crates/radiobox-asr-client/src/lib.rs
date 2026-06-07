@@ -89,6 +89,24 @@ impl AsrClient {
             .await
     }
 
+    /// Warm the ASR server: transcribe a throwaway silent WAV over the
+    /// persistent channel and discard the transcript.
+    ///
+    /// This forces the whisper server to pay its first-call cost (Metal
+    /// kernel compilation + model residency) here rather than on a real
+    /// user turn. Reuses this client's channel, so the HTTP/2 connect is
+    /// also warmed.
+    ///
+    /// `timeout_ms` should be **generous** (tens of seconds): the cold
+    /// first call is exactly the latency we are absorbing, so it will
+    /// routinely exceed the per-turn user timeout. Returns the same error
+    /// variants as [`AsrClient::transcribe`]; callers warming in the
+    /// background should log and ignore failures.
+    pub async fn warmup(&self, timeout_ms: u64) -> Result<(), AsrClientError> {
+        let wav = warmup_wav();
+        self.transcribe(&wav, "", timeout_ms).await.map(|_| ())
+    }
+
     /// Issue one transcription RPC over the persistent channel.
     ///
     /// `wav` is the complete WAV (16 kHz mono 16-bit PCM, including the
@@ -148,6 +166,43 @@ pub async fn transcribe(
     client.transcribe(wav, turn_id, timeout_ms).await
 }
 
+/// Build a small self-contained silent WAV (16 kHz mono 16-bit PCM) for
+/// warming the ASR server.
+///
+/// ~0.5 s of silence is enough to drive the whisper encode/decode forward
+/// pass and pay the first-call kernel-compilation cost; the transcript
+/// (empty) is discarded. Generated in-memory so there is no runtime file
+/// dependency. Layout is the canonical 44-byte RIFF/WAVE header followed
+/// by little-endian PCM samples.
+pub fn warmup_wav() -> Vec<u8> {
+    const SAMPLE_RATE: u32 = 16_000;
+    const BITS_PER_SAMPLE: u16 = 16;
+    const CHANNELS: u16 = 1;
+    const SAMPLES: u32 = SAMPLE_RATE / 2; // 0.5 s
+
+    let byte_rate = SAMPLE_RATE * u32::from(CHANNELS) * u32::from(BITS_PER_SAMPLE) / 8;
+    let block_align = CHANNELS * BITS_PER_SAMPLE / 8;
+    let data_len = SAMPLES * u32::from(block_align);
+    let riff_len = 36 + data_len;
+
+    let mut wav = Vec::with_capacity(44 + data_len as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&riff_len.to_le_bytes());
+    wav.extend_from_slice(b"WAVE");
+    wav.extend_from_slice(b"fmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes()); // PCM fmt chunk size
+    wav.extend_from_slice(&1u16.to_le_bytes()); // audio format = PCM
+    wav.extend_from_slice(&CHANNELS.to_le_bytes());
+    wav.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
+    wav.extend_from_slice(&byte_rate.to_le_bytes());
+    wav.extend_from_slice(&block_align.to_le_bytes());
+    wav.extend_from_slice(&BITS_PER_SAMPLE.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    wav.resize(44 + data_len as usize, 0); // silence
+    wav
+}
+
 fn map_status(status: tonic::Status, url: &str, timeout_ms: u64) -> AsrClientError {
     match status.code() {
         Code::DeadlineExceeded => AsrClientError::Timeout { timeout_ms },
@@ -190,5 +245,58 @@ mod tests {
             AsrClientError::Unavailable { .. } | AsrClientError::Timeout { .. } => {}
             other => panic!("expected Unavailable/Timeout, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn warmup_wav_is_a_well_formed_16k_mono_wav() {
+        let wav = warmup_wav();
+        assert_eq!(&wav[0..4], b"RIFF");
+        assert_eq!(&wav[8..12], b"WAVE");
+        // sample rate at offset 24 (LE u32)
+        let sample_rate = u32::from_le_bytes(wav[24..28].try_into().unwrap());
+        assert_eq!(sample_rate, 16_000);
+        // channels at offset 22 (LE u16)
+        let channels = u16::from_le_bytes(wav[22..24].try_into().unwrap());
+        assert_eq!(channels, 1);
+        // bits-per-sample at offset 34 (LE u16)
+        let bits = u16::from_le_bytes(wav[34..36].try_into().unwrap());
+        assert_eq!(bits, 16);
+        // 0.5 s of 16-bit mono @16 kHz = 8000 samples = 16000 data bytes
+        let data_len = u32::from_le_bytes(wav[40..44].try_into().unwrap());
+        assert_eq!(data_len, 16_000);
+        assert_eq!(wav.len(), 44 + 16_000);
+        // payload is silence
+        assert!(wav[44..].iter().all(|&b| b == 0));
+    }
+
+    #[tokio::test]
+    async fn warmup_is_a_clean_error_when_no_server_listening() {
+        // Background warmers must get a recoverable error, never a panic,
+        // when the ASR server is unreachable.
+        let client = AsrClient::new("http://127.0.0.1:1").expect("URL parses");
+        let err = client
+            .warmup(250)
+            .await
+            .expect_err("no server should fail");
+        match err {
+            AsrClientError::Unavailable { .. } | AsrClientError::Timeout { .. } => {}
+            other => panic!("expected Unavailable/Timeout, got {other:?}"),
+        }
+    }
+
+    /// Live-server warmup. Skipped unless `RADIOBOX_ASR_URL` is set
+    /// (`make asr-server-dev`), mirroring `transcribe_against_real_server`.
+    #[tokio::test]
+    async fn warmup_succeeds_against_a_live_server() {
+        let url = match std::env::var("RADIOBOX_ASR_URL") {
+            Ok(u) => u,
+            Err(_) => {
+                eprintln!("skipping: set RADIOBOX_ASR_URL to a running radiobox-asr-server");
+                return;
+            }
+        };
+        let client = AsrClient::new(url).expect("URL parses");
+        // Generous timeout — the first call pays cold-start cost.
+        client.warmup(30_000).await.expect("warmup against live server");
     }
 }

@@ -503,13 +503,20 @@ pub async fn run_server(config: Config) -> Result<()> {
     let lights_runtime = crate::skills::control_lights::init_lights_runtime(&config).await?;
     let state = ServerState::new_with_lights(config, lights_runtime)?;
 
-    // Prime Ollama so the first voice turn isn't cold. The native
-    // `/api/chat` endpoint honours the per-request `keep_alive` field
-    // (the OpenAI-compat shim silently dropped it, which is why the
-    // pre-change build needed a 3-minute ping loop), so one warmup
-    // here is sufficient. Fire-and-forget — if Ollama is unreachable
-    // at boot we don't want to delay opening the HTTP listener.
-    tokio::spawn(prime_voice_model(state.voice_config.as_ref().clone()));
+    // Keep the Mac Studio inference services warm so the first command
+    // after an idle gap isn't cold. Warms BOTH gemma (Ollama `/api/chat`
+    // keep_alive) and the whisper ASR server, at startup and on a fixed
+    // interval. The recurring tick is what heals a Mac Studio service
+    // started *after* the orchestrator (Ollama is a manual GUI app with
+    // no autostart) — boot-only warmup ran before the host was reachable
+    // and left the model cold until the user's first turn paid for it.
+    // Fire-and-forget — a failed/unreachable warm never delays the HTTP
+    // listener or terminates the loop.
+    tokio::spawn(warm_inference_services(
+        state.voice_config.as_ref().clone(),
+        state.asr.clone(),
+        WARM_INTERVAL,
+    ));
 
     // Spawn the 1Hz timer poller. Fire events trigger the chime coordinator
     // (voice-timers §4): duck radio → start chime on satellite → restore
@@ -534,20 +541,69 @@ pub async fn run_server(config: Config) -> Result<()> {
     Ok(())
 }
 
-/// Background task that primes the Ollama voice model via a single
-/// `/api/chat` warmup. Replaces the pre-change 3-minute keep-alive ping
-/// loop — see `tighten-voice-turn-latency-budget` design D3.
+/// Interval between background warm ticks.
+///
+/// `keep_alive: "24h"` means a once-resident model stays loaded for the
+/// life of a household session, so the interval does NOT govern eviction —
+/// it only bounds how quickly we *recover* after a Mac Studio inference
+/// service (re)starts. Two minutes keeps the worst-case recovery window
+/// well under a realistic gap between the Studio coming up and the user's
+/// first morning command, while the per-tick traffic (one tiny chat ping
+/// + one short silent transcribe over WireGuard) is negligible and a
+/// no-op against an already-resident model. Confirmed empirically at
+/// deploy (tasks 2.3 / 4.3).
+const WARM_INTERVAL: Duration = Duration::from_secs(120);
+
+/// Generous timeout for the ASR warm transcription. The cold first call
+/// pays Metal-kernel compilation and can exceed the per-turn user timeout
+/// (`RADIOBOX_ASR_TIMEOUT_MS`, ~1.5 s) — absorbing exactly that latency is
+/// the point of warming, so the warm call gets plenty of room.
+const WARM_ASR_TIMEOUT_MS: u64 = 30_000;
+
+/// Background task that keeps the Mac Studio inference services warm.
+///
+/// Warms BOTH gemma (Ollama `/api/chat` with the configured `keep_alive`)
+/// and the whisper ASR server (a throwaway silent transcription) at
+/// startup and then every `interval`. Each tick is fully non-fatal: a
+/// failed or unreachable warm is logged at warn and the loop continues —
+/// it never blocks the HTTP listener or terminates.
+///
+/// Replaces the pre-change boot-only `prime_voice_model` spawn. The prior
+/// `tighten-voice-turn-latency-budget` D3 removed a ping loop because
+/// `keep_alive` keeps the model resident *between user turns*; the
+/// recurring tick here exists for a *different* reason it did not cover —
+/// recovering when a Mac Studio service starts after the orchestrator.
 ///
 /// `pub` for the integration test in `tests/voice_model_warmup.rs`;
 /// production callers go through `run_server`.
-pub async fn prime_voice_model(voice_cfg: VoiceConfig) {
-    match radiobox_voice::ollama::warmup(&voice_cfg).await {
+pub async fn warm_inference_services(
+    voice_cfg: VoiceConfig,
+    asr: Arc<AsrClient>,
+    interval: Duration,
+) {
+    let mut ticker = tokio::time::interval(interval);
+    // tokio's interval fires the first tick immediately, so warming runs
+    // at startup before the first interval elapses.
+    loop {
+        ticker.tick().await;
+        warm_once(&voice_cfg, &asr).await;
+    }
+}
+
+/// One warm tick: gemma then ASR, each independently logged. Either
+/// failing leaves the other attempted and never propagates.
+async fn warm_once(voice_cfg: &VoiceConfig, asr: &AsrClient) {
+    match radiobox_voice::ollama::warmup(voice_cfg).await {
         Ok(()) => tracing::info!(
             model = %voice_cfg.model,
             keep_alive = %voice_cfg.keep_alive,
             "Ollama warmup complete"
         ),
         Err(error) => tracing::warn!(error = %error, "Ollama warmup failed"),
+    }
+    match asr.warmup(WARM_ASR_TIMEOUT_MS).await {
+        Ok(()) => tracing::info!("ASR warmup complete"),
+        Err(error) => tracing::warn!(error = %error, "ASR warmup failed"),
     }
 }
 
