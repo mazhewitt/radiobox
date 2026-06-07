@@ -152,48 +152,30 @@ Failure classification:
 - `playback_control stop` present but `/state` stays `playing`: resolver `/stop` or mpv state transition issue.
 - `/state` is non-playing but mpv still running: resolver process cleanup issue.
 
-## First boot — Spotify pairing (one-time)
+## Spotify on UTM — the Web API mock (no real account, no audio)
 
-After a fresh deploy, `radiobox-librespot` is running but the Spotify Connect device has never been associated with a Spotify account. Pair it once per host:
+UTM does **not** run the real `radiobox-librespot` Connect receiver and is **not** paired to the kitchen Spotify account. A Spotify account is single-stream: if UTM logged into it, transferring playback on the dev VM would bump the production Pi out of the kitchen ("Cannot reach Spotify right now"). So on UTM:
 
-1. **Bootstrap the OAuth refresh token (laptop, one-time):**
+- `librespot_enabled: false` — the real receiver is not deployed.
+- `spotify_mock_enabled: true` — a dev-only `radiobox-spotify-mock` container runs the Spotify **Web API** mock on `127.0.0.1:8899`.
+- The orchestrator's `RADIOBOX_SPOTIFY_ACCOUNTS_BASE` / `RADIOBOX_SPOTIFY_API_BASE` point at the mock, and `env_rendering` writes a dummy non-degraded token so the client attempts the flow instead of short-circuiting to "not authorised".
 
-   ```bash
-   CLIENT_ID=<spotify-app-client-id> PI_HOST=<user@host> make spotify-auth
-   ```
+This lets you exercise the full Spotify path on UTM — skill routing, structured search, device lookup, transfer/play, now-playing — without ever touching the kitchen account. **There is no audio:** the mock replaces the Web API, not the audio receiver. Audible Spotify is verified on the Pi only. See `openspec/changes/spotify-dev-web-api-mock/`.
 
-   This runs the PKCE flow in your browser (sign in with the **kitchen** Spotify account), captures the refresh_token, and scp's it to `/var/lib/radiobox/spotify/spotify-token.json` on the target. The bind mount on the orchestrator is a directory (not the file) so the orchestrator can atomic-rename-write rotated refresh_tokens back to disk without `EBUSY`. See `openspec/changes/add-spotify-playback/design.md` D3 for the rotation contract.
+> `make spotify-auth` is a **Pi-only** step. There is no OAuth pairing, no `--oauth-port` forward, and no kitchen-account sign-in on UTM.
 
-   If the target user isn't root, the `make spotify-auth` scp lands in the user's home directory and you'll need a manual `sudo install -m 0600 -o root -g root <token> /var/lib/radiobox/spotify/spotify-token.json` step on the host. The `make` target prints the exact command.
+**Smoke-test the mock path from the UTM guest:**
 
-2. **Restart the orchestrator** so it loads the new token:
+```bash
+# mock is up and serving the Radiobox device
+curl -fsS http://127.0.0.1:8899/v1/me/player/devices | jq '.devices[].name'   # → "Radiobox"
 
-   ```bash
-   ssh <user@host> 'sudo systemctl restart radiobox-orchestrator.service'
-   ```
+curl -fsS http://127.0.0.1:8080/mcp/tools | jq '[.[] | .function.name]' | grep play_spotify
+curl -fsS -X POST http://127.0.0.1:8080/mcp/tools/play_spotify \
+  -H 'content-type: application/json' \
+  -d '{"query":"a-ha","heard_text":"play a-ha on spotify"}' | jq .
+```
 
-   Tail the journal — you should NOT see `SpotifyClient degraded at boot` warnings.
+The `play_spotify` call should return `{"ok": true, ...}`, and `journalctl -u radiobox-orchestrator` shows the search → transfer → play flow against the mock — but **nothing is audible** (no real receiver). The orchestrator journal should show no `SpotifyClient degraded at boot` warning (the dummy token is well-formed).
 
-3. **Pair the librespot device with the kitchen Spotify account.**
-
-   librespot is started with `--enable-oauth --oauth-port 8898` because mDNS hostname resolution is unreliable behind WireGuard (the Spotify Connect SRV record points at `<host>.local` which clients on the laptop LAN cannot resolve while the laptop's WG tunnel is up). Two paths work:
-
-   - **mDNS path (preferred when the host LAN is flat — no WireGuard, no router-level mDNS filtering).** On a phone signed into the **kitchen** Spotify account: Spotify → tap any audio → Connect → tap `Radiobox` → audio shifts to the kitchen. Pairing persists across librespot restarts and host reboots.
-   - **OAuth path (mDNS-blocked LANs).** SSH-forward librespot's OAuth port and complete the flow in a browser:
-     ```bash
-     ssh -L 8898:127.0.0.1:8898 <user@host>
-     ```
-     Then open `http://127.0.0.1:8898/` on the laptop — sign in with the **kitchen** Spotify account. librespot persists the credential blob to its cache volume; subsequent restarts are silent.
-
-4. **Smoke-test from the orchestrator host:**
-
-   ```bash
-   curl -fsS http://127.0.0.1:8080/mcp/tools | jq '[.[] | .function.name]' | grep play_spotify
-   curl -fsS -X POST http://127.0.0.1:8080/mcp/tools/play_spotify \
-     -H 'content-type: application/json' \
-     -d '{"query":"a-ha","heard_text":"play a-ha on spotify"}' | jq .
-   ```
-
-   The first call should list `play_spotify`. The second should return `{"ok": true, ...}` and audio should start playing on the kitchen sink.
-
-If the kitchen phone isn't signed into the kitchen account when you tap Radiobox, librespot pairs to the wrong account and subsequent `play_spotify` calls appear to do nothing (the orchestrator's Web API token and the librespot device are on different accounts). Re-pair from a correctly-signed phone — librespot follows the last pairing.
+**To test against real Spotify on UTM (rare):** flip `librespot_enabled: true` + `spotify_mock_enabled: false` for the guest and redeploy. This re-introduces the stream-stealing problem above, so do it only when the Pi isn't actively using Spotify, and flip it back when done.

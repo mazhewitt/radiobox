@@ -51,7 +51,25 @@ pub use types::{
 
 const ACCOUNTS_DEFAULT: &str = "https://accounts.spotify.com";
 const API_DEFAULT: &str = "https://api.spotify.com";
+const ACCOUNTS_BASE_ENV: &str = "RADIOBOX_SPOTIFY_ACCOUNTS_BASE";
+const API_BASE_ENV: &str = "RADIOBOX_SPOTIFY_API_BASE";
 const REFRESH_LEEWAY: Duration = Duration::from_secs(5 * 60);
+
+/// Resolve a Spotify base URL from `env_var`, falling back to `default` when
+/// the variable is unset or blank. Unset → real Spotify (the Pi); set → a
+/// mock or alternate endpoint (the dev VM). Only *where* requests are sent
+/// changes — the request shapes are identical to the real-Spotify path.
+fn resolve_base(env_var: &str, default: &str) -> String {
+    resolve_base_value(std::env::var(env_var).ok(), default)
+}
+
+/// Pure inner: chosen so the override branch is testable without mutating
+/// process-global env in parallel tests.
+fn resolve_base_value(env_val: Option<String>, default: &str) -> String {
+    env_val
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| default.to_string())
+}
 
 #[derive(Debug)]
 pub(in crate::spotify) struct Inner {
@@ -118,8 +136,8 @@ impl SpotifyClient {
                 .timeout(Duration::from_secs(15))
                 .build()
                 .expect("building reqwest client"),
-            accounts_base: ACCOUNTS_DEFAULT.to_string(),
-            api_base: API_DEFAULT.to_string(),
+            accounts_base: resolve_base(ACCOUNTS_BASE_ENV, ACCOUNTS_DEFAULT),
+            api_base: resolve_base(API_BASE_ENV, API_DEFAULT),
             device_name: "Radiobox".to_string(),
         }
     }
@@ -155,5 +173,36 @@ impl SpotifyClient {
         self.accounts_base = accounts;
         self.api_base = api;
         self
+    }
+}
+
+#[cfg(test)]
+mod base_url_tests {
+    use super::*;
+
+    #[test]
+    fn resolve_base_value_falls_back_when_unset_or_blank() {
+        assert_eq!(resolve_base_value(None, ACCOUNTS_DEFAULT), ACCOUNTS_DEFAULT);
+        assert_eq!(
+            resolve_base_value(Some("   ".to_string()), API_DEFAULT),
+            API_DEFAULT
+        );
+    }
+
+    #[test]
+    fn resolve_base_value_prefers_configured_override() {
+        assert_eq!(
+            resolve_base_value(Some("http://127.0.0.1:8899".to_string()), API_DEFAULT),
+            "http://127.0.0.1:8899"
+        );
+    }
+
+    #[test]
+    fn constructed_client_defaults_to_real_spotify() {
+        // No RADIOBOX_SPOTIFY_*_BASE set in the test process → real endpoints,
+        // exactly as on the Pi.
+        let client = SpotifyClient::degraded_for_test();
+        assert_eq!(client.accounts_base, ACCOUNTS_DEFAULT);
+        assert_eq!(client.api_base, API_DEFAULT);
     }
 }

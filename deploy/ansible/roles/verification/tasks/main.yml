@@ -2,6 +2,26 @@
 # Verification role: run post-deploy health checks including deploy/satellite/verify.sh
 # Fails on required verification errors.
 
+# Units carrying the restart-storm guard depend on the host: librespot only when
+# enabled (the Pi), the Spotify Web API mock only when enabled (the dev VM). See
+# spotify-dev-web-api-mock. Built here so the storm-guard loops below assert
+# against exactly the units this host actually deploys.
+# NOTE: audio-tee also carries the storm guard but is deliberately NOT in this
+# list — it is verified by its own Pi-only tasks (gated on audio_tee_enabled)
+# further down, because its presence depends on the xvf audio profile, not a
+# simple group default. Keep new conditional units consistent with whichever
+# pattern matches how they're gated.
+- name: Build the restart-storm guarded-unit list for this host
+  ansible.builtin.set_fact:
+    guarded_units: >-
+      {{
+        ['radiobox-gluetun', 'radiobox-resolver', 'radiobox-orchestrator',
+         'radiobox-piper', 'radiobox-wakeword', 'radiobox-bbc-chromium',
+         'radiobox-whatsapp']
+        + (['radiobox-librespot'] if (librespot_enabled | default(true) | bool) else [])
+        + (['radiobox-spotify-mock'] if (spotify_mock_enabled | default(false) | bool) else [])
+      }}
+
 - name: Check Gluetun service is active
   ansible.builtin.systemd_service:
     name: radiobox-gluetun
@@ -32,11 +52,36 @@
   register: piper_status
   failed_when: piper_status.status.ActiveState != 'active'
 
-- name: Check librespot service is active
+# librespot runs only where librespot_enabled (the Pi). On the dev VM it is
+# disabled in favour of the Spotify Web API mock — see spotify-dev-web-api-mock.
+- name: Check librespot service is active (when enabled)
   ansible.builtin.systemd_service:
     name: radiobox-librespot
   register: librespot_status
   failed_when: librespot_status.status.ActiveState != 'active'
+  when: librespot_enabled | default(true) | bool
+
+- name: Check Spotify mock service is active (when enabled)
+  ansible.builtin.systemd_service:
+    name: radiobox-spotify-mock
+  register: spotify_mock_status
+  failed_when: spotify_mock_status.status.ActiveState != 'active'
+  when: spotify_mock_enabled | default(false) | bool
+
+# ActiveState alone is a false green: systemd reports active the moment ExecStart
+# runs, before axum binds the port. Probe a real mock route so a non-listening
+# mock (bad image, port conflict, bad --listen) fails verify instead of silently
+# passing. The device list is the route the orchestrator depends on most.
+- name: Check Spotify mock is serving on its loopback port (when enabled)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ spotify_mock_port | default('8899') }}/v1/me/player/devices"
+    method: GET
+    status_code: 200
+  register: spotify_mock_probe
+  retries: 5
+  delay: 1
+  until: spotify_mock_probe.status == 200
+  when: spotify_mock_enabled | default(false) | bool
 
 - name: Check wakeword service is active
   ansible.builtin.systemd_service:
@@ -158,15 +203,7 @@
   register: startlimit_check
   changed_when: false
   failed_when: startlimit_check.stdout | trim not in ['300000000', '5min']
-  loop: &guarded_units
-    - radiobox-gluetun
-    - radiobox-resolver
-    - radiobox-orchestrator
-    - radiobox-piper
-    - radiobox-wakeword
-    - radiobox-bbc-chromium
-    - radiobox-librespot
-    - radiobox-whatsapp
+  loop: "{{ guarded_units }}"
 
 # StartLimitBurst still takes effect from [Service] (legacy compat), so a
 # regression that moved it back wouldn't be caught by the interval check alone —
@@ -177,7 +214,7 @@
   register: startlimitburst_check
   changed_when: false
   failed_when: startlimitburst_check.stdout | trim != '10'
-  loop: *guarded_units
+  loop: "{{ guarded_units }}"
 
 - name: "Restart-storm guard: audio-tee StartLimitIntervalSec honoured (when enabled)"
   ansible.builtin.command:

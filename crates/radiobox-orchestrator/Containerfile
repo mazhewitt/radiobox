@@ -44,8 +44,12 @@ RUN mkdir -p crates/radiobox-common/src \
 # Copy real source and rebuild (only changed crates recompile)
 COPY crates/ crates/
 
+# Build the orchestrator and the dev-only Spotify mock (a second binary in the
+# same crate, so it reuses this cache key — see spotify-dev-web-api-mock D1).
+# The mock is only *run* on the dev VM (UTM) via an --entrypoint override; the
+# Pi never starts it.
 RUN find crates -type f -name '*.rs' -exec touch {} + \
-    && cargo build --release --bin radiobox
+    && cargo build --release --bin radiobox --bin mock-spotify
 
 # ── Stage 2: runtime ─────────────────────────────────────────────────────────
 # debian:bookworm-slim provides glibc, ssh client, and mpv for audio playback.
@@ -64,6 +68,9 @@ RUN apt-get update \
 # and HealthOnFailure=kill would restart a healthy orchestrator on a timer.
 
 COPY --from=builder /workspace/target/release/radiobox /usr/local/bin/radiobox
+# Dev-only Spotify Web API mock. Present in every image but only launched on the
+# dev VM (the spotify-mock Quadlet overrides ENTRYPOINT to this binary).
+COPY --from=builder /workspace/target/release/mock-spotify /usr/local/bin/mock-spotify
 
 # router-cleanup-and-classifier-picker (S3.7): ship the trained classifier
 # weights inside the image. The orchestrator loads this at boot when

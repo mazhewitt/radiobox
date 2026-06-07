@@ -47,3 +47,8 @@
   ansible.builtin.systemd_service:
     name: radiobox-audio-tee
     state: restarted
+
+- name: restart spotify-mock
+  ansible.builtin.systemd_service:
+    name: radiobox-spotify-mock
+    state: restarted

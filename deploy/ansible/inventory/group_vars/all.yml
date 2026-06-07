@@ -55,6 +55,16 @@ whatsapp_image_repository: "localhost/radiobox-whatsapp"
 # to swap to whatever community image is current — the contract the
 # orchestrator depends on is just the `librespot` binary with the
 # args in the Quadlet template, not a specific image lineage.
+# Gate for the real librespot Connect receiver. Default true (the Pi runs it).
+# The dev VM (UTM) sets this false so it never logs into — or steals the
+# single-stream — kitchen Spotify account; it exercises the Spotify path against
+# the mock instead. See spotify-dev-web-api-mock D5.
+librespot_enabled: true
+# Gate for the dev-only Spotify Web API mock container. Default false (the Pi
+# never installs it). UTM sets this true. spotify_mock_port is the loopback port
+# the mock binds and the orchestrator's RADIOBOX_SPOTIFY_*_BASE point at.
+spotify_mock_enabled: false
+spotify_mock_port: "8899"
 librespot_image_tag: "bookworm-2026-03-14"
 librespot_image: "docker.io/giof71/librespot:{{ librespot_image_tag }}"
 # Advertised mDNS name. The orchestrator's SpotifyClient looks up the

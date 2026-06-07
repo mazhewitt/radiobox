@@ -3,6 +3,19 @@
 # Each Quadlet is rendered from a Jinja2 template so image tags and audio directives are resolved
 # at deploy time without sed-based substitution.
 
+# spotify-dev-web-api-mock: the real librespot receiver and the dev mock are
+# mutually exclusive by design (D5) — running both on one host would re-introduce
+# the single-stream contention this change exists to remove. Fail fast on a
+# misconfigured host rather than silently deploying both.
+- name: Assert librespot and the Spotify mock are not both enabled
+  ansible.builtin.assert:
+    that:
+      - not ((librespot_enabled | default(true) | bool) and (spotify_mock_enabled | default(false) | bool))
+    fail_msg: >-
+      librespot_enabled and spotify_mock_enabled are both true on
+      {{ inventory_hostname }}. They are mutually exclusive: the dev VM runs the
+      mock (librespot off); the Pi runs librespot (mock off).
+
 - name: Ensure Quadlet destination directory exists
   ansible.builtin.file:
     path: "{{ quadlet_dest_dir }}"
@@ -76,6 +89,11 @@
     - reload systemd
     - restart piper
 
+# librespot — the real Spotify Connect receiver. Gated on librespot_enabled
+# (default true; the Pi runs it). On the dev VM (UTM) it is DISABLED so the dev
+# VM never logs into — or contends for — the single-stream kitchen Spotify
+# account; UTM exercises the Spotify path against the mock below instead. See
+# spotify-dev-web-api-mock D5.
 - name: Install librespot credentials cache volume unit
   ansible.builtin.template:
     src: radiobox-librespot-cache.volume.j2
@@ -83,6 +101,7 @@
     owner: root
     group: root
     mode: "0644"
+  when: librespot_enabled | default(true) | bool
   notify:
     - reload systemd
 
@@ -93,9 +112,91 @@
     owner: root
     group: root
     mode: "0644"
+  when: librespot_enabled | default(true) | bool
   notify:
     - reload systemd
     - restart librespot
+
+# When a host DISABLES librespot (the dev VM), skipping the install above isn't
+# enough — an already-running receiver keeps holding the kitchen account and
+# would still steal the production stream. Stop + remove the unit and drop the
+# paired credentials cache so the dev VM can neither authenticate against nor
+# contend for the account. Mirrors the audio-tee enable/cleanup pattern.
+- name: Stop librespot service when disabled
+  ansible.builtin.command: systemctl stop radiobox-librespot.service
+  when: not (librespot_enabled | default(true) | bool)
+  failed_when: false
+  changed_when: false
+
+# A host that previously ran librespot retains a `failed` unit state after the
+# stop + unit removal until daemon-gc clears it; reset it so the disabled path
+# leaves a clean state (no stray failed unit for an operator or healthcheck to
+# trip on). No-op on a host that never ran it.
+- name: Clear stale librespot failed state when disabled
+  ansible.builtin.command: systemctl reset-failed radiobox-librespot.service
+  when: not (librespot_enabled | default(true) | bool)
+  failed_when: false
+  changed_when: false
+
+- name: Remove librespot Quadlet unit when disabled
+  ansible.builtin.file:
+    path: "{{ quadlet_dest_dir }}/radiobox-librespot.container"
+    state: absent
+  when: not (librespot_enabled | default(true) | bool)
+  notify:
+    - reload systemd
+
+- name: Remove librespot cache volume unit when disabled
+  ansible.builtin.file:
+    path: "{{ quadlet_dest_dir }}/radiobox-librespot-cache.volume"
+    state: absent
+  when: not (librespot_enabled | default(true) | bool)
+  notify:
+    - reload systemd
+
+- name: Remove librespot paired credentials cache volume when disabled
+  ansible.builtin.command: podman volume rm -f radiobox-librespot-cache
+  when: not (librespot_enabled | default(true) | bool)
+  failed_when: false
+  changed_when: false
+
+# Spotify Web API mock — dev-only (UTM), gated on spotify_mock_enabled
+# (default false; the Pi never installs it). Runs the orchestrator image with
+# the entrypoint overridden to the mock binary. See spotify-dev-web-api-mock.
+- name: Install Spotify mock Quadlet
+  ansible.builtin.template:
+    src: radiobox-spotify-mock.container.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-spotify-mock.container"
+    owner: root
+    group: root
+    mode: "0644"
+  when: spotify_mock_enabled | default(false) | bool
+  notify:
+    - reload systemd
+    - restart spotify-mock
+
+- name: Stop Spotify mock service when disabled
+  ansible.builtin.command: systemctl stop radiobox-spotify-mock.service
+  when: not (spotify_mock_enabled | default(false) | bool)
+  failed_when: false
+  changed_when: false
+
+# Symmetric to the librespot reset-failed above: the mock is Restart=on-failure,
+# so a host that previously ran a crashing mock would retain a stale `failed`
+# unit state after stop + removal. Clear it so the disabled path is clean.
+- name: Clear stale Spotify mock failed state when disabled
+  ansible.builtin.command: systemctl reset-failed radiobox-spotify-mock.service
+  when: not (spotify_mock_enabled | default(false) | bool)
+  failed_when: false
+  changed_when: false
+
+- name: Remove Spotify mock Quadlet unit when disabled
+  ansible.builtin.file:
+    path: "{{ quadlet_dest_dir }}/radiobox-spotify-mock.container"
+    state: absent
+  when: not (spotify_mock_enabled | default(false) | bool)
+  notify:
+    - reload systemd
 
 - name: Install wakeword Quadlet
   ansible.builtin.template:
