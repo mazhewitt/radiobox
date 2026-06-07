@@ -1,0 +1,49 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-spotify-mock.container.j2
+# Generates: radiobox-spotify-mock.service
+# Rendered by Ansible from inventory vars; only installed when spotify_mock_enabled is true.
+#
+# Dev-only (UTM) mock of the Spotify Web API — see
+# openspec/changes/spotify-dev-web-api-mock/. Runs the SAME orchestrator image
+# but overrides the entrypoint to the second binary baked alongside `radiobox`
+# (/usr/local/bin/mock-spotify). It serves canned, structurally-valid responses
+# for exactly the endpoints SpotifyClient calls, so the dev VM exercises the
+# full Spotify play path (search → device lookup → transfer → play →
+# now-playing) without ever touching the single-stream kitchen Spotify account.
+#
+# It is NOT a Spotify Connect receiver — there is NO audio. Audible Spotify is a
+# Pi-only verification. On the Pi this unit is never installed (spotify_mock_enabled
+# defaults false) and the real librespot receiver runs instead.
+
+[Unit]
+Description=Radiobox Spotify Web API mock (dev-only, no audio)
+After=network-online.target
+Wants=network-online.target
+# Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
+# under [Service] (silently falls back to 10s). See radiobox-gluetun for rationale.
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+
+[Container]
+# Reuses the orchestrator image — the mock is a second binary in the same crate
+# (spotify-dev-web-api-mock D1), so no extra image to build or transfer.
+Image=localhost/radiobox-orchestrator:{{ orchestrator_image_tag }}
+ContainerName=radiobox-spotify-mock
+# host networking so the orchestrator reaches the mock on a loopback port — the
+# same sibling-loopback pattern the orchestrator uses for the resolver
+# (RESOLVER_URL=http://127.0.0.1:3000).
+Network=host
+# --entrypoint overrides the image's default `radiobox server` with the mock
+# binary. --replace so a redeploy swaps the running container cleanly.
+PodmanArgs=--replace --entrypoint=/usr/local/bin/mock-spotify
+# Bind to loopback only — the mock is dev-only and must not be reachable on the
+# VM's LAN. The orchestrator's RADIOBOX_SPOTIFY_*_BASE point here.
+Exec=--listen 127.0.0.1:{{ spotify_mock_port | default('8899') }}
+Pull=never
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+ExecStartPre=-/usr/bin/podman rm -f radiobox-spotify-mock
+
+[Install]
+WantedBy=multi-user.target

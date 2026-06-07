@@ -19,6 +19,10 @@ path = "src/bin/hue_pair.rs"
 name = "radiobox-hue-zones"
 path = "src/bin/hue_list_zones.rs"
 
+[[bin]]
+name = "mock-spotify"
+path = "src/bin/mock_spotify.rs"
+
 [dependencies]
 sha2 = "0.10"
 base64 = "0.22"

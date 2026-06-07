@@ -180,11 +180,14 @@
 
 # Spotify state directory + token file. The orchestrator container
 # bind-mounts the DIRECTORY (not the single file) so SpotifyClient's
-# atomic-rename-write of rotated refresh_tokens works. An empty
-# `{}` placeholder file is touched here so the directory mount has a
-# file to find; SpotifyClient parses `{}` as malformed and reports
-# degraded until `make spotify-auth --pi-host=...` writes the real
-# token over the top.
+# atomic-rename-write of rotated refresh_tokens works.
+#   - Production (Pi): an empty `{}` placeholder is touched so the directory
+#     mount has a file to find; SpotifyClient parses `{}` as malformed and
+#     reports degraded until `make spotify-auth --pi-host=...` writes the real
+#     token over the top.
+#   - Dev VM (mock enabled): a real-looking dummy token is written instead so
+#     the client is non-degraded and exercises the path against the mock. See
+#     spotify-dev-web-api-mock D3.
 - name: Ensure Spotify state directory exists
   ansible.builtin.file:
     path: "{{ radiobox_lib_dir }}/spotify"
@@ -193,7 +196,7 @@
     group: root
     mode: "0700"
 
-- name: Initialize Spotify token file if absent
+- name: Initialize Spotify token file if absent (production — real token via `make spotify-auth`)
   ansible.builtin.copy:
     dest: "{{ radiobox_lib_dir }}/spotify/spotify-token.json"
     content: '{}'
@@ -201,6 +204,24 @@
     group: root
     mode: "0600"
     force: false
+  when: not (spotify_mock_enabled | default(false) | bool)
+
+# spotify-dev-web-api-mock: the dev VM has no `make spotify-auth` and no real
+# account, but SpotifyClient must be NON-degraded or `play_spotify` short-
+# circuits to "not authorised" before ever reaching the mock. Write a real-
+# looking dummy token (force: true — there is nothing real to protect on UTM).
+# The mock's /api/token echoes this refresh_token unchanged, so it keeps working
+# across refreshes (the rotation write-back never fires).
+- name: Write dummy non-degraded Spotify token on the dev VM
+  ansible.builtin.copy:
+    dest: "{{ radiobox_lib_dir }}/spotify/spotify-token.json"
+    content: |
+      {"refresh_token": "dev-mock-refresh-token", "client_id": "dev-mock-client-id", "obtained_at": 0, "scopes": "user-read-playback-state user-modify-playback-state user-read-currently-playing"}
+    owner: root
+    group: root
+    mode: "0600"
+    force: true
+  when: spotify_mock_enabled | default(false) | bool
 
 - name: Ensure Spotify token file has correct permissions
   ansible.builtin.file:
