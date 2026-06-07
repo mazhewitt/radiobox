@@ -399,8 +399,7 @@ pub(super) async fn dispatch_weather(
         Horizon::Tomorrow => WEATHER_PROSE_SYSTEM_TOMORROW,
         Horizon::ThisWeek => WEATHER_PROSE_SYSTEM_WEEK,
     };
-    let user_content =
-        build_prose_user_content(&forecast, served_horizon, now_hour, now_minute);
+    let user_content = build_prose_user_content(&forecast, served_horizon, now_hour, now_minute);
 
     let prose = match tokio::time::timeout(
         GEMMA_PROSE_TIMEOUT,
@@ -530,12 +529,7 @@ fn current_local_hour_minute() -> (u32, u32) {
 /// requested horizon is `Today` and the from-now hourly slice would be
 /// empty (the current local hour is at or past the last hourly entry),
 /// fall through to `Tomorrow`. Otherwise return the requested horizon.
-fn pick_served_horizon(
-    requested: Horizon,
-    forecast: &Forecast,
-    hour: u32,
-    minute: u32,
-) -> Horizon {
+fn pick_served_horizon(requested: Horizon, forecast: &Forecast, hour: u32, minute: u32) -> Horizon {
     if requested != Horizon::Today {
         return requested;
     }
@@ -556,7 +550,11 @@ fn pick_served_horizon(
 /// the next top-of-hour. At 14:00 returns indices for hours 14..=23; at
 /// 14:30 returns 15..=23; at 23:45 returns an empty vector.
 fn from_now_slice_indices(hourly: &HourlyForecast, hour: u32, minute: u32) -> Vec<usize> {
-    let start_hour = if minute == 0 { hour } else { hour.saturating_add(1) };
+    let start_hour = if minute == 0 {
+        hour
+    } else {
+        hour.saturating_add(1)
+    };
     hourly
         .time
         .iter()
@@ -580,10 +578,7 @@ fn slice_hourly(h: &HourlyForecast, indices: &[usize]) -> HourlyForecast {
         temperature_2m: indices.iter().map(|&i| h.temperature_2m[i]).collect(),
         precipitation: indices.iter().map(|&i| h.precipitation[i]).collect(),
         weather_code: indices.iter().map(|&i| h.weather_code[i]).collect(),
-        apparent_temperature: indices
-            .iter()
-            .map(|&i| h.apparent_temperature[i])
-            .collect(),
+        apparent_temperature: indices.iter().map(|&i| h.apparent_temperature[i]).collect(),
     }
 }
 
@@ -1148,13 +1143,15 @@ mod channel_dispatch_tests {
         let router = Router::new()
             .route(
                 "/play-canned/:id",
-                post(move |axum::extract::Path(id): axum::extract::Path<String>| {
-                    let tracked = tracked.clone();
-                    async move {
-                        tracked.lock().unwrap().push(id);
-                        axum::http::StatusCode::ACCEPTED
-                    }
-                }),
+                post(
+                    move |axum::extract::Path(id): axum::extract::Path<String>| {
+                        let tracked = tracked.clone();
+                        async move {
+                            tracked.lock().unwrap().push(id);
+                            axum::http::StatusCode::ACCEPTED
+                        }
+                    },
+                ),
             )
             .route(
                 "/cancel-ack",
@@ -1171,13 +1168,15 @@ mod channel_dispatch_tests {
         let router = Router::new()
             .route(
                 "/play-canned/:id",
-                post(move |axum::extract::Path(id): axum::extract::Path<String>| {
-                    let tracked = tracked.clone();
-                    async move {
-                        tracked.lock().unwrap().push(id);
-                        axum::http::StatusCode::NOT_FOUND
-                    }
-                }),
+                post(
+                    move |axum::extract::Path(id): axum::extract::Path<String>| {
+                        let tracked = tracked.clone();
+                        async move {
+                            tracked.lock().unwrap().push(id);
+                            axum::http::StatusCode::NOT_FOUND
+                        }
+                    },
+                ),
             )
             .route(
                 "/cancel-ack",
@@ -1206,9 +1205,7 @@ mod channel_dispatch_tests {
     }
 
     fn canned_today_body() -> Value {
-        let hours: Vec<String> = (0..24)
-            .map(|h| format!("2026-05-12T{:02}:00", h))
-            .collect();
+        let hours: Vec<String> = (0..24).map(|h| format!("2026-05-12T{:02}:00", h)).collect();
         json!({
             "daily": {
                 "time": ["2026-05-12"],
@@ -1564,7 +1561,11 @@ mod channel_dispatch_tests {
 
         // Geocoder: exactly one call, query contains name=Flims and count=5.
         let geo_qs = geocoder_queries.lock().unwrap().clone();
-        assert_eq!(geo_qs.len(), 1, "geocoder must be called exactly once; got {geo_qs:?}");
+        assert_eq!(
+            geo_qs.len(),
+            1,
+            "geocoder must be called exactly once; got {geo_qs:?}"
+        );
         let geo_q = &geo_qs[0];
         assert!(
             geo_q.contains("name=Flims"),
@@ -1577,7 +1578,11 @@ mod channel_dispatch_tests {
 
         // Open-meteo: exactly one call, with Flims lat/lon.
         let om_qs = om_queries.lock().unwrap().clone();
-        assert_eq!(om_qs.len(), 1, "open-meteo must be called exactly once; got {om_qs:?}");
+        assert_eq!(
+            om_qs.len(),
+            1,
+            "open-meteo must be called exactly once; got {om_qs:?}"
+        );
         let om_q = &om_qs[0];
         assert!(
             om_q.contains("latitude=46.83705"),
@@ -1713,7 +1718,11 @@ mod channel_dispatch_tests {
 
         // Open-meteo: exactly one call with Lugano lat/lon.
         let om_qs = om_queries.lock().unwrap().clone();
-        assert_eq!(om_qs.len(), 1, "open-meteo must be called exactly once; got {om_qs:?}");
+        assert_eq!(
+            om_qs.len(),
+            1,
+            "open-meteo must be called exactly once; got {om_qs:?}"
+        );
         let om_q = &om_qs[0];
         assert!(
             om_q.contains("latitude=46.0037"),
@@ -1746,7 +1755,11 @@ mod channel_dispatch_tests {
             .expect("dispatch_weather must succeed");
 
         let om_qs = om_queries.lock().unwrap().clone();
-        assert_eq!(om_qs.len(), 1, "open-meteo must be called once; got {om_qs:?}");
+        assert_eq!(
+            om_qs.len(),
+            1,
+            "open-meteo must be called once; got {om_qs:?}"
+        );
         let om_q = &om_qs[0];
         assert!(
             om_q.contains("latitude=46.83"),
@@ -1779,7 +1792,11 @@ mod channel_dispatch_tests {
             .expect("dispatch_weather must succeed");
 
         let om_qs = om_queries.lock().unwrap().clone();
-        assert_eq!(om_qs.len(), 1, "open-meteo must be called once; got {om_qs:?}");
+        assert_eq!(
+            om_qs.len(),
+            1,
+            "open-meteo must be called once; got {om_qs:?}"
+        );
         let om_q = &om_qs[0];
         assert!(
             om_q.contains("latitude=39.78"),

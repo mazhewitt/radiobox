@@ -45,6 +45,7 @@ radiobox-asr-client = { path = "../radiobox-asr-client" }
 evalexpr = "13.1"
 serde_yaml = "0.9"
 csscolorparser = "0.8"
+percent-encoding = "2"
 
 [dev-dependencies]
 toml = "0.8"

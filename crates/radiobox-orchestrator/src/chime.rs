@@ -122,7 +122,11 @@ impl ChimeCoordinator {
 
         // 2. Start chime. Blocks until the WAV ends or auto-silence on
         //    the satellite or `/chime/stop` interrupts.
-        match self.satellite_client.start_chime(&self.config.chime_file).await {
+        match self
+            .satellite_client
+            .start_chime(&self.config.chime_file)
+            .await
+        {
             Ok(resp) => tracing::info!(
                 completed = resp.completed,
                 interrupted = resp.interrupted,

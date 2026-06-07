@@ -825,9 +825,7 @@ fn render_count_month(stream: Stream, today: NaiveDate, dates: &[NaiveDate]) -> 
         .collect();
     let label = stream.english();
     match in_month.len() {
-        0 => format!(
-            "There are no more {label} pickups this month.",
-        ),
+        0 => format!("There are no more {label} pickups this month.",),
         1 => format!(
             "There is 1 {label} pickup this month: {date_phrase}.",
             date_phrase = full_date_phrase(today, in_month[0]),
@@ -1018,16 +1016,16 @@ mod tests {
     /// which the render layer treats as the network-failure message
     /// for Mr. Green-specific intents.
     fn yaml_only_registry() -> StreamLoaderRegistry {
-        StreamLoaderRegistry::new(Box::new(EmbeddedYamlLoader::new(Some(Arc::new(
-            schedule(),
-        )))))
+        StreamLoaderRegistry::new(Box::new(EmbeddedYamlLoader::new(Some(
+            Arc::new(schedule()),
+        ))))
     }
 
     /// Registry with a configurable Mr. Green client attached.
     fn registry_with_mr_green<C: MrGreenClient + 'static>(client: C) -> StreamLoaderRegistry {
-        StreamLoaderRegistry::new(Box::new(EmbeddedYamlLoader::new(Some(Arc::new(
-            schedule(),
-        )))))
+        StreamLoaderRegistry::new(Box::new(EmbeddedYamlLoader::new(Some(
+            Arc::new(schedule()),
+        ))))
         .with_mr_green(Box::new(MrGreenApiLoader::new(client)))
     }
 
@@ -1095,8 +1093,14 @@ mod tests {
 
     #[test]
     fn parse_intent_next_any() {
-        assert_eq!(parse_intent("what's the next collection"), Some(WasteIntent::NextAny));
-        assert_eq!(parse_intent("when is the next collection?"), Some(WasteIntent::NextAny));
+        assert_eq!(
+            parse_intent("what's the next collection"),
+            Some(WasteIntent::NextAny)
+        );
+        assert_eq!(
+            parse_intent("when is the next collection?"),
+            Some(WasteIntent::NextAny)
+        );
     }
 
     #[test]
@@ -1544,7 +1548,10 @@ mod tests {
             NaiveDate::from_ymd_opt(2026, 6, 8).unwrap(),
         ]));
         let prose = render_for_intent(WasteIntent::CountInMonth(Stream::MrGreen), today, &reg);
-        assert!(prose.starts_with("There is 1 Mr. Green pickup this month"), "got: {prose}");
+        assert!(
+            prose.starts_with("There is 1 Mr. Green pickup this month"),
+            "got: {prose}"
+        );
         assert!(prose.contains("Saturday"), "got: {prose}");
         assert!(prose.contains("30th"), "got: {prose}");
     }
@@ -1559,10 +1566,16 @@ mod tests {
             NaiveDate::from_ymd_opt(2026, 6, 8).unwrap(),
         ]));
         let prose = render_for_intent(WasteIntent::CountInMonth(Stream::MrGreen), today, &reg);
-        assert!(prose.starts_with("There are 2 Mr. Green pickups this month"), "got: {prose}");
+        assert!(
+            prose.starts_with("There are 2 Mr. Green pickups this month"),
+            "got: {prose}"
+        );
         assert!(prose.contains("16th"));
         assert!(prose.contains("30th"));
-        assert!(prose.contains(" and "), "list must use ` and ` separator: {prose}");
+        assert!(
+            prose.contains(" and "),
+            "list must use ` and ` separator: {prose}"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1722,9 +1735,18 @@ mod tests {
         ));
         let today = NaiveDate::from_ymd_opt(2099, 6, 15).unwrap();
         let prose = render_for_intent(WasteIntent::NextAny, today, &reg);
-        assert!(prose.contains("don't have a waste calendar"), "got: {prose}");
-        assert!(prose.contains("Mr. Green"), "Mr. Green ack missing: {prose}");
-        assert!(!prose.contains("collection dates after"), "must not fabricate a freshness date: {prose}");
+        assert!(
+            prose.contains("don't have a waste calendar"),
+            "got: {prose}"
+        );
+        assert!(
+            prose.contains("Mr. Green"),
+            "Mr. Green ack missing: {prose}"
+        );
+        assert!(
+            !prose.contains("collection dates after"),
+            "must not fabricate a freshness date: {prose}"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

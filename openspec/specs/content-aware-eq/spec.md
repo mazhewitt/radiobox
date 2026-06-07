@@ -1,0 +1,141 @@
+# content-aware-eq Specification
+
+## Purpose
+Automatically match the connected speaker's equaliser to what is playing — a
+speech-tuned curve for talk stations, podcasts, and on-demand programmes, and a
+music-tuned curve for music stations and tracks — so the household never has to
+switch the speaker's EQ preset by hand. The switch is a best-effort, LAN-local side
+effect of the existing play paths and never affects playback itself.
+
+## Requirements
+### Requirement: Speaker EQ adapts to the content being played
+
+On a successful play, the orchestrator SHALL classify the content as either **music**
+or **speech** and switch the connected speaker's equaliser to the preset configured
+for that profile, so spoken content is rendered with a speech-tuned curve and music
+with a music-tuned curve. Classification SHALL be evaluated on the play that starts
+the content. The switch SHALL be applied as a side effect that does NOT gate, delay,
+or alter the playback itself.
+
+#### Scenario: Playing a music station selects the music preset
+
+- **WHEN** a successful play starts a BBC music station (e.g. Radio 1)
+- **THEN** the orchestrator switches the speaker EQ to the configured music preset (default `Dance`)
+
+#### Scenario: Playing a speech station selects the speech preset
+
+- **WHEN** a successful play starts a BBC talk station (e.g. Radio 4)
+- **THEN** the orchestrator switches the speaker EQ to the configured speech preset (default `Spoken Word`)
+
+### Requirement: Content is classified as music or speech by its source
+
+The orchestrator SHALL map the now-playing content to a music/speech profile by its
+source, without consulting the language model:
+
+- **Music:** BBC Radio 1, 2, 3, 6 Music, 1Xtra, and Asian Network; Spotify tracks,
+  albums, playlists, and artists.
+- **Speech:** BBC Radio 4, 4 Extra, 5 Live, and World Service; **all** BBC on-demand
+  programmes regardless of originating station; Spotify podcasts (shows and episodes).
+
+An unknown or unrecognised live station SHALL default to **speech** as the safe
+default. Station name aliases (e.g. "radio 1") SHALL be resolved to their canonical
+station id before classification.
+
+#### Scenario: Each BBC music station classifies as music
+
+- **WHEN** the played station is one of Radio 1, Radio 2, Radio 3, 6 Music, 1Xtra, or Asian Network
+- **THEN** the content is classified as music
+
+#### Scenario: Each BBC talk station classifies as speech
+
+- **WHEN** the played station is one of Radio 4, Radio 4 Extra, 5 Live, or World Service
+- **THEN** the content is classified as speech
+
+#### Scenario: BBC on-demand always classifies as speech
+
+- **WHEN** a BBC on-demand programme is played, even one originating from a music station
+- **THEN** the content is classified as speech
+
+#### Scenario: Spotify podcasts are speech, music otherwise
+
+- **WHEN** a Spotify show or episode is played
+- **THEN** the content is classified as speech
+- **WHEN** a Spotify track, album, playlist, or artist is played
+- **THEN** the content is classified as music
+
+#### Scenario: Unknown live station defaults to speech
+
+- **WHEN** a live station with no recognised id is played
+- **THEN** the content is classified as speech
+
+### Requirement: The EQ preset is switched only when the profile changes
+
+The orchestrator SHALL remember the last EQ profile it applied this session and SHALL
+send a new EQ command only when the newly-classified profile differs from it. The
+remembered profile SHALL start empty at process start (it is not persisted), so the
+first play of each profile after a restart is always applied.
+
+#### Scenario: Consecutive same-profile plays switch the EQ once
+
+- **WHEN** two music plays start in succession with no intervening speech play
+- **THEN** the speaker EQ is switched on the first play and NOT re-sent on the second
+
+#### Scenario: Switching profile re-applies the EQ
+
+- **WHEN** a music play is followed by a speech play
+- **THEN** the speaker EQ is switched to the speech preset on the speech play
+
+### Requirement: EQ switching is best-effort and never affects playback
+
+Switching the speaker EQ SHALL be best-effort and asynchronous: it SHALL NOT add
+latency to, block, or fail the play turn. If the speaker is unreachable, slow, or
+returns an error, the orchestrator SHALL log a warning and continue; the playback
+result SHALL be unaffected. A failed EQ attempt SHALL NOT advance the remembered
+profile, so the next play of the same profile retries.
+
+#### Scenario: Unreachable speaker does not break playback
+
+- **WHEN** a play succeeds but the speaker's control endpoint is unreachable
+- **THEN** the play turn completes normally and the failure is logged at warning level
+- **AND** the remembered EQ profile is left unchanged so the next play retries
+
+### Requirement: EQ is controlled over the speaker's local HTTP API
+
+The orchestrator SHALL control the EQ over the speaker's LinkPlay HTTP API on the
+local LAN by issuing `EQOn` followed by `EQLoad:<preset>` to `/httpapi.asp`. It SHALL
+prefer HTTPS and accept the speaker's self-signed certificate, falling back to HTTP
+if HTTPS does not connect, and SHALL reuse whichever scheme answered `EQOn` for the
+`EQLoad`. Preset names SHALL be URL-encoded (they may contain spaces and `&`). These
+calls SHALL go directly to the LAN address and SHALL NOT be routed through the VPN.
+`EQOn` SHALL be sent on every profile change so the EQ re-arms after a speaker
+power-cycle (the speaker ships with EQ globally off, where a loaded preset has no
+effect).
+
+#### Scenario: Applying a profile enables EQ then loads the preset
+
+- **WHEN** a profile change is applied for the speech profile
+- **THEN** the orchestrator sends `EQOn` and then `EQLoad:Spoken Word` to the speaker's `/httpapi.asp`
+
+#### Scenario: HTTPS is preferred with HTTP fallback
+
+- **WHEN** the speaker serves its control API over HTTPS with a self-signed certificate
+- **THEN** the orchestrator connects over HTTPS, accepts the certificate, and does not fall back to HTTP
+
+### Requirement: Content-aware EQ is configurable and off by default
+
+The feature SHALL be disabled by default and SHALL activate only when both enabled
+and a speaker host is configured. The enable flag, speaker host, the music and speech
+preset names, and the request timeout SHALL be configurable per host via environment
+variables. The configured preset names SHALL be sent verbatim so an operator can
+match the exact names the speaker exposes.
+
+#### Scenario: Disabled or host-less configuration is a no-op
+
+- **WHEN** the feature is disabled, or enabled but no speaker host is configured
+- **THEN** no EQ command is sent on any play and playback is unaffected
+
+#### Scenario: Configured presets are used verbatim
+
+- **WHEN** the music and speech presets are configured to specific names
+- **THEN** a music play loads the configured music preset name and a speech play loads the configured speech preset name
+

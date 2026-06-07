@@ -19,7 +19,6 @@ pub(super) async fn dispatch_restart(
 ) -> Result<SkillOutcome, SkillFailure> {
     match ops_restart(&ctx.state).await {
         // ── Success outcomes ──────────────────────────────────────────────────
-
         Ok(RestartOutcome::SpotifyOk) => {
             ctx.state
                 .listen_window
@@ -81,7 +80,6 @@ pub(super) async fn dispatch_restart(
         }
 
         // ── Refusal outcomes ──────────────────────────────────────────────────
-
         Ok(RestartOutcome::NothingPlaying) => Ok(restart_refusal_envelope(
             resolved,
             via,
@@ -133,7 +131,6 @@ pub(super) async fn dispatch_restart(
         )),
 
         // ── Error outcomes ────────────────────────────────────────────────────
-
         Err(PlaybackOpsError::SpotifyUnauthorised(reason)) => {
             let mut failure = SkillFailure::new(
                 SkillFailureKind::Internal,
@@ -417,7 +414,9 @@ mod tests {
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
-            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+            .and(path_regex(
+                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "programmes": [{
                     "pid": "m000abc",
@@ -474,7 +473,9 @@ mod tests {
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
-            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+            .and(path_regex(
+                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "programmes": [{
                     "pid": "m000abc",
@@ -522,7 +523,9 @@ mod tests {
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
-            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+            .and(path_regex(
+                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
+            ))
             .respond_with(ResponseTemplate::new(503).set_body_json(json!({
                 "error": { "kind": "vpn_unavailable", "message": "..." }
             })))

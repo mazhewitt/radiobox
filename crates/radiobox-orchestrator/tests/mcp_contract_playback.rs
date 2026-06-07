@@ -289,6 +289,13 @@ async fn mcp_playback_control_seek_relative_missing_delta_returns_refusal() {
     )
     .await;
 
-    assert_eq!(status, StatusCode::OK, "missing delta_s is a refusal, not a 4xx: {body}");
-    assert_eq!(body["result"]["status"], Value::String("missing_amount".to_string()));
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "missing delta_s is a refusal, not a 4xx: {body}"
+    );
+    assert_eq!(
+        body["result"]["status"],
+        Value::String("missing_amount".to_string())
+    );
 }

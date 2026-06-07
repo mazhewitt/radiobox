@@ -61,6 +61,15 @@ radiobox_asr_url: "http://192.168.1.117:8645"
 radiobox_asr_timeout_ms: "1500"
 radiobox_asr_fallback: "error"
 
+# content-aware-eq: switch the AudioPro A10 EQ to match what's playing — speech
+# stations/podcasts get "Spoken Word", music stations/tracks get "Dance" — over
+# the LinkPlay HTTP API. The A10 is on the Pi's LAN, so the orchestrator reaches
+# it directly. Best-effort: an offline A10 never affects playback. Presets are
+# exact names from the A10's `EQGetList`. Env-only — needs a `systemctl restart
+# radiobox-orchestrator` to take effect. See [[reference_a10_audiopro_linkplay]].
+radiobox_a10_eq_enabled: "true"
+radiobox_a10_eq_host: "audio-pro.aduki.co.uk"
+
 # control-lights-skill: lighting zones the orchestrator can voice-control.
 # Kitchen is two Shelly Gen1 relays (SHSW-1, fw 1.14.0, channel 0 each):
 #   under-counter 192.168.2.197, ceiling 192.168.2.38.

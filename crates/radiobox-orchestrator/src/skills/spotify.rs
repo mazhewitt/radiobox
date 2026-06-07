@@ -407,6 +407,11 @@ async fn resolve_and_play(
         position_ms: None,
     });
 
+    // Best-effort: match the A10 speaker EQ to the content (podcast → speech).
+    ctx.state
+        .apply_content_eq(crate::eq::classify_spotify(&search.kind))
+        .await;
+
     let context_type = search.kind.as_str();
     let result = json!({
         "context_type": context_type,
@@ -1269,7 +1274,10 @@ mod tests {
         };
         let q = extract_structured_query(&call);
         assert_eq!(q.episode.as_deref(), Some("previous"));
-        assert!(q.is_empty(), "episode selector alone must not satisfy is_empty");
+        assert!(
+            q.is_empty(),
+            "episode selector alone must not satisfy is_empty"
+        );
     }
 
     #[test]

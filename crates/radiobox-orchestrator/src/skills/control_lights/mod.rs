@@ -22,8 +22,7 @@ use async_trait::async_trait;
 use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::ollama;
 use radiobox_voice::skill::{
-    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome,
-    Utterance,
+    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
 use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
@@ -69,9 +68,7 @@ pub use zone::{ColorTarget, DeviceError, LightCommand, LightState, LightZone, Zo
 ///   → Hue zones register but stay inactive, the HTTP listener still binds,
 ///   and a background task re-attempts discovery so the zones activate when
 ///   the bridge returns — no operator restart.
-pub async fn init_lights_runtime(
-    config: &Config,
-) -> anyhow::Result<Option<Arc<LightsRuntime>>> {
+pub async fn init_lights_runtime(config: &Config) -> anyhow::Result<Option<Arc<LightsRuntime>>> {
     init_lights_runtime_inner(
         &config.lights_config_path,
         &config.hue_app_key_path,
@@ -291,7 +288,9 @@ impl LightsRuntime {
             .map(|a| regex::escape(a))
             .collect::<Vec<_>>()
             .join("|");
-        let pattern = format!(r"(?i)\b(lights?|lamp)\b.*\b(on|off)\b|\b(on|off)\b.*\b(lights?|lamp)\b|\b({alts})\b");
+        let pattern = format!(
+            r"(?i)\b(lights?|lamp)\b.*\b(on|off)\b|\b(on|off)\b.*\b(lights?|lamp)\b|\b({alts})\b"
+        );
         // We don't actually use this single big regex for dispatch (we
         // re-check each condition independently); the existence of the
         // compiled alternation is what's useful for early-exit shape.
@@ -338,8 +337,7 @@ impl<'a> MatchedIntent<'a> {
 pub fn match_intent<'a>(runtime: &'a LightsRuntime, text: &str) -> Option<MatchedIntent<'a>> {
     static LIGHTS_RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\b(lights?|lamp)\b").unwrap());
-    static STATE_RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)\b(on|off)\b").unwrap());
+    static STATE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(on|off)\b").unwrap());
 
     if !LIGHTS_RE.is_match(text) {
         return None;
@@ -386,8 +384,8 @@ fn find_word_bounded(haystack: &str, needle: &str) -> Option<usize> {
         match haystack[start..].find(needle) {
             Some(rel) => {
                 let pos = start + rel;
-                let before_ok = pos == 0
-                    || !bytes[pos - 1].is_ascii_alphanumeric() && bytes[pos - 1] != b'_';
+                let before_ok =
+                    pos == 0 || !bytes[pos - 1].is_ascii_alphanumeric() && bytes[pos - 1] != b'_';
                 let after = pos + nlen;
                 let after_ok = after == bytes.len()
                     || !bytes[after].is_ascii_alphanumeric() && bytes[after] != b'_';
@@ -434,18 +432,22 @@ impl ControlLightsSkill {
             .attr("model", cfg.model.as_str());
         // Entity extraction (zone/colour slots), not disambiguation, so
         // `think: false` to match the other scoped skills' latency budget.
-        let chat_result =
-            ollama::chat(&input, &cfg, &scoped_prompt, &scoped_tools, false).await;
+        let chat_result = ollama::chat(&input, &cfg, &scoped_prompt, &scoped_tools, false).await;
         intent_span.end(chat_result.is_ok());
 
         let tool_call = match chat_result {
             Ok(c) => c,
-            Err(err) => return Err(SkillFailure::new(classify_voice_error(&err), err.to_string())),
+            Err(err) => {
+                return Err(SkillFailure::new(
+                    classify_voice_error(&err),
+                    err.to_string(),
+                ))
+            }
         };
         let command = tools::tool_call_to_command(&tool_call)
             .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
-        let resolved =
-            radiobox_voice::resolve::resolve(command).map_err(|e| resolve_error_to_skill_failure(&e))?;
+        let resolved = radiobox_voice::resolve::resolve(command)
+            .map_err(|e| resolve_error_to_skill_failure(&e))?;
         match &resolved.playable {
             ResolvedPlayable::ControlLightsZoneSet { .. } => {
                 dispatch_lights_resolved(ctx, &resolved, IntentVia::Llm).await
@@ -492,7 +494,8 @@ fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
 fn resolve_error_to_skill_failure(err: &anyhow::Error) -> SkillFailure {
     use radiobox_voice::VoiceError;
     if let Some(VoiceError::UnresolvedEntity { tool, .. }) = err.downcast_ref::<VoiceError>() {
-        return SkillFailure::new(SkillFailureKind::UnknownEntity, err.to_string()).with_tool(*tool);
+        return SkillFailure::new(SkillFailureKind::UnknownEntity, err.to_string())
+            .with_tool(*tool);
     }
     SkillFailure::new(SkillFailureKind::Internal, err.to_string())
 }
@@ -561,7 +564,11 @@ impl Skill<OrchestratorContext> for ControlLightsSkill {
             let zone = matched.zone();
             return match matched {
                 MatchedIntent::OnOff { on, .. } => {
-                    let cmd = if on { LightCommand::On } else { LightCommand::Off };
+                    let cmd = if on {
+                        LightCommand::On
+                    } else {
+                        LightCommand::Off
+                    };
                     Ok(dispatch_zone(ctx, &zone.backend, cmd, None, IntentVia::Regex).await)
                 }
                 MatchedIntent::Colour { resolved, .. } => Ok(dispatch_zone(
@@ -704,7 +711,11 @@ pub(crate) async fn dispatch_lights_resolved(
         state = if on { "on" } else { "off" },
         "dispatching lights via aggregator path"
     );
-    let cmd = if on { LightCommand::On } else { LightCommand::Off };
+    let cmd = if on {
+        LightCommand::On
+    } else {
+        LightCommand::Off
+    };
     Ok(dispatch_zone(ctx, &zone.backend, cmd, None, via).await)
 }
 
@@ -760,11 +771,7 @@ pub async fn dispatch_zone(
                     "zone command failed for device",
                 );
             }
-            (
-                false,
-                format!("{} lights aren't responding", zone_name),
-                0,
-            )
+            (false, format!("{} lights aren't responding", zone_name), 0)
         }
         ZoneOutcome::Unsupported => {
             // Colour/scene command on a backend that can't change colour
@@ -934,7 +941,11 @@ mod tests {
     fn match_off_with_alias() {
         let (balcony, _) = fixture_zone("balcony");
         let runtime = runtime_with(vec![(vec!["balcony", "outside"], balcony)]);
-        assert_onoff(match_intent(&runtime, "outside lights off"), "balcony", false);
+        assert_onoff(
+            match_intent(&runtime, "outside lights off"),
+            "balcony",
+            false,
+        );
     }
 
     #[test]
@@ -1213,11 +1224,10 @@ mod tests {
     fn common_colour_vocab_matches_table_derived_vocab() {
         use std::collections::BTreeSet;
         let live: BTreeSet<&str> = colour::known_vocabulary().into_iter().collect();
-        let mirror: BTreeSet<&str> =
-            radiobox_common::skill_prompts::CONTROL_LIGHTS_COLOUR_VOCAB
-                .iter()
-                .copied()
-                .collect();
+        let mirror: BTreeSet<&str> = radiobox_common::skill_prompts::CONTROL_LIGHTS_COLOUR_VOCAB
+            .iter()
+            .copied()
+            .collect();
         assert_eq!(
             live, mirror,
             "colour vocabulary drift between colour::known_vocabulary() and \
@@ -1301,8 +1311,10 @@ mod tests {
             shopping_list_group_jid: String::new(),
             control_group_jid: String::new(),
             whatsapp_inbound_lru_size: 256,
-            timer_state_path: std::env::temp_dir()
-                .join(format!("radiobox-lights-test-{}.json", uuid::Uuid::new_v4())),
+            timer_state_path: std::env::temp_dir().join(format!(
+                "radiobox-lights-test-{}.json",
+                uuid::Uuid::new_v4()
+            )),
             satellite_url: "http://127.0.0.1:9".to_string(),
             chime_file: "timer-fire.wav".to_string(),
             timers_enabled: false,
@@ -1408,7 +1420,10 @@ mod tests {
         .await
         .expect("colour description dispatches even with on=false");
 
-        assert_eq!(outcome.result["state"], "yellow", "reports the colour, not 'off'");
+        assert_eq!(
+            outcome.result["state"], "yellow",
+            "reports the colour, not 'off'"
+        );
         assert_eq!(outcome.result["success"], true);
         let logged = log.lock().unwrap();
         assert_eq!(logged.len(), 1);
@@ -1427,9 +1442,10 @@ mod tests {
         let runtime = runtime_with(vec![(vec!["kitchen"], kitchen)]);
         let ctx = lights_ctx(runtime);
 
-        let err = dispatch_lights_resolved(&ctx, &zone_set_cmd("garage", true, None), IntentVia::Llm)
-            .await
-            .expect_err("an unconfigured zone must be rejected");
+        let err =
+            dispatch_lights_resolved(&ctx, &zone_set_cmd("garage", true, None), IntentVia::Llm)
+                .await
+                .expect_err("an unconfigured zone must be rejected");
         assert_eq!(err.kind, SkillFailureKind::UnknownEntity);
         assert!(log.lock().unwrap().is_empty(), "no command issued");
     }
@@ -1456,11 +1472,8 @@ mod tests {
     #[test]
     fn find_by_canonical_is_case_insensitive_and_trims() {
         let (balcony_backend, _) = fixture_zone("balcony");
-        let runtime = LightsRuntime::build(vec![(
-            vec!["balcony".to_string()],
-            balcony_backend,
-        )])
-        .expect("runtime");
+        let runtime = LightsRuntime::build(vec![(vec!["balcony".to_string()], balcony_backend)])
+            .expect("runtime");
         assert!(runtime.find_by_canonical("BALCONY").is_some());
         assert!(runtime.find_by_canonical("  balcony  ").is_some());
         assert!(runtime.find_by_canonical("garage").is_none());

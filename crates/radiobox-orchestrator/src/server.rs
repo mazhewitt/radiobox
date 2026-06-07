@@ -13,16 +13,16 @@ use crate::config::Config;
 use crate::listen_window::ListenWindow;
 use crate::preferences::Preferences;
 use crate::satellite_client::SatelliteClient;
+use crate::skills::mr_green_loader::{MrGreenApiLoader, ReqwestMrGreenClient};
 use crate::skills::{
     BbcSkill, LlmAggregate, LlmFallthroughSkill, MathsSkill, NowPlayingSkill, PickerConfig,
     PlaybackControlSkill, ShoppingListSkill, SkillRegistry, SkillRouter, SpotifySkill,
     StopEverythingSkill, TimerSkill, WasteCollectionSkill, WeatherSkill,
 };
 use crate::spotify::{Provider, SpotifyClient};
-use crate::skills::mr_green_loader::{MrGreenApiLoader, ReqwestMrGreenClient};
-use crate::waste_schedule::{self, EmbeddedYamlLoader, StreamLoaderRegistry, WasteSchedule};
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
+use crate::waste_schedule::{self, EmbeddedYamlLoader, StreamLoaderRegistry, WasteSchedule};
 use crate::weather_client::{Geocoder, WeatherClient};
 use crate::whatsapp::BridgeClient;
 use crate::whatsapp_inbound::DedupLru;
@@ -115,6 +115,13 @@ pub struct ServerState {
     /// `waste_schedule` field stays alongside it for code that still
     /// reads the raw municipal calendar.
     pub waste_loader_registry: Arc<StreamLoaderRegistry>,
+    /// Config for the content-aware A10 speaker EQ side effect (read from
+    /// env at boot). Disabled by default — only the Pi host turns it on.
+    pub eq_config: crate::eq::EqConfig,
+    /// Last EQ profile pushed to the A10, for dedupe — we only re-send the
+    /// LinkPlay command when the music/voice classification actually
+    /// changes. `None` until the first content play this session.
+    pub last_eq_profile: RwLock<Option<crate::eq::EqProfile>>,
 }
 
 #[derive(Debug, Default)]
@@ -303,9 +310,8 @@ impl ServerState {
         let preferences = Arc::new(Preferences::load_or_default(&config.preferences_path));
 
         let config = Arc::new(config);
-        let satellite_client = Arc::new(
-            SatelliteClient::new(&config).expect("building satellite http client"),
-        );
+        let satellite_client =
+            Arc::new(SatelliteClient::new(&config).expect("building satellite http client"));
         let chime = Arc::new(ChimeCoordinator::new(
             config.clone(),
             satellite_client.clone(),
@@ -367,9 +373,8 @@ impl ServerState {
         // year (per `add-waste-collection-skill`). Missing YAML → log a
         // warn and leave the schedule as `None`; the skill replies with
         // the freshness failure on every query rather than failing boot.
-        let current_year = <chrono::DateTime<chrono::Local> as chrono::Datelike>::year(
-            &chrono::Local::now(),
-        );
+        let current_year =
+            <chrono::DateTime<chrono::Local> as chrono::Datelike>::year(&chrono::Local::now());
         let waste_schedule = waste_schedule::load_for_year(current_year).map(Arc::new);
         if waste_schedule.is_none() {
             tracing::warn!(
@@ -492,7 +497,32 @@ impl ServerState {
             waste_schedule,
             waste_loader_registry,
             lights_runtime,
+            eq_config: crate::eq::EqConfig::from_env(),
+            last_eq_profile: RwLock::new(None),
         }))
+    }
+
+    /// Best-effort: switch the A10 speaker EQ to match the now-playing
+    /// content profile (music vs speech). Deduped against [`Self::last_eq_profile`]
+    /// so an unchanged classification sends nothing. Fire-and-forget — the
+    /// LinkPlay HTTP call runs on a spawned task and never blocks or fails the
+    /// play path. The cached profile is only advanced on a successful send, so
+    /// a transient A10 outage is retried on the next play. See [`crate::eq`].
+    pub async fn apply_content_eq(self: &Arc<Self>, profile: crate::eq::EqProfile) {
+        if !self.eq_config.active() {
+            return;
+        }
+        if !crate::eq::needs_apply(*self.last_eq_profile.read().await, profile) {
+            return;
+        }
+        let state = self.clone();
+        tokio::spawn(async move {
+            // `apply_eq` builds its own TLS-permissive client (A10 cert is
+            // self-signed); it does not use the shared orchestrator client.
+            if crate::eq::apply_eq(&state.eq_config, profile).await {
+                *state.last_eq_profile.write().await = Some(profile);
+            }
+        });
     }
 }
 

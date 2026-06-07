@@ -187,9 +187,7 @@ impl WeatherClient {
         );
         if horizon.wants_intraday() {
             url.push_str("&current_weather=true");
-            url.push_str(
-                "&hourly=temperature_2m,precipitation,weather_code,apparent_temperature",
-            );
+            url.push_str("&hourly=temperature_2m,precipitation,weather_code,apparent_temperature");
         }
         url
     }
@@ -208,9 +206,7 @@ impl WeatherClient {
             let body = resp.text().await.unwrap_or_default();
             anyhow::bail!("open-meteo returned {status}: {body}");
         }
-        resp.text()
-            .await
-            .with_context(|| "reading open-meteo body")
+        resp.text().await.with_context(|| "reading open-meteo body")
     }
 
     pub async fn fetch(
@@ -564,9 +560,7 @@ mod tests {
     /// Open-meteo response for a 1-day Today request, with hourly +
     /// current_weather. Hourly has 24 entries dated 2026-05-12.
     fn canned_today_with_hourly() -> Value {
-        let hours: Vec<String> = (0..24)
-            .map(|h| format!("2026-05-12T{:02}:00", h))
-            .collect();
+        let hours: Vec<String> = (0..24).map(|h| format!("2026-05-12T{:02}:00", h)).collect();
         json!({
             "daily": {
                 "time": ["2026-05-12"],
@@ -593,9 +587,7 @@ mod tests {
     /// Open-meteo response for a 2-day Tomorrow request, with hourly +
     /// current_weather. Hourly has 48 entries (24 today + 24 tomorrow).
     fn canned_tomorrow_with_hourly() -> Value {
-        let mut hours: Vec<String> = (0..24)
-            .map(|h| format!("2026-05-12T{:02}:00", h))
-            .collect();
+        let mut hours: Vec<String> = (0..24).map(|h| format!("2026-05-12T{:02}:00", h)).collect();
         hours.extend((0..24).map(|h| format!("2026-05-13T{:02}:00", h)));
         json!({
             "daily": {
@@ -889,10 +881,7 @@ mod tests {
 
     /// Spawn a mock geocoding server that always returns the same JSON body.
     /// Returns the base URL and the captured query string from the last request.
-    async fn spawn_geocoder(
-        body: Value,
-        captured: Arc<Mutex<Option<String>>>,
-    ) -> String {
+    async fn spawn_geocoder(body: Value, captured: Arc<Mutex<Option<String>>>) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let body = Arc::new(body);
@@ -933,11 +922,8 @@ mod tests {
     /// would fail immediately, which would surface as an error.
     #[tokio::test]
     async fn geocoder_cache_hit_returns_seeded_value_without_http() {
-        let g = Geocoder::with_base_url(
-            "http://127.0.0.1:9".to_string(),
-            vec!["CH".into()],
-        )
-        .unwrap();
+        let g =
+            Geocoder::with_base_url("http://127.0.0.1:9".to_string(), vec!["CH".into()]).unwrap();
         g.prime("Lugano", 46.0037, 8.9511, "Lugano");
 
         let hit = g.resolve("lugano").await.unwrap().unwrap();
@@ -957,7 +943,13 @@ mod tests {
         let base = spawn_geocoder(body, captured.clone()).await;
         let g = Geocoder::with_base_url(
             base,
-            vec!["CH".into(), "DE".into(), "IT".into(), "FR".into(), "AT".into()],
+            vec![
+                "CH".into(),
+                "DE".into(),
+                "IT".into(),
+                "FR".into(),
+                "AT".into(),
+            ],
         )
         .unwrap();
 
@@ -980,7 +972,11 @@ mod tests {
 
         let hit = g.resolve("London").await.unwrap().unwrap();
         assert_eq!(hit.canonical_name, "London");
-        assert!((hit.lat - 51.5074).abs() < 1e-6, "should be GB London, got lat={}", hit.lat);
+        assert!(
+            (hit.lat - 51.5074).abs() < 1e-6,
+            "should be GB London, got lat={}",
+            hit.lat
+        );
     }
 
     /// 3.7 — Empty results returns Ok(None) and is negative-cached (second
@@ -1105,11 +1101,8 @@ mod tests {
     /// all hit the same entry, and no HTTP request is ever issued.
     #[tokio::test]
     async fn geocoder_cache_key_is_case_insensitive() {
-        let g = Geocoder::with_base_url(
-            "http://127.0.0.1:9".to_string(),
-            vec!["CH".into()],
-        )
-        .unwrap();
+        let g =
+            Geocoder::with_base_url("http://127.0.0.1:9".to_string(), vec!["CH".into()]).unwrap();
         g.prime("Lugano", 46.0037, 8.9511, "Lugano");
 
         for variant in &["Lugano", "LUGANO", "  Lugano  "] {
@@ -1138,7 +1131,11 @@ mod tests {
 
         let hit = g.resolve("Springfield").await.unwrap().unwrap();
         assert_eq!(hit.canonical_name, "Springfield");
-        assert!((hit.lat - 37.2153).abs() < 1e-6, "should be results[0] (US), got lat={}", hit.lat);
+        assert!(
+            (hit.lat - 37.2153).abs() < 1e-6,
+            "should be results[0] (US), got lat={}",
+            hit.lat
+        );
     }
 
     /// Verifies the 3-second hard timeout on the HTTP client. Server

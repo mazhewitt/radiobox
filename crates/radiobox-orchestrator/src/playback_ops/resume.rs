@@ -63,7 +63,9 @@ pub async fn resume_provider(
 
     let outcome = match target {
         ResumeTarget::Bbc => resume_bbc(state, last_bbc.expect("checked above")).await?,
-        ResumeTarget::Spotify => resume_spotify(state, last_spotify.expect("checked above")).await?,
+        ResumeTarget::Spotify => {
+            resume_spotify(state, last_spotify.expect("checked above")).await?
+        }
     };
 
     // Provider switch + duck override on success. See design D4.
@@ -113,9 +115,13 @@ async fn resume_bbc(
             // it). Re-resolving starts a fresh, sustainable stream at the live
             // edge. (Resuming *behind* live with the broadcast clock-time would
             // need DVR/shim support — tracked as a follow-up.)
-            crate::resolve::play(&state.config, ContentType::LiveRadio, &last.station_or_title)
-                .await
-                .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))?;
+            crate::resolve::play(
+                &state.config,
+                ContentType::LiveRadio,
+                &last.station_or_title,
+            )
+            .await
+            .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))?;
             Ok(ResumeProviderOutcome::BbcLive {
                 station_id: last.station_or_title,
             })
@@ -197,9 +203,7 @@ async fn resume_spotify(
             }
         }
     }
-    Ok(ResumeProviderOutcome::Spotify {
-        name: last.name,
-    })
+    Ok(ResumeProviderOutcome::Spotify { name: last.name })
 }
 
 #[cfg(test)]
@@ -232,8 +236,10 @@ mod tests {
             shopping_list_group_jid: String::new(),
             control_group_jid: String::new(),
             whatsapp_inbound_lru_size: 256,
-            timer_state_path: std::env::temp_dir()
-                .join(format!("radiobox-resume-test-{}.json", uuid::Uuid::new_v4())),
+            timer_state_path: std::env::temp_dir().join(format!(
+                "radiobox-resume-test-{}.json",
+                uuid::Uuid::new_v4()
+            )),
             satellite_url: "http://127.0.0.1:9".to_string(),
             chime_file: "timer-fire.wav".to_string(),
             timers_enabled: false,
@@ -273,7 +279,11 @@ mod tests {
         .expect("state")
     }
 
-    async fn spotify_state(accounts: &MockServer, api: &MockServer, dir: &TempDir) -> Arc<ServerState> {
+    async fn spotify_state(
+        accounts: &MockServer,
+        api: &MockServer,
+        dir: &TempDir,
+    ) -> Arc<ServerState> {
         let token_path = dir.path().join("spotify-token.json");
         std::fs::write(
             &token_path,
@@ -302,8 +312,9 @@ mod tests {
             .mount(api)
             .await;
 
-        let spotify_client =
-            Arc::new(SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()));
+        let spotify_client = Arc::new(
+            SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()),
+        );
         let base = ServerState::new(test_config()).expect("state");
         let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.spotify_client = spotify_client;
@@ -347,7 +358,9 @@ mod tests {
             position_s: Some(120.0),
         });
 
-        let outcome = resume_provider(&state, ResumeTarget::Bbc).await.expect("ok");
+        let outcome = resume_provider(&state, ResumeTarget::Bbc)
+            .await
+            .expect("ok");
         assert_eq!(
             outcome,
             ResumeProviderOutcome::BbcOnDemand {
@@ -386,7 +399,9 @@ mod tests {
             position_s: None,
         });
 
-        let outcome = resume_provider(&state, ResumeTarget::Bbc).await.expect("ok");
+        let outcome = resume_provider(&state, ResumeTarget::Bbc)
+            .await
+            .expect("ok");
         assert_eq!(
             outcome,
             ResumeProviderOutcome::BbcLive {
@@ -428,7 +443,9 @@ mod tests {
             position_s: Some(300.0),
         });
 
-        let outcome = resume_provider(&state, ResumeTarget::Bbc).await.expect("ok");
+        let outcome = resume_provider(&state, ResumeTarget::Bbc)
+            .await
+            .expect("ok");
         assert_eq!(
             outcome,
             ResumeProviderOutcome::BbcOnDemand {
@@ -458,7 +475,9 @@ mod tests {
         let state = state_with_resolver(resolver.uri());
         *state.current_provider.write().await = Provider::Spotify;
 
-        let outcome = resume_provider(&state, ResumeTarget::Bbc).await.expect("ok");
+        let outcome = resume_provider(&state, ResumeTarget::Bbc)
+            .await
+            .expect("ok");
         assert_eq!(
             outcome,
             ResumeProviderOutcome::NothingPlaying {

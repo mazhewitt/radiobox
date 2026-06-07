@@ -8,7 +8,9 @@
 //! `playback_ops::seek_relative` — that is the single owner of provider
 //! routing.
 
-use radiobox_voice::skill::{Confirmation, IntentVia, SkillFailure, SkillFailureKind, SkillOutcome};
+use radiobox_voice::skill::{
+    Confirmation, IntentVia, SkillFailure, SkillFailureKind, SkillOutcome,
+};
 use radiobox_voice::ResolvedCommand;
 use serde_json::{json, Value};
 
@@ -69,14 +71,7 @@ pub(super) async fn dispatch_seek_relative(
         }) => {
             note_provider(ctx, provider).await;
             Ok(success_envelope_with_parallel_tts(
-                resolved,
-                via,
-                provider,
-                kind,
-                delta_s,
-                position_s,
-                "seeked",
-                tts,
+                resolved, via, provider, kind, delta_s, position_s, "seeked", tts,
             ))
         }
 
@@ -160,19 +155,21 @@ pub(super) async fn dispatch_seek_relative(
             tts,
         )),
 
-        Ok(SeekRelativeOutcome::RewindOutOfBuffer { delta_s }) => Ok(refusal_envelope_with_correction(
-            resolved,
-            via,
-            json!({
-                "action": "seek_relative",
-                "status": "rewind_out_of_buffer",
-                "provider": "bbc",
-                "kind": "live",
-                "delta_s": delta_s,
-            }),
-            "can't rewind that far on live radio",
-            tts,
-        )),
+        Ok(SeekRelativeOutcome::RewindOutOfBuffer { delta_s }) => {
+            Ok(refusal_envelope_with_correction(
+                resolved,
+                via,
+                json!({
+                    "action": "seek_relative",
+                    "status": "rewind_out_of_buffer",
+                    "provider": "bbc",
+                    "kind": "live",
+                    "delta_s": delta_s,
+                }),
+                "can't rewind that far on live radio",
+                tts,
+            ))
+        }
 
         Ok(SeekRelativeOutcome::NothingPlaying) => Ok(refusal_envelope_with_correction(
             resolved,
@@ -287,9 +284,7 @@ pub(super) async fn dispatch_seek_relative(
                 format!("resolver_seek_failed: {detail}"),
             )
             .with_tool("playback_control");
-            if let Some(diag) =
-                speak_error(&ctx.state, "Sorry, I couldn't seek right now.").await
-            {
+            if let Some(diag) = speak_error(&ctx.state, "Sorry, I couldn't seek right now.").await {
                 if let Ok(value) = serde_json::to_value(&diag) {
                     failure = failure.with_existing_error_tts(value);
                 }
@@ -297,7 +292,10 @@ pub(super) async fn dispatch_seek_relative(
             Err(failure.silent())
         }
 
-        Err(err @ (PlaybackOpsError::SpotifySkipFailed(_) | PlaybackOpsError::ResolverVolumeFailed(_))) => {
+        Err(
+            err @ (PlaybackOpsError::SpotifySkipFailed(_)
+            | PlaybackOpsError::ResolverVolumeFailed(_)),
+        ) => {
             unreachable!("seek_relative cannot produce {err:?}")
         }
     }

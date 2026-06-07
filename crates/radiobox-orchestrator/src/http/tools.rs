@@ -70,7 +70,8 @@ pub(super) async fn post_tool(
                 radiobox_common::tool_schemas::PlaybackControlRequestAction::ResumeProvider
             ) {
                 let result =
-                    crate::http::playback::dispatch_resume_provider_mcp(&state, args.target).await?;
+                    crate::http::playback::dispatch_resume_provider_mcp(&state, args.target)
+                        .await?;
                 return Ok(ok(Some("playback_control"), result));
             }
             // SeekRelative carries `delta_s`; VolumeSet carries `level` — both

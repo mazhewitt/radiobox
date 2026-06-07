@@ -210,11 +210,8 @@ impl WasteSchedule {
                 .ok_or_else(|| freshness(self.papier.last().copied(), stream)),
             Stream::Christbaum => first_on_or_after(&self.christbaum, today)
                 .ok_or_else(|| freshness(self.christbaum.last().copied(), stream)),
-            Stream::SonderabfallKuesnacht => {
-                first_on_or_after(&self.sonderabfall_kuesnacht, today).ok_or_else(|| {
-                    freshness(self.sonderabfall_kuesnacht.last().copied(), stream)
-                })
-            }
+            Stream::SonderabfallKuesnacht => first_on_or_after(&self.sonderabfall_kuesnacht, today)
+                .ok_or_else(|| freshness(self.sonderabfall_kuesnacht.last().copied(), stream)),
             Stream::Kehricht => self.next_kehricht(today),
             Stream::Gruengut => self.next_gruengut(today),
             Stream::Laub => self.next_laub(today),
@@ -285,7 +282,11 @@ impl WasteSchedule {
     fn next_laub(&self, today: NaiveDate) -> Result<NaiveDate, FreshnessFailure> {
         let window_start = self.laub.window.start;
         let window_end = self.laub.window.end;
-        let mut day = if today < window_start { window_start } else { today };
+        let mut day = if today < window_start {
+            window_start
+        } else {
+            today
+        };
         while day <= window_end {
             if self.is_gruengut_day(day) {
                 return Ok(day);
@@ -396,8 +397,18 @@ impl WasteSchedule {
     /// [`Self::next_any`] which return only the soonest date.
     pub fn upcoming_dates_for(&self, stream: Stream, today: NaiveDate) -> Vec<NaiveDate> {
         match stream {
-            Stream::Karton => self.karton.iter().copied().filter(|d| *d >= today).collect(),
-            Stream::Papier => self.papier.iter().copied().filter(|d| *d >= today).collect(),
+            Stream::Karton => self
+                .karton
+                .iter()
+                .copied()
+                .filter(|d| *d >= today)
+                .collect(),
+            Stream::Papier => self
+                .papier
+                .iter()
+                .copied()
+                .filter(|d| *d >= today)
+                .collect(),
             Stream::Christbaum => self
                 .christbaum
                 .iter()
@@ -470,7 +481,11 @@ impl WasteSchedule {
     fn enumerate_laub(&self, today: NaiveDate) -> Vec<NaiveDate> {
         let window_start = self.laub.window.start;
         let window_end = self.laub.window.end;
-        let mut day = if today < window_start { window_start } else { today };
+        let mut day = if today < window_start {
+            window_start
+        } else {
+            today
+        };
         let mut out = Vec::new();
         while day <= window_end {
             if self.is_gruengut_day(day) {
@@ -775,7 +790,10 @@ mod tests {
         // 8 Karton dates per year; on 2026-05-23 the first three are
         // already past, so 5 remain.
         assert!(got.iter().all(|d| *d >= today));
-        assert_eq!(got.first().copied(), Some(NaiveDate::from_ymd_opt(2026, 7, 2).unwrap()));
+        assert_eq!(
+            got.first().copied(),
+            Some(NaiveDate::from_ymd_opt(2026, 7, 2).unwrap())
+        );
     }
 
     #[test]
@@ -786,7 +804,10 @@ mod tests {
         match err {
             LoadError::YamlExhausted { stream, last_date } => {
                 assert_eq!(stream, Stream::Karton);
-                assert_eq!(last_date, Some(NaiveDate::from_ymd_opt(2026, 12, 3).unwrap()));
+                assert_eq!(
+                    last_date,
+                    Some(NaiveDate::from_ymd_opt(2026, 12, 3).unwrap())
+                );
             }
             other => panic!("expected YamlExhausted, got {other:?}"),
         }
@@ -796,10 +817,7 @@ mod tests {
     fn yaml_loader_missing_schedule_returns_yaml_missing() {
         let l = EmbeddedYamlLoader::new(None);
         let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
-        assert_eq!(
-            l.dates(Stream::Karton, today),
-            Err(LoadError::YamlMissing)
-        );
+        assert_eq!(l.dates(Stream::Karton, today), Err(LoadError::YamlMissing));
     }
 
     #[test]
@@ -811,7 +829,10 @@ mod tests {
         let today = NaiveDate::from_ymd_opt(2026, 4, 2).unwrap();
         let got = l.dates(Stream::Kehricht, today).unwrap();
         assert!(!got.contains(&NaiveDate::from_ymd_opt(2026, 4, 3).unwrap()));
-        assert_eq!(got.first().copied(), Some(NaiveDate::from_ymd_opt(2026, 4, 7).unwrap()));
+        assert_eq!(
+            got.first().copied(),
+            Some(NaiveDate::from_ymd_opt(2026, 4, 7).unwrap())
+        );
     }
 
     #[test]
@@ -826,14 +847,20 @@ mod tests {
         let reg = StreamLoaderRegistry::new(Box::new(yaml_loader()));
         let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
         let got = reg.dates(Stream::Karton, today).unwrap();
-        assert_eq!(got.first().copied(), Some(NaiveDate::from_ymd_opt(2026, 7, 2).unwrap()));
+        assert_eq!(
+            got.first().copied(),
+            Some(NaiveDate::from_ymd_opt(2026, 7, 2).unwrap())
+        );
     }
 
     #[test]
     fn registry_without_mr_green_returns_yaml_missing_for_mr_green() {
         let reg = StreamLoaderRegistry::new(Box::new(yaml_loader()));
         let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
-        assert_eq!(reg.dates(Stream::MrGreen, today), Err(LoadError::YamlMissing));
+        assert_eq!(
+            reg.dates(Stream::MrGreen, today),
+            Err(LoadError::YamlMissing)
+        );
     }
 
     // A trivial stub loader used by registry tests; the real Mr. Green

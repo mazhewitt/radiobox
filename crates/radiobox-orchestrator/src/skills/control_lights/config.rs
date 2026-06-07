@@ -135,10 +135,7 @@ fn validate(cfg: &LightsConfig) -> Result<()> {
                 );
             }
             BackendConfig::Hue { hue_name } if hue_name.trim().is_empty() => {
-                anyhow::bail!(
-                    "lights config: hue zone `{}` has empty hue_name",
-                    zone.name
-                );
+                anyhow::bail!("lights config: hue zone `{}` has empty hue_name", zone.name);
             }
             _ => {}
         }
@@ -190,7 +187,8 @@ zones:
 
     #[test]
     fn absent_file_is_empty_not_error() {
-        let path = std::env::temp_dir().join(format!("does-not-exist-{}.yaml", uuid::Uuid::new_v4()));
+        let path =
+            std::env::temp_dir().join(format!("does-not-exist-{}.yaml", uuid::Uuid::new_v4()));
         let cfg = LightsConfig::load_or_empty(&path).unwrap();
         assert!(cfg.is_empty());
     }

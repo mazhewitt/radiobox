@@ -147,10 +147,7 @@ impl SatelliteClient {
     /// POST `/chime/start` — block until the satellite finishes playing the
     /// chime WAV (or the satellite-side auto-silence elapses). The satellite
     /// is responsible for routing the WAV to `RADIOBOX_CHIME_DEVICE`.
-    pub async fn start_chime(
-        &self,
-        wav_file: &str,
-    ) -> Result<ChimeStartResponse, SatelliteError> {
+    pub async fn start_chime(&self, wav_file: &str) -> Result<ChimeStartResponse, SatelliteError> {
         if self.dry_run {
             return Ok(ChimeStartResponse {
                 completed: true,
@@ -449,10 +446,7 @@ mod tests {
         // 127.0.0.1:1 — nothing's bound there, connect refused.
         let client = SatelliteClient::with_base_url("http://127.0.0.1:1".into()).unwrap();
         let err = client.stop_chime().await.unwrap_err();
-        assert!(
-            matches!(err, SatelliteError::Unreachable(_)),
-            "got {err}"
-        );
+        assert!(matches!(err, SatelliteError::Unreachable(_)), "got {err}");
     }
 
     /// Server accepts the TCP connection but never responds. The client's
@@ -528,10 +522,7 @@ mod tests {
     #[tokio::test]
     async fn cancel_ack_202_returns_ok() {
         // Task 2.1 — happy path: satellite returns 202, client returns Ok.
-        let router = Router::new().route(
-            "/cancel-ack",
-            post(|| async { StatusCode::ACCEPTED }),
-        );
+        let router = Router::new().route("/cancel-ack", post(|| async { StatusCode::ACCEPTED }));
         let base = spawn(router).await;
         let client = SatelliteClient::with_base_url(base).unwrap();
         client.cancel_ack().await.expect("202 must surface as Ok");
@@ -553,10 +544,7 @@ mod tests {
     #[tokio::test]
     async fn cancel_ack_accepts_any_2xx() {
         // Spec says "treating any 2xx as success" — 200 should also be Ok.
-        let router = Router::new().route(
-            "/cancel-ack",
-            post(|| async { StatusCode::OK }),
-        );
+        let router = Router::new().route("/cancel-ack", post(|| async { StatusCode::OK }));
         let base = spawn(router).await;
         let client = SatelliteClient::with_base_url(base).unwrap();
         client.cancel_ack().await.expect("200 must surface as Ok");

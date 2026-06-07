@@ -1,4 +1,6 @@
-git stat## Purpose
+# test-harness Specification
+
+## Purpose
 
 Defines how the Radiobox test suite is structured and executed from a developer laptop, including the single top-level command, resolver live-test gating, Lima-backed VM stage lifecycle, UTM-backed full end-to-end checks, and documentation requirements.
 

@@ -180,11 +180,7 @@ impl<C: MrGreenClient> MrGreenApiLoader<C> {
 /// when running on the multi-threaded runtime". See
 /// `tests/waste_collection_mr_green_e2e.rs` for the pattern.
 impl<C: MrGreenClient + 'static> StreamLoader for MrGreenApiLoader<C> {
-    fn dates(
-        &self,
-        _stream: Stream,
-        today: NaiveDate,
-    ) -> Result<Vec<NaiveDate>, LoadError> {
+    fn dates(&self, _stream: Stream, today: NaiveDate) -> Result<Vec<NaiveDate>, LoadError> {
         let dates = tokio::task::block_in_place(|| {
             tokio::runtime::Handle::current().block_on(self.client.fetch_pickup_dates())
         })?;
@@ -339,10 +335,7 @@ mod tests {
         let dates = vec![NaiveDate::from_ymd_opt(2026, 5, 1).unwrap()];
         let loader = MrGreenApiLoader::new(FakeMrGreenClient::with_dates(dates));
         let today = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
-        assert_eq!(
-            loader.dates(Stream::MrGreen, today),
-            Err(LoadError::Empty)
-        );
+        assert_eq!(loader.dates(Stream::MrGreen, today), Err(LoadError::Empty));
     }
 
     // ── Live API smoke (task 9.2). `cargo test --ignored mr_green_live`

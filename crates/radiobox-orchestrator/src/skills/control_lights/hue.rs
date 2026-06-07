@@ -110,8 +110,7 @@ impl HueGroupsCache {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("create hue cache dir {}", parent.display()))?;
         }
-        let raw =
-            serde_json::to_string_pretty(self).context("serialise hue groups cache")?;
+        let raw = serde_json::to_string_pretty(self).context("serialise hue groups cache")?;
         std::fs::write(path, raw)
             .with_context(|| format!("write hue groups cache to {}", path.display()))?;
         Ok(())
@@ -185,22 +184,23 @@ async fn fetch_into_cache(
         if name.is_empty() {
             continue;
         }
-        let grouped_light_id = entry
-            .get("services")
-            .and_then(Value::as_array)
-            .and_then(|services| {
-                services.iter().find_map(|svc| {
-                    let is_gl = svc
-                        .get("rtype")
-                        .and_then(Value::as_str)
-                        .map(|s| s == "grouped_light")
-                        .unwrap_or(false);
-                    if !is_gl {
-                        return None;
-                    }
-                    svc.get("rid").and_then(Value::as_str).map(str::to_string)
-                })
-            });
+        let grouped_light_id =
+            entry
+                .get("services")
+                .and_then(Value::as_array)
+                .and_then(|services| {
+                    services.iter().find_map(|svc| {
+                        let is_gl = svc
+                            .get("rtype")
+                            .and_then(Value::as_str)
+                            .map(|s| s == "grouped_light")
+                            .unwrap_or(false);
+                        if !is_gl {
+                            return None;
+                        }
+                        svc.get("rid").and_then(Value::as_str).map(str::to_string)
+                    })
+                });
         let Some(grouped_light_id) = grouped_light_id else {
             // No grouped_light service on this room/zone — rare but
             // possible for empty groups; skip rather than fail.
@@ -860,16 +860,13 @@ mod tests {
         let mut cache = HueGroupsCache::default();
         for kind in ["room", "zone"] {
             let url = format!("{}/clip/v2/resource/{kind}", server.uri());
-            let body: Value = http
-                .get(url)
-                .send()
-                .await
-                .unwrap()
-                .json()
-                .await
-                .unwrap();
+            let body: Value = http.get(url).send().await.unwrap().json().await.unwrap();
             for entry in body.get("data").and_then(Value::as_array).unwrap() {
-                let name = entry["metadata"]["name"].as_str().unwrap().trim().to_string();
+                let name = entry["metadata"]["name"]
+                    .as_str()
+                    .unwrap()
+                    .trim()
+                    .to_string();
                 if name.is_empty() {
                     continue;
                 }
@@ -908,7 +905,9 @@ mod tests {
             Some(&"balcony-gl-uuid".to_string())
         );
         assert_eq!(
-            cache.lookup("  outside lights  ").map(|e| &e.grouped_light_id),
+            cache
+                .lookup("  outside lights  ")
+                .map(|e| &e.grouped_light_id),
             Some(&"outside-gl-uuid".to_string())
         );
     }
@@ -998,7 +997,11 @@ mod tests {
             .unwrap();
         let wrapped = raw_err.context("GET .../room returned error status");
         let status = super::downcast_reqwest_status(&wrapped);
-        assert_eq!(status, Some(401), "downcast must see through anyhow context");
+        assert_eq!(
+            status,
+            Some(401),
+            "downcast must see through anyhow context"
+        );
     }
 
     #[tokio::test]

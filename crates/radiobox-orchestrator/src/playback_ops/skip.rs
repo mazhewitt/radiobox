@@ -49,9 +49,7 @@ pub async fn skip(
             };
             match result {
                 Ok(()) => Ok(SkipOutcome::SpotifyOk),
-                Err(SpotifyError::NoActiveSession) => {
-                    Err(PlaybackOpsError::SpotifyNoActiveSession)
-                }
+                Err(SpotifyError::NoActiveSession) => Err(PlaybackOpsError::SpotifyNoActiveSession),
                 Err(err @ SpotifyError::DeviceNotFound { .. }) => {
                     Err(PlaybackOpsError::SpotifyDeviceNotFound(format!("{err}")))
                 }
@@ -175,8 +173,7 @@ mod tests {
             .await;
 
         let spotify_client = Arc::new(
-            SpotifyClient::from_token_file(token_path)
-                .with_endpoints(accounts.uri(), api.uri()),
+            SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()),
         );
 
         let cfg = Config {
@@ -190,8 +187,7 @@ mod tests {
             ..test_config()
         };
         let base = ServerState::new(cfg).expect("state");
-        let mut inner =
-            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.spotify_client = spotify_client;
         inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
         Arc::new(inner)
@@ -234,8 +230,7 @@ mod tests {
             ..test_config()
         };
         let base = ServerState::new(cfg).expect("state");
-        let mut inner =
-            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         // Switch provider to Spotify; client is already degraded (missing token).
         inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
         let state = Arc::new(inner);

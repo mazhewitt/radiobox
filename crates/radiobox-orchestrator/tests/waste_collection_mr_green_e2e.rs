@@ -16,9 +16,7 @@ use http_common::*;
 use radiobox_orchestrator::http::router;
 use radiobox_orchestrator::server::ServerState;
 use radiobox_orchestrator::skills::mr_green_loader::{MrGreenApiLoader, MrGreenClient};
-use radiobox_orchestrator::waste_schedule::{
-    EmbeddedYamlLoader, LoadError, StreamLoaderRegistry,
-};
+use radiobox_orchestrator::waste_schedule::{EmbeddedYamlLoader, LoadError, StreamLoaderRegistry};
 
 /// Local fake client — integration tests can't reach the in-crate
 /// `#[cfg(test)]` test double, so each test file defines its own.
@@ -49,8 +47,7 @@ impl MrGreenClient for E2eFakeMrGreenClient {
 
 fn registry_with_client(client: E2eFakeMrGreenClient) -> Arc<StreamLoaderRegistry> {
     let current_year = chrono::Local::now().date_naive().year();
-    let schedule = radiobox_orchestrator::waste_schedule::load_for_year(current_year)
-        .map(Arc::new);
+    let schedule = radiobox_orchestrator::waste_schedule::load_for_year(current_year).map(Arc::new);
     let yaml = EmbeddedYamlLoader::new(schedule);
     Arc::new(
         StreamLoaderRegistry::new(Box::new(yaml))
@@ -89,9 +86,8 @@ async fn e2e_mr_green_next_day_returns_fake_date() {
 async fn e2e_mr_green_pickup_phrasing_returns_fake_date() {
     let _guard = env_guard();
     let state = ServerState::new(test_config()).expect("server state");
-    let client = E2eFakeMrGreenClient::with_dates(vec![
-        NaiveDate::from_ymd_opt(2099, 6, 6).unwrap(),
-    ]);
+    let client =
+        E2eFakeMrGreenClient::with_dates(vec![NaiveDate::from_ymd_opt(2099, 6, 6).unwrap()]);
     let state = state.with_waste_loader_registry(registry_with_client(client));
     let app = router(state);
 

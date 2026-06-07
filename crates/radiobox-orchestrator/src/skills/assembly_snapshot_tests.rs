@@ -103,9 +103,7 @@ fn build_test_registry() -> SkillRegistry {
 /// Variant that conditionally registers `ControlLightsSkill`. Lights-on
 /// snapshot tests use `Some(stub_lights_runtime())` to assert the
 /// with-zones production order.
-fn build_test_registry_with_lights(
-    lights_runtime: Option<Arc<LightsRuntime>>,
-) -> SkillRegistry {
+fn build_test_registry_with_lights(lights_runtime: Option<Arc<LightsRuntime>>) -> SkillRegistry {
     let spotify_client = Arc::new(SpotifyClient::degraded_for_test());
     let current_provider = Arc::new(RwLock::new(Provider::Bbc));
     let mut b = SkillRegistry::builder()

@@ -314,8 +314,7 @@ mod tests {
             .await;
 
         let spotify_client = Arc::new(
-            SpotifyClient::from_token_file(token_path)
-                .with_endpoints(accounts.uri(), api.uri()),
+            SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()),
         );
 
         let base = ServerState::new(Config {
@@ -325,8 +324,7 @@ mod tests {
             ..test_config()
         })
         .expect("state");
-        let mut inner =
-            Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.spotify_client = spotify_client;
         inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
         Arc::new(inner)
@@ -457,7 +455,9 @@ mod tests {
     async fn bbc_resolver_state_fails() {
         // Port 1 → connection refused immediately.
         let state = state_with_resolver("http://127.0.0.1:1".to_string());
-        let outcome = restart(&state).await.expect("should return outcome not Err");
+        let outcome = restart(&state)
+            .await
+            .expect("should return outcome not Err");
         assert_eq!(outcome, RestartOutcome::ResolverUnavailable);
     }
 
@@ -544,9 +544,7 @@ mod tests {
             .await;
 
         let state = state_with_resolver(resolver.uri());
-        let err = restart(&state)
-            .await
-            .expect_err("seek 500 should error");
+        let err = restart(&state).await.expect_err("seek 500 should error");
         assert!(
             matches!(err, PlaybackOpsError::ResolverSeekFailed(_)),
             "expected ResolverSeekFailed, got {err:?}"
@@ -603,7 +601,9 @@ mod tests {
 
         // Schedule endpoint — must be called exactly once.
         Mock::given(method("GET"))
-            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+            .and(path_regex(
+                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "programmes": [{
                     "pid": "m000test",
@@ -626,7 +626,11 @@ mod tests {
         );
 
         // Cache must now contain today's entry.
-        let cached = state.schedule_cache.read().await.get("bbc_radio_fourfm", today);
+        let cached = state
+            .schedule_cache
+            .read()
+            .await
+            .get("bbc_radio_fourfm", today);
         assert!(
             cached.is_some(),
             "schedule cache should contain today's entry after a miss+fetch"
@@ -640,14 +644,18 @@ mod tests {
         mount_live_state(&resolver, "bbc_radio_fourfm").await;
 
         Mock::given(method("GET"))
-            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+            .and(path_regex(
+                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
+            ))
             .respond_with(ResponseTemplate::new(500).set_body_string("vpn unavailable"))
             .expect(1)
             .mount(&resolver)
             .await;
 
         let state = state_with_resolver(resolver.uri());
-        let outcome = restart(&state).await.expect("schedule fail should return outcome");
+        let outcome = restart(&state)
+            .await
+            .expect("schedule fail should return outcome");
         assert_eq!(outcome, RestartOutcome::ScheduleUnavailable);
     }
 
@@ -696,9 +704,13 @@ mod tests {
         mock_seek_ok_rewound_600(&resolver).await;
 
         let state = state_with_resolver(resolver.uri());
-        let outcome = restart(&state).await.expect("midnight fallback should succeed");
+        let outcome = restart(&state)
+            .await
+            .expect("midnight fallback should succeed");
         match outcome {
-            RestartOutcome::BbcLiveOk { programme_title, .. } => {
+            RestartOutcome::BbcLiveOk {
+                programme_title, ..
+            } => {
                 assert_eq!(programme_title, "Late Night Jazz");
             }
             other => panic!("expected BbcLiveOk, got {other:?}"),
@@ -736,14 +748,12 @@ mod tests {
                 today,
                 no_match_sched.clone(),
             );
-            cache.insert(
-                "bbc_radio_fourfm".to_string(),
-                yesterday,
-                no_match_sched,
-            );
+            cache.insert("bbc_radio_fourfm".to_string(), yesterday, no_match_sched);
         }
 
-        let outcome = restart(&state).await.expect("no match should return outcome");
+        let outcome = restart(&state)
+            .await
+            .expect("no match should return outcome");
         assert_eq!(outcome, RestartOutcome::ScheduleUnavailable);
     }
 
@@ -814,7 +824,9 @@ mod tests {
 
         // /schedules — MUST be called exactly once (second call hits cache).
         Mock::given(method("GET"))
-            .and(path_regex(r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$"))
+            .and(path_regex(
+                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "programmes": [{
                     "pid": "m000pm",
@@ -846,7 +858,9 @@ mod tests {
             "first restart should be BbcLiveOk, got {first:?}"
         );
 
-        let second = restart(&state).await.expect("second restart should succeed");
+        let second = restart(&state)
+            .await
+            .expect("second restart should succeed");
         assert!(
             matches!(second, RestartOutcome::BbcLiveOk { .. }),
             "second restart should be BbcLiveOk, got {second:?}"
