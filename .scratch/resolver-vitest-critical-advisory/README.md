@@ -1,8 +1,30 @@
 # Resolver: critical Dependabot advisory on vitest (<4.1.0)
 
-Status: needs-triage
+Status: resolved (2026-06-07) — option 1 (bump to vitest 4)
 Reported: 2026-06-03
 Reporter: Dependabot (GHSA-5xrq-8626-4rwp); surfaced on `git push` to main
+
+## Resolution (2026-06-07)
+
+Took **option 1**: bumped `resolver/` `vitest` `^3.1.2` → `^4.1.8` (installed
+4.1.8, advisory `GHSA-5xrq-8626-4rwp` fixed in 4.1.0). `npm install` reports
+`found 0 vulnerabilities`.
+
+Migrated the vitest-4 breaking change (deprecated object-as-third-argument):
+14 `}, { timeout: N })` test call sites in
+`tests/integration/{bbc-sounds,podcast}.integration.test.ts` rewritten to the
+numeric third-arg form `}, N)`. The already-correct second-arg form
+(`it(name, { timeout }, fn)` in `tests/unit/seekLiveEdge.test.ts`) and the
+non-test `execSync(..., { timeout, stdio })` / `waitFor(..., N)` calls were left
+untouched.
+
+Verified: `npm test` (offline) green — 30 files / 299 tests; `vitest run
+tests/integration` collects all 5 files clean (21 skipped, no deprecation
+throw). The live BBC integration suite (`RADIOBOX_LIVE_INTEGRATION=1`, needs UK
+access) was not run here — re-run on next UTM/UK pass to catch any deeper v3→v4
+API delta beyond the timeout change.
+
+Dependabot alert on GitHub auto-closes once the fix lands on the default branch.
 
 ## Problem
 

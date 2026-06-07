@@ -75,7 +75,7 @@ describeLive('POST /login', () => {
     const { status, body } = await post('/login')
     expect(status).toBe(200)
     expect(body.ok).toBe(true)
-  }, { timeout: 60_000 })
+  }, 60_000)
 })
 
 // 8.3 — Navigate
@@ -85,7 +85,7 @@ describeLive('POST /navigate', () => {
     expect(status).toBe(200)
     expect(body.url).toContain('bbc.co.uk')
     expect(body.title).toBeTruthy()
-  }, { timeout: 20_000 })
+  }, 20_000)
 })
 
 // 8.4 — Snapshot
@@ -97,7 +97,7 @@ describeLive('POST /snapshot', () => {
     expect(body.snapshot).toBeTruthy()
     // BBC Sounds main content should have navigation and headings
     expect(body.snapshot).toMatch(/heading|navigation|button/i)
-  }, { timeout: 20_000 })
+  }, 20_000)
 })
 
 // 8.5a — Status surfaces mpv playback state
@@ -107,7 +107,7 @@ describeLive('GET /status playback field', () => {
     expect(status).toBe(200)
     expect(body.playback).toBeDefined()
     expect(['playing', 'paused', 'stopped', 'loading', 'error', 'idle']).toContain(body.playback.state)
-  }, { timeout: 30_000 })
+  }, 30_000)
 })
 
 // 8.6 — Search
@@ -117,7 +117,7 @@ describeLive('POST /search', () => {
     expect(status).toBe(200)
     expect(body.snapshot).toBeTruthy()
     expect(body.snapshot.toLowerCase()).toContain('desert island discs')
-  }, { timeout: 20_000 })
+  }, 20_000)
 })
 
 // 8.7 — Session persistence: restart service, verify auth survives
@@ -162,7 +162,7 @@ describeLive('Session persistence', () => {
     expect(statusRes).toBeDefined()
     expect(statusRes!.status).toBe(200)
     expect(statusRes!.body.session.authenticated).toBe(true)
-  }, { timeout: 45_000 })
+  }, 45_000)
 })
 
 // 8.8 — CDP (port 9222 binds to localhost on the VM; test via /evaluate as proxy)
@@ -182,5 +182,5 @@ describeLive('CDP connection', () => {
     expect(evalRes).toBeDefined()
     expect(evalRes!.status).toBe(200)
     expect(evalRes!.body.result).toContain('Chrome')
-  }, { timeout: 10_000 })
+  }, 10_000)
 })
