@@ -242,6 +242,102 @@ async fn listen_no_toolcall_resumes_when_prior_listen_window_ducked() {
     }
 }
 
+/// `audible-no-route-feedback`: a confident wakeword turn that the LLM
+/// declines (no tool call) speaks the dedicated apology — not the generic
+/// "Sorry, something went wrong." — exactly once via the Piper path.
+#[tokio::test]
+async fn listen_confident_no_route_speaks_apology() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    let ollama = spawn_prose_ollama_stub().await;
+    std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let (piper_url, piper_calls) = spawn_piper_stub().await;
+    let mut cfg = test_config();
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper_url;
+    // 0.92 ≥ default 0.80 → confident → speaks.
+    cfg.no_route_wake_confidence = 0.80;
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+    let response = app
+        .oneshot(multipart_listen_request(
+            "radiobox-noroute-hi",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            Some("4000"),
+            Some("0.92"),
+            Some("hey_jarvis"),
+        ))
+        .await
+        .expect("listen response");
+
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    let calls = piper_calls.lock().unwrap().clone();
+    assert_eq!(
+        calls.len(),
+        1,
+        "Piper should be called exactly once with the apology, got {calls:?}"
+    );
+    assert!(
+        calls[0].to_lowercase().contains("didn't get that")
+            || calls[0].to_lowercase().contains("did not get that"),
+        "Piper phrase was not the no-route apology: {:?}",
+        calls[0]
+    );
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
+
+/// `audible-no-route-feedback`: a low-confidence wakeword no-route turn stays
+/// silent (preserves false-wake quietness) — Piper is never called.
+#[tokio::test]
+async fn listen_low_confidence_no_route_stays_silent() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    let ollama = spawn_prose_ollama_stub().await;
+    std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let (piper_url, piper_calls) = spawn_piper_stub().await;
+    let mut cfg = test_config();
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper_url;
+    cfg.no_route_wake_confidence = 0.80;
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+    let response = app
+        .oneshot(multipart_listen_request(
+            "radiobox-noroute-lo",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            Some("4000"),
+            // 0.55 < 0.80 → accidental wake → silent.
+            Some("0.55"),
+            Some("hey_jarvis"),
+        ))
+        .await
+        .expect("listen response");
+
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    let calls = piper_calls.lock().unwrap().clone();
+    assert!(
+        calls.is_empty(),
+        "Piper should not be called on a low-confidence no-route turn, got {calls:?}"
+    );
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
+
 #[tokio::test]
 async fn listen_start_timer_via_audio_round_trip() {
     let _guard = env_guard();

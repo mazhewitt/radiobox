@@ -1274,6 +1274,7 @@ mod channel_dispatch_tests {
                 "/tmp/radiobox-weather-channel-test-picker-weights.json",
             ),
             skill_picker_confidence_threshold: 0.7,
+            no_route_wake_confidence: 0.80,
             spotify_token_path: std::path::PathBuf::from(
                 "/tmp/radiobox-weather-channel-test-spotify-token.json",
             ),

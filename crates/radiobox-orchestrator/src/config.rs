@@ -95,6 +95,13 @@ pub struct Config {
     /// back to the LLM picker. Override via
     /// `RADIOBOX_SKILL_PICKER_CONFIDENCE_THRESHOLD`. Default 0.7.
     pub skill_picker_confidence_threshold: f32,
+    /// Minimum `wake_confidence` for a wakeword turn that produces no route
+    /// (no closed-vocab skill claimed it and the LLM aggregator picked no
+    /// tool) to receive the spoken "Sorry, I didn't get that." apology.
+    /// Below this, accidental low-confidence wakes stay silent. Absent
+    /// confidence fails open (speaks). Override via
+    /// `RADIOBOX_NO_ROUTE_WAKE_CONFIDENCE`. Default 0.80.
+    pub no_route_wake_confidence: f32,
     /// JSON file holding the Spotify refresh_token (written by
     /// `make spotify-auth`, scp'd to the orchestrator host). When
     /// absent or malformed the SpotifyClient enters its degraded state
@@ -392,6 +399,10 @@ impl Config {
                 .ok()
                 .and_then(|v| v.trim().parse::<f32>().ok())
                 .unwrap_or(0.7);
+        let no_route_wake_confidence = std::env::var("RADIOBOX_NO_ROUTE_WAKE_CONFIDENCE")
+            .ok()
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .unwrap_or(0.80);
         let spotify_token_path = std::env::var("RADIOBOX_SPOTIFY_TOKEN_PATH")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/spotify-token.json"));
@@ -418,6 +429,10 @@ impl Config {
                 "RADIOBOX_SKILL_PICKER=1 — unclaimed utterances routed via skill-picker"
             );
         }
+        tracing::info!(
+            threshold = no_route_wake_confidence,
+            "RADIOBOX_NO_ROUTE_WAKE_CONFIDENCE — wakeword no-route apology fires at/above this wake_confidence"
+        );
 
         Ok(Self {
             http_listen,
@@ -449,6 +464,7 @@ impl Config {
             skill_picker_kind,
             skill_picker_weights_path,
             skill_picker_confidence_threshold,
+            no_route_wake_confidence,
             spotify_token_path,
             lights_config_path,
             hue_app_key_path,

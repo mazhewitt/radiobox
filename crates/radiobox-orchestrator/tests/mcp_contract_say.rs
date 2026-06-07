@@ -205,8 +205,12 @@ async fn say_post_action_and_typed_error_paths_speak_when_enabled() {
     );
 }
 
+/// `audible-no-route-feedback`: a wakeword no-route turn that omits
+/// `wake_confidence` (older satellite / this helper sends none) fails open and
+/// speaks the apology, rather than the old blanket suppression. Low-confidence
+/// suppression and confident-speaks are covered in `http_listen.rs`.
 #[tokio::test]
-async fn listen_wakeword_no_toolcall_stays_silent_even_when_tts_is_enabled() {
+async fn listen_wakeword_no_toolcall_missing_confidence_speaks_apology() {
     let _guard = lock_env();
 
     let log = event_log();
@@ -230,13 +234,17 @@ async fn listen_wakeword_no_toolcall_stays_silent_even_when_tts_is_enabled() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(body["ok"], Value::Bool(false));
     assert_eq!(body["tool"], Value::Null);
-    assert_eq!(body["result"], Value::Null);
     assert_eq!(body["error"]["kind"], Value::String("internal".to_string()));
     assert!(body["error"]["message"]
         .as_str()
         .expect("error message")
         .contains("model did not pick any tool"));
-    assert!(events(&log).is_empty());
+    // Fail-open: the apology is spoken via Piper (not the generic error phrase).
+    assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
+    assert_eq!(
+        events(&log),
+        vec!["tts:Sorry, I didn't get that.".to_string()]
+    );
 }
 
 /// 1.1 Programme(_) failure: no optimistic TTS, safe error speech, 404 unknown_entity
