@@ -4,6 +4,23 @@ Status: needs-info
 Reported: 2026-05-31
 Reporter: mazda
 
+## Cross-reference: voice-reliability-cold-start (2026-06-07)
+
+The OpenSpec change `voice-reliability-cold-start` **partially bounds** this
+issue but does not close it:
+
+- **Bounded:** the *cold-aggregator* manifestation — when a degraded/near-miss
+  utterance falls into the LLM aggregator and that aggregator is cold, the turn
+  took ~14 s and returned `outcome:internal`. That change (a) keeps gemma warm
+  past boot so a genuine fallthrough is ~1–2 s not ~14 s, and (b) widens the
+  playback-control volume regex so common volume phrasings hit the 9 ms
+  fast-path instead of the aggregator at all.
+- **NOT addressed here:** the two root sub-cases in this report remain open —
+  Case A (empty-transcript turn bubbling up as HTTP 500 instead of a graceful
+  "didn't catch that" ack) and Case B (`play_spotify` HTTP 400 validation
+  failure). Those are error-classification / schema-enforcement decisions, out
+  of scope for the cold-start change. Keep this issue open for them.
+
 ## Problem
 
 During a long wakeword-tuning session on 2026-05-31, two wake events

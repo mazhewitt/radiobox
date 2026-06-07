@@ -1,16 +1,21 @@
-//! Integration test for the model-residency property after replacing
-//! the 3-minute keep-alive ping loop with a one-shot startup warmup.
+//! Integration test for the background inference-warmth loop that keeps
+//! the Mac Studio gemma + whisper ASR services resident.
 //!
-//! Verifies the lost "first-tick fires immediately" property of the old
-//! ping loop is preserved: the orchestrator's `prime_voice_model` task
-//! POSTs exactly one request to Ollama's native `/api/chat` within a
-//! short window of startup, carries the configured `keep_alive`, and
-//! issues `think: false` (cheap warmup, no reasoning needed).
+//! Verifies the properties the cold-start incident requires:
+//!   * gemma is warmed at startup (first tick fires immediately) via
+//!     Ollama's native `/api/chat`, carrying the configured `keep_alive`
+//!     and `think: false` (cheap load, no reasoning) — so a once-resident
+//!     model stays loaded and each subsequent tick is a no-op (task 2.4);
+//!   * the loop is *recurring*, not boot-only — a later tick fires so a
+//!     Mac Studio service started after the orchestrator recovers;
+//!   * every tick is *non-fatal* — an unreachable ASR server is logged and
+//!     ignored, and the gemma warm keeps happening on the next tick.
 //!
-//! See `tighten-voice-turn-latency-budget` design D3 + tasks 3.6 / 3.8.
+//! See `voice-reliability-cold-start` design D1/D2 and tasks 2.1–2.4.
 
 use axum::{routing::post, Json, Router};
-use radiobox_orchestrator::server::prime_voice_model;
+use radiobox_asr_client::AsrClient;
+use radiobox_orchestrator::server::warm_inference_services;
 use radiobox_voice::VoiceConfig;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -18,9 +23,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn warmup_calls_native_chat_endpoint_once_within_seconds() {
-    // Mock Ollama: counts hits to /api/chat and returns a minimal valid
-    // native-shape response so the warmup function's status check passes.
+async fn warm_loop_warms_gemma_at_startup_recurs_and_tolerates_unreachable_asr() {
+    // Mock Ollama: counts hits to /api/chat and captures the last body so
+    // we can assert the warmup shape. ASR is pointed at an unbound port so
+    // its warm always errors — proving the tick is non-fatal.
     let captured: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
     let tracked = captured.clone();
     let hit_count = Arc::new(AtomicUsize::new(0));
@@ -52,44 +58,39 @@ async fn warmup_calls_native_chat_endpoint_once_within_seconds() {
         keep_alive: "24h".to_string(),
         request_timeout_secs: 5,
     };
+    // Unbound port → every ASR warm errors (Unavailable). The loop must
+    // log and carry on warming gemma regardless.
+    let asr = Arc::new(AsrClient::new("http://127.0.0.1:1").expect("URL parses"));
 
-    let start = std::time::Instant::now();
-    let task = tokio::spawn(prime_voice_model(cfg));
+    // Short interval so we observe multiple ticks quickly. The loop runs
+    // forever, so spawn-and-abort rather than awaiting it.
+    let handle = tokio::spawn(warm_inference_services(
+        cfg,
+        asr,
+        Duration::from_millis(100),
+    ));
 
-    // Give the warmup up to 30s to land (matches tasks.md 3.8 "N = 30 s
-    // feels safe; tune to actual cold-load"). In practice the mock
-    // responds in microseconds.
-    let elapsed_to_hit = tokio::time::timeout(Duration::from_secs(30), async {
+    // Recurring: expect at least 2 gemma warms within a few intervals
+    // (first tick is immediate). If the loop were boot-only or died on the
+    // ASR error, we'd never reach 2.
+    tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if hit_count.load(Ordering::SeqCst) >= 1 {
-                return start.elapsed();
+            if hit_count.load(Ordering::SeqCst) >= 2 {
+                return;
             }
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
-    .expect("warmup should hit /api/chat within 30 s of orchestrator start");
+    .expect("gemma should be warmed on at least two ticks (recurring + non-fatal)");
 
-    task.await.expect("warmup task completes");
-
-    // Single hit — replaces the pre-change ping loop's repeated cadence.
-    assert_eq!(
-        hit_count.load(Ordering::SeqCst),
-        1,
-        "warmup should POST exactly once at startup; got {}",
-        hit_count.load(Ordering::SeqCst)
-    );
+    handle.abort();
 
     let body = captured.lock().unwrap().clone().expect("server got a body");
     assert_eq!(body["model"], json!("gemma4:e4b"));
+    // keep_alive forwarded → once resident, ticks are no-ops (task 2.4).
     assert_eq!(body["keep_alive"], json!("24h"));
     assert_eq!(body["stream"], json!(false));
-    // `think: false` is the right choice for warmup: it's a cheap load,
-    // not a routing decision. Reasoning would waste prefill latency.
+    // `think: false` — cheap load, not a routing decision.
     assert_eq!(body["think"], json!(false));
-
-    eprintln!(
-        "warmup landed at /api/chat after {} ms",
-        elapsed_to_hit.as_millis()
-    );
 }

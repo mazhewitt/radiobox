@@ -88,12 +88,19 @@ static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
             PlaybackAction::ResumeProvider(ResumeTarget::Spotify),
         ),
         mk(r"^(?:next|skip)$", PlaybackAction::Next),
+        // Volume up/down — widened to the natural-language phrasings users
+        // actually say so a degraded turn hits this 9 ms regex path instead
+        // of falling into the (sometimes cold, ~14 s, occasionally erroring)
+        // LLM aggregator. EVERY alternative stays anchored to the whole
+        // normalised utterance (`^…$`) so this early playback slot still
+        // cannot steal partial-match content utterances from BBC/Spotify —
+        // see the MANIFEST comment below.
         mk(
-            r"^(?:louder|turn (?:it|that) up|volume up)$",
+            r"^(?:louder|turn (?:it|that)? ?up(?: a (?:bit|little))?|turn up (?:the volume|it|that)|volume up|up a (?:bit|little)|a (?:bit|little) louder|raise(?: the volume)?)$",
             PlaybackAction::VolumeUp,
         ),
         mk(
-            r"^(?:quieter|turn (?:it|that) down|volume down)$",
+            r"^(?:quiet|quieten|quieter|turn (?:it|that)? ?down(?: a (?:bit|little))?|turn down (?:the volume|it|that)|volume down|down a (?:bit|little)|a (?:bit|little) quieter|lower(?: the volume)?)$",
             PlaybackAction::VolumeDown,
         ),
         mk_dyn(
@@ -499,6 +506,94 @@ mod tests {
         assert_eq!(match_action("next"), PlaybackAction::Next);
         assert_eq!(match_action("louder"), PlaybackAction::VolumeUp);
         assert_eq!(match_action("quieter"), PlaybackAction::VolumeDown);
+    }
+
+    // ── voice-reliability-cold-start §3: natural-language volume forms ──
+
+    #[test]
+    fn extended_volume_up_phrasings_claim() {
+        for p in [
+            "louder",
+            "turn it up",
+            "turn that up",
+            "turn up",
+            "volume up",
+            "turn it up a bit",
+            "turn up a little",
+            "up a bit",
+            "up a little",
+            "a bit louder",
+            "a little louder",
+            "turn up the volume",
+            "raise",
+            "raise the volume",
+        ] {
+            assert_eq!(
+                match_action(p),
+                PlaybackAction::VolumeUp,
+                "{p:?} should claim VolumeUp"
+            );
+        }
+    }
+
+    #[test]
+    fn extended_volume_down_phrasings_claim() {
+        for p in [
+            "quieter",
+            "quiet",
+            "quieten",
+            "turn it down",
+            "turn that down",
+            "turn down",
+            "volume down",
+            "turn it down a bit",
+            "turn down a little",
+            "down a bit",
+            "down a little",
+            "a bit quieter",
+            "a little quieter",
+            "turn down the volume",
+            "lower",
+            "lower the volume",
+        ] {
+            assert_eq!(
+                match_action(p),
+                PlaybackAction::VolumeDown,
+                "{p:?} should claim VolumeDown"
+            );
+        }
+    }
+
+    /// Anchoring guard: the widened volume patterns must not steal
+    /// content/timer/stop utterances from other skills.
+    #[test]
+    fn extended_volume_patterns_do_not_steal_non_volume() {
+        for p in [
+            "play radio 4",
+            "set a five minute timer",
+            "stop everything",
+            "turn up the radio",     // content verb, not a volume command
+            "lower the lights",      // belongs to control-lights
+            "raise the alarm",       // not a volume command
+            "play something quieter",
+        ] {
+            assert!(
+                PlaybackControlSkill::match_regex(&Utterance::text(p)).is_none(),
+                "{p:?} must NOT claim under the volume patterns"
+            );
+        }
+    }
+
+    /// §3.4 fall-through: an unrecoverable ASR mis-transcription
+    /// ("quieter" → "quanta") is edit-distance ~4–5 from any volume verb
+    /// and is not snapped by any heuristic — it falls through cleanly to
+    /// the aggregator (no claim, no error in the claim path).
+    #[test]
+    fn unrecoverable_token_falls_through() {
+        assert!(
+            PlaybackControlSkill::match_regex(&Utterance::text("quanta")).is_none(),
+            "'quanta' must not claim as a volume command — it falls through to the aggregator"
+        );
     }
 
     #[test]
