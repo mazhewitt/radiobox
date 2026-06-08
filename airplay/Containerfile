@@ -14,11 +14,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-COPY airplay/pyproject.toml /app/pyproject.toml
-COPY airplay/src /app/src
+# Paths relative to the build context (airplay/), kept tiny so the whole repo
+# (target/, node_modules/, .git) is never tarballed into the context.
+COPY pyproject.toml /app/pyproject.toml
+COPY src /app/src
 
 RUN python -m pip install --upgrade pip setuptools wheel \
   && pip install .
+
+# Liveness probe invoked by the Quadlet HealthCmd (by path, no quoting).
+COPY healthcheck.py /usr/local/bin/radiobox-airplay-healthcheck
+RUN chmod +x /usr/local/bin/radiobox-airplay-healthcheck
 
 RUN useradd --create-home --uid 10002 radiobox
 USER radiobox

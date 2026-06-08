@@ -1,0 +1,64 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-airplay.container.j2
+# Generates: radiobox-airplay.service
+# Rendered by Ansible from inventory vars; only installed when pipewire_enabled.
+#
+# The living_room AirPlay-2 sender (pipewire-airplay-zones §2.8). A pyatv sidecar
+# that reads the PipeWire living_room pipe-sink FIFO and streams it to the Onkyo
+# TX-NR6100 over AirPlay-2 (the receiver refuses legacy RAOP — feasibility gate).
+# It also exposes a small HTTP control surface (GET /status, POST /volume) that
+# the resolver calls to report reachability and drive living-room volume. eISCP
+# (PWR01 on :60128) wakes the Onkyo from standby before a stream starts.
+#
+# Networking: Network=host. pyatv needs mDNS multicast on the household LAN to
+# discover the Onkyo, and a direct route to 192.168.2.183 — neither survives the
+# gluetun VPN netns. The HTTP listener therefore binds the host per
+# airplay_sidecar_host (loopback by default). NOTE (cutover): the resolver runs
+# in the gluetun netns, so reaching this listener from the resolver needs
+# RADIOBOX_AIRPLAY_SIDECAR_URL pointed at a host address reachable from that
+# netns — wired in the producer-cutover step, not here.
+
+[Unit]
+Description=Radiobox living_room AirPlay-2 sender (pyatv → Onkyo TX-NR6100)
+# The FIFO this sidecar reads is published by the PipeWire engine; start after it.
+After=radiobox-pipewire.service
+Wants=radiobox-pipewire.service
+# Restart-storm guard — MUST be in [Unit] (systemd ignores StartLimit* under
+# [Service]; see radiobox-gluetun for rationale).
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+
+[Container]
+Image={{ airplay_image_repository }}:{{ airplay_image_tag }}
+ContainerName=radiobox-airplay
+# Host network: mDNS discovery + a direct LAN route to the Onkyo. No /dev/snd
+# (this sidecar streams over the network; it never touches local audio).
+Network=host
+# Read the living_room pipe-sink FIFO from the shared volume the PipeWire engine
+# writes to. Same VolumeName the engine mounts (radiobox-airplay-fifo).
+Volume=radiobox-airplay-fifo.volume:{{ airplay_fifo_path | dirname }}
+Environment=RADIOBOX_ONKYO_HOST={{ onkyo_host }}
+Environment=RADIOBOX_ONKYO_EISCP_PORT={{ onkyo_eiscp_port }}
+Environment=RADIOBOX_AIRPLAY_FIFO={{ airplay_fifo_path }}
+Environment=RADIOBOX_AIRPLAY_HTTP_HOST={{ airplay_sidecar_host }}
+Environment=RADIOBOX_AIRPLAY_HTTP_PORT={{ airplay_sidecar_port }}
+# Defense-in-depth volume cap (the resolver enforces the same ceiling first).
+Environment=RADIOBOX_LIVING_ROOM_VOLUME_CAP={{ living_room_volume_cap }}
+Pull=never
+PodmanArgs=--replace
+# Liveness: the sidecar is healthy if its HTTP control surface answers /status.
+# Probe is a baked script called BY PATH (no args/quotes) — Quadlet's HealthCmd
+# quote-parser drops the closing quote of a nested-quote python one-liner, which
+# wedged the check as "Unterminated quoted string" (UTM 2026-06-08). The script
+# reads RADIOBOX_AIRPLAY_HTTP_HOST/PORT from the env this unit already sets.
+HealthCmd=/usr/local/bin/radiobox-airplay-healthcheck
+HealthInterval=15s
+HealthRetries=3
+HealthStartPeriod=15s
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+ExecStartPre=-/usr/bin/podman rm -f radiobox-airplay
+
+[Install]
+WantedBy=multi-user.target
