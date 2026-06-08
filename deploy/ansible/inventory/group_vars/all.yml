@@ -135,3 +135,36 @@ browser_binary_path: "/usr/bin/chromium"
 # for deeper rollback depth; 2 is the floor that survives a load failure
 # without leaving zero usable tarballs.
 radiobox_image_cache_keep: 2
+
+# ── PipeWire audio engine (pipewire-airplay-zones) ──────────────────────────
+# Single audio server owning the XVF3800. Exposes two sinks: `kitchen` (XVF DAC
+# → A10, hardware AEC preserved) and `living_room` (a pipe-sink → FIFO that the
+# radiobox-airplay pyatv sidecar streams to the Onkyo). Gated per-host: true on
+# the Pi only (real XVF + same subnet as the Onkyo for mDNS); false everywhere
+# else (UTM is a different subnet and can't discover the Onkyo). Validated on
+# UTM 2026-06-08: the containerized daemon comes up, the WP0.5 config parses,
+# and the pipe-sink + sockets + FIFO publish on the shared volumes.
+pipewire_enabled: false
+pipewire_image_repository: "localhost/radiobox-pipewire"
+pipewire_image_tag: "trixie-{{ pipewire_source_rev }}"
+# In-container mount points for the shared runtime (named volumes below).
+pipewire_runtime_dir: "/run/pipewire"
+pipewire_pulse_server: "unix:/run/pipewire/pulse/native"
+airplay_fifo_path: "/run/radiobox-airplay/living-room.pcm"
+# XVF DAC output set on PipeWire startup (gate 1.4: PipeWire resets the XVF
+# `PCM` mixer to a quiet default, so the A10 sleeps on the weak aux signal).
+pipewire_xvf_card: "Array"
+pipewire_xvf_pcm_level: "100"
+
+# ── radiobox-airplay sidecar (pyatv AirPlay-2 sender) ───────────────────────
+# Reads the living_room pipe-sink FIFO and streams it to the Onkyo over AirPlay-2
+# (the receiver refuses legacy RAOP — feasibility gate). eISCP wakes it from
+# standby. Deployed only when pipewire_enabled (Pi). The resolver enforces the
+# living-room volume cap; the sidecar also clamps as defense-in-depth.
+airplay_image_repository: "localhost/radiobox-airplay"
+airplay_image_tag: "v0.1.0-{{ airplay_source_rev }}"
+onkyo_host: "192.168.2.183"
+onkyo_eiscp_port: "60128"
+airplay_sidecar_host: "127.0.0.1"
+airplay_sidecar_port: "8730"
+living_room_volume_cap: "50"

@@ -37,6 +37,7 @@ pub mod stop_everything;
 pub mod timer;
 pub mod waste_collection;
 pub mod weather;
+pub mod zone;
 pub use bbc::BbcSkill;
 pub use control_lights::ControlLightsSkill;
 pub use llm_fallthrough::LlmAggregate;
@@ -52,6 +53,7 @@ pub use stop_everything::StopEverythingSkill;
 pub use timer::TimerSkill;
 pub use waste_collection::WasteCollectionSkill;
 pub use weather::WeatherSkill;
+pub use zone::ZoneSwitchSkill;
 
 use picker::{Picker, PickerOutcome};
 

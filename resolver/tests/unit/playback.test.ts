@@ -280,6 +280,31 @@ describe('pause/unpause IPC command construction', () => {
       ['set_property', 'pause', false],
     ])
   })
+
+  // pipewire-airplay-zones task 3.1
+  it('releases and restores the pipewire output across pause/unpause', () => {
+    expect(buildPauseIpcCommands('pipewire')).toEqual([
+      ['set_property', 'pause', true],
+      ['set_property', 'ao', 'null'],
+    ])
+    expect(buildUnpauseIpcCommands('pipewire')).toEqual([
+      ['set_property', 'ao', 'pipewire'],
+      ['set_property', 'pause', false],
+    ])
+  })
+})
+
+describe('buildMpvArgs — pipewire output (task 3.1)', () => {
+  it('emits --ao=pipewire with no ALSA --audio-device', () => {
+    const args = buildMpvArgs(
+      { url: 'https://example.invalid/r4.m3u8', title: 'Radio 4', source: 'tier2' },
+      'pipewire',
+      undefined,
+      'Array', // an audioDevice is present but must be ignored for pipewire
+    )
+    expect(args).toContain('--ao=pipewire')
+    expect(args.some(a => a.startsWith('--audio-device='))).toBe(false)
+  })
 })
 
 // Re-import for the importable check above

@@ -1,0 +1,75 @@
+/**
+ * Client for the `radiobox-airplay` sidecar (pipewire-airplay-zones, task 2.8).
+ *
+ * The Onkyo is AirPlay-2-only — legacy RAOP is refused (feasibility gate
+ * 2026-06-07, see `feasibility/OUTCOMES.md`), so the living-room sender is a
+ * separate `pyatv` process, NOT a PipeWire RAOP sink. PipeWire writes PCM to a
+ * pipe-sink FIFO and the sidecar streams that to the Onkyo over the AirPlay-2
+ * HAP session. Because the AirPlay session lives in the sidecar (not the
+ * PipeWire graph), the resolver asks the sidecar — not `wpctl`/`pw-dump` — for
+ * living-room **reachability** and **volume** (design Decisions 5 & 7).
+ *
+ * Contract (small HTTP service, host-network on the Pi):
+ *   GET  /status            → { reachable: bool, volume_percent: int|null }
+ *   POST /volume {percent}   → { volume_percent: int }   (0–100, AirPlay scale)
+ *
+ * The safe-max cap is enforced resolver-side (see hostVolume.ts) per the
+ * playback spec; the sidecar applies whatever absolute percent it is given.
+ */
+
+const SIDECAR_URL = (process.env.RADIOBOX_AIRPLAY_SIDECAR_URL ?? 'http://127.0.0.1:8730').replace(/\/$/, '')
+const TIMEOUT_MS = Number(process.env.RADIOBOX_AIRPLAY_SIDECAR_TIMEOUT_MS ?? 2000)
+
+export interface AirplayStatus {
+  /** mDNS-present AND an AirPlay session can be (or is) established. */
+  reachable: boolean
+  /** Current Onkyo volume on the AirPlay 0–100 scale, or null when unknown. */
+  volumePercent: number | null
+}
+
+async function sidecarFetch(path: string, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  try {
+    return await fetch(`${SIDECAR_URL}${path}`, { ...init, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Ask the sidecar whether the Onkyo is reachable and what its current volume
+ * is. Any error (sidecar down, timeout, non-2xx) is reported as unreachable so
+ * the zone logic can keep content in the kitchen rather than blocking.
+ */
+export async function getAirplayStatus(): Promise<AirplayStatus> {
+  try {
+    const res = await sidecarFetch('/status')
+    if (!res.ok) return { reachable: false, volumePercent: null }
+    const body = (await res.json()) as { reachable?: unknown; volume_percent?: unknown }
+    const vp = typeof body.volume_percent === 'number' ? body.volume_percent : null
+    return { reachable: body.reachable === true, volumePercent: vp }
+  } catch {
+    return { reachable: false, volumePercent: null }
+  }
+}
+
+/**
+ * Set the Onkyo's AirPlay volume to an absolute 0–100 percent and return the
+ * sidecar's observed post-set value. The caller is responsible for applying the
+ * safe-max cap before calling this. Throws on transport/sidecar failure so the
+ * volume route surfaces a 5xx (the user asked to change volume and it didn't).
+ */
+export async function setAirplayVolume(absolutePercent: number): Promise<number> {
+  const res = await sidecarFetch('/volume', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ percent: absolutePercent }),
+  })
+  if (!res.ok) throw new Error(`airplay sidecar /volume returned ${res.status}`)
+  const body = (await res.json()) as { volume_percent?: unknown }
+  if (typeof body.volume_percent !== 'number') {
+    throw new Error('airplay sidecar /volume: missing volume_percent')
+  }
+  return body.volume_percent
+}

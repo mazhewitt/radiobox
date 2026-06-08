@@ -7,6 +7,8 @@
  * is the serialisation point at the ALSA level.
  */
 import * as childProcess from 'node:child_process'
+import { getEffectiveZone } from './zone.js'
+import { getAirplayStatus, setAirplayVolume } from './airplaySidecar.js'
 
 /**
  * Promisify exec at call time (not import time) so the vitest mock of
@@ -37,8 +39,48 @@ const ALSA_DEVICE = process.env.RADIOBOX_ALSA_DEVICE ?? 'default'
 const ALSA_MIXER_CONTROL = process.env.RADIOBOX_ALSA_MIXER_CONTROL ?? 'Master'
 
 export interface VolumeHostResult {
-  volumePercent: number  // post-adjustment, clamped to [0, 100]
-  clamped: boolean       // true if delta would have pushed past 0 or 100
+  volumePercent: number  // post-adjustment, clamped to [0, safe-max]
+  clamped: boolean       // true if the request was clamped to [0, safe-max]
+}
+
+// ── living_room volume via the pyatv sidecar ──────────────────────────────────
+//
+// The Onkyo is AirPlay-2-only, so its volume is owned by the `radiobox-airplay`
+// sidecar (atv.audio.set_volume, 0–100 AirPlay scale), NOT a PipeWire RAOP node
+// (feasibility gate 2026-06-07). We talk to the sidecar over HTTP. The scale is
+// already integer percent so there is no float conversion. Per-zone-relative,
+// not perceptually matched across zones (accepted, design Decision 7).
+//
+// SAFE CAP: the Onkyo is a high-power amplifier (playback spec). The resolver
+// caps the living-room maximum to RADIOBOX_LIVING_ROOM_VOLUME_CAP (default 50)
+// so a "set it to 100 / louder" can never blow the room up. Hitting the cap is
+// reported as clamped.
+const LIVING_ROOM_VOLUME_CAP = (() => {
+  const raw = Number(process.env.RADIOBOX_LIVING_ROOM_VOLUME_CAP ?? 50)
+  if (!Number.isFinite(raw)) return 50
+  return Math.min(100, Math.max(0, Math.round(raw)))
+})()
+
+/** Clamp a requested percent into [0, cap]; report whether clamping occurred. */
+function applyCap(requested: number): { target: number; clamped: boolean } {
+  const target = Math.min(LIVING_ROOM_VOLUME_CAP, Math.max(0, requested))
+  return { target, clamped: target !== requested }
+}
+
+async function setLivingRoomVolumeAbsolute(absolutePercent: number): Promise<VolumeHostResult> {
+  const { target, clamped } = applyCap(absolutePercent)
+  const observed = await setAirplayVolume(target)
+  return { volumePercent: observed, clamped }
+}
+
+async function setLivingRoomVolumeDelta(deltaPercent: number): Promise<VolumeHostResult> {
+  const status = await getAirplayStatus()
+  if (status.volumePercent === null) {
+    throw new Error('airplay sidecar: current volume unavailable for delta adjustment')
+  }
+  const { target, clamped } = applyCap(status.volumePercent + deltaPercent)
+  const observed = await setAirplayVolume(target)
+  return { volumePercent: observed, clamped }
 }
 
 /**
@@ -76,6 +118,9 @@ async function getCurrentVolume(): Promise<number> {
  * on UTM 2026-05-17).
  */
 export async function setHostVolumeAbsolute(absolutePercent: number): Promise<VolumeHostResult> {
+  // pipewire-airplay-zones §6: "louder/quieter" follows the active content sink;
+  // living_room volume goes to the pyatv sidecar (capped), never amixer.
+  if (getEffectiveZone() === 'living_room') return setLivingRoomVolumeAbsolute(absolutePercent)
   const clamped = absolutePercent < 0 || absolutePercent > 100
   const clampedValue = Math.min(100, Math.max(0, absolutePercent))
 
@@ -103,6 +148,9 @@ export async function setHostVolumeAbsolute(absolutePercent: number): Promise<Vo
  * Returns the post-adjustment volume percentage and whether clamping occurred.
  */
 export async function setHostVolume(deltaPercent: number): Promise<VolumeHostResult> {
+  // pipewire-airplay-zones §6: living_room delta goes through the pyatv sidecar
+  // (capped), not amixer.
+  if (getEffectiveZone() === 'living_room') return setLivingRoomVolumeDelta(deltaPercent)
   // Read current volume to determine if the requested delta will be clamped.
   const current = await getCurrentVolume()
 

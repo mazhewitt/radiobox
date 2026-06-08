@@ -7,6 +7,7 @@ import type { Resolver } from './resolver/index.js'
 import { resolveStationId } from './catalog.js'
 import { getVpnReadiness } from './vpn.js'
 import { fetchSchedule } from './schedules.js'
+import { getZoneInfo, setZone, isZone, getEffectiveZone } from './zone.js'
 
 async function ensureVpnReady(): Promise<void> {
   const vpn = await getVpnReadiness()
@@ -243,7 +244,40 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
         clamped: result.clamped,
       })
     } catch (err) {
-      return reply.status(500).send({ error: { kind: 'amixer_failed', message: String(err) } })
+      // Diagnostic accuracy: the living_room path calls the pyatv sidecar, not amixer.
+      const kind = getEffectiveZone() === 'living_room' ? 'airplay_sidecar_failed' : 'amixer_failed'
+      return reply.status(500).send({ error: { kind, message: String(err) } })
+    }
+  })
+
+  // GET /output/zone — current active content zone (speaker-zones).
+  // Returns the effective zone, the persisted preference, and whether a sink
+  // is currently live (active:false when PipeWire is unavailable).
+  app.get('/output/zone', async (_req, reply) => {
+    return reply.status(200).send(getZoneInfo())
+  })
+
+  // POST /output/zone { zone } — switch the active content zone. Re-routes
+  // in-flight content (no player restart), persists the choice, returns the
+  // new zone. Unknown zone → 400. Unreachable living-room receiver → 503 with
+  // a zone_unreachable envelope the voice skill speaks.
+  app.post<{ Body: { zone?: unknown } }>('/output/zone', async (req, reply) => {
+    const zone = req.body?.zone
+    if (!isZone(zone)) {
+      return reply.status(400).send({ error: { kind: 'validation', message: 'zone must be "kitchen" or "living_room"' } })
+    }
+    try {
+      const result = await setZone(zone)
+      if (result.ok) {
+        return reply.status(200).send({ ok: true, zone: result.zone })
+      }
+      const kind = result.reason === 'unreachable' ? 'zone_unreachable' : 'pipewire_unavailable'
+      const message = result.reason === 'unreachable'
+        ? 'cannot reach the living room speaker'
+        : 'audio engine unavailable'
+      return reply.status(503).send({ ok: false, zone: result.zone, error: { kind, message } })
+    } catch (err) {
+      return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })
     }
   })
 

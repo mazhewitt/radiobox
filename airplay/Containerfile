@@ -1,0 +1,26 @@
+# radiobox-airplay — pyatv AirPlay-2 sender (pipewire-airplay-zones §2.8).
+# pyatv requires Python <= 3.13 (3.14 broke its asyncio usage — gate finding).
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+# pyatv pulls in miniaudio (needs a C toolchain to build the wheel on arm64).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY airplay/pyproject.toml /app/pyproject.toml
+COPY airplay/src /app/src
+
+RUN python -m pip install --upgrade pip setuptools wheel \
+  && pip install .
+
+RUN useradd --create-home --uid 10002 radiobox
+USER radiobox
+
+ENTRYPOINT ["radiobox-airplay"]
