@@ -23,6 +23,7 @@ def _cfg():
         channels=2,
         volume_cap=50,
         scan_timeout=5.0,
+        airplay_input="2B",
     )
 
 
@@ -48,38 +49,80 @@ def test_status_reads_are_lock_free_while_a_reconnect_holds_the_lock():
     assert vol == 42
 
 
-def test_streaming_loop_wakes_before_it_scans():
-    """Regression: a standby Onkyo isn't discoverable over AirPlay, so the loop
-    MUST eISCP-wake BEFORE ensure_connected (the scan). Pre-fix the power-on came
-    after a successful connect → a sleeping Onkyo was never woken (deadlock).
+def test_session_start_saves_input_switches_to_airplay_then_stop_restores_and_powers_off(monkeypatch):
+    """The requested receiver lifecycle, in exact order. START: power on (PWR01),
+    read+remember the current input (SLIQSTN→SLI12), switch to AirPlay (SLI2B).
+    STOP: restore the saved input (SLI12), power off (PWR00).
     """
     session = sc.AirplaySession(_cfg())
     calls = []
 
-    async def fake_wake():
-        calls.append("wake")
+    async def fake_send(cfg, cmd):
+        calls.append(("send", cmd))
 
-    async def fake_ensure():
-        calls.append("scan")
-        return False  # never connects → loop falls through to its backoff sleep
+    async def fake_query(cfg, cmd, expect, timeout=3.0):
+        calls.append(("query", cmd))
+        return "SLI12"  # receiver currently on the TV input
 
-    session._wake = fake_wake
-    session.ensure_connected = fake_ensure
+    async def fake_stream_loop():
+        try:
+            await asyncio.Event().wait()  # idle until the session is stopped (cancelled)
+        except asyncio.CancelledError:
+            raise
+
+    monkeypatch.setattr(sc, "eiscp_send", fake_send)
+    monkeypatch.setattr(sc, "eiscp_query", fake_query)
+    session._stream_loop = fake_stream_loop
 
     async def scenario():
-        task = asyncio.create_task(session.run_streaming())
-        await asyncio.sleep(0.05)  # let the first iteration run, then stop the loop
-        task.cancel()
+        await session.start_session()
+        after_start = list(calls)
+        await session.stop_session()
+        return after_start, list(calls)
+
+    after_start, after_stop = asyncio.run(scenario())
+    assert after_start == [("send", "PWR01"), ("query", "SLIQSTN"), ("send", "SLI2B")]
+    assert after_stop[3:] == [("send", "SLI12"), ("send", "PWR00")]
+    assert session.streaming is False
+
+
+def test_session_start_is_idempotent(monkeypatch):
+    """A second start while already streaming must not re-run the receiver prep."""
+    session = sc.AirplaySession(_cfg())
+    calls = []
+
+    async def fake_send(cfg, cmd):
+        calls.append(cmd)
+
+    async def fake_query(cfg, cmd, expect, timeout=3.0):
+        return "SLI12"
+
+    async def fake_stream_loop():
         try:
-            await task
+            await asyncio.Event().wait()
         except asyncio.CancelledError:
-            pass
+            raise
 
-    asyncio.run(scenario())
-    assert calls[:2] == ["wake", "scan"]
+    monkeypatch.setattr(sc, "eiscp_send", fake_send)
+    monkeypatch.setattr(sc, "eiscp_query", fake_query)
+    session._stream_loop = fake_stream_loop
+
+    async def scenario():
+        await session.start_session()
+        await session.start_session()  # no-op
+        n = len(calls)
+        await session.stop_session()
+        return n
+
+    n_after_two_starts = asyncio.run(scenario())
+    assert n_after_two_starts == 2  # PWR01 + SLI2B once, not twice
 
 
-def test_fresh_session_is_unreachable_with_no_cached_volume():
+def test_fresh_session_is_unreachable_with_no_cached_volume(monkeypatch):
+    async def fake_reachable(cfg, timeout=2.0):
+        return False  # no eISCP probe to a real receiver from the test env
+
+    monkeypatch.setattr(sc, "eiscp_reachable", fake_reachable)
     session = sc.AirplaySession(_cfg())
 
     async def scenario():

@@ -38,6 +38,7 @@ Network=host
 Volume=radiobox-airplay-fifo.volume:{{ airplay_fifo_path | dirname }}
 Environment=RADIOBOX_ONKYO_HOST={{ onkyo_host }}
 Environment=RADIOBOX_ONKYO_EISCP_PORT={{ onkyo_eiscp_port }}
+Environment=RADIOBOX_ONKYO_AIRPLAY_INPUT={{ onkyo_airplay_input }}
 Environment=RADIOBOX_AIRPLAY_FIFO={{ airplay_fifo_path }}
 Environment=RADIOBOX_AIRPLAY_HTTP_HOST={{ airplay_sidecar_host }}
 Environment=RADIOBOX_AIRPLAY_HTTP_PORT={{ airplay_sidecar_port }}
