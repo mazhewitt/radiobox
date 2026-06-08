@@ -17,6 +17,7 @@ import { resolveStationId } from './catalog.js'
 import { getVpnReadiness } from './vpn.js'
 import { getCookieHeader } from './cookieJar.js'
 import { buildShimManifest } from './liveShim.js'
+import { initZoneState, createPipeWireController, startLivingRoomMonitor } from './zone.js'
 
 const PORT = parseInt(process.env.PORT ?? '3000', 10)
 const HOST = process.env.HOST ?? '0.0.0.0'
@@ -299,6 +300,19 @@ async function start() {
   await refresher.warm()
   setCatalogCache(refresher.entries())
   refresher.start()
+
+  // Speaker-zone state (pipewire-airplay-zones). The PipeWire controller is
+  // only wired when audio is routed through PipeWire; otherwise zone state is
+  // inert (defaults kitchen) and live retarget is unavailable.
+  const zoneController = (process.env.RADIOBOX_AUDIO_OUT === 'pipewire')
+    ? createPipeWireController()
+    : null
+  await initZoneState({ controller: zoneController }).catch((err) => {
+    app.log.warn({ msg: 'zone state init failed; defaulting to kitchen', err: String(err) })
+  })
+  // Poll living-room reachability so a mid-stream AirPlay drop falls content
+  // back to the kitchen (speaker-zones spec). No-op unless on PipeWire.
+  if (zoneController) startLivingRoomMonitor()
 
   await app.listen({ port: PORT, host: HOST })
   app.log.info(`resolver listening on ${HOST}:${PORT}`)

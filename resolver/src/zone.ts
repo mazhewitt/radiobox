@@ -1,0 +1,352 @@
+/**
+ * Speaker-zone state for `pipewire-airplay-zones`.
+ *
+ * The resolver owns the active content zone (design Decision 5): it persists the
+ * *preference*, discovers which sinks actually exist at startup, retargets live
+ * content on a switch, and falls back to the kitchen when the living-room
+ * receiver (Onkyo over AirPlay) is unreachable.
+ *
+ * PipeWire access is behind the {@link PipeWireController} interface so the zone
+ * logic is unit-testable anywhere (mocked controller). The concrete adapter is
+ * in {@link createPipeWireController}: sink presence and live content retarget
+ * use `pw-dump`/`pw-metadata` against the shared socket (the exact retarget verb
+ * is confirmed by feasibility gate 1.6 before it ships), but living-room
+ * *reachability* is answered by the `pyatv` sidecar — the Onkyo is AirPlay-2
+ * only, so the AirPlay session lives in the sidecar, not the PipeWire graph
+ * (feasibility gate 2026-06-07, design Decision 5).
+ */
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { playbackSerial } from './serial.js'
+import { getAirplayStatus } from './airplaySidecar.js'
+
+export type Zone = 'kitchen' | 'living_room'
+export const ZONES: readonly Zone[] = ['kitchen', 'living_room']
+export function isZone(v: unknown): v is Zone {
+  return v === 'kitchen' || v === 'living_room'
+}
+
+/**
+ * The slice of PipeWire the zone logic needs. Implemented for real by
+ * {@link createPipeWireController}; mocked in tests.
+ */
+export interface PipeWireController {
+  /** Zones whose sink is currently present in the PipeWire graph. */
+  listAvailableZones(): Promise<Zone[]>
+  /**
+   * Whether a zone's sink can currently carry audio. For `kitchen` (a local
+   * ALSA device) this is true whenever the sink is present; for `living_room`
+   * it means the `pyatv` sidecar reports the Onkyo as reachable (mDNS-present
+   * and an AirPlay session can be established).
+   */
+  isZoneReachable(zone: Zone): Promise<boolean>
+  /** Move the active content stream node(s) onto the zone's sink (no restart). */
+  moveContentToZone(zone: Zone): Promise<void>
+}
+
+export interface ZoneInfo {
+  /** The zone content is effectively on this session, or null when no sink is live. */
+  zone: Zone | null
+  /** The persisted preference (what the user last chose / the default). */
+  preference: Zone
+  /** False when no sink is currently live (e.g. PipeWire unreachable). */
+  active: boolean
+}
+
+export interface SetZoneResult {
+  ok: boolean
+  /** The effective zone after the call. */
+  zone: Zone
+  reason?: 'unreachable' | 'no_controller'
+}
+
+const DEFAULT_STATE_PATH = process.env.RADIOBOX_ZONE_STATE_PATH ?? '/data/zone-state/zone.json'
+
+// ── Module state ─────────────────────────────────────────────────────────────
+
+let controller: PipeWireController | null = null
+let statePath = DEFAULT_STATE_PATH
+let preference: Zone = 'kitchen'
+let effective: Zone | null = 'kitchen'
+
+// ── Persistence ──────────────────────────────────────────────────────────────
+
+function readPreference(path: string): Zone {
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as { zone?: unknown }
+    if (isZone(raw.zone)) return raw.zone
+  } catch {
+    // Missing / unreadable / malformed → first-boot default.
+  }
+  return 'kitchen'
+}
+
+function writePreference(path: string, zone: Zone): void {
+  const dir = dirname(path)
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  writeFileSync(path, JSON.stringify({ zone }), { mode: 0o644 })
+}
+
+// ── Startup discovery ────────────────────────────────────────────────────────
+
+/**
+ * Choose the effective zone for this session: prefer the persisted preference
+ * when its sink is present *and* reachable; otherwise fall to any available,
+ * reachable sink (kitchen first); null when nothing is usable.
+ */
+async function discoverEffective(pref: Zone): Promise<Zone | null> {
+  // No controller ⇒ audio is not on PipeWire (e.g. RADIOBOX_AUDIO_OUT=alsa, or
+  // a host demoted out of pipewire mode with a stale living_room preference).
+  // Clamp to kitchen so volume/duck never take the wpctl/RAOP path with no graph.
+  if (!controller) return 'kitchen'
+  let available: Zone[]
+  try {
+    available = await controller.listAvailableZones()
+  } catch {
+    return null // PipeWire unreachable → no live sink
+  }
+  const usable = async (z: Zone): Promise<boolean> =>
+    available.includes(z) && (await controller!.isZoneReachable(z).catch(() => false))
+
+  if (await usable(pref)) return pref
+  // Kitchen is the safe fallback; then any other available zone (deduped).
+  for (const z of new Set<Zone>(['kitchen', ...available])) {
+    if (await usable(z)) return z
+  }
+  return null
+}
+
+/**
+ * Initialise zone state at resolver startup. Reads the persisted preference
+ * (default `kitchen`), then reconciles it against the sinks actually present.
+ */
+export async function initZoneState(opts: {
+  controller: PipeWireController | null
+  statePath?: string
+}): Promise<void> {
+  controller = opts.controller
+  statePath = opts.statePath ?? DEFAULT_STATE_PATH
+  preference = readPreference(statePath)
+  effective = await discoverEffective(preference)
+}
+
+// ── Accessors ────────────────────────────────────────────────────────────────
+
+export function getZonePreference(): Zone {
+  return preference
+}
+
+/** The zone content is effectively on, or null when no sink is live. */
+export function getEffectiveZone(): Zone | null {
+  return effective
+}
+
+export function getZoneInfo(): ZoneInfo {
+  return { zone: effective, preference, active: effective !== null }
+}
+
+// ── Mutation ─────────────────────────────────────────────────────────────────
+
+/**
+ * Switch the active content zone. Serialised on the playback mutex so it cannot
+ * race a duck/restore/volume change (design Decision 5).
+ *
+ * - Switching to `living_room` first checks reachability; if the Onkyo can't be
+ *   reached, content stays where it is, the preference is left unchanged, and
+ *   the call reports failure so the voice skill can speak it.
+ * - On success the content node(s) are retargeted (no player restart), the
+ *   preference is persisted, and the effective zone is updated.
+ */
+export async function setZone(target: Zone): Promise<SetZoneResult> {
+  return playbackSerial(() => setZoneBody(target))
+}
+
+async function setZoneBody(target: Zone): Promise<SetZoneResult> {
+  if (!controller) {
+    return { ok: false, zone: effective ?? preference, reason: 'no_controller' }
+  }
+  if (target === 'living_room') {
+    const reachable = await controller.isZoneReachable('living_room').catch(() => false)
+    if (!reachable) {
+      // Leave content + preference on the current/kitchen zone; report failure.
+      return { ok: false, zone: effective ?? 'kitchen', reason: 'unreachable' }
+    }
+  }
+  await controller.moveContentToZone(target)
+  preference = target
+  effective = target
+  writePreference(statePath, target)
+  return { ok: true, zone: target }
+}
+
+/**
+ * Mid-stream fallback: invoked by the reachability monitor when the sidecar
+ * reports the living-room AirPlay session has dropped. Retargets content back
+ * to the kitchen and
+ * updates the effective zone WITHOUT overwriting the persisted preference
+ * (so the user returns to the living room once the receiver is back).
+ */
+export async function fallbackToKitchen(): Promise<void> {
+  return playbackSerial(async () => {
+    if (effective === 'kitchen' || !controller) return
+    await controller.moveContentToZone('kitchen').catch(() => {})
+    effective = 'kitchen'
+    // preference intentionally left as-is.
+  })
+}
+
+// ── Living-room reachability monitor ─────────────────────────────────────────
+//
+// The spec (speaker-zones) requires that if the AirPlay session drops while
+// content is on the living room, the resolver falls content back to the kitchen
+// rather than leaving playback silent. There is no push channel from the
+// sidecar, so we poll it while — and only while — content is effectively on the
+// living room, and trigger {@link fallbackToKitchen} on a drop.
+
+let monitorTimer: ReturnType<typeof setInterval> | null = null
+
+/** One reachability tick. Exported so tests can drive it without fake timers. */
+export async function pollLivingRoomReachability(): Promise<void> {
+  if (effective !== 'living_room' || !controller) return
+  const reachable = await controller.isZoneReachable('living_room').catch(() => false)
+  if (!reachable) await fallbackToKitchen()
+}
+
+export function startLivingRoomMonitor(intervalMs = 5000): void {
+  if (monitorTimer) return
+  monitorTimer = setInterval(() => {
+    void pollLivingRoomReachability()
+  }, intervalMs)
+  // Never keep the process alive just for the monitor.
+  const t = monitorTimer as { unref?: () => void }
+  if (typeof t.unref === 'function') t.unref()
+}
+
+export function stopLivingRoomMonitor(): void {
+  if (monitorTimer) {
+    clearInterval(monitorTimer)
+    monitorTimer = null
+  }
+}
+
+// ── Concrete PipeWire adapter (gate-pending) ─────────────────────────────────
+//
+// Sink presence and live content retarget shell `pw-dump`/`pw-metadata` against
+// the shared PipeWire socket; living-room *reachability* is delegated to the
+// `pyatv` sidecar (the Onkyo is AirPlay-2-only, so the session is not a PipeWire
+// node — feasibility gate 2026-06-07). The exact live-retarget verb is confirmed
+// by feasibility gate 1.6 (task 1.7) before this ships on the Pi —
+// `07-live-retarget.sh` records which of `pw-metadata target.object` actually
+// moves a playing node without killing it. Until then the retarget is the
+// documented best-effort mechanism and is only active when
+// RADIOBOX_AUDIO_OUT=pipewire. The pw-* shelling is intentionally NOT unit
+// tested (it needs a real graph); the decision logic above is what the mocked
+// tests cover.
+import { exec } from 'node:child_process'
+
+const SINK_NODE_NAMES: Record<Zone, string> = {
+  kitchen: process.env.RADIOBOX_KITCHEN_SINK ?? 'kitchen',
+  living_room: process.env.RADIOBOX_LIVING_ROOM_SINK ?? 'living_room',
+}
+
+function pwExec(cmd: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    exec(cmd, { timeout: 2000 }, (err, stdout) => {
+      if (err) reject(err)
+      else resolve(stdout)
+    })
+  })
+}
+
+interface PwNode {
+  type?: string
+  info?: { props?: Record<string, unknown>; state?: string }
+}
+
+async function pwDump(): Promise<PwNode[]> {
+  try {
+    return JSON.parse(await pwExec('pw-dump')) as PwNode[]
+  } catch {
+    return []
+  }
+}
+
+function nodeName(n: PwNode): string {
+  return String(n.info?.props?.['node.name'] ?? '')
+}
+function mediaClass(n: PwNode): string {
+  return String(n.info?.props?.['media.class'] ?? '')
+}
+
+export function createPipeWireController(): PipeWireController {
+  return {
+    async listAvailableZones(): Promise<Zone[]> {
+      const dump = await pwDump()
+      const sinks = new Set(
+        dump.filter(n => mediaClass(n) === 'Audio/Sink').map(nodeName),
+      )
+      return ZONES.filter(z => sinks.has(SINK_NODE_NAMES[z]))
+    },
+
+    async isZoneReachable(zone: Zone): Promise<boolean> {
+      if (zone === 'kitchen') {
+        // Local ALSA device: present in the graph ⇒ usable.
+        const dump = await pwDump()
+        return dump.some(
+          n => mediaClass(n) === 'Audio/Sink' && nodeName(n) === SINK_NODE_NAMES.kitchen,
+        )
+      }
+      // living_room: the pipe-sink is always present once PipeWire is up; what
+      // matters is whether the Onkyo itself is reachable over AirPlay, which
+      // only the pyatv sidecar knows.
+      return (await getAirplayStatus()).reachable
+    },
+
+    async moveContentToZone(zone: Zone): Promise<void> {
+      // Move only CONTENT streams (mpv / librespot) onto the target sink. Voice
+      // feedback (piper/earcon/ack/chime, tagged media.role=Notification) is
+      // deliberately excluded here so a zone switch can never drag it to the
+      // Onkyo — the always-kitchen invariant is belt-and-braces: the WirePlumber
+      // rule pins it AND we never retarget it. Retarget verb finalized by gate 1.6.
+      const dump = await pwDump()
+      const sink = dump.find(
+        n => mediaClass(n) === 'Audio/Sink' && nodeName(n) === SINK_NODE_NAMES[zone],
+      )
+      if (!sink) throw new Error(`zone sink not found: ${zone}`)
+      const sinkSerial = String((sink.info?.props?.['object.serial'] ?? '') as unknown)
+      if (!sinkSerial) throw new Error(`zone sink has no object.serial: ${zone}`)
+
+      const isContentStream = (n: PwNode): boolean => {
+        if (mediaClass(n) !== 'Stream/Output/Audio') return false
+        const role = String(n.info?.props?.['media.role'] ?? '').toLowerCase()
+        if (role === 'notification') return false // voice feedback — never moved
+        const app = String(n.info?.props?.['application.name'] ?? '').toLowerCase()
+        return app.includes('mpv') || app.includes('librespot')
+      }
+
+      const failures: string[] = []
+      for (const s of dump.filter(isContentStream)) {
+        const serial = String((s.info?.props?.['object.serial'] ?? '') as unknown)
+        if (!serial) continue
+        try {
+          await pwExec(`pw-metadata ${serial} target.object ${sinkSerial}`)
+        } catch (err) {
+          failures.push(`${serial}: ${String(err)}`)
+        }
+      }
+      if (failures.length > 0) {
+        throw new Error(`failed to retarget content stream(s) to ${zone}: ${failures.join('; ')}`)
+      }
+    },
+  }
+}
+
+// ── Test seam ────────────────────────────────────────────────────────────────
+
+export function __resetZoneStateForTests(): void {
+  stopLivingRoomMonitor()
+  controller = null
+  statePath = DEFAULT_STATE_PATH
+  preference = 'kitchen'
+  effective = 'kitchen'
+}

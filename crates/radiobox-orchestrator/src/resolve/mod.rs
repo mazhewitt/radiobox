@@ -14,6 +14,7 @@ mod schedule;
 mod search;
 mod state;
 mod volume;
+mod zone;
 
 pub use candidates::{fetch_candidates, play_chosen, resolve_chosen};
 pub use envelopes::{PlaybackEnvelope, PlaybackErrorDetails};
@@ -28,6 +29,7 @@ pub use schedule::{
 pub use search::search;
 pub use state::playback_state;
 pub use volume::{duck, restore};
+pub use zone::{get_effective_zone, set_zone, SetZoneOutcome, Zone};
 
 fn vm_client(cfg: &Config) -> Result<reqwest::Client> {
     cfg.vm_client()

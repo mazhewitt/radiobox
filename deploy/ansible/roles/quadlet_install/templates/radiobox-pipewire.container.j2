@@ -1,0 +1,59 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-pipewire.container.j2
+# Generates: radiobox-pipewire.service
+# Rendered by Ansible from inventory vars; only installed when pipewire_enabled.
+#
+# The satellite's single audio engine (pipewire-airplay-zones §2.2). PipeWire +
+# WirePlumber own the XVF3800 card exclusively and expose two sinks: `kitchen`
+# (XVF DAC → A10, hardware AEC preserved) and `living_room` (a pipe-sink whose
+# FIFO the radiobox-airplay sidecar streams to the Onkyo). Every audio producer
+# (resolver mpv, librespot, piper, the wake earcon/chime) connects to the shared
+# PipeWire/Pulse socket on a named volume — NOT via direct /dev/snd. Run shape
+# validated on UTM 2026-06-08.
+
+[Unit]
+Description=Radiobox PipeWire audio engine (owns the XVF3800; kitchen + living_room sinks)
+After=sound.target
+Wants=sound.target
+# Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
+# under [Service] (silently falls back to 10s). See radiobox-gluetun for rationale.
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+
+[Container]
+Image={{ pipewire_image_repository }}:{{ pipewire_image_tag }}
+ContainerName=radiobox-pipewire
+# PipeWire owns the card directly; no network port. Network=none reduces surface.
+Network=none
+# The PipeWire container is the SOLE owner of /dev/snd. Producers reach audio
+# only via the shared socket (no AddDevice on them).
+AddDevice=/dev/snd
+GroupAdd=audio
+# Shared runtime: the PipeWire + Pulse sockets and the living_room FIFO publish
+# here for every producer container to mount. NOT --ipc=host (the transport is a
+# Unix socket on a shared volume, not SysV SHM — pi-deployment spec).
+Volume=radiobox-pipewire-socket.volume:{{ pipewire_runtime_dir }}
+Volume=radiobox-airplay-fifo.volume:{{ airplay_fifo_path | dirname }}
+Environment=RADIOBOX_PIPEWIRE_RUNTIME_DIR={{ pipewire_runtime_dir }}
+Environment=RADIOBOX_AIRPLAY_FIFO={{ airplay_fifo_path }}
+Environment=RADIOBOX_XVF_CARD={{ pipewire_xvf_card }}
+Environment=RADIOBOX_XVF_PCM_LEVEL={{ pipewire_xvf_pcm_level }}
+Pull=never
+# Real-time scheduling: PipeWire silently drops RT in a container without these.
+# SYS_NICE + an rtprio ulimit let it acquire RT priority (the gate ran fine, but
+# RT keeps the graph glitch-free under load). No rtkit needed — direct rtprio.
+PodmanArgs=--replace --cap-add=SYS_NICE --ulimit rtprio=95:95
+# Liveness: the graph is healthy if the PipeWire socket exists and `pw-cli info 0`
+# answers. FAIL FAST so a wedged daemon is restarted rather than running silent.
+HealthCmd=bash -lc 'PIPEWIRE_RUNTIME_DIR={{ pipewire_runtime_dir }} timeout 5 pw-cli info 0 >/dev/null 2>&1'
+HealthInterval=15s
+HealthRetries=2
+HealthStartPeriod=20s
+HealthOnFailure=kill
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+ExecStartPre=-/usr/bin/podman rm -f radiobox-pipewire
+
+[Install]
+WantedBy=multi-user.target

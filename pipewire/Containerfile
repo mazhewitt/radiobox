@@ -1,0 +1,39 @@
+# radiobox-pipewire — the satellite's single audio engine (pipewire-airplay-zones §2.1).
+#
+# PipeWire + WirePlumber owning the XVF3800 card, exposing two sinks:
+#   kitchen      — the XVF onboard DAC → A10 (XVF hardware AEC preserved)
+#   living_room  — a pipe-sink (PCM → FIFO) the radiobox-airplay sidecar reads
+#
+# NO RAOP module: the Onkyo is AirPlay-2-only (feasibility gate 2026-06-07), so
+# the living-room sender is the pyatv sidecar, not module-raop-sink.
+#
+# Match the Pi's stock PipeWire line (1.4.x on its Debian-trixie base) so the
+# graph behaves as the feasibility gate proved.
+FROM debian:trixie-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      pipewire \
+      pipewire-bin \
+      pipewire-pulse \
+      pipewire-audio \
+      wireplumber \
+      libspa-0.2-modules \
+      dbus-bin \
+      alsa-utils \
+      gettext-base \
+      ca-certificates \
+  && rm -rf /var/lib/apt/lists/* \
+  # The pipe-tunnel module backs the living_room pipe-sink; fail the build if
+  # it's missing rather than discovering it absent on the Pi.
+  && test -e "$(find /usr/lib -name 'libpipewire-module-pipe-tunnel.so' | head -1)" \
+       || (echo 'pipe-tunnel module missing' >&2 && exit 1)
+
+# Config templates (envsubst'd at startup so the FIFO path / XVF card / PCM
+# level come from the rendered env, mirroring the asound.conf approach).
+COPY pipewire/config/ /opt/radiobox/pipewire-config/
+COPY pipewire/entrypoint.sh /usr/local/bin/radiobox-pipewire-entrypoint
+RUN chmod +x /usr/local/bin/radiobox-pipewire-entrypoint
+
+ENTRYPOINT ["/usr/local/bin/radiobox-pipewire-entrypoint"]

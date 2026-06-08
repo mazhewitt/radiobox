@@ -1,0 +1,13 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-airplay-fifo.volume.j2
+# Generates: radiobox-airplay-fifo-volume.service (a oneshot that creates a podman volume)
+#
+# The living_room pipe-sink FIFO (pipewire-airplay-zones §2.2/§2.8). PipeWire's
+# pipe-tunnel sink writes raw PCM to a FIFO on this volume; the radiobox-airplay
+# (pyatv) sidecar mounts the same volume and reads the FIFO to stream to the
+# Onkyo over AirPlay-2.
+
+[Unit]
+Description=Radiobox living_room AirPlay FIFO volume
+
+[Volume]
+VolumeName=radiobox-airplay-fifo

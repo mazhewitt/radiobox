@@ -5,6 +5,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
 import { getCookieHeader, isBbcRelatedUrl } from './cookieJar.js'
 import { withSpan } from './span.js'
+import { playbackSerial } from './serial.js'
+import { getEffectiveZone } from './zone.js'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -77,7 +79,10 @@ export const WATCHDOG_RATE_LIMIT_MS = 30_000
 // treat the stream as frozen.
 export const WATCHDOG_MIN_DELTA_S = 0.5
 
-const VALID_AUDIO_OUT = new Set(['alsa', 'null'])
+// `pipewire` added by pipewire-airplay-zones (task 3.1): mpv plays to the
+// PipeWire graph (--ao=pipewire, no ALSA --audio-device), and the pause/unpause
+// device-release IPC fires for it like alsa.
+const VALID_AUDIO_OUT = new Set(['alsa', 'pipewire', 'null'])
 
 // ── State ────────────────────────────────────────────────────────────────────
 
@@ -91,20 +96,14 @@ let ipcMessageBuffer = ''
 // activations-buffer FIFO test sent 10 concurrent /listen calls. The
 // surviving mpv kept streaming after `/stop` returned `state=idle`. Every
 // public mutating playback function (start, stop, pause, unpause,
-// duck, restore) runs through this queue so the kill-then-spawn critical
-// section is atomic and IPC commands cannot race a respawn.
+// duck, restore) — and the zone switch — runs through this single queue so
+// the kill-then-spawn critical section is atomic and IPC commands cannot race
+// a respawn or a zone retarget. The queue lives in ./serial.ts so the zone
+// module shares the same mutex without a circular import.
 //
 // No-reentrancy rule: code already running inside a serialized body MUST
 // invoke another op's `*Body` function directly, never the public wrapper —
 // re-entering the queue from within the queue deadlocks.
-const playbackSerial: <T>(fn: () => Promise<T>) => Promise<T> = (() => {
-  let tail: Promise<unknown> = Promise.resolve()
-  return <T>(fn: () => Promise<T>): Promise<T> => {
-    const result = tail.then(() => fn())
-    tail = result.catch(() => undefined)
-    return result
-  }
-})()
 
 /** Test seam: direct access to the playback serial queue for invariant testing. */
 export const __playbackSerialForTests = playbackSerial
@@ -674,7 +673,9 @@ export function getPlaybackDevice(): string | null {
 
 export function buildPauseIpcCommands(audioOut: string): Array<Array<string | boolean>> {
   const commands: Array<Array<string | boolean>> = [['set_property', 'pause', true]]
-  if (audioOut === 'alsa') {
+  // Release the output device on pause for any real sink (alsa, pipewire) so a
+  // live HLS stream stops holding it; `null` has nothing to release.
+  if (audioOut !== 'null') {
     commands.push(['set_property', 'ao', 'null'])
   }
   return commands
@@ -682,8 +683,9 @@ export function buildPauseIpcCommands(audioOut: string): Array<Array<string | bo
 
 export function buildUnpauseIpcCommands(audioOut: string): Array<Array<string | boolean>> {
   const commands: Array<Array<string | boolean>> = []
-  if (audioOut === 'alsa') {
-    commands.push(['set_property', 'ao', 'alsa'])
+  // Restore the real output (alsa or pipewire) before unpausing.
+  if (audioOut !== 'null') {
+    commands.push(['set_property', 'ao', audioOut])
   }
   commands.push(['set_property', 'pause', false])
   return commands
@@ -1314,6 +1316,14 @@ export function __setContentRefForTests(ref: ContentRef | null): void {
 }
 
 /**
+ * Test seam: install a fake mpv process so duck/restore reach past the
+ * `mpv_not_running` guard (no real audio device needed). Pass null to clear.
+ */
+export function __setMpvProcessForTests(fake: { exitCode: number | null } | null): void {
+  mpvProcess = fake as unknown as ChildProcess | null
+}
+
+/**
  * Test seam: direct access to performWatchdogRespawn for concurrency tests.
  * Not part of the public API surface.
  */
@@ -1590,6 +1600,20 @@ async function duckPlaybackBody(deltaDb: number): Promise<DuckResult> {
       current_volume_percent: currentVolumePercent,
       delta_db: deltaDb,
       reason: 'invalid_delta_db',
+    }
+  }
+  // pipewire-airplay-zones §5.1: ducking only applies when content shares the
+  // kitchen speaker with voice feedback. On the living_room zone the chime
+  // plays in another room, so duck is a no-op (and leaves preDuckVolumePercent
+  // null, so a paired /volume/restore is also a no-op — balanced by design).
+  // Resolved atomically here under playbackSerial alongside the zone switch.
+  if (getEffectiveZone() === 'living_room') {
+    return {
+      ducked: false,
+      previous_volume_percent: currentVolumePercent,
+      current_volume_percent: currentVolumePercent,
+      delta_db: deltaDb,
+      reason: 'zone_living_room',
     }
   }
   if (!mpvProcess || mpvProcess.exitCode !== null) {
