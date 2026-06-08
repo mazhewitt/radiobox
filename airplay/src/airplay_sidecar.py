@@ -32,6 +32,7 @@ structure; ``_open_pcm_stream`` carries the header detail that gate 1.6 pins.
 from __future__ import annotations
 
 import asyncio
+import io
 import ipaddress
 import logging
 import os
@@ -215,35 +216,57 @@ def _wav_header(sample_rate: int, channels: int, bits: int = 16) -> bytes:
     )
 
 
-class _FifoWavReader:
-    """A blocking file-like presenting [WAV header || FIFO bytes] to pyatv.
+class _FifoWavReader(io.BufferedIOBase):
+    """A blocking, NON-seekable BufferedIOBase: [WAV header || live FIFO bytes].
 
-    Construction is run in a thread executor (the ``open()`` blocks until a
-    writer appears). ``read()`` itself is a blocking FIFO read; pyatv's
-    miniaudio backend drives it — the exact threading model (whether pyatv calls
-    ``read`` on the loop or in its own thread) is confirmed on the Pi by gate
-    1.6 along with the header/quantum tuning. ``read`` returns b"" only on a real
-    EOF (writer closed) so pyatv ends the stream and the loop reconnects.
+    MUST be an ``io.BufferedIOBase``. pyatv's ``open_source`` routes a buffer by
+    ``isinstance(source, io.BufferedIOBase)``: a real BufferedIOBase is read
+    SYNCHRONOUSLY in miniaudio's decode thread (right for a blocking FIFO),
+    whereas any other object falls into the StreamReader path that ``await``s
+    ``read()`` — which a sync ``read`` breaks with "A coroutine object is
+    required" → "failed to init decoder" (UTM 2026-06-08, this combined path was
+    never exercised by the separate feasibility gates).
+
+    Construction is run in a thread executor (``open()`` blocks until a writer
+    appears). ``read`` returns b"" only on a real EOF (writer closed), so pyatv
+    ends the stream and the session loop reconnects.
     """
 
+    CHUNK = 65536  # bound an unbounded read(-1) so we never wait on an infinite FIFO
+
     def __init__(self, cfg: Config) -> None:
+        super().__init__()
         self._cfg = cfg
         self._header = _wav_header(cfg.sample_rate, cfg.channels)
         self._header_off = 0
-        self._fifo = open(cfg.fifo_path, "rb")  # blocks until a writer appears
+        # buffering=0 → raw FileIO: read() returns what's available (low latency)
+        # rather than blocking for a full buffer, which suits live streaming.
+        self._fifo = open(cfg.fifo_path, "rb", buffering=0)  # blocks until a writer appears
 
-    def read(self, n: int = -1) -> bytes:
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return False
+
+    def read(self, size: int = -1) -> bytes:
+        n = self.CHUNK if size is None or size < 0 else size
         if self._header_off < len(self._header):
-            chunk = self._header[self._header_off : None if n < 0 else self._header_off + n]
+            chunk = self._header[self._header_off : self._header_off + n]
             self._header_off += len(chunk)
             return chunk
         return self._fifo.read(n)
+
+    # Some miniaudio paths call read1(); alias it to read.
+    read1 = read
 
     def close(self) -> None:
         try:
             self._fifo.close()
         except Exception:  # noqa: BLE001
             pass
+        finally:
+            super().close()
 
 
 # ── Session manager ────────────────────────────────────────────────────────────
