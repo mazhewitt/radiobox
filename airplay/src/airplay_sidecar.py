@@ -198,10 +198,17 @@ class AirplaySession:
 
         await self._close_atv()  # drop any stale half-open connection first
         loop = asyncio.get_running_loop()
-        results = await pyatv.scan(loop, timeout=self._cfg.scan_timeout, hosts=[self._cfg.onkyo_host])
-        if not results:
+        # MULTICAST scan + filter by IP — NOT a unicast scan(hosts=[ip]). The
+        # Onkyo answers only multicast mDNS, so the unicast scan returns nothing
+        # even on-subnet (confirmed on UTM 2026-06-08: unicast → [], multicast →
+        # found at 192.168.2.183). We scan the link and pick our receiver by
+        # address (onkyo_host is validated as a dotted IPv4 in Config.from_env).
+        want = ipaddress.IPv4Address(self._cfg.onkyo_host)
+        results = await pyatv.scan(loop, timeout=self._cfg.scan_timeout)
+        match = next((r for r in results if ipaddress.IPv4Address(str(r.address)) == want), None)
+        if match is None:
             raise RuntimeError(f"Onkyo not found via mDNS at {self._cfg.onkyo_host}")
-        self._atv = await pyatv.connect(results[0], loop)
+        self._atv = await pyatv.connect(match, loop)
         self._connected = True
         # Prime the cached volume so `/status` can report it before the first
         # explicit set; best-effort (a momentary read miss leaves the prior value).
@@ -262,14 +269,27 @@ class AirplaySession:
 
     # -- streaming loop --------------------------------------------------------
 
+    async def _wake(self) -> None:
+        """Best-effort eISCP PWR01 so the Onkyo is out of standby BEFORE we scan.
+
+        AirPlay isn't advertised while the receiver sleeps, so scanning a standby
+        Onkyo finds nothing. Pre-fix the power-on came AFTER a successful connect,
+        so a sleeping Onkyo was a deadlock (never discovered → never woken). PWR01
+        is idempotent (power ON, not toggle), so re-sending while it boots is safe.
+        """
+        try:
+            await eiscp_power_on(self._cfg)
+        except Exception as exc:  # noqa: BLE001 — wake is best-effort
+            log.debug("eISCP wake failed (will still attempt connect): %s", exc)
+
     async def run_streaming(self) -> None:
-        """Reconnecting loop: wake, (re)open the FIFO, stream it to the Onkyo."""
+        """Reconnecting loop: wake, discover/connect, (re)open the FIFO, stream."""
         while True:
             try:
+                await self._wake()  # wake BEFORE scan — a standby Onkyo isn't discoverable
                 if not await self.ensure_connected():
-                    await asyncio.sleep(2)
+                    await asyncio.sleep(2)  # boot/backoff before re-waking + re-scanning
                     continue
-                await eiscp_power_on(self._cfg)
                 reader = await asyncio.get_running_loop().run_in_executor(
                     None, _FifoWavReader, self._cfg
                 )
