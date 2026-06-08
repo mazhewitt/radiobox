@@ -35,6 +35,7 @@ import asyncio
 import ipaddress
 import logging
 import os
+import signal
 import struct
 from dataclasses import dataclass
 from typing import Optional
@@ -60,6 +61,7 @@ class Config:
     channels: int
     volume_cap: int            # hard ceiling (defense-in-depth; resolver also caps)
     scan_timeout: float
+    airplay_input: str         # eISCP SLI code to select for AirPlay (NET = "2B")
 
     @staticmethod
     def from_env() -> "Config":
@@ -82,6 +84,9 @@ class Config:
             channels=int(os.environ.get("RADIOBOX_AIRPLAY_CHANNELS", "2")),
             volume_cap=int(os.environ.get("RADIOBOX_LIVING_ROOM_VOLUME_CAP", "50")),
             scan_timeout=float(os.environ.get("RADIOBOX_AIRPLAY_SCAN_TIMEOUT", "5")),
+            # Onkyo input selector for AirPlay. AirPlay lives under the NETWORK
+            # input on the TX-NR6100; eISCP SLI code for NET is "2B".
+            airplay_input=os.environ.get("RADIOBOX_ONKYO_AIRPLAY_INPUT", "2B"),
         )
 
 
@@ -97,20 +102,96 @@ def _eiscp_packet(command: str) -> bytes:
     return header + payload
 
 
-async def eiscp_power_on(cfg: Config) -> None:
-    """Best-effort wake. AirPlay auto-selects the input once the unit is on."""
+def _parse_eiscp_payload(data: bytes) -> Optional[str]:
+    """Extract the command body from an ISCP response frame.
+
+    Frame: b"ISCP" + >II(header_size, data_size) + version/reserved + payload.
+    Payload is b"!1<CMD>\\x1a\\r\\n" — strip the "!1" unit prefix and the EOF/CR/LF
+    trailer, returning e.g. "SLI12" or "PWR01".
+    """
+    if len(data) < 16 or data[:4] != b"ISCP":
+        return None
+    _hs, data_size = struct.unpack(">II", data[4:12])
+    payload = data[16:16 + data_size]
+    text = payload.split(b"\x1a", 1)[0].rstrip(b"\r\n").decode("ascii", "ignore")
+    return text[2:] if text.startswith("!1") else text
+
+
+async def eiscp_send(cfg: Config, command: str) -> None:
+    """Fire-and-forget an eISCP command (e.g. PWR01/PWR00/SLI2B). Best-effort."""
+    try:
+        _reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(cfg.onkyo_host, cfg.eiscp_port), timeout=3
+        )
+        writer.write(_eiscp_packet(command))
+        await writer.drain()
+        writer.close()
+        await writer.wait_closed()
+        log.info("eISCP %s sent to %s:%d", command, cfg.onkyo_host, cfg.eiscp_port)
+    except Exception as exc:  # noqa: BLE001 — control is best-effort
+        log.warning("eISCP %s failed: %s", command, exc)
+
+
+async def eiscp_query(cfg: Config, command: str, expect_prefix: str, timeout: float = 3.0) -> Optional[str]:
+    """Send a query (e.g. SLIQSTN) and return the payload of the first response
+    whose body starts with ``expect_prefix`` (e.g. "SLI" → "SLI12"). None on
+    timeout/error. The Onkyo emits unsolicited frames, so we read until ours.
+    """
+    writer = None
     try:
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(cfg.onkyo_host, cfg.eiscp_port), timeout=3
         )
-        writer.write(_eiscp_packet("PWR01"))
+        writer.write(_eiscp_packet(command))
         await writer.drain()
-        writer.close()
-        await writer.wait_closed()
-        log.info("eISCP PWR01 sent to %s:%d", cfg.onkyo_host, cfg.eiscp_port)
-        del reader
-    except Exception as exc:  # noqa: BLE001 — wake is best-effort
-        log.warning("eISCP wake failed (%s); relying on receiver already on", exc)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while loop.time() < deadline:
+            header = await asyncio.wait_for(reader.readexactly(16), timeout=max(0.1, deadline - loop.time()))
+            if header[:4] != b"ISCP":
+                continue
+            _hs, data_size = struct.unpack(">II", header[4:12])
+            body = await asyncio.wait_for(reader.readexactly(data_size), timeout=max(0.1, deadline - loop.time()))
+            text = _parse_eiscp_payload(header + body)
+            if text and text.startswith(expect_prefix):
+                return text
+        return None
+    except Exception as exc:  # noqa: BLE001 — query is best-effort
+        log.warning("eISCP query %s failed: %s", command, exc)
+        return None
+    finally:
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+async def eiscp_reachable(cfg: Config, timeout: float = 2.0) -> bool:
+    """Passive reachability: can we open the eISCP port? Works in network standby
+    and does NOT change power/input (no command is sent), so the resolver can
+    probe living-room reachability without waking the receiver."""
+    writer = None
+    try:
+        _reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(cfg.onkyo_host, cfg.eiscp_port), timeout=timeout
+        )
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+async def eiscp_power_on(cfg: Config) -> None:
+    """Compat wrapper — wake via PWR01."""
+    await eiscp_send(cfg, "PWR01")
 
 
 # ── PCM → WAV streaming wrapper ────────────────────────────────────────────────
@@ -174,7 +255,6 @@ class AirplaySession:
         self._cfg = cfg
         self._atv = None  # pyatv interface
         self._lock = asyncio.Lock()
-        self._stream_task: Optional[asyncio.Task] = None
         # Cached state maintained by the streaming loop so the HTTP `/status`
         # probe (the resolver's reachability + volume read) NEVER blocks behind
         # the connect lock. Without this, a `/status` mid-reconnect waited out the
@@ -183,6 +263,14 @@ class AirplaySession:
         # owns the truth; `/status` reads these instantly.
         self._connected = False
         self._last_volume: Optional[int] = None
+        # Session lifecycle: streaming is command-driven (POST /session), NOT
+        # eager — the sidecar must not commandeer the Onkyo until content is
+        # actually routed to living_room. `_saved_input` is the SLI code the
+        # receiver was on before we switched it to AirPlay, restored on stop.
+        self._session_lock = asyncio.Lock()
+        self._session_active = False
+        self._saved_input: Optional[str] = None
+        self._stream_task: Optional[asyncio.Task] = None
 
     # -- reachability + connection --------------------------------------------
 
@@ -242,9 +330,13 @@ class AirplaySession:
                 return False
 
     async def reachable(self) -> bool:
-        # Cached, lock-free: reflects the streaming loop's live connection state
-        # so `/status` answers instantly even while a reconnect scan holds `_lock`.
-        return self._connected
+        # During an active session, the live AirPlay connection is the truth
+        # (lock-free short-circuit). Otherwise probe eISCP passively — it answers
+        # in network standby and does NOT wake the receiver, so the resolver can
+        # check living-room reachability before switching without powering it on.
+        if self._connected:
+            return True
+        return await eiscp_reachable(self._cfg)
 
     async def volume_percent(self) -> Optional[int]:
         # Cached, lock-free (see reachable). Primed at connect, refreshed on each
@@ -267,28 +359,72 @@ class AirplaySession:
         self._last_volume = observed  # keep the /status cache fresh
         return observed
 
-    # -- streaming loop --------------------------------------------------------
+    # -- session lifecycle -----------------------------------------------------
 
-    async def _wake(self) -> None:
-        """Best-effort eISCP PWR01 so the Onkyo is out of standby BEFORE we scan.
+    async def _begin_onkyo(self) -> None:
+        """Start-of-stream receiver prep (the requested lifecycle, in order):
+        1) power ON (PWR01); 2) read & remember the current input (SLIQSTN); 3)
+        switch to the AirPlay/NET input (SLI<airplay_input>). Step 2 must precede
+        any AirPlay activity so we save the *user's* input, not NET."""
+        await eiscp_send(self._cfg, "PWR01")
+        saved = await eiscp_query(self._cfg, "SLIQSTN", "SLI")
+        # saved is e.g. "SLI12"; keep just the 2-char code ("12") to restore later.
+        if saved and len(saved) >= 5:
+            self._saved_input = saved[3:]
+            log.info("remembered Onkyo input %s; switching to AirPlay (%s)", self._saved_input, self._cfg.airplay_input)
+        else:
+            log.warning("could not read current Onkyo input; will not restore one on stop")
+        await eiscp_send(self._cfg, f"SLI{self._cfg.airplay_input}")
 
-        AirPlay isn't advertised while the receiver sleeps, so scanning a standby
-        Onkyo finds nothing. Pre-fix the power-on came AFTER a successful connect,
-        so a sleeping Onkyo was a deadlock (never discovered → never woken). PWR01
-        is idempotent (power ON, not toggle), so re-sending while it boots is safe.
-        """
-        try:
-            await eiscp_power_on(self._cfg)
-        except Exception as exc:  # noqa: BLE001 — wake is best-effort
-            log.debug("eISCP wake failed (will still attempt connect): %s", exc)
+    async def _end_onkyo(self) -> None:
+        """End-of-stream restore: put the receiver back on the remembered input,
+        then power it OFF (PWR00)."""
+        if self._saved_input:
+            await eiscp_send(self._cfg, f"SLI{self._saved_input}")
+            log.info("restored Onkyo input %s", self._saved_input)
+            self._saved_input = None
+        await eiscp_send(self._cfg, "PWR00")
 
-    async def run_streaming(self) -> None:
-        """Reconnecting loop: wake, discover/connect, (re)open the FIFO, stream."""
-        while True:
+    async def start_session(self) -> None:
+        """Begin streaming living_room → Onkyo (idempotent). Powers on + switches
+        input, then runs the FIFO pump (with reconnect) until stop_session."""
+        async with self._session_lock:
+            if self._session_active:
+                return
+            self._session_active = True
+            await self._begin_onkyo()
+            self._stream_task = asyncio.create_task(self._stream_loop())
+            log.info("session started")
+
+    async def stop_session(self) -> None:
+        """Stop streaming and restore the receiver (idempotent)."""
+        async with self._session_lock:
+            if not self._session_active:
+                return
+            self._session_active = False
+            task = self._stream_task
+            self._stream_task = None
+        if task is not None:
+            task.cancel()
             try:
-                await self._wake()  # wake BEFORE scan — a standby Onkyo isn't discoverable
+                await task
+            except asyncio.CancelledError:
+                pass
+        await self._close_atv()
+        await self._end_onkyo()
+        log.info("session stopped")
+
+    @property
+    def streaming(self) -> bool:
+        return self._session_active
+
+    async def _stream_loop(self) -> None:
+        """FIFO → Onkyo pump for the duration of a session. Reconnects on error;
+        exits when the session is stopped (task cancelled)."""
+        while self._session_active:
+            try:
                 if not await self.ensure_connected():
-                    await asyncio.sleep(2)  # boot/backoff before re-waking + re-scanning
+                    await asyncio.sleep(2)  # receiver still booting / transient
                     continue
                 reader = await asyncio.get_running_loop().run_in_executor(
                     None, _FifoWavReader, self._cfg
@@ -299,7 +435,9 @@ class AirplaySession:
                 finally:
                     reader.close()
                 log.info("stream ended (writer closed); reopening FIFO")
-            except Exception as exc:  # noqa: BLE001 — never let the loop die
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 — keep the session alive
                 log.warning("streaming error: %s; reconnecting", exc)
                 await self._close_atv()
                 await asyncio.sleep(2)
@@ -315,7 +453,9 @@ def build_app(session: AirplaySession):
     async def status(_req: web.Request) -> web.Response:
         reachable = await session.reachable()
         vol = await session.volume_percent() if reachable else None
-        return web.json_response({"reachable": reachable, "volume_percent": vol})
+        return web.json_response(
+            {"reachable": reachable, "volume_percent": vol, "streaming": session.streaming}
+        )
 
     async def volume(req: web.Request) -> web.Response:
         try:
@@ -329,7 +469,29 @@ def build_app(session: AirplaySession):
             return web.json_response({"error": str(exc)}, status=503)
         return web.json_response({"volume_percent": observed})
 
-    app.add_routes([web.get("/status", status), web.post("/volume", volume)])
+    async def session_ctl(req: web.Request) -> web.Response:
+        """Start/stop the living_room stream session. The resolver calls this
+        when it routes content to / away from living_room (start = power on +
+        save input + switch to AirPlay + stream; stop = restore input + power off).
+        """
+        try:
+            body = await req.json()
+            action = str(body["action"]).lower()
+        except Exception:  # noqa: BLE001
+            return web.json_response({"error": "expected {\"action\": \"start\"|\"stop\"}"}, status=400)
+        if action == "start":
+            await session.start_session()
+        elif action == "stop":
+            await session.stop_session()
+        else:
+            return web.json_response({"error": f"unknown action {action!r}"}, status=400)
+        return web.json_response({"streaming": session.streaming})
+
+    app.add_routes([
+        web.get("/status", status),
+        web.post("/volume", volume),
+        web.post("/session", session_ctl),
+    ])
     return app
 
 
@@ -347,7 +509,23 @@ async def amain() -> None:
     await site.start()
     log.info("HTTP contract on http://%s:%d", cfg.http_host, cfg.http_port)
 
-    await session.run_streaming()  # runs forever
+    # Streaming is command-driven (POST /session). The sidecar stays IDLE — it
+    # does NOT wake or grab the Onkyo — until the resolver starts a session, so
+    # nothing plays in the living room until content is routed there. Idle here
+    # until shutdown; on SIGTERM (podman stop) restore the receiver if a session
+    # was active (put its input back + power off).
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except (NotImplementedError, RuntimeError):
+            pass  # signal handlers unavailable (e.g. non-main thread)
+    try:
+        await stop.wait()
+    finally:
+        await session.stop_session()  # idempotent: restores input + powers off if active
+        await runner.cleanup()
 
 
 def main() -> None:

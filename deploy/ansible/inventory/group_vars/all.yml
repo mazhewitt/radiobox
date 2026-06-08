@@ -165,6 +165,10 @@ airplay_image_repository: "localhost/radiobox-airplay"
 airplay_image_tag: "v0.1.0-{{ airplay_source_rev }}"
 onkyo_host: "192.168.2.183"
 onkyo_eiscp_port: "60128"
+# eISCP SLI code the sidecar selects for AirPlay at stream start (and restores
+# the previous input from on stop). AirPlay lives under the NETWORK input on the
+# TX-NR6100; NET = "2B".
+onkyo_airplay_input: "2B"
 airplay_sidecar_host: "127.0.0.1"
 airplay_sidecar_port: "8730"
 living_room_volume_cap: "50"
