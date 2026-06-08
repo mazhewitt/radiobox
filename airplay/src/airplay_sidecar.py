@@ -39,8 +39,10 @@ import struct
 from dataclasses import dataclass
 from typing import Optional
 
-import pyatv
-from aiohttp import web
+# pyatv and aiohttp are imported lazily (inside the methods/builders that use
+# them) so the pure session/state logic is importable — and unit-testable —
+# without the heavy native deps (pyatv pulls miniaudio's C wheel). `from
+# __future__ import annotations` above already makes all type hints lazy strings.
 
 log = logging.getLogger("radiobox-airplay")
 
@@ -173,6 +175,14 @@ class AirplaySession:
         self._atv = None  # pyatv interface
         self._lock = asyncio.Lock()
         self._stream_task: Optional[asyncio.Task] = None
+        # Cached state maintained by the streaming loop so the HTTP `/status`
+        # probe (the resolver's reachability + volume read) NEVER blocks behind
+        # the connect lock. Without this, a `/status` mid-reconnect waited out the
+        # full 5 s mDNS scan that ensure_connected holds `_lock` for — which both
+        # tripped the container healthcheck and stalled the resolver. The loop
+        # owns the truth; `/status` reads these instantly.
+        self._connected = False
+        self._last_volume: Optional[int] = None
 
     # -- reachability + connection --------------------------------------------
 
@@ -184,18 +194,28 @@ class AirplaySession:
         hostname. ``Config.from_env`` validates this so the failure is loud, not
         a misleading "not found".
         """
+        import pyatv  # lazy: keeps the module importable without the native dep
+
         await self._close_atv()  # drop any stale half-open connection first
         loop = asyncio.get_running_loop()
         results = await pyatv.scan(loop, timeout=self._cfg.scan_timeout, hosts=[self._cfg.onkyo_host])
         if not results:
             raise RuntimeError(f"Onkyo not found via mDNS at {self._cfg.onkyo_host}")
         self._atv = await pyatv.connect(results[0], loop)
+        self._connected = True
+        # Prime the cached volume so `/status` can report it before the first
+        # explicit set; best-effort (a momentary read miss leaves the prior value).
+        try:
+            self._last_volume = int(round(self._atv.audio.volume))
+        except Exception as exc:  # noqa: BLE001
+            log.debug("initial volume read failed: %s", exc)
         log.info("connected to Onkyo at %s", self._cfg.onkyo_host)
 
     async def _close_atv(self) -> None:
         """Close and drop the pyatv connection so we never leak sessions/fds."""
         atv = self._atv
         self._atv = None
+        self._connected = False
         if atv is not None:
             try:
                 atv.close()
@@ -215,16 +235,14 @@ class AirplaySession:
                 return False
 
     async def reachable(self) -> bool:
-        return await self.ensure_connected()
+        # Cached, lock-free: reflects the streaming loop's live connection state
+        # so `/status` answers instantly even while a reconnect scan holds `_lock`.
+        return self._connected
 
     async def volume_percent(self) -> Optional[int]:
-        if not await self.ensure_connected():
-            return None
-        try:
-            return int(round(self._atv.audio.volume))
-        except Exception as exc:  # noqa: BLE001
-            log.warning("read volume failed: %s", exc)
-            return None
+        # Cached, lock-free (see reachable). Primed at connect, refreshed on each
+        # set_volume; None until the first successful connect.
+        return self._last_volume
 
     async def set_volume(self, percent: int) -> int:
         if not await self.ensure_connected():
@@ -235,10 +253,12 @@ class AirplaySession:
         # notification, so a momentary miss falls back to the (capped) target we
         # just set rather than lying about a different value.
         try:
-            return int(round(self._atv.audio.volume))
+            observed = int(round(self._atv.audio.volume))
         except Exception as exc:  # noqa: BLE001 — set succeeded; report the target
             log.warning("volume read-back unavailable (%s); reporting target %d", exc, target)
-            return target
+            observed = target
+        self._last_volume = observed  # keep the /status cache fresh
+        return observed
 
     # -- streaming loop --------------------------------------------------------
 
@@ -267,7 +287,9 @@ class AirplaySession:
 
 # ── HTTP contract ──────────────────────────────────────────────────────────────
 
-def build_app(session: AirplaySession) -> web.Application:
+def build_app(session: AirplaySession):
+    from aiohttp import web  # lazy: see the import note at module top
+
     app = web.Application()
 
     async def status(_req: web.Request) -> web.Response:
@@ -292,6 +314,8 @@ def build_app(session: AirplaySession) -> web.Application:
 
 
 async def amain() -> None:
+    from aiohttp import web  # lazy: see the import note at module top
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     cfg = Config.from_env()
     session = AirplaySession(cfg)

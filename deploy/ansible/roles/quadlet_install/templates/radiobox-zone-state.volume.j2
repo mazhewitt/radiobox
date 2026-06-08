@@ -1,0 +1,13 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-zone-state.volume.j2
+# Generates: radiobox-zone-state-volume.service (a oneshot that creates a podman volume)
+#
+# Persists the resolver's selected output zone across restarts
+# (pipewire-airplay-zones §2.6). The resolver writes zone.json here (mounted at
+# /data/zone-state); default zone is kitchen, so a fresh volume reads as kitchen.
+# Mounted into the resolver container in the producer-cutover step.
+
+[Unit]
+Description=Radiobox zone-state volume (persists the selected output zone)
+
+[Volume]
+VolumeName=radiobox-zone-state

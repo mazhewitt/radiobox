@@ -55,3 +55,15 @@ image_service_paths:
     - "crates/radiobox-common/Cargo.toml"
     - "Cargo.toml"
     - "Cargo.lock"
+  # pipewire: the containerized PipeWire + WirePlumber audio engine
+  # (pipewire-airplay-zones). Build context is the whole pipewire/ dir
+  # (Containerfile + entrypoint.sh + config/ drop-ins COPYed into the image),
+  # so any config/entrypoint edit flips the tag and re-ships. Pi-only build
+  # (gated by pipewire_enabled); UTM shake-out flips the gate on.
+  pipewire:
+    - "pipewire/"
+  # airplay: the pyatv AirPlay-2 sidecar that streams the living_room pipe-sink
+  # FIFO to the Onkyo (pipewire-airplay-zones §2.8). Build context is airplay/
+  # (Containerfile + pyproject.toml + src/). Gated by pipewire_enabled.
+  airplay:
+    - "airplay/"

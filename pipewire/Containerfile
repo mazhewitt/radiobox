@@ -32,8 +32,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Config templates (envsubst'd at startup so the FIFO path / XVF card / PCM
 # level come from the rendered env, mirroring the asound.conf approach).
-COPY pipewire/config/ /opt/radiobox/pipewire-config/
-COPY pipewire/entrypoint.sh /usr/local/bin/radiobox-pipewire-entrypoint
+# Paths are relative to the build context (pipewire/), kept tiny so the whole
+# repo (target/, node_modules/, .git) is never tarballed into the context.
+COPY config/ /opt/radiobox/pipewire-config/
+COPY entrypoint.sh /usr/local/bin/radiobox-pipewire-entrypoint
 RUN chmod +x /usr/local/bin/radiobox-pipewire-entrypoint
 
 ENTRYPOINT ["/usr/local/bin/radiobox-pipewire-entrypoint"]

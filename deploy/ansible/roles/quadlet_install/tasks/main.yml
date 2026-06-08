@@ -266,3 +266,100 @@
   when: not (audio_tee_enabled | default(false) | bool)
   notify:
     - reload systemd
+
+# ── PipeWire audio engine + AirPlay sidecar (pipewire-airplay-zones) ─────────
+# Gated on pipewire_enabled (Pi; UTM flips it on to shake out this plumbing).
+# The engine owns the XVF and publishes the shared PipeWire/Pulse sockets +
+# the living_room pipe-sink FIFO on named volumes; the airplay sidecar reads
+# that FIFO and streams to the Onkyo. When disabled, the units are stopped +
+# removed (mirrors the librespot/audio-tee enable/cleanup pattern) so a host
+# that previously ran them doesn't keep the XVF or a stale stream open.
+
+- name: Install PipeWire shared-socket volume unit
+  ansible.builtin.template:
+    src: radiobox-pipewire-socket.volume.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-pipewire-socket.volume"
+    owner: root
+    group: root
+    mode: "0644"
+  when: pipewire_enabled | default(false) | bool
+  notify:
+    - reload systemd
+
+- name: Install living_room AirPlay FIFO volume unit
+  ansible.builtin.template:
+    src: radiobox-airplay-fifo.volume.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-airplay-fifo.volume"
+    owner: root
+    group: root
+    mode: "0644"
+  when: pipewire_enabled | default(false) | bool
+  notify:
+    - reload systemd
+
+- name: Install zone-state volume unit
+  ansible.builtin.template:
+    src: radiobox-zone-state.volume.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-zone-state.volume"
+    owner: root
+    group: root
+    mode: "0644"
+  when: pipewire_enabled | default(false) | bool
+  notify:
+    - reload systemd
+
+- name: Install PipeWire engine Quadlet
+  ansible.builtin.template:
+    src: radiobox-pipewire.container.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-pipewire.container"
+    owner: root
+    group: root
+    mode: "0644"
+  when: pipewire_enabled | default(false) | bool
+  notify:
+    - reload systemd
+    - restart pipewire
+
+- name: Install AirPlay sidecar Quadlet
+  ansible.builtin.template:
+    src: radiobox-airplay.container.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-airplay.container"
+    owner: root
+    group: root
+    mode: "0644"
+  when: pipewire_enabled | default(false) | bool
+  notify:
+    - reload systemd
+    - restart airplay
+
+- name: Stop PipeWire + AirPlay services when disabled
+  ansible.builtin.command: "systemctl stop {{ item }}.service"
+  loop:
+    - radiobox-airplay
+    - radiobox-pipewire
+  when: not (pipewire_enabled | default(false) | bool)
+  failed_when: false
+  changed_when: false
+
+- name: Clear stale PipeWire + AirPlay failed state when disabled
+  ansible.builtin.command: "systemctl reset-failed {{ item }}.service"
+  loop:
+    - radiobox-airplay
+    - radiobox-pipewire
+  when: not (pipewire_enabled | default(false) | bool)
+  failed_when: false
+  changed_when: false
+
+- name: Remove PipeWire + AirPlay Quadlet units when disabled
+  ansible.builtin.file:
+    path: "{{ quadlet_dest_dir }}/{{ item }}"
+    state: absent
+  loop:
+    - radiobox-airplay.container
+    - radiobox-pipewire.container
+    - radiobox-pipewire-socket.volume
+    - radiobox-airplay-fifo.volume
+    - radiobox-zone-state.volume
+  when: not (pipewire_enabled | default(false) | bool)
+  notify:
+    - reload systemd

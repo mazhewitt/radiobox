@@ -100,6 +100,18 @@ spotify_mock_port: "8899"
 # for a one-off real-Spotify test on UTM needs no other edit.)
 librespot_alsa_device: "default"
 
+# pipewire-airplay-zones: UTM stays on the mocked path (no PipeWire engine) —
+# it can't reach the Onkyo via mDNS (confirmed: scan finds nothing at
+# 192.168.2.183 from the VM) and shouldn't drive the household amp. The live
+# living_room path is Pi-only (9.3/9.4). The full conditional-IN plumbing was
+# shaken out on UTM 2026-06-08 by temporarily flipping this true: pipewire +
+# airplay images build/load, both Quadlets install, and both containers reach
+# `healthy` (engine deviceless w/ the living_room pipe-sink; sidecar /status
+# ~6ms reachable:false). Flip true again to re-exercise it. Default false keeps
+# UTM validating the conditional-OUT/rollback shape (task 9.2): 7 containers,
+# pipewire/airplay units removed.
+pipewire_enabled: false
+
 # control-lights-skill: UTM mirrors the Pi's zone shape (same backends,
 # same canonical names + aliases) so the regex, picker, and aggregator
 # paths exercise the same routes. The IPs here are NOT reachable from

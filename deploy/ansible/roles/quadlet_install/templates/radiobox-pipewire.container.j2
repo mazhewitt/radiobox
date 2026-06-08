@@ -25,9 +25,12 @@ ContainerName=radiobox-pipewire
 # PipeWire owns the card directly; no network port. Network=none reduces surface.
 Network=none
 # The PipeWire container is the SOLE owner of /dev/snd. Producers reach audio
-# only via the shared socket (no AddDevice on them).
-AddDevice=/dev/snd
-GroupAdd=audio
+# only via the shared socket (no AddDevice on them). On a host with no capture
+# hardware (UTM shake-out) the device + audio group are omitted — PipeWire still
+# comes up and publishes the living_room pipe-sink + sockets, just with no ALSA
+# kitchen sink. Directives resolved in the image_delivery role.
+{{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
+{{ _resolver_audio_group_directive | default('# GroupAdd omitted: no capture hardware on this host') }}
 # Shared runtime: the PipeWire + Pulse sockets and the living_room FIFO publish
 # here for every producer container to mount. NOT --ipc=host (the transport is a
 # Unix socket on a shared volume, not SysV SHM — pi-deployment spec).
