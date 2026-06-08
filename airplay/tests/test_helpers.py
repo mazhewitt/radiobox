@@ -5,6 +5,8 @@ tests lock down the deterministic byte-level helpers that the gate validated.
 Skips cleanly where the sidecar's deps (pyatv/aiohttp) aren't installed.
 """
 import asyncio
+import dataclasses
+import io
 import struct
 
 import pytest
@@ -116,6 +118,28 @@ def test_session_start_is_idempotent(monkeypatch):
 
     n_after_two_starts = asyncio.run(scenario())
     assert n_after_two_starts == 2  # PWR01 + SLI2B once, not twice
+
+
+def test_fifo_reader_is_bufferediobase_and_prepends_wav_header(tmp_path):
+    """Regression: the FIFO reader MUST be an io.BufferedIOBase so pyatv reads it
+    synchronously (miniaudio decode thread). A plain object lands in pyatv's
+    StreamReader path that awaits read() → 'A coroutine object is required' →
+    'failed to init decoder', and nothing plays (UTM 2026-06-08). It must also
+    emit the WAV header before the raw PCM so miniaudio can sniff the format.
+    """
+    src = tmp_path / "src.pcm"
+    src.write_bytes(b"\x11\x22" * 1000)  # stand-in for the live FIFO PCM
+    cfg = dataclasses.replace(_cfg(), fifo_path=str(src))
+    reader = sc._FifoWavReader(cfg)
+    try:
+        assert isinstance(reader, io.BufferedIOBase)  # the load-bearing assertion
+        assert reader.readable() and not reader.seekable()
+        header = reader.read(44)  # canonical PCM WAV header length
+        assert header[:4] == b"RIFF" and header[8:12] == b"WAVE"
+        body = reader.read(2000)
+        assert body[:4] == b"\x11\x22\x11\x22"
+    finally:
+        reader.close()
 
 
 def test_fresh_session_is_unreachable_with_no_cached_volume(monkeypatch):

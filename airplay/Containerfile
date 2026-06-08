@@ -26,7 +26,12 @@ RUN python -m pip install --upgrade pip setuptools wheel \
 COPY healthcheck.py /usr/local/bin/radiobox-airplay-healthcheck
 RUN chmod +x /usr/local/bin/radiobox-airplay-healthcheck
 
-RUN useradd --create-home --uid 10002 radiobox
-USER radiobox
+# Runs as ROOT (no USER drop). AirPlay-2's PTP timing needs privileged-port /
+# raw-socket access; a non-root container user (e.g. uid 10002) gets EPERM
+# binding PTP ports 319/320, which makes pyatv's stream SETUP hang on the
+# receiver's event-port connect (verified on UTM 2026-06-08: as uid 10002 the
+# handshake times out; as root it streams). podman strips the effective caps
+# from a non-root container user, and ambient caps aren't practical here, so we
+# stay root — acceptable for this single-purpose sidecar on a trusted appliance.
 
 ENTRYPOINT ["radiobox-airplay"]
