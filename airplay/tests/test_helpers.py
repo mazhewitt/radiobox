@@ -48,6 +48,37 @@ def test_status_reads_are_lock_free_while_a_reconnect_holds_the_lock():
     assert vol == 42
 
 
+def test_streaming_loop_wakes_before_it_scans():
+    """Regression: a standby Onkyo isn't discoverable over AirPlay, so the loop
+    MUST eISCP-wake BEFORE ensure_connected (the scan). Pre-fix the power-on came
+    after a successful connect → a sleeping Onkyo was never woken (deadlock).
+    """
+    session = sc.AirplaySession(_cfg())
+    calls = []
+
+    async def fake_wake():
+        calls.append("wake")
+
+    async def fake_ensure():
+        calls.append("scan")
+        return False  # never connects → loop falls through to its backoff sleep
+
+    session._wake = fake_wake
+    session.ensure_connected = fake_ensure
+
+    async def scenario():
+        task = asyncio.create_task(session.run_streaming())
+        await asyncio.sleep(0.05)  # let the first iteration run, then stop the loop
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(scenario())
+    assert calls[:2] == ["wake", "scan"]
+
+
 def test_fresh_session_is_unreachable_with_no_cached_volume():
     session = sc.AirplaySession(_cfg())
 
