@@ -142,6 +142,40 @@ def test_fifo_reader_is_bufferediobase_and_prepends_wav_header(tmp_path):
         reader.close()
 
 
+def test_fifo_reader_never_blocks_and_pads_underrun_with_silence(tmp_path):
+    """Regression: read() MUST NOT block on an empty FIFO — it returns a bounded
+    silence tick. The old *blocking* reader (open(..., buffering=0) + a blocking
+    read) stalled miniaudio's decode thread on every gap, underran the Onkyo's
+    AirPlay-2 real-time clock, and audio came out "very short" or silent — the
+    real "no sound from the container" bug (UTM 2026-06-09). Real audio present
+    is returned AS-IS, never diluted with silence padding.
+    """
+    import os
+    import time
+
+    fifo = tmp_path / "living-room.pcm"
+    os.mkfifo(fifo)
+    cfg = dataclasses.replace(_cfg(), fifo_path=str(fifo))
+    reader = sc._FifoWavReader(cfg)  # opens the read end O_RDONLY|O_NONBLOCK
+    wfd = os.open(str(fifo), os.O_WRONLY | os.O_NONBLOCK)  # writer attached, idle
+    try:
+        reader.read(len(sc._wav_header(cfg.sample_rate, cfg.channels)))  # drain header
+
+        # Underrun: writer attached but nothing written → bounded silence, no block.
+        t0 = time.monotonic()
+        out = reader.read(65536)
+        assert time.monotonic() - t0 < 1.0  # did NOT block on the empty pipe
+        assert out == b"\x00" * sc._FifoWavReader.SILENCE_TICK  # bounded, not n=65536
+
+        # Real audio present → returned exactly, NOT padded to the requested size.
+        os.write(wfd, b"\xab\xcd" * 100)  # 200 bytes of "content"
+        got = reader.read(65536)
+        assert got == b"\xab\xcd" * 100  # as-is: 200 bytes, no silence dilution
+    finally:
+        os.close(wfd)
+        reader.close()
+
+
 def test_fresh_session_is_unreachable_with_no_cached_volume(monkeypatch):
     async def fake_reachable(cfg, timeout=2.0):
         return False  # no eISCP probe to a real receiver from the test env
