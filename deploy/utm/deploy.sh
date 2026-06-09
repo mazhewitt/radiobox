@@ -17,7 +17,7 @@ Environment:
   UTM_VM_USER             UTM guest SSH user (default: VM_USER or $USER)
   UTM_VM_PORT             UTM guest SSH port (default: VM_PORT or 22)
   UTM_ANSIBLE_LIMIT       Inventory host/limit to use (default: radiobox-vm)
-  UTM_OLLAMA_BASE_URL     Ollama URL reachable from UTM (default: http://192.168.64.1:11434)
+  UTM_OLLAMA_BASE_URL     Override the Ollama URL (default: unset → use inventory host_vars)
   DEPLOY_UTM_SKIP_HEALTH  Set to 1 to skip the fast health check after bootstrap/update/deploy
   DEPLOY_UTM_RUN_VERIFY   Set to 1 to run slow verify.yml after the fast health check
 USAGE
@@ -74,7 +74,11 @@ fi
 port="${UTM_VM_PORT:-${VM_PORT:-22}}"
 user="${UTM_VM_USER:-${VM_USER:-${USER:-}}}"
 limit="${UTM_ANSIBLE_LIMIT:-radiobox-vm}"
-ollama_base_url="${UTM_OLLAMA_BASE_URL:-${OLLAMA_BASE_URL:-http://192.168.64.1:11434}}"
+# Optional escape hatch only. By default the Ollama endpoint comes from
+# inventory (host_vars/radiobox-vm.yml → laptop mDNS name), which is the single
+# source of truth. Setting UTM_OLLAMA_BASE_URL/OLLAMA_BASE_URL passes an
+# -e override (highest Ansible precedence) — leave it unset to use inventory.
+ollama_base_url="${UTM_OLLAMA_BASE_URL:-${OLLAMA_BASE_URL:-}}"
 
 [[ -n "$user" ]] || die "UTM SSH user is required. Set UTM_VM_USER or VM_USER."
 
@@ -93,7 +97,11 @@ run_playbook() {
 
   (
     cd "$ANSIBLE_DIR"
-    ansible-playbook "$playbook" --limit "$limit" -e "ollama_base_url=$ollama_base_url"
+    if [[ -n "$ollama_base_url" ]]; then
+      ansible-playbook "$playbook" --limit "$limit" -e "ollama_base_url=$ollama_base_url"
+    else
+      ansible-playbook "$playbook" --limit "$limit"
+    fi
   )
 }
 
@@ -130,7 +138,7 @@ remote_has_radiobox_stack() {
 }
 
 echo "Deploying Radiobox to UTM target ${user}@${host}:${port} via Ansible limit ${limit}"
-echo "Using UTM Ollama endpoint ${ollama_base_url}"
+echo "Using UTM Ollama endpoint ${ollama_base_url:-<inventory host_vars>}"
 
 case "$mode" in
   deploy)

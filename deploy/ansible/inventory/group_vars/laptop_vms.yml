@@ -60,12 +60,14 @@ chromium_image_tag: "debian-trixie-20260505-en-gb"
 piper_image_tag: "v1.0.0-20260508a"
 wakeword_image_tag: "v1.0.0-20260602a"
 
-# whisper-asr-server (laptop dev shape): UTM points at the host laptop via the
-# UTM shared-network gateway (192.168.64.1) where `make asr-server-dev` runs the
-# ASR server bare. The gateway address is stable across Wi-Fi changes, unlike
-# the laptop LAN IP. See crates/radiobox-asr-server/IMPL_NOTES.md. ASR is
-# mandatory — boot fails if `radiobox_asr_url` is unset.
-radiobox_asr_url: "http://192.168.64.1:8645"
+# whisper-asr-server (laptop dev shape): UTM points at the host laptop where
+# `make asr-server-dev` runs the ASR server bare (binds 0.0.0.0:8645). We use
+# the laptop's mDNS hostname rather than its LAN IP so the target survives DHCP
+# changes as the laptop roams — UTM and the laptop must share an L2 subnet for
+# this to resolve (the cross-subnet mDNS reflector only forwards multicast, not
+# the unicast HTTP that follows). See crates/radiobox-asr-server/IMPL_NOTES.md.
+# ASR is mandatory — boot fails if `radiobox_asr_url` is unset.
+radiobox_asr_url: "http://Mazdas-MacBook-Pro-3.local:8645"
 # Bumped from 500ms 2026-05-15: observed laptop base.en transcribing
 # in 875ms after a quiet stretch (Whisper cache cold). 1500ms keeps
 # headroom while still failing fast if ASR is truly broken.

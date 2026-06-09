@@ -40,6 +40,10 @@ Environment=RADIOBOX_PIPEWIRE_RUNTIME_DIR={{ pipewire_runtime_dir }}
 Environment=RADIOBOX_AIRPLAY_FIFO={{ airplay_fifo_path }}
 Environment=RADIOBOX_XVF_CARD={{ pipewire_xvf_card }}
 Environment=RADIOBOX_XVF_PCM_LEVEL={{ pipewire_xvf_pcm_level }}
+# Dev-host kitchen sink: on a host with no XVF (UTM) set this to the local ALSA
+# PCM the VM forwards to the host speakers, and the entrypoint creates an
+# explicit `kitchen` sink on it. Empty on the Pi (XVF rename supplies kitchen).
+Environment=RADIOBOX_KITCHEN_ALSA_PATH={{ pipewire_kitchen_alsa_path | default('') }}
 Pull=never
 # Real-time scheduling: PipeWire silently drops RT in a container without these.
 # SYS_NICE + an rtprio ulimit let it acquire RT priority (the gate ran fine, but

@@ -42,6 +42,43 @@ for f in "$CONF_SRC"/wireplumber/wireplumber.conf.d/*; do
   envsubst < "$f" > "/etc/wireplumber/wireplumber.conf.d/$(basename "$f")"
 done
 
+# Dev-host kitchen sink: on a host with no XVF3800 (UTM), the WirePlumber rename
+# rule has nothing to match, so there is no `kitchen` sink and content has
+# nowhere local to play. When RADIOBOX_KITCHEN_ALSA_PATH is set (UTM host_vars),
+# create an explicit ALSA sink named `kitchen` on that PCM — for UTM that's the
+# emulated card the VM forwards to the Mac's speakers. Unset on the Pi, where the
+# XVF rename path supplies `kitchen`, so this drop-in never exists there.
+if [ -n "${RADIOBOX_KITCHEN_ALSA_PATH:-}" ]; then
+  cat > /etc/pipewire/pipewire.conf.d/20-kitchen-alsa.conf <<EOF
+context.objects = [
+  {
+    factory = adapter
+    args = {
+      factory.name     = api.alsa.pcm.sink
+      node.name        = "kitchen"
+      node.nick        = "kitchen"
+      node.description = "kitchen (local ALSA ${RADIOBOX_KITCHEN_ALSA_PATH})"
+      media.class      = "Audio/Sink"
+      api.alsa.path    = "${RADIOBOX_KITCHEN_ALSA_PATH}"
+      audio.channels   = 2
+      audio.rate       = 48000
+      audio.position   = [ FL FR ]
+      # VM-friendly buffering: the global graph quantum is pinned at 512 for the
+      # Pi's XVF/living_room coexistence, but UTM's emulated HDA card underruns
+      # at that size under VM scheduling jitter (→ crackle/distortion). Use
+      # IRQ/period-based scheduling instead of PipeWire's timer (robust against a
+      # jittery virtual clock) and give the hardware ring a deep buffer + headroom.
+      api.alsa.disable-tsched = true
+      api.alsa.period-size    = 1024
+      api.alsa.periods        = 4
+      api.alsa.headroom       = 8192
+    }
+  }
+]
+EOF
+  echo "radiobox-pipewire: kitchen ALSA sink → ${RADIOBOX_KITCHEN_ALSA_PATH}"
+fi
+
 # Set the XVF DAC output level once the card is open (gate 1.4 finding: PipeWire
 # resets the XVF `PCM` mixer to a quiet default → the A10 sleeps on the weak aux
 # signal). RADIOBOX_XVF_CARD / RADIOBOX_XVF_PCM_LEVEL come from the env.
