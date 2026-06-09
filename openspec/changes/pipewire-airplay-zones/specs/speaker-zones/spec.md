@@ -52,6 +52,43 @@ A short audible gap during the move is acceptable; the player process SHALL NOT 
 - **AND** the user starts BBC Radio 4
 - **THEN** playback begins on the `living_room` (Onkyo) sink
 
+### Requirement: Switching to and from the living room drives the Onkyo AirPlay session lifecycle
+
+The Onkyo is a shared living-room receiver (normally on another input, e.g. TV) and a high-power amp, so the system SHALL only commandeer it while content is actually routed there, and SHALL hand it back when content leaves. The `radiobox-airplay` sidecar owns the AirPlay session and the receiver control; the resolver SHALL drive that lifecycle from the zone switch (it is NOT eager — the sidecar SHALL stay idle, neither powering on nor streaming, until told).
+
+On switching content INTO `living_room`, the resolver SHALL command the sidecar to **start** a session, which SHALL, in order: (1) power the Onkyo on (eISCP `PWR01`); (2) read and remember the receiver's current input; (3) switch the receiver to its AirPlay input; (4) begin streaming the `living_room` pipe-sink FIFO over AirPlay 2. The session start SHALL happen **before** the content node is retargeted onto the `living_room` sink, so the sidecar is reading the FIFO before the pipe-sink begins writing it (no audio is written into a FIFO nobody drains).
+
+On switching content OUT of `living_room` (an explicit switch to `kitchen`, or an automatic fallback — see the unreachable/disconnect requirement), the resolver SHALL retarget the content node off the `living_room` sink **first**, then command the sidecar to **stop** the session, which SHALL: (1) restore the receiver to the remembered input; (2) power the Onkyo off (eISCP `PWR00`). Session start/stop SHALL be idempotent. A start that fails SHALL abort the switch (the resolver SHALL NOT report a successful switch into a room that is not actually streaming); a stop is best-effort (the switch away has already succeeded).
+
+The sidecar's FIFO reader SHALL stream the *live* pipe-sink without blocking on an empty FIFO: it SHALL pace to the receiver's real-time clock and fill genuine underruns with bounded silence (never blocking the decoder, which would underrun the AirPlay clock and truncate or silence audio), and SHALL pass real audio through unmodified.
+
+#### Scenario: Switching into the living room powers on and engages AirPlay before content flows
+
+- **WHEN** the user says "set the speaker to the living room" and the Onkyo is reachable but in standby (on its TV input)
+- **THEN** the resolver commands the sidecar to start a session
+- **AND** the sidecar powers the Onkyo on, remembers the TV input, switches it to AirPlay, and begins reading the `living_room` FIFO
+- **AND** the resolver retargets content onto the `living_room` sink only after the session has started
+- **AND** audio is audible on the Onkyo
+
+#### Scenario: Switching back to the kitchen restores the Onkyo's input and powers it off
+
+- **WHEN** content is on `living_room` and the user says "set the speaker to the kitchen"
+- **THEN** the resolver retargets content onto the `kitchen` sink first
+- **AND** then commands the sidecar to stop the session, which restores the Onkyo's remembered input and powers it off
+
+#### Scenario: A failed session start aborts the switch
+
+- **WHEN** the user requests `living_room` and the sidecar cannot start the session (e.g. the AirPlay handshake fails)
+- **THEN** the resolver does not report a successful switch
+- **AND** content stays on the `kitchen` zone
+
+#### Scenario: Live FIFO underruns do not truncate or silence playback
+
+- **WHEN** content is streaming to the Onkyo and the pipe-sink momentarily has no data to write
+- **THEN** the sidecar's reader emits bounded silence rather than blocking the decoder
+- **AND** playback continues without the AirPlay clock underrunning (no "very short" or silent output)
+- **AND** when real audio resumes it is streamed unmodified at real time
+
 ### Requirement: An unreachable living-room receiver does not brick playback
 
 A powered-off or off-network Onkyo is a routine event. When the user requests `living_room` but the `pyatv` sidecar cannot establish an AirPlay session with the receiver, the system SHALL NOT silently drop audio. The resolver SHALL keep content on the `kitchen` zone, leave the persisted active zone as `kitchen`, and surface the failure (so the voice skill can speak an "I can't reach the living room speaker" style response). If the AirPlay session drops mid-playback while the active zone is `living_room`, the resolver SHALL fall content back to the `kitchen` sink rather than leaving playback silent.
