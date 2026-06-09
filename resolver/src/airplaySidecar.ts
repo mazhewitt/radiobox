@@ -26,6 +26,12 @@
 
 const SIDECAR_URL = (process.env.RADIOBOX_AIRPLAY_SIDECAR_URL ?? 'http://127.0.0.1:8730').replace(/\/$/, '')
 const TIMEOUT_MS = Number(process.env.RADIOBOX_AIRPLAY_SIDECAR_TIMEOUT_MS ?? 2000)
+// The session lifecycle (`/session start`) powers the Onkyo on over eISCP — PWR01,
+// a short wait for the receiver to wake, then the input switch — which legitimately
+// takes ~2.5s, far longer than a /status or /volume call. Give it its own budget so
+// a living-room switch isn't aborted mid-power-on (observed on UTM: the 2s default
+// aborted the start, failing the switch even though the sidecar completed it).
+const SESSION_TIMEOUT_MS = Number(process.env.RADIOBOX_AIRPLAY_SIDECAR_SESSION_TIMEOUT_MS ?? 8000)
 
 export interface AirplayStatus {
   /** mDNS-present AND an AirPlay session can be (or is) established. */
@@ -34,9 +40,9 @@ export interface AirplayStatus {
   volumePercent: number | null
 }
 
-async function sidecarFetch(path: string, init?: RequestInit): Promise<Response> {
+async function sidecarFetch(path: string, init?: RequestInit, timeoutMs: number = TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     return await fetch(`${SIDECAR_URL}${path}`, { ...init, signal: controller.signal })
   } finally {
@@ -95,6 +101,6 @@ export async function setAirplaySession(action: AirplaySessionAction): Promise<v
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ action }),
-  })
+  }, SESSION_TIMEOUT_MS)
   if (!res.ok) throw new Error(`airplay sidecar /session ${action} returned ${res.status}`)
 }

@@ -140,10 +140,11 @@ radiobox_image_cache_keep: 2
 # Single audio server owning the XVF3800. Exposes two sinks: `kitchen` (XVF DAC
 # → A10, hardware AEC preserved) and `living_room` (a pipe-sink → FIFO that the
 # radiobox-airplay pyatv sidecar streams to the Onkyo). Gated per-host: true on
-# the Pi only (real XVF + same subnet as the Onkyo for mDNS); false everywhere
-# else (UTM is a different subnet and can't discover the Onkyo). Validated on
-# UTM 2026-06-08: the containerized daemon comes up, the WP0.5 config parses,
-# and the pipe-sink + sockets + FIFO publish on the shared volumes.
+# the Pi (real XVF + same subnet as the Onkyo for mDNS) and on UTM (also bridged
+# onto the Onkyo's 192.168.2.x subnet, so the living_room path is exercisable
+# there — only the kitchen sink needs the physical XVF); false on card-less /
+# off-subnet hosts. Validated on UTM 2026-06-08: the containerized daemon comes
+# up, the WP0.5 config parses, and the pipe-sink + sockets + FIFO publish.
 pipewire_enabled: false
 pipewire_image_repository: "localhost/radiobox-pipewire"
 pipewire_image_tag: "trixie-{{ pipewire_source_rev }}"
@@ -169,6 +170,17 @@ onkyo_eiscp_port: "60128"
 # the previous input from on stop). AirPlay lives under the NETWORK input on the
 # TX-NR6100; NET = "2B".
 onkyo_airplay_input: "2B"
-airplay_sidecar_host: "127.0.0.1"
+# §2.5b producer cutover: the sidecar is Network=host but the resolver lives in
+# the gluetun netns, so it can't reach the sidecar on the host loopback. Bind the
+# sidecar on all host interfaces (0.0.0.0) so it also listens on the podman bridge
+# gateway, and point the resolver at that gateway. 0.0.0.0 is fine for the
+# sidecar's own healthcheck too — connect(2) to 0.0.0.0 resolves to loopback on
+# Linux. podman_bridge_gateway is the default rootful-podman bridge gateway
+# (10.88.0.1; confirmed on UTM); the gluetun firewall auto-allows its directly
+# attached subnet, so the resolver's outbound to it is not VPN-blocked.
+airplay_sidecar_host: "0.0.0.0"
 airplay_sidecar_port: "8730"
+podman_bridge_gateway: "10.88.0.1"
+# Address the resolver (inside the gluetun netns) uses to reach the sidecar.
+airplay_sidecar_url: "http://{{ podman_bridge_gateway }}:{{ airplay_sidecar_port }}"
 living_room_volume_cap: "50"

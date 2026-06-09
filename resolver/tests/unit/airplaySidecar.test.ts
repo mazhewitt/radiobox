@@ -81,4 +81,33 @@ describe('setAirplaySession', () => {
     fetchMock.mockRejectedValue(new Error('ECONNREFUSED'))
     await expect(setAirplaySession('stop')).rejects.toThrow(/ECONNREFUSED/)
   })
+
+  // Regression (UTM 2026-06-09): the session lifecycle powers the Onkyo on over
+  // eISCP (~2.5s); the default 2s sidecar timeout aborted the start, failing the
+  // switch even though the sidecar completed it. /session must get a longer budget
+  // (8s default) than /status (2s) — verified by abort timing.
+  it('gives /session a longer abort budget than the default /status timeout', async () => {
+    vi.useFakeTimers()
+    try {
+      // fetch only settles when its abort signal fires (mirrors a hung sidecar).
+      fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new Error('AbortError')))
+        }),
+      )
+      let settled = false
+      const p = setAirplaySession('start')
+      p.then(() => { settled = true }, () => { settled = true })
+
+      // Past the 2s /status budget, the session call is still in flight.
+      await vi.advanceTimersByTimeAsync(2500)
+      expect(settled).toBe(false)
+
+      // It aborts only once the 8s session budget elapses.
+      await vi.advanceTimersByTimeAsync(6000)
+      await expect(p).rejects.toThrow(/AbortError/)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
