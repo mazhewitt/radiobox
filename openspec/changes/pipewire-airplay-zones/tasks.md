@@ -66,7 +66,7 @@
 ## 9. Integration, deploy, and validation
 
 - [ ] 9.1 `make test-local` green (resolver + orchestrator suites, including mocked-PipeWire zone tests).
-- [ ] 9.2 `make deploy-utm` (default `pipewire_enabled: false`) → core seven up, PipeWire + airplay conditional-out. (UTM CANNOT validate the live AirPlay path — different subnet, no mDNS to the Onkyo; UTM only runs the mocked resolver/zone tests.) The live `living_room` validation happens on the Pi (9.3/9.4).
+- [ ] 9.2 `make deploy-utm` (default `pipewire_enabled: false`) → core seven up, PipeWire + airplay conditional-out. UTM is bridged onto the Onkyo's `192.168.2.x` subnet, so with `pipewire_enabled: true` it CAN validate the live `living_room` AirPlay path (live FIFO → Onkyo already confirmed audible from UTM, 2026-06-09); only the `kitchen` zone (physical XVF3800 DAC) is Pi-only.
 - [ ] 9.3 On the Pi: `make test-from-scratch-deployment` (new + removed `.container`, new packages, device/udev/cap changes) — confirm `radiobox-pipewire` up, `radiobox-audio-tee` gone, no `snd-aloop`, all producers reach the graph.
 - [ ] 9.4 End-to-end on the Pi: play BBC, "set the speaker to the living room" → audio moves to the Onkyo without player restart; "louder" raises the Onkyo; chime does NOT duck but still plays in the kitchen; EQ not sent to the A10; "set the speaker to the kitchen" → audio returns to the A10, chime ducks again, EQ re-applies, wakeword works over music.
 - [ ] 9.5 Resilience: Onkyo powered off → "set the speaker to the living room" keeps audio in the kitchen + speaks the failure; power-off mid-living-room playback falls back to kitchen.
