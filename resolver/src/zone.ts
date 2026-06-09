@@ -221,6 +221,49 @@ export async function fallbackToKitchen(): Promise<void> {
   })
 }
 
+/**
+ * Re-assert the active content zone for freshly-started playback, bringing up
+ * the living-room AirPlay session when that's where content belongs. This is the
+ * play path, NOT a user switch: it never changes the persisted preference.
+ *
+ * Two jobs the bare `setZone`-on-switch model missed (found on UTM 2026-06-09):
+ *  1. On a living_room-only host (UTM has no XVF kitchen sink) content defaults
+ *     to the living_room pipe-sink, but nothing ever started the AirPlay session
+ *     — so mpv wrote into a FIFO no one was draining and the Onkyo stayed off
+ *     (silent). A plain `/play` must start the session when content lands on the
+ *     living room.
+ *  2. The effective zone is discovered once at startup, where it can race the
+ *     pyatv sidecar's first mDNS scan and latch `null`. Re-discovering here heals
+ *     that without a restart.
+ *
+ * Idempotent and best-effort: a failed retarget/session call never fails the
+ * play (mpv is already audible on the default sink).
+ */
+export async function routePlaybackToActiveZone(): Promise<void> {
+  if (!controller) return
+  return playbackSerial(async () => {
+    if (effective === null) effective = await discoverEffective(preference)
+    const target: Zone = effective ?? preference
+    if (target === 'living_room') {
+      const reachable = await controller!.isZoneReachable('living_room').catch(() => false)
+      if (!reachable) return // nothing we can route to; leave mpv on the default sink
+      await airplaySession('start').catch(() => {})
+    }
+    await controller!.moveContentToZone(target).catch(() => {})
+    effective = target // update effective WITHOUT persisting the preference
+  })
+}
+
+/**
+ * Tear the living-room AirPlay session down when playback ends (restore the
+ * Onkyo's input + power it off). Called from `stopPlaybackBody`, which already
+ * holds the playback mutex, so this takes NO lock. The effective zone is left
+ * unchanged — the next play returns content to the same zone.
+ */
+export async function endLivingRoomSessionForStop(): Promise<void> {
+  if (effective === 'living_room') await airplaySession('stop').catch(() => {})
+}
+
 // ── Living-room reachability monitor ─────────────────────────────────────────
 //
 // The spec (speaker-zones) requires that if the AirPlay session drops while

@@ -7,7 +7,7 @@ import type { Resolver } from './resolver/index.js'
 import { resolveStationId } from './catalog.js'
 import { getVpnReadiness } from './vpn.js'
 import { fetchSchedule } from './schedules.js'
-import { getZoneInfo, setZone, isZone, getEffectiveZone } from './zone.js'
+import { getZoneInfo, setZone, isZone, getEffectiveZone, routePlaybackToActiveZone } from './zone.js'
 
 async function ensureVpnReady(): Promise<void> {
   const vpn = await getVpnReadiness()
@@ -97,6 +97,10 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
       await startPlayback(contentRef)
 
       const playingState = await waitForPlayingOrError(FIRST_PLAYING_TIMEOUT_MS)
+      // Route the now-playing stream onto the active zone and bring up the
+      // living-room AirPlay session if that's where content belongs. Done after
+      // mpv is playing so its node exists in the graph for the retarget.
+      await routePlaybackToActiveZone()
 
       return reply.status(200).send({
         state: playingState.state,
@@ -132,6 +136,7 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
       const contentRef = candidateResolvedToContentRef(resolved)
       await startPlayback(contentRef)
       const playingState = await waitForPlayingOrError(FIRST_PLAYING_TIMEOUT_MS)
+      await routePlaybackToActiveZone()
       return reply.status(200).send({
         state: playingState.state,
         title: playingState.title ?? contentRef.title,

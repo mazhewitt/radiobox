@@ -14,6 +14,8 @@ import {
   initZoneState,
   setZone,
   fallbackToKitchen,
+  routePlaybackToActiveZone,
+  endLivingRoomSessionForStop,
   pollLivingRoomReachability,
   getZoneInfo,
   getEffectiveZone,
@@ -105,6 +107,69 @@ describe('set/get round-trip + persistence', () => {
     await initZone({ controller: makeController(), statePath: statePathFor() })
     expect(getZonePreference()).toBe('living_room')
     expect(getEffectiveZone()).toBe('living_room')
+  })
+})
+
+describe('routePlaybackToActiveZone (the play path drives the session)', () => {
+  it('starts the AirPlay session and retargets when content lands on living_room (UTM: no kitchen)', async () => {
+    // UTM shape: only the living_room sink exists, so a plain play must bring up
+    // the session itself — nothing switched it. (Regression: plain play was silent.)
+    const c = makeController({ available: ['living_room'] })
+    await initZone({ controller: c, statePath: statePathFor() })
+    expect(getEffectiveZone()).toBe('living_room')
+
+    await routePlaybackToActiveZone()
+
+    expect(sessions).toEqual(['start'])
+    expect(c.moves).toEqual(['living_room'])
+  })
+
+  it('re-discovers a null effective zone (startup race vs the sidecar mDNS warm-up)', async () => {
+    // Startup latched effective=null because the sidecar was briefly unreachable.
+    const c = makeController({ available: ['living_room'], reachable: { living_room: false } })
+    await initZone({ controller: c, statePath: statePathFor() })
+    expect(getEffectiveZone()).toBeNull()
+
+    // Sidecar is now reachable; the play path must heal the zone and start the session.
+    ;(c.isZoneReachable as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+    await routePlaybackToActiveZone()
+
+    expect(getEffectiveZone()).toBe('living_room')
+    expect(sessions).toEqual(['start'])
+  })
+
+  it('does NOT start a session for kitchen content, and never persists the preference', async () => {
+    const c = makeController()
+    await initZone({ controller: c, statePath: statePathFor() }) // effective kitchen
+    await routePlaybackToActiveZone()
+    expect(sessions).toEqual([])
+    expect(c.moves).toEqual(['kitchen'])
+    // play-path routing must not write a preference file (it's not a user switch)
+    expect(existsSync(statePathFor())).toBe(false)
+  })
+
+  it('leaves content on the default sink when the Onkyo is unreachable (no session, no throw)', async () => {
+    const c = makeController({ available: ['living_room'], reachable: { living_room: false } })
+    await initZone({ controller: c, statePath: statePathFor() })
+    await expect(routePlaybackToActiveZone()).resolves.toBeUndefined()
+    expect(sessions).toEqual([])
+  })
+})
+
+describe('endLivingRoomSessionForStop (stop tears the session down)', () => {
+  it('stops the session when content was on the living room', async () => {
+    const c = makeController({ available: ['living_room'] })
+    await initZone({ controller: c, statePath: statePathFor() })
+    await routePlaybackToActiveZone() // effective living_room, session started
+    sessions.length = 0
+    await endLivingRoomSessionForStop()
+    expect(sessions).toEqual(['stop'])
+  })
+
+  it('is a no-op on the kitchen zone', async () => {
+    await initZone({ controller: makeController(), statePath: statePathFor() })
+    await endLivingRoomSessionForStop()
+    expect(sessions).toEqual([])
   })
 })
 
