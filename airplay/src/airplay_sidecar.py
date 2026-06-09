@@ -36,6 +36,7 @@ import io
 import ipaddress
 import logging
 import os
+import select
 import signal
 import struct
 from dataclasses import dataclass
@@ -217,31 +218,39 @@ def _wav_header(sample_rate: int, channels: int, bits: int = 16) -> bytes:
 
 
 class _FifoWavReader(io.BufferedIOBase):
-    """A blocking, NON-seekable BufferedIOBase: [WAV header || live FIFO bytes].
+    """A NON-blocking, NON-seekable BufferedIOBase: [WAV header || live FIFO].
 
-    MUST be an ``io.BufferedIOBase``. pyatv's ``open_source`` routes a buffer by
-    ``isinstance(source, io.BufferedIOBase)``: a real BufferedIOBase is read
-    SYNCHRONOUSLY in miniaudio's decode thread (right for a blocking FIFO),
-    whereas any other object falls into the StreamReader path that ``await``s
-    ``read()`` — which a sync ``read`` breaks with "A coroutine object is
-    required" → "failed to init decoder" (UTM 2026-06-08, this combined path was
-    never exercised by the separate feasibility gates).
+    Two load-bearing properties (both found the hard way on UTM 2026-06-08, this
+    combined path was never exercised by the separate feasibility gates):
 
-    Construction is run in a thread executor (``open()`` blocks until a writer
-    appears). ``read`` returns b"" only on a real EOF (writer closed), so pyatv
-    ends the stream and the session loop reconnects.
+    1. MUST be an ``io.BufferedIOBase``. pyatv's ``open_source`` routes a buffer
+       by ``isinstance(source, io.BufferedIOBase)``: a real BufferedIOBase is read
+       synchronously in miniaudio's decode thread; anything else lands in the
+       StreamReader path that ``await``s ``read()`` — fatal for a sync read
+       ("A coroutine object is required" → "failed to init decoder").
+
+    2. ``read`` MUST NEVER block — it fills idle gaps with SILENCE. The pipe-sink
+       only writes to the FIFO while content actually plays; between/at the start
+       of a session the FIFO is empty. A blocking read stalls the decode thread,
+       the AirPlay receiver's real-time clock underruns, and it desyncs (symptom:
+       a short tone played "very short", a longer one "nothing"). Returning
+       paced silence keeps the receiver fed, exactly like streaming a continuous
+       file. pyatv's own bounded buffer (~0.5 s) throttles our read rate to
+       real-time, so we don't pace ourselves beyond a short poll to avoid a spin.
     """
 
-    CHUNK = 65536  # bound an unbounded read(-1) so we never wait on an infinite FIFO
+    CHUNK = 65536  # bound an unbounded read(-1)
+    POLL_SECONDS = 0.05  # max wait for FIFO data before emitting a silence tick
+    SILENCE_TICK = 8192  # bytes of silence per underrun tick (~46 ms @44.1k/2ch)
 
     def __init__(self, cfg: Config) -> None:
         super().__init__()
         self._cfg = cfg
         self._header = _wav_header(cfg.sample_rate, cfg.channels)
         self._header_off = 0
-        # buffering=0 → raw FileIO: read() returns what's available (low latency)
-        # rather than blocking for a full buffer, which suits live streaming.
-        self._fifo = open(cfg.fifo_path, "rb", buffering=0)  # blocks until a writer appears
+        # O_NONBLOCK: opening succeeds even before the pipe-sink attaches a writer
+        # (we emit silence until it does), and reads never block.
+        self._fd = os.open(cfg.fifo_path, os.O_RDONLY | os.O_NONBLOCK)
 
     def readable(self) -> bool:
         return True
@@ -255,14 +264,27 @@ class _FifoWavReader(io.BufferedIOBase):
             chunk = self._header[self._header_off : self._header_off + n]
             self._header_off += len(chunk)
             return chunk
-        return self._fifo.read(n)
+        # Wait briefly for live data; return whatever real audio is present AS-IS
+        # (short reads are fine — pyatv will call again). NEVER pad real data with
+        # silence: a partial FIFO chunk padded to `n` dilutes the content ~16:1
+        # and drifts it away (UTM 2026-06-08, "no tone"). Only a genuine underrun
+        # (no data at all) emits a bounded silence tick to keep AirPlay fed.
+        ready, _, _ = select.select([self._fd], [], [], self.POLL_SECONDS)
+        if ready:
+            try:
+                data = os.read(self._fd, n)  # b"" = no writer yet → fall through to silence
+            except BlockingIOError:
+                data = b""
+            if data:
+                return data
+        return b"\x00" * min(n, self.SILENCE_TICK)
 
     # Some miniaudio paths call read1(); alias it to read.
     read1 = read
 
     def close(self) -> None:
         try:
-            self._fifo.close()
+            os.close(self._fd)
         except Exception:  # noqa: BLE001
             pass
         finally:
