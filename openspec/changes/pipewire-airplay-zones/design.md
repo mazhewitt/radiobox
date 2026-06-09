@@ -6,7 +6,7 @@ This change **migrates the whole satellite audio path onto PipeWire + WirePlumbe
 
 The living-room Onkyo TX-NR6100 (`192.168.2.183`, firmware R107) is **AirPlay-2-only**. The feasibility gate (2026-06-07, see `feasibility/OUTCOMES.md`) proved: PipeWire `module-raop-sink` (legacy RAOP) is **refused — 403 on `ANNOUNCE`**; but **`pyatv`** (AirPlay-2 HAP handshake) streams successfully, with live FIFO audio + volume control confirmed by ear from both the laptop and the Pi. So the living-room sender is `pyatv`, fed by a PipeWire pipe-sink. eISCP (`:60128`) is used to wake the receiver from standby (`PWR01`); once powered the Onkyo auto-selects the AirPlay input.
 
-Everything on the Pi is Podman/Quadlet (no bare host binaries); the Pi mirrors UTM. **mDNS to the Onkyo only works on the shared subnet** — the Pi is on `192.168.2.x` with the Onkyo (so Avahi sees it), but UTM on `192.168.64.x` cannot discover it. So the `living_room` (pyatv) path is validatable on the **Pi** (and on a same-subnet laptop), not on UTM; the `kitchen` zone (XVF DAC) is also Pi-only.
+Everything on the Pi is Podman/Quadlet (no bare host binaries); the Pi mirrors UTM. **mDNS to the Onkyo only works on the shared subnet** — both the Pi and the UTM VM are bridged onto `192.168.2.x` with the Onkyo (so Avahi sees it from either), so the `living_room` (pyatv) path is validatable on UTM as well as the Pi (live FIFO → Onkyo confirmed audible from UTM, 2026-06-09). Only the `kitchen` zone is genuinely Pi-only — it needs the physical XVF3800 DAC, which UTM lacks.
 
 ## Goals / Non-Goals
 

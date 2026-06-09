@@ -7,7 +7,7 @@
 
 ### Requirement: Pi runs the full Radiobox container stack
 
-The system SHALL deploy the Radiobox container stack on the Pi 5 satellite using the same Ansible roles, Quadlet templates, and arm64 image build pipeline as on the UTM VM. On the Pi, the stack comprises the seven containers shared with UTM (gluetun, resolver, bbc-chromium, orchestrator, piper, wakeword, whatsapp) plus, gated by `pipewire_enabled`: the `radiobox-pipewire` container (PipeWire + WirePlumber, owns the XVF3800 card, exposes the `kitchen` XVF-DAC sink and a `living_room` pipe-sink), and the `radiobox-airplay` sidecar (a `pyatv` AirPlay-2 sender that reads the pipe-sink FIFO and streams to the Onkyo, plus eISCP wake). The former `radiobox-audio-tee` container is removed (see capability `audio-tee`). Both zones are effectively **Pi-only**: `kitchen` needs the XVF3800 DAC, and `living_room` needs same-subnet mDNS to the Onkyo — the Pi shares the Onkyo's subnet but UTM (different subnet) cannot discover it, so the live AirPlay path is NOT validatable on UTM (UTM exercises only the resolver/zone logic with PipeWire mocked). By default UTM deploys with `pipewire_enabled: false`. No Pi-specific container images, roles, or Quadlets SHALL exist; the PipeWire + airplay containers' deploy SHALL be gated by the single `pipewire_enabled` host_var (true on the Pi, default false elsewhere).
+The system SHALL deploy the Radiobox container stack on the Pi 5 satellite using the same Ansible roles, Quadlet templates, and arm64 image build pipeline as on the UTM VM. On the Pi, the stack comprises the seven containers shared with UTM (gluetun, resolver, bbc-chromium, orchestrator, piper, wakeword, whatsapp) plus, gated by `pipewire_enabled`: the `radiobox-pipewire` container (PipeWire + WirePlumber, owns the XVF3800 card, exposes the `kitchen` XVF-DAC sink and a `living_room` pipe-sink), and the `radiobox-airplay` sidecar (a `pyatv` AirPlay-2 sender that reads the pipe-sink FIFO and streams to the Onkyo, plus eISCP wake). The former `radiobox-audio-tee` container is removed (see capability `audio-tee`). The `kitchen` zone is **Pi-only** — it needs the physical XVF3800 DAC, which UTM lacks. The `living_room` AirPlay path needs only same-subnet mDNS to the Onkyo, and the UTM VM is bridged onto the Onkyo's `192.168.2.x` subnet, so the live AirPlay path IS validatable on UTM (live FIFO → Onkyo confirmed audible from UTM, 2026-06-09) — UTM is not restricted to mocked zone logic. By default UTM deploys with `pipewire_enabled: false` (the zone feature is opt-in), but it can be enabled on UTM to exercise the real living-room path. No Pi-specific container images, roles, or Quadlets SHALL exist; the PipeWire + airplay containers' deploy SHALL be gated by the single `pipewire_enabled` host_var (true on the Pi, default false elsewhere).
 
 #### Scenario: PipeWire container active on the Pi
 
@@ -31,12 +31,12 @@ The system SHALL deploy the Radiobox container stack on the Pi 5 satellite using
 - **WHEN** `make deploy-utm` completes successfully on a host with `pipewire_enabled: false`
 - **THEN** `systemctl status radiobox-pipewire.service` reports the unit as `not-found` or `inactive (disabled)`
 
-#### Scenario: living_room AirPlay path runs on the Pi (same subnet as the Onkyo)
+#### Scenario: living_room AirPlay path runs on any host sharing the Onkyo's subnet
 
-- **WHEN** the Pi stack is up with `pipewire_enabled: true`
+- **WHEN** the stack is up with `pipewire_enabled: true` on a host bridged onto the Onkyo's `192.168.2.x` subnet (the Pi, or the UTM VM)
 - **THEN** the `radiobox-airplay` (pyatv) sidecar discovers the Onkyo via mDNS on the shared subnet
 - **AND** content set to the `living_room` zone is audible on the real Onkyo (woken via eISCP if in standby)
-- **AND** the same path is NOT exercisable from UTM, which is on a different subnet and cannot discover the Onkyo via mDNS
+- **AND** the same path IS exercisable from UTM (same subnet as the Onkyo); only the `kitchen` zone is Pi-only, requiring the physical XVF3800 DAC
 
 #### Scenario: Pi reuses unchanged Ansible roles
 
