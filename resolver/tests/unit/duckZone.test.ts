@@ -41,7 +41,7 @@ beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'zone-duck-'))
   __resetZoneStateForTests()
   __resetVolumeStateForTests()
-  await initZoneState({ controller: controller(), statePath: join(dir, 'zone.json') })
+  await initZoneState({ controller: controller(), statePath: join(dir, 'zone.json'), airplaySession: async () => {} })
   __setMpvProcessForTests({ exitCode: null })
   __setPlaybackStateForTests('playing')
   __setSendIpcCommandForTests(async (cmd: any) => { sent.push(cmd) })

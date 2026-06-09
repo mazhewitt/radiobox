@@ -12,9 +12,16 @@
  * Contract (small HTTP service, host-network on the Pi):
  *   GET  /status            → { reachable: bool, volume_percent: int|null }
  *   POST /volume {percent}   → { volume_percent: int }   (0–100, AirPlay scale)
+ *   POST /session {action}   → { streaming: bool }       (start|stop lifecycle)
  *
  * The safe-max cap is enforced resolver-side (see hostVolume.ts) per the
  * playback spec; the sidecar applies whatever absolute percent it is given.
+ *
+ * The session lifecycle is what makes the Onkyo audible: `start` powers it on,
+ * remembers its current input, switches to AirPlay, and begins reading the FIFO;
+ * `stop` restores the remembered input and powers it off. The resolver drives
+ * this from the zone switch (see zone.ts) — without it, content is retargeted
+ * into a FIFO the sidecar never reads (silent living room).
  */
 
 const SIDECAR_URL = (process.env.RADIOBOX_AIRPLAY_SIDECAR_URL ?? 'http://127.0.0.1:8730').replace(/\/$/, '')
@@ -72,4 +79,22 @@ export async function setAirplayVolume(absolutePercent: number): Promise<number>
     throw new Error('airplay sidecar /volume: missing volume_percent')
   }
   return body.volume_percent
+}
+
+export type AirplaySessionAction = 'start' | 'stop'
+
+/**
+ * Drive the sidecar's AirPlay session lifecycle. `start` powers the Onkyo on,
+ * remembers its current input, switches to AirPlay and begins streaming the
+ * FIFO; `stop` restores the remembered input and powers it off. Both are
+ * idempotent in the sidecar. Throws on transport/non-2xx so the caller (the
+ * zone switch) can surface a living-room switch that didn't actually engage.
+ */
+export async function setAirplaySession(action: AirplaySessionAction): Promise<void> {
+  const res = await sidecarFetch('/session', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action }),
+  })
+  if (!res.ok) throw new Error(`airplay sidecar /session ${action} returned ${res.status}`)
 }

@@ -6,7 +6,7 @@
  * in the kitchen); /volume failures throw (the user asked to change volume).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getAirplayStatus, setAirplayVolume } from '../../src/airplaySidecar.js'
+import { getAirplayStatus, setAirplayVolume, setAirplaySession } from '../../src/airplaySidecar.js'
 
 const fetchMock = vi.fn()
 beforeEach(() => {
@@ -59,5 +59,26 @@ describe('setAirplayVolume', () => {
   it('throws when the response omits volume_percent', async () => {
     fetchMock.mockResolvedValue(jsonResponse({}))
     await expect(setAirplayVolume(40)).rejects.toThrow(/missing volume_percent/)
+  })
+})
+
+describe('setAirplaySession', () => {
+  it('POSTs the action to /session', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ streaming: true }))
+    await setAirplaySession('start')
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(String(url)).toMatch(/\/session$/)
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body)).toEqual({ action: 'start' })
+  })
+
+  it('throws on a non-2xx (so a failed start aborts the zone switch)', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({}, false, 503))
+    await expect(setAirplaySession('start')).rejects.toThrow(/\/session start returned 503/)
+  })
+
+  it('throws on a transport error', async () => {
+    fetchMock.mockRejectedValue(new Error('ECONNREFUSED'))
+    await expect(setAirplaySession('stop')).rejects.toThrow(/ECONNREFUSED/)
   })
 })

@@ -18,7 +18,14 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { playbackSerial } from './serial.js'
-import { getAirplayStatus } from './airplaySidecar.js'
+import { getAirplayStatus, setAirplaySession, type AirplaySessionAction } from './airplaySidecar.js'
+
+/**
+ * Drives the sidecar's AirPlay session lifecycle (power on/remember-input/switch
+ * to AirPlay/stream on `start`; restore-input/power-off on `stop`). Injectable so
+ * the zone logic stays unit-testable without a live sidecar.
+ */
+export type AirplaySessionFn = (action: AirplaySessionAction) => Promise<void>
 
 export type Zone = 'kitchen' | 'living_room'
 export const ZONES: readonly Zone[] = ['kitchen', 'living_room']
@@ -68,6 +75,9 @@ let controller: PipeWireController | null = null
 let statePath = DEFAULT_STATE_PATH
 let preference: Zone = 'kitchen'
 let effective: Zone | null = 'kitchen'
+// AirPlay session lifecycle driver — real sidecar client by default, overridden
+// in tests. Reset alongside the rest of the module state.
+let airplaySession: AirplaySessionFn = setAirplaySession
 
 // ── Persistence ──────────────────────────────────────────────────────────────
 
@@ -123,9 +133,11 @@ async function discoverEffective(pref: Zone): Promise<Zone | null> {
 export async function initZoneState(opts: {
   controller: PipeWireController | null
   statePath?: string
+  airplaySession?: AirplaySessionFn
 }): Promise<void> {
   controller = opts.controller
   statePath = opts.statePath ?? DEFAULT_STATE_PATH
+  airplaySession = opts.airplaySession ?? setAirplaySession
   preference = readPreference(statePath)
   effective = await discoverEffective(preference)
 }
@@ -171,8 +183,19 @@ async function setZoneBody(target: Zone): Promise<SetZoneResult> {
       // Leave content + preference on the current/kitchen zone; report failure.
       return { ok: false, zone: effective ?? 'kitchen', reason: 'unreachable' }
     }
+    // Start the AirPlay session BEFORE retargeting: the sidecar powers on the
+    // Onkyo, remembers its input, switches to AirPlay and starts reading the
+    // FIFO. Move content only once a reader is attached, so the pipe-sink never
+    // writes into a FIFO nobody is draining. A start failure aborts the switch.
+    await airplaySession('start')
   }
+  const leavingLivingRoom = effective === 'living_room' && target !== 'living_room'
   await controller.moveContentToZone(target)
+  if (leavingLivingRoom) {
+    // Content is off the living-room sink now; tear the session down (restore the
+    // remembered input + power off). Best-effort — the switch already succeeded.
+    await airplaySession('stop').catch(() => {})
+  }
   preference = target
   effective = target
   writePreference(statePath, target)
@@ -191,6 +214,9 @@ export async function fallbackToKitchen(): Promise<void> {
     if (effective === 'kitchen' || !controller) return
     await controller.moveContentToZone('kitchen').catch(() => {})
     effective = 'kitchen'
+    // We were on the living room (only other zone) — tear the AirPlay session
+    // down so the Onkyo's input is restored and it powers off. Best-effort.
+    await airplaySession('stop').catch(() => {})
     // preference intentionally left as-is.
   })
 }
@@ -349,4 +375,5 @@ export function __resetZoneStateForTests(): void {
   statePath = DEFAULT_STATE_PATH
   preference = 'kitchen'
   effective = 'kitchen'
+  airplaySession = setAirplaySession
 }
