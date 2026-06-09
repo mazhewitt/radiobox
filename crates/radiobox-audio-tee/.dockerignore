@@ -1,6 +1,0 @@
-target/
-crates/radiobox-audio-tee/tests/
-.env
-*.env
-*.log
-**/*.log

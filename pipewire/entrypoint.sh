@@ -63,15 +63,17 @@ context.objects = [
       audio.channels   = 2
       audio.rate       = 48000
       audio.position   = [ FL FR ]
-      # VM-friendly buffering: the global graph quantum is pinned at 512 for the
-      # Pi's XVF/living_room coexistence, but UTM's emulated HDA card underruns
-      # at that size under VM scheduling jitter (→ crackle/distortion). Use
-      # IRQ/period-based scheduling instead of PipeWire's timer (robust against a
-      # jittery virtual clock) and give the hardware ring a deep buffer + headroom.
-      api.alsa.disable-tsched = true
-      api.alsa.period-size    = 1024
-      api.alsa.periods        = 4
-      api.alsa.headroom       = 8192
+      # Keep the ALSA device OPEN and processing even with no connected client.
+      # PipeWire closes/suspends a clientless sink's device (independent of the
+      # WirePlumber suspend hook, which we also disable), so each short cue's
+      # pw-play opens→plays→closes and the device-open latency swallows the start
+      # of a ~0.4 s boop/ack. node.always-process keeps the node driving the
+      # device, so cues mix straight into the live output — the native equivalent
+      # of a keep-alive, with no extra stream. Also keeps the A10 amp awake
+      # (gate-1.4). The large headroom absorbs the VM clock jitter (avoids the
+      # underrun crackle that originally motivated disable-tsched).
+      node.always-process = true
+      api.alsa.headroom = 8192
     }
   }
 ]
@@ -95,6 +97,28 @@ set_xvf_pcm_level() {
   echo "radiobox-pipewire: note — XVF card '$card' PCM control not found (no XVF on this host?)" >&2
 }
 
+# Open the native PipeWire sockets to non-root producers (§3.3 producer cutover).
+# The daemon creates pipewire-0 / pipewire-0-manager owned by root, mode 0755 —
+# others have no WRITE bit, and connect(2) on a Unix socket needs write, so a
+# non-root producer (piper uid 1000, wakeword uid 10001) gets
+# `pw_context_connect() failed: Permission denied` from pw-play / mpv --ao=pipewire
+# (the resolver only worked because it runs as root). chmod 0777 once the daemon
+# has created them, mirroring the 0777 on the runtime dir + the pulse socket. This
+# is the single-trusted-host model — every producer is ours. Without it, all
+# non-root voice feedback (boop, canned acks, Piper TTS) is silently dropped.
+relax_socket_perms() {
+  for _ in $(seq 1 40); do
+    if [ -S "$PIPEWIRE_RUNTIME_DIR/pipewire-0" ]; then
+      chmod 0777 "$PIPEWIRE_RUNTIME_DIR"/pipewire-0 \
+                 "$PIPEWIRE_RUNTIME_DIR"/pipewire-0-manager 2>/dev/null || true
+      echo "radiobox-pipewire: relaxed native socket perms to 0777 (non-root producers)"
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "radiobox-pipewire: WARNING — native socket never appeared; non-root producers will fail to connect" >&2
+}
+
 # Make `kitchen` (the renamed XVF sink) the default sink so unrouted content and
 # voice feedback land there rather than on a HDMI fallback.
 set_default_kitchen() {
@@ -111,7 +135,40 @@ set_default_kitchen() {
   done
   echo "radiobox-pipewire: note — kitchen sink not found to set as default (no XVF on this host?)" >&2
 }
-( sleep 5; set_xvf_pcm_level; set_default_kitchen ) &
+( relax_socket_perms; sleep 5; set_xvf_pcm_level; set_default_kitchen ) &
+
+# Start from clean WirePlumber state (ephemeral here anyway; removes any in-life
+# cache that could re-apply a stale per-device suspend timeout).
+export XDG_STATE_HOME=/tmp/xdg-state
+rm -rf "$XDG_STATE_HOME/wireplumber" /root/.local/state/wireplumber 2>/dev/null || true
+mkdir -p "$XDG_STATE_HOME"
+
+# Disable node idle-suspend ENGINE-WIDE by removing the suspend hook from the
+# `main` profile. WirePlumber 0.5.8 does NOT reliably honour
+# `session.suspend-timeout-seconds = 0` (the node still suspends after the 5 s
+# default — confirmed on UTM; Arch [SOLVED] id=309630), and the
+# `wireplumber.profiles` override only takes effect in the MAIN conf, not a
+# .conf.d drop-in (profile resolution reads the main conf). With suspend off the
+# ALSA device stays busy/running, so a short voice cue (boop/ack ~0.4 s) after
+# silence is not lost to a device resume (PipeWire #3597) and the A10 amp never
+# sleeps (gate-1.4). The file is fresh from the image each start, so this insert
+# never accumulates. Match the default `main = {` profile only (not main-*).
+WP_MAIN_CONF=/usr/share/wireplumber/wireplumber.conf
+if grep -q '^  main = {$' "$WP_MAIN_CONF" 2>/dev/null; then
+  sed -i '/^  main = {$/a\    hooks.node.suspend = disabled' "$WP_MAIN_CONF"
+  echo "radiobox-pipewire: disabled WirePlumber node-suspend hook (main profile)"
+else
+  echo "radiobox-pipewire: WARNING — could not find 'main' profile to disable suspend hook" >&2
+fi
+
+# Create all daemon-owned files world-accessible. PipeWire creates its native
+# socket (pipewire-0/-manager) requesting mode 0777 but subject to the umask, so
+# the default 022 yields 0755 (no write bit for others) → non-root producers get
+# `pw_context_connect() failed: Permission denied`. A one-shot chmod loses a race
+# (the daemon RE-creates the socket during startup, reverting to 0755), so set the
+# umask instead: every socket the daemon (re)creates comes up 0777. This is the
+# single-trusted-host model (relax_socket_perms above is now belt-and-braces).
+umask 000
 
 # WirePlumber needs a session bus; run the whole stack under one. `wait -n` exits
 # if any daemon dies so systemd restarts the unit (Restart=on-failure) rather

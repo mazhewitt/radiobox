@@ -230,40 +230,19 @@
     - reload systemd
     - restart whatsapp
 
-# audio-tee: Pi-only daemon (UTM has neither XVF3800 nor dongle). Gating
-# this whole task on audio_tee_enabled keeps UTM's Quadlet set at the
-# original seven containers, per pi-deployment spec scenario "Seven
-# containers active on the UTM VM (audio-tee conditional-out)".
-- name: Install audio-tee Quadlet
-  ansible.builtin.template:
-    src: radiobox-audio-tee.container.j2
-    dest: "{{ quadlet_dest_dir }}/radiobox-audio-tee.container"
-    owner: root
-    group: root
-    mode: "0644"
-  # `| bool`: with jinja2_native off, the profile-derived audio_tee_enabled
-  # arrives as the string "True"/"False" (host_vars/radiobox-pi.yml), so coerce
-  # explicitly — a bare "False" string is truthy. direct-48k → not installed.
-  when: audio_tee_enabled | default(false) | bool
-  notify:
-    - reload systemd
-    - restart audio-tee
-
-# When a profile DISABLES the tee (direct-48k), skipping the install task above
-# is not enough — an already-running unit keeps holding hw:CARD=Array and would
-# contend with the direct onboard-DAC path. Stop + remove it so the spec's
-# "audio-tee Quadlet not installed/started" actually holds on a profile switch.
-- name: Stop audio-tee service when the profile disables it
+# audio-tee: DECOMMISSIONED (pipewire-airplay-zones §2.6). The tee daemon, its
+# snd-aloop loopback, and the Apple USB-C dongle fan-out are gone — PipeWire owns
+# the XVF directly. These two tasks stop + remove any unit left over from a
+# pre-cutover deploy so the host converges on the PipeWire-only topology.
+- name: Stop any leftover audio-tee service (decommissioned)
   ansible.builtin.command: systemctl stop radiobox-audio-tee.service
-  when: not (audio_tee_enabled | default(false) | bool)
   failed_when: false
   changed_when: false
 
-- name: Remove audio-tee Quadlet unit when the profile disables it
+- name: Remove any leftover audio-tee Quadlet unit (decommissioned)
   ansible.builtin.file:
     path: "{{ quadlet_dest_dir }}/radiobox-audio-tee.container"
     state: absent
-  when: not (audio_tee_enabled | default(false) | bool)
   notify:
     - reload systemd
 

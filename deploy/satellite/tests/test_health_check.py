@@ -33,15 +33,18 @@ class TestHealthCheckAggregation:
         assert "return 2" in content, "Script should return 2 for failed"
 
     def test_health_check_script_checks_all_services(self):
-        """health-check.sh checks gluetun, orchestrator, resolver, piper, and wakeword."""
+        """health-check.sh checks gluetun, orchestrator, resolver, piper, wakeword,
+        plus the conditional pipewire + airplay audio-engine services."""
         script_path = Path(__file__).parent.parent / "health-check.sh"
         content = script_path.read_text()
-        
+
         assert "gluetun" in content.lower(), "Should check gluetun"
         assert "orchestrator" in content.lower(), "Should check orchestrator"
         assert "resolver" in content.lower(), "Should check resolver"
         assert "piper" in content.lower(), "Should check piper"
         assert "wakeword" in content.lower(), "Should check wakeword"
+        assert "check_pipewire" in content, "Should check pipewire (pipewire-airplay-zones)"
+        assert "check_airplay" in content, "Should check airplay sidecar (pipewire-airplay-zones)"
 
     def test_health_check_script_uses_remote_execution(self):
         """health-check.sh uses run_remote_root for target-local checks."""
@@ -236,4 +239,80 @@ class TestHealthCheckSystemctl:
         assert "RESOLVER_UNIT=" in content, "Should define resolver unit name"
         assert "PIPER_UNIT=" in content, "Should define piper unit name"
         assert "WAKEWORD_UNIT=" in content, "Should define wakeword unit name"
+        assert "PIPEWIRE_UNIT=" in content, "Should define pipewire unit name"
+        assert "AIRPLAY_UNIT=" in content, "Should define airplay unit name"
         assert "systemctl is-active" in content, "Should check service status via systemctl"
+
+
+class TestCheckConditionalAudioServices:
+    """Functionally exercise check_pipewire()/check_airplay() — the conditional
+    pipewire-airplay-zones units. Verifies skipped-when-not-installed and the
+    deployed-but-down/healthy paths by sourcing the script and stubbing the
+    unit-presence + remote probes."""
+
+    @staticmethod
+    def _run(func: str, *, installed: bool, active: bool = True, probe: str = "") -> dict:
+        script = Path(__file__).parent.parent / "health-check.sh"
+        installed_sh = "yes" if installed else "no"
+        active_sh = "active" if active else "inactive"
+        var = func.split("_", 1)[1].upper()  # check_pipewire -> PIPEWIRE
+        harness = f'''
+            set +e
+            source "{script}"
+            unit_is_installed() {{ echo "{installed_sh}"; }}
+            systemctl_is_active() {{ echo "{active_sh}"; }}
+            run_remote_root() {{ printf '%s' "$PROBE"; }}
+            {func}
+            printf 'STATUS=%s\\n' "${{{var}_STATUS}}"
+            printf 'MSG=%s\\n' "${{{var}_MESSAGE}}"
+            printf 'DETAIL=%s\\n' "${{{var}_DETAIL}}"
+        '''
+        out = subprocess.run(
+            ["bash", "-c", harness],
+            capture_output=True, text=True, env={**os.environ, "PROBE": probe},
+        ).stdout
+        result = {}
+        for line in out.splitlines():
+            if "=" in line:
+                k, _, v = line.partition("=")
+                result[k] = v
+        return result
+
+    def test_pipewire_skipped_when_not_installed(self):
+        res = self._run("check_pipewire", installed=False)
+        assert res["STATUS"] == "skipped", res
+        assert "not deployed" in res["MSG"]
+
+    def test_pipewire_failed_when_installed_but_inactive(self):
+        res = self._run("check_pipewire", installed=True, active=False)
+        assert res["STATUS"] == "failed", res
+
+    def test_pipewire_healthy_when_graph_answers(self):
+        res = self._run("check_pipewire", installed=True, active=True, probe="true")
+        assert res["STATUS"] == "healthy", res
+
+    def test_pipewire_degraded_when_graph_silent(self):
+        res = self._run("check_pipewire", installed=True, active=True, probe="false")
+        assert res["STATUS"] == "degraded", res
+
+    def test_airplay_skipped_when_not_installed(self):
+        res = self._run("check_airplay", installed=False)
+        assert res["STATUS"] == "skipped", res
+        assert "not deployed" in res["MSG"]
+
+    def test_airplay_healthy_with_unreachable_onkyo(self):
+        # /status answering with reachable=false is HEALTHY (idle Onkyo is normal).
+        res = self._run("check_airplay", installed=True, active=True, probe='{"reachable": false}')
+        assert res["STATUS"] == "healthy", res
+        assert "onkyo_reachable" in res["DETAIL"]
+        assert "false" in res["DETAIL"]
+
+    def test_airplay_healthy_with_reachable_onkyo(self):
+        res = self._run("check_airplay", installed=True, active=True, probe='{"reachable": true}')
+        assert res["STATUS"] == "healthy", res
+        assert "true" in res["DETAIL"]
+
+    def test_airplay_failed_when_status_unreachable(self):
+        res = self._run("check_airplay", installed=True, active=True, probe="")
+        assert res["STATUS"] == "failed", res
+        assert "unreachable" in res["MSG"]

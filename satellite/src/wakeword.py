@@ -158,6 +158,30 @@ CHIME_DEVICE = os.environ.get("RADIOBOX_CHIME_DEVICE")
 # annoy indefinitely (voice-timers §4.3, design.md Risks).
 CHIME_AUTO_SILENCE_S = int(os.environ.get("RADIOBOX_CHIME_AUTO_SILENCE_S", "60"))
 
+# pipewire-airplay-zones §3.3 producer cutover. When the PipeWire engine owns
+# the card (pipewire_enabled), every voice-feedback cue (canned ack, tick,
+# late-boop, timer chime) plays as a PipeWire client via `pw-play` instead of
+# the ALSA `aplay`/sounddevice paths. Each stream is tagged
+# `media.role=Notification` so the WirePlumber always-kitchen rule pins it to
+# the `kitchen` sink — voice feedback must never follow content onto the Onkyo.
+# Selected by RADIOBOX_AUDIO_OUT (env_rendering emits `pipewire` when
+# pipewire_enabled, else `alsa`/`null` — the rollback path). pw-play reaches the
+# engine via the shared socket the Quadlet mounts (PIPEWIRE_RUNTIME_DIR/
+# PULSE_SERVER); the legacy ALSA paths stay for the pipewire_enabled=false gate.
+AUDIO_OUT = os.environ.get("RADIOBOX_AUDIO_OUT", "alsa").strip().lower()
+PIPEWIRE_MODE = AUDIO_OUT == "pipewire"
+
+
+def _pwplay_command(path: Path, *, volume: float | None = None) -> list[str]:
+    """pw-play argv for a voice-feedback WAV. `--media-role=Notification` is the
+    property the WirePlumber rule matches to pin the stream to the kitchen sink.
+    `volume` (linear 0.0–1.0) is unused today but kept for a future live-duck."""
+    cmd = ["pw-play", "--media-role=Notification"]
+    if volume is not None:
+        cmd.append(f"--volume={volume}")
+    cmd.append(str(path))
+    return cmd
+
 
 def load_canned_manifest(canned_dir: Path = CANNED_DIR) -> dict[str, list[Path]]:
     """Load `manifest.toml` and resolve each phrase id to its WAV path.
@@ -592,12 +616,28 @@ def dispatch(cfg: Config, wav_bytes: bytes, *, confidence: float, turn_id: str =
 
 
 def _play_wav_blocking(path: Path) -> None:
+    # §3.3 PipeWire cutover: play as a graph client via pw-play, tagged
+    # media.role=Notification (pinned to kitchen by WirePlumber). No ALSA/dmix
+    # fallback chain here — under PipeWire the engine owns the card and the
+    # legacy paths can't open it. Failures are logged; the cue is best-effort.
+    if PIPEWIRE_MODE:
+        try:
+            subprocess.run(
+                _pwplay_command(path),
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+            )
+        except (FileNotFoundError, subprocess.CalledProcessError) as err:
+            LOG.warning("voice-feedback pw-play failed: %s", err)
+        return
+
     # When RADIOBOX_ACK_DEVICE is set, prefer aplay with the explicit
     # ALSA alias (typically a dmix-backed PCM that can mix with the
     # resolver's mpv stream). Sounddevice's default-device path can
     # "succeed" without actually emitting audio when mpv is concurrently
     # holding a single-stream PCM (UTM evidence, 2026-05-12). The Pi
-    # production path uses plug_C50 here and works either way.
+    # production path uses plug_XVF3800 here and works either way.
     if ACK_DEVICE:
         command = ["aplay", "-q", "-D", ACK_DEVICE, str(path)]
         try:
@@ -1072,9 +1112,8 @@ def _play_chime_via_sounddevice(path: Path) -> dict | None:
 def _play_chime_via_aplay(path: Path) -> dict:
     """Fallback path: shell out to aplay. Used only when sounddevice
     failed (e.g. no PortAudio backend reachable). Goes through the ALSA
-    `CHIME_DEVICE` alias which on Pi is `plug_C50_chime` (currently
-    silent due to dmix issue — see follow-up); on hosts where dmix
-    works, this is the canonical path."""
+    `CHIME_DEVICE` alias which on Pi is `plug_XVF3800`; on hosts where
+    dmix works, this is the canonical path."""
     command = ["aplay", "-q"]
     if CHIME_DEVICE:
         command.extend(["-D", CHIME_DEVICE])
@@ -1091,6 +1130,60 @@ def _play_chime_via_aplay(path: Path) -> dict:
         LOG.warning("chime aplay launch failed: %s", err)
         return {"completed": False, "interrupted": False, "played_ms": 0,
                 "error": "aplay_unavailable"}
+
+    with _chime_lock:
+        global _chime_process
+        if _chime_process is not None and _chime_process.poll() is None:
+            _chime_process.kill()
+        _chime_process = proc
+
+    interrupted = False
+    timed_out = False
+    try:
+        proc.wait(timeout=CHIME_AUTO_SILENCE_S)
+    except subprocess.TimeoutExpired:
+        LOG.warning("chime auto-silence after %ds; killing playback", CHIME_AUTO_SILENCE_S)
+        proc.kill()
+        proc.wait()
+        timed_out = True
+    finally:
+        with _chime_lock:
+            if _chime_process is proc:
+                _chime_process = None
+
+    played_ms = int((time.monotonic() - started) * 1000)
+    rc = proc.returncode
+    if rc is not None and rc < 0:
+        interrupted = True
+
+    return {
+        "completed": (not interrupted) and (not timed_out),
+        "interrupted": interrupted,
+        "auto_silenced": timed_out,
+        "played_ms": played_ms,
+    }
+
+
+def _play_chime_via_pwplay(path: Path) -> dict:
+    """§3.3 PipeWire chime path: play via pw-play as a graph client, tagged
+    media.role=Notification (WirePlumber pins it to kitchen). Managed as a
+    subprocess via `_chime_process` — the SAME slot the aplay backend uses — so
+    stop_chime()/auto-silence kill it and attenuate_chime() silences it. Like
+    the aplay backend, pw-play has no live volume control, so a barge-in duck
+    degrades to silencing the remainder of the chime (acceptable: the user is
+    mid-command)."""
+    command = _pwplay_command(path)
+    started = time.monotonic()
+    try:
+        proc = subprocess.Popen(
+            command,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+    except FileNotFoundError as err:
+        LOG.warning("chime pw-play launch failed: %s", err)
+        return {"completed": False, "interrupted": False, "played_ms": 0,
+                "error": "pwplay_unavailable"}
 
     with _chime_lock:
         global _chime_process
@@ -1145,6 +1238,11 @@ def play_chime_blocking(wav_file: str) -> dict:
         LOG.warning("chime wav %r not found in %s", wav_file, CHIME_DIR)
         return {"completed": False, "interrupted": False, "played_ms": 0,
                 "error": "chime_wav_not_found"}
+
+    # §3.3 PipeWire cutover: under the engine, pw-play is the only backend (the
+    # card is owned by PipeWire; sounddevice/aplay can't open it).
+    if PIPEWIRE_MODE:
+        return _play_chime_via_pwplay(path)
 
     sd_result = _play_chime_via_sounddevice(path)
     if sd_result is not None:
@@ -1217,10 +1315,12 @@ def restore_chime() -> bool:
     Sounddevice backend: stops the attenuated playback and replays the
     original PCM at full volume.
 
-    Aplay backend: no-op. aplay was stopped by `attenuate_chime`; we do
-    not re-fire it because aplay cannot seek, so "restoring" would mean
-    restarting from the beginning — a worse UX than letting the chime
-    end early.
+    Aplay / pw-play (PIPEWIRE_MODE) backend: always a no-op returning False.
+    The subprocess was killed by `attenuate_chime` and neither aplay nor
+    pw-play can seek, so "restoring" would mean restarting from the beginning
+    — a worse UX than letting the chime end early. (The orchestrator's
+    restore-after-listen will see False here even though the duck succeeded;
+    that's an expected telemetry no-op, not a failure.)
 
     Returns True if a chime was restored to full volume, False otherwise.
     """

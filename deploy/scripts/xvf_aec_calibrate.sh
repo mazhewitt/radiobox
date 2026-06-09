@@ -26,7 +26,7 @@ set -euo pipefail
 
 XVF_HOST="${XVF_HOST:-/usr/local/bin/xvf_host}"
 ALSA_CAPTURE_DEVICE="${ALSA_CAPTURE_DEVICE:-hw:CARD=Array}"
-ALSA_PLAYBACK_DEVICE="${ALSA_PLAYBACK_DEVICE:-plug_tee}"
+ALSA_PLAYBACK_DEVICE="${ALSA_PLAYBACK_DEVICE:-plug_XVF3800}"
 
 # Production mux defaults (read from the chip after a fresh deploy).
 PROD_OP_L_CAT=8   # MUX_USER_CHOSEN_CHANNELS

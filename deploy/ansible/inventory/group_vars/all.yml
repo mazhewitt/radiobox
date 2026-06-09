@@ -24,17 +24,6 @@ piper_image_repository: "localhost/radiobox-piper"
 wakeword_image_tag: "v1.0.0-{{ wakeword_source_rev }}"
 wakeword_image_repository: "localhost/radiobox-wakeword"
 
-# audio-tee: Rust forwarder daemon fanning a 48 kHz stereo loopback sink
-# (plug_tee → snd-aloop) out to the Apple USB-C dongle (48 kHz native) and
-# the ReSpeaker XVF3800 (mono-downmix → resample to 16 kHz, AEC reference).
-# Pi-only. UTM does not deploy this container — see audio_tee_enabled below.
-audio_tee_image_repository: "localhost/radiobox-audio-tee"
-audio_tee_image_tag: "debian-bookworm-{{ audio_tee_source_rev }}"
-# Gate for the audio-tee container deploy: only true on hosts with both an
-# XVF3800 (AEC reference) and the Apple USB-C dongle (physical playback).
-# Pi sets this to true via host_vars; UTM and CI fixtures leave it false.
-audio_tee_enabled: false
-
 # WhatsApp bridge: built from verygoodplugins/whatsapp-mcp at the pin in
 # deploy/whatsapp/upstream.yml (loaded by the image_delivery role). The tag
 # combines the upstream pin short SHA with whatsapp_local_rev (the short SHA
