@@ -68,9 +68,17 @@
   register: env_dev_snd
   changed_when: false
 
+# pipewire-airplay-zones §3.1: when pipewire_enabled, the resolver is a PipeWire
+# client (mpv --ao=pipewire, zone controller shells pw-dump/pw-metadata) — it
+# MUST render as `pipewire`, NOT fall through to the /dev/snd alsa/null detection
+# (which would leave createPipeWireController() unbuilt and every zone switch
+# returning pipewire_unavailable). The alsa/null detection applies only when
+# PipeWire is off (the legacy direct-ALSA path).
 - name: Set rendered audio output mode
   ansible.builtin.set_fact:
-    _radiobox_audio_out: "{{ 'alsa' if env_dev_snd.stat.exists else 'null' }}"
+    _radiobox_audio_out: >-
+      {{ 'pipewire' if (pipewire_enabled | default(false) | bool)
+         else ('alsa' if env_dev_snd.stat.exists else 'null') }}
 
 - name: Copy wakeword play fixture
   ansible.builtin.copy:
