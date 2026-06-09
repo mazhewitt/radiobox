@@ -13,6 +13,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 })
 vi.mock('../../src/airplaySidecar.js', () => ({
   getAirplayStatus: vi.fn(),
+  setAirplaySession: vi.fn(async () => {}),
 }))
 
 import { exec } from 'node:child_process'

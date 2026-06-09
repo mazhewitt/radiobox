@@ -16,6 +16,7 @@ import { join } from 'node:path'
 vi.mock('../../src/airplaySidecar.js', () => ({
   getAirplayStatus: vi.fn(),
   setAirplayVolume: vi.fn(),
+  setAirplaySession: vi.fn(async () => {}),
 }))
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>()
@@ -39,7 +40,7 @@ let dir: string
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'zone-vol-'))
   __resetZoneStateForTests()
-  await initZoneState({ controller: controller(), statePath: join(dir, 'zone.json') })
+  await initZoneState({ controller: controller(), statePath: join(dir, 'zone.json'), airplaySession: async () => {} })
   await setZone('living_room') // effective = living_room
   vi.clearAllMocks()
 })
