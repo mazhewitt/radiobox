@@ -131,6 +131,45 @@
     mode: "0640"
   notify: "restart resolver"
 
+# Dev VM (laptop_vms) points OLLAMA_BASE_URL / RADIOBOX_ASR_URL at the laptop's
+# mDNS `.local` name so the target survives the laptop's DHCP churn as it roams
+# the LAN. But the orchestrator runs in a container that can't resolve mDNS —
+# only the VM host can, via avahi — so translate any `.local` endpoint to its
+# current IPv4 here, on the host, at deploy time, before rendering the env.
+# Inventory keeps the stable mDNS name as the source of truth; if the laptop's
+# IP changes mid-session, re-deploy. No-op on the Pi (prod uses numeric IPs).
+- name: Resolve laptop mDNS host for the Ollama endpoint (dev VM only)
+  ansible.builtin.command:
+    cmd: "getent ahostsv4 {{ ollama_base_url | urlsplit('hostname') }}"
+  register: _dev_ollama_mdns
+  changed_when: false
+  when:
+    - "'laptop_vms' in group_names"
+    - (ollama_base_url | urlsplit('hostname')) is search('\\.local$')
+
+- name: Repoint Ollama endpoint at the resolved IPv4 (containers can't do mDNS)
+  ansible.builtin.set_fact:
+    ollama_base_url: "{{ ollama_base_url | urlsplit('scheme') }}://{{ _dev_ollama_mdns.stdout.split() | first }}:{{ ollama_base_url | urlsplit('port') }}"
+  when:
+    - not (_dev_ollama_mdns.skipped | default(false))
+    - (_dev_ollama_mdns.stdout | default('') | length) > 0
+
+- name: Resolve laptop mDNS host for the ASR endpoint (dev VM only)
+  ansible.builtin.command:
+    cmd: "getent ahostsv4 {{ radiobox_asr_url | urlsplit('hostname') }}"
+  register: _dev_asr_mdns
+  changed_when: false
+  when:
+    - "'laptop_vms' in group_names"
+    - (radiobox_asr_url | urlsplit('hostname')) is search('\\.local$')
+
+- name: Repoint ASR endpoint at the resolved IPv4 (containers can't do mDNS)
+  ansible.builtin.set_fact:
+    radiobox_asr_url: "{{ radiobox_asr_url | urlsplit('scheme') }}://{{ _dev_asr_mdns.stdout.split() | first }}:{{ radiobox_asr_url | urlsplit('port') }}"
+  when:
+    - not (_dev_asr_mdns.skipped | default(false))
+    - (_dev_asr_mdns.stdout | default('') | length) > 0
+
 - name: Render orchestrator env file
   ansible.builtin.template:
     src: orchestrator.env.j2

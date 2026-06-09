@@ -7,24 +7,24 @@ SHELL := /usr/bin/env bash
 help: ## Show available targets.
 	@awk 'BEGIN { FS = ":.*##"; printf "Radiobox test targets:\n" } /^[a-zA-Z0-9_-]+:.*##/ { printf "  %-24s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
-test-all: ## Run the full laptop regression: local unit/mocked tests, then UTM full audio/wake-word e2e. Use before merging. Defaults UTM_VM_HOST=192.168.64.5, UTM_VM_USER=mazdahewitt; override for a different guest.
-	@UTM_VM_HOST="$${UTM_VM_HOST:-192.168.64.5}" \
+test-all: ## Run the full laptop regression: local unit/mocked tests, then UTM full audio/wake-word e2e. Use before merging. Defaults UTM_VM_HOST=radiobox-vm-host.local, UTM_VM_USER=mazdahewitt; override for a different guest.
+	@UTM_VM_HOST="$${UTM_VM_HOST:-radiobox-vm-host.local}" \
 	 UTM_VM_USER="$${UTM_VM_USER:-mazdahewitt}" \
 	 ./deploy/test-all.sh all
 
 test-local: ## Run local isolated unit and mocked component tests only.
 	@./deploy/test-all.sh local
 
-test-utm: ## Run developer-managed UTM full audio/wake-word e2e only. Defaults UTM_VM_HOST=192.168.64.5, UTM_VM_USER=mazdahewitt; override for a different guest.
-	@UTM_VM_HOST="$${UTM_VM_HOST:-192.168.64.5}" \
+test-utm: ## Run developer-managed UTM full audio/wake-word e2e only. Defaults UTM_VM_HOST=radiobox-vm-host.local, UTM_VM_USER=mazdahewitt; override for a different guest.
+	@UTM_VM_HOST="$${UTM_VM_HOST:-radiobox-vm-host.local}" \
 	 UTM_VM_USER="$${UTM_VM_USER:-mazdahewitt}" \
 	 ./deploy/test-all.sh utm
 
 test-from-scratch-deployment: ## Validate bootstrap path: create disposable Lima instance, apply bootstrap.yml, verify Quadlet stack, tear down. Run when deploy/ansible/**, bootstrap_lima_vm.py, or Quadlet units change.
 	@./deploy/test-from-scratch.sh
 
-deploy-utm: ## Deploy latest local build to the UTM dev VM. Image tags include the git short SHA (and -dirty-<epoch> on a dirty tree), so any commit auto-invalidates the build cache and ships fresh. Defaults UTM_VM_HOST=192.168.64.5, UTM_VM_USER=mazdahewitt; override for a different guest.
-	@UTM_VM_HOST="$${UTM_VM_HOST:-192.168.64.5}" \
+deploy-utm: ## Deploy latest local build to the UTM dev VM. Image tags include the git short SHA (and -dirty-<epoch> on a dirty tree), so any commit auto-invalidates the build cache and ships fresh. Defaults UTM_VM_HOST=radiobox-vm-host.local, UTM_VM_USER=mazdahewitt; override for a different guest.
+	@UTM_VM_HOST="$${UTM_VM_HOST:-radiobox-vm-host.local}" \
 	 UTM_VM_USER="$${UTM_VM_USER:-mazdahewitt}" \
 	 ./deploy/utm/deploy.sh
 
@@ -80,14 +80,14 @@ train-picker: ## Re-train the picker classifier from sounds/manifest.toml, writi
 
 # Bridge runs sudo because podman exec needs root in the rootful Quadlet setup.
 # Hosts: PI  uses RADIOBOX_PI_HOST (default radiobox-pi) + RADIOBOX_PI_SSH_USER (default mazhewitt).
-#        UTM uses UTM_VM_HOST (default 192.168.64.5) + UTM_VM_USER (default mazdahewitt).
+#        UTM uses UTM_VM_HOST (default radiobox-vm-host.local) + UTM_VM_USER (default mazdahewitt).
 list-whatsapp-groups-pi: ## List WhatsApp group JIDs known to the Pi bridge (reads SQLite via podman exec).
 	@PI_HOST="$${RADIOBOX_PI_HOST:-radiobox-pi}"; \
 	 PI_USER="$${RADIOBOX_PI_SSH_USER:-mazhewitt}"; \
 	 ssh "$$PI_USER@$$PI_HOST" "sudo bash -s" < deploy/scripts/whatsapp-list-groups.sh
 
 list-whatsapp-groups-utm: ## List WhatsApp group JIDs known to the UTM bridge (reads SQLite via podman exec).
-	@UTM_VM_HOST="$${UTM_VM_HOST:-192.168.64.5}"; \
+	@UTM_VM_HOST="$${UTM_VM_HOST:-radiobox-vm-host.local}"; \
 	 UTM_VM_USER="$${UTM_VM_USER:-mazdahewitt}"; \
 	 ssh "$$UTM_VM_USER@$$UTM_VM_HOST" "sudo bash -s" < deploy/scripts/whatsapp-list-groups.sh
 
@@ -101,7 +101,7 @@ pair-whatsapp-pi: ## Start Pi bridge and render its current QR locally for scann
 	 ./deploy/scripts/whatsapp-pair.sh "$$PI_USER@$$PI_HOST"
 
 pair-whatsapp-utm: ## Start UTM bridge and render its current QR locally for scanning.
-	@UTM_VM_HOST="$${UTM_VM_HOST:-192.168.64.5}"; \
+	@UTM_VM_HOST="$${UTM_VM_HOST:-radiobox-vm-host.local}"; \
 	 UTM_VM_USER="$${UTM_VM_USER:-mazdahewitt}"; \
 	 ./deploy/scripts/whatsapp-pair.sh "$$UTM_VM_USER@$$UTM_VM_HOST"
 
@@ -111,7 +111,7 @@ stop-whatsapp-pi: ## Stop the Pi bridge (no QR cycling, no pairing attempts).
 	 ssh "$$PI_USER@$$PI_HOST" 'sudo systemctl stop radiobox-whatsapp.service'
 
 stop-whatsapp-utm: ## Stop the UTM bridge (no QR cycling, no pairing attempts).
-	@UTM_VM_HOST="$${UTM_VM_HOST:-192.168.64.5}"; \
+	@UTM_VM_HOST="$${UTM_VM_HOST:-radiobox-vm-host.local}"; \
 	 UTM_VM_USER="$${UTM_VM_USER:-mazdahewitt}"; \
 	 ssh "$$UTM_VM_USER@$$UTM_VM_HOST" 'sudo systemctl stop radiobox-whatsapp.service'
 
