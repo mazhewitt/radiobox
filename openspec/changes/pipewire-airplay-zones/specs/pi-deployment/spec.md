@@ -83,6 +83,8 @@ The system SHALL play the timer chime through PipeWire as a voice-feedback strea
 
 The `radiobox-pipewire` container SHALL publish its runtime socket directory on a shared named volume mounted read-write by every audio producer — the resolver (mpv), librespot, piper, and the wakeword/satellite container (earcon, canned ack, chime, plus wakeword capture). Those client containers SHALL set the PipeWire/PulseAudio environment (`PIPEWIRE_RUNTIME_DIR` / `PULSE_SERVER`) to connect to the shared socket, mirroring the existing shared-`/etc/asound.conf` pattern. Because the transport is a Unix domain socket on a shared volume (not SysV SHM), `--ipc=host` SHALL NOT be required for the PipeWire socket.
 
+Producer images SHALL carry the PipeWire client tools they actually use. In particular the **resolver** image SHALL include `pw-dump`, `pw-metadata`, and `wpctl` — the zone controller shells `pw-dump`/`pw-metadata <stream> target.object <sink>` to list sinks and live-retarget content nodes; without these binaries the controller cannot discover or move streams even with the socket mounted.
+
 #### Scenario: All producers reach the graph through the shared socket
 
 - **WHEN** the Pi stack is up with `pipewire_enabled: true`
@@ -95,6 +97,28 @@ The `radiobox-pipewire` container SHALL publish its runtime socket directory on 
 - **WHEN** the PipeWire container is running and music plays on the `kitchen` zone
 - **THEN** the wakeword container captures from the XVF via the PipeWire capture node
 - **AND** `radiobox-wakeword.service` stays active and continues detecting the wake word over music (XVF hardware AEC preserved)
+
+### Requirement: The resolver is wired as a PipeWire client and can reach the AirPlay sidecar
+
+When `pipewire_enabled`, the deploy SHALL render the resolver into PipeWire mode and give it a working path to both the PipeWire graph and the AirPlay sidecar. Specifically:
+
+- `env_rendering` SHALL set `RADIOBOX_AUDIO_OUT=pipewire` for the resolver when `pipewire_enabled` (so `createPipeWireController()` is constructed and mpv uses `--ao=pipewire`). The existing `/dev/snd`-based detection (alsa/null) applies only when `pipewire_enabled` is false; the detection SHALL NOT silently leave the resolver on `alsa` while PipeWire is enabled.
+- The resolver SHALL be configured with `RADIOBOX_AIRPLAY_SIDECAR_URL` pointing at an address reachable **from the gluetun network namespace** the resolver runs in. The sidecar listens on the host network (default `:8730`); the resolver's netns loopback is NOT the host, so the default `127.0.0.1:8730` SHALL NOT be relied on across the namespace boundary.
+
+When `pipewire_enabled` is false, the resolver SHALL remain on the existing ALSA/null path with no zone controller (the feature is inert), exactly as today.
+
+#### Scenario: Resolver runs in PipeWire mode when enabled
+
+- **WHEN** the stack is deployed with `pipewire_enabled: true`
+- **THEN** the resolver container's `RADIOBOX_AUDIO_OUT` is `pipewire` (not `alsa`)
+- **AND** a `GET /output/zone` reflects a live PipeWire-backed zone (not a `pipewire_unavailable` / no-controller state)
+
+#### Scenario: Resolver reaches the sidecar across the netns
+
+- **WHEN** the stack is up with `pipewire_enabled: true` and the Onkyo is reachable
+- **AND** a client POSTs `{ "zone": "living_room" }` to the resolver's `/output/zone`
+- **THEN** the resolver reaches the airplay sidecar (via `RADIOBOX_AIRPLAY_SIDECAR_URL`) to start the session and retarget content
+- **AND** the switch does not fail due to the sidecar being unreachable from the resolver's namespace
 
 ## REMOVED Requirements
 
