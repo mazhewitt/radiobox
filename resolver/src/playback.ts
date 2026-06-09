@@ -6,7 +6,7 @@ import { performance } from 'node:perf_hooks'
 import { getCookieHeader, isBbcRelatedUrl } from './cookieJar.js'
 import { withSpan } from './span.js'
 import { playbackSerial } from './serial.js'
-import { getEffectiveZone } from './zone.js'
+import { getEffectiveZone, endLivingRoomSessionForStop } from './zone.js'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -1715,6 +1715,13 @@ async function stopPlaybackBody(): Promise<PlaybackState> {
     transitionTo('idle')
     return getState()
   }
+
+  // When content was on the living room, stopping playback tears the AirPlay
+  // session down (restore the Onkyo's input + power it off) per the lifecycle
+  // spec. No-op on the kitchen zone or the alsa/null path. We already hold the
+  // playback mutex, so this takes none. Best-effort — a sidecar hiccup must not
+  // wedge a stop.
+  await endLivingRoomSessionForStop().catch(() => {})
 
   if (!mpvProcess || mpvProcess.exitCode !== null) {
     return { state: 'idle' }
