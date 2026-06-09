@@ -39,8 +39,9 @@ import os
 import select
 import signal
 import struct
+import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
 # pyatv and aiohttp are imported lazily (inside the methods/builders that use
 # them) so the pure session/state logic is importable — and unit-testable —
@@ -48,6 +49,15 @@ from typing import Optional
 # __future__ import annotations` above already makes all type hints lazy strings.
 
 log = logging.getLogger("radiobox-airplay")
+
+# A session that's been *active* but has carried no real audio (only underrun
+# silence) for longer than this is treated as STALE on the next start: the Onkyo
+# may have dropped the idle RAOP stream (which pyatv's stream_file never surfaces
+# as an error), so a no-op start would pour fresh audio into a dead stream and
+# the room stays silent (UTM 2026-06-09, the "session wedge"). Past the window we
+# re-attach a fresh stream. Wider than any normal first-byte buffering gap so a
+# healthy station change (audio flowing) is still a seamless no-op.
+_SESSION_STALE_SECS = float(os.environ.get("RADIOBOX_AIRPLAY_STALE_SECS", "30"))
 
 
 # ── Config ────────────────────────────────────────────────────────────────────
@@ -243,9 +253,25 @@ class _FifoWavReader(io.BufferedIOBase):
     POLL_SECONDS = 0.05  # max wait for FIFO data before emitting a silence tick
     SILENCE_TICK = 8192  # bytes of silence per underrun tick (~46 ms @44.1k/2ch)
 
-    def __init__(self, cfg: Config) -> None:
+    def __init__(
+        self,
+        cfg: Config,
+        on_audio: Optional[Callable[[], None]] = None,
+        on_idle: Optional[Callable[[], None]] = None,
+        idle_secs: float = _SESSION_STALE_SECS,
+    ) -> None:
         super().__init__()
         self._cfg = cfg
+        # Pinged on every chunk of REAL audio (never on a silence tick) so the
+        # session can tell a live, content-carrying stream from a stale idle one.
+        self._on_audio = on_audio
+        # Pinged once the FIFO has been SILENT (no writer / no content) for longer
+        # than ``idle_secs`` — the session may have rotted (the Onkyo drops an idle
+        # RAOP stream and pyatv's stream_file never errors). Latched here, during
+        # the idle, so it's race-free against the next play's first audio chunk.
+        self._on_idle = on_idle
+        self._idle_secs = idle_secs
+        self._last_real_monotonic = time.monotonic()
         self._header = _wav_header(cfg.sample_rate, cfg.channels)
         self._header_off = 0
         # O_NONBLOCK: opening succeeds even before the pipe-sink attaches a writer
@@ -276,7 +302,15 @@ class _FifoWavReader(io.BufferedIOBase):
             except BlockingIOError:
                 data = b""
             if data:
+                self._last_real_monotonic = time.monotonic()
+                if self._on_audio is not None:
+                    self._on_audio()  # live content → refresh the session clock
                 return data
+        # Underrun (no real data): emit a bounded silence tick, and if the FIFO
+        # has been silent past the window, latch the session stale so the next
+        # start re-attaches a fresh stream rather than no-op'ing onto a dead one.
+        if self._on_idle is not None and (time.monotonic() - self._last_real_monotonic) > self._idle_secs:
+            self._on_idle()
         return b"\x00" * min(n, self.SILENCE_TICK)
 
     # Some miniaudio paths call read1(); alias it to read.
@@ -316,6 +350,15 @@ class AirplaySession:
         self._session_active = False
         self._saved_input: Optional[str] = None
         self._stream_task: Optional[asyncio.Task] = None
+        # Liveness clock for stale-session detection. `_session_started` is set
+        # when a session begins (or a stream restarts); `_last_audio` is bumped by
+        # the FIFO reader on every real-audio chunk. A session that's gone past
+        # `_SESSION_STALE_SECS` with no real audio is re-attached on next start.
+        self._session_started_monotonic: Optional[float] = None
+        self._last_audio_monotonic: Optional[float] = None
+        # Set by the reader (race-free, during the idle) once the FIFO has been
+        # silent past the staleness window; cleared only by a (re)attach.
+        self._stale_latched = False
 
     # -- reachability + connection --------------------------------------------
 
@@ -430,13 +473,66 @@ class AirplaySession:
             self._saved_input = None
         await eiscp_send(self._cfg, "PWR00")
 
+    def _note_audio(self) -> None:
+        """Reader callback: real audio is flowing, so the stream is live. Does NOT
+        clear the stale latch — once the reader has seen the session go idle, only
+        a re-attach is trusted (audio can flow into a silently-dead RAOP stream)."""
+        self._last_audio_monotonic = time.monotonic()
+
+    def _mark_stale(self) -> None:
+        """Reader callback: the FIFO has been idle past the window — latch stale."""
+        self._stale_latched = True
+
+    def _is_stale(self) -> bool:
+        """True if this active session is known stale: the reader latched a long
+        idle, OR (belt-and-braces, for a stream_file that stopped reading) it has
+        carried no real audio since it started, past the window."""
+        if self._stale_latched:
+            return True
+        reference = self._last_audio_monotonic or self._session_started_monotonic
+        if reference is None:
+            return False
+        return (time.monotonic() - reference) > _SESSION_STALE_SECS
+
+    async def _restart_stream(self) -> None:
+        """Heal a stale session: tear down the (possibly dead) stream task and
+        pyatv connection, then spin up a fresh stream — WITHOUT power-cycling the
+        receiver (it stays on; only the AirPlay attach is renewed). Caller holds
+        ``_session_lock``; the stream loop never takes it, so cancel-await is safe.
+        """
+        task = self._stream_task
+        self._stream_task = None
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        await self._close_atv()
+        self._last_audio_monotonic = None
+        self._session_started_monotonic = time.monotonic()
+        self._stale_latched = False
+        self._stream_task = asyncio.create_task(self._stream_loop())
+        log.info("stale session re-attached (fresh AirPlay stream)")
+
     async def start_session(self) -> None:
-        """Begin streaming living_room → Onkyo (idempotent). Powers on + switches
-        input, then runs the FIFO pump (with reconnect) until stop_session."""
+        """Begin streaming living_room → Onkyo. Powers on + switches input, then
+        runs the FIFO pump (with reconnect) until stop_session. Idempotent for a
+        HEALTHY active session; an active-but-STALE one is re-attached so new
+        content never lands on a silently-dead stream (the session wedge)."""
         async with self._session_lock:
             if self._session_active:
+                if self._is_stale():
+                    log.warning(
+                        "session active but stale (no audio for >%.0fs) — re-attaching",
+                        _SESSION_STALE_SECS,
+                    )
+                    await self._restart_stream()
                 return
             self._session_active = True
+            self._session_started_monotonic = time.monotonic()
+            self._last_audio_monotonic = None
+            self._stale_latched = False
             await self._begin_onkyo()
             self._stream_task = asyncio.create_task(self._stream_loop())
             log.info("session started")
@@ -472,7 +568,10 @@ class AirplaySession:
                     await asyncio.sleep(2)  # receiver still booting / transient
                     continue
                 reader = await asyncio.get_running_loop().run_in_executor(
-                    None, _FifoWavReader, self._cfg
+                    None,
+                    lambda: _FifoWavReader(
+                        self._cfg, on_audio=self._note_audio, on_idle=self._mark_stale
+                    ),
                 )
                 log.info("streaming FIFO %s → Onkyo", self._cfg.fifo_path)
                 try:
