@@ -22,11 +22,10 @@ wake_capture_device: "hw:0,0"
 # NOTE: until the §3 producer cutover, voice feedback still plays via plug:dmix
 # on this same card, so acks can clash with kitchen content while music plays.
 pipewire_kitchen_alsa_path: "hw:0,0"
-# voice-timers §6.2 — chime sink. UTM doesn't ship the C50 dmix chain
-# (no Jabra hardware), so route through the system default PCM. This
-# still validates the env-var plumbing end-to-end on the dev mirror per
-# `feedback_pi_mirrors_utm`; production routes via `plug_C50_chime` on
-# the Pi (see radiobox-pi.yml).
+# voice-timers §6.2 — chime sink. UTM has no XVF dmix chain, so route through
+# the system default PCM. This still validates the env-var plumbing end-to-end
+# on the dev mirror per `feedback_pi_mirrors_utm`; production routes via
+# `plug_XVF3800` on the Pi (see radiobox-pi.yml).
 wake_chime_device: "default"
 # Canned-ack sink (aye_alright, boop, stopped, etc.). UTM's `default`
 # PCM is `plug → hw:0,0` (single-stream): mpv's radio playback holds

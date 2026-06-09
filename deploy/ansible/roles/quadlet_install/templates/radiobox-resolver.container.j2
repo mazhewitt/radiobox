@@ -4,14 +4,12 @@
 
 [Unit]
 Description=Radiobox unified resolver (Tier 1/2/3)
-{# audio-tee ordering only when the daemon is installed (tee-* profiles). In
-   direct-48k the tee unit is absent, so writers must not order on it. #}
 {# §2.5 producer cutover: when PipeWire is the engine, the resolver is a PipeWire
    client (mpv --ao=pipewire + the zone controller's pw-dump/pw-metadata) and must
    start after the graph is up. The socket is a Unix socket on a shared volume, so
    the resolver's gluetun netns is irrelevant to reaching it. #}
-After=radiobox-gluetun.service{{ ' radiobox-pipewire.service' if pipewire_enabled | default(false) | bool else '' }}{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
-Wants=radiobox-gluetun.service{{ ' radiobox-pipewire.service' if pipewire_enabled | default(false) | bool else '' }}{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
+After=radiobox-gluetun.service{{ ' radiobox-pipewire.service' if pipewire_enabled | default(false) | bool else '' }}
+Wants=radiobox-gluetun.service{{ ' radiobox-pipewire.service' if pipewire_enabled | default(false) | bool else '' }}
 BindsTo=radiobox-gluetun.service
 PartOf=radiobox-gluetun.service
 # Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
@@ -24,9 +22,10 @@ Image=localhost/radiobox-resolver:{{ resolver_image_tag }}
 ContainerName=radiobox-resolver
 Network=container:radiobox-gluetun
 EnvironmentFile=/etc/radiobox/resolver.env
-# xvf_audio_profile: ALSA dmix_XVF3800 slave rate (igetenv in asound.conf).
-# Must match every other plug_XVF3800 opener (piper/wakeword/librespot).
-Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(16000) }}
+# ALSA dmix_XVF3800 slave rate (igetenv in asound.conf), used only on the
+# pipewire_enabled=false rollback path. Must match every other plug_XVF3800
+# opener (piper/wakeword/librespot).
+Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(48000) }}
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
 {{ _resolver_audio_group_directive | default('# GroupAdd omitted: no capture hardware on this host') }}
 Volume=/var/lib/radiobox/bbc-storage-state.json:/app/bbc-storage-state.json:Z

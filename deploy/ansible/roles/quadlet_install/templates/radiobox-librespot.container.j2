@@ -14,9 +14,9 @@
 
 [Unit]
 Description=Radiobox librespot (Spotify Connect receiver)
-{# audio-tee ordering only when the daemon is installed (tee-* profiles). #}
-After=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
-Wants=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
+{# §3.2 PipeWire cutover: order after the audio engine when it owns the card. #}
+After=network-online.target{{ ' radiobox-pipewire.service' if pipewire_enabled | default(false) | bool else '' }}
+Wants=network-online.target{{ ' radiobox-pipewire.service' if pipewire_enabled | default(false) | bool else '' }}
 # Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
 # under [Service] (silently falls back to 10s). See radiobox-gluetun for rationale.
 StartLimitIntervalSec=300s
@@ -28,14 +28,30 @@ StartLimitBurst=10
 # updates lag by days/weeks. Do NOT use `:latest`.
 Image={{ librespot_image }}
 ContainerName=radiobox-librespot
-# xvf_audio_profile: ALSA dmix_XVF3800 slave rate (igetenv in the host-mounted
-# asound.conf). Must match every other plug_XVF3800 opener (resolver/piper/
-# wakeword) or the dmix SysV-SHM slaves diverge (project_alsa_dmix_ipc_namespace).
-Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(16000) }}
 # zeroconf (mDNS) discovery for Spotify Connect requires a real LAN
 # interface — host networking is the documented librespot shape.
 # We are explicitly outside gluetun's netns; host networking is fine.
 Network=host
+{% if pipewire_enabled | default(false) | bool %}
+# §3.2 PipeWire cutover: librespot streams Spotify content into the graph via the
+# pulseaudio backend talking to pipewire-pulse over the shared socket (mounted
+# below; PULSE_SERVER set). It's content (not voice feedback), so it lands on the
+# default sink and the resolver retargets it per zone like mpv. No dmix, no
+# /dev/snd, no --ipc=host (the transport is a Unix socket on a shared volume).
+# NOTE (Pi-validation pending): requires the upstream image to be built with the
+# pulseaudio backend; if absent, librespot fails fast at startup — swap to a
+# pulse-capable image (the image is community-maintained, see header).
+Volume=radiobox-pipewire-socket.volume:{{ pipewire_runtime_dir }}
+Environment=PIPEWIRE_RUNTIME_DIR={{ pipewire_runtime_dir }}
+Environment=PULSE_SERVER={{ pipewire_pulse_server }}
+# --entrypoint forces the librespot binary regardless of the upstream image's
+# default ENTRYPOINT.
+PodmanArgs=--replace --entrypoint=librespot
+{% else %}
+# ALSA dmix_XVF3800 slave rate (igetenv in the host-mounted asound.conf),
+# rollback path only. Must match every other plug_XVF3800 opener (resolver/piper/
+# wakeword) or the dmix SysV-SHM slaves diverge (project_alsa_dmix_ipc_namespace).
+Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(48000) }}
 # ALSA dmix needs a shared SysV SHM segment across containers so
 # librespot, piper, and the wakeword earcon don't contend for the
 # hardware slave (per project_alsa_dmix_ipc_namespace + the piper
@@ -45,6 +61,7 @@ Network=host
 # default ENTRYPOINT was.
 PodmanArgs=--replace --ipc=host --entrypoint=librespot
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
+{% endif %}
 # librespot's args. --disable-audio-cache: the Pi has limited disk
 # and the cache is just track audio Spotify re-streams anyway.
 # --enable-volume-normalisation: smooths the loud/quiet swings
@@ -69,8 +86,12 @@ PodmanArgs=--replace --ipc=host --entrypoint=librespot
 # --oauth-port: pin to a known port so the redirect URI in the
 # Spotify developer app stays stable across restarts.
 Exec=--name {{ librespot_device_name }} \
+{% if pipewire_enabled | default(false) | bool %}
+  --backend pulseaudio \
+{% else %}
   --backend alsa \
   --device {{ librespot_alsa_device }} \
+{% endif %}
   --bitrate {{ librespot_bitrate }} \
   --disable-audio-cache \
   --enable-volume-normalisation \
@@ -80,14 +101,17 @@ Exec=--name {{ librespot_device_name }} \
   --enable-oauth \
   --oauth-port {{ librespot_oauth_port }} \
   --cache /var/cache/librespot
+{% if not (pipewire_enabled | default(false) | bool) %}
 # Bind-mount our custom asound.conf into the upstream giof71/librespot
 # image, which ships no ALSA config of its own. Without this the
 # `--device {{ librespot_alsa_device }}` flag fails with "Unknown PCM"
 # because the alias is defined inside our radiobox containers but not
 # in this third-party image. Source file is rendered to the host by
 # env_rendering (mirrored from satellite/etc/asound.conf so the
-# dmix slave + ipc_key match the other audio containers).
+# dmix slave + ipc_key match the other audio containers). Not needed on the
+# PipeWire path (pulseaudio backend, no ALSA device).
 Volume=/etc/radiobox/asound.conf:/etc/asound.conf:ro
+{% endif %}
 Volume=radiobox-librespot-cache.volume:/var/cache/librespot
 Pull=missing
 

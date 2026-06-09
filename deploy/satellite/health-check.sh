@@ -35,9 +35,15 @@ ORCHESTRATOR_UNIT="radiobox-orchestrator.service"
 RESOLVER_UNIT="radiobox-resolver.service"
 PIPER_UNIT="radiobox-piper.service"
 WAKEWORD_UNIT="radiobox-wakeword.service"
+# Conditional audio-engine units (pipewire-airplay-zones): only installed when
+# pipewire_enabled. Absent on non-pipewire hosts → reported `skipped`, not failed.
+PIPEWIRE_UNIT="radiobox-pipewire.service"
+AIRPLAY_UNIT="radiobox-airplay.service"
 
 # Gluetun container name for health endpoint probes
 GLUETUN_CONTAINER_NAME="radiobox-gluetun"
+# PipeWire container name for the baked-HealthCmd probe (pw-cli info 0).
+PIPEWIRE_CONTAINER_NAME="radiobox-pipewire"
 
 # Health endpoint URLs
 GLUETUN_HEALTH_URL="http://127.0.0.1:9999/"
@@ -45,6 +51,9 @@ ORCHESTRATOR_HEALTH_URL="http://127.0.0.1:8080/health"
 RESOLVER_HEALTH_URL="http://127.0.0.1:3000/health"
 PIPER_HEALTH_URL="http://127.0.0.1:8091/health"
 WAKEWORD_HEALTH_URL="http://127.0.0.1:8081/health"
+# The airplay sidecar binds 0.0.0.0:8730 (airplay_sidecar_port); /status returns
+# JSON with a `reachable` flag (Onkyo reachability — informational, not health).
+AIRPLAY_STATUS_URL="http://127.0.0.1:8730/status"
 
 # Output mode (human or json)
 OUTPUT_MODE="human"
@@ -83,6 +92,18 @@ WAKEWORD_REQUIRED="true"
 WAKEWORD_MESSAGE=""
 WAKEWORD_DETAIL="{}"
 
+# Conditional (pipewire_enabled). required=false: absent → skipped, never fails
+# the overall result on a non-pipewire host.
+PIPEWIRE_STATUS=""
+PIPEWIRE_REQUIRED="false"
+PIPEWIRE_MESSAGE=""
+PIPEWIRE_DETAIL="{}"
+
+AIRPLAY_STATUS=""
+AIRPLAY_REQUIRED="false"
+AIRPLAY_MESSAGE=""
+AIRPLAY_DETAIL="{}"
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -95,6 +116,15 @@ load_vm_target() {
 systemctl_is_active() {
     local unit="$1"
     run_remote_root "systemctl is-active --quiet '$unit' 2>/dev/null && echo active || echo inactive" 2>/dev/null || echo "unknown"
+}
+
+# unit_is_installed returns "yes" if the (Quadlet-generated) unit exists on the
+# target, "no" otherwise. Used to distinguish "conditional service not deployed
+# on this host" (→ skipped) from "deployed but down" (→ failed). `systemctl cat`
+# exits non-zero when the unit is unknown to systemd.
+unit_is_installed() {
+    local unit="$1"
+    run_remote_root "systemctl cat '$unit' >/dev/null 2>&1 && echo yes || echo no" 2>/dev/null || echo "no"
 }
 
 # ---------------------------------------------------------------------------
@@ -354,13 +384,94 @@ check_wakeword() {
 }
 
 # ---------------------------------------------------------------------------
+# Check: PipeWire audio engine (conditional — pipewire_enabled)
+# ---------------------------------------------------------------------------
+
+check_pipewire() {
+    if [[ "$(unit_is_installed "$PIPEWIRE_UNIT")" != "yes" ]]; then
+        PIPEWIRE_STATUS="skipped"
+        PIPEWIRE_MESSAGE="pipewire not deployed on this host (pipewire_enabled=false)"
+        return
+    fi
+
+    local unit_state
+    unit_state="$(systemctl_is_active "$PIPEWIRE_UNIT")"
+    if [[ "$unit_state" == "inactive" || "$unit_state" == "unknown" ]]; then
+        PIPEWIRE_STATUS="failed"
+        PIPEWIRE_MESSAGE="pipewire service unit is not active (state=$unit_state)"
+        return
+    fi
+
+    # No HTTP endpoint; reuse the Quadlet's baked HealthCmd (pw-cli info 0) via
+    # `podman healthcheck run` — exits 0 iff the graph answers.
+    local graph_ok
+    graph_ok="$(run_remote_root "podman healthcheck run ${PIPEWIRE_CONTAINER_NAME} >/dev/null 2>&1 && echo true || echo false" 2>/dev/null || echo "false")"
+
+    if [[ "$graph_ok" != "true" ]]; then
+        PIPEWIRE_STATUS="degraded"
+        PIPEWIRE_MESSAGE="pipewire unit active but the graph is not answering (pw-cli info 0 failed)"
+        PIPEWIRE_DETAIL="{\"graph_ok\":false}"
+        return
+    fi
+
+    PIPEWIRE_STATUS="healthy"
+    PIPEWIRE_MESSAGE="pipewire is running and the graph is answering"
+    PIPEWIRE_DETAIL="{\"graph_ok\":true}"
+}
+
+# ---------------------------------------------------------------------------
+# Check: AirPlay sidecar (conditional — pipewire_enabled)
+# ---------------------------------------------------------------------------
+
+check_airplay() {
+    if [[ "$(unit_is_installed "$AIRPLAY_UNIT")" != "yes" ]]; then
+        AIRPLAY_STATUS="skipped"
+        AIRPLAY_MESSAGE="airplay sidecar not deployed on this host (pipewire_enabled=false)"
+        return
+    fi
+
+    local unit_state
+    unit_state="$(systemctl_is_active "$AIRPLAY_UNIT")"
+    if [[ "$unit_state" == "inactive" || "$unit_state" == "unknown" ]]; then
+        AIRPLAY_STATUS="failed"
+        AIRPLAY_MESSAGE="airplay service unit is not active (state=$unit_state)"
+        return
+    fi
+
+    local result
+    result="$(run_remote_root "curl -fsSL --max-time ${HEALTH_CHECK_TIMEOUT_S} ${AIRPLAY_STATUS_URL}" 2>/dev/null || true)"
+
+    if [[ -z "$result" ]]; then
+        AIRPLAY_STATUS="failed"
+        AIRPLAY_MESSAGE="airplay unit active but /status endpoint unreachable"
+        return
+    fi
+
+    # The sidecar is HEALTHY whenever /status answers with valid JSON. `reachable`
+    # (Onkyo present + session can establish) is informational — an off/idle Onkyo
+    # is normal, not a sidecar fault — so it goes in detail, not the status.
+    local reachable
+    reachable="$(echo "$result" | python3 -c "import sys,json; print(bool(json.load(sys.stdin).get('reachable',False)))" 2>/dev/null || echo "__malformed__")"
+
+    if [[ "$reachable" == "__malformed__" ]]; then
+        AIRPLAY_STATUS="failed"
+        AIRPLAY_MESSAGE="airplay /status returned malformed response"
+        return
+    fi
+
+    AIRPLAY_STATUS="healthy"
+    AIRPLAY_MESSAGE="airplay sidecar is running and /status is answering"
+    AIRPLAY_DETAIL="{\"onkyo_reachable\":$([[ "$reachable" == "True" ]] && echo true || echo false)}"
+}
+
+# ---------------------------------------------------------------------------
 # Classification
 # ---------------------------------------------------------------------------
 
 count_by_status() {
     local status="$1"
     local count=0
-    for s in "$GLUETUN_STATUS" "$ORCHESTRATOR_STATUS" "$RESOLVER_STATUS" "$PIPER_STATUS" "$WAKEWORD_STATUS"; do
+    for s in "$GLUETUN_STATUS" "$ORCHESTRATOR_STATUS" "$RESOLVER_STATUS" "$PIPER_STATUS" "$WAKEWORD_STATUS" "$PIPEWIRE_STATUS" "$AIRPLAY_STATUS"; do
         if [[ "$s" == "$status" ]]; then
             count=$((count + 1))
         fi
@@ -373,10 +484,11 @@ count_by_status() {
 # ---------------------------------------------------------------------------
 
 print_human_summary() {
-    local healthy_count failed_count degraded_count
+    local healthy_count failed_count degraded_count skipped_count
     healthy_count="$(count_by_status "healthy")"
     degraded_count="$(count_by_status "degraded")"
     failed_count="$(count_by_status "failed")"
+    skipped_count="$(count_by_status "skipped")"
 
     echo "Radiobox Health Check"
     echo "====================="
@@ -387,11 +499,14 @@ print_human_summary() {
     printf "  Resolver:     %s %s\n" "$RESOLVER_STATUS" "${RESOLVER_MESSAGE:+($RESOLVER_MESSAGE)}"
     printf "  Piper:        %s %s\n" "$PIPER_STATUS" "${PIPER_MESSAGE:+($PIPER_MESSAGE)}"
     printf "  Wakeword:     %s %s\n" "$WAKEWORD_STATUS" "${WAKEWORD_MESSAGE:+($WAKEWORD_MESSAGE)}"
+    printf "  PipeWire:     %s %s\n" "$PIPEWIRE_STATUS" "${PIPEWIRE_MESSAGE:+($PIPEWIRE_MESSAGE)}"
+    printf "  AirPlay:      %s %s\n" "$AIRPLAY_STATUS" "${AIRPLAY_MESSAGE:+($AIRPLAY_MESSAGE)}"
     echo ""
     echo "Summary:"
     echo "  Healthy:  $healthy_count services"
     echo "  Degraded: $degraded_count services"
     echo "  Failed:   $failed_count services"
+    echo "  Skipped:  $skipped_count services"
     echo ""
 
     if [[ "$failed_count" -gt 0 ]]; then
@@ -450,6 +565,14 @@ print_json_output() {
     export _HC_WAKEWORD_REQUIRED="$WAKEWORD_REQUIRED"
     export _HC_WAKEWORD_MESSAGE="$WAKEWORD_MESSAGE"
     export _HC_WAKEWORD_DETAIL="$WAKEWORD_DETAIL"
+    export _HC_PIPEWIRE_STATUS="$PIPEWIRE_STATUS"
+    export _HC_PIPEWIRE_REQUIRED="$PIPEWIRE_REQUIRED"
+    export _HC_PIPEWIRE_MESSAGE="$PIPEWIRE_MESSAGE"
+    export _HC_PIPEWIRE_DETAIL="$PIPEWIRE_DETAIL"
+    export _HC_AIRPLAY_STATUS="$AIRPLAY_STATUS"
+    export _HC_AIRPLAY_REQUIRED="$AIRPLAY_REQUIRED"
+    export _HC_AIRPLAY_MESSAGE="$AIRPLAY_MESSAGE"
+    export _HC_AIRPLAY_DETAIL="$AIRPLAY_DETAIL"
     export _HC_OVERALL="$overall"
     export _HC_CHECKED_AT="$CHECKED_AT"
     export _HC_TARGET_PROVIDER="$target_provider"
@@ -498,6 +621,20 @@ checks = [
         "message": os.environ["_HC_WAKEWORD_MESSAGE"],
         "detail": json.loads(os.environ["_HC_WAKEWORD_DETAIL"])
     },
+    {
+        "service": "pipewire",
+        "status": os.environ["_HC_PIPEWIRE_STATUS"],
+        "required": os.environ["_HC_PIPEWIRE_REQUIRED"] == "true",
+        "message": os.environ["_HC_PIPEWIRE_MESSAGE"],
+        "detail": json.loads(os.environ["_HC_PIPEWIRE_DETAIL"])
+    },
+    {
+        "service": "airplay",
+        "status": os.environ["_HC_AIRPLAY_STATUS"],
+        "required": os.environ["_HC_AIRPLAY_REQUIRED"] == "true",
+        "message": os.environ["_HC_AIRPLAY_MESSAGE"],
+        "detail": json.loads(os.environ["_HC_AIRPLAY_DETAIL"])
+    },
 ]
 
 print(json.dumps({
@@ -540,6 +677,8 @@ main() {
     check_resolver
     check_piper
     check_wakeword
+    check_pipewire
+    check_airplay
 
     if [[ "$OUTPUT_MODE" == "json" ]]; then
         print_json_output

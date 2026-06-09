@@ -14,11 +14,8 @@ ollama_base_url: "http://192.168.1.117:11434"
 # pulled as of 2026-05-17; no per-host override needed.
 
 # Wakeword: USB capture device on the Pi.
-# Currently targets the ReSpeaker XMOS XVF3800 4-mic array (USB VID:PID
-# 2886:001a, card short-id "Array"). The previous Jabra Chat 50 (CARD=C50)
-# aliases are kept in satellite/etc/asound.conf as a rollback path during
-# the XVF3800 cutover — to revert, swap these six knobs back to plug_C50*
-# and re-plug the C50 device. No container rebuild needed.
+# Targets the ReSpeaker XMOS XVF3800 4-mic array (USB VID:PID 2886:001a, card
+# short-id "Array").
 #
 # IMPORTANT: PortAudio (sounddevice) does NOT parse ALSA `hw:CARD=name,DEV=n`
 # syntax — it does substring matching against PCM names enumerated from
@@ -26,7 +23,13 @@ ollama_base_url: "http://192.168.1.117:11434"
 # `plug_XVF3800` aliases (see satellite/etc/asound.conf); the value here
 # MUST be one of those alias names (not the raw `hw:CARD=...` form).
 wake_enabled: "true"
-wake_capture_device: "plug_XVF3800"
+# §3.5 producer cutover: under PipeWire the engine owns the XVF card exclusively,
+# so the wakeword container captures the XVF's hardware-AEC'd source THROUGH the
+# engine via the `kitchen_capture` pipewire-alsa PCM (satellite/etc/asound.conf;
+# capture_node="kitchen_mic" assigned by a WirePlumber rename rule). The existing
+# sounddevice capture loop opens it unchanged (RADIOBOX_WAKE_INPUT stays alsa).
+# Rollback (pipewire_enabled=false): direct `plug_XVF3800` dmix capture.
+wake_capture_device: "{{ 'kitchen_capture' if pipewire_enabled | default(false) | bool else 'plug_XVF3800' }}"
 # The ReSpeaker XVF3800 has on-chip hardware AEC (XMOS DSP, tunable via the
 # xvf3800_init Ansible role). The captured mic stream already has playback
 # subtracted, so the preroll-rescue path can dispatch the preroll even while
@@ -35,103 +38,58 @@ wake_capture_device: "plug_XVF3800"
 # setup (the C50 also had built-in AEC, this just upgrades the quality).
 wake_hardware_aec: "true"
 
-# ── XVF3800 audio profile (openspec: xvf3800-48khz-audio-profile) ───────────
-# SINGLE source of truth for the satellite's playback/AEC topology. Every
-# device/rate var below is DERIVED from this one string in lockstep, so an
-# internally inconsistent combination cannot be hand-set (design.md §D1/§D2).
-# `wake_capture_device` is the one invariant — always plug_XVF3800 (set above).
+# ── PipeWire single-engine cutover (openspec: pipewire-airplay-zones §3) ─────
+# Activation switch for the PipeWire topology on the Pi: a dedicated
+# radiobox-pipewire container owns the XVF card and publishes the `kitchen` sink
+# (XVF DAC → A10) and `living_room` pipe-sink (→ pyatv → Onkyo); every producer
+# (resolver mpv, librespot, piper, wakeword cues + capture) connects via the
+# shared socket instead of the dmix/audio-tee ALSA stack. All of the producer-
+# cutover CODE/config is in place and gated on this flag; the legacy dmix path
+# below stays wired as the rollback (and the current value).
 #
-#   tee-16k   (default — byte-for-byte today): 16 kHz firmware, audio-tee
-#             daemon on, Apple dongle is the 48 kHz speaker, XVF gets a
-#             48k→16k downsampled AEC reference.
-#   tee-48k:  48 kHz firmware, dongle still the speaker (audible path
-#             unchanged), the tee passes a NATIVE 48 kHz AEC reference (no
-#             downsample) for full-band echo cancellation during music.
-#   direct-48k: 48 kHz firmware, XVF onboard DAC plays 48 kHz to the A10, NO
-#             dongle, audio-tee daemon OFF, internal AEC, single clock domain.
-#
-# Switching tee-48k <-> direct-48k is this var + `make deploy-pi` only (no
-# reflash). Only rollback to tee-16k needs a DFU back to the 16 kHz firmware,
-# gated by deploy/scripts/xvf_flash.sh. Default is a no-op vs pre-change.
-#
-# 2026-06-04: flashed to ua-io48-sqr (v2.0.9_48k, BLD_REPO_HASH 498972e4…).
-# A/B in progress: tee-48k (dongle speaker, daemon ref) had weaker double-talk;
-# trying direct-48k — XVF onboard DAC plays to the A10 (cable in the 3.5mm jack,
-# NOT the dongle), no daemon, chip's OWN internal AEC reference (perfectly
-# aligned, no two-clock-domain). Config-only switch from tee-48k. Rollback to
-# tee-16k needs a DFU back to v2.0.6 (xvf_flash.sh rollback-16k) + cable to dongle.
-xvf_audio_profile: "direct-48k"
+# ⚠️  DELIBERATELY LEFT false. Flipping to true changes the Pi's ENTIRE audio
+# path on the next `make deploy-pi` and is the activation step — but it is
+# BLOCKED on validation that has not run on real Pi hardware:
+#   • task 2.4 (USB-autosuspend-disable udev rule for the XVF) — still open;
+#     under PipeWire the XVF is exclusively owned and could autosuspend.
+#   • task 3.2 — confirm the giof71 librespot image actually has the
+#     pulseaudio backend (else Spotify dies at startup; swap the image).
+#   • task 3.5 — confirm XVF capture via the kitchen_capture pipewire-alsa PCM.
+#   • tasks 9.3 (test-from-scratch-deployment) + 9.4 (on-Pi E2E).
+# Flip to true in a follow-up commit once those pass. UTM (laptop_vms) already
+# runs pipewire_enabled=true and validates the host-independent producer paths.
+pipewire_enabled: false
 
-# Per-profile derived matrix (design.md §D2). Consumed via _xvf_profile below.
-# NOTE: direct-48k's mixer control is a placeholder — the XVF onboard-DAC ALSA
-# control name must be confirmed on the live chip during operator task 7.4
-# (the dongle's "Headphone" control does not exist when the dongle is absent).
-_xvf_audio_profiles:
-  tee-16k:
-    audio_tee_enabled: true
-    playback_device: "plug_tee"
-    resolver_alsa_device: "hw:CARD=Dongle"
-    resolver_alsa_mixer_control: "Headphone"
-    xvf_dmix_rate: 16000
-    xvf_passthrough: false
-  tee-48k:
-    audio_tee_enabled: true
-    playback_device: "plug_tee"
-    resolver_alsa_device: "hw:CARD=Dongle"
-    resolver_alsa_mixer_control: "Headphone"
-    xvf_dmix_rate: 48000
-    xvf_passthrough: true
-  direct-48k:
-    audio_tee_enabled: false
-    playback_device: "plug_XVF3800"
-    # resolver_alsa_device is the `amixer -D` volume TARGET (not the mpv
-    # playback device) — must be a real ALSA ctl, so the XVF card, not the
-    # plug_XVF3800 PCM alias. Verified on the live chip (2026-06-04): card
-    # `Array` exposes mixer controls `PCM` and `Headset`; `PCM` is the DAC
-    # volume. (Corrects design §D2 which listed plug_XVF3800 here.)
-    resolver_alsa_device: "hw:CARD=Array"
-    resolver_alsa_mixer_control: "PCM"
-    xvf_dmix_rate: 48000
-    xvf_passthrough: false
-
-# Active profile's settings. A KeyError here means an invalid profile slipped
-# past the env_rendering assert (which is the intended fail-fast surface).
-_xvf_profile: "{{ _xvf_audio_profiles[xvf_audio_profile] }}"
+# ── XVF3800 audio topology (direct-48k) ─────────────────────────────────────
+# The satellite runs the XVF on ua-io48 firmware (v2.0.9_48k): the XVF onboard
+# DAC plays 48 kHz to the A10 over the 3.5 mm jack, with the chip's own internal
+# AEC reference (single clock domain). There is no audio-tee daemon and no Apple
+# USB-C dongle — the tee/aloop/dongle stack was decommissioned in
+# pipewire-airplay-zones §2.6/§2.7.
+#
+# These device vars are the pipewire_enabled=false ROLLBACK path (direct dmix on
+# the XVF). When pipewire_enabled (the primary topology), producers bypass them
+# entirely — mpv runs --ao=pipewire, cues play via pw-play, librespot uses the
+# pulseaudio backend — and RADIOBOX_AUDIO_OUT=pipewire is rendered instead.
 
 # Wakeword "boop" earcon, piper TTS, resolver mpv, and the timer chime all
-# target the XVF3800. The `plug_XVF3800` alias is defined in the satellite
-# image's asound.conf and routes through a shared dmix slave (`dmix_XVF3800`)
-# — the USB Audio device is exclusive-open, so without dmix the second
-# opener either fails or kicks the first off (mpv exits code 2 mid-stream
-# when piper starts speaking the confirmation). plug wraps dmix so callers
-# can submit any rate/channel layout (piper 22050 mono, mpv 48k stereo,
-# canned ack 22050 mono) and ALSA converts to the shared S16_LE/16k/2ch
-# dmix slave (16 kHz to match the device's native rate on default firmware).
-# audio-tee cutover: all playback routes through plug_tee (dmix_aloop → daemon
-# → dongle 48 kHz + XVF3800 AEC reference 16 kHz). See design.md D5/D8.
-wake_ack_device: "{{ _xvf_profile.playback_device }}"
-piper_output_device: "{{ _xvf_profile.playback_device }}"
-# voice-timers §6.2 — dedicated chime sink (distinct ALSA alias, shared
-# dmix slave). Defined in satellite/etc/asound.conf alongside the other
-# XVF3800 plugs; using a different alias name keeps the chime visibly
-# separable from the other playback sinks even though they all mix to
-# the same USB DAC.
-wake_chime_device: "{{ _xvf_profile.playback_device }}"
+# target the XVF3800. The `plug_XVF3800` alias (satellite/etc/asound.conf)
+# routes through the shared dmix slave `dmix_XVF3800` — the USB Audio device is
+# exclusive-open, so without dmix the second opener fails or kicks the first off.
+wake_ack_device: "plug_XVF3800"
+piper_output_device: "plug_XVF3800"
+# voice-timers §6.2 — dedicated chime sink (distinct ALSA alias, shared dmix
+# slave). Defined in satellite/etc/asound.conf alongside the other XVF3800 plugs.
+wake_chime_device: "plug_XVF3800"
 
-# Resolver/mpv stream playback device on the Pi. mpv accepts ALSA names via
-# `--audio-device=alsa/<name>`. Without this override mpv defaults to the
-# ALSA `default` PCM (HDMI on this Pi), so you'd hear piper TTS but no stream.
-resolver_playback_device: "{{ _xvf_profile.playback_device }}"
+# Resolver/mpv stream playback device on the Pi (rollback path). Without this
+# override mpv defaults to the ALSA `default` PCM (HDMI on this Pi).
+resolver_playback_device: "plug_XVF3800"
 
-# librespot (Spotify Connect receiver) — same dmix slave as the rest of
-# the kitchen audio loop. Without this, librespot grabs the hardware
+# librespot (Spotify Connect receiver) — same dmix slave as the rest of the
+# kitchen audio loop (rollback path). Without this, librespot grabs the hardware
 # device exclusively and mpv/piper can't play concurrently.
-# NOTE: Default XVF3800 firmware runs the whole pipeline at 16 kHz, so
-# Spotify's 44.1 kHz Ogg gets resampled to 16 kHz at the plug→dmix boundary.
-# That's audibly muddy on the A10 MkII W; the 48 kHz HA-variant firmware
-# flash is tracked separately in
-# .scratch/wire-xvf3800-when-it-arrives/02-48khz-output-for-spotify.md.
-librespot_alsa_device: "{{ _xvf_profile.playback_device }}"
+librespot_alsa_device: "plug_XVF3800"
 
 # Pin librespot's Connect-protocol internal volume at 100 on container
 # startup (override of group_vars/all.yml default "75"). Spotify's
@@ -145,40 +103,23 @@ librespot_alsa_device: "{{ _xvf_profile.playback_device }}"
 # through the host mixer, not by writing back to Connect).
 librespot_initial_volume: "100"
 
-# Resolver host-volume mixer target. POST /volume/host shells out to
-# `amixer -D <device> sset <control> <delta>%[+|-]`. Without this override
-# the resolver targets ALSA `default` (HDMI on this Pi), so "louder"/
-# "quieter" voice commands would silently adjust the wrong sink.
-#
-# audio-tee Option A (D14): voice volume retargeted to the Apple dongle.
-# The dongle's Headphone mixer controls physical loudness at the A10. The
-# XVF3800's AEC reference amplitude is unaffected by dongle volume (it
-# tracks the daemon's USB-IN write level, not the analog output), so AEC
-# convergence is stable under gradual volume changes. Sudden large jumps
-# (>20%) can briefly overwhelm the AEC adaptive tracker — observed in the
-# Phase 4 volume probe — but the chip recovers within seconds.
-resolver_alsa_device: "{{ _xvf_profile.resolver_alsa_device }}"
-resolver_alsa_mixer_control: "{{ _xvf_profile.resolver_alsa_mixer_control }}"
+# Resolver host-volume mixer target (rollback path). POST /volume/host shells
+# out to `amixer -D <device> sset <control> <delta>%[+|-]`. The XVF onboard DAC
+# is the analog output, so the volume TARGET is the real ALSA ctl on the XVF card
+# (`hw:CARD=Array`, control `PCM` — verified on the live chip 2026-06-04, NOT the
+# plug_XVF3800 PCM alias). Without this override the resolver targets ALSA
+# `default` (HDMI on this Pi). Under pipewire_enabled the living_room/kitchen
+# volume paths supersede this (sidecar set_volume / PipeWire).
+resolver_alsa_device: "hw:CARD=Array"
+resolver_alsa_mixer_control: "PCM"
 
-# add-audio-tee-forwarder: enable the audio-tee daemon container. The Pi has
-# both the XVF3800 (AEC reference) and the Apple USB-C dongle (physical
-# playback into the A10), so the fan-out daemon is meaningful here. UTM has
-# neither and leaves this at the group_vars/all.yml default (false).
-audio_tee_enabled: "{{ _xvf_profile.audio_tee_enabled }}"
+# ALSA dmix_XVF3800 slave rate (RADIOBOX_XVF_DMIX_RATE, `@func igetenv` in
+# asound.conf), rollback path only. 48000 matches the ua-io48 firmware.
+xvf_dmix_rate: "48000"
 
-# Derived from the profile (design.md §D2). xvf_dmix_rate sets the ALSA
-# dmix_XVF3800 slave rate at runtime via `@func igetenv` in asound.conf
-# (RADIOBOX_XVF_DMIX_RATE) so switching 16k<->48k needs no image rebuild —
-# the dongle/plug_tee path is unaffected. audio_tee_xvf_passthrough renders
-# RADIOBOX_AUDIO_TEE_XVF_PASSTHROUGH on the audio-tee daemon: true = feed the
-# chip a native 48 kHz reference with no 48k→16k downsample (tee-48k).
-xvf_dmix_rate: "{{ _xvf_profile.xvf_dmix_rate }}"
-audio_tee_xvf_passthrough: "{{ _xvf_profile.xvf_passthrough }}"
-
-# audio-tee Option A: pin XVF3800 chip volume at unity (100%) so
-# AEC_FAR_EXTGAIN stays constant regardless of dongle volume. The chip's
-# DAC output is physically disconnected (jack unplugged from A10) so this
-# value only affects the AEC reference scaling, not physical loudness.
+# Pin the XVF3800 chip PCM volume at unity (100%) at init so the onboard DAC
+# drives the A10 at full analog level and the AEC reference scaling stays
+# constant. Consumed by the xvf3800_init role.
 xvf3800_init_pcm_baseline: 100
 
 # Shopping-list prod target: the real family "Shopping list" WhatsApp group

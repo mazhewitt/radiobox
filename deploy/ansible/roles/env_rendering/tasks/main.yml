@@ -2,20 +2,6 @@
 # Env rendering role: generate /etc/radiobox/*.env files from inventory vars and SOPS secrets
 # Rendered with root ownership and 0640 permissions. No age key copied to target.
 
-- name: xvf3800-48khz-audio-profile — validate xvf_audio_profile is a permitted value
-  ansible.builtin.assert:
-    that:
-      - xvf_audio_profile in ['tee-16k', 'tee-48k', 'direct-48k']
-    fail_msg: >-
-      xvf_audio_profile='{{ xvf_audio_profile | default('<undefined>') }}' is invalid for
-      {{ inventory_hostname }}. Permitted values: tee-16k (default == today),
-      tee-48k, direct-48k. The whole device/rate matrix is derived from this
-      one var (host_vars/radiobox-pi.yml _xvf_audio_profiles); an invalid value
-      cannot produce a consistent config. See openspec change
-      xvf3800-48khz-audio-profile.
-    success_msg: "xvf_audio_profile={{ xvf_audio_profile }}"
-  when: xvf_audio_profile is defined
-
 - name: Ensure /etc/radiobox directory exists
   ansible.builtin.file:
     path: "{{ radiobox_env_dir }}"
@@ -37,22 +23,6 @@
     owner: root
     group: root
     mode: "0644"
-
-- name: xvf3800-48khz-audio-profile — record the active profile + derived rate on the target
-  ansible.builtin.copy:
-    dest: "{{ radiobox_env_dir }}/xvf-audio-profile.env"
-    content: |
-      # Rendered by env_rendering — the active xvf_audio_profile and its derived
-      # expectations. verify.sh reads this to assert firmware/profile/topology
-      # consistency (openspec xvf3800-48khz-audio-profile, tasks 4.2/6.1/6.2).
-      RADIOBOX_XVF_AUDIO_PROFILE={{ xvf_audio_profile }}
-      RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate }}
-      RADIOBOX_XVF_AUDIO_TEE_ENABLED={{ audio_tee_enabled | bool }}
-      RADIOBOX_XVF_PASSTHROUGH={{ audio_tee_xvf_passthrough | bool }}
-    owner: root
-    group: root
-    mode: "0644"
-  when: xvf_audio_profile is defined
 
 - name: Ensure wakeword fixture directory exists
   ansible.builtin.file:
@@ -196,7 +166,7 @@
     fail_msg: >-
       `wake_chime_device` host_var is unset or empty for {{ inventory_hostname }}.
       The timer chime would silently fall back to HDMI on the Pi
-      (project_pi_audio_three_sinks). Add `wake_chime_device: "plug_C50_chime"`
+      (project_pi_audio_three_sinks). Add `wake_chime_device: "plug_XVF3800"`
       (Pi) or `wake_chime_device: "default"` (UTM) to the host_vars file.
     success_msg: "wake_chime_device={{ wake_chime_device }}"
 

@@ -39,22 +39,6 @@ image_service_paths:
     - "sounds/chimes/"
   whatsapp:
     - "deploy/whatsapp/"
-  # audio-tee: Rust forwarder daemon (Pi-only, gated by audio_tee_enabled).
-  # Build context covers the dedicated crate, the shared common crate's
-  # manifest (workspace deps resolve through it), and the workspace
-  # lockfile/manifest. Deliberately narrower than orchestrator's "crates/"
-  # blanket so unrelated crate edits don't bump this image's tag.
-  #
-  # NOTE: if the daemon ends up importing types/functions from
-  # radiobox-common (not just resolving its name through the workspace),
-  # widen `crates/radiobox-common/Cargo.toml` to `crates/radiobox-common/`
-  # so source-only edits invalidate the tag. The crate scaffold in task
-  # 3.4 should re-evaluate this scope.
-  audio_tee:
-    - "crates/radiobox-audio-tee/"
-    - "crates/radiobox-common/Cargo.toml"
-    - "Cargo.toml"
-    - "Cargo.lock"
   # pipewire: the containerized PipeWire + WirePlumber audio engine
   # (pipewire-airplay-zones). Build context is the whole pipewire/ dir
   # (Containerfile + entrypoint.sh + config/ drop-ins COPYed into the image),
