@@ -120,6 +120,185 @@ def test_session_start_is_idempotent(monkeypatch):
     assert n_after_two_starts == 2  # PWR01 + SLI2B once, not twice
 
 
+def test_start_session_restarts_a_stale_idle_session(monkeypatch):
+    """Robustness (the session wedge, UTM 2026-06-09): a session that's been
+    active but has streamed only SILENCE past the staleness window (the receiver
+    may have dropped the idle RAOP stream) MUST be restarted on the next start —
+    not no-op'd. Otherwise the next play's audio pours into a dead `stream_file`
+    that never errors, and the room stays silent. The fix re-attaches a fresh
+    AirPlay stream WITHOUT power-cycling the receiver.
+    """
+    import time
+
+    session = sc.AirplaySession(_cfg())
+    starts = 0
+
+    async def fake_send(cfg, cmd):
+        pass
+
+    async def fake_query(cfg, cmd, expect, timeout=3.0):
+        return "SLI12"
+
+    async def fake_stream_loop():
+        nonlocal starts
+        starts += 1
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            raise
+
+    monkeypatch.setattr(sc, "eiscp_send", fake_send)
+    monkeypatch.setattr(sc, "eiscp_query", fake_query)
+    session._stream_loop = fake_stream_loop
+
+    async def scenario():
+        await session.start_session()  # 1st stream loop spins up
+        await asyncio.sleep(0.01)
+        # Simulate a long-idle session: no real audio for well past the window.
+        session._last_audio_monotonic = None
+        session._session_started_monotonic = time.monotonic() - 3600
+        await session.start_session()  # stale → RESTART → 2nd stream loop
+        await asyncio.sleep(0.01)
+        n = starts
+        await session.stop_session()
+        return n
+
+    assert asyncio.run(scenario()) == 2
+
+
+def test_start_session_is_noop_when_audio_is_flowing(monkeypatch):
+    """A second start on a HEALTHY session (real audio seen recently — e.g. a
+    station change while already playing) must NOT restart the stream: the FIFO
+    swaps content seamlessly on the same live AirPlay stream.
+    """
+    import time
+
+    session = sc.AirplaySession(_cfg())
+    starts = 0
+
+    async def fake_send(cfg, cmd):
+        pass
+
+    async def fake_query(cfg, cmd, expect, timeout=3.0):
+        return "SLI12"
+
+    async def fake_stream_loop():
+        nonlocal starts
+        starts += 1
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            raise
+
+    monkeypatch.setattr(sc, "eiscp_send", fake_send)
+    monkeypatch.setattr(sc, "eiscp_query", fake_query)
+    session._stream_loop = fake_stream_loop
+
+    async def scenario():
+        await session.start_session()
+        await asyncio.sleep(0.01)
+        session._last_audio_monotonic = time.monotonic()  # audio is flowing now
+        await session.start_session()  # healthy → no-op
+        await asyncio.sleep(0.01)
+        n = starts
+        await session.stop_session()
+        return n
+
+    assert asyncio.run(scenario()) == 1
+
+
+def test_fifo_reader_notes_real_audio_via_callback(tmp_path):
+    """The reader feeds the session's liveness clock: every chunk of REAL audio
+    (not an underrun silence tick) pings `on_audio`, so the session knows the
+    stream is actually carrying content. Silence ticks must NOT ping it.
+    """
+    import os
+
+    fifo = tmp_path / "living-room.pcm"
+    os.mkfifo(fifo)
+    cfg = dataclasses.replace(_cfg(), fifo_path=str(fifo))
+    pings = []
+    reader = sc._FifoWavReader(cfg, on_audio=lambda: pings.append(1))
+    wfd = os.open(str(fifo), os.O_WRONLY | os.O_NONBLOCK)
+    try:
+        reader.read(len(sc._wav_header(cfg.sample_rate, cfg.channels)))  # header
+        reader.read(65536)  # underrun → silence tick, NO ping
+        assert pings == []
+        os.write(wfd, b"\xab\xcd" * 100)
+        reader.read(65536)  # real audio → ping
+        assert pings == [1]
+    finally:
+        os.close(wfd)
+        reader.close()
+
+
+def test_start_session_reattaches_when_reader_latched_stale(monkeypatch):
+    """Race-free path: the reader latches `_stale_latched` DURING the idle (well
+    before the next play's audio), so even though that audio could ping the
+    liveness clock, the latch still forces a re-attach on the next start."""
+    session = sc.AirplaySession(_cfg())
+    starts = 0
+
+    async def fake_send(cfg, cmd):
+        pass
+
+    async def fake_query(cfg, cmd, expect, timeout=3.0):
+        return "SLI12"
+
+    async def fake_stream_loop():
+        nonlocal starts
+        starts += 1
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            raise
+
+    monkeypatch.setattr(sc, "eiscp_send", fake_send)
+    monkeypatch.setattr(sc, "eiscp_query", fake_query)
+    session._stream_loop = fake_stream_loop
+
+    async def scenario():
+        await session.start_session()
+        await asyncio.sleep(0.01)
+        # Reader latched stale during the idle, AND fresh audio has since pinged
+        # the clock (the UDP race): the latch must still win.
+        session._mark_stale()
+        session._note_audio()
+        await session.start_session()  # latched → RESTART
+        await asyncio.sleep(0.01)
+        n = starts
+        await session.stop_session()
+        return n
+
+    assert asyncio.run(scenario()) == 2
+
+
+def test_fifo_reader_latches_idle_after_sustained_silence(tmp_path):
+    """The reader pings `on_idle` once the FIFO has been silent past the window
+    (idle_secs=0 here → the first underrun tick latches), and never on real audio.
+    """
+    import os
+
+    fifo = tmp_path / "living-room.pcm"
+    os.mkfifo(fifo)
+    cfg = dataclasses.replace(_cfg(), fifo_path=str(fifo))
+    idles = []
+    reader = sc._FifoWavReader(
+        cfg, on_idle=lambda: idles.append(1), idle_secs=0.0
+    )
+    wfd = os.open(str(fifo), os.O_WRONLY | os.O_NONBLOCK)
+    try:
+        reader.read(len(sc._wav_header(cfg.sample_rate, cfg.channels)))  # header
+        reader.read(65536)  # underrun, idle_secs=0 → latch
+        assert idles == [1]
+        os.write(wfd, b"\xab\xcd" * 100)
+        reader.read(65536)  # real audio → no further idle ping this read
+        assert idles == [1]
+    finally:
+        os.close(wfd)
+        reader.close()
+
+
 def test_fifo_reader_is_bufferediobase_and_prepends_wav_header(tmp_path):
     """Regression: the FIFO reader MUST be an io.BufferedIOBase so pyatv reads it
     synchronously (miniaudio decode thread). A plain object lands in pyatv's
