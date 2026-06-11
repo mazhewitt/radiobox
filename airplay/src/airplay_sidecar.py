@@ -59,6 +59,26 @@ log = logging.getLogger("radiobox-airplay")
 # healthy station change (audio flowing) is still a seamless no-op.
 _SESSION_STALE_SECS = float(os.environ.get("RADIOBOX_AIRPLAY_STALE_SECS", "30"))
 
+# Establishment gate for each stream attach attempt (task 4.11). pyatv's RTP
+# pump pulls the reader continuously (~20 reads/s) once the receiver grants the
+# audio session; a wedged receiver (it SYN-drops its own advertised event port
+# after rapid session cycling — observed live on UTM 2026-06-10/11) leaves the
+# handshake hanging on a TCP connect the kernel only abandons after ~134 s. If
+# the pump hasn't pulled _ESTABLISH_READS post-header reads within
+# _ESTABLISH_TIMEOUT_SECS, the attempt is cancelled and retried with backoff.
+# The reads threshold sits far above the decoder-init probe (a couple of reads)
+# and far below one second of healthy pumping, and counts silence ticks too —
+# an established-but-idle stream still pumps.
+_ESTABLISH_TIMEOUT_SECS = float(os.environ.get("RADIOBOX_AIRPLAY_ESTABLISH_SECS", "20"))
+_ESTABLISH_READS = 50
+
+
+def _retry_delay(failures: int) -> float:
+    """Backoff before the next re-attach attempt: 2, 4, 8, 16, 32, capped 60 s.
+    The Onkyo's post-wedge lockout clears in ~2–5 min on its own; short early
+    retries catch transients, the cap keeps polling it without hammering."""
+    return float(min(60, 2 * (2 ** max(0, failures - 1))))
+
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
@@ -274,6 +294,10 @@ class _FifoWavReader(io.BufferedIOBase):
         self._last_real_monotonic = time.monotonic()
         self._header = _wav_header(cfg.sample_rate, cfg.channels)
         self._header_off = 0
+        # Post-header read() calls — the session's establishment signal (the RTP
+        # pump pulls these continuously once the receiver grants the stream; a
+        # hung handshake never does). Counts silence ticks as well as real audio.
+        self._pump_reads = 0
         # O_NONBLOCK: opening succeeds even before the pipe-sink attaches a writer
         # (we emit silence until it does), and reads never block.
         self._fd = os.open(cfg.fifo_path, os.O_RDONLY | os.O_NONBLOCK)
@@ -284,12 +308,17 @@ class _FifoWavReader(io.BufferedIOBase):
     def seekable(self) -> bool:
         return False
 
+    @property
+    def pump_reads(self) -> int:
+        return self._pump_reads
+
     def read(self, size: int = -1) -> bytes:
         n = self.CHUNK if size is None or size < 0 else size
         if self._header_off < len(self._header):
             chunk = self._header[self._header_off : self._header_off + n]
             self._header_off += len(chunk)
             return chunk
+        self._pump_reads += 1
         # Wait briefly for live data; return whatever real audio is present AS-IS
         # (short reads are fine — pyatv will call again). NEVER pad real data with
         # silence: a partial FIFO chunk padded to `n` dilutes the content ~16:1
@@ -359,6 +388,9 @@ class AirplaySession:
         # Set by the reader (race-free, during the idle) once the FIFO has been
         # silent past the staleness window; cleared only by a (re)attach.
         self._stale_latched = False
+        # True once the CURRENT stream attempt has been granted by the receiver
+        # (its RTP pump is pulling the reader); False between/during attaches.
+        self._established = False
 
     # -- reachability + connection --------------------------------------------
 
@@ -512,6 +544,7 @@ class AirplaySession:
         self._last_audio_monotonic = None
         self._session_started_monotonic = time.monotonic()
         self._stale_latched = False
+        self._established = False
         self._stream_task = asyncio.create_task(self._stream_loop())
         log.info("stale session re-attached (fresh AirPlay stream)")
 
@@ -543,6 +576,7 @@ class AirplaySession:
             if not self._session_active:
                 return
             self._session_active = False
+            self._established = False
             task = self._stream_task
             self._stream_task = None
         if task is not None:
@@ -559,13 +593,36 @@ class AirplaySession:
     def streaming(self) -> bool:
         return self._session_active
 
+    @property
+    def established(self) -> bool:
+        return self._established
+
     async def _stream_loop(self) -> None:
-        """FIFO → Onkyo pump for the duration of a session. Reconnects on error;
-        exits when the session is stopped (task cancelled)."""
+        """FIFO → Onkyo pump for the duration of a session.
+
+        Each attach attempt is gated on ESTABLISHMENT — the receiver's RTP pump
+        pulling the reader — so a wedged receiver (SYN-dropped event port, task
+        4.11) costs ``_ESTABLISH_TIMEOUT_SECS``, not the kernel's ~134 s connect
+        hang. Failed attempts retry with exponential backoff, re-driving PWR01 +
+        the AirPlay input first: the receiver drops to standby
+        (keepAliveLowPower) while an attempt hangs, and a retry that skips the
+        wake hammers a sleeping receiver forever (the 2026-06-10 death spiral).
+        Exits when the session is stopped (task cancelled).
+        """
+        failures = 0
         while self._session_active:
             try:
+                if failures:
+                    delay = _retry_delay(failures)
+                    log.warning(
+                        "re-attach attempt %d in %.0fs (re-driving receiver wake first)",
+                        failures + 1, delay,
+                    )
+                    await asyncio.sleep(delay)
+                    await eiscp_send(self._cfg, "PWR01")
+                    await eiscp_send(self._cfg, f"SLI{self._cfg.airplay_input}")
                 if not await self.ensure_connected():
-                    await asyncio.sleep(2)  # receiver still booting / transient
+                    failures += 1
                     continue
                 reader = await asyncio.get_running_loop().run_in_executor(
                     None,
@@ -574,17 +631,37 @@ class AirplaySession:
                     ),
                 )
                 log.info("streaming FIFO %s → Onkyo", self._cfg.fifo_path)
+                stream = asyncio.create_task(self._atv.stream.stream_file(reader))
                 try:
-                    await self._atv.stream.stream_file(reader)
+                    deadline = time.monotonic() + _ESTABLISH_TIMEOUT_SECS
+                    while not stream.done() and reader.pump_reads < _ESTABLISH_READS:
+                        if time.monotonic() > deadline:
+                            raise RuntimeError(
+                                f"audio session not established within "
+                                f"{_ESTABLISH_TIMEOUT_SECS:.0f}s (receiver lockout?)"
+                            )
+                        await asyncio.sleep(0.25)
+                    if not stream.done():
+                        self._established = True
+                        failures = 0
+                        log.info("AirPlay audio session established")
+                    await stream
                 finally:
+                    if not stream.done():
+                        stream.cancel()
+                        try:
+                            await stream
+                        except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                            pass
+                    self._established = False
                     reader.close()
                 log.info("stream ended (writer closed); reopening FIFO")
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 — keep the session alive
-                log.warning("streaming error: %s; reconnecting", exc)
+                failures += 1
+                log.warning("streaming error: %s (attempt %d failed)", exc, failures)
                 await self._close_atv()
-                await asyncio.sleep(2)
 
 
 # ── HTTP contract ──────────────────────────────────────────────────────────────
@@ -598,7 +675,15 @@ def build_app(session: AirplaySession):
         reachable = await session.reachable()
         vol = await session.volume_percent() if reachable else None
         return web.json_response(
-            {"reachable": reachable, "volume_percent": vol, "streaming": session.streaming}
+            {
+                "reachable": reachable,
+                "volume_percent": vol,
+                "streaming": session.streaming,
+                # True only once the receiver's RTP pump is actually pulling the
+                # current stream — `streaming` alone just means a session was
+                # requested (it stays true through the whole retry/backoff grind).
+                "established": session.established,
+            }
         )
 
     async def volume(req: web.Request) -> web.Response:

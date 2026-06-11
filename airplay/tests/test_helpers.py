@@ -395,3 +395,161 @@ def test_wav_header_is_streaming_sized_and_well_formed():
     # byte 36 onward is the "data" tag, not part of the fmt fields.
     fmt = struct.unpack("<IHHIIHH", hdr[16:36])
     assert fmt[1] == 1 and fmt[2] == 2 and fmt[3] == 44100 and fmt[6] == 16
+
+
+# ── Receiver-wedge resilience (task 4.11) ──────────────────────────────────────
+#
+# The Onkyo's AirPlay daemon wedges after rapid session cycling: it answers RTSP
+# and returns an eventPort on the first SETUP, but silently SYN-drops connects to
+# it — pyatv then hangs ~134 s on the OS connect timeout (observed live on UTM
+# 2026-06-10/11). The stream loop must (a) fast-fail an attempt that never starts
+# pumping audio, and (b) re-drive the receiver power-on with exponential backoff
+# between attempts — the receiver drops to standby (keepAliveLowPower) while an
+# attempt hangs, and a reconnect that skips PWR01 hammers a sleeping receiver
+# forever.
+
+
+def test_retry_delay_is_exponential_and_capped():
+    assert [sc._retry_delay(n) for n in range(1, 8)] == [2, 4, 8, 16, 32, 60, 60]
+
+
+def test_fifo_reader_counts_pump_reads_after_the_header(tmp_path):
+    """`pump_reads` is the establishment signal: pyatv's RTP pump pulls ~20
+    reads/s once the audio session is actually granted, while a HUNG handshake
+    never pumps (the decoder init probe does at most a couple of reads). Header
+    reads must not count; post-header reads count whether they return real audio
+    or a silence tick (an established-but-idle stream still pumps).
+    """
+    import os
+
+    fifo = tmp_path / "living-room.pcm"
+    os.mkfifo(fifo)
+    cfg = dataclasses.replace(_cfg(), fifo_path=str(fifo))
+    reader = sc._FifoWavReader(cfg)
+    try:
+        header = sc._wav_header(cfg.sample_rate, cfg.channels)
+        reader.read(len(header) // 2)
+        reader.read(len(header))  # header fully consumed across two reads
+        assert reader.pump_reads == 0  # header reads are not pump activity
+        reader.read(65536)  # underrun → silence tick, still a pump read
+        reader.read(65536)
+        assert reader.pump_reads == 2
+    finally:
+        reader.close()
+
+
+def test_stream_loop_fast_fails_a_hung_attempt_and_redrives_power_on(tmp_path, monkeypatch):
+    """An attempt whose stream never starts pumping (the wedge signature) must be
+    cancelled after the establishment window — not ridden out for the ~134 s TCP
+    hang — and the retry must re-send PWR01 + the AirPlay input first, so a
+    receiver that dropped to standby mid-hang is woken instead of hammered.
+    """
+    import os
+
+    fifo = tmp_path / "living-room.pcm"
+    os.mkfifo(fifo)
+    session = sc.AirplaySession(dataclasses.replace(_cfg(), fifo_path=str(fifo)))
+
+    eiscp_calls = []
+
+    async def fake_send(cfg, cmd):
+        eiscp_calls.append(cmd)
+
+    attempts = 0
+
+    class FakeStream:
+        async def stream_file(self, reader):
+            nonlocal attempts
+            attempts += 1
+            await asyncio.Event().wait()  # hang forever: handshake never completes
+
+    class FakeAtv:
+        stream = FakeStream()
+
+        def close(self):
+            pass
+
+    async def fake_ensure_connected():
+        session._atv = FakeAtv()
+        return True
+
+    monkeypatch.setattr(sc, "eiscp_send", fake_send)
+    monkeypatch.setattr(sc, "_ESTABLISH_TIMEOUT_SECS", 0.1)
+    monkeypatch.setattr(sc, "_retry_delay", lambda n: 0.01)
+    session.ensure_connected = fake_ensure_connected
+
+    async def scenario():
+        session._session_active = True
+        task = asyncio.create_task(session._stream_loop())
+        for _ in range(200):  # wait for ≥2 attempts without a fixed sleep
+            await asyncio.sleep(0.01)
+            if attempts >= 2:
+                break
+        session._session_active = False
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(scenario())
+    assert attempts >= 2  # the hung attempt was cancelled and retried
+    # the retry re-drove the receiver lifecycle, not just the stream
+    assert "PWR01" in eiscp_calls and "SLI2B" in eiscp_calls
+    assert session.established is False
+
+
+def test_stream_loop_marks_established_once_the_pump_pulls(tmp_path, monkeypatch):
+    """A granted audio session pumps the reader continuously; once the pump has
+    pulled past the establishment threshold the attempt is established — the
+    backoff counter resets and no power-on re-drive fires."""
+    import os
+
+    fifo = tmp_path / "living-room.pcm"
+    os.mkfifo(fifo)
+    session = sc.AirplaySession(dataclasses.replace(_cfg(), fifo_path=str(fifo)))
+
+    eiscp_calls = []
+
+    async def fake_send(cfg, cmd):
+        eiscp_calls.append(cmd)
+
+    class FakeStream:
+        async def stream_file(self, reader):
+            for _ in range(sc._ESTABLISH_READS + 5):  # the pump pulls (silence is fine)
+                reader.read(8192)
+                await asyncio.sleep(0)
+            await asyncio.Event().wait()  # then keep streaming until cancelled
+
+    class FakeAtv:
+        stream = FakeStream()
+
+        def close(self):
+            pass
+
+    async def fake_ensure_connected():
+        session._atv = FakeAtv()
+        return True
+
+    monkeypatch.setattr(sc, "eiscp_send", fake_send)
+    monkeypatch.setattr(sc, "_ESTABLISH_TIMEOUT_SECS", 5.0)
+    session.ensure_connected = fake_ensure_connected
+
+    async def scenario():
+        session._session_active = True
+        task = asyncio.create_task(session._stream_loop())
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if session.established:
+                break
+        established = session.established
+        session._session_active = False
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        return established
+
+    assert asyncio.run(scenario()) is True
+    assert eiscp_calls == []  # no power-on re-drive on a healthy attach

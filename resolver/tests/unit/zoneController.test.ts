@@ -43,24 +43,10 @@ function mockExec(dump: string) {
   })
 }
 
-describe('createPipeWireController.moveContentToZone', () => {
-  it('retargets only mpv + librespot, never the notification stream', async () => {
-    mockExec(DUMP)
-    await createPipeWireController().moveContentToZone('living_room')
-
-    const meta = vi.mocked(exec).mock.calls.map(c => String(c[0])).filter(c => c.includes('pw-metadata'))
-    // mpv (200) and librespot (201) point at living_room's serial (101); piper (202) untouched.
-    expect(meta.some(c => c.includes('pw-metadata 200 target.object 101'))).toBe(true)
-    expect(meta.some(c => c.includes('pw-metadata 201 target.object 101'))).toBe(true)
-    expect(meta.some(c => c.includes('202'))).toBe(false)
-    expect(meta).toHaveLength(2)
-  })
-
-  it('throws when the target zone sink is absent', async () => {
-    mockExec(JSON.stringify([])) // empty graph
-    await expect(createPipeWireController().moveContentToZone('living_room')).rejects.toThrow(/sink not found/)
-  })
-})
+// NOTE: there is no moveContentToZone any more — the pw-metadata retarget verb
+// does not relocate a running mpv on the deployed WirePlumber stack (verified on
+// UTM 2026-06-09). Content is placed on the right sink at mpv launch instead
+// (playback.buildMpvArgs `--audio-device=pipewire/<sink>` + reroutePlaybackBody).
 
 describe('createPipeWireController.listAvailableZones / isZoneReachable', () => {
   it('lists sinks present in the graph (kitchen DAC + living_room pipe-sink)', async () => {
