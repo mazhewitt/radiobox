@@ -31,6 +31,11 @@ Network=none
 # kitchen sink. Directives resolved in the image_delivery role.
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
 {{ _resolver_audio_group_directive | default('# GroupAdd omitted: no capture hardware on this host') }}
+# WirePlumber's ALSA monitor enumerates cards via libudev, which reads the HOST
+# udev database — without it the monitor finds no devices, the XVF never becomes
+# a node, and the kitchen sink / kitchen_mic source silently don't exist (found
+# live on the Pi cutover 2026-06-11; UTM masked it via its static kitchen sink).
+{{ _pipewire_udev_volume_directive | default('# /run/udev omitted: host exposes no /dev/snd') }}
 # Shared runtime: the PipeWire + Pulse sockets and the living_room FIFO publish
 # here for every producer container to mount. NOT --ipc=host (the transport is a
 # Unix socket on a shared volume, not SysV SHM — pi-deployment spec).

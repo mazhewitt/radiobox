@@ -164,6 +164,15 @@
   ansible.builtin.set_fact:
     _audio_device_directive: "{{ 'AddDevice=/dev/snd' if dev_snd.stat.exists else '# AddDevice omitted: host exposes no /dev/snd' }}"
 
+# WirePlumber's ALSA monitor enumerates cards through libudev, which reads the
+# host udev database — without /run/udev in the container the monitor finds NO
+# devices, the XVF never becomes a node, and the kitchen sink / kitchen_mic
+# source silently don't exist (found live on the Pi cutover 2026-06-11; UTM
+# masked it because its kitchen sink is declared statically in the entrypoint).
+- name: Set PipeWire udev volume directive
+  ansible.builtin.set_fact:
+    _pipewire_udev_volume_directive: "{{ 'Volume=/run/udev:/run/udev:ro' if dev_snd.stat.exists else '# /run/udev omitted: host exposes no /dev/snd' }}"
+
 - name: Set wakeword audio group directive
   ansible.builtin.set_fact:
     _wake_audio_group_directive: "{{ 'GroupAdd=audio' if dev_snd.stat.exists else '# GroupAdd omitted: no capture hardware on this host' }}"
