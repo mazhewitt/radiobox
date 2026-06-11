@@ -108,6 +108,15 @@ let rerouteContent: RerouteContentFn = async () => {}
 // Content-presence probe (see HasActiveContentFn). Defaults pessimistic so a
 // missing injection can never open an idle session.
 let hasActiveContent: HasActiveContentFn = () => false
+// Boot grace for the living-room reachability probe (task 4.12): when the
+// concrete controller THROWS (the sidecar itself isn't answering — down or
+// still booting), the play path retries through this window before demoting
+// content to the kitchen. An authoritative answer is never retried. Defaults
+// cover the sidecar's HTTP-bind window after a deploy/restart (~10 s worst
+// case); a genuinely dead sidecar costs each living_room-preference play that
+// long before kitchen audio, which is acceptable for an abnormal state.
+const DEFAULT_SIDECAR_GRACE = { attempts: 5, delayMs: 2000 }
+let sidecarGrace = DEFAULT_SIDECAR_GRACE
 
 // ── Persistence ──────────────────────────────────────────────────────────────
 
@@ -166,12 +175,14 @@ export async function initZoneState(opts: {
   airplaySession?: AirplaySessionFn
   rerouteContent?: RerouteContentFn
   hasActiveContent?: HasActiveContentFn
+  sidecarGrace?: { attempts: number; delayMs: number }
 }): Promise<void> {
   controller = opts.controller
   statePath = opts.statePath ?? DEFAULT_STATE_PATH
   airplaySession = opts.airplaySession ?? setAirplaySession
   rerouteContent = opts.rerouteContent ?? (async () => {})
   hasActiveContent = opts.hasActiveContent ?? (() => false)
+  sidecarGrace = opts.sidecarGrace ?? DEFAULT_SIDECAR_GRACE
   preference = readPreference(statePath)
   effective = await discoverEffective(preference)
 }
@@ -280,13 +291,32 @@ export async function fallbackToKitchen(): Promise<void> {
 }
 
 /**
+ * Living-room reachability for the PLAY path. The concrete controller throws
+ * when the sidecar itself isn't answering (down or still booting — task 4.12):
+ * that's "unknown", not "Onkyo off", so retry through the boot grace window
+ * before giving up. An authoritative answer (the sidecar replied) is returned
+ * immediately, true or false. Exhausting the grace reports unreachable so the
+ * play still lands somewhere audible.
+ */
+async function livingRoomReachableWithGrace(): Promise<boolean> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await controller!.isZoneReachable('living_room')
+    } catch {
+      if (attempt >= sidecarGrace.attempts) return false
+      await new Promise<void>(resolve => setTimeout(resolve, sidecarGrace.delayMs))
+    }
+  }
+}
+
+/**
  * Prepare the active content zone for a freshly-starting play, BEFORE mpv is
  * spawned, bringing up the living-room AirPlay session when that's where content
  * belongs. This is the play path, NOT a user switch: it never changes the
  * persisted preference. The chosen sink is read back by the playback layer via
  * {@link activePlaybackSink} so mpv launches directly on it.
  *
- * Three jobs the bare `setZone`-on-switch model missed (found on UTM 2026-06-09):
+ * Four jobs the bare `setZone`-on-switch model missed (found on UTM 2026-06-09/10):
  *  1. On a living_room-only host (UTM has no XVF kitchen sink) content defaults
  *     to the living_room pipe-sink, but nothing ever started the AirPlay session
  *     — so mpv wrote into a FIFO no one was draining and the Onkyo stayed off
@@ -294,10 +324,17 @@ export async function fallbackToKitchen(): Promise<void> {
  *     living room. Running this BEFORE the spawn means the FIFO reader is already
  *     attached when mpv's first sample arrives.
  *  2. The effective zone is discovered once at startup, where it can race the
- *     pyatv sidecar's first mDNS scan and latch `null`. Re-discovering here heals
- *     that without a restart.
- *  3. If the living room is unreachable, content falls to the kitchen so the play
- *     is still audible (effective is set to kitchen; mpv launches on it).
+ *     sidecar's boot and latch `null`. Re-discovering here heals that without a
+ *     restart.
+ *  3. A living_room PREFERENCE is re-probed even when a boot race or an earlier
+ *     fallback demoted `effective` to the kitchen (task 4.12): the preference is
+ *     the user's truth, and fallbackToKitchen's contract is that they return to
+ *     the living room once the receiver is back. The probe rides the boot grace
+ *     (see {@link livingRoomReachableWithGrace}) so a play seconds after a
+ *     sidecar restart waits out the boot window instead of demoting.
+ *  4. If the living room is genuinely unreachable, content falls to the kitchen
+ *     so the play is still audible (effective is set to kitchen; mpv launches
+ *     on it).
  *
  * Best-effort: a failed session call never fails the play.
  */
@@ -305,9 +342,9 @@ export async function prepareZoneForPlayback(): Promise<void> {
   if (!controller) return
   return playbackSerial(async () => {
     if (effective === null) effective = await discoverEffective(preference)
-    const target: Zone = effective ?? preference
+    const target: Zone = preference === 'living_room' ? 'living_room' : (effective ?? preference)
     if (target === 'living_room') {
-      const reachable = await controller!.isZoneReachable('living_room').catch(() => false)
+      const reachable = await livingRoomReachableWithGrace()
       if (!reachable) {
         // Onkyo unreachable: fall content to the kitchen so the play is audible.
         effective = 'kitchen'
@@ -435,8 +472,13 @@ export function createPipeWireController(): PipeWireController {
       }
       // living_room: the pipe-sink is always present once PipeWire is up; what
       // matters is whether the Onkyo itself is reachable over AirPlay, which
-      // only the pyatv sidecar knows.
-      return (await getAirplayStatus()).reachable
+      // only the pyatv sidecar knows. A sidecar that didn't answer (down or
+      // booting) cannot speak for the Onkyo — THROW so callers can tell
+      // "unknown" from an authoritative "unreachable" (task 4.12). Decision
+      // paths that want fail-fast semantics `.catch(() => false)` it.
+      const status = await getAirplayStatus()
+      if (!status.sidecarUp) throw new Error('airplay sidecar not answering')
+      return status.reachable
     },
   }
 }
@@ -452,4 +494,5 @@ export function __resetZoneStateForTests(): void {
   airplaySession = setAirplaySession
   rerouteContent = async () => {}
   hasActiveContent = () => false
+  sidecarGrace = DEFAULT_SIDECAR_GRACE
 }

@@ -68,10 +68,19 @@ describe('createPipeWireController.listAvailableZones / isZoneReachable', () => 
     // Graph state is irrelevant for living_room: the Onkyo is AirPlay-2-only,
     // so the sidecar is the source of truth.
     mockExec(DUMP)
-    vi.mocked(getAirplayStatus).mockResolvedValue({ reachable: true, volumePercent: 30 })
+    vi.mocked(getAirplayStatus).mockResolvedValue({ reachable: true, volumePercent: 30, sidecarUp: true })
     expect(await createPipeWireController().isZoneReachable('living_room')).toBe(true)
 
-    vi.mocked(getAirplayStatus).mockResolvedValue({ reachable: false, volumePercent: null })
+    vi.mocked(getAirplayStatus).mockResolvedValue({ reachable: false, volumePercent: null, sidecarUp: true })
     expect(await createPipeWireController().isZoneReachable('living_room')).toBe(false)
+  })
+
+  it('living_room probe THROWS when the sidecar itself is not answering (task 4.12)', async () => {
+    // A sidecar that is down/booting cannot answer for the Onkyo — that is
+    // "unknown", not "unreachable". The probe must throw so the play path can
+    // retry through the boot window instead of demoting content to the kitchen.
+    mockExec(DUMP)
+    vi.mocked(getAirplayStatus).mockResolvedValue({ reachable: false, volumePercent: null, sidecarUp: false })
+    await expect(createPipeWireController().isZoneReachable('living_room')).rejects.toThrow(/sidecar/)
   })
 })

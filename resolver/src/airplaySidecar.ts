@@ -38,6 +38,13 @@ export interface AirplayStatus {
   reachable: boolean
   /** Current Onkyo volume on the AirPlay 0–100 scale, or null when unknown. */
   volumePercent: number | null
+  /**
+   * Whether the sidecar itself answered. False means `reachable` is NOT an
+   * authoritative answer about the Onkyo — the sidecar is down or still booting
+   * (task 4.12) — so callers deciding a fallback may retry briefly instead of
+   * treating it as "Onkyo off".
+   */
+  sidecarUp: boolean
 }
 
 async function sidecarFetch(path: string, init?: RequestInit, timeoutMs: number = TIMEOUT_MS): Promise<Response> {
@@ -58,12 +65,12 @@ async function sidecarFetch(path: string, init?: RequestInit, timeoutMs: number 
 export async function getAirplayStatus(): Promise<AirplayStatus> {
   try {
     const res = await sidecarFetch('/status')
-    if (!res.ok) return { reachable: false, volumePercent: null }
+    if (!res.ok) return { reachable: false, volumePercent: null, sidecarUp: false }
     const body = (await res.json()) as { reachable?: unknown; volume_percent?: unknown }
     const vp = typeof body.volume_percent === 'number' ? body.volume_percent : null
-    return { reachable: body.reachable === true, volumePercent: vp }
+    return { reachable: body.reachable === true, volumePercent: vp, sidecarUp: true }
   } catch {
-    return { reachable: false, volumePercent: null }
+    return { reachable: false, volumePercent: null, sidecarUp: false }
   }
 }
 
