@@ -35,7 +35,12 @@
     owner: root
     group: root
     mode: "0755"
-  when: pipewire_enabled | default(false) | bool
+  # Gated on librespot_enabled too: the hook is meaningless without librespot,
+  # and notifying "restart librespot" on a host that has no librespot unit (the
+  # dev VM runs the Spotify mock instead) fails the deploy.
+  when:
+    - pipewire_enabled | default(false) | bool
+    - librespot_enabled | default(true) | bool
   notify: "restart librespot"
 
 - name: Ensure wakeword fixture directory exists
