@@ -108,14 +108,29 @@
 # current IPv4 here, on the host, at deploy time, before rendering the env.
 # Inventory keeps the stable mDNS name as the source of truth; if the laptop's
 # IP changes mid-session, re-deploy. No-op on the Pi (prod uses numeric IPs).
+# Resolution failure is TOLERATED (warned, env keeps the .local name): the
+# disposable from-scratch Lima guest has no mDNS at all, and its verify probes
+# already treat an unreachable ASR/Ollama as a documented skip. On UTM a failed
+# resolve surfaces immediately in the warning + the ASR warmup / verify suite.
 - name: Resolve laptop mDNS host for the Ollama endpoint (dev VM only)
   ansible.builtin.command:
     cmd: "getent ahostsv4 {{ ollama_base_url | urlsplit('hostname') }}"
   register: _dev_ollama_mdns
   changed_when: false
+  failed_when: false
   when:
     - "'laptop_vms' in group_names"
     - (ollama_base_url | urlsplit('hostname')) is search('\\.local$')
+
+- name: Warn when the Ollama mDNS name did not resolve (containers can't do mDNS)
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: could not resolve {{ ollama_base_url | urlsplit('hostname') }}
+      on this guest — rendering the .local URL as-is; Ollama will be unreachable
+      from containers until a re-deploy resolves it.
+  when:
+    - not (_dev_ollama_mdns.skipped | default(false))
+    - (_dev_ollama_mdns.rc | default(0)) != 0
 
 - name: Repoint Ollama endpoint at the resolved IPv4 (containers can't do mDNS)
   ansible.builtin.set_fact:
@@ -129,9 +144,20 @@
     cmd: "getent ahostsv4 {{ radiobox_asr_url | urlsplit('hostname') }}"
   register: _dev_asr_mdns
   changed_when: false
+  failed_when: false
   when:
     - "'laptop_vms' in group_names"
     - (radiobox_asr_url | urlsplit('hostname')) is search('\\.local$')
+
+- name: Warn when the ASR mDNS name did not resolve (containers can't do mDNS)
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: could not resolve {{ radiobox_asr_url | urlsplit('hostname') }}
+      on this guest — rendering the .local URL as-is; ASR will be unreachable
+      from containers until a re-deploy resolves it.
+  when:
+    - not (_dev_asr_mdns.skipped | default(false))
+    - (_dev_asr_mdns.rc | default(0)) != 0
 
 - name: Repoint ASR endpoint at the resolved IPv4 (containers can't do mDNS)
   ansible.builtin.set_fact:
