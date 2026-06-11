@@ -12,6 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     portaudio19-dev \
     ca-certificates \
     curl \
+    pipewire-bin \
+    pipewire-alsa \
   && rm -rf /var/lib/apt/lists/*
 
 COPY satellite/etc/asound.conf /etc/asound.conf

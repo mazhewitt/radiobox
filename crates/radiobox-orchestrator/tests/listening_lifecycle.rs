@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use http_common::*;
 use radiobox_orchestrator::http::router;
@@ -118,6 +118,65 @@ async fn listening_start_returns_token_and_ducks_when_playing() {
         counts.pause(),
         1,
         "BBC pause should fire on listening/start"
+    );
+}
+
+#[tokio::test]
+async fn listening_start_skips_the_pause_for_living_room_content() {
+    // pipewire-airplay-zones (task 4.13 follow-up): the living-room speaker is
+    // in another room — it neither drowns the kitchen mic (XVF hardware AEC)
+    // nor needs pausing for capture. Pausing it is actively harmful: the
+    // resolver's AirPlay session follows content, so a wake-pause tears the
+    // session down and rebuilds it cold (~30 s of silence per wake, observed
+    // live on the Pi 2026-06-11). The wake duck/pause is kitchen-only.
+    let counts = ResolverCounts::default();
+    let pause_counts = counts.clone();
+    let stub = Router::new()
+        .route(
+            "/pause",
+            post(move || {
+                let counts = pause_counts.clone();
+                async move {
+                    *counts.pause.lock().unwrap() += 1;
+                    (
+                        StatusCode::OK,
+                        Json(json!({ "state": "paused", "title": "Radio 4" })),
+                    )
+                }
+            }),
+        )
+        .route(
+            "/output/zone",
+            get(|| async {
+                Json(json!({ "zone": "living_room", "preference": "living_room", "active": true }))
+            }),
+        );
+    let resolver = spawn_server(stub).await;
+
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    let state = ServerState::new(cfg).expect("server state");
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
+
+    let app = router(state.clone());
+    let response = app
+        .oneshot(post_empty("/listening/start"))
+        .await
+        .expect("listening/start");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = body_json(response).await;
+    assert_eq!(body["result"]["paused"], false);
+    assert_eq!(body["result"]["zone"], "living_room");
+    assert!(body["result"]["listen_token"].as_u64().is_some());
+    assert_eq!(
+        counts.pause(),
+        0,
+        "living-room content must not be paused for a wake"
     );
 }
 
@@ -344,6 +403,81 @@ async fn stop_then_watchdog_fire_does_not_resume() {
         state.listen_window.intent().await,
         PlaybackIntent::UserStopped
     ));
+}
+
+#[tokio::test]
+async fn spotify_event_playing_flips_provider_and_overrides_listen_duck() {
+    // task 4.13 follow-up: librespot's `--onevent` hook POSTs `playing` when
+    // Spotify (app- or voice-started) takes audio. The orchestrator must mark
+    // Spotify as the current provider AND override any active listen duck, so
+    // the end-of-listen resume doesn't unpause stale BBC over live Spotify.
+    let (resolver, _counts) = spawn_pause_unpause_resolver().await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    let state = ServerState::new(cfg).expect("server state");
+    // Start in a BBC listen-duck — the worst case for stale resume.
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
+    let app = router(state.clone());
+    app.clone()
+        .oneshot(post_empty("/listening/start"))
+        .await
+        .expect("listening/start");
+    assert!(matches!(
+        state.listen_window.intent().await,
+        PlaybackIntent::ListenDucked { .. }
+    ));
+
+    let req = Request::builder()
+        .method("POST")
+        .uri("/spotify/event")
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"event":"playing"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.expect("spotify/event");
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    assert_eq!(*state.current_provider.read().await, Provider::Spotify);
+    assert!(
+        matches!(state.listen_window.intent().await, PlaybackIntent::Playing),
+        "a playing Spotify event must override the listen duck"
+    );
+}
+
+#[tokio::test]
+async fn spotify_event_paused_is_ignored() {
+    // `paused`/`stopped` are deliberately not acted on: the orchestrator can't
+    // tell its own wake-window pause from a user pause, so flipping intent on
+    // them would break the end-of-listen resume.
+    let (resolver, _counts) = spawn_pause_unpause_resolver().await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    let state = ServerState::new(cfg).expect("server state");
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
+
+    let app = router(state.clone());
+    for event in ["paused", "stopped"] {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/spotify/event")
+            .header("content-type", "application/json")
+            .body(Body::from(format!(r#"{{"event":"{event}"}}"#)))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.expect("spotify/event");
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+    assert_eq!(
+        *state.current_provider.read().await,
+        Provider::Bbc,
+        "non-playing events must not flip the provider"
+    );
 }
 
 #[tokio::test]

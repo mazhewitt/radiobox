@@ -62,14 +62,23 @@
     - "prune whatsapp tarballs"
     - "restart whatsapp"
 
-- name: load audio-tee image
+- name: load pipewire image
   ansible.builtin.command:
-    cmd: "podman load -i /var/cache/radiobox/images/radiobox-audio-tee-{{ audio_tee_image_tag }}.tar"
-  register: audio_tee_load
-  changed_when: "'Loaded image' in audio_tee_load.stdout"
+    cmd: "podman load -i /var/cache/radiobox/images/radiobox-pipewire-{{ pipewire_image_tag }}.tar"
+  register: pipewire_load
+  changed_when: "'Loaded image' in pipewire_load.stdout"
   notify:
-    - "prune audio-tee tarballs"
-    - "restart audio-tee"
+    - "prune pipewire tarballs"
+    - "restart pipewire"
+
+- name: load airplay image
+  ansible.builtin.command:
+    cmd: "podman load -i /var/cache/radiobox/images/radiobox-airplay-{{ airplay_image_tag }}.tar"
+  register: airplay_load
+  changed_when: "'Loaded image' in airplay_load.stdout"
+  notify:
+    - "prune airplay tarballs"
+    - "restart airplay"
 
 # --- Prune handlers ---
 #
@@ -221,32 +230,59 @@
   loop: "{{ _wakeword_remove }}"
   listen: "prune wakeword tarballs"
 
-# audio-tee
-- name: audio-tee tarballs — enumerate
+# pipewire
+- name: pipewire tarballs — enumerate
   ansible.builtin.find:
     paths: /var/cache/radiobox/images
-    patterns: "radiobox-audio-tee-*.tar"
+    patterns: "radiobox-pipewire-*.tar"
     file_type: file
-  register: _audio_tee_tarballs
-  listen: "prune audio-tee tarballs"
+  register: _pipewire_tarballs
+  listen: "prune pipewire tarballs"
 
-- name: audio-tee tarballs — decide
+- name: pipewire tarballs — decide
   ansible.builtin.set_fact:
-    _audio_tee_keep: "{{ (_audio_tee_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
-    _audio_tee_remove: "{{ (_audio_tee_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
-  listen: "prune audio-tee tarballs"
+    _pipewire_keep: "{{ (_pipewire_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
+    _pipewire_remove: "{{ (_pipewire_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  listen: "prune pipewire tarballs"
 
-- name: audio-tee tarballs — log kept/removed
+- name: pipewire tarballs — log kept/removed
   ansible.builtin.debug:
-    msg: "audio-tee — kept: {{ _audio_tee_keep | map('basename') | list }}, removed: {{ _audio_tee_remove | map('basename') | list }}"
-  listen: "prune audio-tee tarballs"
+    msg: "pipewire — kept: {{ _pipewire_keep | map('basename') | list }}, removed: {{ _pipewire_remove | map('basename') | list }}"
+  listen: "prune pipewire tarballs"
 
-- name: audio-tee tarballs — delete old
+- name: pipewire tarballs — delete old
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
-  loop: "{{ _audio_tee_remove }}"
-  listen: "prune audio-tee tarballs"
+  loop: "{{ _pipewire_remove }}"
+  listen: "prune pipewire tarballs"
+
+# airplay
+- name: airplay tarballs — enumerate
+  ansible.builtin.find:
+    paths: /var/cache/radiobox/images
+    patterns: "radiobox-airplay-*.tar"
+    file_type: file
+  register: _airplay_tarballs
+  listen: "prune airplay tarballs"
+
+- name: airplay tarballs — decide
+  ansible.builtin.set_fact:
+    _airplay_keep: "{{ (_airplay_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
+    _airplay_remove: "{{ (_airplay_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  listen: "prune airplay tarballs"
+
+- name: airplay tarballs — log kept/removed
+  ansible.builtin.debug:
+    msg: "airplay — kept: {{ _airplay_keep | map('basename') | list }}, removed: {{ _airplay_remove | map('basename') | list }}"
+  listen: "prune airplay tarballs"
+
+- name: airplay tarballs — delete old
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ _airplay_remove }}"
+  listen: "prune airplay tarballs"
 
 # whatsapp
 - name: whatsapp tarballs — enumerate
@@ -311,7 +347,12 @@
     name: radiobox-whatsapp
     state: restarted
 
-- name: restart audio-tee
+- name: restart pipewire
   ansible.builtin.systemd_service:
-    name: radiobox-audio-tee
+    name: radiobox-pipewire
+    state: restarted
+
+- name: restart airplay
+  ansible.builtin.systemd_service:
+    name: radiobox-airplay
     state: restarted

@@ -1,11 +1,17 @@
 # resolver Containerfile — slice 7
-# Bundled: mpv 0.35.x (Debian bookworm, apt)
-# Image-size delta vs slice-6: ~+25 MB (mpv + libmpv1 + codec deps)
-# Audio: --ao=<RADIOBOX_AUDIO_OUT> (provisioner default: alsa when host exposes
-#        /dev/snd/controlC0 — qemu Lima dev VM with audio.device: coreaudio, Pi;
+# Bundled: mpv 0.40.x (Debian trixie, apt)
+# Audio: --ao=<RADIOBOX_AUDIO_OUT> (provisioner default: pipewire when
+#        pipewire_enabled; else alsa when the host exposes /dev/snd/controlC0,
 #        null otherwise — vz Lima, legacy SSH targets, CI).
+#
+# Base = trixie (Debian 13), NOT bookworm: pipewire-airplay-zones §2.5a. The
+# zone controller shells pw-dump/pw-metadata against the radiobox-pipewire engine
+# (libpipewire 1.4.2 on trixie). bookworm's pw-dump (0.3.65) emits INVALID JSON
+# for a 1.4.x server (a bare `[ ]` where a key is expected), so the resolver's
+# JSON.parse threw, pwDump() fell back to [], and every retarget failed with
+# "zone sink not found". Matching the client major to the server fixes it.
 
-FROM node:22-bookworm-slim AS builder
+FROM node:22-trixie-slim AS builder
 
 WORKDIR /app
 
@@ -15,7 +21,7 @@ RUN npm ci --ignore-scripts
 COPY src ./src
 RUN npm run build
 
-FROM node:22-bookworm-slim AS runtime
+FROM node:22-trixie-slim AS runtime
 
 # Install mpv and alsa-utils (amixer) for in-container audio control, plus curl.
 # alsa-utils provides `amixer` for host ALSA mixer volume control. curl is
@@ -23,7 +29,18 @@ FROM node:22-bookworm-slim AS runtime
 # the loopback /health probe runs inside this container, and node-slim ships no
 # curl — without it the healthcheck fail-execs and HealthOnFailure=kill would
 # restart a healthy resolver on a timer.
-RUN apt-get update && apt-get install -y --no-install-recommends mpv alsa-utils curl && rm -rf /var/lib/apt/lists/*
+#
+# pipewire-airplay-zones §2.5a: the resolver is a PipeWire client when
+# pipewire_enabled. pipewire-bin provides pw-dump/pw-metadata (the zone
+# controller shells these to list sinks and live-retarget content nodes) and
+# pulls libpipewire-0.3-0 (mpv loads it at runtime for --ao=pipewire); wireplumber
+# provides wpctl. Without these binaries the controller cannot discover or move
+# streams even with the socket mounted. Harmless on the alsa/null path (unused).
+# pulseaudio-utils supplies pactl: the pulse-native `move-sink-input` is the
+# only verb that relocates a RUNNING librespot stream between zone sinks
+# without restarting it (task 4.13; pw-metadata retargets do nothing on this
+# WirePlumber stack). pactl talks to pipewire-pulse via PULSE_SERVER.
+RUN apt-get update && apt-get install -y --no-install-recommends mpv alsa-utils curl pipewire-bin wireplumber pulseaudio-utils && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
@@ -38,8 +55,13 @@ COPY podcasts.yaml ./
 # satellite asound.conf or each opener creates its own dmix instance.
 COPY etc/asound.conf /etc/asound.conf
 
-# Build-time check: confirm mpv, amixer and curl (healthcheck) are on PATH
-RUN mpv --version && amixer --version && curl --version
+# Build-time check: confirm mpv, amixer, curl (healthcheck) and the PipeWire
+# client tools (§2.5a zone controller) are on PATH, and that mpv carries the
+# pipewire audio output (it links libpipewire dynamically — fail the build now if
+# the AO is missing rather than at runtime as a silent fallback to no audio).
+RUN mpv --version && amixer --version && curl --version \
+    && command -v pw-dump pw-metadata wpctl pactl \
+    && mpv --ao=help | grep -q pipewire
 
 # Run as root inside the container (the default). Rootful Podman + the
 # Quadlet's AddDevice=/dev/snd gives root inside the container access to the

@@ -6,108 +6,101 @@ Defines the Raspberry Pi 5 satellite as a supported deployment target for the fu
 ## Requirements
 ### Requirement: Pi runs the full Radiobox container stack
 
-The system SHALL deploy the Radiobox container stack on the Pi 5 satellite using the same Ansible roles, Quadlet templates, and arm64 image build pipeline as on the UTM VM. On the Pi, the stack comprises **eight** containers: the seven shared with UTM (gluetun, resolver, bbc-chromium, orchestrator, piper, wakeword, whatsapp) plus the Pi-only `radiobox-audio-tee` container that fans out playback to the XVF3800 (AEC reference) and the Apple USB-C dongle (physical playback). On UTM the stack remains the original seven containers — the audio-tee daemon is conditional-out on UTM because UTM has neither an XVF3800 nor the Apple dongle, and a degenerate single-output daemon there would exercise none of the daemon's load-bearing concerns (two-clock drift, AEC alignment). No Pi-specific container images, roles, or Quadlets SHALL exist; the eighth container's deploy SHALL be gated by a single `audio_tee_enabled` host_var (true on the Pi, default false elsewhere).
+The system SHALL deploy the Radiobox container stack on the Pi 5 satellite using the same Ansible roles, Quadlet templates, and arm64 image build pipeline as on the UTM VM. On the Pi, the stack comprises the seven containers shared with UTM (gluetun, resolver, bbc-chromium, orchestrator, piper, wakeword, whatsapp) plus, gated by `pipewire_enabled`: the `radiobox-pipewire` container (PipeWire + WirePlumber, owns the XVF3800 card, exposes the `kitchen` XVF-DAC sink and a `living_room` pipe-sink), and the `radiobox-airplay` sidecar (a `pyatv` AirPlay-2 sender that reads the pipe-sink FIFO and streams to the Onkyo, plus eISCP wake). The former `radiobox-audio-tee` container is removed (see capability `audio-tee`). The `kitchen` zone is **Pi-only** — it needs the physical XVF3800 DAC, which UTM lacks. The `living_room` AirPlay path needs only same-subnet mDNS to the Onkyo, and the UTM VM is bridged onto the Onkyo's `192.168.2.x` subnet, so the live AirPlay path IS validatable on UTM (live FIFO → Onkyo confirmed audible from UTM, 2026-06-09) — UTM is not restricted to mocked zone logic. By default UTM deploys with `pipewire_enabled: false` (the zone feature is opt-in), but it can be enabled on UTM to exercise the real living-room path. No Pi-specific container images, roles, or Quadlets SHALL exist; the PipeWire + airplay containers' deploy SHALL be gated by the single `pipewire_enabled` host_var (true on the Pi, default false elsewhere).
 
-#### Scenario: All eight containers active on the Pi
+#### Scenario: PipeWire container active on the Pi
+
+- **WHEN** `make deploy-pi` completes successfully with `pipewire_enabled: true`
+- **THEN** `systemctl is-active radiobox-pipewire` returns `active` on the Pi
+- **AND** the PipeWire graph exposes both the `kitchen` and `living_room` sinks
+
+#### Scenario: Audio-tee container is gone
 
 - **WHEN** `make deploy-pi` completes successfully
-- **THEN** `systemctl is-active radiobox-gluetun radiobox-resolver radiobox-bbc-chromium radiobox-orchestrator radiobox-piper radiobox-wakeword radiobox-whatsapp radiobox-audio-tee` returns `active` for all eight on the Pi
+- **THEN** `systemctl status radiobox-audio-tee.service` reports the unit as `not-found` (the container and its Quadlet are removed)
+- **AND** no `snd-aloop` module is loaded for audio routing
 
-#### Scenario: Seven containers active on the UTM VM (audio-tee conditional-out)
+#### Scenario: Core seven containers active on the Pi
 
-- **WHEN** `make deploy-utm` completes successfully on a host with `audio_tee_enabled: false`
-- **THEN** `systemctl is-active radiobox-gluetun radiobox-resolver radiobox-bbc-chromium radiobox-orchestrator radiobox-piper radiobox-wakeword radiobox-whatsapp` returns `active` for all seven on UTM
-- **AND** `systemctl status radiobox-audio-tee.service` reports the unit as `not-found` or `inactive (disabled)` (no audio-tee container on UTM)
+- **WHEN** `make deploy-pi` completes successfully
+- **THEN** `systemctl is-active radiobox-gluetun radiobox-resolver radiobox-bbc-chromium radiobox-orchestrator radiobox-piper radiobox-wakeword radiobox-whatsapp` returns `active` for all seven on the Pi
+
+#### Scenario: PipeWire container conditional-out on the UTM VM by default
+
+- **WHEN** `make deploy-utm` completes successfully on a host with `pipewire_enabled: false`
+- **THEN** `systemctl status radiobox-pipewire.service` reports the unit as `not-found` or `inactive (disabled)`
+
+#### Scenario: living_room AirPlay path runs on any host sharing the Onkyo's subnet
+
+- **WHEN** the stack is up with `pipewire_enabled: true` on a host bridged onto the Onkyo's `192.168.2.x` subnet (the Pi, or the UTM VM)
+- **THEN** the `radiobox-airplay` (pyatv) sidecar discovers the Onkyo via mDNS on the shared subnet
+- **AND** content set to the `living_room` zone is audible on the real Onkyo (woken via eISCP if in standby)
+- **AND** the same path IS exercisable from UTM (same subnet as the Onkyo); only the `kitchen` zone is Pi-only, requiring the physical XVF3800 DAC
 
 #### Scenario: Pi reuses unchanged Ansible roles
 
 - **WHEN** the bootstrap playbook runs against the `pi` host group
 - **THEN** the role chain executed is identical to the UTM target (`base_packages`, `podman_systemd`, `gluetun_netns`, `image_delivery`, `env_rendering`, `quadlet_install`, `service_lifecycle`)
 - **AND** no role contains a `when: inventory_hostname == 'radiobox-pi'` style branch
-- **AND** the audio-tee container is added to the deploy via the same `quadlet_install` role and `image_delivery` source-rev path mapping as the seven shared containers, gated only by `audio_tee_enabled`
+- **AND** the PipeWire container is added to the deploy via the same `quadlet_install` role and `image_delivery` source-rev path mapping as the shared containers, gated only by `pipewire_enabled`
 
-### Requirement: USB audio device is passed through to the wakeword, piper, and audio-tee containers
+### Requirement: USB audio device is passed through to the PipeWire container
 
-The system SHALL detect `/dev/snd` on the Pi at deploy time and configure the wakeword, piper, **and audio-tee** Quadlets to expose it via `AddDevice=/dev/snd` and `GroupAdd=audio`. This SHALL use the existing `image_delivery` role's auto-detection mechanism without additional Pi-specific logic. The wakeword container SHALL be able to open the operator-supplied capture device on startup, the piper container SHALL be able to play synthesised speech through `plug_tee`, and the audio-tee daemon container SHALL be able to open `hw:Loopback,1,0` (capture from the kernel loopback) and the two physical playback devices (`hw:CARD=Dongle`, `hw:CARD=Array`). None of these containers SHALL require host-side ALSA configuration beyond `/etc/asound.conf` and `/etc/modules-load.d/snd-aloop.conf` to function.
+The system SHALL detect `/dev/snd` on the Pi at deploy time and configure the `radiobox-pipewire` Quadlet to expose it via `AddDevice=/dev/snd` and `GroupAdd=audio`, with `--cap-add=SYS_NICE` and rtprio ulimits so PipeWire can acquire real-time scheduling (otherwise silently dropped in a container). This SHALL use the existing `image_delivery` role's auto-detection mechanism without additional Pi-specific logic. The `radiobox-pipewire` container SHALL be the sole owner of the XVF3800 card and SHALL open it on startup; producer containers (resolver, librespot, piper, wakeword) SHALL reach audio only via the shared PipeWire socket, not via direct `/dev/snd` access. No container SHALL require host-side ALSA `dmix`/`snd-aloop` configuration to function.
 
-#### Scenario: USB mic visible inside wakeword container
+#### Scenario: PipeWire container owns the card with RT scheduling
 
-- **WHEN** a USB microphone is plugged into the Pi and the deploy has run
-- **THEN** `podman exec radiobox-wakeword arecord -l` lists the USB capture device
-- **AND** `podman inspect radiobox-wakeword` shows the `audio` GID in the container's supplementary groups
+- **WHEN** `make deploy-pi` completes with `pipewire_enabled: true`
+- **THEN** the `radiobox-pipewire` container has `/dev/snd` passed through and `SYS_NICE` plus rtprio limits set
+- **AND** `podman exec radiobox-pipewire wpctl status` shows the XVF3800 as an opened ALSA device
 
-#### Scenario: Wakeword container opens the configured capture device on startup
+#### Scenario: Producers have no direct /dev/snd
 
-- **WHEN** `radiobox-wakeword.service` starts on the Pi with `RADIOBOX_WAKE_CAPTURE_DEVICE` set to the inventory-supplied value
-- **THEN** the service reaches its main loop without raising "No input device matching" or equivalent PortAudio enumeration errors
-- **AND** `journalctl -u radiobox-wakeword.service` shows openwakeword reporting an open capture stream
-- **AND** the service stays active for at least 60 seconds without restart
+- **WHEN** the stack is up with `pipewire_enabled: true`
+- **THEN** the resolver, librespot, piper, and wakeword containers reach audio via the PipeWire socket volume (no `AddDevice=/dev/snd` on them)
+- **AND** they require no host-side `asound.conf` dmix/aloop entries
 
-#### Scenario: Piper container plays synthesised speech through plug_tee
 
-- **WHEN** the orchestrator (or a manual `curl`) issues `POST /speak` to `radiobox-piper` with `RADIOBOX_TTS_AUDIO_OUT=alsa` and `RADIOBOX_TTS_AUDIO_DEVICE=plug_tee`
-- **THEN** the request returns 2xx
-- **AND** `journalctl -u radiobox-piper.service` does not contain `pcm_dmix.c: unable to open slave` or equivalent ALSA configuration errors
-- **AND** audio is audible on the A10 (operator-verified)
+### Requirement: PipeWire socket is shared to all audio producer containers
 
-#### Scenario: audio-tee daemon opens loopback capture and both physical outputs
+The `radiobox-pipewire` container SHALL publish its runtime socket directory on a shared named volume mounted read-write by every audio producer — the resolver (mpv), librespot, piper, and the wakeword/satellite container (earcon, canned ack, chime, plus wakeword capture). Those client containers SHALL set the PipeWire/PulseAudio environment (`PIPEWIRE_RUNTIME_DIR` / `PULSE_SERVER`) to connect to the shared socket, mirroring the existing shared-`/etc/asound.conf` pattern. Because the transport is a Unix domain socket on a shared volume (not SysV SHM), `--ipc=host` SHALL NOT be required for the PipeWire socket.
 
-- **WHEN** `radiobox-audio-tee.service` starts on the Pi
-- **THEN** the service reaches its main loop within 5 seconds without raising ALSA "device or resource busy" or "no such device" errors
-- **AND** `podman exec radiobox-audio-tee arecord -l` lists `hw:Loopback,1,0`
-- **AND** `podman exec radiobox-audio-tee aplay -L | grep -E "hw:CARD=(Dongle|Array)"` lists both physical playback devices
-- **AND** the daemon's first structured journald snapshot within 10 seconds shows non-zero `period_us_dongle` and `period_us_xvf`
+Producer images SHALL carry the PipeWire client tools they actually use. In particular the **resolver** image SHALL include `pw-dump`, `pw-metadata`, and `wpctl` — the zone controller shells `pw-dump`/`pw-metadata <stream> target.object <sink>` to list sinks and live-retarget content nodes; without these binaries the controller cannot discover or move streams even with the socket mounted.
 
-#### Scenario: No audio device passthrough on hosts without /dev/snd
+#### Scenario: All producers reach the graph through the shared socket
 
-- **WHEN** the same playbook runs on a host with no sound hardware (e.g., a CI fixture VM)
-- **THEN** the rendered Quadlet contains the `# AddDevice omitted` comment, not an `AddDevice=` line
-- **AND** the wakeword container starts but logs a clear warning about absent capture hardware
-- **AND** the audio-tee container is not deployed (gated off by `audio_tee_enabled: false` on hosts without the requisite hardware)
+- **WHEN** the Pi stack is up with `pipewire_enabled: true`
+- **THEN** `podman exec radiobox-resolver wpctl status` lists both the `kitchen` and `living_room` sinks
+- **AND** `podman exec radiobox-piper wpctl status` reaches the PipeWire graph (TTS pins to `kitchen`)
+- **AND** content played from the resolver/librespot is audible on the active zone's sink and voice feedback from piper/wakeword is audible on the kitchen sink (operator-verified)
 
-### Requirement: snd-aloop kernel module loaded at boot on the Pi
+#### Scenario: Wakeword capture runs through PipeWire without breaking detection
 
-The Pi SHALL have the `snd-aloop` kernel module loaded automatically at boot via `/etc/modules-load.d/snd-aloop.conf` (deployed by the Ansible base role). The module SHALL be loaded with `options snd-aloop index=10` to pin the loopback card's index to a known position regardless of USB device enumeration order. The `radiobox-audio-tee.service` SHALL be ordered (via systemd `After=`) such that it does not attempt to start until the module is loaded.
+- **WHEN** the PipeWire container is running and music plays on the `kitchen` zone
+- **THEN** the wakeword container captures from the XVF via the PipeWire capture node
+- **AND** `radiobox-wakeword.service` stays active and continues detecting the wake word over music (XVF hardware AEC preserved)
 
-#### Scenario: snd-aloop loaded after boot
+### Requirement: The resolver is wired as a PipeWire client and can reach the AirPlay sidecar
 
-- **WHEN** the Pi has booted and reached `multi-user.target`
-- **THEN** `lsmod | grep -E '^snd_aloop'` lists `snd_aloop` as loaded
-- **AND** `cat /proc/asound/cards | grep -E '^ ?10 \[Loopback'` returns a match (card at index 10 named `Loopback`)
+When `pipewire_enabled`, the deploy SHALL render the resolver into PipeWire mode and give it a working path to both the PipeWire graph and the AirPlay sidecar. Specifically:
 
-#### Scenario: Module config persists across reboot
+- `env_rendering` SHALL set `RADIOBOX_AUDIO_OUT=pipewire` for the resolver when `pipewire_enabled` (so `createPipeWireController()` is constructed and mpv uses `--ao=pipewire`). The existing `/dev/snd`-based detection (alsa/null) applies only when `pipewire_enabled` is false; the detection SHALL NOT silently leave the resolver on `alsa` while PipeWire is enabled.
+- The resolver SHALL be configured with `RADIOBOX_AIRPLAY_SIDECAR_URL` pointing at an address reachable **from the gluetun network namespace** the resolver runs in. The sidecar listens on the host network (default `:8730`); the resolver's netns loopback is NOT the host, so the default `127.0.0.1:8730` SHALL NOT be relied on across the namespace boundary.
 
-- **WHEN** the Pi is rebooted
-- **THEN** `/etc/modules-load.d/snd-aloop.conf` is present with content including `snd-aloop`
-- **AND** within 30 seconds of boot reaching `multi-user.target`, `lsmod | grep snd_aloop` returns a match
+When `pipewire_enabled` is false, the resolver SHALL remain on the existing ALSA/null path with no zone controller (the feature is inert), exactly as today.
 
-#### Scenario: audio-tee waits for the module
+#### Scenario: Resolver runs in PipeWire mode when enabled
 
-- **WHEN** the audio-tee service unit is examined
-- **THEN** the unit file contains a directive ensuring the snd-aloop module is loaded before service start (e.g. `After=systemd-modules-load.service`, or an explicit `ExecStartPre=/sbin/modprobe -q snd-aloop`)
-- **AND** the service does not start before the module has been successfully loaded
+- **WHEN** the stack is deployed with `pipewire_enabled: true`
+- **THEN** the resolver container's `RADIOBOX_AUDIO_OUT` is `pipewire` (not `alsa`)
+- **AND** a `GET /output/zone` reflects a live PipeWire-backed zone (not a `pipewire_unavailable` / no-controller state)
 
-### Requirement: Apple USB-C audio dongle is a required hardware peripheral on the Pi
+#### Scenario: Resolver reaches the sidecar across the netns
 
-The Pi 5 satellite SHALL operate with the Apple USB-C → 3.5 mm Headphone Jack Adapter (USB VID:PID `05ac:110a`) attached as a physical peripheral, driving the A10 MkII W speaker via the dongle's 3.5 mm output. The XVF3800's own 3.5 mm output SHALL be physically disconnected from the A10's Aux In and SHALL be left floating (the chip's on-chip DAC continues to drive its now-disconnected jack into open air, which is harmless and required to keep `AEC_FAR_EXTGAIN` non-zero per XMOS UG §4.2.6). The deploy verification step SHALL confirm the dongle is enumerated and the udev rule has assigned it the short-id `Dongle`.
-
-#### Scenario: Dongle enumerated with the stable card id at deploy time
-
-- **WHEN** `make verify-pi` runs after a successful `make deploy-pi`
-- **THEN** the verify step confirms `cat /proc/asound/cards` contains a card with short-id `Dongle` for USB vendor:product `05ac:110a`
-- **AND** the verify step exits 0
-
-#### Scenario: Missing dongle fails verify-pi
-
-- **WHEN** `make verify-pi` runs and the dongle is not enumerated (operator forgot to plug it in, or the powered hub providing PD power is off)
-- **THEN** the verify step exits non-zero with a clear error message naming the missing dongle and pointing at the udev rule and the powered-hub power dependency
-
-#### Scenario: XVF3800 jack disconnection check is documented in the deploy README
-
-- **WHEN** an operator reads `deploy/ansible/roles/quadlet_install/README.md`
-- **THEN** the file documents that the XVF3800's 3.5 mm jack must be physically disconnected from the A10's Aux In as part of cutover
-- **AND** documents that the chip's DAC continues running into open air by design
-- **AND** documents the rollback procedure to reconnect the jack if reverting to single-path operation
+- **WHEN** the stack is up with `pipewire_enabled: true` and the Onkyo is reachable
+- **AND** a client POSTs `{ "zone": "living_room" }` to the resolver's `/output/zone`
+- **THEN** the resolver reaches the airplay sidecar (via `RADIOBOX_AIRPLAY_SIDECAR_URL`) to start the session and retarget content
+- **AND** the switch does not fail due to the sidecar being unreachable from the resolver's namespace
 
 ### Requirement: Pi orchestrator reaches Ollama on the Mac Studio
 The Pi orchestrator SHALL call out to the Ollama instance on the Mac Studio (the only remote runtime dependency). No other Radiobox service SHALL run off-Pi.
@@ -206,33 +199,21 @@ The `radiobox-whatsapp` Quadlet SHALL connect to the host network directly (or t
 - **AND** an `add_to_shopping_list` call succeeds (assuming the bridge is paired and the public internet is reachable)
 - **AND** the bridge's Quadlet does NOT include a `Network=container:gluetun` directive
 
-### Requirement: Pi exposes a dedicated audio sink for the timer chime
+### Requirement: Pi exposes a dedicated audio path for the timer chime
 
-The system SHALL configure a dedicated ALSA sink (or equivalent PortAudio device alias) for the timer chime, separate from the canned-ack sink, the Piper TTS sink, and the resolver mpv sink. Per the Pi audio architecture (`project_pi_audio_three_sinks` memory), each playback path needs its own override or it silently falls back to HDMI.
+The system SHALL play the timer chime through PipeWire as a voice-feedback stream pinned to the `kitchen` sink (see capability `speaker-zones`), so the chime is always audible on the kitchen speaker regardless of the active content zone and never falls back to HDMI. The chime producer (the wakeword/satellite container) SHALL connect to the shared PipeWire socket and play the chime WAV with the voice-feedback stream property (`media.role=Notification` and/or the dedicated `application.name`) that the WirePlumber rule pins to `kitchen`. The chime SHALL NOT depend on an ALSA `dmix`/`snd-aloop` alias or `--ipc=host`.
 
-The chime sink SHALL be defined in the Pi's `asound.conf` (baked into the satellite image or rendered by the deploy) and SHALL be addressable by name. The wakeword/satellite container SHALL receive the chime-sink name via env var (e.g. `RADIOBOX_CHIME_DEVICE`) and SHALL use it whenever it plays a chime WAV.
-
-The chime sink SHALL share the same hardware output as the other playback sinks (USB DAC or analogue jack) — they SHALL all mix via dmix to the same physical output. Per `project_alsa_dmix_ipc_namespace`, all containers using shared dmix SHALL run with `--ipc=host` so SysV SHM is shared across containers.
-
-#### Scenario: Chime device env var is rendered into the satellite container
-
-- **WHEN** `make deploy-pi` completes
-- **THEN** `/etc/radiobox/wakeword.env` (or equivalent satellite env file) on the Pi contains `RADIOBOX_CHIME_DEVICE=<name>`
-- **AND** the value matches an alias defined in the rendered `asound.conf`
-
-#### Scenario: Chime plays through the USB DAC, not HDMI fallback
+#### Scenario: Chime plays on the kitchen sink, not HDMI
 
 - **WHEN** the orchestrator triggers a chime via the satellite
-- **AND** a USB DAC is the configured audio output
-- **THEN** the chime is audible through the USB DAC speakers
-- **AND** the chime is NOT audible on the HDMI output
-- **AND** `journalctl -u radiobox-wakeword.service` does not contain device-fallback warnings
+- **THEN** the chime is audible on the `kitchen` (XVF → A10) sink via PipeWire
+- **AND** the chime is NOT audible on HDMI and `journalctl -u radiobox-wakeword.service` shows no device-fallback warnings
 
-#### Scenario: Chime sink missing at deploy fails the deploy
+#### Scenario: Chime stays in the kitchen while content is on the living room
 
-- **WHEN** `make deploy-pi` runs against a host whose inventory does not define the chime sink alias
-- **THEN** the playbook fails with a clear error during the audio-config phase
-- **AND** no satellite restart is attempted
+- **WHEN** content is playing on the `living_room` zone and a chime fires
+- **THEN** the chime plays on the `kitchen` sink (WirePlumber voice-feedback pin)
+- **AND** the living-room content is unaffected
 
 ### Requirement: Chime WAV assets are baked into the satellite image
 

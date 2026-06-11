@@ -56,16 +56,24 @@ gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 # the new `weather_fetching` canned WAV into the satellite image; the
 # previous pin would reuse the cached tarball and the orchestrator's
 # /play-canned/weather_fetching would 404 at runtime.
+# Bumped 2026-06-09 to v1.0.0-20260609a: pipewire-airplay-zones §3.3
+# producer cutover adds pipewire-bin to the piper image and
+# pipewire-bin+pipewire-alsa to the satellite image (pw-play voice
+# feedback + pipewire-alsa capture). The previous pins would reuse the
+# cached tarball WITHOUT pw-play, so every voice cue would silently fail
+# (FileNotFoundError → degraded to a WARN) under RADIOBOX_AUDIO_OUT=pipewire.
 chromium_image_tag: "debian-trixie-20260505-en-gb"
-piper_image_tag: "v1.0.0-20260508a"
-wakeword_image_tag: "v1.0.0-20260602a"
+piper_image_tag: "v1.0.0-20260609a"
+wakeword_image_tag: "v1.0.0-20260609a"
 
-# whisper-asr-server (laptop dev shape): UTM points at the host laptop via the
-# UTM shared-network gateway (192.168.64.1) where `make asr-server-dev` runs the
-# ASR server bare. The gateway address is stable across Wi-Fi changes, unlike
-# the laptop LAN IP. See crates/radiobox-asr-server/IMPL_NOTES.md. ASR is
-# mandatory — boot fails if `radiobox_asr_url` is unset.
-radiobox_asr_url: "http://192.168.64.1:8645"
+# whisper-asr-server (laptop dev shape): UTM points at the host laptop where
+# `make asr-server-dev` runs the ASR server bare (binds 0.0.0.0:8645). We use
+# the laptop's mDNS hostname rather than its LAN IP so the target survives DHCP
+# changes as the laptop roams — UTM and the laptop must share an L2 subnet for
+# this to resolve (the cross-subnet mDNS reflector only forwards multicast, not
+# the unicast HTTP that follows). See crates/radiobox-asr-server/IMPL_NOTES.md.
+# ASR is mandatory — boot fails if `radiobox_asr_url` is unset.
+radiobox_asr_url: "http://Mazdas-MacBook-Pro-3.local:8645"
 # Bumped from 500ms 2026-05-15: observed laptop base.en transcribing
 # in 875ms after a quiet stretch (Whisper cache cold). 1500ms keeps
 # headroom while still failing fast if ASR is truly broken.
@@ -94,11 +102,20 @@ librespot_enabled: false
 spotify_mock_enabled: true
 spotify_mock_port: "8899"
 # librespot — laptop VM uses the default ALSA sink (`default`).
-# On the Pi this is overridden to `plug_C50` to match the kitchen
+# On the Pi this is overridden to `plug_XVF3800` to match the kitchen
 # audio loop's dmix slave (see project_pi_audio_three_sinks).
 # (Inert while librespot_enabled is false — kept so flipping the gate back on
 # for a one-off real-Spotify test on UTM needs no other edit.)
 librespot_alsa_device: "default"
+
+# pipewire-airplay-zones: UTM runs the full audio engine + AirPlay sidecar so
+# the living_room path is exercised end-to-end on the disposable VM before the
+# Pi cutover. With the laptop on the household subnet, UTM's NAT routes unicast
+# to the Onkyo (192.168.2.183), so the sidecar's pyatv unicast scan can reach
+# it. UTM has no XVF (the kitchen sink is deviceless; that's validated on the
+# Pi). The conditional-OUT/rollback shape (task 9.2) is re-checked by flipping
+# this false.
+pipewire_enabled: true
 
 # control-lights-skill: UTM mirrors the Pi's zone shape (same backends,
 # same canonical names + aliases) so the regex, picker, and aggregator

@@ -3,20 +3,29 @@
 # Shared laptop-VM defaults live in group_vars/laptop_vms.yml.
 # Secrets live in group_vars/laptop_vms.sops.yml.
 
-# Ollama LAN endpoint — UTM reaches the laptop-host's Ollama via the UTM
-# shared-network gateway (192.168.64.1 from inside the VM), which is stable
-# regardless of which wifi the laptop is on. Per project_dev_ollama_local
-# the laptop is the dev Ollama target; the Mac Studio is the prod path.
-ollama_base_url: "http://192.168.64.1:11434"
+# Ollama LAN endpoint — UTM reaches the laptop-host's Ollama over mDNS. We use
+# the laptop's mDNS hostname rather than its LAN IP so the target survives DHCP
+# changes as the laptop roams; UTM and the laptop must share an L2 subnet (the
+# cross-subnet mDNS reflector only forwards multicast, not the unicast that
+# follows). Per project_dev_ollama_local the laptop is the dev Ollama target;
+# the Mac Studio is the prod path.
+ollama_base_url: "http://Mazdas-MacBook-Pro-3.local:11434"
 
 # UTM exposes a real ALSA capture device through the host audio stack.
 wake_enabled: "true"
 wake_capture_device: "hw:0,0"
-# voice-timers §6.2 — chime sink. UTM doesn't ship the C50 dmix chain
-# (no Jabra hardware), so route through the system default PCM. This
-# still validates the env-var plumbing end-to-end on the dev mirror per
-# `feedback_pi_mirrors_utm`; production routes via `plug_C50_chime` on
-# the Pi (see radiobox-pi.yml).
+# Dev kitchen sink: UTM has no XVF3800, so PipeWire has no `kitchen` sink and
+# content has nowhere local to play (it would only ever reach the Onkyo). Point
+# the entrypoint at UTM's emulated playback PCM (card 0 → the VM forwards it to
+# the Mac's speakers) so PipeWire publishes a `kitchen` sink and the kitchen zone
+# is audible on the laptop. The Pi leaves this unset (XVF rename supplies kitchen).
+# NOTE: until the §3 producer cutover, voice feedback still plays via plug:dmix
+# on this same card, so acks can clash with kitchen content while music plays.
+pipewire_kitchen_alsa_path: "hw:0,0"
+# voice-timers §6.2 — chime sink. UTM has no XVF dmix chain, so route through
+# the system default PCM. This still validates the env-var plumbing end-to-end
+# on the dev mirror per `feedback_pi_mirrors_utm`; production routes via
+# `plug_XVF3800` on the Pi (see radiobox-pi.yml).
 wake_chime_device: "default"
 # Canned-ack sink (aye_alright, boop, stopped, etc.). UTM's `default`
 # PCM is `plug → hw:0,0` (single-stream): mpv's radio playback holds

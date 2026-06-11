@@ -7,6 +7,7 @@ import type { Resolver } from './resolver/index.js'
 import { resolveStationId } from './catalog.js'
 import { getVpnReadiness } from './vpn.js'
 import { fetchSchedule } from './schedules.js'
+import { getZoneInfo, setZone, isZone, getEffectiveZone, prepareZoneForPlayback, handleSpotifyPlayerEvent } from './zone.js'
 
 async function ensureVpnReady(): Promise<void> {
   const vpn = await getVpnReadiness()
@@ -93,6 +94,10 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
         : { kind: 'audio_search' as const, name: body.name }
       const resolved = await resolver.resolveContent(query)
       const contentRef = resolvedToContentRef(resolved, body.kind, body.name)
+      // Prepare the active zone BEFORE spawning mpv: bring up the living-room
+      // AirPlay session (so the FIFO reader is attached before the first sample)
+      // and pick the target sink. startPlayback then launches mpv directly on it.
+      await prepareZoneForPlayback()
       await startPlayback(contentRef)
 
       const playingState = await waitForPlayingOrError(FIRST_PLAYING_TIMEOUT_MS)
@@ -129,6 +134,7 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
     try {
       const resolved = await resolver.resolveContent({ kind: 'audio_candidate', candidate })
       const contentRef = candidateResolvedToContentRef(resolved)
+      await prepareZoneForPlayback()
       await startPlayback(contentRef)
       const playingState = await waitForPlayingOrError(FIRST_PLAYING_TIMEOUT_MS)
       return reply.status(200).send({
@@ -243,8 +249,58 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
         clamped: result.clamped,
       })
     } catch (err) {
-      return reply.status(500).send({ error: { kind: 'amixer_failed', message: String(err) } })
+      // Diagnostic accuracy: the living_room path calls the pyatv sidecar, not amixer.
+      const kind = getEffectiveZone() === 'living_room' ? 'airplay_sidecar_failed' : 'amixer_failed'
+      return reply.status(500).send({ error: { kind, message: String(err) } })
     }
+  })
+
+  // GET /output/zone — current active content zone (speaker-zones).
+  // Returns the effective zone, the persisted preference, and whether a sink
+  // is currently live (active:false when PipeWire is unavailable).
+  app.get('/output/zone', async (_req, reply) => {
+    return reply.status(200).send(getZoneInfo())
+  })
+
+  // POST /output/zone { zone } — switch the active content zone. Re-routes
+  // in-flight content (no player restart), persists the choice, returns the
+  // new zone. Unknown zone → 400. Unreachable living-room receiver → 503 with
+  // a zone_unreachable envelope the voice skill speaks.
+  app.post<{ Body: { zone?: unknown } }>('/output/zone', async (req, reply) => {
+    const zone = req.body?.zone
+    if (!isZone(zone)) {
+      return reply.status(400).send({ error: { kind: 'validation', message: 'zone must be "kitchen" or "living_room"' } })
+    }
+    try {
+      const result = await setZone(zone)
+      if (result.ok) {
+        return reply.status(200).send({ ok: true, zone: result.zone })
+      }
+      const kind = result.reason === 'unreachable' ? 'zone_unreachable' : 'pipewire_unavailable'
+      const message = result.reason === 'unreachable'
+        ? 'cannot reach the living room speaker'
+        : 'audio engine unavailable'
+      return reply.status(503).send({ ok: false, zone: result.zone, error: { kind, message } })
+    } catch (err) {
+      return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })
+    }
+  })
+
+  // POST /spotify/event { event } — librespot's --onevent hook (task 4.13).
+  // The hook fires on EVERY player event; only the content-lifecycle ones
+  // matter here ('playing' brings the living-room session up + routes the
+  // stream, 'paused'/'stopped' tear it down unless mpv still owns it). Other
+  // events are acknowledged with 204 so librespot never logs hook failures.
+  app.post<{ Body: { event?: unknown } }>('/spotify/event', async (req, reply) => {
+    const event = req.body?.event
+    if (typeof event !== 'string') {
+      return reply.status(400).send({ error: { kind: 'validation', message: 'event must be a string' } })
+    }
+    if (event !== 'playing' && event !== 'paused' && event !== 'stopped') {
+      return reply.status(204).send()
+    }
+    await handleSpotifyPlayerEvent(event)
+    return reply.status(200).send({ ok: true })
   })
 
   // POST /seek — seek playback position.

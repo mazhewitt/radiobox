@@ -1,0 +1,14 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-pipewire-socket.volume.j2
+# Generates: radiobox-pipewire-socket-volume.service (a oneshot that creates a podman volume)
+#
+# The PipeWire + pipewire-pulse runtime sockets (pipewire-airplay-zones §2.2/§2.5).
+# The radiobox-pipewire container publishes its sockets here; every audio
+# producer (resolver/librespot/piper/wakeword) mounts this volume read-write and
+# points PIPEWIRE_RUNTIME_DIR / PULSE_SERVER at it. Replaces the SysV-SHM dmix
+# transport, so no --ipc=host is needed.
+
+[Unit]
+Description=Radiobox PipeWire shared socket volume
+
+[Volume]
+VolumeName=radiobox-pipewire-socket

@@ -6,11 +6,6 @@
 # enabled (the Pi), the Spotify Web API mock only when enabled (the dev VM). See
 # spotify-dev-web-api-mock. Built here so the storm-guard loops below assert
 # against exactly the units this host actually deploys.
-# NOTE: audio-tee also carries the storm guard but is deliberately NOT in this
-# list — it is verified by its own Pi-only tasks (gated on audio_tee_enabled)
-# further down, because its presence depends on the xvf audio profile, not a
-# simple group default. Keep new conditional units consistent with whichever
-# pattern matches how they're gated.
 - name: Build the restart-storm guarded-unit list for this host
   ansible.builtin.set_fact:
     guarded_units: >-
@@ -216,22 +211,6 @@
   failed_when: startlimitburst_check.stdout | trim != '10'
   loop: "{{ guarded_units }}"
 
-- name: "Restart-storm guard: audio-tee StartLimitIntervalSec honoured (when enabled)"
-  ansible.builtin.command:
-    cmd: "systemctl show radiobox-audio-tee -p StartLimitIntervalUSec --value"
-  register: startlimit_audio_tee
-  changed_when: false
-  failed_when: startlimit_audio_tee.stdout | trim not in ['300000000', '5min']
-  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false) | bool
-
-- name: "Restart-storm guard: audio-tee StartLimitBurst honoured (when enabled)"
-  ansible.builtin.command:
-    cmd: "systemctl show radiobox-audio-tee -p StartLimitBurst --value"
-  register: startlimitburst_audio_tee
-  changed_when: false
-  failed_when: startlimitburst_audio_tee.stdout | trim != '10'
-  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false) | bool
-
 - name: "gluetun self-heal regression guard: HEALTH_RESTART_VPN stays off"
   ansible.builtin.command:
     cmd: "grep -q '^HEALTH_RESTART_VPN=off$' /etc/radiobox/gluetun.env"
@@ -294,57 +273,7 @@
   failed_when: (pi_orch_spans.stdout | trim | int) == 0
   when: inventory_hostname in groups['pi'] | default([])
 
-- name: "Pi: plug_tee writer containers use --ipc=host (dmix SysV-SHM sharing)"
-  ansible.builtin.shell:
-    cmd: >-
-      podman inspect {{ item }} --format '{% raw %}{{ .HostConfig.IpcMode }}{% endraw %}'
-      | grep -qx host
-    executable: /bin/bash
-  loop:
-    - radiobox-wakeword
-    - radiobox-piper
-    - radiobox-resolver
-    - radiobox-librespot
-    - radiobox-orchestrator
-    - radiobox-audio-tee
-  register: pi_ipc_check
-  changed_when: false
-  failed_when: pi_ipc_check.rc != 0
-  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false) | bool
-
-- name: "Pi: audio-tee daemon is active (when audio_tee_enabled)"
-  ansible.builtin.systemd_service:
-    name: radiobox-audio-tee
-  register: audio_tee_status
-  failed_when: audio_tee_status.status.ActiveState != 'active'
-  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false) | bool
-
-- name: "Pi: audio-tee daemon has emitted a structured log line in the last 60 seconds"
-  ansible.builtin.shell:
-    cmd: >-
-      journalctl -u radiobox-audio-tee.service --since '60 seconds ago' --no-pager -o json
-      | jq -r 'select(.MESSAGE != null) | .MESSAGE'
-      | grep -q control_window
-    executable: /bin/bash
-  register: audio_tee_logs
-  changed_when: false
-  failed_when: audio_tee_logs.rc != 0
-  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false) | bool
-
-- name: "Pi: audio-tee daemon queue-depth metrics are present"
-  ansible.builtin.shell:
-    cmd: >-
-      journalctl -u radiobox-audio-tee.service --since '2 minutes ago' --no-pager -o json
-      | jq -r 'select(.MESSAGE != null) | .MESSAGE'
-      | grep control_window
-      | jq -e '.fields.queue_depth_dongle != null' >/dev/null
-    executable: /bin/bash
-  register: audio_tee_metrics
-  changed_when: false
-  failed_when: audio_tee_metrics.rc != 0
-  when: inventory_hostname in groups['pi'] | default([]) and audio_tee_enabled | default(false) | bool
-
 - name: "Pi: audio loop verification summary"
   ansible.builtin.debug:
-    msg: "Pi audio loop checks passed: arecord/audio-GID/piper-2xx/no-dmix/span-pipeline-active/ipc-host{% if audio_tee_enabled | default(false) | bool %}/audio-tee-active/audio-tee-logs/audio-tee-metrics{% endif %}"
+    msg: "Pi audio loop checks passed: arecord/audio-GID/piper-2xx/no-dmix/span-pipeline-active"
   when: inventory_hostname in groups['pi'] | default([])

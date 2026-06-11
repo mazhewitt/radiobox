@@ -267,14 +267,27 @@ This is a parallel triggering of the existing ducking-on-wake mechanism with two
 
 The wake-word ducking behaviour defined elsewhere in this capability SHALL remain unchanged.
 
+The orchestrator SHALL issue the duck/restore exchanges unconditionally whenever content is playing; the decision of whether to actually attenuate is owned by the resolver and gated on the active content zone (see capability `speaker-zones`). When content is on the `living_room` zone, the resolver SHALL treat the duck as a no-op (voice feedback plays in the kitchen, a different room), and SHALL report that no ducking occurred. When content is on the `kitchen` zone, the resolver SHALL attenuate as described above. A no-op duck SHALL NOT change the chime outcome or the orchestrator's completion reporting.
+
+The resolver SHALL resolve the active zone atomically with the duck action, serialized against zone switching, so that a zone change cannot interleave between the gate decision and the attenuation. A `/volume/restore` SHALL undo only an attenuation that a prior `/volume/duck` actually applied: if the zone was `living_room` at duck time (no-op), restore is also a no-op even if the zone has since changed to `kitchen`; if the zone was `kitchen` at duck time, restore undoes that attenuation even if the zone has since changed to `living_room`. This keeps the duck/restore pair balanced across a mid-chime zone switch.
+
 #### Scenario: Chime fires while live radio is playing
 
 - **WHEN** a timer fires on the orchestrator
-- **AND** the resolver is in `playing` state with live BBC Radio 4
+- **AND** the resolver is in `playing` state with live BBC Radio 4 on the `kitchen` zone
 - **THEN** the orchestrator POSTs to the resolver's volume-attenuate endpoint with delta=-20dB
 - **AND** the satellite plays the chime WAV via its dedicated chime sink
 - **AND** when the chime completes, the orchestrator POSTs to the resolver to restore the original volume
 - **AND** mpv is never paused; playback position is unaffected
+
+#### Scenario: Chime fires while content plays in the living room
+
+- **WHEN** a timer fires on the orchestrator
+- **AND** the resolver is `playing` with content on the `living_room` zone
+- **THEN** the orchestrator still POSTs the volume-attenuate request
+- **AND** the resolver does not attenuate the content (no-op, `ducked: false`)
+- **AND** the satellite plays the chime WAV on the kitchen chime sink at full chime volume
+- **AND** the living-room content volume is unaffected
 
 #### Scenario: Chime fires while no audio is playing
 
@@ -286,7 +299,7 @@ The wake-word ducking behaviour defined elsewhere in this capability SHALL remai
 #### Scenario: Chime fires while a podcast is playing
 
 - **WHEN** a timer fires on the orchestrator
-- **AND** the resolver is playing a podcast (Tier 1 RSS, mpv with seekable position)
+- **AND** the resolver is playing a podcast (Tier 1 RSS, mpv with seekable position) on the `kitchen` zone
 - **THEN** the orchestrator instructs volume attenuation as for live radio
 - **AND** the podcast continues playing at reduced volume during the chime
 - **AND** the podcast position is unaffected by the chime

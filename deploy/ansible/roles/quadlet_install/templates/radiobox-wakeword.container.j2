@@ -4,9 +4,8 @@
 
 [Unit]
 Description=Radiobox wake-word service
-{# audio-tee ordering only when the daemon is installed (tee-* profiles). #}
-After=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }} radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
-Wants=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }} radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
+After=network-online.target{{ ' radiobox-pipewire.service' if pipewire_enabled | default(false) | bool else '' }} radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
+Wants=network-online.target{{ ' radiobox-pipewire.service' if pipewire_enabled | default(false) | bool else '' }} radiobox-orchestrator.service radiobox-resolver.service radiobox-piper.service
 # Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
 # under [Service] (silently falls back to 10s). See radiobox-gluetun for rationale.
 StartLimitIntervalSec=300s
@@ -17,19 +16,37 @@ Image=localhost/radiobox-wakeword:{{ wakeword_image_tag }}
 ContainerName=radiobox-wakeword
 Network=host
 EnvironmentFile=/etc/radiobox/wakeword.env
-# xvf_audio_profile: ALSA dmix_XVF3800 slave rate (igetenv in asound.conf).
+# ALSA dmix_XVF3800 slave rate (igetenv in asound.conf), rollback path only.
 # Must match every other plug_XVF3800 opener (resolver/piper/librespot).
-Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(16000) }}
+Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(48000) }}
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
 {{ _wake_audio_group_directive | default('# GroupAdd omitted: no capture hardware on this host') }}
+{% if pipewire_enabled | default(false) | bool %}
+# §3.3/§3.5 PipeWire cutover: voice cues (canned ack, tick, boop, chime) play via
+# pw-play as graph clients (RADIOBOX_AUDIO_OUT=pipewire, tagged
+# media.role=Notification → pinned to kitchen by WirePlumber), and on the Pi
+# wakeword CAPTURE comes from the XVF's PipeWire source (wake_capture_device set
+# to a pipewire PCM via pipewire-alsa). Both reach the engine through the shared
+# socket on this volume. /dev/snd above stays for hosts that capture a local ALSA
+# device directly (UTM: wake_capture_device=hw:0,0; capture subdevice is free).
+Volume=radiobox-pipewire-socket.volume:{{ pipewire_runtime_dir }}
+Environment=PIPEWIRE_RUNTIME_DIR={{ pipewire_runtime_dir }}
+Environment=PULSE_SERVER={{ pipewire_pulse_server }}
+{% endif %}
 Volume={{ fixture_dir }}:{{ fixture_dir }}:ro
 Pull=never
+{% if pipewire_enabled | default(false) | bool %}
+# §3.3: voice cues play via pw-play over the shared socket, not dmix, so no
+# --ipc=host (the transport is a Unix socket on a shared volume, not SysV SHM).
+PodmanArgs=--replace
+{% else %}
 # --ipc=host lets the wake earcon share ALSA dmix shared memory with piper TTS
 # and resolver mpv so all three can write to the Chat 50 concurrently. Podman
 # defaults to a private IPC namespace; dmix uses SysV SHM, so without ipc=host
 # each container creates its own dmix instance and they contend for the
 # exclusive USB Audio device. Must match piper and resolver units.
 PodmanArgs=--replace --ipc=host
+{% endif %}
 # Self-healing watchdog (self-healing-unattended-operation epic). The loopback
 # /health endpoint returns 503 once the capture loop has stalled (audio_loop
 # liveness); dependency degradations stay 200. HealthOnFailure=kill + the

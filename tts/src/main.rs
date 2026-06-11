@@ -151,10 +151,10 @@ async fn speak(
 
 async fn run_speak(state: &AppState, text: &str) -> Result<(), String> {
     match state.audio_out.as_str() {
-        "null" | "alsa" => {}
+        "null" | "alsa" | "pipewire" => {}
         other => {
             return Err(format!(
-                "unknown audio output mode: {}. Use 'alsa' or 'null'",
+                "unknown audio output mode: {}. Use 'alsa', 'pipewire', or 'null'",
                 other
             ));
         }
@@ -244,6 +244,31 @@ async fn run_speak(state: &AppState, text: &str) -> Result<(), String> {
                 "aplay playback failed on device '{}' (status {}): {}",
                 device_hint,
                 aplay_output.status,
+                stderr.trim()
+            ));
+        }
+    } else if state.audio_out == "pipewire" {
+        // pipewire-airplay-zones §3.3: play as a PipeWire client. `--media-role
+        // Notification` tags the stream so the WirePlumber always-kitchen rule
+        // pins it to the `kitchen` sink (it must never follow the content zone
+        // onto the Onkyo). No `--target`/device: the rule + default sink decide
+        // routing. PIPEWIRE_RUNTIME_DIR/PULSE_SERVER (set by the Quadlet) point
+        // pw-play at the shared engine socket.
+        let pwplay_output = Command::new("pw-play")
+            .args(["--media-role", "Notification", &wav_path])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .await
+            .map_err(|e| format!("failed to spawn pw-play: {}", e))?;
+
+        let _ = std::fs::remove_file(&wav_path);
+
+        if !pwplay_output.status.success() {
+            let stderr = String::from_utf8_lossy(&pwplay_output.stderr);
+            return Err(format!(
+                "pw-play playback failed (status {}): {}",
+                pwplay_output.status,
                 stderr.trim()
             ));
         }
@@ -373,6 +398,33 @@ mod tests {
         let val = body_json(res).await;
         assert_eq!(val["error"], "synthesis_failed");
         assert!(val["message"].as_str().unwrap().contains("piper"));
+    }
+
+    #[tokio::test]
+    async fn speak_pipewire_mode_is_a_known_audio_out() {
+        // pipewire is a valid audio_out; with no piper binary on PATH the call
+        // must fail at synthesis ("piper"), NOT be rejected as an unknown mode.
+        let app = build_router(test_state("pipewire"));
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/speak")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"text":"hello"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let val = body_json(res).await;
+        assert_eq!(val["error"], "synthesis_failed");
+        let msg = val["message"].as_str().unwrap();
+        assert!(msg.contains("piper"), "expected synthesis error, got: {msg}");
+        assert!(
+            !msg.contains("unknown audio output mode"),
+            "pipewire must be accepted as a known mode, got: {msg}"
+        );
     }
 
     #[tokio::test]

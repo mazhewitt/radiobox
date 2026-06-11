@@ -2,20 +2,6 @@
 # Env rendering role: generate /etc/radiobox/*.env files from inventory vars and SOPS secrets
 # Rendered with root ownership and 0640 permissions. No age key copied to target.
 
-- name: xvf3800-48khz-audio-profile — validate xvf_audio_profile is a permitted value
-  ansible.builtin.assert:
-    that:
-      - xvf_audio_profile in ['tee-16k', 'tee-48k', 'direct-48k']
-    fail_msg: >-
-      xvf_audio_profile='{{ xvf_audio_profile | default('<undefined>') }}' is invalid for
-      {{ inventory_hostname }}. Permitted values: tee-16k (default == today),
-      tee-48k, direct-48k. The whole device/rate matrix is derived from this
-      one var (host_vars/radiobox-pi.yml _xvf_audio_profiles); an invalid value
-      cannot produce a consistent config. See openspec change
-      xvf3800-48khz-audio-profile.
-    success_msg: "xvf_audio_profile={{ xvf_audio_profile }}"
-  when: xvf_audio_profile is defined
-
 - name: Ensure /etc/radiobox directory exists
   ansible.builtin.file:
     path: "{{ radiobox_env_dir }}"
@@ -38,21 +24,24 @@
     group: root
     mode: "0644"
 
-- name: xvf3800-48khz-audio-profile — record the active profile + derived rate on the target
+# librespot --onevent hook (pipewire-airplay-zones task 4.13): forwards player
+# lifecycle events to the resolver so Spotify content drives the AirPlay
+# session + zone routing like BBC content. Mounted into the librespot
+# container by its Quadlet (pipewire branch only).
+- name: Install librespot onevent hook (Spotify zone parity)
   ansible.builtin.copy:
-    dest: "{{ radiobox_env_dir }}/xvf-audio-profile.env"
-    content: |
-      # Rendered by env_rendering — the active xvf_audio_profile and its derived
-      # expectations. verify.sh reads this to assert firmware/profile/topology
-      # consistency (openspec xvf3800-48khz-audio-profile, tasks 4.2/6.1/6.2).
-      RADIOBOX_XVF_AUDIO_PROFILE={{ xvf_audio_profile }}
-      RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate }}
-      RADIOBOX_XVF_AUDIO_TEE_ENABLED={{ audio_tee_enabled | bool }}
-      RADIOBOX_XVF_PASSTHROUGH={{ audio_tee_xvf_passthrough | bool }}
+    src: librespot-onevent.sh
+    dest: "{{ radiobox_env_dir }}/librespot-onevent.sh"
     owner: root
     group: root
-    mode: "0644"
-  when: xvf_audio_profile is defined
+    mode: "0755"
+  # Gated on librespot_enabled too: the hook is meaningless without librespot,
+  # and notifying "restart librespot" on a host that has no librespot unit (the
+  # dev VM runs the Spotify mock instead) fails the deploy.
+  when:
+    - pipewire_enabled | default(false) | bool
+    - librespot_enabled | default(true) | bool
+  notify: "restart librespot"
 
 - name: Ensure wakeword fixture directory exists
   ansible.builtin.file:
@@ -68,9 +57,17 @@
   register: env_dev_snd
   changed_when: false
 
+# pipewire-airplay-zones §3.1: when pipewire_enabled, the resolver is a PipeWire
+# client (mpv --ao=pipewire, zone controller shells pw-dump/pw-metadata) — it
+# MUST render as `pipewire`, NOT fall through to the /dev/snd alsa/null detection
+# (which would leave createPipeWireController() unbuilt and every zone switch
+# returning pipewire_unavailable). The alsa/null detection applies only when
+# PipeWire is off (the legacy direct-ALSA path).
 - name: Set rendered audio output mode
   ansible.builtin.set_fact:
-    _radiobox_audio_out: "{{ 'alsa' if env_dev_snd.stat.exists else 'null' }}"
+    _radiobox_audio_out: >-
+      {{ 'pipewire' if (pipewire_enabled | default(false) | bool)
+         else ('alsa' if env_dev_snd.stat.exists else 'null') }}
 
 - name: Copy wakeword play fixture
   ansible.builtin.copy:
@@ -123,6 +120,71 @@
     mode: "0640"
   notify: "restart resolver"
 
+# Dev VM (laptop_vms) points OLLAMA_BASE_URL / RADIOBOX_ASR_URL at the laptop's
+# mDNS `.local` name so the target survives the laptop's DHCP churn as it roams
+# the LAN. But the orchestrator runs in a container that can't resolve mDNS —
+# only the VM host can, via avahi — so translate any `.local` endpoint to its
+# current IPv4 here, on the host, at deploy time, before rendering the env.
+# Inventory keeps the stable mDNS name as the source of truth; if the laptop's
+# IP changes mid-session, re-deploy. No-op on the Pi (prod uses numeric IPs).
+# Resolution failure is TOLERATED (warned, env keeps the .local name): the
+# disposable from-scratch Lima guest has no mDNS at all, and its verify probes
+# already treat an unreachable ASR/Ollama as a documented skip. On UTM a failed
+# resolve surfaces immediately in the warning + the ASR warmup / verify suite.
+- name: Resolve laptop mDNS host for the Ollama endpoint (dev VM only)
+  ansible.builtin.command:
+    cmd: "getent ahostsv4 {{ ollama_base_url | urlsplit('hostname') }}"
+  register: _dev_ollama_mdns
+  changed_when: false
+  failed_when: false
+  when:
+    - "'laptop_vms' in group_names"
+    - (ollama_base_url | urlsplit('hostname')) is search('\\.local$')
+
+- name: Warn when the Ollama mDNS name did not resolve (containers can't do mDNS)
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: could not resolve {{ ollama_base_url | urlsplit('hostname') }}
+      on this guest — rendering the .local URL as-is; Ollama will be unreachable
+      from containers until a re-deploy resolves it.
+  when:
+    - not (_dev_ollama_mdns.skipped | default(false))
+    - (_dev_ollama_mdns.rc | default(0)) != 0
+
+- name: Repoint Ollama endpoint at the resolved IPv4 (containers can't do mDNS)
+  ansible.builtin.set_fact:
+    ollama_base_url: "{{ ollama_base_url | urlsplit('scheme') }}://{{ _dev_ollama_mdns.stdout.split() | first }}:{{ ollama_base_url | urlsplit('port') }}"
+  when:
+    - not (_dev_ollama_mdns.skipped | default(false))
+    - (_dev_ollama_mdns.stdout | default('') | length) > 0
+
+- name: Resolve laptop mDNS host for the ASR endpoint (dev VM only)
+  ansible.builtin.command:
+    cmd: "getent ahostsv4 {{ radiobox_asr_url | urlsplit('hostname') }}"
+  register: _dev_asr_mdns
+  changed_when: false
+  failed_when: false
+  when:
+    - "'laptop_vms' in group_names"
+    - (radiobox_asr_url | urlsplit('hostname')) is search('\\.local$')
+
+- name: Warn when the ASR mDNS name did not resolve (containers can't do mDNS)
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: could not resolve {{ radiobox_asr_url | urlsplit('hostname') }}
+      on this guest — rendering the .local URL as-is; ASR will be unreachable
+      from containers until a re-deploy resolves it.
+  when:
+    - not (_dev_asr_mdns.skipped | default(false))
+    - (_dev_asr_mdns.rc | default(0)) != 0
+
+- name: Repoint ASR endpoint at the resolved IPv4 (containers can't do mDNS)
+  ansible.builtin.set_fact:
+    radiobox_asr_url: "{{ radiobox_asr_url | urlsplit('scheme') }}://{{ _dev_asr_mdns.stdout.split() | first }}:{{ radiobox_asr_url | urlsplit('port') }}"
+  when:
+    - not (_dev_asr_mdns.skipped | default(false))
+    - (_dev_asr_mdns.stdout | default('') | length) > 0
+
 - name: Render orchestrator env file
   ansible.builtin.template:
     src: orchestrator.env.j2
@@ -149,7 +211,7 @@
     fail_msg: >-
       `wake_chime_device` host_var is unset or empty for {{ inventory_hostname }}.
       The timer chime would silently fall back to HDMI on the Pi
-      (project_pi_audio_three_sinks). Add `wake_chime_device: "plug_C50_chime"`
+      (project_pi_audio_three_sinks). Add `wake_chime_device: "plug_XVF3800"`
       (Pi) or `wake_chime_device: "default"` (UTM) to the host_vars file.
     success_msg: "wake_chime_device={{ wake_chime_device }}"
 

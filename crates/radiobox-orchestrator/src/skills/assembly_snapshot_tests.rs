@@ -109,6 +109,7 @@ fn build_test_registry_with_lights(lights_runtime: Option<Arc<LightsRuntime>>) -
     let mut b = SkillRegistry::builder()
         .skill(Box::new(NowPlayingSkill::new()))
         .skill(Box::new(PlaybackControlSkill::new()))
+        .skill(Box::new(crate::skills::ZoneSwitchSkill::new()))
         .skill(Box::new(BbcSkill::new()))
         .skill(Box::new(SpotifySkill::new(
             spotify_client,
@@ -159,6 +160,9 @@ fn registry_dispatch_order_matches_pre_change_order() {
         vec![
             "now-playing",
             "playback-control",
+            // speaker-zone (pipewire-airplay-zones) declares before:[bbc,spotify]
+            // and is registered here so it claims "play this in the living room".
+            "speaker-zone",
             "bbc",
             "spotify",
             "stop-everything",
@@ -251,6 +255,7 @@ fn each_skill_constructor_appears_exactly_once_in_server_rs() {
         "WeatherSkill::new(",
         "MathsSkill::new(",
         "WasteCollectionSkill::new(",
+        "ZoneSwitchSkill::new(",
         // control_lights is conditionally registered (only when
         // `lights_runtime` is `Some`) but the constructor invocation
         // still appears exactly once in server.rs, inside the
@@ -299,6 +304,26 @@ fn registry_dispatch_order_includes_lights_before_bbc_and_spotify() {
         lights_idx < spotify_idx,
         "control_lights must dispatch before spotify; got ids={ids:?}"
     );
+}
+
+#[test]
+fn registry_dispatch_order_puts_speaker_zone_before_bbc_and_spotify() {
+    // pipewire-airplay-zones: ZoneSwitchSkill declares `before: ["bbc","spotify"]`
+    // so "play this in the living room" routes to the zone switch, not a play.
+    use radiobox_voice::skill::Skill;
+    let registry = build_test_registry();
+    let ids: Vec<&'static str> = registry.dispatch_list().iter().map(|s| s.id()).collect();
+    let zone_idx = ids
+        .iter()
+        .position(|id| *id == "speaker-zone")
+        .expect("speaker-zone must be in the dispatch list");
+    let bbc_idx = ids.iter().position(|id| *id == "bbc").expect("bbc present");
+    let spotify_idx = ids
+        .iter()
+        .position(|id| *id == "spotify")
+        .expect("spotify present");
+    assert!(zone_idx < bbc_idx, "speaker-zone must dispatch before bbc; got ids={ids:?}");
+    assert!(zone_idx < spotify_idx, "speaker-zone must dispatch before spotify; got ids={ids:?}");
 }
 
 #[test]

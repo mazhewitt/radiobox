@@ -60,6 +60,20 @@
     name: radiobox-orchestrator
     enabled: true
 
+# PipeWire engine + AirPlay sidecar (pipewire-airplay-zones). Gated on
+# pipewire_enabled; enable so they auto-start on boot. start/health below.
+- name: Enable radiobox-pipewire.service
+  ansible.builtin.systemd_service:
+    name: radiobox-pipewire
+    enabled: true
+  when: pipewire_enabled | default(false) | bool
+
+- name: Enable radiobox-airplay.service
+  ansible.builtin.systemd_service:
+    name: radiobox-airplay
+    enabled: true
+  when: pipewire_enabled | default(false) | bool
+
 # --- Start and health-check services in dependency order ---
 
 - name: Start Gluetun
@@ -235,3 +249,41 @@
   delay: 1
   until: orchestrator_health.status == 200
   changed_when: false
+
+# --- PipeWire engine + AirPlay sidecar (pipewire-airplay-zones) ---
+# Gated on pipewire_enabled. The engine must be up (its pipe-sink FIFO exists)
+# before the airplay sidecar, which reads that FIFO.
+- name: Start PipeWire engine
+  ansible.builtin.systemd_service:
+    name: radiobox-pipewire
+    state: started
+  when: pipewire_enabled | default(false) | bool
+
+- name: Wait for PipeWire graph to answer
+  ansible.builtin.command:
+    cmd: "podman exec radiobox-pipewire bash -lc 'PIPEWIRE_RUNTIME_DIR={{ pipewire_runtime_dir }} timeout 5 pw-cli info 0'"
+  register: pipewire_ready
+  retries: 30
+  delay: 1
+  until: pipewire_ready.rc == 0
+  changed_when: false
+  when: pipewire_enabled | default(false) | bool
+
+- name: Start AirPlay sidecar
+  ansible.builtin.systemd_service:
+    name: radiobox-airplay
+    state: started
+  when: pipewire_enabled | default(false) | bool
+
+# /status answers 200 even when the Onkyo is unreachable (reachable:false), so
+# this gates on the control surface being up — not on living-room connectivity.
+- name: Wait for AirPlay sidecar control surface
+  ansible.builtin.uri:
+    url: "http://{{ airplay_sidecar_host }}:{{ airplay_sidecar_port }}/status"
+    method: GET
+  register: airplay_health
+  retries: 30
+  delay: 1
+  until: airplay_health.status == 200
+  changed_when: false
+  when: pipewire_enabled | default(false) | bool

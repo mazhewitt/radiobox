@@ -5,6 +5,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
 import { getCookieHeader, isBbcRelatedUrl } from './cookieJar.js'
 import { withSpan } from './span.js'
+import { playbackSerial } from './serial.js'
+import { getEffectiveZone, endLivingRoomSessionForStop, activePlaybackSink } from './zone.js'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -77,7 +79,10 @@ export const WATCHDOG_RATE_LIMIT_MS = 30_000
 // treat the stream as frozen.
 export const WATCHDOG_MIN_DELTA_S = 0.5
 
-const VALID_AUDIO_OUT = new Set(['alsa', 'null'])
+// `pipewire` added by pipewire-airplay-zones (task 3.1): mpv plays to the
+// PipeWire graph (--ao=pipewire, no ALSA --audio-device), and the pause/unpause
+// device-release IPC fires for it like alsa.
+const VALID_AUDIO_OUT = new Set(['alsa', 'pipewire', 'null'])
 
 // ── State ────────────────────────────────────────────────────────────────────
 
@@ -91,20 +96,14 @@ let ipcMessageBuffer = ''
 // activations-buffer FIFO test sent 10 concurrent /listen calls. The
 // surviving mpv kept streaming after `/stop` returned `state=idle`. Every
 // public mutating playback function (start, stop, pause, unpause,
-// duck, restore) runs through this queue so the kill-then-spawn critical
-// section is atomic and IPC commands cannot race a respawn.
+// duck, restore) — and the zone switch — runs through this single queue so
+// the kill-then-spawn critical section is atomic and IPC commands cannot race
+// a respawn or a zone retarget. The queue lives in ./serial.ts so the zone
+// module shares the same mutex without a circular import.
 //
 // No-reentrancy rule: code already running inside a serialized body MUST
 // invoke another op's `*Body` function directly, never the public wrapper —
 // re-entering the queue from within the queue deadlocks.
-const playbackSerial: <T>(fn: () => Promise<T>) => Promise<T> = (() => {
-  let tail: Promise<unknown> = Promise.resolve()
-  return <T>(fn: () => Promise<T>): Promise<T> => {
-    const result = tail.then(() => fn())
-    tail = result.catch(() => undefined)
-    return result
-  }
-})()
 
 /** Test seam: direct access to the playback serial queue for invariant testing. */
 export const __playbackSerialForTests = playbackSerial
@@ -674,7 +673,9 @@ export function getPlaybackDevice(): string | null {
 
 export function buildPauseIpcCommands(audioOut: string): Array<Array<string | boolean>> {
   const commands: Array<Array<string | boolean>> = [['set_property', 'pause', true]]
-  if (audioOut === 'alsa') {
+  // Release the output device on pause for any real sink (alsa, pipewire) so a
+  // live HLS stream stops holding it; `null` has nothing to release.
+  if (audioOut !== 'null') {
     commands.push(['set_property', 'ao', 'null'])
   }
   return commands
@@ -682,8 +683,9 @@ export function buildPauseIpcCommands(audioOut: string): Array<Array<string | bo
 
 export function buildUnpauseIpcCommands(audioOut: string): Array<Array<string | boolean>> {
   const commands: Array<Array<string | boolean>> = []
-  if (audioOut === 'alsa') {
-    commands.push(['set_property', 'ao', 'alsa'])
+  // Restore the real output (alsa or pipewire) before unpausing.
+  if (audioOut !== 'null') {
+    commands.push(['set_property', 'ao', audioOut])
   }
   commands.push(['set_property', 'pause', false])
   return commands
@@ -756,7 +758,7 @@ export function buildMpvArgs(
   audioOut: string,
   cookieHeader?: string,
   audioDevice?: string | null,
-  opts?: { startAtPercent?: number },
+  opts?: { startAtPercent?: number; startAtSeconds?: number; targetSink?: string },
 ): string[] {
   const args = [
     '--no-video',
@@ -776,6 +778,15 @@ export function buildMpvArgs(
     args.push(`--audio-device=alsa/${audioDevice}`)
   }
 
+  // pipewire-airplay-zones: pin mpv to the active zone's sink so content lands
+  // there from the first sample. The pw-metadata retarget verb does not move a
+  // running mpv on this WirePlumber stack, so the sink is chosen at launch (and
+  // re-chosen on every respawn, including a zone switch). No targetSink ⇒ mpv
+  // autoconnects to the default sink (kitchen) as before.
+  if (audioOut === 'pipewire' && opts?.targetSink) {
+    args.push(`--audio-device=pipewire/${opts.targetSink}`)
+  }
+
   if (cookieHeader && shouldAttachCookieHeader(contentRef)) {
     args.push(`--http-header-fields=Cookie: ${cookieHeader}`)
   }
@@ -788,6 +799,12 @@ export function buildMpvArgs(
   // Used by the live-shim reopen to land near the live edge of the new snapshot.
   if (opts?.startAtPercent !== undefined) {
     args.push(`--start=${opts.startAtPercent}%`)
+  }
+
+  // Absolute resume position (seconds) — used when a zone switch respawns
+  // on-demand content so it resumes near where it was, not from the top.
+  if (opts?.startAtSeconds !== undefined) {
+    args.push(`--start=${opts.startAtSeconds}`)
   }
 
   args.push(contentRef.url)
@@ -1314,6 +1331,14 @@ export function __setContentRefForTests(ref: ContentRef | null): void {
 }
 
 /**
+ * Test seam: install a fake mpv process so duck/restore reach past the
+ * `mpv_not_running` guard (no real audio device needed). Pass null to clear.
+ */
+export function __setMpvProcessForTests(fake: { exitCode: number | null } | null): void {
+  mpvProcess = fake as unknown as ChildProcess | null
+}
+
+/**
  * Test seam: direct access to performWatchdogRespawn for concurrency tests.
  * Not part of the public API surface.
  */
@@ -1371,10 +1396,36 @@ export async function startPlayback(
   return playbackSerial(() => startPlaybackBody(contentRef, audioOut))
 }
 
+/**
+ * Re-spawn the currently-playing content on the active zone's PipeWire sink.
+ * Injected into the zone module as its {@link RerouteContentFn}: a zone switch
+ * (or the mid-stream living-room fallback) calls this so content follows the new
+ * zone. The new sink is read inside `startPlaybackBody` via `activePlaybackSink`,
+ * so the caller only has to set the effective zone first.
+ *
+ * Lock-free: every caller already holds the playback mutex (setZone /
+ * fallbackToKitchen run inside `playbackSerial`), so this must NOT re-enter it.
+ * No-op when nothing is playing or audio is not on PipeWire. The move is a
+ * kill+respawn (short audible gap) because the `pw-metadata` retarget verb does
+ * not relocate a running mpv on this WirePlumber stack (verified 2026-06-09).
+ * On-demand content resumes near its position via `--start`; live HLS rejoins
+ * the live edge.
+ */
+export async function reroutePlaybackBody(): Promise<void> {
+  if (getAudioOut() !== 'pipewire') return
+  if (currentContentRef === null || mpvProcess === null || mpvProcess.exitCode !== null) return
+  const ref = currentContentRef
+  const opts: { startAtSeconds?: number } = {}
+  if (!isLiveRadioHls(ref) && typeof currentState.mediaTime === 'number' && currentState.mediaTime > 0) {
+    opts.startAtSeconds = Math.floor(currentState.mediaTime)
+  }
+  await startPlaybackBody(ref, getAudioOut(), opts)
+}
+
 async function startPlaybackBody(
   contentRef: ContentRef,
   audioOut?: string,
-  opts?: { startAtPercent?: number },
+  opts?: { startAtPercent?: number; startAtSeconds?: number },
 ): Promise<PlaybackState> {
   // Enforce single-instance: kill existing mpv if alive, then briefly let
   // ALSA release the device before the next spawn (see RESPAWN_SETTLE_MS).
@@ -1411,7 +1462,14 @@ async function startPlaybackBody(
   const cookieHeader = shouldAttachCookieHeader(contentRef)
     ? await getCookieHeader(contentRef.url)
     : undefined
-  const args = buildMpvArgs(contentRef, effectiveAudioOut, cookieHeader, getPlaybackDevice(), opts)
+  // Choose the PipeWire sink for the active zone so mpv launches directly on it
+  // (every spawn — initial play, watchdog respawn, seek reopen, zone switch).
+  // Null on the alsa/null paths, where buildMpvArgs ignores targetSink.
+  const targetSink = effectiveAudioOut === 'pipewire' ? activePlaybackSink() : null
+  const args = buildMpvArgs(contentRef, effectiveAudioOut, cookieHeader, getPlaybackDevice(), {
+    ...opts,
+    ...(targetSink ? { targetSink } : {}),
+  })
 
   // Transition to loading
   currentState = {
@@ -1592,6 +1650,20 @@ async function duckPlaybackBody(deltaDb: number): Promise<DuckResult> {
       reason: 'invalid_delta_db',
     }
   }
+  // pipewire-airplay-zones §5.1: ducking only applies when content shares the
+  // kitchen speaker with voice feedback. On the living_room zone the chime
+  // plays in another room, so duck is a no-op (and leaves preDuckVolumePercent
+  // null, so a paired /volume/restore is also a no-op — balanced by design).
+  // Resolved atomically here under playbackSerial alongside the zone switch.
+  if (getEffectiveZone() === 'living_room') {
+    return {
+      ducked: false,
+      previous_volume_percent: currentVolumePercent,
+      current_volume_percent: currentVolumePercent,
+      delta_db: deltaDb,
+      reason: 'zone_living_room',
+    }
+  }
   if (!mpvProcess || mpvProcess.exitCode !== null) {
     return {
       ducked: false,
@@ -1691,6 +1763,13 @@ async function stopPlaybackBody(): Promise<PlaybackState> {
     transitionTo('idle')
     return getState()
   }
+
+  // When content was on the living room, stopping playback tears the AirPlay
+  // session down (restore the Onkyo's input + power it off) per the lifecycle
+  // spec. No-op on the kitchen zone or the alsa/null path. We already hold the
+  // playback mutex, so this takes none. Best-effort — a sidecar hiccup must not
+  // wedge a stop.
+  await endLivingRoomSessionForStop().catch(() => {})
 
   if (!mpvProcess || mpvProcess.exitCode !== null) {
     return { state: 'idle' }

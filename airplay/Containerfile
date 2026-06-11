@@ -1,0 +1,37 @@
+# radiobox-airplay — pyatv AirPlay-2 sender (pipewire-airplay-zones §2.8).
+# pyatv requires Python <= 3.13 (3.14 broke its asyncio usage — gate finding).
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+# pyatv pulls in miniaudio (needs a C toolchain to build the wheel on arm64).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Paths relative to the build context (airplay/), kept tiny so the whole repo
+# (target/, node_modules/, .git) is never tarballed into the context.
+COPY pyproject.toml /app/pyproject.toml
+COPY src /app/src
+
+RUN python -m pip install --upgrade pip setuptools wheel \
+  && pip install .
+
+# Liveness probe invoked by the Quadlet HealthCmd (by path, no quoting).
+COPY healthcheck.py /usr/local/bin/radiobox-airplay-healthcheck
+RUN chmod +x /usr/local/bin/radiobox-airplay-healthcheck
+
+# Runs as ROOT (no USER drop). AirPlay-2's PTP timing needs privileged-port /
+# raw-socket access; a non-root container user (e.g. uid 10002) gets EPERM
+# binding PTP ports 319/320, which makes pyatv's stream SETUP hang on the
+# receiver's event-port connect (verified on UTM 2026-06-08: as uid 10002 the
+# handshake times out; as root it streams). podman strips the effective caps
+# from a non-root container user, and ambient caps aren't practical here, so we
+# stay root — acceptable for this single-purpose sidecar on a trusted appliance.
+
+ENTRYPOINT ["radiobox-airplay"]

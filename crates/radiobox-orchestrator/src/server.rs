@@ -408,6 +408,7 @@ impl ServerState {
         let mut registry_builder = SkillRegistry::builder()
             .skill(Box::new(NowPlayingSkill::new()))
             .skill(Box::new(PlaybackControlSkill::new()))
+            .skill(Box::new(crate::skills::ZoneSwitchSkill::new()))
             .skill(Box::new(BbcSkill::new()))
             .skill(Box::new(SpotifySkill::new(
                 spotify_client.clone(),
@@ -512,11 +513,29 @@ impl ServerState {
         if !self.eq_config.active() {
             return;
         }
-        if !crate::eq::needs_apply(*self.last_eq_profile.read().await, profile) {
-            return;
-        }
         let state = self.clone();
         tokio::spawn(async move {
+            // pipewire-airplay-zones §7: the A10 EQ only matters when the A10 is
+            // the live speaker (kitchen zone). When content is on the living_room
+            // (Onkyo over AirPlay), the A10 is silent — skip the EQ command. Fail
+            // safe: if the zone can't be read, apply EQ as today (kitchen behaviour).
+            //
+            // The zone gate runs BEFORE the dedup so a living-room skip is never
+            // recorded as "applied". On a living-room skip we also clear the
+            // cached profile so the next kitchen play re-applies EQ for whatever
+            // is then playing (spec: re-apply on return to kitchen) rather than
+            // being suppressed by a stale cache (critic blocker #1).
+            if matches!(
+                crate::resolve::get_effective_zone(&state.config).await,
+                Ok(Some(crate::resolve::Zone::LivingRoom))
+            ) {
+                tracing::debug!(target: "eq", "skipping A10 EQ: active zone is living_room");
+                *state.last_eq_profile.write().await = None;
+                return;
+            }
+            if !crate::eq::needs_apply(*state.last_eq_profile.read().await, profile) {
+                return;
+            }
             // `apply_eq` builds its own TLS-permissive client (A10 cert is
             // self-signed); it does not use the shared orchestrator client.
             if crate::eq::apply_eq(&state.eq_config, profile).await {
