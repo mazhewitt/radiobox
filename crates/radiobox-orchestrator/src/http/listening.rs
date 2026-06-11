@@ -66,6 +66,30 @@ pub(super) async fn post_listening_start(
     // backstop to release the duck if the satellite never POSTs.
     let token = state.listen_window.start(&state).await;
 
+    // Zone-gated barge-in pause (pipewire-airplay-zones): content on the
+    // living_room zone plays in ANOTHER ROOM — it neither drowns the kitchen
+    // mic (XVF hardware AEC + physical distance) nor needs pausing for clean
+    // capture. Pausing it is also actively harmful: the resolver's AirPlay
+    // session follows content, so a pause tears the session down and every
+    // wake turns into a ~30 s cold session rebuild on the Onkyo (observed
+    // live on the Pi cutover, 2026-06-11). Kitchen content keeps today's
+    // pause. A zone-read failure falls back to the kitchen behaviour
+    // (pause) — the safe side for capture quality.
+    let zone = resolve::get_effective_zone(state.config.as_ref())
+        .await
+        .ok()
+        .flatten();
+    if zone == Some(resolve::Zone::LivingRoom) {
+        return Ok(ok(
+            Some("listening_start"),
+            json!({
+                "paused": false,
+                "zone": "living_room",
+                "listen_token": token,
+            }),
+        ));
+    }
+
     // Provider-aware barge-in: when Spotify owns playback, pause via
     // the Spotify Web API — the resolver only knows about BBC content
     // (mpv), so calling resolve::pause would be a no-op while the
