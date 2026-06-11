@@ -85,9 +85,12 @@ assert d.get('ok') is True, d
 assert d.get('tool') == 'play_audio', d
 result = d.get('result') or {}
 state = result.get('state')
-title = result.get('title') or ''
+# 'title' is the now-playing EPISODE (e.g. "David Morrissey, actor"); the
+# requested PROGRAMME name is in 'programme'. Match either so the assertion
+# tracks "played the right programme", not a specific episode of the day.
+haystack = f"{result.get('programme') or ''} {result.get('title') or ''}".lower()
 assert state == 'playing', d
-assert 'desert island' in title.lower(), d
+assert 'desert island' in haystack, d
 PY
 "
 }
