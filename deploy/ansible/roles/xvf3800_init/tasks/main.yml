@@ -99,3 +99,33 @@
   loop: [5, 6]
   when: _xvf3800_present
   changed_when: true
+
+# Disable USB runtime suspend for the XVF3800 (pipewire-airplay-zones §2.4).
+# PipeWire owns the card exclusively now; if the kernel autosuspends the array
+# between streams, the audio interfaces drop out from under the graph and the
+# kitchen sink/mic vanish until a replug. `power/control=on` pins the device
+# fully powered; the rule re-applies on every (re-)enumeration.
+- name: Install XVF3800 USB-autosuspend-disable udev rule
+  ansible.builtin.copy:
+    dest: /etc/udev/rules.d/85-radiobox-xvf3800.rules
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Radiobox: keep the ReSpeaker XVF3800 fully powered — USB runtime
+      # suspend drops the array's ALSA interfaces out from under PipeWire.
+      ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="{{ xvf3800_init_usb_vid_pid.split(':')[0] }}", ATTR{idProduct}=="{{ xvf3800_init_usb_vid_pid.split(':')[1] }}", TEST=="power/control", ATTR{power/control}="on"
+  register: _xvf3800_udev_rule
+  when: _xvf3800_present
+
+- name: Reload udev and re-apply power policy to the plugged XVF3800
+  ansible.builtin.shell: |
+    set -e
+    udevadm control --reload-rules
+    udevadm trigger --subsystem-match=usb \
+      --attr-match=idVendor={{ xvf3800_init_usb_vid_pid.split(':')[0] }} \
+      --attr-match=idProduct={{ xvf3800_init_usb_vid_pid.split(':')[1] }}
+  when:
+    - _xvf3800_present
+    - _xvf3800_udev_rule is changed
+  changed_when: true
