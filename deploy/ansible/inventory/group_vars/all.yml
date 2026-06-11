@@ -24,17 +24,6 @@ piper_image_repository: "localhost/radiobox-piper"
 wakeword_image_tag: "v1.0.0-{{ wakeword_source_rev }}"
 wakeword_image_repository: "localhost/radiobox-wakeword"
 
-# audio-tee: Rust forwarder daemon fanning a 48 kHz stereo loopback sink
-# (plug_tee → snd-aloop) out to the Apple USB-C dongle (48 kHz native) and
-# the ReSpeaker XVF3800 (mono-downmix → resample to 16 kHz, AEC reference).
-# Pi-only. UTM does not deploy this container — see audio_tee_enabled below.
-audio_tee_image_repository: "localhost/radiobox-audio-tee"
-audio_tee_image_tag: "debian-bookworm-{{ audio_tee_source_rev }}"
-# Gate for the audio-tee container deploy: only true on hosts with both an
-# XVF3800 (AEC reference) and the Apple USB-C dongle (physical playback).
-# Pi sets this to true via host_vars; UTM and CI fixtures leave it false.
-audio_tee_enabled: false
-
 # WhatsApp bridge: built from verygoodplugins/whatsapp-mcp at the pin in
 # deploy/whatsapp/upstream.yml (loaded by the image_delivery role). The tag
 # combines the upstream pin short SHA with whatsapp_local_rev (the short SHA
@@ -135,3 +124,52 @@ browser_binary_path: "/usr/bin/chromium"
 # for deeper rollback depth; 2 is the floor that survives a load failure
 # without leaving zero usable tarballs.
 radiobox_image_cache_keep: 2
+
+# ── PipeWire audio engine (pipewire-airplay-zones) ──────────────────────────
+# Single audio server owning the XVF3800. Exposes two sinks: `kitchen` (XVF DAC
+# → A10, hardware AEC preserved) and `living_room` (a pipe-sink → FIFO that the
+# radiobox-airplay pyatv sidecar streams to the Onkyo). Gated per-host: true on
+# the Pi (real XVF + same subnet as the Onkyo for mDNS) and on UTM (also bridged
+# onto the Onkyo's 192.168.2.x subnet, so the living_room path is exercisable
+# there — only the kitchen sink needs the physical XVF); false on card-less /
+# off-subnet hosts. Validated on UTM 2026-06-08: the containerized daemon comes
+# up, the WP0.5 config parses, and the pipe-sink + sockets + FIFO publish.
+pipewire_enabled: false
+pipewire_image_repository: "localhost/radiobox-pipewire"
+pipewire_image_tag: "trixie-{{ pipewire_source_rev }}"
+# In-container mount points for the shared runtime (named volumes below).
+pipewire_runtime_dir: "/run/pipewire"
+pipewire_pulse_server: "unix:/run/pipewire/pulse/native"
+airplay_fifo_path: "/run/radiobox-airplay/living-room.pcm"
+# XVF DAC output set on PipeWire startup (gate 1.4: PipeWire resets the XVF
+# `PCM` mixer to a quiet default, so the A10 sleeps on the weak aux signal).
+pipewire_xvf_card: "Array"
+pipewire_xvf_pcm_level: "100"
+
+# ── radiobox-airplay sidecar (pyatv AirPlay-2 sender) ───────────────────────
+# Reads the living_room pipe-sink FIFO and streams it to the Onkyo over AirPlay-2
+# (the receiver refuses legacy RAOP — feasibility gate). eISCP wakes it from
+# standby. Deployed only when pipewire_enabled (Pi). The resolver enforces the
+# living-room volume cap; the sidecar also clamps as defense-in-depth.
+airplay_image_repository: "localhost/radiobox-airplay"
+airplay_image_tag: "v0.1.0-{{ airplay_source_rev }}"
+onkyo_host: "192.168.2.183"
+onkyo_eiscp_port: "60128"
+# eISCP SLI code the sidecar selects for AirPlay at stream start (and restores
+# the previous input from on stop). AirPlay lives under the NETWORK input on the
+# TX-NR6100; NET = "2B".
+onkyo_airplay_input: "2B"
+# §2.5b producer cutover: the sidecar is Network=host but the resolver lives in
+# the gluetun netns, so it can't reach the sidecar on the host loopback. Bind the
+# sidecar on all host interfaces (0.0.0.0) so it also listens on the podman bridge
+# gateway, and point the resolver at that gateway. 0.0.0.0 is fine for the
+# sidecar's own healthcheck too — connect(2) to 0.0.0.0 resolves to loopback on
+# Linux. podman_bridge_gateway is the default rootful-podman bridge gateway
+# (10.88.0.1; confirmed on UTM); the gluetun firewall auto-allows its directly
+# attached subnet, so the resolver's outbound to it is not VPN-blocked.
+airplay_sidecar_host: "0.0.0.0"
+airplay_sidecar_port: "8730"
+podman_bridge_gateway: "10.88.0.1"
+# Address the resolver (inside the gluetun netns) uses to reach the sidecar.
+airplay_sidecar_url: "http://{{ podman_bridge_gateway }}:{{ airplay_sidecar_port }}"
+living_room_volume_cap: "50"

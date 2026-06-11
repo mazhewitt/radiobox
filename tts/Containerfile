@@ -38,9 +38,14 @@ RUN cargo build --release
 # Final runtime image
 FROM ubuntu:22.04
 
-# Install runtime dependencies for audio playback
+# Install runtime dependencies for audio playback. alsa-utils (aplay) is the
+# legacy direct-ALSA path (RADIOBOX_TTS_AUDIO_OUT=alsa, pipewire_enabled=false
+# rollback); pipewire-bin provides pw-play for the PipeWire path
+# (RADIOBOX_TTS_AUDIO_OUT=pipewire, §3.3) — it connects to the shared engine
+# socket the Quadlet mounts and tags the stream media.role=Notification.
 RUN apt-get update && apt-get install -y \
     alsa-utils \
+    pipewire-bin \
     ca-certificates \
     curl \
     && rm -rf /var/lib/apt/lists/*

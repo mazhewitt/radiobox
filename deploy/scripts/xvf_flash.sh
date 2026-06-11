@@ -304,15 +304,15 @@ take the irreversible step (design §D3/§D4)."
   local after
   after="$(read_identity)"
   log "flashed. New identity:"; printf '%s\n' "$after" >&2
-  log "Next: set xvf_audio_profile=tee-48k (or direct-48k) and run 'make deploy-pi'."
+  log "Next: run 'make deploy-pi' (the satellite runs the 48 kHz direct topology; set pipewire_enabled: true in host_vars to activate the PipeWire engine)."
 }
 
 cmd_rollback_16k() {
   [[ -f "$XVF_RESTORE_BIN" ]] || die "restore bin not found: $XVF_RESTORE_BIN"
   verify_bin_sha "$XVF_RESTORE_BIN" "$EXPECTED_RESTORE_SHA256"
-  log "DFU flashing the v2.0.6 restore bin (rollback to tee-16k)..."
+  log "DFU flashing the v2.0.6 restore bin (rollback to the 16 kHz recovery firmware)..."
   dfu_flash "$XVF_RESTORE_BIN"
-  log "rolled back. Set xvf_audio_profile=tee-16k and run 'make deploy-pi'."
+  log "rolled back to the v2.0.6 (16 kHz) recovery firmware. NOTE: the deploy config assumes 48 kHz; re-flash flash-48k before the next 'make deploy-pi' for a normal satellite."
 }
 
 cmd_status() {

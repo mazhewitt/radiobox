@@ -4,9 +4,9 @@
 
 [Unit]
 Description=Radiobox Piper TTS service
-{# audio-tee ordering only when the daemon is installed (tee-* profiles). #}
-After=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
-Wants=network-online.target{{ ' radiobox-audio-tee.service' if audio_tee_enabled | default(false) | bool else '' }}
+{# §3.3 PipeWire cutover: order after the audio engine when it owns the card. #}
+After=network-online.target{{ ' radiobox-pipewire.service' if pipewire_enabled | default(false) | bool else '' }}
+Wants=network-online.target{{ ' radiobox-pipewire.service' if pipewire_enabled | default(false) | bool else '' }}
 # Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
 # under [Service] (silently falls back to 10s). See radiobox-gluetun for rationale.
 StartLimitIntervalSec=300s
@@ -17,11 +17,21 @@ Image=localhost/radiobox-piper:{{ piper_image_tag }}
 ContainerName=radiobox-piper
 Network=host
 EnvironmentFile=/etc/radiobox/piper.env
-# xvf_audio_profile: ALSA dmix_XVF3800 slave rate (igetenv in asound.conf).
+{% if pipewire_enabled | default(false) | bool %}
+# §3.3 PipeWire cutover: piper plays via pw-play (RADIOBOX_TTS_AUDIO_OUT=pipewire,
+# tagged media.role=Notification → pinned to kitchen by WirePlumber). It reaches
+# the engine through the shared socket on this named volume — NOT /dev/snd and
+# NOT dmix, so no AddDevice and no --ipc=host (the transport is a Unix socket on
+# a shared volume, not SysV SHM).
+Volume=radiobox-pipewire-socket.volume:{{ pipewire_runtime_dir }}
+Environment=PIPEWIRE_RUNTIME_DIR={{ pipewire_runtime_dir }}
+Environment=PULSE_SERVER={{ pipewire_pulse_server }}
+PodmanArgs=--replace
+{% else %}
+# ALSA dmix_XVF3800 slave rate (igetenv in asound.conf), rollback path only.
 # Must match every other plug_XVF3800 opener (resolver/wakeword/librespot).
-Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(16000) }}
+Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(48000) }}
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
-Pull=never
 # --ipc=host lets piper share ALSA dmix shared memory with resolver mpv and the
 # wakeword earcon so all three can write to the Chat 50 concurrently. Podman
 # defaults to a private IPC namespace per container; dmix uses SysV SHM, so
@@ -29,6 +39,8 @@ Pull=never
 # contend for the exclusive USB Audio device (mpv exits with code 2 mid-stream
 # when piper opens it). Must match resolver and wakeword units.
 PodmanArgs=--replace --ipc=host
+{% endif %}
+Pull=never
 # Self-healing healthcheck (self-healing-unattended-operation epic, member #3).
 # Generalises the wakeword watchdog stanza onto the piper/tts service: probe the
 # loopback /health endpoint; on HealthRetries consecutive failures

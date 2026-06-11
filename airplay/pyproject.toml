@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "radiobox-airplay"
+version = "0.1.0"
+description = "Radiobox living-room AirPlay-2 sender: streams a PipeWire pipe-sink FIFO to the Onkyo via pyatv, wakes it over eISCP, and exposes a reachability/volume HTTP contract to the resolver."
+# pyatv requires Python <= 3.13 (3.14 broke asyncio.get_event_loop usage —
+# feasibility gate finding). Pin the floor at 3.11 to match the other services.
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "pyatv>=0.16,<0.18",
+    "aiohttp>=3.9,<4",
+]
+
+[project.scripts]
+radiobox-airplay = "airplay_sidecar:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+py-modules = ["airplay_sidecar"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]

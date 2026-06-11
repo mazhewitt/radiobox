@@ -12,7 +12,7 @@
 #   sudo ./xvf_aec_measure.sh gen                       # generate test signals
 #   sudo ./xvf_aec_measure.sh sweep <label> <duration>  # record while playing at multiple volumes
 #   sudo ./xvf_aec_measure.sh record <label> <duration>  # record only (you control playback)
-#   sudo ./xvf_aec_measure.sh play <wav> [vol%]          # play a WAV through plug_tee
+#   sudo ./xvf_aec_measure.sh play <wav> [vol%]          # play a WAV through plug_XVF3800
 #   sudo ./xvf_aec_measure.sh vol <percent>              # set dongle volume (0-100)
 #
 # Workflow:
@@ -27,7 +27,7 @@
 set -euo pipefail
 
 ALSA_CAPTURE_DEVICE="${ALSA_CAPTURE_DEVICE:-hw:CARD=Array}"
-ALSA_PLAYBACK_DEVICE="${ALSA_PLAYBACK_DEVICE:-plug_tee}"
+ALSA_PLAYBACK_DEVICE="${ALSA_PLAYBACK_DEVICE:-plug_XVF3800}"
 DONGLE_CARD="${DONGLE_CARD:-Dongle}"
 XVF_HOST="${XVF_HOST:-/usr/local/bin/xvf_host}"
 OUT_DIR="${AEC_MEASURE_DIR:-/tmp/aec_measure}"
@@ -56,7 +56,7 @@ case "$cmd" in
         # Speaker signal: 20s pink noise (broad spectrum, music-like).
         sox -n -r 48000 -c 2 -b 16 "$OUT_DIR/speaker_pink_20s.wav" \
             synth 20 pinknoise pinknoise
-        echo "  speaker_pink_20s.wav  (20s stereo pink noise for plug_tee)"
+        echo "  speaker_pink_20s.wav  (20s stereo pink noise for plug_XVF3800)"
 
         # Speaker signal: 20s of a swept tone (useful for seeing frequency-dependent AEC gaps).
         sox -n -r 48000 -c 2 -b 16 "$OUT_DIR/speaker_sweep_20s.wav" \
@@ -210,7 +210,7 @@ Commands:
   sweep <label> <duration>     Record at 0/30/50/70/90% volume (automated)
   record <label> <duration>    Record production mux (manual playback control)
   record-raw <label> <duration>  Record raw mux (L=raw mic, R=far-end ref)
-  play <wav> [vol%]            Play a WAV through plug_tee
+  play <wav> [vol%]            Play a WAV through plug_XVF3800
   vol <percent>                Set dongle output volume
 
 Workflow:
@@ -222,7 +222,7 @@ Workflow:
 
 Environment:
   ALSA_CAPTURE_DEVICE   (default: hw:CARD=Array)
-  ALSA_PLAYBACK_DEVICE  (default: plug_tee)
+  ALSA_PLAYBACK_DEVICE  (default: plug_XVF3800)
   DONGLE_CARD           (default: Dongle)
   AEC_MEASURE_DIR       (default: /tmp/aec_measure)
 USAGE

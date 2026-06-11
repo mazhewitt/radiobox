@@ -4,10 +4,8 @@
 
 [Unit]
 Description=Radiobox orchestrator (Rust + axum)
-{# audio-tee ordering only when the daemon is installed (tee-* profiles);
-   absent in direct-48k so the orchestrator doesn't order on a missing unit. #}
-After={{ 'radiobox-audio-tee.service ' if audio_tee_enabled | default(false) | bool else '' }}radiobox-resolver.service radiobox-piper.service
-Wants={{ 'radiobox-audio-tee.service ' if audio_tee_enabled | default(false) | bool else '' }}radiobox-resolver.service radiobox-piper.service
+After=radiobox-resolver.service radiobox-piper.service
+Wants=radiobox-resolver.service radiobox-piper.service
 # Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
 # under [Service] (silently falls back to 10s). See radiobox-gluetun for rationale.
 StartLimitIntervalSec=300s
@@ -37,8 +35,9 @@ Volume=/var/lib/radiobox/spotify:/var/lib/radiobox/spotify:Z
 Volume=/var/lib/radiobox/lights.yaml:/var/lib/radiobox/lights.yaml:ro,Z
 Volume=/var/lib/radiobox/hue:/var/lib/radiobox/hue:Z
 Pull=never
-# --ipc=host for dmix SysV-SHM sharing if the orchestrator ever writes to
-# plug_tee directly (currently canned ack is played by the wakeword service).
+# --ipc=host for dmix SysV-SHM sharing if the orchestrator ever writes to the
+# shared XVF dmix directly (currently canned ack is played by the wakeword
+# service). Inert under PipeWire, where producers use the socket, not SysV SHM.
 PodmanArgs=--replace --ipc=host
 # Self-healing healthcheck (self-healing-unattended-operation epic, member #3).
 # Generalises the wakeword watchdog stanza onto the orchestrator: probe the
