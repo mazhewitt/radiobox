@@ -721,7 +721,19 @@ piper_lan_unreachable() {
   [[ -n "${VM_HOST:-}" ]] && ! curl -fsSL --max-time 5 "http://${VM_HOST}:${PIPER_PORT}/health" >/dev/null 2>&1
 }
 
+# Mirrors env_rendering's "Set rendered audio output mode": when the host runs
+# the PipeWire engine (deployed only under pipewire_enabled), every producer is
+# a PipeWire client — piper renders RADIOBOX_TTS_AUDIO_OUT=pipewire and plays
+# via pw-play over the shared socket volume, with NO /dev/snd of its own (the
+# engine owns the card exclusively). The /dev/snd alsa/null detection applies
+# only on legacy (pipewire-off) hosts. The engine unit is an independent deploy
+# artifact, so probing it here does not just re-read the env under test.
+pipewire_engine_active() {
+  run_remote_root "systemctl is-active --quiet radiobox-pipewire.service" 2>/dev/null
+}
+
 piper_detected_audio_backend() {
+  if pipewire_engine_active; then printf 'pipewire'; return; fi
   run_remote_root "if [[ -c /dev/snd/controlC0 ]]; then printf 'alsa'; else printf 'null'; fi" 2>/dev/null
 }
 
@@ -736,6 +748,10 @@ piper_env_listens_on_loopback() {
 
 piper_dev_snd_passed_to_container() {
   run_remote_root "podman inspect ${PIPER_CONTAINER_NAME} --format '{{range .HostConfig.Devices}}{{.PathOnHost}}:{{.PathInContainer}} {{end}}' | grep -q '/dev/snd'" 2>/dev/null
+}
+
+piper_pipewire_socket_mounted() {
+  run_remote_root "podman inspect ${PIPER_CONTAINER_NAME} --format '{{range .Mounts}}{{.Name}} {{end}}' | grep -q 'radiobox-pipewire-socket'" 2>/dev/null
 }
 
 piper_speak_smoke() {
@@ -775,7 +791,13 @@ else
   probe_fail "Probe Y: Piper Quadlet source does not reference the expected image ref - check: cat /etc/containers/systemd/radiobox-piper.container"
 fi
 
-if run_remote_root "test -c /dev/snd/controlC0" 2>/dev/null; then
+if pipewire_engine_active; then
+  if run_remote_root "! grep -q 'AddDevice=/dev/snd' /etc/containers/systemd/radiobox-piper.container" 2>/dev/null; then
+    probe_pass "Probe Z1: Piper Quadlet omits AddDevice=/dev/snd under PipeWire (socket transport; the engine owns the card)"
+  else
+    probe_fail "Probe Z1: Piper Quadlet unexpectedly includes AddDevice=/dev/snd while the PipeWire engine owns /dev/snd"
+  fi
+elif run_remote_root "test -c /dev/snd/controlC0" 2>/dev/null; then
   if run_remote_root "grep -q 'AddDevice=/dev/snd' /etc/containers/systemd/radiobox-piper.container" 2>/dev/null; then
     probe_pass "Probe Z1: Piper Quadlet contains AddDevice=/dev/snd on audio-capable hosts"
   else
@@ -825,6 +847,12 @@ if [[ "$piper_expected_audio_out" == "alsa" ]]; then
     probe_pass "Probe Z6: running Piper container has /dev/snd passthrough for ALSA playback"
   else
     probe_fail "Probe Z6: expected podman inspect ${PIPER_CONTAINER_NAME} to show /dev/snd passthrough — check: $PIPER_LOG_HINT"
+  fi
+elif [[ "$piper_expected_audio_out" == "pipewire" ]]; then
+  if piper_pipewire_socket_mounted; then
+    probe_pass "Probe Z6: running Piper container mounts the PipeWire socket volume (pw-play transport)"
+  else
+    probe_fail "Probe Z6: expected podman inspect ${PIPER_CONTAINER_NAME} to mount radiobox-pipewire-socket — check: $PIPER_LOG_HINT"
   fi
 else
   probe_pass "Probe Z6: no ALSA backend detected; Piper null-audio validation skips audible /dev/snd playback"
