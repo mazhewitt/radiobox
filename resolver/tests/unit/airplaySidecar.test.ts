@@ -20,24 +20,29 @@ function jsonResponse(body: unknown, ok = true, status = 200): Response {
 }
 
 describe('getAirplayStatus', () => {
-  it('returns reachable + volume from the sidecar', async () => {
+  it('returns reachable + volume from the sidecar (sidecarUp: the answer is authoritative)', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ reachable: true, volume_percent: 33 }))
-    expect(await getAirplayStatus()).toEqual({ reachable: true, volumePercent: 33 })
+    expect(await getAirplayStatus()).toEqual({ reachable: true, volumePercent: 33, sidecarUp: true })
   })
 
-  it('treats a non-2xx as unreachable', async () => {
+  it('an authoritative "Onkyo unreachable" still reports the sidecar as up', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ reachable: false, volume_percent: null }))
+    expect(await getAirplayStatus()).toEqual({ reachable: false, volumePercent: null, sidecarUp: true })
+  })
+
+  it('treats a non-2xx as unreachable AND flags the answer as non-authoritative', async () => {
     fetchMock.mockResolvedValue(jsonResponse({}, false, 503))
-    expect(await getAirplayStatus()).toEqual({ reachable: false, volumePercent: null })
+    expect(await getAirplayStatus()).toEqual({ reachable: false, volumePercent: null, sidecarUp: false })
   })
 
-  it('treats a transport error (sidecar down / timeout) as unreachable', async () => {
+  it('treats a transport error (sidecar down / booting) as unreachable + sidecar down', async () => {
     fetchMock.mockRejectedValue(new Error('ECONNREFUSED'))
-    expect(await getAirplayStatus()).toEqual({ reachable: false, volumePercent: null })
+    expect(await getAirplayStatus()).toEqual({ reachable: false, volumePercent: null, sidecarUp: false })
   })
 
   it('null volume when the sidecar omits it', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ reachable: true }))
-    expect(await getAirplayStatus()).toEqual({ reachable: true, volumePercent: null })
+    expect(await getAirplayStatus()).toEqual({ reachable: true, volumePercent: null, sidecarUp: true })
   })
 })
 

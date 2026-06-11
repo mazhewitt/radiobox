@@ -72,6 +72,14 @@ _SESSION_STALE_SECS = float(os.environ.get("RADIOBOX_AIRPLAY_STALE_SECS", "30"))
 _ESTABLISH_TIMEOUT_SECS = float(os.environ.get("RADIOBOX_AIRPLAY_ESTABLISH_SECS", "20"))
 _ESTABLISH_READS = 50
 
+# End-of-session input restore (task 4.8): `SLI<restore>` immediately followed
+# by `PWR00` raced on the receiver — the power-off landed before the input
+# change applied, so the next manual power-on woke up on AirPlay instead of the
+# user's input. The stop path polls `SLIQSTN` until the restored input reads
+# back, bounded by _RESTORE_CONFIRM_SECS, before powering off.
+_RESTORE_CONFIRM_SECS = float(os.environ.get("RADIOBOX_AIRPLAY_RESTORE_CONFIRM_SECS", "3"))
+_RESTORE_POLL_SECS = 0.2
+
 
 def _retry_delay(failures: int) -> float:
     """Backoff before the next re-attach attempt: 2, 4, 8, 16, 32, capped 60 s.
@@ -498,10 +506,25 @@ class AirplaySession:
 
     async def _end_onkyo(self) -> None:
         """End-of-stream restore: put the receiver back on the remembered input,
-        then power it OFF (PWR00)."""
+        confirm it applied, then power it OFF (PWR00). The confirmation poll is
+        bounded (task 4.8): an unconfirmed restore still powers off so a mute or
+        flaky receiver never leaves the room blaring."""
         if self._saved_input:
-            await eiscp_send(self._cfg, f"SLI{self._saved_input}")
-            log.info("restored Onkyo input %s", self._saved_input)
+            restored = f"SLI{self._saved_input}"
+            await eiscp_send(self._cfg, restored)
+            deadline = time.monotonic() + _RESTORE_CONFIRM_SECS
+            while True:
+                current = await eiscp_query(self._cfg, "SLIQSTN", "SLI", timeout=1.0)
+                if current == restored:
+                    log.info("restored Onkyo input %s (confirmed)", self._saved_input)
+                    break
+                if time.monotonic() >= deadline:
+                    log.warning(
+                        "input restore to %s unconfirmed after %.1fs (read %s); powering off anyway",
+                        self._saved_input, _RESTORE_CONFIRM_SECS, current,
+                    )
+                    break
+                await asyncio.sleep(_RESTORE_POLL_SECS)
             self._saved_input = None
         await eiscp_send(self._cfg, "PWR00")
 

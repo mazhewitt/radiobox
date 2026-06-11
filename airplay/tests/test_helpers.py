@@ -54,7 +54,8 @@ def test_status_reads_are_lock_free_while_a_reconnect_holds_the_lock():
 def test_session_start_saves_input_switches_to_airplay_then_stop_restores_and_powers_off(monkeypatch):
     """The requested receiver lifecycle, in exact order. START: power on (PWR01),
     read+remember the current input (SLIQSTN→SLI12), switch to AirPlay (SLI2B).
-    STOP: restore the saved input (SLI12), power off (PWR00).
+    STOP: restore the saved input (SLI12), confirm it applied (SLIQSTN), power
+    off (PWR00).
     """
     session = sc.AirplaySession(_cfg())
     calls = []
@@ -84,7 +85,8 @@ def test_session_start_saves_input_switches_to_airplay_then_stop_restores_and_po
 
     after_start, after_stop = asyncio.run(scenario())
     assert after_start == [("send", "PWR01"), ("query", "SLIQSTN"), ("send", "SLI2B")]
-    assert after_stop[3:] == [("send", "SLI12"), ("send", "PWR00")]
+    # fake_query answers SLI12, so the restore confirms on the first read.
+    assert after_stop[3:] == [("send", "SLI12"), ("query", "SLIQSTN"), ("send", "PWR00")]
     assert session.streaming is False
 
 
@@ -368,6 +370,64 @@ def test_fresh_session_is_unreachable_with_no_cached_volume(monkeypatch):
     reachable, vol = asyncio.run(scenario())
     assert reachable is False
     assert vol is None
+
+
+def test_end_onkyo_waits_for_the_input_restore_to_apply_before_power_off(monkeypatch):
+    """Task 4.8: `SLI<restore>` then an immediate `PWR00` raced on the receiver —
+    the power-off landed before the input change applied, so the next manual
+    power-on woke up on AirPlay (2B) instead of the user's input. The stop path
+    must poll `SLIQSTN` until the restored input reads back (bounded) and only
+    then power off.
+    """
+    session = sc.AirplaySession(_cfg())
+    session._saved_input = "12"
+    calls = []
+    queries = 0
+
+    async def fake_send(cfg, cmd):
+        calls.append(("send", cmd))
+
+    async def fake_query(cfg, cmd, expect, timeout=3.0):
+        nonlocal queries
+        queries += 1
+        calls.append(("query", cmd))
+        return "SLI2B" if queries < 3 else "SLI12"  # applies on the 3rd read
+
+    monkeypatch.setattr(sc, "eiscp_send", fake_send)
+    monkeypatch.setattr(sc, "eiscp_query", fake_query)
+    monkeypatch.setattr(sc, "_RESTORE_POLL_SECS", 0.01)
+
+    asyncio.run(session._end_onkyo())
+
+    assert calls[0] == ("send", "SLI12")
+    assert calls[-1] == ("send", "PWR00")
+    assert queries == 3  # polled until the restore read back, then stopped
+    assert calls[-2] == ("query", "SLIQSTN")  # PWR00 only after the confirmation
+    assert session._saved_input is None
+
+
+def test_end_onkyo_still_powers_off_when_the_restore_never_confirms(monkeypatch):
+    """Bounded: a receiver that never echoes the restored input (or stops
+    answering queries) must not leave the session hanging powered-on — after the
+    confirmation window the power-off fires anyway."""
+    session = sc.AirplaySession(_cfg())
+    session._saved_input = "12"
+    sends = []
+
+    async def fake_send(cfg, cmd):
+        sends.append(cmd)
+
+    async def fake_query(cfg, cmd, expect, timeout=3.0):
+        return "SLI2B"  # stuck on AirPlay forever
+
+    monkeypatch.setattr(sc, "eiscp_send", fake_send)
+    monkeypatch.setattr(sc, "eiscp_query", fake_query)
+    monkeypatch.setattr(sc, "_RESTORE_CONFIRM_SECS", 0.05)
+    monkeypatch.setattr(sc, "_RESTORE_POLL_SECS", 0.01)
+
+    asyncio.run(session._end_onkyo())
+
+    assert sends == ["SLI12", "PWR00"]  # gave up confirming, powered off anyway
 
 
 def test_eiscp_packet_pwr01_matches_validated_framing():

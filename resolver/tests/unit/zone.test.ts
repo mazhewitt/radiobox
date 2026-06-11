@@ -7,7 +7,7 @@
  * disconnect fallback.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -324,6 +324,97 @@ describe('reachability monitor tick (pollLivingRoomReachability)', () => {
     vi.mocked(c.isZoneReachable).mockResolvedValue(false)
     await pollLivingRoomReachability()        // effective is kitchen → no work
     expect(reroutes).toEqual([])
+  })
+})
+
+describe('sidecar boot grace (task 4.12)', () => {
+  // The boot race: a /play arriving while the airplay sidecar is still coming up
+  // saw its probe fail, demoted content to the kitchen, and STAYED there until a
+  // manual re-switch (observed live on UTM 2026-06-10). The concrete controller
+  // now THROWS when the sidecar itself isn't answering (unknown ≠ unreachable);
+  // the play path retries through that window and re-honours a living_room
+  // preference once it gets an authoritative answer.
+  const persistLivingRoomPreference = () =>
+    writeFileSync(statePathFor(), JSON.stringify({ zone: 'living_room' }))
+
+  it('a play retries while the sidecar is booting instead of falling back to kitchen', async () => {
+    persistLivingRoomPreference()
+    const c = makeController()
+    let livingRoomProbes = 0
+    vi.mocked(c.isZoneReachable).mockImplementation(async (z: Zone) => {
+      if (z === 'kitchen') return true
+      livingRoomProbes++
+      if (livingRoomProbes <= 2) throw new Error('sidecar not answering') // boot window
+      return true
+    })
+    await initZone({
+      controller: c,
+      statePath: statePathFor(),
+      sidecarGrace: { attempts: 5, delayMs: 1 },
+    })
+    expect(getEffectiveZone()).toBe('kitchen') // boot demoted (probe 1 threw)
+
+    await prepareZoneForPlayback()
+
+    expect(getEffectiveZone()).toBe('living_room') // healed through the grace window
+    expect(sessions).toEqual(['start'])
+    expect(livingRoomProbes).toBe(3)
+  })
+
+  it('an authoritative "Onkyo unreachable" falls back immediately — no retry', async () => {
+    persistLivingRoomPreference()
+    const c = makeController({ reachable: { living_room: false } }) // sidecar UP, Onkyo off
+    await initZone({
+      controller: c,
+      statePath: statePathFor(),
+      sidecarGrace: { attempts: 5, delayMs: 1 },
+    })
+    vi.mocked(c.isZoneReachable).mockClear()
+
+    await prepareZoneForPlayback()
+
+    expect(getEffectiveZone()).toBe('kitchen')
+    expect(sessions).toEqual([])
+    // exactly one probe: an authoritative answer is never retried
+    expect(vi.mocked(c.isZoneReachable).mock.calls.filter(([z]) => z === 'living_room')).toHaveLength(1)
+  })
+
+  it('grace exhausted (sidecar stays down) → content falls to the kitchen, play never throws', async () => {
+    persistLivingRoomPreference()
+    const c = makeController()
+    vi.mocked(c.isZoneReachable).mockImplementation(async (z: Zone) => {
+      if (z === 'kitchen') return true
+      throw new Error('sidecar not answering')
+    })
+    await initZone({
+      controller: c,
+      statePath: statePathFor(),
+      sidecarGrace: { attempts: 2, delayMs: 1 },
+    })
+    vi.mocked(c.isZoneReachable).mockClear()
+
+    await expect(prepareZoneForPlayback()).resolves.toBeUndefined()
+
+    expect(getEffectiveZone()).toBe('kitchen')
+    expect(sessions).toEqual([])
+    expect(vi.mocked(c.isZoneReachable).mock.calls.filter(([z]) => z === 'living_room')).toHaveLength(2)
+  })
+
+  it('a play returns content to a living_room preference once the receiver is back', async () => {
+    // fallbackToKitchen's contract: the preference survives the fallback "so the
+    // user returns to the living room once the receiver is back". The play path
+    // is where that return happens.
+    persistLivingRoomPreference()
+    const c = makeController({ reachable: { living_room: false } })
+    await initZone({ controller: c, statePath: statePathFor() })
+    expect(getEffectiveZone()).toBe('kitchen') // receiver was off at boot
+
+    vi.mocked(c.isZoneReachable).mockResolvedValue(true) // receiver is back
+    await prepareZoneForPlayback()
+
+    expect(getEffectiveZone()).toBe('living_room')
+    expect(sessions).toEqual(['start'])
+    expect(getZonePreference()).toBe('living_room')
   })
 })
 
