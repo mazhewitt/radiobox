@@ -295,15 +295,35 @@ describe('pause/unpause IPC command construction', () => {
 })
 
 describe('buildMpvArgs — pipewire output (task 3.1)', () => {
+  const ref = { url: 'https://example.invalid/r4.m3u8', title: 'Radio 4', source: 'tier2' as const }
+
   it('emits --ao=pipewire with no ALSA --audio-device', () => {
     const args = buildMpvArgs(
-      { url: 'https://example.invalid/r4.m3u8', title: 'Radio 4', source: 'tier2' },
+      ref,
       'pipewire',
       undefined,
       'Array', // an audioDevice is present but must be ignored for pipewire
     )
     expect(args).toContain('--ao=pipewire')
     expect(args.some(a => a.startsWith('--audio-device='))).toBe(false)
+  })
+
+  it('targets the active zone sink via --audio-device=pipewire/<sink> (speaker-zones)', () => {
+    // The fix: content lands on the active zone's sink at launch instead of
+    // starting on the default sink and being (un-)retargeted afterwards.
+    const args = buildMpvArgs(ref, 'pipewire', undefined, null, { targetSink: 'living_room' })
+    expect(args).toContain('--audio-device=pipewire/living_room')
+  })
+
+  it('ignores targetSink on the alsa path (only the ALSA device applies)', () => {
+    const args = buildMpvArgs(ref, 'alsa', undefined, 'Array', { targetSink: 'living_room' })
+    expect(args).toContain('--audio-device=alsa/Array')
+    expect(args).not.toContain('--audio-device=pipewire/living_room')
+  })
+
+  it('emits an absolute --start=<seconds> when resuming on-demand on a zone switch', () => {
+    const args = buildMpvArgs(ref, 'pipewire', undefined, null, { targetSink: 'kitchen', startAtSeconds: 42 })
+    expect(args).toContain('--start=42')
   })
 })
 

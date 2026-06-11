@@ -5,7 +5,7 @@ import { runWithTurnId } from './span.js'
 import { launchBrowser, getPage, getBrowserStatus, maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } from './browser.js'
 import { loginWithEnvCredentials, handleLoginRedirect, initAuthState, getSessionInfo } from './auth.js'
 import { getServiceHealth } from './health.js'
-import { getState } from './playback.js'
+import { getState, reroutePlaybackBody } from './playback.js'
 import { searchCandidates, resolveOnDemand, ResolveNotFoundError } from './resolver/vpidExtraction.js'
 import { registerResolveRoute } from './resolveRoute.js'
 import { registerPlayRoute } from './playRoute.js'
@@ -307,7 +307,17 @@ async function start() {
   const zoneController = (process.env.RADIOBOX_AUDIO_OUT === 'pipewire')
     ? createPipeWireController()
     : null
-  await initZoneState({ controller: zoneController }).catch((err) => {
+  await initZoneState({
+    controller: zoneController,
+    rerouteContent: reroutePlaybackBody,
+    // The AirPlay session follows content: a switch only opens/closes it when
+    // something is actually up (an idle session trips the Onkyo's session
+    // lockout — see zone.ts HasActiveContentFn).
+    hasActiveContent: () => {
+      const s = getState().state
+      return s === 'playing' || s === 'paused'
+    },
+  }).catch((err) => {
     app.log.warn({ msg: 'zone state init failed; defaulting to kitchen', err: String(err) })
   })
   // Poll living-room reachability so a mid-stream AirPlay drop falls content

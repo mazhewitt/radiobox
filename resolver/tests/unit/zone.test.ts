@@ -14,12 +14,13 @@ import {
   initZoneState,
   setZone,
   fallbackToKitchen,
-  routePlaybackToActiveZone,
+  prepareZoneForPlayback,
   endLivingRoomSessionForStop,
   pollLivingRoomReachability,
   getZoneInfo,
   getEffectiveZone,
   getZonePreference,
+  activePlaybackSink,
   isZone,
   __resetZoneStateForTests,
   type PipeWireController,
@@ -31,15 +32,12 @@ import type { AirplaySessionAction } from '../../src/airplaySidecar.js'
 function makeController(opts: {
   available?: Zone[]
   reachable?: Partial<Record<Zone, boolean>>
-} = {}): PipeWireController & { moves: Zone[] } {
+} = {}): PipeWireController {
   const available = opts.available ?? ['kitchen', 'living_room']
   const reachable = { kitchen: true, living_room: true, ...opts.reachable }
-  const moves: Zone[] = []
   return {
-    moves,
     listAvailableZones: vi.fn(async () => available),
     isZoneReachable: vi.fn(async (z: Zone) => reachable[z] ?? false),
-    moveContentToZone: vi.fn(async (z: Zone) => { moves.push(z) }),
   }
 }
 
@@ -51,15 +49,35 @@ const statePathFor = () => join(dir, 'zone.json')
 // touches the network. Records the start/stop actions the zone logic fires.
 const sessions: AirplaySessionAction[] = []
 const recordSession = vi.fn(async (a: AirplaySessionAction) => { sessions.push(a) })
+// Content routing on a switch/fallback is a player respawn on the active zone's
+// sink (the injected rerouteContent). The spy records WHICH zone content landed
+// on by reading the effective zone the respawn would target — exactly what the
+// removed controller.moveContentToZone(zone) used to record.
+const reroutes: (Zone | null)[] = []
+const recordReroute = vi.fn(async () => { reroutes.push(getEffectiveZone()) })
+// Whether content is up (playing/paused) during the scenario. A zone switch only
+// opens/closes the AirPlay session when content is actually feeding the FIFO —
+// an idle session streams silence, goes stale, and the forced re-attach at play
+// time trips the Onkyo's session lockout (~5 min of silence, seen live
+// 2026-06-11). Tests that switch mid-playback set this true.
+let playing = false
 async function initZone(opts: Parameters<typeof initZoneState>[0]) {
-  return initZoneState({ airplaySession: recordSession, ...opts })
+  return initZoneState({
+    airplaySession: recordSession,
+    rerouteContent: recordReroute,
+    hasActiveContent: () => playing,
+    ...opts,
+  })
 }
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'zone-test-'))
   __resetZoneStateForTests()
   sessions.length = 0
+  reroutes.length = 0
+  playing = false
   recordSession.mockClear()
+  recordReroute.mockClear()
 })
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
@@ -87,11 +105,12 @@ describe('first boot default', () => {
 describe('set/get round-trip + persistence', () => {
   it('setZone(living_room) moves content, persists, and reports the new zone', async () => {
     const c = makeController()
+    playing = true // content is up → the switch must bring the session with it
     await initZone({ controller: c, statePath: statePathFor() })
 
     const res = await setZone('living_room')
     expect(res).toEqual({ ok: true, zone: 'living_room' })
-    expect(c.moves).toEqual(['living_room'])
+    expect(reroutes).toEqual(['living_room']) // content respawned on the living_room sink
     expect(sessions).toEqual(['start']) // powered on + switched to AirPlay
     expect(getEffectiveZone()).toBe('living_room')
     expect(existsSync(statePathFor())).toBe(true)
@@ -110,18 +129,21 @@ describe('set/get round-trip + persistence', () => {
   })
 })
 
-describe('routePlaybackToActiveZone (the play path drives the session)', () => {
-  it('starts the AirPlay session and retargets when content lands on living_room (UTM: no kitchen)', async () => {
+describe('prepareZoneForPlayback (the play path drives the session)', () => {
+  it('starts the AirPlay session and targets living_room when content lands there (UTM: no kitchen)', async () => {
     // UTM shape: only the living_room sink exists, so a plain play must bring up
     // the session itself — nothing switched it. (Regression: plain play was silent.)
     const c = makeController({ available: ['living_room'] })
     await initZone({ controller: c, statePath: statePathFor() })
     expect(getEffectiveZone()).toBe('living_room')
 
-    await routePlaybackToActiveZone()
+    await prepareZoneForPlayback()
 
     expect(sessions).toEqual(['start'])
-    expect(c.moves).toEqual(['living_room'])
+    // The play path does NOT respawn content (mpv launches fresh on the sink);
+    // it just selects the sink the spawn will target.
+    expect(reroutes).toEqual([])
+    expect(activePlaybackSink()).toBe('living_room')
   })
 
   it('re-discovers a null effective zone (startup race vs the sidecar mDNS warm-up)', async () => {
@@ -132,7 +154,7 @@ describe('routePlaybackToActiveZone (the play path drives the session)', () => {
 
     // Sidecar is now reachable; the play path must heal the zone and start the session.
     ;(c.isZoneReachable as ReturnType<typeof vi.fn>).mockResolvedValue(true)
-    await routePlaybackToActiveZone()
+    await prepareZoneForPlayback()
 
     expect(getEffectiveZone()).toBe('living_room')
     expect(sessions).toEqual(['start'])
@@ -141,17 +163,17 @@ describe('routePlaybackToActiveZone (the play path drives the session)', () => {
   it('does NOT start a session for kitchen content, and never persists the preference', async () => {
     const c = makeController()
     await initZone({ controller: c, statePath: statePathFor() }) // effective kitchen
-    await routePlaybackToActiveZone()
+    await prepareZoneForPlayback()
     expect(sessions).toEqual([])
-    expect(c.moves).toEqual(['kitchen'])
+    expect(activePlaybackSink()).toBe('kitchen')
     // play-path routing must not write a preference file (it's not a user switch)
     expect(existsSync(statePathFor())).toBe(false)
   })
 
-  it('leaves content on the default sink when the Onkyo is unreachable (no session, no throw)', async () => {
+  it('falls content to the kitchen when the Onkyo is unreachable (no session, no throw)', async () => {
     const c = makeController({ available: ['living_room'], reachable: { living_room: false } })
     await initZone({ controller: c, statePath: statePathFor() })
-    await expect(routePlaybackToActiveZone()).resolves.toBeUndefined()
+    await expect(prepareZoneForPlayback()).resolves.toBeUndefined()
     expect(sessions).toEqual([])
   })
 })
@@ -160,7 +182,7 @@ describe('endLivingRoomSessionForStop (stop tears the session down)', () => {
   it('stops the session when content was on the living room', async () => {
     const c = makeController({ available: ['living_room'] })
     await initZone({ controller: c, statePath: statePathFor() })
-    await routePlaybackToActiveZone() // effective living_room, session started
+    await prepareZoneForPlayback() // effective living_room, session started
     sessions.length = 0
     await endLivingRoomSessionForStop()
     expect(sessions).toEqual(['stop'])
@@ -227,12 +249,13 @@ describe('no PipeWire controller (non-pipewire host)', () => {
 describe('switch back to the kitchen', () => {
   it('moves content to kitchen, persists, and updates the effective zone', async () => {
     const c = makeController()
+    playing = true // content is up throughout the round-trip
     await initZone({ controller: c, statePath: statePathFor() })
     await setZone('living_room')
 
     const res = await setZone('kitchen')
     expect(res).toEqual({ ok: true, zone: 'kitchen' })
-    expect(c.moves).toEqual(['living_room', 'kitchen'])
+    expect(reroutes).toEqual(['living_room', 'kitchen'])
     expect(sessions).toEqual(['start', 'stop']) // session torn down leaving the room
     expect(getEffectiveZone()).toBe('kitchen')
     expect(JSON.parse(readFileSync(statePathFor(), 'utf8'))).toEqual({ zone: 'kitchen' })
@@ -246,7 +269,7 @@ describe('unreachable living room', () => {
 
     const res = await setZone('living_room')
     expect(res).toEqual({ ok: false, zone: 'kitchen', reason: 'unreachable' })
-    expect(c.moves).toEqual([])                 // content not moved
+    expect(reroutes).toEqual([])                // content not moved
     expect(sessions).toEqual([])                // never powered the Onkyo on
     expect(getEffectiveZone()).toBe('kitchen')
     expect(getZonePreference()).toBe('kitchen') // not persisted to living_room
@@ -256,12 +279,13 @@ describe('unreachable living room', () => {
 describe('mid-stream disconnect fallback', () => {
   it('moves content back to the kitchen but keeps the living_room preference', async () => {
     const c = makeController()
+    playing = true // mid-STREAM by definition: content is up when the drop hits
     await initZone({ controller: c, statePath: statePathFor() })
     await setZone('living_room')
     expect(getEffectiveZone()).toBe('living_room')
 
     await fallbackToKitchen()
-    expect(c.moves).toEqual(['living_room', 'kitchen'])
+    expect(reroutes).toEqual(['living_room', 'kitchen'])
     expect(sessions).toEqual(['start', 'stop']) // session torn down on the drop
     expect(getEffectiveZone()).toBe('kitchen')
     expect(getZonePreference()).toBe('living_room') // returns there once reachable
@@ -281,7 +305,7 @@ describe('reachability monitor tick (pollLivingRoomReachability)', () => {
 
     expect(getEffectiveZone()).toBe('kitchen')
     expect(getZonePreference()).toBe('living_room') // preference preserved
-    expect(c.moves).toContain('kitchen')
+    expect(reroutes).toContain('kitchen')
     expect(sessions).toContain('stop')              // session torn down on the drop
   })
 
@@ -289,28 +313,29 @@ describe('reachability monitor tick (pollLivingRoomReachability)', () => {
     const c = makeController()
     await initZone({ controller: c, statePath: statePathFor() })
     await setZone('living_room')
-    c.moves.length = 0
+    reroutes.length = 0
 
     await pollLivingRoomReachability()        // still reachable
     expect(getEffectiveZone()).toBe('living_room')
-    expect(c.moves).toEqual([])
+    expect(reroutes).toEqual([])
 
     await setZone('kitchen')
-    c.moves.length = 0
+    reroutes.length = 0
     vi.mocked(c.isZoneReachable).mockResolvedValue(false)
     await pollLivingRoomReachability()        // effective is kitchen → no work
-    expect(c.moves).toEqual([])
+    expect(reroutes).toEqual([])
   })
 })
 
 describe('AirPlay session lifecycle ordering', () => {
-  it('starts the session BEFORE retargeting in, and stops it AFTER retargeting out', async () => {
-    // Shared timeline so we can assert the interleave of session vs. retarget.
+  it('starts the session BEFORE rerouting in, and stops it AFTER rerouting out', async () => {
+    // Shared timeline so we can assert the interleave of session vs. reroute. The
+    // reroute records the effective zone it would respawn content onto.
     const events: string[] = []
     const c = makeController()
-    vi.mocked(c.moveContentToZone).mockImplementation(async (z: Zone) => {
-      c.moves.push(z)
-      events.push(`move:${z}`)
+    playing = true // the ordering contract only applies while content is up
+    recordReroute.mockImplementation(async () => {
+      events.push(`reroute:${getEffectiveZone()}`)
     })
     recordSession.mockImplementation(async (a: AirplaySessionAction) => {
       sessions.push(a)
@@ -322,11 +347,39 @@ describe('AirPlay session lifecycle ordering', () => {
     await setZone('kitchen')
 
     expect(events).toEqual([
-      'session:start',   // power on + switch to AirPlay first…
-      'move:living_room', // …then feed the FIFO
-      'move:kitchen',    // move audio off the living room first…
-      'session:stop',    // …then restore input + power off
+      'session:start',        // power on + switch to AirPlay first…
+      'reroute:living_room',  // …then respawn content on the living_room sink
+      'reroute:kitchen',      // move audio off the living room first…
+      'session:stop',         // …then restore input + power off
     ])
+  })
+
+  it('does NOT open an AirPlay session on a switch with nothing playing', async () => {
+    // An idle session streams silence, latches stale, and the forced re-attach
+    // at play time provokes the Onkyo's session lockout (~5 min silent, observed
+    // live 2026-06-11). The switch persists the preference and speaks off the
+    // reachability check alone; prepareZoneForPlayback opens the one real
+    // session at play time, with audio right behind it.
+    const c = makeController()
+    await initZone({ controller: c, statePath: statePathFor() }) // playing=false
+
+    const res = await setZone('living_room')
+    expect(res).toEqual({ ok: true, zone: 'living_room' })
+    expect(sessions).toEqual([]) // no idle session
+    expect(getZonePreference()).toBe('living_room') // still persisted
+
+    // Leaving again: there is no session to tear down either.
+    await setZone('kitchen')
+    expect(sessions).toEqual([])
+  })
+
+  it('the play after an idle switch opens the session (prepareZoneForPlayback)', async () => {
+    const c = makeController()
+    await initZone({ controller: c, statePath: statePathFor() })
+    await setZone('living_room') // nothing playing → no session yet
+
+    await prepareZoneForPlayback()
+    expect(sessions).toEqual(['start']) // session opens with audio right behind it
   })
 
   it('does not start or stop the session when only the kitchen is involved', async () => {

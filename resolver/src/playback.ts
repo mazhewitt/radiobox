@@ -6,7 +6,7 @@ import { performance } from 'node:perf_hooks'
 import { getCookieHeader, isBbcRelatedUrl } from './cookieJar.js'
 import { withSpan } from './span.js'
 import { playbackSerial } from './serial.js'
-import { getEffectiveZone, endLivingRoomSessionForStop } from './zone.js'
+import { getEffectiveZone, endLivingRoomSessionForStop, activePlaybackSink } from './zone.js'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -758,7 +758,7 @@ export function buildMpvArgs(
   audioOut: string,
   cookieHeader?: string,
   audioDevice?: string | null,
-  opts?: { startAtPercent?: number },
+  opts?: { startAtPercent?: number; startAtSeconds?: number; targetSink?: string },
 ): string[] {
   const args = [
     '--no-video',
@@ -778,6 +778,15 @@ export function buildMpvArgs(
     args.push(`--audio-device=alsa/${audioDevice}`)
   }
 
+  // pipewire-airplay-zones: pin mpv to the active zone's sink so content lands
+  // there from the first sample. The pw-metadata retarget verb does not move a
+  // running mpv on this WirePlumber stack, so the sink is chosen at launch (and
+  // re-chosen on every respawn, including a zone switch). No targetSink ⇒ mpv
+  // autoconnects to the default sink (kitchen) as before.
+  if (audioOut === 'pipewire' && opts?.targetSink) {
+    args.push(`--audio-device=pipewire/${opts.targetSink}`)
+  }
+
   if (cookieHeader && shouldAttachCookieHeader(contentRef)) {
     args.push(`--http-header-fields=Cookie: ${cookieHeader}`)
   }
@@ -790,6 +799,12 @@ export function buildMpvArgs(
   // Used by the live-shim reopen to land near the live edge of the new snapshot.
   if (opts?.startAtPercent !== undefined) {
     args.push(`--start=${opts.startAtPercent}%`)
+  }
+
+  // Absolute resume position (seconds) — used when a zone switch respawns
+  // on-demand content so it resumes near where it was, not from the top.
+  if (opts?.startAtSeconds !== undefined) {
+    args.push(`--start=${opts.startAtSeconds}`)
   }
 
   args.push(contentRef.url)
@@ -1381,10 +1396,36 @@ export async function startPlayback(
   return playbackSerial(() => startPlaybackBody(contentRef, audioOut))
 }
 
+/**
+ * Re-spawn the currently-playing content on the active zone's PipeWire sink.
+ * Injected into the zone module as its {@link RerouteContentFn}: a zone switch
+ * (or the mid-stream living-room fallback) calls this so content follows the new
+ * zone. The new sink is read inside `startPlaybackBody` via `activePlaybackSink`,
+ * so the caller only has to set the effective zone first.
+ *
+ * Lock-free: every caller already holds the playback mutex (setZone /
+ * fallbackToKitchen run inside `playbackSerial`), so this must NOT re-enter it.
+ * No-op when nothing is playing or audio is not on PipeWire. The move is a
+ * kill+respawn (short audible gap) because the `pw-metadata` retarget verb does
+ * not relocate a running mpv on this WirePlumber stack (verified 2026-06-09).
+ * On-demand content resumes near its position via `--start`; live HLS rejoins
+ * the live edge.
+ */
+export async function reroutePlaybackBody(): Promise<void> {
+  if (getAudioOut() !== 'pipewire') return
+  if (currentContentRef === null || mpvProcess === null || mpvProcess.exitCode !== null) return
+  const ref = currentContentRef
+  const opts: { startAtSeconds?: number } = {}
+  if (!isLiveRadioHls(ref) && typeof currentState.mediaTime === 'number' && currentState.mediaTime > 0) {
+    opts.startAtSeconds = Math.floor(currentState.mediaTime)
+  }
+  await startPlaybackBody(ref, getAudioOut(), opts)
+}
+
 async function startPlaybackBody(
   contentRef: ContentRef,
   audioOut?: string,
-  opts?: { startAtPercent?: number },
+  opts?: { startAtPercent?: number; startAtSeconds?: number },
 ): Promise<PlaybackState> {
   // Enforce single-instance: kill existing mpv if alive, then briefly let
   // ALSA release the device before the next spawn (see RESPAWN_SETTLE_MS).
@@ -1421,7 +1462,14 @@ async function startPlaybackBody(
   const cookieHeader = shouldAttachCookieHeader(contentRef)
     ? await getCookieHeader(contentRef.url)
     : undefined
-  const args = buildMpvArgs(contentRef, effectiveAudioOut, cookieHeader, getPlaybackDevice(), opts)
+  // Choose the PipeWire sink for the active zone so mpv launches directly on it
+  // (every spawn — initial play, watchdog respawn, seek reopen, zone switch).
+  // Null on the alsa/null paths, where buildMpvArgs ignores targetSink.
+  const targetSink = effectiveAudioOut === 'pipewire' ? activePlaybackSink() : null
+  const args = buildMpvArgs(contentRef, effectiveAudioOut, cookieHeader, getPlaybackDevice(), {
+    ...opts,
+    ...(targetSink ? { targetSink } : {}),
+  })
 
   // Transition to loading
   currentState = {

@@ -32,7 +32,6 @@ function controller(): PipeWireController {
   return {
     listAvailableZones: vi.fn(async () => ['kitchen', 'living_room']),
     isZoneReachable: vi.fn(async () => true),
-    moveContentToZone: vi.fn(async () => {}),
   }
 }
 

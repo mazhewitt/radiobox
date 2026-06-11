@@ -27,6 +27,30 @@ import { getAirplayStatus, setAirplaySession, type AirplaySessionAction } from '
  */
 export type AirplaySessionFn = (action: AirplaySessionAction) => Promise<void>
 
+/**
+ * Routes the currently-playing content onto the active zone's sink. Implemented
+ * by the playback layer as a kill+respawn of the player on the new sink — the
+ * `pw-metadata target.object/target.node` retarget verb does NOT relocate a
+ * running mpv on this WirePlumber 0.5.8 stack (verified live on UTM 2026-06-09:
+ * neither id nor name, neither `target.object` nor `target.node`, nor a
+ * default-sink flip moves it), so a short-gap respawn is the mechanism (design
+ * task 1.7 fallback). The respawn reads the effective zone itself, so this takes
+ * no argument and is a no-op when nothing is playing. Injected so the zone logic
+ * stays unit-testable without a live player.
+ */
+export type RerouteContentFn = () => Promise<void>
+
+/**
+ * Whether content is currently up (playing or paused). A zone switch only
+ * opens/closes the AirPlay session when this is true: an idle session streams
+ * silence into the Onkyo, latches stale, and the forced re-attach at play time
+ * trips the receiver's session lockout (~5 min of silence — observed live on
+ * UTM 2026-06-11). With no content, the switch just persists the preference;
+ * {@link prepareZoneForPlayback} opens the one real session at play time, with
+ * audio right behind it.
+ */
+export type HasActiveContentFn = () => boolean
+
 export type Zone = 'kitchen' | 'living_room'
 export const ZONES: readonly Zone[] = ['kitchen', 'living_room']
 export function isZone(v: unknown): v is Zone {
@@ -47,8 +71,6 @@ export interface PipeWireController {
    * and an AirPlay session can be established).
    */
   isZoneReachable(zone: Zone): Promise<boolean>
-  /** Move the active content stream node(s) onto the zone's sink (no restart). */
-  moveContentToZone(zone: Zone): Promise<void>
 }
 
 export interface ZoneInfo {
@@ -78,6 +100,14 @@ let effective: Zone | null = 'kitchen'
 // AirPlay session lifecycle driver — real sidecar client by default, overridden
 // in tests. Reset alongside the rest of the module state.
 let airplaySession: AirplaySessionFn = setAirplaySession
+// Content rerouter — respawns the player on the active zone's sink (see
+// RerouteContentFn). Defaults to a no-op so the zone module never hard-depends
+// on playback (it would be a circular import); index.ts injects the real
+// `reroutePlaybackBody`. Tests inject a recording spy.
+let rerouteContent: RerouteContentFn = async () => {}
+// Content-presence probe (see HasActiveContentFn). Defaults pessimistic so a
+// missing injection can never open an idle session.
+let hasActiveContent: HasActiveContentFn = () => false
 
 // ── Persistence ──────────────────────────────────────────────────────────────
 
@@ -134,10 +164,14 @@ export async function initZoneState(opts: {
   controller: PipeWireController | null
   statePath?: string
   airplaySession?: AirplaySessionFn
+  rerouteContent?: RerouteContentFn
+  hasActiveContent?: HasActiveContentFn
 }): Promise<void> {
   controller = opts.controller
   statePath = opts.statePath ?? DEFAULT_STATE_PATH
   airplaySession = opts.airplaySession ?? setAirplaySession
+  rerouteContent = opts.rerouteContent ?? (async () => {})
+  hasActiveContent = opts.hasActiveContent ?? (() => false)
   preference = readPreference(statePath)
   effective = await discoverEffective(preference)
 }
@@ -155,6 +189,18 @@ export function getEffectiveZone(): Zone | null {
 
 export function getZoneInfo(): ZoneInfo {
   return { zone: effective, preference, active: effective !== null }
+}
+
+/**
+ * The PipeWire sink name the player should target for the active zone, or null
+ * when audio is not on PipeWire (no controller — alsa/null output). The playback
+ * layer reads this when spawning mpv (`--audio-device=pipewire/<sink>`) so
+ * content lands on the active zone from the first sample instead of starting on
+ * the default sink and being retargeted (which doesn't work on this WP stack).
+ */
+export function activePlaybackSink(): string | null {
+  if (!controller) return null
+  return SINK_NODE_NAMES[effective ?? preference]
 }
 
 // ── Mutation ─────────────────────────────────────────────────────────────────
@@ -177,27 +223,38 @@ async function setZoneBody(target: Zone): Promise<SetZoneResult> {
   if (!controller) {
     return { ok: false, zone: effective ?? preference, reason: 'no_controller' }
   }
+  // The AirPlay session follows CONTENT, not the zone preference: with nothing
+  // playing, a switch must not open a session — it would stream silence, latch
+  // stale, and the forced re-attach at the next play trips the Onkyo's session
+  // lockout (~5 min of silence, observed live on UTM 2026-06-11). The spoken
+  // confirmation is honest without one: reachability is a control-plane check.
+  const contentUp = hasActiveContent()
   if (target === 'living_room') {
     const reachable = await controller.isZoneReachable('living_room').catch(() => false)
     if (!reachable) {
       // Leave content + preference on the current/kitchen zone; report failure.
       return { ok: false, zone: effective ?? 'kitchen', reason: 'unreachable' }
     }
-    // Start the AirPlay session BEFORE retargeting: the sidecar powers on the
-    // Onkyo, remembers its input, switches to AirPlay and starts reading the
-    // FIFO. Move content only once a reader is attached, so the pipe-sink never
-    // writes into a FIFO nobody is draining. A start failure aborts the switch.
-    await airplaySession('start')
+    // With content up, start the AirPlay session BEFORE rerouting: the sidecar
+    // powers on the Onkyo, remembers its input, switches to AirPlay and starts
+    // reading the FIFO. Respawn content only once a reader is attached, so the
+    // pipe-sink never writes into a FIFO nobody is draining. A start failure
+    // aborts the switch. With nothing playing, prepareZoneForPlayback opens the
+    // session at play time instead.
+    if (contentUp) await airplaySession('start')
   }
   const leavingLivingRoom = effective === 'living_room' && target !== 'living_room'
-  await controller.moveContentToZone(target)
-  if (leavingLivingRoom) {
+  // Set the effective zone BEFORE rerouting so the respawn targets the new sink
+  // (rerouteContent reads `effective` via activePlaybackSink).
+  effective = target
+  await rerouteContent()
+  if (leavingLivingRoom && contentUp) {
     // Content is off the living-room sink now; tear the session down (restore the
     // remembered input + power off). Best-effort — the switch already succeeded.
+    // No content ⇒ no session was opened, so there is nothing to tear down.
     await airplaySession('stop').catch(() => {})
   }
   preference = target
-  effective = target
   writePreference(statePath, target)
   return { ok: true, zone: target }
 }
@@ -212,8 +269,9 @@ async function setZoneBody(target: Zone): Promise<SetZoneResult> {
 export async function fallbackToKitchen(): Promise<void> {
   return playbackSerial(async () => {
     if (effective === 'kitchen' || !controller) return
-    await controller.moveContentToZone('kitchen').catch(() => {})
+    // Set effective first so the respawn lands on the kitchen sink.
     effective = 'kitchen'
+    await rerouteContent()
     // We were on the living room (only other zone) — tear the AirPlay session
     // down so the Onkyo's input is restored and it powers off. Best-effort.
     await airplaySession('stop').catch(() => {})
@@ -222,34 +280,41 @@ export async function fallbackToKitchen(): Promise<void> {
 }
 
 /**
- * Re-assert the active content zone for freshly-started playback, bringing up
- * the living-room AirPlay session when that's where content belongs. This is the
- * play path, NOT a user switch: it never changes the persisted preference.
+ * Prepare the active content zone for a freshly-starting play, BEFORE mpv is
+ * spawned, bringing up the living-room AirPlay session when that's where content
+ * belongs. This is the play path, NOT a user switch: it never changes the
+ * persisted preference. The chosen sink is read back by the playback layer via
+ * {@link activePlaybackSink} so mpv launches directly on it.
  *
- * Two jobs the bare `setZone`-on-switch model missed (found on UTM 2026-06-09):
+ * Three jobs the bare `setZone`-on-switch model missed (found on UTM 2026-06-09):
  *  1. On a living_room-only host (UTM has no XVF kitchen sink) content defaults
  *     to the living_room pipe-sink, but nothing ever started the AirPlay session
  *     — so mpv wrote into a FIFO no one was draining and the Onkyo stayed off
  *     (silent). A plain `/play` must start the session when content lands on the
- *     living room.
+ *     living room. Running this BEFORE the spawn means the FIFO reader is already
+ *     attached when mpv's first sample arrives.
  *  2. The effective zone is discovered once at startup, where it can race the
  *     pyatv sidecar's first mDNS scan and latch `null`. Re-discovering here heals
  *     that without a restart.
+ *  3. If the living room is unreachable, content falls to the kitchen so the play
+ *     is still audible (effective is set to kitchen; mpv launches on it).
  *
- * Idempotent and best-effort: a failed retarget/session call never fails the
- * play (mpv is already audible on the default sink).
+ * Best-effort: a failed session call never fails the play.
  */
-export async function routePlaybackToActiveZone(): Promise<void> {
+export async function prepareZoneForPlayback(): Promise<void> {
   if (!controller) return
   return playbackSerial(async () => {
     if (effective === null) effective = await discoverEffective(preference)
     const target: Zone = effective ?? preference
     if (target === 'living_room') {
       const reachable = await controller!.isZoneReachable('living_room').catch(() => false)
-      if (!reachable) return // nothing we can route to; leave mpv on the default sink
+      if (!reachable) {
+        // Onkyo unreachable: fall content to the kitchen so the play is audible.
+        effective = 'kitchen'
+        return
+      }
       await airplaySession('start').catch(() => {})
     }
-    await controller!.moveContentToZone(target).catch(() => {})
     effective = target // update effective WITHOUT persisting the preference
   })
 }
@@ -298,19 +363,22 @@ export function stopLivingRoomMonitor(): void {
   }
 }
 
-// ── Concrete PipeWire adapter (gate-pending) ─────────────────────────────────
+// ── Concrete PipeWire adapter ────────────────────────────────────────────────
 //
-// Sink presence and live content retarget shell `pw-dump`/`pw-metadata` against
-// the shared PipeWire socket; living-room *reachability* is delegated to the
-// `pyatv` sidecar (the Onkyo is AirPlay-2-only, so the session is not a PipeWire
-// node — feasibility gate 2026-06-07). The exact live-retarget verb is confirmed
-// by feasibility gate 1.6 (task 1.7) before this ships on the Pi —
-// `07-live-retarget.sh` records which of `pw-metadata target.object` actually
-// moves a playing node without killing it. Until then the retarget is the
-// documented best-effort mechanism and is only active when
-// RADIOBOX_AUDIO_OUT=pipewire. The pw-* shelling is intentionally NOT unit
-// tested (it needs a real graph); the decision logic above is what the mocked
-// tests cover.
+// Sink presence shells `pw-dump` against the shared PipeWire socket; living-room
+// *reachability* is delegated to the `pyatv` sidecar (the Onkyo is AirPlay-2
+// only, so the session is not a PipeWire node — feasibility gate 2026-06-07).
+//
+// There is deliberately NO live-retarget verb here: the `pw-metadata
+// target.object/target.node` move that gate 1.6 recorded does NOT relocate a
+// running mpv on the deployed WirePlumber 0.5.8 stack (verified live on UTM
+// 2026-06-09 — tried id+name, target.object+target.node, and a default-sink
+// flip; none re-link mpv). Content is instead placed on the right sink by the
+// playback layer: a fresh play launches mpv with `--audio-device=pipewire/<sink>`
+// (see activePlaybackSink), and a zone switch kill+respawns it there (the
+// injected rerouteContent). The pw-* shelling is intentionally NOT unit tested
+// (it needs a real graph); the decision logic above is what the mocked tests
+// cover.
 import { exec } from 'node:child_process'
 
 const SINK_NODE_NAMES: Record<Zone, string> = {
@@ -370,43 +438,6 @@ export function createPipeWireController(): PipeWireController {
       // only the pyatv sidecar knows.
       return (await getAirplayStatus()).reachable
     },
-
-    async moveContentToZone(zone: Zone): Promise<void> {
-      // Move only CONTENT streams (mpv / librespot) onto the target sink. Voice
-      // feedback (piper/earcon/ack/chime, tagged media.role=Notification) is
-      // deliberately excluded here so a zone switch can never drag it to the
-      // Onkyo — the always-kitchen invariant is belt-and-braces: the WirePlumber
-      // rule pins it AND we never retarget it. Retarget verb finalized by gate 1.6.
-      const dump = await pwDump()
-      const sink = dump.find(
-        n => mediaClass(n) === 'Audio/Sink' && nodeName(n) === SINK_NODE_NAMES[zone],
-      )
-      if (!sink) throw new Error(`zone sink not found: ${zone}`)
-      const sinkSerial = String((sink.info?.props?.['object.serial'] ?? '') as unknown)
-      if (!sinkSerial) throw new Error(`zone sink has no object.serial: ${zone}`)
-
-      const isContentStream = (n: PwNode): boolean => {
-        if (mediaClass(n) !== 'Stream/Output/Audio') return false
-        const role = String(n.info?.props?.['media.role'] ?? '').toLowerCase()
-        if (role === 'notification') return false // voice feedback — never moved
-        const app = String(n.info?.props?.['application.name'] ?? '').toLowerCase()
-        return app.includes('mpv') || app.includes('librespot')
-      }
-
-      const failures: string[] = []
-      for (const s of dump.filter(isContentStream)) {
-        const serial = String((s.info?.props?.['object.serial'] ?? '') as unknown)
-        if (!serial) continue
-        try {
-          await pwExec(`pw-metadata ${serial} target.object ${sinkSerial}`)
-        } catch (err) {
-          failures.push(`${serial}: ${String(err)}`)
-        }
-      }
-      if (failures.length > 0) {
-        throw new Error(`failed to retarget content stream(s) to ${zone}: ${failures.join('; ')}`)
-      }
-    },
   }
 }
 
@@ -419,4 +450,6 @@ export function __resetZoneStateForTests(): void {
   preference = 'kitchen'
   effective = 'kitchen'
   airplaySession = setAirplaySession
+  rerouteContent = async () => {}
+  hasActiveContent = () => false
 }
