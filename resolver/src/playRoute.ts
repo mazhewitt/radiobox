@@ -7,7 +7,7 @@ import type { Resolver } from './resolver/index.js'
 import { resolveStationId } from './catalog.js'
 import { getVpnReadiness } from './vpn.js'
 import { fetchSchedule } from './schedules.js'
-import { getZoneInfo, setZone, isZone, getEffectiveZone, prepareZoneForPlayback } from './zone.js'
+import { getZoneInfo, setZone, isZone, getEffectiveZone, prepareZoneForPlayback, handleSpotifyPlayerEvent } from './zone.js'
 
 async function ensureVpnReady(): Promise<void> {
   const vpn = await getVpnReadiness()
@@ -284,6 +284,23 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
     } catch (err) {
       return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })
     }
+  })
+
+  // POST /spotify/event { event } — librespot's --onevent hook (task 4.13).
+  // The hook fires on EVERY player event; only the content-lifecycle ones
+  // matter here ('playing' brings the living-room session up + routes the
+  // stream, 'paused'/'stopped' tear it down unless mpv still owns it). Other
+  // events are acknowledged with 204 so librespot never logs hook failures.
+  app.post<{ Body: { event?: unknown } }>('/spotify/event', async (req, reply) => {
+    const event = req.body?.event
+    if (typeof event !== 'string') {
+      return reply.status(400).send({ error: { kind: 'validation', message: 'event must be a string' } })
+    }
+    if (event !== 'playing' && event !== 'paused' && event !== 'stopped') {
+      return reply.status(204).send()
+    }
+    await handleSpotifyPlayerEvent(event)
+    return reply.status(200).send({ ok: true })
   })
 
   // POST /seek — seek playback position.

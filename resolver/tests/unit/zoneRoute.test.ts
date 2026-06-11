@@ -21,13 +21,14 @@ vi.mock('../../src/zone.js', () => ({
   isZone: (v: unknown) => v === 'kitchen' || v === 'living_room',
   getZoneInfo: vi.fn(() => ({ zone: 'kitchen', preference: 'kitchen', active: true })),
   setZone: vi.fn(),
+  handleSpotifyPlayerEvent: vi.fn(),
 }))
 
 vi.mock('../../src/vpn.js', () => ({
   getVpnReadiness: vi.fn(async () => ({ connected: true, detected_country: 'GB' })),
 }))
 
-import { getZoneInfo, setZone } from '../../src/zone.js'
+import { getZoneInfo, setZone, handleSpotifyPlayerEvent } from '../../src/zone.js'
 
 async function makeServer() {
   const app = Fastify()
@@ -106,6 +107,40 @@ describe('POST /output/zone', () => {
     })
     expect(res.status).toBe(503)
     expect((await res.json()).error.kind).toBe('pipewire_unavailable')
+    await server.close()
+  })
+})
+
+describe('POST /spotify/event (librespot --onevent hook, task 4.13)', () => {
+  it('forwards a player lifecycle event to the zone module', async () => {
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/spotify/event`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ event: 'playing' }),
+    })
+    expect(res.status).toBe(200)
+    expect(vi.mocked(handleSpotifyPlayerEvent)).toHaveBeenCalledWith('playing')
+    await server.close()
+  })
+
+  it('ignores uninteresting events with 204 (the hook fires on every player event)', async () => {
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/spotify/event`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ event: 'volume_changed' }),
+    })
+    expect(res.status).toBe(204)
+    expect(vi.mocked(handleSpotifyPlayerEvent)).not.toHaveBeenCalled()
+    await server.close()
+  })
+
+  it('rejects a missing/non-string event with 400', async () => {
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/spotify/event`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    expect(res.status).toBe(400)
     await server.close()
   })
 })

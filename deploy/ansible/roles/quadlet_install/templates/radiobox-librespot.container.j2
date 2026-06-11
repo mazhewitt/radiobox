@@ -44,6 +44,10 @@ Network=host
 Volume=radiobox-pipewire-socket.volume:{{ pipewire_runtime_dir }}
 Environment=PIPEWIRE_RUNTIME_DIR={{ pipewire_runtime_dir }}
 Environment=PULSE_SERVER={{ pipewire_pulse_server }}
+# --onevent hook (task 4.13): forwards player events to the resolver so
+# Spotify content drives the AirPlay session + zone routing. Rendered to the
+# host by env_rendering; curl ships in the giof71 image.
+Volume=/etc/radiobox/librespot-onevent.sh:/etc/radiobox/librespot-onevent.sh:ro
 # --entrypoint forces the librespot binary regardless of the upstream image's
 # default ENTRYPOINT.
 PodmanArgs=--replace --entrypoint=librespot
@@ -88,6 +92,7 @@ PodmanArgs=--replace --ipc=host --entrypoint=librespot
 Exec=--name {{ librespot_device_name }} \
 {% if pipewire_enabled | default(false) | bool %}
   --backend pulseaudio \
+  --onevent /etc/radiobox/librespot-onevent.sh \
 {% else %}
   --backend alsa \
   --device {{ librespot_alsa_device }} \

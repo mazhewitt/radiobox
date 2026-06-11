@@ -75,6 +75,29 @@ describe('createPipeWireController.listAvailableZones / isZoneReachable', () => 
     expect(await createPipeWireController().isZoneReachable('living_room')).toBe(false)
   })
 
+  it('moveContentStreamsToZone moves only librespot sink-inputs via the pulse-native pactl move (task 4.13)', async () => {
+    // mpv is a native PipeWire client pinned at spawn (respawned on switch);
+    // librespot is a pulse client that a restart would disconnect from Spotify
+    // Connect — pactl move-sink-input relocates it live (proven on the Pi
+    // 2026-06-11 where the pw-metadata retargets do nothing).
+    const calls: string[] = []
+    vi.mocked(exec).mockImplementation((cmd: any, _opts: any, cb?: any) => {
+      const done = (cb ?? _opts) as (e: unknown, o: string, s: string) => void
+      const c = String(cmd)
+      calls.push(c)
+      if (c.includes('list sink-inputs')) {
+        done(null, JSON.stringify([
+          { index: 607, properties: { 'application.name': 'librespot' } },
+          { index: 99, properties: { 'application.name': 'speech-dispatcher' } },
+        ]), '')
+      } else done(null, '', '')
+      return {} as any
+    })
+    await createPipeWireController().moveContentStreamsToZone!('living_room')
+    expect(calls.some(c => c.includes('pactl') && c.includes('move-sink-input 607 living_room'))).toBe(true)
+    expect(calls.some(c => c.includes('move-sink-input 99'))).toBe(false)
+  })
+
   it('living_room probe THROWS when the sidecar itself is not answering (task 4.12)', async () => {
     // A sidecar that is down/booting cannot answer for the Onkyo — that is
     // "unknown", not "unreachable". The probe must throw so the play path can

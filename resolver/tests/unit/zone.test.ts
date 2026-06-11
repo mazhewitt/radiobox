@@ -17,6 +17,8 @@ import {
   prepareZoneForPlayback,
   endLivingRoomSessionForStop,
   pollLivingRoomReachability,
+  handleSpotifyPlayerEvent,
+  isSpotifyActive,
   getZoneInfo,
   getEffectiveZone,
   getZonePreference,
@@ -38,7 +40,13 @@ function makeController(opts: {
   return {
     listAvailableZones: vi.fn(async () => available),
     isZoneReachable: vi.fn(async (z: Zone) => reachable[z] ?? false),
+    moveContentStreamsToZone: vi.fn(async () => {}),
   }
+}
+
+// The zones pulse-content streams (librespot) were moved to, in order.
+function movesOf(c: PipeWireController): Zone[] {
+  return vi.mocked(c.moveContentStreamsToZone!).mock.calls.map(([z]) => z)
 }
 
 let dir: string
@@ -324,6 +332,117 @@ describe('reachability monitor tick (pollLivingRoomReachability)', () => {
     vi.mocked(c.isZoneReachable).mockResolvedValue(false)
     await pollLivingRoomReachability()        // effective is kitchen → no work
     expect(reroutes).toEqual([])
+  })
+})
+
+describe('Spotify content parity (task 4.13)', () => {
+  // librespot is a pulse client: its stream lands on the default sink (kitchen)
+  // and — unlike mpv — cannot be respawned-pinned (a restart drops the Connect
+  // session). The proven move is the pulse-native one (pactl move-sink-input,
+  // controller.moveContentStreamsToZone); the session lifecycle is driven by
+  // librespot --onevent player events forwarded to handleSpotifyPlayerEvent.
+
+  it('a zone switch moves pulse content streams to the target sink (both directions)', async () => {
+    const c = makeController()
+    playing = true
+    await initZone({ controller: c, statePath: statePathFor() })
+
+    await setZone('living_room')
+    expect(movesOf(c)).toEqual(['living_room'])
+    await setZone('kitchen')
+    expect(movesOf(c)).toEqual(['living_room', 'kitchen'])
+  })
+
+  it('fallbackToKitchen moves pulse streams back to the kitchen', async () => {
+    const c = makeController()
+    playing = true
+    await initZone({ controller: c, statePath: statePathFor() })
+    await setZone('living_room')
+
+    await fallbackToKitchen()
+    expect(movesOf(c)).toEqual(['living_room', 'kitchen'])
+  })
+
+  it('a spotify "playing" event opens the living-room session and moves the stream there', async () => {
+    writeFileSync(statePathFor(), JSON.stringify({ zone: 'living_room' }))
+    const c = makeController()
+    await initZone({ controller: c, statePath: statePathFor() }) // mpv idle
+
+    await handleSpotifyPlayerEvent('playing')
+
+    expect(isSpotifyActive()).toBe(true)
+    expect(sessions).toEqual(['start']) // the play opens the one real session
+    // the fresh librespot stream defaulted to kitchen — it must be moved
+    expect(movesOf(c)).toContain('living_room')
+  })
+
+  it('a spotify "playing" event on the kitchen zone opens no session but still routes the stream', async () => {
+    const c = makeController()
+    await initZone({ controller: c, statePath: statePathFor() }) // preference kitchen
+
+    await handleSpotifyPlayerEvent('playing')
+
+    expect(sessions).toEqual([])
+    expect(movesOf(c)).toEqual(['kitchen'])
+  })
+
+  it('spotify "stopped" tears the session down when nothing else is playing', async () => {
+    writeFileSync(statePathFor(), JSON.stringify({ zone: 'living_room' }))
+    const c = makeController()
+    await initZone({ controller: c, statePath: statePathFor() })
+    await handleSpotifyPlayerEvent('playing')
+    sessions.length = 0
+
+    await handleSpotifyPlayerEvent('stopped')
+
+    expect(isSpotifyActive()).toBe(false)
+    expect(sessions).toEqual(['stop'])
+  })
+
+  it('spotify "paused" counts as stopped (no idle session left streaming silence)', async () => {
+    writeFileSync(statePathFor(), JSON.stringify({ zone: 'living_room' }))
+    const c = makeController()
+    await initZone({ controller: c, statePath: statePathFor() })
+    await handleSpotifyPlayerEvent('playing')
+    sessions.length = 0
+
+    await handleSpotifyPlayerEvent('paused')
+    expect(sessions).toEqual(['stop'])
+  })
+
+  it('spotify "stopped" keeps the session while mpv content is still up', async () => {
+    writeFileSync(statePathFor(), JSON.stringify({ zone: 'living_room' }))
+    const c = makeController()
+    playing = true // mpv content up throughout
+    await initZone({ controller: c, statePath: statePathFor() })
+    await handleSpotifyPlayerEvent('playing')
+    sessions.length = 0
+
+    await handleSpotifyPlayerEvent('stopped')
+    expect(sessions).toEqual([]) // mpv still owns the session
+  })
+
+  it('an mpv stop keeps the session while spotify is still active', async () => {
+    writeFileSync(statePathFor(), JSON.stringify({ zone: 'living_room' }))
+    const c = makeController()
+    await initZone({ controller: c, statePath: statePathFor() })
+    await handleSpotifyPlayerEvent('playing')
+    sessions.length = 0
+
+    await endLivingRoomSessionForStop() // the mpv stop path
+    expect(sessions).toEqual([]) // spotify still owns the session
+  })
+
+  it('a zone switch while ONLY spotify plays drives the session lifecycle', async () => {
+    const c = makeController()
+    await initZone({ controller: c, statePath: statePathFor() }) // kitchen, mpv idle
+    await handleSpotifyPlayerEvent('playing') // kitchen → no session yet
+
+    await setZone('living_room')
+    expect(sessions).toEqual(['start']) // spotify counts as active content
+
+    await setZone('kitchen')
+    expect(sessions).toEqual(['start', 'stop'])
   })
 })
 
