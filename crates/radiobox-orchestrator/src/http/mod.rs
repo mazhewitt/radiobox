@@ -40,6 +40,7 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/mcp/tools/:tool", post(tools::post_tool))
         .route("/listening/start", post(listening::post_listening_start))
         .route("/listening/cancel", post(listening::post_listening_cancel))
+        .route("/spotify/event", post(listening::post_spotify_event))
         .route("/listen", post(listen::post_listen))
         .route("/say", post(say::post_say))
         .route("/voice/warmup", post(warmup::post_voice_warmup))

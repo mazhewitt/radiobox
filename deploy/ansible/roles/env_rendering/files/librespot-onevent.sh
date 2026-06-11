@@ -14,7 +14,12 @@ case "${PLAYER_EVENT:-}" in
   playing|paused|stopped) ;;
   *) exit 0 ;;
 esac
+BODY="{\"event\":\"${PLAYER_EVENT}\"}"
+# Resolver: drives the AirPlay session lifecycle + zone routing.
 curl -s --max-time 5 -X POST "http://127.0.0.1:3000/spotify/event" \
-  -H 'content-type: application/json' \
-  -d "{\"event\":\"${PLAYER_EVENT}\"}" >/dev/null 2>&1
+  -H 'content-type: application/json' -d "$BODY" >/dev/null 2>&1
+# Orchestrator: keeps current_provider truthful for app-started Spotify so
+# the listen-window barge-in pauses the right provider.
+curl -s --max-time 5 -X POST "http://127.0.0.1:8080/spotify/event" \
+  -H 'content-type: application/json' -d "$BODY" >/dev/null 2>&1
 exit 0

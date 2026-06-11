@@ -406,6 +406,81 @@ async fn stop_then_watchdog_fire_does_not_resume() {
 }
 
 #[tokio::test]
+async fn spotify_event_playing_flips_provider_and_overrides_listen_duck() {
+    // task 4.13 follow-up: librespot's `--onevent` hook POSTs `playing` when
+    // Spotify (app- or voice-started) takes audio. The orchestrator must mark
+    // Spotify as the current provider AND override any active listen duck, so
+    // the end-of-listen resume doesn't unpause stale BBC over live Spotify.
+    let (resolver, _counts) = spawn_pause_unpause_resolver().await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    let state = ServerState::new(cfg).expect("server state");
+    // Start in a BBC listen-duck — the worst case for stale resume.
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
+    let app = router(state.clone());
+    app.clone()
+        .oneshot(post_empty("/listening/start"))
+        .await
+        .expect("listening/start");
+    assert!(matches!(
+        state.listen_window.intent().await,
+        PlaybackIntent::ListenDucked { .. }
+    ));
+
+    let req = Request::builder()
+        .method("POST")
+        .uri("/spotify/event")
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"event":"playing"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.expect("spotify/event");
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    assert_eq!(*state.current_provider.read().await, Provider::Spotify);
+    assert!(
+        matches!(state.listen_window.intent().await, PlaybackIntent::Playing),
+        "a playing Spotify event must override the listen duck"
+    );
+}
+
+#[tokio::test]
+async fn spotify_event_paused_is_ignored() {
+    // `paused`/`stopped` are deliberately not acted on: the orchestrator can't
+    // tell its own wake-window pause from a user pause, so flipping intent on
+    // them would break the end-of-listen resume.
+    let (resolver, _counts) = spawn_pause_unpause_resolver().await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    let state = ServerState::new(cfg).expect("server state");
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
+
+    let app = router(state.clone());
+    for event in ["paused", "stopped"] {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/spotify/event")
+            .header("content-type", "application/json")
+            .body(Body::from(format!(r#"{{"event":"{event}"}}"#)))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.expect("spotify/event");
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+    assert_eq!(
+        *state.current_provider.read().await,
+        Provider::Bbc,
+        "non-playing events must not flip the provider"
+    );
+}
+
+#[tokio::test]
 async fn watchdog_is_cancelled_by_listening_cancel() {
     let (resolver, counts) = spawn_pause_unpause_resolver().await;
     let mut cfg = test_config();

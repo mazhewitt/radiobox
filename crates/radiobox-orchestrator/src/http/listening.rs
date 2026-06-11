@@ -137,6 +137,41 @@ pub(super) async fn post_listening_start(
     ))
 }
 
+/// Request body for `POST /spotify/event` — librespot's `--onevent` hook
+/// (relayed by the satellite-side script) reporting a player lifecycle event.
+#[derive(Debug, Default, serde::Deserialize)]
+pub(super) struct SpotifyEventRequest {
+    #[serde(default)]
+    event: Option<String>,
+}
+
+/// POST /spotify/event — keep `current_provider` truthful for APP-started
+/// Spotify (task 4.13 follow-up). The provider tracker was only written by the
+/// voice skills, so Spotify started from the phone app (or surviving an
+/// orchestrator restart) left it on `Bbc` — the listen-window barge-in then
+/// paused idle mpv while Spotify played on (observed live on the Pi
+/// 2026-06-11), and `now_playing`/playback-control routed to the wrong
+/// provider. librespot's own `playing` event is ground truth that Spotify owns
+/// audio now. `paused`/`stopped` are deliberately ignored: the orchestrator
+/// cannot distinguish its OWN wake-window Web-API pause from a user pause, and
+/// flipping intent on it would break the end-of-listen resume.
+pub(super) async fn post_spotify_event(
+    State(state): State<Arc<ServerState>>,
+    payload: Option<Json<SpotifyEventRequest>>,
+) -> impl IntoResponse {
+    let event = payload
+        .and_then(|Json(body)| body.event)
+        .unwrap_or_default();
+    if event == "playing" {
+        *state.current_provider.write().await = Provider::Spotify;
+        state
+            .listen_window
+            .note_provider_playing(Provider::Spotify)
+            .await;
+    }
+    (StatusCode::OK, Json(json!({})))
+}
+
 /// Request body for `POST /listening/cancel`. The token is optional —
 /// older satellite builds (or callers that didn't capture the
 /// `/listening/start` response) may POST an empty `{}`, in which case the
