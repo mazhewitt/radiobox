@@ -399,14 +399,33 @@ describe('Spotify content parity (task 4.13)', () => {
     expect(sessions).toEqual(['stop'])
   })
 
-  it('spotify "paused" counts as stopped (no idle session left streaming silence)', async () => {
+  it('spotify "paused" defers the teardown — a quick resume is seamless', async () => {
+    // An immediate teardown turned every pause (incl. wake-window pauses)
+    // into a ~30 s cold session rebuild on the Onkyo (observed live
+    // 2026-06-11). The grace keeps the session up briefly; resume cancels it.
     writeFileSync(statePathFor(), JSON.stringify({ zone: 'living_room' }))
     const c = makeController()
-    await initZone({ controller: c, statePath: statePathFor() })
+    await initZone({ controller: c, statePath: statePathFor(), spotifyPauseGraceMs: 5000 })
     await handleSpotifyPlayerEvent('playing')
     sessions.length = 0
 
     await handleSpotifyPlayerEvent('paused')
+    expect(sessions).toEqual([]) // teardown deferred, not immediate
+
+    await handleSpotifyPlayerEvent('playing') // resume within the grace
+    await new Promise(r => setTimeout(r, 20))
+    expect(sessions).not.toContain('stop') // the deferred teardown was cancelled
+  })
+
+  it('spotify pause past the grace tears the session down (no idle silence session)', async () => {
+    writeFileSync(statePathFor(), JSON.stringify({ zone: 'living_room' }))
+    const c = makeController()
+    await initZone({ controller: c, statePath: statePathFor(), spotifyPauseGraceMs: 10 })
+    await handleSpotifyPlayerEvent('playing')
+    sessions.length = 0
+
+    await handleSpotifyPlayerEvent('paused')
+    await new Promise(r => setTimeout(r, 60))
     expect(sessions).toEqual(['stop'])
   })
 

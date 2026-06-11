@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use http_common::*;
 use radiobox_orchestrator::http::router;
@@ -118,6 +118,65 @@ async fn listening_start_returns_token_and_ducks_when_playing() {
         counts.pause(),
         1,
         "BBC pause should fire on listening/start"
+    );
+}
+
+#[tokio::test]
+async fn listening_start_skips_the_pause_for_living_room_content() {
+    // pipewire-airplay-zones (task 4.13 follow-up): the living-room speaker is
+    // in another room — it neither drowns the kitchen mic (XVF hardware AEC)
+    // nor needs pausing for capture. Pausing it is actively harmful: the
+    // resolver's AirPlay session follows content, so a wake-pause tears the
+    // session down and rebuilds it cold (~30 s of silence per wake, observed
+    // live on the Pi 2026-06-11). The wake duck/pause is kitchen-only.
+    let counts = ResolverCounts::default();
+    let pause_counts = counts.clone();
+    let stub = Router::new()
+        .route(
+            "/pause",
+            post(move || {
+                let counts = pause_counts.clone();
+                async move {
+                    *counts.pause.lock().unwrap() += 1;
+                    (
+                        StatusCode::OK,
+                        Json(json!({ "state": "paused", "title": "Radio 4" })),
+                    )
+                }
+            }),
+        )
+        .route(
+            "/output/zone",
+            get(|| async {
+                Json(json!({ "zone": "living_room", "preference": "living_room", "active": true }))
+            }),
+        );
+    let resolver = spawn_server(stub).await;
+
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    let state = ServerState::new(cfg).expect("server state");
+    state
+        .listen_window
+        .note_provider_playing(Provider::Bbc)
+        .await;
+
+    let app = router(state.clone());
+    let response = app
+        .oneshot(post_empty("/listening/start"))
+        .await
+        .expect("listening/start");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = body_json(response).await;
+    assert_eq!(body["result"]["paused"], false);
+    assert_eq!(body["result"]["zone"], "living_room");
+    assert!(body["result"]["listen_token"].as_u64().is_some());
+    assert_eq!(
+        counts.pause(),
+        0,
+        "living-room content must not be paused for a wake"
     );
 }
 

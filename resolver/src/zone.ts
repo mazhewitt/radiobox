@@ -131,9 +131,24 @@ let sidecarGrace = DEFAULT_SIDECAR_GRACE
 // Whether Spotify content is up (librespot --onevent 'playing' seen, no
 // paused/stopped since). Folded into every content-presence decision so the
 // AirPlay session follows Spotify exactly as it follows mpv (task 4.13).
-// Paused counts as INACTIVE: a paused stream feeds silence into the FIFO,
-// which is the idle-session→stale→lockout chain 4.11 eliminated.
 let spotifyActive = false
+// Pause grace: a 'paused' event defers the living-room session teardown so a
+// quick resume (track skip hiccups, user pauses for a moment) is seamless —
+// an immediate teardown turned every pause into a ~30 s cold session rebuild
+// on the Onkyo (observed live, 2026-06-11). The grace stays under the Onkyo's
+// ~2.5 min NET-idle auto-standby so we always close the session cleanly
+// before the receiver starts fighting us; a paused stream past the grace is
+// the idle-silence session 4.11 eliminated, so it must not linger forever.
+const DEFAULT_SPOTIFY_PAUSE_GRACE_MS = 90_000
+let spotifyPauseGraceMs = DEFAULT_SPOTIFY_PAUSE_GRACE_MS
+let spotifyPauseTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearSpotifyPauseTimer(): void {
+  if (spotifyPauseTimer) {
+    clearTimeout(spotifyPauseTimer)
+    spotifyPauseTimer = null
+  }
+}
 
 // ── Persistence ──────────────────────────────────────────────────────────────
 
@@ -193,6 +208,7 @@ export async function initZoneState(opts: {
   rerouteContent?: RerouteContentFn
   hasActiveContent?: HasActiveContentFn
   sidecarGrace?: { attempts: number; delayMs: number }
+  spotifyPauseGraceMs?: number
 }): Promise<void> {
   controller = opts.controller
   statePath = opts.statePath ?? DEFAULT_STATE_PATH
@@ -200,6 +216,7 @@ export async function initZoneState(opts: {
   rerouteContent = opts.rerouteContent ?? (async () => {})
   hasActiveContent = opts.hasActiveContent ?? (() => false)
   sidecarGrace = opts.sidecarGrace ?? DEFAULT_SIDECAR_GRACE
+  spotifyPauseGraceMs = opts.spotifyPauseGraceMs ?? DEFAULT_SPOTIFY_PAUSE_GRACE_MS
   preference = readPreference(statePath)
   effective = await discoverEffective(preference)
 }
@@ -413,10 +430,13 @@ export type SpotifyPlayerEvent = 'playing' | 'paused' | 'stopped'
  * brings the living-room session up when that's where content belongs (same
  * path as a BBC play — preference re-probe, boot grace, kitchen fallback) and
  * routes the stream onto the active zone's sink (a fresh librespot stream
- * defaults to the kitchen). `paused`/`stopped` mark it down and tear the
- * session down unless mpv content still owns it.
+ * defaults to the kitchen). `stopped` marks it down and tears the session
+ * down unless mpv content still owns it; `paused` defers that teardown by the
+ * pause grace so a quick resume re-attaches in place instead of cold-cycling
+ * the receiver.
  */
 export async function handleSpotifyPlayerEvent(event: SpotifyPlayerEvent): Promise<void> {
+  clearSpotifyPauseTimer()
   if (event === 'playing') {
     spotifyActive = true
     await prepareZoneForPlayback()
@@ -426,11 +446,23 @@ export async function handleSpotifyPlayerEvent(event: SpotifyPlayerEvent): Promi
     return
   }
   spotifyActive = false
-  await playbackSerial(async () => {
-    // hasActiveContent is mpv-only; spotifyActive is already false, so this
-    // tears down exactly when no content of either provider remains.
-    if (!hasActiveContent()) await endLivingRoomSessionForStop()
-  })
+  const teardown = async (): Promise<void> =>
+    playbackSerial(async () => {
+      // hasActiveContent is mpv-only; spotifyActive is already false, so this
+      // tears down exactly when no content of either provider remains.
+      if (!hasActiveContent() && !spotifyActive) await endLivingRoomSessionForStop()
+    })
+  if (event === 'paused') {
+    spotifyPauseTimer = setTimeout(() => {
+      spotifyPauseTimer = null
+      void teardown()
+    }, spotifyPauseGraceMs)
+    // Never keep the process alive just for a pending teardown.
+    const t = spotifyPauseTimer as { unref?: () => void }
+    if (typeof t.unref === 'function') t.unref()
+    return
+  }
+  await teardown()
 }
 
 // ── Living-room reachability monitor ─────────────────────────────────────────
@@ -582,4 +614,6 @@ export function __resetZoneStateForTests(): void {
   hasActiveContent = () => false
   sidecarGrace = DEFAULT_SIDECAR_GRACE
   spotifyActive = false
+  clearSpotifyPauseTimer()
+  spotifyPauseGraceMs = DEFAULT_SPOTIFY_PAUSE_GRACE_MS
 }
