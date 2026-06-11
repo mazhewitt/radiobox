@@ -71,6 +71,17 @@ export interface PipeWireController {
    * and an AirPlay session can be established).
    */
   isZoneReachable(zone: Zone): Promise<boolean>
+  /**
+   * Move pulse-client content streams (librespot) onto the zone's sink (task
+   * 4.13). mpv is a native PipeWire client pinned at spawn and respawned on a
+   * switch, but librespot must NOT be restarted (it would drop the Spotify
+   * Connect session) and a running stream ignores `pw-metadata` retargets on
+   * this WirePlumber stack — the pulse-native `pactl move-sink-input` is the
+   * one verb that relocates it live (proven on the Pi 2026-06-11). Optional:
+   * absent on mocks that don't care. Best-effort — a failed move never fails
+   * the switch.
+   */
+  moveContentStreamsToZone?(zone: Zone): Promise<void>
 }
 
 export interface ZoneInfo {
@@ -117,6 +128,12 @@ let hasActiveContent: HasActiveContentFn = () => false
 // long before kitchen audio, which is acceptable for an abnormal state.
 const DEFAULT_SIDECAR_GRACE = { attempts: 5, delayMs: 2000 }
 let sidecarGrace = DEFAULT_SIDECAR_GRACE
+// Whether Spotify content is up (librespot --onevent 'playing' seen, no
+// paused/stopped since). Folded into every content-presence decision so the
+// AirPlay session follows Spotify exactly as it follows mpv (task 4.13).
+// Paused counts as INACTIVE: a paused stream feeds silence into the FIFO,
+// which is the idle-session→stale→lockout chain 4.11 eliminated.
+let spotifyActive = false
 
 // ── Persistence ──────────────────────────────────────────────────────────────
 
@@ -239,7 +256,7 @@ async function setZoneBody(target: Zone): Promise<SetZoneResult> {
   // stale, and the forced re-attach at the next play trips the Onkyo's session
   // lockout (~5 min of silence, observed live on UTM 2026-06-11). The spoken
   // confirmation is honest without one: reachability is a control-plane check.
-  const contentUp = hasActiveContent()
+  const contentUp = hasActiveContent() || spotifyActive
   if (target === 'living_room') {
     const reachable = await controller.isZoneReachable('living_room').catch(() => false)
     if (!reachable) {
@@ -259,6 +276,7 @@ async function setZoneBody(target: Zone): Promise<SetZoneResult> {
   // (rerouteContent reads `effective` via activePlaybackSink).
   effective = target
   await rerouteContent()
+  await moveContentStreams(target)
   if (leavingLivingRoom && contentUp) {
     // Content is off the living-room sink now; tear the session down (restore the
     // remembered input + power off). Best-effort — the switch already succeeded.
@@ -283,6 +301,7 @@ export async function fallbackToKitchen(): Promise<void> {
     // Set effective first so the respawn lands on the kitchen sink.
     effective = 'kitchen'
     await rerouteContent()
+    await moveContentStreams('kitchen')
     // We were on the living room (only other zone) — tear the AirPlay session
     // down so the Onkyo's input is restored and it powers off. Best-effort.
     await airplaySession('stop').catch(() => {})
@@ -360,10 +379,58 @@ export async function prepareZoneForPlayback(): Promise<void> {
  * Tear the living-room AirPlay session down when playback ends (restore the
  * Onkyo's input + power it off). Called from `stopPlaybackBody`, which already
  * holds the playback mutex, so this takes NO lock. The effective zone is left
- * unchanged — the next play returns content to the same zone.
+ * unchanged — the next play returns content to the same zone. A still-active
+ * Spotify stream keeps the session: it owns it now (task 4.13).
  */
 export async function endLivingRoomSessionForStop(): Promise<void> {
+  if (spotifyActive) return
   if (effective === 'living_room') await airplaySession('stop').catch(() => {})
+}
+
+// ── Spotify content (task 4.13) ──────────────────────────────────────────────
+//
+// librespot is the second content producer. Its pulse stream lands on the
+// default sink (kitchen) at creation, and the player must never be restarted
+// (a restart drops the Spotify Connect session) — so zone moves use the
+// pulse-native pactl move (see PipeWireController.moveContentStreamsToZone)
+// and the session lifecycle is driven by librespot's --onevent hook POSTing
+// player events to /spotify/event.
+
+/** Move pulse content streams onto a zone's sink. Best-effort. */
+async function moveContentStreams(zone: Zone): Promise<void> {
+  if (!controller?.moveContentStreamsToZone) return
+  await controller.moveContentStreamsToZone(zone).catch(() => {})
+}
+
+export function isSpotifyActive(): boolean {
+  return spotifyActive
+}
+
+export type SpotifyPlayerEvent = 'playing' | 'paused' | 'stopped'
+
+/**
+ * React to a librespot player event. `playing` marks Spotify content up,
+ * brings the living-room session up when that's where content belongs (same
+ * path as a BBC play — preference re-probe, boot grace, kitchen fallback) and
+ * routes the stream onto the active zone's sink (a fresh librespot stream
+ * defaults to the kitchen). `paused`/`stopped` mark it down and tear the
+ * session down unless mpv content still owns it.
+ */
+export async function handleSpotifyPlayerEvent(event: SpotifyPlayerEvent): Promise<void> {
+  if (event === 'playing') {
+    spotifyActive = true
+    await prepareZoneForPlayback()
+    await playbackSerial(async () => {
+      await moveContentStreams(effective ?? preference)
+    })
+    return
+  }
+  spotifyActive = false
+  await playbackSerial(async () => {
+    // hasActiveContent is mpv-only; spotifyActive is already false, so this
+    // tears down exactly when no content of either provider remains.
+    if (!hasActiveContent()) await endLivingRoomSessionForStop()
+  })
 }
 
 // ── Living-room reachability monitor ─────────────────────────────────────────
@@ -480,6 +547,25 @@ export function createPipeWireController(): PipeWireController {
       if (!status.sidecarUp) throw new Error('airplay sidecar not answering')
       return status.reachable
     },
+
+    async moveContentStreamsToZone(zone: Zone): Promise<void> {
+      // Pulse-native move for pulse-client content (librespot): the one verb
+      // that relocates a RUNNING stream on this WirePlumber stack without a
+      // player restart (pw-metadata target.* does nothing — same finding as
+      // mpv, task 4.4; pactl move proven live on the Pi 2026-06-11). pactl
+      // talks to pipewire-pulse via PULSE_SERVER (set in resolver.env).
+      let inputs: Array<{ index?: number; properties?: Record<string, unknown> }>
+      try {
+        inputs = JSON.parse(await pwExec('pactl -f json list sink-inputs'))
+      } catch {
+        return // pipewire-pulse unavailable or no pulse clients — nothing to move
+      }
+      for (const si of inputs) {
+        const app = String(si.properties?.['application.name'] ?? '')
+        if (!/librespot/i.test(app) || typeof si.index !== 'number') continue
+        await pwExec(`pactl move-sink-input ${si.index} ${SINK_NODE_NAMES[zone]}`).catch(() => {})
+      }
+    },
   }
 }
 
@@ -495,4 +581,5 @@ export function __resetZoneStateForTests(): void {
   rerouteContent = async () => {}
   hasActiveContent = () => false
   sidecarGrace = DEFAULT_SIDECAR_GRACE
+  spotifyActive = false
 }

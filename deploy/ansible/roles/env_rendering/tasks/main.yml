@@ -24,6 +24,20 @@
     group: root
     mode: "0644"
 
+# librespot --onevent hook (pipewire-airplay-zones task 4.13): forwards player
+# lifecycle events to the resolver so Spotify content drives the AirPlay
+# session + zone routing like BBC content. Mounted into the librespot
+# container by its Quadlet (pipewire branch only).
+- name: Install librespot onevent hook (Spotify zone parity)
+  ansible.builtin.copy:
+    src: librespot-onevent.sh
+    dest: "{{ radiobox_env_dir }}/librespot-onevent.sh"
+    owner: root
+    group: root
+    mode: "0755"
+  when: pipewire_enabled | default(false) | bool
+  notify: "restart librespot"
+
 - name: Ensure wakeword fixture directory exists
   ansible.builtin.file:
     path: "{{ fixture_dir }}"

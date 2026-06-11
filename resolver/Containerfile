@@ -36,7 +36,11 @@ FROM node:22-trixie-slim AS runtime
 # pulls libpipewire-0.3-0 (mpv loads it at runtime for --ao=pipewire); wireplumber
 # provides wpctl. Without these binaries the controller cannot discover or move
 # streams even with the socket mounted. Harmless on the alsa/null path (unused).
-RUN apt-get update && apt-get install -y --no-install-recommends mpv alsa-utils curl pipewire-bin wireplumber && rm -rf /var/lib/apt/lists/*
+# pulseaudio-utils supplies pactl: the pulse-native `move-sink-input` is the
+# only verb that relocates a RUNNING librespot stream between zone sinks
+# without restarting it (task 4.13; pw-metadata retargets do nothing on this
+# WirePlumber stack). pactl talks to pipewire-pulse via PULSE_SERVER.
+RUN apt-get update && apt-get install -y --no-install-recommends mpv alsa-utils curl pipewire-bin wireplumber pulseaudio-utils && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
@@ -56,7 +60,7 @@ COPY etc/asound.conf /etc/asound.conf
 # pipewire audio output (it links libpipewire dynamically — fail the build now if
 # the AO is missing rather than at runtime as a silent fallback to no audio).
 RUN mpv --version && amixer --version && curl --version \
-    && command -v pw-dump pw-metadata wpctl \
+    && command -v pw-dump pw-metadata wpctl pactl \
     && mpv --ao=help | grep -q pipewire
 
 # Run as root inside the container (the default). Rootful Podman + the
