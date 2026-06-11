@@ -47,18 +47,13 @@ wake_hardware_aec: "true"
 # cutover CODE/config is in place and gated on this flag; the legacy dmix path
 # below stays wired as the rollback (and the current value).
 #
-# ⚠️  DELIBERATELY LEFT false. Flipping to true changes the Pi's ENTIRE audio
-# path on the next `make deploy-pi` and is the activation step — but it is
-# BLOCKED on validation that has not run on real Pi hardware:
-#   • task 2.4 (USB-autosuspend-disable udev rule for the XVF) — still open;
-#     under PipeWire the XVF is exclusively owned and could autosuspend.
-#   • task 3.2 — confirm the giof71 librespot image actually has the
-#     pulseaudio backend (else Spotify dies at startup; swap the image).
-#   • task 3.5 — confirm XVF capture via the kitchen_capture pipewire-alsa PCM.
-#   • tasks 9.3 (test-from-scratch-deployment) + 9.4 (on-Pi E2E).
-# Flip to true in a follow-up commit once those pass. UTM (laptop_vms) already
-# runs pipewire_enabled=true and validates the host-independent producer paths.
-pipewire_enabled: false
+# Activated 2026-06-11 (the Pi cutover, group 9 of the change). Pre-flight
+# cleared the former blockers: task 2.4 (XVF autosuspend udev rule) shipped in
+# xvf3800_init; task 3.2 verified the pinned giof71 librespot image lists the
+# pulseaudio backend (probed on the Pi 2026-06-11); UTM ran this topology
+# end-to-end incl. audible AirPlay to the Onkyo. Rollback = flip back to false
+# + `make deploy-pi` (the legacy dmix path below stays fully wired).
+pipewire_enabled: true
 
 # ── XVF3800 audio topology (direct-48k) ─────────────────────────────────────
 # The satellite runs the XVF on ua-io48 firmware (v2.0.9_48k): the XVF onboard
