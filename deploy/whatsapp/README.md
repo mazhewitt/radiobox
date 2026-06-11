@@ -102,6 +102,15 @@ The whatsmeow bridge commit we build against lives in
 `deploy/whatsapp/upstream.yml` as `whatsapp_bridge_commit_sha`. To take a new
 upstream version:
 
+> **Note:** the whatsmeow *library* is pinned separately, via
+> `WHATSMEOW_VERSION` in `deploy/whatsapp/Containerfile`. WhatsApp
+> hard-rejects stale client versions ("Client outdated (405)" in the
+> journal, no QR ever appears) — when that happens, bump only
+> `WHATSMEOW_VERSION` to the latest whatsmeow pseudo-version and redeploy;
+> the bridge pin can stay put. The bridge pin is deliberately held before
+> upstream 0.3.x, whose REST layer requires bearer-token auth the
+> orchestrator does not send.
+
 1. Edit `deploy/whatsapp/upstream.yml`, replacing the SHA with the new one
    (full 40-char SHA from `verygoodplugins/whatsapp-mcp`).
 2. Commit. **The commit itself becomes part of the image tag** — the

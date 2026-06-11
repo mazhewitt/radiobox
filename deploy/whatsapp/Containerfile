@@ -6,8 +6,14 @@
 # POST /api/download, POST /api/typing. Group enumeration is via the
 # bridge's SQLite store at $WORKDIR/store/messages.db (no HTTP endpoint).
 
-FROM docker.io/library/golang:1.24-bookworm AS build
+FROM docker.io/library/golang:1.25-bookworm AS build
 ARG WHATSAPP_BRIDGE_COMMIT
+# WhatsApp rejects old client versions outright ("Client outdated (405)"),
+# so whatsmeow is pinned independently of the bridge commit: the bridge pin
+# stays behind upstream's mandatory-bearer-token REST rework (>= 0.3.x),
+# which our orchestrator does not speak. Same version upstream used in
+# verygoodplugins/whatsapp-mcp#128. Bump again on the next 405.
+ARG WHATSMEOW_VERSION=v0.0.0-20260604205742-c6a4b703e48f
 WORKDIR /src
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates patch \
@@ -23,6 +29,7 @@ COPY patches/radiobox_react_test.go    /src/whatsapp-bridge/radiobox_react_test.
 COPY patches/radiobox_inbound_test.go  /src/whatsapp-bridge/radiobox_inbound_test.go
 RUN git apply /src/patches/0001-radiobox-hooks.patch
 WORKDIR /src/whatsapp-bridge
+RUN go get "go.mau.fi/whatsmeow@${WHATSMEOW_VERSION}" && go mod tidy
 # Gate the build on `go vet` + Radiobox Go-level tests so patch breakage
 # fails at image build, not at deploy. The test suite hits only stdlib
 # (net/http/httptest), so no external services required.
