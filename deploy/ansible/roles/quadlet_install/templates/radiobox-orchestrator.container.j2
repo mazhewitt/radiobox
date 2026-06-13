@@ -27,6 +27,13 @@ Volume=radiobox-activations.volume:/var/lib/radiobox/activations
 # mount — not a single-file bind — is required so the rename happens
 # inside the same mount (cross-mount rename = EBUSY).
 Volume=/var/lib/radiobox/spotify:/var/lib/radiobox/spotify:Z
+# reclaim-kitchen-spotify-speaker: shared sentinel directory between this
+# (unprivileged) container and the host. The orchestrator drops a reclaim
+# request file here; the host radiobox-librespot-reclaim.path watches it and
+# runs the privileged credential-restore + librespot restart the container
+# cannot do itself. Read-write so the orchestrator can create the sentinel.
+# See reclaim-kitchen-spotify-speaker design D3.
+Volume=/var/lib/radiobox/reclaim:/var/lib/radiobox/reclaim:Z
 # control-lights-skill: bind-mount the lights config (read-only — the
 # orchestrator never rewrites it) and the Hue state directory
 # (read-write so the orchestrator can persist the discovered

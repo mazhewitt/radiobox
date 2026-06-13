@@ -1,0 +1,18 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-librespot-reclaim.path.j2
+# Installed to /etc/systemd/system/radiobox-librespot-reclaim.path
+#
+# Watches the reclaim sentinel the orchestrator container drops into the shared
+# bind-mounted directory and starts radiobox-librespot-reclaim.service. Uses
+# PathExists (level-triggered on the file's presence); the oneshot deletes the
+# sentinel when it finishes, so a subsequent orchestrator write re-fires the
+# trigger. See reclaim-kitchen-spotify-speaker design D3.
+
+[Unit]
+Description=Radiobox — watch for kitchen Spotify-speaker reclaim requests
+
+[Path]
+PathExists=/var/lib/radiobox/reclaim/reclaim.request
+Unit=radiobox-librespot-reclaim.service
+
+[Install]
+WantedBy=multi-user.target

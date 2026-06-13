@@ -134,6 +134,33 @@ pub struct Config {
     /// 20000. See `openspec/changes/playback-intent-state-machine/
     /// design.md` D3.
     pub listen_watchdog_ms: u64,
+    /// Master kill-switch for the Spotify-speaker reclaim feature. When
+    /// false, a user-initiated Spotify play that hits `DeviceNotFound` and
+    /// the explicit reclaim voice command both fall straight through to the
+    /// spoken offline error instead of signalling the host trigger. Default
+    /// `true`; disable per host with `RADIOBOX_RECLAIM_ENABLED=false`. See
+    /// `reclaim-kitchen-spotify-speaker`.
+    pub reclaim_enabled: bool,
+    /// Sentinel file the orchestrator writes to ask the host trigger to
+    /// restore the kitchen librespot credentials and restart librespot. Lives
+    /// in a directory bind-mounted into the orchestrator container and watched
+    /// by `radiobox-librespot-reclaim.path` on the host. Override via
+    /// `RADIOBOX_RECLAIM_SENTINEL_PATH`. Default
+    /// `/var/lib/radiobox/reclaim/reclaim.request`.
+    pub reclaim_sentinel_path: PathBuf,
+    /// Upper bound (ms) on the wait for `Radiobox` to re-register after a
+    /// reclaim restart. Set ≈ librespot cold connect-and-register time
+    /// (measure on the Pi, tasks.md 1.3). Override via
+    /// `RADIOBOX_RECLAIM_TIMEOUT_MS`. Default 12000.
+    pub reclaim_timeout_ms: u64,
+    /// Spacing (ms) between device-presence probes during the reclaim wait.
+    /// Override via `RADIOBOX_RECLAIM_POLL_INTERVAL_MS`. Default 750.
+    pub reclaim_poll_interval_ms: u64,
+    /// Minimum spacing (ms) between reclaim sentinel writes from the
+    /// orchestrator, so an auto-reclaim retry loop can't storm the host
+    /// trigger. The host oneshot keeps its own cooldown backstop. Override via
+    /// `RADIOBOX_RECLAIM_COOLDOWN_MS`. Default 30000.
+    pub reclaim_cooldown_ms: u64,
 }
 
 /// Fallback strategy when ASR fails (timeout, unreachable, server error).
@@ -422,6 +449,40 @@ impl Config {
                 _ => bail!("RADIOBOX_LISTEN_WATCHDOG_MS='{raw}' is not a positive integer"),
             },
         };
+
+        // Spotify-speaker reclaim (reclaim-kitchen-spotify-speaker).
+        let reclaim_enabled = std::env::var("RADIOBOX_RECLAIM_ENABLED")
+            .map(|v| {
+                !matches!(
+                    v.trim().to_lowercase().as_str(),
+                    "0" | "false" | "no" | "off"
+                )
+            })
+            .unwrap_or(true);
+        let reclaim_sentinel_path = std::env::var("RADIOBOX_RECLAIM_SENTINEL_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/reclaim/reclaim.request"));
+        let reclaim_timeout_ms = match std::env::var("RADIOBOX_RECLAIM_TIMEOUT_MS") {
+            Err(_) => 12_000,
+            Ok(raw) => match raw.trim().parse::<u64>() {
+                Ok(n) if n > 0 => n,
+                _ => bail!("RADIOBOX_RECLAIM_TIMEOUT_MS='{raw}' is not a positive integer"),
+            },
+        };
+        let reclaim_poll_interval_ms = match std::env::var("RADIOBOX_RECLAIM_POLL_INTERVAL_MS") {
+            Err(_) => 750,
+            Ok(raw) => match raw.trim().parse::<u64>() {
+                Ok(n) if n > 0 => n,
+                _ => bail!("RADIOBOX_RECLAIM_POLL_INTERVAL_MS='{raw}' is not a positive integer"),
+            },
+        };
+        let reclaim_cooldown_ms = match std::env::var("RADIOBOX_RECLAIM_COOLDOWN_MS") {
+            Err(_) => 30_000,
+            Ok(raw) => match raw.trim().parse::<u64>() {
+                Ok(n) if n > 0 => n,
+                _ => bail!("RADIOBOX_RECLAIM_COOLDOWN_MS='{raw}' is not a positive integer"),
+            },
+        };
         if skill_picker_enabled {
             tracing::info!(
                 kind = skill_picker_kind.as_str(),
@@ -470,6 +531,11 @@ impl Config {
             hue_app_key_path,
             hue_groups_cache_path,
             listen_watchdog_ms,
+            reclaim_enabled,
+            reclaim_sentinel_path,
+            reclaim_timeout_ms,
+            reclaim_poll_interval_ms,
+            reclaim_cooldown_ms,
         })
     }
 

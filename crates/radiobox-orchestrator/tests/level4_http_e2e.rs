@@ -320,6 +320,11 @@ async fn spawn_orchestrator(resolver_url: String) -> TestServer {
         hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
         hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
         listen_watchdog_ms: 20_000,
+        reclaim_enabled: false,
+        reclaim_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-reclaim.request"),
+        reclaim_timeout_ms: 12_000,
+        reclaim_poll_interval_ms: 750,
+        reclaim_cooldown_ms: 30_000,
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);
@@ -642,6 +647,11 @@ async fn spawn_ranking_orchestrator(resolver_url: String) -> TestServer {
         hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
         hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
         listen_watchdog_ms: 20_000,
+        reclaim_enabled: false,
+        reclaim_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-reclaim.request"),
+        reclaim_timeout_ms: 12_000,
+        reclaim_poll_interval_ms: 750,
+        reclaim_cooldown_ms: 30_000,
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);

@@ -47,9 +47,9 @@ use uuid::Uuid;
 use super::OrchestratorContext;
 use crate::confirmation::speak_error;
 use crate::spotify::{
-    classify_episode_selector, select_episode, show_id_from_uri, ContextKind, EpisodeSelector,
-    Provider, SearchOutcome, SearchResult, SelectErr, SpotifyClient, SpotifyError, StructuredQuery,
-    EPISODE_PAGE_LIMIT,
+    classify_episode_selector, select_episode, show_id_from_uri, ContextKind, DeviceInfo,
+    EpisodeSelector, Provider, SearchOutcome, SearchResult, SelectErr, SpotifyClient, SpotifyError,
+    StructuredQuery, EPISODE_PAGE_LIMIT,
 };
 
 /// Device name we tell librespot to advertise; matched against
@@ -369,13 +369,27 @@ async fn resolve_and_play(
     let device = match spotify.lookup_device_by_name(DEVICE_NAME).await {
         Ok(Some(d)) => d,
         Ok(None) => {
-            return Err(speak_silent_failure(
-                ctx,
-                SkillFailureKind::ResolveFailed,
-                "spotify_device_not_found",
-                SPOTIFY_SPEAKER_OFFLINE,
-            )
-            .await);
+            // No `Radiobox` in the kitchen account's device list — likely a
+            // Spotify Connect takeover by another household account, which
+            // rebinds librespot to their account and evicts the kitchen one.
+            // Every path through `resolve_and_play` is a user-initiated play
+            // (background audio-ducking pause/unpause never reach here), so
+            // attempt a reclaim of the kitchen Connect device and, if it
+            // re-registers within the timeout, retry the play exactly once.
+            // The spoken offline error is the terminal fallback when reclaim
+            // does not restore the device. See `spotify-speaker-reclaim`.
+            match reclaim_kitchen_device(ctx).await {
+                Some(d) => d,
+                None => {
+                    return Err(speak_silent_failure(
+                        ctx,
+                        SkillFailureKind::ResolveFailed,
+                        "spotify_device_not_found",
+                        SPOTIFY_SPEAKER_OFFLINE,
+                    )
+                    .await);
+                }
+            }
         }
         Err(err) => return Err(map_spotify_error_ctx(ctx, err, &label).await),
     };
@@ -383,6 +397,16 @@ async fn resolve_and_play(
     // 3. Transfer + play. Pass `search.kind` so play_context picks the
     //    right body shape (uris=[...] for Track/Episode,
     //    context_uri=... for everything else).
+    //
+    // Note on scope: a 404 here surfaces as `SpotifyError::DeviceNotFound`
+    // and `map_spotify_error_ctx` speaks the offline error WITHOUT a reclaim.
+    // This is deliberate (and spec-aligned): reclaim is scoped to the
+    // device-*lookup* miss above (`Ok(None)` — the device is absent from
+    // `/v1/me/player/devices`, the takeover symptom the spec describes). A 404
+    // at play time means the device WAS just enumerated, so a fresh takeover
+    // in the lookup→play window is an independent, rarer race; reclaiming here
+    // would restart librespot after we already retried once and risks a
+    // reclaim→retry→404 loop. Left as the terminal spoken error.
     if let Err(err) = spotify
         .play_context(&search.uri, &search.kind, &device)
         .await
@@ -436,6 +460,34 @@ async fn resolve_and_play(
         }),
         attributed_skill: Some("spotify"),
     })
+}
+
+/// User-initiated Spotify play found no `Radiobox` device (or the reclaim
+/// voice command was invoked) — drive a reclaim of the kitchen Connect device
+/// and return it once it re-registers in the kitchen account's device list, or
+/// `None` if reclaim is disabled or does not restore the device within the
+/// timeout.
+///
+/// Shared by the auto-reclaim play path ([`resolve_and_play`]) and the explicit
+/// reclaim voice command so both drive the identical signal-then-poll cycle
+/// through [`crate::reclaim::ReclaimClient`]: it signals the privilege-separated
+/// host trigger (which restores the kitchen credential blob and restarts
+/// librespot) and polls `GET /v1/me/player/devices` for `Radiobox`.
+pub(crate) async fn reclaim_kitchen_device(ctx: &OrchestratorContext) -> Option<DeviceInfo> {
+    let spotify = ctx.state.spotify_client.clone();
+    ctx.state
+        .reclaim
+        .reclaim_for(move || {
+            let spotify = spotify.clone();
+            async move {
+                spotify
+                    .lookup_device_by_name(DEVICE_NAME)
+                    .await
+                    .ok()
+                    .flatten()
+            }
+        })
+        .await
 }
 
 /// Aggregator-path Spotify dispatch. Used by [`dispatch_resolved`] when
@@ -727,6 +779,13 @@ async fn map_spotify_error_ctx(
             .await
         }
         SpotifyError::DeviceNotFound { .. } => {
+            // Deliberate non-reclaim site: this arm is reached from a
+            // `play_context` 404 (the device was just enumerated, then a play
+            // call 404'd) — NOT the lookup-miss takeover case, which is
+            // reclaimed+retried at the `Ok(None)` device-lookup branch in
+            // `resolve_and_play`. Reclaiming here would risk a
+            // reclaim→retry→404 loop; speak the terminal offline error. See the
+            // scope note at the play_context call site.
             speak_silent_failure(
                 ctx,
                 SkillFailureKind::ResolveFailed,
@@ -795,7 +854,7 @@ async fn speak_silent_failure_text(
 }
 
 const SPOTIFY_NOT_AUTHORISED: &str = "Sorry, Spotify isn't authorised right now.";
-const SPOTIFY_SPEAKER_OFFLINE: &str = "The kitchen speaker isn't online for Spotify.";
+pub(crate) const SPOTIFY_SPEAKER_OFFLINE: &str = "The kitchen speaker isn't online for Spotify.";
 const SPOTIFY_UNREACHABLE: &str = "Sorry, Spotify isn't reachable right now.";
 const SPOTIFY_PROMPT_FOR_TARGET: &str = "What would you like to play on Spotify?";
 /// Episode selector resolved no playable episode (out-of-range ordinal,

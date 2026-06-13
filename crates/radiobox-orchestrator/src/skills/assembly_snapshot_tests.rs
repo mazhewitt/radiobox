@@ -19,8 +19,8 @@ use tokio::sync::RwLock;
 
 use super::{
     BbcSkill, ControlLightsSkill, LlmAggregate, MathsSkill, NowPlayingSkill, PlaybackControlSkill,
-    ShoppingListSkill, SkillRegistry, SpotifySkill, StopEverythingSkill, TimerSkill,
-    WasteCollectionSkill, WeatherSkill,
+    ReclaimSpeakerSkill, ShoppingListSkill, SkillRegistry, SpotifySkill, StopEverythingSkill,
+    TimerSkill, WasteCollectionSkill, WeatherSkill,
 };
 use crate::skills::control_lights::{
     DeviceError as LightsDeviceError, LightZone, LightsRuntime, ZoneOutcome,
@@ -115,6 +115,7 @@ fn build_test_registry_with_lights(lights_runtime: Option<Arc<LightsRuntime>>) -
             spotify_client,
             current_provider,
         )))
+        .skill(Box::new(ReclaimSpeakerSkill::new()))
         .skill(Box::new(StopEverythingSkill::new()))
         .skill(Box::new(TimerSkill::new()))
         .skill(Box::new(ShoppingListSkill::new()))
@@ -165,6 +166,7 @@ fn registry_dispatch_order_matches_pre_change_order() {
             "speaker-zone",
             "bbc",
             "spotify",
+            "reclaim-speaker",
             "stop-everything",
             "timer",
             "shopping-list",
@@ -256,6 +258,7 @@ fn each_skill_constructor_appears_exactly_once_in_server_rs() {
         "MathsSkill::new(",
         "WasteCollectionSkill::new(",
         "ZoneSwitchSkill::new(",
+        "ReclaimSpeakerSkill::new(",
         // control_lights is conditionally registered (only when
         // `lights_runtime` is `Some`) but the constructor invocation
         // still appears exactly once in server.rs, inside the
