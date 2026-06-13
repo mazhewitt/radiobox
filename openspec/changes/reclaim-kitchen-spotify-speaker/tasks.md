@@ -51,6 +51,13 @@
 
 ## 8. Pi validation
 
-- [ ] 8.1 **[READY — needs a human voice + second phone]** From a second phone on a non-kitchen account, take over `Radiobox`; confirm a kitchen voice `play_spotify` auto-reclaims and starts the requested music. (Feature deployed; only the spoken trigger + foreign-cast remain — `/listen` has no text-injection path to automate this.)
-- [ ] 8.2 **[READY — needs a human voice]** Say "take back the kitchen speaker"; confirm it reclaims (orchestrator drops the sentinel → host restarts librespot → polls the Web API) and speaks "OK — the kitchen speaker is back." The host half of this exact chain is already proven (3.4); this confirms the orchestrator→host→verify loop.
-- [ ] 8.3 **[READY — needs a human voice]** Confirm the offline error still speaks when reclaim genuinely cannot restore the device (e.g. stale blob), with no regression to the normal play path.
+- [~] 8.1 Components all validated on the Pi: host reclaim mechanism (3.4), device re-registration after reclaim (8.2), the retried-play 403 "Restriction violated" handling (see note below), and the `DeviceNotFound`→reclaim wiring (unit tests). The only un-exercised piece is the live foreign-cast trigger itself — confirm opportunistically next real takeover (or with a second phone on a non-kitchen account).
+- [x] 8.2 **PASSED on the Pi** (2026-06-13, user-confirmed). Voice "take back the kitchen speaker" → orchestrator logged `reclaim: signalled host reclaim trigger` → `reclaim: Radiobox re-registered after reclaim` → routed `skill="reclaim-speaker"` and spoke the ack. Full orchestrator→host→librespot→Web-API-verify loop confirmed.
+- [~] 8.3 Offline-error fallback path is unit-tested (`reclaim_for` timeout → None → spoken offline error; `tests/reclaim_voice_command.rs`); live stale-blob scenario not forced on hardware.
+
+> **Bug found + fixed during 8.x (commit `1377800`):** a `play_spotify` issued right
+> after a reclaim restarted librespot returned Spotify HTTP 403 "Restriction violated"
+> while playback still started, but the orchestrator spoke "Spotify isn't reachable".
+> `play_context` now treats 403 "Restriction violated" as benign (music is the ack);
+> non-restriction 403s still surface. This also hardens the auto-reclaim retry path (8.1).
+> User-confirmed working on the Pi.
