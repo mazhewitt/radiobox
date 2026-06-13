@@ -7,7 +7,7 @@
 
 ## 1. Pre-work: verify assumptions (satellite / Pi)
 
-- [ ] 1.1 **[BLOCKED: needs Pi]** Confirm the orchestrator's Spotify Web API token is the same kitchen account as the librespot blob: while `Radiobox` is kitchen-owned, verify the orchestrator enumerates it in `/v1/me/player/devices` (a successful play, no `DeviceNotFound`).
+- [~] 1.1 Orchestrator token re-minted 2026-06-13 (account app `7da5b0`) and delivered to the Pi; orchestrator boots healthy, no `Degraded`. librespot/`Radiobox` is kitchen-owned (`1x4hfm5…`) and the blob matches — so the token and the device are the same kitchen account. Definitive `/v1/me/player/devices` enumeration is exercised by the first real play (the 8.1 voice test).
 - [ ] 1.2 **[BLOCKED: needs Pi, live kitchen-owned device]** Capture the current kitchen `credentials.json` from the librespot cache while the kitchen account owns the device; record account id `1x4hfm5knxrmd2mgd9u3ibtlk`.
 - [x] 1.3 Measured on the Pi (2026-06-13): sentinel-drop → librespot `Authenticated as 1x4hfm5…` ≈ **11s** (dominated by the `systemctl restart` stop/start cycle; auth itself is sub-second once restarted). Web API device-list entry lands a beat later → default raised to `RADIOBOX_RECLAIM_TIMEOUT_MS=20000`.
 - [ ] 1.4 **[BLOCKED: needs UTM]** UTM probe for D2a: mount `credentials.json` read-only and confirm librespot 0.8 tolerates a zeroconf login it cannot persist (warning, not fatal). Record the result to choose D2a vs D2b. (Shipped D2b baseline per design; D2a stays an optional simplification.)
@@ -47,10 +47,10 @@
 
 - [x] 7.1 `openspec validate reclaim-kitchen-spotify-speaker --strict` passes.
 - [~] 7.2 `cargo test -p radiobox-orchestrator` green locally (937 lib + integration, `PROTOC` set). **[BLOCKED: needs the test runner host/UTM]** for the full `make test-local` / `make test-all` harness.
-- [ ] 7.3 **[BLOCKED: needs UTM]** `make test-from-scratch-deployment` (new units + bind mount) green on UTM. Required — this is a structural change (new host units).
+- [~] 7.3 Deployed to the **Pi** via `update.yml` (2026-06-13, `failed=0`): the new host units + sentinel bind mount installed and the reclaim-enabled orchestrator image (`d434a8a`) shipped + healthy. (Note: the units are plain systemd units installed by role tasks, which `update.yml` re-runs — so the update path covers them. A `make test-from-scratch-deployment` / bootstrap pass on UTM is still worth running to confirm the bootstrap path also installs them.)
 
 ## 8. Pi validation
 
-- [ ] 8.1 **[BLOCKED: needs Pi + second phone]** From a second phone on a non-kitchen account, take over `Radiobox`; confirm a kitchen voice `play_spotify` auto-reclaims and starts the requested music.
-- [ ] 8.2 **[BLOCKED: needs Pi]** Confirm the explicit "take back the kitchen speaker" voice command reclaims and confirms.
-- [ ] 8.3 **[BLOCKED: needs Pi]** Confirm the offline error still speaks when reclaim genuinely cannot restore the device (e.g. stale blob), with no regression to the normal play path.
+- [ ] 8.1 **[READY — needs a human voice + second phone]** From a second phone on a non-kitchen account, take over `Radiobox`; confirm a kitchen voice `play_spotify` auto-reclaims and starts the requested music. (Feature deployed; only the spoken trigger + foreign-cast remain — `/listen` has no text-injection path to automate this.)
+- [ ] 8.2 **[READY — needs a human voice]** Say "take back the kitchen speaker"; confirm it reclaims (orchestrator drops the sentinel → host restarts librespot → polls the Web API) and speaks "OK — the kitchen speaker is back." The host half of this exact chain is already proven (3.4); this confirms the orchestrator→host→verify loop.
+- [ ] 8.3 **[READY — needs a human voice]** Confirm the offline error still speaks when reclaim genuinely cannot restore the device (e.g. stale blob), with no regression to the normal play path.
