@@ -72,13 +72,17 @@ async fn ambiguous_query_pm_picks_pm_programme() {
     let result = radiobox_voice::ranker::rank_candidates("pm", &candidates, &cfg)
         .await
         .expect("rank call should not error");
-    assert!(
-        result.is_some(),
-        "expected LLM to pick a candidate for 'pm', got None"
-    );
-    let idx = result.unwrap();
+    let idx = picked_index(&result).expect("expected LLM to pick a candidate for 'pm'");
     assert!(idx < candidates.len(), "index {idx} out of range");
     eprintln!("LLM picked: {} (index {idx})", candidates[idx]);
+}
+
+/// Extract the chosen index from a ranking outcome, if any.
+fn picked_index(r: &radiobox_voice::ranker::RankResult) -> Option<usize> {
+    match r {
+        radiobox_voice::ranker::RankResult::Picked { index, .. } => Some(*index),
+        _ => None,
+    }
 }
 
 #[tokio::test]
@@ -89,12 +93,8 @@ async fn ambiguous_query_today_picks_today_programme() {
     let result = radiobox_voice::ranker::rank_candidates("today", &candidates, &cfg)
         .await
         .expect("rank call should not error");
-    assert!(result.is_some(), "expected a pick for 'today'");
-    eprintln!(
-        "LLM picked: {} (index {})",
-        candidates[result.unwrap()],
-        result.unwrap()
-    );
+    let idx = picked_index(&result).expect("expected a pick for 'today'");
+    eprintln!("LLM picked: {} (index {idx})", candidates[idx]);
 }
 
 #[tokio::test]
@@ -110,10 +110,6 @@ async fn ambiguous_query_food_programme_picks_correctly() {
     let result = radiobox_voice::ranker::rank_candidates("food programme", &candidates, &cfg)
         .await
         .expect("rank call should not error");
-    assert!(result.is_some(), "expected a pick for 'food programme'");
-    eprintln!(
-        "LLM picked: {} (index {})",
-        candidates[result.unwrap()],
-        result.unwrap()
-    );
+    let idx = picked_index(&result).expect("expected a pick for 'food programme'");
+    eprintln!("LLM picked: {} (index {idx})", candidates[idx]);
 }

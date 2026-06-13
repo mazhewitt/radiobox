@@ -52,9 +52,19 @@ impl Default for Thresholds {
 pub enum RankDecision {
     /// One candidate is clearly the best — use it without asking the LLM.
     DeterministicClear(usize),
-    /// No single candidate is clearly best; send the plausible set to the LLM.
-    LlmNeeded(Vec<usize>),
-    /// No candidate reaches even the minimum plausibility threshold.
+    /// No single candidate is clearly best; send these candidates to the LLM.
+    ///
+    /// `below_min_plausible` is true when the set is the FULL candidate list sent
+    /// because nothing cleared `MIN_PLAUSIBLE` (the deterministic score is weak, so
+    /// the LLM arbitrates rather than the box refusing). It is false when the set is
+    /// the plausible subset (≥1 candidate cleared the floor — the fast-path case).
+    /// The on-demand path uses this to label `rank_path` and to decide the
+    /// Ollama-unreachable fallback (deterministic first-pick vs refuse).
+    LlmNeeded {
+        indices: Vec<usize>,
+        below_min_plausible: bool,
+    },
+    /// The candidate list was empty — nothing to choose from.
     LowConfidence,
 }
 
@@ -119,22 +129,33 @@ pub fn select(candidates: &[Candidate], query: &str, thresholds: &Thresholds) ->
     let (top_idx, top_score) = scored[0];
     let second_score = scored.get(1).map(|&(_, s)| s).unwrap_or(0.0);
 
-    if top_score < thresholds.min_plausible {
-        return RankDecision::LowConfidence;
-    }
-
+    // A single runaway winner is taken without consulting the LLM (fast path).
     if top_score >= thresholds.high_confidence && (top_score - second_score) >= thresholds.margin {
         return RankDecision::DeterministicClear(top_idx);
     }
 
-    // Gather all candidates above min_plausible for the LLM
+    // The deterministic token-overlap score is NOT a hard gate. When at least one
+    // candidate clears MIN_PLAUSIBLE, send that plausible subset to the LLM (trims
+    // obvious junk from the prompt). When NOTHING clears the floor — the episode
+    // brand-only-title failure mode — send the full set rather than refusing, so
+    // the LLM can still arbitrate. Only an empty list (handled above) refuses.
     let plausible: Vec<usize> = scored
         .iter()
         .filter(|&&(_, s)| s >= thresholds.min_plausible)
         .map(|&(i, _)| i)
         .collect();
 
-    RankDecision::LlmNeeded(plausible)
+    if plausible.is_empty() {
+        RankDecision::LlmNeeded {
+            indices: scored.iter().map(|&(i, _)| i).collect(),
+            below_min_plausible: true,
+        }
+    } else {
+        RankDecision::LlmNeeded {
+            indices: plausible,
+            below_min_plausible: false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -220,13 +241,45 @@ mod tests {
     }
 
     #[test]
-    fn select_low_confidence_when_no_candidate_above_min_plausible() {
+    fn select_sends_full_set_to_llm_when_nothing_above_min_plausible() {
+        // The Ten Years After Brexit failure mode: a non-empty set where every
+        // title scores below MIN_PLAUSIBLE must reach the LLM (full index set,
+        // flagged below_min_plausible), NOT be refused as LowConfidence.
         let candidates = vec![
             candidate("b000001", "Saturday Kitchen"),
             candidate("b000002", "Gardeners Question Time"),
         ];
         let decision = select(&candidates, "pm", &thresholds());
-        assert_eq!(decision, RankDecision::LowConfidence);
+        assert_eq!(
+            decision,
+            RankDecision::LlmNeeded {
+                indices: vec![0, 1],
+                below_min_plausible: true,
+            }
+        );
+    }
+
+    #[test]
+    fn select_plausible_subset_is_not_flagged_below_min_plausible() {
+        // ≥1 candidate clears MIN_PLAUSIBLE → plausible subset to the LLM, and the
+        // below_min_plausible flag is false (unchanged fast-path behaviour).
+        let candidates = vec![
+            candidate("b006qptc", "Today"),
+            candidate("p002vsnk", "Today in Parliament"),
+            candidate("b001xxxx", "Saturday Kitchen"),
+        ];
+        match select(&candidates, "today", &thresholds()) {
+            RankDecision::LlmNeeded {
+                indices,
+                below_min_plausible,
+            } => {
+                assert!(!below_min_plausible);
+                assert!(indices.contains(&0));
+                assert!(indices.contains(&1));
+                assert!(!indices.contains(&2)); // Saturday Kitchen scores 0
+            }
+            other => panic!("expected LlmNeeded plausible subset, got {other:?}"),
+        }
     }
 
     #[test]
@@ -239,12 +292,33 @@ mod tests {
             candidate("b001xxxx", "Saturday Kitchen"),
         ];
         let decision = select(&candidates, "today", &thresholds());
-        matches!(decision, RankDecision::LlmNeeded(_));
+        assert!(matches!(decision, RankDecision::LlmNeeded { .. }));
     }
 
     #[test]
     fn select_empty_candidates_returns_low_confidence() {
         let decision = select(&[], "pm", &thresholds());
         assert_eq!(decision, RankDecision::LowConfidence);
+    }
+
+    #[test]
+    fn ten_years_after_brexit_regression_no_longer_refused() {
+        // The live failure: BBC returned four "Politically" candidates and the box
+        // refused (rank_path: low_confidence) because every title scored 0. With the
+        // resolver now producing episode-aware titles, the correct episode (m002xjkx)
+        // is a deterministic clear winner — and crucially the set is NEVER refused.
+        // href does not affect ranking (select() scores titles only); the episode
+        // titles are exactly what the resolver's episode-aware parser now produces.
+        let candidates = vec![
+            candidate("m002y10k", "Politically"),
+            candidate("m002xjkx", "Politically — Ten Years After Brexit — 1. The Economy"),
+            candidate("m00249zx", "More episodes of Politically"),
+            candidate("m002xjr4", "Politically — Ten Years After Brexit — 2. The Union"),
+        ];
+        let decision = select(&candidates, "Ten Years After Brexit 1. The Economy", &thresholds());
+        // m002xjkx is index 1 and the deterministic clear winner.
+        assert_eq!(decision, RankDecision::DeterministicClear(1));
+        // The bug-recurrence guard: this populated set must never be refused.
+        assert_ne!(decision, RankDecision::LowConfidence);
     }
 }

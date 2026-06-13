@@ -788,10 +788,13 @@ async fn ranking_ollama_unreachable_falls_back_to_deterministic() {
 }
 
 #[tokio::test]
-async fn ranking_low_confidence_returns_404() {
+async fn ranking_below_floor_with_llm_declining_returns_404() {
     let _guard = lock_env();
 
-    // Candidates completely unrelated to the query
+    // A populated set where every title scores below MIN_PLAUSIBLE no longer
+    // short-circuits to a refusal: it now reaches the LLM (below_min_plausible),
+    // which declines here (index: null) → 404. (`low_confidence` is reserved for the
+    // empty-list case, covered separately.)
     let candidates = vec![
         json!({ "programme_id": "b000aaaa", "title": "Saturday Kitchen", "href": "/sounds/play/b000aaaa" }),
         json!({ "programme_id": "b000bbbb", "title": "Gardeners Question Time", "href": "/sounds/play/b000bbbb" }),
@@ -839,4 +842,139 @@ async fn ranking_flag_off_uses_existing_path() {
     let (status, _body) = post_mcp_play_audio(&orchestrator.base_url, "Desert Island Discs").await;
     // dry_run always succeeds for on_demand
     assert_eq!(status, StatusCode::OK);
+}
+
+/// The Ten Years After Brexit incident, end to end (resolver-side fix): four
+/// "Politically" results now carry episode-aware titles, so the correct episode
+/// (m002xjkx) is a deterministic clear winner — selected without the LLM and never
+/// refused. This is the regression guard for the live failure.
+#[tokio::test]
+async fn ranking_episode_aware_titles_pick_correct_episode() {
+    let _guard = lock_env();
+
+    let candidates = vec![
+        json!({ "programme_id": "m002y10k", "title": "Politically", "href": "/sounds/brand/m002y10k" }),
+        json!({ "programme_id": "m002xjkx", "title": "Politically — Ten Years After Brexit — 1. The Economy", "href": "/sounds/play/m002xjkx" }),
+        json!({ "programme_id": "m00249zx", "title": "More episodes of Politically", "href": "/sounds/brand/m00249zx" }),
+        json!({ "programme_id": "m002xjr4", "title": "Politically — Ten Years After Brexit — 2. The Union", "href": "/sounds/play/m002xjr4" }),
+    ];
+    let resolver = spawn_ranking_resolver_stub(candidates, true).await;
+    // If the LLM is wrongly consulted it returns null → 404, failing the 200 below.
+    let ollama = spawn_ranking_ollama_stub(json!({
+        "choices": [{"message": {"content": "{\"index\": null, \"reason\": \"should not be called\"}"}}]
+    }))
+    .await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    let (status, body) =
+        post_mcp_play_audio(&orchestrator.base_url, "Ten Years After Brexit 1. The Economy").await;
+
+    assert_eq!(status, StatusCode::OK, "expected 200, got {status}: {body}");
+    assert_eq!(body.get("ok"), Some(&Value::Bool(true)), "body: {body}");
+    let result = body.get("result").expect("result field");
+    assert_eq!(
+        result.get("chosen_programme_id").and_then(Value::as_str),
+        Some("m002xjkx"),
+        "must select the Economy episode, body: {body}"
+    );
+}
+
+/// The orchestrator-side half of the fix in isolation: even if every candidate
+/// title is brand-only (token-overlap 0, below MIN_PLAUSIBLE) — the exact live
+/// failure mode — the set is sent to the LLM rather than refused, and the LLM's
+/// pick plays. This is what previously produced rank_path: low_confidence + ❌.
+#[tokio::test]
+async fn ranking_below_floor_reaches_llm_and_plays() {
+    let _guard = lock_env();
+
+    let candidates = vec![
+        json!({ "programme_id": "m002y10k", "title": "Politically", "href": "/sounds/brand/m002y10k" }),
+        json!({ "programme_id": "m002xjkx", "title": "Politically", "href": "/sounds/play/m002xjkx" }),
+        json!({ "programme_id": "m002xjr4", "title": "Politically", "href": "/sounds/play/m002xjr4" }),
+    ];
+    let resolver = spawn_ranking_resolver_stub(candidates, true).await;
+    // The full set reaches the LLM (nothing cleared the floor); it picks index 1.
+    let ollama = spawn_ranking_ollama_stub(json!({
+        "choices": [{"message": {"content": "{\"index\": 1, \"reason\": \"the economy episode\"}"}}]
+    }))
+    .await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    let (status, body) =
+        post_mcp_play_audio(&orchestrator.base_url, "Ten Years After Brexit 1. The Economy").await;
+
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "below-floor set must reach the LLM and play, got {status}: {body}"
+    );
+    assert_eq!(body.get("ok"), Some(&Value::Bool(true)));
+    let result = body.get("result").expect("result field");
+    assert_eq!(
+        result.get("chosen_programme_id").and_then(Value::as_str),
+        Some("m002xjkx"),
+        "LLM-chosen episode must play, body: {body}"
+    );
+}
+
+/// `low_confidence` is now reserved for the empty candidate list — the search found
+/// nothing, so there is genuinely nothing to rank. Refused without the LLM.
+#[tokio::test]
+async fn ranking_empty_candidate_list_returns_404() {
+    let _guard = lock_env();
+
+    let resolver = spawn_ranking_resolver_stub(vec![], true).await;
+    // If the LLM were consulted it would pick index 0 — assert it is NOT.
+    let ollama = spawn_ranking_ollama_stub(json!({
+        "choices": [{"message": {"content": "{\"index\": 0, \"reason\": \"should not be called\"}"}}]
+    }))
+    .await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "anything at all").await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "empty list must 404, got {status}: {body}");
+    assert_eq!(body.get("ok"), Some(&Value::Bool(false)));
+}
+
+/// Safety-critical path end to end: Ollama is unreachable AND nothing cleared
+/// MIN_PLAUSIBLE (brand-only titles, query scores 0). The box MUST refuse
+/// (`fallback_low_confidence`) — never blind-play a weakly-scored candidate.
+#[tokio::test]
+async fn ranking_ollama_unreachable_below_floor_returns_404() {
+    let _guard = lock_env();
+
+    let candidates = vec![
+        json!({ "programme_id": "m002y10k", "title": "Politically", "href": "/sounds/brand/m002y10k" }),
+        json!({ "programme_id": "m002xjkx", "title": "Politically", "href": "/sounds/play/m002xjkx" }),
+    ];
+    let resolver = spawn_ranking_resolver_stub(candidates, true).await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    // Unreachable Ollama → transport error in the below-floor branch.
+    env.set("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    let (status, body) =
+        post_mcp_play_audio(&orchestrator.base_url, "Ten Years After Brexit 1. The Economy").await;
+
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "must refuse, never blind-play, got {status}: {body}"
+    );
+    assert_eq!(body.get("ok"), Some(&Value::Bool(false)));
 }

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use radiobox_voice::ranker::rank_candidates;
+use radiobox_voice::ranker::{rank_candidates, RankResult};
 use radiobox_voice::VoiceConfig;
 use serde_json::{json, Value};
 
@@ -11,6 +11,39 @@ use crate::resolve;
 use crate::server::ServerState;
 
 const SEARCHING_ANNOUNCE_AFTER: Duration = Duration::from_millis(1500);
+
+/// Outcome of consulting the LLM ranker over a candidate subset.
+#[derive(Debug, PartialEq)]
+pub(crate) enum LlmOutcome {
+    /// Play the candidate at this index within the subset sent to the ranker.
+    Play(usize),
+    /// Refuse the resolution as `unknown_entity`.
+    Refuse,
+}
+
+/// Pure policy mapping the ranker's result and the plausibility flag to an outcome
+/// and the `rank_path` log label. Network-free so the Ollama-unreachable fallback
+/// (the part that must never blind-play) is unit-testable without a live model.
+///
+/// - LLM picked an index → play it (`llm_ranked`).
+/// - LLM returned an explicit null → refuse (`llm_none`).
+/// - LLM response was malformed / out of range → refuse (`llm_invalid`).
+/// - Ollama unreachable AND nothing cleared `MIN_PLAUSIBLE` → refuse, never
+///   blind-play a weakly-scored candidate (`fallback_low_confidence`).
+/// - Ollama unreachable but ≥1 candidate cleared `MIN_PLAUSIBLE` → play the
+///   highest-scoring deterministic candidate, `subset[0]` (`fallback_deterministic`).
+pub(crate) fn classify_llm_outcome(
+    ranked: anyhow::Result<RankResult>,
+    below_min_plausible: bool,
+) -> (LlmOutcome, &'static str) {
+    match ranked {
+        Ok(RankResult::Picked { index, .. }) => (LlmOutcome::Play(index), "llm_ranked"),
+        Ok(RankResult::NoMatch) => (LlmOutcome::Refuse, "llm_none"),
+        Ok(RankResult::Invalid) => (LlmOutcome::Refuse, "llm_invalid"),
+        Err(_) if below_min_plausible => (LlmOutcome::Refuse, "fallback_low_confidence"),
+        Err(_) => (LlmOutcome::Play(0), "fallback_deterministic"),
+    }
+}
 
 pub(crate) fn ranking_enabled() -> bool {
     std::env::var("RADIOBOX_ON_DEMAND_RANKING")
@@ -61,6 +94,7 @@ pub(crate) async fn execute(
                 rank_path = "deterministic_clear",
                 chosen_programme_id = %c.programme_id,
                 chosen_title = %c.title,
+                score = crate::ranking::score(name, &c.title),
                 query = %name,
                 "on-demand ranked: deterministic clear"
             );
@@ -68,11 +102,14 @@ pub(crate) async fn execute(
         }
 
         RankDecision::LowConfidence => {
+            // Reserved for the empty-candidate-list case: the search found nothing,
+            // so there is genuinely nothing to rank. A populated set that the LLM
+            // declines is logged separately as `llm_none`.
             tracing::info!(
                 rank_path = "low_confidence",
                 query = %name,
                 candidate_count = candidates.len(),
-                "on-demand ranked: low confidence — no candidates above MIN_PLAUSIBLE"
+                "on-demand ranked: low confidence — empty candidate list"
             );
             return Err(AppError::UnknownEntity {
                 tool: tool.to_string(),
@@ -80,44 +117,50 @@ pub(crate) async fn execute(
             });
         }
 
-        RankDecision::LlmNeeded(plausible_indices) => {
-            let plausible: Vec<&Candidate> =
-                plausible_indices.iter().map(|&i| &candidates[i]).collect();
-            let titles: Vec<&str> = plausible.iter().map(|c| c.title.as_str()).collect();
+        RankDecision::LlmNeeded {
+            indices,
+            below_min_plausible,
+        } => {
+            let subset: Vec<&Candidate> = indices.iter().map(|&i| &candidates[i]).collect();
+            let titles: Vec<&str> = subset.iter().map(|c| c.title.as_str()).collect();
             let voice_cfg = VoiceConfig::default();
 
-            match rank_candidates(name, &titles, &voice_cfg).await {
-                Ok(Some(llm_idx)) => {
-                    let c = plausible[llm_idx];
+            let ranked = rank_candidates(name, &titles, &voice_cfg).await;
+            let ollama_err = ranked.as_ref().err().map(|e| e.to_string());
+            let llm_reason = match ranked.as_ref() {
+                Ok(RankResult::Picked { reason, .. }) => reason.clone(),
+                _ => None,
+            };
+            let (outcome, rank_path) = classify_llm_outcome(ranked, below_min_plausible);
+
+            match outcome {
+                LlmOutcome::Play(idx) => {
+                    let c = subset[idx];
                     tracing::info!(
-                        rank_path = "llm_ranked",
+                        rank_path,
                         chosen_programme_id = %c.programme_id,
                         chosen_title = %c.title,
-                        llm_index = llm_idx,
+                        chosen_index = idx,
+                        below_min_plausible,
+                        llm_reason = ?llm_reason,
+                        ollama_err = ?ollama_err,
                         query = %name,
-                        "on-demand ranked: LLM selected candidate"
+                        "on-demand ranked: candidate selected"
                     );
                     c.clone()
                 }
-                Ok(None) => {
+                LlmOutcome::Refuse => {
                     tracing::info!(
-                        rank_path = "llm_none",
+                        rank_path,
+                        below_min_plausible,
+                        ollama_err = ?ollama_err,
                         query = %name,
-                        "on-demand ranked: LLM returned null — treating as unknown_entity"
+                        "on-demand ranked: refused as unknown_entity"
                     );
                     return Err(AppError::UnknownEntity {
                         tool: tool.to_string(),
-                        message: format!("LLM could not identify a confident match for: {name}"),
+                        message: format!("No confident match for on-demand query: {name}"),
                     });
-                }
-                Err(err) => {
-                    tracing::warn!(
-                        rank_path = "fallback_deterministic",
-                        query = %name,
-                        ollama_err = %err,
-                        "on-demand ranked: Ollama failed, falling back to top deterministic candidate"
-                    );
-                    plausible[0].clone()
                 }
             }
         }
@@ -154,4 +197,52 @@ pub(crate) async fn execute(
         "programme": name,
         "chosen_programme_id": chosen.programme_id,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picked(index: usize) -> anyhow::Result<RankResult> {
+        Ok(RankResult::Picked { index, reason: None })
+    }
+
+    #[test]
+    fn llm_pick_is_played_as_llm_ranked() {
+        let (outcome, path) = classify_llm_outcome(picked(2), false);
+        assert_eq!(outcome, LlmOutcome::Play(2));
+        assert_eq!(path, "llm_ranked");
+        // The flag does not change the outcome when the LLM actually picked.
+        let (outcome, path) = classify_llm_outcome(picked(0), true);
+        assert_eq!(outcome, LlmOutcome::Play(0));
+        assert_eq!(path, "llm_ranked");
+    }
+
+    #[test]
+    fn llm_decline_refuses_as_llm_none() {
+        let (outcome, path) = classify_llm_outcome(Ok(RankResult::NoMatch), false);
+        assert_eq!(outcome, LlmOutcome::Refuse);
+        assert_eq!(path, "llm_none");
+    }
+
+    #[test]
+    fn llm_malformed_refuses_as_llm_invalid() {
+        let (outcome, path) = classify_llm_outcome(Ok(RankResult::Invalid), false);
+        assert_eq!(outcome, LlmOutcome::Refuse);
+        assert_eq!(path, "llm_invalid");
+    }
+
+    #[test]
+    fn ollama_unreachable_with_plausible_falls_back_to_top_deterministic() {
+        let (outcome, path) = classify_llm_outcome(Err(anyhow::anyhow!("connection refused")), false);
+        assert_eq!(outcome, LlmOutcome::Play(0));
+        assert_eq!(path, "fallback_deterministic");
+    }
+
+    #[test]
+    fn ollama_unreachable_with_nothing_plausible_refuses_never_blind_plays() {
+        let (outcome, path) = classify_llm_outcome(Err(anyhow::anyhow!("timeout")), true);
+        assert_eq!(outcome, LlmOutcome::Refuse);
+        assert_eq!(path, "fallback_low_confidence");
+    }
 }

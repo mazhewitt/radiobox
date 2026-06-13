@@ -1,0 +1,46 @@
+# Captured from the live Pi BBC Sounds search for "ten years after brexit 1 the economy"
+# (2026-06-13 forensic spike). The production page exposed NO
+# [data-testid="search-results"] / [role="list"] wrapper (count 0), so this is the
+# `main`-region ariaSnapshot shape that parsing actually falls back to.
+#
+# Every episode card labels itself with the BRAND ("Politically") in both its
+# accessible name's first segment and its `text:` node; the episode-distinguishing
+# text ("Ten Years After Brexit", "1. The Economy") lives only in child `paragraph`
+# nodes — which the old brand-only parser discarded. This fixture is the regression
+# anchor for episode-aware titles.
+- main:
+  - heading "BBC Sounds - Search results for ten years after brexit 1 the economy" [level=1]
+  - text: Showing search results for ten years after brexit 1 the economy
+  - region "Shows":
+    - heading "Shows" [level=2]
+    - list:
+      - listitem:
+        - link "Politically, Alex Forsyth and guests get to the heart of Westminster.":
+          - /url: /sounds/brand/m002y10k
+          - text: Politically
+          - paragraph: Alex Forsyth and guests get to the heart of Westminster.
+  - region "Episodes":
+    - heading "Episodes" [level=2]
+    - list:
+      - listitem:
+        - 'link "Politically, Ten Years After Brexit, 1. The Economy, Alex Forsyth and guests discuss the economic impact of Brexit a decade on., release date: 08 Jun 2026, duration: 14 mins"':
+          - /url: /sounds/play/m002xjkx
+          - text: Politically
+          - paragraph: Ten Years After Brexit
+          - paragraph: 1. The Economy
+          - paragraph: Alex Forsyth and guests discuss the economic impact of Brexit a decade on.
+          - paragraph: 08 Jun 2026 , 14 mins
+        - link "More episodes of Politically":
+          - /url: /sounds/brand/m00249zx
+          - text: More episodes
+      - listitem:
+        - 'link "Politically, Ten Years After Brexit, 2. The Union, Alex Forsyth and guests examine the state of the United Kingdom., release date: 15 Jun 2026, duration: 14 mins"':
+          - /url: /sounds/play/m002xjr4
+          - text: Politically
+          - paragraph: Ten Years After Brexit
+          - paragraph: 2. The Union
+          - paragraph: Alex Forsyth and guests examine the state of the United Kingdom.
+          - paragraph: 15 Jun 2026 , 14 mins
+        - link "More episodes of Politically":
+          - /url: /sounds/brand/m00249zx
+          - text: More episodes
