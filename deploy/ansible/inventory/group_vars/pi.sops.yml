@@ -6,10 +6,10 @@ nordvpn_openvpn_user: ENC[AES256_GCM,data:4x1SAxDpDtDLkSKoTwcWQoN5k+q/Ty/L,iv:VQ
 nordvpn_openvpn_password: ENC[AES256_GCM,data:a+y6QaL1Y3YYjkOig9c+evtrRXXNuvHG,iv:pBt9WrOJnGDwqb8YI6OtvNfuowmhP+Sg4KoNWdY64eY=,tag:0wTpMSexhmEe5XkfOJWV9g==,type:str]
 hue_app_key: ENC[AES256_GCM,data:Vr0TPtLpjwX45XE3WF0hQu0t7Fp3ms9lQiY9JpMZ9zc1o35xG1CuwQ==,iv:OcagG/XytoW0Zxw4a9Neo5Fg3taK3oopIggvM4ihavI=,tag:aO6tB2tMXNiQe5jfqzDzJA==,type:str]
 hue_bridge_ip: ENC[AES256_GCM,data:IQ7jxSlfOV8YpfYx,iv:WBHe8jyF2VMd1uOw/UvtuF84TEvS/FssSXF/0Y9ZLrk=,tag:1MtuO8WRM1iPvmGz4WQ0gg==,type:str]
+librespot_kitchen_credentials: ENC[AES256_GCM,data:pt7C48gIBo43dYzCiXikFeWwDVhsyJWZCJUVxy2YMAT01rZnyrewxAgNxdwhUjSW5952iD9urhMO3AjRY1w4vq0fiH44Ov2omUROmkHht9Ld68/ymZh5SNeE9YJqZMUFXzz399TKC8OsMoxRTRNa/z7RZAOzROot4dkdBtt5zEi/e9zs3b6OTP7vZSKuNB49wt6YCDVynDwz3fwsoPHgS79urIm4+WxO3M/f4K5WttoEUDx7F2SreJzmA7fkmU6xLWcna6aMwguQ6pRuZBICysV9Qdny+EM2J+ysX5JkSZvSF8/0rKqJCAThmu9vL7Jo7JQOfD7iJEXb0j7zFYq7CaOaKfupUEOqAxcxP2kroykYA9LU2CK0tFtjmkxj+8psQbmSmSIhR3ZebINxflGC56gJ2MUIUkct5NoIq1lvAUggLJP9Ow==,iv:ub7pWTZzKz7uDc2eY/elMSIypgnUhwZhb6ydUaXa2Fk=,tag:sZ+osgaMxYmzH0bHnv98tg==,type:str]
 sops:
     age:
-        - recipient: age1n8rmxzzerft4szql7rfn73jnl7zx595yj82c35at9za5jtlq6s4sr8ljkj
-          enc: |
+        - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
             YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBMOVRhcm5BUTA1QlpLU0do
             L084eVdiRTZ2bjk2MnF2dmJ5T3AzcXZBN0VRCnJvYVdXVUIrdlVPSWNVaXZRbVdJ
@@ -17,7 +17,8 @@ sops:
             N3lrUkk5ekd2NlpCd3g1NG9WODBoZm8KXnoas7BmbOtEHc2jFunUe8ORlq7sMZ3c
             OdJPL3MUYbBwfX6G1CuOBIfuCZfpgJC+y/vs81lBYYuSNlczBGSwXw==
             -----END AGE ENCRYPTED FILE-----
-    lastmodified: "2026-06-06T08:38:37Z"
-    mac: ENC[AES256_GCM,data:wteJs6jdLbZIIE4lna0xdG0hacMYY5SlEGDfGgDCs1BwGtqkpVb3oB+QqxBPBSIciOVHVN8YgbCimACoNDpzWk8rp8kiqAe6DMG/zVPS6eLhDSQbfEZI+VreoW7XT9o06/S0+nquZRN11mEozrKsZ+n15j66Tqp0iA5ZImeWtYc=,iv:Uyj7HE4eqEHiImNx1DN1xTS2JYxKmeRo/7ns/m3S72c=,tag:S04zzegPu/SjZsEhbiZjWQ==,type:str]
+          recipient: age1n8rmxzzerft4szql7rfn73jnl7zx595yj82c35at9za5jtlq6s4sr8ljkj
+    lastmodified: "2026-06-13T08:43:44Z"
+    mac: ENC[AES256_GCM,data:SGPMXtLzUhlx0K2kiydyusdUrpDxoIRIpcFUzE2/pd/bfOi5C/IdLmjksAJq3HzUWhhkKIKJo+YFU4kH6sPci/7oU+jgw6wlKApvNtHe2o3GAYy4pqJPwKpKh3+eYpdUJWTbEiO2KGokuFjZI3/h8lLs/LKU9mtn3rv1R9SPUwM=,iv:zlpTI60pT5Dx+lVBuKtzJEFqRDs/BYZ/RFDgtoMXffo=,tag:lXkU0IYOBYCI1lfONHJe9Q==,type:str]
     unencrypted_suffix: _unencrypted
-    version: 3.12.2
+    version: 3.13.1
