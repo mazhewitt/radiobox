@@ -25,7 +25,7 @@ impl Input {
 pub struct VoiceConfig {
     /// Ollama base URL, e.g. `http://localhost:11434`.
     pub ollama_base_url: String,
-    /// Model tag to use, e.g. `gemma4:e4b`.
+    /// Model tag to use, e.g. `gemma4:e4b-nvfp4`.
     pub model: String,
     /// keep_alive passed on every request (e.g. `"24h"` or `"-1"`).
     pub keep_alive: String,
@@ -39,7 +39,7 @@ impl Default for VoiceConfig {
             ollama_base_url: std::env::var("OLLAMA_BASE_URL")
                 .unwrap_or_else(|_| "http://localhost:11434".to_string()),
             model: std::env::var("RADIOBOX_VOICE_MODEL")
-                .unwrap_or_else(|_| "gemma4:e4b".to_string()),
+                .unwrap_or_else(|_| "gemma4:e4b-nvfp4".to_string()),
             keep_alive: "24h".to_string(),
             request_timeout_secs: 60,
         }
