@@ -1,0 +1,6 @@
+# Exclude superseded / informal material from the knowledge graph.
+# Archived openspec changes are by definition superseded — they pollute
+# navigation and create stale cross-links into live code.
+openspec/changes/archive/
+# Informal scratch issues (half-formed notes, not authoritative)
+.scratch/
