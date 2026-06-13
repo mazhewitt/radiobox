@@ -9,8 +9,10 @@ jobs:
     name: orchestrator level-4 e2e (offline)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: cargo test --test level4_e2e
-        run: cargo test -p radiobox-orchestrator --test level4_e2e
+       - uses: actions/checkout@v4
+       - uses: dtolnay/rust-toolchain@stable
+       - uses: Swatinem/rust-cache@v2
+       - name: Install protobuf-compiler (required by asr-client build.rs)
+         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+       - name: cargo test --test level4_e2e
+         run: cargo test -p radiobox-orchestrator --test level4_e2e
