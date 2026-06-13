@@ -30,12 +30,69 @@ export class ResolveNotFoundError extends Error {
   }
 }
 
+// A search-result card whose href is /sounds/play|series/ is an EPISODE: BBC labels
+// it with the brand name, but the episode-distinguishing text (season + episode) is
+// carried in the card's child `paragraph` nodes. The trailing date·duration paragraph
+// ("08 Jun 2026 , 14 mins") is regex-detectable and excluded from the title. The
+// duration token is anchored as a whole word (`mins?`) so a genuine title paragraph
+// containing "minimum"/"minister" prefixed by a date-shaped string is not dropped.
+const DATE_DURATION_RE = /\b\d{1,2}\s+\w{3}\s+\d{4}\b.*\bmins?\b/i
+
+// One `- link "..."` line, in either snapshot form. Group 2 captures the optional
+// YAML single-quote wrap of the whole token (present when the accessible name
+// contains apostrophes or quotes); group 3 is the accessible name (tolerating
+// escaped `\"` inside it); group 4 the optional inline `[href="..."]`. For the
+// block form the YAML mapping colon sits OUTSIDE the wrap (`- 'link "Title"':`),
+// so the closing quote is matched before the colon.
+const LINK_LINE_RE =
+  /^(\s*)-\s*('?)link\s+"((?:[^"\\]|\\.)*)"(?:\s+\[href="([^"]+)"\])?\s*'?\s*:?\s*$/
+
+const indentOf = (line: string): number => line.length - line.trimStart().length
+// Undo YAML single-quoted-scalar escaping that Playwright applies to a wrapped
+// accessible name: doubled apostrophes (`''` → `'`) and backslash-escaped quotes
+// (`\"` → `"`). Only applied when the line was single-quote wrapped.
+const unescapeWrappedName = (name: string): string =>
+  name.replace(/''/g, "'").replace(/\\"/g, '"')
+const stripYamlQuotes = (s: string): string => {
+  const t = s.trim()
+  if (t.length >= 2 && t.startsWith('"') && t.endsWith('"')) return t.slice(1, -1)
+  if (t.length >= 2 && t.startsWith("'") && t.endsWith("'")) return t.slice(1, -1).replace(/''/g, "'")
+  return t
+}
+
+/**
+ * Compose the candidate title for one parsed link.
+ *
+ * Brand cards (`/sounds/brand/…`) keep the brand-only title (the accessible name's
+ * first comma segment) — unchanged from the original behaviour. Episode cards
+ * (`/sounds/play|series/…`) become EPISODE-AWARE: brand + the episode-distinguishing
+ * `paragraph` nodes, excluding the date·duration line and the trailing description.
+ * Falls back to the brand-only title when no child paragraphs are present (inline
+ * form / DOM drift).
+ */
+function composeTitle(accessibleName: string, href: string, paragraphs: string[]): string {
+  const brand = accessibleName.split(',')[0].trim()
+  const isEpisode = href.includes('/sounds/play/') || href.includes('/sounds/series/')
+  if (!isEpisode || paragraphs.length === 0) return brand
+
+  // Drop the date·duration line, then drop the last remaining paragraph as the
+  // free-text description (BBC orders cards: [season?], episode, description,
+  // date·duration). What's left is the episode-distinguishing text. If nothing
+  // remains (a card with only a description), fall back to the brand-only title
+  // rather than leaking the synopsis into the title.
+  const titleParas = paragraphs.filter(p => !DATE_DURATION_RE.test(p))
+  const kept = titleParas.slice(0, -1)
+  return kept.length === 0 ? brand : [brand, ...kept].join(' — ')
+}
+
 /**
  * Parse a Playwright ariaSnapshot() YAML string and return audio programme candidates.
  * Handles two snapshot shapes Playwright emits, depending on version:
  *   - inline:  `- link "Title" [href="/sounds/play|series|brand/ID"]`
- *   - block:   `- link "Title, Description":` followed by a child `- /url: /sounds/...` line
- *              (the link's quoted text now includes the description after a comma)
+ *   - block:   `- link "Brand, Episode, Description, …":` followed by indented child
+ *              nodes (`- /url: …`, `- text: Brand`, `- paragraph: …`). The accessible
+ *              name collapses everything into one comma string; the structured child
+ *              `paragraph` nodes are the reliable source of the episode title.
  * The block form may also be YAML-quoted with single quotes when the text contains
  * apostrophes (e.g. `- 'link "Title with ''s":'`). We handle both.
  *
@@ -53,29 +110,44 @@ export function parseSearchCandidates(snapshot: string): Candidate[] {
     const id = idMatch[1]
     if (seen.has(id)) return
     seen.add(id)
-    // The block form's quoted text is "Title, Description, ..." — keep just the
-    // title up to the first comma. The inline form has only the title in quotes,
-    // so the split is a no-op there.
-    const cleanTitle = title.split(',')[0].trim()
-    candidates.push({ programme_id: id, title: cleanTitle, href: href.trim() })
+    candidates.push({ programme_id: id, title: title.trim(), href: href.trim() })
   }
 
-  // Inline form (older Playwright snapshots, plus the synthetic snippets used in
-  // unit tests): `- link "Title" [href="/sounds/..."]`
-  const inlineRe = /link\s+"([^"]+)"\s+\[href="([^"]+)"\]/g
-  let m: RegExpExecArray | null
-  while ((m = inlineRe.exec(snapshot)) !== null) {
-    push(m[1], m[2])
-  }
+  const lines = snapshot.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const lm = LINK_LINE_RE.exec(lines[i])
+    if (!lm) continue
+    const [, indentStr, wrap, rawName, inlineHref] = lm
+    const accessibleName = wrap ? unescapeWrappedName(rawName) : rawName
 
-  // Block form (current Playwright snapshots): a `link "..."` line followed
-  // somewhere below by an indented `- /url: /sounds/...` child. Allow optional
-  // YAML single-quote wrapping of the whole `link "..."` token, and tolerate any
-  // number of intermediate child lines (text/paragraph/progressbar/etc.) between
-  // the link and its /url child.
-  const blockRe = /(?:^|\n)\s*-\s*'?link\s+"([^"]+)"'?:\s*\n(?:[^\n]*\n)*?\s*-\s*\/url:\s*(\S+)/g
-  while ((m = blockRe.exec(snapshot)) !== null) {
-    push(m[1], m[2])
+    // Inline form: everything is on this one line. No structured children, so the
+    // brand-only first-comma-segment title is all we have.
+    if (inlineHref) {
+      push(composeTitle(accessibleName, inlineHref, []), inlineHref)
+      continue
+    }
+
+    // Block form: gather this link's child nodes (lines indented deeper than the
+    // link line) until the indentation returns to the link's level or shallower —
+    // which is where the next sibling link (e.g. "More episodes of …") begins.
+    const linkIndent = indentStr.length
+    let href: string | undefined
+    const paragraphs: string[] = []
+    for (let j = i + 1; j < lines.length; j++) {
+      if (lines[j].trim() === '') continue
+      if (indentOf(lines[j]) <= linkIndent) break
+      const child = lines[j].trim()
+      let cm: RegExpExecArray | null
+      if ((cm = /^-\s*\/url:\s*(\S+)/.exec(child))) {
+        if (!href) href = cm[1]
+      } else if ((cm = /^-\s*paragraph:\s*(.+)$/.exec(child))) {
+        paragraphs.push(stripYamlQuotes(cm[1]))
+      }
+      // `- text:` (the brand) and other child node types are ignored — the brand
+      // is derived from the accessible name for parity with the brand-card path.
+    }
+
+    if (href) push(composeTitle(accessibleName, href, paragraphs), href)
   }
 
   return candidates

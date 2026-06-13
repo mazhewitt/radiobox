@@ -21,29 +21,44 @@ const RANK_TIMEOUT_SECS: u64 = 8;
 
 const SYSTEM_PROMPT: &str =
     "You are a BBC audio assistant. Given a user query and a numbered list of BBC programme titles, \
-     pick the best match. Return ONLY a JSON object with two fields: \
-     `index` (the 0-based integer of the best match, or null if none fit) and \
+     pick the title that genuinely matches what the user asked for. The list may contain NO good \
+     match — in that case you MUST return null. Do not pick the closest or least-bad option when \
+     none of the titles actually matches the request; a wrong programme is worse than none. \
+     Return ONLY a JSON object with two fields: \
+     `index` (the 0-based integer of the genuinely-matching title, or null if none genuinely match) and \
      `reason` (one short sentence). Do not add any other text.";
 
 #[derive(Debug, Deserialize)]
 struct RankResponse {
     index: Option<usize>,
-    #[allow(dead_code)]
     reason: Option<String>,
+}
+
+/// Outcome of a ranking call. Transport failures are the `Err` arm of the Result;
+/// the variants distinguish the model's three response shapes so the caller can log
+/// them separately and propagate the model's `reason`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RankResult {
+    /// The model chose candidate `index` (validated in range), with its stated reason.
+    Picked { index: usize, reason: Option<String> },
+    /// The model returned an explicit `null` — no candidate genuinely matches.
+    NoMatch,
+    /// The response was malformed JSON or the chosen index was out of range.
+    Invalid,
 }
 
 /// Ask Ollama to pick the best candidate title for `query`.
 ///
-/// Returns `Ok(Some(i))` if the model chooses candidate `i`,
-/// `Ok(None)` if it returns `null` or a malformed/out-of-range response,
-/// and `Err` only on transport failures.
+/// Returns `Ok(RankResult::Picked { .. })` when the model chooses a valid in-range
+/// candidate, `Ok(RankResult::NoMatch)` when it returns `null`, `Ok(RankResult::Invalid)`
+/// for a malformed or out-of-range response, and `Err` only on transport failures.
 pub async fn rank_candidates(
     query: &str,
     candidate_titles: &[&str],
     cfg: &VoiceConfig,
-) -> Result<Option<usize>> {
+) -> Result<RankResult> {
     if candidate_titles.is_empty() {
-        return Ok(None);
+        return Ok(RankResult::NoMatch);
     }
 
     let url = format!(
@@ -100,13 +115,17 @@ pub async fn rank_candidates(
 
     let parsed: RankResponse = match serde_json::from_str(content) {
         Ok(r) => r,
-        Err(_) => return Ok(None),
+        Err(_) => return Ok(RankResult::Invalid),
     };
 
-    // Validate the index is in-range
+    // Validate the index: in-range → Picked; explicit null → NoMatch; out of range → Invalid.
     match parsed.index {
-        Some(i) if i < candidate_titles.len() => Ok(Some(i)),
-        _ => Ok(None),
+        Some(i) if i < candidate_titles.len() => Ok(RankResult::Picked {
+            index: i,
+            reason: parsed.reason,
+        }),
+        Some(_) => Ok(RankResult::Invalid),
+        None => Ok(RankResult::NoMatch),
     }
 }
 
@@ -158,11 +177,17 @@ mod tests {
         let result = rank_candidates("the archers", &titles, &cfg(&base))
             .await
             .unwrap();
-        assert_eq!(result, Some(1));
+        assert_eq!(
+            result,
+            RankResult::Picked {
+                index: 1,
+                reason: Some("Best match".to_string())
+            }
+        );
     }
 
     #[tokio::test]
-    async fn returns_none_for_null_index() {
+    async fn null_index_is_no_match() {
         let response = json!({
             "choices": [{"message": {"content": "{\"index\": null, \"reason\": \"No match\"}"}}]
         });
@@ -171,29 +196,29 @@ mod tests {
         let result = rank_candidates("definitely not a show", &titles, &cfg(&base))
             .await
             .unwrap();
-        assert_eq!(result, None);
+        assert_eq!(result, RankResult::NoMatch);
     }
 
     #[tokio::test]
-    async fn returns_none_for_malformed_json() {
+    async fn malformed_json_is_invalid() {
         let response = json!({
             "choices": [{"message": {"content": "not json at all"}}]
         });
         let base = spawn_stub(response).await;
         let titles = ["PM"];
         let result = rank_candidates("pm", &titles, &cfg(&base)).await.unwrap();
-        assert_eq!(result, None);
+        assert_eq!(result, RankResult::Invalid);
     }
 
     #[tokio::test]
-    async fn returns_none_for_out_of_range_index() {
+    async fn out_of_range_index_is_invalid() {
         let response = json!({
             "choices": [{"message": {"content": "{\"index\": 99, \"reason\": \"oops\"}"}}]
         });
         let base = spawn_stub(response).await;
         let titles = ["PM", "Today"];
         let result = rank_candidates("pm", &titles, &cfg(&base)).await.unwrap();
-        assert_eq!(result, None);
+        assert_eq!(result, RankResult::Invalid);
     }
 
     #[tokio::test]
