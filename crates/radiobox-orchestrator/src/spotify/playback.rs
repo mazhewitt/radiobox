@@ -1,9 +1,20 @@
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
+use tracing::warn;
 
 use super::http_client::urlencode;
 use super::types::{ContextKind, DeviceInfo, NowPlaying, SpotifyError};
 use super::SpotifyClient;
+
+/// Spotify returns HTTP 403 "Restriction violated" for a player command that is
+/// redundant or arrives before a just-(re)started device is ready to accept
+/// remote control — e.g. the retried play immediately after a reclaim restart
+/// (reclaim-kitchen-spotify-speaker), or a transfer to a device already active
+/// on that context. Playback still proceeds on the device, so this is treated
+/// as benign rather than mapped to the harsh "Spotify isn't reachable" error.
+fn is_benign_restriction(status: StatusCode, body: &str) -> bool {
+    status == StatusCode::FORBIDDEN && body.contains("Restriction violated")
+}
 
 #[derive(Deserialize, Debug)]
 struct CurrentlyPlayingResponse {
@@ -65,10 +76,21 @@ impl SpotifyClient {
                     status, text
                 )));
             }
-            return Err(SpotifyError::Rejected {
-                status: status.as_u16(),
-                body: text,
-            });
+            if is_benign_restriction(status, &text) {
+                // Device just (re)registered or is already active on this
+                // context — Spotify rejects the transfer but playback proceeds.
+                // Don't fail; fall through to the play call.
+                warn!(
+                    target: "spotify",
+                    status = status.as_u16(),
+                    "transfer returned 403 Restriction violated — benign (device readiness/redundant), proceeding to play"
+                );
+            } else {
+                return Err(SpotifyError::Rejected {
+                    status: status.as_u16(),
+                    body: text,
+                });
+            }
         }
         // Spotify's player API uses `uris=[...]` for single-track
         // playback and `context_uri` for album/playlist/artist
@@ -102,6 +124,19 @@ impl SpotifyClient {
                 "play HTTP {}: {}",
                 status, text
             )));
+        }
+        if is_benign_restriction(status, &text) {
+            // Playback is starting (or already active) on the device even though
+            // Spotify rejected the command — music is the ack, so treat as
+            // success rather than speaking the unreachable error. This is the
+            // readiness race the reclaim retry path hits right after a librespot
+            // restart. See reclaim-kitchen-spotify-speaker.
+            warn!(
+                target: "spotify",
+                status = status.as_u16(),
+                "play returned 403 Restriction violated — benign (playback proceeds on device), treating as success"
+            );
+            return Ok(());
         }
         Err(SpotifyError::Rejected {
             status: status.as_u16(),
@@ -704,6 +739,126 @@ mod tests {
             .play_context("spotify:episode:EP1", &ContextKind::Episode, &device)
             .await
             .expect("play_context");
+    }
+
+    #[tokio::test]
+    async fn play_context_403_restriction_violated_on_play_is_benign_success() {
+        // Field-observed (Pi, 2026-06-13): a play issued right after a reclaim
+        // restarted librespot returns 403 "Restriction violated" but playback
+        // still starts. Treat it as success, not the harsh unreachable error.
+        let dir = TempDir::new().unwrap();
+        let token_path = write_token(&dir, "RT");
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
+            })))
+            .mount(&accounts)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&api)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player/play"))
+            .respond_with(ResponseTemplate::new(403).set_body_string(
+                r#"{"error":{"status":403,"message":"Player command failed: Restriction violated","reason":"UNKNOWN"}}"#,
+            ))
+            .expect(1)
+            .mount(&api)
+            .await;
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let device = DeviceInfo {
+            id: "kitchen-id".to_string(),
+            is_active: false,
+        };
+        client
+            .play_context("spotify:album:ALB1", &ContextKind::Album, &device)
+            .await
+            .expect("403 Restriction violated on play must be benign success");
+    }
+
+    #[tokio::test]
+    async fn play_context_403_restriction_violated_on_transfer_proceeds_to_play() {
+        // A 403 Restriction violated on the transfer must not abort — the play
+        // call still runs (and here succeeds).
+        let dir = TempDir::new().unwrap();
+        let token_path = write_token(&dir, "RT");
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
+            })))
+            .mount(&accounts)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player"))
+            .respond_with(ResponseTemplate::new(403).set_body_string(
+                r#"{"error":{"status":403,"message":"Player command failed: Restriction violated"}}"#,
+            ))
+            .expect(1)
+            .mount(&api)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player/play"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&api)
+            .await;
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let device = DeviceInfo {
+            id: "kitchen-id".to_string(),
+            is_active: false,
+        };
+        client
+            .play_context("spotify:playlist:PL1", &ContextKind::Playlist, &device)
+            .await
+            .expect("403 Restriction violated on transfer must proceed to play");
+    }
+
+    #[tokio::test]
+    async fn play_context_non_restriction_403_still_errors() {
+        // Regression guard: only "Restriction violated" 403s are benign. Any
+        // other 403 (e.g. a scope/permission failure) must still surface.
+        let dir = TempDir::new().unwrap();
+        let token_path = write_token(&dir, "RT");
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
+            })))
+            .mount(&accounts)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player"))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&api)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player/play"))
+            .respond_with(ResponseTemplate::new(403).set_body_string(
+                r#"{"error":{"status":403,"message":"Insufficient client scope"}}"#,
+            ))
+            .mount(&api)
+            .await;
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let device = DeviceInfo {
+            id: "kitchen-id".to_string(),
+            is_active: true,
+        };
+        let err = client
+            .play_context("spotify:album:ABC", &ContextKind::Album, &device)
+            .await
+            .expect_err("a non-restriction 403 must still error");
+        assert!(matches!(err, SpotifyError::Rejected { status: 403, .. }));
     }
 
     #[tokio::test]
