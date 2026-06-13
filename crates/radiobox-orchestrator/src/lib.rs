@@ -12,6 +12,7 @@ pub mod playback_intent;
 pub mod playback_ops;
 pub mod preferences;
 pub mod ranking;
+pub mod reclaim;
 pub mod resolve;
 pub mod satellite_client;
 pub mod schedule_cache;

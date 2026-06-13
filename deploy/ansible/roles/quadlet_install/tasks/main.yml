@@ -117,6 +117,42 @@
     - reload systemd
     - restart librespot
 
+# reclaim-kitchen-spotify-speaker: host-side reclaim trigger. A plain systemd
+# .path watcher + oneshot .service (NOT Quadlets — they restart the librespot
+# Quadlet unit and write its cache volume, which the unprivileged orchestrator
+# container cannot do). Installed to /etc/systemd/system. Gated on
+# librespot_enabled (Pi only). The host script lives in /etc/radiobox (rendered
+# by env_rendering). See reclaim-kitchen-spotify-speaker design D3.
+- name: Install librespot reclaim oneshot service
+  ansible.builtin.template:
+    src: radiobox-librespot-reclaim.service.j2
+    dest: /etc/systemd/system/radiobox-librespot-reclaim.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: librespot_enabled | default(true) | bool
+  notify:
+    - reload systemd
+
+- name: Install librespot reclaim path watcher
+  ansible.builtin.template:
+    src: radiobox-librespot-reclaim.path.j2
+    dest: /etc/systemd/system/radiobox-librespot-reclaim.path
+    owner: root
+    group: root
+    mode: "0644"
+  when: librespot_enabled | default(true) | bool
+  notify:
+    - reload systemd
+
+- name: Enable + start librespot reclaim path watcher
+  ansible.builtin.systemd_service:
+    name: radiobox-librespot-reclaim.path
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: librespot_enabled | default(true) | bool
+
 # When a host DISABLES librespot (the dev VM), skipping the install above isn't
 # enough — an already-running receiver keeps holding the kitchen account and
 # would still steal the production stream. Stop + remove the unit and drop the
@@ -159,6 +195,28 @@
   when: not (librespot_enabled | default(true) | bool)
   failed_when: false
   changed_when: false
+
+# reclaim-kitchen-spotify-speaker: tear down the host reclaim trigger on a host
+# that disables librespot (mirrors the librespot cleanup above). Stop + disable
+# the path watcher before removing the unit files, then daemon-reload.
+- name: Stop + disable librespot reclaim path watcher when disabled
+  ansible.builtin.systemd_service:
+    name: radiobox-librespot-reclaim.path
+    enabled: false
+    state: stopped
+  when: not (librespot_enabled | default(true) | bool)
+  failed_when: false
+
+- name: Remove librespot reclaim units when disabled
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/radiobox-librespot-reclaim.path
+    - /etc/systemd/system/radiobox-librespot-reclaim.service
+  when: not (librespot_enabled | default(true) | bool)
+  notify:
+    - reload systemd
 
 # Spotify Web API mock — dev-only (UTM), gated on spotify_mock_enabled
 # (default false; the Pi never installs it). Runs the orchestrator image with

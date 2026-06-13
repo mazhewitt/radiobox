@@ -1,0 +1,56 @@
+> **Session status (code + deploy plumbing landed; hardware/secret steps are user handoffs).**
+> Groups 4, 5, 6 (orchestrator code) and the deploy plumbing in 2.2/2.3/3.1/3.2 are
+> implemented and unit-tested locally (`cargo test -p radiobox-orchestrator`, with
+> `PROTOC` pointed at a local protoc). The items marked **[BLOCKED:…]** below need the
+> Pi/UTM hardware or the real kitchen credential secret and cannot be done from the
+> dev host — see the handoff summary at the end of the apply session.
+
+## 1. Pre-work: verify assumptions (satellite / Pi)
+
+- [ ] 1.1 **[BLOCKED: needs Pi]** Confirm the orchestrator's Spotify Web API token is the same kitchen account as the librespot blob: while `Radiobox` is kitchen-owned, verify the orchestrator enumerates it in `/v1/me/player/devices` (a successful play, no `DeviceNotFound`).
+- [ ] 1.2 **[BLOCKED: needs Pi, live kitchen-owned device]** Capture the current kitchen `credentials.json` from the librespot cache while the kitchen account owns the device; record account id `1x4hfm5knxrmd2mgd9u3ibtlk`.
+- [ ] 1.3 **[BLOCKED: needs Pi]** Measure librespot cold connect-and-register time on the Pi (restart → `Radiobox` visible in kitchen device list) to set the reclaim poll timeout. (Code default: `RADIOBOX_RECLAIM_TIMEOUT_MS=12000`, tunable via env.)
+- [ ] 1.4 **[BLOCKED: needs UTM]** UTM probe for D2a: mount `credentials.json` read-only and confirm librespot 0.8 tolerates a zeroconf login it cannot persist (warning, not fatal). Record the result to choose D2a vs D2b. (Shipped D2b baseline per design; D2a stays an optional simplification.)
+
+## 2. Deploy plumbing: kitchen credential secret (satellite)
+
+- [ ] 2.1 **[BLOCKED: needs the captured blob (1.2) + the sops/age key]** Add the kitchen librespot credential blob to `deploy/ansible/inventory/group_vars/pi.sops.yml` (encrypted) as `librespot_kitchen_credentials` (raw `credentials.json` contents). The provisioning task is wired and skips cleanly until this var is present.
+- [x] 2.2 Render it via `env_rendering` to a root-owned `0600` path `/var/lib/radiobox/spotify/librespot-kitchen-credentials.json` (mirrors the Hue-app-key sops task; `no_log`; gated on `librespot_enabled` + var defined).
+- [x] 2.3 Shared sentinel directory: host bind-mount `/var/lib/radiobox/reclaim` into the orchestrator Quadlet (`:Z`, rw) — a stable host path the `.path` unit can watch (cleaner than a named `.volume`, whose host mountpoint is storage-driver-dependent). Dir created by `env_rendering`.
+
+## 3. Deploy plumbing: host reclaim trigger (satellite)
+
+- [x] 3.1 `radiobox-librespot-reclaim.service` oneshot (`env_rendering/files/radiobox-librespot-reclaim.sh`): cooldown-guard → restore kitchen blob into the `radiobox-librespot-cache` volume (resolve mountpoint via `podman volume inspect`, `install -m 600`) → `systemctl restart radiobox-librespot` → consume sentinel (`trap … EXIT`). `RemainAfterExit=no`.
+- [x] 3.2 `radiobox-librespot-reclaim.path` watches `PathExists=/var/lib/radiobox/reclaim/reclaim.request`; both units installed to `/etc/systemd/system` + enabled by `quadlet_install` (gated on `librespot_enabled`, with removal-when-disabled).
+- [ ] 3.3 **[DEFERRED: conditional on 1.4]** D2a read-only-mount variant. Shipped D2b baseline per design; only adopt D2a if the UTM probe shows librespot 0.8 tolerates a read-only cache.
+- [ ] 3.4 **[BLOCKED: needs UTM]** Verify on UTM: dropping the sentinel restores the kitchen account and restarts librespot; cooldown prevents back-to-back restarts; the `.path` re-fires on a second reclaim after the cooldown (critic B3).
+
+## 4. Orchestrator: reclaim trigger client (mac-studio / orchestrator)
+
+- [x] 4.1 `crates/radiobox-orchestrator/src/reclaim.rs` — `ReclaimClient` signals the host trigger (`signal()` writes sentinel) and `reclaim_for(probe)` polls until the device returns or the timeout (`config.reclaim_timeout_ms`, default 12s).
+- [x] 4.2 Unit tests: device reappears within window → Some; never reappears → None (timeout); disabled → no-op; plus a wiremock composition test (`spotify/http_client.rs`) driving `reclaim_for` over the real `lookup_device_by_name`.
+- [x] 4.3 Orchestrator-side cooldown (`reclaim_cooldown_ms`, default 30s) in `signal()` so auto-reclaim can't re-write the sentinel in a tight loop.
+
+## 5. Orchestrator: auto-reclaim on failed play (mac-studio / orchestrator)
+
+- [x] 5.1 `skills/spotify.rs` `resolve_and_play` routes the user-initiated device-lookup `Ok(None)` through `reclaim_kitchen_device` + single retry before speaking `SPOTIFY_SPEAKER_OFFLINE`. (A `play_context` 404 is a deliberate non-reclaim site — documented inline; reclaiming post-lookup risks a loop. critic B1/B2.)
+- [x] 5.2 Background ducking `pause`/`unpause` (`http/listening.rs`, `playback_ops/resume.rs`, `playback_control`) call the client directly and never reach `resolve_and_play`/reclaim — structurally guaranteed (verified by call-site audit).
+- [x] 5.3 Tests: reclaim-restores → device returned for retry; reclaim-fails → None → offline error (wiremock composition tests); voice-command dispatch failure path (`tests/reclaim_voice_command.rs`).
+
+## 6. Orchestrator: reclaim voice command (mac-studio / orchestrator)
+
+- [x] 6.1 `skills/reclaim_speaker.rs` — `ReclaimSpeakerSkill`, claim regex `(?i)\b(take back|reclaim|reset|get back|take over)\b.*\bkitchen speaker\b` (verb + object; can't steal zone/lights/volume/now-playing/spotify claims). Registered after `SpotifySkill`.
+- [x] 6.2 Dispatch → `reclaim_kitchen_device` → confirmation "OK — the kitchen speaker is back." on success, shared offline error on failure.
+- [x] 6.3 Tests: 9 positive/negative claim tests (incl. non-collision with lights/volume/zone/now-playing/play), pure `reclaim_response`, manifest, plus the integration dispatch test in 5.3. Snapshot pins updated.
+
+## 7. Specs + validation
+
+- [x] 7.1 `openspec validate reclaim-kitchen-spotify-speaker --strict` passes.
+- [~] 7.2 `cargo test -p radiobox-orchestrator` green locally (937 lib + integration, `PROTOC` set). **[BLOCKED: needs the test runner host/UTM]** for the full `make test-local` / `make test-all` harness.
+- [ ] 7.3 **[BLOCKED: needs UTM]** `make test-from-scratch-deployment` (new units + bind mount) green on UTM. Required — this is a structural change (new host units).
+
+## 8. Pi validation
+
+- [ ] 8.1 **[BLOCKED: needs Pi + second phone]** From a second phone on a non-kitchen account, take over `Radiobox`; confirm a kitchen voice `play_spotify` auto-reclaims and starts the requested music.
+- [ ] 8.2 **[BLOCKED: needs Pi]** Confirm the explicit "take back the kitchen speaker" voice command reclaims and confirms.
+- [ ] 8.3 **[BLOCKED: needs Pi]** Confirm the offline error still speaks when reclaim genuinely cannot restore the device (e.g. stale blob), with no regression to the normal play path.

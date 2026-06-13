@@ -152,6 +152,11 @@ pub fn test_config() -> Config {
         hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
         hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
         listen_watchdog_ms: 20_000,
+        reclaim_enabled: false,
+        reclaim_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-reclaim.request"),
+        reclaim_timeout_ms: 12_000,
+        reclaim_poll_interval_ms: 750,
+        reclaim_cooldown_ms: 30_000,
     }
 }
 

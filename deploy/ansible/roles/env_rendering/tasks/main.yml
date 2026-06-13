@@ -292,6 +292,49 @@
     group: root
     mode: "0600"
 
+# reclaim-kitchen-spotify-speaker: shared sentinel directory the orchestrator
+# container drops reclaim requests into and the host radiobox-librespot-reclaim
+# .path watches. Bind-mounted into the orchestrator (see its Quadlet). Only the
+# Pi runs librespot, so gate on librespot_enabled.
+- name: reclaim-kitchen-spotify-speaker — ensure reclaim sentinel directory exists
+  ansible.builtin.file:
+    path: "{{ radiobox_lib_dir }}/reclaim"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: librespot_enabled | default(true) | bool
+
+# Provision the known-good kitchen librespot credentials blob from the
+# SOPS-encrypted inventory. `librespot_kitchen_credentials` holds the raw
+# contents of a credentials.json captured while the kitchen account legitimately
+# owns the device (auth_type 1 reusable creds). The host reclaim oneshot
+# restores this over the live cache before restarting librespot. Absent var →
+# SKIPPED (the host reclaim script then logs that reclaim cannot run). Mirrors
+# the Hue app_key SOPS provisioning. See reclaim-kitchen-spotify-speaker D6.
+- name: reclaim-kitchen-spotify-speaker — provision kitchen librespot credentials from SOPS (when configured)
+  ansible.builtin.copy:
+    dest: "{{ radiobox_lib_dir }}/spotify/librespot-kitchen-credentials.json"
+    content: "{{ librespot_kitchen_credentials }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when:
+    - librespot_enabled | default(true) | bool
+    - librespot_kitchen_credentials is defined
+    - librespot_kitchen_credentials | length > 0
+  no_log: true
+
+# Host reclaim oneshot script (run by radiobox-librespot-reclaim.service).
+- name: reclaim-kitchen-spotify-speaker — install host reclaim script
+  ansible.builtin.copy:
+    src: radiobox-librespot-reclaim.sh
+    dest: "{{ radiobox_env_dir }}/radiobox-librespot-reclaim.sh"
+    owner: root
+    group: root
+    mode: "0755"
+  when: librespot_enabled | default(true) | bool
+
 # control-lights-skill: per-host state directory for the Hue app_key file
 # (provisioned out-of-band via `make pair-hue --pi-host=...`) and the
 # orchestrator-managed group-name cache. Mirrors the Spotify token-state

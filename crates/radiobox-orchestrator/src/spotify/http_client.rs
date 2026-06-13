@@ -208,4 +208,125 @@ mod tests {
         let devs = client.lookup_device_by_name("Radiobox").await.expect("ok");
         assert!(devs.is_none());
     }
+
+    // --- Reclaim composition (reclaim-kitchen-spotify-speaker) ---------------
+    // These exercise the real `ReclaimClient::reclaim_for` poll over the real
+    // `lookup_device_by_name`, the exact composition `reclaim_kitchen_device`
+    // uses in `skills/spotify.rs`. The device list flips absent→present to
+    // model a takeover that the host reclaim restores (spec scenario
+    // "Auto-reclaim restores the device and the retried play starts"), and an
+    // always-absent list to model reclaim failing within the timeout (spec
+    // scenario "Reclaim does not restore the device within the timeout").
+
+    fn reclaim_client(dir: &TempDir) -> crate::reclaim::ReclaimClient {
+        use std::time::Duration;
+        crate::reclaim::ReclaimClient::new(crate::reclaim::ReclaimConfig {
+            enabled: true,
+            sentinel_path: dir.path().join("reclaim/reclaim.request"),
+            timeout: Duration::from_millis(500),
+            poll_interval: Duration::from_millis(10),
+            cooldown: Duration::from_millis(10),
+        })
+    }
+
+    #[tokio::test]
+    async fn reclaim_polls_device_list_until_radiobox_reappears() {
+        let dir = TempDir::new().unwrap();
+        let token_path = write_token(&dir, "RT");
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
+            })))
+            .mount(&accounts)
+            .await;
+
+        // First poll: device absent (taken over). Subsequent polls: the host
+        // reclaim has restarted librespot as the kitchen account, so Radiobox
+        // is back in the device list.
+        Mock::given(method("GET"))
+            .and(path("/v1/me/player/devices"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"devices": []})))
+            .up_to_n_times(1)
+            .mount(&api)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1/me/player/devices"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "devices": [
+                    {"id": "kitchen-id", "name": "Radiobox", "is_active": false, "type": "Speaker"}
+                ]
+            })))
+            .mount(&api)
+            .await;
+
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let reclaim = reclaim_client(&dir);
+
+        let device = reclaim
+            .reclaim_for(|| async {
+                client
+                    .lookup_device_by_name("Radiobox")
+                    .await
+                    .ok()
+                    .flatten()
+            })
+            .await;
+
+        assert_eq!(
+            device.map(|d| d.id),
+            Some("kitchen-id".to_string()),
+            "reclaim must return the device once Radiobox re-registers"
+        );
+        assert!(
+            dir.path().join("reclaim/reclaim.request").exists(),
+            "reclaim must signal the host trigger via the sentinel"
+        );
+    }
+
+    #[tokio::test]
+    async fn reclaim_returns_none_when_radiobox_never_reappears() {
+        let dir = TempDir::new().unwrap();
+        let token_path = write_token(&dir, "RT");
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
+            })))
+            .mount(&accounts)
+            .await;
+
+        // Device stays absent for the whole reclaim window (e.g. a stale
+        // kitchen blob that can't authenticate). The caller falls back to the
+        // spoken offline error and issues no play/transfer.
+        Mock::given(method("GET"))
+            .and(path("/v1/me/player/devices"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"devices": []})))
+            .mount(&api)
+            .await;
+
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let reclaim = reclaim_client(&dir);
+
+        let device = reclaim
+            .reclaim_for(|| async {
+                client
+                    .lookup_device_by_name("Radiobox")
+                    .await
+                    .ok()
+                    .flatten()
+            })
+            .await;
+
+        assert!(
+            device.is_none(),
+            "reclaim must return None when Radiobox never reappears within the timeout"
+        );
+    }
 }

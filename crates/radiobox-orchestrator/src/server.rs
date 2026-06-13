@@ -16,8 +16,8 @@ use crate::satellite_client::SatelliteClient;
 use crate::skills::mr_green_loader::{MrGreenApiLoader, ReqwestMrGreenClient};
 use crate::skills::{
     BbcSkill, LlmAggregate, LlmFallthroughSkill, MathsSkill, NowPlayingSkill, PickerConfig,
-    PlaybackControlSkill, ShoppingListSkill, SkillRegistry, SkillRouter, SpotifySkill,
-    StopEverythingSkill, TimerSkill, WasteCollectionSkill, WeatherSkill,
+    PlaybackControlSkill, ReclaimSpeakerSkill, ShoppingListSkill, SkillRegistry, SkillRouter,
+    SpotifySkill, StopEverythingSkill, TimerSkill, WasteCollectionSkill, WeatherSkill,
 };
 use crate::spotify::{Provider, SpotifyClient};
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
@@ -62,6 +62,12 @@ pub struct ServerState {
     /// state and `SpotifySkill` returns the spoken "not authorised"
     /// error instead of crashing the orchestrator.
     pub spotify_client: Arc<SpotifyClient>,
+    /// Orchestrator side of the kitchen Spotify-speaker reclaim mechanism:
+    /// drops a sentinel for the host trigger and polls for `Radiobox` to
+    /// re-register. Built unconditionally; honours `config.reclaim_enabled`
+    /// as a kill-switch. See [`crate::reclaim`] and
+    /// `reclaim-kitchen-spotify-speaker`.
+    pub reclaim: Arc<crate::reclaim::ReclaimClient>,
     /// Which content provider most recently took ownership of
     /// playback (`Bbc` or `Spotify`). Read by `playback_control` and
     /// `now_playing` to route to the right backend. Written only by
@@ -348,6 +354,15 @@ impl ServerState {
         let spotify_client = Arc::new(SpotifyClient::from_token_file(
             config.spotify_token_path.clone(),
         ));
+        let reclaim = Arc::new(crate::reclaim::ReclaimClient::new(
+            crate::reclaim::ReclaimConfig {
+                enabled: config.reclaim_enabled,
+                sentinel_path: config.reclaim_sentinel_path.clone(),
+                timeout: Duration::from_millis(config.reclaim_timeout_ms),
+                poll_interval: Duration::from_millis(config.reclaim_poll_interval_ms),
+                cooldown: Duration::from_millis(config.reclaim_cooldown_ms),
+            },
+        ));
         let current_provider = Arc::new(RwLock::new(Provider::Bbc));
 
         // Single skill registration site. Each skill's `manifest()`
@@ -414,6 +429,7 @@ impl ServerState {
                 spotify_client.clone(),
                 current_provider.clone(),
             )))
+            .skill(Box::new(ReclaimSpeakerSkill::new()))
             .skill(Box::new(StopEverythingSkill::new()))
             .skill(Box::new(TimerSkill::new()))
             .skill(Box::new(ShoppingListSkill::new()))
@@ -488,6 +504,7 @@ impl ServerState {
             voice_config,
             asr,
             spotify_client,
+            reclaim,
             current_provider,
             last_bbc: RwLock::new(None),
             last_spotify: RwLock::new(None),

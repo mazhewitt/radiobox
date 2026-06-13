@@ -1,0 +1,27 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-librespot-reclaim.service.j2
+# Installed to /etc/systemd/system/radiobox-librespot-reclaim.service
+#
+# Plain host systemd oneshot (NOT a Quadlet) — it restores the kitchen
+# librespot credential blob into the cache volume and restarts librespot, work
+# the unprivileged orchestrator container cannot do itself. Triggered by
+# radiobox-librespot-reclaim.path when the orchestrator drops the reclaim
+# sentinel. See reclaim-kitchen-spotify-speaker design D3.
+
+[Unit]
+Description=Radiobox — reclaim the kitchen Spotify Connect device to the kitchen account
+# Only meaningful with librespot present; ordering is best-effort.
+After=radiobox-librespot.service
+# Restart-storm backstop in addition to the script's own cooldown guard.
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+
+[Service]
+Type=oneshot
+# Explicit: return to `inactive` after each run so the level-triggered
+# PathExists watcher re-arms and a later reclaim (after the cooldown) re-fires
+# this unit. The orchestrator's own 30s cooldown means a second sentinel is
+# never written while this run is still active, so the "file deleted before the
+# .path re-evaluates" race cannot occur in practice. (critic B3 — confirm the
+# re-fire empirically during Pi validation, tasks.md 8.x.)
+RemainAfterExit=no
+ExecStart={{ radiobox_env_dir }}/radiobox-librespot-reclaim.sh
