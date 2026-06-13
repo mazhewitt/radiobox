@@ -149,9 +149,9 @@ pub struct Config {
     /// `/var/lib/radiobox/reclaim/reclaim.request`.
     pub reclaim_sentinel_path: PathBuf,
     /// Upper bound (ms) on the wait for `Radiobox` to re-register after a
-    /// reclaim restart. Set ≈ librespot cold connect-and-register time
-    /// (measure on the Pi, tasks.md 1.3). Override via
-    /// `RADIOBOX_RECLAIM_TIMEOUT_MS`. Default 12000.
+    /// reclaim restart. Measured on the Pi (tasks.md 1.3) at ≈11s for the
+    /// librespot restart+auth; 20000 leaves margin for the Web API device-list
+    /// entry. Override via `RADIOBOX_RECLAIM_TIMEOUT_MS`. Default 20000.
     pub reclaim_timeout_ms: u64,
     /// Spacing (ms) between device-presence probes during the reclaim wait.
     /// Override via `RADIOBOX_RECLAIM_POLL_INTERVAL_MS`. Default 750.
@@ -463,7 +463,7 @@ impl Config {
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/reclaim/reclaim.request"));
         let reclaim_timeout_ms = match std::env::var("RADIOBOX_RECLAIM_TIMEOUT_MS") {
-            Err(_) => 12_000,
+            Err(_) => 20_000,
             Ok(raw) => match raw.trim().parse::<u64>() {
                 Ok(n) if n > 0 => n,
                 _ => bail!("RADIOBOX_RECLAIM_TIMEOUT_MS='{raw}' is not a positive integer"),

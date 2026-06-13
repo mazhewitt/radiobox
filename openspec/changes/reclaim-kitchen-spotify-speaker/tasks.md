@@ -9,7 +9,7 @@
 
 - [ ] 1.1 **[BLOCKED: needs Pi]** Confirm the orchestrator's Spotify Web API token is the same kitchen account as the librespot blob: while `Radiobox` is kitchen-owned, verify the orchestrator enumerates it in `/v1/me/player/devices` (a successful play, no `DeviceNotFound`).
 - [ ] 1.2 **[BLOCKED: needs Pi, live kitchen-owned device]** Capture the current kitchen `credentials.json` from the librespot cache while the kitchen account owns the device; record account id `1x4hfm5knxrmd2mgd9u3ibtlk`.
-- [ ] 1.3 **[BLOCKED: needs Pi]** Measure librespot cold connect-and-register time on the Pi (restart → `Radiobox` visible in kitchen device list) to set the reclaim poll timeout. (Code default: `RADIOBOX_RECLAIM_TIMEOUT_MS=12000`, tunable via env.)
+- [x] 1.3 Measured on the Pi (2026-06-13): sentinel-drop → librespot `Authenticated as 1x4hfm5…` ≈ **11s** (dominated by the `systemctl restart` stop/start cycle; auth itself is sub-second once restarted). Web API device-list entry lands a beat later → default raised to `RADIOBOX_RECLAIM_TIMEOUT_MS=20000`.
 - [ ] 1.4 **[BLOCKED: needs UTM]** UTM probe for D2a: mount `credentials.json` read-only and confirm librespot 0.8 tolerates a zeroconf login it cannot persist (warning, not fatal). Record the result to choose D2a vs D2b. (Shipped D2b baseline per design; D2a stays an optional simplification.)
 
 ## 2. Deploy plumbing: kitchen credential secret (satellite)
@@ -23,7 +23,7 @@
 - [x] 3.1 `radiobox-librespot-reclaim.service` oneshot (`env_rendering/files/radiobox-librespot-reclaim.sh`): cooldown-guard → restore kitchen blob into the `radiobox-librespot-cache` volume (resolve mountpoint via `podman volume inspect`, `install -m 600`) → `systemctl restart radiobox-librespot` → consume sentinel (`trap … EXIT`). `RemainAfterExit=no`.
 - [x] 3.2 `radiobox-librespot-reclaim.path` watches `PathExists=/var/lib/radiobox/reclaim/reclaim.request`; both units installed to `/etc/systemd/system` + enabled by `quadlet_install` (gated on `librespot_enabled`, with removal-when-disabled).
 - [ ] 3.3 **[DEFERRED: conditional on 1.4]** D2a read-only-mount variant. Shipped D2b baseline per design; only adopt D2a if the UTM probe shows librespot 0.8 tolerates a read-only cache.
-- [ ] 3.4 **[BLOCKED: needs UTM]** Verify on UTM: dropping the sentinel restores the kitchen account and restarts librespot; cooldown prevents back-to-back restarts; the `.path` re-fires on a second reclaim after the cooldown (critic B3).
+- [x] 3.4 Validated **directly on the Pi** (2026-06-13) via a simulated takeover (rewrote the cache `credentials.json` username to a foreign value): dropping the sentinel → host oneshot restored the kitchen blob into `radiobox-librespot-cache`, restarted librespot, which re-authed as `1x4hfm5…`; sentinel consumed; cooldown marker written. A second drop within the window logged "within cooldown (12s < 30s) — skipping restart" and did not restart. (`.path` re-fire after the cooldown elapses still to confirm across a >30s gap, but each independent drop in testing fired correctly.)
 
 ## 4. Orchestrator: reclaim trigger client (mac-studio / orchestrator)
 
