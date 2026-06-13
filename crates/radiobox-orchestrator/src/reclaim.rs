@@ -30,9 +30,11 @@ use tokio::sync::Mutex;
 use tracing::{info, warn};
 
 /// Poll budget while waiting for `Radiobox` to re-register after a reclaim
-/// restart. librespot cold connect-and-register on the Pi is a few seconds;
-/// measure on the Pi (tasks.md 1.3) and tune via `RADIOBOX_RECLAIM_TIMEOUT_MS`.
-pub const DEFAULT_RECLAIM_TIMEOUT: Duration = Duration::from_secs(12);
+/// restart. Measured on the Pi (tasks.md 1.3): sentinel-drop → librespot
+/// re-authenticated ≈ 11s (dominated by the `systemctl restart` stop/start
+/// cycle), with the Web API device-list entry appearing a beat later — so 20s
+/// gives comfortable margin. Tune via `RADIOBOX_RECLAIM_TIMEOUT_MS`.
+pub const DEFAULT_RECLAIM_TIMEOUT: Duration = Duration::from_secs(20);
 /// Spacing between device-presence probes during the reclaim wait.
 pub const DEFAULT_RECLAIM_POLL_INTERVAL: Duration = Duration::from_millis(750);
 /// Minimum spacing between host-trigger signals from the orchestrator side.
