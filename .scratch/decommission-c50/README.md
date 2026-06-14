@@ -1,6 +1,6 @@
 # Decommission the Jabra Chat 50
 
-Status: ready-for-human (triaged 2026-06-14) — code cleanup already landed via the pipewire/XVF migration; only the physical unplug remains
+Status: resolved (2026-06-14) — C50 physically unplugged by mazda; code cleanup already landed via the pipewire/XVF migration (see Triage below). Nothing left to do.
 
 ## Triage (2026-06-14)
 
