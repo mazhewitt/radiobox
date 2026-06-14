@@ -650,6 +650,9 @@ pub async fn spawn_orchestrator_with_options(
         reclaim_timeout_ms: 12_000,
         reclaim_poll_interval_ms: 750,
         reclaim_cooldown_ms: 30_000,
+        forcestop_enabled: false,
+        forcestop_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-forcestop.request"),
+        forcestop_cooldown_ms: 30_000,
     };
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);

@@ -1,0 +1,26 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-librespot-forcestop.service.j2
+# Installed to /etc/systemd/system/radiobox-librespot-forcestop.service
+#
+# Plain host systemd oneshot (NOT a Quadlet) — it restarts the librespot Quadlet
+# unit, work the unprivileged orchestrator container cannot do itself. Triggered
+# by radiobox-librespot-forcestop.path when the orchestrator drops the
+# force-stop sentinel because a user stop/pause found Spotify `Degraded`.
+# RESTART-ONLY — no credential restore (that is the reclaim oneshot's job, on a
+# distinct trigger). See stop-speaker-when-spotify-degraded design D1/D2/D3.
+
+[Unit]
+Description=Radiobox — force-stop the kitchen speaker by restarting librespot (degraded Spotify)
+# Only meaningful with librespot present; ordering is best-effort.
+After=radiobox-librespot.service
+# Restart-storm backstop in addition to the script's own cooldown guard.
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+
+[Service]
+Type=oneshot
+# Explicit: return to `inactive` after each run so the level-triggered
+# PathExists watcher re-arms and a later force-stop (after the cooldown) re-fires
+# this unit. The orchestrator's own 30s cooldown means a second sentinel is
+# never written while this run is still active.
+RemainAfterExit=no
+ExecStart={{ radiobox_env_dir }}/radiobox-librespot-forcestop.sh

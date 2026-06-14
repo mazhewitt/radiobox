@@ -337,6 +337,18 @@
     mode: "0755"
   when: librespot_enabled | default(true) | bool
 
+# stop-speaker-when-spotify-degraded: host force-stop oneshot script (run by
+# radiobox-librespot-forcestop.service). Restart-only — no credential restore.
+# Reuses the reclaim sentinel directory (created above) with a distinct filename.
+- name: stop-speaker-when-spotify-degraded — install host force-stop script
+  ansible.builtin.copy:
+    src: radiobox-librespot-forcestop.sh
+    dest: "{{ radiobox_env_dir }}/radiobox-librespot-forcestop.sh"
+    owner: root
+    group: root
+    mode: "0755"
+  when: librespot_enabled | default(true) | bool
+
 # control-lights-skill: per-host state directory for the Hue app_key file
 # (provisioned out-of-band via `make pair-hue --pi-host=...`) and the
 # orchestrator-managed group-name cache. Mirrors the Spotify token-state

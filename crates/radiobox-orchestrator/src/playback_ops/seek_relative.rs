@@ -401,6 +401,9 @@ mod tests {
             reclaim_timeout_ms: 12_000,
             reclaim_poll_interval_ms: 750,
             reclaim_cooldown_ms: 30_000,
+            forcestop_enabled: false,
+            forcestop_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-forcestop.request"),
+            forcestop_cooldown_ms: 30_000,
         }
     }
 
@@ -471,6 +474,9 @@ mod tests {
             reclaim_timeout_ms: 12_000,
             reclaim_poll_interval_ms: 750,
             reclaim_cooldown_ms: 30_000,
+            forcestop_enabled: false,
+            forcestop_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-forcestop.request"),
+            forcestop_cooldown_ms: 30_000,
             ..test_config()
         };
         let base = ServerState::new(cfg).expect("state");

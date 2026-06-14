@@ -68,6 +68,13 @@ pub struct ServerState {
     /// as a kill-switch. See [`crate::reclaim`] and
     /// `reclaim-kitchen-spotify-speaker`.
     pub reclaim: Arc<crate::reclaim::ReclaimClient>,
+    /// Orchestrator side of the degraded force-stop fallback: signals the
+    /// privilege-separated host trigger to restart librespot (restart-only, no
+    /// credential restore) when a user stop/pause finds the Spotify Web API
+    /// client `Degraded`. Built unconditionally; honours
+    /// `config.forcestop_enabled` as a kill-switch. See [`crate::forcestop`]
+    /// and `stop-speaker-when-spotify-degraded`.
+    pub forcestop: Arc<crate::forcestop::ForceStopClient>,
     /// Which content provider most recently took ownership of
     /// playback (`Bbc` or `Spotify`). Read by `playback_control` and
     /// `now_playing` to route to the right backend. Written only by
@@ -363,6 +370,13 @@ impl ServerState {
                 cooldown: Duration::from_millis(config.reclaim_cooldown_ms),
             },
         ));
+        let forcestop = Arc::new(crate::forcestop::ForceStopClient::new(
+            crate::forcestop::ForceStopConfig {
+                enabled: config.forcestop_enabled,
+                sentinel_path: config.forcestop_sentinel_path.clone(),
+                cooldown: Duration::from_millis(config.forcestop_cooldown_ms),
+            },
+        ));
         let current_provider = Arc::new(RwLock::new(Provider::Bbc));
 
         // Single skill registration site. Each skill's `manifest()`
@@ -505,6 +519,7 @@ impl ServerState {
             asr,
             spotify_client,
             reclaim,
+            forcestop,
             current_provider,
             last_bbc: RwLock::new(None),
             last_spotify: RwLock::new(None),
