@@ -139,7 +139,7 @@ Baseline edged P+S by 1 utterance. Per the decision rule, the wholesale diet dro
 
 **Eval gate.** Final shipped pass rate: 63/68 = 92.6% (-1 vs baseline). The single regression is ASR-side on `play-from-our-own-correspondent.wav` (model heard "play our own correspondent" without "From"); the parser did the right thing given the input. Accepted in exchange for the playback_control vocabulary expansion.
 
-**Sizing (actual).** ~1 day proposal + eval matrix on laptop Ollama; ~half day collapse + UTM smoke.
+**Sizing (actual).** ~1 day proposal + eval matrix on laptop Ollama; ~half day collapse + Fusion VM smoke.
 
 ---
 
@@ -273,7 +273,7 @@ The latency win is the same proportional gain weather got in S3.5 and applies to
 - Tool surface: separate `play_spotify` tool, not folded into `play_audio` — caller intent is explicit and BBC's tool surface stays untouched.
 - "Play More or Less" disambiguator: family-taught keyword (`spotify` anywhere claims) trumps the unbounded name-collision space. BBC keeps the `bbc` keyword to win when both appear.
 
-**Sizing in retrospect.** ~3 days end-to-end, including UTM smoke. Most of the friction was librespot operationalisation (image choice, ALSA device piping, OAuth-vs-mDNS) rather than orchestrator-side skill code.
+**Sizing in retrospect.** ~3 days end-to-end, including Fusion VM smoke. Most of the friction was librespot operationalisation (image choice, ALSA device piping, OAuth-vs-mDNS) rather than orchestrator-side skill code.
 
 ---
 

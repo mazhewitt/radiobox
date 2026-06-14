@@ -33,20 +33,20 @@ class DeployHarnessTests(unittest.TestCase):
         script = (REPO_ROOT / "deploy/test-from-scratch.sh").read_text()
         self.assertIn("LIMA_AUDIO_DEVICE=''", script)
 
-    def test_utm_deploy_wrapper_targets_utm_inventory(self):
-        script_path = REPO_ROOT / "deploy/utm/deploy.sh"
+    def test_vm_deploy_wrapper_targets_vm_inventory(self):
+        script_path = REPO_ROOT / "deploy/fusion/deploy.sh"
         script = script_path.read_text()
 
         self.assertTrue(script_path.exists())
-        self.assertIn("UTM_VM_HOST", script)
+        self.assertIn("VM_HOST", script)
         self.assertNotIn("RADIOBOX_LIMA_SSH_HOST", script)
         self.assertNotIn("RADIOBOX_LIMA_SSH_PORT", script)
         self.assertNotIn("RADIOBOX_LIMA_SSH_USER", script)
         self.assertIn("radiobox-vm", script)
-        self.assertIn("UTM_OLLAMA_BASE_URL", script)
+        self.assertIn("VM_OLLAMA_BASE_URL", script)
         self.assertIn("ollama_base_url=$ollama_base_url", script)
-        self.assertIn("DEPLOY_UTM_SKIP_HEALTH", script)
-        self.assertIn("DEPLOY_UTM_RUN_VERIFY", script)
+        self.assertIn("DEPLOY_VM_SKIP_HEALTH", script)
+        self.assertIn("DEPLOY_VM_RUN_VERIFY", script)
         self.assertIn("deploy/satellite/health-check.sh", script)
         self.assertIn("mode=\"deploy\"", script)
         self.assertIn("remote_has_radiobox_stack", script)

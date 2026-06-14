@@ -12,7 +12,7 @@ Run the layered laptop suite with:
 make test-all
 ```
 
-The command runs local tests first, then developer-managed UTM full audio, wake-word, and live integration e2e. For prerequisites, skip flags, and target ownership rules, see [deploy/TESTING.md](deploy/TESTING.md).
+The command runs local tests first, then developer-managed Fusion VM full audio, wake-word, and live integration e2e. For prerequisites, skip flags, and target ownership rules, see [deploy/TESTING.md](deploy/TESTING.md).
 
 To validate the full bootstrap path against a fresh Lima instance (run when Ansible roles or Quadlet units change):
 
@@ -24,7 +24,7 @@ make test-from-scratch-deployment
 
 The canonical operator workflow is the Ansible surface under [deploy/ansible](deploy/ansible).
 
-For initial bootstrap of the UTM dev VM:
+For initial bootstrap of the Fusion dev VM:
 
 ```bash
 PYTHONPATH=. python3 deploy/vm/bootstrap_lima_vm.py
@@ -55,12 +55,12 @@ Run the slower verification contract when you need regression confidence rather 
 bash deploy/satellite/verify.sh
 ```
 
-For developer-managed UTM targets, use the convenience wrapper:
+For developer-managed VM targets, use the convenience wrapper:
 
 ```bash
-deploy/utm/deploy.sh <guest>          # auto bootstrap/update, then health
-deploy/utm/deploy.sh health <guest>   # health only
-deploy/utm/deploy.sh verify <guest>   # slow regression verify only
+deploy/fusion/deploy.sh <guest>          # auto bootstrap/update, then health
+deploy/fusion/deploy.sh health <guest>   # health only
+deploy/fusion/deploy.sh verify <guest>   # slow regression verify only
 ```
 
 For resolver live integration from the laptop:
@@ -79,7 +79,7 @@ ssh -L 9222:127.0.0.1:9222 <vm-user>@<vm-ip>
 
 | Var | Purpose | Default |
 | --- | --- | --- |
-| `RESOLVER_URL` | Browser-control service base URL | `http://192.168.64.4:3000` |
+| `RESOLVER_URL` | Browser-control service base URL | `http://radiobox-vm:3000` |
 | `SOCKS_PROXY` | SOCKS5 tunnel for Tier 2 BBC API + UK-gated `LocalMpv` playback | unset |
 | `VM_SSH` | SSH target used by the `VmMpv` playback target | unset |
 | `RADIOBOX_PLAYBACK_TARGET` | Where to play resolved Tier 1/2 streams: `local` (laptop mpv), `vm` (legacy `ssh $VM_SSH mpv`), `dry_run` (HEAD-check only) | `vm` |

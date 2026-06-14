@@ -6,14 +6,14 @@ This runbook describes the single laptop command for the layered Radiobox suite:
 make test-all
 ```
 
-`make test-all` = **local + UTM**. It runs stages in dependency order and exits non-zero at the first failed stage.
+`make test-all` = **local + Fusion VM**. It runs stages in dependency order and exits non-zero at the first failed stage.
 
 1. Local isolated and mocked tests
-2. Developer-managed UTM full audio, wake-word, and live integration tests
+2. Developer-managed Fusion VM full audio, wake-word, and live integration tests
 
 ## Local Stage
 
-The local stage is always first and does not contact UTM, VPN, BBC, a running resolver, live Chromium, or live audio.
+The local stage is always first and does not contact the VM, VPN, BBC, a running resolver, live Chromium, or live audio.
 
 It runs:
 
@@ -50,19 +50,19 @@ All resolver live integration files (`tests/integration/resolver.integration.tes
 
 Podcast live integration tests (`podcast.integration.test.ts`) verify Tier 1 RSS resolution of known podcasts ("in our time", "more or less") against real BBC RSS feeds at `podcasts.files.bbci.co.uk`. No VPN is required for Tier 1 RSS.
 
-## UTM Stage
+## Fusion VM Stage
 
-The UTM stage is developer-managed. The harness **never** starts, stops, deletes, snapshots, restores, or reconfigures the UTM VM. It only connects to an already-running target.
+The Fusion VM stage is developer-managed. The harness **never** starts, stops, deletes, snapshots, restores, or reconfigures the Fusion VM. It only connects to an already-running target.
 
 By default it reads:
 
 ```bash
-UTM_VM_HOST=<utm-ip-or-hostname>
-UTM_VM_USER=<utm-user>
-UTM_VM_PORT=22
+VM_HOST=<vm-hostname-or-ip>
+VM_USER=<vm-user>
+VM_PORT=22
 ```
 
-The UTM target must already be running and reachable over SSH before the stage begins. Missing or unreachable UTM configuration is a hard precondition failure for `make test-all`.
+The VM target must already be running and reachable over SSH before the stage begins. Missing or unreachable VM configuration is a hard precondition failure for `make test-all`.
 
 The stage runs:
 
@@ -75,11 +75,11 @@ deploy/satellite/tests/play-stop-live-radio-fixture-e2e.sh
 deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh
 ```
 
-It also opens an SSH tunnel to the UTM resolver and runs `podcast.integration.test.ts` (Tier 1 RSS, no VPN required).
+It also opens an SSH tunnel to the Fusion VM resolver and runs `podcast.integration.test.ts` (Tier 1 RSS, no VPN required).
 
-UTM prerequisites:
+Fusion VM prerequisites:
 
-- an already-running UTM Linux guest
+- an already-running Fusion Linux guest (accessible via `radiobox-vm` or `VM_HOST`)
 - passwordless SSH and passwordless sudo for the configured user
 - Radiobox services already provisioned on the guest by `deploy/ansible/bootstrap.yml`
 - BBC/VPN credentials and BBC session state suitable for live playback
@@ -91,15 +91,15 @@ UTM prerequisites:
 You can run only this stage with:
 
 ```bash
-make test-utm
+make test-vm
 ```
 
 ## Partial Run
 
-To run the local stage only and skip UTM full e2e:
+To run the local stage only and skip Fusion VM full e2e:
 
 ```bash
-make test-all SKIP_UTM_E2E=1
+make test-all SKIP_VM_E2E=1
 ```
 
 This prints a partial-run message. A partial run validates local stages only and does not validate full audio or wake-word end-to-end behaviour. It should not be treated as the full layered suite.
@@ -121,7 +121,7 @@ Run `make test-from-scratch-deployment` before merging changes that touch any of
 - `deploy/vm/bootstrap_lima_vm.py`
 - Quadlet unit files (`.container`, `.network`, `.volume` templates)
 
-UTM never re-bootstraps, so provisioning-only bugs must be caught here.
+Fusion VM never re-bootstraps, so provisioning-only bugs must be caught here.
 
 From-scratch prerequisites:
 
@@ -138,7 +138,7 @@ From-scratch prerequisites:
 ## Target Ownership Summary
 
 - Local: no VM or live service ownership.
-- UTM: developer-owned, already running, never lifecycle-managed by the harness.
+- Fusion VM: developer-owned, already running, never lifecycle-managed by the harness.
 - From-scratch (Lima): harness-owned, disposable, torn down by the harness. Only invoked via `make test-from-scratch-deployment`.
 
 See [../TEST_STRATEGY.md](../TEST_STRATEGY.md) for the broader testing model and layer definitions.
