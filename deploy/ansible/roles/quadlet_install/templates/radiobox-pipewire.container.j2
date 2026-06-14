@@ -49,6 +49,11 @@ Environment=RADIOBOX_XVF_PCM_LEVEL={{ pipewire_xvf_pcm_level }}
 # PCM the VM forwards to the host speakers, and the entrypoint creates an
 # explicit `kitchen` sink on it. Empty on the Pi (XVF rename supplies kitchen).
 Environment=RADIOBOX_KITCHEN_ALSA_PATH={{ pipewire_kitchen_alsa_path | default('') }}
+# Dev-host kitchen_mic source: on a host with no XVF (Fusion VM) set this to the
+# local ALSA capture PCM and the entrypoint publishes an explicit `kitchen_mic`
+# source the wakeword captures via `kitchen_capture`, mirroring the Pi. Empty on
+# the Pi (the XVF/WirePlumber rename supplies kitchen_mic).
+Environment=RADIOBOX_KITCHEN_MIC_ALSA_PATH={{ pipewire_kitchen_mic_alsa_path | default('') }}
 Pull=never
 # Real-time scheduling: PipeWire silently drops RT in a container without these.
 # SYS_NICE + an rtprio ulimit let it acquire RT priority (the gate ran fine, but
