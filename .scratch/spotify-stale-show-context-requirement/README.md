@@ -1,6 +1,6 @@
 # Spotify spec self-contradicts: stale "show context URI" requirement
 
-Status: resolved (2026-06-05) → `openspec/changes/reconcile-spotify-show-dispatch-spec` (awaiting archive)
+Status: resolved (2026-06-05) → archived `openspec/changes/archive/2026-06-07-reconcile-spotify-show-dispatch-spec/`
 Reported: 2026-06-04
 Reporter: mazda
 Related: openspec/changes/archive/2026-06-01-add-spotify-podcast-latest/, openspec/changes/archive/2026-06-04-add-spotify-episode-selector/

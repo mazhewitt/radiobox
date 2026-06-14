@@ -1,6 +1,6 @@
 # Quadlet healthcheck + auto-restart for every long-running container
 
-Status: implemented + validated (2026-06-05) → `openspec/changes/generalise-container-healthchecks` (awaiting archive)
+Status: resolved (2026-06-05) → archived `openspec/changes/archive/2026-06-05-generalise-container-healthchecks/`
 
 > **Implemented + validated 2026-06-05.** All three units carry the `Health*`
 > stanza; UTM shows all `healthy`, an induced freeze → kill → systemd restart in
