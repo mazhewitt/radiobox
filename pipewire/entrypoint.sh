@@ -81,6 +81,46 @@ EOF
   echo "radiobox-pipewire: kitchen ALSA sink → ${RADIOBOX_KITCHEN_ALSA_PATH}"
 fi
 
+# Dev-host kitchen_mic source: mirror the Pi's capture path on a host with no
+# XVF3800 (Fusion VM). On the Pi, PipeWire owns the XVF card and WirePlumber
+# renames its input to the `kitchen_mic` source that the `kitchen_capture` ALSA
+# PCM (satellite/etc/asound.conf) binds to — that is how the wakeword captures
+# THROUGH the engine. On the dev VM, WirePlumber's ALSA monitor enumerates no
+# cards in-container, so there is no auto-created source. When
+# RADIOBOX_KITCHEN_MIC_ALSA_PATH is set (Fusion host_vars), create an explicit
+# ALSA capture source named `kitchen_mic` on that PCM — symmetric with the
+# `kitchen` sink above — so `wake_capture_device: kitchen_capture` works exactly
+# as on the Pi. Unset on the Pi, where the XVF rename supplies `kitchen_mic`.
+# NB: a Fusion HD-Audio capture device with no host-mic passthrough opens cleanly
+# but yields digital silence; the topology still mirrors the Pi and goes live the
+# moment Fusion is granted the Mac microphone.
+if [ -n "${RADIOBOX_KITCHEN_MIC_ALSA_PATH:-}" ]; then
+  cat > /etc/pipewire/pipewire.conf.d/21-kitchen-mic-alsa.conf <<EOF
+context.objects = [
+  {
+    factory = adapter
+    args = {
+      factory.name     = api.alsa.pcm.source
+      node.name        = "kitchen_mic"
+      node.nick        = "kitchen_mic"
+      node.description = "kitchen_mic (local ALSA ${RADIOBOX_KITCHEN_MIC_ALSA_PATH})"
+      media.class      = "Audio/Source"
+      api.alsa.path    = "${RADIOBOX_KITCHEN_MIC_ALSA_PATH}"
+      audio.channels   = 2
+      audio.rate       = 48000
+      audio.position   = [ FL FR ]
+      # Keep the capture device open and processing even with no connected
+      # client, so the wakeword's kitchen_capture stream gets frames immediately
+      # rather than eating a device-open resume at the start of each turn.
+      node.always-process = true
+      api.alsa.headroom = 8192
+    }
+  }
+]
+EOF
+  echo "radiobox-pipewire: kitchen_mic ALSA source → ${RADIOBOX_KITCHEN_MIC_ALSA_PATH}"
+fi
+
 # Set the XVF DAC output level once the card is open (gate 1.4 finding: PipeWire
 # resets the XVF `PCM` mixer to a quiet default → the A10 sleeps on the weak aux
 # signal). RADIOBOX_XVF_CARD / RADIOBOX_XVF_PCM_LEVEL come from the env.
@@ -135,7 +175,31 @@ set_default_kitchen() {
   done
   echo "radiobox-pipewire: note — kitchen sink not found to set as default (no XVF on this host?)" >&2
 }
-( relax_socket_perms; sleep 5; set_xvf_pcm_level; set_default_kitchen ) &
+# Dev-host capture enable: the Fusion HD-Audio card boots with its analog
+# `Capture` switch muted at 0 dB and `Mic Boost` at zero, so `kitchen_mic` (and
+# thus the wakeword) gets digital silence even with the host mic passed through.
+# When RADIOBOX_KITCHEN_MIC_ALSA_PATH is set (dev VM only — the Pi's XVF has no
+# such controls), unmute and open the capture path so the host mic is audible to
+# the wake loop. Mirrors set_xvf_pcm_level for the capture side. No-op/best-effort
+# on any card whose control set differs (|| true).
+set_kitchen_mic_capture_level() {
+  local path="${RADIOBOX_KITCHEN_MIC_ALSA_PATH:-}"
+  [ -n "$path" ] || return 0
+  # "hw:0,0" → card index "0".
+  local card="${path#hw:}"; card="${card%%,*}"
+  case "$card" in ''|*[!0-9]*) card=0 ;; esac
+  for _ in $(seq 1 20); do
+    if amixer -c "$card" sget Capture >/dev/null 2>&1; then
+      amixer -c "$card" sset Capture 100% cap unmute >/dev/null 2>&1 || true
+      amixer -c "$card" sset 'Mic Boost' 100% >/dev/null 2>&1 || true
+      echo "radiobox-pipewire: enabled capture on card $card (Capture unmuted @100%, Mic Boost max)"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "radiobox-pipewire: note — capture 'Capture' control not found on card '$card' (no local mic?)" >&2
+}
+( relax_socket_perms; sleep 5; set_xvf_pcm_level; set_kitchen_mic_capture_level; set_default_kitchen ) &
 
 # Start from clean WirePlumber state (ephemeral here anyway; removes any in-life
 # cache that could re-apply a stale per-device suspend timeout).

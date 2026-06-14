@@ -3,17 +3,27 @@
 # Shared laptop-VM defaults live in group_vars/laptop_vms.yml.
 # Secrets live in group_vars/laptop_vms.sops.yml.
 
-# Ollama LAN endpoint — UTM reaches the laptop-host's Ollama over mDNS. We use
-# the laptop's mDNS hostname rather than its LAN IP so the target survives DHCP
-# changes as the laptop roams; UTM and the laptop must share an L2 subnet (the
-# cross-subnet mDNS reflector only forwards multicast, not the unicast that
-# follows). Per project_dev_ollama_local the laptop is the dev Ollama target;
-# the Mac Studio is the prod path.
-ollama_base_url: "http://Mazdas-MacBook-Pro-3.local:11434"
+# Ollama LAN endpoint — the VM reaches the laptop-host's Ollama. Under VMware
+# Fusion NAT (vmnet8) the host is always reachable from the guest at the fixed
+# NAT host-interface address 192.168.158.1, which is more stable than the
+# laptop's mDNS name (the -2/-3 suffix drifts and is unresolvable in-container).
+# Per project_dev_ollama_local the laptop is the dev Ollama target; the Mac
+# Studio is the prod path.
+ollama_base_url: "http://192.168.158.1:11434"
 
-# UTM exposes a real ALSA capture device through the host audio stack.
+# Wakeword capture mirrors the Pi: under PipeWire the engine owns the capture
+# device and publishes a `kitchen_mic` source; the wakeword captures THROUGH the
+# engine via the `kitchen_capture` pipewire-alsa PCM (satellite/etc/asound.conf),
+# exactly as on the Pi (radiobox-pi.yml). On the Pi `kitchen_mic` is the XVF mic
+# renamed by WirePlumber; on this Fusion VM the engine synthesizes `kitchen_mic`
+# from the local HD-Audio capture PCM (pipewire_kitchen_mic_alsa_path below).
+# Fusion's emulated capture opens cleanly but yields silence until the Mac grants
+# Fusion microphone access — the topology is identical to the Pi either way.
 wake_enabled: "true"
-wake_capture_device: "hw:0,0"
+wake_capture_device: "kitchen_capture"
+# Local ALSA capture PCM the engine turns into the `kitchen_mic` source (card 0,
+# the Fusion HD-Audio device). Empty/unset on the Pi (XVF rename supplies it).
+pipewire_kitchen_mic_alsa_path: "hw:0,0"
 # Dev kitchen sink: UTM has no XVF3800, so PipeWire has no `kitchen` sink and
 # content has nowhere local to play (it would only ever reach the Onkyo). Point
 # the entrypoint at UTM's emulated playback PCM (card 0 → the VM forwards it to
