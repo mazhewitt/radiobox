@@ -294,8 +294,11 @@
 
 # reclaim-kitchen-spotify-speaker: shared sentinel directory the orchestrator
 # container drops reclaim requests into and the host radiobox-librespot-reclaim
-# .path watches. Bind-mounted into the orchestrator (see its Quadlet). Only the
-# Pi runs librespot, so gate on librespot_enabled.
+# .path watches. The orchestrator Quadlet bind-mounts this directory
+# UNCONDITIONALLY, so it must always exist or `podman run` fails at startup with
+# `statfs ...: no such file or directory` — even on hosts where librespot is
+# disabled (e.g. the dev VM). Only the host-side reclaim units (.path/.service/
+# script below) are gated on librespot_enabled; the mount source is not.
 - name: reclaim-kitchen-spotify-speaker — ensure reclaim sentinel directory exists
   ansible.builtin.file:
     path: "{{ radiobox_lib_dir }}/reclaim"
@@ -303,7 +306,6 @@
     owner: root
     group: root
     mode: "0755"
-  when: librespot_enabled | default(true) | bool
 
 # Provision the known-good kitchen librespot credentials blob from the
 # SOPS-encrypted inventory. `librespot_kitchen_credentials` holds the raw
