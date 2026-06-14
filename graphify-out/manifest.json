@@ -1935,9 +1935,9 @@
     "semantic_hash": "9a26273a85c5b0c844b360a413f742a6"
   },
   "resolver/tests/unit/volumeHost.test.ts": {
-    "mtime": 1781212545.5038595,
-    "ast_hash": "cafb8726047c3623f1b7d26abf48cf05",
-    "semantic_hash": "cafb8726047c3623f1b7d26abf48cf05"
+    "mtime": 1781463121.9576206,
+    "ast_hash": "e3a381310cbf99ba1d966782b1a977a9",
+    "semantic_hash": ""
   },
   "resolver/tests/unit/volumeZone.test.ts": {
     "mtime": 1781212545.5039186,

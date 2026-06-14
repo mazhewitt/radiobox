@@ -508,3 +508,47 @@ describe('POST /volume/host — mpv volume property untouched (task 4.4)', () =>
     }
   })
 })
+
+// ── Concurrent +10 commands compose via relative deltas (regression) ──────────
+// Spec scenario (playback-control-skip-volume §11): two rapid "louder" voice
+// commands fire within 100ms, each dispatched as delta_percent:+10 to the
+// resolver, and host volume rises by ~20%. The correctness argument is that
+// amixer takes a RELATIVE delta ("10%+"), so two concurrent calls compose
+// naturally — there is no read-modify-write race and the volume mutex was
+// removed in §11. The orchestrator-side concurrency test was deleted with the
+// mutex; this is the resolver-side equivalent that was never written
+// (.scratch/resolver-volume-host-concurrent-test/). It locks in the relative-
+// delta contract: a regression that caches the current value and writes an
+// absolute target — turning two +10s into a single +10 — would drop the "10%+"
+// shell-outs and fail here.
+describe('setHostVolume — concurrent +10 commands compose (regression)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('fires two independent amixer "10%+" sset shell-outs, not one deduped/serialised call', async () => {
+    // Robust to interleaving: branch on the command rather than call order, since
+    // the two concurrent calls' sget/sset pairs arrive interleaved.
+    vi.mocked(exec).mockImplementation((cmd: any, cb: any) => {
+      if (String(cmd).includes('sset')) {
+        cb(null, `  Mono: Playback 39322 [60%] [on]\n`, '') // post-adjustment report
+      } else {
+        cb(null, `  Mono: Playback 26214 [40%] [on]\n`, '') // sget: current volume
+      }
+      return {} as any
+    })
+
+    await Promise.all([realSetHostVolume(10), realSetHostVolume(10)])
+
+    const ssetCalls = vi
+      .mocked(exec)
+      .mock.calls.map((c) => String(c[0]))
+      .filter((cmd) => cmd.includes('sset'))
+
+    // Two concurrent +10 requests => two relative-delta sset shell-outs, each "10%+".
+    expect(ssetCalls).toHaveLength(2)
+    for (const cmd of ssetCalls) {
+      expect(cmd).toMatch(/10%\+/)
+    }
+  })
+})
