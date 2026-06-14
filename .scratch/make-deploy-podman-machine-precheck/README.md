@@ -1,6 +1,6 @@
 # `make deploy-pi` / `deploy-utm` fail late when Podman machine isn't running
 
-Status: needs-triage
+Status: resolved (2026-06-14) — added a `podman-check` fail-fast target (option 1; macOS-only `podman info` probe) wired as a prerequisite of `deploy-vm` (formerly `deploy-utm`), `deploy-pi`, and `update-pi`. Verified both paths: green when the machine is up, clear "run podman machine start" message + non-zero exit when down.
 Reported: 2026-05-21
 Reporter: mazda
 
