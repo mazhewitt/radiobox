@@ -1,16 +1,16 @@
 # Graph Report - radiobox  (2026-06-14)
 
 ## Corpus Check
-- 555 files · ~611,854 words
+- 555 files · ~612,301 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 9267 nodes · 16198 edges · 699 communities (590 shown, 109 thin omitted)
+- 9268 nodes · 16201 edges · 683 communities (575 shown, 108 thin omitted)
 - Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 585 edges (avg confidence: 0.79)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `dc73d96a`
+- Built from commit: `76087307`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -627,45 +627,29 @@
 - [[_COMMUNITY_Community 633|Community 633]]
 - [[_COMMUNITY_Community 634|Community 634]]
 - [[_COMMUNITY_Community 635|Community 635]]
-- [[_COMMUNITY_Community 636|Community 636]]
-- [[_COMMUNITY_Community 637|Community 637]]
 - [[_COMMUNITY_Community 638|Community 638]]
-- [[_COMMUNITY_Community 639|Community 639]]
-- [[_COMMUNITY_Community 640|Community 640]]
 - [[_COMMUNITY_Community 641|Community 641]]
 - [[_COMMUNITY_Community 642|Community 642]]
-- [[_COMMUNITY_Community 643|Community 643]]
 - [[_COMMUNITY_Community 644|Community 644]]
 - [[_COMMUNITY_Community 645|Community 645]]
 - [[_COMMUNITY_Community 646|Community 646]]
 - [[_COMMUNITY_Community 647|Community 647]]
 - [[_COMMUNITY_Community 648|Community 648]]
-- [[_COMMUNITY_Community 649|Community 649]]
 - [[_COMMUNITY_Community 650|Community 650]]
-- [[_COMMUNITY_Community 651|Community 651]]
 - [[_COMMUNITY_Community 652|Community 652]]
 - [[_COMMUNITY_Community 653|Community 653]]
 - [[_COMMUNITY_Community 654|Community 654]]
 - [[_COMMUNITY_Community 673|Community 673]]
 - [[_COMMUNITY_Community 683|Community 683]]
 - [[_COMMUNITY_Community 684|Community 684]]
-- [[_COMMUNITY_Community 686|Community 686]]
-- [[_COMMUNITY_Community 687|Community 687]]
 - [[_COMMUNITY_Community 688|Community 688]]
-- [[_COMMUNITY_Community 689|Community 689]]
 - [[_COMMUNITY_Community 690|Community 690]]
-- [[_COMMUNITY_Community 691|Community 691]]
 - [[_COMMUNITY_Community 692|Community 692]]
-- [[_COMMUNITY_Community 693|Community 693]]
-- [[_COMMUNITY_Community 694|Community 694]]
-- [[_COMMUNITY_Community 695|Community 695]]
-- [[_COMMUNITY_Community 696|Community 696]]
-- [[_COMMUNITY_Community 697|Community 697]]
 - [[_COMMUNITY_Community 698|Community 698]]
 
 ## God Nodes (most connected - your core abstractions)
-1. `tool_call_to_command()` - 56 edges
-2. `call()` - 49 edges
+1. `tool_call_to_command()` - 57 edges
+2. `call()` - 50 edges
 3. `parse_maths()` - 48 edges
 4. `convert()` - 48 edges
 5. `verify.sh script` - 46 edges
@@ -709,7 +693,7 @@
 - 1-file cycle: `crates/radiobox-orchestrator/src/confirmation.rs -> crates/radiobox-orchestrator/src/confirmation.rs`
 - 1-file cycle: `crates/radiobox-orchestrator/src/eq.rs -> crates/radiobox-orchestrator/src/eq.rs`
 
-## Communities (699 total, 109 thin omitted)
+## Communities (683 total, 108 thin omitted)
 
 ### Community 0 - "Playback Control Logic"
 Cohesion: 0.05
@@ -728,8 +712,8 @@ Cohesion: 0.06
 Nodes (67): AppError, Arc, IntoResponse, Json, Result, ServerState, State, Value (+59 more)
 
 ### Community 4 - "Playback Error Handling"
-Cohesion: 0.06
-Nodes (101): AppError, Arc, Config, ContentType, MockServer, NowPlayingState, Option, PlaybackControlRequestAction (+93 more)
+Cohesion: 0.09
+Nodes (76): AppError, Arc, Config, ContentType, MockServer, NowPlayingState, Option, PlaybackControlRequestAction (+68 more)
 
 ### Community 5 - "Date Parsing Utilities"
 Cohesion: 0.07
@@ -745,7 +729,7 @@ Nodes (72): ActivationWriter, AsrClient, BridgeClient, CachedDependencyHealth, A
 
 ### Community 8 - "Playback State Server"
 Cohesion: 0.07
-Nodes (43): startTestServer(), TestServer, makeStubResolver(), createResolver(), normalizeStation(), resolveStationId(), STATIONS, duckPlayback() (+35 more)
+Nodes (45): startTestServer(), TestServer, makeStubResolver(), ContentQuery, createResolver(), Resolver, normalizeStation(), resolveStationId() (+37 more)
 
 ### Community 9 - "Content Resolution Client"
 Cohesion: 0.05
@@ -776,12 +760,12 @@ Cohesion: 0.06
 Nodes (36): AirplaySession, amain(), build_app(), Config, _eiscp_packet(), eiscp_power_on(), eiscp_query(), eiscp_reachable() (+28 more)
 
 ### Community 16 - "Airplay Session Management"
-Cohesion: 0.05
-Nodes (93): Arc, Config, MockServer, PlaybackOpsError, Result, ServerState, String, TempDir (+85 more)
+Cohesion: 0.08
+Nodes (60): Arc, Config, MockServer, PlaybackOpsError, Result, ServerState, String, TempDir (+52 more)
 
 ### Community 17 - "Tool Call Parsing"
 Cohesion: 0.09
-Nodes (59): Command, Option, PlaybackAction, Result, String, Value, add_to_shopping_list_parses(), bad_playback_action_rejected() (+51 more)
+Nodes (60): Command, Option, PlaybackAction, Result, String, Value, add_to_shopping_list_parses(), bad_playback_action_rejected() (+52 more)
 
 ### Community 18 - "Shelly Device Control"
 Cohesion: 0.06
@@ -792,16 +776,16 @@ Cohesion: 0.08
 Nodes (53): ManifestEntry, Option, Path, PathBuf, Result, main(), String, Value (+45 more)
 
 ### Community 20 - "Authentication State"
-Cohesion: 0.13
-Nodes (25): Claim, Default, Error, IntentVia, Option, OrchestratorContext, ResolvedCommand, Result (+17 more)
+Cohesion: 0.08
+Nodes (39): AppError, Arc, Claim, ContentType, Default, Error, IntentVia, Option (+31 more)
 
 ### Community 21 - "Spotify Episode Parsing"
 Cohesion: 0.04
 Nodes (6): Captures, PlaybackAction, Regex, match_action(), playback_action_name(), PlaybackPattern
 
 ### Community 22 - "Spotify Search Queries"
-Cohesion: 0.08
-Nodes (43): Config, ResolverError, Result, Value, Config, ContentType, PlaybackEnvelope, ResolvedContent (+35 more)
+Cohesion: 0.05
+Nodes (63): CachedEntry, Config, ResolverError, Result, Value, Config, ContentType, PlaybackEnvelope (+55 more)
 
 ### Community 23 - "Manifest Entry Parsing"
 Cohesion: 0.07
@@ -828,8 +812,8 @@ Cohesion: 0.11
 Nodes (48): Arc, Drop, JoinHandle, Mutex, MutexGuard, Option, PathBuf, Result (+40 more)
 
 ### Community 29 - "On-Demand Playback Execution"
-Cohesion: 0.11
-Nodes (41): String, Value, Vec, weather_scoped_tool_list_is_exactly_weather_query(), add_to_shopping_list_schema(), calculate_schema(), cancel_timer_schema(), control_lights_tools() (+33 more)
+Cohesion: 0.10
+Nodes (42): String, Value, Vec, waste_scoped_tool_list_is_exactly_waste_collection_query(), weather_scoped_tool_list_is_exactly_weather_query(), add_to_shopping_list_schema(), calculate_schema(), cancel_timer_schema() (+34 more)
 
 ### Community 30 - "Voice Intent Classification"
 Cohesion: 0.09
@@ -845,7 +829,7 @@ Nodes (40): Arc, Config, Duration, HashSet, JoinHandle, Json, JsonRejection, Res
 
 ### Community 33 - "Event Context Layers"
 Cohesion: 0.09
-Nodes (36): a_stick_of_butter_in_grams(), calc_expr(), conv_fields(), convert_two_cups_to_millilitres(), corpus_14_whats_a_third_of_500(), corpus_15_60_percent_of_400_ml(), corpus_1_350_fahrenheit_in_celsius(), corpus_2_180c_to_fahrenheit() (+28 more)
+Nodes (34): a_stick_of_butter_in_grams(), conv_fields(), convert_two_cups_to_millilitres(), corpus_14_whats_a_third_of_500(), corpus_15_60_percent_of_400_ml(), corpus_1_350_fahrenheit_in_celsius(), corpus_2_180c_to_fahrenheit(), corpus_5_how_many_ml_in_a_cup() (+26 more)
 
 ### Community 34 - "Skill Schema Prompts"
 Cohesion: 0.20
@@ -873,7 +857,7 @@ Nodes (25): Claim, Default, Error, IntentVia, Option, OrchestratorContext, Resol
 
 ### Community 40 - "Color Resolution Logic"
 Cohesion: 0.06
-Nodes (24): audio_loop_liveness(), get_health_snapshot(), Return (audio_loop_alive, last_tick_ms_ago) for the health snapshot.      A stal, Return a runtime health snapshot for the wakeword service.          This is a sh, Audio-loop liveness signal + the /health 503 carve-out (D3/D4)., A recent detect-loop tick reports audio_loop_alive=True + small age., A loop that last ticked beyond the freeze threshold is not alive., /health flips to HTTP 503 (well-formed JSON) when the loop stalls. (+16 more)
+Nodes (26): audio_loop_liveness(), get_health_snapshot(), health_handler(), Return (audio_loop_alive, last_tick_ms_ago) for the health snapshot.      A stal, Return a runtime health snapshot for the wakeword service.          This is a sh, Handle loopback /health requests., Audio-loop liveness signal + the /health 503 carve-out (D3/D4)., A recent detect-loop tick reports audio_loop_alive=True + small age. (+18 more)
 
 ### Community 41 - "Satellite Client Router"
 Cohesion: 0.13
@@ -892,8 +876,8 @@ Cohesion: 0.10
 Nodes (38): Error, Regex, Result, compile(), default_strip_handles_ay_jarvis_mis_transcription(), default_strip_handles_hi_jarvis(), default_strip_handles_my_jarvis_mis_transcription(), default_strip_handles_punctuation_tail() (+30 more)
 
 ### Community 45 - "Corpus Routing Matrix"
-Cohesion: 0.08
-Nodes (28): buildShimManifest(), CacheEntry, liveShimCache, looksLikeValidRewindBody(), transformRewindManifest(), als, currentTurnId(), SpanContext (+20 more)
+Cohesion: 0.10
+Nodes (25): buildShimManifest(), CacheEntry, liveShimCache, looksLikeValidRewindBody(), transformRewindManifest(), currentTurnId(), ResolverError, parser (+17 more)
 
 ### Community 46 - "Corpus Manifest Loading"
 Cohesion: 0.09
@@ -932,8 +916,8 @@ Cohesion: 0.15
 Nodes (31): Args, build_auth_url(), CommandRunner, exchange_code(), generate_pkce(), http_response_404(), http_response_ok(), main() (+23 more)
 
 ### Community 55 - "VAD Endpoint Capture"
-Cohesion: 0.17
-Nodes (12): Requirement: Evaluate arbitrary JavaScript, Requirement: Playback is controlled exclusively through `/playback/*`, Requirement: Search BBC Sounds, Requirement: Status endpoint includes playback, Requirements, Scenario: `/action` is used for non-playback clicks, Scenario: Execute a script that returns a value, Scenario: Execute a script that throws (+4 more)
+Cohesion: 0.04
+Nodes (51): Requirement: Browser runtime diagnostics are evidence-based, Requirement: Canonical playback-state shape, Requirement: Chromium runs in a Podman container joined to the `bbc` network namespace, Requirement: Evaluate arbitrary JavaScript, Requirement: Manage browser lifecycle, Requirement: Navigate to a URL, Requirement: Orchestrator delegates all Tier 3 work to the resolver via `POST /resolve`, Requirement: Perform an action by ARIA role and name (+43 more)
 
 ### Community 56 - "Browser State Management"
 Cohesion: 0.20
@@ -944,8 +928,8 @@ Cohesion: 0.12
 Nodes (29): ClassifierInner, HashMap, Option, Path, Result, Self, String, Vec (+21 more)
 
 ### Community 58 - "VPN Connection Tests"
-Cohesion: 0.33
-Nodes (19): Command, Into, Option, make_convert(), match_bare_convert(), match_convert_explicit(), match_gas_mark_to_temp(), match_how_many() (+11 more)
+Cohesion: 0.19
+Nodes (34): Command, Into, Option, String, calc_expr(), fmt_num(), is_volume_unit(), make_calculate() (+26 more)
 
 ### Community 59 - "Spotify Authentication"
 Cohesion: 0.12
@@ -964,8 +948,8 @@ Cohesion: 0.11
 Nodes (28): String, Gemma LLM, calculate_template(), calculate_template_division_is_not_ratio(), calculate_template_percent(), calculate_template_ratio_uses_scaling_template(), calculate_template_ratio_with_portions_anchor(), calculate_template_simple_arithmetic() (+20 more)
 
 ### Community 63 - "Calculation Command Parsing"
-Cohesion: 0.10
-Nodes (36): normalizeForScore(), pickBestCandidate(), scoreTitle(), STOP_WORDS, ensureBrowserReady(), ensureVpnReady(), errorMessage(), resolveAudioByCandidate() (+28 more)
+Cohesion: 0.13
+Nodes (29): normalizeForScore(), pickBestCandidate(), scoreTitle(), STOP_WORDS, ensureBrowserReady(), ensureVpnReady(), errorMessage(), resolveAudioByCandidate() (+21 more)
 
 ### Community 64 - "Bridge Mode Router"
 Cohesion: 0.16
@@ -984,12 +968,16 @@ Cohesion: 0.09
 Nodes (31): Path, _build_canned_by_id(), _device_default_samplerate(), _fire_deferred_ack(), load_canned_manifest(), play_chime_blocking(), _play_chime_via_aplay(), _play_chime_via_pwplay() (+23 more)
 
 ### Community 68 - "Playback State Client"
-Cohesion: 0.10
-Nodes (21): Config, _alsa_cfg(), _CancelNotFoundResponse, _CancelOkResponse, _OneShotWakeModel, Tests for the satellite-side `/listening/cancel` POST.  Per the `playback-intent, When the boop manifest entry is missing, the second VAD window is     suppressed, Older orchestrator without the cancel endpoint: satellite must log     `listenin (+13 more)
+Cohesion: 0.08
+Nodes (23): Config, _alsa_cfg(), _CancelNotFoundResponse, _CancelOkResponse, _OneShotWakeModel, Tests for the satellite-side `/listening/cancel` POST.  Per the `playback-intent, When the boop manifest entry is missing, the second VAD window is     suppressed, Older orchestrator without the cancel endpoint: satellite must log     `listenin (+15 more)
 
 ### Community 69 - "Resolver Error Handling"
 Cohesion: 0.12
 Nodes (16): ndarray, Path, Backend, file_wer(), load_wav(), main(), make_backend(), MoonshineBackend (+8 more)
+
+### Community 70 - "Skill Registry Builder"
+Cohesion: 0.06
+Nodes (15): bare_next_pickup_does_not_resolve_to_mr_green(), match_token(), parse_intent(), parse_intent_bin_day_maps_to_kehricht(), parse_intent_cardboard_claims(), parse_intent_german_karton(), parse_intent_is_today_yes_no(), parse_intent_is_tomorrow_yes_no() (+7 more)
 
 ### Community 71 - "Playback Action Evaluation"
 Cohesion: 0.06
@@ -1008,12 +996,12 @@ Cohesion: 0.09
 Nodes (29): BROWSER_RECOVERY_RETRY_DELAY_MS, BrowserHandle, BrowserState, CDP_PORT, CDP_RETRY_DELAYS_MS, CONFIGURED_CDP_PORT, connectBrowserWithRetry(), createBrowserHandle() (+21 more)
 
 ### Community 75 - "Remote Target Testing"
-Cohesion: 0.15
-Nodes (22): all_fail_is_all_failed(), all_succeed_is_ok_with_no_partials(), colour_command_is_unsupported_with_no_state_change(), make_device(), mount_fail(), mount_ok(), on_off_still_toggles_the_relay(), one_fail_one_succeed_is_ok_with_partial() (+14 more)
+Cohesion: 0.06
+Nodes (41): all_fail_is_all_failed(), all_succeed_is_ok_with_no_partials(), colour_command_is_unsupported_with_no_state_change(), make_device(), mount_fail(), mount_ok(), on_off_still_toggles_the_relay(), one_fail_one_succeed_is_ok_with_partial() (+33 more)
 
 ### Community 76 - "Package Dependencies"
-Cohesion: 0.08
-Nodes (39): Captures, Claim, Default, Error, IntentVia, Option, OrchestratorContext, Regex (+31 more)
+Cohesion: 0.10
+Nodes (33): Captures, Claim, Error, IntentVia, Option, OrchestratorContext, Regex, ResolvedCommand (+25 more)
 
 ### Community 77 - "Skill Outcome Context"
 Cohesion: 0.13
@@ -1028,8 +1016,8 @@ Cohesion: 0.11
 Nodes (25): Config, Path, _alsa_cfg(), _FakeOkResponse, _fixture_cfg(), _OneShotWakeModel, Tests for the late-boop "still listening?" cue (unified-barge-in change).  The p, Fixture mode is a self-contained CI/laptop path: no /listening/start,     no boo (+17 more)
 
 ### Community 80 - "Wakeword Boop Tests"
-Cohesion: 0.07
-Nodes (33): ndarray, Path, SileroVoiceActivityDetector, Config, health_handler(), Capture frames from `frames_iter` until VAD endpoints, hard cap is hit, or no sp, Handle loopback /health requests., Run a loopback-only HTTP server for health checks + the timer-chime     endpoint (+25 more)
+Cohesion: 0.09
+Nodes (29): ndarray, Path, SileroVoiceActivityDetector, Config, Capture frames from `frames_iter` until VAD endpoints, hard cap is hit, or no sp, Run a loopback-only HTTP server for health checks + the timer-chime     endpoint, run_health_server(), vad_endpointed_capture() (+21 more)
 
 ### Community 81 - "Server Main Entry"
 Cohesion: 0.17
@@ -1044,8 +1032,8 @@ Cohesion: 0.11
 Nodes (17): Default, IntentVia, Option, OrchestratorContext, ResolvedCommand, Result, Self, Skill (+9 more)
 
 ### Community 84 - "Waste Schedule Rendering"
-Cohesion: 0.13
-Nodes (29): C, StreamLoaderRegistry, WasteSchedule, cardboard_unaffected_by_mr_green_failure(), freshness_failure_text_matches_spec_scenario(), next_any_appends_mr_green_failure_ack(), next_any_picks_mr_green_when_soonest(), next_any_yaml_exhausted_falls_through_to_mr_green() (+21 more)
+Cohesion: 0.12
+Nodes (30): C, StreamLoaderRegistry, WasteSchedule, cardboard_unaffected_by_mr_green_failure(), freshness_failure_text_matches_spec_scenario(), next_any_appends_mr_green_failure_ack(), next_any_picks_mr_green_when_soonest(), next_any_yaml_exhausted_falls_through_to_mr_green() (+22 more)
 
 ### Community 85 - "TF-IDF Classifier"
 Cohesion: 0.13
@@ -1080,8 +1068,8 @@ Cohesion: 0.21
 Nodes (12): Client, Error, Path, RequestBuilder, Result, Self, String, T (+4 more)
 
 ### Community 93 - "Chime Endpoint Tests"
-Cohesion: 0.13
-Nodes (14): AppError, Arc, ContentType, ResolvedPlayable, ServerState, String, Value, Vec (+6 more)
+Cohesion: 0.18
+Nodes (33): Arc, Config, MockServer, Option, PlaybackOpsError, Result, ServerState, String (+25 more)
 
 ### Community 94 - "Hardware Configuration"
 Cohesion: 0.18
@@ -1096,8 +1084,8 @@ Cohesion: 0.13
 Nodes (19): Arc, LightCommand, LightsRuntime, LightZone, Option, SkillRegistry, ZoneOutcome, build_test_registry() (+11 more)
 
 ### Community 97 - "Spotify Skill Claims"
-Cohesion: 0.05
-Nodes (39): Requirement: Non-RSS brand playback decision is captured, Requirement: Non-RSS brand playback is evidence-based, Requirement: On-demand candidate extraction and ranking, Requirement: Orchestrator delegates all content resolution to the resolver, Requirement: Resolver emits tier cascade spans uniformly across all entry points, Requirement: Resolver exposes a single in-process module owning the cascade, Requirement: Resolver logs catalog short-circuit observability, Requirement: Resolver MediaSelector shape for on-demand audio is the pc/cvid form (+31 more)
+Cohesion: 0.04
+Nodes (49): Requirement: Fallback behaviour, Requirement: Non-RSS brand playback decision is captured, Requirement: Non-RSS brand playback is evidence-based, Requirement: On-demand candidate extraction and ranking, Requirement: Orchestrator delegates all content resolution to the resolver, Requirement: Resolver emits tier cascade spans uniformly across all entry points, Requirement: Resolver exposes a single in-process module owning the cascade, Requirement: Resolver logs catalog short-circuit observability (+41 more)
 
 ### Community 98 - "Skill Orchestration Core"
 Cohesion: 0.17
@@ -1120,8 +1108,8 @@ Cohesion: 0.06
 Nodes (50): AppError, Arc, Option, RankResult, Result, ServerState, String, Value (+42 more)
 
 ### Community 103 - "Listening Lifecycle Tests"
-Cohesion: 0.22
-Nodes (9): Requirement: Audio automatically unpauses after voice pipeline completes, Scenario: Implicit resume resumes Spotify when provider is Spotify, Scenario: No unpause after explicit Pause command, Scenario: No unpause after explicit Stop command, Scenario: No unpause after new Play command replaces content, Scenario: No unpause after user stopped, then asked a question, Scenario: No unpause after user stopped, then misroute or transient error, Scenario: Resume failure does not change /listen response (+1 more)
+Cohesion: 0.20
+Nodes (25): Arc, Config, PlaybackOpsError, Result, ServerState, String, back_to_live_precheck(), back_to_live_seek() (+17 more)
 
 ### Community 104 - "Tracing Infrastructure"
 Cohesion: 0.11
@@ -1152,8 +1140,8 @@ Cohesion: 0.23
 Nodes (18): Claim, Error, IntentVia, OrchestratorContext, ResolvedCommand, Result, SkillFailure, SkillFailureKind (+10 more)
 
 ### Community 111 - "Weather Skill Integration"
-Cohesion: 0.14
-Nodes (20): Option, Weekday, bare_next_pickup_does_not_resolve_to_mr_green(), intent_from_tool_stream(), match_token(), parse_intent(), parse_intent_bin_day_maps_to_kehricht(), parse_intent_cardboard_claims() (+12 more)
+Cohesion: 0.18
+Nodes (8): Option, Value, Vec, Weekday, activation_args(), intent_from_tool_stream(), parse_weekday(), WasteIntent
 
 ### Community 112 - "VM And Network Specs"
 Cohesion: 0.19
@@ -1196,8 +1184,8 @@ Cohesion: 0.12
 Nodes (12): Claim, Default, Option, Self, Skill, SkillManifest, Value, Vec (+4 more)
 
 ### Community 122 - "Server State Management"
-Cohesion: 0.16
-Nodes (14): IntentVia, Option, OrchestratorContext, Result, SkillFailure, SkillOutcome, String, Utterance (+6 more)
+Cohesion: 0.20
+Nodes (6): Default, Self, Skill, SkillManifest, Vec, TimerSkill
 
 ### Community 123 - "Playback Skip Operations"
 Cohesion: 0.21
@@ -1248,12 +1236,12 @@ Cohesion: 0.18
 Nodes (17): Arc, HeaderMap, Json, Option, ServerState, String, T, TtsDiagnostic (+9 more)
 
 ### Community 136 - "Error Handling Types"
-Cohesion: 0.12
-Nodes (11): Default, Self, Skill, SkillManifest, Value, Vec, activation_args(), capitalise() (+3 more)
+Cohesion: 0.40
+Nodes (4): Self, capitalise(), join_with_and(), next_any_yaml_missing_plus_mr_green_failure_uses_no_schedule_prose()
 
 ### Community 137 - "Arithmetic Expression Eval"
-Cohesion: 0.21
-Nodes (18): LoadError, NaiveDate, Stream, String, full_date_phrase(), future_date_phrase(), no_schedule_prose(), no_schedule_prose_names_the_year() (+10 more)
+Cohesion: 0.22
+Nodes (17): LoadError, NaiveDate, Stream, String, full_date_phrase(), future_date_phrase(), no_schedule_prose(), no_schedule_prose_names_the_year() (+9 more)
 
 ### Community 138 - "Command Input Types"
 Cohesion: 0.18
@@ -1352,12 +1340,12 @@ Cohesion: 0.16
 Nodes (12): fake_canned_lookup(), Tests for the satellite's loopback /play-canned/<id> endpoint., Empty _CANNED_BY_ID (e.g. baked WAVs missing) returns 503., Concurrency contract: a /play-canned/<id> call dispatches on the     canned-ack, Stand up a fake canned-by-id lookup with two known phrase ids., POST /play-canned/<known_id> dispatches and returns 202 immediately., POST /play-canned/<unknown_id> returns 404 with a structured body., _start_server() (+4 more)
 
 ### Community 162 - "Speak Response Logic"
-Cohesion: 0.36
-Nodes (12): Claim, IntentVia, OrchestratorContext, ResolvedCommand, Result, SkillFailure, SkillOutcome, Utterance (+4 more)
+Cohesion: 0.21
+Nodes (16): Claim, Default, IntentVia, OrchestratorContext, ResolvedCommand, Result, Skill, SkillFailure (+8 more)
 
 ### Community 163 - "Cancel Ack Tests"
-Cohesion: 0.09
-Nodes (22): audio-duck-on-wake Specification, Purpose, Requirement: Listen watchdog backstops missing cancel and listen, Requirement: Listen-window state is owned by a single orchestrator module, Requirement: Orchestrator ends the listen window on satellite cancel, Requirement: Timer chime triggers volume ducking on the resolver, Requirements, Scenario: All HTTP and watchdog entry points route through the single module (+14 more)
+Cohesion: 0.05
+Nodes (41): audio-duck-on-wake Specification, Purpose, Requirement: Audio automatically unpauses after voice pipeline completes, Requirement: Listen watchdog backstops missing cancel and listen, Requirement: Listen-window state is owned by a single orchestrator module, Requirement: Orchestrator ends the listen window on satellite cancel, Requirement: Timer chime triggers volume ducking on the resolver, Requirement: Wake-word detection triggers audio pause before utterance capture (+33 more)
 
 ### Community 164 - "Canned Audio Tests"
 Cohesion: 0.26
@@ -1729,7 +1717,7 @@ Nodes (4): BBC Player, Media Source Extensions, Playwright, smp-toucan-player
 
 ### Community 270 - "EQ HTTP Probing"
 Cohesion: 0.22
-Nodes (14): CachedEntry, HashMap, Instant, NaiveDate, Option, Self, String, Schedule (+6 more)
+Nodes (8): als, runWithTurnId(), SpanContext, SpanLog, CapturedSpan, captureSpans(), captureSpansAndError(), StubOverrides
 
 ### Community 271 - "Design Documents"
 Cohesion: 0.50
@@ -1949,7 +1937,7 @@ Nodes (19): Requirement: BBC next/previous returns a graceful refusal, Requireme
 
 ### Community 415 - "Eval-gated Rollout"
 Cohesion: 0.11
-Nodes (18): Purpose, Requirement: ASR unreachable surfaces as error TTS, Requirement: Refusal-resistance is the prompt's responsibility, not a separate pre-parser, Requirement: Regex pre-parser does not misroute timer-shaped utterances to playback control, Requirement: Tool schema is the single source of truth (maths), Requirement: Voice intent LLM input is text-only, Requirement: Warm-path latency, Requirements (+10 more)
+Nodes (18): Purpose, Requirement: Aggregator footer carries the cross-skill disambiguation rules, Requirement: ASR unreachable surfaces as error TTS, Requirement: Chime context override on bare playback-stop while chime is firing, Requirement: Orchestrator dispatches timer tool calls directly to TimerService, Requirement: Refusal-resistance is the prompt's responsibility, not a separate pre-parser, Requirement: Tool schema is the single source of truth (maths), Requirements (+10 more)
 
 ### Community 427 - "Resolver Unit Tests"
 Cohesion: 0.11
@@ -1993,7 +1981,7 @@ Nodes (14): Content Resolution, Deploying to the VM, Development, Environment va
 
 ### Community 439 - "Pi Rollout"
 Cohesion: 0.13
-Nodes (14): Purpose, Requirement: BBC / Timer / Playback regex claims take precedence over picker maths routing, Requirement: ControlLightsSkill claim takes precedence over BBC and Spotify keyword claims, Requirement: PlaybackControlSkill BackToLive claim takes precedence over BBC/Spotify keyword claims, Requirement: PlaybackControlSkill claim takes precedence over BBC/Spotify keyword claims, Requirement: The aggregator-safety-net invariant is enforced at registry construction, Requirements, Scenario: A picker-advertised skill missing from the aggregator panics at boot (+6 more)
+Nodes (14): Purpose, Requirement: ControlLightsSkill claim takes precedence over BBC and Spotify keyword claims, Requirement: ControlLightsSkill is also picker-advertised and exposed as an aggregator tool, Requirement: PlaybackControlSkill BackToLive claim takes precedence over BBC/Spotify keyword claims, Requirement: PlaybackControlSkill claim takes precedence over BBC/Spotify keyword claims, Requirement: The aggregator-safety-net invariant is enforced at registry construction, Requirements, Scenario: A picker-advertised skill missing from the aggregator panics at boot (+6 more)
 
 ### Community 440 - "ASR Client Crate"
 Cohesion: 0.50
@@ -2029,7 +2017,7 @@ Nodes (12): Audio (`sounds/`), Curated brands — expected to short-circuit on T
 
 ### Community 448 - "Mocking Skill"
 Cohesion: 0.15
-Nodes (13): Requirement: AEC reference stream includes post-duck playback level, Requirement: CLI WAV-file entrypoint is preserved, Requirement: Manual UTM wake-word stop validation is diagnosable, Requirement: Preroll-rescue for short one-shot commands, Requirement: Wakeword health endpoint is loopback-only, Requirements, Scenario: AEC reference matches ducked playback level, Scenario: Manual live stop failure is classifiable (+5 more)
+Nodes (13): Requirement: CLI WAV-file entrypoint is preserved, Requirement: Manual UTM wake-word stop validation is diagnosable, Requirement: Preroll-rescue for short one-shot commands, Requirement: Wake captures dispatch to orchestrator /listen, Requirement: Wakeword health endpoint is loopback-only, Requirements, Scenario: Dispatch failure is dropped, not retried, Scenario: Manual live stop failure is classifiable (+5 more)
 
 ### Community 449 - "Refactoring Skill"
 Cohesion: 0.17
@@ -2092,8 +2080,8 @@ Cohesion: 0.18
 Nodes (11): Requirement: Geocode runs in parallel with the voice-channel interstitial, Requirement: Outcome envelope records the served canonical location, Requirement: Per-query location names are resolved via the open-meteo geocoder, Requirements, Scenario: Cached location skips the network call, Scenario: Default location is pre-seeded into the geocoder cache, Scenario: Default-location query envelope is unchanged, Scenario: First-attempt transient failure is masked by the retry (+3 more)
 
 ### Community 464 - "Community 464"
-Cohesion: 0.33
-Nodes (13): String, fmt_num(), make_calculate(), match_arithmetic(), match_fraction_of(), match_fraction_prefix(), match_multiplier_verb(), match_percent() (+5 more)
+Cohesion: 0.67
+Nodes (3): Requirement: BBC / Timer / Playback regex claims take precedence over picker maths routing, Scenario: Bare "stop" never routes to maths, Scenario: Timer phrasing with a duration never routes to maths
 
 ### Community 465 - "Community 465"
 Cohesion: 0.20
@@ -2188,8 +2176,8 @@ Cohesion: 0.29
 Nodes (6): Issue tracker: Local Markdown + OpenSpec (two-tier), Promotion: `.scratch/` → `openspec/changes/`, `.scratch/` conventions, When a skill says "fetch the relevant ticket", When a skill says "publish to the issue tracker", When a skill says "verify against the spec"
 
 ### Community 488 - "Community 488"
-Cohesion: 0.40
-Nodes (5): Requirement: Canonical playback-state shape, Scenario: Derivation is the only place that reads media-element DOM state, Scenario: Query playback state while playing, Scenario: State derivation uses the shadow-DOM media element, Scenario: State shape enumerates six values
+Cohesion: 0.67
+Nodes (3): Requirement: Regex pre-parser does not misroute timer-shaped utterances to playback control, Scenario: Bare stop matches playback_control, Scenario: Stop-the-timer matches cancel_timer, not playback_control
 
 ### Community 489 - "Community 489"
 Cohesion: 0.29
@@ -2356,16 +2344,16 @@ Cohesion: 0.40
 Nodes (4): How you work, Output, Severity rubric, What you check
 
 ### Community 530 - "Community 530"
-Cohesion: 0.40
-Nodes (5): Requirement: Chromium runs in a Podman container joined to the `bbc` network namespace, Scenario: Chromium and resolver share the `bbc` namespace inode, Scenario: Chromium container is joined to Gluetun's netns, Scenario: Chromium has no LAN reachability, Scenario: Resolver HTTP listener is reachable on root loopback at port 3000
+Cohesion: 0.67
+Nodes (3): Requirement: Voice intent LLM input is text-only, Scenario: Aggregator LLM fallthrough sends a text-only chat message, Scenario: Scoped-skill dispatch sends a text-only chat message
 
 ### Community 531 - "Community 531"
-Cohesion: 0.40
-Nodes (5): Requirement: Manage browser lifecycle, Scenario: CDP disconnect causes the resolver to recover in-process, Scenario: Resolver connects to a pre-existing Chromium at startup, Scenario: Resolver restart leaves Chromium running, Scenario: Resolver retries CDP connection while Chromium is still booting
+Cohesion: 0.67
+Nodes (3): Requirement: Warm-path latency, Scenario: Cold-start latency is reported, not silently tolerated, Scenario: Text-mode warm latency
 
 ### Community 532 - "Community 532"
-Cohesion: 0.40
-Nodes (5): Requirement: Report service infrastructure health, Scenario: Service is healthy but VPN is disconnected, Scenario: Service is healthy with VPN connected, Scenario: Service is unhealthy with browser crashed, Scenario: VPN status check is cached with timestamp
+Cohesion: 0.67
+Nodes (3): Requirement: AEC reference stream includes post-duck playback level, Scenario: AEC reference matches ducked playback level, Scenario: Wake stop captured cleanly on XVF3800 with radio at full volume
 
 ### Community 533 - "Community 533"
 Cohesion: 0.40
@@ -2759,25 +2747,9 @@ Nodes (3): Requirement: Restarts leave no orphan processes or containers, Scenar
 Cohesion: 0.67
 Nodes (3): Requirement: Verifier covers resolver presence, reachability, and a smoke /resolve, Scenario: Verifier fails loudly when the resolver is missing or unreachable, Scenario: Verifier passes after a successful provision
 
-### Community 636 - "Community 636"
-Cohesion: 0.20
-Nodes (10): Requirement: Wake-word detection triggers audio pause before utterance capture, Scenario: Chime attenuation is restored after the listening window completes, Scenario: Live-radio pause-and-unpause survives a long voice pipeline, Scenario: Pause preserves podcast playback position, Scenario: Spotify pause failure does not fail /listening/start, Scenario: Wake detection during a firing chime ducks the chime (sounddevice backend), Scenario: Wake detection during a firing chime silences the chime (aplay backend), Scenario: Wake detection pauses active playback before capture (+2 more)
-
-### Community 637 - "Community 637"
-Cohesion: 0.50
-Nodes (4): Requirement: Perform an action by ARIA role and name, Scenario: Action targeting a non-existent element, Scenario: Action with partial name match, Scenario: Click a button by role and name
-
 ### Community 638 - "Community 638"
 Cohesion: 0.67
 Nodes (3): Requirement: Unrecoverable ASR mis-transcriptions fall through, not crash, Scenario: Bounded near-miss snap is conservative, Scenario: Unrecoverable token falls through cleanly
-
-### Community 639 - "Community 639"
-Cohesion: 0.24
-Nodes (5): Default, Self, Skill, SkillManifest, ZoneSwitchSkill
-
-### Community 640 - "Community 640"
-Cohesion: 0.67
-Nodes (3): Requirement: Navigate to a URL, Scenario: Navigate to a valid BBC Sounds URL, Scenario: Navigate to an invalid URL
 
 ### Community 641 - "Community 641"
 Cohesion: 0.67
@@ -2786,10 +2758,6 @@ Nodes (3): Requirement: ASR-first dispatch is observable per turn, Scenario: Fal
 ### Community 642 - "Community 642"
 Cohesion: 0.67
 Nodes (3): Requirement: ASR is mandatory on /listen, Scenario: /listen always invokes ASR on a wake-captured WAV, Scenario: /listen with no ASR URL fails fast at boot
-
-### Community 643 - "Community 643"
-Cohesion: 0.43
-Nodes (6): Client, Config, Result, String, resolver_base(), vm_client()
 
 ### Community 644 - "Community 644"
 Cohesion: 0.67
@@ -2803,61 +2771,17 @@ Nodes (3): Requirement: Transcription traceability, Scenario: heard_text accompa
 Cohesion: 0.67
 Nodes (3): Requirement: Skill registration happens in exactly one site, Scenario: Adding a new skill requires editing exactly one file in production code, Scenario: Each existing skill constructor is referenced once outside tests
 
-### Community 649 - "Community 649"
-Cohesion: 0.67
-Nodes (3): Requirement: Orchestrator delegates all Tier 3 work to the resolver via `POST /resolve`, Scenario: Orchestrator's Tier 3 entry is `POST /resolve`, Scenario: Resolver-internal use of the a11y-tree primitives is preserved
-
-### Community 651 - "Community 651"
-Cohesion: 0.40
-Nodes (5): Requirement: Fallback behaviour, Scenario: All tiers exhausted, Scenario: Content not found does not trigger fallback, Scenario: Low-confidence on-demand match is treated as not-found, Scenario: Network/proxy failure triggers fallback
-
-### Community 686 - "Community 686"
-Cohesion: 0.67
-Nodes (3): Requirement: Runtime binary metadata is visible via /status, Scenario: Browser binary metadata is reported, Scenario: Codec probe on connect logs a warning if AAC support regresses
-
-### Community 687 - "Community 687"
-Cohesion: 0.67
-Nodes (3): Requirement: VPN dependency, Scenario: Gluetun is down — resolver requests fail closed, Scenario: Resolver egress is UK-routed
-
 ### Community 688 - "Community 688"
 Cohesion: 0.67
 Nodes (3): Requirement: Deploy verification fails on XVF ownership contention, Scenario: Verification fails when host contention reappears, Scenario: Verification passes when the container is the sole owner
-
-### Community 689 - "Community 689"
-Cohesion: 0.67
-Nodes (3): Requirement: Wake captures dispatch to orchestrator /listen, Scenario: Dispatch failure is dropped, not retried, Scenario: Successful dispatch produces playback
 
 ### Community 690 - "Community 690"
 Cohesion: 0.67
 Nodes (3): Requirement: Fetch failure speaks an error template, not silence, Scenario: open-meteo 5xx is treated as fetch failure, Scenario: Unreachable open-meteo speaks the error template
 
-### Community 691 - "Community 691"
-Cohesion: 0.40
-Nodes (5): Requirement: Tier ordering by content type, Scenario: Chosen candidate plays via the carried tier with no post-hoc fallback, Scenario: Deterministic-clear Tier 1 hit short-circuits Tier 3, Scenario: Live radio tier order uses URL-producing Tier 2 first, Scenario: On-demand audio runs Tier 1 and Tier 3 in parallel and merges candidates
-
 ### Community 692 - "Community 692"
 Cohesion: 0.40
 Nodes (5): Requirement: Orchestrator delegates all playback to the resolver, Scenario: now_playing reads resolver /state when current provider is BBC, Scenario: Orchestrator has no BBC playback target enum or mpv invocation, Scenario: play_live_radio forwards to resolver /play, Scenario: playback_control forwards pause/stop to resolver when current provider is BBC
-
-### Community 693 - "Community 693"
-Cohesion: 0.67
-Nodes (3): Requirement: Chime context override on bare playback-stop while chime is firing, Scenario: Stop during chime silences only the chime, Scenario: Stop with no chime stops the radio
-
-### Community 694 - "Community 694"
-Cohesion: 0.67
-Nodes (3): Requirement: Browser runtime diagnostics are evidence-based, Scenario: Diagnose BBC live playback behavior, Scenario: Diagnose codec support in the deployed runtime
-
-### Community 695 - "Community 695"
-Cohesion: 0.67
-Nodes (3): Requirement: ControlLightsSkill is also picker-advertised and exposed as an aggregator tool, Scenario: Skill is in the aggregator tool set, Scenario: Skill is in the picker option set
-
-### Community 696 - "Community 696"
-Cohesion: 0.67
-Nodes (3): Requirement: Aggregator footer carries the cross-skill disambiguation rules, Scenario: Aggregator footer carries the cross-skill bare-stop / bare-pause rules, Scenario: Aggregator footer does not carry an out-of-scope refusal rule
-
-### Community 697 - "Community 697"
-Cohesion: 0.67
-Nodes (3): Requirement: Orchestrator dispatches timer tool calls directly to TimerService, Scenario: Cancel-timer dispatch path, Scenario: Cancel-timer with no running timer
 
 ### Community 698 - "Community 698"
 Cohesion: 0.67
@@ -2866,7 +2790,7 @@ Nodes (3): Requirement: librespot initial volume is pinned at 100 on the kitchen
 ## Knowledge Gaps
 - **2724 isolated node(s):** `Result`, `Box`, `Error`, `Into`, `Self` (+2719 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **109 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **108 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
