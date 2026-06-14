@@ -29,8 +29,67 @@
     - role: xvf3800_init
 
   post_tasks:
+    # Image-freshness witness (.scratch/laptop-vms-image-tag-pinned/).
+    #
+    # "tag-on-running-container is not a witness for content-of-running-container":
+    # a deploy can report changed=0 yet leave a container on stale bytes — via a
+    # hand-maintained literal pin an operator forgot to bump (the 2026-05-23 mode,
+    # now fixed by removing the pins from group_vars), or via podman's layer-dedup
+    # reusing a prior dirty build's hash under a fresh tag (the 2026-05-25 mode).
+    # Both are silent: the playbook's own lights stay green.
+    #
+    # Flush handlers first so the load -> restart chain has put every container on
+    # its final image, then assert the inverse contract: the image reference each
+    # running container was created from MUST equal the tag image_delivery just
+    # computed for it. `<svc>_source_rev` (and thus `<svc>_image_tag`) is in scope
+    # here because image_delivery set those facts earlier in THIS play. Source-built
+    # services only — gluetun/librespot are upstream images pulled by tag, with no
+    # source-rev drift to detect. `.ImageName` reflects the create-time reference,
+    # so a tag re-pointed under a still-running container is caught even when a
+    # restart was skipped. A mismatch fails the deploy loudly instead of shipping
+    # stale code.
+    - name: Flush handlers so containers reach their final image before the freshness check
+      ansible.builtin.meta: flush_handlers
+
+    - name: "Image freshness: build the source-built container manifest for this host"
+      ansible.builtin.set_fact:
+        image_freshness_manifest: >-
+          {{
+            [
+              {'container': 'radiobox-bbc-chromium', 'image': 'localhost/radiobox-bbc-chromium:' ~ chromium_image_tag},
+              {'container': 'radiobox-resolver',     'image': 'localhost/radiobox-resolver:' ~ resolver_image_tag},
+              {'container': 'radiobox-orchestrator', 'image': 'localhost/radiobox-orchestrator:' ~ orchestrator_image_tag},
+              {'container': 'radiobox-piper',        'image': 'localhost/radiobox-piper:' ~ piper_image_tag},
+              {'container': 'radiobox-wakeword',     'image': 'localhost/radiobox-wakeword:' ~ wakeword_image_tag},
+              {'container': 'radiobox-whatsapp',     'image': 'localhost/radiobox-whatsapp:' ~ whatsapp_image_tag}
+            ]
+            + ([
+              {'container': 'radiobox-pipewire', 'image': 'localhost/radiobox-pipewire:' ~ pipewire_image_tag},
+              {'container': 'radiobox-airplay',  'image': 'localhost/radiobox-airplay:' ~ airplay_image_tag}
+            ] if (pipewire_enabled | default(false) | bool) else [])
+          }}
+
+    # `podman container inspect` (not bare `inspect`) so a missing container
+    # returns rc 125 "no such container" instead of silently falling back to the
+    # like-named image (whose object has no .ImageName). A container that does not
+    # exist is not running stale code, so it is out of scope here — only fail on a
+    # genuine tag mismatch of a container that IS present (rc == 0). The companion
+    # "service is active" assertions in the verification role are what gate a
+    # service that should be running but isn't (e.g. the dormant pre-pair whatsapp
+    # bridge, which ships its image but may have no running container on a dev VM).
+    - name: "Image freshness: running container runs the tag Ansible just shipped"
+      ansible.builtin.command:
+        cmd: "podman container inspect {{ item.container }} --format '{% raw %}{{ .ImageName }}{% endraw %}'"
+      register: image_freshness_check
+      changed_when: false
+      failed_when: image_freshness_check.rc == 0 and (image_freshness_check.stdout | trim) != item.image
+      loop: "{{ image_freshness_manifest }}"
+      loop_control:
+        label: "{{ item.container }} -> {{ item.image }}"
+
     - name: Display services that changed
       ansible.builtin.debug:
         msg: |
           Update complete for {{ inventory_hostname }}.
+          Image freshness OK: every source-built container runs its freshly-computed tag.
           Run 'ansible-playbook deploy/ansible/verify.yml --limit {{ inventory_hostname }}' to validate.
