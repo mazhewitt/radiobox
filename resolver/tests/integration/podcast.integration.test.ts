@@ -162,18 +162,21 @@ describeLive('POST /resolve (kind:audio) — non-curated brands via pc/cvid', ()
     }, 60_000)
   }
 
-  it('resolves "the kitchen cabinet" — RSS-promoted to tier1 at merge', async () => {
+  // "The Kitchen Cabinet" was previously RSS-promoted to tier1 at merge, but
+  // BBC Sounds search no longer returns the brand (its podcast RSS feed 404s and
+  // no result title contains "cabinet"), so it can no longer be pinned to tier1.
+  // Per the catalog/drift policy at the top of this file, assert only that it
+  // resolves to a playable stream — like PM / More or Less above. A fixed-tier
+  // assertion here breaks whenever BBC's RSS surface shifts.
+  it('resolves "the kitchen cabinet" to a playable stream (tier1 or tier3)', async () => {
     const { status, body } = await post('/resolve', {
       kind: 'audio',
       name: 'the kitchen cabinet',
     })
 
     expect(status).toBe(200)
-    // Kitchen Cabinet has a public RSS feed → promoted to tier1 by RSS probe at merge
-    expect(body.tier).toBe('tier1')
-    expect(body.stream_url).toMatch(
-      /(podcasts\.files\.bbci\.co\.uk|open\.live\.bbc\.co\.uk\/mediaselector)/,
-    )
+    expect(['tier1', 'tier3']).toContain(body.tier)
+    expect(body.stream_url).toMatch(/(\.m3u8|\.mpd|\.mp3|bbci\.co\.uk)/)
   }, 60_000)
 })
 
