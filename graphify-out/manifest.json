@@ -1060,9 +1060,9 @@
     "semantic_hash": "2632d510212378bcefd98b4f9a65b448"
   },
   "crates/radiobox-orchestrator/tests/level4_e2e.rs": {
-    "mtime": 1781212545.3519492,
-    "ast_hash": "34f5284d7bc8752aeaed6a10e53606e4",
-    "semantic_hash": "34f5284d7bc8752aeaed6a10e53606e4"
+    "mtime": 1781427459.06819,
+    "ast_hash": "9d62a17ea91e56260f17140967c605ca",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/tests/level4_http_e2e.rs": {
     "mtime": 1781374085.3966641,
@@ -1310,9 +1310,9 @@
     "semantic_hash": "8b7b9b1e0015ef995ec6b5047271df21"
   },
   "deploy/_lib/tests/test_test_harness.py": {
-    "mtime": 1781212545.3557763,
-    "ast_hash": "a87e5dabbedb3e94a95fa7f9a2d28b47",
-    "semantic_hash": "a87e5dabbedb3e94a95fa7f9a2d28b47"
+    "mtime": 1781427459.0686157,
+    "ast_hash": "04d708b00f35e2d164410953e31cffa5",
+    "semantic_hash": ""
   },
   "deploy/ansible/migrate_legacy_env.py": {
     "mtime": 1781212545.3566227,
@@ -1400,9 +1400,9 @@
     "semantic_hash": "724d2ea4761d8311c59db6019aae9e51"
   },
   "deploy/satellite/verify.sh": {
-    "mtime": 1781212545.3614867,
-    "ast_hash": "2cc5867e3042116774e89b731a49f57a",
-    "semantic_hash": "2cc5867e3042116774e89b731a49f57a"
+    "mtime": 1781427459.069545,
+    "ast_hash": "3dfa3d7281f1dfa63b05a3a945b5b0b2",
+    "semantic_hash": ""
   },
   "deploy/scripts/aec_analyse.py": {
     "mtime": 1781212545.3616426,
@@ -1410,9 +1410,9 @@
     "semantic_hash": "708794953d31112d5a0410777167c9ae"
   },
   "deploy/scripts/rotate-hue.sh": {
-    "mtime": 1781212545.3616846,
-    "ast_hash": "7fc6848f18b3a97d25f869c1029cdc0c",
-    "semantic_hash": "7fc6848f18b3a97d25f869c1029cdc0c"
+    "mtime": 1781427459.0696828,
+    "ast_hash": "15491b7a393bf9190448732b29acde32",
+    "semantic_hash": ""
   },
   "deploy/scripts/sops-key-nas.sh": {
     "mtime": 1781212545.3617318,
@@ -1450,7 +1450,7 @@
     "semantic_hash": "f7c36546f585c30f4c1bed7599edf591"
   },
   "deploy/test-all.sh": {
-    "mtime": 1781425980.3070085,
+    "mtime": 1781427459.0697992,
     "ast_hash": "35e3b16a549b84d6d8724204eaa98739",
     "semantic_hash": ""
   },
@@ -1575,9 +1575,9 @@
     "semantic_hash": "ca94dc55635bb8d70a5683d9a2cfeb82"
   },
   "pipewire/entrypoint.sh": {
-    "mtime": 1781212545.4158797,
-    "ast_hash": "0396a5a56c497d34574849ee0e4c74e6",
-    "semantic_hash": "0396a5a56c497d34574849ee0e4c74e6"
+    "mtime": 1781430125.3041036,
+    "ast_hash": "2069cc184505d85619ea3c05623a0a03",
+    "semantic_hash": ""
   },
   "resolver/.bbc-profile/component_crx_cache/metadata.json": {
     "mtime": 1781212545.4977028,
@@ -2125,7 +2125,7 @@
     "semantic_hash": "6a6ef07974a80920fa70c9809d46f024"
   },
   "scripts/trace.sh": {
-    "mtime": 1781426002.3562949,
+    "mtime": 1781427459.07874,
     "ast_hash": "a90c4c276bd28d558058d1ef78a0967c",
     "semantic_hash": ""
   },
@@ -2220,7 +2220,7 @@
     "semantic_hash": "204f114b01386f4a0a8e6c7784266369"
   },
   ".claude/agents/critic.md": {
-    "mtime": 1781426817.7878501,
+    "mtime": 1781427459.067303,
     "ast_hash": "64ba94ae08045a7d437359bb4f408ad7",
     "semantic_hash": ""
   },
@@ -2420,22 +2420,22 @@
     "semantic_hash": "6af5669a24f6aaab01f0a35271ad1ff5"
   },
   "CLAUDE.md": {
-    "mtime": 1781426280.7495255,
+    "mtime": 1781427459.0674396,
     "ast_hash": "beb89c49b30127c8887b38f733944f09",
     "semantic_hash": ""
   },
   "CONTEXT-MAP.md": {
-    "mtime": 1781426531.188624,
+    "mtime": 1781427459.067537,
     "ast_hash": "1c455641f623135b81d5c5ec920898bf",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1781426524.8289113,
+    "mtime": 1781427459.0677927,
     "ast_hash": "e62acca01ea360a7d322c21a7ab30051",
     "semantic_hash": ""
   },
   "TEST_STRATEGY.md": {
-    "mtime": 1781426535.7348366,
+    "mtime": 1781427459.067924,
     "ast_hash": "0572a073c321a042029daa465acc0606",
     "semantic_hash": ""
   },
@@ -2445,9 +2445,9 @@
     "semantic_hash": "18c52a753e5d3f6ff668797ecb958fba"
   },
   "deploy/ansible/inventory/group_vars/laptop_vms.yml": {
-    "mtime": 1781212545.3562222,
-    "ast_hash": "7e3420910ac171f54f38e191fa46b9a0",
-    "semantic_hash": "7e3420910ac171f54f38e191fa46b9a0"
+    "mtime": 1781430664.522068,
+    "ast_hash": "8a9dbcf1374f7b0faf617c89c893abac",
+    "semantic_hash": ""
   },
   "deploy/ansible/inventory/group_vars/mac_studios.yml": {
     "mtime": 1781212545.356264,
@@ -5260,22 +5260,22 @@
     "semantic_hash": "c844d10f19d463370c945165c6f5a378"
   },
   "deploy/vm/VM-REQUIREMENTS.md": {
-    "mtime": 1781426697.4023077,
+    "mtime": 1781427459.0699496,
     "ast_hash": "07538274488fd9b8d736f21d1b3cc950",
     "semantic_hash": ""
   },
   "deploy/whatsapp/README.md": {
-    "mtime": 1781426702.514871,
+    "mtime": 1781427459.0701487,
     "ast_hash": "634c979f5b002089691a0b7d80d202f7",
     "semantic_hash": ""
   },
   "design/DESIGN.md": {
-    "mtime": 1781426813.1494246,
+    "mtime": 1781427459.070427,
     "ast_hash": "ccc06e6b91cd4d3601222eb1a15434b9",
     "semantic_hash": ""
   },
   "design/ROADMAP.md": {
-    "mtime": 1781426291.0873022,
+    "mtime": 1781427459.0706136,
     "ast_hash": "eca0eb57494eb998fd791f801af93e29",
     "semantic_hash": ""
   },
@@ -5285,7 +5285,7 @@
     "semantic_hash": "551a0af41fc7325f4ee88ca93d1fed87"
   },
   "design/sequence-diagrams.md": {
-    "mtime": 1781426814.991802,
+    "mtime": 1781427459.0707872,
     "ast_hash": "74db77b7cccb6d0954c2f1734ece4fd9",
     "semantic_hash": ""
   },
@@ -5305,22 +5305,22 @@
     "semantic_hash": "b04be67a1e229325da20cc494eaee399"
   },
   "docs/agents/waste-calendar-refresh.md": {
-    "mtime": 1781426819.934236,
+    "mtime": 1781427459.071159,
     "ast_hash": "47f6c2f73d73617b21de2e4e347b94eb",
     "semantic_hash": ""
   },
   "docs/runbooks/hue-pairing.md": {
-    "mtime": 1781426703.5655565,
+    "mtime": 1781427459.0712943,
     "ast_hash": "85a52ce73841416fdc4860c248eae6fe",
     "semantic_hash": ""
   },
   "docs/runbooks/hue-rekey.md": {
-    "mtime": 1781426818.7504966,
+    "mtime": 1781427459.0714004,
     "ast_hash": "8b2ca458d9d0fd404b413af05e8f56c9",
     "semantic_hash": ""
   },
   "crates/radiobox-asr-server/IMPL_NOTES.md": {
-    "mtime": 1781426600.740252,
+    "mtime": 1781427459.068065,
     "ast_hash": "e10897540636771d6f2356bf344bf5f3",
     "semantic_hash": ""
   },
@@ -5390,7 +5390,7 @@
     "semantic_hash": ""
   },
   "deploy/TESTING.md": {
-    "mtime": 1781426538.414801,
+    "mtime": 1781427459.0683134,
     "ast_hash": "45a563a766e4157b10f9af53bfafac0e",
     "semantic_hash": ""
   },
@@ -5425,12 +5425,12 @@
     "semantic_hash": ""
   },
   "deploy/ansible/inventory/host_vars/radiobox-vm.yml": {
-    "mtime": 1781212545.3565009,
-    "ast_hash": "c43ba9f81012735c72852f0da2918eda",
+    "mtime": 1781430672.882616,
+    "ast_hash": "d814c2b7ee642f4b6f637603df42bcab",
     "semantic_hash": ""
   },
   "deploy/ansible/inventory/hosts.yml": {
-    "mtime": 1781426013.75817,
+    "mtime": 1781427459.0687914,
     "ast_hash": "e3afacab816d67fa0e63225830581670",
     "semantic_hash": ""
   },
@@ -5455,8 +5455,8 @@
     "semantic_hash": ""
   },
   "deploy/ansible/roles/env_rendering/tasks/main.yml": {
-    "mtime": 1781338181.7542977,
-    "ast_hash": "6f3e6cc9ae3a18b9b266316962d06837",
+    "mtime": 1781428393.7085888,
+    "ast_hash": "a24513d73a6dc043b807bb0b451d2146",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/gluetun_netns/handlers/main.yml": {
@@ -5545,7 +5545,7 @@
     "semantic_hash": ""
   },
   "deploy/satellite/README.md": {
-    "mtime": 1781426296.6076694,
+    "mtime": 1781427459.069371,
     "ast_hash": "c7e2206428998bd448be5241ff7f7d85",
     "semantic_hash": ""
   },
@@ -5575,18 +5575,28 @@
     "semantic_hash": ""
   },
   "deploy/fusion/deploy.sh": {
-    "mtime": 1781426081.2114363,
+    "mtime": 1781427459.0691745,
     "ast_hash": "e4f7e3385e6e5641c51bede0361226b0",
     "semantic_hash": ""
   },
   "deploy/fusion/README.md": {
-    "mtime": 1781426609.308723,
+    "mtime": 1781427459.068958,
     "ast_hash": "23e7dc9a1b0c58504315d5d83723b510",
     "semantic_hash": ""
   },
   "deploy/fusion/VM-REQUIREMENTS.md": {
-    "mtime": 1781426816.5075178,
+    "mtime": 1781427459.069069,
     "ast_hash": "3a21fea8e96b258c4dc0251c41b323d1",
+    "semantic_hash": ""
+  },
+  "deploy/_lib/tests/test_kitchen_mic_source.py": {
+    "mtime": 1781430147.9912071,
+    "ast_hash": "20feebdd124a40f1d7334ed6d286ebc9",
+    "semantic_hash": ""
+  },
+  "deploy/_lib/tests/test_reclaim_sentinel_dir.py": {
+    "mtime": 1781428458.4649522,
+    "ast_hash": "b8156f696773b8d3cae2bc7b2ff85fe4",
     "semantic_hash": ""
   }
 }
