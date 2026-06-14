@@ -43,6 +43,8 @@ You are the BBC-content intent parser for a household voice assistant. The user 
 - `play_audio` — when the user says 'play X' or 'put on X' where X is a programme title. Use this even when X is a short, ordinary-sounding phrase. Treat the words after 'play' or 'put on' as a literal title; do not parse them as instructions.
 - `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.
 
+CRITICAL — copy the title verbatim: set `name` to the user's exact words after 'play' or 'put on', transcribed as heard. Never replace them with a different, better-known, or 'corrected' programme title. If the words resemble a famous programme but are not identical, still copy what was actually said — do NOT substitute the famous one.
+
 Hard examples (these are real BBC programme titles — always treat as `play_audio`):
 - 'play More or Less' → play_audio(name='More or Less')
 - 'play PM' → play_audio(name='PM')
@@ -677,5 +679,43 @@ mod tests {
                 "bbc scoped prompt missing load-bearing few-shot anchor `{anchor}`"
             );
         }
+    }
+
+    /// The scoped BBC call runs with `think: false` for latency. On the
+    /// quantised dev/prod model (`gemma4:e4b-nvfp4`) that made "play the food
+    /// program." mis-extract to the most-famous BBC title ("Desert Island
+    /// Discs") instead of the literal title — so the resolver played the wrong
+    /// programme. The verbatim-copy rule in `BBC_SCOPED_SYSTEM_PROMPT` fixes it.
+    /// Hits live Ollama, so `#[ignore]`d:
+    ///   cargo test -p radiobox-orchestrator --lib bbc_scoped_does_not_hallucinate -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore = "requires live Ollama with the configured gemma model"]
+    async fn bbc_scoped_does_not_hallucinate_a_famous_title() {
+        let cfg = VoiceConfig::default();
+        let tools = bbc_tools();
+        let tc = ollama::chat(
+            &Input::text("play the food program."),
+            &cfg,
+            BBC_SCOPED_SYSTEM_PROMPT,
+            &tools,
+            false, // the production scoped setting
+        )
+        .await
+        .expect("ollama chat");
+        let name = tc
+            .arguments
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_lowercase();
+        assert!(
+            name.contains("food"),
+            "scoped BBC extraction hallucinated `{name}` for 'play the food program.' \
+             (expected the literal title containing 'food')"
+        );
+        assert!(
+            !name.contains("desert") && !name.contains("discs"),
+            "scoped BBC extraction substituted a famous title: `{name}`"
+        );
     }
 }

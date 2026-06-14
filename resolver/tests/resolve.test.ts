@@ -293,4 +293,42 @@ describe('scoreTitle (now lives in resolver/candidatePick.ts)', () => {
   it('short single-token query "pm" matches "PM"', () => {
     expect(scoreTitle('pm', 'PM')).toBe(1)
   })
+
+  // Regression: episode-aware titles (72e20c3) can repeat a query word, e.g.
+  // "Farming Today — 13/06/26 Farming Today This Week" contains "today" twice.
+  // The score must never exceed 1, and must stay strictly below an exact-title
+  // match, so a repeated word can't out-rank the genuine "Today" brand.
+  it('never exceeds 1 when a query word repeats in the title', () => {
+    expect(
+      scoreTitle('today', 'Farming Today — 13/06/26 Farming Today This Week'),
+    ).toBeLessThanOrEqual(1)
+  })
+
+  it('claims an exact-title match over a longer title that merely contains the query word', () => {
+    const exact = scoreTitle('today', 'Today')
+    const superset = scoreTitle('today', 'Farming Today — 13/06/26 Farming Today This Week')
+    expect(exact).toBe(1)
+    expect(superset).toBeLessThan(exact)
+  })
+})
+
+describe('pickBestCandidate — exact title beats repeated-word episode titles', () => {
+  let pickBestCandidate: (query: string, candidates: Array<{ programme_id: string; title: string; href: string }>) => { programme_id: string } | null
+
+  beforeEach(async () => {
+    const mod = await import('../src/resolver/candidatePick.js')
+    pickBestCandidate = mod.pickBestCandidate
+  })
+
+  // Mirrors the live "today" candidate list: the genuine "Today" brand sits
+  // first, but an episode card repeats "Today" twice. Pre-fix the repeated
+  // word inflated its overlap score above the exact match and it won.
+  it('picks the exact "Today" brand, not "Farming Today … Farming Today"', () => {
+    const candidates = [
+      { programme_id: 'b006qj9z', title: 'Today', href: '/sounds/brand/b006qj9z' },
+      { programme_id: 'b006qj8q', title: 'Farming Today', href: '/sounds/brand/b006qj8q' },
+      { programme_id: 'm002xnr3', title: 'Farming Today — 13/06/26 Farming Today This Week', href: '/sounds/play/m002xnr3' },
+    ]
+    expect(pickBestCandidate('today', candidates)?.programme_id).toBe('b006qj9z')
+  })
 })
