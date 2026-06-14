@@ -1,6 +1,22 @@
 # Continued conversation: follow-up turns without re-wake
 
-Status: needs-triage
+Status: ready-for-human (triaged 2026-06-14) — a substantial cross-cutting FEATURE, not a bug; needs a go/no-go + sequencing decision before promotion
+
+## Triage (2026-06-14)
+
+Confirmed against code: `SkillOutcome` is at `crates/radiobox-voice/src/skill.rs:89`
+and has no `follow_up_window_ms` field; `/listen` has no `source=follow_up` notion.
+So the implementation sketch below is accurate and unstarted.
+
+This is a coherent, sizeable feature spanning the satellite loop, the orchestrator
+per-skill contract (`SkillOutcome` gains `follow_up_window_ms`), the `/listen`
+response shape, and a `wake-word-loop` spec change. It is product-scale, not a
+quick fix, and it explicitly **touches the same loop** as
+`.scratch/wake-loop-four-dispatch-paths-refactor/` (which is itself gated on
+Slice 9 / XVF3800 AEC). Recommend: decide go/no-go; if go, promote to an OpenSpec
+change and **sequence it after the dispatch-path refactor** so they don't collide
+on the wake loop. Sub-concern (picker ownership across turns) tracked in
+`02-skill-ownership-across-turns.md`.
 
 ## What
 

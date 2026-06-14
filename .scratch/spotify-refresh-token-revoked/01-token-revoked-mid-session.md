@@ -1,6 +1,40 @@
 # Spotify refresh token gets revoked mid-session → orchestrator can't stop/pause/play
 
-Status: needs-triage
+Status: split (triaged 2026-06-14) — bug #2 (degraded-stop fallback) = ready-for-agent; bug #1 (root-cause revocation) = needs-info (Pi-side investigation)
+
+## Triage (2026-06-14)
+
+Confirmed against code:
+- `SpotifyError::Degraded` is defined at `spotify/types.rs:17` and raised from the
+  token path (`spotify/token.rs:75,109,136,161`) when the refresh fails with
+  `invalid_grant`. The skill's degraded branch is `skills/spotify.rs:761`. So the
+  issue's diagnosis holds: when Degraded, every Web API stop/pause 500s before
+  leaving the box and the speaker keeps playing.
+- The privilege-separated host-trigger the issue wants to reuse is real and proven:
+  `crates/radiobox-orchestrator/src/reclaim.rs` (`ReclaimClient` drops a sentinel)
+  + `deploy/.../radiobox-librespot-reclaim.path.j2` (watches it) +
+  `radiobox-librespot-reclaim.service.j2` + `radiobox-librespot-reclaim.sh`
+  (oneshot → credential restore + `systemctl restart radiobox-librespot`).
+
+**Bug #2 — degraded-stop fallback → ready-for-agent.** Feasible and well-scoped, but
+note the reclaim oneshot also does a *credential restore*, which is wrong for a plain
+force-stop. The clean shape is to reuse the **pattern** (cooldown-guarded sentinel +
+`.path` + oneshot) with a NEW dedicated force-stop unit that just runs
+`systemctl restart radiobox-librespot` (restart drops the Connect session — exactly
+the documented manual workaround). Hook point: the stop / `stop_everything` handler
+(`skills/spotify.rs:1050` area) — "if Spotify is Degraded, signal the force-stop
+trigger instead of letting the Web API call no-op." Blast radius: orchestrator
+(new trigger client + degraded-stop branch) + deploy (new sentinel/path/oneshot
+units) + Pi verify. Moderate; promote to an OpenSpec change (it extends the
+privilege-separation surface).
+
+**Bug #1 — unexplained recurring revocation → needs-info.** Root cause not pinnable
+from the laptop; needs the Pi-side investigation already enumerated under
+"Investigation leads" (second/stray token consumer, shared client_id with
+librespot `--enable-oauth`, dev orchestrator sharing the same refresh token).
+
+This is the highest-value Spotify item — a confirmed, reproducible "can't stop my
+own kitchen speaker" outage. Bug #2 is the recommended next knock-off of the trio.
 
 ## Symptom
 

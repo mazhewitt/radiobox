@@ -1,6 +1,18 @@
 # Spotify first-play cold latency may need a keep-alive ping
 
-Status: needs-info
+Status: needs-info (re-triaged 2026-06-14 — deferred by design; no observed complaint)
+
+## Triage (2026-06-14)
+
+Confirmed: there is still NO per-phase timing instrumentation on the play_spotify
+path (no `spotify.token_refresh` / `.search` / `.devices` / `.transfer` / `.play`
+spans), and the Ollama keep-alive pattern it would mirror still exists in
+`server.rs`. The issue itself says "wait for a real complaint before instrumenting"
+— that gate has not been met. **Next step when picked up:** add the five per-phase
+spans first, collect 50+ cold + 50+ warm samples; ship the 4-min `GET
+/v1/me/player/devices` keep-alive only if the cold-vs-warm delta exceeds ~1s.
+Lower priority than [[spotify-refresh-token-revoked]] (a confirmed outage). Stays
+needs-info.
 Reported: 2026-05-15
 Reporter: mazda (parked as 13.2 at the close of `openspec/changes/add-spotify-playback`)
 

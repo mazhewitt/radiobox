@@ -1,6 +1,17 @@
 # Spotify scoped-LLM query extraction may misfire on awkward phrasings
 
-Status: needs-info
+Status: needs-info (re-triaged 2026-06-14 — genuinely blocked on real-usage data, not stale)
+
+## Triage (2026-06-14)
+
+Code refs confirmed present and accurate: `extract_query_fast_path` and
+`SPOTIFY_SCOPED_SYSTEM_PROMPT` both still live in
+`crates/radiobox-orchestrator/src/skills/spotify.rs`; the activations buffer still
+records `intent.args`. Nothing to fix in code yet — this is a watch-and-iterate
+data item with no observed regression. **Next step (Pi-gated):** pull ~100+ Spotify
+LLM-fallback activations off the active host, tabulate (transcript, extracted_query),
+and only then decide whether to widen the regex or tighten the scoped prompt. Stays
+needs-info until that sample exists.
 Reported: 2026-05-15
 Reporter: mazda (parked as 13.1 at the close of `openspec/changes/add-spotify-playback`)
 
