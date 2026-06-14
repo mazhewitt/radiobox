@@ -277,3 +277,104 @@
   ansible.builtin.debug:
     msg: "Pi audio loop checks passed: arecord/audio-GID/piper-2xx/no-dmix/span-pipeline-active"
   when: inventory_hostname in groups['pi'] | default([])
+
+# ---------------------------------------------------------------------------
+# XVF3800 single-owner assertions (change pipewire-single-owner-xvf).
+#
+# The radiobox-pipewire container must be the SOLE owner of the exclusive-open
+# XVF USB card. A second, host login-session PipeWire (run as the UID-1000
+# service user, started by the Pi's autologin console session) races it after
+# every reboot / USB re-enumeration; when it wins, every play hangs or goes
+# silent while the graph reports success. xvf3800_init masks the host units to
+# prevent this; these checks fail the deploy loudly if the contention reappears,
+# turning a silent kitchen-audio regression into a red verify. Gated on XVF
+# presence so a Pi without the chip (legacy C50) is unaffected.
+# ---------------------------------------------------------------------------
+- name: "Pi: detect XVF3800 presence for single-owner checks"
+  ansible.builtin.command: "lsusb -d 2886:001a"
+  register: pi_xvf_lsusb
+  failed_when: false
+  changed_when: false
+  when: inventory_hostname in groups['pi'] | default([])
+
+- name: "Pi: resolve service-user UID for systemctl --user mask checks"
+  ansible.builtin.command: "id -u {{ xvf3800_init_service_user | default(ansible_user) }}"
+  register: pi_svc_uid
+  changed_when: false
+  when:
+    - inventory_hostname in groups['pi'] | default([])
+    - pi_xvf_lsusb.rc | default(1) == 0
+
+# is-enabled returns non-zero for the masked state, so we assert on stdout
+# (== 'masked'), not rc. Run as the service user against its own --user manager.
+- name: "Pi: host-session PipeWire units are masked for the service user"
+  ansible.builtin.shell: |
+    export XDG_RUNTIME_DIR=/run/user/{{ pi_svc_uid.stdout | default('') | trim }}
+    systemctl --user is-enabled {{ item }} 2>/dev/null || true
+  args:
+    executable: /bin/bash
+  become: true
+  become_user: "{{ xvf3800_init_service_user | default(ansible_user) }}"
+  register: pi_pw_mask_check
+  changed_when: false
+  failed_when: (pi_pw_mask_check.stdout | trim) != 'masked'
+  loop: "{{ xvf3800_init_masked_pipewire_units }}"
+  when:
+    - inventory_hostname in groups['pi'] | default([])
+    - pi_xvf_lsusb.rc | default(1) == 0
+
+# Only the container's PipeWire/WirePlumber (rootful → runs as UID 0) may hold the
+# XVF audio devices — never the service user (the host-session PipeWire, UID 1000).
+# Resolve the card index dynamically (XVF enumerates as ALSA card short-id "Array"
+# but the numeric index is not guaranteed) and walk every process's open fds,
+# comparing the holder's REAL UID from /proc/<pid>/status against the service-user
+# UID. We avoid fuser/lsof (psmisc/lsof are not guaranteed installed) and avoid
+# `ps -o user=` (it truncates names >8 chars, e.g. mazhewitt → mazhewit+, which
+# would silently miss the contention). Runs as root (become) so all fds are
+# readable.
+- name: "Pi: no service-user process holds the XVF audio devices (single-owner)"
+  ansible.builtin.shell: |
+    set -o pipefail
+    svc_uid="$(id -u '{{ xvf3800_init_service_user | default(ansible_user) }}')"
+    idx="$(awk '/\[Array/{print $1; exit}' /proc/asound/cards)"
+    if [ -z "$idx" ]; then
+      echo "XVF card 'Array' not found in /proc/asound/cards" >&2
+      exit 2
+    fi
+    bad=""
+    # The control node (controlC<idx>) and the PCM nodes (pcmC<idx>D*) of the card.
+    for fd in /proc/[0-9]*/fd/*; do
+      tgt="$(readlink "$fd" 2>/dev/null)" || continue
+      case "$tgt" in
+        /dev/snd/controlC${idx}|/dev/snd/pcmC${idx}D*) ;;
+        *) continue ;;
+      esac
+      pid="${fd#/proc/}"; pid="${pid%%/*}"
+      puid="$(awk '/^Uid:/{print $2; exit}' "/proc/${pid}/status" 2>/dev/null)"
+      if [ "$puid" = "$svc_uid" ]; then
+        comm="$(cat "/proc/${pid}/comm" 2>/dev/null)"
+        bad="${bad} ${pid}(${comm:-?}→${tgt})"
+      fi
+    done
+    if [ -n "$bad" ]; then
+      echo "CONTENTION: service-user (uid ${svc_uid}) process(es) hold XVF card ${idx}:${bad}" >&2
+      echo "  → host-session PipeWire has re-claimed the XVF; masking has regressed." >&2
+      exit 1
+    fi
+    echo "XVF card ${idx}: no service-user-owned holder (container is sole owner)."
+    exit 0
+  args:
+    executable: /bin/bash
+  register: pi_controlc_owner
+  changed_when: false
+  failed_when: pi_controlc_owner.rc != 0
+  when:
+    - inventory_hostname in groups['pi'] | default([])
+    - pi_xvf_lsusb.rc | default(1) == 0
+
+- name: "Pi: XVF single-owner verification summary"
+  ansible.builtin.debug:
+    msg: "XVF single-owner checks passed: host-session PipeWire masked + only the container holds the XVF control device"
+  when:
+    - inventory_hostname in groups['pi'] | default([])
+    - pi_xvf_lsusb.rc | default(1) == 0

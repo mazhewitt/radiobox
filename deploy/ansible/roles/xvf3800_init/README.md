@@ -17,6 +17,46 @@ the device isn't plugged in.
 The role does **not** install `xvf_host` itself — see the prerequisite
 section below.
 
+## Single-owner enforcement: masking the host-session PipeWire
+
+On Pi targets the role also makes the `radiobox-pipewire` container the **sole
+owner** of the XVF card (change `pipewire-single-owner-xvf`). The XVF's USB PCM is
+exclusive-open per direction, but the Pi runs a **second** PipeWire — the host
+login-session stack (`pipewire`/`pipewire-pulse`/`wireplumber`, run as the
+UID-1000 service user, auto-started by an autologin console session on
+`seat0`/`tty1`). After any reboot or USB re-enumeration the two daemons race for
+the card; when the host session wins, the container engine spin-loops on
+`front:2c/2p: No such device` (or holds a `kitchen` sink it can never open) and
+**every play hangs or goes silent while the graph reports success** — total
+kitchen-audio loss. Diagnosed and mitigated live on `radiobox-pi` 2026-06-14.
+
+The role neutralizes the host stack by **masking** its units for the service user
+(`xvf3800_init_service_user`, default `ansible_user`): it drops
+`~/.config/systemd/user/<unit> → /dev/null` symlinks — exactly what `systemctl
+--user mask` produces, but without needing a live user D-Bus session at provision
+time. The masked set is `xvf3800_init_masked_pipewire_units` (canonical copy in
+`group_vars/pi.yml`). The **`.socket` units are included on purpose**: without
+them, socket-activation revives the daemon and the race returns. A best-effort
+`systemctl --user stop` gives immediate effect on an already-running box; the mask
+guarantees it stays down on the next session/reboot. (We deliberately do **not**
+`loginctl terminate-user` — Ansible connects over SSH as that same user.)
+
+This is gated on XVF presence, so non-XVF hosts (the dev VM, a legacy C50 Pi) are
+untouched. The `verification` role asserts the units stay `masked` and that no
+service-user process holds the XVF card, failing the deploy if the contention ever
+reappears.
+
+> **Rollback:** `systemctl --user unmask pipewire.service pipewire-pulse.service
+> wireplumber.service pipewire.socket pipewire-pulse.socket` (or delete the
+> `→ /dev/null` symlinks under `~/.config/systemd/user/`) and reboot. The Pi is
+> headless, so masking the host-console audio has no user-facing cost — all audio
+> is in the container.
+
+> **Not included here:** the udev self-heal that restarts the engine on a
+> *contention-free* re-enumeration wedge (design D4) is deferred to
+> `.scratch/xvf-udev-self-heal-producer-resync/` pending a producer-resync
+> measurement.
+
 ## `xvf_host` install (automatic)
 
 Installed automatically when the XVF3800 is detected, idempotent via

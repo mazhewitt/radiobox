@@ -27796,7 +27796,7 @@
       "source_location": "L476",
       "_origin": "ast",
       "id": "skills_spotify_reclaim_kitchen_device",
-      "community": 110,
+      "community": 203,
       "norm_label": "reclaim_kitchen_device()"
     },
     {
@@ -27806,7 +27806,7 @@
       "source_location": "L476",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_spotify_rs_deviceinfo",
-      "community": 110,
+      "community": 203,
       "norm_label": "deviceinfo"
     },
     {
@@ -31906,7 +31906,7 @@
       "source_location": "L8",
       "_origin": "ast",
       "id": "spotify_episodes_episodespage",
-      "community": 464,
+      "community": 43,
       "norm_label": "episodespage"
     },
     {
@@ -31916,7 +31916,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_episodes_rs_vec",
-      "community": 464,
+      "community": 43,
       "norm_label": "vec"
     },
     {
@@ -31936,7 +31936,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "rawepisode",
-      "community": 464,
+      "community": 43,
       "norm_label": "rawepisode"
     },
     {
@@ -32066,7 +32066,7 @@
       "source_location": "L161",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_episodes_rs_result",
-      "community": 464,
+      "community": 130,
       "norm_label": "result"
     },
     {
@@ -32086,7 +32086,7 @@
       "source_location": "L218",
       "_origin": "ast",
       "id": "spotify_episodes_spotifyclient",
-      "community": 464,
+      "community": 130,
       "norm_label": "spotifyclient"
     },
     {
@@ -32096,7 +32096,7 @@
       "source_location": "L227",
       "_origin": "ast",
       "id": "spotify_episodes_spotifyclient_list_episodes",
-      "community": 464,
+      "community": 130,
       "norm_label": ".list_episodes()"
     },
     {
@@ -32106,7 +32106,7 @@
       "source_location": "L227",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_episodes_rs_spotifyerror",
-      "community": 464,
+      "community": 130,
       "norm_label": "spotifyerror"
     },
     {
@@ -32116,7 +32116,7 @@
       "source_location": "L272",
       "_origin": "ast",
       "id": "spotify_episodes_spotifyclient_latest_episode",
-      "community": 464,
+      "community": 130,
       "norm_label": ".latest_episode()"
     },
     {
@@ -32186,7 +32186,7 @@
       "source_location": "L328",
       "_origin": "ast",
       "id": "spotify_episodes_latest_episode_one_item_returns_some_with_episode_kind",
-      "community": 464,
+      "community": 130,
       "norm_label": "latest_episode_one_item_returns_some_with_episode_kind()"
     },
     {
@@ -32196,7 +32196,7 @@
       "source_location": "L356",
       "_origin": "ast",
       "id": "spotify_episodes_latest_episode_empty_items_returns_ok_none",
-      "community": 464,
+      "community": 130,
       "norm_label": "latest_episode_empty_items_returns_ok_none()"
     },
     {
@@ -32206,7 +32206,7 @@
       "source_location": "L376",
       "_origin": "ast",
       "id": "spotify_episodes_latest_episode_5xx_returns_unreachable",
-      "community": 464,
+      "community": 130,
       "norm_label": "latest_episode_5xx_returns_unreachable()"
     },
     {
@@ -32216,7 +32216,7 @@
       "source_location": "L397",
       "_origin": "ast",
       "id": "spotify_episodes_latest_episode_malformed_body_returns_unreachable",
-      "community": 464,
+      "community": 130,
       "norm_label": "latest_episode_malformed_body_returns_unreachable()"
     },
     {
@@ -32226,7 +32226,7 @@
       "source_location": "L423",
       "_origin": "ast",
       "id": "spotify_episodes_latest_episode_4xx_returns_rejected",
-      "community": 464,
+      "community": 130,
       "norm_label": "latest_episode_4xx_returns_rejected()"
     },
     {
@@ -32236,7 +32236,7 @@
       "source_location": "L448",
       "_origin": "ast",
       "id": "spotify_episodes_list_episodes_maps_release_date_and_precision_newest_first",
-      "community": 464,
+      "community": 130,
       "norm_label": "list_episodes_maps_release_date_and_precision_newest_first()"
     },
     {
@@ -32246,7 +32246,7 @@
       "source_location": "L487",
       "_origin": "ast",
       "id": "spotify_episodes_list_episodes_empty_items_returns_empty_vec",
-      "community": 464,
+      "community": 130,
       "norm_label": "list_episodes_empty_items_returns_empty_vec()"
     },
     {
@@ -32256,7 +32256,7 @@
       "source_location": "L505",
       "_origin": "ast",
       "id": "spotify_episodes_list_episodes_missing_release_fields_become_none",
-      "community": 464,
+      "community": 130,
       "norm_label": "list_episodes_missing_release_fields_become_none()"
     },
     {
@@ -32266,7 +32266,7 @@
       "source_location": "L527",
       "_origin": "ast",
       "id": "spotify_episodes_list_episodes_5xx_returns_unreachable",
-      "community": 464,
+      "community": 130,
       "norm_label": "list_episodes_5xx_returns_unreachable()"
     },
     {
@@ -33086,7 +33086,7 @@
       "source_location": "L20",
       "_origin": "ast",
       "id": "spotify_playback_currentlyplayingresponse",
-      "community": 651,
+      "community": 148,
       "norm_label": "currentlyplayingresponse"
     },
     {
@@ -33096,7 +33096,7 @@
       "source_location": "L21",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_playback_rs_option",
-      "community": 651,
+      "community": 148,
       "norm_label": "option"
     },
     {
@@ -33106,7 +33106,7 @@
       "source_location": "L22",
       "_origin": "ast",
       "id": "currentitem",
-      "community": 651,
+      "community": 148,
       "norm_label": "currentitem"
     },
     {
@@ -33116,7 +33116,7 @@
       "source_location": "L26",
       "_origin": "ast",
       "id": "spotify_playback_currentitem",
-      "community": 651,
+      "community": 148,
       "norm_label": "currentitem"
     },
     {
@@ -33136,7 +33136,7 @@
       "source_location": "L29",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_playback_rs_vec",
-      "community": 651,
+      "community": 148,
       "norm_label": "vec"
     },
     {
@@ -33146,7 +33146,7 @@
       "source_location": "L29",
       "_origin": "ast",
       "id": "currentartist",
-      "community": 651,
+      "community": 148,
       "norm_label": "currentartist"
     },
     {
@@ -33366,7 +33366,7 @@
       "source_location": "L372",
       "_origin": "ast",
       "id": "spotify_playback_currently_playing_uri_requests_episode_additional_types_and_returns_uri",
-      "community": 148,
+      "community": 130,
       "norm_label": "currently_playing_uri_requests_episode_additional_types_and_returns_uri()"
     },
     {
@@ -33376,7 +33376,7 @@
       "source_location": "L395",
       "_origin": "ast",
       "id": "spotify_playback_currently_playing_uri_204_is_none",
-      "community": 139,
+      "community": 130,
       "norm_label": "currently_playing_uri_204_is_none()"
     },
     {
@@ -33526,7 +33526,7 @@
       "source_location": "L999",
       "_origin": "ast",
       "id": "spotify_playback_next_posts_to_next_endpoint_with_device_id",
-      "community": 488,
+      "community": 139,
       "norm_label": "next_posts_to_next_endpoint_with_device_id()"
     },
     {
@@ -33536,7 +33536,7 @@
       "source_location": "L1015",
       "_origin": "ast",
       "id": "spotify_playback_next_404_maps_to_no_active_session",
-      "community": 488,
+      "community": 139,
       "norm_label": "next_404_maps_to_no_active_session()"
     },
     {
@@ -33546,7 +33546,7 @@
       "source_location": "L1030",
       "_origin": "ast",
       "id": "spotify_playback_previous_posts_to_previous_endpoint_with_device_id",
-      "community": 488,
+      "community": 139,
       "norm_label": "previous_posts_to_previous_endpoint_with_device_id()"
     },
     {
@@ -33556,7 +33556,7 @@
       "source_location": "L1046",
       "_origin": "ast",
       "id": "spotify_playback_previous_404_maps_to_no_active_session",
-      "community": 488,
+      "community": 139,
       "norm_label": "previous_404_maps_to_no_active_session()"
     },
     {
@@ -33566,7 +33566,7 @@
       "source_location": "L1061",
       "_origin": "ast",
       "id": "spotify_playback_restart_track_puts_seek_to_position_zero",
-      "community": 488,
+      "community": 139,
       "norm_label": "restart_track_puts_seek_to_position_zero()"
     },
     {
@@ -33576,7 +33576,7 @@
       "source_location": "L1078",
       "_origin": "ast",
       "id": "spotify_playback_restart_track_404_maps_to_no_active_session",
-      "community": 488,
+      "community": 139,
       "norm_label": "restart_track_404_maps_to_no_active_session()"
     },
     {
@@ -33596,7 +33596,7 @@
       "source_location": "L9",
       "_origin": "ast",
       "id": "spotify_search_searchresponse",
-      "community": 649,
+      "community": 72,
       "norm_label": "searchresponse"
     },
     {
@@ -33616,7 +33616,7 @@
       "source_location": "L11",
       "_origin": "ast",
       "id": "searchpage",
-      "community": 649,
+      "community": 72,
       "norm_label": "searchpage"
     },
     {
@@ -33626,7 +33626,7 @@
       "source_location": "L11",
       "_origin": "ast",
       "id": "rawartist",
-      "community": 649,
+      "community": 72,
       "norm_label": "rawartist"
     },
     {
@@ -33636,7 +33636,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "rawalbum",
-      "community": 649,
+      "community": 72,
       "norm_label": "rawalbum"
     },
     {
@@ -33646,7 +33646,7 @@
       "source_location": "L15",
       "_origin": "ast",
       "id": "rawplaylist",
-      "community": 649,
+      "community": 72,
       "norm_label": "rawplaylist"
     },
     {
@@ -33656,7 +33656,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "rawtrack",
-      "community": 649,
+      "community": 72,
       "norm_label": "rawtrack"
     },
     {
@@ -33666,7 +33666,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "rawshow",
-      "community": 649,
+      "community": 72,
       "norm_label": "rawshow"
     },
     {
@@ -33816,7 +33816,7 @@
       "source_location": "L77",
       "_origin": "ast",
       "id": "searchoutcome",
-      "community": 72,
+      "community": 130,
       "norm_label": "searchoutcome"
     },
     {
@@ -34146,7 +34146,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "spotify_tests_common",
-      "community": 488,
+      "community": 139,
       "norm_label": "tests_common.rs"
     },
     {
@@ -34166,7 +34166,7 @@
       "source_location": "L22",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_tests_common_rs_tempdir",
-      "community": 488,
+      "community": 139,
       "norm_label": "tempdir"
     },
     {
@@ -34176,7 +34176,7 @@
       "source_location": "L22",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_tests_common_rs_pathbuf",
-      "community": 488,
+      "community": 139,
       "norm_label": "pathbuf"
     },
     {
@@ -34186,7 +34186,7 @@
       "source_location": "L38",
       "_origin": "ast",
       "id": "spotify_tests_common_build_client",
-      "community": 488,
+      "community": 139,
       "norm_label": "build_client()"
     },
     {
@@ -34196,7 +34196,7 @@
       "source_location": "L38",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_tests_common_rs_path",
-      "community": 488,
+      "community": 139,
       "norm_label": "path"
     },
     {
@@ -34206,7 +34206,7 @@
       "source_location": "L38",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_tests_common_rs_spotifyclient",
-      "community": 488,
+      "community": 139,
       "norm_label": "spotifyclient"
     },
     {
@@ -34226,7 +34226,7 @@
       "source_location": "L47",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_tests_common_rs_mockserver",
-      "community": 488,
+      "community": 139,
       "norm_label": "mockserver"
     },
     {
@@ -34236,7 +34236,7 @@
       "source_location": "L63",
       "_origin": "ast",
       "id": "spotify_tests_common_setup_with_device",
-      "community": 488,
+      "community": 139,
       "norm_label": "setup_with_device()"
     },
     {
@@ -56122,7 +56122,7 @@
       "source_location": "L12",
       "_origin": "ast",
       "id": "catalog_refresher_catalogentry",
-      "community": 119,
+      "community": 63,
       "norm_label": "catalogentry"
     },
     {
@@ -56742,7 +56742,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "src_playroute_playbody",
-      "community": 74,
+      "community": 63,
       "norm_label": "playbody"
     },
     {
@@ -56872,7 +56872,7 @@
       "source_location": "L36",
       "_origin": "ast",
       "id": "src_playback_contentref",
-      "community": 103,
+      "community": 0,
       "norm_label": "contentref"
     },
     {
@@ -56942,7 +56942,7 @@
       "source_location": "L168",
       "_origin": "ast",
       "id": "src_playback_watchdogdecision",
-      "community": 103,
+      "community": 0,
       "norm_label": "watchdogdecision"
     },
     {
@@ -57162,7 +57162,7 @@
       "source_location": "L634",
       "_origin": "ast",
       "id": "src_playback_setprobemasterreachablefortests",
-      "community": 103,
+      "community": 0,
       "norm_label": "__setprobemasterreachablefortests()"
     },
     {
@@ -57532,7 +57532,7 @@
       "source_location": "L1301",
       "_origin": "ast",
       "id": "src_playback_setsendipccommandfortests",
-      "community": 103,
+      "community": 0,
       "norm_label": "__setsendipccommandfortests()"
     },
     {
@@ -57542,7 +57542,7 @@
       "source_location": "L1306",
       "_origin": "ast",
       "id": "src_playback_setgetmpvpropertyfortests",
-      "community": 103,
+      "community": 0,
       "norm_label": "__setgetmpvpropertyfortests()"
     },
     {
@@ -57562,7 +57562,7 @@
       "source_location": "L1321",
       "_origin": "ast",
       "id": "src_playback_setkillmpvfortests",
-      "community": 103,
+      "community": 0,
       "norm_label": "__setkillmpvfortests()"
     },
     {
@@ -57572,7 +57572,7 @@
       "source_location": "L1329",
       "_origin": "ast",
       "id": "src_playback_setcontentreffortests",
-      "community": 103,
+      "community": 0,
       "norm_label": "__setcontentreffortests()"
     },
     {
@@ -57582,7 +57582,7 @@
       "source_location": "L1337",
       "_origin": "ast",
       "id": "src_playback_setmpvprocessfortests",
-      "community": 103,
+      "community": 0,
       "norm_label": "__setmpvprocessfortests()"
     },
     {
@@ -57652,7 +57652,7 @@
       "source_location": "L1371",
       "_origin": "ast",
       "id": "src_playback_getliveshimreopeninflightfortests",
-      "community": 103,
+      "community": 0,
       "norm_label": "__getliveshimreopeninflightfortests()"
     },
     {
@@ -57662,7 +57662,7 @@
       "source_location": "L1374",
       "_origin": "ast",
       "id": "src_playback_resetliveshimreopenstatefortests",
-      "community": 103,
+      "community": 0,
       "norm_label": "__resetliveshimreopenstatefortests()"
     },
     {
@@ -57822,7 +57822,7 @@
       "source_location": "L1752",
       "_origin": "ast",
       "id": "src_playback_setplaybackstatefortests",
-      "community": 103,
+      "community": 0,
       "norm_label": "__setplaybackstatefortests()"
     },
     {
@@ -57852,7 +57852,7 @@
       "source_location": "L1789",
       "_origin": "ast",
       "id": "src_playback_getstate",
-      "community": 0,
+      "community": 8,
       "norm_label": "getstate()"
     },
     {
@@ -57902,7 +57902,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_resolveroute",
-      "community": 74,
+      "community": 63,
       "norm_label": "resolveroute.ts"
     },
     {
@@ -57912,7 +57912,7 @@
       "source_location": "L7",
       "_origin": "ast",
       "id": "src_resolveroute_resolvebody",
-      "community": 74,
+      "community": 63,
       "norm_label": "resolvebody"
     },
     {
@@ -57922,7 +57922,7 @@
       "source_location": "L12",
       "_origin": "ast",
       "id": "src_resolveroute_candidatesbody",
-      "community": 74,
+      "community": 63,
       "norm_label": "candidatesbody"
     },
     {
@@ -57942,7 +57942,7 @@
       "source_location": "L29",
       "_origin": "ast",
       "id": "src_resolveroute_errorpayload",
-      "community": 74,
+      "community": 63,
       "norm_label": "errorpayload()"
     },
     {
@@ -58652,7 +58652,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_types_resolvekind",
-      "community": 74,
+      "community": 63,
       "norm_label": "resolvekind"
     },
     {
@@ -58862,7 +58862,7 @@
       "source_location": "L64",
       "_origin": "ast",
       "id": "src_zone_pipewirecontroller",
-      "community": 103,
+      "community": 0,
       "norm_label": "pipewirecontroller"
     },
     {
@@ -59692,7 +59692,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "unit_duckzone_test",
-      "community": 103,
+      "community": 0,
       "norm_label": "duckzone.test.ts"
     },
     {
@@ -59702,7 +59702,7 @@
       "source_location": "L28",
       "_origin": "ast",
       "id": "unit_duckzone_test_controller",
-      "community": 103,
+      "community": 0,
       "norm_label": "controller()"
     },
     {
@@ -59742,7 +59742,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "unit_liveshimreopen_test",
-      "community": 103,
+      "community": 0,
       "norm_label": "liveshimreopen.test.ts"
     },
     {
@@ -59752,7 +59752,7 @@
       "source_location": "L34",
       "_origin": "ast",
       "id": "unit_liveshimreopen_test_live_shim_ref",
-      "community": 103,
+      "community": 0,
       "norm_label": "live_shim_ref"
     },
     {
@@ -59762,7 +59762,7 @@
       "source_location": "L42",
       "_origin": "ast",
       "id": "unit_liveshimreopen_test_aod_ref",
-      "community": 103,
+      "community": 0,
       "norm_label": "aod_ref"
     },
     {
@@ -59802,7 +59802,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "unit_mergedsearch_test",
-      "community": 119,
+      "community": 63,
       "norm_label": "mergedsearch.test.ts"
     },
     {
@@ -59812,7 +59812,7 @@
       "source_location": "L30",
       "_origin": "ast",
       "id": "unit_mergedsearch_test_mockpage",
-      "community": 119,
+      "community": 63,
       "norm_label": "mockpage"
     },
     {
@@ -59822,7 +59822,7 @@
       "source_location": "L32",
       "_origin": "ast",
       "id": "unit_mergedsearch_test_makeentry",
-      "community": 119,
+      "community": 63,
       "norm_label": "makeentry()"
     },
     {
@@ -60092,7 +60092,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "unit_seekliveedge_test",
-      "community": 103,
+      "community": 0,
       "norm_label": "seekliveedge.test.ts"
     },
     {
@@ -60102,7 +60102,7 @@
       "source_location": "L31",
       "_origin": "ast",
       "id": "unit_seekliveedge_test_shim_ref",
-      "community": 103,
+      "community": 0,
       "norm_label": "shim_ref"
     },
     {
@@ -60112,7 +60112,7 @@
       "source_location": "L39",
       "_origin": "ast",
       "id": "unit_seekliveedge_test_master_ref",
-      "community": 103,
+      "community": 0,
       "norm_label": "master_ref"
     },
     {
@@ -60122,7 +60122,7 @@
       "source_location": "L47",
       "_origin": "ast",
       "id": "unit_seekliveedge_test_on_demand_ref",
-      "community": 103,
+      "community": 0,
       "norm_label": "on_demand_ref"
     },
     {
@@ -60132,7 +60132,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "unit_seekplaybackbody_test",
-      "community": 103,
+      "community": 0,
       "norm_label": "seekplaybackbody.test.ts"
     },
     {
@@ -60142,7 +60142,7 @@
       "source_location": "L23",
       "_origin": "ast",
       "id": "unit_seekplaybackbody_test_ipccommand",
-      "community": 103,
+      "community": 0,
       "norm_label": "ipccommand"
     },
     {
@@ -60152,7 +60152,7 @@
       "source_location": "L38",
       "_origin": "ast",
       "id": "unit_seekplaybackbody_test_makerangepropertystub",
-      "community": 103,
+      "community": 0,
       "norm_label": "makerangepropertystub()"
     },
     {
@@ -60242,7 +60242,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "unit_watchdog_test",
-      "community": 103,
+      "community": 0,
       "norm_label": "watchdog.test.ts"
     },
     {
@@ -60252,7 +60252,7 @@
       "source_location": "L22",
       "_origin": "ast",
       "id": "unit_watchdog_test_maketracker",
-      "community": 103,
+      "community": 0,
       "norm_label": "maketracker()"
     },
     {
@@ -60262,7 +60262,7 @@
       "source_location": "L30",
       "_origin": "ast",
       "id": "unit_watchdog_test_obs",
-      "community": 103,
+      "community": 0,
       "norm_label": "obs()"
     },
     {
@@ -60272,7 +60272,7 @@
       "source_location": "L180",
       "_origin": "ast",
       "id": "unit_watchdog_test_stub_content_ref",
-      "community": 103,
+      "community": 0,
       "norm_label": "stub_content_ref"
     },
     {
@@ -60282,7 +60282,7 @@
       "source_location": "L186",
       "_origin": "ast",
       "id": "unit_watchdog_test_respawn_decision",
-      "community": 103,
+      "community": 0,
       "norm_label": "respawn_decision"
     },
     {
@@ -60622,7 +60622,7 @@
       "source_location": "L27",
       "_origin": "ast",
       "id": "src_span_set_turn_id",
-      "community": 27,
+      "community": 186,
       "norm_label": "set_turn_id()"
     },
     {
@@ -60712,7 +60712,7 @@
       "source_location": "L28",
       "_origin": "ast",
       "id": "src_span_rationale_28",
-      "community": 27,
+      "community": 186,
       "norm_label": "set the current turn id for subsequent span() calls in this context."
     },
     {
@@ -61002,7 +61002,7 @@
       "source_location": "L781",
       "_origin": "ast",
       "id": "src_wakeword_select_ack_path",
-      "community": 27,
+      "community": 67,
       "norm_label": "_select_ack_path()"
     },
     {
@@ -61032,7 +61032,7 @@
       "source_location": "L851",
       "_origin": "ast",
       "id": "src_wakeword_fire_deferred_ack",
-      "community": 27,
+      "community": 67,
       "norm_label": "_fire_deferred_ack()"
     },
     {
@@ -61042,7 +61042,7 @@
       "source_location": "L851",
       "_origin": "ast",
       "id": "timer",
-      "community": 27,
+      "community": 67,
       "norm_label": "timer"
     },
     {
@@ -61052,7 +61052,7 @@
       "source_location": "L879",
       "_origin": "ast",
       "id": "src_wakeword_schedule_deferred_ack",
-      "community": 27,
+      "community": 67,
       "norm_label": "schedule_deferred_ack()"
     },
     {
@@ -61292,7 +61292,7 @@
       "source_location": "L2006",
       "_origin": "ast",
       "id": "src_wakeword_health_handler",
-      "community": 80,
+      "community": 40,
       "norm_label": "health_handler()"
     },
     {
@@ -61482,7 +61482,7 @@
       "source_location": "L782",
       "_origin": "ast",
       "id": "src_wakeword_rationale_782",
-      "community": 27,
+      "community": 67,
       "norm_label": "uniform random pick over the loaded [acks] wavs, or none if empty."
     },
     {
@@ -61512,7 +61512,7 @@
       "source_location": "L852",
       "_origin": "ast",
       "id": "src_wakeword_rationale_852",
-      "community": 27,
+      "community": 67,
       "norm_label": "timer body for the deferred ack. bails if a cancel has cleared us     out of the"
     },
     {
@@ -61522,7 +61522,7 @@
       "source_location": "L880",
       "_origin": "ast",
       "id": "src_wakeword_rationale_880",
-      "community": 27,
+      "community": 67,
       "norm_label": "arm a single-shot timer to fire a random ack wav after `grace_ms`.      cancels"
     },
     {
@@ -61702,7 +61702,7 @@
       "source_location": "L2007",
       "_origin": "ast",
       "id": "src_wakeword_rationale_2007",
-      "community": 80,
+      "community": 40,
       "norm_label": "handle loopback /health requests."
     },
     {
@@ -62702,7 +62702,7 @@
       "source_location": "L60",
       "_origin": "ast",
       "id": "tests_test_wakeword_cancel_startresponsewithtoken",
-      "community": 80,
+      "community": 68,
       "norm_label": "_startresponsewithtoken"
     },
     {
@@ -62712,7 +62712,7 @@
       "source_location": "L68",
       "_origin": "ast",
       "id": "tests_test_wakeword_cancel_startresponsewithtoken_init",
-      "community": 80,
+      "community": 68,
       "norm_label": ".__init__()"
     },
     {
@@ -62722,7 +62722,7 @@
       "source_location": "L71",
       "_origin": "ast",
       "id": "tests_test_wakeword_cancel_startresponsewithtoken_raise_for_status",
-      "community": 80,
+      "community": 68,
       "norm_label": ".raise_for_status()"
     },
     {
@@ -62732,7 +62732,7 @@
       "source_location": "L74",
       "_origin": "ast",
       "id": "tests_test_wakeword_cancel_startresponsewithtoken_json",
-      "community": 80,
+      "community": 68,
       "norm_label": ".json()"
     },
     {
@@ -62862,7 +62862,7 @@
       "source_location": "L61",
       "_origin": "ast",
       "id": "tests_test_wakeword_cancel_rationale_61",
-      "community": 80,
+      "community": 68,
       "norm_label": "fake `/listening/start` response that carries a `listen_token` in     the envelo"
     },
     {
@@ -70534,10 +70534,20 @@
       "norm_label": "what it does"
     },
     {
-      "label": "`xvf_host` install (automatic)",
+      "label": "Single-owner enforcement: masking the host-session PipeWire",
       "file_type": "document",
       "source_file": "deploy/ansible/roles/xvf3800_init/README.md",
       "source_location": "L20",
+      "_origin": "ast",
+      "id": "xvf3800_init_readme_single_owner_enforcement_masking_the_host_session_pipewire",
+      "community": 528,
+      "norm_label": "single-owner enforcement: masking the host-session pipewire"
+    },
+    {
+      "label": "`xvf_host` install (automatic)",
+      "file_type": "document",
+      "source_file": "deploy/ansible/roles/xvf3800_init/README.md",
+      "source_location": "L60",
       "_origin": "ast",
       "id": "xvf3800_init_readme_xvf_host_install_automatic",
       "community": 528,
@@ -70547,7 +70557,7 @@
       "label": "Tuning values",
       "file_type": "document",
       "source_file": "deploy/ansible/roles/xvf3800_init/README.md",
-      "source_location": "L40",
+      "source_location": "L80",
       "_origin": "ast",
       "id": "xvf3800_init_readme_tuning_values",
       "community": 528,
@@ -70557,7 +70567,7 @@
       "label": "TODO",
       "file_type": "document",
       "source_file": "deploy/ansible/roles/xvf3800_init/README.md",
-      "source_location": "L57",
+      "source_location": "L97",
       "_origin": "ast",
       "id": "xvf3800_init_readme_todo",
       "community": 528,
@@ -72990,7 +73000,7 @@
       "source_location": "L106",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_requirement_audio_automatically_unpauses_after_voice_pipeline_completes",
-      "community": 163,
+      "community": 103,
       "norm_label": "requirement: audio automatically unpauses after voice pipeline completes"
     },
     {
@@ -73000,7 +73010,7 @@
       "source_location": "L120",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_unpause_after_non_playback_control_commands",
-      "community": 163,
+      "community": 103,
       "norm_label": "scenario: unpause after non-playback-control commands"
     },
     {
@@ -73010,7 +73020,7 @@
       "source_location": "L128",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_no_unpause_after_explicit_stop_command",
-      "community": 163,
+      "community": 103,
       "norm_label": "scenario: no unpause after explicit stop command"
     },
     {
@@ -73020,7 +73030,7 @@
       "source_location": "L136",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_no_unpause_after_explicit_pause_command",
-      "community": 163,
+      "community": 103,
       "norm_label": "scenario: no unpause after explicit pause command"
     },
     {
@@ -73030,7 +73040,7 @@
       "source_location": "L144",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_no_unpause_after_new_play_command_replaces_content",
-      "community": 163,
+      "community": 103,
       "norm_label": "scenario: no unpause after new play command replaces content"
     },
     {
@@ -73040,7 +73050,7 @@
       "source_location": "L152",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_no_unpause_after_user_stopped_then_asked_a_question",
-      "community": 163,
+      "community": 103,
       "norm_label": "scenario: no unpause after user stopped, then asked a question"
     },
     {
@@ -73050,7 +73060,7 @@
       "source_location": "L162",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_no_unpause_after_user_stopped_then_misroute_or_transient_error",
-      "community": 163,
+      "community": 103,
       "norm_label": "scenario: no unpause after user stopped, then misroute or transient error"
     },
     {
@@ -73060,7 +73070,7 @@
       "source_location": "L171",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_resume_failure_does_not_change_listen_response",
-      "community": 163,
+      "community": 103,
       "norm_label": "scenario: resume failure does not change /listen response"
     },
     {
@@ -73070,7 +73080,7 @@
       "source_location": "L179",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_implicit_resume_resumes_spotify_when_provider_is_spotify",
-      "community": 163,
+      "community": 103,
       "norm_label": "scenario: implicit resume resumes spotify when provider is spotify"
     },
     {
@@ -73170,7 +73180,7 @@
       "source_location": "L260",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_requirement_timer_chime_triggers_volume_ducking_on_the_resolver",
-      "community": 163,
+      "community": 464,
       "norm_label": "requirement: timer chime triggers volume ducking on the resolver"
     },
     {
@@ -73180,7 +73190,7 @@
       "source_location": "L274",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_chime_fires_while_live_radio_is_playing",
-      "community": 163,
+      "community": 464,
       "norm_label": "scenario: chime fires while live radio is playing"
     },
     {
@@ -73190,7 +73200,7 @@
       "source_location": "L283",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_chime_fires_while_content_plays_in_the_living_room",
-      "community": 163,
+      "community": 464,
       "norm_label": "scenario: chime fires while content plays in the living room"
     },
     {
@@ -73200,7 +73210,7 @@
       "source_location": "L292",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_chime_fires_while_no_audio_is_playing",
-      "community": 163,
+      "community": 464,
       "norm_label": "scenario: chime fires while no audio is playing"
     },
     {
@@ -73210,7 +73220,7 @@
       "source_location": "L299",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_chime_fires_while_a_podcast_is_playing",
-      "community": 163,
+      "community": 464,
       "norm_label": "scenario: chime fires while a podcast is playing"
     },
     {
@@ -73220,7 +73230,7 @@
       "source_location": "L308",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_restore_volume_failure_does_not_change_chime_outcome",
-      "community": 163,
+      "community": 464,
       "norm_label": "scenario: restore-volume failure does not change chime outcome"
     },
     {
@@ -73350,7 +73360,7 @@
       "source_location": "L6",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_navigate_to_a_url",
-      "community": 55,
+      "community": 640,
       "norm_label": "requirement: navigate to a url"
     },
     {
@@ -73360,7 +73370,7 @@
       "source_location": "L9",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_navigate_to_a_valid_bbc_sounds_url",
-      "community": 55,
+      "community": 640,
       "norm_label": "scenario: navigate to a valid bbc sounds url"
     },
     {
@@ -73370,7 +73380,7 @@
       "source_location": "L14",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_navigate_to_an_invalid_url",
-      "community": 55,
+      "community": 640,
       "norm_label": "scenario: navigate to an invalid url"
     },
     {
@@ -73420,7 +73430,7 @@
       "source_location": "L35",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_perform_an_action_by_aria_role_and_name",
-      "community": 55,
+      "community": 637,
       "norm_label": "requirement: perform an action by aria role and name"
     },
     {
@@ -73430,7 +73440,7 @@
       "source_location": "L38",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_click_a_button_by_role_and_name",
-      "community": 55,
+      "community": 637,
       "norm_label": "scenario: click a button by role and name"
     },
     {
@@ -73440,7 +73450,7 @@
       "source_location": "L43",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_action_with_partial_name_match",
-      "community": 55,
+      "community": 637,
       "norm_label": "scenario: action with partial name match"
     },
     {
@@ -73450,7 +73460,7 @@
       "source_location": "L47",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_action_targeting_a_non_existent_element",
-      "community": 55,
+      "community": 637,
       "norm_label": "scenario: action targeting a non-existent element"
     },
     {
@@ -73480,7 +73490,7 @@
       "source_location": "L61",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_report_service_infrastructure_health",
-      "community": 55,
+      "community": 532,
       "norm_label": "requirement: report service infrastructure health"
     },
     {
@@ -73490,7 +73500,7 @@
       "source_location": "L64",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_service_is_healthy_with_vpn_connected",
-      "community": 55,
+      "community": 532,
       "norm_label": "scenario: service is healthy with vpn connected"
     },
     {
@@ -73500,7 +73510,7 @@
       "source_location": "L71",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_service_is_healthy_but_vpn_is_disconnected",
-      "community": 55,
+      "community": 532,
       "norm_label": "scenario: service is healthy but vpn is disconnected"
     },
     {
@@ -73510,7 +73520,7 @@
       "source_location": "L78",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_service_is_unhealthy_with_browser_crashed",
-      "community": 55,
+      "community": 532,
       "norm_label": "scenario: service is unhealthy with browser crashed"
     },
     {
@@ -73520,7 +73530,7 @@
       "source_location": "L84",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_vpn_status_check_is_cached_with_timestamp",
-      "community": 55,
+      "community": 532,
       "norm_label": "scenario: vpn status check is cached with timestamp"
     },
     {
@@ -73710,7 +73720,7 @@
       "source_location": "L195",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_chromium_runs_in_a_podman_container_joined_to_the_bbc_network_namespace",
-      "community": 55,
+      "community": 530,
       "norm_label": "requirement: chromium runs in a podman container joined to the `bbc` network namespace"
     },
     {
@@ -73720,7 +73730,7 @@
       "source_location": "L198",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_chromium_container_is_joined_to_gluetun_s_netns",
-      "community": 55,
+      "community": 530,
       "norm_label": "scenario: chromium container is joined to gluetun's netns"
     },
     {
@@ -73730,7 +73740,7 @@
       "source_location": "L203",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_chromium_and_resolver_share_the_bbc_namespace_inode",
-      "community": 55,
+      "community": 530,
       "norm_label": "scenario: chromium and resolver share the `bbc` namespace inode"
     },
     {
@@ -73740,7 +73750,7 @@
       "source_location": "L208",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_resolver_http_listener_is_reachable_on_root_loopback_at_port_3000",
-      "community": 55,
+      "community": 530,
       "norm_label": "scenario: resolver http listener is reachable on root loopback at port 3000"
     },
     {
@@ -73750,7 +73760,7 @@
       "source_location": "L214",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_chromium_has_no_lan_reachability",
-      "community": 55,
+      "community": 530,
       "norm_label": "scenario: chromium has no lan reachability"
     },
     {
@@ -73810,7 +73820,7 @@
       "source_location": "L243",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_vpn_dependency",
-      "community": 55,
+      "community": 687,
       "norm_label": "requirement: vpn dependency"
     },
     {
@@ -73820,7 +73830,7 @@
       "source_location": "L246",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_resolver_egress_is_uk_routed",
-      "community": 55,
+      "community": 687,
       "norm_label": "scenario: resolver egress is uk-routed"
     },
     {
@@ -73830,7 +73840,7 @@
       "source_location": "L251",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_gluetun_is_down_resolver_requests_fail_closed",
-      "community": 55,
+      "community": 687,
       "norm_label": "scenario: gluetun is down \u2014 resolver requests fail closed"
     },
     {
@@ -73840,7 +73850,7 @@
       "source_location": "L257",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_orchestrator_delegates_all_tier_3_work_to_the_resolver_via_post_resolve",
-      "community": 55,
+      "community": 649,
       "norm_label": "requirement: orchestrator delegates all tier 3 work to the resolver via `post /resolve`"
     },
     {
@@ -73850,7 +73860,7 @@
       "source_location": "L260",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_orchestrator_s_tier_3_entry_is_post_resolve",
-      "community": 55,
+      "community": 649,
       "norm_label": "scenario: orchestrator's tier 3 entry is `post /resolve`"
     },
     {
@@ -73860,7 +73870,7 @@
       "source_location": "L265",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_resolver_internal_use_of_the_a11y_tree_primitives_is_preserved",
-      "community": 55,
+      "community": 649,
       "norm_label": "scenario: resolver-internal use of the a11y-tree primitives is preserved"
     },
     {
@@ -74040,7 +74050,7 @@
       "source_location": "L359",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_runtime_binary_metadata_is_visible_via_status",
-      "community": 55,
+      "community": 686,
       "norm_label": "requirement: runtime binary metadata is visible via /status"
     },
     {
@@ -74050,7 +74060,7 @@
       "source_location": "L362",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_browser_binary_metadata_is_reported",
-      "community": 55,
+      "community": 686,
       "norm_label": "scenario: browser binary metadata is reported"
     },
     {
@@ -74060,7 +74070,7 @@
       "source_location": "L368",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_codec_probe_on_connect_logs_a_warning_if_aac_support_regresses",
-      "community": 55,
+      "community": 686,
       "norm_label": "scenario: codec probe on connect logs a warning if aac support regresses"
     },
     {
@@ -74160,7 +74170,7 @@
       "source_location": "L430",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_canonical_playback_state_shape",
-      "community": 55,
+      "community": 488,
       "norm_label": "requirement: canonical playback-state shape"
     },
     {
@@ -74170,7 +74180,7 @@
       "source_location": "L433",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_query_playback_state_while_playing",
-      "community": 55,
+      "community": 488,
       "norm_label": "scenario: query playback state while playing"
     },
     {
@@ -74180,7 +74190,7 @@
       "source_location": "L438",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_state_shape_enumerates_six_values",
-      "community": 55,
+      "community": 488,
       "norm_label": "scenario: state shape enumerates six values"
     },
     {
@@ -74190,7 +74200,7 @@
       "source_location": "L446",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_state_derivation_uses_the_shadow_dom_media_element",
-      "community": 55,
+      "community": 488,
       "norm_label": "scenario: state derivation uses the shadow-dom media element"
     },
     {
@@ -74200,7 +74210,7 @@
       "source_location": "L452",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_derivation_is_the_only_place_that_reads_media_element_dom_state",
-      "community": 55,
+      "community": 488,
       "norm_label": "scenario: derivation is the only place that reads media-element dom state"
     },
     {
@@ -74240,7 +74250,7 @@
       "source_location": "L471",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_playback_is_controlled_exclusively_through_playback",
-      "community": 55,
+      "community": 651,
       "norm_label": "requirement: playback is controlled exclusively through `/playback/*`"
     },
     {
@@ -74250,7 +74260,7 @@
       "source_location": "L474",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_playback_via_the_dedicated_verbs",
-      "community": 55,
+      "community": 651,
       "norm_label": "scenario: playback via the dedicated verbs"
     },
     {
@@ -74260,7 +74270,7 @@
       "source_location": "L479",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_action_is_used_for_non_playback_clicks",
-      "community": 55,
+      "community": 651,
       "norm_label": "scenario: `/action` is used for non-playback clicks"
     },
     {
@@ -75020,7 +75030,7 @@
       "source_location": "L157",
       "_origin": "ast",
       "id": "content_resolution_service_spec_requirement_resolver_exposes_a_playback_api_as_the_canonical_orchestrator_facing_surface",
-      "community": 270,
+      "community": 147,
       "norm_label": "requirement: resolver exposes a playback api as the canonical orchestrator-facing surface"
     },
     {
@@ -75030,7 +75040,7 @@
       "source_location": "L161",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_post_play_resolves_and_starts_playback_for_a_live_radio_request",
-      "community": 270,
+      "community": 147,
       "norm_label": "scenario: post /play resolves and starts playback for a live-radio request"
     },
     {
@@ -75040,7 +75050,7 @@
       "source_location": "L171",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_post_play_for_a_bbc_sounds_exclusive_uses_the_in_process_cookie_jar",
-      "community": 270,
+      "community": 147,
       "norm_label": "scenario: post /play for a bbc sounds exclusive uses the in-process cookie jar"
     },
     {
@@ -75050,7 +75060,7 @@
       "source_location": "L179",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_post_pause_and_post_stop_drive_the_running_mpv",
-      "community": 270,
+      "community": 147,
       "norm_label": "scenario: post /pause and post /stop drive the running mpv"
     },
     {
@@ -75060,7 +75070,7 @@
       "source_location": "L191",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_get_state_reflects_mpv_state_via_json_ipc_observers",
-      "community": 270,
+      "community": 147,
       "norm_label": "scenario: get /state reflects mpv state via json ipc observers"
     },
     {
@@ -75070,7 +75080,7 @@
       "source_location": "L199",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_play_pause_stop_state_do_not_return_stream_urls",
-      "community": 270,
+      "community": 147,
       "norm_label": "scenario: /play, /pause, /stop, /state do not return stream urls"
     },
     {
@@ -75460,7 +75470,7 @@
       "source_location": "L121",
       "_origin": "ast",
       "id": "content_resolution_spec_requirement_on_demand_candidate_extraction_and_ranking",
-      "community": 97,
+      "community": 270,
       "norm_label": "requirement: on-demand candidate extraction and ranking"
     },
     {
@@ -75470,7 +75480,7 @@
       "source_location": "L131",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_episode_results_carry_episode_aware_titles",
-      "community": 97,
+      "community": 270,
       "norm_label": "scenario: episode results carry episode-aware titles"
     },
     {
@@ -75480,7 +75490,7 @@
       "source_location": "L137",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_deterministic_clear_match_is_selected_without_llm",
-      "community": 97,
+      "community": 270,
       "norm_label": "scenario: deterministic clear match is selected without llm"
     },
     {
@@ -75490,7 +75500,7 @@
       "source_location": "L145",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_ambiguous_query_is_resolved_by_llm_ranking_over_the_merged_list",
-      "community": 97,
+      "community": 270,
       "norm_label": "scenario: ambiguous query is resolved by llm ranking over the merged list"
     },
     {
@@ -75500,7 +75510,7 @@
       "source_location": "L155",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_non_empty_set_below_the_plausibility_floor_still_reaches_the_llm",
-      "community": 97,
+      "community": 270,
       "norm_label": "scenario: non-empty set below the plausibility floor still reaches the llm"
     },
     {
@@ -75510,7 +75520,7 @@
       "source_location": "L162",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_llm_returns_no_confident_match",
-      "community": 97,
+      "community": 270,
       "norm_label": "scenario: llm returns \"no confident match\""
     },
     {
@@ -75520,7 +75530,7 @@
       "source_location": "L169",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_empty_candidate_list_is_refused_as_low_confidence",
-      "community": 97,
+      "community": 270,
       "norm_label": "scenario: empty candidate list is refused as low confidence"
     },
     {
@@ -75530,7 +75540,7 @@
       "source_location": "L176",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_ollama_unreachable_falls_back_to_deterministic_first_pick",
-      "community": 97,
+      "community": 270,
       "norm_label": "scenario: ollama unreachable falls back to deterministic first-pick"
     },
     {
@@ -75540,7 +75550,7 @@
       "source_location": "L184",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_ollama_unreachable_with_nothing_plausible_is_refused",
-      "community": 97,
+      "community": 270,
       "norm_label": "scenario: ollama unreachable with nothing plausible is refused"
     },
     {
@@ -75580,7 +75590,7 @@
       "source_location": "L206",
       "_origin": "ast",
       "id": "content_resolution_spec_requirement_non_rss_brand_playback_is_evidence_based",
-      "community": 97,
+      "community": 542,
       "norm_label": "requirement: non-rss brand playback is evidence-based"
     },
     {
@@ -75590,7 +75600,7 @@
       "source_location": "L210",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_diagnose_the_js_auth_surface_of_the_authenticated_bbc_session",
-      "community": 97,
+      "community": 542,
       "norm_label": "scenario: diagnose the js auth surface of the authenticated bbc session"
     },
     {
@@ -75600,7 +75610,7 @@
       "source_location": "L216",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_capture_mediaselector_s_wire_level_auth_header_from_the_bbc_web_player",
-      "community": 97,
+      "community": 542,
       "norm_label": "scenario: capture mediaselector's wire-level auth header from the bbc web player"
     },
     {
@@ -75610,7 +75620,7 @@
       "source_location": "L222",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_replay_mediaselector_outside_the_browser_no_cookies_attached",
-      "community": 97,
+      "community": 542,
       "norm_label": "scenario: replay mediaselector outside the browser, no cookies attached"
     },
     {
@@ -75620,7 +75630,7 @@
       "source_location": "L228",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_validate_mpv_plays_the_resulting_url_without_a_cookie_jar",
-      "community": 97,
+      "community": 542,
       "norm_label": "scenario: validate mpv plays the resulting url without a cookie jar"
     },
     {
@@ -79390,7 +79400,7 @@
       "source_location": "L47",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_usb_audio_device_is_passed_through_to_the_pipewire_container",
-      "community": 627,
+      "community": 396,
       "norm_label": "requirement: usb audio device is passed through to the pipewire container"
     },
     {
@@ -79400,7 +79410,7 @@
       "source_location": "L51",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_pipewire_container_owns_the_card_with_rt_scheduling",
-      "community": 627,
+      "community": 396,
       "norm_label": "scenario: pipewire container owns the card with rt scheduling"
     },
     {
@@ -79410,14 +79420,14 @@
       "source_location": "L57",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_producers_have_no_direct_dev_snd",
-      "community": 627,
+      "community": 396,
       "norm_label": "scenario: producers have no direct /dev/snd"
     },
     {
       "label": "Requirement: PipeWire socket is shared to all audio producer containers",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L64",
+      "source_location": "L63",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_pipewire_socket_is_shared_to_all_audio_producer_containers",
       "community": 625,
@@ -79427,7 +79437,7 @@
       "label": "Scenario: All producers reach the graph through the shared socket",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L70",
+      "source_location": "L69",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_all_producers_reach_the_graph_through_the_shared_socket",
       "community": 625,
@@ -79437,7 +79447,7 @@
       "label": "Scenario: Wakeword capture runs through PipeWire without breaking detection",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L77",
+      "source_location": "L76",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_wakeword_capture_runs_through_pipewire_without_breaking_detection",
       "community": 625,
@@ -79447,7 +79457,7 @@
       "label": "Requirement: The resolver is wired as a PipeWire client and can reach the AirPlay sidecar",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L83",
+      "source_location": "L82",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_the_resolver_is_wired_as_a_pipewire_client_and_can_reach_the_airplay_sidecar",
       "community": 626,
@@ -79457,7 +79467,7 @@
       "label": "Scenario: Resolver runs in PipeWire mode when enabled",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L92",
+      "source_location": "L91",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_resolver_runs_in_pipewire_mode_when_enabled",
       "community": 626,
@@ -79467,7 +79477,7 @@
       "label": "Scenario: Resolver reaches the sidecar across the netns",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L98",
+      "source_location": "L97",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_resolver_reaches_the_sidecar_across_the_netns",
       "community": 626,
@@ -79477,7 +79487,7 @@
       "label": "Requirement: Pi orchestrator reaches Ollama on the Mac Studio",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L105",
+      "source_location": "L104",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_pi_orchestrator_reaches_ollama_on_the_mac_studio",
       "community": 624,
@@ -79487,7 +79497,7 @@
       "label": "Scenario: Orchestrator config points at Mac Studio Ollama",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L108",
+      "source_location": "L107",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_orchestrator_config_points_at_mac_studio_ollama",
       "community": 624,
@@ -79497,7 +79507,7 @@
       "label": "Scenario: Pi has no dependency on the UTM VM at runtime",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L113",
+      "source_location": "L112",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_pi_has_no_dependency_on_the_utm_vm_at_runtime",
       "community": 624,
@@ -79507,7 +79517,7 @@
       "label": "Requirement: Operator workflow on the Pi parallels the UTM workflow",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L117",
+      "source_location": "L116",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_operator_workflow_on_the_pi_parallels_the_utm_workflow",
       "community": 540,
@@ -79517,7 +79527,7 @@
       "label": "Scenario: deploy-pi is idempotent",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L121",
+      "source_location": "L120",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_deploy_pi_is_idempotent",
       "community": 540,
@@ -79527,7 +79537,7 @@
       "label": "Scenario: test-pi-connection succeeds without sudo",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L127",
+      "source_location": "L126",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_test_pi_connection_succeeds_without_sudo",
       "community": 540,
@@ -79537,7 +79547,7 @@
       "label": "Scenario: verify-pi covers the audio loop end-to-end",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L132",
+      "source_location": "L131",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_verify_pi_covers_the_audio_loop_end_to_end",
       "community": 540,
@@ -79547,7 +79557,7 @@
       "label": "Scenario: Containers come back healthy after Pi reboot",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L141",
+      "source_location": "L140",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_containers_come_back_healthy_after_pi_reboot",
       "community": 540,
@@ -79557,7 +79567,7 @@
       "label": "Requirement: WhatsApp bridge container persists session state across restarts",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L147",
+      "source_location": "L146",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_whatsapp_bridge_container_persists_session_state_across_restarts",
       "community": 569,
@@ -79567,7 +79577,7 @@
       "label": "Scenario: Session survives a container restart",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L151",
+      "source_location": "L150",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_session_survives_a_container_restart",
       "community": 569,
@@ -79577,7 +79587,7 @@
       "label": "Scenario: Session survives an image update",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L158",
+      "source_location": "L157",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_session_survives_an_image_update",
       "community": 569,
@@ -79587,7 +79597,7 @@
       "label": "Scenario: Volume removal forces re-pair",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L166",
+      "source_location": "L165",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_volume_removal_forces_re_pair",
       "community": 569,
@@ -79597,7 +79607,7 @@
       "label": "Requirement: WhatsApp group JID is per-host configurable",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L173",
+      "source_location": "L172",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_whatsapp_group_jid_is_per_host_configurable",
       "community": 628,
@@ -79607,7 +79617,7 @@
       "label": "Scenario: Per-host JID values are rendered into the orchestrator env file",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L177",
+      "source_location": "L176",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_per_host_jid_values_are_rendered_into_the_orchestrator_env_file",
       "community": 628,
@@ -79617,7 +79627,7 @@
       "label": "Scenario: Missing JID host_var is detected at deploy time",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L184",
+      "source_location": "L183",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_missing_jid_host_var_is_detected_at_deploy_time",
       "community": 628,
@@ -79627,7 +79637,7 @@
       "label": "Requirement: WhatsApp bridge runs without VPN attachment",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L191",
+      "source_location": "L190",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_whatsapp_bridge_runs_without_vpn_attachment",
       "community": 396,
@@ -79637,7 +79647,7 @@
       "label": "Scenario: Bridge does not depend on gluetun",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L195",
+      "source_location": "L194",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_bridge_does_not_depend_on_gluetun",
       "community": 396,
@@ -79647,7 +79657,7 @@
       "label": "Requirement: Pi exposes a dedicated audio path for the timer chime",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L202",
+      "source_location": "L201",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_pi_exposes_a_dedicated_audio_path_for_the_timer_chime",
       "community": 623,
@@ -79657,7 +79667,7 @@
       "label": "Scenario: Chime plays on the kitchen sink, not HDMI",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L206",
+      "source_location": "L205",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_chime_plays_on_the_kitchen_sink_not_hdmi",
       "community": 623,
@@ -79667,7 +79677,7 @@
       "label": "Scenario: Chime stays in the kitchen while content is on the living room",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L212",
+      "source_location": "L211",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_chime_stays_in_the_kitchen_while_content_is_on_the_living_room",
       "community": 623,
@@ -79677,7 +79687,7 @@
       "label": "Requirement: Chime WAV assets are baked into the satellite image",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L218",
+      "source_location": "L217",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_chime_wav_assets_are_baked_into_the_satellite_image",
       "community": 396,
@@ -79687,7 +79697,7 @@
       "label": "Scenario: Chime WAV is present in the satellite container",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L222",
+      "source_location": "L221",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_chime_wav_is_present_in_the_satellite_container",
       "community": 396,
@@ -79697,7 +79707,7 @@
       "label": "Requirement: Image cache on the target is bounded after every successful deploy",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L228",
+      "source_location": "L227",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_image_cache_on_the_target_is_bounded_after_every_successful_deploy",
       "community": 491,
@@ -79707,7 +79717,7 @@
       "label": "Scenario: First deploy after the change drains the backlog",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L238",
+      "source_location": "L237",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_first_deploy_after_the_change_drains_the_backlog",
       "community": 491,
@@ -79717,7 +79727,7 @@
       "label": "Scenario: Idempotent deploy does not prune",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L245",
+      "source_location": "L244",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_idempotent_deploy_does_not_prune",
       "community": 491,
@@ -79727,7 +79737,7 @@
       "label": "Scenario: Load failure preserves rollback tarballs",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L252",
+      "source_location": "L251",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_load_failure_preserves_rollback_tarballs",
       "community": 491,
@@ -79737,7 +79747,7 @@
       "label": "Scenario: Recovery after a transient load failure",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L260",
+      "source_location": "L259",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_recovery_after_a_transient_load_failure",
       "community": 491,
@@ -79747,7 +79757,7 @@
       "label": "Scenario: Retention bound is configurable",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L268",
+      "source_location": "L267",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_retention_bound_is_configurable",
       "community": 491,
@@ -79757,7 +79767,7 @@
       "label": "Scenario: Retention is host-agnostic",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L275",
+      "source_location": "L274",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_retention_is_host_agnostic",
       "community": 491,
@@ -79767,7 +79777,7 @@
       "label": "Requirement: Image tags are per-service and content-stable",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L281",
+      "source_location": "L280",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_image_tags_are_per_service_and_content_stable",
       "community": 466,
@@ -79777,7 +79787,7 @@
       "label": "Scenario: A single-service commit rebuilds only that service",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L297",
+      "source_location": "L296",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_a_single_service_commit_rebuilds_only_that_service",
       "community": 466,
@@ -79787,7 +79797,7 @@
       "label": "Scenario: An idempotent deploy reuses every tarball",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L306",
+      "source_location": "L305",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_an_idempotent_deploy_reuses_every_tarball",
       "community": 466,
@@ -79797,7 +79807,7 @@
       "label": "Scenario: Per-service dirty isolates the dirty suffix",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L313",
+      "source_location": "L312",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_per_service_dirty_isolates_the_dirty_suffix",
       "community": 466,
@@ -79807,7 +79817,7 @@
       "label": "Scenario: Cached `ansible_date_time.epoch` does not stale the dirty tag",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L321",
+      "source_location": "L320",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_cached_ansible_date_time_epoch_does_not_stale_the_dirty_tag",
       "community": 466,
@@ -79817,7 +79827,7 @@
       "label": "Scenario: First commit on a new service path falls back to HEAD",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L328",
+      "source_location": "L327",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_first_commit_on_a_new_service_path_falls_back_to_head",
       "community": 466,
@@ -79827,7 +79837,7 @@
       "label": "Scenario: End-of-deploy summary lists each service's action",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L335",
+      "source_location": "L334",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_end_of_deploy_summary_lists_each_service_s_action",
       "community": 466,
@@ -79837,7 +79847,7 @@
       "label": "Scenario: Committing a whatsapp local patch always rebuilds the whatsapp image",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L341",
+      "source_location": "L340",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_committing_a_whatsapp_local_patch_always_rebuilds_the_whatsapp_image",
       "community": 466,
@@ -79847,7 +79857,7 @@
       "label": "Scenario: Bumping the upstream whatsapp bridge pin changes the tag",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L350",
+      "source_location": "L349",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_bumping_the_upstream_whatsapp_bridge_pin_changes_the_tag",
       "community": 466,
@@ -79857,7 +79867,7 @@
       "label": "Scenario: Dirty whatsapp working tree still busts the cache each deploy",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L359",
+      "source_location": "L358",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_dirty_whatsapp_working_tree_still_busts_the_cache_each_deploy",
       "community": 466,
@@ -79867,7 +79877,7 @@
       "label": "Requirement: Pi orchestrator runs the skill picker in hybrid mode",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L366",
+      "source_location": "L365",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_pi_orchestrator_runs_the_skill_picker_in_hybrid_mode",
       "community": 568,
@@ -79877,7 +79887,7 @@
       "label": "Scenario: Pi boots with picker enabled in hybrid mode",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L380",
+      "source_location": "L379",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_pi_boots_with_picker_enabled_in_hybrid_mode",
       "community": 568,
@@ -79887,7 +79897,7 @@
       "label": "Scenario: Unclaimed free-form utterance is routed via the picker on the Pi",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L386",
+      "source_location": "L385",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_unclaimed_free_form_utterance_is_routed_via_the_picker_on_the_pi",
       "community": 568,
@@ -79897,7 +79907,7 @@
       "label": "Scenario: Free-form utterance via /say emits a scoped voice.intent span",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L393",
+      "source_location": "L392",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_free_form_utterance_via_say_emits_a_scoped_voice_intent_span",
       "community": 568,
@@ -79907,7 +79917,7 @@
       "label": "Requirement: Hue app_key is provisioned from SOPS via Ansible",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L399",
+      "source_location": "L398",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_hue_app_key_is_provisioned_from_sops_via_ansible",
       "community": 396,
@@ -79917,7 +79927,7 @@
       "label": "Scenario: Fresh Pi deploy provisions the app_key",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L403",
+      "source_location": "L402",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_fresh_pi_deploy_provisions_the_app_key",
       "community": 396,
@@ -79927,7 +79937,7 @@
       "label": "Scenario: Deploy without a configured app_key does not fail",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L407",
+      "source_location": "L406",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_deploy_without_a_configured_app_key_does_not_fail",
       "community": 396,
@@ -79937,7 +79947,7 @@
       "label": "Requirement: Hue re-pair and rotation has tooling and a runbook",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L411",
+      "source_location": "L410",
       "_origin": "ast",
       "id": "pi_deployment_spec_requirement_hue_re_pair_and_rotation_has_tooling_and_a_runbook",
       "community": 622,
@@ -79947,7 +79957,7 @@
       "label": "Scenario: Operator rotates the Hue key after a bridge reset",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L415",
+      "source_location": "L414",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_operator_rotates_the_hue_key_after_a_bridge_reset",
       "community": 622,
@@ -79957,11 +79967,91 @@
       "label": "Scenario: Recovery recipe is documented",
       "file_type": "document",
       "source_file": "openspec/specs/pi-deployment/spec.md",
-      "source_location": "L419",
+      "source_location": "L418",
       "_origin": "ast",
       "id": "pi_deployment_spec_scenario_recovery_recipe_is_documented",
       "community": 622,
       "norm_label": "scenario: recovery recipe is documented"
+    },
+    {
+      "label": "Requirement: Provisioning makes the container the exclusive owner of the XVF3800",
+      "file_type": "document",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L422",
+      "_origin": "ast",
+      "id": "pi_deployment_spec_requirement_provisioning_makes_the_container_the_exclusive_owner_of_the_xvf3800",
+      "community": 543,
+      "norm_label": "requirement: provisioning makes the container the exclusive owner of the xvf3800"
+    },
+    {
+      "label": "Scenario: Host-session PipeWire is masked after deploy on the Pi",
+      "file_type": "document",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L426",
+      "_origin": "ast",
+      "id": "pi_deployment_spec_scenario_host_session_pipewire_is_masked_after_deploy_on_the_pi",
+      "community": 543,
+      "norm_label": "scenario: host-session pipewire is masked after deploy on the pi"
+    },
+    {
+      "label": "Scenario: Only the container PipeWire holds the XVF card",
+      "file_type": "document",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L432",
+      "_origin": "ast",
+      "id": "pi_deployment_spec_scenario_only_the_container_pipewire_holds_the_xvf_card",
+      "community": 543,
+      "norm_label": "scenario: only the container pipewire holds the xvf card"
+    },
+    {
+      "label": "Scenario: Re-running the deploy is a no-op for the masking",
+      "file_type": "document",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L438",
+      "_origin": "ast",
+      "id": "pi_deployment_spec_scenario_re_running_the_deploy_is_a_no_op_for_the_masking",
+      "community": 543,
+      "norm_label": "scenario: re-running the deploy is a no-op for the masking"
+    },
+    {
+      "label": "Scenario: Hosts without the XVF are unaffected",
+      "file_type": "document",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L444",
+      "_origin": "ast",
+      "id": "pi_deployment_spec_scenario_hosts_without_the_xvf_are_unaffected",
+      "community": 543,
+      "norm_label": "scenario: hosts without the xvf are unaffected"
+    },
+    {
+      "label": "Requirement: Deploy verification fails on XVF ownership contention",
+      "file_type": "document",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L461",
+      "_origin": "ast",
+      "id": "pi_deployment_spec_requirement_deploy_verification_fails_on_xvf_ownership_contention",
+      "community": 688,
+      "norm_label": "requirement: deploy verification fails on xvf ownership contention"
+    },
+    {
+      "label": "Scenario: Verification passes when the container is the sole owner",
+      "file_type": "document",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L465",
+      "_origin": "ast",
+      "id": "pi_deployment_spec_scenario_verification_passes_when_the_container_is_the_sole_owner",
+      "community": 688,
+      "norm_label": "scenario: verification passes when the container is the sole owner"
+    },
+    {
+      "label": "Scenario: Verification fails when host contention reappears",
+      "file_type": "document",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L471",
+      "_origin": "ast",
+      "id": "pi_deployment_spec_scenario_verification_fails_when_host_contention_reappears",
+      "community": 688,
+      "norm_label": "scenario: verification fails when host contention reappears"
     },
     {
       "label": "spec.md",
@@ -80000,7 +80090,7 @@
       "source_location": "L5",
       "_origin": "ast",
       "id": "playback_spec_requirement_orchestrator_delegates_all_playback_to_the_resolver",
-      "community": 542,
+      "community": 413,
       "norm_label": "requirement: orchestrator delegates all playback to the resolver"
     },
     {
@@ -80010,7 +80100,7 @@
       "source_location": "L11",
       "_origin": "ast",
       "id": "playback_spec_scenario_orchestrator_has_no_bbc_playback_target_enum_or_mpv_invocation",
-      "community": 542,
+      "community": 413,
       "norm_label": "scenario: orchestrator has no bbc playback target enum or mpv invocation"
     },
     {
@@ -80020,7 +80110,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "playback_spec_scenario_play_live_radio_forwards_to_resolver_play",
-      "community": 542,
+      "community": 413,
       "norm_label": "scenario: play_live_radio forwards to resolver /play"
     },
     {
@@ -80030,7 +80120,7 @@
       "source_location": "L24",
       "_origin": "ast",
       "id": "playback_spec_scenario_playback_control_forwards_pause_stop_to_resolver_when_current_provider_is_bbc",
-      "community": 542,
+      "community": 413,
       "norm_label": "scenario: playback_control forwards pause/stop to resolver when current provider is bbc"
     },
     {
@@ -80040,7 +80130,7 @@
       "source_location": "L34",
       "_origin": "ast",
       "id": "playback_spec_scenario_now_playing_reads_resolver_state_when_current_provider_is_bbc",
-      "community": 542,
+      "community": 413,
       "norm_label": "scenario: now_playing reads resolver /state when current provider is bbc"
     },
     {
@@ -80950,7 +81040,7 @@
       "source_location": "L785",
       "_origin": "ast",
       "id": "playback_spec_requirement_voice_and_mcp_playback_control_share_a_single_provider_routing_implementation",
-      "community": 413,
+      "community": 627,
       "norm_label": "requirement: voice and mcp playback control share a single provider-routing implementation"
     },
     {
@@ -80960,7 +81050,7 @@
       "source_location": "L793",
       "_origin": "ast",
       "id": "playback_spec_scenario_provider_aware_verbs_route_through_playback_ops_not_direct_provider_calls",
-      "community": 413,
+      "community": 627,
       "norm_label": "scenario: provider-aware verbs route through playback_ops, not direct provider calls"
     },
     {
@@ -80970,7 +81060,7 @@
       "source_location": "L799",
       "_origin": "ast",
       "id": "playback_spec_scenario_voice_skip_on_spotify_and_mcp_skip_on_spotify_produce_the_same_provider_call",
-      "community": 413,
+      "community": 627,
       "norm_label": "scenario: voice skip on spotify and mcp skip on spotify produce the same provider call"
     },
     {
@@ -80980,7 +81070,7 @@
       "source_location": "L807",
       "_origin": "ast",
       "id": "playback_spec_scenario_voice_restart_on_bbc_live_and_mcp_restart_on_bbc_live_share_the_schedule_cache_lookup",
-      "community": 413,
+      "community": 627,
       "norm_label": "scenario: voice restart on bbc live and mcp restart on bbc live share the schedule-cache lookup"
     },
     {
@@ -80990,7 +81080,7 @@
       "source_location": "L815",
       "_origin": "ast",
       "id": "playback_spec_scenario_adding_a_new_provider_aware_verb_only_requires_editing_playback_ops",
-      "community": 413,
+      "community": 627,
       "norm_label": "scenario: adding a new provider-aware verb only requires editing playback_ops"
     },
     {
@@ -83337,7 +83427,7 @@
       "label": "Requirements",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L7",
+      "source_location": "L6",
       "_origin": "ast",
       "id": "speaker_zones_spec_requirements",
       "community": 166,
@@ -83347,7 +83437,7 @@
       "label": "Requirement: Two named output zones are defined",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L9",
+      "source_location": "L7",
       "_origin": "ast",
       "id": "speaker_zones_spec_requirement_two_named_output_zones_are_defined",
       "community": 166,
@@ -83357,7 +83447,7 @@
       "label": "Scenario: Both zone sinks are present after deploy",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L20",
+      "source_location": "L18",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_both_zone_sinks_are_present_after_deploy",
       "community": 166,
@@ -83367,7 +83457,7 @@
       "label": "Scenario: living_room sink address comes from configuration",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L27",
+      "source_location": "L25",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_living_room_sink_address_comes_from_configuration",
       "community": 166,
@@ -83377,7 +83467,7 @@
       "label": "Requirement: Voice command selects the active content zone with live re-routing",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L33",
+      "source_location": "L31",
       "_origin": "ast",
       "id": "speaker_zones_spec_requirement_voice_command_selects_the_active_content_zone_with_live_re_routing",
       "community": 166,
@@ -83387,7 +83477,7 @@
       "label": "Scenario: Switch in-flight playback to the living room",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L39",
+      "source_location": "L37",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_switch_in_flight_playback_to_the_living_room",
       "community": 166,
@@ -83397,7 +83487,7 @@
       "label": "Scenario: Switch in-flight Spotify back to the kitchen",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L47",
+      "source_location": "L45",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_switch_in_flight_spotify_back_to_the_kitchen",
       "community": 166,
@@ -83407,7 +83497,7 @@
       "label": "Scenario: Newly started content opens on the selected zone",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L55",
+      "source_location": "L53",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_newly_started_content_opens_on_the_selected_zone",
       "community": 166,
@@ -83417,7 +83507,7 @@
       "label": "Requirement: Switching to and from the living room drives the Onkyo AirPlay session lifecycle",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L61",
+      "source_location": "L59",
       "_origin": "ast",
       "id": "speaker_zones_spec_requirement_switching_to_and_from_the_living_room_drives_the_onkyo_airplay_session_lifecycle",
       "community": 166,
@@ -83427,7 +83517,7 @@
       "label": "Scenario: Switching into the living room powers on and engages AirPlay before content flows",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L71",
+      "source_location": "L69",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_switching_into_the_living_room_powers_on_and_engages_airplay_before_content_flows",
       "community": 166,
@@ -83437,7 +83527,7 @@
       "label": "Scenario: Switching back to the kitchen restores the Onkyo's input and powers it off",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L79",
+      "source_location": "L77",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_switching_back_to_the_kitchen_restores_the_onkyo_s_input_and_powers_it_off",
       "community": 166,
@@ -83447,7 +83537,7 @@
       "label": "Scenario: A failed session start aborts the switch",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L85",
+      "source_location": "L83",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_a_failed_session_start_aborts_the_switch",
       "community": 166,
@@ -83457,7 +83547,7 @@
       "label": "Scenario: Live FIFO underruns do not truncate or silence playback",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L91",
+      "source_location": "L89",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_live_fifo_underruns_do_not_truncate_or_silence_playback",
       "community": 166,
@@ -83467,7 +83557,7 @@
       "label": "Requirement: An unreachable living-room receiver does not brick playback",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L98",
+      "source_location": "L96",
       "_origin": "ast",
       "id": "speaker_zones_spec_requirement_an_unreachable_living_room_receiver_does_not_brick_playback",
       "community": 166,
@@ -83477,7 +83567,7 @@
       "label": "Scenario: Switch to living room fails when the Onkyo is unreachable",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L104",
+      "source_location": "L102",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_switch_to_living_room_fails_when_the_onkyo_is_unreachable",
       "community": 166,
@@ -83487,7 +83577,7 @@
       "label": "Scenario: Mid-stream AirPlay disconnect falls back to kitchen",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L113",
+      "source_location": "L111",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_mid_stream_airplay_disconnect_falls_back_to_kitchen",
       "community": 166,
@@ -83497,7 +83587,7 @@
       "label": "Scenario: Boot with persisted living_room while the Onkyo is off",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L120",
+      "source_location": "L118",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_boot_with_persisted_living_room_while_the_onkyo_is_off",
       "community": 166,
@@ -83507,7 +83597,7 @@
       "label": "Requirement: Voice feedback always plays on the kitchen zone",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L127",
+      "source_location": "L125",
       "_origin": "ast",
       "id": "speaker_zones_spec_requirement_voice_feedback_always_plays_on_the_kitchen_zone",
       "community": 166,
@@ -83517,7 +83607,7 @@
       "label": "Scenario: TTS stays in the kitchen while content is in the living room",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L131",
+      "source_location": "L129",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_tts_stays_in_the_kitchen_while_content_is_in_the_living_room",
       "community": 166,
@@ -83527,7 +83617,7 @@
       "label": "Scenario: Chime and earcon stay local regardless of zone",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L138",
+      "source_location": "L136",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_chime_and_earcon_stay_local_regardless_of_zone",
       "community": 166,
@@ -83537,7 +83627,7 @@
       "label": "Scenario: Unrecognized stream fails safe to the kitchen",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L144",
+      "source_location": "L142",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_unrecognized_stream_fails_safe_to_the_kitchen",
       "community": 166,
@@ -83547,7 +83637,7 @@
       "label": "Requirement: The active zone persists across restarts",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L150",
+      "source_location": "L148",
       "_origin": "ast",
       "id": "speaker_zones_spec_requirement_the_active_zone_persists_across_restarts",
       "community": 166,
@@ -83557,7 +83647,7 @@
       "label": "Scenario: Zone survives a resolver restart",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L156",
+      "source_location": "L154",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_zone_survives_a_resolver_restart",
       "community": 166,
@@ -83567,7 +83657,7 @@
       "label": "Scenario: First boot defaults to kitchen",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L162",
+      "source_location": "L160",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_first_boot_defaults_to_kitchen",
       "community": 166,
@@ -83577,7 +83667,7 @@
       "label": "Scenario: Preferred sink absent falls to an available sink (UTM)",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L167",
+      "source_location": "L165",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_preferred_sink_absent_falls_to_an_available_sink_utm",
       "community": 166,
@@ -83587,7 +83677,7 @@
       "label": "Scenario: Current zone is queryable",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L173",
+      "source_location": "L171",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_current_zone_is_queryable",
       "community": 166,
@@ -83597,7 +83687,7 @@
       "label": "Scenario: Zone query when PipeWire is unavailable",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L178",
+      "source_location": "L176",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_zone_query_when_pipewire_is_unavailable",
       "community": 166,
@@ -83607,7 +83697,7 @@
       "label": "Requirement: Resolver exposes endpoints to get and set the active zone",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L184",
+      "source_location": "L182",
       "_origin": "ast",
       "id": "speaker_zones_spec_requirement_resolver_exposes_endpoints_to_get_and_set_the_active_zone",
       "community": 166,
@@ -83617,7 +83707,7 @@
       "label": "Scenario: POST sets and returns the new zone",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L188",
+      "source_location": "L186",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_post_sets_and_returns_the_new_zone",
       "community": 166,
@@ -83627,7 +83717,7 @@
       "label": "Scenario: Unknown zone is rejected",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L193",
+      "source_location": "L191",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_unknown_zone_is_rejected",
       "community": 166,
@@ -83637,7 +83727,7 @@
       "label": "Requirement: Ducking applies only when content shares the kitchen speaker",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L199",
+      "source_location": "L197",
       "_origin": "ast",
       "id": "speaker_zones_spec_requirement_ducking_applies_only_when_content_shares_the_kitchen_speaker",
       "community": 166,
@@ -83647,7 +83737,7 @@
       "label": "Scenario: Duck attenuates when content is in the kitchen",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L205",
+      "source_location": "L203",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_duck_attenuates_when_content_is_in_the_kitchen",
       "community": 166,
@@ -83657,7 +83747,7 @@
       "label": "Scenario: Duck is a no-op when content is in the living room",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L212",
+      "source_location": "L210",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_duck_is_a_no_op_when_content_is_in_the_living_room",
       "community": 166,
@@ -83667,7 +83757,7 @@
       "label": "Scenario: Zone switch between duck and restore stays balanced",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L220",
+      "source_location": "L218",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_zone_switch_between_duck_and_restore_stays_balanced",
       "community": 166,
@@ -83677,7 +83767,7 @@
       "label": "Requirement: Volume control follows the active content zone",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L227",
+      "source_location": "L225",
       "_origin": "ast",
       "id": "speaker_zones_spec_requirement_volume_control_follows_the_active_content_zone",
       "community": 166,
@@ -83687,7 +83777,7 @@
       "label": "Scenario: Louder in the living room adjusts the AirPlay sink",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L231",
+      "source_location": "L229",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_louder_in_the_living_room_adjusts_the_airplay_sink",
       "community": 166,
@@ -83697,11 +83787,51 @@
       "label": "Scenario: Louder in the kitchen adjusts the XVF mixer",
       "file_type": "document",
       "source_file": "openspec/specs/speaker-zones/spec.md",
-      "source_location": "L239",
+      "source_location": "L237",
       "_origin": "ast",
       "id": "speaker_zones_spec_scenario_louder_in_the_kitchen_adjusts_the_xvf_mixer",
       "community": 166,
       "norm_label": "scenario: louder in the kitchen adjusts the xvf mixer"
+    },
+    {
+      "label": "Requirement: Sole ownership of the XVF3800 is exclusive and survives reboot",
+      "file_type": "document",
+      "source_file": "openspec/specs/speaker-zones/spec.md",
+      "source_location": "L243",
+      "_origin": "ast",
+      "id": "speaker_zones_spec_requirement_sole_ownership_of_the_xvf3800_is_exclusive_and_survives_reboot",
+      "community": 166,
+      "norm_label": "requirement: sole ownership of the xvf3800 is exclusive and survives reboot"
+    },
+    {
+      "label": "Scenario: Kitchen audio works after a reboot",
+      "file_type": "document",
+      "source_file": "openspec/specs/speaker-zones/spec.md",
+      "source_location": "L249",
+      "_origin": "ast",
+      "id": "speaker_zones_spec_scenario_kitchen_audio_works_after_a_reboot",
+      "community": 166,
+      "norm_label": "scenario: kitchen audio works after a reboot"
+    },
+    {
+      "label": "Scenario: No host daemon seizes the card after the XVF re-enumerates",
+      "file_type": "document",
+      "source_file": "openspec/specs/speaker-zones/spec.md",
+      "source_location": "L256",
+      "_origin": "ast",
+      "id": "speaker_zones_spec_scenario_no_host_daemon_seizes_the_card_after_the_xvf_re_enumerates",
+      "community": 166,
+      "norm_label": "scenario: no host daemon seizes the card after the xvf re-enumerates"
+    },
+    {
+      "label": "Scenario: A producer play does not hang on a contended card",
+      "file_type": "document",
+      "source_file": "openspec/specs/speaker-zones/spec.md",
+      "source_location": "L263",
+      "_origin": "ast",
+      "id": "speaker_zones_spec_scenario_a_producer_play_does_not_hang_on_a_contended_card",
+      "community": 166,
+      "norm_label": "scenario: a producer play does not hang on a contended card"
     },
     {
       "label": "spec.md",
@@ -83930,7 +84060,7 @@
       "source_location": "L105",
       "_origin": "ast",
       "id": "speech_understanding_spec_requirement_warm_path_latency",
-      "community": 415,
+      "community": 692,
       "norm_label": "requirement: warm-path latency"
     },
     {
@@ -83940,7 +84070,7 @@
       "source_location": "L109",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_text_mode_warm_latency",
-      "community": 415,
+      "community": 692,
       "norm_label": "scenario: text-mode warm latency"
     },
     {
@@ -83950,7 +84080,7 @@
       "source_location": "L114",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_cold_start_latency_is_reported_not_silently_tolerated",
-      "community": 415,
+      "community": 692,
       "norm_label": "scenario: cold-start latency is reported, not silently tolerated"
     },
     {
@@ -84310,7 +84440,7 @@
       "source_location": "L366",
       "_origin": "ast",
       "id": "speech_understanding_spec_requirement_voice_intent_llm_input_is_text_only",
-      "community": 415,
+      "community": 691,
       "norm_label": "requirement: voice intent llm input is text-only"
     },
     {
@@ -84320,7 +84450,7 @@
       "source_location": "L372",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_scoped_skill_dispatch_sends_a_text_only_chat_message",
-      "community": 415,
+      "community": 691,
       "norm_label": "scenario: scoped-skill dispatch sends a text-only chat message"
     },
     {
@@ -84330,7 +84460,7 @@
       "source_location": "L378",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_aggregator_llm_fallthrough_sends_a_text_only_chat_message",
-      "community": 415,
+      "community": 691,
       "norm_label": "scenario: aggregator llm fallthrough sends a text-only chat message"
     },
     {
@@ -84700,7 +84830,7 @@
       "source_location": "L655",
       "_origin": "ast",
       "id": "speech_understanding_spec_requirement_aggregator_footer_carries_the_cross_skill_disambiguation_rules",
-      "community": 640,
+      "community": 415,
       "norm_label": "requirement: aggregator footer carries the cross-skill disambiguation rules"
     },
     {
@@ -84710,7 +84840,7 @@
       "source_location": "L659",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_aggregator_footer_carries_the_cross_skill_bare_stop_bare_pause_rules",
-      "community": 640,
+      "community": 415,
       "norm_label": "scenario: aggregator footer carries the cross-skill bare-stop / bare-pause rules"
     },
     {
@@ -84720,7 +84850,7 @@
       "source_location": "L664",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_aggregator_footer_does_not_carry_an_out_of_scope_refusal_rule",
-      "community": 640,
+      "community": 415,
       "norm_label": "scenario: aggregator footer does not carry an out-of-scope refusal rule"
     },
     {
@@ -90720,7 +90850,7 @@
       "source_location": "L109",
       "_origin": "ast",
       "id": "src_playback_playbackserialfortests",
-      "community": 103,
+      "community": 0,
       "norm_label": "__playbackserialfortests"
     },
     {
@@ -90730,7 +90860,7 @@
       "source_location": "L1824",
       "_origin": "ast",
       "id": "src_playback_seekplaybackbodyfortests",
-      "community": 103,
+      "community": 0,
       "norm_label": "__seekplaybackbodyfortests"
     },
     {
@@ -209777,9 +209907,9 @@
       "source_file": "deploy/_lib/tests/test_kitchen_mic_source.py",
       "source_location": "L60",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "tests_test_kitchen_mic_source_kitchenmicentrypointtests",
-      "target": "tests_test_kitchen_mic_source_kitchenmicentrypointtests_test_entrypoint_unmutes_playback_mixer",
-      "confidence_score": 1.0
+      "target": "tests_test_kitchen_mic_source_kitchenmicentrypointtests_test_entrypoint_unmutes_playback_mixer"
     },
     {
       "relation": "method",
@@ -218006,9 +218136,9 @@
       "source_file": "pipewire/entrypoint.sh",
       "source_location": "L209",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "pipewire_entrypoint",
-      "target": "pipewire_entrypoint_set_kitchen_playback_level",
-      "confidence_score": 1.0
+      "target": "pipewire_entrypoint_set_kitchen_playback_level"
     },
     {
       "relation": "defines",
@@ -218090,9 +218220,9 @@
       "source_location": "L228",
       "weight": 1.0,
       "context": "call",
+      "confidence_score": 1.0,
       "source": "users_mazhewitt_radiobox_pipewire_entrypoint_sh__entry",
-      "target": "pipewire_entrypoint_set_kitchen_playback_level",
-      "confidence_score": 1.0
+      "target": "pipewire_entrypoint_set_kitchen_playback_level"
     },
     {
       "relation": "calls",
@@ -243588,6 +243718,16 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "deploy/ansible/roles/xvf3800_init/README.md",
+      "source_location": "L20",
+      "weight": 1.0,
+      "source": "xvf3800_init_readme_xvf3800_init",
+      "target": "xvf3800_init_readme_single_owner_enforcement_masking_the_host_session_pipewire",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "deploy/ansible/roles/xvf3800_init/README.md",
       "source_location": "L57",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -252219,6 +252359,16 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L461",
+      "weight": 1.0,
+      "source": "pi_deployment_spec_requirements",
+      "target": "pi_deployment_spec_requirement_deploy_verification_fails_on_xvf_ownership_contention",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
       "source_location": "L399",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -252314,6 +252464,16 @@
       "confidence_score": 1.0,
       "source": "pi_deployment_spec_requirements",
       "target": "pi_deployment_spec_requirement_pipewire_socket_is_shared_to_all_audio_producer_containers"
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L422",
+      "weight": 1.0,
+      "source": "pi_deployment_spec_requirements",
+      "target": "pi_deployment_spec_requirement_provisioning_makes_the_container_the_exclusive_owner_of_the_xvf3800",
+      "confidence_score": 1.0
     },
     {
       "relation": "contains",
@@ -252854,6 +253014,66 @@
       "confidence_score": 1.0,
       "source": "pi_deployment_spec_requirement_hue_re_pair_and_rotation_has_tooling_and_a_runbook",
       "target": "pi_deployment_spec_scenario_recovery_recipe_is_documented"
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L426",
+      "weight": 1.0,
+      "source": "pi_deployment_spec_requirement_provisioning_makes_the_container_the_exclusive_owner_of_the_xvf3800",
+      "target": "pi_deployment_spec_scenario_host_session_pipewire_is_masked_after_deploy_on_the_pi",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L444",
+      "weight": 1.0,
+      "source": "pi_deployment_spec_requirement_provisioning_makes_the_container_the_exclusive_owner_of_the_xvf3800",
+      "target": "pi_deployment_spec_scenario_hosts_without_the_xvf_are_unaffected",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L432",
+      "weight": 1.0,
+      "source": "pi_deployment_spec_requirement_provisioning_makes_the_container_the_exclusive_owner_of_the_xvf3800",
+      "target": "pi_deployment_spec_scenario_only_the_container_pipewire_holds_the_xvf_card",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L438",
+      "weight": 1.0,
+      "source": "pi_deployment_spec_requirement_provisioning_makes_the_container_the_exclusive_owner_of_the_xvf3800",
+      "target": "pi_deployment_spec_scenario_re_running_the_deploy_is_a_no_op_for_the_masking",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L471",
+      "weight": 1.0,
+      "source": "pi_deployment_spec_requirement_deploy_verification_fails_on_xvf_ownership_contention",
+      "target": "pi_deployment_spec_scenario_verification_fails_when_host_contention_reappears",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "openspec/specs/pi-deployment/spec.md",
+      "source_location": "L465",
+      "weight": 1.0,
+      "source": "pi_deployment_spec_requirement_deploy_verification_fails_on_xvf_ownership_contention",
+      "target": "pi_deployment_spec_scenario_verification_passes_when_the_container_is_the_sole_owner",
+      "confidence_score": 1.0
     },
     {
       "relation": "implements",
@@ -256209,6 +256429,16 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "openspec/specs/speaker-zones/spec.md",
+      "source_location": "L243",
+      "weight": 1.0,
+      "source": "speaker_zones_spec_requirements",
+      "target": "speaker_zones_spec_requirement_sole_ownership_of_the_xvf3800_is_exclusive_and_survives_reboot",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "openspec/specs/speaker-zones/spec.md",
       "source_location": "L61",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -256534,6 +256764,36 @@
       "confidence_score": 1.0,
       "source": "speaker_zones_spec_requirement_volume_control_follows_the_active_content_zone",
       "target": "speaker_zones_spec_scenario_louder_in_the_living_room_adjusts_the_airplay_sink"
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "openspec/specs/speaker-zones/spec.md",
+      "source_location": "L263",
+      "weight": 1.0,
+      "source": "speaker_zones_spec_requirement_sole_ownership_of_the_xvf3800_is_exclusive_and_survives_reboot",
+      "target": "speaker_zones_spec_scenario_a_producer_play_does_not_hang_on_a_contended_card",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "openspec/specs/speaker-zones/spec.md",
+      "source_location": "L249",
+      "weight": 1.0,
+      "source": "speaker_zones_spec_requirement_sole_ownership_of_the_xvf3800_is_exclusive_and_survives_reboot",
+      "target": "speaker_zones_spec_scenario_kitchen_audio_works_after_a_reboot",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "openspec/specs/speaker-zones/spec.md",
+      "source_location": "L256",
+      "weight": 1.0,
+      "source": "speaker_zones_spec_requirement_sole_ownership_of_the_xvf3800_is_exclusive_and_survives_reboot",
+      "target": "speaker_zones_spec_scenario_no_host_daemon_seizes_the_card_after_the_xvf_re_enumerates",
+      "confidence_score": 1.0
     },
     {
       "relation": "contains",
@@ -265119,5 +265379,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "d538fbb5c23427fcb071f1f8804de6fe1d8e23f9"
+  "built_at_commit": "99e33eeb559f79863e1122ebc2e392f57546a1e5"
 }
