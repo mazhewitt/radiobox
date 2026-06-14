@@ -57,6 +57,12 @@ class KitchenMicEntrypointTests(unittest.TestCase):
         self.assertIn("set_kitchen_mic_capture_level", self.entrypoint)
         self.assertIn("sset Capture 100% cap unmute", self.entrypoint)
 
+    def test_entrypoint_unmutes_playback_mixer(self):
+        # The card also boots with Master muted → the kitchen sink plays silence.
+        # The engine must unmute playback so audio reaches the Mac speakers.
+        self.assertIn("set_kitchen_playback_level", self.entrypoint)
+        self.assertIn("sset Master 100% unmute", self.entrypoint)
+
 
 class KitchenMicQuadletTests(unittest.TestCase):
     def test_quadlet_passes_mic_env(self):

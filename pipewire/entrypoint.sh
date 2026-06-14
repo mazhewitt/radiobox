@@ -199,7 +199,33 @@ set_kitchen_mic_capture_level() {
   done
   echo "radiobox-pipewire: note — capture 'Capture' control not found on card '$card' (no local mic?)" >&2
 }
-( relax_socket_perms; sleep 5; set_xvf_pcm_level; set_kitchen_mic_capture_level; set_default_kitchen ) &
+# Dev-host playback enable: the Fusion HD-Audio card boots with its `Master`
+# playback control muted at -64 dB, so the `kitchen` sink (api.alsa.pcm.sink on
+# this card) produces digital silence even though PipeWire routes to it. When
+# RADIOBOX_KITCHEN_ALSA_PATH is set (dev VM only — the Pi's XVF has no `Master`,
+# its DAC level is handled by set_xvf_pcm_level), unmute and open the playback
+# path so audio reaches the Mac speakers. Mirrors set_kitchen_mic_capture_level
+# for the output side. Best-effort on any control the card lacks (|| true).
+set_kitchen_playback_level() {
+  local path="${RADIOBOX_KITCHEN_ALSA_PATH:-}"
+  [ -n "$path" ] || return 0
+  # "hw:0,0" → card index "0".
+  local card="${path#hw:}"; card="${card%%,*}"
+  case "$card" in ''|*[!0-9]*) card=0 ;; esac
+  for _ in $(seq 1 20); do
+    if amixer -c "$card" sget Master >/dev/null 2>&1; then
+      amixer -c "$card" sset Master 100% unmute >/dev/null 2>&1 || true
+      for ctl in Speaker PCM Front Headphone; do
+        amixer -c "$card" sset "$ctl" 100% unmute >/dev/null 2>&1 || true
+      done
+      echo "radiobox-pipewire: enabled playback on card $card (Master unmuted @100%)"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "radiobox-pipewire: note — playback 'Master' control not found on card '$card' (no local speaker?)" >&2
+}
+( relax_socket_perms; sleep 5; set_xvf_pcm_level; set_kitchen_mic_capture_level; set_kitchen_playback_level; set_default_kitchen ) &
 
 # Start from clean WirePlumber state (ephemeral here anyway; removes any in-life
 # cache that could re-apply a stale per-device suspend timeout).
