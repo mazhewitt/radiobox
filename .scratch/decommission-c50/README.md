@@ -1,6 +1,33 @@
 # Decommission the Jabra Chat 50
 
-Status: needs-triage
+Status: ready-for-human (triaged 2026-06-14) — code cleanup already landed via the pipewire/XVF migration; only the physical unplug remains
+
+## Triage (2026-06-14)
+
+The rollback window (2026-05-31) has long passed and the XVF3800/pipewire path is
+the live, actively-maintained chain. Checked the scoped items against the tree and
+**most are already done** — the ALSA-alias removal happened incrementally during the
+pipewire migration, not as this issue:
+
+- **#1 ALSA aliases — DONE.** `satellite/etc/asound.conf` has 0 C50 references; the
+  synced `tts/etc/asound.conf` and `resolver/etc/asound.conf` no longer exist at all.
+- **#3 env_rendering example — DONE.** The `wake_chime_device` assert in
+  `roles/env_rendering/tasks/main.yml:214` already suggests `plug_XVF3800`, not
+  `plug_C50_chime`.
+- **#2 host_vars rollback comments — effectively done.** The "to revert, swap six
+  knobs back to plug_C50*" comment is gone; the only C50 mention left in
+  `host_vars/radiobox-pi.yml:37-38` is a *historical comparison* explaining
+  `wake_hardware_aec` ("the C50 also had built-in AEC") — keep it, it's useful context.
+
+The remaining C50 strings in the tree are **intentional legacy-host gating docs** that
+should stay: `update.yml:26`, `verification/tasks/main.yml:291`, `xvf3800_init`
+README/tasks (all explain why xvf3800_init self-skips on a non-XVF Pi), and
+`satellite/src/wakeword.py` resample comments (device-rate handling, not C50-specific
+rollback).
+
+**Next step:** the only open work is the **physical unplug** of the C50 from the Pi
+(a human action). No code change is warranted. Recommend closing as resolved-in-code
+once the device is physically removed.
 Reported: 2026-05-17
 Reporter: mazda (follow-up from `wire-xvf3800-mic` Task 6.4)
 Earliest sensible date: 2026-05-31 (~2 weeks post-cutover, to give the

@@ -1,6 +1,16 @@
 # Picker / skill ownership across continued-conversation turns
 
-Status: needs-triage
+Status: blocked-on-dependency (triaged 2026-06-14) — parent [[continued-conversation-no-rewake]] must land first
+
+## Triage (2026-06-14)
+
+This is a sub-concern of the parent continued-conversation feature: the picker has
+no "last-turn-skill" prior, so a follow-up like "what about tomorrow?" can't route
+back to the weather skill. It is unstartable until the parent's follow-up window
+exists (there are no follow-up turns to carry a prior across yet). Fold the four
+open questions (claim sees previous-turn context? picker prompt soft prior? where the
+prior lives? cross-skill "more" disambiguation) into the parent's design step when it
+is promoted to an OpenSpec change. No independent action now.
 Filed: 2026-05-13
 Filed by: skill-claim-router-weather-spike (S3.5)
 
