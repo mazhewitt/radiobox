@@ -8,6 +8,20 @@ ansible_become_method: sudo
 # Audio: Pi exposes /dev/snd/controlC0 via onboard audio or USB sound card
 radiobox_audio_out: "alsa"
 
+# Single-owner enforcement for the XVF3800 (change pipewire-single-owner-xvf).
+# Canonical list of the host login-session PipeWire units that xvf3800_init masks
+# so the radiobox-pipewire container is the SOLE owner of the exclusive-open XVF
+# USB card; the `verification` role asserts the same units stay masked. Defined
+# here (not only as a role default) so both the update play and the verify play —
+# which loads only the verification role — resolve the same list. The .socket
+# units are MANDATORY (socket-activation revives the daemon otherwise).
+xvf3800_init_masked_pipewire_units:
+  - pipewire.service
+  - pipewire-pulse.service
+  - wireplumber.service
+  - pipewire.socket
+  - pipewire-pulse.socket
+
 # On-demand candidate ranker — same posture as the UTM dev VM.
 radiobox_on_demand_ranking: "on"
 

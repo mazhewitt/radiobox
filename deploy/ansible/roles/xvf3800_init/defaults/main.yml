@@ -31,6 +31,24 @@ xvf3800_init_usb_vid_pid: "2886:001a"
 # Install is currently a manual prerequisite — see README.md in this role.
 xvf3800_init_xvf_host_bin: /usr/local/bin/xvf_host
 
+# Service user whose host login-session PipeWire stack is masked so the
+# radiobox-pipewire container is the SOLE owner of the XVF card
+# (change pipewire-single-owner-xvf). Defaults to the deploy/SSH user, which on
+# the Pi is the UID-1000 console user that the autologin (seat0/tty1) session
+# runs pipewire/pipewire-pulse/wireplumber as. Override only if the console user
+# ever differs from the Ansible connection user.
+xvf3800_init_service_user: "{{ ansible_user }}"
+
+# The host-session PipeWire units to mask. The .socket units are MANDATORY —
+# without them socket-activation revives the daemon and the race for the
+# exclusive-open XVF card returns (proven live on radiobox-pi 2026-06-14).
+xvf3800_init_masked_pipewire_units:
+  - pipewire.service
+  - pipewire-pulse.service
+  - wireplumber.service
+  - pipewire.socket
+  - pipewire-pulse.socket
+
 # AEC parameter baseline. Keys MUST match the xvf_host command names
 # exactly. Values are the Seeed factory defaults; revise after measurement
 # during change wire-xvf3800-mic Task 5.4.

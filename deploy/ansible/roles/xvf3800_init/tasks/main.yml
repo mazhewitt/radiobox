@@ -129,3 +129,71 @@
     - _xvf3800_present
     - _xvf3800_udev_rule is changed
   changed_when: true
+
+# ── Single-owner enforcement: mask the host login-session PipeWire ───────────
+# change pipewire-single-owner-xvf. The XVF's USB PCM is exclusive-open per
+# direction. On the Pi an autologin console session (seat0/tty1) starts a SECOND
+# PipeWire stack (pipewire/pipewire-pulse/wireplumber, run as the UID-1000
+# service user) that races the radiobox-pipewire container for the card after
+# every reboot or USB re-enumeration. When the host session wins, the container
+# engine spin-loops on `front:2c/2p: No such device` and every producer (piper,
+# mpv, pw-play --target kitchen) hangs or plays into silence while the graph
+# reports success — total kitchen-audio loss. Masking the host units (the
+# .socket units INCLUDED, or socket-activation revives the daemon) makes the
+# container the sole, uncontested owner. Mask = a user-unit symlink to /dev/null,
+# which is exactly what `systemctl --user mask` produces but needs no live user
+# D-Bus session at provision time. Gated on _xvf3800_present so non-XVF hosts
+# (dev VM, legacy C50) are untouched.
+- name: Ensure the service-user systemd --user unit dir exists (for PipeWire masks)
+  ansible.builtin.file:
+    path: "/home/{{ xvf3800_init_service_user }}/.config/systemd/user"
+    state: directory
+    owner: "{{ xvf3800_init_service_user }}"
+    group: "{{ xvf3800_init_service_user }}"
+    mode: "0755"
+  when: _xvf3800_present
+
+- name: Mask the host-session PipeWire units (user-unit symlink → /dev/null)
+  ansible.builtin.file:
+    src: /dev/null
+    dest: "/home/{{ xvf3800_init_service_user }}/.config/systemd/user/{{ item }}"
+    state: link
+    owner: "{{ xvf3800_init_service_user }}"
+    group: "{{ xvf3800_init_service_user }}"
+    force: true
+    follow: false
+  loop: "{{ xvf3800_init_masked_pipewire_units }}"
+  register: _xvf3800_pw_mask
+  when: _xvf3800_present
+
+# Resolve the service-user UID so we can reach its systemd --user manager
+# (XDG_RUNTIME_DIR=/run/user/<uid>) for the immediate stop below, without
+# hard-coding 1000.
+- name: Resolve the service-user UID (for XDG_RUNTIME_DIR)
+  ansible.builtin.command: "id -u {{ xvf3800_init_service_user }}"
+  register: _xvf3800_svc_uid
+  changed_when: false
+  when:
+    - _xvf3800_present
+    - _xvf3800_pw_mask is changed
+
+# Immediate effect on an already-running box: a fresh mask only takes hold after
+# the running user manager re-reads its units, so daemon-reload then stop the
+# live instance. Best-effort by design — on a box with no active user session
+# the `systemctl --user` calls fail and are swallowed; the mask still guarantees
+# the daemon stays down on the next session/reboot. We deliberately do NOT use
+# `loginctl terminate-user`: Ansible connects over SSH AS this same user, so
+# terminating the user would kill the live deploy session. Stopping only the
+# PipeWire units leaves the SSH/login session intact.
+- name: Stop any live host-session PipeWire instance (immediate effect, best-effort)
+  ansible.builtin.shell: |
+    export XDG_RUNTIME_DIR=/run/user/{{ _xvf3800_svc_uid.stdout | trim }}
+    systemctl --user daemon-reload || true
+    systemctl --user stop {{ xvf3800_init_masked_pipewire_units | join(' ') }} || true
+  become: true
+  become_user: "{{ xvf3800_init_service_user }}"
+  failed_when: false
+  changed_when: false
+  when:
+    - _xvf3800_present
+    - _xvf3800_pw_mask is changed
