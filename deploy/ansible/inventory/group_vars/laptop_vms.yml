@@ -36,35 +36,18 @@ resolver_url_for_orchestrator: "http://127.0.0.1:3000"
 gluetun_firewall: "on"
 gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 
-# Image tags pinned for laptop VMs. Resolver/orchestrator fall through to the
-# date-based default in all.yml so dev VMs always pick up today's build.
-# Piper and wakeword are bumped today (2026-05-09) because wakeword shipped
-# new asound.conf (added plug_C50_chime sink for voice-timers §6.1) and a
-# new HTTP handler (/chime/start, /chime/stop). The previous pin
-# (20260508a) baked the pre-chime config and would skip rebuild.
-# Bumped 2026-05-12 to v1.0.0-20260512a: unified-barge-in ships preroll
-# ring buffer, removes pre-capture boop, late-boop-then-listen second
-# window. Tag bump is required: ansible's `creates:` cache otherwise
-# reuses the previous tarball and Podman skips reloading the container.
-# Bumped 2026-05-23 to v1.0.0-20260523a: defer-speech-ack-with-tick
-# replaces the eager speech ack with a speech-end tick + deferred-ack
-# scheduler (cancelled by /play-canned), three new env vars.
-# Bumped 2026-05-23 to v1.0.0-20260523b: cancel-deferred-ack-on-piper-
-# fallback adds the loopback POST /cancel-ack endpoint so the
-# orchestrator can suppress the deferred ack on dynamic-prose answers.
-# Bumped 2026-05-23 to v1.0.0-20260523c: weather-skill-followups bakes
-# the new `weather_fetching` canned WAV into the satellite image; the
-# previous pin would reuse the cached tarball and the orchestrator's
-# /play-canned/weather_fetching would 404 at runtime.
-# Bumped 2026-06-09 to v1.0.0-20260609a: pipewire-airplay-zones §3.3
-# producer cutover adds pipewire-bin to the piper image and
-# pipewire-bin+pipewire-alsa to the satellite image (pw-play voice
-# feedback + pipewire-alsa capture). The previous pins would reuse the
-# cached tarball WITHOUT pw-play, so every voice cue would silently fail
-# (FileNotFoundError → degraded to a WARN) under RADIOBOX_AUDIO_OUT=pipewire.
-chromium_image_tag: "debian-trixie-20260505-en-gb"
-piper_image_tag: "v1.0.0-20260609a"
-wakeword_image_tag: "v1.0.0-20260609a"
+# Image tags: NOT pinned here. chromium/piper/wakeword (like resolver and
+# orchestrator) fall through to the dynamic rev-tag defaults in all.yml
+# (`<service>_image_tag = ...-{{ <service>_source_rev }}`), where source_rev is
+# computed in the image_delivery role from `git log -1 -- <service paths>` plus a
+# `-dirty-<epoch>` suffix on a dirty tree. That tag advances exactly when a
+# service's build inputs change — which is exactly when a rebuild + container
+# restart is wanted — so the hand-maintained literal pins that used to live here
+# were redundant with the role logic and silently shipped stale code whenever an
+# operator forgot to bump them (.scratch/laptop-vms-image-tag-pinned/, three
+# recorded incidents). The verification role now asserts each running container
+# carries the tag Ansible just shipped, so any residual staleness fails the
+# deploy loudly instead of going unnoticed.
 
 # whisper-asr-server (laptop dev shape): the VM points at the host laptop where
 # `make asr-server-dev` runs the ASR server bare (binds 0.0.0.0:8645). Under

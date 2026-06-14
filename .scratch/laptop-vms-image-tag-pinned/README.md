@@ -1,7 +1,41 @@
 # Image tags pinned in laptop_vms/pi group_vars defeat dynamic rev-tagging
 
-Status: ready-for-agent
+Status: resolved (2026-06-14) — pins removed + post-deploy image-freshness witness added; see `## Resolution` below
 Last bite: 2026-05-25 (third recorded incident — see `## Incident log` below)
+
+## Resolution (2026-06-14)
+
+Shipped two of the three "Sharper scope" parts directly (no OpenSpec change —
+value-only group_vars + an update.yml post_task, both re-applied every deploy):
+
+1. **Pins removed.** Deleted the literal `chromium_image_tag` / `piper_image_tag`
+   / `wakeword_image_tag` pins from
+   `deploy/ansible/inventory/group_vars/laptop_vms.yml`; they now fall through to
+   the dynamic rev-tag defaults in `all.yml` like resolver/orchestrator already
+   did. Confirmed `radiobox_pi.yml` carries no such pins (so the 2026-05-23 mode
+   was laptop_vms-only). The chromium pin's cosmetic `-en-gb` suffix was nothing —
+   only the pin line referenced it; the container template reads `chromium_image_tag`
+   indirectly. Closes the 2026-05-23 mode.
+
+3. **Post-deploy image-freshness witness.** Added to `update.yml` post_tasks
+   (after a `meta: flush_handlers` so containers reach their final image): a loop
+   that asserts each source-built container's `.ImageName` equals the
+   `localhost/radiobox-<svc>:<svc>_image_tag` that `image_delivery` just computed
+   this play. A mismatch fails the deploy loudly. This turns the **residual**
+   2026-05-25 layer-dedup mode from silent-stale into a red deploy — "tag-on-
+   running-container IS now witnessed against the tag Ansible shipped." Lives in
+   `update.yml` (not the verification role) because `<svc>_source_rev` is only in
+   scope within the deploy play; `verify.yml` runs standalone and can't recompute it.
+
+### Still open (Part 2 — deliberately deferred, no longer silent)
+
+The `creates:` rebuild gate keying on tag-name rather than source-content (the
+root mechanism behind the 2026-05-25 dirty→commit layer-dedup race) is **not**
+fixed. It now fails LOUDLY via the witness above instead of shipping stale bytes,
+so the urgency is gone. If it recurs, the clean fix is option (b) from "Sharper
+scope": suffix the tarball filename with a content hash
+(`git ls-tree -r HEAD -- <paths> | sha256sum` + uncommitted-diff hash) so the
+`creates:` guard becomes content-addressed. Tracked as a follow-up here.
 
 ## What
 
