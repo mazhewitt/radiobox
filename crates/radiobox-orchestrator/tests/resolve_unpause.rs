@@ -124,6 +124,9 @@ async fn resolve_unpause_returns_playing_envelope() {
         reclaim_timeout_ms: 12_000,
         reclaim_poll_interval_ms: 750,
         reclaim_cooldown_ms: 30_000,
+        forcestop_enabled: false,
+        forcestop_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-forcestop.request"),
+        forcestop_cooldown_ms: 30_000,
     };
 
     let result = resolve::unpause(&cfg).await;
@@ -190,6 +193,9 @@ async fn resolve_unpause_dry_run_skips_network() {
         reclaim_timeout_ms: 12_000,
         reclaim_poll_interval_ms: 750,
         reclaim_cooldown_ms: 30_000,
+        forcestop_enabled: false,
+        forcestop_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-forcestop.request"),
+        forcestop_cooldown_ms: 30_000,
     };
 
     let result = resolve::unpause(&cfg).await;

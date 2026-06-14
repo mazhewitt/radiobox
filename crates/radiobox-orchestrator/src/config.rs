@@ -161,6 +161,25 @@ pub struct Config {
     /// trigger. The host oneshot keeps its own cooldown backstop. Override via
     /// `RADIOBOX_RECLAIM_COOLDOWN_MS`. Default 30000.
     pub reclaim_cooldown_ms: u64,
+    /// Master kill-switch for the degraded force-stop fallback. When false, a
+    /// user-initiated Spotify stop/pause that finds the Spotify Web API client
+    /// `Degraded` falls through to the existing spoken authorisation error
+    /// instead of signalling the host force-stop trigger. Default `true`;
+    /// disable per host with `RADIOBOX_FORCESTOP_ENABLED=false`. See
+    /// `stop-speaker-when-spotify-degraded`.
+    pub forcestop_enabled: bool,
+    /// Sentinel file the orchestrator writes to ask the host trigger to restart
+    /// librespot (restart-only — NO credential restore, unlike reclaim). Lives
+    /// in the directory already bind-mounted for reclaim, with a distinct
+    /// filename so the reclaim `.path` (which watches `reclaim.request`) cannot
+    /// cross-trigger. Override via `RADIOBOX_FORCESTOP_SENTINEL_PATH`. Default
+    /// `/var/lib/radiobox/reclaim/forcestop.request`.
+    pub forcestop_sentinel_path: PathBuf,
+    /// Minimum spacing (ms) between force-stop sentinel writes from the
+    /// orchestrator, so a user mashing "stop" can't storm the librespot
+    /// restart. The host oneshot keeps its own cooldown backstop. Override via
+    /// `RADIOBOX_FORCESTOP_COOLDOWN_MS`. Default 30000.
+    pub forcestop_cooldown_ms: u64,
 }
 
 /// Fallback strategy when ASR fails (timeout, unreachable, server error).
@@ -483,6 +502,26 @@ impl Config {
                 _ => bail!("RADIOBOX_RECLAIM_COOLDOWN_MS='{raw}' is not a positive integer"),
             },
         };
+
+        // Degraded force-stop fallback (stop-speaker-when-spotify-degraded).
+        let forcestop_enabled = std::env::var("RADIOBOX_FORCESTOP_ENABLED")
+            .map(|v| {
+                !matches!(
+                    v.trim().to_lowercase().as_str(),
+                    "0" | "false" | "no" | "off"
+                )
+            })
+            .unwrap_or(true);
+        let forcestop_sentinel_path = std::env::var("RADIOBOX_FORCESTOP_SENTINEL_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/reclaim/forcestop.request"));
+        let forcestop_cooldown_ms = match std::env::var("RADIOBOX_FORCESTOP_COOLDOWN_MS") {
+            Err(_) => 30_000,
+            Ok(raw) => match raw.trim().parse::<u64>() {
+                Ok(n) if n > 0 => n,
+                _ => bail!("RADIOBOX_FORCESTOP_COOLDOWN_MS='{raw}' is not a positive integer"),
+            },
+        };
         if skill_picker_enabled {
             tracing::info!(
                 kind = skill_picker_kind.as_str(),
@@ -536,6 +575,9 @@ impl Config {
             reclaim_timeout_ms,
             reclaim_poll_interval_ms,
             reclaim_cooldown_ms,
+            forcestop_enabled,
+            forcestop_sentinel_path,
+            forcestop_cooldown_ms,
         })
     }
 

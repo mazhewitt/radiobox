@@ -1,0 +1,19 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-librespot-forcestop.path.j2
+# Installed to /etc/systemd/system/radiobox-librespot-forcestop.path
+#
+# Watches the force-stop sentinel the orchestrator container drops into the
+# shared bind-mounted directory and starts radiobox-librespot-forcestop.service.
+# Uses PathExists (level-triggered on the file's presence); the oneshot deletes
+# the sentinel when it finishes, so a subsequent orchestrator write re-fires the
+# trigger. Distinct file from the reclaim sentinel (reclaim.request) so the two
+# triggers never cross-fire. See stop-speaker-when-spotify-degraded design D2.
+
+[Unit]
+Description=Radiobox — watch for degraded-Spotify force-stop requests
+
+[Path]
+PathExists=/var/lib/radiobox/reclaim/forcestop.request
+Unit=radiobox-librespot-forcestop.service
+
+[Install]
+WantedBy=multi-user.target

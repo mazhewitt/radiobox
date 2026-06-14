@@ -4,6 +4,7 @@ pub mod chime;
 pub mod config;
 pub mod confirmation;
 pub mod eq;
+pub mod forcestop;
 pub mod health;
 pub mod http;
 pub mod listen_window;

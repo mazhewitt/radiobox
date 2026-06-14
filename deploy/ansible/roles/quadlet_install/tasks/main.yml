@@ -153,6 +153,43 @@
     daemon_reload: true
   when: librespot_enabled | default(true) | bool
 
+# stop-speaker-when-spotify-degraded: host-side force-stop trigger. A second
+# plain systemd .path watcher + RESTART-ONLY oneshot .service (NOT Quadlets —
+# they restart the librespot Quadlet unit, which the unprivileged orchestrator
+# container cannot do). Distinct from the reclaim units: this fires on a
+# degraded Spotify *token* (user "stop") and only restarts librespot; it never
+# restores credentials. Gated on librespot_enabled (Pi only). The host script
+# lives in /etc/radiobox (rendered by env_rendering). See design D1/D2/D3.
+- name: Install librespot force-stop oneshot service
+  ansible.builtin.template:
+    src: radiobox-librespot-forcestop.service.j2
+    dest: /etc/systemd/system/radiobox-librespot-forcestop.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: librespot_enabled | default(true) | bool
+  notify:
+    - reload systemd
+
+- name: Install librespot force-stop path watcher
+  ansible.builtin.template:
+    src: radiobox-librespot-forcestop.path.j2
+    dest: /etc/systemd/system/radiobox-librespot-forcestop.path
+    owner: root
+    group: root
+    mode: "0644"
+  when: librespot_enabled | default(true) | bool
+  notify:
+    - reload systemd
+
+- name: Enable + start librespot force-stop path watcher
+  ansible.builtin.systemd_service:
+    name: radiobox-librespot-forcestop.path
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: librespot_enabled | default(true) | bool
+
 # When a host DISABLES librespot (the dev VM), skipping the install above isn't
 # enough — an already-running receiver keeps holding the kitchen account and
 # would still steal the production stream. Stop + remove the unit and drop the
@@ -214,6 +251,27 @@
   loop:
     - /etc/systemd/system/radiobox-librespot-reclaim.path
     - /etc/systemd/system/radiobox-librespot-reclaim.service
+  when: not (librespot_enabled | default(true) | bool)
+  notify:
+    - reload systemd
+
+# stop-speaker-when-spotify-degraded: tear down the host force-stop trigger on a
+# host that disables librespot (mirrors the reclaim teardown above).
+- name: Stop + disable librespot force-stop path watcher when disabled
+  ansible.builtin.systemd_service:
+    name: radiobox-librespot-forcestop.path
+    enabled: false
+    state: stopped
+  when: not (librespot_enabled | default(true) | bool)
+  failed_when: false
+
+- name: Remove librespot force-stop units when disabled
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/radiobox-librespot-forcestop.path
+    - /etc/systemd/system/radiobox-librespot-forcestop.service
   when: not (librespot_enabled | default(true) | bool)
   notify:
     - reload systemd
