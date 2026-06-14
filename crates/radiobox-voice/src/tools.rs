@@ -240,6 +240,9 @@ fn parse_action(raw: &str) -> Option<PlaybackAction> {
         "next" | "skip" => Some(PlaybackAction::Next),
         "previous" | "back" | "prev" => Some(PlaybackAction::Previous),
         "restart" | "play_again" | "start_over" => Some(PlaybackAction::Restart),
+        "back_to_live" | "go_live" | "catch_up" | "return_to_live" => {
+            Some(PlaybackAction::BackToLive)
+        }
         _ => None,
     }
 }
@@ -929,6 +932,31 @@ mod tests {
                     }
                 ),
                 "alias {:?} did not map to PlaybackAction::Restart",
+                alias
+            );
+        }
+    }
+
+    #[test]
+    fn playback_control_back_to_live_parses() {
+        // Aliases mirror the trigger phrases in PLAYBACK_CONTROL_PROMPT_FRAGMENT
+        // ("back to live" / "go live" / "catch up" / "return to live"). parse_action
+        // also normalises spaces/hyphens to underscores, so "back to live" lands here too.
+        for alias in &["back_to_live", "go_live", "catch_up", "return_to_live"] {
+            let c = tool_call_to_command(&call(
+                "playback_control",
+                json!({"action": alias, "heard_text": "back to live"}),
+            ))
+            .unwrap();
+            assert!(
+                matches!(
+                    c,
+                    Command::PlaybackControl {
+                        action: PlaybackAction::BackToLive,
+                        ..
+                    }
+                ),
+                "alias {:?} did not map to PlaybackAction::BackToLive",
                 alias
             );
         }

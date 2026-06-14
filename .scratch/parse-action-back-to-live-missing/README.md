@@ -1,6 +1,6 @@
 # `parse_action` decoder is missing the `back_to_live` arm
 
-Status: needs-triage
+Status: resolved (2026-06-14) — `back_to_live` arm added to `parse_action` (aliases back_to_live/go_live/catch_up/return_to_live) + `playback_control_back_to_live_parses` decoder test; `cargo test -p radiobox-voice` green (74 passed)
 
 ## Symptom
 
