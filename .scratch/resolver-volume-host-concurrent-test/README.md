@@ -1,6 +1,6 @@
 # Resolver `POST /volume/host` has no concurrent regression test
 
-Status: needs-triage
+Status: resolved (2026-06-14) — added concurrent-delta regression test to `resolver/tests/unit/volumeHost.test.ts` (option 1: exec mocked, two parallel `setHostVolume(10)`, asserts two independent `10%+` sset shell-outs); `vitest run` green (21 passed)
 Filed: 2026-05-17
 Source: critic review of `openspec/changes/playback-control-skip-volume` §11
 
