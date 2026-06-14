@@ -59,11 +59,11 @@ The test strategy must validate both the **logical contract boundaries** and the
 
 ### Current laptop pipeline
 
-`make test-all` = **local + UTM**. Local runs `cargo test`, `npm run build`, `npm test`, and Python deploy tests. UTM runs the full wake-word/audio fixture suite, playback end-to-end scripts, and resolver Tier 1 RSS live integration against the UTM resolver.
+`make test-all` = **local + Fusion VM**. Local runs `cargo test`, `npm run build`, `npm test`, and Python deploy tests. The Fusion VM runs the full wake-word/audio fixture suite, playback end-to-end scripts, and resolver Tier 1 RSS live integration against the Fusion VM resolver.
 
 `make test-from-scratch-deployment` is a separate, explicit target that provisions a disposable Lima instance from scratch, applies `bootstrap.yml`, verifies the Quadlet stack, and tears down. Run it when `deploy/ansible/**`, `deploy/vm/bootstrap_lima_vm.py`, or Quadlet unit files change.
 
-UTM is developer-managed and never re-bootstrapped by the harness. Lima is used only for the from-scratch deployment validation target.
+The Fusion VM is developer-managed and never re-bootstrapped by the harness. Lima is used only for the from-scratch deployment validation target.
 
 For the full runbook, see [deploy/TESTING.md](./deploy/TESTING.md).
 

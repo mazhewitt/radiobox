@@ -26,7 +26,7 @@ key available:
 
 ```bash
 make rotate-hue                 # default group: pi
-# or, for the UTM dev VM group:
+# or, for the Fusion dev VM group:
 HUE_SOPS_GROUP=laptop_vms make rotate-hue
 ```
 
@@ -43,7 +43,7 @@ The flow:
 Then redeploy to push the new key:
 
 ```bash
-make deploy-pi      # or: make deploy-utm
+make deploy-pi      # or: make deploy-vm
 ```
 
 An env-only change like this re-renders the app_key file every deploy; no

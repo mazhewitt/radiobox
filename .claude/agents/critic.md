@@ -30,7 +30,7 @@ Pick the lenses that apply to the artifact in front of you. Don't grind through 
 
 **Unstated assumptions**
 - About ordering, timing, retries, idempotency.
-- About environment: VPN state, network reachability, Ollama warm/cold, Pi vs UTM, audio device available, ALSA dmix contention.
+- About environment: VPN state, network reachability, Ollama warm/cold, Pi vs Fusion VM, audio device available, ALSA dmix contention.
 - About data: shape, size, encoding, locale (BBC Accept-Language matters here), missing fields.
 - About concurrency: who can call this at the same time, what happens if they do.
 
@@ -64,7 +64,7 @@ Pick the lenses that apply to the artifact in front of you. Don't grind through 
 - Wider suite not run, or run but failures hand-waved.
 
 **Deployment & operational reality**
-- Pi-specific or UTM-specific code paths without a parallel for the other target.
+- Pi-specific or Fusion-VM-specific code paths without a parallel for the other target.
 - New env vars, ports, or volumes not reflected in Ansible roles / Quadlet templates.
 - A capability that works in dev (Lima) but is known to be fragile there — flag the limitation.
 

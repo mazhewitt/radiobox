@@ -4,9 +4,9 @@
 # Streams logs from every component a single /listen turn touches and
 # merges them into one terminal pane, prefixed by layer (WAKE / ASR /
 # ROUTE / TTS / PLAYBACK / etc.) and host. Designed for live debugging
-# during `make test-utm`, `make deploy-pi`, or any wake-word smoke test.
+# during `make test-vm`, `make deploy-pi`, or any wake-word smoke test.
 #
-# Usage: ./scripts/trace.sh {pi|utm}
+# Usage: ./scripts/trace.sh {pi|vm}
 #
 # Correlator: every component emits structured spans tagged with
 # `radiobox.span/v1` JSON lines carrying `turn_id`. Grep one turn out
@@ -16,17 +16,17 @@
 #   pi  → Pi    : radiobox-orchestrator, radiobox-wakeword, radiobox-piper,
 #                 radiobox-resolver (podman logs -f)
 #         Studio: /usr/local/var/log/radiobox-asr-server.out.log (tail -F)
-#   utm → VM    : same four containers
+#   vm  → VM    : same four containers
 #         Laptop: ASR runs bare via `make asr-server-dev`; no remote tail.
 #
 # Override hosts via env: RADIOBOX_PI_HOST, RADIOBOX_PI_SSH_USER,
-# UTM_VM_HOST, UTM_VM_USER, MACSTUDIO_HOST, MACSTUDIO_USER.
+# VM_HOST, VM_USER, MACSTUDIO_HOST, MACSTUDIO_USER.
 
 set -uo pipefail
 
 TARGET="${1:-}"
-if [[ "$TARGET" != "pi" && "$TARGET" != "utm" ]]; then
-  echo "usage: $0 {pi|utm}" >&2
+if [[ "$TARGET" != "pi" && "$TARGET" != "vm" ]]; then
+  echo "usage: $0 {pi|vm}" >&2
   exit 2
 fi
 
@@ -100,14 +100,14 @@ case "$TARGET" in
       "tail -F /usr/local/var/log/radiobox-asr-server.out.log /usr/local/var/log/radiobox-asr-server.err.log"
     ;;
 
-  utm)
-    UTM_USER="${UTM_VM_USER:-mazdahewitt}"
-    UTM_HOST_NAME="${UTM_VM_HOST:-192.168.64.5}"
-    UTM_SSH="${UTM_USER}@${UTM_HOST_NAME}"
+  vm)
+    VM_LOGIN_USER="${VM_USER:-mazhewitt}"
+    VM_HOST_NAME="${VM_HOST:-radiobox-vm}"
+    VM_SSH="${VM_LOGIN_USER}@${VM_HOST_NAME}"
 
-    echo "tracing utm: ${UTM_SSH} (orchestrator/wakeword/piper/resolver). Laptop ASR (bare \`make asr-server-dev\`) — tail its terminal separately."
+    echo "tracing vm: ${VM_SSH} (orchestrator/wakeword/piper/resolver). Laptop ASR (bare \`make asr-server-dev\`) — tail its terminal separately."
     for c in radiobox-orchestrator radiobox-wakeword radiobox-piper radiobox-resolver; do
-      start_tail "$UTM_SSH" "$c" "sudo podman logs -f --tail=0 $c"
+      start_tail "$VM_SSH" "$c" "sudo podman logs -f --tail=0 $c"
     done
     ;;
 esac

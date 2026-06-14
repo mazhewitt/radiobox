@@ -134,7 +134,7 @@ bash deploy/satellite/tests/wakeword-stop-fixture-e2e.sh
 2. Open the SSH local forward from the laptop:
 
 ```bash
-ssh -L 1080:localhost:1080 -N "$UTM_VM_USER@$UTM_VM_HOST" -p "${UTM_VM_PORT:-22}"
+ssh -L 1080:localhost:1080 -N "$VM_USER@$VM_HOST" -p "${VM_PORT:-22}"
 ```
 
 3. Leave `SOCKS_PROXY=socks5://localhost:1080` unchanged for LocalMpv and Tier 2 probes.

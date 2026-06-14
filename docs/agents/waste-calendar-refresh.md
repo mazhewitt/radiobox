@@ -113,7 +113,7 @@ git add crates/radiobox-orchestrator/data/waste/kuesnacht_<YYYY>.yaml \
 git commit -m "waste: ship the <YYYY> Küsnacht schedule"
 ```
 
-Deploy via the normal Pi + UTM Quadlet path. No new images, no Quadlet changes — the YAML is
+Deploy via the normal Pi + Fusion VM Quadlet path. No new images, no Quadlet changes — the YAML is
 embedded in the orchestrator binary via `include_str!`, so it ships with the rebuilt container.
 
 ### 7. (Out of band) Personal-calendar reminder

@@ -27,14 +27,14 @@ Voice-controlled BBC audio player. See design/DESIGN.md for full architecture.
 ## Development environment
 
 - Development happens on a MacBook laptop
-- The VM runs on the laptop — with dev ASR and Ollama on laptop
+- The VM (radiobox-vm) runs on the laptop under VMware Fusion with NAT networking — with dev ASR and Ollama on laptop
 - Prod is RadioBox Pi with ASR and ollama on Mac Studio
 
 ## Testing
 
-`make test-local` for offline iteration, then `make test-all` (= local + UTM) before calling a change done.
+`make test-local` for offline iteration, then `make test-all` (= local + Fusion VM) before calling a change done.
 
-`make test-from-scratch-deployment` only for structural bootstrap changes `update.yml` (= `deploy-utm` + `test-all`) never re-runs: `bootstrap*`/role provisioning (packages, users, udev/ALSA, modules, perms) or adding/removing/renaming a Quadlet `.container`/`.network`/`.volume`. Skip it for value-only `group_vars`/`host_vars` and existing-unit/`.env.j2` tweaks — `update.yml` re-applies those every deploy.
+`make test-from-scratch-deployment` only for structural bootstrap changes to `update.yml` (= `deploy-vm` + `test-all`); never re-runs `bootstrap*` / role provisioning (packages, users, udev/ALSA, modules, perms) or adding/removing/renaming a Quadlet `.container`/`.network`/`.volume`. Skip it for value-only `group_vars`/`host_vars` and existing-unit/`.env.j2` tweaks — `update.yml` re-applies those every deploy.
 
 ## Bug Fixes
 

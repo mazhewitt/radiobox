@@ -2,33 +2,33 @@ SHELL := /usr/bin/env bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help test-all test-local test-utm test-from-scratch-deployment deploy-utm verify-utm test-pi-connection deploy-pi update-pi verify-pi verify-pi-asr verify-utm-asr trace-pi trace-utm canned list-whatsapp-groups-pi list-whatsapp-groups-utm pair-whatsapp-pi pair-whatsapp-utm stop-whatsapp-pi stop-whatsapp-utm asr-server-dev bootstrap-macstudio deploy-macstudio spotify-auth
+.PHONY: help test-all test-local test-vm test-from-scratch-deployment deploy-vm verify-vm test-pi-connection deploy-pi update-pi verify-pi verify-pi-asr verify-vm-asr trace-pi trace-vm canned list-whatsapp-groups-pi list-whatsapp-groups-vm pair-whatsapp-pi pair-whatsapp-vm stop-whatsapp-pi stop-whatsapp-vm asr-server-dev bootstrap-macstudio deploy-macstudio spotify-auth
 
 help: ## Show available targets.
 	@awk 'BEGIN { FS = ":.*##"; printf "Radiobox test targets:\n" } /^[a-zA-Z0-9_-]+:.*##/ { printf "  %-24s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
-test-all: ## Run the full laptop regression: local unit/mocked tests, then UTM full audio/wake-word e2e. Use before merging. Defaults UTM_VM_HOST=radiobox-vm-host.local, UTM_VM_USER=mazdahewitt; override for a different guest.
-	@UTM_VM_HOST="$${UTM_VM_HOST:-radiobox-vm-host.local}" \
-	 UTM_VM_USER="$${UTM_VM_USER:-mazdahewitt}" \
+test-all: ## Run the full laptop regression: local unit/mocked tests, then VM full audio/wake-word e2e. Use before merging. Defaults VM_HOST=radiobox-vm, VM_USER=mazhewitt; override for a different guest.
+	@VM_HOST="$${VM_HOST:-radiobox-vm}" \
+	 VM_USER="$${VM_USER:-mazhewitt}" \
 	 ./deploy/test-all.sh all
 
 test-local: ## Run local isolated unit and mocked component tests only.
 	@./deploy/test-all.sh local
 
-test-utm: ## Run developer-managed UTM full audio/wake-word e2e only. Defaults UTM_VM_HOST=radiobox-vm-host.local, UTM_VM_USER=mazdahewitt; override for a different guest.
-	@UTM_VM_HOST="$${UTM_VM_HOST:-radiobox-vm-host.local}" \
-	 UTM_VM_USER="$${UTM_VM_USER:-mazdahewitt}" \
-	 ./deploy/test-all.sh utm
+test-vm: ## Run developer-managed VM full audio/wake-word e2e only. Defaults VM_HOST=radiobox-vm, VM_USER=mazhewitt; override for a different guest.
+	@VM_HOST="$${VM_HOST:-radiobox-vm}" \
+	 VM_USER="$${VM_USER:-mazhewitt}" \
+	 ./deploy/test-all.sh vm
 
 test-from-scratch-deployment: ## Validate bootstrap path: create disposable Lima instance, apply bootstrap.yml, verify Quadlet stack, tear down. Run when deploy/ansible/**, bootstrap_lima_vm.py, or Quadlet units change.
 	@./deploy/test-from-scratch.sh
 
-deploy-utm: ## Deploy latest local build to the UTM dev VM. Image tags include the git short SHA (and -dirty-<epoch> on a dirty tree), so any commit auto-invalidates the build cache and ships fresh. Defaults UTM_VM_HOST=radiobox-vm-host.local, UTM_VM_USER=mazdahewitt; override for a different guest.
-	@UTM_VM_HOST="$${UTM_VM_HOST:-radiobox-vm-host.local}" \
-	 UTM_VM_USER="$${UTM_VM_USER:-mazdahewitt}" \
-	 ./deploy/utm/deploy.sh
+deploy-vm: ## Deploy latest local build to the Fusion dev VM. Image tags include the git short SHA (and -dirty-<epoch> on a dirty tree), so any commit auto-invalidates the build cache and ships fresh. Defaults VM_HOST=radiobox-vm, VM_USER=mazhewitt; override for a different guest.
+	@VM_HOST="$${VM_HOST:-radiobox-vm}" \
+	 VM_USER="$${VM_USER:-mazhewitt}" \
+	 ./deploy/fusion/deploy.sh
 
-verify-utm: ## Verify the Radiobox stack on the UTM dev VM (mirrors verify-pi).
+verify-vm: ## Verify the Radiobox stack on the Fusion dev VM (mirrors verify-pi).
 	@cd deploy/ansible && ansible-playbook verify.yml -e target=laptop_vms --limit radiobox-vm
 
 test-pi-connection: ## Verify SSH/Ansible connectivity to the Pi 5 satellite (no sudo required).
@@ -46,14 +46,14 @@ verify-pi: ## Verify the Radiobox stack on the Pi 5 satellite (all six container
 verify-pi-asr: ## Preflight: confirm the Pi can TCP-connect to the Mac Studio ASR endpoint. MUST pass before deploy-pi (ASR is now mandatory — see openspec/changes/remove-voice-intent-audio-path/).
 	@cd deploy/ansible && ansible-playbook verify-asr.yml -i inventory/hosts.yml --limit radiobox-pi
 
-verify-utm-asr: ## Preflight: confirm the UTM dev VM can TCP-connect to the laptop ASR endpoint. Run before `make test-utm` if ASR-bearing scenarios are exercised.
+verify-vm-asr: ## Preflight: confirm the Fusion dev VM can TCP-connect to the laptop ASR endpoint. Run before `make test-vm` if ASR-bearing scenarios are exercised.
 	@cd deploy/ansible && ansible-playbook verify-asr.yml -i inventory/hosts.yml --limit radiobox-vm
 
 trace-pi: ## Stream merged logs from one /listen turn on the Pi: orchestrator + wakeword + piper + resolver (Pi) and ASR LaunchDaemon (Mac Studio). Each line is prefixed [host/container] LAYER. Ctrl-C to stop.
 	@./scripts/trace.sh pi
 
-trace-utm: ## Stream merged logs from one /listen turn on the UTM dev VM: orchestrator + wakeword + piper + resolver. Laptop ASR (bare `make asr-server-dev`) tails in its own terminal.
-	@./scripts/trace.sh utm
+trace-vm: ## Stream merged logs from one /listen turn on the Fusion dev VM: orchestrator + wakeword + piper + resolver. Laptop ASR (bare `make asr-server-dev`) tails in its own terminal.
+	@./scripts/trace.sh vm
 
 canned: ## Re-bake sounds/canned/*.wav from sounds/canned/manifest.toml via the tts/Containerfile Piper image. Run after editing the manifest, then commit the produced WAVs.
 	@./scripts/bake-canned.sh
@@ -80,16 +80,16 @@ train-picker: ## Re-train the picker classifier from sounds/manifest.toml, writi
 
 # Bridge runs sudo because podman exec needs root in the rootful Quadlet setup.
 # Hosts: PI  uses RADIOBOX_PI_HOST (default radiobox-pi) + RADIOBOX_PI_SSH_USER (default mazhewitt).
-#        UTM uses UTM_VM_HOST (default radiobox-vm-host.local) + UTM_VM_USER (default mazdahewitt).
+#        VM  uses VM_HOST (default radiobox-vm) + VM_USER (default mazhewitt).
 list-whatsapp-groups-pi: ## List WhatsApp group JIDs known to the Pi bridge (reads SQLite via podman exec).
 	@PI_HOST="$${RADIOBOX_PI_HOST:-radiobox-pi}"; \
 	 PI_USER="$${RADIOBOX_PI_SSH_USER:-mazhewitt}"; \
 	 ssh "$$PI_USER@$$PI_HOST" "sudo bash -s" < deploy/scripts/whatsapp-list-groups.sh
 
-list-whatsapp-groups-utm: ## List WhatsApp group JIDs known to the UTM bridge (reads SQLite via podman exec).
-	@UTM_VM_HOST="$${UTM_VM_HOST:-radiobox-vm-host.local}"; \
-	 UTM_VM_USER="$${UTM_VM_USER:-mazdahewitt}"; \
-	 ssh "$$UTM_VM_USER@$$UTM_VM_HOST" "sudo bash -s" < deploy/scripts/whatsapp-list-groups.sh
+list-whatsapp-groups-vm: ## List WhatsApp group JIDs known to the VM bridge (reads SQLite via podman exec).
+	@VM_HOST="$${VM_HOST:-radiobox-vm}"; \
+	 VM_USER="$${VM_USER:-mazhewitt}"; \
+	 ssh "$$VM_USER@$$VM_HOST" "sudo bash -s" < deploy/scripts/whatsapp-list-groups.sh
 
 # Pair targets start the bridge (idempotent), grab the latest QR from the
 # journal, and render it as a PNG locally so you can scan it from the Jarvis
@@ -100,22 +100,22 @@ pair-whatsapp-pi: ## Start Pi bridge and render its current QR locally for scann
 	 PI_USER="$${RADIOBOX_PI_SSH_USER:-mazhewitt}"; \
 	 ./deploy/scripts/whatsapp-pair.sh "$$PI_USER@$$PI_HOST"
 
-pair-whatsapp-utm: ## Start UTM bridge and render its current QR locally for scanning.
-	@UTM_VM_HOST="$${UTM_VM_HOST:-radiobox-vm-host.local}"; \
-	 UTM_VM_USER="$${UTM_VM_USER:-mazdahewitt}"; \
-	 ./deploy/scripts/whatsapp-pair.sh "$$UTM_VM_USER@$$UTM_VM_HOST"
+pair-whatsapp-vm: ## Start VM bridge and render its current QR locally for scanning.
+	@VM_HOST="$${VM_HOST:-radiobox-vm}"; \
+	 VM_USER="$${VM_USER:-mazhewitt}"; \
+	 ./deploy/scripts/whatsapp-pair.sh "$$VM_USER@$$VM_HOST"
 
 stop-whatsapp-pi: ## Stop the Pi bridge (no QR cycling, no pairing attempts).
 	@PI_HOST="$${RADIOBOX_PI_HOST:-radiobox-pi}"; \
 	 PI_USER="$${RADIOBOX_PI_SSH_USER:-mazhewitt}"; \
 	 ssh "$$PI_USER@$$PI_HOST" 'sudo systemctl stop radiobox-whatsapp.service'
 
-stop-whatsapp-utm: ## Stop the UTM bridge (no QR cycling, no pairing attempts).
-	@UTM_VM_HOST="$${UTM_VM_HOST:-radiobox-vm-host.local}"; \
-	 UTM_VM_USER="$${UTM_VM_USER:-mazdahewitt}"; \
-	 ssh "$$UTM_VM_USER@$$UTM_VM_HOST" 'sudo systemctl stop radiobox-whatsapp.service'
+stop-whatsapp-vm: ## Stop the VM bridge (no QR cycling, no pairing attempts).
+	@VM_HOST="$${VM_HOST:-radiobox-vm}"; \
+	 VM_USER="$${VM_USER:-mazhewitt}"; \
+	 ssh "$$VM_USER@$$VM_HOST" 'sudo systemctl stop radiobox-whatsapp.service'
 
-asr-server-dev: ## Run the laptop ASR server in release mode for UTM clients to hit. Requires ggml-base.en.bin at $$HOME/.cache/radiobox/models (download once from huggingface.co/ggerganov/whisper.cpp). Shares the prompt vocabulary file with prod (deploy/asr-vocabulary.txt).
+asr-server-dev: ## Run the laptop ASR server in release mode for VM clients to hit. Requires ggml-base.en.bin at $$HOME/.cache/radiobox/models (download once from huggingface.co/ggerganov/whisper.cpp). Shares the prompt vocabulary file with prod (deploy/asr-vocabulary.txt).
 	@MODEL="$${RADIOBOX_ASR_MODEL_PATH:-$$HOME/.cache/radiobox/models/ggml-base.en.bin}"; \
 	 BIND="$${RADIOBOX_ASR_BIND_ADDR:-0.0.0.0:8645}"; \
 	 PROMPT="$${RADIOBOX_ASR_INITIAL_PROMPT:-$$(cat deploy/asr-vocabulary.txt)}"; \

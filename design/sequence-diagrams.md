@@ -234,7 +234,7 @@ on a "lost response" would post the same item twice.
 The bridge runs outside the VPN — WhatsApp Web is geo-neutral and routing it
 through gluetun would couple bridge availability to VPN session health. The
 group JID is per-host config (`RADIOBOX_SHOPPING_LIST_GROUP_JID`); Pi prod
-points at the family chat, UTM dev points at a separate test group. The Go
+points at the family chat, Fusion dev points at a separate test group. The Go
 bridge has no HTTP `list_chats`, so misconfigured JIDs surface on the first
 send (not at startup) — see [openspec/changes/shopping-list-add/design.md](../openspec/changes/shopping-list-add/design.md) D6.
 
@@ -401,7 +401,7 @@ sequenceDiagram
     SC->>API: PUT /v1/me/player/play { context_uri }
     API-->>SC: 204
     API-->>LS: stream audio (Connect handoff)
-    Note over LS: ALSA out via baked alias<br/>(plug_C50 on Pi, default on UTM)
+    Note over LS: ALSA out via baked alias<br/>(plug_C50 on Pi, default on the Fusion VM)
 
     Note over SP: state.current_provider := Spotify
     SP-->>SR: SkillOutcome { tool: "play_spotify", result }

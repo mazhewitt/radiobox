@@ -4,7 +4,7 @@ Everything needed to rebuild the VM from scratch.
 
 The canonical laptop-hosted validation path is now a Lima-managed Debian arm64 VM
 using the `vz` driver. This is the CI-compatible null-audio path for fixture-mode
-wakeword validation. Live mic/speaker validation is handled on UTM and Pi.
+wakeword validation. Live mic/speaker validation is handled on the Fusion VM and Pi.
 
 ## Base system
 
@@ -43,10 +43,10 @@ real `ollama_base_url` in `deploy/ansible/inventory/host_vars/radiobox-vm.yml`.
 
 ### Legacy reference host
 
-- **UTM VM** on Mac Studio (Apple Virtualization.framework)
+- **Fusion VM** on the laptop (VMware Fusion, NAT networking)
 - **Debian ARM** (bookworm/trixie, aarch64)
 - Allocate at least 2GB RAM, 16GB disk
-- Network: bridged or shared, must be reachable from the host LAN
+- Network: NAT (Fusion vmnet8), must be reachable from the host LAN
 
 ## System packages
 
@@ -81,7 +81,8 @@ Leave `CHROMIUM_BINARY` unset on the canonical Debian path if `/usr/bin/chromium
 
 On the canonical Lima Debian guest, the Ansible bootstrap flow installs the
 NordVPN Linux client automatically if it is missing. A valid access token is
-still required for the first non-interactive login.
+still required for the first non-interactive login. Fusion guests can reuse the same inventory
+configuration.
 
 ## Runtime contract
 
@@ -225,7 +226,7 @@ journalctl -u resolver -f   # view logs
 - **NordVPN server choice matters**: some UK server IPs are partially blocked by
   the BBC. If a station stops working, try `nordvpn connect uk` to switch servers.
 - **Lima vz is null-audio by design**: no `/dev/snd` is expected. Use fixture mode
-  for wakeword CI and use UTM/Pi for live audio I/O validation.
+  for wakeword CI and use the Fusion VM/Pi for live audio I/O validation.
 - **MediaSelector API requires browser cookies**: direct API calls (curl, reqwest)
   get `selectionunavailable` even from a UK IP. The browser session provides the
   necessary auth context.

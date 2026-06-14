@@ -9,17 +9,17 @@ ANSIBLE_DIR="$REPO_ROOT/deploy/ansible"
 usage() {
   cat <<'USAGE'
 Usage:
-  deploy/utm/deploy.sh [deploy|bootstrap|update|health|verify] [host]
-  deploy/utm/deploy.sh [host]
+  deploy/fusion/deploy.sh [deploy|bootstrap|update|health|verify] [host]
+  deploy/fusion/deploy.sh [host]
 
 Environment:
-  UTM_VM_HOST             UTM guest SSH host, if host arg is omitted
-  UTM_VM_USER             UTM guest SSH user (default: VM_USER or $USER)
-  UTM_VM_PORT             UTM guest SSH port (default: VM_PORT or 22)
-  UTM_ANSIBLE_LIMIT       Inventory host/limit to use (default: radiobox-vm)
-  UTM_OLLAMA_BASE_URL     Override the Ollama URL (default: unset → use inventory host_vars)
-  DEPLOY_UTM_SKIP_HEALTH  Set to 1 to skip the fast health check after bootstrap/update/deploy
-  DEPLOY_UTM_RUN_VERIFY   Set to 1 to run slow verify.yml after the fast health check
+  VM_HOST                VM guest SSH host, if host arg is omitted
+  VM_USER                VM guest SSH user (default: $USER)
+  VM_PORT                VM guest SSH port (default: 22)
+  VM_ANSIBLE_LIMIT       Inventory host/limit to use (default: radiobox-vm)
+  VM_OLLAMA_BASE_URL     Override the Ollama URL (default: unset → use inventory host_vars)
+  DEPLOY_VM_SKIP_HEALTH  Set to 1 to skip the fast health check after bootstrap/update/deploy
+  DEPLOY_VM_RUN_VERIFY   Set to 1 to run slow verify.yml after the fast health check
 USAGE
 }
 
@@ -51,7 +51,7 @@ die() {
 }
 
 mode="deploy"
-host="${UTM_VM_HOST:-${VM_HOST:-}}"
+host="${VM_HOST:-}"
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   usage
@@ -69,18 +69,18 @@ if [[ -n "${1:-}" ]]; then
 fi
 
 [[ $# -eq 0 ]] || die "unexpected argument(s): $*"
-[[ -n "$host" ]] || die "UTM host is required. Pass it as an argument or set UTM_VM_HOST."
+[[ -n "$host" ]] || die "VM host is required. Pass it as an argument or set VM_HOST."
 
-port="${UTM_VM_PORT:-${VM_PORT:-22}}"
-user="${UTM_VM_USER:-${VM_USER:-${USER:-}}}"
-limit="${UTM_ANSIBLE_LIMIT:-radiobox-vm}"
+port="${VM_PORT:-22}"
+user="${VM_USER:-${USER:-}}"
+limit="${VM_ANSIBLE_LIMIT:-radiobox-vm}"
 # Optional escape hatch only. By default the Ollama endpoint comes from
 # inventory (host_vars/radiobox-vm.yml → laptop mDNS name), which is the single
-# source of truth. Setting UTM_OLLAMA_BASE_URL/OLLAMA_BASE_URL passes an
+# source of truth. Setting VM_OLLAMA_BASE_URL/OLLAMA_BASE_URL passes an
 # -e override (highest Ansible precedence) — leave it unset to use inventory.
-ollama_base_url="${UTM_OLLAMA_BASE_URL:-${OLLAMA_BASE_URL:-}}"
+ollama_base_url="${VM_OLLAMA_BASE_URL:-${OLLAMA_BASE_URL:-}}"
 
-[[ -n "$user" ]] || die "UTM SSH user is required. Set UTM_VM_USER or VM_USER."
+[[ -n "$user" ]] || die "VM SSH user is required. Set VM_USER."
 
 export ANSIBLE_CONFIG="${ANSIBLE_CONFIG:-$ANSIBLE_DIR/ansible.cfg}"
 export ANSIBLE_LOCAL_TEMP="${ANSIBLE_LOCAL_TEMP:-/private/tmp/radiobox-ansible-local}"
@@ -88,9 +88,9 @@ export ANSIBLE_REMOTE_TEMP="${ANSIBLE_REMOTE_TEMP:-/tmp/.radiobox-ansible-tmp}"
 export ANSIBLE_SSH_CONTROL_PATH_DIR="${ANSIBLE_SSH_CONTROL_PATH_DIR:-/private/tmp/radiobox-ansible-cp}"
 mkdir -p "$ANSIBLE_LOCAL_TEMP" "$ANSIBLE_SSH_CONTROL_PATH_DIR"
 
-export UTM_VM_HOST="$host"
-export UTM_VM_PORT="$port"
-export UTM_VM_USER="$user"
+export VM_HOST="$host"
+export VM_PORT="$port"
+export VM_USER="$user"
 
 run_playbook() {
   local playbook="$1"
@@ -117,11 +117,11 @@ run_health_check() {
 }
 
 post_deploy_checks() {
-  if ! is_truthy "${DEPLOY_UTM_SKIP_HEALTH:-0}"; then
+  if ! is_truthy "${DEPLOY_VM_SKIP_HEALTH:-0}"; then
     run_health_check
   fi
 
-  if is_truthy "${DEPLOY_UTM_RUN_VERIFY:-0}"; then
+  if is_truthy "${DEPLOY_VM_RUN_VERIFY:-0}"; then
     run_playbook verify.yml
   fi
 }
@@ -137,8 +137,8 @@ remote_has_radiobox_stack() {
     >/dev/null 2>&1
 }
 
-echo "Deploying Radiobox to UTM target ${user}@${host}:${port} via Ansible limit ${limit}"
-echo "Using UTM Ollama endpoint ${ollama_base_url:-<inventory host_vars>}"
+echo "Deploying Radiobox to Fusion VM target ${user}@${host}:${port} via Ansible limit ${limit}"
+echo "Using VM Ollama endpoint ${ollama_base_url:-<inventory host_vars>}"
 
 case "$mode" in
   deploy)

@@ -66,9 +66,9 @@ RADIOBOX_ASR_BIND_ADDR=0.0.0.0:8645 \
 cargo run --release -p radiobox-asr-server
 ```
 
-For UTM clients: bind to `0.0.0.0:8645` (default), point the orchestrator at `http://<laptop-lan-ip>:8645`.
+For Fusion VM clients: bind to `0.0.0.0:8645` (default), point the orchestrator at `http://<laptop-lan-ip>:8645`.
 
-Laptop LAN IP at the time of writing: **`192.168.1.234`** (`ipconfig getifaddr en0`). Will change with DHCP — re-run `ipconfig getifaddr en0` if UTM can't reach the server.
+Laptop LAN IP at the time of writing: **`192.168.1.234`** (`ipconfig getifaddr en0`). Will change with DHCP — re-run `ipconfig getifaddr en0` if the Fusion VM can't reach the server.
 
 ## Mac Studio (M1 Max) measurements — 2026-05-10
 

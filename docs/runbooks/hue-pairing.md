@@ -76,7 +76,7 @@ light_zones:
       - "patio"
 ```
 
-The zone name is case-insensitive. Run `make deploy-pi` or `make deploy-utm` to pick up the configuration on your target.
+The zone name is case-insensitive. Run `make deploy-pi` or `make deploy-vm` to pick up the configuration on your target.
 
 ## See also
 

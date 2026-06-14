@@ -3,7 +3,7 @@
 //! Asserts the on-disk snapshots are well-formed and that each golden WAV is
 //! present. The live-pipeline driver that fed WAVs directly to the LLM was
 //! removed when the voice intent path went text-only — `radiobox_voice::intent`
-//! no longer accepts audio. End-to-end coverage now lives in `make test-utm`
+//! no longer accepts audio. End-to-end coverage now lives in `make test-vm`
 //! (ASR + orchestrator + resolver).
 
 use serde::{Deserialize, Serialize};

@@ -13,7 +13,7 @@ automate.
 
 ## Pairing the bridge (opt-in)
 
-Pairing is **operator-initiated**, not automatic. Routine `make deploy-{pi,utm}`
+Pairing is **operator-initiated**, not automatic. Routine `make deploy-{pi,vm}`
 runs install the Quadlet and update the image but do **not** start the bridge
 when it isn't already running. Reason: when unpaired the bridge cycles QR
 codes every ~20 seconds, and each rotation probes WhatsApp's anti-abuse
@@ -31,7 +31,7 @@ To pair (or re-pair):
 # and opens it in your default viewer. Run again for a fresh QR.
 make pair-whatsapp-pi      # production family group
 # or
-make pair-whatsapp-utm     # dev test group (needs UTM_VM_HOST + UTM_VM_USER)
+make pair-whatsapp-vm      # dev test group (needs VM_HOST + VM_USER)
 ```
 
 Then on the dedicated Jarvis iPhone: WhatsApp → Settings → Linked Devices →
@@ -46,7 +46,7 @@ If WhatsApp throttles you ("Can't link new devices right now"):
 ```bash
 make stop-whatsapp-pi       # halt QR cycling on Pi
 # or
-make stop-whatsapp-utm
+make stop-whatsapp-vm
 ```
 
 Wait a few minutes, then resume with `make pair-…` again.
@@ -60,7 +60,7 @@ ssh <host> 'curl -sS http://127.0.0.1:8092/api/health'
 A 200 with `"connected": true` means the bridge is paired and ready to
 send.
 
-Each host (Pi prod, UTM dev) consumes its own linked-device slot on the
+Each host (Pi prod, Fusion dev) consumes its own linked-device slot on the
 Jarvis phone — WhatsApp allows ~4 slots total, so two leaves room for one
 or two emergency slots.
 
@@ -83,11 +83,11 @@ The shopping-list path adds **one** per-host Ansible variable:
 
 - `radiobox_shopping_list_group_jid` — the WhatsApp group JID this host
   delivers shopping-list items to. Format: `<id>@g.us`. The Pi's host_vars
-  point at the real family group; the UTM's host_vars point at a separate
+  point at the real family group; the Fusion VM's host_vars point at a separate
   `Jarvis dev` group so dev tests do not pollute the family chat.
 
   Set in `deploy/ansible/inventory/host_vars/<hostname>.yml`. Get the value
-  by running `make list-whatsapp-groups-pi` or `make list-whatsapp-groups-utm`
+  by running `make list-whatsapp-groups-pi` or `make list-whatsapp-groups-vm`
   after the bridge has been paired and has observed at least one message in
   the target group.
 
@@ -140,12 +140,12 @@ of the shopping-list path — the two surfaces share the same paired bridge.
 
 1. **Create a dedicated Jarvis group** in WhatsApp:
    - `Jarvis prod` for the Pi (add the family + the Jarvis phone).
-   - `Jarvis dev` for the UTM (add just yourself + the Jarvis phone — keep
+   - `Jarvis dev` for the Fusion VM (add just yourself + the Jarvis phone — keep
      it separate from the family chat so dev experiments don't fire the
      kitchen speaker while the prod stack is also running).
 
    The Jarvis phone is the same iPhone the shopping-list path already pairs
-   against (~4 linked-device slots total; Pi prod + UTM dev = 2 slots).
+   against (~4 linked-device slots total; Pi prod + Fusion VM dev = 2 slots).
 
 2. **Send one ping message** in each new group from any phone (other than
    Jarvis) so the bridge's SQLite store records the chat.
@@ -154,7 +154,7 @@ of the shopping-list path — the two surfaces share the same paired bridge.
 
    ```bash
    make list-whatsapp-groups-pi     # for the Pi prod group
-   make list-whatsapp-groups-utm    # for the UTM dev group
+   make list-whatsapp-groups-vm     # for the Fusion VM dev group
    ```
 
 4. **Set per host** in
@@ -163,15 +163,15 @@ of the shopping-list path — the two surfaces share the same paired bridge.
    ```yaml
    # Pi
    radiobox_control_group_jid: "<prod-jarvis-group-id>@g.us"
-   # UTM
+   # Fusion VM
    radiobox_control_group_jid: "<dev-jarvis-group-id>@g.us"
    ```
 
 5. **Redeploy**:
 
    ```bash
-   make deploy-utm           # then test
-   make deploy-pi            # once UTM is clean
+   make deploy-vm            # then test
+   make deploy-pi            # once VM is clean
    ```
 
 ### How commands flow
@@ -244,32 +244,32 @@ The shared default `whatsapp_bridge_port: "8092"` lives in
 `deploy/ansible/inventory/group_vars/all.yml` (orchestrator owns 8080, piper
 owns 8091). Change there if it ever conflicts with a future container.
 
-## `make pair-whatsapp-{pi,utm}` and `make stop-whatsapp-{pi,utm}`
+## `make pair-whatsapp-{pi,vm}` and `make stop-whatsapp-{pi,vm}`
 
 Convenience wrappers around the pairing dance:
 
-- `make pair-whatsapp-pi` / `pair-whatsapp-utm` — start the bridge if
+- `make pair-whatsapp-pi` / `pair-whatsapp-vm` — start the bridge if
   stopped, fetch the latest QR data string from the host journal, render
   it locally as a PNG via `qrencode`, and open it. Each invocation refreshes
   the QR.
-- `make stop-whatsapp-pi` / `stop-whatsapp-utm` — `systemctl stop` the
+- `make stop-whatsapp-pi` / `stop-whatsapp-vm` — `systemctl stop` the
   bridge, halting QR cycling. Use between pairing attempts to avoid
   pre-emptively burning WhatsApp's link-rate-limit budget on the Jarvis
   phone.
 
 Both targets honour the same env vars as the deploy targets
-(`RADIOBOX_PI_HOST`/`RADIOBOX_PI_SSH_USER` for Pi, `UTM_VM_HOST`/`UTM_VM_USER`
-for UTM).
+(`RADIOBOX_PI_HOST`/`RADIOBOX_PI_SSH_USER` for Pi, `VM_HOST`/`VM_USER`
+for Fusion VM).
 
 `qrencode` must be installed on the laptop (`brew install qrencode`).
 
-## `make list-whatsapp-groups-{pi,utm}`
+## `make list-whatsapp-groups-{pi,vm}`
 
 Two Makefile targets help discover group JIDs:
 
 ```bash
 make list-whatsapp-groups-pi    # uses RADIOBOX_PI_HOST + RADIOBOX_PI_SSH_USER
-make list-whatsapp-groups-utm   # uses UTM_VM_HOST + UTM_VM_USER
+make list-whatsapp-groups-vm    # uses VM_HOST + VM_USER
 ```
 
 Both SSH to the host and pipe the bash script

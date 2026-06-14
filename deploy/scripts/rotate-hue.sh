@@ -42,5 +42,5 @@ sops set "$SOPS_FILE" '["hue_app_key"]'   "\"${APP_KEY}\""
 sops set "$SOPS_FILE" '["hue_bridge_ip"]' "\"${BRIDGE_IP}\""
 
 echo
-echo "==> Updated ${SOPS_FILE}. Deploy with: make deploy-pi   (or deploy-utm)"
+echo "==> Updated ${SOPS_FILE}. Deploy with: make deploy-pi   (or deploy-vm)"
 echo "    The new key is rendered to /var/lib/radiobox/hue/hue-app-key.json (0640)."
