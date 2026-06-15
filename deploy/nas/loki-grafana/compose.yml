@@ -1,0 +1,108 @@
+# Radiobox central log store — Loki + Grafana on aduki-nas (192.168.1.9).
+#
+# Source of truth for the Synology Container Manager "Project" (DSM → Container
+# Manager → Project → Create → import this file). Synology projects are managed
+# through DSM, not Ansible, so this compose file is the documented import unit;
+# see README.md for the click-path and the LAN-only/no-auth posture.
+#
+# Topology: the Pi runs Grafana Alloy (deploy/ansible) which tails its journal
+# and pushes to Loki here on :3100. Grafana (:3000) is the human surface. The
+# span-archive exporter (loki-span-export) pulls radiobox.span/v1 lines back out
+# of Loki on a schedule and writes a typed, DuckDB-queryable archive to a NAS
+# share — the agent/analytics surface. See README.md §"Span archive".
+#
+# Pin tags so an `docker compose pull` on the NAS is reproducible.
+
+services:
+  loki:
+    image: grafana/loki:3.4.2
+    container_name: radiobox-loki
+    restart: unless-stopped
+    # LAN-only: bind the push/query API to the NAS LAN address. The Pi reaches
+    # this at http://192.168.1.9:3100. No auth (auth_enabled: false in config);
+    # acceptable on the trusted home LAN, documented as a revisit-before-exposure
+    # non-goal in README.md.
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    healthcheck:
+      # Loki is "ready" once it can serve queries; the Alloy verify probe and the
+      # Pi verification role both gate on this same endpoint.
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3100/ready || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    container_name: radiobox-grafana
+    restart: unless-stopped
+    depends_on:
+      - loki
+    ports:
+      - "3000:3000"
+    environment:
+      # LAN-only operator console. Anonymous viewer access is OFF; the operator
+      # logs in with the admin password below (override at import time). Loki
+      # itself has no auth, so the Grafana login is the only gate on the UI.
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-radiobox}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+  # Span-archive exporter (agent/SQL analytics surface). A tiny scheduled job
+  # that queries Loki for radiobox.span/v1 lines over each window and appends
+  # them to a date-partitioned NDJSON archive on a NAS share, which DuckDB reads
+  # as typed columns. Replaces the original (unbuildable) "Alloy forks span
+  # lines to a file" design: Alloy's Loki pipeline has no local-file sink, and
+  # the spans are already in Loki, so we export from there. Keeps the Pi side
+  # journal->Loki only (no Pi app changes). See README.md §"Span archive".
+  loki-span-export:
+    # Built (not pulled) so curl + jq + GNU date are baked in — no per-start apk,
+    # no network dependency, no crash-loop on a mirror outage. See span-export/Dockerfile.
+    build:
+      context: ./span-export
+    image: radiobox-loki-span-export:local
+    container_name: radiobox-loki-span-export
+    restart: unless-stopped
+    depends_on:
+      - loki
+    environment:
+      LOKI_URL: http://loki:3100
+      # Export cadence and the LogQL selector for span lines. The exporter reads
+      # the last EXPORT_WINDOW of logs each tick (inclusive boundary + skip-count
+      # dedup, so no entry is dropped or duplicated across windows).
+      EXPORT_INTERVAL_SECONDS: "300"
+      EXPORT_WINDOW: "10m"
+      # Anchored on `^{` so only bare-JSON span lines match — excludes Ansible
+      # deploy-noise and the ANSI-prefixed orchestrator tracing lines. See
+      # export-spans.sh for the rationale.
+      SPAN_SELECTOR: '{job="systemd-journal"} |~ `^\{.*radiobox\.span/v1`'
+      RETENTION_DAYS: "90"
+    volumes:
+      # The archive MUST land on a real Synology shared folder so DuckDB on other
+      # LAN hosts can read it over SMB/NFS (a named Docker volume would be opaque
+      # and unreachable). Override the host path per NAS via SPANS_HOST_DIR in the
+      # project .env (e.g. /volume1/docker/radiobox-logs/spans on a NAS that keeps
+      # compose projects under the `docker` share). Default targets a dedicated
+      # `radiobox-logs` share (README step 2).
+      - ${SPANS_HOST_DIR:-/volume1/radiobox-logs/spans}:/spans
+
+volumes:
+  # Loki chunk + index + WAL store. Retention (~90d) is enforced inside Loki by
+  # the compactor (see loki/loki-config.yml); size this volume on the NAS with
+  # headroom over the steady-state (~3-4 GB/month observed journal volume).
+  loki-data:
+  grafana-data:
+  # NOTE: the span archive is a host bind-mount (Synology shared folder), not a
+  # named volume — see the loki-span-export service. That keeps it reachable by
+  # DuckDB on other LAN hosts over SMB/NFS.

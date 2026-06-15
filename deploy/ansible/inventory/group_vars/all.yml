@@ -8,6 +8,21 @@ gluetun_primary_image: "ghcr.io/qdm12/gluetun:{{ gluetun_image_tag }}"
 gluetun_fallback_image: "docker.io/qmcgaw/gluetun:{{ gluetun_image_tag }}"
 gluetun_local_image: "localhost/radiobox-gluetun:{{ gluetun_image_tag }}"
 
+# Grafana Alloy — the off-box log-shipping agent (ship-pi-logs-to-nas-loki).
+# Upstream multi-arch image (no app code to bake in), so it is PULLED + tagged
+# local on the target — same posture as gluetun, not a source build. Pin the
+# tag for reproducibility; verify the arm64 manifest exists before bumping.
+alloy_image_tag: "v1.7.5"
+alloy_upstream_image: "docker.io/grafana/alloy:{{ alloy_image_tag }}"
+alloy_local_image: "localhost/radiobox-alloy:{{ alloy_image_tag }}"
+
+# Off-box log shipping (Grafana Alloy -> Loki on the NAS). Default OFF so the
+# dev/CI VMs (which have no Loki to reach) are unaffected; group_vars/pi.yml
+# flips it ON for the Pi. When false, quadlet_install tears down the Alloy unit.
+log_shipping_enabled: false
+# Loki push endpoint. Overridden per group/host (the Pi points at the NAS).
+loki_endpoint: ""
+
 chromium_image_repository: "localhost/radiobox-bbc-chromium"
 # Image tags are per-service: each carries the short SHA of the commit that
 # last touched that service's build inputs (plus -dirty-<epoch> if those

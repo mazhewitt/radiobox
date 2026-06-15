@@ -1,0 +1,13 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-alloy-data.volume.j2
+# Generates: radiobox-alloy-data-volume.service (oneshot that creates a podman volume)
+#
+# Grafana Alloy's WAL + journal read positions (ship-pi-logs-to-nas-loki).
+# Persisting positions across restarts means no re-shipping and no gap on
+# reconnect; the WAL is bounded (max_segment_age in config.alloy) so a long NAS
+# outage cannot fill this volume. Removing it just resets the read cursor.
+
+[Unit]
+Description=Radiobox Grafana Alloy WAL + positions volume
+
+[Volume]
+VolumeName=radiobox-alloy-data

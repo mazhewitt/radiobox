@@ -24,3 +24,11 @@
   ansible.builtin.systemd_service:
     name: radiobox-wakeword
     state: restarted
+
+# ship-pi-logs-to-nas-loki: daemon_reload so a config.alloy/env change is picked
+# up even on the first deploy where the unit file was just written by quadlet_install.
+- name: restart alloy
+  ansible.builtin.systemd_service:
+    name: radiobox-alloy
+    state: restarted
+    daemon_reload: true

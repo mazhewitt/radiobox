@@ -15,6 +15,7 @@
          'radiobox-whatsapp']
         + (['radiobox-librespot'] if (librespot_enabled | default(true) | bool) else [])
         + (['radiobox-spotify-mock'] if (spotify_mock_enabled | default(false) | bool) else [])
+        + (['radiobox-alloy'] if (log_shipping_enabled | default(false) | bool) else [])
       }}
 
 - name: Check Gluetun service is active
@@ -210,6 +211,84 @@
   changed_when: false
   failed_when: startlimitburst_check.stdout | trim != '10'
   loop: "{{ guarded_units }}"
+
+# ---------------------------------------------------------------------------
+# Off-box log shipping verification (ship-pi-logs-to-nas-loki).
+#
+# Gated on log_shipping_enabled (the Pi). A green systemd unit is NOT proof of
+# delivery — Alloy stays "active" while buffering against an unreachable NAS —
+# so we assert end-to-end: the shipper is up, Loki is reachable, AND a recent
+# log line from this host is actually queryable back out of Loki. Fails the
+# deploy otherwise, per the spec's "Deploy verification confirms end-to-end
+# delivery". The span check is the precondition for the NAS span archive (the
+# NDJSON-file + DuckDB-readable confirmation runs on the NAS — see
+# deploy/nas/loki-grafana/README.md — and is out of scope for this Pi-side role).
+# ---------------------------------------------------------------------------
+- name: "Log shipping: Alloy service is active (when enabled)"
+  ansible.builtin.systemd_service:
+    name: radiobox-alloy
+  register: alloy_status
+  failed_when: alloy_status.status.ActiveState != 'active'
+  when: log_shipping_enabled | default(false) | bool
+
+- name: "Log shipping: Loki /ready is reachable from this host (when enabled)"
+  ansible.builtin.uri:
+    url: "{{ loki_endpoint }}/ready"
+    method: GET
+    status_code: 200
+  register: loki_ready
+  retries: 8
+  delay: 3
+  until: loki_ready.status == 200
+  when: log_shipping_enabled | default(false) | bool
+
+# Take the query-window epoch from the TARGET (the Pi), not lookup('pipe',...)
+# which always runs on the Ansible control machine — control/Pi clock skew would
+# otherwise slide the window off the lines Alloy timestamped with the Pi clock.
+- name: "Log shipping: capture target epoch for the Loki query window (when enabled)"
+  ansible.builtin.command: date +%s
+  register: _log_shipping_now_epoch
+  changed_when: false
+  when: log_shipping_enabled | default(false) | bool
+
+- name: "Log shipping: a recent log line from this host is queryable in Loki (when enabled)"
+  ansible.builtin.command:
+    cmd: >-
+      curl -sG "{{ loki_endpoint }}/loki/api/v1/query_range"
+      --data-urlencode 'query={unit="radiobox-orchestrator.service"}'
+      --data-urlencode "start={{ ((_log_shipping_now_epoch.stdout | int) - 600) * 1000000000 }}"
+      --data-urlencode "end={{ (_log_shipping_now_epoch.stdout | int) * 1000000000 }}"
+      --data-urlencode "limit=1"
+  register: loki_recent_line
+  changed_when: false
+  retries: 6
+  delay: 5
+  until: ((loki_recent_line.stdout | default('{}', true) | from_json).data.result | default([]) | length) > 0
+  failed_when:
+    - loki_recent_line.rc != 0 or ((loki_recent_line.stdout | default('{}', true) | from_json).data.result | default([]) | length) == 0
+  when: log_shipping_enabled | default(false) | bool
+
+- name: "Log shipping: radiobox.span/v1 lines are queryable in Loki (span-archive precondition, when enabled)"
+  ansible.builtin.command:
+    cmd: >-
+      curl -sG "{{ loki_endpoint }}/loki/api/v1/query_range"
+      --data-urlencode 'query={job="systemd-journal"} |~ `^\{.*radiobox\.span/v1`'
+      --data-urlencode "start={{ ((_log_shipping_now_epoch.stdout | int) - 600) * 1000000000 }}"
+      --data-urlencode "end={{ (_log_shipping_now_epoch.stdout | int) * 1000000000 }}"
+      --data-urlencode "limit=1"
+  register: loki_span_line
+  changed_when: false
+  retries: 6
+  delay: 5
+  until: ((loki_span_line.stdout | default('{}', true) | from_json).data.result | default([]) | length) > 0
+  failed_when:
+    - loki_span_line.rc != 0 or ((loki_span_line.stdout | default('{}', true) | from_json).data.result | default([]) | length) == 0
+  when: log_shipping_enabled | default(false) | bool
+
+- name: "Log shipping: verification summary (when enabled)"
+  ansible.builtin.debug:
+    msg: "Log shipping OK: Alloy active, Loki reachable, recent host log line + radiobox.span/v1 queryable in Loki."
+  when: log_shipping_enabled | default(false) | bool
 
 - name: "gluetun self-heal regression guard: HEALTH_RESTART_VPN stays off"
   ansible.builtin.command:

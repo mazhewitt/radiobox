@@ -39,3 +39,38 @@ through it so the cue/dispatch contract lives in one place; a future
 orchestrator-triggered follow-up turn (multi-turn dialogue, where the orchestrator
 owns the conversation state and pushes a "listen now" signal) reuses the same step
 rather than re-implementing it.
+
+## Observability — off-box log aggregation
+
+### log-aggregation capability
+
+Durable, queryable, off-box retention of the radiobox hosts' system journals. The
+capability spec is `openspec/specs/log-aggregation/spec.md`; the NAS stack and its
+operator runbook live in `deploy/nas/loki-grafana/`. Distinct from
+`latency-observability` (in-process span *timing*) and `device-health` (live health
+state): this is about durably keeping and querying the logs those produce, not new
+telemetry.
+
+### Pi → NAS log path
+
+Every Pi service is a Podman Quadlet container logging stdout/stderr → journald (made
+persistent for ~30d on-box by commit `8c91aa4`). A new **Grafana Alloy** container
+(`radiobox-alloy`, gated on `log_shipping_enabled`) tails the whole journal
+(`loki.source.journal`) and pushes every unit to **Loki** on `aduki-nas`
+(`192.168.1.9:3100`), labelled by `host` + `unit`. Provisioned through the existing
+Ansible model (`env_rendering` renders `alloy.env` + `config.alloy`; `quadlet_install`
+installs the unit; `image_delivery` pulls the upstream image; `verification` asserts
+end-to-end delivery). LAN-only, no auth — see the NAS README. No Pi application code
+changes: confidence and `radiobox.span/v1` fields are already in the journal.
+
+### Dual query surfaces (Loki vs span archive)
+
+Two surfaces over the same data:
+- **Loki + Grafana** — the *human* surface: browse/tail/dashboard any unit via LogQL
+  (e.g. regex-extract `confidence=` from wake lines; `| json` over span lines).
+- **Span archive** — the *agent/SQL* surface: a NAS-side exporter
+  (`loki-span-export`) pulls `radiobox.span/v1` lines back out of Loki on a schedule
+  and writes a date-partitioned NDJSON archive that **DuckDB** reads as typed columns
+  (`attrs.wake_confidence`, etc.) — plain SQL group-by, no LogQL/regex. It is exported
+  *from Loki on the NAS*, not forked in Alloy, because Alloy's Loki pipeline has no
+  local-file sink; this keeps the Pi side journal→Loki only.
