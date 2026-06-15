@@ -94,7 +94,14 @@ wake_capture_ms: "4000"
 wake_capture_device: "default"
 wake_input: "alsa"
 wake_enabled: "true"
-wake_confidence: "0.6"
+wake_confidence: "0.72"
+
+# Journald retention. Persistent storage keeps ~30 days of host logs (incl. the
+# `wake detected` / `wake.no_speech` lines used for false-wake / confidence
+# tuning), bounded by SystemMaxUse as a disk safety cap. Pi has ~15G free; 30
+# days measured at ~120M/day ≈ 3.6G, so 4G holds the full window with headroom.
+journald_max_retention: "1month"
+journald_system_max_use: "4G"
 
 # TTS defaults
 tts_enabled: "true"

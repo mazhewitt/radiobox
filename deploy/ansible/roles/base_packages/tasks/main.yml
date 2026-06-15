@@ -26,6 +26,38 @@
   changed_when: false
   failed_when: false
 
+- name: Ensure systemd-journald drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# 99- prefix so this sorts last and overrides the Raspberry Pi OS default
+# /usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf (Storage=volatile,
+# shipped to spare SD-card wear). We accept the extra SD writes (~120M/day) in
+# exchange for a persistent ~30-day wake-event history for tuning.
+- name: Configure persistent journald retention (~30 days, incl. wake events)
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/99-radiobox-retention.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Journal]
+      Storage=persistent
+      MaxRetentionSec={{ journald_max_retention }}
+      SystemMaxUse={{ journald_system_max_use }}
+  register: journald_retention_conf
+
+- name: Restart systemd-journald when retention config changed
+  ansible.builtin.command:
+    cmd: systemctl restart systemd-journald
+  when: journald_retention_conf is changed
+  changed_when: true
+  failed_when: false
+
 - name: Update apt cache
   ansible.builtin.apt:
     update_cache: true
