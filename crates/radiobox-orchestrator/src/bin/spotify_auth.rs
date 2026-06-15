@@ -5,12 +5,17 @@
 //! CLIENT_ID=<spotify-app-client-id> cargo run -p radiobox-orchestrator --bin spotify-auth
 //! ```
 //!
-//! Writes `./spotify-token.json` (or `--out <path>`). With `--pi-host <user@host>`,
-//! delivers the token to the Pi in three steps: (1) `scp` to a `/tmp/` staging path,
+//! With `--pi-host <user@host>` (the normal path) the token is staged in a private
+//! tempfile, delivered to the Pi in three steps — (1) `scp` to a `/tmp/` staging path,
 //! (2) `ssh <target> sudo install -o root -g root -m 600 <staged>
-//! /var/lib/radiobox/spotify/spotify-token.json`, (3) `ssh <target> rm -f <staged>`.
-//! Requires passwordless sudo for `install` on the Pi (kitchen Pi `mazhewitt` user
-//! has this via the deploy setup).
+//! /var/lib/radiobox/spotify/spotify-token.json`, (3) `ssh <target> rm -f <staged>` —
+//! and the local staging copy is then removed, so **no reusable token is left on the
+//! operator's machine**. A lingering local copy is a refresh-token reuse-detection
+//! landmine: replaying an already-rotated token revokes the Pi's live token family
+//! server-side (see `.scratch/spotify-refresh-token-revoked/` bug #1). Without
+//! `--pi-host`, the token is written to `--out` (default `./spotify-token.json`) for
+//! manual copy — delete it once delivered. Requires passwordless sudo for `install`
+//! on the Pi (kitchen Pi `mazhewitt` user has this via the deploy setup).
 
 use std::fs;
 use std::io::{Read, Write};
@@ -122,21 +127,28 @@ fn main() -> Result<()> {
         scopes: tok.scope.unwrap_or_else(|| SCOPES.to_string()),
     };
 
-    write_token_file(&args.out, &persisted)?;
-    println!("✓ Wrote {}", args.out.display());
-
     if let Some(target) = args.pi_host.as_deref() {
-        scp_to_pi(&args.out, target)?;
+        // Inline delivery: stage in a private tempfile and remove it afterwards so
+        // no reusable token copy is left on the operator's machine (a stale copy is
+        // a refresh-token reuse-detection landmine — replaying it revokes the Pi's
+        // live token family server-side).
+        deliver_to_pi(&persisted, target)?;
+        println!("✓ delivered to the Pi; no local token copy retained");
     } else {
+        write_token_file(&args.out, &persisted)?;
+        println!("✓ Wrote {}", args.out.display());
         println!();
-        println!("Next step — copy this file to the orchestrator host:");
+        println!("⚠ This is a one-time credential — DELETE it once copied to the host.");
+        println!("  A lingering copy can trigger Spotify refresh-token reuse-detection");
+        println!("  and revoke the Pi's live token. Copy to the orchestrator host:");
         println!(
             "  scp {} <user>@<host>:/tmp/spotify-token.json",
             args.out.display()
         );
         println!("  ssh <user>@<host> sudo install -o root -g root -m 600 /tmp/spotify-token.json /var/lib/radiobox/spotify/spotify-token.json");
         println!("  ssh <user>@<host> rm -f /tmp/spotify-token.json");
-        println!("  (Re-run with --pi-host <user@host> to deliver inline.)");
+        println!("  rm {}   # remove the local copy", args.out.display());
+        println!("  (Re-run with --pi-host <user@host> to deliver inline without a local copy.)");
     }
 
     Ok(())
@@ -370,8 +382,28 @@ impl CommandRunner for RealCommands {
     }
 }
 
-fn scp_to_pi(local: &PathBuf, target: &str) -> Result<()> {
-    scp_to_pi_with_runner(local, target, &RealCommands)
+/// Deliver the token to the Pi without leaving a reusable copy on this machine:
+/// write a private staging tempfile, scp+install it, then remove the staging file
+/// (even if delivery failed). Returns the staging path used (for assertions).
+fn deliver_to_pi(tok: &PersistedToken, target: &str) -> Result<PathBuf> {
+    deliver_to_pi_with_runner(tok, target, &RealCommands)
+}
+
+fn deliver_to_pi_with_runner(
+    tok: &PersistedToken,
+    target: &str,
+    runner: &dyn CommandRunner,
+) -> Result<PathBuf> {
+    let staging = std::env::temp_dir().join(format!(
+        "radiobox-spotify-token.{}.json",
+        std::process::id()
+    ));
+    write_token_file(&staging, tok)?;
+    let result = scp_to_pi_with_runner(&staging, target, runner);
+    // Always shred the local staging copy — a leftover token is a replay landmine.
+    let _ = fs::remove_file(&staging);
+    result?;
+    Ok(staging)
 }
 
 fn scp_to_pi_with_runner(local: &PathBuf, target: &str, runner: &dyn CommandRunner) -> Result<()> {
@@ -500,5 +532,42 @@ mod tests {
         assert_eq!(args2[1], "rm");
         assert_eq!(args2[2], "-f");
         assert_eq!(args2[3], staged_path, "cleanup must remove the staged path");
+    }
+
+    #[test]
+    fn deliver_to_pi_leaves_no_local_token_copy() {
+        let recorder = RecordingRunner::new();
+        let tok = PersistedToken {
+            refresh_token: "RT".to_string(),
+            client_id: "cid".to_string(),
+            obtained_at: 0,
+            scopes: SCOPES.to_string(),
+        };
+
+        let staging =
+            deliver_to_pi_with_runner(&tok, "mazhewitt@radiobox-pi", &recorder).unwrap();
+
+        // The local staging copy must be gone — no reusable token left behind.
+        assert!(
+            !staging.exists(),
+            "staging token copy must be removed after delivery: {}",
+            staging.display()
+        );
+        // And it was staged in the system temp dir, never the repo root.
+        assert!(
+            staging.starts_with(std::env::temp_dir()),
+            "staging must live under the system temp dir, got: {}",
+            staging.display()
+        );
+
+        // Delivery still ran the 3-step scp/install/cleanup from the staging path.
+        let calls = recorder.recorded();
+        assert_eq!(calls.len(), 3, "expected scp + install + remote-rm");
+        assert_eq!(calls[0].0, "scp");
+        assert_eq!(
+            calls[0].1[0],
+            staging.to_str().unwrap(),
+            "scp source must be the staging tempfile"
+        );
     }
 }
