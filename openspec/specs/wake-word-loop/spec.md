@@ -254,7 +254,7 @@ On a wake-word detection above the configured confidence threshold, the service 
 - **AND** does NOT play the speech-end tick
 - **AND** does NOT schedule the deferred speech ack
 - **AND** logs a `wake.no_speech` diagnostic at INFO
-- **AND** evaluates the preroll-rescue gate (see "Preroll-rescue for short one-shot commands") — if the preroll holds a substantial utterance (typically `≥ RADIOBOX_WAKE_PREROLL_DISPATCH_SPEECH_MS` of voiced speech) AND nothing was playing at wake-detect time, the service dispatches the preroll-only WAV and skips the late-boop
+- **AND** evaluates the preroll-rescue gate (see "Preroll-rescue for short one-shot commands") — if the preroll holds a substantial utterance (typically `≥ DEFAULT_PREROLL_DISPATCH_SPEECH_MS`, a fixed 96 ms, of voiced speech) AND nothing was playing at wake-detect time, the service dispatches the preroll-only WAV and skips the late-boop
 - **AND** otherwise plays the late-boop cue on the canned-ack ALSA sink, then opens a second VAD-endpointed capture window (see "Late-boop cue and boop-then-listen second window")
 
 #### Scenario: Sub-threshold input is ignored
@@ -372,7 +372,7 @@ The wakeword service SHALL maintain a rolling ring buffer of recent microphone a
 
 ### Requirement: Preroll-rescue for short one-shot commands
 
-When running in `alsa` input mode, the first-window VAD-endpointed capture terminates on no-speech bail, AND the orchestrator's `/listening/start` response indicates nothing was playing (neither `paused:true` nor `chime_ducked:true`), the wakeword service SHALL run an offline silero VAD pass over the preroll-buffer slice and count voiced-speech chunks. If the preroll holds at least `RADIOBOX_WAKE_PREROLL_DISPATCH_SPEECH_MS` (default **600 ms**) of voiced speech, the service SHALL treat the preroll as a one-shot dispatch: schedule the deferred speech ack (per "Speech-end tick and deferred speech ack") and dispatch the preroll-only WAV to `/listen` asynchronously, then return to the wake-listening state. The service SHALL NOT play the speech-end tick on this branch (there is no user-anchored speech-end moment — the user finished speaking before wake fired). The service SHALL NOT play the late-boop on this branch. This rescue path catches the case where OpenWakeWord fires LATE relative to a short command like "hey jarvis stop" — the entire command lives in the preroll while the live capture sees only post-command silence.
+When running in `alsa` input mode, the first-window VAD-endpointed capture terminates on no-speech bail, AND the orchestrator's `/listening/start` response indicates nothing was playing (neither `paused:true` nor `chime_ducked:true`), the wakeword service SHALL run an offline silero VAD pass over the preroll-buffer slice and count voiced-speech chunks. If the preroll holds at least the preroll-dispatch speech threshold `DEFAULT_PREROLL_DISPATCH_SPEECH_MS` (a fixed **96 ms**, ≈ 3 VAD chunks — short enough to catch a fast "stop", long enough to filter brief mic blips; not env-configurable) of voiced speech, the service SHALL treat the preroll as a one-shot dispatch: schedule the deferred speech ack (per "Speech-end tick and deferred speech ack") and dispatch the preroll-only WAV to `/listen` asynchronously, then return to the wake-listening state. The service SHALL NOT play the speech-end tick on this branch (there is no user-anchored speech-end moment — the user finished speaking before wake fired). The service SHALL NOT play the late-boop on this branch. This rescue path catches the case where OpenWakeWord fires LATE relative to a short command like "hey jarvis stop" — the entire command lives in the preroll while the live capture sees only post-command silence.
 
 The rescue path SHALL be suppressed when the orchestrator reported something was playing. The preroll under playback is full of resolver/chime audio, not the user's command; the offline VAD would fire on voiceovers and dispatch nonsense (UTM evidence, 2026-05-12). Under playback, the no-speech-bail decision falls through to the boop-then-listen second window instead.
 
@@ -382,7 +382,7 @@ The rescue path SHALL be suppressed when the orchestrator reported something was
 - **AND** capture-open at T+ε sees only trailing silence (the "stop" already finished in the preroll)
 - **AND** the first window bails on no-speech within `RADIOBOX_WAKE_VAD_NO_SPEECH_MS`
 - **AND** the `/listening/start` response showed no audio was playing
-- **AND** offline VAD over the preroll reports ≥ `RADIOBOX_WAKE_PREROLL_DISPATCH_SPEECH_MS` of voiced speech
+- **AND** offline VAD over the preroll reports ≥ `DEFAULT_PREROLL_DISPATCH_SPEECH_MS` (96 ms) of voiced speech
 - **THEN** the service logs `wake.preroll_dispatch speech_ms=<value> (one-shot rescue)` at INFO
 - **AND** does NOT play the speech-end tick
 - **AND** schedules the deferred speech ack at `T_rescue_dispatch + RADIOBOX_ACK_GRACE_MS`

@@ -47,6 +47,22 @@ pub enum RankResult {
     Invalid,
 }
 
+/// Extract the JSON-object span from model output before parsing.
+///
+/// `gemma4:e4b-nvfp4` ignores the `response_format: json_object` hint and wraps
+/// its reply in a ```` ```json … ``` ```` markdown fence (and may add stray
+/// prose), so a raw `serde_json::from_str` over the whole content fails and a
+/// correct pick is misclassified as `Invalid`. Narrowing to the outermost
+/// `{ … }` span strips the fence and any surrounding text. When no braces are
+/// present the trimmed content is returned unchanged, so genuinely malformed
+/// (non-JSON) replies still fail to parse and are classified `Invalid`.
+fn extract_json_object(content: &str) -> &str {
+    match (content.find('{'), content.rfind('}')) {
+        (Some(start), Some(end)) if end >= start => &content[start..=end],
+        _ => content.trim(),
+    }
+}
+
 /// Ask Ollama to pick the best candidate title for `query`.
 ///
 /// Returns `Ok(RankResult::Picked { .. })` when the model chooses a valid in-range
@@ -113,7 +129,7 @@ pub async fn rank_candidates(
         .and_then(Value::as_str)
         .unwrap_or("");
 
-    let parsed: RankResponse = match serde_json::from_str(content) {
+    let parsed: RankResponse = match serde_json::from_str(extract_json_object(content)) {
         Ok(r) => r,
         Err(_) => return Ok(RankResult::Invalid),
     };
@@ -219,6 +235,32 @@ mod tests {
         let titles = ["PM", "Today"];
         let result = rank_candidates("pm", &titles, &cfg(&base)).await.unwrap();
         assert_eq!(result, RankResult::Invalid);
+    }
+
+    #[tokio::test]
+    async fn markdown_fenced_json_is_parsed_not_invalid() {
+        // gemma4:e4b-nvfp4 ignores response_format=json_object and wraps its
+        // reply in a ```json … ``` markdown fence. The ranker must strip the
+        // fence before parsing; otherwise a correct pick is misclassified as
+        // Invalid and the on-demand resolution is wrongly refused as
+        // unknown_entity. Live repro: "play desert island discs" returned
+        // index 0 fenced → llm_invalid → play-stop-fixture-e2e failure.
+        let response = json!({
+            "choices": [{"message": {"content":
+                "```json\n{\n  \"index\": 0,\n  \"reason\": \"Exact match.\"\n}\n```"}}]
+        });
+        let base = spawn_stub(response).await;
+        let titles = ["Desert Island Discs", "Your Desert Island Discs"];
+        let result = rank_candidates("desert island discs", &titles, &cfg(&base))
+            .await
+            .unwrap();
+        assert_eq!(
+            result,
+            RankResult::Picked {
+                index: 0,
+                reason: Some("Exact match.".to_string())
+            }
+        );
     }
 
     #[tokio::test]
