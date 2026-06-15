@@ -5063,7 +5063,7 @@
       "label": "Args",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L40",
+      "source_location": "L45",
       "_origin": "ast",
       "id": "bin_spotify_auth_args",
       "community": 54,
@@ -5073,7 +5073,7 @@
       "label": "Option",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L43",
+      "source_location": "L48",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_option",
       "community": 54,
@@ -5083,7 +5083,7 @@
       "label": "String",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L43",
+      "source_location": "L48",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_string",
       "community": 54,
@@ -5093,7 +5093,7 @@
       "label": "PathBuf",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L47",
+      "source_location": "L52",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_pathbuf",
       "community": 54,
@@ -5103,7 +5103,7 @@
       "label": "PersistedToken",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L59",
+      "source_location": "L64",
       "_origin": "ast",
       "id": "bin_spotify_auth_persistedtoken",
       "community": 54,
@@ -5113,7 +5113,7 @@
       "label": "TokenResponse",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L67",
+      "source_location": "L72",
       "_origin": "ast",
       "id": "bin_spotify_auth_tokenresponse",
       "community": 54,
@@ -5123,7 +5123,7 @@
       "label": "main()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L78",
+      "source_location": "L83",
       "_origin": "ast",
       "id": "bin_spotify_auth_main",
       "community": 54,
@@ -5133,7 +5133,7 @@
       "label": "Result",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L78",
+      "source_location": "L83",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_result",
       "community": 54,
@@ -5143,7 +5143,7 @@
       "label": "generate_pkce()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L145",
+      "source_location": "L157",
       "_origin": "ast",
       "id": "bin_spotify_auth_generate_pkce",
       "community": 54,
@@ -5153,7 +5153,7 @@
       "label": "random_state()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L154",
+      "source_location": "L166",
       "_origin": "ast",
       "id": "bin_spotify_auth_random_state",
       "community": 54,
@@ -5163,7 +5163,7 @@
       "label": "build_auth_url()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L160",
+      "source_location": "L172",
       "_origin": "ast",
       "id": "bin_spotify_auth_build_auth_url",
       "community": 54,
@@ -5173,7 +5173,7 @@
       "label": "urlencode()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L177",
+      "source_location": "L189",
       "_origin": "ast",
       "id": "bin_spotify_auth_urlencode",
       "community": 54,
@@ -5183,7 +5183,7 @@
       "label": "open_in_browser()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L193",
+      "source_location": "L205",
       "_origin": "ast",
       "id": "bin_spotify_auth_open_in_browser",
       "community": 54,
@@ -5193,7 +5193,7 @@
       "label": "run_callback_listener()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L208",
+      "source_location": "L220",
       "_origin": "ast",
       "id": "bin_spotify_auth_run_callback_listener",
       "community": 54,
@@ -5203,7 +5203,7 @@
       "label": "parse_request_path()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L251",
+      "source_location": "L263",
       "_origin": "ast",
       "id": "bin_spotify_auth_parse_request_path",
       "community": 54,
@@ -5213,7 +5213,7 @@
       "label": "parse_query()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L259",
+      "source_location": "L271",
       "_origin": "ast",
       "id": "bin_spotify_auth_parse_query",
       "community": 54,
@@ -5223,7 +5223,7 @@
       "label": "HashMap",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L259",
+      "source_location": "L271",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_hashmap",
       "community": 54,
@@ -5233,7 +5233,7 @@
       "label": "urldecode()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L272",
+      "source_location": "L284",
       "_origin": "ast",
       "id": "bin_spotify_auth_urldecode",
       "community": 54,
@@ -5243,7 +5243,7 @@
       "label": "http_response_ok()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L294",
+      "source_location": "L306",
       "_origin": "ast",
       "id": "bin_spotify_auth_http_response_ok",
       "community": 54,
@@ -5253,7 +5253,7 @@
       "label": "http_response_404()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L306",
+      "source_location": "L318",
       "_origin": "ast",
       "id": "bin_spotify_auth_http_response_404",
       "community": 54,
@@ -5263,7 +5263,7 @@
       "label": "exchange_code()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L315",
+      "source_location": "L327",
       "_origin": "ast",
       "id": "bin_spotify_auth_exchange_code",
       "community": 54,
@@ -5273,7 +5273,7 @@
       "label": "write_token_file()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L343",
+      "source_location": "L355",
       "_origin": "ast",
       "id": "bin_spotify_auth_write_token_file",
       "community": 54,
@@ -5283,7 +5283,7 @@
       "label": "CommandRunner",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L354",
+      "source_location": "L366",
       "_origin": "ast",
       "id": "bin_spotify_auth_commandrunner",
       "community": 54,
@@ -5293,7 +5293,7 @@
       "label": "RealCommands",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L358",
+      "source_location": "L370",
       "_origin": "ast",
       "id": "bin_spotify_auth_realcommands",
       "community": 54,
@@ -5303,27 +5303,37 @@
       "label": ".run()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L361",
+      "source_location": "L373",
       "_origin": "ast",
       "id": "bin_spotify_auth_realcommands_run",
       "community": 54,
       "norm_label": ".run()"
     },
     {
-      "label": "scp_to_pi()",
+      "label": "deliver_to_pi()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L373",
+      "source_location": "L388",
       "_origin": "ast",
-      "id": "bin_spotify_auth_scp_to_pi",
+      "id": "bin_spotify_auth_deliver_to_pi",
       "community": 54,
-      "norm_label": "scp_to_pi()"
+      "norm_label": "deliver_to_pi()"
+    },
+    {
+      "label": "deliver_to_pi_with_runner()",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L392",
+      "_origin": "ast",
+      "id": "bin_spotify_auth_deliver_to_pi_with_runner",
+      "community": 54,
+      "norm_label": "deliver_to_pi_with_runner()"
     },
     {
       "label": "scp_to_pi_with_runner()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L377",
+      "source_location": "L409",
       "_origin": "ast",
       "id": "bin_spotify_auth_scp_to_pi_with_runner",
       "community": 54,
@@ -5333,7 +5343,7 @@
       "label": "RecordingRunner",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L413",
+      "source_location": "L445",
       "_origin": "ast",
       "id": "bin_spotify_auth_recordingrunner",
       "community": 54,
@@ -5343,7 +5353,7 @@
       "label": "RefCell",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L414",
+      "source_location": "L446",
       "_origin": "ast",
       "id": "refcell",
       "community": 54,
@@ -5353,7 +5363,7 @@
       "label": "Vec",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L414",
+      "source_location": "L446",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_vec",
       "community": 54,
@@ -5363,7 +5373,7 @@
       "label": ".new()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L418",
+      "source_location": "L450",
       "_origin": "ast",
       "id": "bin_spotify_auth_recordingrunner_new",
       "community": 54,
@@ -5373,7 +5383,7 @@
       "label": "Self",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L418",
+      "source_location": "L450",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_self",
       "community": 54,
@@ -5383,7 +5393,7 @@
       "label": ".recorded()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L424",
+      "source_location": "L456",
       "_origin": "ast",
       "id": "bin_spotify_auth_recordingrunner_recorded",
       "community": 54,
@@ -5393,7 +5403,7 @@
       "label": ".run()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L430",
+      "source_location": "L462",
       "_origin": "ast",
       "id": "bin_spotify_auth_recordingrunner_run",
       "community": 54,
@@ -5403,11 +5413,21 @@
       "label": "scp_to_pi_staged_then_install_shape()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L440",
+      "source_location": "L472",
       "_origin": "ast",
       "id": "bin_spotify_auth_scp_to_pi_staged_then_install_shape",
       "community": 54,
       "norm_label": "scp_to_pi_staged_then_install_shape()"
+    },
+    {
+      "label": "deliver_to_pi_leaves_no_local_token_copy()",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L538",
+      "_origin": "ast",
+      "id": "bin_spotify_auth_deliver_to_pi_leaves_no_local_token_copy",
+      "community": 54,
+      "norm_label": "deliver_to_pi_leaves_no_local_token_copy()"
     },
     {
       "label": "canned_lookup.rs",
@@ -9496,7 +9516,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "http_shopping",
-      "community": 39,
+      "community": 12,
       "norm_label": "shopping.rs"
     },
     {
@@ -9506,7 +9526,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "http_shopping_execute_add_to_shopping_list",
-      "community": 39,
+      "community": 12,
       "norm_label": "execute_add_to_shopping_list()"
     },
     {
@@ -9516,7 +9536,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_arc",
-      "community": 39,
+      "community": 12,
       "norm_label": "arc"
     },
     {
@@ -9526,7 +9546,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_serverstate",
-      "community": 39,
+      "community": 12,
       "norm_label": "serverstate"
     },
     {
@@ -9536,7 +9556,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_result",
-      "community": 39,
+      "community": 12,
       "norm_label": "result"
     },
     {
@@ -9546,7 +9566,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_value",
-      "community": 39,
+      "community": 12,
       "norm_label": "value"
     },
     {
@@ -9556,7 +9576,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_apperror",
-      "community": 39,
+      "community": 12,
       "norm_label": "apperror"
     },
     {
@@ -9706,7 +9726,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "http_tools",
-      "community": 39,
+      "community": 12,
       "norm_label": "tools.rs"
     },
     {
@@ -9716,7 +9736,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "http_tools_post_tool",
-      "community": 39,
+      "community": 12,
       "norm_label": "post_tool()"
     },
     {
@@ -9726,7 +9746,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_state",
-      "community": 39,
+      "community": 12,
       "norm_label": "state"
     },
     {
@@ -9736,7 +9756,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_arc",
-      "community": 39,
+      "community": 12,
       "norm_label": "arc"
     },
     {
@@ -9746,7 +9766,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_serverstate",
-      "community": 39,
+      "community": 12,
       "norm_label": "serverstate"
     },
     {
@@ -9756,7 +9776,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_path",
-      "community": 39,
+      "community": 12,
       "norm_label": "path"
     },
     {
@@ -9766,7 +9786,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_string",
-      "community": 39,
+      "community": 12,
       "norm_label": "string"
     },
     {
@@ -9776,7 +9796,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_result",
-      "community": 39,
+      "community": 12,
       "norm_label": "result"
     },
     {
@@ -9786,7 +9806,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_json",
-      "community": 39,
+      "community": 12,
       "norm_label": "json"
     },
     {
@@ -9796,7 +9816,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_value",
-      "community": 39,
+      "community": 12,
       "norm_label": "value"
     },
     {
@@ -9806,7 +9826,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_jsonrejection",
-      "community": 39,
+      "community": 12,
       "norm_label": "jsonrejection"
     },
     {
@@ -9816,7 +9836,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_intoresponse",
-      "community": 39,
+      "community": 12,
       "norm_label": "intoresponse"
     },
     {
@@ -9826,7 +9846,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_apperror",
-      "community": 39,
+      "community": 12,
       "norm_label": "apperror"
     },
     {
@@ -10596,7 +10616,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_on_demand",
-      "community": 102,
+      "community": 4,
       "norm_label": "on_demand.rs"
     },
     {
@@ -10606,7 +10626,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "src_on_demand_llmoutcome",
-      "community": 102,
+      "community": 4,
       "norm_label": "llmoutcome"
     },
     {
@@ -10616,7 +10636,7 @@
       "source_location": "L35",
       "_origin": "ast",
       "id": "src_on_demand_classify_llm_outcome",
-      "community": 102,
+      "community": 4,
       "norm_label": "classify_llm_outcome()"
     },
     {
@@ -10626,7 +10646,7 @@
       "source_location": "L35",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_on_demand_rs_result",
-      "community": 102,
+      "community": 4,
       "norm_label": "result"
     },
     {
@@ -10636,7 +10656,7 @@
       "source_location": "L35",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_on_demand_rs_rankresult",
-      "community": 102,
+      "community": 4,
       "norm_label": "rankresult"
     },
     {
@@ -10646,7 +10666,7 @@
       "source_location": "L48",
       "_origin": "ast",
       "id": "src_on_demand_ranking_enabled",
-      "community": 102,
+      "community": 4,
       "norm_label": "ranking_enabled()"
     },
     {
@@ -10656,7 +10676,7 @@
       "source_location": "L59",
       "_origin": "ast",
       "id": "src_on_demand_execute",
-      "community": 102,
+      "community": 4,
       "norm_label": "execute()"
     },
     {
@@ -10666,7 +10686,7 @@
       "source_location": "L59",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_on_demand_rs_arc",
-      "community": 102,
+      "community": 4,
       "norm_label": "arc"
     },
     {
@@ -10676,7 +10696,7 @@
       "source_location": "L59",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_on_demand_rs_serverstate",
-      "community": 102,
+      "community": 4,
       "norm_label": "serverstate"
     },
     {
@@ -10686,7 +10706,7 @@
       "source_location": "L59",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_on_demand_rs_option",
-      "community": 102,
+      "community": 4,
       "norm_label": "option"
     },
     {
@@ -10696,7 +10716,7 @@
       "source_location": "L59",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_on_demand_rs_string",
-      "community": 102,
+      "community": 4,
       "norm_label": "string"
     },
     {
@@ -10706,7 +10726,7 @@
       "source_location": "L59",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_on_demand_rs_value",
-      "community": 102,
+      "community": 4,
       "norm_label": "value"
     },
     {
@@ -10716,7 +10736,7 @@
       "source_location": "L59",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_on_demand_rs_apperror",
-      "community": 102,
+      "community": 4,
       "norm_label": "apperror"
     },
     {
@@ -10726,7 +10746,7 @@
       "source_location": "L206",
       "_origin": "ast",
       "id": "src_on_demand_picked",
-      "community": 102,
+      "community": 4,
       "norm_label": "picked()"
     },
     {
@@ -10736,7 +10756,7 @@
       "source_location": "L211",
       "_origin": "ast",
       "id": "src_on_demand_llm_pick_is_played_as_llm_ranked",
-      "community": 102,
+      "community": 4,
       "norm_label": "llm_pick_is_played_as_llm_ranked()"
     },
     {
@@ -10746,7 +10766,7 @@
       "source_location": "L222",
       "_origin": "ast",
       "id": "src_on_demand_llm_decline_refuses_as_llm_none",
-      "community": 102,
+      "community": 4,
       "norm_label": "llm_decline_refuses_as_llm_none()"
     },
     {
@@ -10756,7 +10776,7 @@
       "source_location": "L229",
       "_origin": "ast",
       "id": "src_on_demand_llm_malformed_refuses_as_llm_invalid",
-      "community": 102,
+      "community": 4,
       "norm_label": "llm_malformed_refuses_as_llm_invalid()"
     },
     {
@@ -10766,7 +10786,7 @@
       "source_location": "L236",
       "_origin": "ast",
       "id": "src_on_demand_ollama_unreachable_with_plausible_falls_back_to_top_deterministic",
-      "community": 102,
+      "community": 4,
       "norm_label": "ollama_unreachable_with_plausible_falls_back_to_top_deterministic()"
     },
     {
@@ -10776,7 +10796,7 @@
       "source_location": "L243",
       "_origin": "ast",
       "id": "src_on_demand_ollama_unreachable_with_nothing_plausible_refuses_never_blind_plays",
-      "community": 102,
+      "community": 4,
       "norm_label": "ollama_unreachable_with_nothing_plausible_refuses_never_blind_plays()"
     },
     {
@@ -11716,7 +11736,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "playback_ops_seek_relative",
-      "community": 16,
+      "community": 233,
       "norm_label": "seek_relative.rs"
     },
     {
@@ -11726,7 +11746,7 @@
       "source_location": "L25",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_seekrelativeoutcome",
-      "community": 16,
+      "community": 233,
       "norm_label": "seekrelativeoutcome"
     },
     {
@@ -11736,7 +11756,7 @@
       "source_location": "L69",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_best_effort_title",
-      "community": 16,
+      "community": 233,
       "norm_label": "best_effort_title()"
     },
     {
@@ -11746,7 +11766,7 @@
       "source_location": "L69",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_seek_relative_rs_arc",
-      "community": 16,
+      "community": 233,
       "norm_label": "arc"
     },
     {
@@ -11756,7 +11776,7 @@
       "source_location": "L69",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_seek_relative_rs_serverstate",
-      "community": 16,
+      "community": 233,
       "norm_label": "serverstate"
     },
     {
@@ -11766,7 +11786,7 @@
       "source_location": "L69",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_seek_relative_rs_option",
-      "community": 16,
+      "community": 233,
       "norm_label": "option"
     },
     {
@@ -11776,7 +11796,7 @@
       "source_location": "L69",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_seek_relative_rs_string",
-      "community": 16,
+      "community": 233,
       "norm_label": "string"
     },
     {
@@ -11786,7 +11806,7 @@
       "source_location": "L84",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_seek_relative",
-      "community": 16,
+      "community": 233,
       "norm_label": "seek_relative()"
     },
     {
@@ -11796,7 +11816,7 @@
       "source_location": "L84",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_seek_relative_rs_result",
-      "community": 16,
+      "community": 233,
       "norm_label": "result"
     },
     {
@@ -11806,7 +11826,7 @@
       "source_location": "L84",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_seek_relative_rs_playbackopserror",
-      "community": 16,
+      "community": 233,
       "norm_label": "playbackopserror"
     },
     {
@@ -11816,7 +11836,7 @@
       "source_location": "L141",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_seek_spotify",
-      "community": 16,
+      "community": 233,
       "norm_label": "seek_spotify()"
     },
     {
@@ -11826,7 +11846,7 @@
       "source_location": "L228",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_seek_bbc_on_demand",
-      "community": 16,
+      "community": 233,
       "norm_label": "seek_bbc_on_demand()"
     },
     {
@@ -11836,7 +11856,7 @@
       "source_location": "L277",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_seek_bbc_live_rewind",
-      "community": 16,
+      "community": 233,
       "norm_label": "seek_bbc_live_rewind()"
     },
     {
@@ -11846,7 +11866,7 @@
       "source_location": "L302",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_seek_bbc_live_forward",
-      "community": 16,
+      "community": 233,
       "norm_label": "seek_bbc_live_forward()"
     },
     {
@@ -11856,7 +11876,7 @@
       "source_location": "L349",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_test_config",
-      "community": 16,
+      "community": 233,
       "norm_label": "test_config()"
     },
     {
@@ -11866,7 +11886,7 @@
       "source_location": "L349",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_seek_relative_rs_config",
-      "community": 16,
+      "community": 233,
       "norm_label": "config"
     },
     {
@@ -11876,7 +11896,7 @@
       "source_location": "L411",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_bbc_state",
-      "community": 16,
+      "community": 233,
       "norm_label": "bbc_state()"
     },
     {
@@ -11886,7 +11906,7 @@
       "source_location": "L411",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_seek_relative_rs_mockserver",
-      "community": 16,
+      "community": 233,
       "norm_label": "mockserver"
     },
     {
@@ -11896,7 +11916,7 @@
       "source_location": "L421",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_spotify_state",
-      "community": 16,
+      "community": 233,
       "norm_label": "spotify_state()"
     },
     {
@@ -11906,7 +11926,7 @@
       "source_location": "L421",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_seek_relative_rs_tempdir",
-      "community": 16,
+      "community": 233,
       "norm_label": "tempdir"
     },
     {
@@ -11916,7 +11936,7 @@
       "source_location": "L494",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_delta_zero_returns_missing_amount",
-      "community": 16,
+      "community": 233,
       "norm_label": "delta_zero_returns_missing_amount()"
     },
     {
@@ -11926,7 +11946,7 @@
       "source_location": "L506",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_delta_too_large_returns_missing_amount",
-      "community": 16,
+      "community": 233,
       "norm_label": "delta_too_large_returns_missing_amount()"
     },
     {
@@ -11936,7 +11956,7 @@
       "source_location": "L520",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_bbc_resolver_unavailable",
-      "community": 16,
+      "community": 233,
       "norm_label": "bbc_resolver_unavailable()"
     },
     {
@@ -11946,7 +11966,7 @@
       "source_location": "L536",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_bbc_idle_returns_nothing_playing",
-      "community": 16,
+      "community": 233,
       "norm_label": "bbc_idle_returns_nothing_playing()"
     },
     {
@@ -11956,7 +11976,7 @@
       "source_location": "L557",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_bbc_on_demand_mid_episode_forward",
-      "community": 16,
+      "community": 233,
       "norm_label": "bbc_on_demand_mid_episode_forward()"
     },
     {
@@ -11966,7 +11986,7 @@
       "source_location": "L599",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_bbc_on_demand_clamped_end",
-      "community": 16,
+      "community": 233,
       "norm_label": "bbc_on_demand_clamped_end()"
     },
     {
@@ -11976,7 +11996,7 @@
       "source_location": "L643",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_bbc_live_rewind_routes_to_relative_back_from_live",
-      "community": 16,
+      "community": 233,
       "norm_label": "bbc_live_rewind_routes_to_relative_back_from_live()"
     },
     {
@@ -11986,7 +12006,7 @@
       "source_location": "L684",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_bbc_live_rewind_out_of_buffer",
-      "community": 16,
+      "community": 233,
       "norm_label": "bbc_live_rewind_out_of_buffer()"
     },
     {
@@ -11996,7 +12016,7 @@
       "source_location": "L723",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_bbc_live_forward_at_edge",
-      "community": 16,
+      "community": 233,
       "norm_label": "bbc_live_forward_at_edge()"
     },
     {
@@ -12006,7 +12026,7 @@
       "source_location": "L756",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_bbc_live_forward_swap_to_master",
-      "community": 16,
+      "community": 233,
       "norm_label": "bbc_live_forward_swap_to_master()"
     },
     {
@@ -12016,7 +12036,7 @@
       "source_location": "L792",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_spotify_mid_track_forward",
-      "community": 16,
+      "community": 233,
       "norm_label": "spotify_mid_track_forward()"
     },
     {
@@ -12026,7 +12046,7 @@
       "source_location": "L837",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_spotify_clamped_end_when_past_duration",
-      "community": 16,
+      "community": 233,
       "norm_label": "spotify_clamped_end_when_past_duration()"
     },
     {
@@ -12036,7 +12056,7 @@
       "source_location": "L883",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_spotify_clamped_begin_when_before_zero",
-      "community": 16,
+      "community": 233,
       "norm_label": "spotify_clamped_begin_when_before_zero()"
     },
     {
@@ -12046,7 +12066,7 @@
       "source_location": "L929",
       "_origin": "ast",
       "id": "playback_ops_seek_relative_spotify_device_disappeared",
-      "community": 16,
+      "community": 233,
       "norm_label": "spotify_device_disappeared()"
     },
     {
@@ -15146,7 +15166,7 @@
       "source_location": "L33",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_arc",
-      "community": 542,
+      "community": 122,
       "norm_label": "arc"
     },
     {
@@ -15156,7 +15176,7 @@
       "source_location": "L33",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_config",
-      "community": 542,
+      "community": 122,
       "norm_label": "config"
     },
     {
@@ -15456,7 +15476,7 @@
       "source_location": "L123",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_lightsruntime",
-      "community": 542,
+      "community": 122,
       "norm_label": "lightsruntime"
     },
     {
@@ -15466,7 +15486,7 @@
       "source_location": "L130",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_streamloaderregistry",
-      "community": 542,
+      "community": 122,
       "norm_label": "streamloaderregistry"
     },
     {
@@ -15486,7 +15506,7 @@
       "source_location": "L137",
       "_origin": "ast",
       "id": "eqprofile",
-      "community": 542,
+      "community": 122,
       "norm_label": "eqprofile"
     },
     {
@@ -15656,7 +15676,7 @@
       "source_location": "L270",
       "_origin": "ast",
       "id": "src_server_serverstate_with_waste_loader_registry",
-      "community": 542,
+      "community": 122,
       "norm_label": ".with_waste_loader_registry()"
     },
     {
@@ -15666,7 +15686,7 @@
       "source_location": "L270",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_self",
-      "community": 542,
+      "community": 122,
       "norm_label": "self"
     },
     {
@@ -15676,7 +15696,7 @@
       "source_location": "L286",
       "_origin": "ast",
       "id": "src_server_serverstate_new",
-      "community": 542,
+      "community": 122,
       "norm_label": ".new()"
     },
     {
@@ -15686,7 +15706,7 @@
       "source_location": "L286",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_result",
-      "community": 542,
+      "community": 122,
       "norm_label": "result"
     },
     {
@@ -15696,7 +15716,7 @@
       "source_location": "L295",
       "_origin": "ast",
       "id": "src_server_serverstate_new_with_lights",
-      "community": 542,
+      "community": 122,
       "norm_label": ".new_with_lights()"
     },
     {
@@ -15706,7 +15726,7 @@
       "source_location": "L544",
       "_origin": "ast",
       "id": "src_server_serverstate_apply_content_eq",
-      "community": 542,
+      "community": 122,
       "norm_label": ".apply_content_eq()"
     },
     {
@@ -15716,7 +15736,7 @@
       "source_location": "L580",
       "_origin": "ast",
       "id": "src_server_run_server",
-      "community": 542,
+      "community": 122,
       "norm_label": "run_server()"
     },
     {
@@ -16016,7 +16036,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "skills_bbc",
-      "community": 20,
+      "community": 270,
       "norm_label": "bbc.rs"
     },
     {
@@ -16026,7 +16046,7 @@
       "source_location": "L97",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill",
-      "community": 270,
+      "community": 20,
       "norm_label": "bbcskill"
     },
     {
@@ -16036,7 +16056,7 @@
       "source_location": "L102",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_new",
-      "community": 270,
+      "community": 20,
       "norm_label": ".new()"
     },
     {
@@ -16046,7 +16066,7 @@
       "source_location": "L102",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_self",
-      "community": 270,
+      "community": 20,
       "norm_label": "self"
     },
     {
@@ -16106,7 +16126,7 @@
       "source_location": "L137",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_default",
-      "community": 270,
+      "community": 20,
       "norm_label": "default"
     },
     {
@@ -16116,7 +16136,7 @@
       "source_location": "L138",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_default",
-      "community": 270,
+      "community": 20,
       "norm_label": ".default()"
     },
     {
@@ -16126,7 +16146,7 @@
       "source_location": "L156",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_skill",
-      "community": 270,
+      "community": 20,
       "norm_label": "skill"
     },
     {
@@ -16146,7 +16166,7 @@
       "source_location": "L157",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_id",
-      "community": 270,
+      "community": 20,
       "norm_label": ".id()"
     },
     {
@@ -16156,7 +16176,7 @@
       "source_location": "L161",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_manifest",
-      "community": 270,
+      "community": 20,
       "norm_label": ".manifest()"
     },
     {
@@ -16166,7 +16186,7 @@
       "source_location": "L161",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_skillmanifest",
-      "community": 270,
+      "community": 20,
       "norm_label": "skillmanifest"
     },
     {
@@ -16176,7 +16196,7 @@
       "source_location": "L165",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_description",
-      "community": 270,
+      "community": 20,
       "norm_label": ".description()"
     },
     {
@@ -16256,7 +16276,7 @@
       "source_location": "L251",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_system_prompt_fragment",
-      "community": 270,
+      "community": 20,
       "norm_label": ".system_prompt_fragment()"
     },
     {
@@ -16286,7 +16306,7 @@
       "source_location": "L255",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_value",
-      "community": 20,
+      "community": 270,
       "norm_label": "value"
     },
     {
@@ -16396,7 +16416,7 @@
       "source_location": "L455",
       "_origin": "ast",
       "id": "skills_bbc_execute_resolve_and_play",
-      "community": 20,
+      "community": 270,
       "norm_label": "execute_resolve_and_play()"
     },
     {
@@ -16406,7 +16426,7 @@
       "source_location": "L455",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_arc",
-      "community": 20,
+      "community": 270,
       "norm_label": "arc"
     },
     {
@@ -16416,7 +16436,7 @@
       "source_location": "L455",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_serverstate",
-      "community": 20,
+      "community": 270,
       "norm_label": "serverstate"
     },
     {
@@ -16426,7 +16446,7 @@
       "source_location": "L455",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_contenttype",
-      "community": 20,
+      "community": 270,
       "norm_label": "contenttype"
     },
     {
@@ -16436,7 +16456,7 @@
       "source_location": "L455",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_string",
-      "community": 20,
+      "community": 270,
       "norm_label": "string"
     },
     {
@@ -16446,7 +16466,7 @@
       "source_location": "L455",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_apperror",
-      "community": 20,
+      "community": 270,
       "norm_label": "apperror"
     },
     {
@@ -16456,7 +16476,7 @@
       "source_location": "L497",
       "_origin": "ast",
       "id": "skills_bbc_execute_search",
-      "community": 20,
+      "community": 270,
       "norm_label": "execute_search()"
     },
     {
@@ -16466,7 +16486,7 @@
       "source_location": "L527",
       "_origin": "ast",
       "id": "skills_bbc_play_confirmation_text",
-      "community": 20,
+      "community": 270,
       "norm_label": "play_confirmation_text()"
     },
     {
@@ -16476,7 +16496,7 @@
       "source_location": "L527",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_resolvedplayable",
-      "community": 20,
+      "community": 270,
       "norm_label": "resolvedplayable"
     },
     {
@@ -16486,7 +16506,7 @@
       "source_location": "L535",
       "_origin": "ast",
       "id": "skills_bbc_station_label",
-      "community": 20,
+      "community": 270,
       "norm_label": "station_label()"
     },
     {
@@ -16506,7 +16526,7 @@
       "source_location": "L566",
       "_origin": "ast",
       "id": "skills_bbc_match_regex_rejects_non_bbc_closed_vocab",
-      "community": 20,
+      "community": 270,
       "norm_label": "match_regex_rejects_non_bbc_closed_vocab()"
     },
     {
@@ -16516,7 +16536,7 @@
       "source_location": "L573",
       "_origin": "ast",
       "id": "skills_bbc_match_regex_returns_none_on_empty_text",
-      "community": 20,
+      "community": 270,
       "norm_label": "match_regex_returns_none_on_empty_text()"
     },
     {
@@ -16526,7 +16546,7 @@
       "source_location": "L578",
       "_origin": "ast",
       "id": "skills_bbc_skill_id_is_bbc",
-      "community": 20,
+      "community": 270,
       "norm_label": "skill_id_is_bbc()"
     },
     {
@@ -16546,7 +16566,7 @@
       "source_location": "L624",
       "_origin": "ast",
       "id": "skills_bbc_bbc_scoped_prompt_excludes_cross_skill_rules",
-      "community": 20,
+      "community": 270,
       "norm_label": "bbc_scoped_prompt_excludes_cross_skill_rules()"
     },
     {
@@ -16566,7 +16586,7 @@
       "source_location": "L667",
       "_origin": "ast",
       "id": "skills_bbc_bbc_scoped_prompt_retains_play_audio_few_shots",
-      "community": 20,
+      "community": 270,
       "norm_label": "bbc_scoped_prompt_retains_play_audio_few_shots()"
     },
     {
@@ -20276,7 +20296,7 @@
       "source_location": "L139",
       "_origin": "ast",
       "id": "maths_parser_word_to_single_number",
-      "community": 262,
+      "community": 58,
       "norm_label": "word_to_single_number()"
     },
     {
@@ -20286,7 +20306,7 @@
       "source_location": "L173",
       "_origin": "ast",
       "id": "maths_parser_word_to_units",
-      "community": 262,
+      "community": 58,
       "norm_label": "word_to_units()"
     },
     {
@@ -20296,7 +20316,7 @@
       "source_location": "L188",
       "_origin": "ast",
       "id": "maths_parser_word_to_tens",
-      "community": 262,
+      "community": 58,
       "norm_label": "word_to_tens()"
     },
     {
@@ -20306,7 +20326,7 @@
       "source_location": "L202",
       "_origin": "ast",
       "id": "maths_parser_parse_word_below_hundred",
-      "community": 262,
+      "community": 58,
       "norm_label": "parse_word_below_hundred()"
     },
     {
@@ -20316,7 +20336,7 @@
       "source_location": "L220",
       "_origin": "ast",
       "id": "maths_parser_parse_hundreds",
-      "community": 262,
+      "community": 58,
       "norm_label": "parse_hundreds()"
     },
     {
@@ -25236,7 +25256,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "playback_control_resume_provider",
-      "community": 233,
+      "community": 34,
       "norm_label": "resume_provider.rs"
     },
     {
@@ -25246,7 +25266,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "playback_control_resume_provider_dispatch_resume_provider",
-      "community": 233,
+      "community": 34,
       "norm_label": "dispatch_resume_provider()"
     },
     {
@@ -25256,7 +25276,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_resume_provider_rs_orchestratorcontext",
-      "community": 233,
+      "community": 34,
       "norm_label": "orchestratorcontext"
     },
     {
@@ -25266,7 +25286,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_resume_provider_rs_resolvedcommand",
-      "community": 233,
+      "community": 34,
       "norm_label": "resolvedcommand"
     },
     {
@@ -25276,7 +25296,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_resume_provider_rs_intentvia",
-      "community": 233,
+      "community": 34,
       "norm_label": "intentvia"
     },
     {
@@ -25286,7 +25306,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_resume_provider_rs_resumetarget",
-      "community": 233,
+      "community": 34,
       "norm_label": "resumetarget"
     },
     {
@@ -25296,7 +25316,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_resume_provider_rs_result",
-      "community": 233,
+      "community": 34,
       "norm_label": "result"
     },
     {
@@ -25306,7 +25326,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_resume_provider_rs_skilloutcome",
-      "community": 233,
+      "community": 34,
       "norm_label": "skilloutcome"
     },
     {
@@ -25316,7 +25336,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_resume_provider_rs_skillfailure",
-      "community": 233,
+      "community": 34,
       "norm_label": "skillfailure"
     },
     {
@@ -25326,7 +25346,7 @@
       "source_location": "L67",
       "_origin": "ast",
       "id": "playback_control_resume_provider_outcome_label",
-      "community": 233,
+      "community": 34,
       "norm_label": "outcome_label()"
     },
     {
@@ -25336,7 +25356,7 @@
       "source_location": "L67",
       "_origin": "ast",
       "id": "resumeprovideroutcome",
-      "community": 233,
+      "community": 34,
       "norm_label": "resumeprovideroutcome"
     },
     {
@@ -25346,7 +25366,7 @@
       "source_location": "L78",
       "_origin": "ast",
       "id": "playback_control_resume_provider_confirmation_phrase",
-      "community": 233,
+      "community": 34,
       "norm_label": "confirmation_phrase()"
     },
     {
@@ -25356,7 +25376,7 @@
       "source_location": "L78",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_resume_provider_rs_option",
-      "community": 233,
+      "community": 34,
       "norm_label": "option"
     },
     {
@@ -25366,7 +25386,7 @@
       "source_location": "L78",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_resume_provider_rs_string",
-      "community": 233,
+      "community": 34,
       "norm_label": "string"
     },
     {
@@ -25376,7 +25396,7 @@
       "source_location": "L103",
       "_origin": "ast",
       "id": "playback_control_resume_provider_on_demand_announces_title_only",
-      "community": 233,
+      "community": 34,
       "norm_label": "on_demand_announces_title_only()"
     },
     {
@@ -25386,7 +25406,7 @@
       "source_location": "L114",
       "_origin": "ast",
       "id": "playback_control_resume_provider_live_announces_station_only",
-      "community": 233,
+      "community": 34,
       "norm_label": "live_announces_station_only()"
     },
     {
@@ -25396,7 +25416,7 @@
       "source_location": "L126",
       "_origin": "ast",
       "id": "playback_control_resume_provider_spotify_resume_is_silent",
-      "community": 233,
+      "community": 34,
       "norm_label": "spotify_resume_is_silent()"
     },
     {
@@ -25406,7 +25426,7 @@
       "source_location": "L134",
       "_origin": "ast",
       "id": "playback_control_resume_provider_nothing_playing_speaks_provider_specific_error",
-      "community": 233,
+      "community": 34,
       "norm_label": "nothing_playing_speaks_provider_specific_error()"
     },
     {
@@ -25806,7 +25826,7 @@
       "source_location": "L83",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_tests_common_rs_resolvedcommand",
-      "community": 85,
+      "community": 109,
       "norm_label": "resolvedcommand"
     },
     {
@@ -28126,7 +28146,7 @@
       "source_location": "L476",
       "_origin": "ast",
       "id": "skills_spotify_reclaim_kitchen_device",
-      "community": 203,
+      "community": 110,
       "norm_label": "reclaim_kitchen_device()"
     },
     {
@@ -28136,7 +28156,7 @@
       "source_location": "L476",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_spotify_rs_deviceinfo",
-      "community": 203,
+      "community": 110,
       "norm_label": "deviceinfo"
     },
     {
@@ -39396,7 +39416,7 @@
       "source_location": "L985",
       "_origin": "ast",
       "id": "tests_corpus_routing_matrix_maths_picker_corpus_phrasings_parse_to_commands",
-      "community": 41,
+      "community": 33,
       "norm_label": "maths_picker_corpus_phrasings_parse_to_commands()"
     },
     {
@@ -45656,7 +45676,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_ranker",
-      "community": 102,
+      "community": 262,
       "norm_label": "ranker.rs"
     },
     {
@@ -45666,7 +45686,7 @@
       "source_location": "L32",
       "_origin": "ast",
       "id": "src_ranker_rankresponse",
-      "community": 102,
+      "community": 262,
       "norm_label": "rankresponse"
     },
     {
@@ -45676,7 +45696,7 @@
       "source_location": "L33",
       "_origin": "ast",
       "id": "crates_radiobox_voice_src_ranker_rs_option",
-      "community": 102,
+      "community": 262,
       "norm_label": "option"
     },
     {
@@ -45686,7 +45706,7 @@
       "source_location": "L34",
       "_origin": "ast",
       "id": "crates_radiobox_voice_src_ranker_rs_string",
-      "community": 102,
+      "community": 262,
       "norm_label": "string"
     },
     {
@@ -45696,7 +45716,7 @@
       "source_location": "L41",
       "_origin": "ast",
       "id": "src_ranker_rankresult",
-      "community": 102,
+      "community": 262,
       "norm_label": "rankresult"
     },
     {
@@ -45706,7 +45726,7 @@
       "source_location": "L55",
       "_origin": "ast",
       "id": "src_ranker_rank_candidates",
-      "community": 102,
+      "community": 262,
       "norm_label": "rank_candidates()"
     },
     {
@@ -45716,7 +45736,7 @@
       "source_location": "L55",
       "_origin": "ast",
       "id": "crates_radiobox_voice_src_ranker_rs_voiceconfig",
-      "community": 102,
+      "community": 262,
       "norm_label": "voiceconfig"
     },
     {
@@ -45726,7 +45746,7 @@
       "source_location": "L55",
       "_origin": "ast",
       "id": "crates_radiobox_voice_src_ranker_rs_result",
-      "community": 102,
+      "community": 262,
       "norm_label": "result"
     },
     {
@@ -45736,7 +45756,7 @@
       "source_location": "L136",
       "_origin": "ast",
       "id": "src_ranker_cfg",
-      "community": 102,
+      "community": 262,
       "norm_label": "cfg()"
     },
     {
@@ -45746,7 +45766,7 @@
       "source_location": "L147",
       "_origin": "ast",
       "id": "src_ranker_spawn_stub",
-      "community": 102,
+      "community": 262,
       "norm_label": "spawn_stub()"
     },
     {
@@ -45756,7 +45776,7 @@
       "source_location": "L147",
       "_origin": "ast",
       "id": "crates_radiobox_voice_src_ranker_rs_value",
-      "community": 102,
+      "community": 262,
       "norm_label": "value"
     },
     {
@@ -45766,7 +45786,7 @@
       "source_location": "L171",
       "_origin": "ast",
       "id": "src_ranker_returns_valid_index_from_model",
-      "community": 102,
+      "community": 262,
       "norm_label": "returns_valid_index_from_model()"
     },
     {
@@ -45776,7 +45796,7 @@
       "source_location": "L190",
       "_origin": "ast",
       "id": "src_ranker_null_index_is_no_match",
-      "community": 102,
+      "community": 262,
       "norm_label": "null_index_is_no_match()"
     },
     {
@@ -45786,7 +45806,7 @@
       "source_location": "L203",
       "_origin": "ast",
       "id": "src_ranker_malformed_json_is_invalid",
-      "community": 102,
+      "community": 262,
       "norm_label": "malformed_json_is_invalid()"
     },
     {
@@ -45796,7 +45816,7 @@
       "source_location": "L214",
       "_origin": "ast",
       "id": "src_ranker_out_of_range_index_is_invalid",
-      "community": 102,
+      "community": 262,
       "norm_label": "out_of_range_index_is_invalid()"
     },
     {
@@ -45806,7 +45826,7 @@
       "source_location": "L225",
       "_origin": "ast",
       "id": "src_ranker_returns_err_on_transport_error",
-      "community": 102,
+      "community": 262,
       "norm_label": "returns_err_on_transport_error()"
     },
     {
@@ -62368,7 +62388,7 @@
       "source_location": "L45",
       "_origin": "ast",
       "id": "tests_test_span_propagation_stubserver",
-      "community": 113,
+      "community": 255,
       "norm_label": "stubserver"
     },
     {
@@ -62378,7 +62398,7 @@
       "source_location": "L46",
       "_origin": "ast",
       "id": "tests_test_span_propagation_stubserver_init",
-      "community": 113,
+      "community": 255,
       "norm_label": ".__init__()"
     },
     {
@@ -62388,7 +62408,7 @@
       "source_location": "L54",
       "_origin": "ast",
       "id": "tests_test_span_propagation_stubserver_stop",
-      "community": 113,
+      "community": 255,
       "norm_label": ".stop()"
     },
     {
@@ -62398,7 +62418,7 @@
       "source_location": "L57",
       "_origin": "ast",
       "id": "tests_test_span_propagation_stubserver_requests",
-      "community": 113,
+      "community": 255,
       "norm_label": ".requests()"
     },
     {
@@ -73566,7 +73586,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "asr_server_spec",
-      "community": 430,
+      "community": 177,
       "norm_label": "spec.md"
     },
     {
@@ -73776,7 +73796,7 @@
       "source_location": "L6",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_requirement_wake_word_detection_triggers_audio_pause_before_utterance_capture",
-      "community": 636,
+      "community": 163,
       "norm_label": "requirement: wake-word detection triggers audio pause before utterance capture"
     },
     {
@@ -73786,7 +73806,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_wake_detection_pauses_active_playback_before_capture",
-      "community": 636,
+      "community": 163,
       "norm_label": "scenario: wake detection pauses active playback before capture"
     },
     {
@@ -73796,7 +73816,7 @@
       "source_location": "L29",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_wake_detection_when_nothing_is_playing_returns_paused_false",
-      "community": 636,
+      "community": 163,
       "norm_label": "scenario: wake detection when nothing is playing returns paused:false"
     },
     {
@@ -73806,7 +73826,7 @@
       "source_location": "L38",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_wake_detection_during_a_firing_chime_ducks_the_chime_sounddevice_backend",
-      "community": 636,
+      "community": 163,
       "norm_label": "scenario: wake detection during a firing chime ducks the chime (sounddevice backend)"
     },
     {
@@ -73816,7 +73836,7 @@
       "source_location": "L49",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_wake_detection_during_a_firing_chime_silences_the_chime_aplay_backend",
-      "community": 636,
+      "community": 163,
       "norm_label": "scenario: wake detection during a firing chime silences the chime (aplay backend)"
     },
     {
@@ -73826,7 +73846,7 @@
       "source_location": "L60",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_chime_attenuation_is_restored_after_the_listening_window_completes",
-      "community": 636,
+      "community": 163,
       "norm_label": "scenario: chime attenuation is restored after the listening window completes"
     },
     {
@@ -73836,7 +73856,7 @@
       "source_location": "L68",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_wake_detection_while_spotify_is_playing_pauses_via_the_spotify_web_api",
-      "community": 636,
+      "community": 163,
       "norm_label": "scenario: wake detection while spotify is playing pauses via the spotify web api"
     },
     {
@@ -73846,7 +73866,7 @@
       "source_location": "L79",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_spotify_pause_failure_does_not_fail_listening_start",
-      "community": 636,
+      "community": 163,
       "norm_label": "scenario: spotify pause failure does not fail /listening/start"
     },
     {
@@ -73856,7 +73876,7 @@
       "source_location": "L88",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_pause_preserves_podcast_playback_position",
-      "community": 636,
+      "community": 163,
       "norm_label": "scenario: pause preserves podcast playback position"
     },
     {
@@ -73866,7 +73886,7 @@
       "source_location": "L95",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_live_radio_pause_and_unpause_survives_a_long_voice_pipeline",
-      "community": 636,
+      "community": 163,
       "norm_label": "scenario: live-radio pause-and-unpause survives a long voice pipeline"
     },
     {
@@ -73876,7 +73896,7 @@
       "source_location": "L106",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_requirement_audio_automatically_unpauses_after_voice_pipeline_completes",
-      "community": 637,
+      "community": 163,
       "norm_label": "requirement: audio automatically unpauses after voice pipeline completes"
     },
     {
@@ -73886,7 +73906,7 @@
       "source_location": "L120",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_unpause_after_non_playback_control_commands",
-      "community": 637,
+      "community": 163,
       "norm_label": "scenario: unpause after non-playback-control commands"
     },
     {
@@ -73896,7 +73916,7 @@
       "source_location": "L128",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_no_unpause_after_explicit_stop_command",
-      "community": 637,
+      "community": 163,
       "norm_label": "scenario: no unpause after explicit stop command"
     },
     {
@@ -73906,7 +73926,7 @@
       "source_location": "L136",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_no_unpause_after_explicit_pause_command",
-      "community": 637,
+      "community": 163,
       "norm_label": "scenario: no unpause after explicit pause command"
     },
     {
@@ -73916,7 +73936,7 @@
       "source_location": "L144",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_no_unpause_after_new_play_command_replaces_content",
-      "community": 637,
+      "community": 163,
       "norm_label": "scenario: no unpause after new play command replaces content"
     },
     {
@@ -73926,7 +73946,7 @@
       "source_location": "L152",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_no_unpause_after_user_stopped_then_asked_a_question",
-      "community": 637,
+      "community": 163,
       "norm_label": "scenario: no unpause after user stopped, then asked a question"
     },
     {
@@ -73936,7 +73956,7 @@
       "source_location": "L162",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_no_unpause_after_user_stopped_then_misroute_or_transient_error",
-      "community": 637,
+      "community": 163,
       "norm_label": "scenario: no unpause after user stopped, then misroute or transient error"
     },
     {
@@ -73946,7 +73966,7 @@
       "source_location": "L171",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_resume_failure_does_not_change_listen_response",
-      "community": 637,
+      "community": 163,
       "norm_label": "scenario: resume failure does not change /listen response"
     },
     {
@@ -73956,7 +73976,7 @@
       "source_location": "L179",
       "_origin": "ast",
       "id": "audio_duck_on_wake_spec_scenario_implicit_resume_resumes_spotify_when_provider_is_spotify",
-      "community": 637,
+      "community": 163,
       "norm_label": "scenario: implicit resume resumes spotify when provider is spotify"
     },
     {
@@ -74796,7 +74816,7 @@
       "source_location": "L294",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_browser_runtime_diagnostics_are_evidence_based",
-      "community": 55,
+      "community": 690,
       "norm_label": "requirement: browser runtime diagnostics are evidence-based"
     },
     {
@@ -74806,7 +74826,7 @@
       "source_location": "L297",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_diagnose_codec_support_in_the_deployed_runtime",
-      "community": 55,
+      "community": 690,
       "norm_label": "scenario: diagnose codec support in the deployed runtime"
     },
     {
@@ -74816,7 +74836,7 @@
       "source_location": "L302",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_diagnose_bbc_live_playback_behavior",
-      "community": 55,
+      "community": 690,
       "norm_label": "scenario: diagnose bbc live playback behavior"
     },
     {
@@ -75126,7 +75146,7 @@
       "source_location": "L471",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_playback_is_controlled_exclusively_through_playback",
-      "community": 700,
+      "community": 55,
       "norm_label": "requirement: playback is controlled exclusively through `/playback/*`"
     },
     {
@@ -75136,7 +75156,7 @@
       "source_location": "L474",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_playback_via_the_dedicated_verbs",
-      "community": 700,
+      "community": 55,
       "norm_label": "scenario: playback via the dedicated verbs"
     },
     {
@@ -75146,7 +75166,7 @@
       "source_location": "L479",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_action_is_used_for_non_playback_clicks",
-      "community": 700,
+      "community": 55,
       "norm_label": "scenario: `/action` is used for non-playback clicks"
     },
     {
@@ -75906,7 +75926,7 @@
       "source_location": "L157",
       "_origin": "ast",
       "id": "content_resolution_service_spec_requirement_resolver_exposes_a_playback_api_as_the_canonical_orchestrator_facing_surface",
-      "community": 147,
+      "community": 464,
       "norm_label": "requirement: resolver exposes a playback api as the canonical orchestrator-facing surface"
     },
     {
@@ -75916,7 +75936,7 @@
       "source_location": "L161",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_post_play_resolves_and_starts_playback_for_a_live_radio_request",
-      "community": 147,
+      "community": 464,
       "norm_label": "scenario: post /play resolves and starts playback for a live-radio request"
     },
     {
@@ -75926,7 +75946,7 @@
       "source_location": "L171",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_post_play_for_a_bbc_sounds_exclusive_uses_the_in_process_cookie_jar",
-      "community": 147,
+      "community": 464,
       "norm_label": "scenario: post /play for a bbc sounds exclusive uses the in-process cookie jar"
     },
     {
@@ -75936,7 +75956,7 @@
       "source_location": "L179",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_post_pause_and_post_stop_drive_the_running_mpv",
-      "community": 147,
+      "community": 464,
       "norm_label": "scenario: post /pause and post /stop drive the running mpv"
     },
     {
@@ -75946,7 +75966,7 @@
       "source_location": "L191",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_get_state_reflects_mpv_state_via_json_ipc_observers",
-      "community": 147,
+      "community": 464,
       "norm_label": "scenario: get /state reflects mpv state via json ipc observers"
     },
     {
@@ -75956,7 +75976,7 @@
       "source_location": "L199",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_play_pause_stop_state_do_not_return_stream_urls",
-      "community": 147,
+      "community": 464,
       "norm_label": "scenario: /play, /pause, /stop, /state do not return stream urls"
     },
     {
@@ -75996,7 +76016,7 @@
       "source_location": "L223",
       "_origin": "ast",
       "id": "content_resolution_service_spec_requirement_resolver_applies_an_audio_output_env_knob_to_mpv",
-      "community": 147,
+      "community": 636,
       "norm_label": "requirement: resolver applies an audio-output env knob to mpv"
     },
     {
@@ -76006,7 +76026,7 @@
       "source_location": "L227",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_dev_vm_uses_ao_null_when_configured",
-      "community": 147,
+      "community": 636,
       "norm_label": "scenario: dev vm uses --ao=null when configured"
     },
     {
@@ -76016,7 +76036,7 @@
       "source_location": "L236",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_pi_uses_ao_alsa_for_real_audio_output",
-      "community": 147,
+      "community": 636,
       "norm_label": "scenario: pi uses --ao=alsa for real audio output"
     },
     {
@@ -76026,7 +76046,7 @@
       "source_location": "L243",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_unknown_audio_out_value_fails_fast_at_startup",
-      "community": 147,
+      "community": 636,
       "norm_label": "scenario: unknown audio-out value fails fast at startup"
     },
     {
@@ -76166,7 +76186,7 @@
       "source_location": "L6",
       "_origin": "ast",
       "id": "content_resolution_spec_requirement_tier_ordering_by_content_type",
-      "community": 693,
+      "community": 97,
       "norm_label": "requirement: tier ordering by content type"
     },
     {
@@ -76176,7 +76196,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_live_radio_tier_order_uses_url_producing_tier_2_first",
-      "community": 693,
+      "community": 97,
       "norm_label": "scenario: live radio tier order uses url-producing tier 2 first"
     },
     {
@@ -76186,7 +76206,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_on_demand_audio_runs_tier_1_and_tier_3_in_parallel_and_merges_candidates",
-      "community": 693,
+      "community": 97,
       "norm_label": "scenario: on-demand audio runs tier 1 and tier 3 in parallel and merges candidates"
     },
     {
@@ -76196,7 +76216,7 @@
       "source_location": "L28",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_deterministic_clear_tier_1_hit_short_circuits_tier_3",
-      "community": 693,
+      "community": 97,
       "norm_label": "scenario: deterministic-clear tier 1 hit short-circuits tier 3"
     },
     {
@@ -76206,7 +76226,7 @@
       "source_location": "L36",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_chosen_candidate_plays_via_the_carried_tier_with_no_post_hoc_fallback",
-      "community": 693,
+      "community": 97,
       "norm_label": "scenario: chosen candidate plays via the carried tier with no post-hoc fallback"
     },
     {
@@ -76216,7 +76236,7 @@
       "source_location": "L46",
       "_origin": "ast",
       "id": "content_resolution_spec_requirement_fallback_behaviour",
-      "community": 691,
+      "community": 97,
       "norm_label": "requirement: fallback behaviour"
     },
     {
@@ -76226,7 +76246,7 @@
       "source_location": "L50",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_network_proxy_failure_triggers_fallback",
-      "community": 691,
+      "community": 97,
       "norm_label": "scenario: network/proxy failure triggers fallback"
     },
     {
@@ -76236,7 +76256,7 @@
       "source_location": "L57",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_content_not_found_does_not_trigger_fallback",
-      "community": 691,
+      "community": 97,
       "norm_label": "scenario: content not found does not trigger fallback"
     },
     {
@@ -76246,7 +76266,7 @@
       "source_location": "L64",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_low_confidence_on_demand_match_is_treated_as_not_found",
-      "community": 691,
+      "community": 97,
       "norm_label": "scenario: low-confidence on-demand match is treated as not-found"
     },
     {
@@ -76256,7 +76276,7 @@
       "source_location": "L72",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_all_tiers_exhausted",
-      "community": 691,
+      "community": 97,
       "norm_label": "scenario: all tiers exhausted"
     },
     {
@@ -76996,7 +77016,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "latency_observability_spec_capability_latency_observability",
-      "community": 268,
+      "community": 177,
       "norm_label": "capability: latency observability"
     },
     {
@@ -77006,7 +77026,7 @@
       "source_location": "L3",
       "_origin": "ast",
       "id": "latency_observability_spec_purpose",
-      "community": 268,
+      "community": 177,
       "norm_label": "purpose"
     },
     {
@@ -77286,7 +77306,7 @@
       "source_location": "L195",
       "_origin": "ast",
       "id": "latency_observability_spec_requirement_resolver_stages",
-      "community": 268,
+      "community": 530,
       "norm_label": "requirement: resolver stages"
     },
     {
@@ -77296,7 +77316,7 @@
       "source_location": "L207",
       "_origin": "ast",
       "id": "latency_observability_spec_scenario_tier_spans_emitted_with_outcome",
-      "community": 268,
+      "community": 530,
       "norm_label": "scenario: tier spans emitted with outcome"
     },
     {
@@ -77306,7 +77326,7 @@
       "source_location": "L214",
       "_origin": "ast",
       "id": "latency_observability_spec_scenario_vpn_required_tier_is_skipped_without_vpn",
-      "community": 268,
+      "community": 530,
       "norm_label": "scenario: vpn-required tier is skipped without vpn"
     },
     {
@@ -77316,7 +77336,7 @@
       "source_location": "L220",
       "_origin": "ast",
       "id": "latency_observability_spec_scenario_first_playing_span_captures_playback_start_latency",
-      "community": 268,
+      "community": 530,
       "norm_label": "scenario: first-playing span captures playback start latency"
     },
     {
@@ -77326,7 +77346,7 @@
       "source_location": "L227",
       "_origin": "ast",
       "id": "latency_observability_spec_scenario_respawn_span_captures_watchdog_recovery",
-      "community": 268,
+      "community": 530,
       "norm_label": "scenario: respawn span captures watchdog recovery"
     },
     {
@@ -77336,7 +77356,7 @@
       "source_location": "L233",
       "_origin": "ast",
       "id": "latency_observability_spec_scenario_repeat_stall_span_surfaces_as_error_rather_than_respawn",
-      "community": 268,
+      "community": 530,
       "norm_label": "scenario: repeat-stall span surfaces as error rather than respawn"
     },
     {
@@ -80966,7 +80986,7 @@
       "source_location": "L5",
       "_origin": "ast",
       "id": "playback_spec_requirement_orchestrator_delegates_all_playback_to_the_resolver",
-      "community": 692,
+      "community": 413,
       "norm_label": "requirement: orchestrator delegates all playback to the resolver"
     },
     {
@@ -80976,7 +80996,7 @@
       "source_location": "L11",
       "_origin": "ast",
       "id": "playback_spec_scenario_orchestrator_has_no_bbc_playback_target_enum_or_mpv_invocation",
-      "community": 692,
+      "community": 413,
       "norm_label": "scenario: orchestrator has no bbc playback target enum or mpv invocation"
     },
     {
@@ -80986,7 +81006,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "playback_spec_scenario_play_live_radio_forwards_to_resolver_play",
-      "community": 692,
+      "community": 413,
       "norm_label": "scenario: play_live_radio forwards to resolver /play"
     },
     {
@@ -80996,7 +81016,7 @@
       "source_location": "L24",
       "_origin": "ast",
       "id": "playback_spec_scenario_playback_control_forwards_pause_stop_to_resolver_when_current_provider_is_bbc",
-      "community": 692,
+      "community": 413,
       "norm_label": "scenario: playback_control forwards pause/stop to resolver when current provider is bbc"
     },
     {
@@ -81006,7 +81026,7 @@
       "source_location": "L34",
       "_origin": "ast",
       "id": "playback_spec_scenario_now_playing_reads_resolver_state_when_current_provider_is_bbc",
-      "community": 692,
+      "community": 413,
       "norm_label": "scenario: now_playing reads resolver /state when current provider is bbc"
     },
     {
@@ -81916,7 +81936,7 @@
       "source_location": "L785",
       "_origin": "ast",
       "id": "playback_spec_requirement_voice_and_mcp_playback_control_share_a_single_provider_routing_implementation",
-      "community": 413,
+      "community": 542,
       "norm_label": "requirement: voice and mcp playback control share a single provider-routing implementation"
     },
     {
@@ -81926,7 +81946,7 @@
       "source_location": "L793",
       "_origin": "ast",
       "id": "playback_spec_scenario_provider_aware_verbs_route_through_playback_ops_not_direct_provider_calls",
-      "community": 413,
+      "community": 542,
       "norm_label": "scenario: provider-aware verbs route through playback_ops, not direct provider calls"
     },
     {
@@ -81936,7 +81956,7 @@
       "source_location": "L799",
       "_origin": "ast",
       "id": "playback_spec_scenario_voice_skip_on_spotify_and_mcp_skip_on_spotify_produce_the_same_provider_call",
-      "community": 413,
+      "community": 542,
       "norm_label": "scenario: voice skip on spotify and mcp skip on spotify produce the same provider call"
     },
     {
@@ -81946,7 +81966,7 @@
       "source_location": "L807",
       "_origin": "ast",
       "id": "playback_spec_scenario_voice_restart_on_bbc_live_and_mcp_restart_on_bbc_live_share_the_schedule_cache_lookup",
-      "community": 413,
+      "community": 542,
       "norm_label": "scenario: voice restart on bbc live and mcp restart on bbc live share the schedule-cache lookup"
     },
     {
@@ -81956,7 +81976,7 @@
       "source_location": "L815",
       "_origin": "ast",
       "id": "playback_spec_scenario_adding_a_new_provider_aware_verb_only_requires_editing_playback_ops",
-      "community": 413,
+      "community": 542,
       "norm_label": "scenario: adding a new provider-aware verb only requires editing playback_ops"
     },
     {
@@ -83886,7 +83906,7 @@
       "source_location": "L304",
       "_origin": "ast",
       "id": "skill_routing_spec_requirement_bbc_timer_playback_regex_claims_take_precedence_over_picker_maths_routing",
-      "community": 464,
+      "community": 439,
       "norm_label": "requirement: bbc / timer / playback regex claims take precedence over picker maths routing"
     },
     {
@@ -83896,7 +83916,7 @@
       "source_location": "L310",
       "_origin": "ast",
       "id": "skill_routing_spec_scenario_timer_phrasing_with_a_duration_never_routes_to_maths",
-      "community": 464,
+      "community": 439,
       "norm_label": "scenario: timer phrasing with a duration never routes to maths"
     },
     {
@@ -83906,7 +83926,7 @@
       "source_location": "L318",
       "_origin": "ast",
       "id": "skill_routing_spec_scenario_bare_stop_never_routes_to_maths",
-      "community": 464,
+      "community": 439,
       "norm_label": "scenario: bare \"stop\" never routes to maths"
     },
     {
@@ -83986,7 +84006,7 @@
       "source_location": "L375",
       "_origin": "ast",
       "id": "skill_routing_spec_requirement_skill_registration_happens_in_exactly_one_site",
-      "community": 439,
+      "community": 691,
       "norm_label": "requirement: skill registration happens in exactly one site"
     },
     {
@@ -83996,7 +84016,7 @@
       "source_location": "L381",
       "_origin": "ast",
       "id": "skill_routing_spec_scenario_adding_a_new_skill_requires_editing_exactly_one_file_in_production_code",
-      "community": 439,
+      "community": 691,
       "norm_label": "scenario: adding a new skill requires editing exactly one file in production code"
     },
     {
@@ -84006,7 +84026,7 @@
       "source_location": "L389",
       "_origin": "ast",
       "id": "skill_routing_spec_scenario_each_existing_skill_constructor_is_referenced_once_outside_tests",
-      "community": 439,
+      "community": 691,
       "norm_label": "scenario: each existing skill constructor is referenced once outside tests"
     },
     {
@@ -85316,7 +85336,7 @@
       "source_location": "L366",
       "_origin": "ast",
       "id": "speech_understanding_spec_requirement_voice_intent_llm_input_is_text_only",
-      "community": 530,
+      "community": 415,
       "norm_label": "requirement: voice intent llm input is text-only"
     },
     {
@@ -85326,7 +85346,7 @@
       "source_location": "L372",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_scoped_skill_dispatch_sends_a_text_only_chat_message",
-      "community": 530,
+      "community": 415,
       "norm_label": "scenario: scoped-skill dispatch sends a text-only chat message"
     },
     {
@@ -85336,7 +85356,7 @@
       "source_location": "L378",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_aggregator_llm_fallthrough_sends_a_text_only_chat_message",
-      "community": 530,
+      "community": 415,
       "norm_label": "scenario: aggregator llm fallthrough sends a text-only chat message"
     },
     {
@@ -85706,7 +85726,7 @@
       "source_location": "L655",
       "_origin": "ast",
       "id": "speech_understanding_spec_requirement_aggregator_footer_carries_the_cross_skill_disambiguation_rules",
-      "community": 415,
+      "community": 692,
       "norm_label": "requirement: aggregator footer carries the cross-skill disambiguation rules"
     },
     {
@@ -85716,7 +85736,7 @@
       "source_location": "L659",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_aggregator_footer_carries_the_cross_skill_bare_stop_bare_pause_rules",
-      "community": 415,
+      "community": 692,
       "norm_label": "scenario: aggregator footer carries the cross-skill bare-stop / bare-pause rules"
     },
     {
@@ -85726,7 +85746,7 @@
       "source_location": "L664",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_aggregator_footer_does_not_carry_an_out_of_scope_refusal_rule",
-      "community": 415,
+      "community": 692,
       "norm_label": "scenario: aggregator footer does not carry an out-of-scope refusal rule"
     },
     {
@@ -90266,7 +90286,7 @@
       "source_location": "L247",
       "_origin": "ast",
       "id": "weather_forecast_spec_requirement_fetch_failure_speaks_an_error_template_not_silence",
-      "community": 690,
+      "community": 463,
       "norm_label": "requirement: fetch failure speaks an error template, not silence"
     },
     {
@@ -90276,7 +90296,7 @@
       "source_location": "L253",
       "_origin": "ast",
       "id": "weather_forecast_spec_scenario_unreachable_open_meteo_speaks_the_error_template",
-      "community": 690,
+      "community": 463,
       "norm_label": "scenario: unreachable open-meteo speaks the error template"
     },
     {
@@ -90286,7 +90306,7 @@
       "source_location": "L261",
       "_origin": "ast",
       "id": "weather_forecast_spec_scenario_open_meteo_5xx_is_treated_as_fetch_failure",
-      "community": 690,
+      "community": 463,
       "norm_label": "scenario: open-meteo 5xx is treated as fetch failure"
     },
     {
@@ -90456,7 +90476,7 @@
       "source_location": "L395",
       "_origin": "ast",
       "id": "weather_forecast_spec_requirement_per_query_location_names_are_resolved_via_the_open_meteo_geocoder",
-      "community": 463,
+      "community": 637,
       "norm_label": "requirement: per-query location names are resolved via the open-meteo geocoder"
     },
     {
@@ -90466,7 +90486,7 @@
       "source_location": "L403",
       "_origin": "ast",
       "id": "weather_forecast_spec_scenario_cached_location_skips_the_network_call",
-      "community": 463,
+      "community": 637,
       "norm_label": "scenario: cached location skips the network call"
     },
     {
@@ -90476,7 +90496,7 @@
       "source_location": "L410",
       "_origin": "ast",
       "id": "weather_forecast_spec_scenario_default_location_is_pre_seeded_into_the_geocoder_cache",
-      "community": 463,
+      "community": 637,
       "norm_label": "scenario: default location is pre-seeded into the geocoder cache"
     },
     {
@@ -90486,7 +90506,7 @@
       "source_location": "L416",
       "_origin": "ast",
       "id": "weather_forecast_spec_scenario_first_attempt_transient_failure_is_masked_by_the_retry_416",
-      "community": 463,
+      "community": 637,
       "norm_label": "scenario: first-attempt transient failure is masked by the retry"
     },
     {
@@ -95172,7 +95192,7 @@
       "captured_at": null,
       "author": null,
       "contributor": null,
-      "community": 430,
+      "community": 177,
       "norm_label": "asr client",
       "id": "asr_client"
     },
@@ -95284,7 +95304,7 @@
       "label": "playback_ops",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/playback_ops/mod.rs",
-      "community": 233,
+      "community": 85,
       "norm_label": "playback_ops",
       "id": "playback_ops"
     },
@@ -105539,6 +105559,36 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L388",
+      "weight": 1.0,
+      "source": "bin_spotify_auth",
+      "target": "bin_spotify_auth_deliver_to_pi",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L538",
+      "weight": 1.0,
+      "source": "bin_spotify_auth",
+      "target": "bin_spotify_auth_deliver_to_pi_leaves_no_local_token_copy",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L392",
+      "weight": 1.0,
+      "source": "bin_spotify_auth",
+      "target": "bin_spotify_auth_deliver_to_pi_with_runner",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
       "source_location": "L315",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -105664,16 +105714,6 @@
       "confidence_score": 1.0,
       "source": "bin_spotify_auth",
       "target": "bin_spotify_auth_run_callback_listener"
-    },
-    {
-      "relation": "contains",
-      "confidence": "EXTRACTED",
-      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L373",
-      "weight": 1.0,
-      "confidence_score": 1.0,
-      "source": "bin_spotify_auth",
-      "target": "bin_spotify_auth_scp_to_pi"
     },
     {
       "relation": "contains",
@@ -105970,12 +106010,23 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L373",
+      "source_location": "L388",
       "weight": 1.0,
-      "context": "parameter_type",
-      "confidence_score": 1.0,
-      "source": "bin_spotify_auth_scp_to_pi",
-      "target": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_pathbuf"
+      "context": "generic_arg",
+      "source": "bin_spotify_auth_deliver_to_pi",
+      "target": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_pathbuf",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L392",
+      "weight": 1.0,
+      "context": "generic_arg",
+      "source": "bin_spotify_auth_deliver_to_pi_with_runner",
+      "target": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_pathbuf",
+      "confidence_score": 1.0
     },
     {
       "relation": "references",
@@ -105998,6 +106049,28 @@
       "confidence_score": 1.0,
       "source": "bin_spotify_auth_write_token_file",
       "target": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_pathbuf"
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L388",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "bin_spotify_auth_deliver_to_pi",
+      "target": "bin_spotify_auth_persistedtoken",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L392",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "bin_spotify_auth_deliver_to_pi_with_runner",
+      "target": "bin_spotify_auth_persistedtoken",
+      "confidence_score": 1.0
     },
     {
       "relation": "references",
@@ -106031,6 +106104,17 @@
       "confidence_score": 1.0,
       "source": "bin_spotify_auth_main",
       "target": "bin_spotify_auth_build_auth_url"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L135",
+      "weight": 1.0,
+      "source": "bin_spotify_auth_main",
+      "target": "bin_spotify_auth_deliver_to_pi",
+      "confidence_score": 1.0
     },
     {
       "relation": "calls",
@@ -106092,17 +106176,6 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L129",
-      "weight": 1.0,
-      "confidence_score": 1.0,
-      "source": "bin_spotify_auth_main",
-      "target": "bin_spotify_auth_scp_to_pi"
-    },
-    {
-      "relation": "calls",
-      "context": "call",
-      "confidence": "EXTRACTED",
-      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
       "source_location": "L125",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -106119,6 +106192,28 @@
       "confidence_score": 1.0,
       "source": "bin_spotify_auth_main",
       "target": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_result"
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L388",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "bin_spotify_auth_deliver_to_pi",
+      "target": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_result",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L392",
+      "weight": 1.0,
+      "context": "return_type",
+      "source": "bin_spotify_auth_deliver_to_pi_with_runner",
+      "target": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_result",
+      "confidence_score": 1.0
     },
     {
       "relation": "references",
@@ -106173,17 +106268,6 @@
       "context": "return_type",
       "confidence_score": 1.0,
       "source": "bin_spotify_auth_run_callback_listener",
-      "target": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_result"
-    },
-    {
-      "relation": "references",
-      "confidence": "EXTRACTED",
-      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L373",
-      "weight": 1.0,
-      "context": "return_type",
-      "confidence_score": 1.0,
-      "source": "bin_spotify_auth_scp_to_pi",
       "target": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_result"
     },
     {
@@ -106308,6 +106392,28 @@
       "target": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_hashmap"
     },
     {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L401",
+      "weight": 1.0,
+      "source": "bin_spotify_auth_deliver_to_pi_with_runner",
+      "target": "bin_spotify_auth_write_token_file",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L392",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "source": "bin_spotify_auth_deliver_to_pi_with_runner",
+      "target": "bin_spotify_auth_commandrunner",
+      "confidence_score": 1.0
+    },
+    {
       "relation": "implements",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
@@ -106364,11 +106470,33 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
-      "source_location": "L374",
+      "source_location": "L389",
       "weight": 1.0,
-      "confidence_score": 1.0,
-      "source": "bin_spotify_auth_scp_to_pi",
-      "target": "bin_spotify_auth_scp_to_pi_with_runner"
+      "source": "bin_spotify_auth_deliver_to_pi",
+      "target": "bin_spotify_auth_deliver_to_pi_with_runner",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L548",
+      "weight": 1.0,
+      "source": "bin_spotify_auth_deliver_to_pi_leaves_no_local_token_copy",
+      "target": "bin_spotify_auth_deliver_to_pi_with_runner",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L402",
+      "weight": 1.0,
+      "source": "bin_spotify_auth_deliver_to_pi_with_runner",
+      "target": "bin_spotify_auth_scp_to_pi_with_runner",
+      "confidence_score": 1.0
     },
     {
       "relation": "calls",
@@ -106456,6 +106584,17 @@
       "target": "crates_radiobox_orchestrator_src_bin_spotify_auth_rs_vec"
     },
     {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L539",
+      "weight": 1.0,
+      "source": "bin_spotify_auth_deliver_to_pi_leaves_no_local_token_copy",
+      "target": "bin_spotify_auth_recordingrunner_new",
+      "confidence_score": 1.0
+    },
+    {
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
@@ -106476,6 +106615,17 @@
       "confidence_score": 1.0,
       "source": "bin_spotify_auth_scp_to_pi_staged_then_install_shape",
       "target": "bin_spotify_auth_recordingrunner_new"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+      "source_location": "L564",
+      "weight": 1.0,
+      "source": "bin_spotify_auth_deliver_to_pi_leaves_no_local_token_copy",
+      "target": "bin_spotify_auth_recordingrunner_recorded",
+      "confidence_score": 1.0
     },
     {
       "relation": "calls",
@@ -111450,9 +111600,9 @@
       "source_location": "L30",
       "weight": 1.0,
       "context": "import",
+      "confidence_score": 1.0,
       "source": "src_forcestop",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_mutex",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_mutex"
     },
     {
       "relation": "imports_from",
@@ -111461,9 +111611,9 @@
       "source_location": "L27",
       "weight": 1.0,
       "context": "import",
+      "confidence_score": 1.0,
       "source": "src_forcestop",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_path",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_path"
     },
     {
       "relation": "imports_from",
@@ -111472,9 +111622,9 @@
       "source_location": "L161",
       "weight": 1.0,
       "context": "import",
+      "confidence_score": 1.0,
       "source": "src_forcestop",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_tempdir",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_tempdir"
     },
     {
       "relation": "contains",
@@ -111482,9 +111632,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L163",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop",
-      "target": "src_forcestop_cfg",
-      "confidence_score": 1.0
+      "target": "src_forcestop_cfg"
     },
     {
       "relation": "contains",
@@ -111492,9 +111642,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L191",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop",
-      "target": "src_forcestop_disabled_force_stop_is_a_noop_and_does_not_signal",
-      "confidence_score": 1.0
+      "target": "src_forcestop_disabled_force_stop_is_a_noop_and_does_not_signal"
     },
     {
       "relation": "contains",
@@ -111502,9 +111652,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L92",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop",
-      "target": "src_forcestop_forcestopclient",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopclient"
     },
     {
       "relation": "contains",
@@ -111512,9 +111662,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L41",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop",
-      "target": "src_forcestop_forcestopconfig",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopconfig"
     },
     {
       "relation": "contains",
@@ -111522,9 +111672,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L172",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop",
-      "target": "src_forcestop_signal_writes_sentinel_then_cooldown_suppresses_rewrite",
-      "confidence_score": 1.0
+      "target": "src_forcestop_signal_writes_sentinel_then_cooldown_suppresses_rewrite"
     },
     {
       "relation": "contains",
@@ -111532,9 +111682,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L70",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop",
-      "target": "src_forcestop_signaloutcome",
-      "confidence_score": 1.0
+      "target": "src_forcestop_signaloutcome"
     },
     {
       "relation": "contains",
@@ -111542,9 +111692,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L136",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop",
-      "target": "src_forcestop_write_sentinel",
-      "confidence_score": 1.0
+      "target": "src_forcestop_write_sentinel"
     },
     {
       "relation": "references",
@@ -111553,9 +111703,9 @@
       "source_location": "L163",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "src_forcestop_cfg",
-      "target": "src_forcestop_forcestopconfig",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopconfig"
     },
     {
       "relation": "references",
@@ -111564,9 +111714,9 @@
       "source_location": "L93",
       "weight": 1.0,
       "context": "field",
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient",
-      "target": "src_forcestop_forcestopconfig",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopconfig"
     },
     {
       "relation": "references",
@@ -111575,9 +111725,9 @@
       "source_location": "L98",
       "weight": 1.0,
       "context": "parameter_type",
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient_new",
-      "target": "src_forcestop_forcestopconfig",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopconfig"
     },
     {
       "relation": "references",
@@ -111586,9 +111736,9 @@
       "source_location": "L53",
       "weight": 1.0,
       "context": "field",
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopconfig",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_duration",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_duration"
     },
     {
       "relation": "references",
@@ -111597,9 +111747,9 @@
       "source_location": "L51",
       "weight": 1.0,
       "context": "field",
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopconfig",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_pathbuf",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_pathbuf"
     },
     {
       "relation": "method",
@@ -111607,9 +111757,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L59",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopconfig",
-      "target": "src_forcestop_forcestopconfig_disabled",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopconfig_disabled"
     },
     {
       "relation": "references",
@@ -111618,9 +111768,9 @@
       "source_location": "L59",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopconfig_disabled",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_self",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_self"
     },
     {
       "relation": "references",
@@ -111629,9 +111779,9 @@
       "source_location": "L98",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient_new",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_self",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_self"
     },
     {
       "relation": "references",
@@ -111640,9 +111790,9 @@
       "source_location": "L114",
       "weight": 1.0,
       "context": "generic_arg",
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient_signal",
-      "target": "src_forcestop_signaloutcome",
-      "confidence_score": 1.0
+      "target": "src_forcestop_signaloutcome"
     },
     {
       "relation": "method",
@@ -111650,9 +111800,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L85",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_signaloutcome",
-      "target": "src_forcestop_signaloutcome_stopping",
-      "confidence_score": 1.0
+      "target": "src_forcestop_signaloutcome_stopping"
     },
     {
       "relation": "references",
@@ -111661,9 +111811,9 @@
       "source_location": "L94",
       "weight": 1.0,
       "context": "generic_arg",
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_instant",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_instant"
     },
     {
       "relation": "references",
@@ -111672,9 +111822,9 @@
       "source_location": "L94",
       "weight": 1.0,
       "context": "field",
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_mutex",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_mutex"
     },
     {
       "relation": "references",
@@ -111683,9 +111833,9 @@
       "source_location": "L94",
       "weight": 1.0,
       "context": "generic_arg",
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_option",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_option"
     },
     {
       "relation": "method",
@@ -111693,9 +111843,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L105",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient",
-      "target": "src_forcestop_forcestopclient_enabled",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopclient_enabled"
     },
     {
       "relation": "method",
@@ -111703,9 +111853,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L98",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient",
-      "target": "src_forcestop_forcestopclient_new",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopclient_new"
     },
     {
       "relation": "method",
@@ -111713,9 +111863,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L153",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient",
-      "target": "src_forcestop_forcestopclient_sentinel_path",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopclient_sentinel_path"
     },
     {
       "relation": "method",
@@ -111723,9 +111873,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L114",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient",
-      "target": "src_forcestop_forcestopclient_signal",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopclient_signal"
     },
     {
       "relation": "calls",
@@ -111734,9 +111884,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L192",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_disabled_force_stop_is_a_noop_and_does_not_signal",
-      "target": "src_forcestop_forcestopclient_new",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopclient_new"
     },
     {
       "relation": "calls",
@@ -111745,9 +111895,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L173",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_signal_writes_sentinel_then_cooldown_suppresses_rewrite",
-      "target": "src_forcestop_forcestopclient_new",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopclient_new"
     },
     {
       "relation": "calls",
@@ -111756,9 +111906,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L197",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_disabled_force_stop_is_a_noop_and_does_not_signal",
-      "target": "src_forcestop_forcestopclient_signal",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopclient_signal"
     },
     {
       "relation": "references",
@@ -111767,9 +111917,9 @@
       "source_location": "L114",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient_signal",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_result",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_result"
     },
     {
       "relation": "calls",
@@ -111778,9 +111928,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L124",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient_signal",
-      "target": "src_forcestop_write_sentinel",
-      "confidence_score": 1.0
+      "target": "src_forcestop_write_sentinel"
     },
     {
       "relation": "calls",
@@ -111789,9 +111939,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L181",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_signal_writes_sentinel_then_cooldown_suppresses_rewrite",
-      "target": "src_forcestop_forcestopclient_signal",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopclient_signal"
     },
     {
       "relation": "references",
@@ -111800,9 +111950,9 @@
       "source_location": "L136",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "src_forcestop_write_sentinel",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_result",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_result"
     },
     {
       "relation": "references",
@@ -111811,9 +111961,9 @@
       "source_location": "L136",
       "weight": 1.0,
       "context": "parameter_type",
+      "confidence_score": 1.0,
       "source": "src_forcestop_write_sentinel",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_path",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_path"
     },
     {
       "relation": "references",
@@ -111822,9 +111972,9 @@
       "source_location": "L153",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "src_forcestop_forcestopclient_sentinel_path",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_path",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_path"
     },
     {
       "relation": "calls",
@@ -111833,9 +111983,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L175",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_signal_writes_sentinel_then_cooldown_suppresses_rewrite",
-      "target": "src_forcestop_forcestopclient_sentinel_path",
-      "confidence_score": 1.0
+      "target": "src_forcestop_forcestopclient_sentinel_path"
     },
     {
       "relation": "references",
@@ -111844,9 +111994,9 @@
       "source_location": "L163",
       "weight": 1.0,
       "context": "parameter_type",
+      "confidence_score": 1.0,
       "source": "src_forcestop_cfg",
-      "target": "crates_radiobox_orchestrator_src_forcestop_rs_tempdir",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_forcestop_rs_tempdir"
     },
     {
       "relation": "calls",
@@ -111855,9 +112005,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L193",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_disabled_force_stop_is_a_noop_and_does_not_signal",
-      "target": "src_forcestop_cfg",
-      "confidence_score": 1.0
+      "target": "src_forcestop_cfg"
     },
     {
       "relation": "calls",
@@ -111866,9 +112016,9 @@
       "source_file": "crates/radiobox-orchestrator/src/forcestop.rs",
       "source_location": "L174",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_forcestop_signal_writes_sentinel_then_cooldown_suppresses_rewrite",
-      "target": "src_forcestop_cfg",
-      "confidence_score": 1.0
+      "target": "src_forcestop_cfg"
     },
     {
       "relation": "imports_from",
@@ -131921,9 +132071,9 @@
       "source_location": "L77",
       "weight": 1.0,
       "context": "generic_arg",
+      "confidence_score": 1.0,
       "source": "src_server_serverstate",
-      "target": "forcestopclient",
-      "confidence_score": 1.0
+      "target": "forcestopclient"
     },
     {
       "relation": "references",
@@ -154636,9 +154786,9 @@
       "source_location": "L239",
       "weight": 1.0,
       "context": "import",
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop",
-      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_intentvia",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_intentvia"
     },
     {
       "relation": "imports_from",
@@ -154679,9 +154829,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L303",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop",
-      "target": "playback_control_pause_resume_stop_degraded_resume_keeps_authorisation_error_without_signalling",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_degraded_resume_keeps_authorisation_error_without_signalling"
     },
     {
       "relation": "contains",
@@ -154689,9 +154839,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L254",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop",
-      "target": "playback_control_pause_resume_stop_degraded_spotify_ctx",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_degraded_spotify_ctx"
     },
     {
       "relation": "contains",
@@ -154699,9 +154849,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L331",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop",
-      "target": "playback_control_pause_resume_stop_degraded_stop_with_kill_switch_off_falls_through_to_error",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_degraded_stop_with_kill_switch_off_falls_through_to_error"
     },
     {
       "relation": "contains",
@@ -154709,9 +154859,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L272",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop",
-      "target": "playback_control_pause_resume_stop_degraded_user_stop_signals_force_stop_and_confirms",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_degraded_user_stop_signals_force_stop_and_confirms"
     },
     {
       "relation": "contains",
@@ -154729,9 +154879,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L221",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop",
-      "target": "playback_control_pause_resume_stop_spotify_unauthorised_failure",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_spotify_unauthorised_failure"
     },
     {
       "relation": "contains",
@@ -154739,9 +154889,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L169",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop",
-      "target": "playback_control_pause_resume_stop_try_force_stop",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_try_force_stop"
     },
     {
       "relation": "imports_from",
@@ -154750,9 +154900,9 @@
       "source_location": "L243",
       "weight": 1.0,
       "context": "import",
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop",
-      "target": "tests_common",
-      "confidence_score": 1.0
+      "target": "tests_common"
     },
     {
       "relation": "calls",
@@ -154761,9 +154911,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L309",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_degraded_resume_keeps_authorisation_error_without_signalling",
-      "target": "playback_control_pause_resume_stop_dispatch_spotify_playback",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_dispatch_spotify_playback"
     },
     {
       "relation": "calls",
@@ -154772,9 +154922,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L337",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_degraded_stop_with_kill_switch_off_falls_through_to_error",
-      "target": "playback_control_pause_resume_stop_dispatch_spotify_playback",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_dispatch_spotify_playback"
     },
     {
       "relation": "calls",
@@ -154783,9 +154933,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L280",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_degraded_user_stop_signals_force_stop_and_confirms",
-      "target": "playback_control_pause_resume_stop_dispatch_spotify_playback",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_dispatch_spotify_playback"
     },
     {
       "relation": "references",
@@ -154871,9 +155021,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L47",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_dispatch_spotify_playback",
-      "target": "playback_control_pause_resume_stop_spotify_unauthorised_failure",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_spotify_unauthorised_failure"
     },
     {
       "relation": "calls",
@@ -154882,9 +155032,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L43",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_dispatch_spotify_playback",
-      "target": "playback_control_pause_resume_stop_try_force_stop",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_try_force_stop"
     },
     {
       "relation": "references",
@@ -154893,9 +155043,9 @@
       "source_location": "L254",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_degraded_spotify_ctx",
-      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_orchestratorcontext",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_orchestratorcontext"
     },
     {
       "relation": "references",
@@ -154904,9 +155054,9 @@
       "source_location": "L221",
       "weight": 1.0,
       "context": "parameter_type",
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_spotify_unauthorised_failure",
-      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_orchestratorcontext",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_orchestratorcontext"
     },
     {
       "relation": "references",
@@ -154915,9 +155065,9 @@
       "source_location": "L169",
       "weight": 1.0,
       "context": "parameter_type",
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_try_force_stop",
-      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_orchestratorcontext",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_orchestratorcontext"
     },
     {
       "relation": "references",
@@ -154926,9 +155076,9 @@
       "source_location": "L169",
       "weight": 1.0,
       "context": "parameter_type",
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_try_force_stop",
-      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_resolvedcommand",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_resolvedcommand"
     },
     {
       "relation": "references",
@@ -154937,9 +155087,9 @@
       "source_location": "L169",
       "weight": 1.0,
       "context": "parameter_type",
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_try_force_stop",
-      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_intentvia",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_intentvia"
     },
     {
       "relation": "references",
@@ -154948,9 +155098,9 @@
       "source_location": "L169",
       "weight": 1.0,
       "context": "generic_arg",
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_try_force_stop",
-      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_skilloutcome",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_skilloutcome"
     },
     {
       "relation": "references",
@@ -154959,9 +155109,9 @@
       "source_location": "L221",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_spotify_unauthorised_failure",
-      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_skillfailure",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_skillfailure"
     },
     {
       "relation": "references",
@@ -154970,9 +155120,9 @@
       "source_location": "L169",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_try_force_stop",
-      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_option",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_option"
     },
     {
       "relation": "calls",
@@ -154981,9 +155131,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L306",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_degraded_resume_keeps_authorisation_error_without_signalling",
-      "target": "playback_control_pause_resume_stop_degraded_spotify_ctx",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_degraded_spotify_ctx"
     },
     {
       "relation": "references",
@@ -154992,9 +155142,9 @@
       "source_location": "L254",
       "weight": 1.0,
       "context": "parameter_type",
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_degraded_spotify_ctx",
-      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_pathbuf",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_skills_playback_control_pause_resume_stop_rs_pathbuf"
     },
     {
       "relation": "calls",
@@ -155003,9 +155153,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L334",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_degraded_stop_with_kill_switch_off_falls_through_to_error",
-      "target": "playback_control_pause_resume_stop_degraded_spotify_ctx",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_degraded_spotify_ctx"
     },
     {
       "relation": "calls",
@@ -155014,9 +155164,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
       "source_location": "L275",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "playback_control_pause_resume_stop_degraded_user_stop_signals_force_stop_and_confirms",
-      "target": "playback_control_pause_resume_stop_degraded_spotify_ctx",
-      "confidence_score": 1.0
+      "target": "playback_control_pause_resume_stop_degraded_spotify_ctx"
     },
     {
       "relation": "imports_from",
@@ -211485,9 +211635,9 @@
       "source_file": "deploy/_lib/tests/test_forcestop_units.py",
       "source_location": "L41",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "tests_test_forcestop_units",
-      "target": "tests_test_forcestop_units_forcestopunittests",
-      "confidence_score": 1.0
+      "target": "tests_test_forcestop_units_forcestopunittests"
     },
     {
       "relation": "rationale_for",
@@ -211495,9 +211645,9 @@
       "source_file": "deploy/_lib/tests/test_forcestop_units.py",
       "source_location": "L1",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "tests_test_forcestop_units_rationale_1",
-      "target": "tests_test_forcestop_units",
-      "confidence_score": 1.0
+      "target": "tests_test_forcestop_units"
     },
     {
       "relation": "method",
@@ -211505,9 +211655,9 @@
       "source_file": "deploy/_lib/tests/test_forcestop_units.py",
       "source_location": "L94",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "tests_test_forcestop_units_forcestopunittests",
-      "target": "tests_test_forcestop_units_forcestopunittests_test_env_rendering_installs_the_force_stop_script",
-      "confidence_score": 1.0
+      "target": "tests_test_forcestop_units_forcestopunittests_test_env_rendering_installs_the_force_stop_script"
     },
     {
       "relation": "method",
@@ -211515,9 +211665,9 @@
       "source_file": "deploy/_lib/tests/test_forcestop_units.py",
       "source_location": "L77",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "tests_test_forcestop_units_forcestopunittests",
-      "target": "tests_test_forcestop_units_forcestopunittests_test_install_and_teardown_are_gated_on_librespot_enabled",
-      "confidence_score": 1.0
+      "target": "tests_test_forcestop_units_forcestopunittests_test_install_and_teardown_are_gated_on_librespot_enabled"
     },
     {
       "relation": "method",
@@ -211525,9 +211675,9 @@
       "source_file": "deploy/_lib/tests/test_forcestop_units.py",
       "source_location": "L63",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "tests_test_forcestop_units_forcestopunittests",
-      "target": "tests_test_forcestop_units_forcestopunittests_test_oneshot_restarts_only_and_never_restores_credentials",
-      "confidence_score": 1.0
+      "target": "tests_test_forcestop_units_forcestopunittests_test_oneshot_restarts_only_and_never_restores_credentials"
     },
     {
       "relation": "method",
@@ -211535,9 +211685,9 @@
       "source_file": "deploy/_lib/tests/test_forcestop_units.py",
       "source_location": "L46",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "tests_test_forcestop_units_forcestopunittests",
-      "target": "tests_test_forcestop_units_forcestopunittests_test_path_watches_distinct_sentinel_from_reclaim",
-      "confidence_score": 1.0
+      "target": "tests_test_forcestop_units_forcestopunittests_test_path_watches_distinct_sentinel_from_reclaim"
     },
     {
       "relation": "method",
@@ -211545,9 +211695,9 @@
       "source_file": "deploy/_lib/tests/test_forcestop_units.py",
       "source_location": "L42",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "tests_test_forcestop_units_forcestopunittests",
-      "target": "tests_test_forcestop_units_forcestopunittests_test_unit_templates_exist",
-      "confidence_score": 1.0
+      "target": "tests_test_forcestop_units_forcestopunittests_test_unit_templates_exist"
     },
     {
       "relation": "contains",
@@ -212506,9 +212656,9 @@
       "source_file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-forcestop.sh",
       "source_location": "L33",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "files_radiobox_librespot_forcestop",
-      "target": "files_radiobox_librespot_forcestop_cleanup",
-      "confidence_score": 1.0
+      "target": "files_radiobox_librespot_forcestop_cleanup"
     },
     {
       "relation": "defines",
@@ -212516,9 +212666,9 @@
       "source_file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-forcestop.sh",
       "source_location": "L29",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "files_radiobox_librespot_forcestop",
-      "target": "files_radiobox_librespot_forcestop_log",
-      "confidence_score": 1.0
+      "target": "files_radiobox_librespot_forcestop_log"
     },
     {
       "relation": "contains",
@@ -212526,9 +212676,9 @@
       "source_file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-forcestop.sh",
       "source_location": "L1",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "files_radiobox_librespot_forcestop",
-      "target": "users_mazhewitt_radiobox_deploy_ansible_roles_env_rendering_files_radiobox_librespot_forcestop_sh__entry",
-      "confidence_score": 1.0
+      "target": "users_mazhewitt_radiobox_deploy_ansible_roles_env_rendering_files_radiobox_librespot_forcestop_sh__entry"
     },
     {
       "relation": "calls",
@@ -212537,9 +212687,9 @@
       "source_location": "L44",
       "weight": 1.0,
       "context": "call",
+      "confidence_score": 1.0,
       "source": "users_mazhewitt_radiobox_deploy_ansible_roles_env_rendering_files_radiobox_librespot_forcestop_sh__entry",
-      "target": "files_radiobox_librespot_forcestop_log",
-      "confidence_score": 1.0
+      "target": "files_radiobox_librespot_forcestop_log"
     },
     {
       "relation": "defines",
@@ -247240,9 +247390,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/design.md",
       "source_location": "L1",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_design",
-      "target": "stop_speaker_when_spotify_degraded_design_context",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_design_context"
     },
     {
       "relation": "contains",
@@ -247250,9 +247400,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/design.md",
       "source_location": "L23",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_design",
-      "target": "stop_speaker_when_spotify_degraded_design_decisions",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_design_decisions"
     },
     {
       "relation": "contains",
@@ -247260,9 +247410,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/design.md",
       "source_location": "L11",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_design",
-      "target": "stop_speaker_when_spotify_degraded_design_goals_non_goals",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_design_goals_non_goals"
     },
     {
       "relation": "contains",
@@ -247270,9 +247420,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/design.md",
       "source_location": "L45",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_design",
-      "target": "stop_speaker_when_spotify_degraded_design_open_questions",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_design_open_questions"
     },
     {
       "relation": "contains",
@@ -247280,9 +247430,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/design.md",
       "source_location": "L51",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_design",
-      "target": "stop_speaker_when_spotify_degraded_design_resolved_at_apply_2026_06_14_task_1_3",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_design_resolved_at_apply_2026_06_14_task_1_3"
     },
     {
       "relation": "contains",
@@ -247290,9 +247440,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/design.md",
       "source_location": "L25",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_design_decisions",
-      "target": "stop_speaker_when_spotify_degraded_design_d1_force_stop_restart_librespot_no_credential_restore",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_design_d1_force_stop_restart_librespot_no_credential_restore"
     },
     {
       "relation": "contains",
@@ -247300,9 +247450,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/design.md",
       "source_location": "L28",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_design_decisions",
-      "target": "stop_speaker_when_spotify_degraded_design_d2_a_distinct_trigger_not_reuse_of_the_reclaim_unit",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_design_d2_a_distinct_trigger_not_reuse_of_the_reclaim_unit"
     },
     {
       "relation": "contains",
@@ -247310,9 +247460,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/design.md",
       "source_location": "L31",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_design_decisions",
-      "target": "stop_speaker_when_spotify_degraded_design_d3_fallback_fires_on_the_degraded_outcome_of_a_user_stop_not_pre_emptively",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_design_d3_fallback_fires_on_the_degraded_outcome_of_a_user_stop_not_pre_emptively"
     },
     {
       "relation": "contains",
@@ -247320,9 +247470,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/design.md",
       "source_location": "L36",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_design_decisions",
-      "target": "stop_speaker_when_spotify_degraded_design_d4_scoped_to_user_initiated_stop_pause_background_ducking_excluded",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_design_d4_scoped_to_user_initiated_stop_pause_background_ducking_excluded"
     },
     {
       "relation": "contains",
@@ -247330,9 +247480,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/design.md",
       "source_location": "L39",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_design_decisions",
-      "target": "stop_speaker_when_spotify_degraded_design_d5_spoken_confirmation_even_on_the_degraded_path",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_design_d5_spoken_confirmation_even_on_the_degraded_path"
     },
     {
       "relation": "contains",
@@ -247340,9 +247490,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/design.md",
       "source_location": "L42",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_design_decisions",
-      "target": "stop_speaker_when_spotify_degraded_design_d6_cooldown_reuses_reclaim_s_guard_shape",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_design_d6_cooldown_reuses_reclaim_s_guard_shape"
     },
     {
       "relation": "contains",
@@ -247350,9 +247500,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/design.md",
       "source_location": "L57",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_design_resolved_at_apply_2026_06_14_task_1_3",
-      "target": "stop_speaker_when_spotify_degraded_design_config_task_3_2",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_design_config_task_3_2"
     },
     {
       "relation": "contains",
@@ -247360,9 +247510,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/proposal.md",
       "source_location": "L15",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_proposal",
-      "target": "stop_speaker_when_spotify_degraded_proposal_capabilities",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_proposal_capabilities"
     },
     {
       "relation": "contains",
@@ -247370,9 +247520,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/proposal.md",
       "source_location": "L23",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_proposal",
-      "target": "stop_speaker_when_spotify_degraded_proposal_impact",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_proposal_impact"
     },
     {
       "relation": "contains",
@@ -247380,9 +247530,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/proposal.md",
       "source_location": "L7",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_proposal",
-      "target": "stop_speaker_when_spotify_degraded_proposal_what_changes",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_proposal_what_changes"
     },
     {
       "relation": "contains",
@@ -247390,9 +247540,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/proposal.md",
       "source_location": "L1",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_proposal",
-      "target": "stop_speaker_when_spotify_degraded_proposal_why",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_proposal_why"
     },
     {
       "relation": "contains",
@@ -247400,9 +247550,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/proposal.md",
       "source_location": "L20",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_proposal_capabilities",
-      "target": "stop_speaker_when_spotify_degraded_proposal_modified_capabilities",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_proposal_modified_capabilities"
     },
     {
       "relation": "contains",
@@ -247410,9 +247560,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/proposal.md",
       "source_location": "L17",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_proposal_capabilities",
-      "target": "stop_speaker_when_spotify_degraded_proposal_new_capabilities",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_proposal_new_capabilities"
     },
     {
       "relation": "contains",
@@ -247420,9 +247570,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/specs/spotify-degraded-stop/spec.md",
       "source_location": "L1",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "spotify_degraded_stop_spec",
-      "target": "spotify_degraded_stop_spec_added_requirements",
-      "confidence_score": 1.0
+      "target": "spotify_degraded_stop_spec_added_requirements"
     },
     {
       "relation": "contains",
@@ -247430,9 +247580,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/specs/spotify-degraded-stop/spec.md",
       "source_location": "L31",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "spotify_degraded_stop_spec_added_requirements",
-      "target": "spotify_degraded_stop_spec_requirement_force_stop_is_driven_by_a_privilege_separated_host_trigger",
-      "confidence_score": 1.0
+      "target": "spotify_degraded_stop_spec_requirement_force_stop_is_driven_by_a_privilege_separated_host_trigger"
     },
     {
       "relation": "contains",
@@ -247440,9 +247590,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/specs/spotify-degraded-stop/spec.md",
       "source_location": "L50",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "spotify_degraded_stop_spec_added_requirements",
-      "target": "spotify_degraded_stop_spec_requirement_force_stop_restarts_only_and_does_not_restore_credentials",
-      "confidence_score": 1.0
+      "target": "spotify_degraded_stop_spec_requirement_force_stop_restarts_only_and_does_not_restore_credentials"
     },
     {
       "relation": "contains",
@@ -247450,9 +247600,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/specs/spotify-degraded-stop/spec.md",
       "source_location": "L3",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "spotify_degraded_stop_spec_added_requirements",
-      "target": "spotify_degraded_stop_spec_requirement_voice_stop_halts_the_speaker_when_the_spotify_web_api_is_degraded",
-      "confidence_score": 1.0
+      "target": "spotify_degraded_stop_spec_requirement_voice_stop_halts_the_speaker_when_the_spotify_web_api_is_degraded"
     },
     {
       "relation": "contains",
@@ -247460,9 +247610,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/specs/spotify-degraded-stop/spec.md",
       "source_location": "L24",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "spotify_degraded_stop_spec_requirement_voice_stop_halts_the_speaker_when_the_spotify_web_api_is_degraded",
-      "target": "spotify_degraded_stop_spec_scenario_background_ducking_pause_does_not_force_stop",
-      "confidence_score": 1.0
+      "target": "spotify_degraded_stop_spec_scenario_background_ducking_pause_does_not_force_stop"
     },
     {
       "relation": "contains",
@@ -247470,9 +247620,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/specs/spotify-degraded-stop/spec.md",
       "source_location": "L17",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "spotify_degraded_stop_spec_requirement_voice_stop_halts_the_speaker_when_the_spotify_web_api_is_degraded",
-      "target": "spotify_degraded_stop_spec_scenario_degraded_play_still_speaks_the_authorisation_error_unchanged",
-      "confidence_score": 1.0
+      "target": "spotify_degraded_stop_spec_scenario_degraded_play_still_speaks_the_authorisation_error_unchanged"
     },
     {
       "relation": "contains",
@@ -247480,9 +247630,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/specs/spotify-degraded-stop/spec.md",
       "source_location": "L7",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "spotify_degraded_stop_spec_requirement_voice_stop_halts_the_speaker_when_the_spotify_web_api_is_degraded",
-      "target": "spotify_degraded_stop_spec_scenario_degraded_stop_force_stops_the_speaker",
-      "confidence_score": 1.0
+      "target": "spotify_degraded_stop_spec_scenario_degraded_stop_force_stops_the_speaker"
     },
     {
       "relation": "contains",
@@ -247490,9 +247640,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/specs/spotify-degraded-stop/spec.md",
       "source_location": "L35",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "spotify_degraded_stop_spec_requirement_force_stop_is_driven_by_a_privilege_separated_host_trigger",
-      "target": "spotify_degraded_stop_spec_scenario_orchestrator_signals_the_host_trigger_which_restarts_librespot",
-      "confidence_score": 1.0
+      "target": "spotify_degraded_stop_spec_scenario_orchestrator_signals_the_host_trigger_which_restarts_librespot"
     },
     {
       "relation": "contains",
@@ -247500,9 +247650,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/specs/spotify-degraded-stop/spec.md",
       "source_location": "L43",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "spotify_degraded_stop_spec_requirement_force_stop_is_driven_by_a_privilege_separated_host_trigger",
-      "target": "spotify_degraded_stop_spec_scenario_repeated_stops_within_the_cooldown_do_not_restart_twice",
-      "confidence_score": 1.0
+      "target": "spotify_degraded_stop_spec_scenario_repeated_stops_within_the_cooldown_do_not_restart_twice"
     },
     {
       "relation": "contains",
@@ -247510,9 +247660,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/specs/spotify-degraded-stop/spec.md",
       "source_location": "L60",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "spotify_degraded_stop_spec_requirement_force_stop_restarts_only_and_does_not_restore_credentials",
-      "target": "spotify_degraded_stop_spec_scenario_force_stop_and_reclaim_are_independent_triggers",
-      "confidence_score": 1.0
+      "target": "spotify_degraded_stop_spec_scenario_force_stop_and_reclaim_are_independent_triggers"
     },
     {
       "relation": "contains",
@@ -247520,9 +247670,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/specs/spotify-degraded-stop/spec.md",
       "source_location": "L54",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "spotify_degraded_stop_spec_requirement_force_stop_restarts_only_and_does_not_restore_credentials",
-      "target": "spotify_degraded_stop_spec_scenario_force_stop_does_not_touch_the_credential_cache",
-      "confidence_score": 1.0
+      "target": "spotify_degraded_stop_spec_scenario_force_stop_does_not_touch_the_credential_cache"
     },
     {
       "relation": "contains",
@@ -247530,9 +247680,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/tasks.md",
       "source_location": "L1",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_tasks",
-      "target": "stop_speaker_when_spotify_degraded_tasks_tasks_stop_speaker_when_spotify_degraded",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_tasks_tasks_stop_speaker_when_spotify_degraded"
     },
     {
       "relation": "contains",
@@ -247540,9 +247690,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/tasks.md",
       "source_location": "L8",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_tasks_tasks_stop_speaker_when_spotify_degraded",
-      "target": "stop_speaker_when_spotify_degraded_tasks_1_pre_work_confirm_assumptions",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_tasks_1_pre_work_confirm_assumptions"
     },
     {
       "relation": "contains",
@@ -247550,9 +247700,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/tasks.md",
       "source_location": "L14",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_tasks_tasks_stop_speaker_when_spotify_degraded",
-      "target": "stop_speaker_when_spotify_degraded_tasks_2_deploy_plumbing_host_force_stop_trigger_satellite",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_tasks_2_deploy_plumbing_host_force_stop_trigger_satellite"
     },
     {
       "relation": "contains",
@@ -247560,9 +247710,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/tasks.md",
       "source_location": "L21",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_tasks_tasks_stop_speaker_when_spotify_degraded",
-      "target": "stop_speaker_when_spotify_degraded_tasks_3_orchestrator_force_stop_trigger_client",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_tasks_3_orchestrator_force_stop_trigger_client"
     },
     {
       "relation": "contains",
@@ -247570,9 +247720,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/tasks.md",
       "source_location": "L27",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_tasks_tasks_stop_speaker_when_spotify_degraded",
-      "target": "stop_speaker_when_spotify_degraded_tasks_4_orchestrator_degraded_stop_fallback",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_tasks_4_orchestrator_degraded_stop_fallback"
     },
     {
       "relation": "contains",
@@ -247580,9 +247730,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/tasks.md",
       "source_location": "L34",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_tasks_tasks_stop_speaker_when_spotify_degraded",
-      "target": "stop_speaker_when_spotify_degraded_tasks_5_verification",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_tasks_5_verification"
     },
     {
       "relation": "contains",
@@ -247590,9 +247740,9 @@
       "source_file": "openspec/changes/stop-speaker-when-spotify-degraded/tasks.md",
       "source_location": "L40",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "stop_speaker_when_spotify_degraded_tasks_tasks_stop_speaker_when_spotify_degraded",
-      "target": "stop_speaker_when_spotify_degraded_tasks_6_docs",
-      "confidence_score": 1.0
+      "target": "stop_speaker_when_spotify_degraded_tasks_6_docs"
     },
     {
       "relation": "contains",
@@ -267508,5 +267658,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "3566178a2036324575ce4707547fea30bc16790b"
+  "built_at_commit": "fc07ac4d6f05a70f6fda2a612de3c055e4c686ef"
 }
