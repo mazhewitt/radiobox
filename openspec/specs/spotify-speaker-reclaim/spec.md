@@ -2,6 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change reclaim-kitchen-spotify-speaker. Update Purpose after archive.
+
+This capability is a sibling of `spotify-degraded-stop`: both are privilege-separated host triggers driven by the orchestrator, but they are distinct units with distinct sentinels. Reclaim fires on `DeviceNotFound` and restores the kitchen credential blob before restart; force-stop fires on `Degraded` and is restart-only (no credential restore). See `spotify-degraded-stop` for the force-stop side.
+
 ## Requirements
 ### Requirement: Orchestrator can reclaim the kitchen Connect device to the kitchen account
 
