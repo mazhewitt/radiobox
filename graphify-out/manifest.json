@@ -460,9 +460,9 @@
     "semantic_hash": "9cccf9e7bd837e84fbf4ef0f7d1bf683"
   },
   "crates/radiobox-orchestrator/src/bin/spotify_auth.rs": {
-    "mtime": 1781212545.3409555,
-    "ast_hash": "3cedb2a95a22a2461de395f3a7b51d06",
-    "semantic_hash": "3cedb2a95a22a2461de395f3a7b51d06"
+    "mtime": 1781508043.464422,
+    "ast_hash": "2cdd1cef0d2b641a5a6afc2301c53576",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/canned_lookup.rs": {
     "mtime": 1781212545.3410208,
@@ -5635,8 +5635,8 @@
     "semantic_hash": ""
   },
   "openspec/changes/stop-speaker-when-spotify-degraded/tasks.md": {
-    "mtime": 1781465382.0607123,
-    "ast_hash": "7f6105a37831202b008c9a9b792a24e4",
+    "mtime": 1781502694.4199932,
+    "ast_hash": "0bc06bb719f55c5137e1a36532d0fa84",
     "semantic_hash": ""
   }
 }
