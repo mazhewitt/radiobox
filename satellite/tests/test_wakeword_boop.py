@@ -394,11 +394,16 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
             0, len(speech_pcm) - wakeword.FRAME_SAMPLES + 1, wakeword.FRAME_SAMPLES
         )
     ]
-    # ~3 silence frames (240ms) is enough to trip the first window's
-    # no_speech bail (vad_no_speech_ms=200) but small enough that the
-    # second window opens on the speech_frames immediately.
+    # Enough leading silence to trip the first window's no-speech bail, with
+    # margin. The bail needs ceil(vad_no_speech_ms / VAD_CHUNK_MS) =
+    # ceil(200/32) = 7 silent VAD sub-chunks (~224ms). The wake detector
+    # consumes the first frame before the capture window opens, and frames are
+    # 80ms (2-3 sub-chunks each), so ~3 in-window silence frames are required —
+    # i.e. >=4 total. Six gives a safe margin while leaving the bulk of the
+    # silence (and all the speech_frames) for the second window, which opens
+    # with the patient 3000ms no-speech budget.
     silence_frames = [
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(3)
+        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(6)
     ]
     all_frames = silence_frames + speech_frames
 

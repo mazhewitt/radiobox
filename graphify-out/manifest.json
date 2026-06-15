@@ -1195,8 +1195,8 @@
     "semantic_hash": "2fb686de50fe86845284b786cb3915d2"
   },
   "crates/radiobox-voice/src/ranker.rs": {
-    "mtime": 1781374007.1026285,
-    "ast_hash": "599cca3aa2fb5f69f2fb3c16b1c42cec",
+    "mtime": 1781513724.9696462,
+    "ast_hash": "4e0ac6f8a5061637668944269e7605f0",
     "semantic_hash": ""
   },
   "crates/radiobox-voice/src/resolve.rs": {
@@ -1345,9 +1345,9 @@
     "semantic_hash": "024ea4f527baf3efd537e8be1221f4a3"
   },
   "deploy/satellite/tests/play-stop-fixture-e2e.sh": {
-    "mtime": 1781212545.3608027,
-    "ast_hash": "09c92657d3d1b3bd7b12b6093aa30eae",
-    "semantic_hash": "09c92657d3d1b3bd7b12b6093aa30eae"
+    "mtime": 1781514311.8130467,
+    "ast_hash": "9c2214fddad876be6a49a3a1ab4d79eb",
+    "semantic_hash": ""
   },
   "deploy/satellite/tests/play-stop-live-radio-fixture-e2e.sh": {
     "mtime": 1781212545.360878,
@@ -1985,9 +1985,9 @@
     "semantic_hash": "4bd356f4e6031abfcd787c27d4658ad5"
   },
   "satellite/src/wakeword.py": {
-    "mtime": 1781212545.5052376,
-    "ast_hash": "2cc151f7223bcf8ca37aef96c4a42c35",
-    "semantic_hash": "2cc151f7223bcf8ca37aef96c4a42c35"
+    "mtime": 1781512480.2647283,
+    "ast_hash": "da9c5e86cdd85122b2e1c663628804c7",
+    "semantic_hash": ""
   },
   "satellite/tests/__init__.py": {
     "mtime": 1781212545.505299,
@@ -2010,9 +2010,9 @@
     "semantic_hash": "7f2c2a47bbc544f9df09511bc8d69390"
   },
   "satellite/tests/test_wakeword_boop.py": {
-    "mtime": 1781212545.5055485,
-    "ast_hash": "77e8adfe7f6a21967bda0331a73164e2",
-    "semantic_hash": "77e8adfe7f6a21967bda0331a73164e2"
+    "mtime": 1781512797.8506932,
+    "ast_hash": "ba36d077382e7c3f74aa43504b9433df",
+    "semantic_hash": ""
   },
   "satellite/tests/test_wakeword_cancel.py": {
     "mtime": 1781212545.5056143,
@@ -3855,9 +3855,9 @@
     "semantic_hash": "b1d1964295521ade8d9eb9b2330905e6"
   },
   "openspec/specs/wake-word-loop/spec.md": {
-    "mtime": 1781212545.4151728,
-    "ast_hash": "011869b1a4d408a9a9841d4538a1db78",
-    "semantic_hash": "011869b1a4d408a9a9841d4538a1db78"
+    "mtime": 1781512904.3866982,
+    "ast_hash": "3042befc972f5b56dcf7bf0dbcef34d1",
+    "semantic_hash": ""
   },
   "openspec/specs/wakeword-packaging/spec.md": {
     "mtime": 1781212545.4152422,
@@ -5565,8 +5565,8 @@
     "semantic_hash": ""
   },
   "openspec/specs/spotify-speaker-reclaim/spec.md": {
-    "mtime": 1781345818.848246,
-    "ast_hash": "33fb49a393dd6ff2ca646135a82e54a9",
+    "mtime": 1781510366.523187,
+    "ast_hash": "943220fe5061cdb68c56fad4645fda90",
     "semantic_hash": ""
   },
   "resolver/tests/unit/fixtures/search-ten-years-after-brexit.yaml": {
@@ -5614,29 +5614,29 @@
     "ast_hash": "d6978a0be0afeff681dec450151b351a",
     "semantic_hash": ""
   },
-  "openspec/changes/stop-speaker-when-spotify-degraded/.openspec.yaml": {
-    "mtime": 1781464062.8806598,
-    "ast_hash": "d3f3cdfce511e197472e6dee42eaf5d8",
+  "satellite/src/turn_policy.py": {
+    "mtime": 1781512081.2854137,
+    "ast_hash": "2f13128a3203391b37bdb8113f7bce23",
     "semantic_hash": ""
   },
-  "openspec/changes/stop-speaker-when-spotify-degraded/design.md": {
-    "mtime": 1781464758.760064,
-    "ast_hash": "e3d4fabf55414ff014f9f093553de925",
+  "satellite/tests/test_turn_policy.py": {
+    "mtime": 1781512028.6654725,
+    "ast_hash": "9de4902d3ecfd1ef521c569e17b8dbb4",
     "semantic_hash": ""
   },
-  "openspec/changes/stop-speaker-when-spotify-degraded/proposal.md": {
-    "mtime": 1781464086.8934076,
-    "ast_hash": "276f18978de58b0939cc52fccbe95850",
+  "CONTEXT.md": {
+    "mtime": 1781512524.472209,
+    "ast_hash": "bf1ce07fe09ac779a8f2dafb3ced21e0",
     "semantic_hash": ""
   },
-  "openspec/changes/stop-speaker-when-spotify-degraded/specs/spotify-degraded-stop/spec.md": {
-    "mtime": 1781464140.1998734,
-    "ast_hash": "d09acc4cfb7dc2c20e89978d0f2e7fe1",
+  "openspec/specs/spotify-degraded-stop/spec.md": {
+    "mtime": 1781510360.9913137,
+    "ast_hash": "6a2cc898b127d7d7e6806113d79dcb1a",
     "semantic_hash": ""
   },
-  "openspec/changes/stop-speaker-when-spotify-degraded/tasks.md": {
-    "mtime": 1781502694.4199932,
-    "ast_hash": "0bc06bb719f55c5137e1a36532d0fa84",
+  "satellite/tests/test_packaging_manifest.py": {
+    "mtime": 1781517995.4826403,
+    "ast_hash": "4fd58853285af530c3d987097ca15cbb",
     "semantic_hash": ""
   }
 }

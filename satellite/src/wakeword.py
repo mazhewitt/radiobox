@@ -37,6 +37,25 @@ try:
 except ImportError:
     from src.span import new_turn_id, set_turn_id, span as trace_span
 
+try:
+    from turn_policy import (
+        ActionKind,
+        FirstWindowFacts,
+        SecondWindowFacts,
+        WavSource,
+        decide_after_first_window,
+        decide_after_second_window,
+    )
+except ImportError:
+    from src.turn_policy import (
+        ActionKind,
+        FirstWindowFacts,
+        SecondWindowFacts,
+        WavSource,
+        decide_after_first_window,
+        decide_after_second_window,
+    )
+
 LOG = logging.getLogger("radiobox.wakeword")
 
 SAMPLE_RATE = 16000
@@ -1559,6 +1578,150 @@ def dispatch_async(cfg: Config, wav_bytes: bytes, *, confidence: float, turn_id:
     ).start()
 
 
+def _execute_dispatch(
+    cfg: Config,
+    action,
+    *,
+    turn_id: str,
+    best_score: float,
+    captured: list[np.ndarray],
+    preroll_slice: np.ndarray | None = None,
+) -> None:
+    """Execute a DISPATCH ``TurnAction``: cues, WAV assembly, POST /listen.
+
+    This is the satellite's reusable capture-and-dispatch step. The wake path,
+    the after-boop second window, and (in future) an orchestrator-triggered
+    follow-up turn all route their captured audio through here so the
+    cue/dispatch contract lives in exactly one place. The decision of WHICH
+    WAV to build and WHICH cues to fire is carried by ``action`` (from the
+    turn policy); this function only enacts it.
+    """
+    if action.play_tick:
+        play_tick(cfg)
+    if action.schedule_ack:
+        schedule_deferred_ack(cfg.ack_grace_ms, turn_id=turn_id)
+
+    if action.wav_source == WavSource.PREROLL_PLUS_CAPTURE:
+        if cfg.input_mode == "fixture":
+            assert cfg.fixture_path is not None
+            wav_bytes = cfg.fixture_path.read_bytes()
+            dispatch(cfg, wav_bytes, confidence=best_score, turn_id=turn_id)
+            return
+        # Prepend the preroll slice so the wake phrase is in the WAV.
+        all_samples = (
+            [preroll_slice] + captured
+            if preroll_slice is not None and preroll_slice.size
+            else captured
+        )
+        wav_bytes = encode_wav(np.concatenate(all_samples))
+    elif action.wav_source == WavSource.PREROLL_ONLY:
+        assert preroll_slice is not None
+        wav_bytes = encode_wav(preroll_slice)
+    elif action.wav_source == WavSource.CAPTURE_ONLY:
+        wav_bytes = encode_wav(np.concatenate(captured))
+    else:
+        return
+
+    dispatch_async(cfg, wav_bytes, confidence=best_score, turn_id=turn_id)
+
+
+def _run_second_window(
+    cfg: Config,
+    frames: Iterator[np.ndarray],
+    vad,
+    *,
+    capture_frames: int,
+    turn_id: str,
+    best_score: float,
+    wake_detect_ns: int,
+    listen_token: object | None,
+) -> None:
+    """Play the late-boop, open a second VAD window, and act on its outcome.
+
+    Option 2 (unified-barge-in follow-up): the late-boop is a "go ahead, I'm
+    still listening" prompt, not a "gave up" cue. After firing the boop we
+    re-open capture so the user can speak their command. If the second window
+    also no-speeches, we truly give up and release the orchestrator's listen
+    window.
+    """
+    play_late_boop()
+    # Small grace for the boop to drain — on hardware with a separate
+    # canned-ack sink this is just a courtesy delay; on UTM where mic+speaker
+    # share the device, it stops the boop tone polluting the capture's
+    # leading edge.
+    time.sleep(0.25)
+    # Drain any audio captured during the boop so VAD starts fresh.
+    vad.reset()
+    # Second window is more patient than the first: the user heard a "go
+    # ahead" prompt and now needs time to start speaking.
+    second_no_speech_ms = max(
+        cfg.vad_no_speech_ms, DEFAULT_SECOND_WINDOW_NO_SPEECH_MS
+    )
+    with trace_span(
+        "wake.capture_after_boop",
+        {
+            "wake_confidence": round(float(best_score), 4),
+            "wake_model": cfg.model_name,
+            "no_speech_ms": second_no_speech_ms,
+        },
+    ) as span_attrs:
+        (
+            captured2,
+            speech_seen2,
+            speech_ms2,
+            no_speech_bailed2,
+            first_speech_ns2,
+        ) = vad_endpointed_capture(
+            frames,
+            vad,
+            max_frames=capture_frames,
+            tail_ms=cfg.vad_tail_ms,
+            no_speech_ms=second_no_speech_ms,
+            threshold=cfg.vad_threshold,
+            min_speech_ms=cfg.vad_min_speech_ms,
+        )
+        span_attrs["vad_endpointed"] = bool(speech_seen2 and not no_speech_bailed2)
+        span_attrs["vad_speech_ms"] = int(speech_ms2)
+        span_attrs["vad_no_speech_bailed"] = bool(no_speech_bailed2)
+        # Gap measured from the original wake-detect event (the boop + drain
+        # delay is legitimately part of the gap here).
+        if first_speech_ns2 is not None:
+            span_attrs["wake_to_command_gap_ms"] = (
+                first_speech_ns2 - wake_detect_ns
+            ) // 1_000_000
+    vad.reset()
+
+    action2 = decide_after_second_window(
+        SecondWindowFacts(
+            speech_seen=speech_seen2,
+            no_speech_bailed=no_speech_bailed2,
+            captured=bool(captured2),
+        )
+    )
+    if action2.kind == ActionKind.DISPATCH:
+        LOG.info("wake.boop_then_listen_dispatch speech_ms=%d", speech_ms2)
+        # No preroll for the second window — the wake phrase is far in the
+        # past and the boop is just-played. No satellite-local cue here: the
+        # boop already gave the user the "I'm listening" feedback.
+        _execute_dispatch(
+            cfg,
+            action2,
+            turn_id=turn_id,
+            best_score=best_score,
+            captured=captured2,
+        )
+    else:
+        # Terminal "we gave up" branch — release the orchestrator's listen
+        # window so audio resumes immediately rather than waiting for the
+        # watchdog.
+        LOG.info(
+            "wake.no_speech_after_boop model=%s — returning to listening",
+            cfg.model_name,
+        )
+        if action2.cancel_listen:
+            post_listening_cancel(cfg, listen_token)
+
+
 def run_loop(cfg: Config) -> None:
     LOG.info(
         "starting detector model=%s confidence=%.2f capture_ms=%d "
@@ -1726,204 +1889,95 @@ def run_loop(cfg: Config) -> None:
         # Reset VAD state so the next utterance starts fresh.
         vad.reset()
 
-        if no_speech_bailed or not speech_seen:
+        # Decide what to do with this wake turn. The no-speech-bail decision
+        # tree (preroll-rescue / late-boop second window / give-up) and the
+        # tick/ack suppression rules are pure functions in turn_policy; this
+        # loop is the driver that gathers facts, asks the policy, and enacts
+        # the returned TurnAction. See the `wake-word-loop` spec.
+        on_no_speech_path = no_speech_bailed or not speech_seen
+        post_wake_speech_ms = 0
+        if on_no_speech_path:
             LOG.info(
                 "wake.no_speech model=%s confidence=%.3f no_speech_ms=%d",
                 cfg.model_name,
                 best_score,
                 cfg.vad_no_speech_ms,
             )
-            # One-shot rescue: when the wake detector fires late relative
-            # to a short command ("hey jarvis stop"), the command audio
-            # lives in the preroll AFTER the wake-detect moment, while the
-            # live capture sees only trailing silence and bails. We
-            # discriminate "user said only the wake phrase" from "user
-            # said wake + short command" by running offline VAD ONLY on
-            # the POST-wake portion of the preroll. Pre-wake audio is the
-            # wake phrase itself and is uninteresting here.
-            #
-            # Skip this when something WAS playing AND hardware AEC is
-            # NOT available: the raw preroll would be full of resolver
-            # /chime audio rather than the user's command, and offline
-            # VAD on radio voiceovers would dispatch "good job, man" or
-            # similar nonsense (live UTM evidence, 2026-05-12). With
-            # hardware AEC (Jabra C50, ReSpeaker XVF3800), the captured
-            # preroll is already cleaned — trust it and let the rescue
-            # fire through music.
-            allow_rescue_during_playback = cfg.hardware_aec
-            if (
-                cfg.input_mode == "alsa"
-                and preroll_slice.size > 0
-                and (allow_rescue_during_playback or not was_playing)
-            ):
+            # Offline VAD over the POST-wake portion of the preroll feeds the
+            # preroll-rescue gate: it catches a short one-shot command ("hey
+            # jarvis stop") whose audio lives entirely in the preroll because
+            # the wake fired late, while the live capture saw only trailing
+            # silence. Pre-wake audio is the wake phrase itself and is ignored.
+            # (Computed on the no-speech path regardless of the rescue's
+            # playback gate, which the policy applies — one extra offline-VAD
+            # pass on no-speech turns, paid for a pure decision seam.)
+            if cfg.input_mode == "alsa" and preroll_slice.size > 0:
                 post_wake_slice = preroll.slice_from(wake_detect_ns)
-                post_wake_chunks = count_speech_chunks_offline(
-                    post_wake_slice, threshold=cfg.vad_threshold
+                post_wake_speech_ms = (
+                    count_speech_chunks_offline(
+                        post_wake_slice, threshold=cfg.vad_threshold
+                    )
+                    * VAD_CHUNK_MS
                 )
-                post_wake_speech_ms = post_wake_chunks * VAD_CHUNK_MS
-                if post_wake_speech_ms >= DEFAULT_PREROLL_DISPATCH_SPEECH_MS:
-                    LOG.info(
-                        "wake.preroll_dispatch post_wake_speech_ms=%d (one-shot rescue)",
-                        post_wake_speech_ms,
-                    )
-                    # No tick here: there is no user-anchored speech-end
-                    # moment (the user finished speaking BEFORE the wake
-                    # fired, the whole utterance is in the preroll). The
-                    # deferred ack still arms because slow paths can run
-                    # long and the +grace_ms cue is useful. /play-canned
-                    # cancels it on fast-canned turns — the overlap that
-                    # the old eager `play_canned_ack()` produced is
-                    # structurally gone now (defer-speech-ack-with-tick).
-                    LOG.debug("ack.scheduled reason=preroll_rescue turn_id=%s", turn_id)
-                    schedule_deferred_ack(cfg.ack_grace_ms, turn_id=turn_id)
-                    wav_bytes = encode_wav(preroll_slice)
-                    dispatch_async(
-                        cfg, wav_bytes, confidence=best_score, turn_id=turn_id
-                    )
-                    if hasattr(model, "reset"):
-                        model.reset()
-                    continue
-            # If late-boop is suppressed (manifest has no `boop` asset),
-            # skip the second window entirely and release the
-            # orchestrator's listen-window duck immediately. Per the
-            # playback-intent-state-machine wake-word-loop spec: the
-            # second VAD window is contingent on the late-boop cue
-            # firing first.
-            if cfg.input_mode == "alsa" and not late_boop_available():
-                post_listening_cancel(cfg, listen_token)
-                if hasattr(model, "reset"):
-                    model.reset()
-                continue
 
-            # Option 2 (unified-barge-in follow-up, 2026-05-12): the late-boop
-            # is a "go ahead, I'm still listening" prompt, not a "gave up"
-            # cue. After firing the boop, re-open VAD capture for a second
-            # window so the user can speak their command. If the second
-            # window also no-speeches, then truly give up.
-            if cfg.input_mode == "alsa":
-                play_late_boop()
-                # Small grace for the boop to drain — on hardware with a
-                # separate canned-ack sink this is just a courtesy delay;
-                # on UTM where mic+speaker share the device, it stops the
-                # boop tone polluting the capture's leading edge.
-                time.sleep(0.25)
-                # Drain any audio captured during the boop so VAD starts
-                # fresh on post-boop frames.
-                vad.reset()
-                # Second window is more patient than the first: the user
-                # heard a "go ahead" prompt and now needs time to start
-                # speaking. The first window's tight 1000ms is tuned for
-                # "no-command-after-wake" detection; the second window is
-                # explicitly waiting for the user, so give it ~3s.
-                second_no_speech_ms = max(
-                    cfg.vad_no_speech_ms, DEFAULT_SECOND_WINDOW_NO_SPEECH_MS
-                )
-                with trace_span(
-                    "wake.capture_after_boop",
-                    {
-                        "wake_confidence": round(float(best_score), 4),
-                        "wake_model": cfg.model_name,
-                        "no_speech_ms": second_no_speech_ms,
-                    },
-                ) as span_attrs:
-                    (
-                        captured2,
-                        speech_seen2,
-                        speech_ms2,
-                        no_speech_bailed2,
-                        first_speech_ns2,
-                    ) = vad_endpointed_capture(
-                        frames,
-                        vad,
-                        max_frames=capture_frames,
-                        tail_ms=cfg.vad_tail_ms,
-                        no_speech_ms=second_no_speech_ms,
-                        threshold=cfg.vad_threshold,
-                        min_speech_ms=cfg.vad_min_speech_ms,
-                    )
-                    span_attrs["vad_endpointed"] = bool(
-                        speech_seen2 and not no_speech_bailed2
-                    )
-                    span_attrs["vad_speech_ms"] = int(speech_ms2)
-                    span_attrs["vad_no_speech_bailed"] = bool(no_speech_bailed2)
-                    # Gap measured from the original wake-detect event (the boop
-                    # + drain delay is legitimately part of the gap here).
-                    if first_speech_ns2 is not None:
-                        span_attrs["wake_to_command_gap_ms"] = (
-                            first_speech_ns2 - wake_detect_ns
-                        ) // 1_000_000
-                vad.reset()
-                if speech_seen2 and not no_speech_bailed2 and captured2:
-                    LOG.info(
-                        "wake.boop_then_listen_dispatch speech_ms=%d", speech_ms2
-                    )
-                    # No preroll for the second window — the wake phrase is
-                    # far in the past and the boop is just-played. The
-                    # dispatched WAV is the post-boop capture only; the
-                    # orchestrator strip will be a no-op miss and the LLM
-                    # gets the clean command text.
-                    #
-                    # No satellite-local cue on this path: the boop already
-                    # gave the user the "I'm listening" feedback for the
-                    # second window, and the orchestrator's post-action
-                    # confirmation will follow within a few hundred ms for
-                    # fast-path commands. We suppress BOTH the speech-end
-                    # tick AND the deferred ack here — same precedent as
-                    # the old eager ack-suppression (Pi UTM evidence
-                    # 2026-05-12), now extended to the new tick/deferred
-                    # model (defer-speech-ack-with-tick).
-                    wav_bytes = encode_wav(np.concatenate(captured2))
-                    dispatch_async(
-                        cfg, wav_bytes, confidence=best_score, turn_id=turn_id
-                    )
-                else:
-                    LOG.info(
-                        "wake.no_speech_after_boop model=%s — returning to listening",
-                        cfg.model_name,
-                    )
-                    # Terminal "we gave up" branch — release the
-                    # orchestrator's listen-window duck so audio
-                    # resumes immediately rather than waiting for the
-                    # watchdog. Per the playback-intent-state-machine
-                    # wake-word-loop spec.
-                    post_listening_cancel(cfg, listen_token)
-            if hasattr(model, "reset"):
-                model.reset()
-            _aec_frame_counter = 0
-            _aec_residual.reset()
-            continue
-
-        if not captured:
-            _aec_frame_counter = 0
-            _aec_residual.reset()
-            continue
-
-        # Speech was detected and we are about to dispatch — fire the
-        # speech-end tick ("got it") and schedule the deferred speech ack
-        # ("still working") for +grace_ms. The deferred ack is cancelled
-        # by /play-canned/<id> (or /say, if added) when the orchestrator
-        # short-circuits to a result before the timer fires; on slow LLM
-        # turns the ack fires and the user gets the "Aye, alright" cue
-        # before the multi-second result lands. See openspec change
-        # `defer-speech-ack-with-tick`.
-        play_tick(cfg)
-        schedule_deferred_ack(cfg.ack_grace_ms, turn_id=turn_id)
-
-        if cfg.input_mode == "fixture":
-            assert cfg.fixture_path is not None
-            wav_bytes = cfg.fixture_path.read_bytes()
-            dispatch(cfg, wav_bytes, confidence=best_score, turn_id=turn_id)
-        else:
-            # Prepend the preroll slice so the wake phrase is in the WAV.
-            all_samples = (
-                [preroll_slice] + captured if preroll_slice.size else captured
+        action = decide_after_first_window(
+            FirstWindowFacts(
+                input_mode=cfg.input_mode,
+                speech_seen=speech_seen,
+                no_speech_bailed=no_speech_bailed,
+                captured=bool(captured),
+                preroll_has_data=preroll_slice.size > 0,
+                post_wake_speech_ms=post_wake_speech_ms,
+                was_playing=was_playing,
+                hardware_aec=cfg.hardware_aec,
+                late_boop_available=late_boop_available(),
+                dispatch_speech_threshold_ms=DEFAULT_PREROLL_DISPATCH_SPEECH_MS,
             )
-            wav_bytes = encode_wav(np.concatenate(all_samples))
-            dispatch_async(cfg, wav_bytes, confidence=best_score, turn_id=turn_id)
-        # Reset model state so the captured tail doesn't immediately re-trigger.
+        )
+
+        if action.kind == ActionKind.DISPATCH:
+            if action.wav_source == WavSource.PREROLL_ONLY:
+                # One-shot rescue: the whole command was in the preroll. No
+                # tick (no user-anchored speech-end moment), but the deferred
+                # ack still arms because slow paths can run long.
+                LOG.info(
+                    "wake.preroll_dispatch post_wake_speech_ms=%d (one-shot rescue)",
+                    post_wake_speech_ms,
+                )
+                LOG.debug("ack.scheduled reason=preroll_rescue turn_id=%s", turn_id)
+            _execute_dispatch(
+                cfg,
+                action,
+                turn_id=turn_id,
+                best_score=best_score,
+                captured=captured,
+                preroll_slice=preroll_slice,
+            )
+        elif action.kind == ActionKind.OPEN_SECOND_WINDOW:
+            _run_second_window(
+                cfg,
+                frames,
+                vad,
+                capture_frames=capture_frames,
+                turn_id=turn_id,
+                best_score=best_score,
+                wake_detect_ns=wake_detect_ns,
+                listen_token=listen_token,
+            )
+        elif action.kind == ActionKind.GIVE_UP:
+            # Late-boop suppressed (missing boop asset): terminal give-up,
+            # release the orchestrator's listen window now.
+            if action.cancel_listen:
+                post_listening_cancel(cfg, listen_token)
+        # ActionKind.NOTHING: speech-seen but nothing captured, or fixture-mode
+        # no-speech — return to listening with no dispatch and no cancel.
+
+        # Uniform per-turn cleanup (previously duplicated across ~5 exit
+        # paths): reset the wake model so the captured tail doesn't immediately
+        # re-trigger, and drop the in-capture R-channel residual so the next
+        # idle 10 s window is clean.
         if hasattr(model, "reset"):
             model.reset()
-        # Drop in-capture R-channel residual so the next idle 10 s window is clean.
         _aec_frame_counter = 0
         _aec_residual.reset()
 

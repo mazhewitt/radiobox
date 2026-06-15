@@ -1,5 +1,6 @@
 pyproject.toml
 src/span.py
+src/turn_policy.py
 src/wakeword.py
 src/radiobox_wakeword.egg-info/PKG-INFO
 src/radiobox_wakeword.egg-info/SOURCES.txt
@@ -7,10 +8,19 @@ src/radiobox_wakeword.egg-info/dependency_links.txt
 src/radiobox_wakeword.egg-info/entry_points.txt
 src/radiobox_wakeword.egg-info/requires.txt
 src/radiobox_wakeword.egg-info/top_level.txt
+tests/test_packaging_manifest.py
+tests/test_pipewire_playback.py
 tests/test_span_propagation.py
+tests/test_turn_policy.py
+tests/test_wakeword_aec_residual.py
+tests/test_wakeword_boop.py
+tests/test_wakeword_cancel.py
+tests/test_wakeword_cancel_ack.py
 tests/test_wakeword_canned.py
+tests/test_wakeword_capture_recovery.py
 tests/test_wakeword_chime.py
 tests/test_wakeword_dispatch.py
 tests/test_wakeword_health.py
 tests/test_wakeword_play_canned.py
+tests/test_wakeword_preroll.py
 tests/test_wakeword_vad.py
