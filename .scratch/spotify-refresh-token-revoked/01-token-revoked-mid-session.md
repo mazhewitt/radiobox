@@ -1,6 +1,71 @@
 # Spotify refresh token gets revoked mid-session → orchestrator can't stop/pause/play
 
-Status: split (triaged 2026-06-14) — bug #2 (degraded-stop fallback) PROMOTED to `openspec/changes/stop-speaker-when-spotify-degraded/` (proposal drafted, `openspec validate` green); bug #1 (root-cause revocation) = needs-info (Pi-side investigation)
+Status: split — bug #2 (degraded-stop fallback) **IMPLEMENTED + deployed** (2026-06-14, `openspec/changes/stop-speaker-when-spotify-degraded/`; pending `/opsx:archive`); bug #1 (root-cause revocation) = **investigated 2026-06-15, mechanism confirmed + 4 candidates eliminated, exact trigger still unpinned** (system healthy, evidence rotated away — needs a captured recurrence)
+
+## Bug #1 investigation (2026-06-15)
+
+Code-audited the rotation/persist path and probed laptop + Pi. Findings:
+
+**Mechanism CONFIRMED.** The orchestrator uses a *rotating* PKCE refresh token
+(`spotify/token.rs:120-141`: every refresh may return a new refresh_token; the old
+one is then dead). Spotify rotating tokens implement **reuse-detection**: replaying
+an already-used token from a family makes Spotify revoke the **entire family**
+server-side. That is exactly "the Pi's live token dies with no local refresh on the
+box" — the 2026-06-13 symptom.
+
+**Eliminated (4 candidates):**
+- *Routine deploy clobbering the Pi token* — `env_rendering/tasks/main.yml:261-269`
+  initializes the prod token `force: false` (only if absent). Deploys never overwrite
+  the Pi's rotated token. RULED OUT.
+- *Dev VM cross-revoke* — dev writes a dummy `client_id: dev-mock-client-id` and the
+  mock `/api/token` echoes the token unchanged (never rotates the real family).
+  RULED OUT.
+- *Native laptop orchestrator reading the repo token* — `config.rs:452` defaults
+  `RADIOBOX_SPOTIFY_TOKEN_PATH` to the **absolute** `/var/lib/radiobox/spotify-token.json`
+  (absent on macOS), so a stray `cargo run` does NOT auto-read the repo-root copy.
+  No automatic laptop replay. RULED OUT (as an *automatic* trigger).
+- *librespot `--enable-oauth` shares the app* — librespot's cache is `auth_type: 1`
+  (stored Spotify AP credentials = a different auth domain from the Web-API OAuth),
+  and librespot's OAuth client_id is its own (keymaster), not the orchestrator's
+  `7167…da5b0`. It never touches the Web-API refresh-token family. RULED OUT.
+
+**Healthy now.** Pi token `obtained_at = 2026-06-15T05:16:16Z`, file mtime matches to
+the second → the Pi orchestrator's rotate-and-persist works in place (no restart in
+7 days; rotates the long-lived in-memory token and atomically rewrites disk). Same
+`client_id 7167…da5b0` as the laptop copy.
+
+**HAZARD found — stale laptop token (replay landmine).** `make spotify-auth` writes
+`./spotify-token.json` in the repo root (default `--out`) *and* scp's a copy to the
+Pi. The laptop copy is never advanced (`obtained_at = 2026-06-13T08:48:17Z`, the
+post-incident re-mint), so it still holds the **initial, now-used** refresh token of
+the current family. It is gitignored (not committed) and not auto-read, but ANY
+process explicitly pointed at it that calls refresh would replay a used token →
+reuse-detection → revoke the Pi's live token. `make spotify-auth` re-creates this
+landmine every run.
+
+**DIAGNOSTIC GAP.** Pi journald retains only ~1h (`radiobox-orchestrator` earliest
+entry 2026-06-15T07:46, 712 lines) and the rotation log is `debug!`-level under
+`RUST_LOG=info`. The 06-13 evidence is gone and a recurrence won't be captured —
+so the exact 06-13 trigger cannot be pinned retroactively.
+
+**LATENT CODE BUG.** `token.rs:131-137`: if the atomic disk write of a rotated token
+fails (transient I/O), the server has already rotated the family but disk keeps the
+dead old token → the box is permanently degraded until a manual re-mint. Distinct log
+`persist rotated refresh_token: …` (not seen in the 06-13 incident, so not the cause,
+but a real fragility).
+
+**Remaining live candidates for the 06-13 trigger** (cannot distinguish without a
+captured recurrence): (a) the stale laptop/other-host token replayed explicitly, or
+(b) a Spotify account-side event (password change / "sign out everywhere" /
+app de-authorization in account settings).
+
+**Recommended remediations:**
+- A. Remove the replay landmine: delete the laptop `./spotify-token.json`, and change
+  `make spotify-auth` to scp from a temp path and not leave a persistent repo-root copy.
+- B. Make a recurrence diagnosable: emit a durable token-event record (rotation +
+  revocation with timestamps) and/or bump rotation logging to `info` + persistent
+  journald retention.
+- C. Harden `token.rs` disk-write-fail path (retry / louder degrade) — TDD.
 
 ## Triage (2026-06-14)
 
@@ -99,17 +164,22 @@ not have helped here.
 
 ## Investigation leads (next session)
 
-- [ ] Check the Pi for a second/stray Spotify token consumer or duplicate orchestrator
-      process; confirm only one process holds this refresh token.
-- [ ] Confirm whether any dev/laptop orchestrator shares the same `spotify-token.json`
-      (same refresh token used from two hosts → mutual revocation).
-- [ ] Check whether librespot's `--enable-oauth` uses the same Spotify app/client_id as
-      the orchestrator's PKCE app (client_id tail `7da5b0`); a shared app could cross-revoke.
-- [ ] Inspect `token.rs` rotation-persist path for any window where a rotated token is
-      used but not persisted (would self-revoke on next refresh) — though logs show no
-      local refresh between mint and revocation, so this is lower-probability.
-- [ ] Decide on the degraded-stop fallback (bug #2): reuse the reclaim host-trigger to
-      force-stop librespot when Spotify is `Degraded`.
+- [x] Check the Pi for a second/stray Spotify token consumer or duplicate orchestrator
+      process — `lsof` on the token file shows no extra holder; 0 restarts in 7d, one
+      long-lived process rotating in place. No duplicate consumer on the Pi.
+- [x] Confirm whether any dev/laptop orchestrator shares the same `spotify-token.json` —
+      dev VM uses `dev-mock-client-id`; native laptop orchestrator defaults to the
+      absolute `/var/lib/radiobox/spotify-token.json` (absent on mac), so the repo-root
+      copy is not auto-read. RULED OUT as an automatic trigger. BUT a stale repo-root
+      `./spotify-token.json` (same `client_id 7167…da5b0`) is a manual replay landmine.
+- [x] librespot `--enable-oauth` — uses a separate auth domain (`auth_type: 1` stored AP
+      creds) and its own keymaster client_id, not `7167…da5b0`. Does not touch the
+      Web-API refresh-token family. RULED OUT.
+- [x] `token.rs` rotation-persist — rotate-and-persist verified healthy on the Pi
+      (atomic write, persist-before-acknowledge). Found a latent disk-write-fail
+      fragility (131-137) but no use-without-persist window. Not the 06-13 cause.
+- [x] Degraded-stop fallback (bug #2) — IMPLEMENTED + deployed (the
+      `stop-speaker-when-spotify-degraded` change).
 
 ## Immediate workaround (applied / documented)
 

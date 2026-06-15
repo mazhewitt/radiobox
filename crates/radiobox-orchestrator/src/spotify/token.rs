@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tracing::{debug, warn};
+use tracing::{info, warn};
 
 use super::types::SpotifyError;
 use super::{Inner, SpotifyClient, REFRESH_LEEWAY};
@@ -51,6 +51,62 @@ fn atomic_write_token(path: &Path, tok: &PersistedToken) -> std::io::Result<()> 
     }
     fs::rename(&tmp, path)?;
     Ok(())
+}
+
+/// How many times to retry persisting a rotated refresh_token before degrading.
+/// The first attempt usually succeeds; retries cover transient I/O blips
+/// (EINTR / brief ENOSPC). Once Spotify has rotated the family server-side we
+/// MUST land the new token on disk or the box is dead until a manual re-mint.
+const PERSIST_RETRIES: usize = 3;
+
+/// Atomic-write a rotated token, retrying a few times on I/O failure before
+/// giving up. Bounded so a permanently-unwritable dir still degrades promptly.
+fn write_token_with_retry(path: &Path, tok: &PersistedToken) -> std::io::Result<()> {
+    let mut last_err: Option<std::io::Error> = None;
+    for attempt in 0..PERSIST_RETRIES {
+        match atomic_write_token(path, tok) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                if attempt + 1 < PERSIST_RETRIES {
+                    std::thread::sleep(Duration::from_millis(50 * (attempt as u64 + 1)));
+                }
+                last_err = Some(e);
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| std::io::Error::other("persist failed")))
+}
+
+/// Append a timestamped JSONL line to a durable token-event log alongside the
+/// token file (the dir is bind-mounted into the orchestrator container, so it
+/// survives restarts). Best-effort: a failure to record must never break a
+/// refresh, so errors are logged and swallowed. This is the audit trail that
+/// makes a future external revocation diagnosable (the journal retains ~1h and
+/// rotation is otherwise silent — see `.scratch/spotify-refresh-token-revoked/`).
+fn append_token_event(token_path: &Path, mut event: serde_json::Value) {
+    let dir = token_path.parent().unwrap_or_else(|| Path::new("."));
+    let events_path = dir.join("token-events.jsonl");
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Some(obj) = event.as_object_mut() {
+        obj.insert("ts".to_string(), serde_json::json!(now));
+    }
+    let rendered = match serde_json::to_string(&event) {
+        Ok(s) => s,
+        Err(_) => return,
+    };
+    match fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&events_path)
+    {
+        Ok(mut f) => {
+            let _ = writeln!(f, "{}", rendered);
+        }
+        Err(e) => warn!(target: "spotify", "token-event log append failed: {}", e),
+    }
 }
 
 impl SpotifyClient {
@@ -105,6 +161,14 @@ impl SpotifyClient {
             // skill maps to a spoken error.
             let reason = format!("refresh HTTP {}: {}", status, body);
             warn!(target: "spotify", "{}", reason);
+            append_token_event(
+                &self.token_path,
+                serde_json::json!({
+                    "event": "revoked",
+                    "status": status.as_u16(),
+                    "detail": body.chars().take(200).collect::<String>(),
+                }),
+            );
             guard.degraded_reason = Some(reason.clone());
             return Err(SpotifyError::Degraded { reason });
         }
@@ -128,15 +192,25 @@ impl SpotifyClient {
                 if let Some(scope) = parsed.scope.as_deref() {
                     updated.scopes = scope.to_string();
                 }
-                if let Err(e) = atomic_write_token(&self.token_path, &updated) {
-                    // Disk failure is a real problem — log and degrade.
-                    let reason = format!("persist rotated refresh_token: {}", e);
+                if let Err(e) = write_token_with_retry(&self.token_path, &updated) {
+                    // Disk failure after the server already rotated the family is a
+                    // real problem (box is dead until re-mint) — record, log, degrade.
+                    let reason = format!("persist rotated refresh_token (after retries): {}", e);
                     warn!(target: "spotify", "{}", reason);
+                    append_token_event(
+                        &self.token_path,
+                        serde_json::json!({"event": "persist_failed", "error": e.to_string()}),
+                    );
                     guard.degraded_reason = Some(reason.clone());
                     return Err(SpotifyError::Degraded { reason });
                 }
+                let new_obtained = updated.obtained_at;
                 guard.persisted = Some(updated);
-                debug!(target: "spotify", "rotated refresh_token persisted");
+                info!(target: "spotify", "rotated refresh_token persisted");
+                append_token_event(
+                    &self.token_path,
+                    serde_json::json!({"event": "rotated", "obtained_at": new_obtained}),
+                );
             }
         }
 
@@ -249,5 +323,107 @@ mod tests {
         let err = client.refresh().await.expect_err("should fail");
         assert!(matches!(err, SpotifyError::Degraded { .. }));
         assert!(client.is_degraded().await.is_some());
+    }
+
+    #[tokio::test]
+    async fn rotation_appends_durable_token_event() {
+        // A successful rotation must leave an audit line so a later revocation is
+        // diagnosable (the journal retains ~1h and rotation is otherwise silent).
+        let dir = TempDir::new().unwrap();
+        let token_path = write_token(&dir, "OLD_RT");
+
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT1",
+                "refresh_token": "ROTATED_RT",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+            })))
+            .mount(&accounts)
+            .await;
+
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        client.refresh().await.expect("refresh");
+
+        let events = fs::read_to_string(dir.path().join("token-events.jsonl"))
+            .expect("token-events.jsonl should exist after a rotation");
+        assert!(
+            events.contains("\"event\":\"rotated\""),
+            "expected a rotated event, got: {}",
+            events
+        );
+        assert!(events.contains("\"ts\":"), "event must carry a timestamp");
+    }
+
+    #[tokio::test]
+    async fn revocation_appends_durable_token_event() {
+        let dir = TempDir::new().unwrap();
+        let token_path = write_token(&dir, "DEAD_RT");
+
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(400).set_body_string(
+                r#"{"error":"invalid_grant","error_description":"Refresh token revoked"}"#,
+            ))
+            .mount(&accounts)
+            .await;
+
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let _ = client.refresh().await.expect_err("should fail");
+
+        let events = fs::read_to_string(dir.path().join("token-events.jsonl"))
+            .expect("token-events.jsonl should exist after a revocation");
+        assert!(
+            events.contains("\"event\":\"revoked\""),
+            "expected a revoked event, got: {}",
+            events
+        );
+        assert!(events.contains("400"), "revoked event must record the status");
+    }
+
+    #[tokio::test]
+    async fn persist_failure_after_retries_degrades() {
+        // If the rotated token can't be written to disk (here: a read-only dir),
+        // the client must degrade rather than silently keep the dead old token —
+        // the server has already rotated the family.
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = TempDir::new().unwrap();
+        let token_path = write_token(&dir, "OLD_RT");
+
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT1",
+                "refresh_token": "ROTATED_RT",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+            })))
+            .mount(&accounts)
+            .await;
+
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+
+        // Make the token dir unwritable so the atomic rotated-token write fails
+        // on every retry.
+        let mut perms = fs::metadata(dir.path()).unwrap().permissions();
+        perms.set_mode(0o500);
+        fs::set_permissions(dir.path(), perms).unwrap();
+
+        let err = client.refresh().await.expect_err("persist must fail");
+        assert!(matches!(err, SpotifyError::Degraded { .. }));
+        assert!(client.is_degraded().await.is_some());
+
+        // Restore perms so TempDir cleanup succeeds.
+        let mut perms = fs::metadata(dir.path()).unwrap().permissions();
+        perms.set_mode(0o700);
+        fs::set_permissions(dir.path(), perms).unwrap();
     }
 }
