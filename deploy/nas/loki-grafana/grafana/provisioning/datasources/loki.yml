@@ -1,0 +1,17 @@
+# Auto-provisioned Loki datasource (Grafana reads this on startup, no clickops).
+# The Loki container is reachable on the compose network by service name.
+apiVersion: 1
+
+datasources:
+  - name: Loki
+    type: loki
+    access: proxy
+    uid: radiobox-loki
+    url: http://loki:3100
+    isDefault: true
+    jsonData:
+      # Single tenant, auth disabled (LAN trust). Generous timeout for the
+      # weeks-long range queries the wake-confidence analysis runs.
+      timeout: 60
+      maxLines: 5000
+    editable: false

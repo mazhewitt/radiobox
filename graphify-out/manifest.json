@@ -5225,9 +5225,9 @@
     "semantic_hash": "73937860cdd8b718744f43d0baa12706"
   },
   "deploy/ansible/inventory/group_vars/all.yml": {
-    "mtime": 1781212545.356082,
-    "ast_hash": "5abff144f0094c84a4f33d1bd79f2976",
-    "semantic_hash": "5abff144f0094c84a4f33d1bd79f2976"
+    "mtime": 1781535675.7008302,
+    "ast_hash": "8d4498ebef484cdfa3379a16000b1b30",
+    "semantic_hash": ""
   },
   "deploy/ansible/roles/gluetun_netns/tasks/main.yml": {
     "mtime": 1781212545.3574703,
@@ -5235,9 +5235,9 @@
     "semantic_hash": "ca3099956124b5c60d7af886334c4f61"
   },
   "deploy/ansible/roles/image_delivery/tasks/main.yml": {
-    "mtime": 1781212545.3576505,
-    "ast_hash": "a902057f0db97eb40f6b5d640c88134e",
-    "semantic_hash": "a902057f0db97eb40f6b5d640c88134e"
+    "mtime": 1781535877.3533142,
+    "ast_hash": "7e61d33310aceb0c048c099cb6a96bd8",
+    "semantic_hash": ""
   },
   "deploy/ansible/roles/macstudio_asr_server/tasks/main.yml": {
     "mtime": 1781212545.3579848,
@@ -5245,8 +5245,8 @@
     "semantic_hash": "4a1f5d164df35d1f82c02260c91bd093"
   },
   "deploy/ansible/roles/quadlet_install/tasks/main.yml": {
-    "mtime": 1781465242.669038,
-    "ast_hash": "80dedd2725da21245f3ac46f362499d8",
+    "mtime": 1781535832.7478328,
+    "ast_hash": "3ccb6a63590e79aca40aa1ce23b19afb",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/service_lifecycle/tasks/main.yml": {
@@ -5420,8 +5420,8 @@
     "semantic_hash": ""
   },
   "deploy/ansible/inventory/group_vars/pi.yml": {
-    "mtime": 1781452074.5241082,
-    "ast_hash": "450ad64ebf8d316cdf50b596f618662a",
+    "mtime": 1781535697.5498204,
+    "ast_hash": "402e240fd5d1fbcd555f54ab7c5f57ea",
     "semantic_hash": ""
   },
   "deploy/ansible/inventory/host_vars/radiobox-vm.yml": {
@@ -5445,18 +5445,18 @@
     "semantic_hash": ""
   },
   "deploy/ansible/roles/base_packages/tasks/main.yml": {
-    "mtime": 1781212545.3567822,
-    "ast_hash": "e40b7a550054ce7be6be075f2747e75f",
+    "mtime": 1781528309.1391766,
+    "ast_hash": "f4a3ae38fdd4e73fd234b8f8fa868741",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/env_rendering/handlers/main.yml": {
-    "mtime": 1781212545.356985,
-    "ast_hash": "9e46baebddd8626163d1bfbe2bdb08f1",
+    "mtime": 1781535773.864328,
+    "ast_hash": "904d1dab1c952e59cd716f973a842d22",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/env_rendering/tasks/main.yml": {
-    "mtime": 1781465252.06504,
-    "ast_hash": "14625278fcb8f30e23a056465a951446",
+    "mtime": 1781535761.04726,
+    "ast_hash": "bf56e66cf21bd7c8d5c58e6890d0c772",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/gluetun_netns/handlers/main.yml": {
@@ -5510,13 +5510,13 @@
     "semantic_hash": ""
   },
   "deploy/ansible/roles/quadlet_install/handlers/main.yml": {
-    "mtime": 1781212545.3583925,
-    "ast_hash": "460919e4e8b51fc7411e14759c7678f8",
+    "mtime": 1781535845.4680395,
+    "ast_hash": "fb526bf22b0cc6fdf4541b2987ca6272",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/verification/tasks/main.yml": {
-    "mtime": 1781461822.3637762,
-    "ast_hash": "aaacf4690af09939ee2b458a723a0182",
+    "mtime": 1781554402.3027475,
+    "ast_hash": "e999ef9bde8f3e68374f3e6455100b1d",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/xvf3800_init/README.md": {
@@ -5625,8 +5625,8 @@
     "semantic_hash": ""
   },
   "CONTEXT.md": {
-    "mtime": 1781512524.472209,
-    "ast_hash": "bf1ce07fe09ac779a8f2dafb3ced21e0",
+    "mtime": 1781536057.8734708,
+    "ast_hash": "2a55991c945be198828af14c14cca5c7",
     "semantic_hash": ""
   },
   "openspec/specs/spotify-degraded-stop/spec.md": {
@@ -5637,6 +5637,71 @@
   "satellite/tests/test_packaging_manifest.py": {
     "mtime": 1781517995.4826403,
     "ast_hash": "4fd58853285af530c3d987097ca15cbb",
+    "semantic_hash": ""
+  },
+  "deploy/nas/loki-grafana/grafana/dashboards/wake-confidence.json": {
+    "mtime": 1781535415.8013399,
+    "ast_hash": "a7e31f04563c07358aae4812ccd06061",
+    "semantic_hash": ""
+  },
+  "deploy/nas/loki-grafana/span-export/confidence-bands.sql": {
+    "mtime": 1781535522.7932239,
+    "ast_hash": "bef4b130c34f44e323946064a2c1af7f",
+    "semantic_hash": ""
+  },
+  "deploy/nas/loki-grafana/span-export/export-spans.sh": {
+    "mtime": 1781554389.9723284,
+    "ast_hash": "dee82aaad50033fcf071b4fcf688f43a",
+    "semantic_hash": ""
+  },
+  "deploy/nas/loki-grafana/README.md": {
+    "mtime": 1781554414.0691986,
+    "ast_hash": "1fb358325dffc069589370f5c7f405b5",
+    "semantic_hash": ""
+  },
+  "deploy/nas/loki-grafana/compose.yml": {
+    "mtime": 1781554396.9476683,
+    "ast_hash": "3b8e61076a5a055b33c326603713f64f",
+    "semantic_hash": ""
+  },
+  "deploy/nas/loki-grafana/grafana/provisioning/dashboards/dashboards.yml": {
+    "mtime": 1781535398.2218897,
+    "ast_hash": "11390f65ba4f09c34a7e08019bbc8a65",
+    "semantic_hash": ""
+  },
+  "deploy/nas/loki-grafana/grafana/provisioning/datasources/loki.yml": {
+    "mtime": 1781535393.4160604,
+    "ast_hash": "d713a07918990da3903aff6480f4b3ae",
+    "semantic_hash": ""
+  },
+  "deploy/nas/loki-grafana/loki/loki-config.yml": {
+    "mtime": 1781535386.4900484,
+    "ast_hash": "e5d4569dc46ff6600e0d495715b42d7d",
+    "semantic_hash": ""
+  },
+  "openspec/changes/ship-pi-logs-to-nas-loki/.openspec.yaml": {
+    "mtime": 1781533081.193032,
+    "ast_hash": "0ac7f81219e0206f87bbee5da5020dcc",
+    "semantic_hash": ""
+  },
+  "openspec/changes/ship-pi-logs-to-nas-loki/design.md": {
+    "mtime": 1781535600.9853795,
+    "ast_hash": "d7c09cb7e1e055cac693bb07a80dbaef",
+    "semantic_hash": ""
+  },
+  "openspec/changes/ship-pi-logs-to-nas-loki/proposal.md": {
+    "mtime": 1781533577.4482346,
+    "ast_hash": "f9c3b6a70f0fa4626a51891f7ce2ce36",
+    "semantic_hash": ""
+  },
+  "openspec/changes/ship-pi-logs-to-nas-loki/specs/log-aggregation/spec.md": {
+    "mtime": 1781533585.257101,
+    "ast_hash": "e52c0a99fc15b774430c026d79542489",
+    "semantic_hash": ""
+  },
+  "openspec/changes/ship-pi-logs-to-nas-loki/tasks.md": {
+    "mtime": 1781555310.662838,
+    "ast_hash": "798eb1d238ce4ff5c3d371e09a7a4d81",
     "semantic_hash": ""
   }
 }

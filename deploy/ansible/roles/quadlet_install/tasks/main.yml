@@ -458,3 +458,56 @@
   when: not (pipewire_enabled | default(false) | bool)
   notify:
     - reload systemd
+
+# ── Grafana Alloy log shipper (ship-pi-logs-to-nas-loki) ─────────────────────
+# Gated on log_shipping_enabled (Pi; all.yml keeps it off for dev/CI VMs). Tails
+# the whole journal and pushes to Loki on the NAS. A WAL/positions volume backs
+# it. When disabled the unit + volume are stopped + removed (mirrors the
+# librespot/pipewire enable/cleanup pattern) so a host that previously shipped
+# logs doesn't keep a stale shipper running.
+
+- name: Install Alloy WAL/positions volume unit
+  ansible.builtin.template:
+    src: radiobox-alloy-data.volume.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-alloy-data.volume"
+    owner: root
+    group: root
+    mode: "0644"
+  when: log_shipping_enabled | default(false) | bool
+  notify:
+    - reload systemd
+
+- name: Install Alloy log shipper Quadlet
+  ansible.builtin.template:
+    src: radiobox-alloy.container.j2
+    dest: "{{ quadlet_dest_dir }}/radiobox-alloy.container"
+    owner: root
+    group: root
+    mode: "0644"
+  when: log_shipping_enabled | default(false) | bool
+  notify:
+    - reload systemd
+    - restart alloy
+
+- name: Stop Alloy log shipper when disabled
+  ansible.builtin.command: systemctl stop radiobox-alloy.service
+  when: not (log_shipping_enabled | default(false) | bool)
+  failed_when: false
+  changed_when: false
+
+- name: Clear stale Alloy failed state when disabled
+  ansible.builtin.command: systemctl reset-failed radiobox-alloy.service
+  when: not (log_shipping_enabled | default(false) | bool)
+  failed_when: false
+  changed_when: false
+
+- name: Remove Alloy Quadlet units when disabled
+  ansible.builtin.file:
+    path: "{{ quadlet_dest_dir }}/{{ item }}"
+    state: absent
+  loop:
+    - radiobox-alloy.container
+    - radiobox-alloy-data.volume
+  when: not (log_shipping_enabled | default(false) | bool)
+  notify:
+    - reload systemd

@@ -1,0 +1,63 @@
+// Source of truth: deploy/ansible/roles/env_rendering/templates/config.alloy.j2
+// Rendered to /etc/radiobox/alloy/config.alloy and mounted into the
+// radiobox-alloy container (ship-pi-logs-to-nas-loki).
+//
+// Pipeline: tail the whole persistent system journal -> relabel to keep host +
+// unit -> push to Loki on the NAS. Per-host values (endpoint, journal max_age,
+// job label) come from /etc/radiobox/alloy.env via sys.env(), so this file is
+// host-agnostic. No Pi application code changes: confidence + radiobox.span/v1
+// fields are already in the journal and are extracted at query time.
+
+logging {
+  level  = "warn"
+  format = "logfmt"
+}
+
+// Bounded WAL + retry: positions/segments persist across restarts so there is
+// no gap on reconnect, but max_segment_age bounds how much a long NAS outage
+// can buffer on the Pi SD card. A NAS outage therefore degrades to "catch up
+// later", never "fill the Pi disk" or "crash the audio units" (separate
+// container, Restart=on-failure + StartLimit storm-guard in the Quadlet).
+loki.write "nas" {
+  endpoint {
+    url                = sys.env("LOKI_ENDPOINT") + "/loki/api/v1/push"
+    max_backoff_period = "5m"
+  }
+  wal {
+    enabled         = true
+    max_segment_age = "1h"
+  }
+}
+
+// Promote host + unit from the journal metadata, dropping everything else to
+// keep Loki stream cardinality low. This component is used ONLY as a rules
+// holder (forward_to = [] — nothing routes through it): loki.source.journal
+// strips its __journal_* internal labels before forwarding, so the promotion
+// MUST happen in-source via `relabel_rules = loki.relabel.journal.rules`, not by
+// routing entries through this component (that would re-apply the rules against
+// already-stripped labels and clobber unit/host to empty). This is the
+// canonical Alloy journal pattern. systemd field `_SYSTEMD_UNIT` is exposed as
+// `__journal__systemd_unit` (double underscore for leading-underscore fields).
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal__hostname"]
+    target_label  = "host"
+  }
+}
+
+// Tail the persistent journal (commit 8c91aa4 made it persistent). max_age
+// bounds first-start / post-gap replay. relabel_rules promotes unit/host
+// in-source (before the __journal_* strip); forward straight to the Loki write.
+loki.source.journal "system" {
+  path          = "/var/log/journal"
+  max_age       = sys.env("JOURNAL_MAX_AGE")
+  relabel_rules = loki.relabel.journal.rules
+  forward_to    = [loki.write.nas.receiver]
+  labels        = { job = sys.env("LOG_SHIPPING_JOB") }
+}

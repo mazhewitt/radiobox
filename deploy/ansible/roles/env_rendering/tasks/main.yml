@@ -10,6 +10,51 @@
     group: root
     mode: "0755"
 
+# ── Grafana Alloy log shipping (ship-pi-logs-to-nas-loki) ────────────────────
+# Gated on log_shipping_enabled (Pi only; all.yml keeps it off for dev/CI VMs).
+# Renders the per-host env + the host-agnostic Alloy River config that reads it
+# via sys.env(). When disabled these are skipped and quadlet_install tears the
+# unit down. Fail fast if enabled without an endpoint — a blank LOKI_ENDPOINT
+# would let Alloy start but silently drop every line.
+- name: "Log shipping: assert loki_endpoint is set when enabled"
+  ansible.builtin.assert:
+    that:
+      - loki_endpoint is defined
+      - loki_endpoint | length > 0
+    fail_msg: >-
+      log_shipping_enabled is true on {{ inventory_hostname }} but loki_endpoint
+      is empty. Set it (e.g. http://192.168.1.9:3100) in group_vars/pi.yml.
+  when: log_shipping_enabled | default(false) | bool
+
+- name: "Log shipping: ensure Alloy config directory exists"
+  ansible.builtin.file:
+    path: "{{ radiobox_env_dir }}/alloy"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: log_shipping_enabled | default(false) | bool
+
+- name: "Log shipping: render Alloy env file"
+  ansible.builtin.template:
+    src: alloy.env.j2
+    dest: "{{ radiobox_env_dir }}/alloy.env"
+    owner: root
+    group: root
+    mode: "0640"
+  when: log_shipping_enabled | default(false) | bool
+  notify: "restart alloy"
+
+- name: "Log shipping: render Alloy River config"
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: "{{ radiobox_env_dir }}/alloy/config.alloy"
+    owner: root
+    group: root
+    mode: "0644"
+  when: log_shipping_enabled | default(false) | bool
+  notify: "restart alloy"
+
 # Host-side asound.conf for upstream containers (librespot in giof71/librespot)
 # that don't bake our ALSA aliases into their image. The librespot Quadlet
 # bind-mounts this file into the container at /etc/asound.conf. Kept in

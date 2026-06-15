@@ -3,9 +3,12 @@
 # copy to target when changed (Ansible copy checksums), load into target Podman.
 # No registry required. Image archives are cached under .cache/radiobox/images/.
 #
-# Gluetun is the ONE explicit exception: it is pulled from a public registry on
-# the target because it is an upstream image (ghcr.io/qdm12/gluetun) that we
-# tag locally but do not rebuild. See the gluetun_netns role for the pull logic.
+# Upstream images are the exception to the build-and-ship model: they are PULLED
+# from a public registry on the target and tagged locally, not rebuilt.
+#   - Gluetun (ghcr.io/qdm12/gluetun): pull logic lives in the gluetun_netns role.
+#   - Grafana Alloy (docker.io/grafana/alloy): pulled here, gated on
+#     log_shipping_enabled (ship-pi-logs-to-nas-loki). No app code to bake in, so
+#     there is nothing to build/export/transfer — just pull + tag local.
 
 - name: Load whatsapp upstream bridge pin
   # whatsapp_bridge_commit_sha lives in deploy/whatsapp/upstream.yml (not
@@ -23,6 +26,23 @@
   delegate_to: localhost
   become: false
   run_once: true
+
+# ship-pi-logs-to-nas-loki: pull the upstream Grafana Alloy image on the target
+# and tag it local (Pull=never in the Quadlet then resolves it). Gated on
+# log_shipping_enabled so only the Pi pulls it. Multi-arch upstream image, so
+# the same task works on the arm64 Pi. Not part of the freshness/source-rev
+# manifest below (upstream tag, no source-rev drift — same as gluetun).
+- name: Pull and tag upstream Grafana Alloy image (log shipping)
+  when: log_shipping_enabled | default(false) | bool
+  block:
+    - name: Pull Grafana Alloy image
+      containers.podman.podman_image:
+        name: "{{ alloy_upstream_image }}"
+
+    - name: Tag Grafana Alloy image as local
+      ansible.builtin.command:
+        cmd: 'podman tag "{{ alloy_upstream_image }}" "{{ alloy_local_image }}"'
+      changed_when: false
 
 # --- Resolve per-service image revision tags from git state ---
 #

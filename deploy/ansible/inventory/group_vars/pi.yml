@@ -25,6 +25,22 @@ xvf3800_init_masked_pipewire_units:
 # On-demand candidate ranker — same posture as the UTM dev VM.
 radiobox_on_demand_ranking: "on"
 
+# Off-box log shipping (ship-pi-logs-to-nas-loki). The Pi runs Grafana Alloy,
+# tails its whole journal, and pushes to Loki on aduki-nas. Default-on here
+# (all.yml keeps it off so the dev/CI VMs, which have no Loki, are unaffected).
+# loki_endpoint is the LAN address of the NAS Loki container (no auth/TLS — see
+# deploy/nas/loki-grafana/README.md for the LAN-only posture). The on-Pi
+# persistent journal (commit 8c91aa4) stays as the fast local fallback.
+log_shipping_enabled: true
+loki_endpoint: "http://192.168.1.9:3100"
+# Loki stream-label knobs. `host` + `unit` are kept from journal metadata by the
+# Alloy relabel rules; `log_shipping_job` is the static `job` label every stream
+# carries (queried as {job="systemd-journal"} in Grafana / the span exporter).
+log_shipping_job: "systemd-journal"
+# How far back Alloy reads on first start / after a gap (persistent journal,
+# commit 8c91aa4). Bounds replay so a long Alloy outage doesn't re-ship weeks.
+log_shipping_journal_max_age: "12h"
+
 # Bridge packages needed on guest
 bbc_bridge_packages:
   - microsocks

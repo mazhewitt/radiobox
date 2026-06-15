@@ -1,0 +1,84 @@
+# Loki single-binary filesystem config for the radiobox central log store.
+# Tuned for a single small sender (the Pi) on a trusted LAN — not a cluster.
+#
+# Retention: ~90 days, enforced by the compactor (retention_enabled: true).
+# Disk-usage is bounded two ways: time-based retention drops old chunks, and the
+# per-tenant ingestion + stream limits below cap how fast the store can grow so
+# a runaway log loop on the Pi cannot exhaust the NAS volume before retention
+# reclaims it. Size the loki-data volume (compose.yml) with headroom over the
+# steady-state journal volume (~3-4 GB/month observed).
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  # Bound request/log sizes so a malformed push can't wedge ingestion.
+  log_level: info
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+storage_config:
+  tsdb_shipper:
+    active_index_directory: /loki/tsdb-index
+    cache_location: /loki/tsdb-cache
+  filesystem:
+    directory: /loki/chunks
+
+compactor:
+  working_directory: /loki/compactor
+  # Time-based retention: the compactor deletes index + chunks older than the
+  # window below. retention_enabled MUST be true or retention_period is inert.
+  retention_enabled: true
+  retention_delete_delay: 2h
+  delete_request_store: filesystem
+
+limits_config:
+  # ~90 days. retention_period is the global default; per-stream overrides could
+  # be added later (e.g. keep wake spans longer than chatty debug streams).
+  retention_period: 2160h
+  # Bound ingest rate/burst so the single Pi sender cannot flood the NAS volume.
+  ingestion_rate_mb: 8
+  ingestion_burst_size_mb: 16
+  # One small host: keep the stream cardinality low. unit/host labels only.
+  max_label_names_per_series: 15
+  max_streams_per_user: 5000
+  # Reject implausibly old/new timestamps rather than storing them.
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  # Generous query window for weeks-long analysis in Grafana.
+  max_query_lookback: 2160h
+  allow_structured_metadata: true
+  volume_enabled: true
+
+# Single binary: run all components in one process. No clustering.
+ruler:
+  storage:
+    type: local
+    local:
+      directory: /loki/rules
+  rule_path: /loki/rules-temp
+  enable_api: true
+
+analytics:
+  reporting_enabled: false

@@ -57,3 +57,8 @@
   ansible.builtin.systemd_service:
     name: radiobox-airplay
     state: restarted
+
+- name: restart alloy
+  ansible.builtin.systemd_service:
+    name: radiobox-alloy
+    state: restarted

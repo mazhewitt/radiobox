@@ -1,0 +1,56 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-alloy.container.j2
+# Generates: radiobox-alloy.service
+# Rendered by Ansible from inventory vars (ship-pi-logs-to-nas-loki)
+
+[Unit]
+Description=Radiobox log shipper (Grafana Alloy -> Loki on the NAS)
+After=network-online.target
+Wants=network-online.target
+# Restart-storm guard — MUST be in [Unit]; systemd ignores StartLimitIntervalSec
+# under [Service] (silently falls back to 10s). Same pattern as every other unit
+# (see radiobox-gluetun for the full rationale). A genuinely unrecoverable Alloy
+# fault (e.g. a malformed config) settles `failed` after the burst instead of
+# thrashing — and crucially never takes the audio units with it (separate
+# container, no shared resources). Log shipping is best-effort: if it dies, the
+# on-Pi persistent journal (commit 8c91aa4) is the local fallback.
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+
+[Container]
+Image={{ alloy_local_image }}
+ContainerName=radiobox-alloy
+# Network=host so Alloy reaches the NAS Loki directly over the LAN and its own
+# ready endpoint is probeable on loopback. No ports are published.
+Network=host
+Pull=never
+EnvironmentFile=/etc/radiobox/alloy.env
+# Read-only journal access. Rootful system container (runs as root), so it can
+# read /var/log/journal without a systemd-journal GroupAdd. /etc/machine-id lets
+# the journal source resolve the host. The persistent journal is /var/log/journal
+# (commit 8c91aa4); /run/log/journal is the volatile run dir.
+Volume=/var/log/journal:/var/log/journal:ro
+Volume=/run/log/journal:/run/log/journal:ro
+Volume=/etc/machine-id:/etc/machine-id:ro
+Volume=/etc/radiobox/alloy/config.alloy:/etc/radiobox/alloy/config.alloy:ro
+# WAL + read positions persist here across restarts (bounded by config.alloy).
+Volume=radiobox-alloy-data.volume:/var/lib/alloy/data
+User=root
+# Run our config; bind the Alloy HTTP/ready server to loopback only (Network=host).
+Exec=run --storage.path=/var/lib/alloy/data --server.http.listen-addr=127.0.0.1:12345 /etc/radiobox/alloy/config.alloy
+PodmanArgs=--replace
+# NO in-container HealthCmd. The upstream grafana/alloy image (ubuntu-based) does
+# not ship curl/wget, so a curl-based probe would always fail -> HealthOnFailure
+# would kill a perfectly healthy shipper and trip the storm-guard. Liveness is
+# instead covered by [Service] Restart=on-failure (a crashed Alloy restarts) plus
+# the deploy-time verification probe, which curls /-/ready from the Pi HOST (curl
+# is in base_packages there) and also asserts a recent line is queryable in Loki.
+# Log shipping is best-effort anyway: the on-Pi persistent journal is the local
+# fallback if the shipper is down.
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+ExecStartPre=-/usr/bin/podman rm -f radiobox-alloy
+
+[Install]
+WantedBy=multi-user.target
