@@ -1,0 +1,407 @@
+{
+  "panels": [
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "radiobox-loki"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "radiobox-loki"
+          },
+          "expr": "sum(count_over_time({unit=~\"radiobox-.+\"} |~ `(?i)(error|panic|fatal|critical|traceback|exception|refused|failed|returned HTTP [45]|llm_invalid|unhealthy|exited with|\"level\":(40|50))` !~ `(?i)(flatpak check fail|found no drivers|vkcreate|checkvksuccess|quota_exceeded|deprecated_endpoint|getgpudevices|device_discovery|failed to detect devices|socks_proxy not set|inotify watch|registration response|\"level\":(20|30)|GpuDevices|dbus/bus\\.cc|dbus/object_proxy|could not parse server address|failed to connect to the bus|namehasowner|radiobox\\.span)` [$__range]))",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "App errors (range)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "radiobox-loki"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "radiobox-loki"
+          },
+          "expr": "sum(count_over_time({unit=\"radiobox-wakeword.service\"} |= \"returned HTTP\" |~ \"HTTP [45]\" [$__range]))",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Turn failures (HTTP 4xx/5xx)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "radiobox-loki"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "radiobox-loki"
+          },
+          "expr": "sum(count_over_time({unit=~\"radiobox-.+\"} |~ \"Traceback \\\\(most recent call last\\\\)|panic:|thread .* panicked\" [$__range]))",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Tracebacks / panics",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "radiobox-loki"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "radiobox-loki"
+          },
+          "expr": "sum(count_over_time({host=\"radiobox-pi\"} |= \"health_status\" |= \"unhealthy\" [$__range]))",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Unhealthy container events",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "radiobox-loki"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "radiobox-loki"
+          },
+          "expr": "sum by (unit) (count_over_time({unit=~\"radiobox-.+\"} |~ `(?i)(error|panic|fatal|critical|traceback|exception|refused|failed|returned HTTP [45]|llm_invalid|unhealthy|exited with|\"level\":(40|50))` !~ `(?i)(flatpak check fail|found no drivers|vkcreate|checkvksuccess|quota_exceeded|deprecated_endpoint|getgpudevices|device_discovery|failed to detect devices|socks_proxy not set|inotify watch|registration response|\"level\":(20|30)|GpuDevices|dbus/bus\\.cc|dbus/object_proxy|could not parse server address|failed to connect to the bus|namehasowner|radiobox\\.span)` [$__interval]))",
+          "legendFormat": "{{unit}}",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Errors per service over time",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "radiobox-loki"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 12
+      },
+      "options": {
+        "dedupStrategy": "exact",
+        "enableLogDetails": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "radiobox-loki"
+          },
+          "expr": "{unit=~\"radiobox-.+\"} |~ `(?i)(error|panic|fatal|critical|traceback|exception|refused|failed|returned HTTP [45]|llm_invalid|unhealthy|exited with|\"level\":(40|50))` !~ `(?i)(flatpak check fail|found no drivers|vkcreate|checkvksuccess|quota_exceeded|deprecated_endpoint|getgpudevices|device_discovery|failed to detect devices|socks_proxy not set|inotify watch|registration response|\"level\":(20|30)|GpuDevices|dbus/bus\\.cc|dbus/object_proxy|could not parse server address|failed to connect to the bus|namehasowner|radiobox\\.span)`",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "\u26a0\ufe0f  High-signal errors & warnings (noise filtered)",
+      "type": "logs"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "radiobox-loki"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 22
+      },
+      "options": {
+        "dedupStrategy": "exact",
+        "enableLogDetails": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "radiobox-loki"
+          },
+          "expr": "{unit=\"radiobox-wakeword.service\"} |= \"returned HTTP\" |~ \"HTTP [45]\"",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Turn failures \u2014 wakeword \u2192 orchestrator dispatch",
+      "type": "logs"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "radiobox-loki"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 22
+      },
+      "options": {
+        "dedupStrategy": "exact",
+        "enableLogDetails": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "radiobox-loki"
+          },
+          "expr": "{host=\"radiobox-pi\"} |~ \"(?i)(failed to stop container|Main process exited|Failed with result|start request repeated too quickly|OOM|out of memory|segfault|core-dumped)\"",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Service / container lifecycle (restarts, OOM, crashes)",
+      "type": "logs"
+    }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "tags": [
+    "radiobox",
+    "health",
+    "errors"
+  ],
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "title": "Radiobox \u2014 Health & Errors",
+  "uid": "radiobox-health-errors"
+}
