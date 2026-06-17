@@ -36,6 +36,6 @@
 ## 6. Verification
 
 - [~] 6.1 `make test-local` — this change's suites all green (orchestrator ~968 lib + all integration binaries, satellite 149); the only red is a PRE-EXISTING intermittent flake in two `skills::weather::channel_dispatch_tests::bias_list_e2e_*` tests (wall-clock `chrono::Local::now()` + env-override leaking across parallel tests; they pass in isolation; `weather.rs` untouched by this change)
-- [ ] 6.2 `make test-all` green (adds Fusion VM) — overlapping-response scenario no longer produces two responses  *(outward-facing VM deploy — awaiting user go-ahead)*
+- [x] 6.2 Fusion VM: `make deploy-vm` clean (failed=0, 7/7 services healthy, VM running the committed SHA 29536ff for orchestrator + wakeword); then `make test-vm` **fully green** with the dev ASR (`:8645`) + Ollama (rebound `0.0.0.0:11434`) reachable — all `verify.sh` probes pass; wake→`/listen`→ASR→resolve→playing; stop-fixture → non-playing; play/stop fixture + live-radio + podcast cleared mpv; In Our Time + Woman's Hour (LLM programme-intent) play/stop passed. "VM full audio/wake-word e2e stage passed."
 - [x] 6.3 Confirm conversational fields remain dormant: `pending` is always `None` and `phase` never reaches `AwaitingFollowUp` in this change
 - [x] 6.4 `graphify update .` to refresh the knowledge graph after the code lands
