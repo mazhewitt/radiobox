@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import threading
+import urllib.parse
 import time
 import tomllib
 import wave
@@ -265,11 +266,15 @@ def _build_canned_by_id(canned_dir: Path = CANNED_DIR) -> dict[str, Path]:
 _CANNED_BY_ID: dict[str, Path] = _build_canned_by_id()
 
 
-def play_canned_by_id(phrase_id: str) -> bool:
+def play_canned_by_id(phrase_id: str, request_epoch: int = 0) -> bool:
     """Dispatch a canned WAV by id to a background thread on the canned-ack
     sink. Returns True if the id resolved and a thread was spawned, False if
     the id is unknown. Does NOT block on playback — callers (the loopback
     `/play-canned/<id>` handler) must return 202 immediately.
+
+    `request_epoch` is the originating turn's epoch; the playback thread
+    re-checks it just before emitting audio so a turn superseded between the
+    handler's gate and actual playback is skipped (belt to the handle-kill).
     """
     path = _CANNED_BY_ID.get(phrase_id)
     if path is None:
@@ -277,6 +282,7 @@ def play_canned_by_id(phrase_id: str) -> bool:
     threading.Thread(
         target=_play_wav_blocking,
         args=(path,),
+        kwargs={"track_result": True, "request_epoch": request_epoch},
         daemon=True,
         name=f"radiobox-canned-{phrase_id}",
     ).start()
@@ -451,6 +457,40 @@ def residual_rms_dbfs() -> float | None:
     return 20.0 * math.log10(rms / 32768.0)
 
 
+# Holder for the live capture queue so the wake loop can flush audio that
+# buffered DURING an in-flight turn (reify-conversation-entity task 4.1).
+# Without this, an impatient user re-asking while a turn is dispatched leaves
+# their audio sitting in the drop-oldest queue; once the turn returns the loop
+# drains it and it replays as a "ghost wake" → a second turn → two overlapping
+# responses. Set by the live `alsa_frames` source; stays `None` in fixture
+# mode (the flush is then a safe no-op).
+_capture_queue: "queue.Queue | None" = None
+
+
+def flush_capture_queue() -> int:
+    """Drain and discard every frame currently buffered in the live capture
+    queue. Returns the count dropped. Called from the per-turn cleanup so
+    audio captured during the just-finished turn cannot replay as a ghost
+    wake. Frames that arrive AFTER the flush (a genuine new wake spoken once
+    the turn is over) are unaffected — the queue keeps filling normally."""
+    q = _capture_queue
+    if q is None:
+        return 0
+    dropped = 0
+    while True:
+        try:
+            q.get_nowait()
+            dropped += 1
+        except queue.Empty:
+            break
+    if dropped:
+        LOG.info(
+            "capture flush: dropped %d buffered frame(s) post-turn (ghost-wake guard)",
+            dropped,
+        )
+    return dropped
+
+
 def alsa_frames(device: str, *, hardware_aec: bool = False) -> Iterator[np.ndarray]:
     """Yield FRAME_SAMPLES-sized int16 mono frames from the given capture device.
 
@@ -460,6 +500,10 @@ def alsa_frames(device: str, *, hardware_aec: bool = False) -> Iterator[np.ndarr
     surface it on the periodic logging cadence.
     """
     q: queue.Queue[np.ndarray] = queue.Queue(maxsize=64)
+    # Publish the live queue so the wake loop can flush it after each turn
+    # (ghost-wake guard). One queue per generator instance for its lifetime.
+    global _capture_queue
+    _capture_queue = q
     n_channels = 2 if hardware_aec else 1
     # Set by the callback when PortAudio reports an overflow/xrun status. The
     # consumer reacts by tearing down and reopening the stream rather than
@@ -601,7 +645,14 @@ def encode_wav(samples_int16: np.ndarray) -> bytes:
     return buf.getvalue()
 
 
-def dispatch(cfg: Config, wav_bytes: bytes, *, confidence: float, turn_id: str = "") -> None:
+def dispatch(
+    cfg: Config,
+    wav_bytes: bytes,
+    *,
+    confidence: float,
+    turn_id: str = "",
+    epoch: int = 0,
+) -> None:
     """POST a captured WAV to the orchestrator. Failures are logged and dropped."""
     url = f"{cfg.orchestrator_url}/listen"
     files = [
@@ -611,6 +662,12 @@ def dispatch(cfg: Config, wav_bytes: bytes, *, confidence: float, turn_id: str =
         ("wake_confidence", (None, f"{confidence:.4f}")),
         ("wake_model", (None, cfg.model_name)),
     ]
+    # Carry this turn's epoch so the orchestrator can stamp it on any
+    # /play-canned it dispatches, letting us gate a superseded result.
+    # Additive — omitted when unstamped (epoch 0), keeping the request
+    # byte-identical to the pre-epoch contract for old orchestrators.
+    if epoch > 0:
+        files.append(("epoch", (None, str(epoch))))
     headers = {}
     if turn_id:
         headers["X-Radiobox-Turn"] = turn_id
@@ -634,74 +691,136 @@ def dispatch(cfg: Config, wav_bytes: bytes, *, confidence: float, turn_id: str =
         LOG.info("dispatch to %s ok (HTTP %d)", url, resp.status_code)
 
 
-def _play_wav_blocking(path: Path) -> None:
-    # §3.3 PipeWire cutover: play as a graph client via pw-play, tagged
-    # media.role=Notification (pinned to kitchen by WirePlumber). No ALSA/dmix
-    # fallback chain here — under PipeWire the engine owns the card and the
-    # legacy paths can't open it. Failures are logged; the cue is best-effort.
-    if PIPEWIRE_MODE:
-        try:
-            subprocess.run(
-                _pwplay_command(path),
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-            )
-        except (FileNotFoundError, subprocess.CalledProcessError) as err:
-            LOG.warning("voice-feedback pw-play failed: %s", err)
-        return
+class _ResultSuperseded(Exception):
+    """Raised internally when tracked RESULT playback was killed by a
+    superseding wake, so the backend fallback ladder stops instead of
+    replaying the (now-stale) result on the next backend."""
 
-    # When RADIOBOX_ACK_DEVICE is set, prefer aplay with the explicit
-    # ALSA alias (typically a dmix-backed PCM that can mix with the
-    # resolver's mpv stream). Sounddevice's default-device path can
-    # "succeed" without actually emitting audio when mpv is concurrently
-    # holding a single-stream PCM (UTM evidence, 2026-05-12). The Pi
-    # production path uses plug_XVF3800 here and works either way.
-    if ACK_DEVICE:
-        command = ["aplay", "-q", "-D", ACK_DEVICE, str(path)]
-        try:
-            subprocess.run(
-                command,
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-            )
-            return
-        except (FileNotFoundError, subprocess.CalledProcessError) as err:
-            LOG.warning("canned-ack aplay (-D %s) failed: %s", ACK_DEVICE, err)
-            # Fall through to sounddevice as a last resort.
 
-    try:
-        with wave.open(str(path), "rb") as wf:
-            frames = wf.readframes(wf.getnframes())
-            arr = np.frombuffer(frames, dtype=np.int16)
-            wav_rate = wf.getframerate()
-        # Match the device's native sample rate (see chime path for
-        # rationale). Without this, PortAudio refuses to open the C50's
-        # 48 kHz stream when the WAV is 16 kHz / 22 kHz.
-        device_rate = _device_default_samplerate()
-        play_arr = arr
-        play_rate = wav_rate
-        if device_rate and device_rate != wav_rate:
-            play_arr = _resample_to_int16(arr, wav_rate, device_rate)
-            play_rate = device_rate
-        sd.play(play_arr, samplerate=play_rate)
-        sd.wait()
-        return
-    except Exception as err:
-        LOG.warning("canned-ack playback via sounddevice failed: %s", err)
-
-    # Final fallback: aplay with no -D (use ALSA default).
-    command = ["aplay", "-q", str(path)]
-    try:
+def _run_playback_command(command, *, track_result: bool) -> None:
+    """Run a playback subprocess. Untracked (cues): `subprocess.run` with
+    `check=True` — a non-zero exit raises `CalledProcessError` so the caller
+    falls through to the next backend, exactly as before. Tracked (results):
+    a `Popen` registered in the result slot (killing any prior result) so a
+    superseding wake can stop it; a kill (negative returncode) raises
+    `_ResultSuperseded` to halt the ladder, a positive exit raises
+    `CalledProcessError` to fall through."""
+    if not track_result:
         subprocess.run(
-            command,
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
+            command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
         )
-    except (FileNotFoundError, subprocess.CalledProcessError) as err:
-        LOG.warning("canned-ack aplay (default) fallback failed: %s", err)
+        return
+    global _result_process
+    # Spawn AND register under the lock so a concurrent stop_result_playback()
+    # (from a superseding wake) cannot slip between Popen and registration and
+    # leave this process unkillable. Popen is a fast fork/exec; holding the
+    # lock across it only briefly blocks a racing stop, which then sees the
+    # registered proc and kills it.
+    with _result_lock:
+        if _result_process is not None and _result_process.poll() is None:
+            _result_process.kill()
+        proc = subprocess.Popen(
+            command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+        )
+        _result_process = proc
+    try:
+        proc.wait()
+    finally:
+        with _result_lock:
+            if _result_process is proc:
+                _result_process = None
+    rc = proc.returncode
+    if rc is not None and rc < 0:
+        raise _ResultSuperseded()
+    if rc:
+        raise subprocess.CalledProcessError(rc, command)
+
+
+def _play_wav_blocking(
+    path: Path, *, track_result: bool = False, request_epoch: int = 0
+) -> None:
+    # `track_result=True` (result/canned-ack playback) registers the active
+    # backend in the killable result slot so a superseding wake stops it
+    # mid-playback; cues leave it False and behave byte-for-byte as before.
+    global _result_sd_active
+    try:
+        # Pre-play gate: re-check the epoch at the moment we are about to
+        # produce audio (this runs on the playback daemon thread, spawned
+        # AFTER the HTTP handler's gate). A wake that superseded this result
+        # between the handler check and here advanced the active epoch — skip
+        # it before a single sample is emitted, rather than relying solely on
+        # the mid-playback handle kill. Closes the gate→spawn→play race.
+        if request_epoch > 0 and request_epoch < get_active_epoch():
+            raise _ResultSuperseded()
+        # §3.3 PipeWire cutover: play as a graph client via pw-play, tagged
+        # media.role=Notification (pinned to kitchen by WirePlumber). No
+        # ALSA/dmix fallback chain here — under PipeWire the engine owns the
+        # card and the legacy paths can't open it. Best-effort.
+        if PIPEWIRE_MODE:
+            try:
+                _run_playback_command(_pwplay_command(path), track_result=track_result)
+            except (FileNotFoundError, subprocess.CalledProcessError) as err:
+                LOG.warning("voice-feedback pw-play failed: %s", err)
+            return
+
+        # When RADIOBOX_ACK_DEVICE is set, prefer aplay with the explicit
+        # ALSA alias (typically a dmix-backed PCM that can mix with the
+        # resolver's mpv stream). Sounddevice's default-device path can
+        # "succeed" without actually emitting audio when mpv is concurrently
+        # holding a single-stream PCM (UTM evidence, 2026-05-12). The Pi
+        # production path uses plug_XVF3800 here and works either way.
+        if ACK_DEVICE:
+            command = ["aplay", "-q", "-D", ACK_DEVICE, str(path)]
+            try:
+                _run_playback_command(command, track_result=track_result)
+                return
+            except (FileNotFoundError, subprocess.CalledProcessError) as err:
+                LOG.warning("canned-ack aplay (-D %s) failed: %s", ACK_DEVICE, err)
+                # Fall through to sounddevice as a last resort.
+
+        try:
+            with wave.open(str(path), "rb") as wf:
+                frames = wf.readframes(wf.getnframes())
+                arr = np.frombuffer(frames, dtype=np.int16)
+                wav_rate = wf.getframerate()
+            # Match the device's native sample rate (see chime path for
+            # rationale). Without this, PortAudio refuses to open the C50's
+            # 48 kHz stream when the WAV is 16 kHz / 22 kHz.
+            device_rate = _device_default_samplerate()
+            play_arr = arr
+            play_rate = wav_rate
+            if device_rate and device_rate != wav_rate:
+                play_arr = _resample_to_int16(arr, wav_rate, device_rate)
+                play_rate = device_rate
+            if track_result:
+                with _result_lock:
+                    _result_sd_active = True
+            sd.play(play_arr, samplerate=play_rate)
+            sd.wait()
+            if track_result:
+                # `stop_result_playback` clears the flag when it interrupts
+                # us via `sd.stop()`; a cleared flag here means superseded —
+                # do not fall through to the aplay backend (which would
+                # replay the stale result).
+                with _result_lock:
+                    superseded = not _result_sd_active
+                    _result_sd_active = False
+                if superseded:
+                    raise _ResultSuperseded()
+            return
+        except _ResultSuperseded:
+            raise
+        except Exception as err:
+            LOG.warning("canned-ack playback via sounddevice failed: %s", err)
+
+        # Final fallback: aplay with no -D (use ALSA default).
+        command = ["aplay", "-q", str(path)]
+        try:
+            _run_playback_command(command, track_result=track_result)
+        except (FileNotFoundError, subprocess.CalledProcessError) as err:
+            LOG.warning("canned-ack aplay (default) fallback failed: %s", err)
+    except _ResultSuperseded:
+        LOG.info("result playback superseded by a newer turn; stopped")
 
 
 _BOOP_MISSING_WARNED = False
@@ -977,6 +1096,81 @@ def cancel_pending_ack(reason: str) -> None:
 #     where PortAudio isn't available or fails to open the device.
 _chime_lock = threading.Lock()
 _chime_process: subprocess.Popen | None = None
+
+# --- Conversation epoch mirror (reify-conversation-entity) ---------------
+# The orchestrator's `Conversation` owns the per-turn epoch (the
+# override/liveness axis: a higher epoch supersedes a lower one). It is
+# minted at `/listening/start` and echoed down to us; we mirror the LATEST
+# active epoch here so the loopback `/play-canned/<id>` handler — which runs
+# on the HTTP server thread, NOT the capture loop — can drop a result whose
+# turn has already been superseded, without a round-trip. `0` means "no
+# epoch yet" (boot, or an old orchestrator that doesn't send one) and never
+# gates. The capture loop sets this synchronously on every `/listening/start`
+# response, so it is always the newest turn's epoch.
+_epoch_lock = threading.Lock()
+_active_epoch: int = 0
+
+# In-flight RESULT (canned-ack) playback handle, generalising the chime's
+# `_chime_process` slot to result audio so a superseding wake can stop a
+# stale turn's answer mid-playback (reify-conversation-entity, "at most one
+# response reaches the speaker"). Two backends to cover: a subprocess
+# (pw-play / aplay) tracked as a `Popen`, and the sounddevice path tracked
+# by a flag (interrupted via `sd.stop()`). Cue playback (boop/tick/ack) does
+# NOT register here — only `play_canned_by_id` result audio is killable, so a
+# supersede never silences a cue and a cue never silences a result.
+_result_lock = threading.Lock()
+_result_process: subprocess.Popen | None = None
+_result_sd_active: bool = False
+
+
+def stop_result_playback() -> bool:
+    """Stop any in-flight result (canned-ack) playback. Best-effort and
+    idempotent — a no-op when nothing is playing. Returns True if it
+    actually interrupted something. Called when a superseding wake advances
+    the active epoch (the stale turn's answer must not play over the new
+    turn) and when a fresh result starts."""
+    global _result_process, _result_sd_active
+    stopped = False
+    with _result_lock:
+        if _result_process is not None and _result_process.poll() is None:
+            _result_process.kill()
+            stopped = True
+        _result_process = None
+        if _result_sd_active:
+            try:
+                sd.stop()
+                stopped = True
+            except Exception as err:  # pragma: no cover - backend-specific
+                LOG.debug("sd.stop during result-supersede failed: %s", err)
+            _result_sd_active = False
+    return stopped
+
+
+def set_active_epoch(epoch: int) -> None:
+    """Record the latest per-turn epoch pushed down from `/listening/start`.
+    When the epoch ADVANCES (a new turn supersedes the prior one), stop any
+    still-playing result from the superseded turn."""
+    global _active_epoch
+    with _epoch_lock:
+        advanced = epoch > _active_epoch
+        _active_epoch = epoch
+    if advanced:
+        stop_result_playback()
+
+
+def get_active_epoch() -> int:
+    """The latest active epoch the satellite has mirrored (0 = none yet)."""
+    with _epoch_lock:
+        return _active_epoch
+
+
+def _stale_epoch_drop(request_epoch: int, active_epoch: int) -> bool:
+    """True when a /play-canned request is for a SUPERSEDED turn and must
+    be dropped. request_epoch 0 = unstamped (CLI/old-orchestrator) and is
+    never dropped; a request strictly OLDER than the active epoch is."""
+    return request_epoch > 0 and request_epoch < active_epoch
+
+
 # True while sounddevice is mid-playback. stop_chime() calls sd.stop()
 # to interrupt; the watchdog Timer also flips it on auto-silence.
 _chime_sd_active: bool = False
@@ -1567,13 +1761,23 @@ def vad_endpointed_capture(
     )
 
 
-def dispatch_async(cfg: Config, wav_bytes: bytes, *, confidence: float, turn_id: str = "") -> None:
+def dispatch_async(
+    cfg: Config,
+    wav_bytes: bytes,
+    *,
+    confidence: float,
+    turn_id: str = "",
+    epoch: int = 0,
+) -> None:
     # Run dispatch off-thread so the capture loop is never blocked while the
     # orchestrator runs the voice pipeline (which can take several seconds).
+    # The epoch is captured here as a bound kwarg (per-turn), NOT read from
+    # the global inside the thread — by the time the thread runs, the loop
+    # may have advanced the global to a newer turn.
     threading.Thread(
         target=dispatch,
         args=(cfg, wav_bytes),
-        kwargs={"confidence": confidence, "turn_id": turn_id},
+        kwargs={"confidence": confidence, "turn_id": turn_id, "epoch": epoch},
         daemon=True,
     ).start()
 
@@ -1586,6 +1790,7 @@ def _execute_dispatch(
     best_score: float,
     captured: list[np.ndarray],
     preroll_slice: np.ndarray | None = None,
+    epoch: int = 0,
 ) -> None:
     """Execute a DISPATCH ``TurnAction``: cues, WAV assembly, POST /listen.
 
@@ -1605,7 +1810,7 @@ def _execute_dispatch(
         if cfg.input_mode == "fixture":
             assert cfg.fixture_path is not None
             wav_bytes = cfg.fixture_path.read_bytes()
-            dispatch(cfg, wav_bytes, confidence=best_score, turn_id=turn_id)
+            dispatch(cfg, wav_bytes, confidence=best_score, turn_id=turn_id, epoch=epoch)
             return
         # Prepend the preroll slice so the wake phrase is in the WAV.
         all_samples = (
@@ -1622,7 +1827,7 @@ def _execute_dispatch(
     else:
         return
 
-    dispatch_async(cfg, wav_bytes, confidence=best_score, turn_id=turn_id)
+    dispatch_async(cfg, wav_bytes, confidence=best_score, turn_id=turn_id, epoch=epoch)
 
 
 def _run_second_window(
@@ -1635,6 +1840,7 @@ def _run_second_window(
     best_score: float,
     wake_detect_ns: int,
     listen_token: object | None,
+    epoch: int = 0,
 ) -> None:
     """Play the late-boop, open a second VAD window, and act on its outcome.
 
@@ -1709,6 +1915,7 @@ def _run_second_window(
             turn_id=turn_id,
             best_score=best_score,
             captured=captured2,
+            epoch=epoch,
         )
     else:
         # Terminal "we gave up" branch — release the orchestrator's listen
@@ -1815,6 +2022,11 @@ def run_loop(cfg: Config) -> None:
         # would fire on radio voiceovers and dispatch nonsense.
         was_playing = False
         listen_token: object | None = None
+        # Per-turn epoch echoed up on THIS turn's /listen. Kept as a local
+        # (not read from the global) because the async dispatch thread may
+        # run after the loop has moved on to a newer turn — the global would
+        # then be the newer epoch. `0` = unstamped.
+        epoch: int = 0
         if cfg.input_mode == "alsa":
             try:
                 response = requests.post(
@@ -1834,6 +2046,13 @@ def run_loop(cfg: Config) -> None:
                     # back to "cancel whatever is current" on the
                     # orchestrator side (back-compat path).
                     listen_token = result.get("listen_token")
+                    # Mirror the per-turn epoch. Set the global (latest turn,
+                    # read by the /play-canned gate) AND keep the per-turn
+                    # local to stamp on this turn's /listen.
+                    epoch_val = result.get("epoch")
+                    if isinstance(epoch_val, int) and epoch_val > 0:
+                        epoch = epoch_val
+                        set_active_epoch(epoch)
                 except (ValueError, AttributeError):
                     pass
             except requests.RequestException as err:
@@ -1952,6 +2171,7 @@ def run_loop(cfg: Config) -> None:
                 best_score=best_score,
                 captured=captured,
                 preroll_slice=preroll_slice,
+                epoch=epoch,
             )
         elif action.kind == ActionKind.OPEN_SECOND_WINDOW:
             _run_second_window(
@@ -1963,6 +2183,7 @@ def run_loop(cfg: Config) -> None:
                 best_score=best_score,
                 wake_detect_ns=wake_detect_ns,
                 listen_token=listen_token,
+                epoch=epoch,
             )
         elif action.kind == ActionKind.GIVE_UP:
             # Late-boop suppressed (missing boop asset): terminal give-up,
@@ -1980,6 +2201,13 @@ def run_loop(cfg: Config) -> None:
             model.reset()
         _aec_frame_counter = 0
         _aec_residual.reset()
+        # Ghost-wake guard: flush any audio that buffered in the capture
+        # queue DURING this turn (e.g. an impatient re-ask) so it cannot
+        # drain into the detector as a spurious second wake. Complements the
+        # model.reset() above (which suppresses the captured tail) by
+        # clearing the queued backlog itself. A genuine new wake spoken after
+        # this point fills the queue afresh and still triggers.
+        flush_capture_queue()
 
 
 def idle_forever() -> None:
@@ -2162,9 +2390,26 @@ def run_health_server(cfg: Config, port: int = 8081) -> None:
                 self.end_headers()
                 return
             if self.path.startswith("/play-canned/"):
-                phrase_id = self.path[len("/play-canned/"):]
+                parsed = urllib.parse.urlsplit(self.path)
+                phrase_id = parsed.path[len("/play-canned/"):]
+                qs = urllib.parse.parse_qs(parsed.query)
+                try:
+                    request_epoch = int(qs["epoch"][0]) if "epoch" in qs else 0
+                except (ValueError, IndexError):
+                    request_epoch = 0
                 if not _CANNED_BY_ID:
                     self._send_json(503, {"error": "manifest_empty"})
+                    return
+                active = get_active_epoch()
+                if _stale_epoch_drop(request_epoch, active):
+                    LOG.warning(
+                        "play_canned dropped stale epoch: request=%d active=%d id=%s",
+                        request_epoch, active, phrase_id,
+                    )
+                    self._send_json(202, {"id": phrase_id, "dispatched": False,
+                                          "dropped": "stale_epoch",
+                                          "request_epoch": request_epoch,
+                                          "active_epoch": active})
                     return
                 # defer-speech-ack-with-tick: any orchestrator-driven
                 # canned result cancels the pending deferred speech ack
@@ -2172,7 +2417,7 @@ def run_health_server(cfg: Config, port: int = 8081) -> None:
                 # no-op when no ack is pending (after-boop / preroll-only
                 # branches that suppress scheduling).
                 cancel_pending_ack("play_canned")
-                if play_canned_by_id(phrase_id):
+                if play_canned_by_id(phrase_id, request_epoch):
                     self._send_json(202, {"id": phrase_id, "dispatched": True})
                 else:
                     self._send_json(404, {"error": "unknown_canned_id", "id": phrase_id})

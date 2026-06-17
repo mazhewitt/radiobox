@@ -30,7 +30,7 @@ pub(super) async fn dispatch_skip(
             // Skip implicitly resumes — the new track plays. Clear
             // any UserStopped from a prior stop and mark Playing.
             ctx.state
-                .listen_window
+                .conversation
                 .note_provider_playing(Provider::Spotify)
                 .await;
             Ok(SkillOutcome {

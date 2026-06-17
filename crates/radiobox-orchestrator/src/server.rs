@@ -10,7 +10,7 @@ use tokio::sync::{mpsc, Mutex, RwLock};
 use crate::activations::{ActivationConfig, ActivationWriter};
 use crate::chime::ChimeCoordinator;
 use crate::config::Config;
-use crate::listen_window::ListenWindow;
+use crate::conversation::Conversation;
 use crate::preferences::Preferences;
 use crate::satellite_client::SatelliteClient;
 use crate::skills::mr_green_loader::{MrGreenApiLoader, ReqwestMrGreenClient};
@@ -89,12 +89,13 @@ pub struct ServerState {
     /// Per-provider memory of the last successful Spotify play (`None` at
     /// boot, never persisted). Read by "resume Spotify". See design D1.
     pub last_spotify: RwLock<Option<LastSpotify>>,
-    /// Single owner of the wake → listen → resume state machine: token
-    /// mint, intent transitions (Idle/Playing/UserStopped/ListenDucked),
-    /// chime duck flag, and the watchdog task. Every entry point that
-    /// observes or mutates listen-window state reaches it through this
-    /// handle. See [`crate::listen_window`].
-    pub listen_window: Arc<ListenWindow>,
+    /// Single owner of the conversation in progress: the wake → listen →
+    /// resolve → resume state machine (token mint, intent transitions
+    /// Idle/Playing/UserStopped/ListenDucked, chime duck flag, watchdog)
+    /// plus the reserved per-turn `epoch` / `SessionId` identity shape.
+    /// Every entry point that observes or mutates listen-window state
+    /// reaches it through this handle. See [`crate::conversation`].
+    pub conversation: Arc<Conversation>,
     /// Cached BBC schedules keyed by (station_pid, date). Used by the
     /// restart-on-live branch of `playback_control` to avoid hammering
     /// Tier 2 across burst restart requests. Entries expire after 30s.
@@ -329,7 +330,7 @@ impl ServerState {
             config.clone(),
             satellite_client.clone(),
         ));
-        let listen_window = ListenWindow::new(chime.clone(), config.listen_watchdog_ms);
+        let conversation = Conversation::new(chime.clone(), config.listen_watchdog_ms);
 
         let weather_client =
             Arc::new(WeatherClient::new().expect("building open-meteo weather client"));
@@ -523,7 +524,7 @@ impl ServerState {
             current_provider,
             last_bbc: RwLock::new(None),
             last_spotify: RwLock::new(None),
-            listen_window,
+            conversation,
             schedule_cache: Arc::new(RwLock::new(crate::schedule_cache::ScheduleCache::new())),
             whatsapp_inbound_lru: Mutex::new(DedupLru::new(whatsapp_inbound_lru_size)),
             inbound_last_seen_at: RwLock::new(None),

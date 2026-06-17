@@ -59,7 +59,7 @@ impl ChimeCoordinator {
     /// the meantime, e.g. by a resolved `Stop` command). Best-effort:
     /// failures are logged but don't propagate.
     ///
-    /// The caller — today [`crate::listen_window::ListenWindow`] —
+    /// The caller — today [`crate::conversation::Conversation`] —
     /// owns the "was the sink ducked?" flag.
     pub async fn restore_chime_sink_if_active(&self) {
         if !self.is_active() {
@@ -459,7 +459,7 @@ mod tests {
 
     #[tokio::test]
     async fn restore_after_listen_calls_satellite_chime_restore_when_active() {
-        // Caller (today `ListenWindow`) determined the sink was ducked
+        // Caller (today `Conversation`) determined the sink was ducked
         // and calls the flag-less restore. is_active gates the POST.
         let log = Arc::new(CallLog::default());
         let (sat_url, sat_task) = spawn_stub_satellite_with_duck_restore(log.clone()).await;

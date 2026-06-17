@@ -19,6 +19,12 @@ use super::ok;
 pub(super) async fn post_listening_start(
     State(state): State<Arc<ServerState>>,
 ) -> Result<impl IntoResponse, AppError> {
+    // Wake-detect: begin a new turn — bump the per-turn epoch and mint a
+    // fresh session id — BEFORE either barge-in branch (both are a new
+    // turn). The epoch is echoed to the satellite in every response body
+    // so it can mirror the active epoch and gate stale playback.
+    let epoch = state.conversation.begin_turn().await;
+
     // Unified-barge-in: when a chime is active, attenuate the chime sink
     // ~20 dB instead of pausing the resolver. The user's barge-in command
     // would otherwise be drowned out. The chime context override that
@@ -34,7 +40,7 @@ pub(super) async fn post_listening_start(
         match state.satellite_client.duck(20).await {
             Ok(ducked) => {
                 if ducked {
-                    state.listen_window.mark_chime_ducked().await;
+                    state.conversation.mark_chime_ducked().await;
                 } else {
                     tracing::warn!(
                         "listening/start: chime was active but satellite reports no chime to duck"
@@ -53,18 +59,19 @@ pub(super) async fn post_listening_start(
             json!({
                 "paused": false,
                 "chime_ducked": true,
+                "epoch": epoch,
             }),
         ));
     }
 
     // Mint the per-window listen token, transition `Playing →
     // ListenDucked`, and arm the watchdog — all under one lock in
-    // `ListenWindow::start`. The token feeds back to the satellite in
+    // `Conversation::start`. The token feeds back to the satellite in
     // the response body so it can be echoed on `/listen` and
     // `/listening/cancel`. Arming the watchdog up-front means a
     // pause-call failure (which we 5xx on for BBC) still has a
     // backstop to release the duck if the satellite never POSTs.
-    let token = state.listen_window.start(&state).await;
+    let token = state.conversation.start(&state).await;
 
     // Zone-gated barge-in pause (pipewire-airplay-zones): content on the
     // living_room zone plays in ANOTHER ROOM — it neither drowns the kitchen
@@ -86,6 +93,7 @@ pub(super) async fn post_listening_start(
                 "paused": false,
                 "zone": "living_room",
                 "listen_token": token,
+                "epoch": epoch,
             }),
         ));
     }
@@ -115,6 +123,7 @@ pub(super) async fn post_listening_start(
                 "paused": paused,
                 "source": "spotify",
                 "listen_token": token,
+                "epoch": epoch,
             }),
         ));
     }
@@ -133,6 +142,7 @@ pub(super) async fn post_listening_start(
             "state": envelope.state,
             "title": envelope.title,
             "listen_token": token,
+            "epoch": epoch,
         }),
     ))
 }
@@ -165,7 +175,7 @@ pub(super) async fn post_spotify_event(
     if event == "playing" {
         *state.current_provider.write().await = Provider::Spotify;
         state
-            .listen_window
+            .conversation
             .note_provider_playing(Provider::Spotify)
             .await;
     }
@@ -192,7 +202,7 @@ pub(super) async fn post_listening_cancel(
     // and also restores the chime sink if a chime-active turn ducked
     // it. Both branches of `/listening/start` (chime-active and
     // playback-duck) are released through this one call.
-    state.listen_window.cancel(&state, token).await;
+    state.conversation.cancel(&state, token).await;
     (StatusCode::OK, Json(json!({})))
 }
 
@@ -253,6 +263,6 @@ pub(super) async fn finalize_listen_error(
         should_speak_error_tts,
     )
     .await;
-    state.listen_window.complete(state, None).await;
+    state.conversation.complete(state, None).await;
     response
 }

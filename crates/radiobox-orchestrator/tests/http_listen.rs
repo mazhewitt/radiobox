@@ -198,10 +198,10 @@ async fn listen_no_toolcall_resumes_when_prior_listen_window_ducked() {
     // mark provider as playing, then open a listen window (which
     // transitions Playing → ListenDucked under one lock).
     state
-        .listen_window
+        .conversation
         .note_provider_playing(radiobox_orchestrator::spotify::Provider::Bbc)
         .await;
-    let _token = state.listen_window.start(&state).await;
+    let _token = state.conversation.start(&state).await;
 
     let app = router(state.clone());
 

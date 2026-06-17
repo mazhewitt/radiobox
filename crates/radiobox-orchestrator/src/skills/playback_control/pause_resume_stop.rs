@@ -76,11 +76,11 @@ pub(super) async fn dispatch_spotify_playback(
         Ok(()) => {
             match request_action {
                 PlaybackControlRequestAction::Pause | PlaybackControlRequestAction::Stop => {
-                    ctx.state.listen_window.note_user_stopped().await;
+                    ctx.state.conversation.note_user_stopped().await;
                 }
                 PlaybackControlRequestAction::Resume => {
                     ctx.state
-                        .listen_window
+                        .conversation
                         .note_provider_playing(Provider::Spotify)
                         .await;
                 }
@@ -196,7 +196,7 @@ async fn try_force_stop(
     );
     // The speaker is being halted, so mark user-stopped to keep listen-window
     // state consistent with a normal stop.
-    ctx.state.listen_window.note_user_stopped().await;
+    ctx.state.conversation.note_user_stopped().await;
     Some(SkillOutcome {
         via,
         tool: Some("playback_control".to_string()),

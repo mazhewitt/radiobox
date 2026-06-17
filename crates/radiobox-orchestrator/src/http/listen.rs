@@ -23,7 +23,7 @@ pub(super) async fn post_listen(
     mut multipart: Multipart,
 ) -> Response {
     let (turn_id, origin) = extract_turn_id(&headers);
-    run_with_turn_id(turn_id, async move {
+    run_with_turn_id(turn_id, crate::conversation::with_turn_epoch(async move {
         let started_at = Instant::now();
         let mut recv_span = SpanGuard::start("orchestrator", "orch.recv", turn_id);
         if origin == "self" {
@@ -35,6 +35,7 @@ pub(super) async fn post_listen(
         let mut wake_confidence: Option<String> = None;
         let mut wake_model: Option<String> = None;
         let mut listen_token: Option<u64> = None;
+        let mut epoch_field: Option<u64> = None;
         let mut bytes = None;
         loop {
             let field = match multipart.next_field().await {
@@ -117,12 +118,42 @@ pub(super) async fn post_listen(
                     // window for backwards compatibility.
                     listen_token = String::from_utf8_lossy(&data).trim().parse().ok();
                 }
+                Some("epoch") => {
+                    // Optional — the per-turn epoch echoed up from the
+                    // satellite (minted at /listening/start). This turn
+                    // carries it to every dispatch so a superseded turn's
+                    // canned playback is gated at the satellite and its
+                    // Piper prose is skipped at the orchestrator. Absent
+                    // (old satellite) → `0` → unstamped, never gated.
+                    epoch_field = String::from_utf8_lossy(&data).trim().parse().ok();
+                }
                 _ => {}
             }
         }
 
         if source.is_empty() {
             source = "cli".to_string();
+        }
+
+        // Stamp this turn's epoch into the task-local so every downstream
+        // dispatch (canned `/play-canned`, Piper `/speak`) carries the
+        // epoch of THIS turn rather than the live (possibly superseded)
+        // `Conversation` epoch. `0` when the satellite omitted it.
+        let turn_epoch = epoch_field.unwrap_or(0);
+        crate::conversation::set_turn_epoch(turn_epoch);
+        // Per-conversation tracing: join session_id + epoch to turn_id.
+        // Only stamp when the turn is epoch-stamped (>0); `0` is the
+        // unstamped CLI/`/say`/old-satellite sentinel and would otherwise
+        // pollute epoch-filtered dashboards. `session_id` equals the turn
+        // epoch this change — `begin_turn` bumps both by 1 in lockstep and
+        // never reuses a session (follow-ups are dormant) — so we derive it
+        // from the echoed `turn_epoch` rather than reading the LIVE session
+        // (which a concurrent wake could have already advanced). When
+        // follow-ups activate and session diverges from epoch, the satellite
+        // will echo session up alongside epoch.
+        if turn_epoch > 0 {
+            recv_span.set_attr("epoch", turn_epoch as i64);
+            recv_span.set_attr("session_id", turn_epoch as i64);
         }
 
         // Parsed once for the activation record; `None` when the satellite
@@ -232,7 +263,7 @@ pub(super) async fn post_listen(
                                 // gap in §5 — the prior unconditional
                                 // implicit unpause was bug #2 from the
                                 // proposal in another guise.)
-                                state.listen_window.complete(&state, None).await;
+                                state.conversation.complete(&state, None).await;
                                 recv_span.set_attr("stripped_empty", true);
                                 recv_span.end(true);
                                 record_listen_activation(
@@ -311,7 +342,7 @@ pub(super) async fn post_listen(
                     // recovers. (Critic-flagged: this path used to lack
                     // any unpause, a latent bug now made observable by
                     // the state machine.)
-                    state.listen_window.complete(&state, None).await;
+                    state.conversation.complete(&state, None).await;
                     return response;
                 }
                 AsrOutcome::FallThroughText(text) => (
@@ -319,6 +350,65 @@ pub(super) async fn post_listen(
                     radiobox_voice::Utterance::text(text),
                 ),
             };
+
+        // Coalesce guard (design Decisions 6 + 8): if this capture is a
+        // re-ask of a turn STILL resolving (same normalised utterance), do
+        // not start a second turn. `try_coalesce` promotes the in-flight
+        // turn's answer to this epoch (so the satellite/orchestrator gates
+        // let it through despite this newer wake) and we drop this capture —
+        // exactly one response reaches the speaker instead of two overlapping
+        // ones, and the still-computing good answer is NOT killed.
+        if turn_epoch > 0
+            && state
+                .conversation
+                .try_coalesce(&utterance.text, turn_epoch)
+                .await
+        {
+            tracing::info!(
+                turn_epoch,
+                utterance = %utterance.text,
+                "listen.coalesced: re-ask of a still-resolving turn — dropped, in-flight answer promoted"
+            );
+            recv_span.set_attr("coalesced", true);
+            recv_span.end(true);
+            record_listen_activation(
+                &state,
+                turn_id,
+                None,
+                asr_info,
+                None,
+                crate::activations::IntentVia::None,
+                None,
+                None,
+                crate::activations::Outcome::Success,
+                started_at,
+                None,
+                crate::skills::RoutePath::AggregatorFallthrough,
+                None,
+                false,
+                None,
+                wake_confidence_f32,
+            )
+            .await;
+            // Deliberately do NOT `complete` here. This capture's
+            // `/listening/start` re-ducked audio, but the in-flight turn we
+            // coalesced into still owns the live answer; completing now would
+            // run the implicit unpause and resume audio UNDER that turn's
+            // still-pending answer. The in-flight turn's own `complete` (or
+            // the watchdog) releases the window once its answer has played.
+            return ok(None, json!({"coalesced": true})).into_response();
+        }
+        // Mark this turn as resolving so a near-immediate re-ask can coalesce
+        // with it rather than superseding it. Only epoch-stamped turns
+        // participate in the coalesce protocol; an unstamped (CLI/old-
+        // satellite, epoch 0) turn must not write a `Resolving` echo that a
+        // later real wake could falsely coalesce into.
+        if turn_epoch > 0 {
+            state
+                .conversation
+                .begin_resolving(&utterance.text, turn_epoch)
+                .await;
+        }
 
         let ctx = crate::skills::OrchestratorContext::new(state.clone());
         let route_result = state.skill_router.route(&ctx, utterance).await;
@@ -343,7 +433,7 @@ pub(super) async fn post_listen(
                 // here. The `listen_token` from the multipart (when
                 // present) provides stale-window protection against
                 // back-to-back /listening/start races.
-                state.listen_window.complete(&state, listen_token).await;
+                state.conversation.complete(&state, listen_token).await;
                 let mut result_value = outcome.result;
                 // Speak the skill's structured confirmation (canned-WAV-first
                 // with Piper fallback) when present, and attach the diagnostic
@@ -358,6 +448,14 @@ pub(super) async fn post_listen(
                     attach_tts_diagnostic(&mut result_value, tts);
                 }
                 maybe_speak_tts_fallback(&state, &mut result_value).await;
+                // The answer has now dispatched (under the promoted epoch if a
+                // re-ask coalesced into this turn); mark the turn resolved and
+                // clear any coalesce promotion so a later capture supersedes
+                // rather than coalescing into a finished turn.
+                state
+                    .conversation
+                    .mark_turn_outcome(turn_epoch, crate::conversation::TurnOutcome::Resolved)
+                    .await;
                 let activation_outcome = outcome_for_listen(StatusCode::OK, &result_value);
                 let response = ok(outcome.tool.as_deref(), result_value).into_response();
                 recv_span.end(true);
@@ -427,6 +525,10 @@ pub(super) async fn post_listen(
                     generic_should_speak,
                 )
                 .await;
+                state
+                    .conversation
+                    .mark_turn_outcome(turn_epoch, crate::conversation::TurnOutcome::Failed)
+                    .await;
                 record_listen_activation(
                     &state,
                     turn_id,
@@ -448,7 +550,7 @@ pub(super) async fn post_listen(
                 response
             }
         }
-    })
+    }))
     .await
 }
 

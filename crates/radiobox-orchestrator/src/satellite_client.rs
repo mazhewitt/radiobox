@@ -288,9 +288,19 @@ impl SatelliteClient {
         if self.dry_run {
             return Ok(());
         }
+        // Stamp the originating turn's epoch so the satellite can drop this
+        // playback if a newer turn has superseded it (single-response
+        // guarantee). `0` (unstamped — CLI/`/say`/old-satellite paths)
+        // omits the query param entirely and is never gated.
+        let epoch = crate::conversation::current_turn_epoch();
+        let path = if epoch > 0 {
+            format!("/play-canned/{phrase_id}?epoch={epoch}")
+        } else {
+            format!("/play-canned/{phrase_id}")
+        };
         let resp = self
             .http
-            .post(self.url(&format!("/play-canned/{phrase_id}")))
+            .post(self.url(&path))
             .send()
             .await
             .map_err(classify_send_error)?;
@@ -387,6 +397,103 @@ mod tests {
         let base = spawn(router).await;
         let client = SatelliteClient::with_base_url(base).unwrap();
         client.play_canned("playing_radio_4").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn play_canned_stamps_originating_turn_epoch() {
+        // Task 2.4: a /play-canned dispatch carries the originating turn's
+        // epoch (read from the turn-epoch task-local) as an `epoch=` query
+        // param, so the satellite can gate stale playback.
+        use std::sync::{Arc, Mutex as StdMutex};
+        let captured: Arc<StdMutex<Option<String>>> = Arc::new(StdMutex::new(None));
+        let cap = captured.clone();
+        let router = Router::new().route(
+            "/play-canned/:id",
+            post(move |axum::extract::RawQuery(q): axum::extract::RawQuery| {
+                let cap = cap.clone();
+                async move {
+                    *cap.lock().unwrap() = q;
+                    StatusCode::ACCEPTED
+                }
+            }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        crate::conversation::with_turn_epoch(async {
+            crate::conversation::set_turn_epoch(7);
+            client.play_canned("playing_radio_4").await.unwrap();
+        })
+        .await;
+        assert_eq!(captured.lock().unwrap().as_deref(), Some("epoch=7"));
+    }
+
+    #[tokio::test]
+    async fn play_canned_stamps_turn_local_epoch_structurally() {
+        // The turn carries ITS OWN epoch to dispatch. `play_canned` reads
+        // only the turn-epoch task-local and holds no `ServerState`, so it
+        // structurally cannot read the live (possibly-superseded)
+        // `Conversation` epoch — the own-vs-live distinction is enforced by
+        // construction here. (The own-vs-live race that DOES matter is the
+        // Piper gate, covered by `confirmation::tests::
+        // superseded_piper_prose_is_skipped_at_orchestrator`.)
+        use std::sync::{Arc, Mutex as StdMutex};
+        let captured: Arc<StdMutex<Option<String>>> = Arc::new(StdMutex::new(None));
+        let cap = captured.clone();
+        let router = Router::new().route(
+            "/play-canned/:id",
+            post(move |axum::extract::RawQuery(q): axum::extract::RawQuery| {
+                let cap = cap.clone();
+                async move {
+                    *cap.lock().unwrap() = q;
+                    StatusCode::ACCEPTED
+                }
+            }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+
+        // The dispatch reads ONLY the turn-epoch task-local — `play_canned`
+        // is a method on `SatelliteClient`, which holds no `ServerState`,
+        // so it structurally cannot read the live (possibly-superseded)
+        // `Conversation` epoch. We set the turn-local to 1 (and would-be
+        // live epoch could be anything higher); the request must carry the
+        // turn's own epoch, 1.
+        crate::conversation::with_turn_epoch(async {
+            crate::conversation::set_turn_epoch(1);
+            client.play_canned("playing_radio_4").await.unwrap();
+        })
+        .await;
+
+        assert_eq!(
+            captured.lock().unwrap().as_deref(),
+            Some("epoch=1"),
+            "must stamp the turn's own epoch from the task-local",
+        );
+    }
+
+    #[tokio::test]
+    async fn play_canned_unstamped_omits_epoch_query() {
+        // Back-compat: outside any turn-epoch scope (CLI/`/say`/old
+        // satellite), current_turn_epoch()==0 and no epoch query is sent —
+        // the request stays byte-identical to the pre-epoch behaviour.
+        use std::sync::{Arc, Mutex as StdMutex};
+        let captured: Arc<StdMutex<Option<String>>> = Arc::new(StdMutex::new(Some("sentinel".into())));
+        let cap = captured.clone();
+        let router = Router::new().route(
+            "/play-canned/:id",
+            post(move |axum::extract::RawQuery(q): axum::extract::RawQuery| {
+                let cap = cap.clone();
+                async move {
+                    *cap.lock().unwrap() = q;
+                    StatusCode::ACCEPTED
+                }
+            }),
+        );
+        let base = spawn(router).await;
+        let client = SatelliteClient::with_base_url(base).unwrap();
+        // No with_turn_epoch scope.
+        client.play_canned("playing_radio_4").await.unwrap();
+        assert_eq!(captured.lock().unwrap().as_deref(), None);
     }
 
     #[tokio::test]

@@ -470,8 +470,8 @@
     "semantic_hash": "244f201b11bc6fd310d5b0e613701c11"
   },
   "crates/radiobox-orchestrator/src/chime.rs": {
-    "mtime": 1781464853.2075984,
-    "ast_hash": "f424a47d55c365cbaf761728614928e0",
+    "mtime": 1781683478.061471,
+    "ast_hash": "eb079fccd7968574ae6297c251116cf6",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/client.rs": {
@@ -485,8 +485,8 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/confirmation.rs": {
-    "mtime": 1781464853.2081206,
-    "ast_hash": "a90f48716c884086775611caf40f9290",
+    "mtime": 1781693880.1293056,
+    "ast_hash": "443ad8c067e5725932658267b0f2df67",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/eq.rs": {
@@ -505,14 +505,14 @@
     "semantic_hash": "d5ea39bcd0f197542c0f9c09ab04ad7a"
   },
   "crates/radiobox-orchestrator/src/http/listen.rs": {
-    "mtime": 1781212545.3415706,
-    "ast_hash": "9feff5f9c6c3d4efda76d9e16a2ac24f",
-    "semantic_hash": "9feff5f9c6c3d4efda76d9e16a2ac24f"
+    "mtime": 1781698129.235234,
+    "ast_hash": "d14157c6d9b41106b774240536a42bd9",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/http/listening.rs": {
-    "mtime": 1781212545.3416426,
-    "ast_hash": "51aa09f7b8d062fa65aa93722c22989c",
-    "semantic_hash": "51aa09f7b8d062fa65aa93722c22989c"
+    "mtime": 1781693256.5315585,
+    "ast_hash": "ffba476c63c42e55d2f9d6bde2423aa5",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/http/mod.rs": {
     "mtime": 1781212545.3416886,
@@ -525,9 +525,9 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/http/say.rs": {
-    "mtime": 1781212545.3418722,
-    "ast_hash": "233c5ee8867148e0e2965d42df5e21e1",
-    "semantic_hash": "233c5ee8867148e0e2965d42df5e21e1"
+    "mtime": 1781683454.609988,
+    "ast_hash": "0ac8f25307755a411412c0dbcece9d23",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/http/shopping.rs": {
     "mtime": 1781212545.341913,
@@ -550,13 +550,8 @@
     "semantic_hash": "de569cf1f936b8d5f24a1b0c80962313"
   },
   "crates/radiobox-orchestrator/src/lib.rs": {
-    "mtime": 1781464808.960994,
-    "ast_hash": "11b4b8007b6c79361627225791d94b4e",
-    "semantic_hash": ""
-  },
-  "crates/radiobox-orchestrator/src/listen_window.rs": {
-    "mtime": 1781464853.205137,
-    "ast_hash": "84d500d773e2cae0f2527e64e8f5a12e",
+    "mtime": 1781683409.9468133,
+    "ast_hash": "5c61b3aa049c00fb1292dcc1e821840b",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/main.rs": {
@@ -565,14 +560,14 @@
     "semantic_hash": "e789340dab2f869a4980bdea7ec42860"
   },
   "crates/radiobox-orchestrator/src/on_demand.rs": {
-    "mtime": 1781374073.3750687,
-    "ast_hash": "8a003091b4304ed967a4513106f26f2b",
+    "mtime": 1781693864.8073115,
+    "ast_hash": "64caa71f08f507ff2b7b707dbead2702",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/playback_intent.rs": {
-    "mtime": 1781212545.342384,
-    "ast_hash": "a1825c4e3ed58559e27383a7b3de2d6f",
-    "semantic_hash": "a1825c4e3ed58559e27383a7b3de2d6f"
+    "mtime": 1781683412.341676,
+    "ast_hash": "ba4470647da6fd815eb8b392c67c7b33",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/playback_ops/back_to_live.rs": {
     "mtime": 1781464853.2133443,
@@ -590,8 +585,8 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/playback_ops/resume.rs": {
-    "mtime": 1781464853.2126803,
-    "ast_hash": "2ff7841148164abb802e06cb4c38a371",
+    "mtime": 1781683454.6108599,
+    "ast_hash": "58aa45a71af347d5c3e4243a78a9e0a3",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs": {
@@ -680,9 +675,9 @@
     "semantic_hash": "b60dbe0d73750b4257b7f348d55b25e9"
   },
   "crates/radiobox-orchestrator/src/satellite_client.rs": {
-    "mtime": 1781212545.3437037,
-    "ast_hash": "df42fba3013fefb2cadb16e3c6a502ba",
-    "semantic_hash": "df42fba3013fefb2cadb16e3c6a502ba"
+    "mtime": 1781693976.1279247,
+    "ast_hash": "1d7352276ede812767b32da441257e87",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/schedule_cache.rs": {
     "mtime": 1781212545.3437588,
@@ -690,8 +685,8 @@
     "semantic_hash": "218768f4885d3a4aaa0c99efd9639a95"
   },
   "crates/radiobox-orchestrator/src/server.rs": {
-    "mtime": 1781464876.5518467,
-    "ast_hash": "ed593dce8437970803b7c6f59cdf5a23",
+    "mtime": 1781683443.8506644,
+    "ast_hash": "33a198dfc2decd83f3f158943f4b975b",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs": {
@@ -700,8 +695,8 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/bbc.rs": {
-    "mtime": 1781458998.7765882,
-    "ast_hash": "fe0953518d489ed24c2877f03d0ce34a",
+    "mtime": 1781683478.054289,
+    "ast_hash": "966e955688765a7db8ab373ffdd87355",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/classifier.rs": {
@@ -795,24 +790,24 @@
     "semantic_hash": "b1debb9a736c4c738430e02bf8f0c28f"
   },
   "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs": {
-    "mtime": 1781212545.3463314,
-    "ast_hash": "eb91bf9a39529a008fdd18b8c8e03d6e",
-    "semantic_hash": "eb91bf9a39529a008fdd18b8c8e03d6e"
+    "mtime": 1781683478.0562947,
+    "ast_hash": "34749aa7abeec3ba95225783d19b7131",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs": {
-    "mtime": 1781212545.346431,
-    "ast_hash": "fb1ec646f102e8d467e5211ee4a2903d",
-    "semantic_hash": "fb1ec646f102e8d467e5211ee4a2903d"
+    "mtime": 1781683478.0557635,
+    "ast_hash": "1988cc77d3663ac2aadb8e43f43f140c",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs": {
-    "mtime": 1781465128.1514714,
-    "ast_hash": "5202f75dc9e22297cff95f2a30fcc060",
+    "mtime": 1781683478.0559893,
+    "ast_hash": "d2538f94941777256db220086d3791f0",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs": {
-    "mtime": 1781212545.346757,
-    "ast_hash": "2d44bfa0712f4aa69180fce77d3d3b81",
-    "semantic_hash": "2d44bfa0712f4aa69180fce77d3d3b81"
+    "mtime": 1781683478.0554118,
+    "ast_hash": "ce3e1812d4630be2d738cb43450e59ed",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/playback_control/resume_provider.rs": {
     "mtime": 1781212545.3468306,
@@ -820,14 +815,14 @@
     "semantic_hash": "63cc97df8488db7639726d1ee833fd9d"
   },
   "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs": {
-    "mtime": 1781212545.3468893,
-    "ast_hash": "e203d924042dc130026a6f131de4f695",
-    "semantic_hash": "e203d924042dc130026a6f131de4f695"
+    "mtime": 1781683454.6118364,
+    "ast_hash": "3656e24a5d80c16c0480aadd1a71be99",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/playback_control/skip.rs": {
-    "mtime": 1781212545.3469985,
-    "ast_hash": "cfb98f463ae83337444fdf8e38f4e96d",
-    "semantic_hash": "cfb98f463ae83337444fdf8e38f4e96d"
+    "mtime": 1781683478.0545135,
+    "ast_hash": "32bd5636ba3e03b226af72f69b673819",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/playback_control/tests_common.rs": {
     "mtime": 1781464853.2184758,
@@ -860,14 +855,14 @@
     "semantic_hash": "cdea3a76b875d5d3a3e7b3a4f35908cd"
   },
   "crates/radiobox-orchestrator/src/skills/spotify.rs": {
-    "mtime": 1781338742.6076605,
-    "ast_hash": "1e3fe1b009f72424eb0bec88b311c7c4",
+    "mtime": 1781683478.0550737,
+    "ast_hash": "3567a2387b17408f01a6a3a48024bc3f",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/stop_everything.rs": {
-    "mtime": 1781212545.3475718,
-    "ast_hash": "0f26800c30f01225a92a2eb50d9b3172",
-    "semantic_hash": "0f26800c30f01225a92a2eb50d9b3172"
+    "mtime": 1781683454.6114388,
+    "ast_hash": "53e6cece0d2f88cc7be2ac2e9270f5c7",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/timer.rs": {
     "mtime": 1781212545.3476245,
@@ -945,9 +940,9 @@
     "semantic_hash": "20d5acf3ad24b8c9627f6b01c2c6237d"
   },
   "crates/radiobox-orchestrator/src/tts.rs": {
-    "mtime": 1781212545.3490767,
-    "ast_hash": "6f1739ee75b53100ea9f3590e6d8f78d",
-    "semantic_hash": "6f1739ee75b53100ea9f3590e6d8f78d"
+    "mtime": 1781693364.5328753,
+    "ast_hash": "82f11c9a3b372bcf536af561cfa84697",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/voice_bridge.rs": {
     "mtime": 1781212545.3491485,
@@ -975,8 +970,8 @@
     "semantic_hash": "af28f782874539546646b858ff9b3f87"
   },
   "crates/radiobox-orchestrator/src/whatsapp_inbound.rs": {
-    "mtime": 1781464853.2062995,
-    "ast_hash": "f94497d66bcb4018b3b351a17cfd40de",
+    "mtime": 1781683454.6095743,
+    "ast_hash": "48010b13b866a2409a191102aa1c0bd0",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/tests/common.rs": {
@@ -1000,9 +995,9 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/tests/http_listen.rs": {
-    "mtime": 1781212545.3510761,
-    "ast_hash": "ebbd467b1fefa6c9013e8b75e0a731f9",
-    "semantic_hash": "ebbd467b1fefa6c9013e8b75e0a731f9"
+    "mtime": 1781683801.345321,
+    "ast_hash": "7477dedcdecce7b518f2d2db98438b9e",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs": {
     "mtime": 1781212545.3512397,
@@ -1070,9 +1065,9 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/tests/listening_lifecycle.rs": {
-    "mtime": 1781212545.3520935,
-    "ast_hash": "931ef6d1e4c8f283e85c488f54f212a4",
-    "semantic_hash": "931ef6d1e4c8f283e85c488f54f212a4"
+    "mtime": 1781683801.341976,
+    "ast_hash": "fbde807e58154451c348d46970f4f2d6",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/tests/mcp_contract_common/mod.rs": {
     "mtime": 1781465119.7346106,
@@ -1115,9 +1110,9 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/tests/playback_intent.rs": {
-    "mtime": 1781212545.3527603,
-    "ast_hash": "59303357cdd96f01ff53da3a1078e481",
-    "semantic_hash": "59303357cdd96f01ff53da3a1078e481"
+    "mtime": 1781683808.572942,
+    "ast_hash": "cd4be9899c778d90bef10d28b58cbcb2",
+    "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/tests/preferences_plumbing.rs": {
     "mtime": 1781212545.352819,
@@ -1985,8 +1980,8 @@
     "semantic_hash": "4bd356f4e6031abfcd787c27d4658ad5"
   },
   "satellite/src/wakeword.py": {
-    "mtime": 1781512480.2647283,
-    "ast_hash": "da9c5e86cdd85122b2e1c663628804c7",
+    "mtime": 1781696799.5364523,
+    "ast_hash": "53e10091a6f6b953000f4f2d7f190ad3",
     "semantic_hash": ""
   },
   "satellite/tests/__init__.py": {
@@ -2010,8 +2005,8 @@
     "semantic_hash": "7f2c2a47bbc544f9df09511bc8d69390"
   },
   "satellite/tests/test_wakeword_boop.py": {
-    "mtime": 1781512797.8506932,
-    "ast_hash": "ba36d077382e7c3f74aa43504b9433df",
+    "mtime": 1781694561.9403336,
+    "ast_hash": "1385d207af74b6106eab08e9fa3b2e5f",
     "semantic_hash": ""
   },
   "satellite/tests/test_wakeword_cancel.py": {
@@ -2040,9 +2035,9 @@
     "semantic_hash": "ac0406e50567adf57f4c7ca4152f4434"
   },
   "satellite/tests/test_wakeword_dispatch.py": {
-    "mtime": 1781212545.5058842,
-    "ast_hash": "3fd53981863c39e6f44ae0f8de8b2f92",
-    "semantic_hash": "3fd53981863c39e6f44ae0f8de8b2f92"
+    "mtime": 1781696912.088286,
+    "ast_hash": "8c2787dfee9107f35f06d59c33d0f073",
+    "semantic_hash": ""
   },
   "satellite/tests/test_wakeword_health.py": {
     "mtime": 1781212545.5059366,
@@ -2050,19 +2045,19 @@
     "semantic_hash": "462a90997cbbfe46f7430def59737ed5"
   },
   "satellite/tests/test_wakeword_play_canned.py": {
-    "mtime": 1781212545.5059805,
-    "ast_hash": "af3d41296109f1aa0295c624e527ffee",
-    "semantic_hash": "af3d41296109f1aa0295c624e527ffee"
+    "mtime": 1781696819.502467,
+    "ast_hash": "ff192e06750b09f46e2141299971f372",
+    "semantic_hash": ""
   },
   "satellite/tests/test_wakeword_preroll.py": {
-    "mtime": 1781212545.5060375,
-    "ast_hash": "5745607c612ea6aa75c032eea629c5ad",
-    "semantic_hash": "5745607c612ea6aa75c032eea629c5ad"
+    "mtime": 1781694561.9400215,
+    "ast_hash": "be959819da5c1cd4b3d13c7c02dfb38b",
+    "semantic_hash": ""
   },
   "satellite/tests/test_wakeword_vad.py": {
-    "mtime": 1781212545.5060892,
-    "ast_hash": "f644eb333439539608d643e1e837abad",
-    "semantic_hash": "f644eb333439539608d643e1e837abad"
+    "mtime": 1781694561.9394107,
+    "ast_hash": "139c6368691d5292296675fa9a57db29",
+    "semantic_hash": ""
   },
   "scripts/bake-canned.sh": {
     "mtime": 1781212545.506579,
@@ -5225,7 +5220,7 @@
     "semantic_hash": "73937860cdd8b718744f43d0baa12706"
   },
   "deploy/ansible/inventory/group_vars/all.yml": {
-    "mtime": 1781535675.7008302,
+    "mtime": 1781555848.8288152,
     "ast_hash": "8d4498ebef484cdfa3379a16000b1b30",
     "semantic_hash": ""
   },
@@ -5235,7 +5230,7 @@
     "semantic_hash": "ca3099956124b5c60d7af886334c4f61"
   },
   "deploy/ansible/roles/image_delivery/tasks/main.yml": {
-    "mtime": 1781535877.3533142,
+    "mtime": 1781555848.8294964,
     "ast_hash": "7e61d33310aceb0c048c099cb6a96bd8",
     "semantic_hash": ""
   },
@@ -5245,7 +5240,7 @@
     "semantic_hash": "4a1f5d164df35d1f82c02260c91bd093"
   },
   "deploy/ansible/roles/quadlet_install/tasks/main.yml": {
-    "mtime": 1781535832.7478328,
+    "mtime": 1781555848.8297322,
     "ast_hash": "3ccb6a63590e79aca40aa1ce23b19afb",
     "semantic_hash": ""
   },
@@ -5420,7 +5415,7 @@
     "semantic_hash": ""
   },
   "deploy/ansible/inventory/group_vars/pi.yml": {
-    "mtime": 1781535697.5498204,
+    "mtime": 1781555848.828939,
     "ast_hash": "402e240fd5d1fbcd555f54ab7c5f57ea",
     "semantic_hash": ""
   },
@@ -5450,12 +5445,12 @@
     "semantic_hash": ""
   },
   "deploy/ansible/roles/env_rendering/handlers/main.yml": {
-    "mtime": 1781535773.864328,
+    "mtime": 1781555848.8290522,
     "ast_hash": "904d1dab1c952e59cd716f973a842d22",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/env_rendering/tasks/main.yml": {
-    "mtime": 1781535761.04726,
+    "mtime": 1781555848.8291767,
     "ast_hash": "bf56e66cf21bd7c8d5c58e6890d0c772",
     "semantic_hash": ""
   },
@@ -5510,12 +5505,12 @@
     "semantic_hash": ""
   },
   "deploy/ansible/roles/quadlet_install/handlers/main.yml": {
-    "mtime": 1781535845.4680395,
+    "mtime": 1781555848.8296077,
     "ast_hash": "fb526bf22b0cc6fdf4541b2987ca6272",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/verification/tasks/main.yml": {
-    "mtime": 1781554402.3027475,
+    "mtime": 1781555848.8300385,
     "ast_hash": "e999ef9bde8f3e68374f3e6455100b1d",
     "semantic_hash": ""
   },
@@ -5625,7 +5620,7 @@
     "semantic_hash": ""
   },
   "CONTEXT.md": {
-    "mtime": 1781536057.8734708,
+    "mtime": 1781555848.8286505,
     "ast_hash": "2a55991c945be198828af14c14cca5c7",
     "semantic_hash": ""
   },
@@ -5640,68 +5635,108 @@
     "semantic_hash": ""
   },
   "deploy/nas/loki-grafana/grafana/dashboards/wake-confidence.json": {
-    "mtime": 1781535415.8013399,
+    "mtime": 1781558322.4602437,
     "ast_hash": "a7e31f04563c07358aae4812ccd06061",
     "semantic_hash": ""
   },
   "deploy/nas/loki-grafana/span-export/confidence-bands.sql": {
-    "mtime": 1781535522.7932239,
+    "mtime": 1781555848.831032,
     "ast_hash": "bef4b130c34f44e323946064a2c1af7f",
     "semantic_hash": ""
   },
   "deploy/nas/loki-grafana/span-export/export-spans.sh": {
-    "mtime": 1781554389.9723284,
+    "mtime": 1781555848.8311355,
     "ast_hash": "dee82aaad50033fcf071b4fcf688f43a",
     "semantic_hash": ""
   },
   "deploy/nas/loki-grafana/README.md": {
-    "mtime": 1781554414.0691986,
+    "mtime": 1781555848.8301873,
     "ast_hash": "1fb358325dffc069589370f5c7f405b5",
     "semantic_hash": ""
   },
   "deploy/nas/loki-grafana/compose.yml": {
-    "mtime": 1781554396.9476683,
+    "mtime": 1781555848.8302898,
     "ast_hash": "3b8e61076a5a055b33c326603713f64f",
     "semantic_hash": ""
   },
   "deploy/nas/loki-grafana/grafana/provisioning/dashboards/dashboards.yml": {
-    "mtime": 1781535398.2218897,
+    "mtime": 1781558322.2585032,
     "ast_hash": "11390f65ba4f09c34a7e08019bbc8a65",
     "semantic_hash": ""
   },
   "deploy/nas/loki-grafana/grafana/provisioning/datasources/loki.yml": {
-    "mtime": 1781535393.4160604,
+    "mtime": 1781558322.0569274,
     "ast_hash": "d713a07918990da3903aff6480f4b3ae",
     "semantic_hash": ""
   },
   "deploy/nas/loki-grafana/loki/loki-config.yml": {
-    "mtime": 1781535386.4900484,
+    "mtime": 1781555848.8308296,
     "ast_hash": "e5d4569dc46ff6600e0d495715b42d7d",
     "semantic_hash": ""
   },
-  "openspec/changes/ship-pi-logs-to-nas-loki/.openspec.yaml": {
-    "mtime": 1781533081.193032,
-    "ast_hash": "0ac7f81219e0206f87bbee5da5020dcc",
+  "crates/radiobox-orchestrator/src/conversation.rs": {
+    "mtime": 1781698382.2817044,
+    "ast_hash": "c00502a8c57b9b4fb20afa1c07d19852",
     "semantic_hash": ""
   },
-  "openspec/changes/ship-pi-logs-to-nas-loki/design.md": {
-    "mtime": 1781535600.9853795,
-    "ast_hash": "d7c09cb7e1e055cac693bb07a80dbaef",
+  "deploy/nas/loki-grafana/grafana/dashboards/radiobox-health-errors.json": {
+    "mtime": 1781558298.1490314,
+    "ast_hash": "faf5e52e3666494f6aafcdb6f04c9409",
     "semantic_hash": ""
   },
-  "openspec/changes/ship-pi-logs-to-nas-loki/proposal.md": {
-    "mtime": 1781533577.4482346,
-    "ast_hash": "f9c3b6a70f0fa4626a51891f7ce2ce36",
+  "deploy/nas/loki-grafana/grafana/dashboards/radiobox-wake-tuning.json": {
+    "mtime": 1781558298.0527368,
+    "ast_hash": "2c4555ed7661efb6a1e027f57f651575",
     "semantic_hash": ""
   },
-  "openspec/changes/ship-pi-logs-to-nas-loki/specs/log-aggregation/spec.md": {
-    "mtime": 1781533585.257101,
-    "ast_hash": "e52c0a99fc15b774430c026d79542489",
+  "satellite/tests/test_wakeword_capture_flush.py": {
+    "mtime": 1781696940.0717654,
+    "ast_hash": "3a94b1e79377fc0066554cd3e831a8b8",
     "semantic_hash": ""
   },
-  "openspec/changes/ship-pi-logs-to-nas-loki/tasks.md": {
-    "mtime": 1781555310.662838,
-    "ast_hash": "798eb1d238ce4ff5c3d371e09a7a4d81",
+  "satellite/tests/test_wakeword_result_kill.py": {
+    "mtime": 1781696903.0572422,
+    "ast_hash": "c6922e39cf778fd8089fa0db1906ac55",
+    "semantic_hash": ""
+  },
+  ".claude/skills/analyse-logs/SKILL.md": {
+    "mtime": 1781556149.9019516,
+    "ast_hash": "e66ec52b56d196365b2297a5a169e924",
+    "semantic_hash": ""
+  },
+  "openspec/changes/reify-conversation-entity/.openspec.yaml": {
+    "mtime": 1781678239.7717714,
+    "ast_hash": "bbc27e4b9d9d82db2a61a43236c8d23e",
+    "semantic_hash": ""
+  },
+  "openspec/changes/reify-conversation-entity/design.md": {
+    "mtime": 1781697270.7881062,
+    "ast_hash": "c91bbf305b9ce2fc5f0e1873ca9f46f3",
+    "semantic_hash": ""
+  },
+  "openspec/changes/reify-conversation-entity/proposal.md": {
+    "mtime": 1781678629.1846435,
+    "ast_hash": "33556f7a16bc741c085f458631bd6c1f",
+    "semantic_hash": ""
+  },
+  "openspec/changes/reify-conversation-entity/specs/spoken-response/spec.md": {
+    "mtime": 1781693121.3986626,
+    "ast_hash": "be2933946864b513aff01927d259e61f",
+    "semantic_hash": ""
+  },
+  "openspec/changes/reify-conversation-entity/specs/wake-word-loop/spec.md": {
+    "mtime": 1781698421.7318566,
+    "ast_hash": "80113c2e47b35b94469ad651770dad43",
+    "semantic_hash": ""
+  },
+  "openspec/changes/reify-conversation-entity/tasks.md": {
+    "mtime": 1781697730.297037,
+    "ast_hash": "505c7139f65abd7b0c50a14f742efb11",
+    "semantic_hash": ""
+  },
+  "openspec/specs/log-aggregation/spec.md": {
+    "mtime": 1781555848.8391323,
+    "ast_hash": "6a944acbda463ff1e2ed40e086b2358d",
     "semantic_hash": ""
   }
 }

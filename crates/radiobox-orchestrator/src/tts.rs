@@ -111,6 +111,23 @@ impl TtsDiagnostic {
             }),
         }
     }
+
+    /// The orchestrator-side Piper gate (design Decision 7) skipped this
+    /// turn's synthesis because a newer turn superseded it. `attempted` is
+    /// false — Piper was never invoked — and this is NOT a failure: the
+    /// command still succeeded, the prose was simply not spoken because a
+    /// fresher answer owns the speaker.
+    pub fn skipped_superseded() -> Self {
+        Self {
+            attempted: false,
+            success: false,
+            duration_ms: None,
+            audio_out: None,
+            voice: Some("skipped_superseded".to_string()),
+            chars: None,
+            error: None,
+        }
+    }
 }
 
 impl TtsError {
@@ -219,6 +236,15 @@ impl TtsClient {
             .json(&serde_json::json!({ "text": text }));
         if let Some(id) = current_turn_id() {
             req = req.header(TURN_ID_HEADER, id.to_string());
+        }
+        // Propagate this turn's epoch as metadata (forward-compat with an
+        // epoch-aware Piper service). The AUTHORITATIVE Piper gate is the
+        // orchestrator-side supersede check before this call (design
+        // Decision 7) — Piper prose never reaches the satellite, so the
+        // satellite cannot gate it. `0` = unstamped, header omitted.
+        let epoch = crate::conversation::current_turn_epoch();
+        if epoch > 0 {
+            req = req.header("X-Radiobox-Epoch", epoch.to_string());
         }
         let response = req.send().await.map_err(|_err| TtsError::Unreachable {
             base_url: self.base_url.clone(),

@@ -190,7 +190,7 @@ def test_dispatched_wav_includes_preroll_before_wake_detect(monkeypatch):
     def fake_post(url, **kwargs):
         return _OkResponse()
 
-    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
         dispatched.append(wav_bytes)
 
     def fake_play_tick(cfg_arg):
@@ -260,7 +260,7 @@ def test_preroll_rescue_schedules_deferred_ack_but_not_tick(monkeypatch, caplog)
     def fake_schedule(grace_ms, turn_id=""):
         events.append(("schedule", grace_ms))
 
-    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
         events.append(("dispatch_async", len(wav_bytes)))
 
     def fake_play_late_boop():

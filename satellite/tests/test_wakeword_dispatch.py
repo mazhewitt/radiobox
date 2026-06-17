@@ -78,7 +78,7 @@ def test_tick_and_deferred_ack_fire_on_speech_detected(monkeypatch):
     def fake_schedule(grace_ms, turn_id=""):
         schedule_calls.append((grace_ms, turn_id))
 
-    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
         dispatch_calls.append((len(wav_bytes), confidence))
 
     with monkeypatch.context() as m:
@@ -104,6 +104,32 @@ def test_tick_and_deferred_ack_fire_on_speech_detected(monkeypatch):
     )
 
 
+def test_dispatch_forwards_epoch_field(monkeypatch):
+    """The /listen POST carries the per-turn epoch as an additive multipart
+    field when stamped, and omits it entirely when unstamped (epoch 0)."""
+    cfg = _fixture_cfg(Path("/tmp/unused.wav"))
+    captured: dict = {}
+
+    class _FakeResp:
+        status_code = 200
+        text = ""
+
+    def fake_post(url, files=None, headers=None, timeout=None):
+        captured["files"] = files
+        return _FakeResp()
+
+    monkeypatch.setattr(wakeword.requests, "post", fake_post)
+
+    wakeword.dispatch(cfg, b"RIFFwav", confidence=0.9, epoch=3)
+    assert ("epoch", (None, "3")) in captured["files"], "stamped epoch must ride /listen"
+
+    captured.clear()
+    wakeword.dispatch(cfg, b"RIFFwav", confidence=0.9, epoch=0)
+    assert not any(f[0] == "epoch" for f in captured["files"]), (
+        "unstamped (epoch 0) must omit the field — byte-identical to old contract"
+    )
+
+
 def test_neither_tick_nor_ack_on_no_speech_bail(monkeypatch, tmp_path):
     """Silence-only fixture → wake fires → VAD bails on no speech → no tick,
     no deferred-ack scheduling, no dispatch."""
@@ -121,7 +147,7 @@ def test_neither_tick_nor_ack_on_no_speech_bail(monkeypatch, tmp_path):
     def fake_schedule(grace_ms, turn_id=""):
         schedule_calls.append(grace_ms)
 
-    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
         dispatch_calls.append(len(wav_bytes))
 
     with monkeypatch.context() as m:
@@ -182,7 +208,7 @@ def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch,
     def fake_schedule(grace_ms, turn_id=""):
         events.append(("schedule", grace_ms))
 
-    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
         events.append(("dispatch_async", len(wav_bytes), confidence))
 
     with monkeypatch.context() as m:
