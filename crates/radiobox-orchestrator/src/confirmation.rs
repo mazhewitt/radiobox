@@ -22,6 +22,28 @@ use crate::tts::TtsDiagnostic;
 
 async fn speak_for_voice(state: &Arc<ServerState>, text: &str) -> Option<TtsDiagnostic> {
     let tts_client = state.tts_client.as_ref()?;
+    // Orchestrator-side Piper gate (design Decision 7): Piper prose never
+    // reaches the satellite, so the satellite cannot gate it. If a newer
+    // turn has superseded this one between dispatch and synthesis, skip
+    // Piper entirely — speaking it now would collide with the fresher
+    // answer on the speaker. `0` (unstamped) is never gated.
+    //
+    // TOCTOU note: this reads the task-local epoch, then awaits the live
+    // `Conversation` epoch — a wake firing between the two reads can advance
+    // the live epoch. That only ever makes the gate MORE likely to skip
+    // (a just-superseded turn gets caught), never less; the gate is
+    // best-effort liveness, not a hard mutex boundary. Piper synthesis is
+    // ~100–500 ms, far wider than this window, so a barge-in that races the
+    // lock acquisition is well within the design's tolerance.
+    let turn_epoch = crate::conversation::current_turn_epoch();
+    if turn_epoch > 0 && turn_epoch < state.conversation.epoch().await {
+        tracing::info!(
+            event = "tts.skipped_superseded",
+            turn_epoch,
+            "Piper synthesis skipped: turn superseded by a newer epoch before it could speak"
+        );
+        return Some(TtsDiagnostic::skipped_superseded());
+    }
     // Piper-rendered prose does NOT route through the satellite, so the
     // satellite's deferred speech ack would collide on top of the answer
     // at `T_end + RADIOBOX_ACK_GRACE_MS`. Suppress it via a best-effort
@@ -29,6 +51,13 @@ async fn speak_for_voice(state: &Arc<ServerState>, text: &str) -> Option<TtsDiag
     // (transport / non-2xx) are logged WARN but never block or fail the
     // Piper call — the cancel is a hint, the prose is the actual answer.
     let satellite = state.satellite_client.clone();
+    // NB: this spawned task does NOT inherit the turn-epoch task-local
+    // (tokio::spawn starts a fresh task). That is intentional and safe:
+    // `cancel_ack` carries no epoch and is an unconditional best-effort
+    // suppression hint. Any FUTURE epoch-aware call added inside this spawn
+    // must capture `current_turn_epoch()` before the spawn (see the
+    // on_demand "Searching" interstitial for the pattern) — it cannot read
+    // the epoch from in here.
     tokio::spawn(async move {
         if let Err(err) = satellite.cancel_ack().await {
             tracing::warn!(
@@ -625,5 +654,62 @@ mod tests {
         // Cancel was attempted (and failed) — verify it was actually
         // dispatched so we know the spawn path ran.
         wait_for(&sat_calls, |c| c.cancel_ack >= 1).await;
+    }
+
+    #[tokio::test]
+    async fn superseded_piper_prose_is_skipped_at_orchestrator(/* task 2.5 */) {
+        // Design Decision 7: Piper prose bypasses the satellite, so the
+        // orchestrator gates it. A turn whose epoch is older than the live
+        // Conversation epoch must NOT reach Piper — speaking it would
+        // collide with the fresher answer on the speaker.
+        let (sat_url, _sat_calls) = spawn_satellite_full_202().await;
+        let (piper_url, piper_count) = spawn_piper_stub().await;
+        let state = Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+
+        // Advance the live epoch to 2 (two wakes), then run a turn stamped
+        // with the stale epoch 1.
+        state.conversation.begin_turn().await; // epoch 1
+        state.conversation.begin_turn().await; // epoch 2 (supersedes)
+
+        let diag = crate::conversation::with_turn_epoch(async {
+            crate::conversation::set_turn_epoch(1);
+            dispatch_confirmation(&state, "The weather today is mild with light showers.").await
+        })
+        .await
+        .expect("a diagnostic is returned even when skipped");
+
+        assert_eq!(
+            diag.voice.as_deref(),
+            Some("skipped_superseded"),
+            "stale-epoch prose must be skipped, not spoken",
+        );
+        assert!(!diag.attempted, "Piper must not have been attempted");
+        assert!(!diag.success);
+        assert_eq!(
+            *piper_count.lock().unwrap(),
+            0,
+            "Piper /speak must never be called for a superseded turn",
+        );
+    }
+
+    #[tokio::test]
+    async fn current_epoch_piper_prose_is_spoken(/* task 2.5 control */) {
+        // Positive control: when the turn's epoch matches the live epoch
+        // (no supersede), the gate is transparent and Piper is invoked.
+        let (sat_url, _sat_calls) = spawn_satellite_full_202().await;
+        let (piper_url, piper_count) = spawn_piper_stub().await;
+        let state = Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+
+        state.conversation.begin_turn().await; // epoch 1 (current)
+
+        let diag = crate::conversation::with_turn_epoch(async {
+            crate::conversation::set_turn_epoch(1);
+            dispatch_confirmation(&state, "The weather today is mild with light showers.").await
+        })
+        .await
+        .expect("Piper diagnostic for the live turn");
+
+        assert!(diag.success, "current-epoch prose must be spoken");
+        assert_eq!(*piper_count.lock().unwrap(), 1, "Piper called exactly once");
     }
 }

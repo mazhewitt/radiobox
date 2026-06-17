@@ -417,7 +417,7 @@ async fn resolve_and_play(
     // 4. Provider switch (D1).
     *current_provider.write().await = Provider::Spotify;
     ctx.state
-        .listen_window
+        .conversation
         .note_provider_playing(Provider::Spotify)
         .await;
 

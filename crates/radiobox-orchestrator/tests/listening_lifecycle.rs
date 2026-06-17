@@ -92,7 +92,7 @@ async fn listening_start_returns_token_and_ducks_when_playing() {
     cfg.dry_run = false;
     let state = ServerState::new(cfg).expect("server state");
     state
-        .listen_window
+        .conversation
         .note_provider_playing(Provider::Bbc)
         .await;
 
@@ -109,9 +109,9 @@ async fn listening_start_returns_token_and_ducks_when_playing() {
         .as_u64()
         .expect("response carries listen_token");
     assert!(token > 0);
-    assert_eq!(state.listen_window.current().await, Some(token));
+    assert_eq!(state.conversation.current().await, Some(token));
     assert!(matches!(
-        state.listen_window.intent().await,
+        state.conversation.intent().await,
         PlaybackIntent::ListenDucked { .. }
     ));
     assert_eq!(
@@ -158,7 +158,7 @@ async fn listening_start_skips_the_pause_for_living_room_content() {
     cfg.dry_run = false;
     let state = ServerState::new(cfg).expect("server state");
     state
-        .listen_window
+        .conversation
         .note_provider_playing(Provider::Bbc)
         .await;
 
@@ -196,7 +196,7 @@ async fn listening_start_when_idle_leaves_intent_unchanged() {
         .expect("listening/start");
     assert_eq!(response.status(), StatusCode::OK);
     assert!(matches!(
-        state.listen_window.intent().await,
+        state.conversation.intent().await,
         PlaybackIntent::Idle
     ));
 }
@@ -209,7 +209,7 @@ async fn listening_cancel_after_duck_resumes_and_transitions_to_playing() {
     cfg.dry_run = false;
     let state = ServerState::new(cfg).expect("server state");
     state
-        .listen_window
+        .conversation
         .note_provider_playing(Provider::Bbc)
         .await;
 
@@ -240,10 +240,10 @@ async fn listening_cancel_after_duck_resumes_and_transitions_to_playing() {
 
     assert_eq!(counts.unpause(), 1, "cancel should trigger one unpause");
     assert!(matches!(
-        state.listen_window.intent().await,
+        state.conversation.intent().await,
         PlaybackIntent::Playing
     ));
-    assert_eq!(state.listen_window.current().await, None);
+    assert_eq!(state.conversation.current().await, None);
 
     // Second cancel for the same window is a 200 no-op.
     let cancel_req2 = Request::builder()
@@ -273,7 +273,7 @@ async fn listening_cancel_when_idle_is_noop() {
     assert_eq!(cancel_resp.status(), StatusCode::OK);
     assert_eq!(counts.unpause(), 0);
     assert!(matches!(
-        state.listen_window.intent().await,
+        state.conversation.intent().await,
         PlaybackIntent::Idle
     ));
 }
@@ -288,7 +288,7 @@ async fn watchdog_fires_when_neither_listen_nor_cancel_arrives() {
     cfg.dry_run = false;
     let state = ServerState::new(cfg).expect("server state");
     state
-        .listen_window
+        .conversation
         .note_provider_playing(Provider::Bbc)
         .await;
 
@@ -299,7 +299,7 @@ async fn watchdog_fires_when_neither_listen_nor_cancel_arrives() {
         .expect("listening/start");
     assert_eq!(start_resp.status(), StatusCode::OK);
     assert!(matches!(
-        state.listen_window.intent().await,
+        state.conversation.intent().await,
         PlaybackIntent::ListenDucked { .. }
     ));
 
@@ -309,10 +309,10 @@ async fn watchdog_fires_when_neither_listen_nor_cancel_arrives() {
 
     assert_eq!(counts.unpause(), 1, "watchdog should trigger one unpause");
     assert!(matches!(
-        state.listen_window.intent().await,
+        state.conversation.intent().await,
         PlaybackIntent::Playing
     ));
-    assert_eq!(state.listen_window.current().await, None);
+    assert_eq!(state.conversation.current().await, None);
 }
 
 #[tokio::test]
@@ -329,10 +329,10 @@ async fn stop_then_listening_cycle_does_not_resume() {
     // Simulate the prior stop dispatch: stop-shaped skill transitions
     // state to UserStopped.
     state
-        .listen_window
+        .conversation
         .note_provider_playing(Provider::Bbc)
         .await;
-    state.listen_window.note_user_stopped().await;
+    state.conversation.note_user_stopped().await;
 
     let app = router(state.clone());
 
@@ -346,7 +346,7 @@ async fn stop_then_listening_cycle_does_not_resume() {
     let start_body = body_json(start_resp).await;
     let token = start_body["result"]["listen_token"].as_u64().unwrap();
     assert!(matches!(
-        state.listen_window.intent().await,
+        state.conversation.intent().await,
         PlaybackIntent::UserStopped
     ));
 
@@ -366,7 +366,7 @@ async fn stop_then_listening_cycle_does_not_resume() {
         "UserStopped must not resume on end-of-listen"
     );
     assert!(matches!(
-        state.listen_window.intent().await,
+        state.conversation.intent().await,
         PlaybackIntent::UserStopped
     ));
 }
@@ -383,10 +383,10 @@ async fn stop_then_watchdog_fire_does_not_resume() {
     cfg.listen_watchdog_ms = 100;
     let state = ServerState::new(cfg).expect("server state");
     state
-        .listen_window
+        .conversation
         .note_provider_playing(Provider::Bbc)
         .await;
-    state.listen_window.note_user_stopped().await;
+    state.conversation.note_user_stopped().await;
 
     let app = router(state.clone());
     let start_resp = app
@@ -400,7 +400,7 @@ async fn stop_then_watchdog_fire_does_not_resume() {
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert_eq!(counts.unpause(), 0);
     assert!(matches!(
-        state.listen_window.intent().await,
+        state.conversation.intent().await,
         PlaybackIntent::UserStopped
     ));
 }
@@ -418,7 +418,7 @@ async fn spotify_event_playing_flips_provider_and_overrides_listen_duck() {
     let state = ServerState::new(cfg).expect("server state");
     // Start in a BBC listen-duck — the worst case for stale resume.
     state
-        .listen_window
+        .conversation
         .note_provider_playing(Provider::Bbc)
         .await;
     let app = router(state.clone());
@@ -427,7 +427,7 @@ async fn spotify_event_playing_flips_provider_and_overrides_listen_duck() {
         .await
         .expect("listening/start");
     assert!(matches!(
-        state.listen_window.intent().await,
+        state.conversation.intent().await,
         PlaybackIntent::ListenDucked { .. }
     ));
 
@@ -442,7 +442,7 @@ async fn spotify_event_playing_flips_provider_and_overrides_listen_duck() {
 
     assert_eq!(*state.current_provider.read().await, Provider::Spotify);
     assert!(
-        matches!(state.listen_window.intent().await, PlaybackIntent::Playing),
+        matches!(state.conversation.intent().await, PlaybackIntent::Playing),
         "a playing Spotify event must override the listen duck"
     );
 }
@@ -458,7 +458,7 @@ async fn spotify_event_paused_is_ignored() {
     cfg.dry_run = false;
     let state = ServerState::new(cfg).expect("server state");
     state
-        .listen_window
+        .conversation
         .note_provider_playing(Provider::Bbc)
         .await;
 
@@ -490,7 +490,7 @@ async fn watchdog_is_cancelled_by_listening_cancel() {
     cfg.dry_run = false;
     let state = ServerState::new(cfg).expect("server state");
     state
-        .listen_window
+        .conversation
         .note_provider_playing(Provider::Bbc)
         .await;
 

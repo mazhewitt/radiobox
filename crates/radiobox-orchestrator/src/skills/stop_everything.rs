@@ -124,7 +124,7 @@ pub(crate) async fn dispatch_stop_everything(
     // Playback intent: the user said "stop everything" — durable
     // intent until they ask for play/resume again. No auto resume on
     // the next listen window.
-    ctx.state.listen_window.note_user_stopped().await;
+    ctx.state.conversation.note_user_stopped().await;
 
     Ok(SkillOutcome {
         via,

@@ -106,7 +106,7 @@ pub(super) async fn dispatch_back_to_live(
             // Successful swap or no-op — claim playing on the Bbc provider so a
             // subsequent pause/resume targets BBC, not Spotify.
             ctx.state
-                .listen_window
+                .conversation
                 .note_provider_playing(Provider::Bbc)
                 .await;
 

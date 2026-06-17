@@ -74,7 +74,7 @@ pub async fn resume_provider(
         ResumeTarget::Spotify => Provider::Spotify,
     };
     *state.current_provider.write().await = provider;
-    state.listen_window.note_provider_playing(provider).await;
+    state.conversation.note_provider_playing(provider).await;
 
     Ok(outcome)
 }

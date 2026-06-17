@@ -132,7 +132,7 @@ def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
     def fake_schedule(grace_ms, turn_id=""):
         events.append(("schedule", grace_ms))
 
-    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
         events.append(("dispatch_async", len(wav_bytes)))
 
     with monkeypatch.context() as m:
@@ -204,7 +204,7 @@ def test_fixture_mode_does_not_play_late_boop(monkeypatch, tmp_path):
     def fake_schedule(grace_ms, turn_id=""):
         events.append(("schedule", grace_ms))
 
-    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
         events.append(("dispatch", len(wav_bytes)))
 
     with monkeypatch.context() as m:
@@ -240,7 +240,7 @@ def test_fixture_mode_silence_does_not_play_late_boop(monkeypatch, tmp_path):
     def fake_schedule(grace_ms, turn_id=""):
         events.append(("schedule", grace_ms))
 
-    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
         events.append(("dispatch", len(wav_bytes)))
 
     with monkeypatch.context() as m:
@@ -287,7 +287,7 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
     def fake_schedule(grace_ms, turn_id=""):
         events.append(("schedule", grace_ms))
 
-    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
         events.append(("dispatch_async", len(wav_bytes)))
 
     with monkeypatch.context() as m:
@@ -354,7 +354,7 @@ def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
     def fake_schedule(grace_ms, turn_id=""):
         events.append(("schedule", grace_ms))
 
-    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
         events.append("dispatch_async")
 
     with monkeypatch.context() as m:
@@ -425,7 +425,7 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
     def fake_schedule(grace_ms, turn_id=""):
         events.append(("schedule", grace_ms))
 
-    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id=""):
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
         events.append(("dispatch_async", len(wav_bytes)))
 
     with monkeypatch.context() as m:

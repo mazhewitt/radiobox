@@ -380,11 +380,11 @@ pub(crate) async fn dispatch_playback(
     // Skip / volume don't change the playing/stopped state.
     match request_action {
         PlaybackControlRequestAction::Pause | PlaybackControlRequestAction::Stop => {
-            ctx.state.listen_window.note_user_stopped().await;
+            ctx.state.conversation.note_user_stopped().await;
         }
         PlaybackControlRequestAction::Resume => {
             ctx.state
-                .listen_window
+                .conversation
                 .note_provider_playing(Provider::Bbc)
                 .await;
         }

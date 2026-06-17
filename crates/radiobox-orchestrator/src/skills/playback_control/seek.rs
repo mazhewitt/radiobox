@@ -306,7 +306,7 @@ async fn note_provider(ctx: &OrchestratorContext, provider: &str) {
         "spotify" => Provider::Spotify,
         _ => Provider::Bbc,
     };
-    ctx.state.listen_window.note_provider_playing(p).await;
+    ctx.state.conversation.note_provider_playing(p).await;
 }
 
 /// Success envelope where the parallel TTS already spoke the right phrase.

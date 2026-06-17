@@ -73,7 +73,22 @@ pub(crate) async fn execute(
         result = &mut fetch => result,
         _ = tokio::time::sleep(SEARCHING_ANNOUNCE_AFTER) => {
             if let Some(tts) = state.tts_client.clone() {
+                // Task-locals don't cross `tokio::spawn`, so capture this
+                // turn's epoch (and the conversation handle) up-front and
+                // re-check it inside the spawn: a turn that has already been
+                // superseded must not announce "Searching" over a fresher
+                // answer (single-response guarantee covers interstitials too,
+                // not just the final answer).
+                let turn_epoch = crate::conversation::current_turn_epoch();
+                let conversation = state.conversation.clone();
                 tokio::spawn(async move {
+                    if turn_epoch > 0 && turn_epoch < conversation.epoch().await {
+                        tracing::debug!(
+                            turn_epoch,
+                            "searching announcement skipped: turn superseded before it could speak"
+                        );
+                        return;
+                    }
                     if let Err(err) = tts.speak("Searching").await {
                         tracing::debug!(?err, "TTS searching announcement failed");
                     }

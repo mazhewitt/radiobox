@@ -21,7 +21,7 @@ pub(super) async fn dispatch_restart(
         // ── Success outcomes ──────────────────────────────────────────────────
         Ok(RestartOutcome::SpotifyOk) => {
             ctx.state
-                .listen_window
+                .conversation
                 .note_provider_playing(Provider::Spotify)
                 .await;
             Ok(SkillOutcome {
@@ -37,7 +37,7 @@ pub(super) async fn dispatch_restart(
 
         Ok(RestartOutcome::BbcOnDemandOk) => {
             ctx.state
-                .listen_window
+                .conversation
                 .note_provider_playing(Provider::Bbc)
                 .await;
             Ok(SkillOutcome {
@@ -59,7 +59,7 @@ pub(super) async fn dispatch_restart(
             programme_title,
         }) => {
             ctx.state
-                .listen_window
+                .conversation
                 .note_provider_playing(Provider::Bbc)
                 .await;
             let spoken = format!("going back to the start of {programme_title}");
