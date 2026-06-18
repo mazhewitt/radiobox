@@ -37,7 +37,6 @@ class WavSource(Enum):
 
     NONE = auto()
     PREROLL_PLUS_CAPTURE = auto()  # main branch: preroll ring buffer + captured frames
-    PREROLL_ONLY = auto()          # preroll-rescue: the short one-shot lives in the preroll
     CAPTURE_ONLY = auto()          # after-boop second window: no preroll, wake phrase is long past
 
 
@@ -63,22 +62,19 @@ class TurnAction:
 class FirstWindowFacts:
     """Everything the first-window decision depends on.
 
-    ``post_wake_speech_ms`` is the offline-VAD voiced-speech count over the
-    POST-wake portion of the preroll (0 when not computed / not applicable).
-    ``dispatch_speech_threshold_ms`` is the rescue gate threshold
-    (``DEFAULT_PREROLL_DISPATCH_SPEECH_MS``).
+    Post-AEC the decision is just: did the first window capture speech? If
+    not, fall to the boop-then-listen second window (or give up when the boop
+    asset is unavailable). The old preroll-rescue inputs
+    (``post_wake_speech_ms`` / ``was_playing`` / ``hardware_aec`` /
+    ``preroll_has_data`` / the speech threshold) are gone — see the
+    ``wake-loop-four-dispatch-paths-refactor`` collapse.
     """
 
     input_mode: str
     speech_seen: bool
     no_speech_bailed: bool
     captured: bool
-    preroll_has_data: bool
-    post_wake_speech_ms: int
-    was_playing: bool
-    hardware_aec: bool
     late_boop_available: bool
-    dispatch_speech_threshold_ms: int
 
 
 @dataclass(frozen=True)
@@ -105,22 +101,11 @@ def decide_after_first_window(f: FirstWindowFacts) -> TurnAction:
 
     # No-speech bail path (alsa-only effects below; fixture has no listen
     # window to cancel and no boop).
-    # Preroll-rescue: a short one-shot command ("hey jarvis stop") that lives
-    # entirely in the preroll because the wake fired late. Suppressed under
-    # playback unless hardware AEC has already cleaned the captured preroll.
-    allow_rescue_during_playback = f.hardware_aec
-    if (
-        f.input_mode == "alsa"
-        and f.preroll_has_data
-        and (allow_rescue_during_playback or not f.was_playing)
-        and f.post_wake_speech_ms >= f.dispatch_speech_threshold_ms
-    ):
-        return TurnAction(
-            ActionKind.DISPATCH,
-            wav_source=WavSource.PREROLL_ONLY,
-            play_tick=False,
-            schedule_ack=True,
-        )
+    #
+    # Post-AEC the preroll-rescue branch is gone: a genuine no-speech bail
+    # always falls to the boop-then-listen second window (the rare
+    # wake-fired-late one-shot re-states after the boop). The `was_playing`
+    # gate is gone too — hardware AEC keeps the captured preroll clean.
 
     # Late-boop suppressed (missing boop asset) in alsa mode: terminal give-up,
     # release the listen window now.

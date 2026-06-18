@@ -402,7 +402,6 @@ def test_run_loop_emits_gap_on_capture_after_boop(monkeypatch, capsys):
         m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "vad_endpointed_capture", fake_vad)
-        m.setattr(wakeword, "count_speech_chunks_offline", lambda *a, **k: 0)
         m.setattr(wakeword, "late_boop_available", lambda: True)
         m.setattr(wakeword, "play_late_boop", lambda: None)
         m.setattr(wakeword.time, "sleep", lambda _s: None)

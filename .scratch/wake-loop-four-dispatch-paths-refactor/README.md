@@ -1,6 +1,17 @@
 # Wake-loop has 4 dispatch paths; unify after AEC lands
 
-Status: needs-triage (gated on Slice 9 / XVF3800 AEC)
+Status: DONE (2026-06-18) — collapsed to 2 paths now that XVF3800 AEC has
+landed (wire-xvf3800-mic / aec-residual-monitoring / 48khz-profile /
+pipewire-single-owner-xvf all archived). The preroll-rescue path (path 2)
+and the `was_playing` gate were removed; `turn_policy.WavSource.PREROLL_ONLY`
+and the dead `count_speech_chunks_offline` / `DEFAULT_PREROLL_DISPATCH_SPEECH_MS`
+are gone. Remaining paths: live-speech (path 1) and boop-then-listen
+(path 3 + 4 give-up). The deliberate 500 ms snappy first-window bail was
+KEPT (not widened to 1500-2000 ms per the early proposal below) — the
+boop-then-listen second window is the catch for a slight post-wake pause,
+and OpenWakeWord threshold tuning is the proper fix for the rare
+wake-fired-late one-shot, not a longer silent first window. This unblocks
+the no-wake follow-up capture path (continued-conversation Change 2, Group 4).
 
 ## What's there now
 
