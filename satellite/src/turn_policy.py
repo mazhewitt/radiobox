@@ -2,10 +2,12 @@
 
 A wake event runs through up to two VAD-endpointed capture windows. After
 each window, the loop must decide what to do next given the facts of that
-window. Those decisions — preroll-rescue, late-boop second window, the
-tick/ack suppression rules, and when to cancel the orchestrator listen
-window — are the most behaviour-critical and historically bug-prone part of
-the wake loop (see the long-form rationale in the `wake-word-loop` spec).
+window. Those decisions — the late-boop second window, the tick/ack
+suppression rules, and when to cancel the orchestrator listen window — are
+the most behaviour-critical and historically bug-prone part of the wake loop
+(see the long-form rationale in the `wake-word-loop` spec). (The old
+preroll-rescue path was retired post-AEC; see the
+`wake-loop-four-dispatch-paths-refactor` collapse.)
 
 This module isolates them as two pure functions over plain facts, returning
 a ``TurnAction`` that names *what* to do (which WAV to dispatch, whether to
@@ -47,7 +49,6 @@ class TurnAction:
     ``play_tick`` / ``schedule_ack`` carry the cue-suppression rules so they
     are part of the tested policy rather than driver lore:
     - main branch dispatch: tick + ack
-    - preroll-rescue dispatch: no tick (no user-anchored speech-end), ack scheduled
     - second-window dispatch: neither (the boop already gave "I'm listening")
     """
 
