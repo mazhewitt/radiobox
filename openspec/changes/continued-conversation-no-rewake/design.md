@@ -16,7 +16,7 @@ Change 2 turns on.
 | `Conversation.deadline`              | present, unused                       | set to the follow-up window expiry                  |
 | `Clarification` (`conversation.rs`)  | placeholder `{ prompt: String }`      | expanded to the full payload (below)               |
 | `Phase::AwaitingFollowUp`            | `#[allow(dead_code)]`, never reached  | reached on a clarifying outcome                     |
-| satellite `expecting_followup`       | not present                           | mirrored scalar + `followup_deadline`              |
+| satellite `expecting_followup`       | not present                           | mirrored scalar + `followup_window_ms` (duration)  |
 
 ## The decision logic (the payoff)
 
@@ -213,13 +213,20 @@ The reflex mirror gains two scalars (pushed down one-way, never the source of tr
 
 ```python
 expecting_followup: bool     # re-arm capture WITHOUT wake until the deadline
-followup_deadline_ns: int
+followup_window_ms: int      # a DURATION, not an absolute deadline (see below)
 ```
 
+**Contract reconciliation (decided during impl, see tasks.md 2.2/4.1).** The signal
+the orchestrator pushes is a *duration* (`followup_window_ms`), NOT an absolute
+deadline. The two boxes keep independent monotonic clocks, so the satellite
+localizes its own deadline as `monotonic_now() + window_ms` on receipt; the
+orchestrator keeps its own `Instant` deadline for server-side expiry. (Earlier
+drafts of this doc wrote `followup_deadline_ns` — superseded.)
+
 In `run_loop`, after a dispatch whose response set `expecting_followup`, the satellite
-re-arms a VAD-endpointed capture *without* running OpenWakeWord, bounded by
-`followup_deadline`. A captured reply is dispatched to `/listen` with
-`source=follow_up` and the originating epoch. On `deadline` with no speech, the
+re-arms a VAD-endpointed capture *without* running OpenWakeWord, bounded by the
+localized deadline. A captured reply is dispatched to `/listen` with
+`source=follow_up` and the originating epoch. On the deadline with no speech, the
 satellite reports a follow-up timeout and returns to wake-listening.
 
 This is a **new dispatch path** through the same loop the four-dispatch-paths refactor
