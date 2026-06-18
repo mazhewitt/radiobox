@@ -400,6 +400,7 @@ async fn fallback_template(
         confirmation: None,
         activation_args: json!({ "heard_text": heard_text }),
         attributed_skill: Some("maths"),
+        follow_up: None,
     })
 }
 
@@ -416,6 +417,7 @@ fn maths_outcome(
         confirmation: None,
         activation_args: args,
         attributed_skill: Some("maths"),
+        follow_up: None,
     }
 }
 

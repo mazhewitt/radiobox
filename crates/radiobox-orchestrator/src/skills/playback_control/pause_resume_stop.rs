@@ -101,6 +101,7 @@ pub(super) async fn dispatch_spotify_playback(
                 confirmation: None,
                 activation_args: crate::skills::shared::activation_args_for(resolved),
                 attributed_skill: Some("playback-control"),
+                follow_up: None,
             })
         }
         Err(err) => {
@@ -212,6 +213,7 @@ async fn try_force_stop(
         )),
         activation_args: crate::skills::shared::activation_args_for(resolved),
         attributed_skill: Some("playback-control"),
+        follow_up: None,
     })
 }
 

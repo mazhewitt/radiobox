@@ -191,13 +191,16 @@ fn normalize_utterance(s: &str) -> String {
         .to_lowercase()
 }
 
-/// Coarse conversation phase. `AwaitingFollowUp` is reserved for the
-/// later, gated no-wake-follow-up change and is **never** reached this
-/// change.
+/// Coarse conversation phase. `AwaitingFollowUp` is reached while a
+/// no-wake follow-up window is open (`pending` populated, `deadline`
+/// armed); it is set by [`Conversation::open_follow_up`] and cleared by
+/// [`Conversation::close_follow_up`]. `Active` stays dormant this change —
+/// the `allow(dead_code)` is scoped to that one unused variant so an
+/// accidentally-unused `Idle`/`AwaitingFollowUp` still warns.
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub enum Phase {
     Idle,
+    #[allow(dead_code)]
     Active { turn_id: Uuid },
     AwaitingFollowUp,
 }
@@ -225,16 +228,12 @@ pub struct TurnEcho {
     pub at: Instant,
 }
 
-/// Payload of a pending no-wake follow-up. Reserved for the later, gated
-/// follow-up change; **never** constructed this change (`pending` is
-/// always `None`).
-#[derive(Debug, Clone)]
-#[allow(dead_code)]
-pub struct Clarification {
-    /// Prompt the user is being asked to answer (e.g. a BBC
-    /// disambiguation).
-    pub prompt: String,
-}
+// The follow-up clarification payload types live in `radiobox-voice`
+// alongside `SkillOutcome` (a skill produces them), and the `Conversation`
+// entity stores a `Clarification` verbatim as its `pending` field. Re-export
+// them here so `conversation::Clarification` etc. read naturally at the
+// orchestrator's entity boundary.
+pub use radiobox_voice::skill::{Candidate, Clarification, ClarificationKind};
 
 struct ConversationState {
     // --- duck/resume liveness (absorbed from ListenWindow; unchanged) ---
@@ -252,16 +251,13 @@ struct ConversationState {
     /// "Does this supersede?" axis. Bumped per turn in `begin_turn`; a
     /// higher epoch supersedes a lower one.
     epoch: Epoch,
-    /// Coarse phase. Stays `Idle`/`Active` once wired; never
-    /// `AwaitingFollowUp` this change.
-    #[allow(dead_code)]
+    /// Coarse phase. `AwaitingFollowUp` while a follow-up window is open;
+    /// `Idle` otherwise (`Active` stays dormant this change).
     phase: Phase,
-    /// Follow-up deadline. Unused this change; set when `pending` opens
-    /// in the gated follow-up change.
-    #[allow(dead_code)]
+    /// Follow-up deadline. `Some` while a follow-up window is open; bounds
+    /// the no-wake capture.
     deadline: Option<Instant>,
-    /// Pending no-wake follow-up. ALWAYS `None` this change.
-    #[allow(dead_code)]
+    /// Pending no-wake follow-up. `Some` ⇔ `phase == AwaitingFollowUp`.
     pending: Option<Clarification>,
     /// Most-recent-turn echo for the coalesce guard (utterance + outcome +
     /// epoch). Set when a turn begins resolving; read by `try_coalesce`.
@@ -372,7 +368,113 @@ impl Conversation {
         let mut s = self.state.lock().await;
         s.epoch += 1;
         s.id = SessionId(s.id.0 + 1);
+        // Barge-in supersede: a fresh wake abandons any open follow-up
+        // window — the new conversation wins over the outstanding question.
+        s.pending = None;
+        s.deadline = None;
+        s.phase = Phase::Idle;
         s.epoch
+    }
+
+    /// Open a no-wake follow-up window: record the outstanding
+    /// `clarification` as `pending`, arm the `deadline`, and move `phase`
+    /// to `AwaitingFollowUp` — all under the single lock so `pending` and
+    /// `phase` are never observed out of step.
+    ///
+    /// Epoch-gated: `turn_epoch` is the epoch the originating turn ran
+    /// under (the value echoed up at `/listen`). A skill's LLM dispatch
+    /// takes O(seconds); if a barge-in advanced the live epoch while the
+    /// turn was resolving, this turn has been superseded and MUST NOT
+    /// re-open a window on the new conversation — returns `false` and does
+    /// nothing. `turn_epoch == 0` (unstamped CLI/`/say`/old-satellite
+    /// path) is never gated, mirroring the coalesce/`begin_resolving`
+    /// convention. Returns `true` iff the window was opened.
+    pub async fn open_follow_up(
+        &self,
+        clarification: Clarification,
+        deadline: Instant,
+        turn_epoch: Epoch,
+    ) -> bool {
+        // A closed clarification (one whose kind admits `answer{id}`) MUST
+        // carry candidates — otherwise every in-context answer is silently
+        // discarded by `classify`. Catch the skill bug at the open site.
+        debug_assert!(
+            clarification.kind.is_open() || !clarification.candidates.is_empty(),
+            "a closed clarification ({:?}) must carry candidates",
+            clarification.kind
+        );
+        let mut s = self.state.lock().await;
+        if turn_epoch != 0 && s.epoch != turn_epoch {
+            // Superseded by a barge-in between dispatch and now — drop.
+            return false;
+        }
+        s.pending = Some(clarification);
+        s.deadline = Some(deadline);
+        s.phase = Phase::AwaitingFollowUp;
+        true
+    }
+
+    /// Close the follow-up window: clear `pending`/`deadline` and return
+    /// `phase` to `Idle`. Idempotent — closing an already-closed window is
+    /// a no-op. Called on a resolved reply, a dismissal, a stop, deadline
+    /// expiry, or a supersede.
+    pub async fn close_follow_up(&self) {
+        let mut s = self.state.lock().await;
+        s.pending = None;
+        s.deadline = None;
+        s.phase = Phase::Idle;
+    }
+
+    /// Bump the per-turn `epoch` WITHOUT minting a new `SessionId` — the
+    /// resolved follow-up reply runs as a new turn in the SAME conversation
+    /// (design: class-2/class-3 resolution). Closes the follow-up window in
+    /// the same lock acquisition. Returns the new epoch to echo to dispatch.
+    pub async fn begin_follow_up_turn(&self) -> Epoch {
+        let mut s = self.state.lock().await;
+        s.epoch += 1;
+        s.pending = None;
+        s.deadline = None;
+        s.phase = Phase::Idle;
+        s.epoch
+    }
+
+    /// Snapshot of the current phase. Diagnostic / test seam.
+    pub async fn phase(&self) -> Phase {
+        self.state.lock().await.phase.clone()
+    }
+
+    /// Whether a no-wake follow-up window is currently open.
+    pub async fn is_awaiting_follow_up(&self) -> bool {
+        matches!(self.state.lock().await.phase, Phase::AwaitingFollowUp)
+    }
+
+    /// Snapshot of the outstanding clarification, if any.
+    pub async fn pending(&self) -> Option<Clarification> {
+        self.state.lock().await.pending.clone()
+    }
+
+    /// Atomically read the outstanding clarification IFF a follow-up window
+    /// is LIVE — `phase == AwaitingFollowUp` AND `deadline` is in the future
+    /// — returning the clarification and its deadline under ONE lock. This is
+    /// the race-free gate for the `source=follow_up` branch: a separate
+    /// `is_awaiting_follow_up()` + `deadline()` + `pending()` sequence has a
+    /// TOCTOU window (a watchdog/barge-in can clear `pending` between the
+    /// calls), so callers MUST use this instead. `None` ⇒ no live window
+    /// (closed / expired / never opened) ⇒ handle the reply as ordinary.
+    pub async fn live_follow_up(&self) -> Option<(Clarification, Instant)> {
+        let s = self.state.lock().await;
+        if !matches!(s.phase, Phase::AwaitingFollowUp) {
+            return None;
+        }
+        match (s.pending.as_ref(), s.deadline) {
+            (Some(c), Some(dl)) if dl > Instant::now() => Some((c.clone(), dl)),
+            _ => None,
+        }
+    }
+
+    /// Snapshot of the follow-up deadline, if a window is open.
+    pub async fn deadline(&self) -> Option<Instant> {
+        self.state.lock().await.deadline
     }
 
     /// The live per-turn epoch (latest minted). Used by the orchestrator
@@ -559,6 +661,18 @@ impl Conversation {
             }
             let claimed = s.current;
             s.current = None;
+            // Backstop: a follow-up window is held open under the listen
+            // token that opened it (the success path skips `complete` so the
+            // duck stays held across the prompt + reply — see
+            // `http/listen.rs`). When that token's window ends for ANY reason
+            // (watchdog timeout, `/listening/cancel`, the resolved reply's
+            // own `complete`), close the follow-up so a held duck can never
+            // outlive its window. The short-deadline closer (Group 7.1) and
+            // barge-in (`begin_turn`) are the primary closers; this is the
+            // safety net. No-op on a normal turn (pending already `None`).
+            s.pending = None;
+            s.deadline = None;
+            s.phase = Phase::Idle;
             claimed
         };
 
@@ -858,23 +972,188 @@ mod tests {
         assert_eq!(lw.state.lock().await.counter, 16);
     }
 
-    /// Dormant-field guard: a freshly constructed conversation has the
+    /// Construction guard: a freshly constructed conversation has the
     /// conversational fields inert (`pending == None`, `phase == Idle`,
-    /// epoch/session unminted). This pins the "land dormant" contract for
-    /// this change (task 6.3).
+    /// epoch/session unminted). The follow-up window is only reached after
+    /// a skill opts in via `open_follow_up`; on construction it is closed.
     #[tokio::test]
-    async fn conversational_fields_are_dormant_on_construction() {
+    async fn conversational_fields_are_inert_on_construction() {
         let conv = make_window();
         let s = conv.state.lock().await;
-        assert!(s.pending.is_none(), "pending must be None this change");
+        assert!(s.pending.is_none(), "pending must be None on construction");
         assert!(matches!(s.phase, Phase::Idle), "phase must start Idle");
         assert!(
             !matches!(s.phase, Phase::AwaitingFollowUp),
-            "AwaitingFollowUp must never be reachable this change"
+            "AwaitingFollowUp must not be reached without open_follow_up"
         );
         assert_eq!(s.epoch, 0, "epoch is dormant (0) until the epoch group");
         assert_eq!(s.id, SessionId(0), "session id is dormant (0) until minted");
         assert!(s.last_turn.is_none(), "last_turn is wired in the coalesce group");
+    }
+
+    fn test_clarification() -> Clarification {
+        Clarification {
+            skill: "bbc".to_string(),
+            kind: ClarificationKind::WhichStation,
+            candidates: vec![
+                Candidate {
+                    id: "radio4".to_string(),
+                    label: "Radio 4".to_string(),
+                },
+                Candidate {
+                    id: "radio6".to_string(),
+                    label: "Radio 6 Music".to_string(),
+                },
+            ],
+            original_query: "the archers omnibus".to_string(),
+            prompt_spoken: "I didn't find that — which station?".to_string(),
+            rounds_used: 0,
+        }
+    }
+
+    /// Group 8.1 — the single setup point every routing/state test reuses.
+    /// Places a `Conversation` in `AwaitingFollowUp` with a caller-specified
+    /// `pending`, at a chosen `epoch`/`session` (minted by replaying
+    /// `begin_turn`), and a `deadline` (live or already-expired). Returns the
+    /// conversation ready for a follow-up reply.
+    async fn make_window_awaiting_followup(
+        pending: Clarification,
+        epoch: u64,
+        deadline: Instant,
+    ) -> Arc<Conversation> {
+        let conv = make_window();
+        // Mint a session by replaying begin_turn so epoch == session == epoch.
+        for _ in 0..epoch {
+            conv.begin_turn().await;
+        }
+        let opened = conv.open_follow_up(pending, deadline, epoch).await;
+        assert!(opened, "builder should open the window (epoch matches live)");
+        conv
+    }
+
+    #[tokio::test]
+    async fn builder_places_conversation_in_awaiting_follow_up() {
+        let live = Instant::now() + Duration::from_secs(30);
+        let conv = make_window_awaiting_followup(test_clarification(), 3, live).await;
+        assert!(conv.is_awaiting_follow_up().await);
+        assert_eq!(conv.epoch().await, 3);
+        assert_eq!(conv.session_id().await, SessionId(3));
+        let pending = conv.pending().await.expect("pending populated");
+        assert_eq!(pending.kind, ClarificationKind::WhichStation);
+        assert_eq!(pending.candidates.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn builder_supports_an_expired_deadline() {
+        // 10.2: an already-expired deadline — the window is open in state but
+        // the executor will treat it as window-closed.
+        let expired = Instant::now() - Duration::from_secs(1);
+        let conv = make_window_awaiting_followup(test_clarification(), 2, expired).await;
+        let dl = conv.deadline().await.expect("deadline set");
+        assert!(dl < Instant::now(), "deadline is in the past");
+    }
+
+    #[tokio::test]
+    async fn open_follow_up_sets_pending_and_phase_together() {
+        let conv = make_window();
+        assert!(!conv.is_awaiting_follow_up().await);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        assert!(
+            conv.open_follow_up(test_clarification(), deadline, 0).await,
+            "unstamped epoch opens unconditionally"
+        );
+
+        // pending == Some ⇔ phase == AwaitingFollowUp
+        let s = conv.state.lock().await;
+        assert!(s.pending.is_some(), "pending populated");
+        assert!(
+            matches!(s.phase, Phase::AwaitingFollowUp),
+            "phase reaches AwaitingFollowUp"
+        );
+        assert!(s.deadline.is_some(), "deadline armed");
+        assert_eq!(s.pending.as_ref().unwrap().skill, "bbc");
+    }
+
+    #[tokio::test]
+    async fn open_follow_up_dropped_when_epoch_superseded() {
+        // A barge-in advanced the live epoch while this turn was resolving;
+        // the superseded turn must not re-open a window on the new session.
+        let conv = make_window();
+        let my_epoch = conv.begin_turn().await; // live epoch = my_epoch
+        let _bargein = conv.begin_turn().await; // live epoch now my_epoch+1
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let opened = conv
+            .open_follow_up(test_clarification(), deadline, my_epoch)
+            .await;
+        assert!(!opened, "stale-epoch open is dropped");
+        assert!(!conv.is_awaiting_follow_up().await, "no window opened");
+        assert!(conv.pending().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn close_follow_up_clears_pending_and_phase_atomically() {
+        let conv = make_window();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        conv.open_follow_up(test_clarification(), deadline, 0).await;
+        assert!(conv.is_awaiting_follow_up().await);
+
+        conv.close_follow_up().await;
+        let s = conv.state.lock().await;
+        assert!(s.pending.is_none(), "pending cleared");
+        assert!(matches!(s.phase, Phase::Idle), "phase back to Idle");
+        assert!(s.deadline.is_none(), "deadline cleared");
+    }
+
+    #[tokio::test]
+    async fn close_follow_up_is_idempotent() {
+        let conv = make_window();
+        conv.close_follow_up().await; // already closed — no panic, no change
+        assert!(!conv.is_awaiting_follow_up().await);
+        assert!(conv.pending().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn superseding_wake_clears_open_follow_up() {
+        // Barge-in: a fresh wake (begin_turn) over an outstanding question
+        // abandons the follow-up — new conversation wins.
+        let conv = make_window();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        conv.open_follow_up(test_clarification(), deadline, 0).await;
+        let before = conv.session_id().await;
+
+        let new_epoch = conv.begin_turn().await;
+
+        assert!(
+            !conv.is_awaiting_follow_up().await,
+            "barge-in clears the follow-up phase"
+        );
+        assert!(conv.pending().await.is_none(), "barge-in clears pending");
+        assert!(conv.deadline().await.is_none(), "barge-in clears deadline");
+        let after = conv.session_id().await;
+        assert_ne!(before, after, "begin_turn mints a NEW session (barge-in)");
+        assert_eq!(new_epoch, conv.epoch().await);
+    }
+
+    #[tokio::test]
+    async fn follow_up_turn_bumps_epoch_same_session_and_closes_window() {
+        // class-2/class-3 resolution: run as a new turn in the SAME
+        // conversation (epoch++, session unchanged), window closed.
+        let conv = make_window();
+        let base_epoch = conv.begin_turn().await; // mint a session
+        let session = conv.session_id().await;
+        conv.open_follow_up(
+            test_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            base_epoch,
+        )
+        .await;
+
+        let new_epoch = conv.begin_follow_up_turn().await;
+
+        assert_eq!(new_epoch, base_epoch + 1, "epoch bumped");
+        assert_eq!(conv.session_id().await, session, "SAME session preserved");
+        assert!(!conv.is_awaiting_follow_up().await, "window closed");
+        assert!(conv.pending().await.is_none());
     }
 
     // ---- Coalesce guard (Group 5). Each test uses a UNIQUE epoch band so the

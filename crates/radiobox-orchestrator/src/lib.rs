@@ -5,6 +5,7 @@ pub mod config;
 pub mod confirmation;
 pub mod conversation;
 pub mod eq;
+pub mod follow_up;
 pub mod forcestop;
 pub mod health;
 pub mod http;

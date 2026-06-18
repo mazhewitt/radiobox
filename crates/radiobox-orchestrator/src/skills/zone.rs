@@ -169,6 +169,7 @@ async fn dispatch_zone_switch(
         confirmation: None,
         activation_args: json!({ "zone": zone.as_str() }),
         attributed_skill: Some("speaker-zone"),
+        follow_up: None,
     })
 }
 

@@ -1,6 +1,6 @@
 # Change 2: continued conversation — no-rewake follow-up + BBC "ask again"
 
-Status: blocked-on-dependency (triaged 2026-06-16) — needs Change 1 (entity) + the wake-loop dispatch-path refactor first
+Status: promoted (2026-06-17) → `openspec/changes/continued-conversation-no-rewake/` — proposal/design/tasks/spec deltas drafted; still GATED on the wake-loop dispatch-path refactor before the satellite groups start (Change 1 has landed)
 Reported: 2026-06-16
 Reporter: mazda (captured from an `/opsx:explore` session)
 

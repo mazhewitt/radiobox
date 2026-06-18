@@ -398,6 +398,7 @@ pub(crate) async fn dispatch_playback(
         confirmation: None,
         activation_args: super::shared::activation_args_for(resolved),
         attributed_skill: Some("playback-control"),
+        follow_up: None,
     })
 }
 

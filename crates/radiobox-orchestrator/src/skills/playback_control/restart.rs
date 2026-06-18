@@ -32,6 +32,7 @@ pub(super) async fn dispatch_restart(
                 confirmation: None,
                 activation_args: crate::skills::shared::activation_args_for(resolved),
                 attributed_skill: Some("playback-control"),
+                follow_up: None,
             })
         }
 
@@ -51,6 +52,7 @@ pub(super) async fn dispatch_restart(
                 confirmation: None,
                 activation_args: crate::skills::shared::activation_args_for(resolved),
                 attributed_skill: Some("playback-control"),
+                follow_up: None,
             })
         }
 
@@ -76,6 +78,7 @@ pub(super) async fn dispatch_restart(
                 confirmation: Some(radiobox_voice::skill::Confirmation::text(spoken)),
                 activation_args: crate::skills::shared::activation_args_for(resolved),
                 attributed_skill: Some("playback-control"),
+                follow_up: None,
             })
         }
 
@@ -226,6 +229,7 @@ fn restart_refusal_envelope(
         // but we declined to act. Resume so the user doesn't sit in silence
         // after a "we heard you but can't" response.
         attributed_skill: Some("playback-control"),
+        follow_up: None,
     }
 }
 

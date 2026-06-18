@@ -61,6 +61,7 @@ pub(super) async fn dispatch_resume_provider(
         confirmation: None,
         activation_args: activation_args_for(resolved),
         attributed_skill: Some("playback-control"),
+        follow_up: None,
     })
 }
 

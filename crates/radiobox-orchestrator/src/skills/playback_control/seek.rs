@@ -345,6 +345,7 @@ fn success_envelope_with_parallel_tts(
         confirmation: None,
         activation_args: crate::skills::shared::activation_args_for(resolved),
         attributed_skill: Some("playback-control"),
+        follow_up: None,
     }
 }
 
@@ -385,6 +386,7 @@ fn success_envelope_with_correction(
         confirmation: correction.map(Confirmation::text),
         activation_args: crate::skills::shared::activation_args_for(resolved),
         attributed_skill: Some("playback-control"),
+        follow_up: None,
     }
 }
 
@@ -403,6 +405,7 @@ fn refusal_envelope(
         confirmation: Some(Confirmation::text(spoken.to_string())),
         activation_args: crate::skills::shared::activation_args_for(resolved),
         attributed_skill: Some("playback-control"),
+        follow_up: None,
     }
 }
 
@@ -429,6 +432,7 @@ fn refusal_envelope_with_correction(
         confirmation: Some(Confirmation::text(correction.to_string())),
         activation_args: crate::skills::shared::activation_args_for(resolved),
         attributed_skill: Some("playback-control"),
+        follow_up: None,
     }
 }
 

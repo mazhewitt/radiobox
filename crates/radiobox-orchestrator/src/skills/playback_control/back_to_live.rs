@@ -37,6 +37,7 @@ fn back_to_live_refusal(
         confirmation: Some(radiobox_voice::skill::Confirmation::text(spoken)),
         activation_args: crate::skills::shared::activation_args_for(resolved),
         attributed_skill: Some("playback-control"),
+        follow_up: None,
     }
 }
 
@@ -131,6 +132,7 @@ pub(super) async fn dispatch_back_to_live(
                 confirmation: None,
                 activation_args: crate::skills::shared::activation_args_for(resolved),
                 attributed_skill: Some("playback-control"),
+                follow_up: None,
             })
         }
         Ok(BackToLiveSeekOutcome::NothingPlaying) => {

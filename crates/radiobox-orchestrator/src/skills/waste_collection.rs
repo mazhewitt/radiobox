@@ -580,6 +580,7 @@ async fn dispatch_intent(
         confirmation: None,
         activation_args: activation,
         attributed_skill: Some("waste-collection"),
+        follow_up: None,
     })
 }
 
@@ -609,6 +610,7 @@ async fn render_unknown_stream(
         confirmation: None,
         activation_args: json!({"intent": "unknown_stream"}),
         attributed_skill: Some("waste-collection"),
+        follow_up: None,
     })
 }
 

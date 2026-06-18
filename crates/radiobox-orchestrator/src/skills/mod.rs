@@ -149,6 +149,13 @@ pub struct OrchestratorContext {
     /// WhatsApp (reaction + optional prose reply). `None` for voice and
     /// `/say` callers. See `whatsapp_inbound.rs`.
     pub wa_reply_to: Option<WaReplyTarget>,
+    /// True when this dispatch is resolving a no-wake follow-up REPLY (the
+    /// `source=follow_up` executor sets it for its picker/skill re-dispatch).
+    /// A skill consults it to NOT offer a second follow-up window on a turn
+    /// that itself arrived via the window — a second recoverable failure
+    /// returns the terminal error instead of re-prompting (one-hop). Default
+    /// `false` for the ordinary wake path.
+    pub is_follow_up: bool,
 }
 
 impl OrchestratorContext {
@@ -157,6 +164,7 @@ impl OrchestratorContext {
             state,
             channel: Channel::Voice,
             wa_reply_to: None,
+            is_follow_up: false,
         }
     }
 
@@ -165,6 +173,7 @@ impl OrchestratorContext {
             state,
             channel,
             wa_reply_to: None,
+            is_follow_up: false,
         }
     }
 
@@ -173,6 +182,7 @@ impl OrchestratorContext {
             state,
             channel: Channel::Whatsapp,
             wa_reply_to: Some(target),
+            is_follow_up: false,
         }
     }
 }
@@ -334,6 +344,110 @@ impl SkillRouter {
             picker_invalid_response,
             picker_kind: None,
         }
+    }
+
+    /// Picker-confident-or-discard routing for the no-wake follow-up
+    /// command arm (the open-mic guardrail). Runs the claim + picker phases
+    /// ONLY — NEVER the aggregator fallthrough a wake-initiated turn gets.
+    ///
+    /// Returns `Some(result)` when a skill claimed (regex) or the picker
+    /// confidently routed to a real (non-aggregator) skill; `None` when the
+    /// picker was unsure (`InvalidResponse`), named an unknown id, chose the
+    /// aggregator, or there is no picker configured.
+    ///
+    /// EXECUTOR CONTRACT (so the command arm is unambiguous): the caller does
+    /// NOT need to distinguish a regex claim from a picker route. Compute
+    ///   `decide_command_arm(routed.is_some(), routed.map(|rr| rr.result.is_ok()).unwrap_or(false))`
+    /// — i.e. `None` → discard; `Some(Err)` → discard (scoped dispatch
+    /// produced no tool); `Some(Ok)` → run. A regex claim IS treated as a
+    /// confident route (anchored + deterministic, at least as reliable as a
+    /// picker LLM pick), and the `result.is_ok()` (tool-produced ⇒ all
+    /// required args resolved) check is the resolution guard that enforces
+    /// the "confident COMPLETE command" bar. A no-wake capture thus still
+    /// clears a higher bar than a wake turn (which would fall through to the
+    /// aggregator); here there is no aggregator net.
+    pub async fn route_picker_only(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: Utterance,
+    ) -> Option<RouteResult> {
+        let started_at = Instant::now();
+
+        // Phase 1: claim (regex). First Some wins; no LLM, no aggregator.
+        for skill in &self.skills {
+            if let Some(claim) = skill.claim(ctx, &utt).await {
+                let result = skill.dispatch(ctx, &utt, claim).await;
+                let skill_id = attributed_id(&result, skill.id());
+                let route_path = RoutePath::Claimed;
+                self.log_route(route_path, None, None, started_at, skill_id);
+                return Some(RouteResult {
+                    skill_id,
+                    result,
+                    route_path,
+                    picker_pick: None,
+                    picker_invalid_response: false,
+                    picker_kind: None,
+                });
+            }
+        }
+
+        // Phase 2: picker. Without a picker there is no confident route to
+        // be had on the no-aggregator path → discard.
+        let picker = self.picker.as_ref()?;
+        match picker.pick(&utt).await {
+            PickerOutcome::Picked { id, mechanism } if id != self.fallthrough.id() => {
+                let skill = self.skill_by_id(&id)?;
+                let claim = radiobox_voice::skill::Claim::empty();
+                let result = skill.dispatch(ctx, &utt, claim).await;
+                let skill_id = attributed_id(&result, skill.id());
+                let route_path = RoutePath::PickerRouted;
+                self.log_route(route_path, Some(&id), Some(mechanism), started_at, skill_id);
+                Some(RouteResult {
+                    skill_id,
+                    result,
+                    route_path,
+                    picker_pick: Some(id),
+                    picker_invalid_response: false,
+                    picker_kind: Some(mechanism),
+                })
+            }
+            // Picker chose the aggregator id, or emitted an invalid token:
+            // NO aggregator net on the no-wake path — discard.
+            _ => None,
+        }
+    }
+
+    /// Dispatch an utterance directly to a NAMED skill, bypassing claim +
+    /// picker. Used by the no-wake follow-up executor to re-enter the
+    /// originating skill (`pending.skill`) on an in-context `answer{id}`
+    /// (class 3) — the candidate has already been chosen, so the skill just
+    /// runs its scoped dispatch on the candidate utterance. Returns `None`
+    /// if no skill with `skill_id` is registered (the caller discards).
+    pub async fn dispatch_to_skill(
+        &self,
+        ctx: &OrchestratorContext,
+        skill_id: &str,
+        utt: Utterance,
+    ) -> Option<RouteResult> {
+        let started_at = Instant::now();
+        let skill = self.skill_by_id(skill_id)?;
+        let claim = radiobox_voice::skill::Claim::empty();
+        let result = skill.dispatch(ctx, &utt, claim).await;
+        let resolved_id = attributed_id(&result, skill.id());
+        // The skill was pre-chosen (the follow-up `answer{id}` already named
+        // it) — no picker ran. Record as `Claimed` with NO `picker_pick`, so
+        // class-3 follow-up turns don't inflate picker analytics. (Group 7.2
+        // may add a dedicated `FollowUpDirect` route_path.)
+        let route_path = RoutePath::Claimed;
+        self.log_route(route_path, None, None, started_at, resolved_id);
+        Some(RouteResult {
+            skill_id: resolved_id,
+            result,
+            route_path,
+            picker_pick: None,
+            picker_invalid_response: false,
+            picker_kind: None,
+        })
     }
 
     fn skill_by_id(&self, id: &str) -> Option<&BoxedSkill> {

@@ -93,6 +93,27 @@ pub(crate) fn extract_turn_id(headers: &HeaderMap) -> (Uuid, &'static str) {
     (Uuid::new_v4(), "self")
 }
 
+/// Signal the satellite to re-arm a no-wake follow-up capture for this
+/// turn. Mirrors [`attach_tts_diagnostic`]'s "inject into the result
+/// object" pattern. The contract carried to the satellite is a *duration*
+/// (`followup_window_ms`), not an absolute deadline: the orchestrator and
+/// satellite keep independent monotonic clocks, so the satellite localizes
+/// the deadline as `monotonic_now() + followup_window_ms` on receipt. The
+/// orchestrator keeps its own `Instant` deadline on the `Conversation` for
+/// server-side expiry checks.
+pub(super) fn attach_follow_up_signal(result: &mut Value, window_ms: u64) {
+    // Flatten the two fields to the top level so the satellite can read
+    // `result.expecting_followup` / `result.followup_window_ms` directly.
+    if !result.is_object() {
+        let value = std::mem::take(result);
+        *result = json!({ "value": value });
+    }
+    if let Value::Object(map) = result {
+        map.insert("expecting_followup".to_string(), json!(true));
+        map.insert("followup_window_ms".to_string(), json!(window_ms));
+    }
+}
+
 pub(super) fn attach_tts_diagnostic(result: &mut Value, tts: Option<TtsDiagnostic>) {
     let Some(tts) = tts else {
         return;

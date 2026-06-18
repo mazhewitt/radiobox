@@ -81,6 +81,79 @@ impl Confirmation {
     }
 }
 
+/// Kind of clarification a skill leaves outstanding when it opens a
+/// follow-up window. Drives the follow-up answer space: a **closed** kind
+/// (`WhichStation` / `WhichProgramme` / `PickFrom`) carries `candidates`
+/// and admits an `answer{candidate_id}`; an **open** kind (`RepeatThat`,
+/// e.g. "what would you like to play?") carries no candidates and admits
+/// only a complete command or `unrelated`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClarificationKind {
+    /// "Which station?" — closed, candidate-backed.
+    WhichStation,
+    /// "Which programme?" — closed, candidate-backed.
+    WhichProgramme,
+    /// "Which of these?" — closed, candidate-backed (generic pick list).
+    PickFrom,
+    /// "What would you like to play?" — open; no candidate set.
+    RepeatThat,
+}
+
+impl ClarificationKind {
+    /// True for the open prompt whose answer space is "any play intent"
+    /// (no closed candidate set to select from).
+    pub fn is_open(self) -> bool {
+        matches!(self, ClarificationKind::RepeatThat)
+    }
+}
+
+/// One resolved option a follow-up reply may be matched against. `id` is
+/// the stable handle the decider selects (`answer{candidate_id}`); `label`
+/// is the human-readable form (e.g. "Radio 4").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Candidate {
+    pub id: String,
+    pub label: String,
+}
+
+/// The outstanding question a follow-up window is opened around. Produced
+/// by a skill (which fills its own `skill` id and starts `rounds_used` at
+/// 0) and stored verbatim by the orchestrator's `Conversation` as its
+/// `pending` payload; `pending == Some(_)` ⇔ the conversation is awaiting
+/// a follow-up.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Clarification {
+    /// Originating skill id (the dispatching skill's `id()`). Used to
+    /// re-enter the right skill on an in-context answer and as the
+    /// last-turn-skill prior in Change 3.
+    pub skill: String,
+    /// What kind of question is outstanding — drives the answer space.
+    pub kind: ClarificationKind,
+    /// Resolved options to match the reply against. Empty for an open
+    /// (`RepeatThat`) prompt.
+    pub candidates: Vec<Candidate>,
+    /// The query that failed (e.g. "the archers omnibus").
+    pub original_query: String,
+    /// The prompt that was spoken to the user.
+    pub prompt_spoken: String,
+    /// Follow-up rounds already consumed in this conversation. The first
+    /// cut caps at 1 (one-hop); a resolved follow-up bumps this.
+    pub rounds_used: u8,
+}
+
+/// A skill's request to open a no-wake follow-up window for this turn:
+/// how long to keep the window open plus the outstanding `clarification`.
+/// `SkillOutcome::follow_up == Some(_)` is the per-skill opt-in; absent,
+/// behaviour is unchanged (back to wake-listening).
+#[derive(Debug, Clone)]
+pub struct FollowUp {
+    /// How long the no-wake window stays open, in milliseconds.
+    pub window_ms: u64,
+    /// The question being asked.
+    pub clarification: Clarification,
+}
+
 /// What a skill returns from `try_dispatch` on a successful claim. The
 /// router uses `result` to build the HTTP envelope, `confirmation` to
 /// drive the confirmation dispatcher, and `via` + `activation_args` to
@@ -107,6 +180,16 @@ pub struct SkillOutcome {
     /// skill (e.g. `"weather"`, `"timer"`, `"bbc"`) rather than the
     /// routing mechanism (`"llm_fallthrough"`).
     pub attributed_skill: Option<&'static str>,
+    /// Opt-in: open a no-wake follow-up window for this turn. `None`
+    /// (the default for every existing skill) preserves today's behaviour
+    /// — the system returns to wake-listening. `Some(_)` asks the router
+    /// to speak the prompt and arm the window.
+    ///
+    /// MUTUAL EXCLUSION: when this is `Some`, `confirmation` MUST be `None`.
+    /// The router speaks `follow_up.clarification.prompt_spoken` as the
+    /// turn's utterance and IGNORES `confirmation` (it would otherwise be
+    /// silently dropped). The `/listen` handler `debug_assert!`s this.
+    pub follow_up: Option<FollowUp>,
 }
 
 impl SkillOutcome {
@@ -118,6 +201,7 @@ impl SkillOutcome {
             confirmation: None,
             activation_args: Value::Null,
             attributed_skill: None,
+            follow_up: None,
         }
     }
 }

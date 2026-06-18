@@ -149,6 +149,7 @@ pub(crate) async fn dispatch_now_playing(
         confirmation: None,
         activation_args: super::shared::activation_args_for(resolved),
         attributed_skill: Some("now-playing"),
+        follow_up: None,
     })
 }
 
@@ -180,6 +181,7 @@ async fn dispatch_spotify_now_playing(
             confirmation: None,
             activation_args: super::shared::activation_args_for(resolved),
             attributed_skill: Some("now-playing"),
+            follow_up: None,
         });
     }
     let now = match ctx.state.spotify_client.currently_playing().await {
@@ -201,6 +203,7 @@ async fn dispatch_spotify_now_playing(
                 confirmation: None,
                 activation_args: super::shared::activation_args_for(resolved),
                 attributed_skill: Some("now-playing"),
+                follow_up: None,
             });
         }
     };
@@ -248,6 +251,7 @@ async fn dispatch_spotify_now_playing(
         confirmation: None,
         activation_args: super::shared::activation_args_for(resolved),
         attributed_skill: Some("now-playing"),
+        follow_up: None,
     })
 }
 
