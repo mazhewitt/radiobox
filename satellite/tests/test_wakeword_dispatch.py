@@ -114,6 +114,9 @@ def test_dispatch_forwards_epoch_field(monkeypatch):
         status_code = 200
         text = ""
 
+        def json(self):
+            return {"ok": True, "result": {}}
+
     def fake_post(url, files=None, headers=None, timeout=None):
         captured["files"] = files
         return _FakeResp()

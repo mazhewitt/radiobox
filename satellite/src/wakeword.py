@@ -634,6 +634,44 @@ def encode_wav(samples_int16: np.ndarray) -> bytes:
     return buf.getvalue()
 
 
+@dataclass(frozen=True)
+class FollowUpSignal:
+    """The no-wake follow-up signal mirrored from a `/listen` response.
+
+    The orchestrator carries a *duration* (`followup_window_ms`), not an
+    absolute deadline: the two boxes keep independent monotonic clocks, so
+    the satellite localizes its own deadline as
+    ``time.monotonic_ns() + window_ms * 1_000_000`` on receipt (see
+    `attach_follow_up_signal` in the orchestrator). ``window_ms`` is only
+    meaningful when ``expecting_followup`` is True.
+    """
+
+    expecting_followup: bool
+    window_ms: int = 0
+
+
+def parse_follow_up_signal(payload: object) -> FollowUpSignal | None:
+    """Pull the follow-up signal out of a `/listen` response body.
+
+    The signal is flattened into the envelope's ``result`` object
+    (`attach_follow_up_signal`): ``result.expecting_followup`` /
+    ``result.followup_window_ms``. Returns None when the response is not a
+    JSON object, carries no result, or omits the signal (an ordinary turn —
+    every existing orchestrator build, byte-compatible).
+    """
+    if not isinstance(payload, dict):
+        return None
+    result = payload.get("result")
+    if not isinstance(result, dict):
+        return None
+    if not result.get("expecting_followup"):
+        return None
+    window_ms = result.get("followup_window_ms")
+    if not isinstance(window_ms, int) or window_ms <= 0:
+        return None
+    return FollowUpSignal(expecting_followup=True, window_ms=window_ms)
+
+
 def dispatch(
     cfg: Config,
     wav_bytes: bytes,
@@ -641,12 +679,21 @@ def dispatch(
     confidence: float,
     turn_id: str = "",
     epoch: int = 0,
-) -> None:
-    """POST a captured WAV to the orchestrator. Failures are logged and dropped."""
+    source: str = "wakeword",
+) -> FollowUpSignal | None:
+    """POST a captured WAV to the orchestrator. Failures are logged and dropped.
+
+    Returns the parsed [`FollowUpSignal`] when the response asks the satellite
+    to re-arm a no-wake follow-up capture, else None. ``source`` is the
+    multipart discriminator: ``"wakeword"`` for a wake-initiated turn,
+    ``"follow_up"`` for a no-wake reply captured in an open follow-up window
+    (the orchestrator routes the latter through the follow-up resolver and
+    never opens a *second* window for it — one hop).
+    """
     url = f"{cfg.orchestrator_url}/listen"
     files = [
         ("file", ("capture.wav", wav_bytes, "audio/wav")),
-        ("source", (None, "wakeword")),
+        ("source", (None, source)),
         ("capture_ms", (None, str(cfg.capture_ms))),
         ("wake_confidence", (None, f"{confidence:.4f}")),
         ("wake_model", (None, cfg.model_name)),
@@ -668,7 +715,7 @@ def dispatch(
             )
         except requests.RequestException as err:
             LOG.warning("dispatch to %s failed: %s", url, err)
-            return
+            return None
         if resp.status_code >= 400:
             LOG.warning(
                 "dispatch to %s returned HTTP %d: %s",
@@ -676,8 +723,14 @@ def dispatch(
                 resp.status_code,
                 resp.text[:200],
             )
-            return
+            return None
         LOG.info("dispatch to %s ok (HTTP %d)", url, resp.status_code)
+        try:
+            return parse_follow_up_signal(resp.json())
+        except ValueError:
+            # Non-JSON / empty body (old orchestrator, or a non-result
+            # response): no follow-up, exactly today's behaviour.
+            return None
 
 
 class _ResultSuperseded(Exception):
@@ -1151,6 +1204,79 @@ def get_active_epoch() -> int:
     """The latest active epoch the satellite has mirrored (0 = none yet)."""
     with _epoch_lock:
         return _active_epoch
+
+
+# No-wake follow-up arm. A wake-initiated dispatch whose `/listen` response
+# carries `expecting_followup` arms a one-shot follow-up window: the next
+# `run_loop` iteration drives a no-wake VAD capture (no OpenWakeWord) bounded
+# by the localized deadline. The arm is written off-thread (the alsa wake
+# dispatch runs on a daemon thread so the loop stays responsive for barge-in)
+# and read by the loop, so it lives under a lock. `listen_token` is mirrored
+# separately (the dispatch thread does not have it) so the follow-up window
+# can POST `/listening/cancel` on a silent timeout.
+_follow_up_lock = threading.Lock()
+_pending_follow_up: "FollowUpArm | None" = None
+_current_listen_token: object | None = None
+
+
+@dataclass(frozen=True)
+class FollowUpArm:
+    """A pending no-wake follow-up window the loop must drive next iteration."""
+
+    deadline_ns: int
+    epoch: int
+
+
+def arm_follow_up(signal: "FollowUpSignal | None", *, epoch: int) -> None:
+    """Arm a follow-up window from a dispatch's response signal.
+
+    No-op when ``signal`` is None / not expecting a follow-up. Called by the
+    wake dispatch (sync in fixture mode, on the daemon thread in alsa mode);
+    NOT by the follow-up window itself — a `source=follow_up` reply is one
+    hop and must never arm a further window even if a response were to leak
+    the flag.
+    """
+    if signal is None or not signal.expecting_followup:
+        return
+    deadline_ns = time.monotonic_ns() + signal.window_ms * 1_000_000
+    global _pending_follow_up
+    with _follow_up_lock:
+        _pending_follow_up = FollowUpArm(deadline_ns=deadline_ns, epoch=epoch)
+    LOG.info(
+        "follow_up.armed window_ms=%d epoch=%d", signal.window_ms, epoch
+    )
+
+
+def take_pending_follow_up() -> "FollowUpArm | None":
+    """Atomically pop the pending follow-up arm (one-shot)."""
+    global _pending_follow_up
+    with _follow_up_lock:
+        arm = _pending_follow_up
+        _pending_follow_up = None
+    return arm
+
+
+def follow_up_arm_superseded(arm: "FollowUpArm") -> bool:
+    """True when a superseding wake advanced the active epoch past the arm's
+    originating turn — the arm is stale and must be dropped (the newer turn now
+    owns the listen window + duck, so driving the window or firing its timeout
+    cancel would target the wrong turn). `epoch == 0` is unstamped/back-compat
+    and not checkable, so it is never treated as superseded."""
+    return arm.epoch > 0 and get_active_epoch() > arm.epoch
+
+
+def set_current_listen_token(token: object | None) -> None:
+    """Mirror the latest listen window's token (from `/listening/start`) so a
+    follow-up window opened off the back of this turn can cancel it on a
+    silent timeout. One conversation at a time, so a single slot suffices."""
+    global _current_listen_token
+    with _follow_up_lock:
+        _current_listen_token = token
+
+
+def get_current_listen_token() -> object | None:
+    with _follow_up_lock:
+        return _current_listen_token
 
 
 def _stale_epoch_drop(request_epoch: int, active_epoch: int) -> bool:
@@ -1723,6 +1849,22 @@ def vad_endpointed_capture(
     )
 
 
+def _dispatch_and_arm(
+    cfg: Config,
+    wav_bytes: bytes,
+    *,
+    confidence: float,
+    turn_id: str,
+    epoch: int,
+) -> None:
+    """Daemon-thread target: dispatch, then arm a follow-up window from the
+    response. The arm is read back on the loop thread next iteration."""
+    signal = dispatch(
+        cfg, wav_bytes, confidence=confidence, turn_id=turn_id, epoch=epoch
+    )
+    arm_follow_up(signal, epoch=epoch)
+
+
 def dispatch_async(
     cfg: Config,
     wav_bytes: bytes,
@@ -1735,9 +1877,10 @@ def dispatch_async(
     # orchestrator runs the voice pipeline (which can take several seconds).
     # The epoch is captured here as a bound kwarg (per-turn), NOT read from
     # the global inside the thread — by the time the thread runs, the loop
-    # may have advanced the global to a newer turn.
+    # may have advanced the global to a newer turn. The thread also arms any
+    # follow-up window from the response (read back on the loop thread).
     threading.Thread(
-        target=dispatch,
+        target=_dispatch_and_arm,
         args=(cfg, wav_bytes),
         kwargs={"confidence": confidence, "turn_id": turn_id, "epoch": epoch},
         daemon=True,
@@ -1772,7 +1915,13 @@ def _execute_dispatch(
         if cfg.input_mode == "fixture":
             assert cfg.fixture_path is not None
             wav_bytes = cfg.fixture_path.read_bytes()
-            dispatch(cfg, wav_bytes, confidence=best_score, turn_id=turn_id, epoch=epoch)
+            # Fixture mode dispatches synchronously (no daemon thread), so arm
+            # any follow-up window directly from the return rather than via the
+            # `_dispatch_and_arm` thread the alsa path uses.
+            signal = dispatch(
+                cfg, wav_bytes, confidence=best_score, turn_id=turn_id, epoch=epoch
+            )
+            arm_follow_up(signal, epoch=epoch)
             return
         # Prepend the preroll slice so the wake phrase is in the WAV.
         all_samples = (
@@ -1888,6 +2037,114 @@ def _run_second_window(
             post_listening_cancel(cfg, listen_token)
 
 
+def _run_follow_up_window(
+    cfg: Config,
+    frames: Iterator[np.ndarray],
+    vad,
+    *,
+    capture_frames: int,
+    arm: "FollowUpArm",
+    listen_token: object | None,
+) -> None:
+    """Drive a no-wake follow-up capture window until the deadline or a
+    resolving reply.
+
+    OpenWakeWord is NOT run: the orchestrator already holds the listen window
+    and the duck open across the clarifying prompt, so we re-arm a
+    VAD-endpointed capture directly. The window spans MULTIPLE captures — a
+    class-4 discard (cross-talk / unparseable) keeps it open (the response
+    carries `expecting_followup` again) and we re-arm within the SAME deadline,
+    so a real answer spoken after some kitchen noise still lands. A resolving
+    reply (dismissal / command / in-context answer) comes back with
+    `expecting_followup` cleared and closes the window. On the deadline with no
+    resolving reply, the satellite signals expiry via `/listening/cancel` so the
+    orchestrator restores the duck promptly (its watchdog is the backstop).
+
+    A re-wake ("hey jarvis …") spoken into the window is captured as ordinary
+    audio and dispatched `source=follow_up`; the orchestrator strips the wake
+    phrase and routes the remainder (OWW is deliberately not run concurrently in
+    the first cut). One hop: a `source=follow_up` dispatch never itself arms a
+    further window — enforced here (we never call `arm_follow_up`) and
+    orchestrator-side (the `rounds_used` cap).
+    """
+    LOG.info("follow_up.window_open epoch=%d", arm.epoch)
+    resolved = False
+    while time.monotonic_ns() < arm.deadline_ns:
+        vad.reset()
+        remaining_ms = (arm.deadline_ns - time.monotonic_ns()) // 1_000_000
+        if remaining_ms <= 0:
+            break
+        # Patient like the after-boop second window (the user is mid-reply),
+        # but never wait past the window deadline.
+        no_speech_ms = min(
+            remaining_ms,
+            max(cfg.vad_no_speech_ms, DEFAULT_SECOND_WINDOW_NO_SPEECH_MS),
+        )
+        with trace_span(
+            "follow_up.capture",
+            {"no_speech_ms": no_speech_ms, "epoch": arm.epoch},
+        ) as span_attrs:
+            captured, speech_seen, speech_ms, no_speech_bailed, _ = (
+                vad_endpointed_capture(
+                    frames,
+                    vad,
+                    max_frames=capture_frames,
+                    tail_ms=cfg.vad_tail_ms,
+                    no_speech_ms=no_speech_ms,
+                    threshold=cfg.vad_threshold,
+                    min_speech_ms=cfg.vad_min_speech_ms,
+                )
+            )
+            span_attrs["vad_endpointed"] = bool(speech_seen and not no_speech_bailed)
+            span_attrs["vad_speech_ms"] = int(speech_ms)
+        # Liveness heartbeat: the window can span many seconds across discards
+        # (each capture waits up to the second-window patience), so stamp here —
+        # the main detect loop's per-frame tick doesn't run while we're in the
+        # window, and a stale clock would false-trip /health into a restart.
+        note_audio_loop_tick()
+        if not captured:
+            # The input stream is exhausted (fixture EOF) — no more audio will
+            # arrive, so stop spinning the loop and fall to the timeout path
+            # rather than busy-waiting until the deadline.
+            break
+        if not (speech_seen and not no_speech_bailed):
+            # No speech this sub-capture — keep listening until the deadline.
+            continue
+        # Dispatch the reply SYNCHRONOUSLY: its response decides whether the
+        # window stays open (discard) or closes (resolved). No satellite-local
+        # cue — the orchestrator's prompt/confirmation is the feedback, exactly
+        # like the after-boop second window. The ORIGINATING epoch rides the
+        # request so the orchestrator matches it to this open window.
+        fu_turn_id = new_turn_id()
+        set_turn_id(fu_turn_id)
+        wav_bytes = encode_wav(np.concatenate(captured))
+        LOG.info("follow_up.dispatch epoch=%d speech_ms=%d", arm.epoch, speech_ms)
+        signal = dispatch(
+            cfg,
+            wav_bytes,
+            confidence=0.0,
+            turn_id=fu_turn_id,
+            epoch=arm.epoch,
+            source="follow_up",
+        )
+        if signal is None or not signal.expecting_followup:
+            LOG.info("follow_up.resolved epoch=%d — window closed", arm.epoch)
+            resolved = True
+            break
+        # Class-4 discard: window stays open, re-arm within the SAME deadline
+        # (cross-talk must not extend the window).
+        LOG.info("follow_up.discard epoch=%d — re-arming", arm.epoch)
+    if not resolved:
+        LOG.info(
+            "follow_up.timeout epoch=%d — returning to wake-listening", arm.epoch
+        )
+        # Signal deadline-expiry so the orchestrator restores the duck now
+        # rather than waiting for its listen-watchdog. Fixture mode never
+        # opened a listen window, so there is nothing to cancel.
+        if cfg.input_mode == "alsa":
+            post_listening_cancel(cfg, listen_token)
+
+
 def run_loop(cfg: Config) -> None:
     LOG.info(
         "starting detector model=%s confidence=%.2f capture_ms=%d "
@@ -1926,6 +2183,48 @@ def run_loop(cfg: Config) -> None:
     note_audio_loop_tick()
 
     while True:
+        # No-wake follow-up window. A prior turn's `/listen` response asked us
+        # to re-arm capture WITHOUT OpenWakeWord until a deadline (the BBC
+        # "what would you like to play?" prompt, etc.). Driven on the loop
+        # thread (it consumes `frames`); armed off-thread by the alsa dispatch,
+        # synchronously by the fixture dispatch. One hop: the window itself
+        # never arms another.
+        arm = take_pending_follow_up()
+        superseded = False
+        if arm is not None:
+            # A superseding wake (a barge-in during the orchestrator's
+            # response) advances the active epoch past the arm's originating
+            # turn. Such an arm is stale: the newer turn now owns the listen
+            # window + duck, so driving the window — and especially its
+            # timeout `/listening/cancel` — would target the WRONG token.
+            # Drop it (the orchestrator's epoch gate already supersedes the
+            # stale turn). `epoch == 0` is unstamped/back-compat: not checkable.
+            superseded = follow_up_arm_superseded(arm)
+            if superseded:
+                LOG.info(
+                    "follow_up.superseded epoch=%d active=%d — dropping stale arm",
+                    arm.epoch,
+                    get_active_epoch(),
+                )
+        if arm is not None and not superseded and time.monotonic_ns() < arm.deadline_ns:
+            _run_follow_up_window(
+                cfg,
+                frames,
+                vad,
+                capture_frames=capture_frames,
+                arm=arm,
+                listen_token=get_current_listen_token(),
+            )
+            # Per-turn cleanup, mirroring the wake-turn exit: reset the wake
+            # model so the captured tail can't re-trigger, drop the in-capture
+            # AEC residual, and flush any queued audio.
+            if hasattr(model, "reset"):
+                model.reset()
+            _aec_frame_counter = 0
+            _aec_residual.reset()
+            flush_capture_queue()
+            continue
+
         try:
             frame = next(frames)
         except StopIteration:
@@ -1997,6 +2296,9 @@ def run_loop(cfg: Config) -> None:
                     # back to "cancel whatever is current" on the
                     # orchestrator side (back-compat path).
                     listen_token = result.get("listen_token")
+                    # Mirror the token so a follow-up window opened off this
+                    # turn can cancel the listen window on a silent timeout.
+                    set_current_listen_token(listen_token)
                     # Mirror the per-turn epoch. Set the global (latest turn,
                     # read by the /play-canned gate) AND keep the per-turn
                     # local to stamp on this turn's /listen.
