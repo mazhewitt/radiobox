@@ -459,6 +459,7 @@ async fn resolve_and_play(
             "context_name": search.name,
         }),
         attributed_skill: Some("spotify"),
+        follow_up: None,
     })
 }
 

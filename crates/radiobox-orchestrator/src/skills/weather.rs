@@ -503,6 +503,7 @@ fn geocode_failed_outcome(
             "location": name_requested,
         }),
         attributed_skill: Some("weather"),
+        follow_up: None,
     }
 }
 
@@ -658,6 +659,7 @@ fn weather_outcome(
             "location": location,
         }),
         attributed_skill: Some("weather"),
+        follow_up: None,
     }
 }
 

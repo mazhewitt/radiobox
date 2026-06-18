@@ -862,6 +862,7 @@ pub async fn dispatch_zone(
             "state": state_word,
         }),
         attributed_skill: Some("control_lights"),
+        follow_up: None,
     }
 }
 

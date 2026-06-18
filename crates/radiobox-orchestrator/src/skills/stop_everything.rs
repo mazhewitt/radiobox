@@ -108,6 +108,7 @@ pub(crate) async fn dispatch_stop_everything(
             confirmation: None,
             activation_args: super::shared::activation_args_for(resolved),
             attributed_skill: Some("stop-everything"),
+            follow_up: None,
         });
     }
 
@@ -137,6 +138,7 @@ pub(crate) async fn dispatch_stop_everything(
         confirmation: None,
         activation_args: super::shared::activation_args_for(resolved),
         attributed_skill: Some("stop-everything"),
+        follow_up: None,
     })
 }
 

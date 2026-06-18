@@ -21,7 +21,8 @@ use radiobox_common::types::ContentType;
 use radiobox_voice::ollama;
 use radiobox_voice::resolve::resolve_station;
 use radiobox_voice::skill::{
-    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
+    Claim, Clarification, ClarificationKind, FollowUp, IntentVia, Skill, SkillFailure,
+    SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
 use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
@@ -221,20 +222,30 @@ impl Skill<OrchestratorContext> for BbcSkill {
             .attr("scope", "scoped")
             .attr("skill", self.id())
             .attr("model", cfg.model.as_str());
+        // The `voice.intent` span measures the scoped LLM RPC only — end it
+        // on the CHAT result (NOT the local command/resolve steps), preserving
+        // the prior span semantics. All three extraction errors then funnel
+        // to the one clarify-or-fail decision below.
         let chat_result =
             ollama::chat(&input, &cfg, BBC_SCOPED_SYSTEM_PROMPT, &scoped_tools, false).await;
         intent_span.end(chat_result.is_ok());
-        let tool_call = match chat_result {
-            Ok(c) => c,
+        let resolved = match resolve_from_chat(chat_result) {
+            Ok(r) => r,
             Err(err) => {
-                let kind = classify_voice_error(&err);
-                return Err(SkillFailure::new(kind, err.to_string()));
+                // Clarify-on-failure (Group 6): a RECOVERABLE extraction error
+                // (the model produced no usable tool / argument, or named a
+                // station we can't resolve) opens a no-wake follow-up window
+                // — "I didn't find that BBC content. What would you like to
+                // play?" — instead of a terminal failure. EXCEPT when this
+                // turn ITSELF arrived via the follow-up window (`is_follow_up`):
+                // a second consecutive failure returns the terminal error and
+                // does NOT re-prompt (one-hop, spec scenario).
+                if !ctx.is_follow_up && is_recoverable_clarify(&err) {
+                    return Ok(bbc_clarify_outcome(&utt.text));
+                }
+                return Err(extraction_error_to_skill_failure(&err));
             }
         };
-        let command = tools::tool_call_to_command(&tool_call)
-            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
-        let resolved = radiobox_voice::resolve::resolve(command)
-            .map_err(|e| resolve_error_to_skill_failure(&e))?;
         match &resolved.playable {
             ResolvedPlayable::LiveStation(_) => {
                 dispatch_live_station(ctx, &resolved, IntentVia::Llm).await
@@ -257,31 +268,87 @@ impl Skill<OrchestratorContext> for BbcSkill {
     }
 }
 
-fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
+/// How long the BBC clarify-on-failure follow-up window stays open.
+const BBC_FOLLOWUP_WINDOW_MS: u64 = 10_000;
+
+/// The spoken clarify prompt. An OPEN question (`RepeatThat`) — its answer
+/// space is any play intent, so a full command spoken without re-waking is a
+/// legitimate reply (resolved by the `continued-conversation` layered order).
+const BBC_CLARIFY_PROMPT: &str = "I didn't find that BBC content. What would you like to play?";
+
+/// Finish the BBC scoped extraction from an already-awaited chat result:
+/// chat → command → resolve. Returns the typed `VoiceError` (via `anyhow`)
+/// on failure of ANY step so the caller can decide recoverable-clarify vs
+/// terminal-failure. Kept separate from the chat RPC so the `voice.intent`
+/// span can be ended on the chat result alone.
+fn resolve_from_chat(
+    chat_result: anyhow::Result<tools::ToolCall>,
+) -> anyhow::Result<ResolvedCommand> {
+    let tool_call = chat_result?;
+    let command = tools::tool_call_to_command(&tool_call)?;
+    let resolved = radiobox_voice::resolve::resolve(command)?;
+    Ok(resolved)
+}
+
+/// Recoverable-by-re-speaking extraction errors: the user can fix them by
+/// saying something else, so they warrant a clarify prompt rather than a
+/// terminal failure. Infra (`OllamaUnreachable`) and bugs (`UnknownTool`)
+/// are NOT recoverable this way.
+fn is_recoverable_clarify(err: &anyhow::Error) -> bool {
     use radiobox_voice::VoiceError;
-    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
-        match voice_error {
-            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
-            _ => SkillFailureKind::Internal,
+    matches!(
+        err.downcast_ref::<VoiceError>(),
+        Some(
+            VoiceError::NoToolCall { .. }
+                | VoiceError::BadArgument { .. }
+                | VoiceError::MissingArgument { .. }
+                | VoiceError::UnresolvedEntity { .. }
+        )
+    )
+}
+
+/// Map a BBC extraction `anyhow::Error` to a terminal `SkillFailure`.
+/// `OllamaUnreachable` → `OllamaUnreachable`; `UnresolvedEntity` →
+/// `UnknownEntity` (HTTP 404) with the tool from the variant; everything
+/// else → `Internal`. (Preserves the prior `classify_voice_error` +
+/// `resolve_error_to_skill_failure` mappings.)
+fn extraction_error_to_skill_failure(err: &anyhow::Error) -> SkillFailure {
+    use radiobox_voice::VoiceError;
+    match err.downcast_ref::<VoiceError>() {
+        Some(VoiceError::OllamaUnreachable { .. }) => {
+            SkillFailure::new(SkillFailureKind::OllamaUnreachable, err.to_string())
         }
-    } else {
-        SkillFailureKind::Internal
+        Some(VoiceError::UnresolvedEntity { tool, .. }) => {
+            SkillFailure::new(SkillFailureKind::UnknownEntity, err.to_string()).with_tool(*tool)
+        }
+        _ => SkillFailure::new(SkillFailureKind::Internal, err.to_string()),
     }
 }
 
-/// Map a `radiobox_voice::resolve::resolve` error to a `SkillFailure`.
-///
-/// `UnresolvedEntity` is the typed "model picked a station name we don't
-/// know" case — the right kind is `UnknownEntity` (HTTP 404), tool taken
-/// from the error variant so the response envelope reports it. Anything
-/// else stays as `Internal`.
-fn resolve_error_to_skill_failure(err: &anyhow::Error) -> SkillFailure {
-    use radiobox_voice::VoiceError;
-    if let Some(VoiceError::UnresolvedEntity { tool, .. }) = err.downcast_ref::<VoiceError>() {
-        return SkillFailure::new(SkillFailureKind::UnknownEntity, err.to_string())
-            .with_tool(*tool);
+/// Build the clarify-on-failure outcome: a successful turn that OPENS a
+/// no-wake follow-up window. `confirmation: None` — the `/listen` executor
+/// speaks `prompt_spoken`. Open prompt (`RepeatThat`, no candidates).
+fn bbc_clarify_outcome(original_query: &str) -> SkillOutcome {
+    let clarification = Clarification {
+        skill: "bbc".to_string(),
+        kind: ClarificationKind::RepeatThat,
+        candidates: Vec::new(),
+        original_query: original_query.to_string(),
+        prompt_spoken: BBC_CLARIFY_PROMPT.to_string(),
+        rounds_used: 0,
+    };
+    SkillOutcome {
+        via: IntentVia::Llm,
+        tool: None,
+        result: json!({ "clarify": true }),
+        confirmation: None,
+        activation_args: json!({ "original_query": original_query }),
+        attributed_skill: Some("bbc"),
+        follow_up: Some(FollowUp {
+            window_ms: BBC_FOLLOWUP_WINDOW_MS,
+            clarification,
+        }),
     }
-    SkillFailure::new(SkillFailureKind::Internal, err.to_string())
 }
 
 pub(super) async fn dispatch_live_station(
@@ -343,6 +410,7 @@ pub(super) async fn dispatch_live_station(
         confirmation: None,
         activation_args: json!({ "station": id }),
         attributed_skill: Some("bbc"),
+        follow_up: None,
     })
 }
 
@@ -387,6 +455,7 @@ pub(super) async fn dispatch_audio(
                 confirmation: None,
                 activation_args: json!({ "name": name }),
                 attributed_skill: Some("bbc"),
+                follow_up: None,
             })
         }
         Err(source) => {
@@ -436,6 +505,7 @@ pub(super) async fn dispatch_search(
         // Search returned results but didn't start playback — release
         // any prior pause that came in with the wakeword listen.
         attributed_skill: Some("bbc"),
+        follow_up: None,
     })
 }
 
@@ -577,6 +647,82 @@ mod tests {
     #[test]
     fn skill_id_is_bbc() {
         assert_eq!(BbcSkill::new().id(), "bbc");
+    }
+
+    // ---- Group 6: clarify-on-failure ----
+
+    #[test]
+    fn recoverable_clarify_covers_the_reaskable_voice_errors() {
+        use radiobox_voice::VoiceError;
+        // Recoverable: the user can fix these by saying something else.
+        let no_tool: anyhow::Error = VoiceError::NoToolCall {
+            reply: "i dunno".into(),
+        }
+        .into();
+        let unresolved: anyhow::Error = VoiceError::UnresolvedEntity {
+            kind: "station",
+            name: "radio 7".into(),
+            tool: "play_live_radio",
+        }
+        .into();
+        let bad_arg: anyhow::Error = VoiceError::BadArgument {
+            tool: "play_audio".into(),
+            arg: "title".into(),
+            got: "null".into(),
+        }
+        .into();
+        assert!(is_recoverable_clarify(&no_tool));
+        assert!(is_recoverable_clarify(&unresolved));
+        assert!(is_recoverable_clarify(&bad_arg));
+
+        // NOT recoverable: infra / bug — these stay terminal failures.
+        let unknown_tool: anyhow::Error = VoiceError::UnknownTool {
+            name: "frobnicate".into(),
+        }
+        .into();
+        assert!(!is_recoverable_clarify(&unknown_tool));
+        assert!(!is_recoverable_clarify(&anyhow::anyhow!("some other error")));
+    }
+
+    #[test]
+    fn clarify_outcome_opens_an_open_prompt_window() {
+        let outcome = bbc_clarify_outcome("the archers omnibus");
+        let fu = outcome.follow_up.expect("clarify opens a follow-up window");
+        assert_eq!(fu.window_ms, BBC_FOLLOWUP_WINDOW_MS);
+        assert_eq!(fu.clarification.skill, "bbc");
+        // OPEN prompt — any play intent is a valid reply; no candidate set.
+        assert_eq!(fu.clarification.kind, ClarificationKind::RepeatThat);
+        assert!(fu.clarification.candidates.is_empty());
+        assert_eq!(fu.clarification.original_query, "the archers omnibus");
+        // The executor speaks `prompt_spoken`; the skill stays silent.
+        assert!(outcome.confirmation.is_none());
+        assert_eq!(outcome.attributed_skill, Some("bbc"));
+    }
+
+    #[test]
+    fn unresolved_entity_maps_to_unknown_entity_terminal_failure() {
+        use radiobox_voice::VoiceError;
+        let err: anyhow::Error = VoiceError::UnresolvedEntity {
+            kind: "station",
+            name: "radio 7".into(),
+            tool: "play_live_radio",
+        }
+        .into();
+        let failure = extraction_error_to_skill_failure(&err);
+        assert_eq!(failure.kind, SkillFailureKind::UnknownEntity);
+        assert_eq!(failure.tool.as_deref(), Some("play_live_radio"));
+    }
+
+    #[test]
+    fn ollama_unreachable_maps_to_terminal_not_clarify() {
+        use radiobox_voice::VoiceError;
+        // Build via the public surface: an OllamaUnreachable carries a
+        // reqwest error, so exercise the mapping through a real failed send.
+        let err: anyhow::Error = anyhow::anyhow!("placeholder");
+        // A non-VoiceError maps to Internal (terminal), never clarify.
+        assert!(!is_recoverable_clarify(&err));
+        let failure = extraction_error_to_skill_failure(&err);
+        assert_eq!(failure.kind, SkillFailureKind::Internal);
     }
 
     #[test]

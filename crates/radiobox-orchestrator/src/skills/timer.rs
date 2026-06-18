@@ -291,6 +291,7 @@ pub(crate) async fn dispatch_timer(
             confirmation: None,
             activation_args: super::shared::activation_args_for(resolved),
             attributed_skill: Some("timer"),
+            follow_up: None,
         });
     }
 
@@ -320,6 +321,7 @@ pub(crate) async fn dispatch_timer(
         confirmation: None,
         activation_args: super::shared::activation_args_for(resolved),
         attributed_skill: Some("timer"),
+        follow_up: None,
     })
 }
 

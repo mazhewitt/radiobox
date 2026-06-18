@@ -56,6 +56,7 @@ pub(super) async fn dispatch_volume(
             confirmation: None,
             activation_args: crate::skills::shared::activation_args_for(resolved),
             attributed_skill: Some("playback-control"),
+            follow_up: None,
         }),
         Err(PlaybackOpsError::ResolverVolumeFailed(detail)) => {
             tracing::warn!(target: "playback_control", error = %detail, action = action_name, "host_volume failed");
@@ -109,6 +110,7 @@ pub(super) async fn dispatch_volume_set(
             confirmation: Some(Confirmation::text("volume goes from zero to ten")),
             activation_args: crate::skills::shared::activation_args_for(resolved),
             attributed_skill: Some("playback-control"),
+            follow_up: None,
         });
     }
 
@@ -136,6 +138,7 @@ pub(super) async fn dispatch_volume_set(
             confirmation: None,
             activation_args: crate::skills::shared::activation_args_for(resolved),
             attributed_skill: Some("playback-control"),
+            follow_up: None,
         }),
         Err(PlaybackOpsError::ResolverVolumeFailed(detail)) => {
             tracing::warn!(target: "playback_control", error = %detail, action = "volume_set", "host_volume_absolute failed");

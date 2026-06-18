@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::extract::{Multipart, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -11,11 +11,55 @@ use uuid::Uuid;
 
 use crate::config::AsrFallback;
 use crate::confirmation::{dispatch_confirmation, speak_error};
+use crate::follow_up::FollowUpDecider;
 use crate::server::ServerState;
 
 use super::errors::{skill_failure_to_app_error, take_skill_failure_tts_diagnostics, AppError};
 use super::listening::{finalize_listen_error, maybe_speak_tts_fallback};
-use super::{attach_tts_diagnostic, extract_turn_id, ok};
+use super::{attach_follow_up_signal, attach_tts_diagnostic, extract_turn_id, ok};
+
+/// Short diagnostic label for a resolved [`crate::follow_up::FollowUpAction`].
+fn follow_up_action_label(action: &crate::follow_up::FollowUpAction) -> &'static str {
+    use crate::follow_up::FollowUpAction::*;
+    match action {
+        Stop => "stop",
+        Dismiss => "dismiss",
+        RunAnswer { .. } => "run_answer",
+        RunCommand { .. } => "run_command",
+        Discard => "discard",
+    }
+}
+
+/// A discarded follow-up capture (cross-talk / unparseable / unroutable
+/// command): the window stays OPEN until its `deadline`, the duck stays held
+/// (no `complete`), and the round is NOT consumed. The response keeps
+/// `expecting_followup` set so the satellite re-arms for the REMAINING
+/// window. If the deadline has ALREADY passed (the decider/picker call ate
+/// the remaining window), close the window and restore the duck instead of
+/// telling the satellite to re-arm for ~0 ms. (Detailed activation recording
+/// for this path lands with Group 7.2 observability.)
+async fn follow_up_keep_listening(
+    state: &Arc<ServerState>,
+    deadline: Instant,
+    listen_token: Option<u64>,
+    mut recv_span: SpanGuard,
+) -> Response {
+    let now = Instant::now();
+    if deadline <= now {
+        // Window expired while we were resolving — close + restore, no re-arm.
+        state.conversation.close_follow_up().await;
+        state.conversation.complete(state, listen_token).await;
+        recv_span.set_attr("follow_up", "expired".to_string());
+        recv_span.end(true);
+        return ok(None, json!({"follow_up": "expired"})).into_response();
+    }
+    let remaining_ms = (deadline - now).as_millis() as u64;
+    let mut value = json!({"follow_up": "discarded"});
+    super::attach_follow_up_signal(&mut value, remaining_ms);
+    recv_span.set_attr("follow_up", "kept_listening".to_string());
+    recv_span.end(true);
+    ok(None, value).into_response()
+}
 
 pub(super) async fn post_listen(
     headers: HeaderMap,
@@ -139,7 +183,10 @@ pub(super) async fn post_listen(
         // dispatch (canned `/play-canned`, Piper `/speak`) carries the
         // epoch of THIS turn rather than the live (possibly superseded)
         // `Conversation` epoch. `0` when the satellite omitted it.
-        let turn_epoch = epoch_field.unwrap_or(0);
+        // `mut`: a resolved follow-up RUN turn bumps the epoch via
+        // `begin_follow_up_turn` and reassigns this so the downstream shared
+        // Ok/Err block (mark_turn_outcome, activation) uses the NEW epoch.
+        let mut turn_epoch = epoch_field.unwrap_or(0);
         crate::conversation::set_turn_epoch(turn_epoch);
         // Per-conversation tracing: join session_id + epoch to turn_id.
         // Only stamp when the turn is epoch-stamped (>0); `0` is the
@@ -351,67 +398,228 @@ pub(super) async fn post_listen(
                 ),
             };
 
-        // Coalesce guard (design Decisions 6 + 8): if this capture is a
-        // re-ask of a turn STILL resolving (same normalised utterance), do
-        // not start a second turn. `try_coalesce` promotes the in-flight
-        // turn's answer to this epoch (so the satellite/orchestrator gates
-        // let it through despite this newer wake) and we drop this capture —
-        // exactly one response reaches the speaker instead of two overlapping
-        // ones, and the still-computing good answer is NOT killed.
-        if turn_epoch > 0
-            && state
-                .conversation
-                .try_coalesce(&utterance.text, turn_epoch)
-                .await
-        {
-            tracing::info!(
-                turn_epoch,
-                utterance = %utterance.text,
-                "listen.coalesced: re-ask of a still-resolving turn — dropped, in-flight answer promoted"
-            );
-            recv_span.set_attr("coalesced", true);
-            recv_span.end(true);
-            record_listen_activation(
-                &state,
-                turn_id,
-                None,
-                asr_info,
-                None,
-                crate::activations::IntentVia::None,
-                None,
-                None,
-                crate::activations::Outcome::Success,
-                started_at,
-                None,
-                crate::skills::RoutePath::AggregatorFallthrough,
-                None,
-                false,
-                None,
-                wake_confidence_f32,
-            )
-            .await;
-            // Deliberately do NOT `complete` here. This capture's
-            // `/listening/start` re-ducked audio, but the in-flight turn we
-            // coalesced into still owns the live answer; completing now would
-            // run the implicit unpause and resume audio UNDER that turn's
-            // still-pending answer. The in-flight turn's own `complete` (or
-            // the watchdog) releases the window once its answer has played.
-            return ok(None, json!({"coalesced": true})).into_response();
-        }
-        // Mark this turn as resolving so a near-immediate re-ask can coalesce
-        // with it rather than superseding it. Only epoch-stamped turns
-        // participate in the coalesce protocol; an unstamped (CLI/old-
-        // satellite, epoch 0) turn must not write a `Resolving` echo that a
-        // later real wake could falsely coalesce into.
-        if turn_epoch > 0 {
-            state
-                .conversation
-                .begin_resolving(&utterance.text, turn_epoch)
-                .await;
+        let ctx = crate::skills::OrchestratorContext::new(state.clone());
+
+        // --- No-wake follow-up resolution (Group 3 executor) ---
+        //
+        // A `source=follow_up` reply, captured WITHOUT a wake word while the
+        // conversation holds a live `pending` clarification, is resolved by
+        // the layered order in `crate::follow_up` rather than the normal
+        // claim/picker/aggregator route. `live_follow_up()` reads the
+        // clarification + deadline atomically (one lock — no TOCTOU vs a
+        // watchdog/barge-in clearing `pending`). `None` ⇒ window closed /
+        // expired / superseded ⇒ handle as an ordinary utterance (10.1/10.2).
+        let live_follow_up = if source == "follow_up" {
+            state.conversation.live_follow_up().await
+        } else {
+            None
+        };
+
+        // For a follow-up RUN (class 2/3) this carries the already-dispatched
+        // `RouteResult` to fall through to the shared Ok/Err handling; its
+        // `Some`-ness also suppresses opening a SECOND window (one-hop, 3.6).
+        let mut follow_up_route: Option<crate::skills::RouteResult> = None;
+
+        if let Some((pending, deadline)) = live_follow_up {
+            let pre = crate::follow_up::precheck(&utterance.text);
+            let decision = match pre {
+                crate::follow_up::PreCheck::Continue => {
+                    let decider = crate::follow_up::GemmaDecider {
+                        voice_config: (*state.voice_config).clone(),
+                    };
+                    decider.decide(&pending, &utterance.text).await
+                }
+                // Stop / Dismissal short-circuit before the decider; the
+                // value here is ignored by `classify`.
+                _ => Ok(crate::follow_up::FollowUpDecision::Unrelated),
+            };
+            let action = crate::follow_up::classify(&pending, &utterance.text, pre, decision);
+            recv_span.set_attr("source", "follow_up".to_string());
+            recv_span.set_attr("follow_up_action", follow_up_action_label(&action).to_string());
+            // Re-dispatch of a follow-up reply runs under a context flagged
+            // `is_follow_up` so a skill won't offer a SECOND window (one-hop):
+            // a second recoverable failure returns its terminal error.
+            let mut ctx_fu = ctx.clone();
+            ctx_fu.is_follow_up = true;
+
+            match action {
+                crate::follow_up::FollowUpAction::Stop => {
+                    // Source-independent stop: the ducked prior playback stays
+                    // stopped (UserStopped ⇒ `complete` skips the resume), and
+                    // the window closes. NOT a dismissal — playback is killed.
+                    state.conversation.note_user_stopped().await;
+                    state.conversation.close_follow_up().await;
+                    state.conversation.complete(&state, listen_token).await;
+                    recv_span.end(true);
+                    return ok(None, json!({"follow_up": "stopped"})).into_response();
+                }
+                crate::follow_up::FollowUpAction::Dismiss => {
+                    // Brief ack so the user knows they were heard (distinct
+                    // from a silent timeout), close the window, and restore
+                    // the ducked playback (`complete` resumes on ListenDucked).
+                    dispatch_confirmation(&state, "Okay.").await;
+                    state.conversation.close_follow_up().await;
+                    state.conversation.complete(&state, listen_token).await;
+                    recv_span.end(true);
+                    return ok(None, json!({"follow_up": "dismissed"})).into_response();
+                }
+                crate::follow_up::FollowUpAction::Discard => {
+                    // Cross-talk / unparseable / unrelated: keep the window
+                    // open until its deadline (do NOT close, do NOT consume
+                    // the round, hold the duck). Tell the satellite to keep
+                    // listening for the REMAINING window.
+                    return follow_up_keep_listening(&state, deadline, listen_token, recv_span)
+                        .await;
+                }
+                crate::follow_up::FollowUpAction::RunAnswer { skill, candidate } => {
+                    // Class 3: re-enter the originating skill with the chosen
+                    // candidate as a new SAME-session turn (epoch++). Reassign
+                    // `turn_epoch` and record a `Resolving` echo so the shared
+                    // Ok/Err block marks the outcome on the RIGHT (new) epoch.
+                    let new_epoch = state.conversation.begin_follow_up_turn().await;
+                    crate::conversation::set_turn_epoch(new_epoch);
+                    turn_epoch = new_epoch;
+                    state
+                        .conversation
+                        .begin_resolving(&candidate.label, new_epoch)
+                        .await;
+                    match state
+                        .skill_router
+                        .dispatch_to_skill(
+                            &ctx_fu,
+                            &skill,
+                            radiobox_voice::Utterance::text(candidate.label.clone()),
+                        )
+                        .await
+                    {
+                        Some(rr) => follow_up_route = Some(rr),
+                        // Originating skill vanished — restore the duck (the
+                        // window is already closed by begin_follow_up_turn) and
+                        // return to wake-listening rather than holding the duck.
+                        None => {
+                            tracing::warn!(
+                                skill = %skill,
+                                "follow_up.run_answer: originating skill not registered — discarding"
+                            );
+                            state
+                                .conversation
+                                .mark_turn_outcome(
+                                    new_epoch,
+                                    crate::conversation::TurnOutcome::Failed,
+                                )
+                                .await;
+                            state.conversation.complete(&state, listen_token).await;
+                            recv_span.end(true);
+                            return ok(None, json!({"follow_up": "discarded"})).into_response();
+                        }
+                    }
+                }
+                crate::follow_up::FollowUpAction::RunCommand { utterance: cmd } => {
+                    // Class 2: route the raw utterance through the picker ONLY
+                    // (no aggregator net). Picker-confident-or-discard.
+                    let routed = state
+                        .skill_router
+                        .route_picker_only(&ctx_fu, radiobox_voice::Utterance::text(cmd.clone()))
+                        .await;
+                    let arm = crate::follow_up::decide_command_arm(
+                        routed.is_some(),
+                        routed.as_ref().map(|rr| rr.result.is_ok()).unwrap_or(false),
+                    );
+                    match arm {
+                        crate::follow_up::CommandArmAction::Run => {
+                            let new_epoch = state.conversation.begin_follow_up_turn().await;
+                            crate::conversation::set_turn_epoch(new_epoch);
+                            turn_epoch = new_epoch;
+                            state.conversation.begin_resolving(&cmd, new_epoch).await;
+                            follow_up_route = Some(routed.expect("Run ⇒ routed is Some"));
+                        }
+                        crate::follow_up::CommandArmAction::Discard => {
+                            // Could not confidently route — keep listening
+                            // (window stays open, round NOT consumed).
+                            return follow_up_keep_listening(
+                                &state,
+                                deadline,
+                                listen_token,
+                                recv_span,
+                            )
+                            .await;
+                        }
+                    }
+                }
+            }
         }
 
-        let ctx = crate::skills::OrchestratorContext::new(state.clone());
-        let route_result = state.skill_router.route(&ctx, utterance).await;
+        // `Some` ⇒ this turn IS a resolved follow-up; suppress chaining a
+        // second window from its own outcome (one-hop cap, 3.6).
+        let is_follow_up_turn = follow_up_route.is_some();
+
+        let route_result = match follow_up_route {
+            Some(rr) => rr,
+            None => {
+                // Coalesce guard (design Decisions 6 + 8): if this capture is
+                // a re-ask of a turn STILL resolving (same normalised
+                // utterance), do not start a second turn. `try_coalesce`
+                // promotes the in-flight turn's answer to this epoch (so the
+                // satellite/orchestrator gates let it through despite this
+                // newer wake) and we drop this capture — exactly one response
+                // reaches the speaker instead of two overlapping ones, and the
+                // still-computing good answer is NOT killed.
+                if turn_epoch > 0
+                    && state
+                        .conversation
+                        .try_coalesce(&utterance.text, turn_epoch)
+                        .await
+                {
+                    tracing::info!(
+                        turn_epoch,
+                        utterance = %utterance.text,
+                        "listen.coalesced: re-ask of a still-resolving turn — dropped, in-flight answer promoted"
+                    );
+                    recv_span.set_attr("coalesced", true);
+                    recv_span.end(true);
+                    record_listen_activation(
+                        &state,
+                        turn_id,
+                        None,
+                        asr_info,
+                        None,
+                        crate::activations::IntentVia::None,
+                        None,
+                        None,
+                        crate::activations::Outcome::Success,
+                        started_at,
+                        None,
+                        crate::skills::RoutePath::AggregatorFallthrough,
+                        None,
+                        false,
+                        None,
+                        wake_confidence_f32,
+                    )
+                    .await;
+                    // Deliberately do NOT `complete` here. This capture's
+                    // `/listening/start` re-ducked audio, but the in-flight
+                    // turn we coalesced into still owns the live answer;
+                    // completing now would run the implicit unpause and resume
+                    // audio UNDER that turn's still-pending answer. The
+                    // in-flight turn's own `complete` (or the watchdog)
+                    // releases the window once its answer has played.
+                    return ok(None, json!({"coalesced": true})).into_response();
+                }
+                // Mark this turn as resolving so a near-immediate re-ask can
+                // coalesce with it rather than superseding it. Only
+                // epoch-stamped turns participate in the coalesce protocol; an
+                // unstamped (CLI/old-satellite, epoch 0) turn must not write a
+                // `Resolving` echo that a later real wake could falsely
+                // coalesce into.
+                if turn_epoch > 0 {
+                    state
+                        .conversation
+                        .begin_resolving(&utterance.text, turn_epoch)
+                        .await;
+                }
+                state.skill_router.route(&ctx, utterance).await
+            }
+        };
         let crate::skills::RouteResult {
             skill_id,
             result,
@@ -426,28 +634,82 @@ pub(super) async fn post_listen(
                 recv_span.set_attr("skill", skill_id.to_string());
                 recv_span.set_attr("via", outcome.via.as_str().to_string());
                 recv_span.set_attr("route_path", route_path.as_str().to_string());
+                let mut result_value = outcome.result;
+                // A follow-up-opening outcome carries its spoken prompt in
+                // `clarification.prompt_spoken`; the router owns speaking it
+                // (the skill returns `confirmation: None`). When a follow-up
+                // is requested the prompt IS the turn's utterance, so it
+                // replaces — never doubles — the structured confirmation.
+                let follow_up = outcome.follow_up;
+                debug_assert!(
+                    follow_up.is_none() || outcome.confirmation.is_none(),
+                    "a follow_up outcome must set confirmation: None — \
+                     prompt_spoken is spoken instead, the confirmation is dropped"
+                );
+                // One-hop cap (3.6): a turn that ITSELF arrived via the
+                // follow-up window NEVER opens a second window, even if its
+                // outcome would otherwise offer one — `is_follow_up_turn`
+                // suppresses it. So we open a window only on an ORIGINAL turn
+                // whose outcome requested one.
+                let opening_window = !is_follow_up_turn && follow_up.is_some();
                 // End-of-listen is state-aware: end_listen routes the
                 // resume only on `ListenDucked`, leaving `UserStopped`
-                // and `Idle` alone. Skills no longer carry an
-                // `should_unpause_after` flag — resume policy lives
-                // here. The `listen_token` from the multipart (when
-                // present) provides stale-window protection against
+                // and `Idle` alone. The `listen_token` from the multipart
+                // (when present) provides stale-window protection against
                 // back-to-back /listening/start races.
-                state.conversation.complete(&state, listen_token).await;
-                let mut result_value = outcome.result;
-                // Speak the skill's structured confirmation (canned-WAV-first
-                // with Piper fallback) when present, and attach the diagnostic
-                // to the result envelope. Skills that drive TTS themselves
-                // (now_playing, weather, bbc) set `confirmation: None` and
-                // attach their own tts diagnostic; this branch only runs for
-                // skills that return Confirmation::text(...) on the outcome
-                // (e.g. playback_control's BBC skip refusal, restart refusals,
-                // and live-restart success).
-                if let Some(confirmation) = outcome.confirmation {
+                //
+                // When we are OPENING a follow-up window, DON'T end the listen
+                // window: hold the listen token + the wake duck open across the
+                // spoken prompt and the re-armed no-wake capture (Group 5.1
+                // duck-hold — no restore-then-re-duck bump). The resolved
+                // reply's own `complete`, a barge-in (`begin_turn`), or the
+                // listen-watchdog backstop ends the window; that path
+                // (`end_listen_inner`) also closes the follow-up so a held duck
+                // can never outlive its window. In every other case (incl. a
+                // resolved follow-up turn, which closed its window via
+                // `begin_follow_up_turn`) we `complete` to restore the duck.
+                if !opening_window {
+                    state.conversation.complete(&state, listen_token).await;
+                }
+                if opening_window {
+                    // The clarify prompt IS the turn's utterance; the router
+                    // owns speaking it (the skill returns `confirmation: None`),
+                    // so it replaces — never doubles — the confirmation.
+                    let fu = follow_up.as_ref().expect("opening_window ⇒ Some");
+                    let tts = dispatch_confirmation(&state, &fu.clarification.prompt_spoken).await;
+                    attach_tts_diagnostic(&mut result_value, tts);
+                } else if let Some(confirmation) = outcome.confirmation {
+                    // Speak the skill's structured confirmation (canned-WAV-
+                    // first with Piper fallback) when present, and attach the
+                    // diagnostic to the result envelope. Skills that drive TTS
+                    // themselves (now_playing, weather, bbc) set
+                    // `confirmation: None` and attach their own tts diagnostic;
+                    // this branch only runs for skills that return
+                    // `Confirmation::text(...)` on the outcome (e.g.
+                    // playback_control's BBC skip refusal, restart refusals,
+                    // and live-restart success).
                     let tts = dispatch_confirmation(&state, &confirmation.text).await;
                     attach_tts_diagnostic(&mut result_value, tts);
                 }
                 maybe_speak_tts_fallback(&state, &mut result_value).await;
+                // Open the no-wake follow-up window on the conversation entity
+                // and signal the satellite to re-arm a no-wake capture. The
+                // orchestrator keeps its own `Instant` deadline; the satellite
+                // gets the duration and localizes its own (cross-clock-safe).
+                if opening_window {
+                    let fu = follow_up.expect("opening_window ⇒ Some");
+                    let deadline = Instant::now() + Duration::from_millis(fu.window_ms);
+                    // Epoch-gated: a barge-in that advanced the live epoch
+                    // while this turn was resolving supersedes it — the window
+                    // is dropped and the satellite is NOT told to re-arm.
+                    let opened = state
+                        .conversation
+                        .open_follow_up(fu.clarification, deadline, turn_epoch)
+                        .await;
+                    if opened {
+                        attach_follow_up_signal(&mut result_value, fu.window_ms);
+                    }
+                }
                 // The answer has now dispatched (under the promoted epoch if a
                 // re-ask coalesced into this turn); mark the turn resolved and
                 // clear any coalesce promotion so a later capture supersedes
@@ -907,5 +1169,49 @@ mod suppress_no_route_tests {
             Some(0.10),
             THRESHOLD,
         ));
+    }
+}
+
+#[cfg(test)]
+mod follow_up_signal_tests {
+    //! Group 2.3 seam: the `Ok(outcome)` branch attaches the satellite
+    //! re-arm signal to the result envelope when (and only when) a skill
+    //! returned `follow_up: Some(..)`. The full skill→router→open-window
+    //! integration is exercised by the BBC consumer (Group 6.3) and the
+    //! routing/state matrix (Group 9, on the Group 8 seam); this locks the
+    //! pure response-shaping seam.
+    use super::*;
+
+    #[test]
+    fn signal_flattens_into_an_object_result() {
+        let mut result = json!({ "played": "radio4" });
+        attach_follow_up_signal(&mut result, 10_000);
+        assert_eq!(result["played"], json!("radio4"), "existing fields preserved");
+        assert_eq!(result["expecting_followup"], json!(true));
+        assert_eq!(result["followup_window_ms"], json!(10_000));
+    }
+
+    #[test]
+    fn signal_wraps_a_non_object_result() {
+        let mut result = json!("a bare string");
+        attach_follow_up_signal(&mut result, 8_000);
+        assert_eq!(result["value"], json!("a bare string"));
+        assert_eq!(result["expecting_followup"], json!(true));
+        assert_eq!(result["followup_window_ms"], json!(8_000));
+    }
+
+    #[test]
+    fn signal_coexists_with_a_tts_diagnostic_on_a_wrapped_result() {
+        // Combined shape: a non-object skill result, then a TTS diagnostic
+        // attach (which wraps under `value` + adds `tts`), then the follow-up
+        // signal. All four keys must coexist — no collision.
+        use crate::tts::TtsDiagnostic;
+        let mut result = json!("bare");
+        attach_tts_diagnostic(&mut result, Some(TtsDiagnostic::skipped_superseded()));
+        attach_follow_up_signal(&mut result, 5_000);
+        assert_eq!(result["value"], json!("bare"));
+        assert!(result.get("tts").is_some(), "tts diagnostic preserved");
+        assert_eq!(result["expecting_followup"], json!(true));
+        assert_eq!(result["followup_window_ms"], json!(5_000));
     }
 }

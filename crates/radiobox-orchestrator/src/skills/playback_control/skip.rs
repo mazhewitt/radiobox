@@ -49,6 +49,7 @@ pub(super) async fn dispatch_skip(
                 // device. The state transition above makes
                 // end_listen route the resume correctly.
                 attributed_skill: Some("playback-control"),
+                follow_up: None,
             })
         }
         Ok(SkipOutcome::BbcNotSupported) => {
@@ -69,6 +70,7 @@ pub(super) async fn dispatch_skip(
                 // We refused the skip but /listening/start paused the radio
                 // for the mic. Resume so the user doesn't hear silence.
                 attributed_skill: Some("playback-control"),
+                follow_up: None,
             })
         }
         Err(PlaybackOpsError::SpotifyUnauthorised(reason)) => {

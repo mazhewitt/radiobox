@@ -130,6 +130,7 @@ async fn dispatch_reclaim(ctx: &OrchestratorContext) -> Result<SkillOutcome, Ski
             confirmation: Some(Confirmation::text(KITCHEN_SPEAKER_RECLAIMED)),
             activation_args: json!({ "device_id": dev.id }),
             attributed_skill: Some("reclaim-speaker"),
+            follow_up: None,
         })
     } else {
         // Speak the offline error ourselves then return a silent failure
