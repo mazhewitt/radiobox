@@ -58,8 +58,10 @@ Multi-context. `CONTEXT-MAP.md` at the root explains the relationship between `d
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
 
+Graphify is good at **orientation** and unreliable at **blast radius** — use it accordingly (full evaluation: `.scratch/graphify-eval/REPORT.md`).
+
 Rules:
-- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- **Orientation ("where do I start?") — use it.** Run `graphify explain "<symbol>"` for a uniquely-named free function, or `graphify query "<question>"` for a subsystem; these return a scoped subgraph, usually smaller than raw grep. Prefer exact symbol names — NLP queries tend to drift to docs.
+- **Blast radius ("what else changes?") — verify, don't trust.** `graphify affected "<unique-symbol>"` lists dependents, but it is reliable ONLY for uniquely-named free functions. It is unreliable for types/structs (fragmented into per-file nodes), unreliable for methods (`.foo()` calls detach from the definition), and blind across the satellite↔orchestrator↔resolver HTTP boundaries. Treat an empty or narrow `affected` result as "unknown — fall back to `grep` / `rust-analyzer`," never as "nothing is affected."
+- `graphify path "<A>" "<B>"` for relationships; read `graphify-out/GRAPH_REPORT.md` only for broad architecture review when query/explain don't surface enough.
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
