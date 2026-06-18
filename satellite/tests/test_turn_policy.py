@@ -89,10 +89,11 @@ def test_speech_seen_but_nothing_captured_is_nothing():
 # --- No-speech bail collapses to boop-then-listen (post-AEC) ---------------
 #
 # The preroll-rescue path (PREROLL_ONLY) was removed once hardware AEC
-# stabilised the Pi preroll: the wake-fired-late short command is now caught
-# by the wider first-window VAD timeout in `run_loop`, so EVERY first-window
-# no-speech bail in alsa mode goes to the boop-then-listen second window
-# (regardless of what was in the preroll or whether playback was active).
+# stabilised the Pi preroll: the rare wake-fired-late short command now falls
+# to the boop-then-listen second window (the user re-states after the "go
+# ahead" cue), so EVERY first-window no-speech bail in alsa mode goes to the
+# second window (regardless of what was in the preroll or whether playback
+# was active). The deliberate 500 ms first-window bail is unchanged.
 
 
 def test_no_speech_bail_always_opens_second_window_even_with_preroll_voice():

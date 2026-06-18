@@ -217,7 +217,7 @@ The wakeword health endpoint SHALL bind only to root-netns loopback on the targe
 
 ### Requirement: Wake event triggers a VAD-endpointed capture
 
-On a wake-word detection above the configured confidence threshold, the service SHALL POST `/listening/start` to the orchestrator (in `alsa` mode only) and SHALL open the VAD-endpointed capture **immediately** after that POST resolves — whether with a pause acknowledgement, a `paused:false` response, a `chime_ducked:true` response, or a timeout/error. The service SHALL NOT play any audio cue between `/listening/start` resolution and capture-open. The capture stream SHALL be prepended with the contents of the pre-capture preroll ring buffer (see "Pre-capture preroll buffer") starting from `wake_detect_time - RADIOBOX_WAKE_PREROLL_MS`, so the wake phrase itself plus any leading command audio is included in the dispatched WAV. The wake phrase SHALL be stripped from the ASR transcript on the orchestrator before the LLM is invoked (see the `speech-understanding` capability's wake-phrase strip requirement). Capture SHALL end as soon as one of the following occurs, whichever is first: (a) speech-end is detected by the VAD (continuous trailing silence of at least `RADIOBOX_WAKE_VAD_TAIL_MS` once speech has been observed); or (b) the elapsed capture time reaches the hard cap `RADIOBOX_WAKE_CAPTURE_MS`; or (c) no speech is detected within `RADIOBOX_WAKE_VAD_NO_SPEECH_MS` of capture start, in which case the service SHALL run the no-speech-bail decision tree (see "No-speech bail: preroll-rescue, late-boop, and second capture window"). `RADIOBOX_WAKE_CAPTURE_MS` SHALL default to 4000 ms; `RADIOBOX_WAKE_VAD_TAIL_MS` SHALL default to 300 ms; `RADIOBOX_WAKE_VAD_NO_SPEECH_MS` SHALL default to **500 ms** — short enough to keep the late-boop cue snappy after a wake-word-only utterance, with the second-window VAD ("No-speech bail" requirement) giving the user a generous follow-up window.
+On a wake-word detection above the configured confidence threshold, the service SHALL POST `/listening/start` to the orchestrator (in `alsa` mode only) and SHALL open the VAD-endpointed capture **immediately** after that POST resolves — whether with a pause acknowledgement, a `paused:false` response, a `chime_ducked:true` response, or a timeout/error. The service SHALL NOT play any audio cue between `/listening/start` resolution and capture-open. The capture stream SHALL be prepended with the contents of the pre-capture preroll ring buffer (see "Pre-capture preroll buffer") starting from `wake_detect_time - RADIOBOX_WAKE_PREROLL_MS`, so the wake phrase itself plus any leading command audio is included in the dispatched WAV. The wake phrase SHALL be stripped from the ASR transcript on the orchestrator before the LLM is invoked (see the `speech-understanding` capability's wake-phrase strip requirement). Capture SHALL end as soon as one of the following occurs, whichever is first: (a) speech-end is detected by the VAD (continuous trailing silence of at least `RADIOBOX_WAKE_VAD_TAIL_MS` once speech has been observed); or (b) the elapsed capture time reaches the hard cap `RADIOBOX_WAKE_CAPTURE_MS`; or (c) no speech is detected within `RADIOBOX_WAKE_VAD_NO_SPEECH_MS` of capture start, in which case the service SHALL run the no-speech-bail decision tree (see "No-speech bail: late-boop and second capture window"). `RADIOBOX_WAKE_CAPTURE_MS` SHALL default to 4000 ms; `RADIOBOX_WAKE_VAD_TAIL_MS` SHALL default to 300 ms; `RADIOBOX_WAKE_VAD_NO_SPEECH_MS` SHALL default to **500 ms** — short enough to keep the late-boop cue snappy after a wake-word-only utterance, with the second-window VAD ("No-speech bail" requirement) giving the user a generous follow-up window.
 
 #### Scenario: Wake captures speech and endpoints on trailing silence (alsa mode)
 
@@ -247,15 +247,14 @@ On a wake-word detection above the configured confidence threshold, the service 
 - **AND** dispatches the captured WAV to `/listen` regardless of whether trailing silence was observed
 - **AND** plays the speech-end tick AND schedules the deferred speech ack in parallel with the dispatch (see "Speech-end tick and deferred speech ack")
 
-#### Scenario: No-speech bail-out runs the rescue / boop-then-listen decision tree
+#### Scenario: No-speech bail-out runs the boop-then-listen decision tree
 
 - **WHEN** the wake word is detected but no speech is observed by the VAD within `RADIOBOX_WAKE_VAD_NO_SPEECH_MS` of capture start
 - **THEN** the service stops the first-window capture without writing or dispatching it directly
 - **AND** does NOT play the speech-end tick
 - **AND** does NOT schedule the deferred speech ack
 - **AND** logs a `wake.no_speech` diagnostic at INFO
-- **AND** evaluates the preroll-rescue gate (see "Preroll-rescue for short one-shot commands") — if the preroll holds a substantial utterance (typically `≥ DEFAULT_PREROLL_DISPATCH_SPEECH_MS`, a fixed 96 ms, of voiced speech) AND nothing was playing at wake-detect time, the service dispatches the preroll-only WAV and skips the late-boop
-- **AND** otherwise plays the late-boop cue on the canned-ack ALSA sink, then opens a second VAD-endpointed capture window (see "Late-boop cue and boop-then-listen second window")
+- **AND** plays the late-boop cue on the canned-ack ALSA sink, then opens a second VAD-endpointed capture window (see "Late-boop cue and boop-then-listen second window") — or, when the late-boop asset is unavailable in `alsa` mode, POSTs `/listening/cancel` and returns to wake-listening
 
 #### Scenario: Sub-threshold input is ignored
 
@@ -370,43 +369,14 @@ The wakeword service SHALL maintain a rolling ring buffer of recent microphone a
 - **AND** logs a `wake.preroll_partial` diagnostic at DEBUG
 - **AND** continues into capture without crashing
 
-### Requirement: Preroll-rescue for short one-shot commands
-
-When running in `alsa` input mode, the first-window VAD-endpointed capture terminates on no-speech bail, AND the orchestrator's `/listening/start` response indicates nothing was playing (neither `paused:true` nor `chime_ducked:true`), the wakeword service SHALL run an offline silero VAD pass over the preroll-buffer slice and count voiced-speech chunks. If the preroll holds at least the preroll-dispatch speech threshold `DEFAULT_PREROLL_DISPATCH_SPEECH_MS` (a fixed **96 ms**, ≈ 3 VAD chunks — short enough to catch a fast "stop", long enough to filter brief mic blips; not env-configurable) of voiced speech, the service SHALL treat the preroll as a one-shot dispatch: schedule the deferred speech ack (per "Speech-end tick and deferred speech ack") and dispatch the preroll-only WAV to `/listen` asynchronously, then return to the wake-listening state. The service SHALL NOT play the speech-end tick on this branch (there is no user-anchored speech-end moment — the user finished speaking before wake fired). The service SHALL NOT play the late-boop on this branch. This rescue path catches the case where OpenWakeWord fires LATE relative to a short command like "hey jarvis stop" — the entire command lives in the preroll while the live capture sees only post-command silence.
-
-The rescue path SHALL be suppressed when the orchestrator reported something was playing. The preroll under playback is full of resolver/chime audio, not the user's command; the offline VAD would fire on voiceovers and dispatch nonsense (UTM evidence, 2026-05-12). Under playback, the no-speech-bail decision falls through to the boop-then-listen second window instead.
-
-#### Scenario: One-shot "hey jarvis stop" rescues via preroll dispatch
-
-- **WHEN** OpenWakeWord fires at time T in `alsa` mode after a fast "hey jarvis stop" utterance
-- **AND** capture-open at T+ε sees only trailing silence (the "stop" already finished in the preroll)
-- **AND** the first window bails on no-speech within `RADIOBOX_WAKE_VAD_NO_SPEECH_MS`
-- **AND** the `/listening/start` response showed no audio was playing
-- **AND** offline VAD over the preroll reports ≥ `DEFAULT_PREROLL_DISPATCH_SPEECH_MS` (96 ms) of voiced speech
-- **THEN** the service logs `wake.preroll_dispatch speech_ms=<value> (one-shot rescue)` at INFO
-- **AND** does NOT play the speech-end tick
-- **AND** schedules the deferred speech ack at `T_rescue_dispatch + RADIOBOX_ACK_GRACE_MS`
-- **AND** dispatches the preroll-only WAV to `/listen` asynchronously
-- **AND** does NOT play the late-boop, does NOT open a second capture window
-
-#### Scenario: Rescue suppressed when audio was playing
-
-- **WHEN** the resolver was playing music (or a chime was firing) when the wake fired
-- **AND** the orchestrator's `/listening/start` response includes `paused:true` (or `chime_ducked:true`)
-- **AND** the first window bails on no-speech
-- **THEN** the service SHALL NOT run the preroll-rescue
-- **AND** falls through to the boop-then-listen second-window flow
-- **AND** Reason: the preroll is dominated by the resolver/chime audio that was playing pre-pause; offline VAD on radio voiceovers would fire and dispatch radio audio as if it were a command
-
 ### Requirement: Late-boop cue and boop-then-listen second window
 
-When running in `alsa` input mode and the no-speech-bail decision tree does NOT short-circuit via the preroll-rescue above (either because the preroll lacks substantial speech or because audio was playing), the wakeword service SHALL play `sounds/canned/boop.wav` once on the canned-ack ALSA sink (the `plug_C50` alias on production hardware, `plug:dmix` on the UTM dev mirror; overridable via `RADIOBOX_ACK_DEVICE`) AND THEN re-open a second VAD-endpointed capture window so the user can speak their command in response to the cue. The late-boop is a "go ahead, I'm still listening" prompt — not a "gave up" cue. The second window SHALL use `RADIOBOX_WAKE_SECOND_WINDOW_NO_SPEECH_MS` (default **3000 ms**) — substantially more patient than the first window's 500 ms, because the user is explicitly waiting for the boop before speaking. If the second window captures speech, the service SHALL dispatch that capture as a normal `/listen` turn (no preroll prepended — the wake phrase is long past), AND SHALL NOT play the speech-end tick or schedule the deferred speech ack on this branch (the boop already provided the "I'm listening" feedback; a tick on second-window speech-end would be a third cue in a short span). If the second window also no-speeches, the service SHALL log `wake.no_speech_after_boop` and return to wake-listening (no second boop, no third window). The boop SHALL NOT play in `fixture` input mode. If the boop WAV is missing or playback fails on the device, the service SHALL log a WARN diagnostic and return to listening without crashing. To stop the boop tone polluting the second window's leading edge on hardware that mixes mic + speaker on the same device (e.g. UTM), the service SHALL delay the second window's VAD start by ~250 ms after firing the boop.
+When running in `alsa` input mode and the first-window VAD-endpointed capture terminates on a no-speech bail, the wakeword service SHALL play `sounds/canned/boop.wav` once on the canned-ack ALSA sink (the `plug_C50` alias on production hardware, `plug:dmix` on the UTM dev mirror; overridable via `RADIOBOX_ACK_DEVICE`) AND THEN re-open a second VAD-endpointed capture window so the user can speak their command in response to the cue. The late-boop is a "go ahead, I'm still listening" prompt — not a "gave up" cue. The second window SHALL use `RADIOBOX_WAKE_SECOND_WINDOW_NO_SPEECH_MS` (default **3000 ms**) — substantially more patient than the first window's 500 ms, because the user is explicitly waiting for the boop before speaking. If the second window captures speech, the service SHALL dispatch that capture as a normal `/listen` turn (no preroll prepended — the wake phrase is long past), AND SHALL NOT play the speech-end tick or schedule the deferred speech ack on this branch (the boop already provided the "I'm listening" feedback; a tick on second-window speech-end would be a third cue in a short span). If the second window also no-speeches, the service SHALL log `wake.no_speech_after_boop` and return to wake-listening (no second boop, no third window). The boop SHALL NOT play in `fixture` input mode. If the boop WAV is missing or playback fails on the device, the service SHALL log a WARN diagnostic and return to listening without crashing. To stop the boop tone polluting the second window's leading edge on hardware that mixes mic + speaker on the same device (e.g. UTM), the service SHALL delay the second window's VAD start by ~250 ms after firing the boop.
 
 #### Scenario: Boop-then-listen captures the user's follow-up command
 
 - **WHEN** OpenWakeWord fires at time T in `alsa` mode and the user says only "hey jarvis"
 - **AND** the first-window VAD bails on no-speech
-- **AND** the preroll-rescue does not apply (or is suppressed by playback)
 - **THEN** the service plays `sounds/canned/boop.wav` on the canned-ack sink
 - **AND** delays ~250 ms for the boop to drain
 - **AND** re-opens VAD-endpointed capture with `no_speech_ms = RADIOBOX_WAKE_SECOND_WINDOW_NO_SPEECH_MS` (default 3000 ms)
@@ -444,6 +414,7 @@ When running in `alsa` input mode and the no-speech-bail decision tree does NOT 
 - **THEN** the service logs a WARN diagnostic indicating the missing boop asset
 - **AND** returns to the wake-listening state without crashing
 - **AND** does NOT open a second capture window (the cue that would have prompted the user is missing)
+- **AND** Note: with the preroll-rescue retired (post-AEC), a fast one-shot whose command landed only in the preroll is NOT salvaged in this degraded (boop-absent) state — accepted because a missing boop asset is itself a build/manifest fault, and on a correctly-provisioned host the boop-then-listen second window is the catch.
 
 ### Requirement: AEC reference stream includes post-duck playback level
 
@@ -473,23 +444,20 @@ On the Pi production deployment, the ReSpeaker XVF3800 satisfies this requiremen
 
 Whenever the satellite has POSTed `/listening/start` for a wake event AND the wake-loop decision tree concludes without dispatching `/listen` for that window, the satellite SHALL POST `/listening/cancel` to the orchestrator. This SHALL apply on both no-dispatch paths:
 
-- **First-window no-speech bail without preroll-rescue**: the first VAD window terminates with `speech_seen=false`, the preroll-rescue gate does not fire (insufficient voiced speech in the preroll, or playback was active suppressing it), AND the late-boop path is the only remaining branch — but no second-window dispatch will occur until after the second window completes. The cancel covers the case where the late-boop second window also no-speeches.
+- **After-boop second-window no-speech**: the first VAD window terminates with `speech_seen=false`, the late-boop fires and opens a second window, AND that second window also bails on no-speech (the `wake.no_speech_after_boop` event) — the terminal "we gave up" branch for this wake event.
 
-  In practice the satellite SHALL POST `/listening/cancel` when the **after-boop** second window also bails on no-speech (i.e. the `wake.no_speech_after_boop` event), since this is the terminal "we gave up" branch for this wake event.
-
-- **Preroll-only first-window bail**: when running with the late-boop disabled (fixture mode, missing boop asset) and the preroll-rescue gate does not fire, the satellite SHALL POST `/listening/cancel` immediately on the first-window no-speech event.
+- **First-window bail with the late-boop suppressed**: when running with the late-boop disabled (fixture mode, missing boop asset), the satellite SHALL POST `/listening/cancel` immediately on the first-window no-speech event (there is no second window to await).
 
 The POST SHALL be fire-and-forget with a short timeout (e.g. 500 ms). On failure (orchestrator unreachable, timeout, non-2xx response), the satellite SHALL log a WARN diagnostic and continue the wake loop — the orchestrator's watchdog backstop covers this case.
 
 The cancel POST SHALL include the `listen_token` returned by the matching `/listening/start` response, when available, so the orchestrator can match the cancel to its listen-window state.
 
-When the wake-loop decision tree DOES dispatch `/listen` (first-window speech, preroll-rescue, or second-window speech), the satellite SHALL NOT POST `/listening/cancel` — the orchestrator's `/listen` handler is the end-of-listen signal for those branches.
+When the wake-loop decision tree DOES dispatch `/listen` (first-window speech or second-window speech), the satellite SHALL NOT POST `/listening/cancel` — the orchestrator's `/listen` handler is the end-of-listen signal for those branches.
 
 #### Scenario: After-boop no-speech POSTs /listening/cancel
 
 - **WHEN** OpenWakeWord fires at time T in `alsa` mode and the user says only "hey jarvis"
 - **AND** the first-window VAD bails on no-speech
-- **AND** the preroll-rescue does not apply
 - **AND** the late-boop fires and the second window also bails on no-speech
 - **AND** the satellite logs `wake.no_speech_after_boop` per the existing late-boop requirement
 - **THEN** the satellite POSTs `/listening/cancel` to the orchestrator (fire-and-forget, ≤500 ms timeout)
@@ -499,7 +467,6 @@ When the wake-loop decision tree DOES dispatch `/listen` (first-window speech, p
 #### Scenario: First-window no-speech POSTs cancel when late-boop is suppressed
 
 - **WHEN** the first-window VAD bails on no-speech
-- **AND** the preroll-rescue gate does NOT fire
 - **AND** the late-boop is suppressed (fixture mode OR missing boop asset)
 - **THEN** the satellite POSTs `/listening/cancel` immediately on the first-window bail
 - **AND** does NOT open a second window
@@ -512,14 +479,6 @@ When the wake-loop decision tree DOES dispatch `/listen` (first-window speech, p
 - **THEN** the satellite logs a WARN diagnostic (`listening_cancel_failed`)
 - **AND** the satellite returns to the wake-listening state without retrying
 - **AND** the orchestrator's listen watchdog backstop will eventually release the listen window
-
-#### Scenario: Preroll-rescue dispatch does NOT trigger /listening/cancel
-
-- **WHEN** the first-window VAD bails on no-speech
-- **AND** the preroll-rescue gate fires (preroll holds substantial speech AND nothing was playing)
-- **AND** the satellite dispatches the preroll-only WAV to `/listen`
-- **THEN** the satellite SHALL NOT POST `/listening/cancel`
-- **AND** the orchestrator's `/listen` handler is the end-of-listen signal for this wake event
 
 #### Scenario: Successful second-window dispatch does NOT trigger /listening/cancel
 
@@ -547,12 +506,10 @@ Once the deferred ack has started playing (i.e. the timer fired), it SHALL play 
 The tick SHALL be suppressed (NOT played) on these branches:
 
 - **`wake.capture_after_boop`** — the late-boop already provided the "I'm listening" feedback for the second capture window, so a tick on the second-window speech-end would be a third cue in a short span.
-- **Preroll-rescue dispatch** — the user already finished speaking before the wake fired; there is no "speech-end" moment for the user to anchor a cue to.
 
 The deferred speech ack SHALL be:
 
 - **Suppressed on `wake.capture_after_boop`** with successful second-window dispatch — same rationale as the tick suppression above; the result still plays on success.
-- **Still scheduled on preroll-rescue dispatch** — there is a window in which the orchestrator might be slow, and the deferred ack at +1500 ms provides the "still working" cue.
 - **Suppressed on no-speech bail branches** (`wake.no_speech_bailed`, `wake.no_speech_after_boop`) — no speech was captured, nothing to acknowledge.
 
 Tick playback failure (no audio device, ALSA error, busy sink) SHALL be logged at WARN and SHALL NOT block the dispatch or the deferred-ack scheduling. Deferred-ack playback failure SHALL be logged at WARN and SHALL NOT crash the wake-word loop.
@@ -621,17 +578,9 @@ The tick and the deferred ack SHALL share the canned-ack ALSA sink (the `plug_C5
 - **AND** the satellite does NOT schedule the deferred speech ack
 - **AND** the satellite dispatches the second-window WAV to `/listen` as normal
 
-#### Scenario: Tick is suppressed on preroll-rescue dispatch; deferred ack is still scheduled
-
-- **WHEN** the first-window VAD bails on no-speech
-- **AND** the preroll-rescue gate fires and dispatches the preroll-only WAV to `/listen`
-- **THEN** the satellite does NOT play the speech-end tick (no user-anchored speech-end moment)
-- **AND** the satellite SHALL schedule the deferred speech ack at `T_rescue_dispatch + RADIOBOX_ACK_GRACE_MS`
-- **AND** the deferred ack is cancelled by the orchestrator's result-bearing dispatch under the same rules as the main branch
-
 #### Scenario: No cues on no-speech bail branches
 
-- **WHEN** the wake word is detected but the first window bails on no-speech AND the preroll-rescue gate does NOT fire
+- **WHEN** the wake word is detected but the first window bails on no-speech
 - **THEN** the satellite SHALL NOT play the speech-end tick on the first-window bail (the late-boop is the cue for this branch)
 - **AND** SHALL NOT schedule the deferred speech ack
 - **WHEN** the second (after-boop) window also bails on no-speech
