@@ -83,17 +83,6 @@ DEFAULT_VAD_NO_SPEECH_MS = 500
 # window's tighter 1s which is tuned to fire the boop quickly when nothing
 # follows the wake word.
 DEFAULT_SECOND_WINDOW_NO_SPEECH_MS = 3000
-# When the live capture bails on no-speech, the one-shot rescue runs
-# offline VAD on the POST-wake-detect portion of the preroll (the audio
-# AFTER the wake fired). If that portion has at least this much voiced
-# speech, the user must have said a short command right after the wake
-# phrase (which the late wake-detector caught entirely in the preroll) —
-# dispatch the preroll. The pre-wake portion is the wake phrase itself
-# and is ignored here, so "hey jarvis" alone (silent post-wake) does NOT
-# trigger the rescue, whereas "hey jarvis stop" (post-wake voiced
-# trailing into the preroll) does. 96 ms = 3 VAD chunks — short enough to
-# catch a fast "stop", long enough to filter brief mic blips.
-DEFAULT_PREROLL_DISPATCH_SPEECH_MS = 96
 DEFAULT_VAD_THRESHOLD = 0.5
 # Pre-capture ring buffer depth. Sized to fit the "hey jarvis" wake phrase
 # (~600 ms typical) so the dispatched WAV begins right before the wake
@@ -1576,33 +1565,6 @@ def stop_chime() -> bool:
     return False
 
 
-def count_speech_chunks_offline(
-    samples_int16: np.ndarray, threshold: float = DEFAULT_VAD_THRESHOLD
-) -> int:
-    """Run silero VAD over an offline int16 PCM array; return the count of
-    32-ms chunks that exceed `threshold`.
-
-    Used in the wake-loop's no-speech-bail branch to detect when a short
-    one-shot command ("hey jarvis stop") landed in the preroll because
-    OpenWakeWord fired late relative to the command onset. A fresh VAD
-    instance is created so this offline scan doesn't pollute the LSTM
-    state of the live VAD that endpointed the (silent) capture window.
-    """
-    if samples_int16.size < VAD_CHUNK_SAMPLES:
-        return 0
-    offline_vad = SileroVoiceActivityDetector()
-    count = 0
-    for i in range(0, samples_int16.size - VAD_CHUNK_SAMPLES + 1, VAD_CHUNK_SAMPLES):
-        sub = samples_int16[i : i + VAD_CHUNK_SAMPLES].astype(np.float32) / 32768.0
-        try:
-            prob = float(offline_vad.process_array(sub))
-        except Exception:  # pragma: no cover - defensive
-            continue
-        if prob >= threshold:
-            count += 1
-    return count
-
-
 class PrerollBuffer:
     """Rolling ring buffer of recent mic frames stamped with monotonic_ns.
 
@@ -1819,9 +1781,6 @@ def _execute_dispatch(
             else captured
         )
         wav_bytes = encode_wav(np.concatenate(all_samples))
-    elif action.wav_source == WavSource.PREROLL_ONLY:
-        assert preroll_slice is not None
-        wav_bytes = encode_wav(preroll_slice)
     elif action.wav_source == WavSource.CAPTURE_ONLY:
         wav_bytes = encode_wav(np.concatenate(captured))
     else:
@@ -2016,11 +1975,6 @@ def run_loop(cfg: Config) -> None:
         # Pause/duck active audio playback (alsa mode only) so capture isn't
         # contaminated by music/speech leaking through the same device. The
         # orchestrator decides between pause (resolver) and attenuate (chime).
-        # `was_playing` lets us suppress the preroll-rescue path below: when
-        # audio was playing, the preroll buffer is full of resolver/chime
-        # content, not the user's command — the offline-VAD speech-counter
-        # would fire on radio voiceovers and dispatch nonsense.
-        was_playing = False
         listen_token: object | None = None
         # Per-turn epoch echoed up on THIS turn's /listen. Kept as a local
         # (not read from the global) because the async dispatch thread may
@@ -2037,9 +1991,6 @@ def run_loop(cfg: Config) -> None:
                 try:
                     payload = response.json()
                     result = payload.get("result") or {}
-                    was_playing = bool(
-                        result.get("paused") or result.get("chime_ducked")
-                    )
                     # Capture the listen window's monotonic token so we
                     # can echo it back on `/listening/cancel`. Older
                     # orchestrator builds omit the field; absence falls
@@ -2109,12 +2060,19 @@ def run_loop(cfg: Config) -> None:
         vad.reset()
 
         # Decide what to do with this wake turn. The no-speech-bail decision
-        # tree (preroll-rescue / late-boop second window / give-up) and the
-        # tick/ack suppression rules are pure functions in turn_policy; this
-        # loop is the driver that gathers facts, asks the policy, and enacts
-        # the returned TurnAction. See the `wake-word-loop` spec.
+        # tree (late-boop second window / give-up) and the tick/ack
+        # suppression rules are pure functions in turn_policy; this loop is the
+        # driver that gathers facts, asks the policy, and enacts the returned
+        # TurnAction. See the `wake-word-loop` spec.
+        #
+        # Post-AEC the preroll-rescue path is gone. The rare "wake fired late
+        # on a fast one-shot, so the command lived in the preroll" case now
+        # falls to the boop-then-listen second window (the user re-states after
+        # the "go ahead" cue) rather than being rescued from the preroll —
+        # cleaner now that AEC keeps the preroll free of playback bleed, and
+        # the snappy 500 ms first-window bail keeps the boop prompt quick. So a
+        # genuine no-speech bail always opens the second window.
         on_no_speech_path = no_speech_bailed or not speech_seen
-        post_wake_speech_ms = 0
         if on_no_speech_path:
             LOG.info(
                 "wake.no_speech model=%s confidence=%.3f no_speech_ms=%d",
@@ -2122,22 +2080,6 @@ def run_loop(cfg: Config) -> None:
                 best_score,
                 cfg.vad_no_speech_ms,
             )
-            # Offline VAD over the POST-wake portion of the preroll feeds the
-            # preroll-rescue gate: it catches a short one-shot command ("hey
-            # jarvis stop") whose audio lives entirely in the preroll because
-            # the wake fired late, while the live capture saw only trailing
-            # silence. Pre-wake audio is the wake phrase itself and is ignored.
-            # (Computed on the no-speech path regardless of the rescue's
-            # playback gate, which the policy applies — one extra offline-VAD
-            # pass on no-speech turns, paid for a pure decision seam.)
-            if cfg.input_mode == "alsa" and preroll_slice.size > 0:
-                post_wake_slice = preroll.slice_from(wake_detect_ns)
-                post_wake_speech_ms = (
-                    count_speech_chunks_offline(
-                        post_wake_slice, threshold=cfg.vad_threshold
-                    )
-                    * VAD_CHUNK_MS
-                )
 
         action = decide_after_first_window(
             FirstWindowFacts(
@@ -2145,25 +2087,11 @@ def run_loop(cfg: Config) -> None:
                 speech_seen=speech_seen,
                 no_speech_bailed=no_speech_bailed,
                 captured=bool(captured),
-                preroll_has_data=preroll_slice.size > 0,
-                post_wake_speech_ms=post_wake_speech_ms,
-                was_playing=was_playing,
-                hardware_aec=cfg.hardware_aec,
                 late_boop_available=late_boop_available(),
-                dispatch_speech_threshold_ms=DEFAULT_PREROLL_DISPATCH_SPEECH_MS,
             )
         )
 
         if action.kind == ActionKind.DISPATCH:
-            if action.wav_source == WavSource.PREROLL_ONLY:
-                # One-shot rescue: the whole command was in the preroll. No
-                # tick (no user-anchored speech-end moment), but the deferred
-                # ack still arms because slow paths can run long.
-                LOG.info(
-                    "wake.preroll_dispatch post_wake_speech_ms=%d (one-shot rescue)",
-                    post_wake_speech_ms,
-                )
-                LOG.debug("ack.scheduled reason=preroll_rescue turn_id=%s", turn_id)
             _execute_dispatch(
                 cfg,
                 action,

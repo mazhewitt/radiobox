@@ -25,8 +25,6 @@ from turn_policy import (
     decide_after_second_window,
 )
 
-THRESHOLD_MS = 96  # mirrors DEFAULT_PREROLL_DISPATCH_SPEECH_MS
-
 
 def _first(
     *,
@@ -34,24 +32,14 @@ def _first(
     speech_seen=False,
     no_speech_bailed=False,
     captured=False,
-    preroll_has_data=True,
-    post_wake_speech_ms=0,
-    was_playing=False,
-    hardware_aec=False,
     late_boop_available=True,
-    dispatch_speech_threshold_ms=THRESHOLD_MS,
 ) -> FirstWindowFacts:
     return FirstWindowFacts(
         input_mode=input_mode,
         speech_seen=speech_seen,
         no_speech_bailed=no_speech_bailed,
         captured=captured,
-        preroll_has_data=preroll_has_data,
-        post_wake_speech_ms=post_wake_speech_ms,
-        was_playing=was_playing,
-        hardware_aec=hardware_aec,
         late_boop_available=late_boop_available,
-        dispatch_speech_threshold_ms=dispatch_speech_threshold_ms,
     )
 
 
@@ -98,75 +86,33 @@ def test_speech_seen_but_nothing_captured_is_nothing():
     assert action.cancel_listen is False
 
 
-# --- Preroll-rescue ---------------------------------------------------------
+# --- No-speech bail collapses to boop-then-listen (post-AEC) ---------------
+#
+# The preroll-rescue path (PREROLL_ONLY) was removed once hardware AEC
+# stabilised the Pi preroll: the wake-fired-late short command is now caught
+# by the wider first-window VAD timeout in `run_loop`, so EVERY first-window
+# no-speech bail in alsa mode goes to the boop-then-listen second window
+# (regardless of what was in the preroll or whether playback was active).
 
 
-def test_preroll_rescue_when_not_playing_and_enough_speech():
-    action = decide_after_first_window(
-        _first(
-            no_speech_bailed=True,
-            preroll_has_data=True,
-            was_playing=False,
-            post_wake_speech_ms=THRESHOLD_MS,
-        )
-    )
-    assert action.kind == ActionKind.DISPATCH
-    assert action.wav_source == WavSource.PREROLL_ONLY
-    # No user-anchored speech-end -> no tick, but the deferred ack IS scheduled.
-    assert action.play_tick is False
-    assert action.schedule_ack is True
+def test_no_speech_bail_always_opens_second_window_even_with_preroll_voice():
+    # Formerly a preroll-rescue (voiced speech in the post-wake preroll); now
+    # there is no rescue branch — it opens the second window like any bail.
+    action = decide_after_first_window(_first(no_speech_bailed=True))
+    assert action.kind == ActionKind.OPEN_SECOND_WINDOW
+    assert action.wav_source == WavSource.NONE
     assert action.cancel_listen is False
 
 
-def test_preroll_rescue_allowed_during_playback_with_hardware_aec():
-    action = decide_after_first_window(
-        _first(
-            no_speech_bailed=True,
-            was_playing=True,
-            hardware_aec=True,
-            post_wake_speech_ms=THRESHOLD_MS,
-        )
-    )
-    assert action.kind == ActionKind.DISPATCH
-    assert action.wav_source == WavSource.PREROLL_ONLY
-
-
-def test_preroll_rescue_suppressed_during_playback_without_hardware_aec():
-    # Spec "Rescue suppressed when audio was playing": falls through to boop.
-    action = decide_after_first_window(
-        _first(
-            no_speech_bailed=True,
-            was_playing=True,
-            hardware_aec=False,
-            post_wake_speech_ms=THRESHOLD_MS,
-            late_boop_available=True,
-        )
-    )
+def test_no_speech_bail_opens_second_window_regardless_of_prior_playback():
+    # The `was_playing` gate is gone (AEC cleans the captured preroll).
+    action = decide_after_first_window(_first(no_speech_bailed=True))
     assert action.kind == ActionKind.OPEN_SECOND_WINDOW
 
 
-def test_preroll_rescue_not_fired_when_speech_below_threshold():
-    action = decide_after_first_window(
-        _first(
-            no_speech_bailed=True,
-            was_playing=False,
-            post_wake_speech_ms=THRESHOLD_MS - 1,
-            late_boop_available=True,
-        )
-    )
-    assert action.kind == ActionKind.OPEN_SECOND_WINDOW
-
-
-def test_preroll_rescue_not_fired_when_preroll_empty():
-    action = decide_after_first_window(
-        _first(
-            no_speech_bailed=True,
-            preroll_has_data=False,
-            post_wake_speech_ms=THRESHOLD_MS,
-            late_boop_available=True,
-        )
-    )
-    assert action.kind == ActionKind.OPEN_SECOND_WINDOW
+def test_preroll_only_wav_source_is_retired():
+    # The PREROLL_ONLY rescue WAV source no longer exists.
+    assert not hasattr(WavSource, "PREROLL_ONLY")
 
 
 # --- Late-boop / give-up ----------------------------------------------------
@@ -174,7 +120,7 @@ def test_preroll_rescue_not_fired_when_preroll_empty():
 
 def test_no_speech_with_boop_available_opens_second_window():
     action = decide_after_first_window(
-        _first(no_speech_bailed=True, post_wake_speech_ms=0, late_boop_available=True)
+        _first(no_speech_bailed=True, late_boop_available=True)
     )
     assert action.kind == ActionKind.OPEN_SECOND_WINDOW
     assert action.cancel_listen is False
