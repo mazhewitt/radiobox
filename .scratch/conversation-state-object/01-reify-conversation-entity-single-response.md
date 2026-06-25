@@ -1,6 +1,6 @@
 # Change 1: reify the Conversation entity + single-response guarantee
 
-Status: ready-for-human (triaged 2026-06-16) — sequence FIRST; not gated; touches the wake loop
+Status: Resolved
 Reported: 2026-06-16
 Reporter: mazda (captured from an `/opsx:explore` session)
 
