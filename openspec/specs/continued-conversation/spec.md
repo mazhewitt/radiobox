@@ -1,0 +1,118 @@
+# continued-conversation Specification
+
+## Purpose
+TBD - created by archiving change continued-conversation-no-rewake. Update Purpose after archive.
+## Requirements
+### Requirement: A bounded no-wake follow-up window opens after a recoverable failure
+
+After a turn that fails in a way the user can recover by re-speaking, the system MAY open a single bounded follow-up window: it SHALL speak a short clarifying prompt and then listen for the user's reply **without requiring the wake word**. The window SHALL be opened only when the originating skill explicitly requests one for that turn; absent such a request, behaviour is unchanged and the system returns to wake-listening exactly as it does today.
+
+While the window is open, the orchestrator's `Conversation` is in the `AwaitingFollowUp` phase and holds the outstanding clarification (the question asked, the candidate answers, and the original failed query). The window is the same conversation as the originating turn (same `session_id`) and is bounded by a deadline; it closes on a resolved reply, on deadline expiry, or on a superseding wake.
+
+The first cut opens the window **only after a recoverable failure**, not after a successful turn. Opening after every successful turn is explicitly out of scope.
+
+#### Scenario: A recoverable failure opens one no-wake window
+
+- **WHEN** a turn fails recoverably and the originating skill requests a follow-up window
+- **THEN** the system speaks the skill's clarifying prompt
+- **AND** opens a VAD-endpointed capture that does not require the wake word
+- **AND** the conversation is in `AwaitingFollowUp` with the clarification recorded as pending
+
+#### Scenario: A successful turn does not open a follow-up window
+
+- **WHEN** a turn resolves successfully and the skill did not request a follow-up window
+- **THEN** no follow-up window opens
+- **AND** the system returns to wake-listening as it does today
+
+### Requirement: A follow-up reply is resolved by a layered order, not a single candidate match
+
+A reply captured in the follow-up window SHALL be resolved by the following order, short-circuiting at the first class that matches:
+
+1. **Dismissal** — the reply is a rejection ("nothing", "not that", "never mind", and similar). The system SHALL close the window and run nothing.
+2. **Confident complete command** — the reply independently parses as a complete, unambiguous command (a full tool call with all required arguments resolved), even if it does not answer the outstanding question. The system SHALL run it as a new turn that supersedes the outstanding clarification. This is required because a clarification prompt such as *"what would you like to play?"* is an open question whose answer space is any play intent, so a full command (e.g. "play Billie Eilish on Spotify", spoken without re-waking) is a legitimate answer and SHALL NOT be silently dropped.
+3. **In-context fragment** — the reply is a bare answer the outstanding clarification disambiguates (e.g. "Radio 4" answering "which station?"). The system SHALL run the implied action.
+4. **None of the above** — the reply does not match any class (cross-talk, unparseable, or low-confidence). The system SHALL silently DISCARD it (no dispatch to the general pipeline, no spoken response) and the window SHALL remain open until its deadline.
+
+A reply resolved by class 2 or class 3 SHALL run as a new turn in the SAME conversation (same `session_id`) with a freshly bumped epoch. The false-trigger guard for the open no-wake microphone is that only a dismissal, a confident complete command, or a known in-context answer is acted on; everything else is discarded by class 4.
+
+A class-2 command that cannot be routed to a definite action — the system cannot confidently determine which handler should take it, or the handler cannot produce a complete action from it — SHALL be DISCARDED rather than escalated to the general "unclear intent" fallback path that a wake-initiated turn would receive. An utterance captured in the no-wake window without a wake word SHALL clear a higher certainty bar than a wake-initiated one (which carried the user's explicit wake word as evidence they addressed the device); when that bar is not met, the system SHALL stay silent rather than guess.
+
+#### Scenario: An in-context fragment resolves and runs
+
+- **WHEN** the follow-up window is open with a pending clarification (e.g. "which station?")
+- **AND** the user replies with a bare answer it disambiguates ("Radio 4")
+- **THEN** the reply is run as a new turn in the same conversation with a bumped epoch
+- **AND** the requested action is performed (Radio 4 plays)
+
+#### Scenario: A confident off-topic command runs instead of being dropped
+
+- **WHEN** the follow-up window is open after a BBC failure with the open prompt "what would you like to play?"
+- **AND** the user says, without re-waking, "play Billie Eilish on Spotify" — a complete command that does not answer a BBC-station question
+- **THEN** the system runs it as a new turn that supersedes the outstanding clarification
+- **AND** the command is performed (Billie Eilish plays on Spotify)
+- **AND** it is NOT silently discarded
+
+#### Scenario: An explicit dismissal closes the window
+
+- **WHEN** the follow-up window is open
+- **AND** the user replies with a dismissal ("nothing" / "not that")
+- **THEN** the system closes the window and runs nothing
+- **AND** acknowledges that it heard the dismissal (a brief ack), distinct from a silent timeout
+
+#### Scenario: A command that cannot be confidently routed is dropped, not guessed
+
+- **WHEN** the follow-up window is open and a captured utterance looks command-like but cannot be confidently routed to a handler (or no handler produces a complete action)
+- **THEN** the system discards it
+- **AND** does NOT escalate it to the general "unclear intent" fallback a wake-initiated turn would receive
+- **AND** produces no spoken response
+
+#### Scenario: Out-of-context cross-talk is discarded
+
+- **WHEN** the follow-up window is open with a pending clarification
+- **AND** the captured audio matches no class — it is neither a dismissal, a complete command, nor an in-context answer (e.g. background TV chatter)
+- **THEN** the system discards the capture without dispatching it
+- **AND** no spoken response is produced
+- **AND** the window remains open until its deadline
+
+#### Scenario: Cross-talk before a real answer does not close the window or burn the round
+
+- **WHEN** the follow-up window is open and a captured utterance matches no class (cross-talk) and is discarded
+- **AND** the user then speaks a valid in-context answer before the deadline
+- **THEN** the window was still open for the valid answer (the discard did not close it)
+- **AND** the valid answer resolves and runs
+- **AND** the discard did not consume the conversation's one allowed follow-up round
+
+#### Scenario: A stop command during the window stops playback rather than being dismissed
+
+- **WHEN** the follow-up window is open and prior playback is active (e.g. ducked underneath)
+- **AND** the user says "stop"
+- **THEN** the system stops the playback (the stop resolves source-independently)
+- **AND** closes the follow-up window
+- **AND** "stop" is not treated as a mere window dismissal that leaves playback running
+
+#### Scenario: The window closes silently on deadline expiry
+
+- **WHEN** the follow-up window reaches its deadline with no reply that matches any class
+- **THEN** the window closes and the conversation returns to idle
+- **AND** the closure is silent (no TTS, no chime), distinct from the acknowledged close of an explicit dismissal
+
+### Requirement: A continued conversation is capped at one follow-up round
+
+A conversation SHALL carry at most ONE context-carried follow-up turn beyond the original. A turn that arrived via the follow-up window SHALL NOT itself open a further follow-up window, even if its outcome would otherwise offer one. This one-hop cap SHALL be enforced both where the window is offered (the round count is already exhausted) and where the reply is dispatched (a follow-up-sourced turn never re-arms the window). General multi-turn dialogue and topic-spanning follow-ups are out of scope.
+
+Only a follow-up turn that actually RESOLVES (a dismissal, a command, or an in-context answer that runs) consumes the one allowed round. A capture that is discarded (cross-talk, unparseable, or an unroutable command) SHALL NOT consume the round — the window remains open for a genuine reply until its deadline.
+
+#### Scenario: A follow-up turn does not chain a second window
+
+- **WHEN** a follow-up reply resolves and runs as a turn
+- **AND** that turn's outcome would, on an original turn, offer a follow-up window
+- **THEN** no second follow-up window opens
+- **AND** the system returns to wake-listening
+
+#### Scenario: A second consecutive failure does not re-prompt
+
+- **WHEN** the original turn failed and opened a follow-up window
+- **AND** the follow-up reply also fails recoverably
+- **THEN** the system returns its existing terminal failure behaviour
+- **AND** does NOT open a third window
+
