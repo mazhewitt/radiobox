@@ -521,9 +521,21 @@ fn current_local_hour_minute() -> (u32, u32) {
             }
         }
     }
-    use chrono::Timelike;
-    let now = chrono::Local::now();
-    (now.hour(), now.minute())
+    // Unit tests that don't pin the clock get a deterministic midday so a
+    // "today" query always has remaining hourly slots — otherwise their
+    // open-meteo call-count assertions flake after the local late-evening
+    // fall-through cutoff. Tests that DO exercise the fall-through set
+    // `RADIOBOX_WEATHER_NOW_HHMM` explicitly (handled above).
+    #[cfg(test)]
+    {
+        return (12, 0);
+    }
+    #[cfg(not(test))]
+    {
+        use chrono::Timelike;
+        let now = chrono::Local::now();
+        (now.hour(), now.minute())
+    }
 }
 
 /// Pick the horizon to *serve* given what the user requested. When the

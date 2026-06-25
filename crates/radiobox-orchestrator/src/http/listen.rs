@@ -191,16 +191,24 @@ pub(super) async fn post_listen(
         // Per-conversation tracing: join session_id + epoch to turn_id.
         // Only stamp when the turn is epoch-stamped (>0); `0` is the
         // unstamped CLI/`/say`/old-satellite sentinel and would otherwise
-        // pollute epoch-filtered dashboards. `session_id` equals the turn
-        // epoch this change — `begin_turn` bumps both by 1 in lockstep and
-        // never reuses a session (follow-ups are dormant) — so we derive it
-        // from the echoed `turn_epoch` rather than reading the LIVE session
-        // (which a concurrent wake could have already advanced). When
-        // follow-ups activate and session diverges from epoch, the satellite
-        // will echo session up alongside epoch.
+        // pollute epoch-filtered dashboards.
+        //
+        // `session_id` is the CONVERSATION anchor and `epoch` is the per-turn
+        // axis. They are equal on a wake turn (`begin_turn` mints both in
+        // lockstep) but DIVERGE on a no-wake follow-up RUN turn:
+        // `begin_follow_up_turn` bumps the epoch while reusing the session.
+        // The satellite echoes the originating wake turn's epoch on the
+        // follow-up `/listen`, so that echoed value IS the session anchor —
+        // captured here, immutably, BEFORE any in-handler `begin_follow_up_turn`
+        // reassigns `turn_epoch`. The RUN-turn branches re-stamp `epoch` to the
+        // bumped value, leaving `session_id` fixed so a clarification round
+        // aggregates under ONE session across its two epochs. We use the echoed
+        // value rather than reading the LIVE session (which a concurrent wake
+        // could already have advanced).
+        let session_id = turn_epoch;
         if turn_epoch > 0 {
             recv_span.set_attr("epoch", turn_epoch as i64);
-            recv_span.set_attr("session_id", turn_epoch as i64);
+            recv_span.set_attr("session_id", session_id as i64);
         }
 
         // Parsed once for the activation record; `None` when the satellite
@@ -436,6 +444,10 @@ pub(super) async fn post_listen(
             let action = crate::follow_up::classify(&pending, &utterance.text, pre, decision);
             recv_span.set_attr("source", "follow_up".to_string());
             recv_span.set_attr("follow_up_action", follow_up_action_label(&action).to_string());
+            // Join the outstanding clarification's shape to the trace so a
+            // follow-up turn is attributable to the question it answers.
+            recv_span.set_attr("pending_kind", pending.kind.as_str());
+            recv_span.set_attr("rounds_used", pending.rounds_used as i64);
             // Re-dispatch of a follow-up reply runs under a context flagged
             // `is_follow_up` so a skill won't offer a SECOND window (one-hop):
             // a second recoverable failure returns its terminal error.
@@ -479,6 +491,9 @@ pub(super) async fn post_listen(
                     let new_epoch = state.conversation.begin_follow_up_turn().await;
                     crate::conversation::set_turn_epoch(new_epoch);
                     turn_epoch = new_epoch;
+                    // Same session, advanced epoch: re-stamp so the span shows
+                    // the RUN turn's epoch while `session_id` stays the anchor.
+                    recv_span.set_attr("epoch", new_epoch as i64);
                     state
                         .conversation
                         .begin_resolving(&candidate.label, new_epoch)
@@ -530,6 +545,9 @@ pub(super) async fn post_listen(
                             let new_epoch = state.conversation.begin_follow_up_turn().await;
                             crate::conversation::set_turn_epoch(new_epoch);
                             turn_epoch = new_epoch;
+                            // Same session, advanced epoch: re-stamp the span's
+                            // epoch; `session_id` stays the conversation anchor.
+                            recv_span.set_attr("epoch", new_epoch as i64);
                             state.conversation.begin_resolving(&cmd, new_epoch).await;
                             follow_up_route = Some(routed.expect("Run ⇒ routed is Some"));
                         }

@@ -106,6 +106,17 @@ impl ClarificationKind {
     pub fn is_open(self) -> bool {
         matches!(self, ClarificationKind::RepeatThat)
     }
+
+    /// Stable snake_case label for tracing spans / logs (matches the serde
+    /// wire form).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ClarificationKind::WhichStation => "which_station",
+            ClarificationKind::WhichProgramme => "which_programme",
+            ClarificationKind::PickFrom => "pick_from",
+            ClarificationKind::RepeatThat => "repeat_that",
+        }
+    }
 }
 
 /// One resolved option a follow-up reply may be matched against. `id` is
