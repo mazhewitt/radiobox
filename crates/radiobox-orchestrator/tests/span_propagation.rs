@@ -10,9 +10,11 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use radiobox_common::TURN_ID_HEADER;
 use radiobox_orchestrator::config::{AsrFallback, Config};
+use radiobox_orchestrator::conversation::{Candidate, Clarification, ClarificationKind};
 use radiobox_orchestrator::http::router;
 use radiobox_orchestrator::server::ServerState;
 use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 use tower::util::ServiceExt;
 use tracing::subscriber::with_default;
 use tracing_subscriber::layer::SubscriberExt;
@@ -515,4 +517,149 @@ fn missing_turn_id_header_is_generated_and_tagged() {
     } else {
         std::env::remove_var("OLLAMA_BASE_URL");
     }
+}
+
+/// An Ollama stub whose `/api/chat` always returns the given raw text content.
+/// Serves both the GemmaText ASR fallback (when the real ASR is unreachable)
+/// and the follow-up decider in one process.
+async fn spawn_ollama_returning_content(
+    content: &'static str,
+) -> (String, tokio::task::JoinHandle<()>) {
+    let router = Router::new()
+        .route("/api/tags", get(|| async { Json(json!({ "models": [] })) }))
+        .route(
+            "/api/chat",
+            post(move || async move {
+                Json(json!({
+                    "message": { "role": "assistant", "content": content },
+                    "done": true,
+                    "done_reason": "stop"
+                }))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (format!("http://{addr}"), task)
+}
+
+/// `/listen` multipart carrying `source=follow_up` + the echoed `epoch`.
+fn follow_up_listen_request(
+    boundary: &str,
+    epoch: u64,
+) -> axum::http::Request<axum::body::Body> {
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFFfakeWAVE\r\n\
+         --{boundary}\r\nContent-Disposition: form-data; name=\"source\"\r\n\r\nfollow_up\r\n\
+         --{boundary}\r\nContent-Disposition: form-data; name=\"epoch\"\r\n\r\n{epoch}\r\n\
+         --{boundary}--\r\n"
+    );
+    axum::http::Request::builder()
+        .method("POST")
+        .uri("/listen")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(axum::body::Body::from(body))
+        .expect("listen request")
+}
+
+/// 7.2 — a resolved follow-up RUN turn keeps the `session_id` ANCHOR of the
+/// originating wake turn while its `epoch` advances, so session-level trace
+/// aggregation groups the wake turn and its clarification reply under ONE
+/// `session_id` rather than splitting the round across two epochs. Also pins
+/// the `pending_kind` / `rounds_used` join added in the same task.
+#[test]
+fn follow_up_run_turn_shares_session_id_across_advancing_epoch() {
+    let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    // `answer:radio4` both transcribes the reply (GemmaText fallback, the real
+    // ASR is unreachable) AND classifies it as picking the closed candidate.
+    let (ollama_url, ollama_task) = rt.block_on(spawn_ollama_returning_content("answer:radio4"));
+    let prev_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", &ollama_url);
+
+    let state = ServerState::new(base_config()).expect("server state");
+
+    // Wake turn: epoch == session == 1, then open a closed follow-up window.
+    rt.block_on(async {
+        let epoch = state.conversation.begin_turn().await;
+        assert_eq!(epoch, 1, "first wake turn mints epoch/session 1");
+        state
+            .conversation
+            .open_follow_up(
+                Clarification {
+                    skill: "bbc".to_string(),
+                    kind: ClarificationKind::WhichStation,
+                    candidates: vec![Candidate {
+                        id: "radio4".to_string(),
+                        label: "Radio 4".to_string(),
+                    }],
+                    original_query: "the archers omnibus".to_string(),
+                    prompt_spoken: "Which station?".to_string(),
+                    rounds_used: 0,
+                },
+                Instant::now() + Duration::from_secs(30),
+                1,
+            )
+            .await;
+    });
+
+    let app = router(state.clone());
+    let (sub, span_buf) = make_capture();
+    let _response = with_default(sub, || {
+        rt.block_on(async {
+            app.oneshot(follow_up_listen_request("sp72-boundary", 1))
+                .await
+                .expect("response")
+        })
+    });
+
+    let lines = span_buf.lock().unwrap();
+    let spans: Vec<Value> = lines
+        .iter()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    let recv = spans
+        .iter()
+        .find(|v| v["stage"].as_str() == Some("orch.recv"))
+        .unwrap_or_else(|| panic!("orch.recv span missing; spans: {spans:?}"));
+
+    // session_id stays the wake turn's anchor (1) ...
+    assert_eq!(
+        recv["attrs"]["session_id"].as_i64(),
+        Some(1),
+        "session_id must stay the wake turn's anchor; span: {recv}"
+    );
+    // ... while `epoch` advanced to the follow-up RUN turn (2): ONE session,
+    // two epochs — the clarification round is not split across session_ids.
+    assert_eq!(
+        recv["attrs"]["epoch"].as_i64(),
+        Some(2),
+        "epoch must advance on the follow-up RUN turn; span: {recv}"
+    );
+    assert_eq!(recv["attrs"]["source"].as_str(), Some("follow_up"));
+    assert_eq!(
+        recv["attrs"]["pending_kind"].as_str(),
+        Some("which_station"),
+        "the outstanding clarification kind must be joined to the span; span: {recv}"
+    );
+    assert_eq!(
+        recv["attrs"]["rounds_used"].as_i64(),
+        Some(0),
+        "rounds_used must be joined to the span; span: {recv}"
+    );
+
+    if let Some(prev) = prev_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", prev);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+    ollama_task.abort();
 }
