@@ -10,8 +10,8 @@
     "semantic_hash": ""
   },
   ".claude/settings.local.json": {
-    "mtime": 1781340706.284052,
-    "ast_hash": "b019d4df0062461d690ce3f1d0fe9e3e",
+    "mtime": 1782342020.1625257,
+    "ast_hash": "b30a7c9bca582f4ce3065bd2a304cad9",
     "semantic_hash": ""
   },
   ".scratch/a10-eq/eq_http_probe.py": {
@@ -505,8 +505,8 @@
     "semantic_hash": "d5ea39bcd0f197542c0f9c09ab04ad7a"
   },
   "crates/radiobox-orchestrator/src/http/listen.rs": {
-    "mtime": 1781739894.6818542,
-    "ast_hash": "6a2b6515c7485f2d87ed3bc7032c8a71",
+    "mtime": 1782322448.535515,
+    "ast_hash": "5ea01caf55531494aae72550d3be0d39",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/http/listening.rs": {
@@ -875,8 +875,8 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/weather.rs": {
-    "mtime": 1781724217.0419464,
-    "ast_hash": "6d860d688f961b1b042e8fa886533904",
+    "mtime": 1782342245.4356196,
+    "ast_hash": "24e41f381a5185b34ad8c4228f655b8f",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/zone.rs": {
@@ -1130,8 +1130,8 @@
     "semantic_hash": "8a5c69a2e2f0053f22a635f9971f2e93"
   },
   "crates/radiobox-orchestrator/tests/span_propagation.rs": {
-    "mtime": 1781465119.7317474,
-    "ast_hash": "9d20e2cf417d8ab866752ae574cf0e2c",
+    "mtime": 1782322295.6871965,
+    "ast_hash": "e1114d426072b5647a359fbc4a7d1118",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/tests/spotify_claim_blast_radius.rs": {
@@ -1200,8 +1200,8 @@
     "semantic_hash": "9b7d6bd5f9b09d78624e9a0c6c21f501"
   },
   "crates/radiobox-voice/src/skill.rs": {
-    "mtime": 1781725218.3170934,
-    "ast_hash": "7c5d44f1ede0832db91f908f900f062e",
+    "mtime": 1782322392.0564466,
+    "ast_hash": "d5e1a2e9612aaf3568df32195e4eb467",
     "semantic_hash": ""
   },
   "crates/radiobox-voice/src/tools.rs": {
@@ -3685,9 +3685,9 @@
     "semantic_hash": "6a84c22bff8737a509fdadb8b096de38"
   },
   "openspec/specs/audio-duck-on-wake/spec.md": {
-    "mtime": 1781212545.4126208,
-    "ast_hash": "fe3fa5fbd67d784435208813c81cb577",
-    "semantic_hash": "fe3fa5fbd67d784435208813c81cb577"
+    "mtime": 1782346614.1417708,
+    "ast_hash": "09d850350cc8c256e2f2a44bd95e1c80",
+    "semantic_hash": ""
   },
   "openspec/specs/audio-tee/spec.md": {
     "mtime": 1781212545.4126945,
@@ -3805,9 +3805,9 @@
     "semantic_hash": ""
   },
   "openspec/specs/speech-understanding/spec.md": {
-    "mtime": 1781212545.4145439,
-    "ast_hash": "5c92176f9836a9db29078c5193edb7ae",
-    "semantic_hash": "5c92176f9836a9db29078c5193edb7ae"
+    "mtime": 1782346614.143852,
+    "ast_hash": "a648b84880b198672389103f28c3d1fc",
+    "semantic_hash": ""
   },
   "openspec/specs/spoken-response/spec.md": {
     "mtime": 1781720887.2775578,
@@ -3850,8 +3850,8 @@
     "semantic_hash": "b1d1964295521ade8d9eb9b2330905e6"
   },
   "openspec/specs/wake-word-loop/spec.md": {
-    "mtime": 1781772095.1047928,
-    "ast_hash": "2352e4ccaa5234ead49cecdb51157347",
+    "mtime": 1782346614.1449454,
+    "ast_hash": "2bdeca94d9c120ff77d99bfcc09f7021",
     "semantic_hash": ""
   },
   "openspec/specs/wakeword-packaging/spec.md": {
@@ -5709,46 +5709,6 @@
     "ast_hash": "6a944acbda463ff1e2ed40e086b2358d",
     "semantic_hash": ""
   },
-  "openspec/changes/continued-conversation-no-rewake/.openspec.yaml": {
-    "mtime": 1781721396.811324,
-    "ast_hash": "bbc27e4b9d9d82db2a61a43236c8d23e",
-    "semantic_hash": ""
-  },
-  "openspec/changes/continued-conversation-no-rewake/design.md": {
-    "mtime": 1781775269.9032972,
-    "ast_hash": "2c936d538d84fd2466a9b1c2bbce9208",
-    "semantic_hash": ""
-  },
-  "openspec/changes/continued-conversation-no-rewake/proposal.md": {
-    "mtime": 1781722275.5083413,
-    "ast_hash": "df77a661eb17d8b387b0dfc94724a065",
-    "semantic_hash": ""
-  },
-  "openspec/changes/continued-conversation-no-rewake/specs/audio-duck-on-wake/spec.md": {
-    "mtime": 1781721563.5109503,
-    "ast_hash": "5e0be1c64e8ffe583e2b59d6bfc9df70",
-    "semantic_hash": ""
-  },
-  "openspec/changes/continued-conversation-no-rewake/specs/continued-conversation/spec.md": {
-    "mtime": 1781723421.5355163,
-    "ast_hash": "fc0b1a7659eb1e21d61917580201ee20",
-    "semantic_hash": ""
-  },
-  "openspec/changes/continued-conversation-no-rewake/specs/speech-understanding/spec.md": {
-    "mtime": 1781722417.6659214,
-    "ast_hash": "37f7d3bdc9f060f8b44ce5999cca520e",
-    "semantic_hash": ""
-  },
-  "openspec/changes/continued-conversation-no-rewake/specs/wake-word-loop/spec.md": {
-    "mtime": 1781775254.1214921,
-    "ast_hash": "02493da0bc5950bd3f103093fdef1e19",
-    "semantic_hash": ""
-  },
-  "openspec/changes/continued-conversation-no-rewake/tasks.md": {
-    "mtime": 1781781747.270802,
-    "ast_hash": "da8d727a9a06d8c9b83f54fb9671a651",
-    "semantic_hash": ""
-  },
   "crates/radiobox-orchestrator/src/follow_up.rs": {
     "mtime": 1781726493.3043435,
     "ast_hash": "087f6f9d4f1a560aae90c44dc6639ec6",
@@ -5782,6 +5742,11 @@
   "sounds/followup-nothing.wav": {
     "mtime": 1781781638.8108685,
     "ast_hash": "d0699e4daf6c0da07d3cebbe1aab46be",
+    "semantic_hash": ""
+  },
+  "openspec/specs/continued-conversation/spec.md": {
+    "mtime": 1782346614.142294,
+    "ast_hash": "263eb0e39b5984755c45ffa3c0b5bdac",
     "semantic_hash": ""
   }
 }
