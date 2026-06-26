@@ -1,6 +1,6 @@
 # OpenWakeWord late-fire tuning — reduce post-wake preroll dependence
 
-Status: blocked-on-data (see [../wake-late-fire-instrument-gap/](../wake-late-fire-instrument-gap/))
+Status: blocked-on-data — the wake-to-command-gap instrumentation that unblocks this SHIPPED (gap span deployed via `openspec/changes/archive/2026-06-06-deploy-reliability-and-wake-gap-quick-wins/`); now waiting on a week of real activations to decide whether the median justifies action
 
 ## What
 
@@ -17,8 +17,9 @@ which simplifies dispatch and reduces preroll-bleed dependence.
 ## Why this matters
 
 1. **Simpler dispatch**: a tighter wake model could let paths 2+3 of
-   the four-path dispatch collapse into one (see
-   [../wake-loop-four-dispatch-paths-refactor/](../wake-loop-four-dispatch-paths-refactor/)).
+   the dispatch loop collapse further (the wake-loop dispatch-path
+   refactor already shipped 2026-06-18, collapsing 4 paths to 2 once
+   XVF3800 AEC landed).
 2. **Better far-field**: late firing is worse at low SNR. A better
    model = more reliable trigger across the room.
 3. **Lower wake-to-confirm latency**: every ms of detect latency is
@@ -32,10 +33,10 @@ Two reasons to hold:
 1. **No data yet.** The 96-700 ms range above is from a handful of
    manual UTM activations. We need the distribution from real use
    before deciding whether the median justifies any action — let
-   alone which action. The instrumentation in
-   [../wake-late-fire-instrument-gap/](../wake-late-fire-instrument-gap/)
-   is the unblocker. A week of activations might say "median 60 ms,
-   nothing to do" and this issue gets closed.
+   alone which action. The instrumentation that unblocks this shipped
+   (gap span via `archive/2026-06-06-deploy-reliability-and-wake-gap-quick-wins`).
+   A week of activations might say "median 60 ms, nothing to do" and
+   this issue gets closed.
 
 2. **The dispatch refactor doesn't need this.** The four-paths
    collapse is gated on AEC (Slice 9 / XVF3800), not on wake model.
@@ -104,7 +105,7 @@ not a runtime decision.
 
 ## Related
 
-- [../wake-late-fire-instrument-gap/](../wake-late-fire-instrument-gap/) — DO NOW; unblocks this
-- [../wake-loop-four-dispatch-paths-refactor/](../wake-loop-four-dispatch-paths-refactor/) — downstream beneficiary
+- wake-to-command-gap instrumentation — SHIPPED (`archive/2026-06-06-deploy-reliability-and-wake-gap-quick-wins`); was the unblocker for this
+- wake-loop dispatch-path refactor — SHIPPED 2026-06-18 (4→2 paths); downstream beneficiary
 - [../wake-to-confirmation-latency-observability/](../wake-to-confirmation-latency-observability/) — overlapping measurement family
 - [../preroll-radio-bleed-needs-aec/](../preroll-radio-bleed-needs-aec/) — AEC dependency for the dispatch-paths collapse

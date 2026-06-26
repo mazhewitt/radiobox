@@ -1,6 +1,6 @@
 # Change 3: picker last-turn-skill prior (topic-spanning follow-ups)
 
-Status: blocked-on-dependency (triaged 2026-06-16) — deferred; only if topic-spanning follow-ups get prioritized; needs Change 2 first
+Status: deferred (triaged 2026-06-16) — Change 2 dependency now SHIPPED (archived 2026-06-25); remains deferred until topic-spanning follow-ups are prioritized
 Reported: 2026-06-16
 Reporter: mazda (captured from an `/opsx:explore` session)
 
@@ -13,8 +13,8 @@ user changes topic." Once the `Conversation` entity exists (Change 1) and carrie
 skill as a **soft prior**, so a topic-spanning follow-up routes back to the right
 skill.
 
-This promotes
-[`.scratch/continued-conversation-no-rewake/02-skill-ownership-across-turns.md`](../continued-conversation-no-rewake/02-skill-ownership-across-turns.md).
+This subsumes the former `scratch/continued-conversation-no-rewake/02-skill-ownership-across-turns.md`
+(removed once Change 2 shipped; its four open questions are folded in below).
 
 ## Why deferred (out of the first cut)
 
