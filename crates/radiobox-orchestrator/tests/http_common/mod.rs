@@ -91,6 +91,53 @@ pub async fn spawn_unpause_tracking_resolver() -> (TestServer, Arc<Mutex<Vec<Str
     (spawn_server(router).await, requests)
 }
 
+/// Resolver stub that tracks both `/volume/host` and `/unpause` POSTs in
+/// order. `/volume/host` returns a valid `{ volume_percent, clamped }` body so
+/// a volume command succeeds; `/unpause` returns `playing`. Used to assert that
+/// a successful volume command during a ducked window still resumes playback.
+pub async fn spawn_volume_unpause_tracking_resolver() -> (TestServer, Arc<Mutex<Vec<String>>>) {
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let vol_tracked = requests.clone();
+    let unpause_tracked = requests.clone();
+
+    let router = Router::new()
+        .route(
+            "/health",
+            get(|| async { (StatusCode::OK, Json(json!({ "ok": true }))) }),
+        )
+        .route(
+            "/volume/host",
+            post(move || {
+                let tracked = vol_tracked.clone();
+                async move {
+                    tracked
+                        .lock()
+                        .expect("volume tracker lock")
+                        .push("volume/host".to_string());
+                    (
+                        StatusCode::OK,
+                        Json(json!({ "volume_percent": 60, "clamped": false })),
+                    )
+                }
+            }),
+        )
+        .route(
+            "/unpause",
+            post(move || {
+                let tracked = unpause_tracked.clone();
+                async move {
+                    tracked
+                        .lock()
+                        .expect("unpause tracker lock")
+                        .push("unpause".to_string());
+                    (StatusCode::OK, Json(json!({ "state": "playing" })))
+                }
+            }),
+        );
+
+    (spawn_server(router).await, requests)
+}
+
 pub fn env_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
