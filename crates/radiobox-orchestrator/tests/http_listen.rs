@@ -242,6 +242,77 @@ async fn listen_no_toolcall_resumes_when_prior_listen_window_ducked() {
     }
 }
 
+/// Regression for `.scratch/bbc-doesnt-resume-after-volume-change`: a
+/// SUCCESSFUL volume command spoken during a ducked BBC listen window must
+/// resume BBC at end-of-listen (fire `/unpause`), not leave it paused. The
+/// volume skill never touches `PlaybackIntent`, so the window stays
+/// `ListenDucked` and `complete` → `attempt_implicit_unpause` must run.
+#[tokio::test]
+async fn listen_volume_command_resumes_ducked_bbc() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    // Audio → ASR(unreachable) → GemmaText fallback hits this /api/chat stub,
+    // which returns a playback_control volume_up tool call (same shape the
+    // real model emits for "louder").
+    let ollama = spawn_ollama_returning_tool(
+        "playback_control",
+        json!({ "action": "volume_up", "heard_text": "louder" }),
+    )
+    .await;
+    std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let (resolver, requests) = spawn_volume_unpause_tracking_resolver().await;
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.resolver_url = resolver.base_url.clone();
+
+    let state = ServerState::new(cfg).expect("server state");
+    // Simulate a preceding /listening/start that ducked BBC playback
+    // (Playing → ListenDucked under one lock).
+    state
+        .conversation
+        .note_provider_playing(radiobox_orchestrator::spotify::Provider::Bbc)
+        .await;
+    let _token = state.conversation.start(&state).await;
+
+    let app = router(state.clone());
+
+    let response = app
+        .oneshot(multipart_listen_request(
+            "radiobox-boundary-volume",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            Some("4000"),
+            Some("0.88"),
+            Some("hey_jarvis"),
+        ))
+        .await
+        .expect("listen wakeword response");
+
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("listen wakeword body");
+    let json: Value = serde_json::from_slice(&body).expect("listen wakeword JSON");
+    assert_eq!(status, StatusCode::OK, "volume command should succeed: {json}");
+    assert_eq!(json["ok"], Value::Bool(true));
+    assert_eq!(json["tool"], Value::String("playback_control".to_string()));
+
+    let requests = requests.lock().expect("tracked requests lock");
+    // The volume reached the host mixer, AND BBC resumed at end-of-listen.
+    assert_eq!(
+        requests.as_slice(),
+        ["volume/host", "unpause"],
+        "expected volume applied then BBC resumed, got {requests:?}"
+    );
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
+
 /// `audible-no-route-feedback`: a confident wakeword turn that the LLM
 /// declines (no tool call) speaks the dedicated apology — not the generic
 /// "Sorry, something went wrong." — exactly once via the Piper path.
