@@ -101,6 +101,6 @@ initial cut; the CLI above gives 80% of the value.
   schema (would need a small ADDED block for `dispatch_path`)
 - `.scratch/openwakeword-late-fire-tuning/` — needs the
   `wake_to_command_gap_ms` attr; same observability work
-- `.scratch/wake-loop-four-dispatch-paths-refactor/` — the path
-  classifier is also what tells us when a refactor would land
-  safely (no path being load-bearing)
+- wake-loop dispatch-path refactor — SHIPPED 2026-06-18 (collapsed the
+  4 paths described above to 2). This issue should be re-triaged against
+  the current 2-path loop before any implementation.

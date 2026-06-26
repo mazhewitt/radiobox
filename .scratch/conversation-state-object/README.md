@@ -1,6 +1,6 @@
 # Conversation state object — reify the turn/session entity
 
-Status: ready-for-human (triaged 2026-06-16) — decomposition decided; promote Change 1 first
+Status: in-progress — Change 1 SHIPPED (`openspec/changes/archive/2026-06-17-reify-conversation-entity/`) and Change 2 SHIPPED (`openspec/changes/archive/2026-06-25-continued-conversation-no-rewake/`); only Change 3 remains, deferred
 Reported: 2026-06-16
 Reporter: mazda (captured from an `/opsx:explore` session)
 
@@ -43,19 +43,18 @@ rework between changes.
 
 ## The changes
 
-- [01-reify-conversation-entity-single-response.md](01-reify-conversation-entity-single-response.md)
-  — **Change 1.** The entity + the override/single-response guarantee. Fixes the
-  overlap bug. Not gated. Sequence FIRST. *(Newly discovered in this session — no
-  prior scratch item.)*
-- [02-continued-conversation-no-rewake.md](02-continued-conversation-no-rewake.md)
-  — **Change 2.** Activates the dormant fields: no-wake follow-up window + the BBC
-  clarify-on-failure consumer. Gated behind the dispatch-path refactor. Promotes the
-  existing [`.scratch/continued-conversation-no-rewake/`](../continued-conversation-no-rewake/)
-  and folds in [`.scratch/scoped-dispatch-ask-again-on-failure/`](../scoped-dispatch-ask-again-on-failure/).
+- **Change 1 — SHIPPED.** The entity + the override/single-response guarantee; fixes
+  the overlap bug. Promoted and archived as
+  `openspec/changes/archive/2026-06-17-reify-conversation-entity/` (scratch source
+  `01-…` removed on promotion).
+- **Change 2 — SHIPPED.** Activates the dormant fields: no-wake follow-up window +
+  the BBC clarify-on-failure consumer. Promoted and archived as
+  `openspec/changes/archive/2026-06-25-continued-conversation-no-rewake/` (folded in
+  the former `scoped-dispatch-ask-again-on-failure` scratch item; both scratch
+  sources removed on promotion).
 - [03-picker-last-turn-skill-prior.md](03-picker-last-turn-skill-prior.md)
   — **Change 3.** Deferred. Only if topic-spanning follow-ups ("what about
-  tomorrow?") get prioritized. Promotes
-  [`.scratch/continued-conversation-no-rewake/02-skill-ownership-across-turns.md`](../continued-conversation-no-rewake/02-skill-ownership-across-turns.md).
+  tomorrow?") get prioritized. Needs Change 2 (now shipped) as its base.
 
 ## First-cut scope decision (recorded 2026-06-16)
 
@@ -67,9 +66,8 @@ rework between changes.
 
 ## Related existing scratch / specs
 
-- [`.scratch/wake-loop-four-dispatch-paths-refactor/`](../wake-loop-four-dispatch-paths-refactor/)
-  — the loop refactor Change 2 is sequenced after; the no-wake window is a new
-  dispatch path through the same loop.
+- The wake-loop dispatch-path refactor (the loop refactor Change 2 was sequenced
+  after) shipped 2026-06-18 — collapsed to 2 paths once XVF3800 AEC landed.
 - Spec deltas land in `spoken-response`, `wake-word-loop`, `audio-duck-on-wake`,
   `speech-understanding`, `skill-routing`.
 

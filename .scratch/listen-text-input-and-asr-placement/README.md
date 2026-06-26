@@ -68,8 +68,8 @@ home for ASR.
 - **Wake-word loop.** The satellite already runs OpenWakeWord locally
   and does preroll buffering. Adding local ASR on the satellite
   (Pi/satellite same hardware) would unify the audio path and let the
-  orchestrator be transcript-first. See related issue
-  [`wake-loop-four-dispatch-paths-refactor`](../wake-loop-four-dispatch-paths-refactor/).
+  orchestrator be transcript-first. (The wake-loop dispatch-path
+  refactor that reshaped this loop shipped 2026-06-18, 4→2 paths.)
 
 ### Reasons against moving ASR
 
@@ -115,4 +115,4 @@ Do them in order:
 - ASR pick rationale: [`project_followup_asr_pivot`](../../../.claude/projects/-Users-mazdahewitt-projects-Radiobox/memory/project_followup_asr_pivot.md)
 - Mac Studio is ASR host today: [`reference_mac_studio`](../../../.claude/projects/-Users-mazdahewitt-projects-Radiobox/memory/reference_mac_studio.md)
 - Mac Studio Ollama auto-start gap (same host class issue): [`project_followup_ollama_macstudio_autostart`](../../../.claude/projects/-Users-mazdahewitt-projects-Radiobox/memory/project_followup_ollama_macstudio_autostart.md)
-- Wake loop dispatch paths (related architectural cleanup): [`../wake-loop-four-dispatch-paths-refactor/`](../wake-loop-four-dispatch-paths-refactor/)
+- Wake loop dispatch paths (related architectural cleanup): the wake-loop dispatch-path refactor SHIPPED 2026-06-18 (4→2 paths)

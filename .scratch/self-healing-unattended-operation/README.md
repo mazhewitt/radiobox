@@ -38,9 +38,9 @@ This epic closes that gap: detect "alive but dead" and recover automatically.
    2026-06-03* in the same change. Bounded `q.get()` + `sd.InputStream` reopen on
    xrun prevents the freeze at source. Shipped as the pair with #1 (prevent +
    recover). `.scratch/` note deleted on close.
-3. **[[service-healthcheck-auto-restart-all-containers]]** — *IMPLEMENTED +
-   VALIDATED 2026-06-05* via `openspec/changes/generalise-container-healthchecks`
-   (awaiting archive). Scoped to the three first-party HTTP services
+3. **Quadlet healthcheck + auto-restart for every container** — *IMPLEMENTED +
+   VALIDATED 2026-06-05*, archived `openspec/changes/archive/2026-06-05-generalise-container-healthchecks/`
+   (scratch source removed on close). Scoped to the three first-party HTTP services
    (orchestrator :8080, resolver :3000, piper :8091); copies the shipped wakeword
    `Health*` stanza, port-swapped. **audio-tee dropped** — deprecated, replaced
    by `direct-48k`; no healthcheck on a daemon being removed. Central caveat is a

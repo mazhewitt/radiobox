@@ -1,6 +1,6 @@
 # Spotify refresh token gets revoked mid-session → orchestrator can't stop/pause/play
 
-Status: split — bug #2 (degraded-stop fallback) **IMPLEMENTED + deployed** (2026-06-14, `openspec/changes/stop-speaker-when-spotify-degraded/`; pending `/opsx:archive`); bug #1 (root-cause revocation) = **investigated 2026-06-15, mechanism confirmed + 4 candidates eliminated, exact trigger still unpinned** (system healthy, evidence rotated away — needs a captured recurrence)
+Status: bug #1 OPEN — bug #2 (degraded-stop fallback) **SHIPPED + archived** (`openspec/changes/archive/2026-06-15-stop-speaker-when-spotify-degraded/`); bug #1 (root-cause revocation) = **investigated 2026-06-15, mechanism confirmed + 4 candidates eliminated, exact trigger still unpinned** (system healthy, evidence rotated away — needs a captured recurrence). This file now tracks bug #1 only.
 
 ## Bug #1 investigation (2026-06-15)
 

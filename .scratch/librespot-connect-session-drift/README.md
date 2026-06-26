@@ -6,9 +6,9 @@ Reporter: mazda (via reliability theme triage)
 Epic: [[self-healing-unattended-operation]]
 
 > **Finding 2026-06-04 (explore session, while promoting #3).** This issue does
-> **not** fit the podman in-container `HealthCmd` pattern that
-> `[[service-healthcheck-auto-restart-all-containers]]` establishes, despite the
-> epic filing it as "rides #3's pattern":
+> **not** fit the podman in-container `HealthCmd` pattern that the generalised
+> container-healthcheck change (archived `2026-06-05-generalise-container-healthchecks`)
+> establishes, despite the epic filing it as "rides #3's pattern":
 > - librespot is an **upstream `giof71/librespot` image** we don't control — we
 >   can't add a `/health`, a heartbeat file, or a self-exit watchdog to it.
 > - the only **authoritative drift signal** (a `transfer` command returning 500)
@@ -48,7 +48,7 @@ fixed kitchen Pi nobody is going to SSH in to recycle it.
 
 ## Proposed shape
 
-Fits the [[service-healthcheck-auto-restart-all-containers]] pattern: give the
+Fits the generalised container-healthcheck pattern (archived `2026-06-05-generalise-container-healthchecks`): give the
 librespot container a healthcheck whose probe detects "present but not
 transferable", then let restart-on-unhealthy recycle it.
 
@@ -70,7 +70,7 @@ Open design choices (decide during promotion):
 
 ## Relationship to other work
 
-- [[service-healthcheck-auto-restart-all-containers]] — provides the
+- generalised container-healthcheck pattern (archived `2026-06-05-generalise-container-healthchecks`) — provides the
   healthcheck/restart mechanism this rides on. This issue owns the
   librespot-specific *probe* and the restart-safety nuance.
 - [[self-healing-unattended-operation]] — parent epic.
