@@ -32,58 +32,77 @@ The orchestrator SHALL resolve any on-demand audio name (curated podcast or othe
 - **AND** SHALL continue with the Tier 3 leg of the merged path
 - **AND** SHALL only return `unknown_entity` when the merged candidate set produces no candidate above `MIN_PLAUSIBLE`
 
-### Requirement: Curated catalog source is a YAML-driven RSS-warmed cache
+### Requirement: Catalog source is the BBC podcast directory
 
-The curated catalog SHALL be sourced from a YAML file shipped with the resolver listing BBC programme IDs the operator wants in the Tier 1 fast path. The resolver SHALL refresh each entry's brand title and latest-episode VPID from the corresponding `https://podcasts.files.bbci.co.uk/<programme_id>.rss` feed on startup and on a recurring 1-hour interval. The cache SHALL live in memory inside the resolver process and SHALL be the only source consulted by the merged on-demand path's Tier 1 leg.
+The Tier 1 catalog SHALL be sourced from the BBC podcast directory at `https://www.bbc.co.uk/podcasts.json`, fetched once at resolver startup and re-fetched when the held copy is older than 24 hours. Each catalog entry SHALL carry the programme ID (`shortTitle`), canonical title, RSS feed URL, network ID, and last-publish date taken directly from the directory; the resolver SHALL NOT fetch per-entry RSS feeds to build the catalog. The catalog SHALL live in memory inside the resolver process and SHALL be the only source consulted by the merged on-demand path's Tier 1 leg.
 
-#### Scenario: YAML PIDs are warmed at startup before the listener binds
+#### Scenario: Directory is loaded at startup before the listener binds
 
 - **WHEN** the resolver process starts
-- **THEN** the resolver SHALL read `resolver/podcasts.yaml`, fetch the RSS feed for every listed programme ID in parallel, and populate the in-memory catalog before the HTTP listener begins accepting traffic
-- **AND** each cached entry SHALL include the canonical brand title from the RSS `<title>` element, the latest episode VPID, the latest episode title, and a `fetched_at` timestamp
+- **THEN** the resolver SHALL fetch the directory JSON (with a bounded timeout) and populate the in-memory catalog before the HTTP listener begins accepting traffic
+- **AND** SHALL log the resulting entry count and the source used (`network`, `snapshot`, or `empty`)
 
-#### Scenario: Periodic refresh updates the cache
+#### Scenario: Successful fetch persists a snapshot
 
-- **WHEN** the resolver has been running for an hour since the last refresh
-- **THEN** the refresher SHALL re-fetch the RSS feed for every YAML entry in parallel
-- **AND** SHALL update the cached entry on a successful response
-- **AND** SHALL leave the existing cached entry in place on a failure (transient or permanent)
+- **WHEN** a directory fetch succeeds
+- **THEN** the resolver SHALL write the raw directory JSON to the configured snapshot path, best-effort
+- **AND** a snapshot write failure SHALL log a warning and SHALL NOT affect the in-memory catalog
 
-#### Scenario: A YAML PID with no RSS feed is excluded from the cache
+#### Scenario: Startup fetch failure falls back to the snapshot
 
-- **WHEN** the resolver warms a YAML entry whose RSS feed returns a non-2xx response or fails to parse on the very first fetch
-- **THEN** the resolver SHALL log a single WARN line identifying the programme ID and the error
-- **AND** the entry SHALL NOT appear in the in-memory cache for that process lifetime
-- **AND** the Tier 1 leg of the merged path SHALL behave as if the entry were not in the YAML
+- **WHEN** the startup directory fetch fails
+- **AND** a previously persisted snapshot exists
+- **THEN** the resolver SHALL populate the catalog from the snapshot
+- **AND** the HTTP listener SHALL bind normally
 
-#### Scenario: Whole-tick failure preserves the existing cache
+#### Scenario: No network and no snapshot degrades to Tier 3, not failure
 
-- **WHEN** every entry's refresh fails on a single tick (e.g. BBC unreachable)
-- **THEN** the existing cache contents SHALL be preserved unchanged
-- **AND** the resolver SHALL continue to short-circuit on cached entries
-- **AND** the next tick SHALL retry on the regular schedule
+- **WHEN** the startup directory fetch fails
+- **AND** no snapshot exists
+- **THEN** the resolver SHALL log a single WARN and start with an empty catalog
+- **AND** startup SHALL NOT fail on catalog grounds
+- **AND** on-demand requests SHALL continue to resolve via the Tier 3 leg of the merged path
 
-#### Scenario: A malformed YAML PID fails resolver startup
+#### Scenario: Periodic refresh is daily and failure-tolerant
 
-- **WHEN** an entry in `podcasts.yaml` does not match the canonical BBC programme ID regex `^b[0-9a-z]{7}$`
-- **THEN** resolver startup SHALL fail loudly with an error identifying the offending entry
-- **AND** the HTTP listener SHALL NOT begin accepting traffic
+- **WHEN** the recurring refresh tick fires and the held directory copy is older than 24 hours
+- **THEN** the resolver SHALL re-fetch the directory and replace the in-memory catalog on success
+- **AND** a fetch failure SHALL preserve the existing in-memory catalog unchanged and retry on a later tick
+
+#### Scenario: Malformed directory entries are skipped, not fatal
+
+- **WHEN** a fetched directory contains entries missing a title or feed URL
+- **THEN** the resolver SHALL exclude those entries from the catalog
+- **AND** SHALL log the count of skipped entries
+- **AND** SHALL load all well-formed entries normally
 
 ### Requirement: Podcast name resolution
 
-The merged on-demand path's Tier 1 leg SHALL match the heard name against the **canonical brand title learned from each cached YAML entry's RSS feed**, using the same normalised token-overlap scoring (`scoreTitle`) that the merged path applies to Tier 3 candidates. Short-circuit eligibility SHALL be governed by the existing `HIGH_CONFIDENCE` threshold; an entry whose title scores at or above the threshold against the heard name is eligible to short-circuit Tier 3. The catalog SHALL NOT carry alias lists. The catalog SHALL NOT carry PID-self-mapping pass-through entries; a canonical BBC programme ID supplied as the `name` argument SHALL be detected by regex (`^b[0-9a-z]{7}$`) at the call site.
+The merged on-demand path's Tier 1 leg SHALL match the heard name against the canonical titles of all directory catalog entries, using the same normalised token-overlap scoring (`scoreTitle`) that the merged path applies to Tier 3 candidates. Short-circuit eligibility SHALL be governed by the existing `HIGH_CONFIDENCE` threshold. When two entries' titles score equally, the entry with the most recent last-publish date SHALL win. When no entry reaches `HIGH_CONFIDENCE` by token overlap, a phonetic pass (Double Metaphone over precomputed title encodings) MAY contribute at most one additional candidate to the merged set; a phonetic-only match SHALL score below `HIGH_CONFIDENCE` and SHALL NOT short-circuit Tier 3. The catalog SHALL NOT carry alias lists. A canonical BBC programme ID supplied as the `name` argument SHALL be detected by regex (`^b[0-9a-z]{7}$`) at the call site.
 
-#### Scenario: Heard name matches a cached brand title strongly enough to short-circuit
+#### Scenario: Heard name matches a directory title strongly enough to short-circuit
 
-- **WHEN** the user runs `radiobox play audio in-our-time` (or utters "play in our time")
-- **AND** the YAML lists `b006qykl` and the cache holds an entry with brand title "In Our Time"
-- **THEN** `scoreTitle("in our time", "In Our Time")` returns at least `HIGH_CONFIDENCE`
-- **AND** the Tier 1 leg returns the cached candidate
+- **WHEN** the user utters "play more or less"
+- **AND** the directory catalog holds an entry titled "More or Less"
+- **THEN** `scoreTitle("more or less", "More or Less")` returns at least `HIGH_CONFIDENCE`
+- **AND** the Tier 1 leg returns that entry as the candidate
 - **AND** the merged path short-circuits Tier 3
 
-#### Scenario: Heard name does not match any cached title strongly enough
+#### Scenario: Duplicate titles tie-break on freshness
 
-- **WHEN** the user utters a name that no cached brand title scores against at or above `HIGH_CONFIDENCE`
+- **WHEN** the heard name scores equally against two catalog entries with the same title (e.g. the Radio 4 and World Service editions of "More or Less")
+- **THEN** the Tier 1 leg SHALL return the entry with the most recent last-publish date
+
+#### Scenario: Phonetic near-miss surfaces a candidate without short-circuiting
+
+- **WHEN** the user's heard name (e.g. a misheard "moral less") scores below `HIGH_CONFIDENCE` against every catalog title by token overlap
+- **AND** its Double Metaphone encoding matches a catalog title's encoding
+- **THEN** the Tier 1 leg SHALL contribute that entry to the merged candidate set with a score below `HIGH_CONFIDENCE`
+- **AND** the merged path SHALL NOT short-circuit Tier 3 on that candidate
+
+#### Scenario: Heard name does not match any catalog title strongly enough
+
+- **WHEN** the user utters a name that no catalog title scores against at or above `HIGH_CONFIDENCE` and no phonetic match exists
 - **THEN** the Tier 1 leg contributes no candidate to the merged set
 - **AND** the merged path proceeds with whatever Tier 3 returns
 - **AND** the resolver SHALL NOT 404 solely on the basis of a Tier 1 miss
@@ -92,19 +111,18 @@ The merged on-demand path's Tier 1 leg SHALL match the heard name against the **
 
 - **WHEN** the user runs `radiobox play audio b006qykl`
 - **THEN** the resolver recognises the input as a canonical programme ID by regex
-- **AND** does NOT depend on a self-mapping catalog entry to do so
+- **AND** does NOT depend on a catalog entry to do so
 
 ### Requirement: Live resolver integration tests for Tier 1 podcast RSS resolution
 
-The resolver live integration test suite SHALL verify that a known YAML-listed brand resolves via the Tier 1 fast path within the unified `kind: "audio"` resolve contract.
+The resolver live integration test suite SHALL verify that a directory-listed brand resolves via the Tier 1 fast path within the unified `kind: "audio"` resolve contract.
 
-#### Scenario: Play known YAML brand via Tier 1 short-circuit
+#### Scenario: Play directory-listed brand via Tier 1 short-circuit
 
 - **WHEN** the resolver live integration POSTs `{ kind: "audio", name: "in our time" }` to `/play`
-- **AND** `b006qykl` is listed in `resolver/podcasts.yaml`
+- **AND** "In Our Time" is present in the directory catalog
 - **THEN** the responder SHALL return HTTP 200
 - **AND** the response SHALL include `source: "tier1"` and `state: "playing"`
-- **AND** the response SHALL reference programme ID `b006qykl`
 - **AND** the resolver log SHALL include `rank_path_pre: "catalog_short_circuit"`
 
 #### Scenario: Unknown audio name returns 404
@@ -151,7 +169,7 @@ The UTM full e2e test stage SHALL include a fixture script that verifies on-dema
 
 This capability SHALL cover only BBC podcast and on-demand programme resolution via BBC tier1 RSS feeds and tier3 browser fallback. It SHALL NOT cover Spotify shows, Apple podcasts, or any non-BBC podcast surface.
 
-When the user utters the marker noun `podcast` adjacent to a target name (`the podcast <X>`, `<X> podcast`, `the <X> podcast`) or appends "on spotify" to a show name, routing SHALL be handled by the `spotify-playback` capability, not by this capability. The orchestrator SHALL NOT dispatch `play_audio` for such utterances, and the resolver's `podcasts.yaml` tier1 catalog SHALL NOT be consulted. This holds even when the named show happens to also exist in `resolver/podcasts.yaml` — the marker noun is treated as a behavioural signal (Spotify resume semantics) rather than a provider tag.
+When the user utters the marker noun `podcast` adjacent to a target name (`the podcast <X>`, `<X> podcast`, `the <X> podcast`) or appends "on spotify" to a show name, routing SHALL be handled by the `spotify-playback` capability, not by this capability. The orchestrator SHALL NOT dispatch `play_audio` for such utterances, and the resolver's tier1 catalog SHALL NOT be consulted. This holds even when the named show happens to also exist in the tier1 directory catalog — the marker noun is treated as a behavioural signal (Spotify resume semantics) rather than a provider tag.
 
 Utterances without the `podcast` marker and without "on spotify" continue to route to this capability via the existing `play_audio` tool and the resolver's merged tier1 + tier3 path, unchanged.
 
@@ -167,6 +185,6 @@ Utterances without the `podcast` marker and without "on spotify" continue to rou
 - **WHEN** the user utters "play the in our time podcast" or "play in our time on spotify"
 - **THEN** the orchestrator routes to the `spotify-playback` capability
 - **AND** no `play_audio` dispatch SHALL be made
-- **AND** the resolver's `podcasts.yaml` tier1 catalog SHALL NOT be consulted
+- **AND** the resolver's tier1 catalog SHALL NOT be consulted
 - **AND** this capability SHALL NOT be involved in the response
 

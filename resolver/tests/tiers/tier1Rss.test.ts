@@ -46,4 +46,49 @@ describe('tier1Rss.resolvePodcast', () => {
       status: 502,
     })
   })
+
+  it('retries once after a transient network failure and succeeds', async () => {
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce(new Response(RSS_FIXTURE, { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const resolved = await resolvePodcast('b007qlvb', "woman's hour")
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(resolved.stream_url).toBe('https://podcasts.files.bbci.co.uk/p0xyz123.mp3')
+  })
+
+  it('retries once after a transient 5xx and succeeds', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('blip', { status: 502 }))
+      .mockResolvedValueOnce(new Response(RSS_FIXTURE, { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const resolved = await resolvePodcast('b007qlvb', "woman's hour")
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(resolved.tier).toBe('tier1')
+  })
+
+  it('gives up after the single retry and maps to upstream_bad', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(resolvePodcast('b007qlvb', "woman's hour")).rejects.toMatchObject<Partial<ResolverError>>({
+      kind: 'upstream_bad',
+      status: 502,
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not retry a 404 (deterministic miss)', async () => {
+    const fetchMock = vi.fn(async () => new Response('missing', { status: 404 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(resolvePodcast('does-not-exist', 'unknown')).rejects.toMatchObject<Partial<ResolverError>>({
+      kind: 'unknown_entity',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })

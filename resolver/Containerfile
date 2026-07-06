@@ -48,7 +48,6 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 
 COPY --from=builder /app/dist ./dist
-COPY podcasts.yaml ./
 
 # Shared dmix config so mpv can write to the C50 USB Audio device concurrently
 # with the piper TTS container. The dmix params must match the tts and

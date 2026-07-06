@@ -1,120 +1,238 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { writeFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { CatalogRefresher } from '../../src/catalog/refresher.js'
 
-const VALID_RSS = (pid: string, title: string, episodeTitle: string) => `<?xml version="1.0"?>
-<rss version="2.0">
-  <channel>
-    <title>${title}</title>
-    <item>
-      <title>${episodeTitle}</title>
-      <enclosure url="https://example.com/${pid}/m001abcd/episode.mp3" type="audio/mpeg" />
-    </item>
-  </channel>
-</rss>`
+const FIXTURE_PATH = join(__dirname, 'fixtures', 'podcasts-directory.json')
+const fixtureRaw = readFileSync(FIXTURE_PATH, 'utf8')
+
+const BASE = '2026-01-01T00:00:00Z'
 
 let tmpDir: string
-let yamlPath: string
-
-function makeYaml(pids: string[]): void {
-  const content = `podcasts:\n${pids.map(p => `  - ${p}`).join('\n')}\n`
-  writeFileSync(yamlPath, content, 'utf8')
-}
-
-const noopLogger = { warn: vi.fn(), info: vi.fn() }
+let snapshotPath: string
 
 beforeEach(() => {
-  tmpDir = mkdtempSync(join(tmpdir(), 'catalog-test-'))
-  yamlPath = join(tmpDir, 'podcasts.yaml')
-  vi.clearAllMocks()
+  tmpDir = mkdtempSync('/tmp/catalog-refresher-test-')
+  snapshotPath = join(tmpDir, 'catalog-snapshot.json')
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(BASE))
 })
 
 afterEach(() => {
+  vi.setSystemTime(new Date(BASE))
   vi.restoreAllMocks()
-  rmSync(tmpDir, { recursive: true })
+  rmSync(tmpDir, { recursive: true, force: true })
 })
 
-describe('CatalogRefresher — YAML validation', () => {
-  it('throws on a malformed PID at construction', () => {
-    makeYaml(['b006qykl', 'notvalid'])
-    expect(() => new CatalogRefresher(yamlPath, noopLogger)).toThrow(/invalid programme ID "notvalid"/)
-  })
-
-  it('throws on a PID that is too short', () => {
-    makeYaml(['b006qyk'])
-    expect(() => new CatalogRefresher(yamlPath, noopLogger)).toThrow(/invalid programme ID/)
-  })
-
-  it('accepts four valid PIDs without throwing', () => {
-    makeYaml(['b006qykl', 'b006qnmr', 'b006qpgr', 'b006qnx3'])
-    expect(() => new CatalogRefresher(yamlPath, noopLogger)).not.toThrow()
-  })
-})
-
-describe('CatalogRefresher — warm()', () => {
-  it('populates the cache on successful fetch', async () => {
-    makeYaml(['b006qykl'])
-    vi.spyOn(global, 'fetch').mockResolvedValueOnce(
-      new Response(VALID_RSS('b006qykl', 'In Our Time', 'Ep 1'), { status: 200 }),
+describe('CatalogRefresher', () => {
+  it('warm-from-fixture populates entries', async () => {
+    const logger = { warn: vi.fn(), info: vi.fn() }
+    const fetchImpl = vi.fn().mockResolvedValueOnce(
+      new Response(fixtureRaw, { status: 200 }),
     )
-    const refresher = new CatalogRefresher(yamlPath, noopLogger)
-    await refresher.warm()
 
-    const entries = refresher.entries()
-    expect(entries.size).toBe(1)
-    expect(entries.get('b006qykl')).toMatchObject({
-      programme_id: 'b006qykl',
-      brand_title: 'In Our Time',
-      latest_episode_title: 'Ep 1',
+    const refresher = new CatalogRefresher(logger, {
+      fetchImpl,
+      snapshotPath,
+      url: 'http://test.invalid',
     })
-  })
 
-  it('omits an entry from the cache when the first warm fails', async () => {
-    makeYaml(['b006qykl', 'b006qnmr'])
-    vi.spyOn(global, 'fetch')
-      .mockResolvedValueOnce(new Response(VALID_RSS('b006qykl', 'In Our Time', 'Ep 1'), { status: 200 }))
-      .mockResolvedValueOnce(new Response('', { status: 404 }))
-
-    const refresher = new CatalogRefresher(yamlPath, noopLogger)
     await refresher.warm()
 
-    const entries = refresher.entries()
-    expect(entries.size).toBe(1)
-    expect(entries.has('b006qykl')).toBe(true)
-    expect(entries.has('b006qnmr')).toBe(false)
-    expect(noopLogger.warn).toHaveBeenCalledWith(expect.stringContaining('b006qnmr'))
+    expect(refresher.entries().size).toBe(17)
+    expect(refresher.getSource()).toBe('network')
   })
 
-  it('logs cached count and yaml count after warm', async () => {
-    makeYaml(['b006qykl'])
-    vi.spyOn(global, 'fetch').mockResolvedValueOnce(
-      new Response(VALID_RSS('b006qykl', 'In Our Time', 'Ep 1'), { status: 200 }),
+  it('tick before 24h does not fetch', async () => {
+    const logger = { warn: vi.fn(), info: vi.fn() }
+    const fetchImpl = vi.fn().mockResolvedValueOnce(
+      new Response(fixtureRaw, { status: 200 }),
     )
-    const refresher = new CatalogRefresher(yamlPath, noopLogger)
+
+    const refresher = new CatalogRefresher(logger, {
+      fetchImpl,
+      snapshotPath,
+      url: 'http://test.invalid',
+    })
+
     await refresher.warm()
-    expect(noopLogger.info).toHaveBeenCalledWith(expect.stringContaining('1/1'))
+
+     // Advance 1 hour — still within the 24h threshold
+    vi.setSystemTime(new Date(Date.now() + 60 * 60 * 1000))
+
+    await (refresher as any).tick()
+
+     // fetchImpl was called once by warm; tick was a no-op
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
-})
 
-describe('CatalogRefresher — periodic refresh', () => {
-  it('keeps the prior cached value when a refresh tick fails for an entry', async () => {
-    makeYaml(['b006qykl'])
-    const fetchSpy = vi.spyOn(global, 'fetch')
-      // First warm succeeds
-      .mockResolvedValueOnce(new Response(VALID_RSS('b006qykl', 'In Our Time', 'Ep 1'), { status: 200 }))
-      // Refresh tick fails
-      .mockResolvedValueOnce(new Response('', { status: 503 }))
+  it('tick after 24h does fetch', async () => {
+    const logger = { warn: vi.fn(), info: vi.fn() }
+    const fetchImpl = vi.fn().mockResolvedValueOnce(
+      new Response(fixtureRaw, { status: 200 }),
+    )
 
-    const refresher = new CatalogRefresher(yamlPath, noopLogger)
+    const refresher = new CatalogRefresher(logger, {
+      fetchImpl,
+      snapshotPath,
+      url: 'http://test.invalid',
+    })
+
     await refresher.warm()
-    expect(refresher.entries().get('b006qykl')?.brand_title).toBe('In Our Time')
 
-    // Manually call the private refresh method via cast
-    await (refresher as any).refresh()
+     // Arm fetchImpl for the tick call
+    fetchImpl.mockResolvedValueOnce(new Response(fixtureRaw, { status: 200 }))
 
-    expect(refresher.entries().get('b006qykl')?.brand_title).toBe('In Our Time')
-    expect(noopLogger.warn).toHaveBeenCalledWith(expect.stringContaining('b006qykl'))
+     // Advance 25 hours — past the 24h threshold
+    vi.setSystemTime(new Date(Date.now() + 25 * 60 * 60 * 1000))
+
+    await (refresher as any).tick()
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(refresher.entries().size).toBe(17)
+  })
+
+  it('failed tick keeps prior entries', async () => {
+    const logger = { warn: vi.fn(), info: vi.fn() }
+    const fetchImpl = vi.fn().mockResolvedValueOnce(
+      new Response(fixtureRaw, { status: 200 }),
+    )
+
+    const refresher = new CatalogRefresher(logger, {
+      fetchImpl,
+      snapshotPath,
+      url: 'http://test.invalid',
+    })
+
+    await refresher.warm()
+    expect(refresher.entries().size).toBe(17)
+
+     // Arm fetchImpl to fail for the tick call
+    fetchImpl.mockRejectedValueOnce(new Error('down'))
+
+     // Advance 25 hours — past the 24h threshold
+    vi.setSystemTime(new Date(Date.now() + 25 * 60 * 60 * 1000))
+
+    await (refresher as any).tick()
+
+    expect(refresher.entries().size).toBe(17)
+    expect(logger.warn).toHaveBeenCalled()
+  })
+
+  it('degraded warm retries quickly and recovers without waiting for the hourly tick', async () => {
+    const logger = { warn: vi.fn(), info: vi.fn() }
+    // warm: network down, no snapshot → empty catalog
+    const fetchImpl = vi.fn().mockRejectedValueOnce(new Error('tunnel not up'))
+
+    const refresher = new CatalogRefresher(logger, {
+      fetchImpl,
+      snapshotPath,
+      url: 'http://test.invalid',
+    })
+
+    await refresher.warm()
+    expect(refresher.entries().size).toBe(0)
+    expect(refresher.getSource()).toBe('empty')
+
+    // Network comes back for the retry
+    fetchImpl.mockResolvedValueOnce(new Response(fixtureRaw, { status: 200 }))
+
+    refresher.start()
+    await vi.advanceTimersByTimeAsync(60 * 1000)
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(refresher.entries().size).toBe(17)
+    expect(refresher.getSource()).toBe('network')
+  })
+
+  it('degraded retry keeps retrying on failure and recovers on a later window', async () => {
+    const logger = { warn: vi.fn(), info: vi.fn() }
+    const fetchImpl = vi.fn()
+      .mockRejectedValueOnce(new Error('tunnel not up')) // warm
+      .mockRejectedValueOnce(new Error('still down'))    // first retry
+
+    const refresher = new CatalogRefresher(logger, {
+      fetchImpl,
+      snapshotPath,
+      url: 'http://test.invalid',
+    })
+
+    await refresher.warm()
+    refresher.start()
+
+    await vi.advanceTimersByTimeAsync(60 * 1000)
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(refresher.entries().size).toBe(0)
+
+    fetchImpl.mockResolvedValueOnce(new Response(fixtureRaw, { status: 200 }))
+    await vi.advanceTimersByTimeAsync(60 * 1000)
+
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
+    expect(refresher.entries().size).toBe(17)
+    expect(refresher.getSource()).toBe('network')
+  })
+
+  it('healthy warm does not use the fast retry cadence', async () => {
+    const logger = { warn: vi.fn(), info: vi.fn() }
+    const fetchImpl = vi.fn().mockResolvedValueOnce(
+      new Response(fixtureRaw, { status: 200 }),
+    )
+
+    const refresher = new CatalogRefresher(logger, {
+      fetchImpl,
+      snapshotPath,
+      url: 'http://test.invalid',
+    })
+
+    await refresher.warm()
+    refresher.start()
+
+    // Well past the degraded-retry window, well short of the hourly tick
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('replaces entries in place so the setCatalogCache reference stays live across a tick', async () => {
+    const logger = { warn: vi.fn(), info: vi.fn() }
+    const fetchImpl = vi.fn().mockResolvedValueOnce(
+      new Response(fixtureRaw, { status: 200 }),
+    )
+
+    const refresher = new CatalogRefresher(logger, {
+      fetchImpl,
+      snapshotPath,
+      url: 'http://test.invalid',
+    })
+
+    await refresher.warm()
+
+    // Capture the reference exactly as index.ts hands it to setCatalogCache() — once.
+    const liveRef = refresher.entries()
+    expect(liveRef.size).toBe(17)
+    expect(liveRef.has('b006qykl')).toBe(true)
+
+    // A later tick fetches a DIFFERENT directory (one new show).
+    const nextRaw = JSON.stringify({
+      podcasts: [
+        {
+          title: 'Brand New Show',
+          shortTitle: 'b0newshow',
+          feedUrl: 'https://podcasts.files.bbci.co.uk/b0newshow.rss',
+          networkId: 'radio4',
+          lastPublishDate: '2026-07-01T00:00:00+0100',
+        },
+      ],
+    })
+    fetchImpl.mockResolvedValueOnce(new Response(nextRaw, { status: 200 }))
+    vi.setSystemTime(new Date(Date.now() + 25 * 60 * 60 * 1000))
+
+    await (refresher as any).tick()
+
+    // The SAME captured reference now reflects the new catalog — no re-wiring.
+    expect(liveRef).toBe(refresher.entries())
+    expect(liveRef.size).toBe(1)
+    expect(liveRef.has('b0newshow')).toBe(true)
+    expect(liveRef.has('b006qykl')).toBe(false)
   })
 })

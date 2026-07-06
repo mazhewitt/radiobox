@@ -1,11 +1,23 @@
 import type { Page } from 'playwright'
 import { Candidate, searchCandidates } from './resolver/vpidExtraction.js'
 import { scoreTitle } from './resolver/candidatePick.js'
-import type { CatalogEntry } from './catalog/refresher.js'
+import { phoneticEncode, type CatalogEntry } from './catalog/directory.js'
 
 const HIGH_CONFIDENCE = parseFloat(
   process.env.RADIOBOX_RESOLVER_HIGH_CONFIDENCE ?? '0.9',
 )
+
+// Max Double Metaphone edit distance for a phonetic hit. 1 catches a single
+// mis-encoded syllable (e.g. "moral less" → "More or Less": MRLS vs MRRLS)
+// without pulling in unrelated titles.
+const PHONETIC_MAX_DISTANCE = 1
+
+// Minimum encoded length for a code to participate in phonetic matching. Very
+// short codes are dangerously ambiguous — "pm", "pam", "pom" all encode to the
+// 2-char "PM" (a real Radio 4 show), so a flat distance-1 rule over them would
+// mint junk candidates. Requiring ≥4-char codes keeps multi-syllable brands
+// ("More or Less" → MRLS) matchable while dropping the short-name noise.
+const MIN_PHONETIC_CODE_LEN = 4
 
 const RSS_BASE_URL = (process.env.RADIOBOX_RSS_BASE_URL ?? 'https://podcasts.files.bbci.co.uk').replace(/\/$/, '')
 const RSS_PROBE_TIMEOUT_MS = 5_000
@@ -31,10 +43,67 @@ export function setCatalogCache(cache: ReadonlyMap<string, CatalogEntry>): void 
   catalogCache = cache
 }
 
+function toCandidate(entry: CatalogEntry): Candidate {
+  return {
+    programme_id: entry.programme_id,
+    title: entry.title,
+    href: `/sounds/brand/${entry.programme_id}`,
+    source: 'tier1',
+  }
+}
+
+/** Epoch ms for a directory last-publish date; 0 if absent/unparseable. */
+function publishMs(entry: CatalogEntry): number {
+  const t = Date.parse(entry.last_publish_date)
+  return Number.isNaN(t) ? 0 : t
+}
+
 /**
- * Tier 1 leg: match heard name against the in-memory YAML-warmed catalog.
- * Scores each entry's brand_title against the query using scoreTitle and
- * returns at most one candidate (the highest scorer above HIGH_CONFIDENCE).
+ * Minimum Levenshtein distance across the two Double Metaphone code pairs.
+ * Code pairs shorter than MIN_PHONETIC_CODE_LEN are ignored (too ambiguous);
+ * if no pair qualifies, returns Infinity (never a hit).
+ */
+function phoneticDistance(a: [string, string], b: [string, string]): number {
+  let min = Infinity
+  for (const x of a) {
+    for (const y of b) {
+      if (x.length < MIN_PHONETIC_CODE_LEN || y.length < MIN_PHONETIC_CODE_LEN) continue
+      min = Math.min(min, levenshtein(x, y))
+    }
+  }
+  return min
+}
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length
+  const n = b.length
+  if (m === 0) return n
+  if (n === 0) return m
+  let prev = Array.from({ length: n + 1 }, (_, i) => i)
+  let curr = new Array<number>(n + 1)
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+    }
+    ;[prev, curr] = [curr, prev]
+  }
+  return prev[n]
+}
+
+/**
+ * Tier 1 leg: match the heard name against the in-memory directory catalog.
+ *
+ * Token pass: score every entry title with `scoreTitle`; the highest scorer at
+ * or above HIGH_CONFIDENCE is returned (ties broken by most recent last-publish
+ * date). This is the only path that can short-circuit Tier 3.
+ *
+ * Phonetic pass (only when the token pass finds no HIGH_CONFIDENCE winner): the
+ * nearest Double Metaphone match within PHONETIC_MAX_DISTANCE is contributed as
+ * a single candidate. It carries the entry's real title, which scores below
+ * HIGH_CONFIDENCE by token overlap, so it feeds the merged ranker but never
+ * short-circuits (per design D6).
  *
  * Raw PIDs (regex /^b[0-9a-z]{7}$/) are accepted directly without catalog
  * lookup — catalog self-mapping entries are not needed.
@@ -42,14 +111,7 @@ export function setCatalogCache(cache: ReadonlyMap<string, CatalogEntry>): void 
 function tier1Search(name: string): Candidate[] {
   if (PID_RE.test(name)) {
     const entry = catalogCache.get(name)
-    if (entry) {
-      return [{
-        programme_id: entry.programme_id,
-        title: entry.brand_title,
-        href: `/sounds/brand/${entry.programme_id}`,
-        source: 'tier1',
-      }]
-    }
+    if (entry) return [toCandidate(entry)]
     return [{
       programme_id: name,
       title: name,
@@ -58,22 +120,38 @@ function tier1Search(name: string): Candidate[] {
     }]
   }
 
+  // Token-overlap pass with freshness tie-break.
   let best: { entry: CatalogEntry; score: number } | null = null
   for (const entry of catalogCache.values()) {
-    const score = scoreTitle(name, entry.brand_title)
-    if (best === null || score > best.score) {
+    const score = scoreTitle(name, entry.title)
+    if (
+      best === null ||
+      score > best.score ||
+      (score === best.score && publishMs(entry) > publishMs(best.entry))
+    ) {
       best = { entry, score }
     }
   }
 
-  if (!best || best.score < HIGH_CONFIDENCE) return []
+  if (best && best.score >= HIGH_CONFIDENCE) return [toCandidate(best.entry)]
 
-  return [{
-    programme_id: best.entry.programme_id,
-    title: best.entry.brand_title,
-    href: `/sounds/brand/${best.entry.programme_id}`,
-    source: 'tier1',
-  }]
+  // Phonetic assist — contributes to the merged set, never short-circuits.
+  const q = phoneticEncode(name)
+  if (!q[0] && !q[1]) return []
+  let phon: { entry: CatalogEntry; distance: number } | null = null
+  for (const entry of catalogCache.values()) {
+    const distance = phoneticDistance(q, entry.title_phonetic)
+    if (distance > PHONETIC_MAX_DISTANCE) continue
+    if (
+      phon === null ||
+      distance < phon.distance ||
+      (distance === phon.distance && publishMs(entry) > publishMs(phon.entry))
+    ) {
+      phon = { entry, distance }
+    }
+  }
+
+  return phon ? [toCandidate(phon.entry)] : []
 }
 
 async function tier3Search(page: Page, name: string): Promise<Candidate[]> {
@@ -140,9 +218,10 @@ async function probeBrandRssFeeds(
  * and return the merged candidate list.
  *
  * Short-circuit: if Tier 1 returns a single candidate whose normalised-title
- * score against `name` is at or above HIGH_CONFIDENCE, return that single
- * candidate immediately and let the in-flight Tier 3 search complete in the
- * background (no result awaited).
+ * score against `name` is at or above HIGH_CONFIDENCE in BOTH directions
+ * (query covers title and title covers query), return that single candidate
+ * immediately and let the in-flight Tier 3 search complete in the background
+ * (no result awaited).
  *
  * Otherwise wait for both legs, run a parallel RSS probe on Tier 3 brand
  * candidates to promote any with public RSS feeds to tier1, then merge.
@@ -154,7 +233,15 @@ export async function mergedAudioSearch(page: Page, name: string): Promise<Merge
   const tier3Promise: Promise<Candidate[]> = tier3Search(page, name).catch(() => [])
 
   if (tier1.length === 1) {
-    const score = PID_RE.test(name) ? HIGH_CONFIDENCE : scoreTitle(name, tier1[0].title)
+    // Symmetric gate: the query must cover the title as well as the title
+    // covering the query. scoreTitle is recall-only, so a one-token query that
+    // is a strict subset of a catalog title ("today" ⊂ "Farming Today") scores
+    // 0.99 forward and would otherwise hijack the show while suppressing the
+    // Tier 3 search that finds the real one. Asymmetric near-matches stay in
+    // the merged set for the ranker instead.
+    const score = PID_RE.test(name)
+      ? HIGH_CONFIDENCE
+      : Math.min(scoreTitle(name, tier1[0].title), scoreTitle(tier1[0].title, name))
     if (score >= HIGH_CONFIDENCE) {
       // Fire-and-forget: don't await Tier 3. Already attached a .catch above.
       return {
