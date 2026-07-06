@@ -80,6 +80,24 @@ where
     })
 }
 
+/// A graceful non-event: the turn produced no actionable command (e.g. an
+/// empty/unintelligible transcript where the model replied with prose).
+/// It is NOT an orchestrator fault, so the response is HTTP 200 with
+/// `ok:false` and no `error` body — the satellite (which treats any
+/// `status >= 400` as a dispatch failure) does not log it as one, and
+/// error dashboards do not count user silence as `internal`.
+pub(super) fn refused<T>(result: T) -> Json<Envelope<T>>
+where
+    T: Serialize,
+{
+    Json(Envelope {
+        ok: false,
+        tool: None,
+        result: Some(result),
+        error: None,
+    })
+}
+
 /// Extract turn_id from `X-Radiobox-Turn` header, or generate a new one.
 /// Returns `(turn_id, "inherited")` or `(new_uuid, "self")`.
 pub(crate) fn extract_turn_id(headers: &HeaderMap) -> (Uuid, &'static str) {

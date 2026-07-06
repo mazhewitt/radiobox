@@ -1,8 +1,33 @@
 # Orchestrator HTTP 500 — "model did not pick any tool — replied with prose"
 
-Status: needs-info
+Status: needs-info — Case A **RESOLVED** (2026-07-02, no-route turns now return 200 `no_speech`); Case B (`play_spotify` HTTP 400) still needs the full 400 body from Pi logs.
 Reported: 2026-05-31
 Reporter: mazda
+
+## Case A resolution (2026-07-02)
+
+A no-route turn (the model replies with prose — the empty/unintelligible-
+transcript case) is now classified as a graceful USER non-event rather than an
+orchestrator fault. Previously it returned **HTTP 500 `kind:internal`**, which
+the satellite treats as a dispatch failure (`wakeword.py:719` warns + returns
+`None`, discarding follow-up parsing) and which counts user silence as
+`internal` on error dashboards.
+
+`/listen` now returns **HTTP 200** with `{ok:false, tool:null,
+result:{state:"no_speech", tts?}, error:null}` (new `refused()` envelope in
+`http/mod.rs`; branch in `http/listen.rs` `post_listen` `Err` arm). The
+confidence-gated apology ("Sorry, I didn't get that.") and the end-of-listen
+BBC resume are unchanged; the activation is now recorded `Outcome::Refused`
+(was `Error`). Regression-guarded by the updated contract tests
+`http_listen::listen_no_toolcall_resumes_when_prior_listen_window_ducked`,
+`listen_confident_no_route_speaks_apology`,
+`listen_low_confidence_no_route_stays_silent`,
+`mcp_contract_say::listen_wakeword_no_toolcall_missing_confidence_speaks_apology`,
+and `level4_http_e2e` refusal fixtures.
+
+**Case B remains open** (needs-info): pull the full HTTP 400 body for the
+`play_spotify` validation failure from Pi logs and decide stricter-prompt vs.
+graceful-fallback. Blocked on Pi log access.
 
 ## Cross-reference: voice-reliability-cold-start (2026-06-07)
 

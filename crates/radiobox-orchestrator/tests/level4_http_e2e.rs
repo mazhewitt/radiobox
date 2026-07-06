@@ -434,9 +434,12 @@ async fn assert_one_fixture(
     let (status, body) = multipart_listen(orchestrator_base_url, wav).await;
 
     if snapshot.expect_refusal {
-        if status != StatusCode::INTERNAL_SERVER_ERROR {
+        // A no-route refusal (the model replied with prose — no tool call) is a
+        // graceful USER non-event, not an orchestrator fault: 200 OK, ok:false,
+        // no tool, no error body, and a `no_speech` result.
+        if status != StatusCode::OK {
             return Err(format!(
-                "expected refusal HTTP 500, got {} with body {body}",
+                "expected refusal HTTP 200, got {} with body {body}",
                 status
             ));
         }
@@ -445,6 +448,11 @@ async fn assert_one_fixture(
         }
         if body.get("ok") != Some(&Value::Bool(false)) {
             return Err(format!("refusal should have ok=false, got body {body}"));
+        }
+        if body.pointer("/result/state") != Some(&Value::String("no_speech".to_string())) {
+            return Err(format!(
+                "refusal should have result.state=no_speech, got body {body}"
+            ));
         }
         return Ok(());
     }

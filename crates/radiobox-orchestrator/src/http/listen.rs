@@ -16,7 +16,7 @@ use crate::server::ServerState;
 
 use super::errors::{skill_failure_to_app_error, take_skill_failure_tts_diagnostics, AppError};
 use super::listening::{finalize_listen_error, maybe_speak_tts_fallback};
-use super::{attach_follow_up_signal, attach_tts_diagnostic, extract_turn_id, ok};
+use super::{attach_follow_up_signal, attach_tts_diagnostic, extract_turn_id, ok, refused};
 
 /// Short diagnostic label for a resolved [`crate::follow_up::FollowUpAction`].
 fn follow_up_action_label(action: &crate::follow_up::FollowUpAction) -> &'static str {
@@ -761,38 +761,82 @@ pub(super) async fn post_listen(
             }
             Err(failure) => {
                 // No-route = the LLM aggregator picked no tool (gemma replied
-                // with prose). This outcome gets a dedicated apology ("Sorry,
-                // I didn't get that.") rather than the generic Internal error
-                // phrase, gated on a confident-enough wake.
+                // with prose — typically an empty/unintelligible transcript).
+                // This is a graceful USER non-event, not an orchestrator fault:
+                // we speak a gentle apology ("Sorry, I didn't get that.", gated
+                // on a confident-enough wake so accidental wakes stay silent),
+                // resume any ducked playback, and return 200 OK with a
+                // `no_speech` refused outcome — so the satellite doesn't log a
+                // dispatch failure and dashboards don't count it as `internal`.
                 let is_no_route = failure
                     .message
                     .to_lowercase()
                     .contains("did not pick any tool");
-                let should_speak = failure.speak_error_on_failure
-                    && !suppress_wakeword_no_toolcall_error(
-                        &source,
-                        &failure,
+                if is_no_route {
+                    let should_speak = failure.speak_error_on_failure
+                        && !suppress_wakeword_no_toolcall_error(
+                            &source,
+                            &failure,
+                            wake_confidence_f32,
+                            state.config.no_route_wake_confidence,
+                        );
+                    let err_msg = failure.message.clone();
+                    let (_confirmation_tts, existing_error_tts) =
+                        take_skill_failure_tts_diagnostics(&failure);
+                    // Speak the apology (unless a lower layer already voiced one,
+                    // or the wake was too weak to speak). Mirrors the tts slot
+                    // `voice_error_response_with_policy` would have populated.
+                    let apology_tts = match existing_error_tts {
+                        Some(tts) => Some(tts),
+                        None if should_speak => {
+                            speak_error(&state, "Sorry, I didn't get that.").await
+                        }
+                        None => None,
+                    };
+                    let mut result_value = json!({ "state": "no_speech" });
+                    attach_tts_diagnostic(&mut result_value, apology_tts);
+                    recv_span.set_attr("outcome", "no_speech");
+                    recv_span.set_attr("route_path", route_path.as_str().to_string());
+                    recv_span.end(true);
+                    // Resume any ducked playback (state-aware: only a
+                    // `ListenDucked` window resumes), mirroring the prior
+                    // `finalize_listen_error` → `complete(None)` path.
+                    state.conversation.complete(&state, None).await;
+                    state
+                        .conversation
+                        .mark_turn_outcome(
+                            turn_epoch,
+                            crate::conversation::TurnOutcome::Resolved,
+                        )
+                        .await;
+                    record_listen_activation(
+                        &state,
+                        turn_id,
+                        wav_for_record,
+                        asr_info,
+                        Some(skill_id),
+                        crate::activations::IntentVia::None,
+                        None,
+                        None,
+                        crate::activations::Outcome::Refused,
+                        started_at,
+                        Some(err_msg),
+                        route_path,
+                        picker_pick,
+                        picker_invalid_response,
+                        picker_kind,
                         wake_confidence_f32,
-                        state.config.no_route_wake_confidence,
-                    );
+                    )
+                    .await;
+                    return refused(result_value).into_response();
+                }
+                // Real error (resolver/playback/validation/etc.): keep the
+                // generic spoken-error policy and HTTP error status unchanged.
+                let should_speak = failure.speak_error_on_failure;
                 let err_msg = failure.message.clone();
                 let (confirmation_tts, existing_error_tts) =
                     take_skill_failure_tts_diagnostics(&failure);
-                // For the no-route case, synthesize the apology here and hand it
-                // to finalize as the already-spoken error TTS, so the generic
-                // policy path doesn't also voice "Sorry, something went wrong."
-                // (`skill_failure_to_app_error` maps NoToolCall → Internal).
-                // `generic_should_speak` then stays false for this path; real
-                // errors keep the generic spoken-error policy unchanged.
-                let (existing_error_tts, generic_should_speak) =
-                    if should_speak && is_no_route && existing_error_tts.is_none() {
-                        (
-                            speak_error(&state, "Sorry, I didn't get that.").await,
-                            false,
-                        )
-                    } else {
-                        (existing_error_tts, should_speak)
-                    };
+                let generic_should_speak = should_speak;
                 let app_error = skill_failure_to_app_error(failure);
                 recv_span.set_attr("outcome", app_error.kind().to_string());
                 recv_span.set_attr("route_path", route_path.as_str().to_string());
