@@ -514,6 +514,17 @@ fn geocode_failed_outcome(
 /// Europe/Zurich (`project_deployment_single_household`), so the local
 /// hour matches open-meteo's `timezone=auto` view.
 fn current_local_hour_minute() -> (u32, u32) {
+    // Tests pin the clock per-thread, NOT via the env var: each
+    // `#[tokio::test]` runs its dispatch on its own thread, so a
+    // thread-local can't leak into concurrently-running tests. The env
+    // override below is process-global and read at dispatch time — when the
+    // §6.6 test used it, any other weather test with a dispatch in flight
+    // saw 23:45, triggered its own tomorrow refetch, and flaked its
+    // open-meteo call-count assertion.
+    #[cfg(test)]
+    if let Some((h, m)) = tests_now_hhmm::get() {
+        return (h, m);
+    }
     if let Ok(stub) = std::env::var("RADIOBOX_WEATHER_NOW_HHMM") {
         if let Some((h, m)) = stub.split_once(':') {
             if let (Ok(h), Ok(m)) = (h.parse::<u32>(), m.parse::<u32>()) {
@@ -535,6 +546,28 @@ fn current_local_hour_minute() -> (u32, u32) {
         use chrono::Timelike;
         let now = chrono::Local::now();
         (now.hour(), now.minute())
+    }
+}
+
+/// Per-thread clock override for tests (see `current_local_hour_minute`).
+#[cfg(test)]
+pub(crate) mod tests_now_hhmm {
+    use std::cell::Cell;
+
+    thread_local! {
+        static NOW: Cell<Option<(u32, u32)>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn get() -> Option<(u32, u32)> {
+        NOW.with(|c| c.get())
+    }
+
+    pub(crate) fn set(h: u32, m: u32) {
+        NOW.with(|c| c.set(Some((h, m))));
+    }
+
+    pub(crate) fn clear() {
+        NOW.with(|c| c.set(None));
     }
 }
 
@@ -1403,26 +1436,26 @@ mod channel_dispatch_tests {
     /// `activation_args.horizon` stays `"today"` (the user-stated horizon).
     #[tokio::test]
     async fn late_evening_today_falls_through_to_tomorrow_via_env_override() {
-        // Holds the same mutex as `build_state` so the env writes don't
-        // race with parallel test threads.
-        let _guard = env_mutex().lock().unwrap();
-
         let (sat_url, _sat_calls) = spawn_satellite_202().await;
         let (om_url, om_count) = spawn_open_meteo(canned_today_body()).await;
-        std::env::set_var("OPEN_METEO_BASE_URL", &om_url);
-        std::env::set_var("RADIOBOX_WEATHER_NOW_HHMM", "23:45");
-        let state = ServerState::new(test_config(sat_url)).unwrap();
-        std::env::remove_var("OPEN_METEO_BASE_URL");
+        let state = build_state(sat_url, &om_url);
+
+        // Pin the clock via the THREAD-LOCAL override, not the
+        // `RADIOBOX_WEATHER_NOW_HHMM` env var: the env var is process-global
+        // and read at dispatch time, so setting it here leaked 23:45 into
+        // every other weather test with a dispatch concurrently in flight —
+        // each did its own tomorrow refetch and flaked its open-meteo
+        // call-count assertion. `#[tokio::test]` runs this dispatch on this
+        // thread, so the thread-local is visible here and nowhere else.
+        tests_now_hhmm::set(23, 45);
 
         let ctx = OrchestratorContext::with_channel(state, Channel::Voice);
         let cmd = weather_today_command();
         let outcome = dispatch_weather(&ctx, &cmd, IntentVia::Llm)
             .await
-            .expect("dispatch_weather must succeed under the env override");
+            .expect("dispatch_weather must succeed under the clock override");
 
-        // Drop the override before another test thread re-acquires the
-        // mutex.
-        std::env::remove_var("RADIOBOX_WEATHER_NOW_HHMM");
+        tests_now_hhmm::clear();
 
         assert_eq!(
             outcome.result["horizon"], "tomorrow",
