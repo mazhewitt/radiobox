@@ -86,6 +86,20 @@ open_window() { # echoes the epoch; asserts the window opened
 trap stop_playback EXIT
 stop_playback
 
+# Flush the intent model's session state before the window-opening turns.
+# The vague "play the radio" → NoToolCall extraction is a borderline temp-0
+# decision, and Ollama's MLX runner gives cache-state-dependent completions:
+# after a full suite's traffic the same prompt flips to play_live_radio(radio 1)
+# and the window never opens (verified by exact-path A/B on 0.30.8 and 0.31.1 —
+# see .scratch/clarify-vague-request-ollama-0311/). Unloading the model
+# (keep_alive:0) kills the runner and its KV cache; the next turn reloads it.
+# This script runs on the laptop, which is also the dev Ollama host.
+OLLAMA_URL="${RADIOBOX_OLLAMA_URL:-http://127.0.0.1:11434}"
+INTENT_MODEL="${RADIOBOX_INTENT_MODEL:-gemma4:e4b-nvfp4}"
+curl -s --max-time 15 "$OLLAMA_URL/api/chat" \
+  -d "{\"model\":\"$INTENT_MODEL\",\"messages\":[],\"keep_alive\":0}" >/dev/null 2>&1 || true
+sleep 2
+
 echo "→ class 3: vague request → window → 'BBC Radio 4' resolves and plays"
 EP="$(open_window)"
 R="$(listen "$REPLY_RADIO4" follow_up "$EP")"
