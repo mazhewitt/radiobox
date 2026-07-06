@@ -117,7 +117,7 @@ echo "→ switching wakeword service to stop fixture and asserting dispatch"
 run_remote_root "
 set -euo pipefail
 cp /etc/radiobox/wakeword.env /tmp/radiobox-wakeword.env.bak
-trap 'cp /tmp/radiobox-wakeword.env.bak /etc/radiobox/wakeword.env; systemctl restart radiobox-wakeword.service >/dev/null 2>&1 || true; rm -f /tmp/radiobox-wakeword.env.bak' EXIT
+trap 'cp /tmp/radiobox-wakeword.env.bak /etc/radiobox/wakeword.env; systemctl reset-failed radiobox-wakeword.service >/dev/null 2>&1 || true; systemctl restart radiobox-wakeword.service >/dev/null 2>&1 || true; rm -f /tmp/radiobox-wakeword.env.bak' EXIT
 cat > /etc/radiobox/wakeword.env <<WAKEEOF
 RADIOBOX_ORCHESTRATOR_URL=${ORCHESTRATOR_URL}
 RADIOBOX_WAKE_MODEL=${WAKE_MODEL}
@@ -130,7 +130,15 @@ RADIOBOX_WAKE_CONFIDENCE=${WAKE_CONFIDENCE}
 WAKEEOF
 journalctl --rotate >/dev/null 2>&1 || true
 journalctl --vacuum-time=1s >/dev/null 2>&1 || true
-systemctl restart radiobox-wakeword.service
+# A slow container stop (SIGKILL after 10 s) plus the unit's own Restart=
+# attempts can exhaust systemd's start-rate limit, making this restart fail
+# with 'Start request repeated too quickly' — reset-failed first, retry once.
+systemctl reset-failed radiobox-wakeword.service >/dev/null 2>&1 || true
+if ! systemctl restart radiobox-wakeword.service; then
+  sleep 5
+  systemctl reset-failed radiobox-wakeword.service >/dev/null 2>&1 || true
+  systemctl restart radiobox-wakeword.service
+fi
 dispatch_seen=0
 for _ in \$(seq 1 45); do
   if journalctl -u radiobox-wakeword.service --since '60 seconds ago' --no-pager | grep -Eq 'dispatch to .*/listen ok'; then
