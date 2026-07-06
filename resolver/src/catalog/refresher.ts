@@ -1,159 +1,103 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import yaml from 'js-yaml'
-import { XMLParser } from 'fast-xml-parser'
+import {
+  loadCatalog,
+  fetchDirectory,
+  parseDirectory,
+  writeSnapshot,
+  type CatalogEntry,
+  type CatalogSource,
+  type DirectoryOptions,
+  type Logger,
+} from './directory.js'
 
-const RSS_BASE_URL = (process.env.RADIOBOX_RSS_BASE_URL ?? 'https://podcasts.files.bbci.co.uk').replace(/\/$/, '')
-const RSS_FETCH_TIMEOUT_MS = 10_000
-const REFRESH_INTERVAL_MS = 60 * 60 * 1_000 // 1 hour
+export type { CatalogEntry, CatalogSource } from './directory.js'
 
-const PID_RE = /^b[0-9a-z]{7}$/
+const REFRESH_INTERVAL_MS = 60 * 60 * 1_000 // 1 hour ticker
+const REFRESH_MAX_AGE_MS = 24 * 60 * 60 * 1_000 // re-fetch only when the held copy is older than 24 h
+// Fast cadence while degraded (source !== 'network'). The resolver shares the
+// gluetun netns and starts before the VPN tunnel is usable, so the startup
+// fetch loses that race on every stack restart; without a fast retry the
+// catalog would stay empty until the next hourly tick.
+const DEGRADED_RETRY_MS = 60 * 1_000
 
-export interface CatalogEntry {
-  programme_id: string
-  brand_title: string
-  latest_episode_vpid: string | null
-  latest_episode_title: string | null
-  fetched_at: string
-}
-
-const xmlParser = new XMLParser({
-  ignoreAttributes: false,
-  attributeNamePrefix: '@_',
-  parseTagValue: true,
-  trimValues: true,
-})
-
-function toArray<T>(value: T | T[] | undefined): T[] {
-  if (!value) return []
-  return Array.isArray(value) ? value : [value]
-}
-
-function loadPidsFromYaml(yamlPath: string): string[] {
-  const raw = readFileSync(yamlPath, 'utf8')
-  const doc = yaml.load(raw) as { podcasts?: unknown }
-
-  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.podcasts)) {
-    throw new Error(`podcasts.yaml must have a top-level "podcasts" array`)
-  }
-
-  const pids: string[] = []
-  for (const entry of doc.podcasts) {
-    if (typeof entry !== 'string' || !PID_RE.test(entry)) {
-      throw new Error(`podcasts.yaml: invalid programme ID "${entry}" — must match ^b[0-9a-z]{7}$`)
-    }
-    pids.push(entry)
-  }
-  return pids
-}
-
-async function fetchEntry(pid: string): Promise<CatalogEntry> {
-  const ac = new AbortController()
-  const timer = setTimeout(() => ac.abort(), RSS_FETCH_TIMEOUT_MS)
-  let response: Response
-  try {
-    response = await fetch(`${RSS_BASE_URL}/${pid}.rss`, { signal: ac.signal })
-  } finally {
-    clearTimeout(timer)
-  }
-
-  if (!response.ok) {
-    throw new Error(`RSS feed returned HTTP ${response.status} for ${pid}`)
-  }
-
-  const xml = await response.text()
-  let parsed: any
-  try {
-    parsed = xmlParser.parse(xml)
-  } catch (err) {
-    throw new Error(`Failed to parse RSS for ${pid}: ${err instanceof Error ? err.message : String(err)}`)
-  }
-
-  const channel = parsed?.rss?.channel
-  const brandTitle = typeof channel?.title === 'string' ? channel.title.trim() : null
-  if (!brandTitle) {
-    throw new Error(`RSS feed for ${pid} has no <title>`)
-  }
-
-  const items = toArray(channel?.item)
-  const latest = items[0]
-  const latestEpisodeTitle = latest && typeof latest.title === 'string' ? latest.title.trim() : null
-
-  // VPID is advisory — tier1Rss.ts always plays items[0] regardless.
-  // We extract it for observability only.
-  const enclosureUrl: string | null = latest?.enclosure?.['@_url'] ?? null
-  const vpidMatch = enclosureUrl ? /\/([mp][0-9a-z]{7})\//.exec(enclosureUrl) : null
-  const latestEpisodeVpid = vpidMatch ? vpidMatch[1] : null
-
-  return {
-    programme_id: pid,
-    brand_title: brandTitle,
-    latest_episode_vpid: latestEpisodeVpid,
-    latest_episode_title: latestEpisodeTitle,
-    fetched_at: new Date().toISOString(),
-  }
-}
-
+/**
+ * Owns the in-memory podcast directory and its refresh schedule. `warm()` runs
+ * the startup load (network → snapshot → empty); `start()` arms the hourly
+ * ticker that re-fetches only when the held copy is >24 h old. The catalog map
+ * is replaced in place on every successful load so the reference handed to
+ * `setCatalogCache()` stays live across refreshes.
+ */
 export class CatalogRefresher {
-  private readonly pids: string[]
   private readonly cache = new Map<string, CatalogEntry>()
-  private readonly logger: { warn: (msg: string) => void; info: (msg: string) => void }
+  private readonly logger: Logger
+  private readonly options: DirectoryOptions
+  private lastFetchAt = 0
+  private source: CatalogSource = 'empty'
 
-  constructor(
-    yamlPath: string,
-    logger: { warn: (msg: string) => void; info: (msg: string) => void } = console,
-  ) {
-    this.pids = loadPidsFromYaml(yamlPath)
+  constructor(logger: Logger = console, options: DirectoryOptions = {}) {
     this.logger = logger
+    this.options = options
   }
 
   entries(): ReadonlyMap<string, CatalogEntry> {
     return this.cache
   }
 
+  getSource(): CatalogSource {
+    return this.source
+  }
+
+  private replace(next: Map<string, CatalogEntry>): void {
+    this.cache.clear()
+    for (const [k, v] of next) this.cache.set(k, v)
+  }
+
   async warm(): Promise<void> {
-    await Promise.all(
-      this.pids.map(async (pid) => {
-        try {
-          const entry = await fetchEntry(pid)
-          this.cache.set(pid, entry)
-        } catch (err) {
-          this.logger.warn(
-            `catalog warm: failed to fetch RSS for ${pid} — ${err instanceof Error ? err.message : String(err)}; excluded from cache`,
-          )
-        }
-      }),
-    )
-    this.logger.info(
-      `catalog warmed: ${this.cache.size}/${this.pids.length} entries cached`,
-    )
+    const { catalog, source } = await loadCatalog(this.logger, this.options)
+    this.replace(catalog)
+    this.source = source
+    // A degraded start (snapshot/empty) leaves lastFetchAt at 0 so the next tick
+    // re-fetches immediately rather than waiting 24 h.
+    this.lastFetchAt = source === 'network' ? Date.now() : 0
+    this.logger.info(`catalog loaded: ${this.cache.size} entries (source: ${source})`)
   }
 
   start(): void {
-    setInterval(() => {
-      this.refresh().catch((err) => {
-        this.logger.warn(`catalog refresh tick error: ${err instanceof Error ? err.message : String(err)}`)
-      })
-    }, REFRESH_INTERVAL_MS)
+    const arm = () => {
+      const delay = this.source === 'network' ? REFRESH_INTERVAL_MS : DEGRADED_RETRY_MS
+      setTimeout(() => {
+        this.tick()
+          .catch((err) => {
+            this.logger.warn(`catalog refresh tick error: ${err instanceof Error ? err.message : String(err)}`)
+          })
+          .finally(arm)
+      }, delay)
+    }
+    arm()
   }
 
-  private async refresh(): Promise<void> {
-    await Promise.all(
-      this.pids.map(async (pid) => {
-        try {
-          const entry = await fetchEntry(pid)
-          this.cache.set(pid, entry)
-        } catch (err) {
-          this.logger.warn(
-            `catalog refresh: failed to update ${pid} — ${err instanceof Error ? err.message : String(err)}; keeping prior value`,
-          )
-        }
-      }),
-    )
+  /**
+   * One refresh tick. No-op unless the held copy is older than 24 h. A fetch
+   * failure preserves the current in-memory catalog and retries next tick —
+   * refresh is network-only (no snapshot fallback: we already hold entries).
+   */
+  private async tick(): Promise<void> {
+    if (Date.now() - this.lastFetchAt < REFRESH_MAX_AGE_MS) return
+    try {
+      const raw = await fetchDirectory(this.options)
+      const catalog = parseDirectory(raw, this.logger)
+      writeSnapshot(raw, this.logger, this.options)
+      this.replace(catalog)
+      this.source = 'network'
+      this.lastFetchAt = Date.now()
+      this.logger.info(`catalog refreshed: ${this.cache.size} entries`)
+    } catch (err) {
+      this.logger.warn(
+        `catalog refresh failed (${err instanceof Error ? err.message : String(err)}); keeping ${this.cache.size} entries`,
+      )
+    }
   }
 }
 
-export function createRefresher(logger: { warn: (msg: string) => void; info: (msg: string) => void }): CatalogRefresher {
-  const yamlPath = resolve(process.cwd(), 'podcasts.yaml')
-  return new CatalogRefresher(yamlPath, logger)
+export function createRefresher(logger: Logger): CatalogRefresher {
+  return new CatalogRefresher(logger)
 }

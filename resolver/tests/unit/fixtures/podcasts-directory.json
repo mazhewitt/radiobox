@@ -1,0 +1,186 @@
+{
+  "podcasts": [
+    {
+      "title": "In Our Time",
+      "shortTitle": "b006qykl",
+      "description": "Misha Glenny and guests discuss the ideas, people and events that have shaped our world.",
+      "networkId": "radio4",
+      "lastPublishDate": "2026-07-03T17:00:00+0100",
+      "frequency": "weekly",
+      "liveItems": 1097,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/b006qykl.rss"
+    },
+    {
+      "title": "Desert Island Discs",
+      "shortTitle": "b006qnmr",
+      "description": "Eight tracks, a book and a luxury: what would you take to a desert island? Guests share the soundtrack of their lives.",
+      "networkId": "radio4",
+      "lastPublishDate": "2026-06-28T11:00:00+0100",
+      "frequency": "weekly",
+      "liveItems": 2000,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/b006qnmr.rss"
+    },
+    {
+      "title": "Woman's Hour",
+      "shortTitle": "b007qlvb",
+      "description": "Women's voices and women's lives - topical conversations to inform, challenge and inspire.\nListen to The Woman's Hour Guide to Life on BBC Sounds: https://bbc.in/4nTa7W8",
+      "networkId": "radio4",
+      "lastPublishDate": "2026-07-03T14:18:00+0100",
+      "frequency": "daily",
+      "liveItems": 2000,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/b007qlvb.rss"
+    },
+    {
+      "title": "The Food Programme",
+      "shortTitle": "b006qnx3",
+      "description": "Investigating every aspect of the food we eat",
+      "networkId": "radio4",
+      "lastPublishDate": "2026-07-03T11:45:00+0100",
+      "frequency": "weekly",
+      "liveItems": 831,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/b006qnx3.rss"
+    },
+    {
+      "title": "More or Less",
+      "shortTitle": "p02nrss1",
+      "description": "Tim Harford explains - and sometimes debunks - the numbers and statistics used in political debate, the news and everyday life.",
+      "networkId": "radio4",
+      "lastPublishDate": "2026-07-01T09:00:00+0100",
+      "frequency": "weekly",
+      "liveItems": 1104,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/p02nrss1.rss"
+    },
+    {
+      "title": "More or Less",
+      "shortTitle": "b006qshd",
+      "description": "Tim Harford explains - and sometimes debunks - the numbers and statistics used in political debate, the news and everyday life",
+      "networkId": "radio4",
+      "lastPublishDate": "2025-09-27T06:00:00+0100",
+      "frequency": "weekly",
+      "liveItems": 26,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/b006qshd.rss"
+    },
+    {
+      "title": "World Business Report",
+      "shortTitle": "p02tb8vq",
+      "description": "The latest business and finance news from around the world, on the BBC.",
+      "networkId": "worldserviceradio",
+      "lastPublishDate": "2026-07-03T23:07:00+0100",
+      "frequency": "daily",
+      "liveItems": 69,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/p02tb8vq.rss"
+    },
+    {
+      "title": "World Business Report",
+      "shortTitle": "p00fvhj7",
+      "description": "The latest business and finance news from around the world, on the BBC.",
+      "networkId": "worldserviceradio",
+      "lastPublishDate": "2026-05-22T23:04:00+0100",
+      "frequency": "daily",
+      "liveItems": 33,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/p00fvhj7.rss"
+    },
+    {
+      "title": "From Our Own Correspondent",
+      "shortTitle": "p02nrtpm",
+      "description": "Insight, wit and analysis from BBC correspondents, journalists and writers telling stories beyond the news headlines. Presented by Kate Adie.",
+      "networkId": "radio4",
+      "lastPublishDate": "2026-06-29T19:14:00+0100",
+      "frequency": "weekly",
+      "liveItems": 1217,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/p02nrtpm.rss"
+    },
+    {
+      "title": "From Our Own Correspondent",
+      "shortTitle": "b006qjlq",
+      "description": "Insight, wit and analysis from BBC correspondents, journalists and writers from around the world",
+      "networkId": "radio4",
+      "lastPublishDate": "2026-05-30T19:48:00+0100",
+      "frequency": "weekly",
+      "liveItems": 30,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/b006qjlq.rss"
+    },
+    {
+      "title": "The Documentary Podcast",
+      "shortTitle": "p02nq0lx",
+      "description": "Hear the voices at the heart of global stories. Where curious minds can uncover hidden truths and make sense of the world. Documentary storytelling from the BBC World Service.",
+      "networkId": "worldserviceradio",
+      "lastPublishDate": "2026-07-04T04:39:00+0100",
+      "frequency": "daily",
+      "liveItems": 2000,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/p02nq0lx.rss"
+    },
+    {
+      "title": "Today in Parliament",
+      "shortTitle": "b006qtqd",
+      "description": "News, views and features on today's stories in Parliament",
+      "networkId": "radio4",
+      "lastPublishDate": "2026-07-03T23:32:00+0100",
+      "frequency": "daily",
+      "liveItems": 22,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/b006qtqd.rss"
+    },
+    {
+      "title": "The Archers",
+      "shortTitle": "b006qpgr",
+      "description": "Contemporary drama in a rural setting.",
+      "networkId": "radio4",
+      "lastPublishDate": "2026-07-03T19:15:00+0100",
+      "frequency": "daily",
+      "liveItems": 162,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/b006qpgr.rss"
+    },
+    {
+      "title": "Americast",
+      "shortTitle": "p07h19zz",
+      "description": "Insight and analysis on what's happening inside President Trump's White House. Episodes Monday, Wednesday and Friday.",
+      "networkId": "news",
+      "lastPublishDate": "2026-07-03T18:00:00+0100",
+      "frequency": "weekly",
+      "liveItems": 609,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/p07h19zz.rss"
+    },
+    {
+      "title": "Newscast",
+      "shortTitle": "p05299nl",
+      "description": "How did Andy Burnham go from mayor to PM in waiting?",
+      "networkId": "news",
+      "lastPublishDate": "2026-07-03T17:51:00+0100",
+      "frequency": "daily",
+      "liveItems": 2000,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/p05299nl.rss"
+    },
+    {
+      "title": "The Archers Omnibus",
+      "shortTitle": "b006qnkc",
+      "description": "The week's events in Ambridge",
+      "networkId": "radio4",
+      "lastPublishDate": "2026-06-27T23:59:00+0100",
+      "frequency": "weekly",
+      "liveItems": 26,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/b006qnkc.rss"
+    },
+    {
+      "title": "Kermode and Mayo's Film Review",
+      "shortTitle": "b00lvdrj",
+      "description": "Mark Kermode joins Simon Mayo to give his verdict on the week's movies",
+      "networkId": "5live",
+      "lastPublishDate": "2022-04-01T16:44:00+0100",
+      "frequency": "weekly",
+      "liveItems": 613,
+      "feedUrl": "https://podcasts.files.bbci.co.uk/b00lvdrj.rss"
+    },
+    {
+      "title": "Missing Feed Show",
+      "shortTitle": "b0missing",
+      "networkId": "radio4",
+      "lastPublishDate": "2026-06-01T00:00:00+0100"
+    },
+    {
+      "shortTitle": "b0notitle",
+      "networkId": "radio4",
+      "feedUrl": "https://podcasts.files.bbci.co.uk/b0notitle.rss",
+      "lastPublishDate": "2026-06-01T00:00:00+0100"
+    }
+  ]
+}

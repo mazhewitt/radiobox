@@ -20,12 +20,41 @@ function rssUrl(programmeId: string): string {
   return `${RSS_BASE_URL.replace(/\/$/, '')}/${programmeId}.rss`
 }
 
+// One bounded retry for transient failures (network throw or 5xx). The play
+// path parses the feed at play time, so a single VPN/CDN blip would otherwise
+// fail the whole turn — the tier1 cascade deliberately has no tier fallback.
+const TRANSIENT_RETRY_DELAY_MS = 200
+
+async function fetchFeed(url: string, headers: Record<string, string>): Promise<Response> {
+  const attempt = () => fetch(url, { headers })
+  let response: Response
+  try {
+    response = await attempt()
+  } catch {
+    await new Promise((r) => setTimeout(r, TRANSIENT_RETRY_DELAY_MS))
+    try {
+      response = await attempt()
+    } catch (error) {
+      throw new ResolverError('upstream_bad', 502, `RSS fetch failed twice for ${url}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  if (response.status >= 500) {
+    await new Promise((r) => setTimeout(r, TRANSIENT_RETRY_DELAY_MS))
+    try {
+      response = await attempt()
+    } catch (error) {
+      throw new ResolverError('upstream_bad', 502, `RSS fetch failed twice for ${url}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  return response
+}
+
 export async function resolvePodcast(programmeId: string, label: string): Promise<Resolved> {
   const url = rssUrl(programmeId)
   const turnId = currentTurnId()
   const fetchHeaders: Record<string, string> = {}
   if (turnId) fetchHeaders['X-Radiobox-Turn'] = turnId
-  const response = await fetch(url, { headers: fetchHeaders })
+  const response = await fetchFeed(url, fetchHeaders)
 
   if (response.status === 404) {
     throw new ResolverError('unknown_entity', 404, `No RSS feed found for programme ${programmeId}`)
