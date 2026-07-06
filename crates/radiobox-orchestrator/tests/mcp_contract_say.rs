@@ -231,14 +231,15 @@ async fn listen_wakeword_no_toolcall_missing_confidence_speaks_apology() {
     let (status, body) =
         multipart_listen_with_source(&orchestrator.base_url, b"RIFFfakeWAVE", "wakeword").await;
 
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    // No-route is a graceful non-event: 200 OK, ok:false, no error body.
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(body["ok"], Value::Bool(false));
     assert_eq!(body["tool"], Value::Null);
-    assert_eq!(body["error"]["kind"], Value::String("internal".to_string()));
-    assert!(body["error"]["message"]
-        .as_str()
-        .expect("error message")
-        .contains("model did not pick any tool"));
+    assert_eq!(body["error"], Value::Null);
+    assert_eq!(
+        body["result"]["state"],
+        Value::String("no_speech".to_string())
+    );
     // Fail-open: the apology is spoken via Piper (not the generic error phrase).
     assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
     assert_eq!(

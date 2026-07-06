@@ -178,11 +178,13 @@ async fn listen_wakeword_metadata_keeps_response_envelope_unchanged_for_equivale
 
 #[tokio::test]
 async fn listen_no_toolcall_resumes_when_prior_listen_window_ducked() {
-    // After the playback-intent-state-machine change, /listen's error
-    // path resumes only when PlaybackIntent was `ListenDucked` (i.e.
-    // a `/listening/start` ducked something prior). Simulate that
-    // here by transitioning the state machine manually and arming a
-    // listen-window token — same effect as a real /listening/start.
+    // A no-route turn (the model replied with prose — empty/unintelligible
+    // transcript) is a graceful USER non-event, not an orchestrator fault:
+    // it returns 200 OK with a `no_speech` refused outcome (no error body),
+    // and still resumes playback only when PlaybackIntent was `ListenDucked`
+    // (i.e. a `/listening/start` ducked something prior). Simulate that here
+    // by transitioning the state machine manually and arming a listen-window
+    // token — same effect as a real /listening/start.
     let _guard = env_guard();
     let previous = std::env::var("OLLAMA_BASE_URL").ok();
     let ollama = spawn_prose_ollama_stub().await;
@@ -217,21 +219,22 @@ async fn listen_no_toolcall_resumes_when_prior_listen_window_ducked() {
         .await
         .expect("listen wakeword response");
 
-    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), usize::MAX)
         .await
         .expect("listen wakeword body");
     let json: Value = serde_json::from_slice(&body).expect("listen wakeword JSON");
 
+    // Graceful non-event: ok:false, no error body, `no_speech` result.
     assert_eq!(json["ok"], Value::Bool(false));
     assert_eq!(json["tool"], Value::Null);
-    assert_eq!(json["result"], Value::Null);
-    assert_eq!(json["error"]["kind"], Value::String("internal".to_string()));
-    assert!(json["error"]["message"]
-        .as_str()
-        .expect("error message")
-        .contains("model did not pick any tool"));
+    assert_eq!(
+        json["result"]["state"],
+        Value::String("no_speech".to_string())
+    );
+    assert_eq!(json["error"], Value::Null);
 
+    // Ducked BBC still resumes at end-of-listen.
     let requests = requests.lock().expect("tracked requests lock");
     assert_eq!(requests.as_slice(), ["unpause"]);
 
@@ -343,7 +346,8 @@ async fn listen_confident_no_route_speaks_apology() {
         .await
         .expect("listen response");
 
-    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    // No-route is a graceful non-event, not an error (200, not 500).
+    assert_eq!(response.status(), StatusCode::OK);
 
     let calls = piper_calls.lock().unwrap().clone();
     assert_eq!(
@@ -394,7 +398,8 @@ async fn listen_low_confidence_no_route_stays_silent() {
         .await
         .expect("listen response");
 
-    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    // No-route is a graceful non-event, not an error (200, not 500).
+    assert_eq!(response.status(), StatusCode::OK);
 
     let calls = piper_calls.lock().unwrap().clone();
     assert!(
