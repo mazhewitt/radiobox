@@ -23,6 +23,8 @@ EnvironmentFile=/etc/radiobox/resolver.env
 __RESOLVER_AUDIO_DEVICE_DIRECTIVE__
 __RESOLVER_AUDIO_GROUP_DIRECTIVE__
 Volume=/var/lib/radiobox/bbc-storage-state.json:/app/bbc-storage-state.json:Z
+# Catalog snapshot survives the per-start `podman rm -f` (design D3 follow-up).
+Volume=/var/lib/radiobox/catalog-snapshot.json:/app/catalog-snapshot.json:Z
 Pull=never
 # --ipc=host lets resolver mpv share ALSA dmix shared memory with piper TTS
 # and the wakeword earcon so all three can write to the Chat 50 concurrently.
