@@ -131,6 +131,24 @@ describe('loadCatalog — failure ladder', () => {
     expect(result.catalog.size).toBe(0)
   })
 
+  it('treats a present-but-EMPTY snapshot file as absent (source: empty, not a fake snapshot)', async () => {
+    // The deployment seeds /var/lib/radiobox/catalog-snapshot.json as an EMPTY
+    // file so podman bind-mounts a file, not a directory. A never-written seed
+    // must behave exactly like a missing snapshot: JSON parse fails → empty.
+    writeFileSync(snapshotPath, '', 'utf8')
+    const logger = noopLogger()
+    const fetchImpl = vi.fn().mockRejectedValue(new Error('boom'))
+
+    const result = await loadCatalog(logger, {
+      url: 'http://test.invalid',
+      snapshotPath,
+      fetchImpl,
+    })
+
+    expect(result.source).toBe('empty')
+    expect(result.catalog.size).toBe(0)
+  })
+
   it('does NOT overwrite a good snapshot when the fetch yields zero usable entries (schema drift)', async () => {
     // Pre-seed a good snapshot, then simulate the BBC shipping an unexpected
     // top-level shape (no `podcasts` array): parse yields 0 entries. The good

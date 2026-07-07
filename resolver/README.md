@@ -144,6 +144,8 @@ The service loads `.env` automatically via `dotenv`.
 | `NORDVPN_ACCESS_TOKEN` | _(unset)_ | For automated VPN login | Token used by the Ansible-rendered guest environment to log NordVPN into a headless Linux guest before `nordvpn connect`. Add a real token before the first live bootstrap/deploy run that needs VPN automation. |
 | `NORDVPN_CONNECT_GROUP` | `uk` | No | NordVPN target used by deploy/setup automation when bringing the guest VPN up. |
 | `STORAGE_STATE_PATH` | `/app/bbc-storage-state.json` | No | Path to persisted Playwright storage state used for BBC login session restore. |
+| `RADIOBOX_CATALOG_SNAPSHOT_PATH` | `<cwd>/catalog-snapshot.json` | No | Path where the last good podcast-directory fetch is persisted (deploy sets `/app/catalog-snapshot.json`, bind-mounted from `/var/lib/radiobox/catalog-snapshot.json` so it survives container restarts). Loaded at startup when the directory fetch fails. |
+| `RADIOBOX_PODCAST_DIRECTORY_URL` | `https://www.bbc.co.uk/podcasts.json` | No | Source of the Tier 1 podcast catalog (~1,000 brands). Override to a dead endpoint to exercise the snapshot/empty failure ladder. |
 | `BBC_ID_EMAIL` | _(unset)_ | Only for login flows | BBC account email used by `POST /login` and automatic login-redirect recovery. |
 | `BBC_ID_PASSWORD` | _(unset)_ | Only for login flows | BBC account password used by `POST /login` and automatic login-redirect recovery. |
 | `RADIOBOX_PLAYBACK_STALL_MS` | `6000` | No | Wall-clock milliseconds the live-radio playback watchdog waits without `playback-time` advancing before it kills mpv and respawns it on the same URL. Set to `0` to disable the watchdog (legacy behaviour, useful as an opt-out if it misbehaves in the field). |
