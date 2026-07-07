@@ -29,6 +29,10 @@ Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(48000) }}
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
 {{ _resolver_audio_group_directive | default('# GroupAdd omitted: no capture hardware on this host') }}
 Volume=/var/lib/radiobox/bbc-storage-state.json:/app/bbc-storage-state.json:Z
+# Catalog snapshot survives the per-start `podman rm -f` (design D3 follow-up):
+# without this mount a restart while bbc.co.uk is unreachable starts from an
+# empty catalog instead of the last good directory fetch.
+Volume=/var/lib/radiobox/catalog-snapshot.json:/app/catalog-snapshot.json:Z
 {% if pipewire_enabled | default(false) | bool %}
 # §2.5: shared PipeWire/Pulse socket from the engine. mpv (--ao=pipewire) and the
 # zone controller (pw-dump/pw-metadata) reach the graph here. PIPEWIRE_RUNTIME_DIR

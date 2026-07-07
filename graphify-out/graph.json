@@ -21356,7 +21356,7 @@
       "source_location": "L12",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_maths_parser_rs_string",
-      "community": 205,
+      "community": 58,
       "norm_label": "string"
     },
     {
@@ -21396,7 +21396,7 @@
       "source_location": "L124",
       "_origin": "ast",
       "id": "maths_parser_match_fraction_prefix",
-      "community": 205,
+      "community": 58,
       "norm_label": "match_fraction_prefix()"
     },
     {
@@ -21466,7 +21466,7 @@
       "source_location": "L236",
       "_origin": "ast",
       "id": "maths_parser_parse_integer",
-      "community": 205,
+      "community": 58,
       "norm_label": "parse_integer()"
     },
     {
@@ -21476,7 +21476,7 @@
       "source_location": "L247",
       "_origin": "ast",
       "id": "maths_parser_parse_mixed_number",
-      "community": 205,
+      "community": 58,
       "norm_label": "parse_mixed_number()"
     },
     {
@@ -21486,7 +21486,7 @@
       "source_location": "L260",
       "_origin": "ast",
       "id": "maths_parser_fmt_num",
-      "community": 205,
+      "community": 58,
       "norm_label": "fmt_num()"
     },
     {
@@ -21496,7 +21496,7 @@
       "source_location": "L270",
       "_origin": "ast",
       "id": "maths_parser_parse_number",
-      "community": 205,
+      "community": 58,
       "norm_label": "parse_number()"
     },
     {
@@ -21506,7 +21506,7 @@
       "source_location": "L293",
       "_origin": "ast",
       "id": "maths_parser_make_calculate",
-      "community": 205,
+      "community": 58,
       "norm_label": "make_calculate()"
     },
     {
@@ -21546,7 +21546,7 @@
       "source_location": "L321",
       "_origin": "ast",
       "id": "maths_parser_strip_trailing_unit",
-      "community": 205,
+      "community": 58,
       "norm_label": "strip_trailing_unit()"
     },
     {
@@ -21556,7 +21556,7 @@
       "source_location": "L331",
       "_origin": "ast",
       "id": "maths_parser_match_percent",
-      "community": 205,
+      "community": 58,
       "norm_label": "match_percent()"
     },
     {
@@ -21566,7 +21566,7 @@
       "source_location": "L346",
       "_origin": "ast",
       "id": "maths_parser_match_fraction_of",
-      "community": 205,
+      "community": 58,
       "norm_label": "match_fraction_of()"
     },
     {
@@ -21576,7 +21576,7 @@
       "source_location": "L358",
       "_origin": "ast",
       "id": "maths_parser_match_arithmetic",
-      "community": 205,
+      "community": 58,
       "norm_label": "match_arithmetic()"
     },
     {
@@ -21586,7 +21586,7 @@
       "source_location": "L382",
       "_origin": "ast",
       "id": "maths_parser_match_multiplier_verb",
-      "community": 205,
+      "community": 58,
       "norm_label": "match_multiplier_verb()"
     },
     {
@@ -21596,7 +21596,7 @@
       "source_location": "L399",
       "_origin": "ast",
       "id": "maths_parser_match_recipe_scaling",
-      "community": 205,
+      "community": 58,
       "norm_label": "match_recipe_scaling()"
     },
     {
@@ -21616,7 +21616,7 @@
       "source_location": "L447",
       "_origin": "ast",
       "id": "maths_parser_is_volume_unit",
-      "community": 33,
+      "community": 58,
       "norm_label": "is_volume_unit()"
     },
     {
@@ -21756,7 +21756,7 @@
       "source_location": "L799",
       "_origin": "ast",
       "id": "maths_parser_calc_expr",
-      "community": 33,
+      "community": 58,
       "norm_label": "calc_expr()"
     },
     {
@@ -54897,7 +54897,7 @@
       "label": "wakeword_fixture_roundtrip_probe()",
       "file_type": "code",
       "source_file": "deploy/satellite/verify.sh",
-      "source_location": "L906",
+      "source_location": "L923",
       "metadata": {
         "language": "bash",
         "kind": "bash_function"
@@ -54911,7 +54911,7 @@
       "label": "xvf_live_capture_rate()",
       "file_type": "code",
       "source_file": "deploy/satellite/verify.sh",
-      "source_location": "L1042",
+      "source_location": "L1059",
       "metadata": {
         "language": "bash",
         "kind": "bash_function"
@@ -78656,7 +78656,7 @@
       "source_location": "L294",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_browser_runtime_diagnostics_are_evidence_based",
-      "community": 55,
+      "community": 643,
       "norm_label": "requirement: browser runtime diagnostics are evidence-based"
     },
     {
@@ -78666,7 +78666,7 @@
       "source_location": "L297",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_diagnose_codec_support_in_the_deployed_runtime",
-      "community": 55,
+      "community": 643,
       "norm_label": "scenario: diagnose codec support in the deployed runtime"
     },
     {
@@ -78676,7 +78676,7 @@
       "source_location": "L302",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_diagnose_bbc_live_playback_behavior",
-      "community": 55,
+      "community": 643,
       "norm_label": "scenario: diagnose bbc live playback behavior"
     },
     {
@@ -78986,7 +78986,7 @@
       "source_location": "L471",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_playback_is_controlled_exclusively_through_playback",
-      "community": 733,
+      "community": 55,
       "norm_label": "requirement: playback is controlled exclusively through `/playback/*`"
     },
     {
@@ -78996,7 +78996,7 @@
       "source_location": "L474",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_playback_via_the_dedicated_verbs",
-      "community": 733,
+      "community": 55,
       "norm_label": "scenario: playback via the dedicated verbs"
     },
     {
@@ -79006,7 +79006,7 @@
       "source_location": "L479",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_action_is_used_for_non_playback_clicks",
-      "community": 733,
+      "community": 55,
       "norm_label": "scenario: `/action` is used for non-playback clicks"
     },
     {
@@ -79266,7 +79266,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "content_aware_eq_spec",
-      "community": 312,
+      "community": 177,
       "norm_label": "spec.md"
     },
     {
@@ -79276,7 +79276,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "content_aware_eq_spec_content_aware_eq_specification",
-      "community": 312,
+      "community": 177,
       "norm_label": "content-aware-eq specification"
     },
     {
@@ -79286,7 +79286,7 @@
       "source_location": "L3",
       "_origin": "ast",
       "id": "content_aware_eq_spec_purpose",
-      "community": 312,
+      "community": 177,
       "norm_label": "purpose"
     },
     {
@@ -79556,7 +79556,7 @@
       "source_location": "L6",
       "_origin": "ast",
       "id": "content_resolution_service_spec_requirement_resolver_exposes_a_single_content_resolution_endpoint",
-      "community": 147,
+      "community": 584,
       "norm_label": "requirement: resolver exposes a single content-resolution endpoint"
     },
     {
@@ -79566,7 +79566,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_live_radio_request_returns_a_tier_2_dash_manifest_url",
-      "community": 147,
+      "community": 584,
       "norm_label": "scenario: live radio request returns a tier 2 dash manifest url"
     },
     {
@@ -79576,7 +79576,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_podcast_request_returns_a_tier_1_rss_enclosure_url",
-      "community": 147,
+      "community": 584,
       "norm_label": "scenario: podcast request returns a tier 1 rss enclosure url"
     },
     {
@@ -79586,7 +79586,7 @@
       "source_location": "L24",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_on_demand_programme_request_returns_a_tier_3_hls_url",
-      "community": 147,
+      "community": 584,
       "norm_label": "scenario: on-demand programme request returns a tier 3 hls url"
     },
     {
@@ -79596,7 +79596,7 @@
       "source_location": "L31",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_bbc_sounds_exclusive_resolves_end_to_end",
-      "community": 147,
+      "community": 584,
       "norm_label": "scenario: bbc sounds exclusive resolves end-to-end"
     },
     {
@@ -88256,7 +88256,7 @@
       "source_location": "L375",
       "_origin": "ast",
       "id": "skill_routing_spec_requirement_skill_registration_happens_in_exactly_one_site",
-      "community": 643,
+      "community": 439,
       "norm_label": "requirement: skill registration happens in exactly one site"
     },
     {
@@ -88266,7 +88266,7 @@
       "source_location": "L381",
       "_origin": "ast",
       "id": "skill_routing_spec_scenario_adding_a_new_skill_requires_editing_exactly_one_file_in_production_code",
-      "community": 643,
+      "community": 439,
       "norm_label": "scenario: adding a new skill requires editing exactly one file in production code"
     },
     {
@@ -88276,7 +88276,7 @@
       "source_location": "L389",
       "_origin": "ast",
       "id": "skill_routing_spec_scenario_each_existing_skill_constructor_is_referenced_once_outside_tests",
-      "community": 643,
+      "community": 439,
       "norm_label": "scenario: each existing skill constructor is referenced once outside tests"
     },
     {
@@ -88496,7 +88496,7 @@
       "source_location": "L517",
       "_origin": "ast",
       "id": "skill_routing_spec_requirement_controllightsskill_is_also_picker_advertised_and_exposed_as_an_aggregator_tool",
-      "community": 439,
+      "community": 712,
       "norm_label": "requirement: controllightsskill is also picker-advertised and exposed as an aggregator tool"
     },
     {
@@ -88506,7 +88506,7 @@
       "source_location": "L521",
       "_origin": "ast",
       "id": "skill_routing_spec_scenario_skill_is_in_the_picker_option_set",
-      "community": 439,
+      "community": 712,
       "norm_label": "scenario: skill is in the picker option set"
     },
     {
@@ -88516,7 +88516,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "skill_routing_spec_scenario_skill_is_in_the_aggregator_tool_set",
-      "community": 439,
+      "community": 712,
       "norm_label": "scenario: skill is in the aggregator tool set"
     },
     {
@@ -89096,7 +89096,7 @@
       "source_location": "L49",
       "_origin": "ast",
       "id": "speech_understanding_spec_requirement_entity_resolution_to_canonical_ids",
-      "community": 415,
+      "community": 205,
       "norm_label": "requirement: entity resolution to canonical ids"
     },
     {
@@ -89106,7 +89106,7 @@
       "source_location": "L53",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_station_alias_resolves_correctly",
-      "community": 415,
+      "community": 205,
       "norm_label": "scenario: station alias resolves correctly"
     },
     {
@@ -89116,7 +89116,7 @@
       "source_location": "L58",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_podcast_name_matches_existing_mapping",
-      "community": 415,
+      "community": 205,
       "norm_label": "scenario: podcast name matches existing mapping"
     },
     {
@@ -89126,7 +89126,7 @@
       "source_location": "L63",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_minor_transcription_variants_tolerated",
-      "community": 415,
+      "community": 205,
       "norm_label": "scenario: minor transcription variants tolerated"
     },
     {
@@ -89166,7 +89166,7 @@
       "source_location": "L82",
       "_origin": "ast",
       "id": "speech_understanding_spec_requirement_graceful_handling_of_unresolvable_utterances",
-      "community": 584,
+      "community": 415,
       "norm_label": "requirement: graceful handling of unresolvable utterances"
     },
     {
@@ -89176,7 +89176,7 @@
       "source_location": "L88",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_no_tool_matches_the_utterance",
-      "community": 584,
+      "community": 415,
       "norm_label": "scenario: no tool matches the utterance"
     },
     {
@@ -89186,7 +89186,7 @@
       "source_location": "L93",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_tool_identified_but_entity_cannot_be_resolved",
-      "community": 584,
+      "community": 415,
       "norm_label": "scenario: tool identified but entity cannot be resolved"
     },
     {
@@ -89196,7 +89196,7 @@
       "source_location": "L98",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_weather_utterance_is_no_longer_unresolvable",
-      "community": 584,
+      "community": 415,
       "norm_label": "scenario: weather utterance is no longer unresolvable"
     },
     {
@@ -92986,7 +92986,7 @@
       "source_location": "L33",
       "_origin": "ast",
       "id": "wake_word_loop_spec_requirement_wake_captures_dispatch_to_orchestrator_listen",
-      "community": 710,
+      "community": 448,
       "norm_label": "requirement: wake captures dispatch to orchestrator /listen"
     },
     {
@@ -92996,7 +92996,7 @@
       "source_location": "L37",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_successful_dispatch_produces_playback",
-      "community": 710,
+      "community": 448,
       "norm_label": "scenario: successful dispatch produces playback"
     },
     {
@@ -93006,7 +93006,7 @@
       "source_location": "L45",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_dispatch_failure_is_dropped_not_retried",
-      "community": 710,
+      "community": 448,
       "norm_label": "scenario: dispatch failure is dropped, not retried"
     },
     {
@@ -93386,7 +93386,7 @@
       "source_location": "L343",
       "_origin": "ast",
       "id": "wake_word_loop_spec_requirement_pre_capture_preroll_buffer_includes_the_wake_phrase",
-      "community": 448,
+      "community": 645,
       "norm_label": "requirement: pre-capture preroll buffer includes the wake phrase"
     },
     {
@@ -93396,7 +93396,7 @@
       "source_location": "L347",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_preroll_includes_the_wake_phrase",
-      "community": 448,
+      "community": 645,
       "norm_label": "scenario: preroll includes the wake phrase"
     },
     {
@@ -93406,7 +93406,7 @@
       "source_location": "L356",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_preroll_captures_barged_in_command_audio_between_wake_detect_and_capture_open",
-      "community": 448,
+      "community": 645,
       "norm_label": "scenario: preroll captures barged-in command audio between wake-detect and capture-open"
     },
     {
@@ -93416,7 +93416,7 @@
       "source_location": "L364",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_preroll_buffer_cold_start_logs_partial_slice",
-      "community": 448,
+      "community": 645,
       "norm_label": "scenario: preroll buffer cold start logs partial slice"
     },
     {
@@ -93486,7 +93486,7 @@
       "source_location": "L419",
       "_origin": "ast",
       "id": "wake_word_loop_spec_requirement_aec_reference_stream_includes_post_duck_playback_level",
-      "community": 648,
+      "community": 448,
       "norm_label": "requirement: aec reference stream includes post-duck playback level"
     },
     {
@@ -93496,7 +93496,7 @@
       "source_location": "L425",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_aec_reference_matches_ducked_playback_level",
-      "community": 648,
+      "community": 448,
       "norm_label": "scenario: aec reference matches ducked playback level"
     },
     {
@@ -93506,7 +93506,7 @@
       "source_location": "L433",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_wake_stop_captured_cleanly_on_xvf3800_with_radio_at_full_volume",
-      "community": 648,
+      "community": 448,
       "norm_label": "scenario: wake stop captured cleanly on xvf3800 with radio at full volume"
     },
     {
@@ -93906,7 +93906,7 @@
       "source_location": "L760",
       "_origin": "ast",
       "id": "wake_word_loop_spec_requirement_a_wake_matching_an_in_flight_resolving_turn_does_not_cancel_the_good_answer",
-      "community": 645,
+      "community": 448,
       "norm_label": "requirement: a wake matching an in-flight resolving turn does not cancel the good answer"
     },
     {
@@ -93916,7 +93916,7 @@
       "source_location": "L766",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_re_ask_of_an_in_flight_turn_coalesces_instead_of_cancelling",
-      "community": 645,
+      "community": 448,
       "norm_label": "scenario: re-ask of an in-flight turn coalesces instead of cancelling"
     },
     {
@@ -93926,7 +93926,7 @@
       "source_location": "L774",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_a_different_utterance_still_supersedes",
-      "community": 645,
+      "community": 448,
       "norm_label": "scenario: a different utterance still supersedes"
     },
     {
@@ -95316,7 +95316,7 @@
       "source_location": "L6",
       "_origin": "ast",
       "id": "whatsapp_control_spec_requirement_the_system_accepts_text_commands_from_a_dedicated_whatsapp_group",
-      "community": 712,
+      "community": 648,
       "norm_label": "requirement: the system accepts text commands from a dedicated whatsapp group"
     },
     {
@@ -95326,7 +95326,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "whatsapp_control_spec_scenario_allowlisted_group_message_dispatches_via_the_existing_skill_router",
-      "community": 712,
+      "community": 648,
       "norm_label": "scenario: allowlisted group message dispatches via the existing skill router"
     },
     {
@@ -95336,7 +95336,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "whatsapp_control_spec_scenario_non_allowlisted_chat_is_dropped",
-      "community": 712,
+      "community": 648,
       "norm_label": "scenario: non-allowlisted chat is dropped"
     },
     {
@@ -95346,7 +95346,7 @@
       "source_location": "L27",
       "_origin": "ast",
       "id": "whatsapp_control_spec_scenario_empty_radiobox_control_group_jid_disables_inbound_dispatch",
-      "community": 712,
+      "community": 648,
       "norm_label": "scenario: empty `radiobox_control_group_jid` disables inbound dispatch"
     },
     {
@@ -176197,9 +176197,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/weather.rs",
       "source_location": "L569",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "skills_weather",
-      "target": "skills_weather_clear",
-      "confidence_score": 1.0
+      "target": "skills_weather_clear"
     },
     {
       "relation": "contains",
@@ -176357,9 +176357,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/weather.rs",
       "source_location": "L561",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "skills_weather",
-      "target": "skills_weather_get",
-      "confidence_score": 1.0
+      "target": "skills_weather_get"
     },
     {
       "relation": "contains",
@@ -176477,9 +176477,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/weather.rs",
       "source_location": "L565",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "skills_weather",
-      "target": "skills_weather_set",
-      "confidence_score": 1.0
+      "target": "skills_weather_set"
     },
     {
       "relation": "contains",
@@ -177207,9 +177207,9 @@
       "source_location": "L561",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "skills_weather_get",
-      "target": "crates_radiobox_orchestrator_src_skills_weather_rs_option",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_orchestrator_src_skills_weather_rs_option"
     },
     {
       "relation": "references",
@@ -177955,9 +177955,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/weather.rs",
       "source_location": "L525",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "skills_weather_current_local_hour_minute",
-      "target": "skills_weather_get",
-      "confidence_score": 1.0
+      "target": "skills_weather_get"
     },
     {
       "relation": "calls",
@@ -177966,9 +177966,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/weather.rs",
       "source_location": "L615",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "skills_weather_iso_hour",
-      "target": "skills_weather_get",
-      "confidence_score": 1.0
+      "target": "skills_weather_get"
     },
     {
       "relation": "calls",
@@ -177977,9 +177977,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/weather.rs",
       "source_location": "L1516",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "skills_weather_spawn_geocoder",
-      "target": "skills_weather_get",
-      "confidence_score": 1.0
+      "target": "skills_weather_get"
     },
     {
       "relation": "calls",
@@ -177988,9 +177988,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/weather.rs",
       "source_location": "L1242",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "skills_weather_spawn_open_meteo",
-      "target": "skills_weather_get",
-      "confidence_score": 1.0
+      "target": "skills_weather_get"
     },
     {
       "relation": "calls",
@@ -177999,9 +177999,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/weather.rs",
       "source_location": "L1540",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "skills_weather_spawn_open_meteo_capturing",
-      "target": "skills_weather_get",
-      "confidence_score": 1.0
+      "target": "skills_weather_get"
     },
     {
       "relation": "calls",
@@ -178010,9 +178010,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/weather.rs",
       "source_location": "L832",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "skills_weather_weather_scoped_tool_list_is_exactly_weather_query",
-      "target": "skills_weather_get",
-      "confidence_score": 1.0
+      "target": "skills_weather_get"
     },
     {
       "relation": "calls",
@@ -178021,9 +178021,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/weather.rs",
       "source_location": "L1458",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "skills_weather_late_evening_today_falls_through_to_tomorrow_via_env_override",
-      "target": "skills_weather_clear",
-      "confidence_score": 1.0
+      "target": "skills_weather_clear"
     },
     {
       "relation": "references",
@@ -179121,9 +179121,9 @@
       "source_file": "crates/radiobox-orchestrator/src/skills/weather.rs",
       "source_location": "L1441",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "skills_weather_late_evening_today_falls_through_to_tomorrow_via_env_override",
-      "target": "skills_weather_build_state",
-      "confidence_score": 1.0
+      "target": "skills_weather_build_state"
     },
     {
       "relation": "calls",
@@ -282507,5 +282507,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "1a0ebef2ea2cc9c177bbb1dca41edfc74c330b60"
+  "built_at_commit": "71d12f579623b68cc2502ab191a4bdd0d7225e65"
 }

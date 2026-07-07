@@ -285,6 +285,27 @@
     group: root
     mode: "0640"
 
+# Catalog snapshot bind-mount seed. The file must exist BEFORE the resolver
+# unit starts or podman creates a directory at the mount source and the
+# in-container snapshot write fails. Seeded empty (not '{"podcasts":[]}') so
+# a never-written snapshot fails JSON parse and the resolver correctly
+# reports `source: empty` instead of a fake 0-entry "snapshot".
+- name: Initialize resolver catalog snapshot file if absent
+  ansible.builtin.copy:
+    dest: "{{ radiobox_lib_dir }}/catalog-snapshot.json"
+    content: ''
+    owner: root
+    group: root
+    mode: "0640"
+    force: false
+
+- name: Ensure resolver catalog snapshot file has correct permissions
+  ansible.builtin.file:
+    path: "{{ radiobox_lib_dir }}/catalog-snapshot.json"
+    owner: root
+    group: root
+    mode: "0640"
+
 # Spotify state directory + token file. The orchestrator container
 # bind-mounts the DIRECTORY (not the single file) so SpotifyClient's
 # atomic-rename-write of rotated refresh_tokens works.

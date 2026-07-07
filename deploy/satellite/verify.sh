@@ -894,12 +894,29 @@ wakeword_container_sees_playback_device() {
 }
 
 orchestrator_listening_start_ready() {
-  run_remote_root "curl -fsS --max-time 5 -X POST http://127.0.0.1:8080/listening/start" 2>/dev/null | python3 -c '
+  # Capture the raw body so a failure reports WHAT came back, not just that
+  # the assert tripped — /listening/start has several branch-specific
+  # envelope shapes (BBC pause, spotify, zone, chime) and the useful datum
+  # is which one the probe actually saw.
+  LISTENING_START_PAYLOAD="$(run_remote_root "curl -fsS --max-time 5 -X POST http://127.0.0.1:8080/listening/start" 2>/dev/null)" || {
+    LISTENING_START_PAYLOAD="<curl failed: orchestrator unreachable or non-2xx>"
+    return 1
+  }
+  printf '%s' "$LISTENING_START_PAYLOAD" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 payload = d.get("result") if isinstance(d.get("result"), dict) else d
 assert isinstance(payload.get("paused"), bool)
-assert isinstance(payload.get("state"), str)
+# /listening/start has branch-specific envelopes: the BBC pause branch carries
+# `state`; the living-room zone branch carries `zone` (no pause of remote-room
+# content — on a null-audio from-scratch host living_room is the only usable
+# sink, so this is the NORMAL shape there); the chime branch carries
+# `chime_ducked`; the Spotify branch carries `source`. Any of them is a valid
+# pause envelope.
+assert (isinstance(payload.get("state"), str)
+        or isinstance(payload.get("zone"), str)
+        or isinstance(payload.get("chime_ducked"), bool)
+        or payload.get("source") == "spotify")
 '
 }
 
@@ -1001,7 +1018,7 @@ fi
 if orchestrator_listening_start_ready; then
   probe_pass "Probe ZW4: orchestrator POST /listening/start is reachable on guest loopback and returns the pause envelope"
 else
-  probe_fail "Probe ZW4: orchestrator POST /listening/start is unavailable or returned the wrong payload — check: $ORCHESTRATOR_LOG_HINT"
+  probe_fail "Probe ZW4: orchestrator POST /listening/start is unavailable or returned the wrong payload (got: ${LISTENING_START_PAYLOAD:-<none>}) — check: $ORCHESTRATOR_LOG_HINT"
 fi
 
 if run_remote_root "test -c /dev/snd/controlC0" 2>/dev/null; then
