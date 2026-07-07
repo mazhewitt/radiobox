@@ -18,11 +18,28 @@ Write the last good directory JSON to `RADIOBOX_CATALOG_SNAPSHOT_PATH` (default:
 
 This is deemed acceptable for now because the degraded mode is **Tier 3 serving everything (slower), not an outage**: an empty catalog only removes the fast-path short-circuit; the merged path still resolves every name via Tier 3, and the next successful daily/`>24h` fetch repopulates the catalog. The proposal's stated failure posture ("no snapshot → one WARN → empty catalog → Tier 3 serves everything") already covers this.
 
-**Follow-up to make the snapshot real (deliberately deferred, needs deployment testing):** mirror the existing `bbc-storage-state.json` persistence pattern —
-1. set `RADIOBOX_CATALOG_SNAPSHOT_PATH=/app/catalog-snapshot.json` (or a `/var/lib/radiobox/…` path) in `deploy/ansible/roles/env_rendering/templates/resolver.env.j2`;
-2. add `Volume=/var/lib/radiobox/catalog-snapshot.json:/app/catalog-snapshot.json:Z` to `radiobox-resolver.container.j2` (and the satellite quadlet);
-3. add an Ansible ensure-file task so podman bind-mounts a file, not a directory (as done for `bbc-storage-state.json` in `env_rendering/tasks/main.yml`).
-Per CLAUDE.md this touches a new persistent mount, so it must be validated with `make test-from-scratch-deployment` before release — which is why it is not folded into this resolver-only change.
+**Follow-up SHIPPED as task 8.1 (2026-07-07, commit e8c7a41)** — the Correction
+above no longer describes reality. The `bbc-storage-state.json` pattern is
+mirrored exactly: `RADIOBOX_CATALOG_SNAPSHOT_PATH=/app/catalog-snapshot.json`
+in `resolver.env.j2`, `Volume=/var/lib/radiobox/catalog-snapshot.json:/app/catalog-snapshot.json:Z`
+in `radiobox-resolver.container.j2` and the satellite quadlet, and
+`env_rendering` seed tasks so podman bind-mounts a file, not a directory. The
+seed is an EMPTY file (not `{"podcasts":[]}`) so a never-written snapshot
+fails JSON parse and honestly reports `source: empty` rather than a fake
+0-entry snapshot. Validated with `make test-from-scratch-deployment` plus a
+blocked-restart on both the Fusion VM and the Pi: `catalog loaded: 1008
+entries (source: snapshot)`. A restart while `bbc.co.uk` is unreachable now
+DOES load the last good directory fetch; the empty-catalog degraded mode
+remains only for a first boot that loses the network race (covered by the
+refresher's fast retry-when-degraded). This also resolves open question #2
+below.
+
+Note on write semantics: `writeSnapshot` deliberately overwrites in place
+(`writeFileSync`), NOT write-temp-then-rename — with a single-FILE bind mount
+the mount is bound to the inode, so an atomic rename would swap the inode and
+silently detach the container's view from the host file. A torn in-place write
+is graceful: parse fails → `source: empty` → Tier 3 serves everything until
+the next fetch.
 
 ### D4: Refresh cadence — daily, on the existing scheduler
 

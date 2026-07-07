@@ -129,7 +129,17 @@ export async function fetchDirectory(options: DirectoryOptions = {}): Promise<st
   }
 }
 
-/** Best-effort snapshot write: a failure logs a WARN and is otherwise swallowed. */
+/**
+ * Best-effort snapshot write: a failure logs a WARN and is otherwise swallowed.
+ *
+ * Deliberately an IN-PLACE overwrite, not write-temp-then-rename: in the
+ * Quadlet deployment the snapshot path is a single-FILE bind mount
+ * (`/var/lib/radiobox/catalog-snapshot.json:/app/catalog-snapshot.json`), and
+ * a bind mount is bound to the inode — an atomic rename would swap the inode
+ * and silently detach the container's view from the host file. A torn
+ * in-place write is graceful: the next startup's parse fails and the loader
+ * falls through to `source: empty`.
+ */
 export function writeSnapshot(raw: string, logger: Logger, options: DirectoryOptions = {}): void {
   const path = options.snapshotPath ?? defaultSnapshotPath()
   try {
