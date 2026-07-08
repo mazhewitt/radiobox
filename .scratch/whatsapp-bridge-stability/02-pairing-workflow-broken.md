@@ -26,6 +26,28 @@ and the store still had **0 devices**. So whatsmeow's QR channel runs a
 **finite sequence (~2–3 min) then closes**, and the bridge process **stays
 alive** in a dead-end: unpaired, not offering QRs, `:8092` API dormant.
 
+## Evidence (2026-07-08, later) — stale rendered QR fails phone-side
+
+A fourth defect surfaced during the successful re-pair. The script renders a
+**snapshot PNG** of one QR payload, but codes rotate every ~20s (first code
+valid ~60s). Scanning the PNG after its code rotated out makes the **phone**
+show **"Cannot link device right now"** while the bridge logs **nothing** — the
+scan is rejected between phone and WhatsApp servers, so from the journal it
+looks like no scan ever happened (QR channel just times out). Very misleading:
+it reads as an account block, not a stale code.
+
+Confirmed by A/B on the same account, minutes apart: stale-PNG scan → phone
+error + silent bridge; fresh `restart` → `make pair-whatsapp-pi` → scan within
+~30s of the PNG opening → paired (`connected:true`, 1 device row). This also
+**rules out** a WhatsApp link-throttle from the unpaired churn (85 pairing
+channels in the prior 48h — see issue 01) as the failure cause: pairing
+succeeded mid-churn with a fresh code.
+
+Implication for the fix: the QR-capture retry loop is not enough — the rendered
+artifact goes stale in ~20–60s. Either re-render on rotation (poll + refresh
+the PNG), or print a loud "scan within 30s" warning, or (better path below)
+serve the *current* code from a bridge endpoint at scan time.
+
 ## Root cause — three compounding defects in the pair path
 
 1. **`whatsapp-pair.sh` uses `systemctl start`, not `restart`.**
