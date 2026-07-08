@@ -9,6 +9,17 @@ A discipline for hard bugs. Skip phases only when explicitly justified.
 
 When exploring the codebase, use the project's domain glossary to get a clear mental model of the relevant modules, and check ADRs in the area you're touching.
 
+## Phase 0 — Know your observability surfaces
+
+Before building anything, check what the system already tells you. **Read `references/observability.md`** — the full inventory of Radiobox health endpoints, live-trace tooling, span/latency analysers, verify scripts, and debug flags. Highlights:
+
+- **Quick health:** `deploy/satellite/health-check.sh --json`, `make verify-pi|verify-vm`, per-service `/health` endpoints (orchestrator :8080, resolver :3000, wakeword :8081, piper :8091, whatsapp :8092).
+- **Live turn tracing:** `make trace-pi|trace-vm` streams a merged one-turn view; correlate everything by `turn_id` on `radiobox.span/v1` spans.
+- **Latency:** `scripts/latency-waterfall.py` gives per-stage waterfalls and p50/p95 from captured spans — start perf regressions here, not with logs.
+- **Historical logs:** use the `/analyse-logs` skill (Pi → Loki on the NAS; dev VM → journal directly).
+
+Often the bug is already captured — a failed span, a 503 body, a health transition — and Phase 1's loop can be built directly on that signal.
+
 ## Phase 1 — Build a feedback loop
 
 **This is the skill.** Everything else is mechanical. If you have a fast, deterministic, agent-runnable pass/fail signal for the bug, you will find the cause — bisection, hypothesis-testing, and instrumentation all just consume that signal. If you don't have one, no amount of staring at code will save you.
@@ -81,8 +92,9 @@ Each probe must map to a specific prediction from Phase 3. **Change one variable
 Tool preference:
 
 1. **Debugger / REPL inspection** if the env supports it. One breakpoint beats ten logs.
-2. **Targeted logs** at the boundaries that distinguish hypotheses.
-3. Never "log everything and grep".
+2. **Existing instrumentation first.** Radiobox already emits `radiobox.span/v1` spans at every stage boundary and rich `/health` payloads — check whether the distinguishing signal is already there (raise `RUST_LOG` before adding Rust logs; see `references/observability.md`).
+3. **Targeted logs** at the boundaries that distinguish hypotheses.
+4. Never "log everything and grep".
 
 **Tag every debug log** with a unique prefix, e.g. `[DEBUG-a4f2]`. Cleanup at the end becomes a single grep. Untagged logs survive; tagged logs die.
 
