@@ -46,7 +46,16 @@ Pull=never
 PodmanArgs=--replace
 
 [Service]
-Restart=on-failure
+# Restart=always (vs the first-party units' Restart=on-failure): the whatsmeow
+# bridge is a long-running WhatsApp Web session that returns cleanly (rc 0) when
+# the connection drops or the device is logged out — observed as a ~15-min run
+# then `ExecMainStatus=0`/`Result=success`, which on-failure leaves dead forever
+# (NRestarts=0) until the next deploy. Same reasoning as radiobox-gluetun: a
+# session-owning third-party process should come back even on a clean exit. The
+# persisted session DB (radiobox-whatsapp-data volume) lets the fresh process
+# re-auth without re-pairing, and the StartLimit* guard (in [Unit] above) caps
+# the loop if it exits repeatedly (e.g. a real logout that needs a new QR).
+Restart=always
 RestartSec=5s
 ExecStartPre=-/usr/bin/podman rm -f radiobox-whatsapp
 
