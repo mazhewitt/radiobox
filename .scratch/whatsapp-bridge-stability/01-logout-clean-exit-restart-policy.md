@@ -41,6 +41,12 @@ observed failure mode (logout)**:
 - The restart-storm guard (10 restarts / 300s) does **not** cap this: each
   unpaired process life is minutes long (QR sequence ~2–3 min), so it never
   hits 10-in-300s and never settles to `failed`. It just churns indefinitely.
+- **Measured (2026-07-08):** 85 QR pairing channels opened in 48h — a fresh
+  `pair-device` handshake against WhatsApp every ~5 min, around the clock,
+  while logged out. Note: a suspected WhatsApp link-throttle from this churn
+  was **falsified** during re-pair (pairing succeeded mid-churn; the phone
+  error was a stale rendered QR — see issue 02). So the confirmed cost is log
+  noise + pointless server handshakes, not an observed account penalty.
 
 So the restart policy should be **conditional on paired-state**:
 
