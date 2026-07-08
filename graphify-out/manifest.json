@@ -5495,8 +5495,8 @@
     "semantic_hash": ""
   },
   "deploy/ansible/roles/verification/tasks/main.yml": {
-    "mtime": 1781555848.8300385,
-    "ast_hash": "e999ef9bde8f3e68374f3e6455100b1d",
+    "mtime": 1783492884.5661926,
+    "ast_hash": "2134534b7c64effa14f294152f45c444",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/xvf3800_init/README.md": {
