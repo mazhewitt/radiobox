@@ -89,7 +89,22 @@
   ansible.builtin.systemd_service:
     name: radiobox-whatsapp
   register: whatsapp_status
+  # Retry: with Restart=always the bridge may be mid-recreate (RestartSec=5s)
+  # right after deploy; a single-shot read could catch that window.
+  retries: 6
+  delay: 5
+  until: whatsapp_status.status.ActiveState == 'active'
   failed_when: whatsapp_status.status.ActiveState != 'active'
+
+# The whatsmeow bridge exits cleanly (rc 0) on a dropped/logged-out session, so
+# on-failure would leave it dead forever. Assert the self-healing policy renders
+# so a regression back to on-failure fails the deploy gate, not a silent Pi.
+- name: "Self-healing: WhatsApp bridge restarts on clean exit (Restart=always)"
+  ansible.builtin.command:
+    cmd: "systemctl show radiobox-whatsapp -p Restart --value"
+  register: whatsapp_restart_policy
+  changed_when: false
+  failed_when: whatsapp_restart_policy.stdout | trim != 'always'
 
 - name: Check orchestrator service is active
   ansible.builtin.systemd_service:
