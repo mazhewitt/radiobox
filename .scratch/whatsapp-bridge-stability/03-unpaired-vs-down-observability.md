@@ -1,0 +1,64 @@
+# "Unpaired" is indistinguishable from "down"; nothing alerts on a logged-out bridge
+
+Status: needs-triage
+Priority: medium
+Reported: 2026-07-08
+Reporter: mazda (prod)
+
+## Symptom
+
+"The Pi cannot reach WhatsApp." Investigation showed `curl
+http://127.0.0.1:8092/api/health` → connection refused (rc 7, http 000).
+That looks identical to "the bridge crashed" — but the bridge was **up and
+running**; it was simply **unpaired**, and whatsmeow's REST listener is
+**dormant until authenticated**. There is no signal that separates the two.
+
+## Why this matters
+
+- The deploy gate (`verification/tasks/main.yml`) asserts the unit is
+  `active`. Right now the unit IS active yet completely non-functional
+  (unpaired). `active ≠ paired ≠ reachable`. Green verify, dead feature.
+- The `/api/health` probe in verify is deliberately best-effort
+  (`status_code: [200, 503]`, `failed_when: false`) precisely because the
+  listener is dormant pre-pair — so it can never catch a logout either.
+- Nothing tells the operator "you've been logged out, go re-pair." The bridge
+  can sit unpaired indefinitely (see issue 01: it doesn't even settle to
+  `failed`). The first symptom is a human noticing WhatsApp control is dead.
+
+## Root cause
+
+The bridge exposes no machine-readable, always-available notion of
+paired-state. Pairing state lives in the SQLite store
+(`whatsmeow_device` row count) and behind an HTTP listener that only exists
+once paired. So there's no cheap, listener-independent health signal, and no
+alert wired to it.
+
+## Recommended fix
+
+- **Always-on health**: give the bridge a health/status surface that answers
+  even when unpaired — either bind `/api/health` before auth and have it report
+  `{"paired": false}`, or add a tiny status endpoint. (Radiobox patch surface:
+  `deploy/whatsapp/patches/radiobox_*.go`.)
+- **Structured logout signal**: emit a distinct structured log line / span on
+  the `LoggedOut` event (and on entering the unpaired QR loop) so it's queryable
+  in Loki rather than buried in DEBUG QR spam.
+- **Alert**: add a Loki/Grafana alert "whatsapp bridge unpaired for > N min"
+  (off-box stack already exists — see memory `nas-loki-grafana-log-stack`).
+  This is the actual "so it doesn't happen again silently" lever, since a
+  logout genuinely can't self-heal.
+- **Verify**: keep the `active` gate, but add a **warn-not-fail** paired-state
+  probe (store device-row count and/or the always-on health above) so a
+  logged-out bridge is visible at deploy time without failing legitimately
+  pre-pair hosts (e.g. a fresh dev VM).
+
+## Open question for triage
+
+What's the right notification channel for "go re-pair"? WhatsApp itself is
+down (chicken-and-egg), so it must be out-of-band: Loki/Grafana alert →
+email/push, or a spoken Piper notice on the box, or both.
+
+## Files
+
+- `deploy/ansible/roles/verification/tasks/main.yml`
+- `deploy/whatsapp/patches/`
+- monitoring: NAS Loki/Grafana (see memory `nas-loki-grafana-log-stack`)
