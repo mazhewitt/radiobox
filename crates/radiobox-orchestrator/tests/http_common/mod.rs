@@ -609,6 +609,93 @@ pub async fn spawn_hanging_satellite_stub() -> TestServer {
     spawn_server(router).await
 }
 
+/// Records the satellite calls a confirmation dispatch makes: which canned
+/// ids were POSTed to `/play-canned/<id>`, and how many `/cancel-ack`s fired
+/// (the Piper-fallback path issues one; the canned-success path must not).
+#[derive(Default)]
+pub struct SatelliteCannedCalls {
+    pub play_canned: Vec<String>,
+    pub cancel_ack: usize,
+}
+
+/// Satellite stub answering `/play-canned/<id>` (202, records the id) and
+/// `/cancel-ack` (202, counts). Wire a config at it via
+/// [`config_with_tts_satellite`] to assert audible timer-ack dispatch.
+pub async fn spawn_canned_satellite() -> (TestServer, Arc<Mutex<SatelliteCannedCalls>>) {
+    let calls = Arc::new(Mutex::new(SatelliteCannedCalls::default()));
+    let play_tracked = calls.clone();
+    let cancel_tracked = calls.clone();
+    let router = Router::new()
+        .route(
+            "/play-canned/:id",
+            post(
+                move |axum::extract::Path(id): axum::extract::Path<String>| {
+                    let tracked = play_tracked.clone();
+                    async move {
+                        tracked.lock().expect("canned calls lock").play_canned.push(id.clone());
+                        (
+                            StatusCode::ACCEPTED,
+                            Json(json!({ "id": id, "dispatched": true })),
+                        )
+                    }
+                },
+            ),
+        )
+        .route(
+            "/cancel-ack",
+            post(move || {
+                let tracked = cancel_tracked.clone();
+                async move {
+                    tracked.lock().expect("canned calls lock").cancel_ack += 1;
+                    StatusCode::ACCEPTED
+                }
+            }),
+        );
+    (spawn_server(router).await, calls)
+}
+
+/// Piper stub: `/speak` returns a success body with a stable `voice`, and
+/// counts the calls so a test can assert the Piper-fallback path ran.
+pub async fn spawn_piper_ok() -> (TestServer, Arc<Mutex<usize>>) {
+    let count = Arc::new(Mutex::new(0usize));
+    let tracked = count.clone();
+    let router = Router::new().route(
+        "/speak",
+        post(move |Json(_): Json<Value>| {
+            let tracked = tracked.clone();
+            async move {
+                *tracked.lock().expect("piper count lock") += 1;
+                Json(json!({
+                    "success": true,
+                    "duration_ms": 1234,
+                    "audio_out": "default",
+                    "voice": "en_GB-northern_english_male-medium",
+                    "chars": 18,
+                }))
+            }
+        }),
+    );
+    (spawn_server(router).await, count)
+}
+
+/// `test_config` with TTS enabled and the TTS + satellite URLs pointed at
+/// stubs, so a confirmation dispatch actually POSTs `/play-canned/<id>` (or
+/// falls back to Piper `/speak`) instead of being a no-op.
+///
+/// `dry_run` is cleared: the satellite client (like every resolve call) is
+/// gated on `cfg.dry_run`, so leaving it set would short-circuit
+/// `play_canned` to a no-op before any HTTP request reaches the stub. Timer
+/// commands make no resolver call (`stop_everything`'s `resolve::stop`
+/// failure is caught + logged), so a stubless resolver is harmless here.
+pub fn config_with_tts_satellite(tts_url: &str, satellite_url: &str) -> Config {
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.tts_enabled = true;
+    cfg.tts_url = tts_url.to_string();
+    cfg.satellite_url = satellite_url.to_string();
+    cfg
+}
+
 pub async fn post_say_text(app: Router, text: &str) -> (StatusCode, Value) {
     let body_str = serde_json::to_string(&json!({ "text": text })).unwrap();
     let response = app

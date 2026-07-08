@@ -6,14 +6,13 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use radiobox_common::span::{run_with_turn_id, SpanGuard};
 
-use crate::confirmation::dispatch_confirmation;
+use crate::confirmation::dispatch_confirmation_hinted;
 use crate::server::ServerState;
 
 use super::errors::{
     skill_failure_to_app_error, take_skill_failure_tts_diagnostics, voice_error_response,
     voice_error_response_with_policy, AppError,
 };
-use super::listening::maybe_speak_tts_fallback;
 use super::{attach_tts_diagnostic, extract_turn_id, ok};
 
 #[derive(serde::Deserialize)]
@@ -75,10 +74,9 @@ pub(super) async fn post_say(
                 state.conversation.end_listen_tts_only(&state, None).await;
                 let mut result_value = outcome.result;
                 if let Some(confirmation) = outcome.confirmation {
-                    let tts = dispatch_confirmation(&state, &confirmation.text).await;
+                    let tts = dispatch_confirmation_hinted(&state, &confirmation).await;
                     attach_tts_diagnostic(&mut result_value, tts);
                 }
-                maybe_speak_tts_fallback(&state, &mut result_value).await;
                 let response = ok(outcome.tool.as_deref(), result_value).into_response();
                 recv_span.end(true);
                 response

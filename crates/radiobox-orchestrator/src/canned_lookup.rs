@@ -152,6 +152,42 @@ mod tests {
             );
         }
 
+        // 2b. Every timer / stop-everything canned id the orchestrator can
+        //     request via the confirmation seam must exist in the manifest.
+        //     These are keyed on the timer command, not confirmation text, so
+        //     they never enter LOOKUP — the absence of THIS guard is exactly
+        //     why the dead timer-ack path survived two months (issue 01).
+        let timer_ids: std::collections::HashSet<String> =
+            crate::timer::all_timer_canned_ids().into_iter().collect();
+        for id in &timer_ids {
+            assert!(
+                all_manifest_ids.contains(id),
+                "timer canned id {id} missing from manifest"
+            );
+        }
+
+        // 2c. Reverse: every id baked under the timer manifest sections must
+        //     be reachable from `all_timer_canned_ids` — a baked WAV with no
+        //     emitter is dead weight and usually signals a rename drift.
+        //     `i-didnt-catch-that` lives in [timers_fixed] but is an error
+        //     phrase (spoken via Piper `speak_error`, never canned), so it is
+        //     deliberately exempt.
+        for section in ["timers_fixed", "timers_set", "timers_added"] {
+            let entries = parsed
+                .get(section)
+                .and_then(|v| v.as_table())
+                .unwrap_or_else(|| panic!("manifest section [{section}] missing"));
+            for id in entries.keys() {
+                if id == "i-didnt-catch-that" {
+                    continue;
+                }
+                assert!(
+                    timer_ids.contains(id.as_str()),
+                    "manifest [{section}] id {id} not emitted by all_timer_canned_ids"
+                );
+            }
+        }
+
         // 3. Every id under [live_radio] and [playback] in the manifest
         //    must be in the lookup table.
         for section in ["live_radio", "playback"] {

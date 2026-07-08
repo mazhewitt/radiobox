@@ -133,9 +133,10 @@ pub(crate) async fn dispatch_stop_everything(
         result: json!({
             "command": "stop_everything",
             "cancelled_timer": prev.is_some(),
-            "canned_ack": "stopped-everything.wav",
         }),
-        confirmation: None,
+        // "Stopped everything." spoken through the confirmation seam
+        // (canned WAV via /play-canned, Piper fallback) — same path as timer.
+        confirmation: Some(crate::timer::ack_stopped_everything().into_confirmation()),
         activation_args: super::shared::activation_args_for(resolved),
         attributed_skill: Some("stop-everything"),
         follow_up: None,

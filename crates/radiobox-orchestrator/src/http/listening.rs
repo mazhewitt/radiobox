@@ -4,15 +4,13 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde_json::{json, Value};
+use serde_json::json;
 
-use crate::confirmation::dispatch_confirmation;
 use crate::resolve;
 use crate::server::ServerState;
 use crate::spotify::Provider;
 use crate::tts::TtsDiagnostic;
 
-use super::attach_tts_diagnostic;
 use super::errors::{map_resolve_error, voice_error_response_with_policy, AppError};
 use super::ok;
 
@@ -224,23 +222,6 @@ pub async fn attempt_implicit_unpause(state: &Arc<ServerState>) {
     if let Err(err) = resolve::unpause(state.config.as_ref()).await {
         tracing::warn!(error = %err, "implicit unpause failed; audio may remain paused");
     }
-}
-
-/// Speak the result's `tts_fallback_phrase` via Piper when no canned
-/// WAV was emitted. voice-timers §5.5: timer commands at unusual
-/// durations (e.g. 47-min) and `query_timer` ("4 minutes 5 seconds
-/// remaining") fall back to live Piper synthesis. Mutates `result` to
-/// attach the TTS diagnostic.
-pub async fn maybe_speak_tts_fallback(state: &Arc<ServerState>, result: &mut Value) {
-    let canned = result.get("canned_ack");
-    let phrase = result.get("tts_fallback_phrase").and_then(Value::as_str);
-    let needs_piper = matches!(canned, Some(Value::Null) | None) && phrase.is_some();
-    if !needs_piper {
-        return;
-    }
-    let text = phrase.unwrap().to_string();
-    let tts = dispatch_confirmation(state, &text).await;
-    attach_tts_diagnostic(result, tts);
 }
 
 // Early `/listen` failures still need to release any prior

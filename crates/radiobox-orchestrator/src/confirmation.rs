@@ -73,15 +73,13 @@ async fn speak_for_voice(state: &Arc<ServerState>, text: &str) -> Option<TtsDiag
     })
 }
 
-/// If `text` matches a canned phrase id baked on the satellite, dispatch
-/// playback there and return a diagnostic with `voice="canned"`. On 404/503
-/// or transport error, log `tts.canned_fallback` and return None so the
-/// caller can fall through to the Piper TTS path.
-async fn try_canned_short_circuit(state: &Arc<ServerState>, text: &str) -> Option<TtsDiagnostic> {
+/// Dispatch canned phrase `id` to the satellite and return a diagnostic with
+/// `voice="canned"`. On 404/503 or transport error, log `tts.canned_fallback`
+/// and return None so the caller can fall through to the Piper TTS path.
+async fn try_canned_by_id(state: &Arc<ServerState>, id: &str) -> Option<TtsDiagnostic> {
     // Respect the global TTS disable flag — when TTS is off, neither Piper
     // nor the canned short-circuit may emit a diagnostic.
     state.tts_client.as_ref()?;
-    let id = crate::canned_lookup::canned_id_for(text)?;
     let started = std::time::Instant::now();
     match state.satellite_client.play_canned(id).await {
         Ok(()) => {
@@ -136,10 +134,42 @@ async fn try_canned_short_circuit(state: &Arc<ServerState>, text: &str) -> Optio
 /// the caller falls back to Piper — the diagnostic shape is identical except
 /// `voice="canned"` for the short-circuit path.
 pub async fn dispatch_confirmation(state: &Arc<ServerState>, text: &str) -> Option<TtsDiagnostic> {
+    let id = crate::canned_lookup::canned_id_for(text);
+    dispatch_confirmation_impl(state, text, id).await
+}
+
+/// Speak a skill's structured [`Confirmation`], honouring an explicit
+/// `canned_id_hint` before falling back to a text→id lookup. Skills that can
+/// name their canned WAV directly (e.g. the timer's per-duration ids, which
+/// aren't keyed on confirmation text) set the hint via
+/// [`Confirmation::with_canned`]; everything else leaves it `None` and behaves
+/// exactly like [`dispatch_confirmation`].
+pub async fn dispatch_confirmation_hinted(
+    state: &Arc<ServerState>,
+    confirmation: &radiobox_voice::skill::Confirmation,
+) -> Option<TtsDiagnostic> {
+    let id = confirmation
+        .canned_id_hint
+        .as_deref()
+        .or_else(|| crate::canned_lookup::canned_id_for(&confirmation.text));
+    dispatch_confirmation_impl(state, &confirmation.text, id).await
+}
+
+/// Shared confirmation dispatch: try the resolved canned `id` (if any) via the
+/// satellite, else/on-fallback synthesise `text` via Piper. Emits the
+/// `orch.tts.confirm` span around the whole decision.
+async fn dispatch_confirmation_impl(
+    state: &Arc<ServerState>,
+    text: &str,
+    id: Option<&str>,
+) -> Option<TtsDiagnostic> {
     let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
     let span = SpanGuard::start("orchestrator", "orch.tts.confirm", turn_id);
-    let result = match try_canned_short_circuit(state, text).await {
-        Some(diag) => Some(diag),
+    let result = match id {
+        Some(id) => match try_canned_by_id(state, id).await {
+            Some(diag) => Some(diag),
+            None => speak_for_voice(state, text).await,
+        },
         None => speak_for_voice(state, text).await,
     };
     span.end(result.as_ref().map_or(false, |d| d.success));

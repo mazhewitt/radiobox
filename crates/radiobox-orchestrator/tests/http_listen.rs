@@ -424,7 +424,10 @@ async fn listen_start_timer_via_audio_round_trip() {
     .await;
     std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
 
-    let state = ServerState::new(test_config()).expect("server state");
+    let (sat, sat_calls) = spawn_canned_satellite().await;
+    let (piper, piper_count) = spawn_piper_ok().await;
+    let state = ServerState::new(config_with_tts_satellite(&piper.base_url, &sat.base_url))
+        .expect("server state");
     let app = router(state.clone());
     let response = app
         .oneshot(multipart_listen_request(
@@ -442,10 +445,14 @@ async fn listen_start_timer_via_audio_round_trip() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let json: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["tool"], Value::String("start_timer".into()));
+    // Audible contract: the timer-set WAV is dispatched to the satellite,
+    // not merely named in a (now-removed) `canned_ack` envelope field.
+    assert!(json["result"].get("canned_ack").is_none());
     assert_eq!(
-        json["result"]["canned_ack"],
-        Value::String("timer-set-10-minutes.wav".into())
+        sat_calls.lock().unwrap().play_canned,
+        vec!["timer-set-10-minutes".to_string()],
     );
+    assert_eq!(*piper_count.lock().unwrap(), 0, "canned path skips Piper");
     assert!(state.timer_service.snapshot().is_some());
 }
 

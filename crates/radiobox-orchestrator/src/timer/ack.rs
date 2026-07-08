@@ -1,23 +1,50 @@
-//! Pure function: timer command + arguments → canned-WAV filename
-//! (and Piper fallback phrase when no canned WAV applies).
+//! Pure function: timer command + arguments → the confirmation to speak.
 //!
-//! Decoupled from how timer commands arrive — the orchestrator's
-//! `execute_voice_resolved_command` arms call into here regardless of
-//! whether Gemma chose `start_timer` directly or some future ASR-side
-//! pre-parser claimed the utterance. See `voice-timers/design.md` §
-//! Decision 6 for the canned-WAV enumeration.
+//! A timer ack is either a **pre-baked canned WAV** (dispatched satellite-side
+//! via `/play-canned/<id>`) carrying the Piper phrase to fall back on if the
+//! WAV is missing, or a **Piper-only phrase** when the value falls outside the
+//! canned set (unusual durations, "how long left"). The orchestrator routes
+//! every timer ack through the one confirmation seam
+//! ([`crate::confirmation::dispatch_confirmation_hinted`]) — the same
+//! canned-vs-Piper / supersede-gating / span machinery every other skill uses.
+//!
+//! Canned ids here are the **bare manifest ids** (no `.wav` suffix), matching
+//! `sounds/canned/manifest.toml`. [`all_timer_canned_ids`] enumerates every id
+//! this module (and stop-everything) can emit; the manifest-drift test in
+//! [`crate::canned_lookup`] asserts each exists in the manifest, so a deleted
+//! or mistyped WAV is caught at build time.
+//!
+//! Decoupled from how timer commands arrive — the timer skill's dispatch arms
+//! call into here regardless of whether Gemma chose `start_timer` directly or
+//! a regex claimed the utterance. See `voice-timers/design.md` § Decision 6
+//! for the canned-WAV enumeration.
 
 use std::time::Duration;
 
-use serde_json::Value;
+use radiobox_voice::skill::Confirmation;
 
-pub struct Ack {
-    /// Pre-baked WAV filename (e.g. `"timer-set-10-minutes.wav"`), or
-    /// `Value::Null` when the duration falls outside the canned set
-    /// and Piper synthesis is required.
-    pub canned: Value,
-    /// Phrase to feed to Piper when no canned WAV applies.
-    pub fallback_phrase: Option<String>,
+/// The confirmation a timer command produces.
+pub enum Ack {
+    /// Pre-baked canned WAV, referenced by its bare manifest id (e.g.
+    /// `"timer-set-10-minutes"`). `phrase` is spoken via Piper only if the
+    /// satellite reports the WAV missing (404/503) — the confirmation seam
+    /// owns that fallback ladder.
+    Canned { id: String, phrase: String },
+    /// No canned WAV applies (unusual duration, live remaining time) —
+    /// synthesise `phrase` via Piper.
+    Speak(String),
+}
+
+impl Ack {
+    /// Convert into the router-facing [`Confirmation`]. A canned ack carries
+    /// its id as `canned_id_hint`; a spoken ack has no hint and always goes
+    /// through Piper.
+    pub fn into_confirmation(self) -> Confirmation {
+        match self {
+            Ack::Canned { id, phrase } => Confirmation::with_canned(phrase, id),
+            Ack::Speak(phrase) => Confirmation::text(phrase),
+        }
+    }
 }
 
 pub fn ack_for_set(duration: Duration) -> Ack {
@@ -25,16 +52,13 @@ pub fn ack_for_set(duration: Duration) -> Ack {
     if total_secs.is_multiple_of(60) {
         let minutes = total_secs / 60;
         if (1..=60).contains(&minutes) || matches!(minutes, 90 | 120) {
-            return Ack {
-                canned: Value::String(format!("timer-set-{minutes}-minutes.wav")),
-                fallback_phrase: None,
+            return Ack::Canned {
+                id: format!("timer-set-{minutes}-minutes"),
+                phrase: format!("Timer set for {}", humanise_duration(duration)),
             };
         }
     }
-    Ack {
-        canned: Value::Null,
-        fallback_phrase: Some(format!("Timer set for {}", humanise_duration(duration))),
-    }
+    Ack::Speak(format!("Timer set for {}", humanise_duration(duration)))
 }
 
 pub fn ack_for_extend(delta: Duration) -> Ack {
@@ -42,16 +66,13 @@ pub fn ack_for_extend(delta: Duration) -> Ack {
     if total_secs.is_multiple_of(60) {
         let minutes = total_secs / 60;
         if (1..=30).contains(&minutes) {
-            return Ack {
-                canned: Value::String(format!("added-{minutes}-minutes.wav")),
-                fallback_phrase: None,
+            return Ack::Canned {
+                id: format!("added-{minutes}-minutes"),
+                phrase: format!("Added {}", humanise_duration(delta)),
             };
         }
     }
-    Ack {
-        canned: Value::Null,
-        fallback_phrase: Some(format!("Added {}", humanise_duration(delta))),
-    }
+    Ack::Speak(format!("Added {}", humanise_duration(delta)))
 }
 
 /// "How long left" is always Piper — the remaining duration changes
@@ -63,10 +84,75 @@ pub fn ack_for_query(remaining: Duration, paused: bool) -> Ack {
     } else {
         format!("{prefix}{} remaining.", humanise_duration(remaining))
     };
-    Ack {
-        canned: Value::Null,
-        fallback_phrase: Some(phrase),
+    Ack::Speak(phrase)
+}
+
+/// Fixed timer-ack: "Timer cancelled." — a running timer was cleared (or a
+/// firing chime silenced).
+pub fn ack_cancelled() -> Ack {
+    Ack::Canned {
+        id: "timer-cancelled".to_string(),
+        phrase: "Timer cancelled.".to_string(),
     }
+}
+
+/// Fixed timer-ack: "Timer paused."
+pub fn ack_paused() -> Ack {
+    Ack::Canned {
+        id: "timer-paused".to_string(),
+        phrase: "Timer paused.".to_string(),
+    }
+}
+
+/// Fixed timer-ack: "Timer resumed."
+pub fn ack_resumed() -> Ack {
+    Ack::Canned {
+        id: "timer-resumed".to_string(),
+        phrase: "Timer resumed.".to_string(),
+    }
+}
+
+/// Fixed timer-ack: "No timer running." — a cancel/pause/resume/extend that
+/// found nothing to act on.
+pub fn ack_no_timer() -> Ack {
+    Ack::Canned {
+        id: "no-timer-running".to_string(),
+        phrase: "No timer running.".to_string(),
+    }
+}
+
+/// Fixed ack for the `stop everything` panic verb: "Stopped everything."
+pub fn ack_stopped_everything() -> Ack {
+    Ack::Canned {
+        id: "stopped-everything".to_string(),
+        phrase: "Stopped everything.".to_string(),
+    }
+}
+
+/// Every canned id the timer and stop-everything skills can request via the
+/// confirmation seam. The single source of truth for the manifest-drift test
+/// ([`crate::canned_lookup::tts_canned_lookup_matches_manifest`]) — the
+/// absence of such a guard on this path is why the dead ack survived two
+/// months. Must stay in lockstep with the generators above.
+pub fn all_timer_canned_ids() -> Vec<String> {
+    let mut ids = Vec::new();
+    // ack_for_set canned range: 1..=60, 90, 120 minutes.
+    for minutes in 1..=60 {
+        ids.push(format!("timer-set-{minutes}-minutes"));
+    }
+    ids.push("timer-set-90-minutes".to_string());
+    ids.push("timer-set-120-minutes".to_string());
+    // ack_for_extend canned range: 1..=30 minutes.
+    for minutes in 1..=30 {
+        ids.push(format!("added-{minutes}-minutes"));
+    }
+    // Fixed acks.
+    ids.push("timer-cancelled".to_string());
+    ids.push("timer-paused".to_string());
+    ids.push("timer-resumed".to_string());
+    ids.push("no-timer-running".to_string());
+    ids.push("stopped-everything".to_string());
+    ids
 }
 
 pub fn humanise_duration(d: Duration) -> String {
@@ -100,63 +186,107 @@ pub fn humanise_duration(d: Duration) -> String {
 mod tests {
     use super::*;
 
+    fn canned(ack: &Ack) -> Option<(&str, &str)> {
+        match ack {
+            Ack::Canned { id, phrase } => Some((id.as_str(), phrase.as_str())),
+            Ack::Speak(_) => None,
+        }
+    }
+
+    fn spoken(ack: &Ack) -> Option<&str> {
+        match ack {
+            Ack::Speak(phrase) => Some(phrase.as_str()),
+            Ack::Canned { .. } => None,
+        }
+    }
+
     #[test]
     fn set_10_minutes_uses_canned() {
         let a = ack_for_set(Duration::from_secs(600));
-        assert_eq!(a.canned, "timer-set-10-minutes.wav");
-        assert!(a.fallback_phrase.is_none());
+        let (id, phrase) = canned(&a).expect("canned");
+        assert_eq!(id, "timer-set-10-minutes");
+        assert!(phrase.starts_with("Timer set for "), "got {phrase}");
     }
 
     #[test]
     fn set_unusual_duration_falls_back_to_piper() {
         let a = ack_for_set(Duration::from_secs(47 * 60 + 12));
-        assert_eq!(a.canned, Value::Null);
-        let p = a.fallback_phrase.as_deref().unwrap();
+        let p = spoken(&a).expect("piper");
         assert!(p.starts_with("Timer set for "), "got {p}");
     }
 
     #[test]
     fn set_90_and_120_minutes_canned() {
         assert_eq!(
-            ack_for_set(Duration::from_secs(90 * 60)).canned,
-            "timer-set-90-minutes.wav"
+            canned(&ack_for_set(Duration::from_secs(90 * 60))).unwrap().0,
+            "timer-set-90-minutes"
         );
         assert_eq!(
-            ack_for_set(Duration::from_secs(120 * 60)).canned,
-            "timer-set-120-minutes.wav"
+            canned(&ack_for_set(Duration::from_secs(120 * 60))).unwrap().0,
+            "timer-set-120-minutes"
         );
     }
 
     #[test]
     fn extend_5_minutes_uses_canned() {
         let a = ack_for_extend(Duration::from_secs(300));
-        assert_eq!(a.canned, "added-5-minutes.wav");
+        assert_eq!(canned(&a).unwrap().0, "added-5-minutes");
     }
 
     #[test]
     fn extend_unusual_falls_back() {
         let a = ack_for_extend(Duration::from_secs(45));
-        assert_eq!(a.canned, Value::Null);
-        assert!(a.fallback_phrase.unwrap().starts_with("Added "));
+        assert!(spoken(&a).unwrap().starts_with("Added "));
     }
 
     #[test]
     fn query_remaining_uses_piper() {
         let a = ack_for_query(Duration::from_secs(245), false);
-        assert_eq!(a.canned, Value::Null);
-        assert!(a.fallback_phrase.unwrap().contains("remaining"));
+        assert!(spoken(&a).unwrap().contains("remaining"));
     }
 
     #[test]
     fn query_paused_carries_paused_prefix() {
         let a = ack_for_query(Duration::from_secs(60), true);
-        assert!(a.fallback_phrase.unwrap().starts_with("Paused. "));
+        assert!(spoken(&a).unwrap().starts_with("Paused. "));
     }
 
     #[test]
     fn query_zero_says_times_up() {
         let a = ack_for_query(Duration::ZERO, false);
-        assert_eq!(a.fallback_phrase.unwrap(), "Time's up.");
+        assert_eq!(spoken(&a).unwrap(), "Time's up.");
+    }
+
+    #[test]
+    fn fixed_acks_carry_bare_ids() {
+        assert_eq!(canned(&ack_cancelled()).unwrap().0, "timer-cancelled");
+        assert_eq!(canned(&ack_paused()).unwrap().0, "timer-paused");
+        assert_eq!(canned(&ack_resumed()).unwrap().0, "timer-resumed");
+        assert_eq!(canned(&ack_no_timer()).unwrap().0, "no-timer-running");
+        assert_eq!(
+            canned(&ack_stopped_everything()).unwrap().0,
+            "stopped-everything"
+        );
+    }
+
+    #[test]
+    fn into_confirmation_maps_canned_and_spoken() {
+        let c = ack_for_set(Duration::from_secs(600)).into_confirmation();
+        assert_eq!(c.canned_id_hint.as_deref(), Some("timer-set-10-minutes"));
+        assert!(c.text.starts_with("Timer set for "));
+
+        let s = ack_for_query(Duration::from_secs(60), false).into_confirmation();
+        assert!(s.canned_id_hint.is_none());
+    }
+
+    #[test]
+    fn all_timer_canned_ids_covers_generators() {
+        let ids: std::collections::HashSet<String> = all_timer_canned_ids().into_iter().collect();
+        // Every canned id a generator can emit must be enumerated.
+        assert!(ids.contains(canned(&ack_for_set(Duration::from_secs(600))).unwrap().0));
+        assert!(ids.contains(canned(&ack_for_extend(Duration::from_secs(300))).unwrap().0));
+        assert!(ids.contains(canned(&ack_stopped_everything()).unwrap().0));
+        assert_eq!(ids.len(), all_timer_canned_ids().len(), "no duplicate ids");
     }
 
     #[test]
