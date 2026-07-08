@@ -9,5 +9,8 @@
 pub mod ack;
 pub mod service;
 
-pub use ack::{ack_for_extend, ack_for_query, ack_for_set, humanise_duration, Ack};
+pub use ack::{
+    ack_cancelled, ack_for_extend, ack_for_query, ack_for_set, ack_no_timer, ack_paused,
+    ack_resumed, ack_stopped_everything, all_timer_canned_ids, humanise_duration, Ack,
+};
 pub use service::{spawn_poller, Clock, SystemClock, Timer, TimerFireEvent, TimerService};

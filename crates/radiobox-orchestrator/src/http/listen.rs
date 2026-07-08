@@ -10,12 +10,12 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::config::AsrFallback;
-use crate::confirmation::{dispatch_confirmation, speak_error};
+use crate::confirmation::{dispatch_confirmation, dispatch_confirmation_hinted, speak_error};
 use crate::follow_up::FollowUpDecider;
 use crate::server::ServerState;
 
 use super::errors::{skill_failure_to_app_error, take_skill_failure_tts_diagnostics, AppError};
-use super::listening::{finalize_listen_error, maybe_speak_tts_fallback};
+use super::listening::finalize_listen_error;
 use super::{attach_follow_up_signal, attach_tts_diagnostic, extract_turn_id, ok, refused};
 
 /// Short diagnostic label for a resolved [`crate::follow_up::FollowUpAction`].
@@ -706,10 +706,9 @@ pub(super) async fn post_listen(
                     // `Confirmation::text(...)` on the outcome (e.g.
                     // playback_control's BBC skip refusal, restart refusals,
                     // and live-restart success).
-                    let tts = dispatch_confirmation(&state, &confirmation.text).await;
+                    let tts = dispatch_confirmation_hinted(&state, &confirmation).await;
                     attach_tts_diagnostic(&mut result_value, tts);
                 }
-                maybe_speak_tts_fallback(&state, &mut result_value).await;
                 // Open the no-wake follow-up window on the conversation entity
                 // and signal the satellite to re-arm a no-wake capture. The
                 // orchestrator keeps its own `Instant` deadline; the satellite

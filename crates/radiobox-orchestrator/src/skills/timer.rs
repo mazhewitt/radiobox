@@ -12,7 +12,8 @@ use async_trait::async_trait;
 use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::ollama;
 use radiobox_voice::skill::{
-    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
+    Claim, Confirmation, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest,
+    SkillOutcome, Utterance,
 };
 use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
@@ -295,17 +296,31 @@ pub(crate) async fn dispatch_timer(
         });
     }
 
-    let (tool, result) = match resolved.playable {
+    let (tool, result, confirmation) = match resolved.playable {
         ResolvedPlayable::StartTimer { duration_secs } => {
-            ("start_timer", execute_start_timer(ctx, duration_secs))
+            let (r, c) = execute_start_timer(ctx, duration_secs);
+            ("start_timer", r, c)
         }
-        ResolvedPlayable::CancelTimer => ("cancel_timer", execute_cancel_timer(ctx).await),
-        ResolvedPlayable::PauseTimer => ("pause_timer", execute_pause_timer(ctx)),
-        ResolvedPlayable::ResumeTimer => ("resume_timer", execute_resume_timer(ctx)),
+        ResolvedPlayable::CancelTimer => {
+            let (r, c) = execute_cancel_timer(ctx).await;
+            ("cancel_timer", r, c)
+        }
+        ResolvedPlayable::PauseTimer => {
+            let (r, c) = execute_pause_timer(ctx);
+            ("pause_timer", r, c)
+        }
+        ResolvedPlayable::ResumeTimer => {
+            let (r, c) = execute_resume_timer(ctx);
+            ("resume_timer", r, c)
+        }
         ResolvedPlayable::ExtendTimer { delta_secs } => {
-            ("extend_timer", execute_extend_timer(ctx, delta_secs))
+            let (r, c) = execute_extend_timer(ctx, delta_secs);
+            ("extend_timer", r, c)
         }
-        ResolvedPlayable::QueryTimer => ("query_timer", execute_query_timer(ctx)),
+        ResolvedPlayable::QueryTimer => {
+            let (r, c) = execute_query_timer(ctx);
+            ("query_timer", r, c)
+        }
         ref other => {
             return Err(SkillFailure::new(
                 SkillFailureKind::Internal,
@@ -318,7 +333,10 @@ pub(crate) async fn dispatch_timer(
         via,
         tool: Some(tool.to_string()),
         result,
-        confirmation: None,
+        // The ack is spoken through the confirmation seam (canned-WAV via
+        // /play-canned, Piper fallback) — the same path every other skill
+        // uses. See `crate::timer::ack`.
+        confirmation: Some(confirmation),
         activation_args: super::shared::activation_args_for(resolved),
         attributed_skill: Some("timer"),
         follow_up: None,
@@ -337,20 +355,19 @@ fn timer_tool_name(playable: &ResolvedPlayable) -> &'static str {
     }
 }
 
-fn execute_start_timer(ctx: &OrchestratorContext, duration_secs: u64) -> Value {
+fn execute_start_timer(ctx: &OrchestratorContext, duration_secs: u64) -> (Value, Confirmation) {
     let dur = std::time::Duration::from_secs(duration_secs);
     let timer = ctx.state.timer_service.set(dur);
-    let ack = crate::timer::ack_for_set(dur);
-    json!({
+    let confirmation = crate::timer::ack_for_set(dur).into_confirmation();
+    let result = json!({
         "command": "start_timer",
         "timer_id": timer.id.to_string(),
         "duration_secs": duration_secs,
-        "canned_ack": ack.canned,
-        "tts_fallback_phrase": ack.fallback_phrase,
-    })
+    });
+    (result, confirmation)
 }
 
-async fn execute_cancel_timer(ctx: &OrchestratorContext) -> Value {
+async fn execute_cancel_timer(ctx: &OrchestratorContext) -> (Value, Confirmation) {
     let prev = ctx.state.timer_service.cancel();
     // If the chime is firing, "cancel timer" / "stop timer" should silence
     // the alarm too — the user's intent is "I'm done with this timer".
@@ -358,95 +375,99 @@ async fn execute_cancel_timer(ctx: &OrchestratorContext) -> Value {
     if silenced_chime {
         ctx.state.chime.silence().await;
     }
-    let (canned, st) = match &prev {
-        Some(_) => ("timer-cancelled.wav", "cancelled"),
-        None if silenced_chime => ("timer-cancelled.wav", "chime_silenced"),
-        None => ("no-timer-running.wav", "no_timer"),
+    let (ack, st) = match &prev {
+        Some(_) => (crate::timer::ack_cancelled(), "cancelled"),
+        None if silenced_chime => (crate::timer::ack_cancelled(), "chime_silenced"),
+        None => (crate::timer::ack_no_timer(), "no_timer"),
     };
-    json!({
+    let result = json!({
         "command": "cancel_timer",
         "state": st,
-        "canned_ack": canned,
         "had_timer": prev.is_some(),
         "silenced_chime": silenced_chime,
-    })
+    });
+    (result, ack.into_confirmation())
 }
 
-fn execute_pause_timer(ctx: &OrchestratorContext) -> Value {
+fn execute_pause_timer(ctx: &OrchestratorContext) -> (Value, Confirmation) {
     let snap = ctx.state.timer_service.pause();
-    let (canned, st, had) = match &snap {
-        Some(_) => ("timer-paused.wav", "paused", true),
-        None => ("no-timer-running.wav", "no_timer", false),
+    let (ack, st, had) = match &snap {
+        Some(_) => (crate::timer::ack_paused(), "paused", true),
+        None => (crate::timer::ack_no_timer(), "no_timer", false),
     };
-    json!({
+    let result = json!({
         "command": "pause_timer",
         "state": st,
-        "canned_ack": canned,
         "had_timer": had,
-    })
+    });
+    (result, ack.into_confirmation())
 }
 
-fn execute_resume_timer(ctx: &OrchestratorContext) -> Value {
+fn execute_resume_timer(ctx: &OrchestratorContext) -> (Value, Confirmation) {
     let snap = ctx.state.timer_service.resume();
-    let (canned, st, had) = match &snap {
-        Some(_) => ("timer-resumed.wav", "running", true),
-        None => ("no-timer-running.wav", "no_timer", false),
+    let (ack, st, had) = match &snap {
+        Some(_) => (crate::timer::ack_resumed(), "running", true),
+        None => (crate::timer::ack_no_timer(), "no_timer", false),
     };
-    json!({
+    let result = json!({
         "command": "resume_timer",
         "state": st,
-        "canned_ack": canned,
         "had_timer": had,
-    })
+    });
+    (result, ack.into_confirmation())
 }
 
-fn execute_extend_timer(ctx: &OrchestratorContext, delta_secs: u64) -> Value {
+fn execute_extend_timer(ctx: &OrchestratorContext, delta_secs: u64) -> (Value, Confirmation) {
     let delta = std::time::Duration::from_secs(delta_secs);
     let snap = ctx.state.timer_service.extend(delta);
     match &snap {
         Some(t) => {
-            let ack = crate::timer::ack_for_extend(delta);
+            let confirmation = crate::timer::ack_for_extend(delta).into_confirmation();
             let st = if t.is_paused() { "paused" } else { "running" };
-            json!({
+            let result = json!({
                 "command": "extend_timer",
                 "delta_secs": delta_secs,
                 "state": st,
-                "canned_ack": ack.canned,
-                "tts_fallback_phrase": ack.fallback_phrase,
                 "had_timer": true,
-            })
+            });
+            (result, confirmation)
         }
-        None => json!({
-            "command": "extend_timer",
-            "delta_secs": delta_secs,
-            "state": "no_timer",
-            "canned_ack": "no-timer-running.wav",
-            "had_timer": false,
-        }),
+        None => {
+            let result = json!({
+                "command": "extend_timer",
+                "delta_secs": delta_secs,
+                "state": "no_timer",
+                "had_timer": false,
+            });
+            (result, crate::timer::ack_no_timer().into_confirmation())
+        }
     }
 }
 
-fn execute_query_timer(ctx: &OrchestratorContext) -> Value {
+fn execute_query_timer(ctx: &OrchestratorContext) -> (Value, Confirmation) {
     match ctx.state.timer_service.snapshot() {
         Some(t) => {
             let now = chrono::Utc::now();
             let remaining = t.remaining(now).unwrap_or(std::time::Duration::ZERO);
-            let ack = crate::timer::ack_for_query(remaining, t.is_paused());
-            json!({
+            // "How long left" is always Piper — the remaining time can't be
+            // enumerated as a canned WAV.
+            let confirmation = crate::timer::ack_for_query(remaining, t.is_paused()).into_confirmation();
+            let result = json!({
                 "command": "query_timer",
                 "remaining_secs": remaining.as_secs(),
                 "paused": t.is_paused(),
-                "canned_ack": ack.canned,
-                "tts_fallback_phrase": ack.fallback_phrase,
                 "had_timer": true,
-            })
+            });
+            (result, confirmation)
         }
-        None => json!({
-            "command": "query_timer",
-            "state": "no_timer",
-            "canned_ack": "no-timer-running.wav",
-            "had_timer": false,
-        }),
+        None => {
+            let result = json!({
+                "command": "query_timer",
+                "state": "no_timer",
+                "had_timer": false,
+            });
+            (result, crate::timer::ack_no_timer().into_confirmation())
+        }
     }
 }
 

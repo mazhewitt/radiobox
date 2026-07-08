@@ -23,7 +23,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::json;
 
 use crate::server::{now_rfc3339, ServerState};
 use crate::skills::{OrchestratorContext, WaReplyTarget};
@@ -236,19 +236,17 @@ async fn dispatch_and_fanout(state: Arc<ServerState>, payload: InboundPayload) {
             // call is here for symmetry with /say and /listen so that
             // resume policy stays in one place.
             state.conversation.end_listen_tts_only(&state, None).await;
-            let mut result_value = outcome.result;
-            crate::http::maybe_speak_tts_fallback(&state, &mut result_value).await;
-            // Prose-output tools surface `tts_fallback_phrase` in the
-            // result envelope (the same field `maybe_speak_tts_fallback`
-            // reads). Fan that out to WhatsApp.
-            let prose = result_value
-                .get("tts_fallback_phrase")
-                .and_then(Value::as_str)
-                .map(|s| s.to_string());
-            if let Some(prose_text) = prose {
+            // Mirror the voice/say path: speak the skill's structured
+            // confirmation in the kitchen (canned-WAV-first, Piper fallback)
+            // and fan the same text out to WhatsApp as a prose reply. Skills
+            // that speak themselves (e.g. shopping-list) return
+            // `confirmation: None` and stay silent here — no double-speak.
+            if let Some(confirmation) = &outcome.confirmation {
+                let _ =
+                    crate::confirmation::dispatch_confirmation_hinted(&state, confirmation).await;
                 if let Err(err) = state
                     .whatsapp_client
-                    .send(&target.chat_jid, &prose_text)
+                    .send(&target.chat_jid, &confirmation.text)
                     .await
                 {
                     tracing::warn!(
@@ -704,5 +702,90 @@ mod tests {
         assert!(lru.check_and_insert("M1"));
         assert!(lru.check_and_insert("M2")); // evicts M1
         assert!(lru.check_and_insert("M1")); // re-inserts (M1 was evicted)
+    }
+
+    /// Satellite stub recording the canned ids POSTed to `/play-canned/<id>`.
+    async fn spawn_canned_satellite_stub() -> (String, tokio::task::JoinHandle<()>, Arc<StdMutex<Vec<String>>>)
+    {
+        let ids: Arc<StdMutex<Vec<String>>> = Arc::new(StdMutex::new(Vec::new()));
+        let tracked = ids.clone();
+        let app = Router::new().route(
+            "/play-canned/:id",
+            post(
+                move |axum::extract::Path(id): axum::extract::Path<String>| {
+                    let tracked = tracked.clone();
+                    async move {
+                        tracked.lock().unwrap().push(id.clone());
+                        (
+                            axum::http::StatusCode::ACCEPTED,
+                            Json(serde_json::json!({ "id": id, "dispatched": true })),
+                        )
+                    }
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{addr}"), task, ids)
+    }
+
+    /// Regression for the issue-01 confirmation-seam migration: a
+    /// confirmation-bearing skill dispatched via WhatsApp must now BOTH speak
+    /// its ack in the kitchen (canned WAV via `/play-canned/<id>`) AND fan the
+    /// confirmation text out to the group chat. Before the migration the
+    /// WhatsApp path read a dead `tts_fallback_phrase` field and did neither
+    /// for canned timer acks.
+    #[tokio::test]
+    async fn confirmation_bearing_skill_dispatches_canned_wav_and_wa_reply() {
+        let (bridge_url, _bridge_task, bridge_calls) = spawn_bridge_stub().await;
+        let (sat_url, _sat_task, canned_ids) = spawn_canned_satellite_stub().await;
+
+        // TTS on + not-dry-run so the satellite client actually POSTs;
+        // timers on so `set a 10 minute timer` yields a canned confirmation.
+        let mut cfg = test_config(bridge_url, "allowed@g.us", 256);
+        cfg.dry_run = false;
+        cfg.tts_enabled = true;
+        cfg.timers_enabled = true;
+        cfg.satellite_url = sat_url;
+        let state = ServerState::new(cfg).expect("ServerState");
+
+        let resp = call_handler(
+            state.clone(),
+            payload("allowed@g.us", "M1", "set a 10 minute timer"),
+        )
+        .await;
+        assert_eq!(resp.status(), axum::http::StatusCode::OK);
+
+        // Kitchen mirror: the bare canned id was dispatched to the satellite.
+        let deadline = std::time::Instant::now() + POLL_BUDGET;
+        loop {
+            if canned_ids.lock().unwrap().first().map(String::as_str)
+                == Some("timer-set-10-minutes")
+            {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "satellite never received /play-canned/timer-set-10-minutes; got {:?}",
+                canned_ids.lock().unwrap()
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+
+        // WhatsApp fan-out: the confirmation text landed in the group chat.
+        wait_for_count(&bridge_calls.send, 1, POLL_BUDGET).await;
+        let sent = bridge_calls.send.lock().unwrap();
+        let body = sent.first().expect("one /api/send");
+        assert_eq!(
+            body.get("message").and_then(Value::as_str),
+            Some("Timer set for 10 minutes"),
+            "WhatsApp reply must carry the confirmation text; got {body:?}"
+        );
+        assert!(state.timer_service.snapshot().is_some());
     }
 }

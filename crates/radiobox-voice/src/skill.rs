@@ -62,7 +62,11 @@ impl IntentVia {
 #[derive(Debug, Clone)]
 pub struct Confirmation {
     pub text: String,
-    pub canned_id_hint: Option<&'static str>,
+    /// Bare canned-WAV id (no `.wav`) the router should try satellite-side
+    /// before Piper. `None` falls back to a text→id lookup on `text`. Owned
+    /// (`String`, not `&'static str`) so skills can request per-instance ids
+    /// like `"timer-set-10-minutes"`.
+    pub canned_id_hint: Option<String>,
 }
 
 impl Confirmation {
@@ -73,10 +77,10 @@ impl Confirmation {
         }
     }
 
-    pub fn with_canned(text: impl Into<String>, canned_id: &'static str) -> Self {
+    pub fn with_canned(text: impl Into<String>, canned_id: impl Into<String>) -> Self {
         Self {
             text: text.into(),
-            canned_id_hint: Some(canned_id),
+            canned_id_hint: Some(canned_id.into()),
         }
     }
 }
