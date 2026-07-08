@@ -1,0 +1,23 @@
+# Voice turn mix-up incident — 2026-07-08 ~05:12 UTC
+
+Four issues extracted from one real prod session on the Pi (diagnosed from
+Loki). The user issued "play radio 4" then "set volume 7" and experienced:
+a 13s delay before playback, an interleaved ghost turn where the box
+transcribed its own boop as "(beep)" and spoke an error, and the volume
+command silently swallowed after a 30s timeout.
+
+Turn IDs (for Loki `|= "<turn_id>"` replay):
+
+- `a3578406-ffc7-471c-be50-b6cb0862fb10` — "play radio 4", slow resolve (13s)
+- `6ca378f0-ea8a-4695-9b7d-7074770c8d76` — ghost turn, "(beep)" routed to bbc
+- `2aae3544-6089-4327-bd6f-1ef1101ba352` — "set volume 7", silent 30s failure
+
+Issues, in impact order:
+
+1. `01-followup-wake-prefix-not-stripped.md` — follow-up transcripts keep
+   "hey jarvis," → classifier mis-routes to llm_fallthrough
+2. `02-non-speech-transcript-routed.md` — "(beep)" treated as a command
+3. `03-aggregator-runs-to-satellite-timeout.md` — no orchestrator deadline
+   → silent failure, no spoken error
+4. `04-mediaselector-selectionunavailable-latency.md` — transient BBC
+   failure added 11s to /play
