@@ -194,3 +194,14 @@ not have helped here.
 
 - 2026-06-13: Filed from a live incident. Music stopped via librespot restart. Parked to
   finish the in-flight `reclaim-kitchen-spotify-speaker` change first, then pick this up.
+- 2026-07-08: **Recurrence captured** — the `token-events.jsonl` audit log paid off.
+  Timeline: last healthy rotation 2026-06-27 19:08 CEST; first
+  `invalid_grant: Refresh token revoked` 2026-06-27 23:14 CEST (~4h later); 88 revoked
+  refresh attempts through 2026-07-08. The log pins *when* the family died but carries
+  no *why* — the Jun-27 journal had rotated out by diagnosis time, so the external
+  trigger (stale-token replay vs account-side event) remains unpinned. Note the
+  laptop repo-root token was re-minted 2026-07-06 (overwriting whatever copy sat there
+  on Jun 27), so the replay-landmine evidence is destroyed for this recurrence too.
+  Follow-ups filed from this incident: `02-degraded-not-surfaced-on-health-or-verify.md`
+  (11 days undetected) and `03-spotify-auth-recovery-footgun.md` (re-auth ran Jul 6
+  without `PI_HOST`; token stranded on laptop, Pi never healed).

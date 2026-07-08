@@ -1,0 +1,63 @@
+# Spotify degraded state is invisible to /health and verify-pi — revoked token was a silent 11-day outage
+
+Status: needs-triage
+Priority: high
+Reported: 2026-07-08
+Reporter: mazda (prod — "sorry spotify isn't authorised" recurrence, diagnosed same day)
+
+## Symptom
+
+The Pi's Spotify refresh-token family was revoked 2026-06-27 ~23:14 CEST
+(see `01-token-revoked-mid-session.md` + Comments). Nothing surfaced it:
+
+- 88 failed refresh attempts over 11 days, each logged only as a `WARN spotify:`
+  journal line and a spoken "Sorry, Spotify isn't authorised right now."
+- `GET /health` stayed green the whole time.
+- `make verify-pi` passed the whole time.
+
+The only detection path was a human noticing the spoken error and asking for a
+diagnosis. Mean-time-to-detect was bounded by kitchen usage, not by monitoring.
+
+## Why
+
+1. **`/health` doesn't include Spotify.** `get_health`
+   (`crates/radiobox-orchestrator/src/http/status.rs`) probes exactly four
+   dependencies — Ollama, resolver, TTS, WhatsApp — via `tokio::join!`. The
+   `SpotifyClient` is not among them, even though its degraded state is already
+   tracked in memory and queryable for free (`SpotifyClient::is_degraded()` in
+   `spotify/token.rs` — a mutex read, no network I/O).
+2. **verify only checks the *mock*.** `deploy/ansible/roles/verification/tasks/main.yml`
+   asserts `radiobox-spotify-mock` is active *when `spotify_mock_enabled`* (dev VM).
+   On prod (`spotify_mock_enabled: false`) there is no Spotify assertion at all —
+   no token-validity check, no degraded check.
+
+## Proposed fix
+
+1. Add a `spotify` field to `HealthResponse`:
+   `{ configured: bool, degraded: bool, reason: Option<String> }`, populated from
+   `is_degraded()`. Zero-latency (in-memory), so it doesn't threaten the
+   liveness-critical `/health` budget.
+2. **Constraint:** `/health` is wired to Quadlet `HealthOnFailure=kill`. A revoked
+   token is not a liveness failure — the field must be informational and MUST NOT
+   flip the overall health status, or a revoked token becomes a restart storm.
+   (Same pattern as the wakeword endpoint: dependency degradation stays HTTP 200,
+   read the body.)
+3. Add a prod-side verify assertion (`when: not spotify_mock_enabled`): fetch
+   `/health`, fail when `spotify.degraded` is true. This makes every deploy and
+   every `make verify-pi` a detection point.
+4. Optional deeper check: assert the last event in
+   `/var/lib/radiobox/spotify/token-events.jsonl` is not `revoked` — catches the
+   case where the orchestrator restarted after revocation and hasn't attempted a
+   refresh yet (degraded flag only set lazily on first use).
+
+## Test surface
+
+- Rust: unit test that `HealthResponse` serialises the degraded reason when the
+  client is degraded, and that overall health stays OK (existing
+  `refresh_4xx_flips_client_to_degraded` in `spotify/token.rs` shows how to build
+  a degraded client against a mock accounts endpoint).
+- Ansible: verify-role assertion exercised by `make test-from-scratch-deployment`
+  is NOT needed — this is a value/assertion change inside the existing
+  verification role, `make verify-pi` covers it.
+
+## Comments
