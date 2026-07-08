@@ -1,0 +1,75 @@
+# Bug: Whisper non-speech annotations ("(beep)") are routed as real commands
+
+Status: ready-for-agent
+Priority: high
+Reported: 2026-07-08
+Reporter: mazda (prod incident, turn `6ca378f0-ea8a-4695-9b7d-7074770c8d76`)
+
+## Symptom
+
+While "play radio 4" was still resolving, a second wake fired (0.992).
+No speech followed, so the satellite played the listening boop and captured
+what came next — 352 ms of audio that Whisper transcribed as literally
+`(beep)`: the box heard its own prompt tone. The pipeline then treated
+"(beep)" as a command: the classifier routed it to the **bbc** skill with
+0.97 confidence, the scoped intent LLM call failed (`ok:false`, 857 ms),
+and the box spoke a ~4 s error message right as Radio 4 was starting.
+This is the core of the "commands got mixed up" experience.
+
+## Evidence (Loki, 2026-07-08 05:12:39–05:12:46 UTC)
+
+```
+wakeword  wake detected model=hey_jarvis confidence=0.992 capturing 4000 ms
+wakeword  wake.no_speech model=hey_jarvis confidence=0.992 no_speech_ms=500
+wakeword  wake.boop_then_listen_dispatch speech_ms=352
+orch      [listen] post-ASR transcript ready raw_transcript=(beep) stripped=false
+orch      [router] hybrid: classifier confident picker_pick=bbc confidence=0.9745
+orch      span voice.intent ok=false dur_ms=857
+orch      span orch.tts.confirm dur_ms=4244   <- spoken error over the radio start
+```
+
+Satellite span: `stage=wake.capture_after_boop vad_speech_ms=352`.
+
+## Root cause (two layers)
+
+1. **No non-speech transcript guard.** Whisper emits bracketed non-speech
+   annotations — `(beep)`, `(music)`, `[BLANK_AUDIO]`, `(door slams)` etc.
+   Nothing between ASR and the picker discards a transcript that is *only*
+   such an annotation, so it flows into routing where the classifier
+   assigns nonsense-high confidence. (`wake_phrase.rs` already handles the
+   related "whisper hallucinated prefix" case for wakeword turns — this is
+   the whole-transcript analogue.)
+2. **The box hears its own boop.** The boop-then-listen capture opened in
+   time to record the tail of the boop itself (`vad_speech_ms=352` matching
+   the tone). AEC didn't remove it — the boop is short and the capture
+   window opens concurrently. Guard 1 makes this harmless, but a
+   satellite-side mute-during-boop (or discard of the first N ms after
+   boop playback) would stop the wasted turn entirely.
+
+Secondary observation, worth tracking here: the 0.992-confidence wake at
+05:12:39.774 fired ~3 s after the satellite played the `will_do.wav`
+deferred ack — possibly a self-trigger off the box's own ack audio. One
+occurrence isn't proof; check the wake-confidence dashboard for wakes
+clustered just after canned-ack playback before treating it as real.
+
+## Recommended fix
+
+- Orchestrator, post-ASR in `http/listen.rs`: after wake-phrase handling,
+  normalise and test the transcript against a non-speech annotation
+  pattern (fully bracketed/parenthesised content, case-insensitive, plus
+  `[BLANK_AUDIO]`). If nothing remains, treat it exactly like the existing
+  `stripped_empty` path (no routing, no LLM call, late-boop/no-op), with a
+  distinct log marker (`asr.non_speech_discarded`) so it's countable in
+  Loki.
+- Satellite (follow-on, can be a separate change): suppress capture of the
+  boop tail in the `boop_then_listen` path.
+
+## Test surface (TDD)
+
+- Failing test first, `tests/http_listen.rs`: stub ASR returns `(beep)` →
+  assert no skill is routed, no intent LLM call, response mirrors the
+  `stripped_empty` shape.
+- Table-test the guard: `(beep)`, `(music)`, `[BLANK_AUDIO]`,
+  `(beep) (beep)` → discarded; `play radio 4`, `(beep) play radio 4` →
+  kept (annotation-prefix stripped or passed through — decide and lock).
+- `make test-local`, then `make test-all`.
