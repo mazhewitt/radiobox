@@ -185,3 +185,10 @@ a NAS outage loses nothing until the spool budget overflows (oldest first).
 Apply on the NAS: re-import/build the project (the service builds from
 `wake-clips/Dockerfile`, stdlib-only). Confirm with
 `curl http://192.168.1.9:3200/ready` → `ok`.
+
+> **Synology firewall:** the DSM firewall allows 3100 via the "loki" rule
+> but blocks new ports by default — verified 2026-07-11: the Pi got 200
+> from :3100 while :3200 timed out until a rule was added. When adding any
+> service port here, mirror the loki rule for it (Control Panel → Security
+> → Firewall → allow custom TCP 3200 from the LAN). Test reachability
+> **from the Pi**, not the laptop — rule scopes differ per source subnet.
