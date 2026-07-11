@@ -97,6 +97,35 @@ services:
       # `radiobox-logs` share (README step 2).
       - ${SPANS_HOST_DIR:-/volume1/radiobox-logs/spans}:/spans
 
+  # Wake-clips receiver (wake-clip-corpus). The Pi's wakeword service PUTs one
+  # WAV per wake detection here; clips land date-partitioned on the same
+  # radiobox-logs share as the span archive, joinable to spans on the turn_id
+  # in the filename. This is the labelled corpus for wake-model/threshold
+  # evaluation (the 20s-follow-up heuristic labels true/false wakes). Same
+  # LAN-only/no-auth posture as Loki. See wake-clips/receiver.py.
+  wake-clips:
+    build:
+      context: ./wake-clips
+    image: radiobox-wake-clips:local
+    container_name: radiobox-wake-clips
+    restart: unless-stopped
+    ports:
+      - "3200:3200"
+    environment:
+      PORT: "3200"
+      RETENTION_DAYS: "90"
+    volumes:
+      # Same host-share reasoning as the span archive: a real Synology shared
+      # folder so labelling/eval tooling on other LAN hosts reads clips over
+      # SMB/NFS. Override per NAS via CLIPS_HOST_DIR in the project .env.
+      - ${CLIPS_HOST_DIR:-/volume1/radiobox-logs/wake-clips}:/clips
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3200/ready || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
 volumes:
   # Loki chunk + index + WAL store. Retention (~90d) is enforced inside Loki by
   # the compactor (see loki/loki-config.yml); size this volume on the NAS with

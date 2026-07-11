@@ -1,3 +1,4 @@
 span
 turn_policy
+wake_clips
 wakeword

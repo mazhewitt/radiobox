@@ -38,6 +38,9 @@ class WakewordDefaultTests(unittest.TestCase):
             "RADIOBOX_ACK_GRACE_MS=",
             "RADIOBOX_TICK_ENABLED=",
             "RADIOBOX_TICK_VOLUME_DB=",
+            "RADIOBOX_WAKE_CLIPS_DIR=",
+            "RADIOBOX_WAKE_CLIPS_URL=",
+            "RADIOBOX_WAKE_CLIPS_MAX_MB=",
         ):
             self.assertIn(key, script)
 

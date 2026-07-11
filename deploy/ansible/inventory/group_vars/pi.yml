@@ -41,6 +41,18 @@ log_shipping_job: "systemd-journal"
 # commit 8c91aa4). Bounds replay so a long Alloy outage doesn't re-ship weeks.
 log_shipping_journal_max_age: "12h"
 
+# wake-clip-corpus: every wake detection's audio (preroll wake phrase + first
+# capture window) is spooled on the Pi and PUT to the wake-clips receiver in
+# the NAS Loki/Grafana stack, landing date-partitioned WAVs next to the span
+# archive on the radiobox-logs share. Joined to spans on turn_id, the 20 s
+# follow-up heuristic auto-labels the corpus for wake-model/threshold
+# evaluation (false-wake analysis 2026-07-11: 43 % false at gate 0.72,
+# confidence alone separates poorly — AUC 0.64). Same LAN-only/no-auth
+# posture as Loki. The local spool is byte-bounded so a NAS outage can never
+# fill the SD card.
+wake_clips_enabled: true
+wake_clips_endpoint: "http://192.168.1.9:3200/wake-clips"
+
 # Bridge packages needed on guest
 bbc_bridge_packages:
   - microsocks

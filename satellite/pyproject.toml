@@ -20,7 +20,7 @@ radiobox-wakeword = "wakeword:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-py-modules = ["wakeword", "span", "turn_policy"]
+py-modules = ["wakeword", "span", "turn_policy", "wake_clips"]
 
 [dependency-groups]
 dev = [

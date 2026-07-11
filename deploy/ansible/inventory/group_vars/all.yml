@@ -23,6 +23,12 @@ log_shipping_enabled: false
 # Loki push endpoint. Overridden per group/host (the Pi points at the NAS).
 loki_endpoint: ""
 
+# wake-clip-corpus: spool every wake detection's audio and ship it to the NAS
+# wake-clips receiver (deploy/nas/loki-grafana). Default OFF — the dev/CI VMs
+# have no NAS and no need for a corpus; group_vars/pi.yml flips it ON.
+wake_clips_enabled: false
+wake_clips_endpoint: ""
+
 chromium_image_repository: "localhost/radiobox-bbc-chromium"
 # Image tags are per-service: each carries the short SHA of the commit that
 # last touched that service's build inputs (plus -dirty-<epoch> if those

@@ -32,6 +32,8 @@ import numpy as np
 import requests
 import sounddevice as sd
 from openwakeword.model import Model
+
+import wake_clips
 from pysilero_vad import SileroVoiceActivityDetector
 
 try:
@@ -2351,6 +2353,10 @@ def run_loop(cfg: Config) -> None:
         cfg.input_mode,
     )
     model = Model(wakeword_models=[cfg.model_name])
+    # wake-clip-corpus: spool every wake's audio locally and ship it to the
+    # NAS receiver, building the labelled corpus for wake-model evaluation.
+    # None when RADIOBOX_WAKE_CLIPS_DIR is unset (dev VMs, no NAS).
+    clip_spool = wake_clips.from_env()
     vad = SileroVoiceActivityDetector()
     # Warm the ONNX session so the first wake event isn't penalised by cold load.
     vad.process_array(np.zeros(VAD_CHUNK_SAMPLES, dtype=np.float32))
@@ -2566,6 +2572,18 @@ def run_loop(cfg: Config) -> None:
 
         # Reset VAD state so the next utterance starts fresh.
         vad.reset()
+
+        # wake-clip-corpus: spool this wake's audio (wake phrase via preroll +
+        # first window) on EVERY detection — the no-speech bails are exactly
+        # the false-wake corpus. Best-effort and off-thread for the upload;
+        # never blocks or breaks the turn.
+        if clip_spool is not None:
+            clip_spool.save_async(
+                preroll=preroll_slice,
+                captured=captured,
+                turn_id=turn_id,
+                confidence=best_score,
+            )
 
         # Decide what to do with this wake turn. The no-speech-bail decision
         # tree (late-boop second window / give-up) and the tick/ack
