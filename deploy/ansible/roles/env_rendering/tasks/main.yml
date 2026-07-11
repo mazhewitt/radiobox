@@ -260,6 +260,19 @@
       (Pi) or `wake_chime_device: "default"` (UTM) to the host_vars file.
     success_msg: "wake_chime_device={{ wake_chime_device }}"
 
+# wake-clip-corpus: the wakeword quadlet bind-mounts this spool directory on
+# every host (mount is unconditional; empty RADIOBOX_WAKE_CLIPS_DIR disables
+# the feature). It MUST exist before the unit starts — rootful podman refuses
+# to create missing bind-mount sources ("statfs ...: no such file or
+# directory" crash-loop, observed on the Pi 2026-07-11).
+- name: Ensure wake-clips spool directory exists
+  ansible.builtin.file:
+    path: "{{ radiobox_lib_dir }}/wake-clips"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
 - name: Render wakeword env file
   ansible.builtin.template:
     src: wakeword.env.j2
