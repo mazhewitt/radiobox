@@ -26,6 +26,7 @@ deploy/nas/loki-grafana/
 |---|---|---|
 | Loki    | `192.168.1.9:3100` | the Pi's Alloy (push) + Grafana (query) |
 | Grafana | `192.168.1.9:3000` | the operator (browser) |
+| Wake-clips receiver | `192.168.1.9:3200` | the Pi's wakeword service (PUT one WAV per wake) |
 
 Loki runs with `auth_enabled: false` and **no TLS** — acceptable on the trusted
 home LAN, where the only sender is the Pi. The Grafana login is the only gate on
@@ -156,3 +157,31 @@ LIMIT 20;
 See `span-export/confidence-bands.sql` for the worked confidence-band breakdown.
 Archive retention matches Loki (`RETENTION_DAYS`, default 90) — the exporter
 prunes `date=` partitions older than the cutoff each tick.
+
+## Wake-clip corpus (wake-model evaluation surface)
+
+The `wake-clips` service is an HTTP PUT sink for the satellite's wake-clip
+spool (`satellite/src/wake_clips.py`): every wake detection on the Pi uploads
+the audio the detector fired on (preroll wake phrase + first capture window)
+as one WAV. Clips land on the same `radiobox-logs` share as the span archive:
+
+```
+<share>/wake-clips/date=YYYY-MM-DD/<UTCts>_<turn_id>_c<confidence>.wav
+```
+
+The `turn_id` in the filename joins each clip to its `wake.capture` span, so
+the 20-second-follow-up heuristic (follow-up = command or retry ⇒ true wake;
+none ⇒ false wake) auto-labels the corpus — the input for evaluating wake
+models, thresholds, and second-stage verifiers offline against real household
+audio. The partition date comes from the filename timestamp, so clips retried
+after a NAS outage still file under the day they were recorded.
+
+Posture and retention match the span archive: LAN-only, no auth, `date=`
+partitions pruned after `RETENTION_DAYS` (default 90). The satellite's local
+spool is byte-bounded (`RADIOBOX_WAKE_CLIPS_MAX_MB`, default 100), keeps
+clips only until a PUT succeeds, and retries the backlog on the next wake —
+a NAS outage loses nothing until the spool budget overflows (oldest first).
+
+Apply on the NAS: re-import/build the project (the service builds from
+`wake-clips/Dockerfile`, stdlib-only). Confirm with
+`curl http://192.168.1.9:3200/ready` → `ok`.

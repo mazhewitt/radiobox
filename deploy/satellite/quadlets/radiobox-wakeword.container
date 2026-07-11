@@ -19,6 +19,10 @@ EnvironmentFile=/etc/radiobox/wakeword.env
 __WAKEWORD_AUDIO_DEVICE_DIRECTIVE__
 __WAKEWORD_AUDIO_GROUP_DIRECTIVE__
 Volume=/opt/radiobox/fixtures:/opt/radiobox/fixtures:ro
+# wake-clip-corpus spool. Podman creates the host dir on first start. Mounted
+# rw even where the feature is off (empty RADIOBOX_WAKE_CLIPS_DIR disables it)
+# so enabling is a value-only env change, not a unit change.
+Volume=/var/lib/radiobox/wake-clips:/var/lib/radiobox/wake-clips
 Pull=never
 PodmanArgs=--replace
 

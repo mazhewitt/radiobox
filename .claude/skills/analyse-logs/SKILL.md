@@ -105,6 +105,15 @@ Common analytics: false-wake rate by confidence band (`confidence-bands.sql`),
 per-unit error counts over time (LogQL `count_over_time`), turn latency by stage
 (span `dur_ms`), `ok=false` span rates.
 
+**Wake-clip corpus** — alongside the span archive, every Pi wake detection
+uploads its audio (preroll wake phrase + first capture window) to
+`/volume1/docker/radiobox-logs/wake-clips/date=YYYY-MM-DD/<ts>_<turn_id>_c<conf>.wav`
+(receiver on `192.168.1.9:3200`). The `turn_id` in the filename joins each clip
+to its `wake.capture` span; the 20 s-follow-up heuristic (follow-up = command
+or retry ⇒ true wake) auto-labels clips true/false for wake-model, threshold,
+and verifier evaluation against real household audio. See
+`deploy/nas/loki-grafana/README.md` §"Wake-clip corpus".
+
 > **Two span formats — matters for any span query.** The satellite (`span.py`,
 > units `radiobox-wakeword`/`radiobox-resolver`) emits **bare-JSON** spans carrying
 > `wake_confidence`; the Rust orchestrator emits spans via `tracing` as ANSI-prefixed
