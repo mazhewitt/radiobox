@@ -814,6 +814,11 @@ pub async fn dispatch_zone(
     let state = ctx.state.clone();
     let spoken_for_tts = spoken.clone();
     let zone_for_log = zone_name.clone();
+    // wake-speaker-warmup: task-locals don't cross `tokio::spawn`, so capture
+    // non-wake eligibility here and re-establish the scope inside the spawn.
+    // A WhatsApp/`/say` lights confirmation after idle must warm the amp before
+    // the spoken "lights on" (there is no wake to exploit).
+    let warmup_eligible = crate::conversation::warmup_eligible();
     tokio::spawn(async move {
         // `speak_error` is the public Piper entry point that skips the
         // canned-WAV short-circuit; we use it for both success and
@@ -821,7 +826,13 @@ pub async fn dispatch_zone(
         // canned-WAV short-circuit pool"). It returns `Option<TtsDiagnostic>`
         // — `None` means TTS is disabled or the synth failed. We log
         // both cases so a silent failure is visible in the journal.
-        match speak_error(&state, &spoken_for_tts).await {
+        let speak = speak_error(&state, &spoken_for_tts);
+        let diag = if warmup_eligible {
+            crate::conversation::with_warmup_eligible(speak).await
+        } else {
+            speak.await
+        };
+        match diag {
             Some(diag) if diag.success => {
                 info!(
                     zone = zone_for_log.as_str(),

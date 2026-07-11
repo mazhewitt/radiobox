@@ -67,8 +67,17 @@ async fn speak_for_voice(state: &Arc<ServerState>, text: &str) -> Option<TtsDiag
             );
         }
     });
-    Some(match tts_client.speak(text).await {
-        Ok(response) => TtsDiagnostic::success(response),
+    // wake-speaker-warmup: a NON-WAKE spoken turn (WhatsApp / `/say`) has no
+    // preceding wake, so the satellite never warmed the amp — request a Piper
+    // lead-in when the gate is likely closed. Wake-path prose leaves the
+    // task-local unset and the reply is byte-identical to before.
+    let warmup_lead_in =
+        crate::conversation::warmup_eligible() && state.should_warmup_lead_in().await;
+    Some(match tts_client.speak_with_warmup(text, warmup_lead_in).await {
+        Ok(response) => {
+            state.note_kitchen_signal();
+            TtsDiagnostic::success(response)
+        }
         Err(error) => TtsDiagnostic::failure(error),
     })
 }
@@ -83,6 +92,10 @@ async fn try_canned_by_id(state: &Arc<ServerState>, id: &str) -> Option<TtsDiagn
     let started = std::time::Instant::now();
     match state.satellite_client.play_canned(id).await {
         Ok(()) => {
+            // wake-speaker-warmup: a canned reply is kitchen signal too — feed
+            // the recently-played tracker so a rapid follow-up non-wake turn
+            // inside the skip window doesn't re-warm an already-open gate.
+            state.note_kitchen_signal();
             let duration_ms = started.elapsed().as_millis() as u64;
             Some(TtsDiagnostic {
                 attempted: true,
@@ -478,6 +491,110 @@ mod tests {
             }),
         );
         (spawn(router).await, at)
+    }
+
+    /// Piper stub that records each `/speak` request body so tests can assert
+    /// the `warmup_lead_in` flag (wake-speaker-warmup).
+    async fn spawn_piper_stub_capture() -> (String, Arc<Mutex<Vec<Value>>>) {
+        let bodies = Arc::new(Mutex::new(Vec::new()));
+        let tracked = bodies.clone();
+        let router = Router::new().route(
+            "/speak",
+            post(move |Json(body): Json<Value>| {
+                let tracked = tracked.clone();
+                async move {
+                    tracked.lock().unwrap().push(body);
+                    Json(json!({
+                        "success": true, "duration_ms": 1234,
+                        "audio_out": "default",
+                        "voice": "en_GB-northern_english_male-medium", "chars": 18,
+                    }))
+                }
+            }),
+        );
+        (spawn(router).await, bodies)
+    }
+
+    #[tokio::test]
+    async fn non_wake_prose_requests_warmup_lead_in() {
+        // A non-wake turn (WhatsApp / `/say`, modelled by the `with_warmup_eligible`
+        // scope) with warm-up enabled and nothing playing must ask Piper for a
+        // lead-in so the reply is audible from its first phoneme.
+        let (sat_url, _sat) = spawn_satellite_full_202().await;
+        let (piper_url, bodies) = spawn_piper_stub_capture().await;
+        let state = Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+        state.set_warmup_lead_in_enabled(true);
+
+        crate::conversation::with_warmup_eligible(dispatch_confirmation(
+            &state,
+            "Now playing Front Row", // non-canned → Piper
+        ))
+        .await
+        .expect("Piper diagnostic");
+
+        let bodies = bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 1);
+        assert_eq!(
+            bodies[0]["warmup_lead_in"], true,
+            "non-wake prose must request a warm-up lead-in"
+        );
+    }
+
+    #[tokio::test]
+    async fn speak_error_under_eligible_scope_requests_warmup() {
+        // The lights/error path speaks via `speak_error` from a detached
+        // `tokio::spawn` that re-establishes `with_warmup_eligible`. Verify
+        // `speak_error` honours the task-local so that re-establishment works.
+        let (sat_url, _sat) = spawn_satellite_full_202().await;
+        let (piper_url, bodies) = spawn_piper_stub_capture().await;
+        let state = Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+        state.set_warmup_lead_in_enabled(true);
+
+        crate::conversation::with_warmup_eligible(speak_error(&state, "kitchen lights on"))
+            .await
+            .expect("Piper diagnostic");
+
+        assert_eq!(bodies.lock().unwrap()[0]["warmup_lead_in"], true);
+    }
+
+    #[tokio::test]
+    async fn wake_prose_has_no_warmup_lead_in() {
+        // A wake-path turn (no `with_warmup_eligible` scope) must NOT request a
+        // lead-in — the satellite already warmed the amp at wake. Byte-identical
+        // to the pre-feature contract.
+        let (sat_url, _sat) = spawn_satellite_full_202().await;
+        let (piper_url, bodies) = spawn_piper_stub_capture().await;
+        let state = Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+        state.set_warmup_lead_in_enabled(true); // enabled, but not eligible
+
+        dispatch_confirmation(&state, "Now playing Front Row")
+            .await
+            .expect("Piper diagnostic");
+
+        let bodies = bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 1);
+        assert_eq!(
+            bodies[0]["warmup_lead_in"], false,
+            "wake-path prose must not request a lead-in"
+        );
+    }
+
+    #[tokio::test]
+    async fn non_wake_prose_no_lead_in_when_disabled() {
+        // Eligible scope, but the feature is disabled → no lead-in.
+        let (sat_url, _sat) = spawn_satellite_full_202().await;
+        let (piper_url, bodies) = spawn_piper_stub_capture().await;
+        let state = Arc::new(ServerState::new(cfg_with_satellite(sat_url, piper_url)).unwrap());
+        // warm-up disabled by default.
+
+        crate::conversation::with_warmup_eligible(dispatch_confirmation(
+            &state,
+            "Now playing Front Row",
+        ))
+        .await
+        .expect("Piper diagnostic");
+
+        assert_eq!(bodies.lock().unwrap()[0]["warmup_lead_in"], false);
     }
 
     #[tokio::test]

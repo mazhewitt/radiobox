@@ -1,0 +1,105 @@
+{
+  "file": "/Users/mazhewitt/radiobox/Turn-2.m4a",
+  "duration_s": 11.881,
+  "sample_rate": 48000,
+  "overall_pass": false,
+  "latency_ms": {
+    "response_latency_ms": 1950.0,
+    "tts_duration_ms": 250.0,
+    "action_latency_ms": 5130.0,
+    "end_to_end_ms": 7330.0,
+    "head_missing_ms_latency": 1407.0
+  },
+  "checks": [
+    {
+      "check": "tts_present",
+      "pass": true,
+      "detail": "TTS region at 4.25-4.50s."
+    },
+    {
+      "check": "tts_loudness",
+      "pass": false,
+      "detail": "RMS -30.57 dBFS (min -30.0 dBFS)."
+    },
+    {
+      "check": "tts_no_clipping",
+      "pass": true,
+      "detail": "peak -17.6 dBFS, 0.0% clipped (limits -1.0 dBFS / 0.05%)."
+    },
+    {
+      "check": "tts_no_dropouts",
+      "pass": true,
+      "detail": "no internal silences"
+    },
+    {
+      "check": "response_latency",
+      "pass": true,
+      "detail": "1950.0 ms (max 6000 ms)."
+    },
+    {
+      "check": "action_latency",
+      "pass": true,
+      "detail": "5130.0 ms (max 16000 ms)."
+    },
+    {
+      "check": "tts_head_latency",
+      "pass": false,
+      "detail": "acoustic onset 1950.0 ms after command end vs 543.0 ms expected from spans -> ~1407 ms of head unaccounted for (tolerance 350 ms)."
+    },
+    {
+      "check": "tts_head_xcorr",
+      "pass": true,
+      "detail": "UNRELIABLE \u2014 reference alignment quality 0.0 below 0.5; not judged. Check the reference voice/text matches the actual reply."
+    }
+  ],
+  "regions": [
+    {
+      "onset_s": 0.43,
+      "offset_s": 2.3,
+      "text": "",
+      "role": "user",
+      "rms_dbfs": -21.53,
+      "peak_dbfs": -7.54,
+      "clipped_pct": 0.0,
+      "lufs": null,
+      "internal_gaps_ms": []
+    },
+    {
+      "onset_s": 4.25,
+      "offset_s": 4.5,
+      "text": "",
+      "role": "response",
+      "rms_dbfs": -30.57,
+      "peak_dbfs": -17.6,
+      "clipped_pct": 0.0,
+      "lufs": null,
+      "internal_gaps_ms": []
+    },
+    {
+      "onset_s": 8.7,
+      "offset_s": 9.3,
+      "text": "",
+      "role": "",
+      "rms_dbfs": -31.72,
+      "peak_dbfs": -17.34,
+      "clipped_pct": 0.0,
+      "lufs": null,
+      "internal_gaps_ms": []
+    },
+    {
+      "onset_s": 9.63,
+      "offset_s": 11.86,
+      "text": "",
+      "role": "content",
+      "rms_dbfs": -27.79,
+      "peak_dbfs": -9.31,
+      "clipped_pct": 0.0,
+      "lufs": null,
+      "internal_gaps_ms": []
+    }
+  ],
+  "file_clipping": {
+    "clipped_pct": 0.0,
+    "clip_runs": 0
+  }
+}

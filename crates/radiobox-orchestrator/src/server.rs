@@ -136,6 +136,42 @@ pub struct ServerState {
     /// LinkPlay command when the music/voice classification actually
     /// changes. `None` until the first content play this session.
     pub last_eq_profile: RwLock<Option<crate::eq::EqProfile>>,
+    /// wake-speaker-warmup: whether non-wake spoken output (WhatsApp / `/say`)
+    /// requests a Piper warm-up lead-in. Seeded from
+    /// `RADIOBOX_WARMUP_LEAD_IN_ENABLED` at boot (default false); an atomic so
+    /// it is toggleable at runtime without a restart.
+    pub warmup_lead_in_enabled: std::sync::atomic::AtomicBool,
+    /// wake-speaker-warmup: skip the lead-in when the kitchen produced signal
+    /// within this many seconds (the amp gate is still open). Seeded from
+    /// `RADIOBOX_WARMUP_SKIP_SECS`; default 0 = never skip on idle (the safe
+    /// default until the A10 re-arm time is measured, change task 4.5).
+    pub warmup_skip_secs: std::sync::atomic::AtomicU64,
+    /// wake-speaker-warmup: monotonic time the kitchen last produced spoken
+    /// signal (feeds the skip window). `None` until the first spoken output.
+    pub warmup_last_signal: std::sync::Mutex<Option<Instant>>,
+}
+
+/// Pure warm-up-lead-in decision (wake-speaker-warmup), factored out for unit
+/// testing. Warm iff enabled, nothing is playing right now (a live stream
+/// already holds the gate open), and the kitchen has been idle at least
+/// `skip_secs` since its last spoken signal (0 = always warm on idle).
+pub fn warmup_should_lead_in(
+    enabled: bool,
+    skip_secs: u64,
+    playing: bool,
+    last_signal: Option<Instant>,
+    now: Instant,
+) -> bool {
+    if !enabled || playing {
+        return false;
+    }
+    if skip_secs == 0 {
+        return true;
+    }
+    match last_signal {
+        Some(t) => now.duration_since(t).as_secs() >= skip_secs,
+        None => true,
+    }
 }
 
 #[derive(Debug, Default)]
@@ -533,7 +569,53 @@ impl ServerState {
             lights_runtime,
             eq_config: crate::eq::EqConfig::from_env(),
             last_eq_profile: RwLock::new(None),
+            warmup_lead_in_enabled: std::sync::atomic::AtomicBool::new(
+                std::env::var("RADIOBOX_WARMUP_LEAD_IN_ENABLED")
+                    .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+                    .unwrap_or(false),
+            ),
+            warmup_skip_secs: std::sync::atomic::AtomicU64::new(
+                std::env::var("RADIOBOX_WARMUP_SKIP_SECS")
+                    .ok()
+                    .and_then(|v| v.trim().parse::<u64>().ok())
+                    .unwrap_or(0),
+            ),
+            warmup_last_signal: std::sync::Mutex::new(None),
         }))
+    }
+
+    /// wake-speaker-warmup: record that the kitchen just produced spoken
+    /// signal (canned or Piper reply), so a rapid follow-up non-wake turn
+    /// inside the skip window doesn't re-warm an already-open gate.
+    pub fn note_kitchen_signal(&self) {
+        if let Ok(mut g) = self.warmup_last_signal.lock() {
+            *g = Some(Instant::now());
+        }
+    }
+
+    /// Runtime toggle for the non-wake warm-up lead-in (ops kill switch and
+    /// test hook). See [`Self::should_warmup_lead_in`].
+    pub fn set_warmup_lead_in_enabled(&self, enabled: bool) {
+        self.warmup_lead_in_enabled
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// wake-speaker-warmup: should the current non-wake spoken reply carry a
+    /// warm-up lead-in? True when the feature is enabled, nothing is playing
+    /// now, and the kitchen has been idle past the configured skip window.
+    pub async fn should_warmup_lead_in(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        let enabled = self.warmup_lead_in_enabled.load(Ordering::Relaxed);
+        if !enabled {
+            return false;
+        }
+        let playing = matches!(
+            self.conversation.intent().await,
+            crate::conversation::PlaybackIntent::Playing
+        );
+        let skip_secs = self.warmup_skip_secs.load(Ordering::Relaxed);
+        let last_signal = self.warmup_last_signal.lock().ok().and_then(|g| *g);
+        warmup_should_lead_in(enabled, skip_secs, playing, last_signal, Instant::now())
     }
 
     /// Best-effort: switch the A10 speaker EQ to match the now-playing
@@ -693,4 +775,46 @@ pub fn now_rfc3339() -> String {
     OffsetDateTime::now_utc()
         .format(&Rfc3339)
         .expect("RFC3339 formatting should succeed")
+}
+
+#[cfg(test)]
+mod warmup_tests {
+    use super::warmup_should_lead_in;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn disabled_never_warms() {
+        assert!(!warmup_should_lead_in(false, 0, false, None, Instant::now()));
+    }
+
+    #[test]
+    fn playing_now_never_warms() {
+        // Content is on the speaker — the gate is already open.
+        assert!(!warmup_should_lead_in(true, 0, true, None, Instant::now()));
+    }
+
+    #[test]
+    fn enabled_idle_warms_by_default() {
+        // skip=0 (default until re-arm time is measured): always warm on idle.
+        assert!(warmup_should_lead_in(true, 0, false, None, Instant::now()));
+    }
+
+    #[test]
+    fn recent_signal_inside_skip_window_does_not_warm() {
+        let now = Instant::now();
+        let last = now - Duration::from_secs(5);
+        assert!(!warmup_should_lead_in(true, 30, false, Some(last), now));
+    }
+
+    #[test]
+    fn old_signal_past_skip_window_warms() {
+        let now = Instant::now();
+        let last = now - Duration::from_secs(45);
+        assert!(warmup_should_lead_in(true, 30, false, Some(last), now));
+    }
+
+    #[test]
+    fn no_prior_signal_warms_even_with_skip_window() {
+        assert!(warmup_should_lead_in(true, 30, false, None, Instant::now()));
+    }
 }

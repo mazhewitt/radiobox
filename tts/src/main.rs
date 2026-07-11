@@ -25,11 +25,23 @@ pub struct AppState {
     pub model_path: String,
     pub voice: String,
     pub output_device: Option<String>,
+    /// wake-speaker-warmup: length of the low-frequency lead-in prepended to a
+    /// reply when `warmup_lead_in` is requested, so the A10's signal-sensing
+    /// input gate opens before the first phoneme. 0 disables the lead-in.
+    pub warmup_lead_in_ms: u32,
+    /// Approximate peak level (dBFS) of the lead-in signal.
+    pub warmup_dbfs: f32,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct SpeakRequest {
     pub text: String,
+    /// wake-speaker-warmup: when true, prepend a warm-up lead-in to the
+    /// rendered speech (non-wake paths that have no wake moment to exploit —
+    /// WhatsApp TTS, orchestrator-spoken prose). Defaults false so existing
+    /// callers are byte-identical.
+    #[serde(default)]
+    pub warmup_lead_in: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -65,6 +77,14 @@ async fn main() -> anyhow::Result<()> {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    let warmup_lead_in_ms = std::env::var("RADIOBOX_TTS_WARMUP_LEAD_IN_MS")
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or(2000);
+    let warmup_dbfs = std::env::var("RADIOBOX_TTS_WARMUP_DBFS")
+        .ok()
+        .and_then(|s| s.trim().parse::<f32>().ok())
+        .unwrap_or(-42.0);
 
     // Validate the configured model before accepting requests.
     if !Path::new(&model_path).exists() {
@@ -77,6 +97,8 @@ async fn main() -> anyhow::Result<()> {
         model_path,
         voice,
         output_device,
+        warmup_lead_in_ms,
+        warmup_dbfs,
     };
 
     let app = build_router(state);
@@ -127,7 +149,7 @@ async fn speak(
     let start = std::time::Instant::now();
 
     // Run synthesis and playback
-    let result = run_speak(&state, &request.text).await;
+    let result = run_speak(&state, &request.text, request.warmup_lead_in).await;
 
     let duration_ms = start.elapsed().as_millis() as u64;
 
@@ -149,7 +171,7 @@ async fn speak(
     }
 }
 
-async fn run_speak(state: &AppState, text: &str) -> Result<(), String> {
+async fn run_speak(state: &AppState, text: &str, warmup_lead_in: bool) -> Result<(), String> {
     match state.audio_out.as_str() {
         "null" | "alsa" | "pipewire" => {}
         other => {
@@ -216,13 +238,48 @@ async fn run_speak(state: &AppState, text: &str) -> Result<(), String> {
         ));
     }
 
+    // wake-speaker-warmup: for non-wake spoken output (WhatsApp / orchestrator
+    // prose), prepend a low-frequency lead-in to the rendered speech as ONE
+    // continuous stream, so the A10's signal-sensing input gate is open before
+    // the first phoneme. Best-effort: any failure logs and plays the
+    // un-prefixed WAV — a possibly-clipped head beats a dropped reply.
+    let mut play_path = wav_path.clone();
+    let mut lead_path: Option<String> = None;
+    if warmup_lead_in && state.warmup_lead_in_ms > 0 {
+        match std::fs::read(&wav_path)
+            .map_err(|e| format!("read: {}", e))
+            .and_then(|bytes| concat_lead_in(&bytes, state.warmup_lead_in_ms, state.warmup_dbfs))
+        {
+            Ok(combined) => {
+                let p = format!("{}.lead.wav", wav_path);
+                match std::fs::write(&p, &combined) {
+                    Ok(()) => {
+                        play_path = p.clone();
+                        lead_path = Some(p);
+                    }
+                    Err(e) => {
+                        eprintln!("warmup lead-in write failed ({}); playing without it", e)
+                    }
+                }
+            }
+            Err(e) => eprintln!("warmup lead-in skipped ({}); playing without it", e),
+        }
+    }
+
+    let cleanup = || {
+        let _ = std::fs::remove_file(&wav_path);
+        if let Some(p) = &lead_path {
+            let _ = std::fs::remove_file(p);
+        }
+    };
+
     if state.audio_out == "alsa" {
         let mut aplay_args: Vec<String> = vec!["-q".to_string()];
         if let Some(device) = &state.output_device {
             aplay_args.push("-D".to_string());
             aplay_args.push(device.clone());
         }
-        aplay_args.push(wav_path.clone());
+        aplay_args.push(play_path.clone());
 
         let aplay_output = Command::new("aplay")
             .args(&aplay_args)
@@ -232,7 +289,7 @@ async fn run_speak(state: &AppState, text: &str) -> Result<(), String> {
             .await
             .map_err(|e| format!("failed to spawn aplay: {}", e))?;
 
-        let _ = std::fs::remove_file(&wav_path);
+        cleanup();
 
         if !aplay_output.status.success() {
             let stderr = String::from_utf8_lossy(&aplay_output.stderr);
@@ -255,14 +312,14 @@ async fn run_speak(state: &AppState, text: &str) -> Result<(), String> {
         // routing. PIPEWIRE_RUNTIME_DIR/PULSE_SERVER (set by the Quadlet) point
         // pw-play at the shared engine socket.
         let pwplay_output = Command::new("pw-play")
-            .args(["--media-role", "Notification", &wav_path])
+            .args(["--media-role", "Notification", &play_path])
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .output()
             .await
             .map_err(|e| format!("failed to spawn pw-play: {}", e))?;
 
-        let _ = std::fs::remove_file(&wav_path);
+        cleanup();
 
         if !pwplay_output.status.success() {
             let stderr = String::from_utf8_lossy(&pwplay_output.stderr);
@@ -273,10 +330,131 @@ async fn run_speak(state: &AppState, text: &str) -> Result<(), String> {
             ));
         }
     } else {
-        let _ = std::fs::remove_file(&wav_path);
+        cleanup();
     }
 
     Ok(())
+}
+
+/// Parse a canonical PCM WAV, returning `(sample_rate, channels, bits, data)`.
+/// Only 16-bit integer PCM is accepted (piper's output and the warm-up asset).
+fn parse_pcm_wav(bytes: &[u8]) -> Result<(u32, u16, u16, &[u8]), String> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("not a RIFF/WAVE file".to_string());
+    }
+    let mut pos = 12usize;
+    let mut fmt: Option<(u16, u16, u32, u16)> = None;
+    let mut data: Option<&[u8]> = None;
+    while pos + 8 <= bytes.len() {
+        let id = &bytes[pos..pos + 4];
+        let size = u32::from_le_bytes([bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]])
+            as usize;
+        let body_start = pos + 8;
+        let body_end = body_start.checked_add(size).ok_or("chunk size overflow")?;
+        if body_end > bytes.len() {
+            return Err("truncated WAV chunk".to_string());
+        }
+        if id == b"fmt " {
+            if size < 16 {
+                return Err("short fmt chunk".to_string());
+            }
+            let b = &bytes[body_start..];
+            fmt = Some((
+                u16::from_le_bytes([b[0], b[1]]),   // audio_format
+                u16::from_le_bytes([b[2], b[3]]),   // channels
+                u32::from_le_bytes([b[4], b[5], b[6], b[7]]), // sample_rate
+                u16::from_le_bytes([b[14], b[15]]), // bits_per_sample
+            ));
+        } else if id == b"data" {
+            data = Some(&bytes[body_start..body_end]);
+        }
+        // Chunks are word-aligned: skip a pad byte after an odd-sized body.
+        pos = body_end + (size & 1);
+    }
+    let (audio_format, channels, rate, bits) = fmt.ok_or("no fmt chunk")?;
+    if audio_format != 1 {
+        return Err(format!("unsupported WAV format {} (need PCM)", audio_format));
+    }
+    if bits != 16 {
+        return Err(format!("unsupported bit depth {} (need 16)", bits));
+    }
+    let data = data.ok_or("no data chunk")?;
+    Ok((rate, channels, bits, data))
+}
+
+/// Generate `duration_ms` of band-limited (~40-80 Hz) low-frequency signal as
+/// interleaved 16-bit LE PCM at `rate`/`channels`, peaking near `dbfs`. Sum of
+/// three tones spanning the detector-validated band; deterministic (no RNG) so
+/// the lead-in is reproducible. Short click-free fades at both ends.
+fn generate_lead_in_pcm(rate: u32, channels: u16, duration_ms: u32, dbfs: f32) -> Vec<u8> {
+    let frames = (rate as u64 * duration_ms as u64 / 1000) as usize;
+    let peak = 10f32.powf(dbfs / 20.0).clamp(0.0, 1.0);
+    let tones = [40.0f32, 55.0, 70.0];
+    let norm = peak / tones.len() as f32;
+    let fade = (rate as usize / 100).max(1); // ~10 ms
+    let mut out = Vec::with_capacity(frames * channels as usize * 2);
+    for i in 0..frames {
+        let t = i as f32 / rate as f32;
+        let mut s = 0.0f32;
+        for f in tones {
+            s += (2.0 * std::f32::consts::PI * f * t).sin();
+        }
+        let env = if i < fade {
+            i as f32 / fade as f32
+        } else if i >= frames.saturating_sub(fade) {
+            (frames - i) as f32 / fade as f32
+        } else {
+            1.0
+        };
+        let sample = (s * norm * env * 32767.0).clamp(-32768.0, 32767.0) as i16;
+        let le = sample.to_le_bytes();
+        for _ in 0..channels {
+            out.extend_from_slice(&le);
+        }
+    }
+    out
+}
+
+/// Assemble a canonical PCM WAV (RIFF/WAVE, fmt(16)/data) from raw PCM bytes.
+fn build_pcm_wav(rate: u32, channels: u16, bits: u16, pcm: &[u8]) -> Vec<u8> {
+    let byte_rate = rate * channels as u32 * (bits as u32 / 8);
+    let block_align = channels * (bits / 8);
+    let data_len = pcm.len() as u32;
+    let riff_len = 36 + data_len;
+    let mut w = Vec::with_capacity(44 + pcm.len());
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&riff_len.to_le_bytes());
+    w.extend_from_slice(b"WAVE");
+    w.extend_from_slice(b"fmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    w.extend_from_slice(&channels.to_le_bytes());
+    w.extend_from_slice(&rate.to_le_bytes());
+    w.extend_from_slice(&byte_rate.to_le_bytes());
+    w.extend_from_slice(&block_align.to_le_bytes());
+    w.extend_from_slice(&bits.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&data_len.to_le_bytes());
+    w.extend_from_slice(pcm);
+    w
+}
+
+/// Spec ceiling (speaker-warmup): the warm-up lead-in is the added latency to
+/// audible output, which SHALL NOT exceed 2.5 s. Clamp regardless of config.
+const WARMUP_MAX_LEAD_IN_MS: u32 = 2500;
+
+/// Prepend a warm-up lead-in to a PCM WAV, returning a new WAV (same format)
+/// whose data is `lead_in ++ original_data` — one continuous stream. The
+/// lead-in is clamped to [`WARMUP_MAX_LEAD_IN_MS`] so a mis-set env var can
+/// never push added latency past the spec bound.
+fn concat_lead_in(orig_wav: &[u8], lead_in_ms: u32, dbfs: f32) -> Result<Vec<u8>, String> {
+    let (rate, channels, bits, data) = parse_pcm_wav(orig_wav)?;
+    let lead_in_ms = lead_in_ms.min(WARMUP_MAX_LEAD_IN_MS);
+    let lead = generate_lead_in_pcm(rate, channels, lead_in_ms, dbfs);
+    let mut pcm = Vec::with_capacity(lead.len() + data.len());
+    pcm.extend_from_slice(&lead);
+    pcm.extend_from_slice(data);
+    Ok(build_pcm_wav(rate, channels, bits, &pcm))
 }
 
 #[cfg(test)]
@@ -294,6 +472,8 @@ mod tests {
             model_path: "/nonexistent/model.onnx".to_string(),
             voice: "test-voice".to_string(),
             output_device: None,
+            warmup_lead_in_ms: 2000,
+            warmup_dbfs: -42.0,
         }
     }
 
@@ -441,6 +621,8 @@ mod tests {
             model_path: sentinel.to_str().unwrap().to_string(),
             voice: "test-voice".to_string(),
             output_device: None,
+            warmup_lead_in_ms: 2000,
+            warmup_dbfs: -42.0,
         });
 
         // We can only assert shape here; piper won't run in CI.
@@ -468,5 +650,93 @@ mod tests {
         } else {
             assert_eq!(val["error"], "synthesis_failed");
         }
+    }
+
+    // ---- wake-speaker-warmup: lead-in prepend ----
+
+    fn i16_frames(data: &[u8]) -> usize {
+        data.len() / 2
+    }
+
+    #[test]
+    fn speak_request_defaults_warmup_lead_in_false() {
+        // Existing callers omit the field — must deserialize to false, keeping
+        // the /speak contract byte-identical for the wake path.
+        let r: SpeakRequest = serde_json::from_str(r#"{"text":"hello"}"#).unwrap();
+        assert!(!r.warmup_lead_in);
+        let r: SpeakRequest =
+            serde_json::from_str(r#"{"text":"hello","warmup_lead_in":true}"#).unwrap();
+        assert!(r.warmup_lead_in);
+    }
+
+    #[test]
+    fn concat_lead_in_prepends_lead_then_speech_as_one_stream() {
+        // A 100 ms "speech" WAV (non-zero marker samples) at 22050/mono/16.
+        let rate = 22050u32;
+        let speech_frames = rate as usize / 10; // 100 ms
+        let mut speech_pcm = Vec::new();
+        for _ in 0..speech_frames {
+            speech_pcm.extend_from_slice(&1234i16.to_le_bytes());
+        }
+        let speech_wav = build_pcm_wav(rate, 1, 16, &speech_pcm);
+
+        let lead_ms = 2000u32;
+        let combined = concat_lead_in(&speech_wav, lead_ms, -42.0).unwrap();
+        let (out_rate, out_ch, out_bits, out_data) = parse_pcm_wav(&combined).unwrap();
+
+        // Format preserved.
+        assert_eq!((out_rate, out_ch, out_bits), (rate, 1, 16));
+
+        // Frame count = lead-in frames + original speech frames (one stream).
+        let lead_frames = (rate as u64 * lead_ms as u64 / 1000) as usize;
+        assert_eq!(i16_frames(out_data), lead_frames + speech_frames);
+
+        // The lead-in region carries real low-frequency signal (not silence).
+        // Measure energy over a window (a single sample can land on a shared
+        // zero-crossing of the integer-Hz tones, e.g. exactly t=1.0 s).
+        let win = &out_data[(lead_frames / 4) * 2..(lead_frames / 2) * 2];
+        let energy: u64 = win
+            .chunks_exact(2)
+            .map(|b| {
+                let v = i16::from_le_bytes([b[0], b[1]]) as i64;
+                (v * v) as u64
+            })
+            .sum();
+        assert!(energy > 0, "lead-in must be audible signal, not silence");
+
+        // ...and the original speech is intact, verbatim, at the tail.
+        let tail_start = lead_frames;
+        let first_speech =
+            i16::from_le_bytes([out_data[tail_start * 2], out_data[tail_start * 2 + 1]]);
+        assert_eq!(first_speech, 1234, "original speech samples must follow the lead-in unchanged");
+    }
+
+    #[test]
+    fn concat_lead_in_clamps_lead_in_to_spec_ceiling() {
+        // Spec: added latency to audible output must not exceed 2.5 s. Even a
+        // mis-set 5 s request must yield at most 2.5 s of prepended lead-in.
+        let rate = 22050u32;
+        let speech_wav = build_pcm_wav(rate, 1, 16, &vec![0u8; (rate as usize / 10) * 2]);
+        let combined = concat_lead_in(&speech_wav, 5000, -42.0).unwrap();
+        let (_, _, _, data) = parse_pcm_wav(&combined).unwrap();
+        let speech_frames = rate as usize / 10;
+        let lead_frames = data.len() / 2 - speech_frames;
+        let lead_ms = lead_frames as u32 * 1000 / rate;
+        assert!(
+            lead_ms <= WARMUP_MAX_LEAD_IN_MS,
+            "lead-in {lead_ms} ms must be clamped to the {WARMUP_MAX_LEAD_IN_MS} ms ceiling"
+        );
+        assert!(lead_ms >= 2400, "clamp should land near the ceiling, got {lead_ms} ms");
+    }
+
+    #[test]
+    fn concat_lead_in_rejects_non_pcm_wav() {
+        // Garbage / non-RIFF input is rejected so the caller falls back to the
+        // un-prefixed WAV rather than emitting corrupt audio.
+        assert!(concat_lead_in(b"not a wav at all", 2000, -42.0).is_err());
+        // A float-format WAV (audio_format=3) is also rejected.
+        let mut float_wav = build_pcm_wav(22050, 1, 16, &[0u8; 8]);
+        float_wav[20] = 3; // fmt.audio_format low byte → IEEE float
+        assert!(concat_lead_in(&float_wav, 2000, -42.0).is_err());
     }
 }

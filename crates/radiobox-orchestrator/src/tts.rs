@@ -220,8 +220,22 @@ impl TtsClient {
         Ok(health)
     }
 
-    /// Speak text through the TTS service
+    /// Speak text through the TTS service (no warm-up lead-in — wake-path
+    /// replies are covered by the satellite's wake-time warm-up).
     pub async fn speak(&self, text: &str) -> Result<SpeakResponse, TtsError> {
+        self.speak_with_warmup(text, false).await
+    }
+
+    /// Speak text through the TTS service, optionally prepending a warm-up
+    /// lead-in (wake-speaker-warmup). `warmup_lead_in` is set by the
+    /// orchestrator for non-wake spoken output (WhatsApp / `/say`) when the
+    /// amplifier's input gate is likely closed, so the reply is audible from
+    /// its first phoneme.
+    pub async fn speak_with_warmup(
+        &self,
+        text: &str,
+        warmup_lead_in: bool,
+    ) -> Result<SpeakResponse, TtsError> {
         if !self.enabled {
             return Err(TtsError::Unreachable {
                 base_url: self.base_url.clone(),
@@ -233,7 +247,7 @@ impl TtsClient {
         let mut req = self
             .client
             .post(&url)
-            .json(&serde_json::json!({ "text": text }));
+            .json(&serde_json::json!({ "text": text, "warmup_lead_in": warmup_lead_in }));
         if let Some(id) = current_turn_id() {
             req = req.header(TURN_ID_HEADER, id.to_string());
         }

@@ -81,6 +81,12 @@ pub(crate) async fn execute(
                 // not just the final answer).
                 let turn_epoch = crate::conversation::current_turn_epoch();
                 let conversation = state.conversation.clone();
+                // wake-speaker-warmup: task-locals don't cross `tokio::spawn`
+                // either, so capture non-wake eligibility up-front. A `/say` or
+                // WhatsApp on-demand search after idle must warm the amp before
+                // the "Searching" interstitial (which itself has no wake).
+                let warmup_eligible = crate::conversation::warmup_eligible();
+                let state_for_warmup = state.clone();
                 tokio::spawn(async move {
                     if turn_epoch > 0 && turn_epoch < conversation.epoch().await {
                         tracing::debug!(
@@ -89,7 +95,8 @@ pub(crate) async fn execute(
                         );
                         return;
                     }
-                    if let Err(err) = tts.speak("Searching").await {
+                    let warmup = warmup_eligible && state_for_warmup.should_warmup_lead_in().await;
+                    if let Err(err) = tts.speak_with_warmup("Searching", warmup).await {
                         tracing::debug!(?err, "TTS searching announcement failed");
                     }
                 });

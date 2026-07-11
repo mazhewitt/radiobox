@@ -100,6 +100,23 @@ radiobox_asr_fallback: "error"
 radiobox_a10_eq_enabled: "true"
 radiobox_a10_eq_host: "audio-pro.aduki.co.uk"
 
+# wake-speaker-warmup: the AudioPro A10's line-in stage is signal-sense-gated —
+# after ~sustained silence it closes and takes ~1–1.5 s of signal to reopen,
+# swallowing the head of the first spoken reply ("…eather, Tomorrow in Küsnacht").
+# Fix: play a quiet 40–80 Hz warm-up into the kitchen sink at wake (satellite)
+# and prepend a ~2 s lead-in to non-wake spoken output (piper) so the gate is
+# open before speech. Asset level validated 2026-07-11 against the real cold
+# gate: −42 dBFS (inaudible in the room) reopens it in ~1.18 s. See
+# openspec/changes/wake-speaker-warmup and .scratch/tts-first-audio-clipping.
+warmup_enabled: true            # satellite wake-path warm-up poke
+warmup_lead_in_enabled: true    # orchestrator/piper non-wake lead-in
+# skip_secs: below this many seconds since content last played, the gate is
+# still open so the non-wake lead-in is skipped. Measured re-arm (signal end →
+# gate re-close) = 139 s on 2026-07-11; set to 90 s (~35 % margin) so we never
+# skip a genuinely-needed warm-up while sparing quick follow-ups a pointless
+# lead-in. Safe direction is low (too-low only adds harmless lead-ins).
+warmup_skip_secs: "90"
+
 # control-lights-skill: lighting zones the orchestrator can voice-control.
 # Kitchen is two Shelly Gen1 relays (SHSW-1, fw 1.14.0, channel 0 each):
 #   under-counter 192.168.2.197, ceiling 192.168.2.38.
