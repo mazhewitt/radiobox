@@ -17,6 +17,7 @@ import random
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import urllib.parse
 import time
@@ -167,6 +168,44 @@ CHIME_DEVICE = os.environ.get("RADIOBOX_CHIME_DEVICE")
 # annoy indefinitely (voice-timers §4.3, design.md Risks).
 CHIME_AUTO_SILENCE_S = int(os.environ.get("RADIOBOX_CHIME_AUTO_SILENCE_S", "60"))
 
+# wake-speaker-warmup: the timer chime is a NON-WAKE spoken output — it has no
+# wake moment for the wake-path warm-up to exploit. When enabled, prepend a
+# low-frequency lead-in to the chime so the A10's signal-sensing input gate is
+# open before the first beep. Value-gated by the same env flag as the wake path.
+WARMUP_ENABLED = os.environ.get("RADIOBOX_WARMUP_ENABLED", "").strip().lower() in {
+    "1", "true", "yes", "on"
+}
+WARMUP_LEAD_IN_MS = int(os.environ.get("RADIOBOX_WARMUP_LEAD_IN_MS", "2000"))
+WARMUP_DBFS = float(os.environ.get("RADIOBOX_WARMUP_DBFS", "-42"))
+# Spec ceiling (speaker-warmup): the lead-in is the added latency to audible
+# output and SHALL NOT exceed 2.5 s. Clamp regardless of the env value.
+WARMUP_MAX_LEAD_IN_MS = 2500
+
+
+def _warmup_lead_in_pcm(rate: int, lead_in_ms: int = None, dbfs: float = None) -> np.ndarray:
+    """Band-limited (~40-80 Hz) low-frequency lead-in as int16 mono at `rate`,
+    peaking near `dbfs`. Prepended to non-wake audio content (the timer chime)
+    so the amplifier's input gate opens before the beep. Deterministic (sum of
+    three tones spanning the detector-validated band); short click-free fades.
+    Matches the orchestrator/piper lead-in (`tts/src/main.rs`). The duration is
+    clamped to the spec's 2.5 s ceiling."""
+    lead_in_ms = WARMUP_LEAD_IN_MS if lead_in_ms is None else lead_in_ms
+    lead_in_ms = min(lead_in_ms, WARMUP_MAX_LEAD_IN_MS)
+    dbfs = WARMUP_DBFS if dbfs is None else dbfs
+    n = int(rate * lead_in_ms / 1000)
+    if n <= 0:
+        return np.zeros(0, dtype=np.int16)
+    t = np.arange(n, dtype=np.float64) / rate
+    peak = min(1.0, 10.0 ** (dbfs / 20.0))
+    tones = (40.0, 55.0, 70.0)
+    sig = sum(np.sin(2.0 * np.pi * f * t) for f in tones) * (peak / len(tones))
+    fade = max(1, rate // 100)  # ~10 ms
+    env = np.ones(n, dtype=np.float64)
+    if fade * 2 < n:
+        env[:fade] = np.linspace(0.0, 1.0, fade, endpoint=False)
+        env[-fade:] = np.linspace(1.0, 0.0, fade, endpoint=False)
+    return np.clip(sig * env * 32767.0, -32768, 32767).astype(np.int16)
+
 # pipewire-airplay-zones §3.3 producer cutover. When the PipeWire engine owns
 # the card (pipewire_enabled), every voice-feedback cue (canned ack, tick,
 # late-boop, timer chime) plays as a PipeWire client via `pw-play` instead of
@@ -308,6 +347,9 @@ class Config:
     ack_grace_ms: int = 1500
     tick_enabled: bool = True
     tick_volume_db: float = 0.0
+    # wake-speaker-warmup: play a quiet warm-up signal at wake detection so the
+    # kitchen amplifier's signal-sensing input gate is open before the reply.
+    warmup_enabled: bool = False
 
 
 def load_config() -> Config:
@@ -382,6 +424,7 @@ def load_config() -> Config:
         ack_grace_ms=int(os.environ.get("RADIOBOX_ACK_GRACE_MS", "1500")),
         tick_enabled=_bool("RADIOBOX_TICK_ENABLED", True),
         tick_volume_db=float(os.environ.get("RADIOBOX_TICK_VOLUME_DB", "0")),
+        warmup_enabled=_bool("RADIOBOX_WARMUP_ENABLED", False),
     )
 
 
@@ -1188,6 +1231,91 @@ def stop_result_playback() -> bool:
     return stopped
 
 
+# wake-speaker-warmup: a second killable playback slot, independent of the
+# result slot. The warm-up is a quiet band-limited signal played into the
+# kitchen sink at wake detection so the A10's signal-sensing line-in gate is
+# open by the time the spoken reply arrives (root-caused 2026-07-10). It is a
+# cue (never a "result"), but unlike boop/tick it is long-running (~8 s) and so
+# must be interruptible: stopped when the result dispatches or when audio was
+# already playing, and otherwise left to end at its natural asset length.
+_warmup_lock = threading.Lock()
+_warmup_process: subprocess.Popen | None = None
+_WARMUP_MISSING_WARNED = False
+
+
+def _reap_warmup(proc: subprocess.Popen) -> None:
+    """Wait for a warm-up process to end at its natural asset length, then
+    clear the slot iff it is still the active one (a superseding start, or a
+    stop_warmup(), may already have replaced/cleared it)."""
+    global _warmup_process
+    try:
+        proc.wait()
+    finally:
+        with _warmup_lock:
+            if _warmup_process is proc:
+                _warmup_process = None
+
+
+def start_warmup(cfg: "Config") -> None:
+    """Begin the amplifier input-gate warm-up: fire-and-forget, killable.
+
+    No-op when disabled, off the PipeWire path (the warm-up is a pw-play /
+    kitchen-sink concept; the ALSA rollback path has no shared sink to warm),
+    or when the asset is missing (warned once). Spawns `pw-play` as a
+    background process registered in `_warmup_process` so `stop_warmup()` can
+    end it early; a reaper thread clears the slot when it ends naturally. The
+    calling thread never blocks on playback."""
+    global _warmup_process, _WARMUP_MISSING_WARNED
+    if not cfg.warmup_enabled:
+        return
+    if not PIPEWIRE_MODE:
+        return
+    path = _CANNED_BY_ID.get("warmup")
+    if path is None:
+        if not _WARMUP_MISSING_WARNED:
+            LOG.warning("warmup cue missing from canned manifest; warm-up disabled")
+            _WARMUP_MISSING_WARNED = True
+        return
+    # This runs on the wake hot path (`run_loop`'s bare `while True`), so it
+    # must never raise: a warm-up glitch must not lose the wake turn itself.
+    try:
+        with _warmup_lock:
+            # A superseding wake could have left a prior warm-up running; kill it.
+            if _warmup_process is not None and _warmup_process.poll() is None:
+                _warmup_process.kill()
+            proc = subprocess.Popen(
+                _pwplay_command(path),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+            )
+            _warmup_process = proc
+        threading.Thread(
+            target=_reap_warmup, args=(proc,), daemon=True, name="radiobox-warmup-reap"
+        ).start()
+        LOG.info("warmup.started asset=%s", path.name)
+    except Exception as err:  # never let a warm-up failure drop the wake turn
+        LOG.warning("warmup start failed: %s", err)
+        with _warmup_lock:
+            _warmup_process = None
+
+
+def stop_warmup() -> bool:
+    """Kill an in-flight warm-up. Best-effort and idempotent — a no-op when
+    nothing is warming or it already ended at its natural length. Returns True
+    iff it interrupted a running process. Called when the result playback
+    dispatches (canned or piper) and when `/listening/start` reports audio was
+    already playing (the gate is already open)."""
+    global _warmup_process
+    with _warmup_lock:
+        proc = _warmup_process
+        if proc is None or proc.poll() is not None:
+            return False
+        proc.kill()
+        _warmup_process = None
+    LOG.info("warmup.stopped")
+    return True
+
+
 def set_active_epoch(epoch: int) -> None:
     """Record the latest per-turn epoch pushed down from `/listening/start`.
     When the epoch ADVANCES (a new turn supersedes the prior one), stop any
@@ -1366,9 +1494,19 @@ def _play_chime_via_sounddevice(path: Path) -> dict | None:
             frames = wf.readframes(wf.getnframes())
             arr = np.frombuffer(frames, dtype=np.int16)
             wav_rate = wf.getframerate()
+            wav_channels = wf.getnchannels()
+            wav_width = wf.getsampwidth()
     except Exception as err:
         LOG.warning("chime: failed to read WAV %s: %s", path, err)
         return None
+
+    # wake-speaker-warmup: prepend the low-frequency lead-in so the amp gate is
+    # open before the first beep (the chime is a non-wake path). One continuous
+    # buffer — resampling below covers both the lead-in and the chime. The
+    # lead-in generator is int16 mono, so guard on format (matching
+    # `_write_chime_with_lead_in`) to avoid corrupting an exotic chime WAV.
+    if WARMUP_ENABLED and wav_channels == 1 and wav_width == 2:
+        arr = np.concatenate([_warmup_lead_in_pcm(wav_rate), arr])
 
     # Resample to the device's native rate if known. The C50 USB DAC's
     # PortAudio default is 48 kHz; chime WAVs are typically 16 kHz.
@@ -1437,15 +1575,49 @@ def _play_chime_via_sounddevice(path: Path) -> dict | None:
     }
 
 
+def _write_chime_with_lead_in(path: Path) -> Path | None:
+    """wake-speaker-warmup: write a temp WAV that is the warm-up lead-in
+    followed by the chime `path`, as one continuous stream (same format).
+    Returns the temp path, or None on any failure so the caller falls back to
+    the un-prefixed chime — a possibly-late gate beats a dropped chime."""
+    try:
+        with wave.open(str(path), "rb") as wf:
+            n_ch = wf.getnchannels()
+            rate = wf.getframerate()
+            width = wf.getsampwidth()
+            frames = wf.readframes(wf.getnframes())
+        if width != 2 or n_ch != 1:
+            # The lead-in generator is int16 mono; skip on exotic formats.
+            return None
+        lead = _warmup_lead_in_pcm(rate).tobytes()
+        fd, tmp = tempfile.mkstemp(prefix="radiobox-chime-lead-", suffix=".wav")
+        os.close(fd)
+        with wave.open(tmp, "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(rate)
+            out.writeframes(lead + frames)
+        return Path(tmp)
+    except Exception as err:
+        LOG.warning("chime lead-in build failed (%s); playing without it", err)
+        return None
+
+
 def _play_chime_via_aplay(path: Path) -> dict:
     """Fallback path: shell out to aplay. Used only when sounddevice
     failed (e.g. no PortAudio backend reachable). Goes through the ALSA
     `CHIME_DEVICE` alias which on Pi is `plug_XVF3800`; on hosts where
     dmix works, this is the canonical path."""
+    play_path = path
+    lead_tmp: Path | None = None
+    if WARMUP_ENABLED:
+        lead_tmp = _write_chime_with_lead_in(path)
+        if lead_tmp is not None:
+            play_path = lead_tmp
     command = ["aplay", "-q"]
     if CHIME_DEVICE:
         command.extend(["-D", CHIME_DEVICE])
-    command.append(str(path))
+    command.append(str(play_path))
 
     started = time.monotonic()
     try:
@@ -1456,6 +1628,8 @@ def _play_chime_via_aplay(path: Path) -> dict:
         )
     except FileNotFoundError as err:
         LOG.warning("chime aplay launch failed: %s", err)
+        if lead_tmp is not None:
+            lead_tmp.unlink(missing_ok=True)
         return {"completed": False, "interrupted": False, "played_ms": 0,
                 "error": "aplay_unavailable"}
 
@@ -1478,6 +1652,8 @@ def _play_chime_via_aplay(path: Path) -> dict:
         with _chime_lock:
             if _chime_process is proc:
                 _chime_process = None
+        if lead_tmp is not None:
+            lead_tmp.unlink(missing_ok=True)
 
     played_ms = int((time.monotonic() - started) * 1000)
     rc = proc.returncode
@@ -1500,7 +1676,15 @@ def _play_chime_via_pwplay(path: Path) -> dict:
     the aplay backend, pw-play has no live volume control, so a barge-in duck
     degrades to silencing the remainder of the chime (acceptable: the user is
     mid-command)."""
-    command = _pwplay_command(path)
+    # wake-speaker-warmup: prepend the lead-in so the amp gate opens before the
+    # first beep (this is the production chime path under PipeWire).
+    play_path = path
+    lead_tmp: Path | None = None
+    if WARMUP_ENABLED:
+        lead_tmp = _write_chime_with_lead_in(path)
+        if lead_tmp is not None:
+            play_path = lead_tmp
+    command = _pwplay_command(play_path)
     started = time.monotonic()
     try:
         proc = subprocess.Popen(
@@ -1510,6 +1694,8 @@ def _play_chime_via_pwplay(path: Path) -> dict:
         )
     except FileNotFoundError as err:
         LOG.warning("chime pw-play launch failed: %s", err)
+        if lead_tmp is not None:
+            lead_tmp.unlink(missing_ok=True)
         return {"completed": False, "interrupted": False, "played_ms": 0,
                 "error": "pwplay_unavailable"}
 
@@ -1532,6 +1718,8 @@ def _play_chime_via_pwplay(path: Path) -> dict:
         with _chime_lock:
             if _chime_process is proc:
                 _chime_process = None
+        if lead_tmp is not None:
+            lead_tmp.unlink(missing_ok=True)
 
     played_ms = int((time.monotonic() - started) * 1000)
     rc = proc.returncode
@@ -2117,6 +2305,12 @@ def _run_follow_up_window(
         # request so the orchestrator matches it to this open window.
         fu_turn_id = new_turn_id()
         set_turn_id(fu_turn_id)
+        # wake-speaker-warmup: a follow-up answer is a fresh spoken turn with
+        # no preceding wake in THIS loop iteration — the gate may have re-armed
+        # while the user heard the clarifying prompt and formed their reply.
+        # Warm it now, before the (synchronous) dispatch, so it is open by the
+        # time the reply plays. The same result-dispatch teardown applies.
+        start_warmup(cfg)
         wav_bytes = encode_wav(np.concatenate(captured))
         LOG.info("follow_up.dispatch epoch=%d speech_ms=%d", arm.epoch, speech_ms)
         signal = dispatch(
@@ -2267,6 +2461,13 @@ def run_loop(cfg: Config) -> None:
             cfg.capture_ms,
         )
 
+        # wake-speaker-warmup: open the amplifier's input gate NOW, at the
+        # earliest possible moment — before `/listening/start` and long before
+        # the reply. Non-blocking; a no-op when disabled or already warm. If
+        # `/listening/start` below reports audio was already playing, we stop
+        # it again (redundant, harmless). See `start_warmup`.
+        start_warmup(cfg)
+
         # Generate a fresh turn ID for this utterance.
         turn_id = new_turn_id()
         set_turn_id(turn_id)
@@ -2306,6 +2507,11 @@ def run_loop(cfg: Config) -> None:
                     if isinstance(epoch_val, int) and epoch_val > 0:
                         epoch = epoch_val
                         set_active_epoch(epoch)
+                    # wake-speaker-warmup: audio was already playing (BBC/
+                    # Spotify paused, or a chime ducked) — the gate is already
+                    # open, so the warm-up is redundant. Stop it.
+                    if result.get("paused") is True or result.get("chime_ducked") is True:
+                        stop_warmup()
                 except (ValueError, AttributeError):
                     pass
             except requests.RequestException as err:
@@ -2615,6 +2821,16 @@ def run_health_server(cfg: Config, port: int = 8081) -> None:
                 # so the deferred speech ack must be suppressed.
                 # Idempotent: a no-op when no timer is armed.
                 cancel_pending_ack("orchestrator_speech")
+                # wake-speaker-warmup: deliberately do NOT stop the warm-up
+                # here. `/cancel-ack` is POSTed by the orchestrator BEFORE it
+                # invokes Piper (see confirmation.rs), so synthesis + the
+                # piper container's own playback dispatch still add ~100-500 ms
+                # before the first phoneme reaches the sink. Tearing the
+                # warm-up down at this point would reopen exactly the head-gap
+                # this feature closes. The warm-up instead ends at its bounded
+                # asset length (≥ the spec's ≥6 s timeout), bridging that gap;
+                # the low-level overlap under the reply is inaudible (design
+                # Decision 2/Risks).
                 self.send_response(202)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
@@ -2647,6 +2863,9 @@ def run_health_server(cfg: Config, port: int = 8081) -> None:
                 # no-op when no ack is pending (after-boop / preroll-only
                 # branches that suppress scheduling).
                 cancel_pending_ack("play_canned")
+                # wake-speaker-warmup: the canned result is the handoff — stop
+                # the warm-up (the gate it opened stays open for the reply).
+                stop_warmup()
                 if play_canned_by_id(phrase_id, request_epoch):
                     self._send_json(202, {"id": phrase_id, "dispatched": True})
                 else:

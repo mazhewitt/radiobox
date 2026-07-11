@@ -74,7 +74,12 @@ pub(super) async fn post_say(
                 state.conversation.end_listen_tts_only(&state, None).await;
                 let mut result_value = outcome.result;
                 if let Some(confirmation) = outcome.confirmation {
-                    let tts = dispatch_confirmation_hinted(&state, &confirmation).await;
+                    // wake-speaker-warmup: `/say` is a non-wake spoken path —
+                    // request a Piper lead-in when the gate is likely closed.
+                    let tts = crate::conversation::with_warmup_eligible(
+                        dispatch_confirmation_hinted(&state, &confirmation),
+                    )
+                    .await;
                     attach_tts_diagnostic(&mut result_value, tts);
                 }
                 let response = ok(outcome.tool.as_deref(), result_value).into_response();

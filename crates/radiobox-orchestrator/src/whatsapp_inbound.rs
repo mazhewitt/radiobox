@@ -223,13 +223,19 @@ async fn dispatch_and_fanout(state: Arc<ServerState>, payload: InboundPayload) {
     // intentionally stays narrow (chat + message id only).
     let original_sender_jid = payload.sender_jid.clone();
     let ctx = OrchestratorContext::with_wa_reply_to(state.clone(), target.clone());
-    let route_result = state.skill_router.route(&ctx, utterance).await;
 
     // Mirror the voice path's audio side-effects + result-presentation
     // shape. On Ok: run TTS fallback (kitchen speaker) + send prose reply
     // if the result carries one. On Err: speak the error in the kitchen
     // (same call the `/say` error path uses) and we'll stamp ❌ next.
-    let dispatch_ok = match route_result.result {
+    //
+    // wake-speaker-warmup: a WhatsApp turn has no wake word, so the satellite
+    // never warmed the amp. Mark the whole route+speak scope eligible for a
+    // Piper lead-in — skills that speak from within the router inherit it via
+    // the `warmup_eligible` task-local.
+    let dispatch_ok = crate::conversation::with_warmup_eligible(async {
+    let route_result = state.skill_router.route(&ctx, utterance).await;
+    match route_result.result {
         Ok(outcome) => {
             // WhatsApp text input has no preceding /listening/start, so
             // end_listen is a no-op for the once-per-window guard. The
@@ -278,7 +284,9 @@ async fn dispatch_and_fanout(state: Arc<ServerState>, payload: InboundPayload) {
             .await;
             false
         }
-    };
+    }
+    })
+    .await;
 
     let emoji = if dispatch_ok {
         "\u{25b6}\u{fe0f}"

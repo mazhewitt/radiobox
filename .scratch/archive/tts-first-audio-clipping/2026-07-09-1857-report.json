@@ -1,0 +1,127 @@
+{
+  "file": "/Users/mazhewitt/radiobox/Radiobox turn.m4a",
+  "duration_s": 11.903,
+  "sample_rate": 48000,
+  "overall_pass": false,
+  "latency_ms": {
+    "response_latency_ms": 1900.0,
+    "tts_duration_ms": 200.0,
+    "action_latency_ms": 3550.0,
+    "end_to_end_ms": 5650.0,
+    "head_missing_ms_latency": 1340.0
+  },
+  "checks": [
+    {
+      "check": "tts_present",
+      "pass": true,
+      "detail": "TTS region at 4.42-4.62s."
+    },
+    {
+      "check": "tts_loudness",
+      "pass": false,
+      "detail": "RMS -32.61 dBFS (min -30.0 dBFS)."
+    },
+    {
+      "check": "tts_no_clipping",
+      "pass": true,
+      "detail": "peak -19.49 dBFS, 0.0% clipped (limits -1.0 dBFS / 0.05%)."
+    },
+    {
+      "check": "tts_no_dropouts",
+      "pass": true,
+      "detail": "no internal silences"
+    },
+    {
+      "check": "response_latency",
+      "pass": true,
+      "detail": "1900.0 ms (max 6000 ms)."
+    },
+    {
+      "check": "action_latency",
+      "pass": true,
+      "detail": "3550.0 ms (max 16000 ms)."
+    },
+    {
+      "check": "tts_head_latency",
+      "pass": false,
+      "detail": "acoustic onset 1900.0 ms after command end vs 560.0 ms expected from spans -> ~1340 ms of head unaccounted for (tolerance 350 ms)."
+    },
+    {
+      "check": "tts_head_xcorr",
+      "pass": true,
+      "detail": "UNRELIABLE \u2014 reference alignment quality 0.0 below 0.5; not judged. Check the reference voice/text matches the actual reply."
+    }
+  ],
+  "regions": [
+    {
+      "onset_s": 0.71,
+      "offset_s": 2.52,
+      "text": "",
+      "role": "user",
+      "rms_dbfs": -20.01,
+      "peak_dbfs": -4.85,
+      "clipped_pct": 0.0,
+      "lufs": null,
+      "internal_gaps_ms": []
+    },
+    {
+      "onset_s": 4.42,
+      "offset_s": 4.62,
+      "text": "",
+      "role": "response",
+      "rms_dbfs": -32.61,
+      "peak_dbfs": -19.49,
+      "clipped_pct": 0.0,
+      "lufs": null,
+      "internal_gaps_ms": []
+    },
+    {
+      "onset_s": 7.1,
+      "offset_s": 7.45,
+      "text": "",
+      "role": "",
+      "rms_dbfs": -55.1,
+      "peak_dbfs": -44.51,
+      "clipped_pct": 0.0,
+      "lufs": null,
+      "internal_gaps_ms": []
+    },
+    {
+      "onset_s": 7.75,
+      "offset_s": 7.89,
+      "text": "",
+      "role": "",
+      "rms_dbfs": -53.89,
+      "peak_dbfs": -44.03,
+      "clipped_pct": 0.0,
+      "lufs": null,
+      "internal_gaps_ms": []
+    },
+    {
+      "onset_s": 8.17,
+      "offset_s": 11.15,
+      "text": "",
+      "role": "content",
+      "rms_dbfs": -28.87,
+      "peak_dbfs": -13.8,
+      "clipped_pct": 0.0,
+      "lufs": null,
+      "internal_gaps_ms": []
+    },
+    {
+      "onset_s": 11.52,
+      "offset_s": 11.89,
+      "text": "",
+      "role": "",
+      "rms_dbfs": -23.84,
+      "peak_dbfs": -12.74,
+      "clipped_pct": 0.0,
+      "lufs": null,
+      "internal_gaps_ms": []
+    }
+  ],
+  "file_clipping": {
+    "clipped_pct": 0.0,
+    "clip_runs": 0
+  }
+}

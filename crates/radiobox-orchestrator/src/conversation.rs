@@ -122,6 +122,32 @@ where
     TURN_EPOCH.scope(std::cell::Cell::new(0), f).await
 }
 
+tokio::task_local! {
+    /// True while handling a NON-WAKE spoken turn (WhatsApp-initiated TTS,
+    /// `/say`) — one with no preceding wake word, and therefore no
+    /// satellite wake-time speaker warm-up. wake-speaker-warmup reads this in
+    /// the confirmation dispatch to decide whether the reply needs a warm-up
+    /// lead-in prepended (see [`crate::confirmation`]). Unset (the default,
+    /// i.e. wake turns and CLI) means "no lead-in — the wake warm-up covered
+    /// it".
+    static WARMUP_ELIGIBLE: bool;
+}
+
+/// Run `f` inside a scope marked as a non-wake spoken turn eligible for a
+/// warm-up lead-in. Wrap the WhatsApp / `/say` dispatch so any nested
+/// `dispatch_confirmation` (skills speak from within the router) sees it.
+pub async fn with_warmup_eligible<F>(f: F) -> F::Output
+where
+    F: std::future::Future,
+{
+    WARMUP_ELIGIBLE.scope(true, f).await
+}
+
+/// True iff the current task is inside a [`with_warmup_eligible`] scope.
+pub fn warmup_eligible() -> bool {
+    WARMUP_ELIGIBLE.try_with(|v| *v).unwrap_or(false)
+}
+
 /// Record this turn's epoch into the enclosing [`with_turn_epoch`] scope.
 /// No-op outside such a scope.
 pub fn set_turn_epoch(epoch: Epoch) {
