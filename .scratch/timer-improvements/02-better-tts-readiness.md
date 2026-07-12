@@ -4,8 +4,8 @@ Status: needs-triage
 Reported: 2026-07-07
 Reporter: mazda (from the timer-stack review session)
 
-Depends on: [01-canned-ack-dead-path](01-canned-ack-dead-path.md) (leaves
-exactly one confirmation seam to change).
+Depends on: [01-canned-ack-dead-path](../archive/timer-improvements/01-canned-ack-dead-path.md)
+— now FIXED + archived, so exactly one confirmation seam remains to change.
 
 ## What
 
