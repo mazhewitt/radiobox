@@ -53,6 +53,13 @@ pub struct ReclaimConfig {
     /// Lives in a directory bind-mounted into the orchestrator container and
     /// watched by `radiobox-librespot-reclaim.path` on the host.
     pub sentinel_path: PathBuf,
+    /// Completion stamp the host trigger oneshots (reclaim AND force-stop)
+    /// touch after their `systemctl restart radiobox-librespot` returns. The
+    /// probe only accepts a re-registered device once this stamp postdates the
+    /// signal, so the dying pre-restart librespot re-registering mid-shutdown
+    /// cannot satisfy the poll (librespot-drift-auto-recovery D2). Shares the
+    /// sentinel directory, so no extra bind mount is needed.
+    pub stamp_path: PathBuf,
     /// Upper bound on the device-reappear wait after signalling.
     pub timeout: Duration,
     /// Spacing between device-presence probes during the wait.
@@ -68,6 +75,7 @@ impl ReclaimConfig {
         Self {
             enabled: false,
             sentinel_path: PathBuf::from("/var/lib/radiobox/reclaim/reclaim.request"),
+            stamp_path: PathBuf::from("/var/lib/radiobox/reclaim/librespot-restart.stamp"),
             timeout: DEFAULT_RECLAIM_TIMEOUT,
             poll_interval: DEFAULT_RECLAIM_POLL_INTERVAL,
             cooldown: DEFAULT_RECLAIM_COOLDOWN,
@@ -87,10 +95,55 @@ pub enum SignalOutcome {
 }
 
 /// Orchestrator side of the reclaim mechanism. Cheap to construct; holds only
-/// the config and the last-signal timestamp for cooldown bookkeeping.
+/// the config and the last-signal timestamps for cooldown/stamp bookkeeping.
 pub struct ReclaimClient {
     config: ReclaimConfig,
-    last_signal: Mutex<Option<Instant>>,
+    /// Monotonic time (cooldown arithmetic) + wall time (stamp-mtime
+    /// comparison) of the last sentinel write.
+    last_signal: Mutex<Option<(Instant, SystemTime)>>,
+}
+
+/// A bounded wait for the host librespot restart driven by one signal:
+/// carries the recovery's deadline, the signal's wall time (which the host
+/// completion stamp must postdate), and the polling parameters. Re-entrant —
+/// after a transfer 500 on the retried play the caller can `wait_for` again
+/// on the same window (librespot-drift-auto-recovery D3).
+pub struct RestartWait {
+    deadline: Instant,
+    signal_wall: SystemTime,
+    stamp_path: PathBuf,
+    poll_interval: Duration,
+}
+
+impl RestartWait {
+    /// Poll `probe` until the host restart has completed (completion stamp
+    /// mtime postdates the signal) AND `probe` yields a value, or the window's
+    /// deadline passes. Presence alone is deliberately not enough: the dying
+    /// pre-restart librespot can re-register mid-shutdown (the 2026-07-11
+    /// zombie race), so the probe result is ignored until the stamp proves the
+    /// restart finished.
+    pub async fn wait_for<T, F, Fut>(&self, mut probe: F) -> Option<T>
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = Option<T>>,
+    {
+        loop {
+            if stamp_postdates(&self.stamp_path, self.signal_wall) {
+                if let Some(value) = probe().await {
+                    info!(target: "reclaim", "Radiobox re-registered after host restart completed");
+                    return Some(value);
+                }
+            }
+            if Instant::now() >= self.deadline {
+                warn!(
+                    target: "reclaim",
+                    "librespot restart did not complete (stamp + device) within the recovery window"
+                );
+                return None;
+            }
+            tokio::time::sleep(self.poll_interval).await;
+        }
+    }
 }
 
 impl ReclaimClient {
@@ -111,27 +164,25 @@ impl ReclaimClient {
     /// `cooldown`. Errors only on I/O failure writing the sentinel.
     pub async fn signal(&self) -> std::io::Result<SignalOutcome> {
         let mut last = self.last_signal.lock().await;
-        if let Some(t) = *last {
+        if let Some((t, _)) = *last {
             if t.elapsed() < self.config.cooldown {
                 return Ok(SignalOutcome::Cooldown);
             }
         }
+        // Record the wall time BEFORE writing the sentinel so a stamp written
+        // by the resulting restart always compares strictly later.
+        let wall = SystemTime::now();
         write_sentinel(&self.config.sentinel_path)?;
-        *last = Some(Instant::now());
+        *last = Some((Instant::now(), wall));
         Ok(SignalOutcome::Signalled)
     }
 
-    /// Full reclaim: signal the host trigger, then poll `probe` until it yields
-    /// a value or the timeout elapses. `probe` is the device-presence probe,
-    /// injected so the timeout logic stays unit-testable without a live
-    /// `SpotifyClient`. Returns the probed value on reappearance, or `None` if
-    /// reclaim is disabled, the sentinel write fails, or the device does not
-    /// return within the timeout.
-    pub async fn reclaim_for<T, F, Fut>(&self, mut probe: F) -> Option<T>
-    where
-        F: FnMut() -> Fut,
-        Fut: std::future::Future<Output = Option<T>>,
-    {
+    /// Signal the host reclaim trigger and return the [`RestartWait`] window
+    /// for this recovery, or `None` if reclaim is disabled or the sentinel
+    /// write fails. On [`SignalOutcome::Cooldown`] the wait is anchored to the
+    /// prior signal's wall time — that signal's restart is the one being
+    /// waited on.
+    pub async fn begin_restart_wait(&self) -> Option<RestartWait> {
         if !self.config.enabled {
             info!(target: "reclaim", "reclaim disabled — skipping");
             return None;
@@ -148,24 +199,56 @@ impl ReclaimClient {
                 return None;
             }
         }
+        let signal_wall = self
+            .last_signal
+            .lock()
+            .await
+            .map(|(_, wall)| wall)
+            .unwrap_or_else(SystemTime::now);
+        Some(self.restart_wait_from(signal_wall))
+    }
 
-        let deadline = Instant::now() + self.config.timeout;
-        loop {
-            if let Some(value) = probe().await {
-                info!(target: "reclaim", "Radiobox re-registered after reclaim");
-                return Some(value);
-            }
-            if Instant::now() >= deadline {
-                warn!(
-                    target: "reclaim",
-                    timeout_ms = self.config.timeout.as_millis() as u64,
-                    "Radiobox did not re-register within the reclaim timeout"
-                );
-                return None;
-            }
-            tokio::time::sleep(self.config.poll_interval).await;
+    /// Build a [`RestartWait`] anchored to `signal_wall` using this client's
+    /// window parameters, without signalling the reclaim trigger. Used by the
+    /// listed-but-drifted recovery path, whose restart is signalled through
+    /// the restart-only force-stop trigger instead (both host oneshots write
+    /// the same completion stamp).
+    pub fn restart_wait_from(&self, signal_wall: SystemTime) -> RestartWait {
+        RestartWait {
+            deadline: Instant::now() + self.config.timeout,
+            signal_wall,
+            stamp_path: self.config.stamp_path.clone(),
+            poll_interval: self.config.poll_interval,
         }
     }
+
+    /// Full reclaim: signal the host trigger, then poll `probe` until the
+    /// restart completes and it yields a value, or the timeout elapses.
+    /// `probe` is the device-presence probe, injected so the timeout logic
+    /// stays unit-testable without a live `SpotifyClient`. Returns the probed
+    /// value on reappearance, or `None` if reclaim is disabled, the sentinel
+    /// write fails, or the restart+device do not complete within the timeout.
+    pub async fn reclaim_for<T, F, Fut>(&self, probe: F) -> Option<T>
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = Option<T>>,
+    {
+        self.begin_restart_wait().await?.wait_for(probe).await
+    }
+}
+
+/// Whether the host completion stamp exists and its mtime is strictly after
+/// `since` (the signal wall time, captured before the sentinel write). Strict
+/// comparison per spec ("the stamp's timestamp is later than the signal
+/// time"): the restart takes ~11s on the Pi, so a legitimate stamp is never
+/// equal to the signal time even at coarse mtime granularity — equality can
+/// only mean a stale stamp. Missing or unreadable stamp → false: without
+/// proof the restart completed, the poll must keep waiting.
+fn stamp_postdates(path: &Path, since: SystemTime) -> bool {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .map(|mtime| mtime > since)
+        .unwrap_or(false)
 }
 
 /// Write/create the sentinel file. The host `radiobox-librespot-reclaim.path`
@@ -198,11 +281,19 @@ mod tests {
         ReclaimConfig {
             enabled: true,
             sentinel_path: dir.path().join("reclaim/reclaim.request"),
+            stamp_path: dir.path().join("reclaim/librespot-restart.stamp"),
             // Tiny budgets so the timeout path is fast under test.
             timeout: Duration::from_millis(120),
             poll_interval: Duration::from_millis(10),
             cooldown: Duration::from_millis(50),
         }
+    }
+
+    /// Simulate the host oneshot finishing its `systemctl restart`: write the
+    /// completion stamp with a current mtime (i.e. after the signal).
+    fn write_stamp(config: &ReclaimConfig) {
+        std::fs::create_dir_all(config.stamp_path.parent().unwrap()).unwrap();
+        std::fs::write(&config.stamp_path, "1\n").unwrap();
     }
 
     #[tokio::test]
@@ -227,6 +318,13 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let client = ReclaimClient::new(cfg(&dir));
 
+        // Simulate the host restart completing shortly after the signal.
+        let config = client.config.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            write_stamp(&config);
+        });
+
         // Device is absent for the first two probes, then reappears.
         let calls = AtomicUsize::new(0);
         let got = client
@@ -249,9 +347,72 @@ mod tests {
     async fn reclaim_times_out_when_device_never_returns() {
         let dir = TempDir::new().unwrap();
         let client = ReclaimClient::new(cfg(&dir));
+        write_stamp_after(&client.config, Duration::from_millis(20));
 
         let got: Option<&str> = client.reclaim_for(|| async { None }).await;
         assert_eq!(got, None, "must time out when the device never reappears");
+    }
+
+    /// Regression for the 2026-07-11 race (spec: "The dying pre-restart
+    /// librespot cannot satisfy the re-registration probe"): the wedged old
+    /// librespot re-registers `Radiobox` in its reconnect loop before the
+    /// host restart completes. Device-list presence WITHOUT a post-signal
+    /// completion stamp must keep polling, not return the zombie.
+    #[tokio::test]
+    async fn zombie_presence_without_stamp_never_satisfies_the_poll() {
+        let dir = TempDir::new().unwrap();
+        let client = ReclaimClient::new(cfg(&dir));
+
+        // Probe always sees the (zombie) device; no stamp is ever written.
+        let got: Option<&str> = client.reclaim_for(|| async { Some("zombie") }).await;
+        assert_eq!(
+            got, None,
+            "presence without a post-signal stamp must not be accepted"
+        );
+    }
+
+    /// A stamp left over from an earlier restart (mtime before this signal)
+    /// is not evidence that THIS restart completed.
+    #[tokio::test]
+    async fn stale_stamp_from_an_earlier_restart_is_rejected() {
+        let dir = TempDir::new().unwrap();
+        let client = ReclaimClient::new(cfg(&dir));
+
+        write_stamp(&client.config);
+        // Ensure the signal wall-time strictly postdates the stale stamp.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+
+        let got: Option<&str> = client.reclaim_for(|| async { Some("zombie") }).await;
+        assert_eq!(got, None, "a pre-signal stamp must not be accepted");
+    }
+
+    /// Stamp + presence together succeed, and the same window can be waited
+    /// on again (the transfer-500 retry re-enters the remaining window).
+    #[tokio::test]
+    async fn restart_wait_is_reentrant_within_the_window() {
+        let dir = TempDir::new().unwrap();
+        let mut config = cfg(&dir);
+        config.timeout = Duration::from_millis(300);
+        let client = ReclaimClient::new(config);
+
+        let wait = client.begin_restart_wait().await.expect("signalled");
+        write_stamp(&client.config);
+
+        let first = wait.wait_for(|| async { Some("kitchen-id") }).await;
+        assert_eq!(first, Some("kitchen-id"));
+
+        // Transfer 500'd — the caller re-enters the same window and polls again.
+        let second = wait.wait_for(|| async { Some("kitchen-id") }).await;
+        assert_eq!(second, Some("kitchen-id"));
+    }
+
+    /// Spawn the host-restart simulation: stamp written after `delay`.
+    fn write_stamp_after(config: &ReclaimConfig, delay: Duration) {
+        let config = config.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            write_stamp(&config);
+        });
     }
 
     #[tokio::test]

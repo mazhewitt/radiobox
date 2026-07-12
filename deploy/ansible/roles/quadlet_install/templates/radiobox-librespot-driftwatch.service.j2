@@ -1,0 +1,25 @@
+# Source of truth: deploy/ansible/roles/quadlet_install/templates/radiobox-librespot-driftwatch.service.j2
+# Installed to /etc/systemd/system/radiobox-librespot-driftwatch.service
+#
+# Plain host systemd service (NOT a Quadlet) — follows the radiobox-librespot
+# journal for the Connect-session drift signature (rapid re-auth loop + dealer
+# channel-closed, captured 2026-07-11) and restarts the unit before a user
+# turn hits the drifted session. Runs on the host because librespot is an
+# upstream image (no in-container probe possible) and only the host can read
+# the journal and restart the unit. Cooldown-guarded in the script; the
+# librespot unit's StartLimit* is the restart-storm backstop.
+# See librespot-drift-auto-recovery design D1.
+
+[Unit]
+Description=Radiobox — proactive librespot Connect-session drift watcher
+After=radiobox-librespot.service
+
+[Service]
+Type=simple
+EnvironmentFile=-{{ radiobox_env_dir }}/driftwatch.env
+ExecStart={{ radiobox_env_dir }}/radiobox-librespot-driftwatch.sh
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

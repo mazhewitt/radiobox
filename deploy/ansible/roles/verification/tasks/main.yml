@@ -64,6 +64,30 @@
   failed_when: spotify_mock_status.status.ActiveState != 'active'
   when: spotify_mock_enabled | default(false) | bool
 
+# librespot-drift-auto-recovery: the proactive drift watcher must be running
+# wherever librespot runs — a dead watcher silently re-opens the overnight
+# drift outage its restart is meant to prevent.
+- name: Check librespot driftwatch service is active (when enabled)
+  ansible.builtin.systemd_service:
+    name: radiobox-librespot-driftwatch
+  register: driftwatch_status
+  failed_when: driftwatch_status.status.ActiveState != 'active'
+  when: librespot_enabled | default(true) | bool
+
+# librespot-drift-auto-recovery D2: the shared trigger directory must exist and
+# be writable so (a) the host oneshots can record the restart-completion stamp
+# and (b) the orchestrator can drop its sentinels. Without it the reclaim
+# probe can never accept a device and every recovery times out.
+- name: Check the librespot restart-stamp directory exists and is writable
+  ansible.builtin.stat:
+    path: /var/lib/radiobox/reclaim
+  register: reclaim_dir_stat
+  failed_when: >-
+    not reclaim_dir_stat.stat.exists
+    or not reclaim_dir_stat.stat.isdir
+    or not reclaim_dir_stat.stat.writeable
+  when: librespot_enabled | default(true) | bool
+
 # ActiveState alone is a false green: systemd reports active the moment ExecStart
 # runs, before axum binds the port. Probe a real mock route so a non-listening
 # mock (bad image, port conflict, bad --listen) fails verify instead of silently

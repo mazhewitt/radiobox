@@ -428,6 +428,28 @@
     mode: "0755"
   when: librespot_enabled | default(true) | bool
 
+# librespot-drift-auto-recovery: host drift watcher script + thresholds env.
+# Follows the librespot journal for the wedged reconnect-loop signature and
+# restarts the unit proactively. Same gating as the other librespot trigger
+# artifacts (Pi only — the dev VM runs no librespot).
+- name: librespot-drift-auto-recovery — install librespot driftwatch script
+  ansible.builtin.copy:
+    src: radiobox-librespot-driftwatch.sh
+    dest: "{{ radiobox_env_dir }}/radiobox-librespot-driftwatch.sh"
+    owner: root
+    group: root
+    mode: "0755"
+  when: librespot_enabled | default(true) | bool
+
+- name: librespot-drift-auto-recovery — render librespot driftwatch env
+  ansible.builtin.template:
+    src: driftwatch.env.j2
+    dest: "{{ radiobox_env_dir }}/driftwatch.env"
+    owner: root
+    group: root
+    mode: "0640"
+  when: librespot_enabled | default(true) | bool
+
 # control-lights-skill: per-host state directory for the Hue app_key file
 # (provisioned out-of-band via `make pair-hue --pi-host=...`) and the
 # orchestrator-managed group-name cache. Mirrors the Spotify token-state

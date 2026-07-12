@@ -46,6 +46,7 @@ use uuid::Uuid;
 
 use super::OrchestratorContext;
 use crate::confirmation::speak_error;
+use crate::reclaim::RestartWait;
 use crate::spotify::{
     classify_episode_selector, select_episode, show_id_from_uri, ContextKind, DeviceInfo,
     EpisodeSelector, Provider, SearchOutcome, SearchResult, SelectErr, SpotifyClient, SpotifyError,
@@ -366,8 +367,8 @@ async fn resolve_and_play(
     };
 
     // 2. Device lookup by name (D2 — no cached id).
-    let device = match spotify.lookup_device_by_name(DEVICE_NAME).await {
-        Ok(Some(d)) => d,
+    let (device, reclaim_window) = match spotify.lookup_device_by_name(DEVICE_NAME).await {
+        Ok(Some(d)) => (d, None),
         Ok(None) => {
             // No `Radiobox` in the kitchen account's device list — likely a
             // Spotify Connect takeover by another household account, which
@@ -375,11 +376,14 @@ async fn resolve_and_play(
             // Every path through `resolve_and_play` is a user-initiated play
             // (background audio-ducking pause/unpause never reach here), so
             // attempt a reclaim of the kitchen Connect device and, if it
-            // re-registers within the timeout, retry the play exactly once.
-            // The spoken offline error is the terminal fallback when reclaim
-            // does not restore the device. See `spotify-speaker-reclaim`.
-            match reclaim_kitchen_device(ctx).await {
-                Some(d) => d,
+            // re-registers within the timeout, retry the play. The reclaim
+            // window is kept: a transfer 5xx on the retried play resumes
+            // polling within it for one further retry
+            // (librespot-drift-auto-recovery D3). The spoken offline error is
+            // the terminal fallback when reclaim does not restore the device.
+            // See `spotify-speaker-reclaim`.
+            match reclaim_kitchen_device_with_window(ctx).await {
+                Some((d, window)) => (d, Some(window)),
                 None => {
                     return Err(speak_silent_failure(
                         ctx,
@@ -407,11 +411,24 @@ async fn resolve_and_play(
     // in the lookup→play window is an independent, rarer race; reclaiming here
     // would restart librespot after we already retried once and risks a
     // reclaim→retry→404 loop. Left as the terminal spoken error.
+    //
+    // A transfer 5xx, by contrast, IS recovered here: against a listed device
+    // it is the listed-but-drifted librespot signature
+    // (spotify-connect-drift-recovery), and after a reclaim it is the dying
+    // pre-restart process losing the race (spotify-speaker-reclaim). Either
+    // way `recover_drifted_play` restarts librespot (or resumes the reclaim
+    // window) and retries the play exactly once more — at most two play
+    // attempts per turn.
     if let Err(err) = spotify
         .play_context(&search.uri, &search.kind, &device)
         .await
     {
-        return Err(map_spotify_error_ctx(ctx, err, &label).await);
+        match err {
+            SpotifyError::TransferFailed { .. } => {
+                recover_drifted_play(ctx, spotify, &search, reclaim_window, &label, err).await?;
+            }
+            other => return Err(map_spotify_error_ctx(ctx, other, &label).await),
+        }
     }
 
     // 4. Provider switch (D1).
@@ -475,10 +492,21 @@ async fn resolve_and_play(
 /// host trigger (which restores the kitchen credential blob and restarts
 /// librespot) and polls `GET /v1/me/player/devices` for `Radiobox`.
 pub(crate) async fn reclaim_kitchen_device(ctx: &OrchestratorContext) -> Option<DeviceInfo> {
+    reclaim_kitchen_device_with_window(ctx)
+        .await
+        .map(|(device, _)| device)
+}
+
+/// [`reclaim_kitchen_device`] plus the [`RestartWait`] window the device was
+/// recovered in, so the play path can resume polling within the same window
+/// if the retried play's transfer 5xxs (librespot-drift-auto-recovery D3).
+async fn reclaim_kitchen_device_with_window(
+    ctx: &OrchestratorContext,
+) -> Option<(DeviceInfo, RestartWait)> {
+    let window = ctx.state.reclaim.begin_restart_wait().await?;
     let spotify = ctx.state.spotify_client.clone();
-    ctx.state
-        .reclaim
-        .reclaim_for(move || {
+    let device = window
+        .wait_for(move || {
             let spotify = spotify.clone();
             async move {
                 spotify
@@ -488,7 +516,120 @@ pub(crate) async fn reclaim_kitchen_device(ctx: &OrchestratorContext) -> Option<
                     .flatten()
             }
         })
-        .await
+        .await?;
+    Some((device, window))
+}
+
+/// A user-initiated play's transfer 5xx'd — recover by restarting librespot
+/// and retrying the play exactly once more within a bounded window
+/// (spotify-connect-drift-recovery / spotify-speaker-reclaim).
+///
+/// Two arrivals:
+/// - `reclaim_window: Some(_)` — the play was already the post-reclaim retry
+///   and its transfer hit the dying pre-restart librespot (the 2026-07-11
+///   race). Resume polling the SAME window (restart already in flight via the
+///   reclaim trigger) and retry once more; on expiry speak the offline error.
+/// - `reclaim_window: None` — the device was listed but drifted. Signal the
+///   restart-only force-stop trigger (credentials are fine — this is drift,
+///   not hijack, so the credential-restoring reclaim oneshot is the wrong
+///   tool; D4) and wait on a fresh reclaim-shaped window; on expiry speak the
+///   unreachable error.
+async fn recover_drifted_play(
+    ctx: &OrchestratorContext,
+    spotify: &SpotifyClient,
+    search: &SearchResult,
+    reclaim_window: Option<RestartWait>,
+    label: &str,
+    original_err: SpotifyError,
+) -> Result<(), SkillFailure> {
+    let from_reclaim = reclaim_window.is_some();
+    let window = match reclaim_window {
+        Some(window) => Some(window),
+        None => begin_drift_restart(ctx).await,
+    };
+    let Some(window) = window else {
+        // Force-stop disabled (e.g. dev VM) or the sentinel write failed —
+        // no recovery possible; map the transfer failure as before.
+        return Err(map_spotify_error_ctx(ctx, original_err, label).await);
+    };
+
+    warn!(
+        target: "spotify",
+        error = %original_err,
+        from_reclaim,
+        "transfer failed — waiting for librespot restart, then retrying the play once"
+    );
+    let device = window
+        .wait_for(|| async {
+            spotify
+                .lookup_device_by_name(DEVICE_NAME)
+                .await
+                .ok()
+                .flatten()
+        })
+        .await;
+    match device {
+        Some(device) => match spotify.play_context(&search.uri, &search.kind, &device).await {
+            Ok(()) => Ok(()),
+            Err(err) if from_reclaim => {
+                // Spec (spotify-speaker-reclaim): the final retry failing is
+                // the reclaim path's terminal fallback — the offline error.
+                warn!(target: "spotify", error = %err, "post-reclaim final retry failed");
+                Err(speak_silent_failure(
+                    ctx,
+                    SkillFailureKind::ResolveFailed,
+                    "spotify_device_not_found",
+                    SPOTIFY_SPEAKER_OFFLINE,
+                )
+                .await)
+            }
+            Err(err) => Err(map_spotify_error_ctx(ctx, err, label).await),
+        },
+        None if from_reclaim => Err(speak_silent_failure(
+            ctx,
+            SkillFailureKind::ResolveFailed,
+            "spotify_device_not_found",
+            SPOTIFY_SPEAKER_OFFLINE,
+        )
+        .await),
+        None => Err(speak_silent_failure(
+            ctx,
+            SkillFailureKind::Internal,
+            "spotify_unreachable",
+            SPOTIFY_UNREACHABLE,
+        )
+        .await),
+    }
+}
+
+/// Signal the restart-only force-stop host trigger for listed-but-drifted
+/// recovery and return the completion-stamp wait window, or `None` when the
+/// trigger is disabled or the sentinel write fails. On
+/// [`crate::forcestop::SignalOutcome::Cooldown`] the window anchors to the
+/// prior signal's wall time — that signal's restart is the one in flight.
+async fn begin_drift_restart(ctx: &OrchestratorContext) -> Option<RestartWait> {
+    // Captured BEFORE the sentinel write so the host completion stamp always
+    // compares strictly later.
+    let signal_wall = std::time::SystemTime::now();
+    match ctx.state.forcestop.signal().await {
+        Ok(outcome) if outcome.stopping() => {
+            let wall = if outcome == crate::forcestop::SignalOutcome::Cooldown {
+                ctx.state
+                    .forcestop
+                    .last_signal_wall()
+                    .await
+                    .unwrap_or(signal_wall)
+            } else {
+                signal_wall
+            };
+            Some(ctx.state.reclaim.restart_wait_from(wall))
+        }
+        Ok(_) => None,
+        Err(e) => {
+            warn!(target: "spotify", error = %e, "failed to signal drift restart trigger");
+            None
+        }
+    }
 }
 
 /// Aggregator-path Spotify dispatch. Used by [`dispatch_resolved`] when
@@ -797,6 +938,20 @@ async fn map_spotify_error_ctx(
         }
         SpotifyError::Unreachable(reason) => {
             warn!(target: "spotify", reason, "play_spotify failed: unreachable");
+            speak_silent_failure(
+                ctx,
+                SkillFailureKind::Internal,
+                "spotify_unreachable",
+                SPOTIFY_UNREACHABLE,
+            )
+            .await
+        }
+        SpotifyError::TransferFailed { status, body } => {
+            // Terminal arm — a user-initiated play routes TransferFailed
+            // through drift recovery first (`recover_drifted_play`); this is
+            // reached when recovery is unavailable or from non-recovering
+            // callers. Same spoken error as `Unreachable` (its pre-split home).
+            warn!(target: "spotify", status, body, "play_spotify failed: transfer 5xx");
             speak_silent_failure(
                 ctx,
                 SkillFailureKind::Internal,

@@ -91,6 +91,30 @@ class ForceStopUnitTests(unittest.TestCase):
             "/etc/systemd/system/radiobox-librespot-forcestop.service", tasks
         )
 
+    def test_both_oneshots_write_the_restart_completion_stamp(self):
+        """librespot-drift-auto-recovery D2: after `systemctl restart` returns,
+        each host trigger oneshot must touch the shared completion stamp so the
+        orchestrator's re-registration probe can reject the dying pre-restart
+        librespot (device listed, but restart not yet complete)."""
+        reclaim_script = (
+            REPO_ROOT
+            / "deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh"
+        )
+        for script_path in (FORCESTOP_SCRIPT, reclaim_script):
+            script = script_path.read_text()
+            self.assertIn(
+                'STAMP="/var/lib/radiobox/reclaim/librespot-restart.stamp"',
+                script,
+                f"{script_path.name} must define the shared restart-completion stamp",
+            )
+            # The write to the stamp must come AFTER the restart returns.
+            restart_idx = script.index("systemctl restart radiobox-librespot.service")
+            self.assertIn(
+                '> "$STAMP"',
+                script[restart_idx:],
+                f"{script_path.name}: stamp write must follow the systemctl restart",
+            )
+
     def test_env_rendering_installs_the_force_stop_script(self):
         tasks = ENV_RENDERING_TASKS.read_text()
         self.assertIn(

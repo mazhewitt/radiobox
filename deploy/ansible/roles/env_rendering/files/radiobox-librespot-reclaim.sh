@@ -23,6 +23,12 @@ COOLDOWN_MARKER="/var/lib/radiobox/reclaim/.last-reclaim"
 COOLDOWN_SECS=30
 BLOB="/var/lib/radiobox/spotify/librespot-kitchen-credentials.json"
 CACHE_VOLUME="radiobox-librespot-cache"
+# Restart-completion stamp, shared with the force-stop oneshot. Written after
+# `systemctl restart` returns; the orchestrator's re-registration probe only
+# accepts a device once this stamp postdates its signal, so the dying
+# pre-restart librespot re-registering mid-shutdown can't satisfy the poll
+# (librespot-drift-auto-recovery D2).
+STAMP="/var/lib/radiobox/reclaim/librespot-restart.stamp"
 
 log() { echo "radiobox-librespot-reclaim: $*"; }
 
@@ -62,6 +68,9 @@ install -o root -g root -m 600 "$BLOB" "$mountpoint/credentials.json"
 log "restored kitchen credentials into $CACHE_VOLUME"
 
 systemctl restart radiobox-librespot.service
+# `systemctl restart` returns only after the old process is gone and the new
+# one is started — stamp that completion for the orchestrator's probe.
+date +%s > "$STAMP"
 # Record the cooldown only after a successful restart, so a crash during the
 # restore/restart can't block the next legitimate reclaim for COOLDOWN_SECS
 # (critic S2).

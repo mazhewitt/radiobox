@@ -190,6 +190,30 @@
     daemon_reload: true
   when: librespot_enabled | default(true) | bool
 
+# librespot-drift-auto-recovery: proactive drift watcher — a long-running host
+# service following the librespot journal for the wedged reconnect-loop
+# signature (design D1). Script + env are rendered by env_rendering; gated on
+# librespot_enabled like the reclaim/force-stop trigger units.
+- name: Install librespot driftwatch service
+  ansible.builtin.template:
+    src: radiobox-librespot-driftwatch.service.j2
+    dest: /etc/systemd/system/radiobox-librespot-driftwatch.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: librespot_enabled | default(true) | bool
+  register: driftwatch_unit
+  notify:
+    - reload systemd
+
+- name: Enable + start librespot driftwatch service
+  ansible.builtin.systemd_service:
+    name: radiobox-librespot-driftwatch.service
+    enabled: true
+    state: "{{ 'restarted' if driftwatch_unit is changed else 'started' }}"
+    daemon_reload: true
+  when: librespot_enabled | default(true) | bool
+
 # When a host DISABLES librespot (the dev VM), skipping the install above isn't
 # enough — an already-running receiver keeps holding the kitchen account and
 # would still steal the production stream. Stop + remove the unit and drop the
@@ -272,6 +296,24 @@
   loop:
     - /etc/systemd/system/radiobox-librespot-forcestop.path
     - /etc/systemd/system/radiobox-librespot-forcestop.service
+  when: not (librespot_enabled | default(true) | bool)
+  notify:
+    - reload systemd
+
+# librespot-drift-auto-recovery: tear down the drift watcher on a host that
+# disables librespot (mirrors the force-stop teardown above).
+- name: Stop + disable librespot driftwatch service when disabled
+  ansible.builtin.systemd_service:
+    name: radiobox-librespot-driftwatch.service
+    enabled: false
+    state: stopped
+  when: not (librespot_enabled | default(true) | bool)
+  failed_when: false
+
+- name: Remove librespot driftwatch unit when disabled
+  ansible.builtin.file:
+    path: /etc/systemd/system/radiobox-librespot-driftwatch.service
+    state: absent
   when: not (librespot_enabled | default(true) | bool)
   notify:
     - reload systemd

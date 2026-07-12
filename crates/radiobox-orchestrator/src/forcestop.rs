@@ -28,7 +28,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::Mutex;
-use tracing::warn;
 
 /// Minimum spacing between host-trigger signals from the orchestrator side, so
 /// a user mashing "stop" cannot storm the librespot restart. The host oneshot
@@ -91,7 +90,9 @@ impl SignalOutcome {
 /// only the config and the last-signal timestamp for cooldown bookkeeping.
 pub struct ForceStopClient {
     config: ForceStopConfig,
-    last_signal: Mutex<Option<Instant>>,
+    /// Monotonic time (cooldown arithmetic) + wall time (restart-completion
+    /// stamp comparison in the drift-recovery path) of the last sentinel write.
+    last_signal: Mutex<Option<(Instant, SystemTime)>>,
 }
 
 impl ForceStopClient {
@@ -116,14 +117,25 @@ impl ForceStopClient {
             return Ok(SignalOutcome::Disabled);
         }
         let mut last = self.last_signal.lock().await;
-        if let Some(t) = *last {
+        if let Some((t, _)) = *last {
             if t.elapsed() < self.config.cooldown {
                 return Ok(SignalOutcome::Cooldown);
             }
         }
+        // Record the wall time BEFORE writing the sentinel so the host
+        // restart-completion stamp always compares strictly later.
+        let wall = SystemTime::now();
         write_sentinel(&self.config.sentinel_path)?;
-        *last = Some(Instant::now());
+        *last = Some((Instant::now(), wall));
         Ok(SignalOutcome::Signalled)
+    }
+
+    /// Wall time of the last sentinel write, for anchoring a
+    /// restart-completion wait when [`Self::signal`] returned
+    /// [`SignalOutcome::Cooldown`] (the prior signal's restart is the one
+    /// being waited on). `None` if this client has never signalled.
+    pub async fn last_signal_wall(&self) -> Option<SystemTime> {
+        self.last_signal.lock().await.map(|(_, wall)| wall)
     }
 }
 

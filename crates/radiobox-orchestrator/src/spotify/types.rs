@@ -29,6 +29,15 @@ pub enum SpotifyError {
     #[error("spotify unreachable: {0}")]
     Unreachable(String),
 
+    /// The transfer step of a play (`PUT /v1/me/player`) returned 5xx while
+    /// the device was listed — the listed-but-drifted librespot signature
+    /// (spotify-connect-drift-recovery). Distinct from [`Self::Unreachable`]
+    /// so a user-initiated play can route it to restart-and-retry recovery;
+    /// non-exhaustive matchers elsewhere fall through to the same spoken
+    /// unreachable error as before.
+    #[error("spotify transfer failed: HTTP {status} — {body}")]
+    TransferFailed { status: u16, body: String },
+
     /// Caller-provided input was invalid (e.g. empty query).
     #[error("validation: {0}")]
     Validation(String),
