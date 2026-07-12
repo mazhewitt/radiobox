@@ -1,6 +1,6 @@
 # XVF re-enumeration self-heal needs producer re-sync before it can ship (split from pipewire-single-owner-xvf D4)
 
-Status: needs-info (2026-06-14) — blocked on a live-Pi measurement; do not ship the udev engine-restart rule until resolved
+Status: ready-for-agent (2026-07-08) — the blocking live-Pi measurement happened during a real incident; see [02-incident-2026-07-08-and-producer-measurements.md](02-incident-2026-07-08-and-producer-measurements.md). Engine restart alone suffices (piper reconnects per-request, wakeword self-heals via its health 503). Ship D4 + strengthen the engine healthcheck (it missed this wedge).
 Reported: 2026-06-14
 Reporter: agent (split from OpenSpec change `pipewire-single-owner-xvf`, task 3.4)
 
