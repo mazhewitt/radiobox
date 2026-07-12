@@ -1,6 +1,6 @@
 # `make spotify-auth` without PI_HOST strands the token — recovery silently doesn't recover
 
-Status: needs-triage
+Status: FIXED 2026-07-12 (pending prod deploy) — implemented (a) + (c): `make spotify-auth` now delivers to the Pi by default (LOCAL=1 for the old local-write mode), and `do_refresh` reloads a differing on-disk token after any degraded outcome and retries once, so a bare scp heals the box without a restart. (b) auto-restart deliberately skipped — (c) makes it unnecessary
 Priority: medium
 Reported: 2026-07-08
 Reporter: mazda (prod — observed during the 2026-07-08 recurrence diagnosis)
@@ -56,3 +56,16 @@ c. **Self-heal on token replacement (removes the restart requirement entirely):*
   call succeeds without reconstructing the client.
 
 ## Comments
+
+- 2026-07-12: Implemented (a) + (c). (a): Makefile `spotify-auth` defaults
+  `PI_HOST` to `${RADIOBOX_PI_SSH_USER:-mazhewitt}@${RADIOBOX_PI_HOST:-radiobox-pi}`;
+  local-write mode needs an explicit `LOCAL=1`. (c): `do_refresh` in
+  `spotify/token.rs` wraps the refresh attempt — on any Degraded outcome it
+  re-reads the token file, and if the on-disk refresh_token differs from the
+  in-memory one it reloads, appends a `reloaded_from_disk` token event, and
+  retries exactly once (gate can't loop on a genuinely revoked family; test
+  `refresh_4xx_with_same_disk_token_stays_degraded` pins one-attempt behaviour).
+  Successful refresh now also clears `degraded_reason`, so degraded is no
+  longer sticky-until-restart. Tests:
+  `refresh_4xx_reloads_newer_disk_token_and_recovers`,
+  `boot_degraded_client_recovers_when_token_delivered_to_disk`.

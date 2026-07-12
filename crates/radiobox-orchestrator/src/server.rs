@@ -195,6 +195,22 @@ pub struct HealthResponse {
     pub resolver: DependencyHealth,
     pub tts: DependencyHealth,
     pub whatsapp: WhatsAppHealth,
+    pub spotify: SpotifyHealth,
+}
+
+/// Spotify token/client state on /health. Informational ONLY: /health drives
+/// Quadlet `HealthOnFailure=kill`, and a revoked token is not a liveness
+/// failure — this block must never flip the overall response status, or a
+/// dead token becomes a restart storm. Read from in-memory state (no network
+/// I/O), so it doesn't threaten the liveness-critical /health latency budget.
+#[derive(Debug, Clone, Serialize)]
+pub struct SpotifyHealth {
+    /// True when a refresh token is loaded in memory.
+    pub configured: bool,
+    /// True when the client can't serve requests (missing/revoked token).
+    pub degraded: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

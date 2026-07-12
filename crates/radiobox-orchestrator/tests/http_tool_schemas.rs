@@ -168,3 +168,43 @@ async fn health_includes_whatsapp_block() {
         std::env::remove_var("OLLAMA_BASE_URL");
     }
 }
+
+#[tokio::test]
+async fn health_includes_spotify_block_and_degraded_does_not_flip_status() {
+    // A revoked/missing Spotify token must be *visible* on /health (the
+    // 2026-06-27 revocation went undetected for 11 days) but must NOT flip
+    // the overall response — /health drives Quadlet HealthOnFailure=kill,
+    // and a dead token is not a liveness failure.
+    let mut cfg = test_config();
+    cfg.spotify_token_path =
+        std::env::temp_dir().join("radiobox-test-no-such-spotify-token.json");
+    let app = router(ServerState::new(cfg).expect("server state"));
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+
+    // Degraded Spotify stays HTTP 200 — informational only.
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    let json: Value = serde_json::from_slice(&body).expect("json");
+
+    assert_eq!(json["spotify"]["configured"], Value::Bool(false));
+    assert_eq!(json["spotify"]["degraded"], Value::Bool(true));
+    assert!(
+        json["spotify"]["reason"]
+            .as_str()
+            .expect("degraded spotify must carry a reason")
+            .contains("no-such-spotify-token"),
+        "reason should name the unreadable token file, got: {}",
+        json["spotify"]["reason"]
+    );
+}

@@ -129,6 +129,25 @@
     url: "http://127.0.0.1:{{ orchestrator_port }}/health"
     method: GET
     status_code: 200
+    return_content: true
+  register: orchestrator_health
+
+# Prod only (the dev VM runs against the Spotify Web API mock). /health keeps
+# HTTP 200 when Spotify is degraded — a revoked token must not restart-storm
+# the container — so verify is the detection point: every deploy and every
+# `make verify-pi` fails loudly on a revoked/missing token instead of the
+# 11-day silent outage of 2026-06-27 (spotify-refresh-token-revoked/02).
+- name: Assert orchestrator Spotify client is not degraded (prod)
+  ansible.builtin.assert:
+    that:
+      - orchestrator_health.json.spotify is defined
+      - not (orchestrator_health.json.spotify.degraded | bool)
+    fail_msg: >-
+      Spotify client is degraded:
+      {{ orchestrator_health.json.spotify.reason | default('no reason reported') }}.
+      Re-mint with `make spotify-auth` (delivers to the Pi by default); the
+      orchestrator reloads the delivered token on its next refresh attempt.
+  when: not (spotify_mock_enabled | default(false) | bool)
 
 - name: Check Piper /health endpoint
   ansible.builtin.uri:
