@@ -112,10 +112,14 @@ resolver_alsa_mixer_control: "PCM"
 # asound.conf), rollback path only. 48000 matches the ua-io48 firmware.
 xvf_dmix_rate: "48000"
 
-# Pin the XVF3800 chip PCM volume at unity (100%) at init so the onboard DAC
-# drives the A10 at full analog level and the AEC reference scaling stays
-# constant. Consumed by the xvf3800_init role.
-xvf3800_init_pcm_baseline: 100
+# XVF3800 chip PCM baseline applied on every deploy (the chip forgets it on
+# USB re-enumeration). Units are HARDWARE STEPS 0–60 (60 = 0 dB = amixer
+# 100%), and this is the same control voice volume commands move
+# (hw:CARD=Array / PCM), so this value IS the post-deploy default volume.
+# 42 steps = 70% = voice "set volume 7" — the previous 100 (clamped to 60 =
+# full volume) came back too loud after every deploy. Consumed by the
+# xvf3800_init role.
+xvf3800_init_pcm_baseline: 42
 
 # Shopping-list prod target: the real family "Shopping list" WhatsApp group
 # (legacy Swiss-creator JID format from 2015). UTM (dev) points at a separate
