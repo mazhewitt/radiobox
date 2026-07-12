@@ -129,7 +129,14 @@ fn normalize(reply: &str) -> String {
 
 /// Bare stop / playback-control utterances. EXACT (normalised) matches only
 /// — "stop the timer" is a full command and goes to the decider, not here.
-const STOP_PHRASES: &[&str] = &["stop", "cancel", "stop it", "cancel that", "quiet", "be quiet"];
+const STOP_PHRASES: &[&str] = &[
+    "stop",
+    "cancel",
+    "stop it",
+    "cancel that",
+    "quiet",
+    "be quiet",
+];
 
 /// Bare dismissals. EXACT (normalised) matches only. Deliberately excludes
 /// `stop`/`cancel` (those are the stop pre-check above).
@@ -275,7 +282,8 @@ impl FollowUpDecider for GemmaDecider {
         let raw = radiobox_voice::ollama::chat_text(&system, reply, &self.voice_config)
             .await
             .map_err(|e| DeciderError(e.to_string()))?;
-        parse_decision(&raw).ok_or_else(|| DeciderError(format!("unparseable decider output: {raw}")))
+        parse_decision(&raw)
+            .ok_or_else(|| DeciderError(format!("unparseable decider output: {raw}")))
     }
 }
 
@@ -295,9 +303,7 @@ fn build_decider_prompt(pending: &Clarification) -> String {
         s.push_str("- command — the reply is a complete, self-contained command\n");
         s.push_str("- unrelated — the reply is none of the above\n");
     } else {
-        s.push_str(
-            "- answer:<id> — the reply chooses one of these options (use its exact id):\n",
-        );
+        s.push_str("- answer:<id> — the reply chooses one of these options (use its exact id):\n");
         for c in &pending.candidates {
             s.push_str("    ");
             s.push_str(&c.id);
@@ -416,7 +422,10 @@ mod tests {
     #[test]
     fn precheck_passes_real_replies_through() {
         assert_eq!(precheck("Radio 4"), PreCheck::Continue);
-        assert_eq!(precheck("play billie eilish on spotify"), PreCheck::Continue);
+        assert_eq!(
+            precheck("play billie eilish on spotify"),
+            PreCheck::Continue
+        );
         // A command that merely CONTAINS "stop" is not a bare stop.
         assert_eq!(precheck("stop the timer please"), PreCheck::Continue);
     }
@@ -554,8 +563,14 @@ mod tests {
 
     #[test]
     fn window_effect_per_action() {
-        assert_eq!(window_effect(&FollowUpAction::Stop), WindowEffect::CloseNoTurn);
-        assert_eq!(window_effect(&FollowUpAction::Dismiss), WindowEffect::CloseNoTurn);
+        assert_eq!(
+            window_effect(&FollowUpAction::Stop),
+            WindowEffect::CloseNoTurn
+        );
+        assert_eq!(
+            window_effect(&FollowUpAction::Dismiss),
+            WindowEffect::CloseNoTurn
+        );
         assert_eq!(window_effect(&FollowUpAction::Discard), WindowEffect::Leave);
         assert_eq!(
             window_effect(&FollowUpAction::RunCommand {
@@ -600,7 +615,10 @@ mod tests {
             })
         );
         assert_eq!(parse_decision("command"), Some(FollowUpDecision::Command));
-        assert_eq!(parse_decision("unrelated"), Some(FollowUpDecision::Unrelated));
+        assert_eq!(
+            parse_decision("unrelated"),
+            Some(FollowUpDecision::Unrelated)
+        );
         // nvfp4 fences output despite response_format (see memory).
         assert_eq!(
             parse_decision("```\ncommand\n```"),
@@ -609,8 +627,16 @@ mod tests {
         // garbage → None → fail-safe discard upstream.
         assert_eq!(parse_decision(""), None);
         assert_eq!(parse_decision("I think you should..."), None);
-        assert_eq!(parse_decision("answer:"), None, "answer with no id is unparseable");
-        assert_eq!(parse_decision("answering your question"), None, "'answering' is not 'answer'");
+        assert_eq!(
+            parse_decision("answer:"),
+            None,
+            "answer with no id is unparseable"
+        );
+        assert_eq!(
+            parse_decision("answering your question"),
+            None,
+            "'answering' is not 'answer'"
+        );
     }
 
     #[test]

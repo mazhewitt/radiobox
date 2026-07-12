@@ -32,10 +32,8 @@ const KITCHEN_SPEAKER_OFFLINE: &str = crate::skills::spotify::SPOTIFY_SPEAKER_OF
 const KITCHEN_SPEAKER_RECLAIMED: &str = "OK — the kitchen speaker is back.";
 
 static RECLAIM_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)\b(take back|reclaim|reset|get back|take over)\b.*\bkitchen speaker\b",
-    )
-    .expect("compile reclaim speaker regex")
+    Regex::new(r"(?i)\b(take back|reclaim|reset|get back|take over)\b.*\bkitchen speaker\b")
+        .expect("compile reclaim speaker regex")
 });
 
 pub struct ReclaimSpeakerSkill;
@@ -135,11 +133,9 @@ async fn dispatch_reclaim(ctx: &OrchestratorContext) -> Result<SkillOutcome, Ski
     } else {
         // Speak the offline error ourselves then return a silent failure
         // (same pattern as spotify.rs's speak_silent_failure).
-        let mut failure = SkillFailure::new(
-            SkillFailureKind::ResolveFailed,
-            "reclaim_speaker_offline",
-        )
-        .with_tool("reclaim_speaker");
+        let mut failure =
+            SkillFailure::new(SkillFailureKind::ResolveFailed, "reclaim_speaker_offline")
+                .with_tool("reclaim_speaker");
         if let Some(diag) = speak_error(&ctx.state, KITCHEN_SPEAKER_OFFLINE).await {
             if let Ok(value) = serde_json::to_value(&diag) {
                 failure = failure.with_existing_error_tts(value);

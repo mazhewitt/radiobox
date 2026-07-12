@@ -169,8 +169,9 @@ pub fn set_turn_epoch(epoch: Epoch) {
 /// forever against a dead echo.
 const COALESCE_MAX_AGE: Duration = Duration::from_secs(30);
 
-static EPOCH_PROMOTIONS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Epoch, Epoch>>> =
-    std::sync::OnceLock::new();
+static EPOCH_PROMOTIONS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<Epoch, Epoch>>,
+> = std::sync::OnceLock::new();
 
 fn epoch_promotions() -> &'static std::sync::Mutex<std::collections::HashMap<Epoch, Epoch>> {
     EPOCH_PROMOTIONS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
@@ -227,7 +228,9 @@ fn normalize_utterance(s: &str) -> String {
 pub enum Phase {
     Idle,
     #[allow(dead_code)]
-    Active { turn_id: Uuid },
+    Active {
+        turn_id: Uuid,
+    },
     AwaitingFollowUp,
 }
 
@@ -783,7 +786,9 @@ mod tests {
             reclaim_poll_interval_ms: 750,
             reclaim_cooldown_ms: 30_000,
             forcestop_enabled: false,
-            forcestop_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-forcestop.request"),
+            forcestop_sentinel_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-forcestop.request",
+            ),
             forcestop_cooldown_ms: 30_000,
         })
     }
@@ -1014,7 +1019,10 @@ mod tests {
         );
         assert_eq!(s.epoch, 0, "epoch is dormant (0) until the epoch group");
         assert_eq!(s.id, SessionId(0), "session id is dormant (0) until minted");
-        assert!(s.last_turn.is_none(), "last_turn is wired in the coalesce group");
+        assert!(
+            s.last_turn.is_none(),
+            "last_turn is wired in the coalesce group"
+        );
     }
 
     fn test_clarification() -> Clarification {
@@ -1053,7 +1061,10 @@ mod tests {
             conv.begin_turn().await;
         }
         let opened = conv.open_follow_up(pending, deadline, epoch).await;
-        assert!(opened, "builder should open the window (epoch matches live)");
+        assert!(
+            opened,
+            "builder should open the window (epoch matches live)"
+        );
         conv
     }
 
@@ -1256,7 +1267,10 @@ mod tests {
             current_turn_epoch()
         })
         .await;
-        assert_eq!(promoted, 122, "the in-flight answer is promoted to the re-ask epoch");
+        assert_eq!(
+            promoted, 122,
+            "the in-flight answer is promoted to the re-ask epoch"
+        );
 
         // Once turn A resolves, the promotion is cleared.
         conv.mark_turn_outcome(121, TurnOutcome::Resolved).await;

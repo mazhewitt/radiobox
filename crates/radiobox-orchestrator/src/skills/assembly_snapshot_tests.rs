@@ -325,8 +325,14 @@ fn registry_dispatch_order_puts_speaker_zone_before_bbc_and_spotify() {
         .iter()
         .position(|id| *id == "spotify")
         .expect("spotify present");
-    assert!(zone_idx < bbc_idx, "speaker-zone must dispatch before bbc; got ids={ids:?}");
-    assert!(zone_idx < spotify_idx, "speaker-zone must dispatch before spotify; got ids={ids:?}");
+    assert!(
+        zone_idx < bbc_idx,
+        "speaker-zone must dispatch before bbc; got ids={ids:?}"
+    );
+    assert!(
+        zone_idx < spotify_idx,
+        "speaker-zone must dispatch before spotify; got ids={ids:?}"
+    );
 }
 
 #[test]

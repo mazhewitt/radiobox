@@ -884,8 +884,11 @@ async fn ranking_episode_aware_titles_pick_correct_episode() {
     env.set("OLLAMA_BASE_URL", &ollama.base_url);
 
     let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
-    let (status, body) =
-        post_mcp_play_audio(&orchestrator.base_url, "Ten Years After Brexit 1. The Economy").await;
+    let (status, body) = post_mcp_play_audio(
+        &orchestrator.base_url,
+        "Ten Years After Brexit 1. The Economy",
+    )
+    .await;
 
     assert_eq!(status, StatusCode::OK, "expected 200, got {status}: {body}");
     assert_eq!(body.get("ok"), Some(&Value::Bool(true)), "body: {body}");
@@ -922,8 +925,11 @@ async fn ranking_below_floor_reaches_llm_and_plays() {
     env.set("OLLAMA_BASE_URL", &ollama.base_url);
 
     let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
-    let (status, body) =
-        post_mcp_play_audio(&orchestrator.base_url, "Ten Years After Brexit 1. The Economy").await;
+    let (status, body) = post_mcp_play_audio(
+        &orchestrator.base_url,
+        "Ten Years After Brexit 1. The Economy",
+    )
+    .await;
 
     assert_eq!(
         status,
@@ -959,7 +965,11 @@ async fn ranking_empty_candidate_list_returns_404() {
     let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
     let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "anything at all").await;
 
-    assert_eq!(status, StatusCode::NOT_FOUND, "empty list must 404, got {status}: {body}");
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "empty list must 404, got {status}: {body}"
+    );
     assert_eq!(body.get("ok"), Some(&Value::Bool(false)));
 }
 
@@ -982,8 +992,11 @@ async fn ranking_ollama_unreachable_below_floor_returns_404() {
     env.set("OLLAMA_BASE_URL", "http://127.0.0.1:1");
 
     let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
-    let (status, body) =
-        post_mcp_play_audio(&orchestrator.base_url, "Ten Years After Brexit 1. The Economy").await;
+    let (status, body) = post_mcp_play_audio(
+        &orchestrator.base_url,
+        "Ten Years After Brexit 1. The Economy",
+    )
+    .await;
 
     assert_eq!(
         status,

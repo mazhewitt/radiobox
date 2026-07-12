@@ -434,7 +434,10 @@ mod tests {
             "expected a revoked event, got: {}",
             events
         );
-        assert!(events.contains("400"), "revoked event must record the status");
+        assert!(
+            events.contains("400"),
+            "revoked event must record the status"
+        );
     }
 
     #[tokio::test]
@@ -471,7 +474,10 @@ mod tests {
         // A newer token is delivered to disk after the client loaded OLD_RT.
         write_token(&dir, "NEW_RT");
 
-        client.refresh().await.expect("reload from disk should heal");
+        client
+            .refresh()
+            .await
+            .expect("reload from disk should heal");
         assert!(
             client.is_degraded().await.is_none(),
             "degraded must clear after a successful reloaded refresh"

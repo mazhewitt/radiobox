@@ -218,11 +218,15 @@ mod tests {
     #[test]
     fn set_90_and_120_minutes_canned() {
         assert_eq!(
-            canned(&ack_for_set(Duration::from_secs(90 * 60))).unwrap().0,
+            canned(&ack_for_set(Duration::from_secs(90 * 60)))
+                .unwrap()
+                .0,
             "timer-set-90-minutes"
         );
         assert_eq!(
-            canned(&ack_for_set(Duration::from_secs(120 * 60))).unwrap().0,
+            canned(&ack_for_set(Duration::from_secs(120 * 60)))
+                .unwrap()
+                .0,
             "timer-set-120-minutes"
         );
     }

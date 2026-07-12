@@ -226,7 +226,10 @@ mod tests {
     use super::*;
 
     fn picked(index: usize) -> anyhow::Result<RankResult> {
-        Ok(RankResult::Picked { index, reason: None })
+        Ok(RankResult::Picked {
+            index,
+            reason: None,
+        })
     }
 
     #[test]
@@ -256,7 +259,8 @@ mod tests {
 
     #[test]
     fn ollama_unreachable_with_plausible_falls_back_to_top_deterministic() {
-        let (outcome, path) = classify_llm_outcome(Err(anyhow::anyhow!("connection refused")), false);
+        let (outcome, path) =
+            classify_llm_outcome(Err(anyhow::anyhow!("connection refused")), false);
         assert_eq!(outcome, LlmOutcome::Play(0));
         assert_eq!(path, "fallback_deterministic");
     }

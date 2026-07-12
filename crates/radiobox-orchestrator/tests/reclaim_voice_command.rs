@@ -63,9 +63,7 @@ fn test_config() -> Config {
         // Reclaim disabled: reclaim_for short-circuits to None with no sentinel
         // write, so dispatch must take the offline-failure branch.
         reclaim_enabled: false,
-        reclaim_sentinel_path: std::path::PathBuf::from(
-            "/tmp/radiobox-test-reclaim-voice.request",
-        ),
+        reclaim_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-reclaim-voice.request"),
         reclaim_timeout_ms: 12_000,
         reclaim_poll_interval_ms: 750,
         reclaim_cooldown_ms: 30_000,

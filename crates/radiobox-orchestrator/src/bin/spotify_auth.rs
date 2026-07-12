@@ -546,8 +546,7 @@ mod tests {
             scopes: SCOPES.to_string(),
         };
 
-        let staging =
-            deliver_to_pi_with_runner(&tok, "mazhewitt@radiobox-pi", &recorder).unwrap();
+        let staging = deliver_to_pi_with_runner(&tok, "mazhewitt@radiobox-pi", &recorder).unwrap();
 
         // The local staging copy must be gone — no reusable token left behind.
         assert!(

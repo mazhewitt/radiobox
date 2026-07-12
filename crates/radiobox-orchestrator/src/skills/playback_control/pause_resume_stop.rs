@@ -226,7 +226,8 @@ async fn spotify_unauthorised_failure(ctx: &OrchestratorContext, reason: &str) -
         format!("spotify_unauthorised: {reason}"),
     )
     .with_tool("playback_control");
-    if let Some(diag) = speak_error(&ctx.state, "Sorry, Spotify isn't authorised right now.").await {
+    if let Some(diag) = speak_error(&ctx.state, "Sorry, Spotify isn't authorised right now.").await
+    {
         if let Ok(value) = serde_json::to_value(&diag) {
             failure = failure.with_existing_error_tts(value);
         }

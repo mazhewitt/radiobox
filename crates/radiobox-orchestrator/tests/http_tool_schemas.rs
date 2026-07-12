@@ -176,8 +176,7 @@ async fn health_includes_spotify_block_and_degraded_does_not_flip_status() {
     // the overall response — /health drives Quadlet HealthOnFailure=kill,
     // and a dead token is not a liveness failure.
     let mut cfg = test_config();
-    cfg.spotify_token_path =
-        std::env::temp_dir().join("radiobox-test-no-such-spotify-token.json");
+    cfg.spotify_token_path = std::env::temp_dir().join("radiobox-test-no-such-spotify-token.json");
     let app = router(ServerState::new(cfg).expect("server state"));
 
     let response = app

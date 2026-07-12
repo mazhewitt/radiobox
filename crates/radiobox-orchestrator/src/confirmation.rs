@@ -73,13 +73,15 @@ async fn speak_for_voice(state: &Arc<ServerState>, text: &str) -> Option<TtsDiag
     // task-local unset and the reply is byte-identical to before.
     let warmup_lead_in =
         crate::conversation::warmup_eligible() && state.should_warmup_lead_in().await;
-    Some(match tts_client.speak_with_warmup(text, warmup_lead_in).await {
-        Ok(response) => {
-            state.note_kitchen_signal();
-            TtsDiagnostic::success(response)
-        }
-        Err(error) => TtsDiagnostic::failure(error),
-    })
+    Some(
+        match tts_client.speak_with_warmup(text, warmup_lead_in).await {
+            Ok(response) => {
+                state.note_kitchen_signal();
+                TtsDiagnostic::success(response)
+            }
+            Err(error) => TtsDiagnostic::failure(error),
+        },
+    )
 }
 
 /// Dispatch canned phrase `id` to the satellite and return a diagnostic with
@@ -263,7 +265,9 @@ mod tests {
             reclaim_poll_interval_ms: 750,
             reclaim_cooldown_ms: 30_000,
             forcestop_enabled: false,
-            forcestop_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-forcestop.request"),
+            forcestop_sentinel_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-forcestop.request",
+            ),
             forcestop_cooldown_ms: 30_000,
         }
     }

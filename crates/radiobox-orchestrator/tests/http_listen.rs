@@ -297,7 +297,11 @@ async fn listen_volume_command_resumes_ducked_bbc() {
         .await
         .expect("listen wakeword body");
     let json: Value = serde_json::from_slice(&body).expect("listen wakeword JSON");
-    assert_eq!(status, StatusCode::OK, "volume command should succeed: {json}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "volume command should succeed: {json}"
+    );
     assert_eq!(json["ok"], Value::Bool(true));
     assert_eq!(json["tool"], Value::String("playback_control".to_string()));
 

@@ -681,7 +681,9 @@ mod tests {
         }
         .into();
         assert!(!is_recoverable_clarify(&unknown_tool));
-        assert!(!is_recoverable_clarify(&anyhow::anyhow!("some other error")));
+        assert!(!is_recoverable_clarify(&anyhow::anyhow!(
+            "some other error"
+        )));
     }
 
     #[test]
