@@ -1,0 +1,26 @@
+# RadioBox turn spec — expected script + pass/fail thresholds.
+# Copy and edit per wake word / command / hardware. All fields optional;
+# anything omitted falls back to the defaults in analyze_turn.py.
+
+# --- Expected script (matching is fuzzy + digit-word aware) ---
+wake: "hey jarvis"
+command: "play radio 4"
+response: "playing radio 4"
+content_marker: "radio 4"        # a phrase expected once the source is playing
+
+# --- Segmentation (energy VAD) ---
+vad_margin_db: 12.0              # speech = noise floor + this many dB
+min_gap_ms: 180                 # silences shorter than this don't split a region
+min_region_ms: 120              # ignore blips shorter than this
+
+# --- Latency ceilings (colour the verdict; measured regardless) ---
+max_response_latency_ms: 2500   # command end -> TTS start
+max_action_latency_ms: 4000     # TTS end   -> source audio start
+
+# --- TTS quality gates ---
+tts_min_dbfs: -30.0             # quieter than this = fail
+tts_max_true_peak_dbfs: -1.0    # want headroom; above this risks clipping
+tts_max_clipped_pct: 0.05       # % of samples pinned at full scale
+tts_max_internal_gap_ms: 250    # silent gap inside TTS => underrun
+match_threshold: 0.72           # fuzzy score to accept a transcript match
+clip_threshold: 0.997           # |sample| at/above this (float) counts as clipped

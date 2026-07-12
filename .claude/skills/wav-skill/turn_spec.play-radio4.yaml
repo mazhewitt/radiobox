@@ -1,0 +1,13 @@
+# RadioBox preset: "play radio 4" (canned confirmation + tier-2 stream start).
+
+wake: "hey jarvis"
+command: "play radio 4"
+response: "playing radio 4"
+content_marker: "radio 4"
+
+# Tier-2 (browser) resolves have been measured at ~13 s on the Pi; the canned
+# confirmation itself lands within a couple of seconds of the transcript.
+max_response_latency_ms: 6000
+max_action_latency_ms: 16000
+
+head_tolerance_ms: 350
