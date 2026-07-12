@@ -10,7 +10,7 @@ the set of seams multi-timer will have to open.
 
 | # | Issue | Why this position |
 |---|-------|-------------------|
-| 01 | [Canned timer acks are never played](01-canned-ack-dead-path.md) | Real user-facing bug, small TDD-able fix, and the fix *is* the seam unification the later work builds on |
+| 01 | [Canned timer acks are never played](../archive/timer-improvements/01-canned-ack-dead-path.md) | **FIXED + archived** (09ade97, live-VM verified 2026-07-08) — the seam unification the later work builds on has landed |
 | 02 | [Better-TTS readiness: single TTS seam + canned re-bake story](02-better-tts-readiness.md) | Prep/design for the TTS change; depends on 01 landing so there is only one seam to change |
 | 03 | [Multi-timer core: TimerService collection + labels + versioned persistence](03-multi-timer-core-service.md) | Pure-Rust foundation for multi-timer; independent of intent-surface decisions |
 | 04 | [Multi-timer fire pipeline: announce which timer, handle overlapping fires](04-multi-timer-fire-pipeline.md) | Needs 02 (speaks labels via TTS) and 03 (timer identity/labels exist) |
