@@ -19,6 +19,15 @@ use std::time::Duration;
 // budget is mostly about absorbing the first cold-start hit per process lifetime.
 const RANK_TIMEOUT_SECS: u64 = 8;
 
+// A single transient blip against the remote Ollama host (observed live:
+// connection reset/timeout on an otherwise-healthy host, see incident
+// 2026-07-11) used to fall straight through to fallback_deterministic, which
+// blindly plays candidates[0] — often the wrong programme. One retry absorbs
+// that class of blip without adding meaningful latency to the rarer case of a
+// genuinely down host (which still fails after the retry).
+const RANK_MAX_ATTEMPTS: u32 = 2;
+const RANK_RETRY_DELAY_MS: u64 = 250;
+
 const SYSTEM_PROMPT: &str =
     "You are a BBC audio assistant. Given a user query and a numbered list of BBC programme titles, \
      pick the title that genuinely matches what the user asked for. The list may contain NO good \
@@ -67,7 +76,8 @@ fn extract_json_object(content: &str) -> &str {
 ///
 /// Returns `Ok(RankResult::Picked { .. })` when the model chooses a valid in-range
 /// candidate, `Ok(RankResult::NoMatch)` when it returns `null`, `Ok(RankResult::Invalid)`
-/// for a malformed or out-of-range response, and `Err` only on transport failures.
+/// for a malformed or out-of-range response, and `Err` only after every transport
+/// attempt (see `RANK_MAX_ATTEMPTS`) fails.
 pub async fn rank_candidates(
     query: &str,
     candidate_titles: &[&str],
@@ -77,6 +87,26 @@ pub async fn rank_candidates(
         return Ok(RankResult::NoMatch);
     }
 
+    let mut last_err = None;
+    for attempt in 1..=RANK_MAX_ATTEMPTS {
+        match rank_candidates_once(query, candidate_titles, cfg).await {
+            Ok(result) => return Ok(result),
+            Err(err) => {
+                last_err = Some(err);
+                if attempt < RANK_MAX_ATTEMPTS {
+                    tokio::time::sleep(Duration::from_millis(RANK_RETRY_DELAY_MS)).await;
+                }
+            }
+        }
+    }
+    Err(last_err.expect("loop runs at least once, so an Err was recorded on every failing path"))
+}
+
+async fn rank_candidates_once(
+    query: &str,
+    candidate_titles: &[&str],
+    cfg: &VoiceConfig,
+) -> Result<RankResult> {
     let url = format!(
         "{}/v1/chat/completions",
         cfg.ollama_base_url.trim_end_matches('/')
@@ -269,6 +299,78 @@ mod tests {
         let base = "http://127.0.0.1:1"; // port 1 is privileged and always refused
         let titles = ["PM"];
         let result = rank_candidates("pm", &titles, &cfg(base)).await;
+        assert!(result.is_err());
+    }
+
+    /// A stub that fails its first N requests (connection accepted, then the
+    /// handler closes without responding — mimics the transient timeout/reset
+    /// seen against the remote Ollama host) before succeeding.
+    async fn spawn_flaky_stub(fail_count: usize, body: serde_json::Value) -> String {
+        use axum::response::IntoResponse;
+        use axum::Json;
+        use axum::{routing::post, Router};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                Router::new().route(
+                    "/v1/chat/completions",
+                    post(move || {
+                        let b = body.clone();
+                        let calls = calls.clone();
+                        async move {
+                            let n = calls.fetch_add(1, Ordering::SeqCst);
+                            if n < fail_count {
+                                // Return a 503 rather than dropping the connection —
+                                // reqwest surfaces a dropped connection identically,
+                                // and this is deterministic across platforms.
+                                axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response()
+                            } else {
+                                Json(b).into_response()
+                            }
+                        }
+                    }),
+                ),
+            )
+            .await
+            .ok();
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn retries_after_a_single_transient_failure_then_succeeds() {
+        let response = json!({
+            "choices": [{"message": {"content": "{\"index\": 0, \"reason\": \"Exact match\"}"}}]
+        });
+        let base = spawn_flaky_stub(1, response).await;
+        let titles = ["Today"];
+        let result = rank_candidates("the today programme", &titles, &cfg(&base))
+            .await
+            .unwrap();
+        assert_eq!(
+            result,
+            RankResult::Picked {
+                index: 0,
+                reason: Some("Exact match".to_string())
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn gives_up_as_err_after_exhausting_retries() {
+        let response = json!({
+            "choices": [{"message": {"content": "{\"index\": 0, \"reason\": \"unused\"}"}}]
+        });
+        // Fails more times than the retry budget allows.
+        let base = spawn_flaky_stub(RANK_MAX_ATTEMPTS as usize + 5, response).await;
+        let titles = ["PM"];
+        let result = rank_candidates("pm", &titles, &cfg(&base)).await;
         assert!(result.is_err());
     }
 }
