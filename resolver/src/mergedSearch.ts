@@ -160,10 +160,28 @@ async function tier3Search(page: Page, name: string): Promise<Candidate[]> {
 }
 
 /**
- * Merge Tier 1 and Tier 3 candidate lists, deduping by `programme_id`.
- * Tier 1 candidates appear first and win on ties (per design Decision 2).
+ * Symmetric relevance score used to order the merged list: the minimum of
+ * forward and reverse token-overlap recall. A subset match like "today" ⊂
+ * "Farming Today" scores high forward but low in reverse (the title has
+ * uncovered tokens), so it doesn't outrank a genuine match on symmetric score
+ * — same test the short-circuit gate above already applies per-candidate.
  */
-function mergeAndDedupe(tier1: Candidate[], tier3: Candidate[]): Candidate[] {
+function candidateRelevance(query: string, title: string): number {
+  return Math.min(scoreTitle(query, title), scoreTitle(title, query))
+}
+
+/**
+ * Merge Tier 1 and Tier 3 candidate lists, deduping by `programme_id`, then
+ * order by symmetric relevance to `query` (ties keep insertion order, so
+ * Tier 1 still wins on ties per design Decision 2).
+ *
+ * This ordering matters beyond display: when the LLM ranker is unavailable,
+ * the orchestrator's fallback_deterministic path blindly plays candidates[0]
+ * — so a spurious high-recall Tier 1 substring match (e.g. "today" ⊂
+ * "Farming Today") must not sit ahead of the genuine Tier 3 match just
+ * because Tier 1 candidates were always spliced in first.
+ */
+function mergeAndDedupe(tier1: Candidate[], tier3: Candidate[], query: string): Candidate[] {
   const merged: Candidate[] = [...tier1]
   const seen = new Set(tier1.map(c => c.programme_id))
   for (const c of tier3) {
@@ -172,6 +190,9 @@ function mergeAndDedupe(tier1: Candidate[], tier3: Candidate[]): Candidate[] {
     seen.add(c.programme_id)
   }
   return merged
+    .map((c, i) => ({ c, i, score: candidateRelevance(query, c.title) }))
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .map(({ c }) => c)
 }
 
 /**
@@ -260,7 +281,7 @@ export async function mergedAudioSearch(page: Page, name: string): Promise<Merge
   const tier3Raw = await tier3Promise
   const tier1Pids = new Set(tier1.map(c => c.programme_id))
   const { promoted: tier3, probed, promoted_count } = await probeBrandRssFeeds(tier3Raw, tier1Pids)
-  const merged = mergeAndDedupe(tier1, tier3)
+  const merged = mergeAndDedupe(tier1, tier3, name)
   return {
     candidates: merged,
     rankPathPre: 'merged',

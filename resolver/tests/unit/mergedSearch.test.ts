@@ -127,6 +127,25 @@ describe('mergedAudioSearch', () => {
     expect(result.candidates.map(c => c.programme_id)).toContain('b006qj9z')
   })
 
+  // Regression: when the LLM ranker is unavailable, the orchestrator's
+  // fallback_deterministic path blindly plays candidates[0]. Tier 1 used to
+  // always be spliced in first regardless of relevance, so the spurious
+  // "today" ⊂ "Farming Today" subset match (tier1) outranked the genuine
+  // "Today" brand (tier3) purely by merge position — live incident
+  // 2026-07-11: "the today programme" played Farming Today.
+  it('ranks the genuine Tier 3 "Today" match ahead of the spurious Tier 1 "Farming Today" subset match', async () => {
+    setCatalogCache(new Map([['b006qj8q', makeEntry('b006qj8q', 'Farming Today')]]))
+    vi.mocked(searchCandidates).mockResolvedValue([
+      { programme_id: 'b006qj9z', title: 'Today', href: '/sounds/brand/b006qj9z' },
+    ])
+
+    const result = await mergedAudioSearch(mockPage, 'the today programme')
+
+    const ids = result.candidates.map(c => c.programme_id)
+    expect(ids.indexOf('b006qj9z')).toBeLessThan(ids.indexOf('b006qj8q'))
+    expect(result.candidates[0].programme_id).toBe('b006qj9z')
+  })
+
   // 4.3 ─── Cache-based Tier 1 returns correct entry for high-scoring brand
   it('4.3 tier1 leg returns the cached entry when brand title scores above HIGH_CONFIDENCE', async () => {
     setCatalogCache(new Map([
