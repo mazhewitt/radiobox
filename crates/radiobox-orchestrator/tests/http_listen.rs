@@ -580,3 +580,74 @@ async fn listen_asr_unreachable_with_error_fallback_speaks_piper_and_returns_5xx
         std::env::remove_var("OLLAMA_BASE_URL");
     }
 }
+
+/// Prod incident 2026-07-08 (turn 2aae3544): the aggregator LLM call ran
+/// 29.5 s — past the satellite's 30 s read timeout — so the turn was
+/// silently swallowed (the orchestrator's eventual error went to a closed
+/// socket). The orchestrator must put its OWN deadline on intent LLM
+/// calls, well inside the satellite's 30 s, so a runaway generation fails
+/// while the spoken error is still audible. See
+/// `.scratch/voice-turn-mixup/03-aggregator-runs-to-satellite-timeout.md`.
+#[tokio::test]
+async fn listen_aggregator_call_is_bounded_by_intent_deadline() {
+    let _guard = env_guard();
+
+    // Ollama stub that stalls 8 s before answering — a slow runaway
+    // generation, NOT an unreachable server (TCP connects fine).
+    let stall = Router::new().route(
+        "/api/chat",
+        post(|| async {
+            tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+            Json(json!({
+                "message": { "role": "assistant", "content": "too late" },
+                "done": true,
+                "done_reason": "stop"
+            }))
+        }),
+    );
+    let ollama = spawn_server(stall).await;
+    let prev_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+    let prev_deadline = std::env::var("RADIOBOX_INTENT_LLM_DEADLINE_SECS").ok();
+    std::env::set_var("RADIOBOX_INTENT_LLM_DEADLINE_SECS", "1");
+
+    let app = router(ServerState::new(test_config()).expect("server state"));
+
+    // Default test config: ASR is unreachable with GemmaText fallback, so
+    // the turn routes to the LLM aggregator — which hits the stalling stub.
+    let started = std::time::Instant::now();
+    let response = app
+        .oneshot(multipart_listen_request(
+            "rb-deadline-1",
+            "RIFFfakeWAVE",
+            None,
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    let elapsed = started.elapsed();
+
+    assert!(
+        elapsed < std::time::Duration::from_secs(5),
+        "aggregator call must be cut off by the 1 s intent deadline, \
+         but /listen took {elapsed:?}"
+    );
+    assert!(
+        response.status().is_server_error(),
+        "a deadline fire must surface as a server error (got {})",
+        response.status()
+    );
+
+    if let Some(v) = prev_deadline {
+        std::env::set_var("RADIOBOX_INTENT_LLM_DEADLINE_SECS", v);
+    } else {
+        std::env::remove_var("RADIOBOX_INTENT_LLM_DEADLINE_SECS");
+    }
+    if let Some(v) = prev_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", v);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}

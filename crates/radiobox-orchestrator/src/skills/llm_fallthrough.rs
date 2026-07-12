@@ -163,8 +163,8 @@ async fn resolve_via_llm(
     // span here so observability + tests see the same boundary they did
     // pre-refactor.
     let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
-    let cfg = VoiceConfig::default();
-    let span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
+    let cfg = VoiceConfig::for_intent();
+    let mut span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
         .attr("scope", "aggregator")
         .attr("model", cfg.model.as_str());
 
@@ -186,6 +186,18 @@ async fn resolve_via_llm(
         Ok::<_, anyhow::Error>(resolved)
     }
     .await;
+    // Mark deadline fires distinctly so Loki can tell a runaway generation
+    // cut off by `for_intent()`'s deadline from other LLM failures
+    // (voice-turn-mixup #03).
+    if let Err(err) = &result {
+        if let Some(radiobox_voice::VoiceError::OllamaUnreachable { source, .. }) =
+            err.downcast_ref::<radiobox_voice::VoiceError>()
+        {
+            if source.is_timeout() {
+                span.set_attr("deadline_exceeded", true);
+            }
+        }
+    }
     span.end(result.is_ok());
     result
 }

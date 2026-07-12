@@ -130,7 +130,7 @@ impl Skill<OrchestratorContext> for WeatherSkill {
         _claim: Claim,
     ) -> Result<SkillOutcome, SkillFailure> {
         let input = Input::text(utt.text.clone());
-        let cfg = VoiceConfig::default();
+        let cfg = VoiceConfig::for_intent();
         let scoped_tools = weather_tools();
         // Scoped skill: `think: false`.
         let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);

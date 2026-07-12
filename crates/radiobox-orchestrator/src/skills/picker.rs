@@ -95,7 +95,9 @@ impl PickerConfig {
     pub fn llm(fallthrough_id: &'static str) -> Self {
         Self {
             fallthrough_id,
-            voice_config: VoiceConfig::default(),
+            // In-turn call — bounded by the intent deadline, like the
+            // aggregator and scoped call sites (voice-turn-mixup #03).
+            voice_config: VoiceConfig::for_intent(),
             kind: PickerKind::Llm,
             classifier_weights_path: None,
             confidence_threshold: 0.7,

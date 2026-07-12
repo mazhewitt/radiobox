@@ -421,7 +421,7 @@ impl ControlLightsSkill {
         utt: &Utterance,
     ) -> Result<SkillOutcome, SkillFailure> {
         let input = Input::text(utt.text.clone());
-        let cfg = VoiceConfig::default();
+        let cfg = VoiceConfig::for_intent();
         let scoped_tools = self.tool_subset();
         let scoped_prompt = control_lights_scoped_prompt();
 
