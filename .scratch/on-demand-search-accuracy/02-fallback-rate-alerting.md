@@ -1,6 +1,6 @@
 # Ranker slice 2: alert on rank_path fallback rate — a dead ranker must not be silent
 
-Status: ready-for-agent
+Status: promoted → openspec/changes/add-rank-fallback-alerting (2026-07-12; delete this file when that change archives)
 Reported: 2026-07-12
 Reporter: mazda (slice 2 of 4; pairs with [[01-ranker-dead-thinking-timeout]])
 
