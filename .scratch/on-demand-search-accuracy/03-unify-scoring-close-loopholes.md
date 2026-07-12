@@ -1,6 +1,6 @@
 # Ranker slice 3: one scorer, resolver-owned, with the single-token and Unicode loopholes closed
 
-Status: ready-for-agent
+Status: promoted → openspec/changes/unify-candidate-scoring (2026-07-12; delete this file when that change archives)
 Reported: 2026-07-12
 Reporter: mazda (slice 3 of 4)
 
