@@ -1,6 +1,6 @@
 # XVF3800 PCM playback level resets to UAC default on USB enumeration
 
-Status: ready-for-agent (2026-06-06) — deferred out of openspec/changes/deploy-reliability-and-wake-gap-quick-wins after hardware testing disproved the simple udev-rule fix; needs the delayed/retried apply below
+Status: ready-for-human (2026-07-12) — retried-apply fix implemented in `deploy/ansible/roles/xvf3800_init/` (oneshot `radiobox-xvf3800-pcm-restore.service` fired by `86-radiobox-xvf3800-replug.rules`, baseline threaded from `xvf3800_init_pcm_baseline`, now a proper role default = 30; kitchen host_var = 42) + `verify.sh` Probe XVF3. Remaining: deploy (`make update-pi`), `make verify-pi`, and a PHYSICAL replug validation (`amixer -c Array cget numid=5/6` → baseline) — a synthetic udev add does not reproduce the firmware's late reset. The same replug session also validates the 2026-07-12 replug-recovery rule (see `.scratch/xvf-udev-self-heal-producer-resync/`). Design decision: the oneshot restores the BASELINE, not a user-set volume (§D9 unified knob) — the resolver keeps no volume state, so re-applying "current user volume" would need resolver-side persistence; deferred as out of scope.
 Reported: 2026-05-31
 Reporter: mazda
 
