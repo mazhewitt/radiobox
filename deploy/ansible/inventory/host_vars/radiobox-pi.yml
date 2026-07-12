@@ -121,6 +121,15 @@ xvf_dmix_rate: "48000"
 # xvf3800_init role.
 xvf3800_init_pcm_baseline: 42
 
+# The pipewire container's entrypoint ALSO writes this control on every engine
+# start (amixer sset PCM <pct>%) — including the restart the replug-recovery
+# oneshot triggers after a USB re-enumeration. Derive the percent from the
+# baseline so the two writers can never disagree: the group default of 100
+# clobbered the 42-step baseline back to 60 on every engine restart (caught by
+# the 2026-07-12 physical-replug validation). verify.sh Probe XVF3 asserts
+# this consistency on the deployed host.
+pipewire_xvf_pcm_level: "{{ (xvf3800_init_pcm_baseline | int * 100 / 60) | round | int }}"
+
 # Shopping-list prod target: the real family "Shopping list" WhatsApp group
 # (legacy Swiss-creator JID format from 2015). UTM (dev) points at a separate
 # "Test shopping list" group via host_vars/radiobox-vm.yml. See

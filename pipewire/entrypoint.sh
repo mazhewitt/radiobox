@@ -124,6 +124,10 @@ fi
 # Set the XVF DAC output level once the card is open (gate 1.4 finding: PipeWire
 # resets the XVF `PCM` mixer to a quiet default → the A10 sleeps on the weak aux
 # signal). RADIOBOX_XVF_CARD / RADIOBOX_XVF_PCM_LEVEL come from the env.
+# RADIOBOX_XVF_PCM_LEVEL must agree with xvf3800_init_pcm_baseline (§D9 unified
+# volume knob) — on XVF hosts it is derived from that var in host_vars, and
+# verify.sh Probe XVF3 asserts the two writers match. A hardcoded 100% here
+# clobbered the baseline on every engine restart (2026-07-12 replug validation).
 set_xvf_pcm_level() {
   local card="${RADIOBOX_XVF_CARD:-Array}" level="${RADIOBOX_XVF_PCM_LEVEL:-100}"
   for _ in $(seq 1 20); do
