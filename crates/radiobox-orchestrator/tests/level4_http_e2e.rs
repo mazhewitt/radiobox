@@ -597,12 +597,14 @@ async fn spawn_ranking_resolver_stub(candidates: Vec<Value>, play_chosen_ok: boo
 }
 
 /// Spawn an Ollama stub for ranking (returns a JSON index response).
+/// The ranker uses the native `/api/chat` endpoint (with `think: false`), not
+/// the OpenAI-compat one — see radiobox-voice/src/ranker.rs.
 async fn spawn_ranking_ollama_stub(ranking_response: Value) -> TestServer {
     let ranking_response = std::sync::Arc::new(ranking_response);
 
     let router = Router::new()
         .route(
-            "/v1/chat/completions",
+            "/api/chat",
             post(move |Json(_payload): Json<Value>| {
                 let rr = ranking_response.clone();
                 async move { (StatusCode::OK, Json((*rr).clone())) }
@@ -696,7 +698,7 @@ async fn ranking_deterministic_clear_picks_without_llm() {
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
     // Ollama stub should NOT be called for a clear deterministic match
     // We use a ranking stub that would fail if called
-    let ollama = spawn_ranking_ollama_stub(json!({"choices": [{"message": {"content": "{\"index\": null, \"reason\": \"should not be called\"}"}}]})).await;
+    let ollama = spawn_ranking_ollama_stub(json!({"message": {"role": "assistant", "content": "{\"index\": null, \"reason\": \"should not be called\"}"}, "done": true})).await;
 
     let mut env = EnvGuard::default();
     env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
@@ -726,7 +728,8 @@ async fn ranking_ambiguous_resolved_by_llm() {
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
     // LLM picks index 0
     let ollama = spawn_ranking_ollama_stub(json!({
-        "choices": [{"message": {"content": "{\"index\": 0, \"reason\": \"PM is the main programme\"}"}}]
+        "message": {"role": "assistant", "content": "{\"index\": 0, \"reason\": \"PM is the main programme\"}"},
+        "done": true
     })).await;
 
     let mut env = EnvGuard::default();
@@ -752,7 +755,8 @@ async fn ranking_llm_returns_none_gives_404() {
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
     // LLM says null
     let ollama = spawn_ranking_ollama_stub(json!({
-        "choices": [{"message": {"content": "{\"index\": null, \"reason\": \"none match\"}"}}]
+        "message": {"role": "assistant", "content": "{\"index\": null, \"reason\": \"none match\"}"},
+        "done": true
     }))
     .await;
 
@@ -815,7 +819,7 @@ async fn ranking_below_floor_with_llm_declining_returns_404() {
     ];
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
     let ollama = spawn_ranking_ollama_stub(
-        json!({"choices": [{"message": {"content": "{\"index\": null}"}}]}),
+        json!({"message": {"role": "assistant", "content": "{\"index\": null}"}, "done": true}),
     )
     .await;
 
@@ -875,7 +879,8 @@ async fn ranking_episode_aware_titles_pick_correct_episode() {
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
     // If the LLM is wrongly consulted it returns null → 404, failing the 200 below.
     let ollama = spawn_ranking_ollama_stub(json!({
-        "choices": [{"message": {"content": "{\"index\": null, \"reason\": \"should not be called\"}"}}]
+        "message": {"role": "assistant", "content": "{\"index\": null, \"reason\": \"should not be called\"}"},
+        "done": true
     }))
     .await;
 
@@ -916,7 +921,8 @@ async fn ranking_below_floor_reaches_llm_and_plays() {
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
     // The full set reaches the LLM (nothing cleared the floor); it picks index 1.
     let ollama = spawn_ranking_ollama_stub(json!({
-        "choices": [{"message": {"content": "{\"index\": 1, \"reason\": \"the economy episode\"}"}}]
+        "message": {"role": "assistant", "content": "{\"index\": 1, \"reason\": \"the economy episode\"}"},
+        "done": true
     }))
     .await;
 
@@ -954,7 +960,8 @@ async fn ranking_empty_candidate_list_returns_404() {
     let resolver = spawn_ranking_resolver_stub(vec![], true).await;
     // If the LLM were consulted it would pick index 0 — assert it is NOT.
     let ollama = spawn_ranking_ollama_stub(json!({
-        "choices": [{"message": {"content": "{\"index\": 0, \"reason\": \"should not be called\"}"}}]
+        "message": {"role": "assistant", "content": "{\"index\": 0, \"reason\": \"should not be called\"}"},
+        "done": true
     }))
     .await;
 

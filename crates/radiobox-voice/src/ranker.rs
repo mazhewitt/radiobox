@@ -107,10 +107,13 @@ async fn rank_candidates_once(
     candidate_titles: &[&str],
     cfg: &VoiceConfig,
 ) -> Result<RankResult> {
-    let url = format!(
-        "{}/v1/chat/completions",
-        cfg.ollama_base_url.trim_end_matches('/')
-    );
+    // Native /api/chat rather than the OpenAI-compat endpoint: the compat
+    // endpoint has no way to disable thinking, and gemma4:e4b-nvfp4 spends
+    // ~10s monologuing in `reasoning` on this prompt shape — past
+    // RANK_TIMEOUT_SECS on every call (prod outage, 2026-06/07). `think: false`
+    // makes it answer immediately. Raising the timeout instead is wrong: the
+    // thinking budget is unbounded and 10s is a bad voice-UX tax per turn.
+    let url = format!("{}/api/chat", cfg.ollama_base_url.trim_end_matches('/'));
 
     let numbered: Vec<String> = candidate_titles
         .iter()
@@ -125,9 +128,11 @@ async fn rank_candidates_once(
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_msg}
         ],
-        "response_format": {"type": "json_object"},
+        "think": false,
+        "stream": false,
+        "format": "json",
         "keep_alive": cfg.keep_alive,
-        "temperature": 0.0
+        "options": {"temperature": 0.0}
     });
 
     let client = reqwest::Client::builder()
@@ -152,9 +157,7 @@ async fn rank_candidates_once(
     }
 
     let content = raw
-        .get("choices")
-        .and_then(|c| c.get(0))
-        .and_then(|c| c.get("message"))
+        .get("message")
         .and_then(|m| m.get("content"))
         .and_then(Value::as_str)
         .unwrap_or("");
@@ -200,7 +203,7 @@ mod tests {
             axum::serve(
                 listener,
                 Router::new().route(
-                    "/v1/chat/completions",
+                    "/api/chat",
                     post(move || {
                         let b = body.clone();
                         async move { Json(b) }
@@ -213,10 +216,72 @@ mod tests {
         format!("http://{addr}")
     }
 
+    /// A stub that records the request body it receives so tests can assert on
+    /// the wire shape (endpoint, `think`, `stream`).
+    async fn spawn_capturing_stub(
+        body: serde_json::Value,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Option<Value>>>) {
+        use axum::Json;
+        use axum::{routing::post, Router};
+        use std::sync::{Arc, Mutex};
+
+        let captured: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
+        let captured_in = captured.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                Router::new().route(
+                    "/api/chat",
+                    post(move |Json(req): Json<Value>| {
+                        let b = body.clone();
+                        let captured = captured_in.clone();
+                        async move {
+                            *captured.lock().unwrap() = Some(req);
+                            Json(b)
+                        }
+                    }),
+                ),
+            )
+            .await
+            .ok();
+        });
+        (format!("http://{addr}"), captured)
+    }
+
+    #[tokio::test]
+    async fn request_disables_thinking_and_streaming() {
+        // gemma4:e4b-nvfp4 emits ~1,900 chars of thinking-mode reasoning
+        // (~10s) on the ranker prompt, overrunning RANK_TIMEOUT_SECS on every
+        // call — the ranker was 100% dead in prod for a month (see
+        // .scratch/on-demand-search-accuracy/01). The native /api/chat
+        // endpoint with `think: false` is the fix; `stream: false` because
+        // /api/chat streams by default.
+        let response = json!({
+            "message": {"role": "assistant", "content": "{\"index\": 0, \"reason\": \"ok\"}"},
+            "done": true
+        });
+        let (base, captured) = spawn_capturing_stub(response).await;
+        let titles = ["PM"];
+        let result = rank_candidates("pm", &titles, &cfg(&base)).await.unwrap();
+        assert_eq!(
+            result,
+            RankResult::Picked {
+                index: 0,
+                reason: Some("ok".to_string())
+            }
+        );
+        let req = captured.lock().unwrap().clone().expect("stub saw a request");
+        assert_eq!(req.get("think"), Some(&json!(false)));
+        assert_eq!(req.get("stream"), Some(&json!(false)));
+    }
+
     #[tokio::test]
     async fn returns_valid_index_from_model() {
         let response = json!({
-            "choices": [{"message": {"content": "{\"index\": 1, \"reason\": \"Best match\"}"}}]
+            "message": {"role": "assistant", "content": "{\"index\": 1, \"reason\": \"Best match\"}"},
+            "done": true
         });
         let base = spawn_stub(response).await;
         let titles = ["PM", "The Archers", "Today"];
@@ -235,7 +300,8 @@ mod tests {
     #[tokio::test]
     async fn null_index_is_no_match() {
         let response = json!({
-            "choices": [{"message": {"content": "{\"index\": null, \"reason\": \"No match\"}"}}]
+            "message": {"role": "assistant", "content": "{\"index\": null, \"reason\": \"No match\"}"},
+            "done": true
         });
         let base = spawn_stub(response).await;
         let titles = ["PM", "Today"];
@@ -248,7 +314,8 @@ mod tests {
     #[tokio::test]
     async fn malformed_json_is_invalid() {
         let response = json!({
-            "choices": [{"message": {"content": "not json at all"}}]
+            "message": {"role": "assistant", "content": "not json at all"},
+            "done": true
         });
         let base = spawn_stub(response).await;
         let titles = ["PM"];
@@ -259,7 +326,8 @@ mod tests {
     #[tokio::test]
     async fn out_of_range_index_is_invalid() {
         let response = json!({
-            "choices": [{"message": {"content": "{\"index\": 99, \"reason\": \"oops\"}"}}]
+            "message": {"role": "assistant", "content": "{\"index\": 99, \"reason\": \"oops\"}"},
+            "done": true
         });
         let base = spawn_stub(response).await;
         let titles = ["PM", "Today"];
@@ -276,8 +344,9 @@ mod tests {
         // unknown_entity. Live repro: "play desert island discs" returned
         // index 0 fenced → llm_invalid → play-stop-fixture-e2e failure.
         let response = json!({
-            "choices": [{"message": {"content":
-                "```json\n{\n  \"index\": 0,\n  \"reason\": \"Exact match.\"\n}\n```"}}]
+            "message": {"role": "assistant", "content":
+                "```json\n{\n  \"index\": 0,\n  \"reason\": \"Exact match.\"\n}\n```"},
+            "done": true
         });
         let base = spawn_stub(response).await;
         let titles = ["Desert Island Discs", "Your Desert Island Discs"];
@@ -319,7 +388,7 @@ mod tests {
             axum::serve(
                 listener,
                 Router::new().route(
-                    "/v1/chat/completions",
+                    "/api/chat",
                     post(move || {
                         let b = body.clone();
                         let calls = calls.clone();
@@ -346,7 +415,8 @@ mod tests {
     #[tokio::test]
     async fn retries_after_a_single_transient_failure_then_succeeds() {
         let response = json!({
-            "choices": [{"message": {"content": "{\"index\": 0, \"reason\": \"Exact match\"}"}}]
+            "message": {"role": "assistant", "content": "{\"index\": 0, \"reason\": \"Exact match\"}"},
+            "done": true
         });
         let base = spawn_flaky_stub(1, response).await;
         let titles = ["Today"];
@@ -365,7 +435,8 @@ mod tests {
     #[tokio::test]
     async fn gives_up_as_err_after_exhausting_retries() {
         let response = json!({
-            "choices": [{"message": {"content": "{\"index\": 0, \"reason\": \"unused\"}"}}]
+            "message": {"role": "assistant", "content": "{\"index\": 0, \"reason\": \"unused\"}"},
+            "done": true
         });
         // Fails more times than the retry budget allows.
         let base = spawn_flaky_stub(RANK_MAX_ATTEMPTS as usize + 5, response).await;

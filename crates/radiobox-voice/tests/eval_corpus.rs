@@ -97,6 +97,73 @@ async fn ambiguous_query_today_picks_today_programme() {
     eprintln!("LLM picked: {} (index {idx})", candidates[idx]);
 }
 
+// ── Prod wrong-serve regression cases (2026-07-12 asked-vs-served audit) ──────
+//
+// Candidate lists mirror what the resolver actually returned on the Pi for
+// these queries (see .scratch/on-demand-search-accuracy/README.md). With the
+// ranker dead, prod blind-played index 0 — Farming Today for "the today
+// programme". These pin the model's behaviour on the real misses, and double
+// as the think:false hallucination guard for the /api/chat switch.
+
+#[tokio::test]
+#[ignore = "requires live Ollama with gemma4:e4b"]
+async fn prod_case_the_today_programme_picks_today_not_farming_today() {
+    let cfg = VoiceConfig::default();
+    let candidates = [
+        "Farming Today",
+        "Today",
+        "Today in Parliament",
+        "Newshour",
+    ];
+    let result =
+        radiobox_voice::ranker::rank_candidates("the today programme", &candidates, &cfg)
+            .await
+            .expect("rank call should not error");
+    let idx = picked_index(&result).expect("expected a pick for 'the today programme'");
+    eprintln!("LLM picked: {} (index {idx})", candidates[idx]);
+    assert_eq!(candidates[idx], "Today", "must pick Today, got {result:?}");
+}
+
+#[tokio::test]
+#[ignore = "requires live Ollama with gemma4:e4b"]
+async fn prod_case_miles_david_refuses_loose_ends() {
+    // "miles david" (Miles Davis mishear) matched Loose Ends only via an
+    // episode blurb — none of these titles genuinely matches, so the model
+    // must return null rather than pick the least-bad option.
+    let cfg = VoiceConfig::default();
+    let candidates = ["Loose Ends", "Front Row", "Woman's Hour"];
+    let result = radiobox_voice::ranker::rank_candidates("miles david", &candidates, &cfg)
+        .await
+        .expect("rank call should not error");
+    eprintln!("LLM result: {result:?}");
+    assert_eq!(
+        picked_index(&result),
+        None,
+        "no candidate genuinely matches 'miles david'; must refuse, got {result:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires live Ollama with gemma4:e4b"]
+async fn prod_case_charge_of_his_death_picks_light_brigade() {
+    let cfg = VoiceConfig::default();
+    let candidates = [
+        "Poetry Extra — The Charge of the Light Brigade",
+        "In Our Time",
+        "Great Lives",
+    ];
+    let result =
+        radiobox_voice::ranker::rank_candidates("the charge of his death", &candidates, &cfg)
+            .await
+            .expect("rank call should not error");
+    eprintln!("LLM result: {result:?}");
+    // A pick of the Light Brigade episode or a refusal are both sensible for
+    // this heavy mishear; picking In Our Time / Great Lives is not.
+    if let Some(idx) = picked_index(&result) {
+        assert_eq!(idx, 0, "if it picks, it must be the Light Brigade episode");
+    }
+}
+
 #[tokio::test]
 #[ignore = "requires live Ollama with gemma4:e4b"]
 async fn ambiguous_query_food_programme_picks_correctly() {
