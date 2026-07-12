@@ -91,11 +91,12 @@
 #
 # This setting is NOT persisted in device flash — it resets to the USB-
 # Audio-Class default on every enumeration — so the role re-applies it on
-# every deploy. cset by numid because the device exposes the PCM control
-# under different names depending on ALSA version (PCM simple-mixer vs
-# numeric numid).
+# every deploy, and the radiobox-xvf3800-pcm-restore oneshot (below)
+# re-applies it after every re-enumeration. cset by numid because the device
+# exposes the PCM control under different names depending on ALSA version
+# (PCM simple-mixer vs numeric numid).
 - name: Set XVF3800 PCM playback baseline (left+right + index 1)
-  ansible.builtin.command: "amixer -c Array cset numid={{ item }} {{ xvf3800_init_pcm_baseline | default(30) }}"
+  ansible.builtin.command: "amixer -c Array cset numid={{ item }} {{ xvf3800_init_pcm_baseline }}"
   loop: [5, 6]
   when: _xvf3800_present
   changed_when: true
@@ -162,12 +163,54 @@
   register: _xvf3800_replug_unit
   when: _xvf3800_present
 
-- name: Reload systemd after installing the replug oneshot unit
+# ── PCM-baseline restore: retried apply after every re-enumeration ───────────
+# The XVF firmware re-asserts its UAC volume default (numid 5 → ~37, numid 6
+# often left at the previous value → louder AND L/R-asymmetric) at the TAIL
+# end of USB enumeration — after every synchronous restorer (a plain udev RUN,
+# alsa-restore) has already run, so those fixes were disproven on hardware
+# 2026-06-06 (.scratch/xvf3800-pcm-resets-on-usb-enum/). A settled value is
+# stable (only enumeration clobbers it), so the robust fix is a delayed,
+# decoupled, RETRIED apply: re-write the baseline every 2 s for ~12 s; the
+# last write lands after the firmware's late reset, where it sticks.
+#
+# Conscious trade-off: this restores the BASELINE, not the user's current
+# level. The XVF PCM is the unified software volume knob (openspec design
+# §D9) and the resolver keeps no volume state (POST /volume/host delta-
+# adjusts live amixer values), so a user-set level is lost on re-enum — still
+# strictly better than the firmware default it would otherwise reset to.
+#
+# Successive add events inside the 12 s window merge into the running oneshot
+# job rather than starting a fresh one; the loop still covers them (a re-enum
+# burst — three in 90 s seen 2026-07-12 — spaces events wider than the window
+# edge case).
+- name: Install the radiobox-xvf3800-pcm-restore oneshot unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/radiobox-xvf3800-pcm-restore.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Radiobox: re-apply the XVF3800 PCM playback baseline after re-enumeration
+      # Fired by udev (86-radiobox-xvf3800-replug.rules) on every add event of
+      # the XVF sound card. The firmware resets the PCM level to its UAC
+      # default LATE in enumeration, so a single immediate apply is not enough:
+      # keep re-applying for ~12 s so the last write lands after the reset.
+      # amixer talks to the ALSA control interface directly (not PipeWire), so
+      # this runs safely alongside the radiobox-pipewire-replug restart.
+
+      [Service]
+      Type=oneshot
+      ExecStart=/bin/sh -c 'for i in 1 2 3 4 5 6; do sleep 2; amixer -c Array cset numid=5 {{ xvf3800_init_pcm_baseline }}; amixer -c Array cset numid=6 {{ xvf3800_init_pcm_baseline }}; done'
+  register: _xvf3800_pcm_restore_unit
+  when: _xvf3800_present
+
+- name: Reload systemd after installing the replug/pcm-restore oneshot units
   ansible.builtin.systemd:
     daemon_reload: true
   when:
     - _xvf3800_present
-    - _xvf3800_replug_unit is changed
+    - (_xvf3800_replug_unit is changed) or (_xvf3800_pcm_restore_unit is changed)
 
 - name: Install XVF3800 replug-recovery udev rule
   ansible.builtin.copy:
@@ -182,7 +225,10 @@
       # with playback silently dead. RUN+= (not TAG+systemd/SYSTEMD_WANTS) so
       # both a real replug and a synthetic `udevadm trigger --action=add`
       # (verify.sh Probe XVF2) fire even when the device unit is already active.
-      ACTION=="add", SUBSYSTEM=="sound", KERNEL=="card*", ATTRS{idVendor}=="{{ xvf3800_init_usb_vid_pid.split(':')[0] }}", ATTRS{idProduct}=="{{ xvf3800_init_usb_vid_pid.split(':')[1] }}", RUN+="/usr/bin/systemctl --no-block start radiobox-pipewire-replug.service"
+      # Also fire the retried PCM-baseline re-apply (verify.sh Probe XVF3): the
+      # firmware resets the playback level to its UAC default late in every
+      # enumeration.
+      ACTION=="add", SUBSYSTEM=="sound", KERNEL=="card*", ATTRS{idVendor}=="{{ xvf3800_init_usb_vid_pid.split(':')[0] }}", ATTRS{idProduct}=="{{ xvf3800_init_usb_vid_pid.split(':')[1] }}", RUN+="/usr/bin/systemctl --no-block start radiobox-pipewire-replug.service", RUN+="/usr/bin/systemctl --no-block start radiobox-xvf3800-pcm-restore.service"
   register: _xvf3800_replug_rule
   when: _xvf3800_present
 

@@ -1133,6 +1133,62 @@ else
   fi
 fi
 
+# ── XVF3800 PCM-baseline restore probe ───────────────────────────────────────
+# The XVF firmware resets its PCM playback level (numids 5/6) to the UAC
+# default (~37, L/R-asymmetric) at the TAIL of every USB enumeration — after
+# every synchronous udev restorer has run (proven on hardware 2026-06-06,
+# .scratch/xvf3800-pcm-resets-on-usb-enum/). Fix: the same udev add rule as
+# XVF2 fires radiobox-xvf3800-pcm-restore.service, a oneshot that re-applies
+# the baseline every 2 s for ~12 s so the last write lands after the late
+# reset. A synthetic `udevadm trigger --action=add` does NOT reproduce the
+# firmware's late reset — only a real replug does — so this probe asserts the
+# MECHANISM (knock numid 5 off baseline, fire the add event, assert both
+# numids return to baseline); the firmware race itself needs a physical
+# replug as final validation.
+XVF_PCM_RESTORE_UNIT="radiobox-xvf3800-pcm-restore.service"
+
+xvf_pcm_value() { # $1 = numid
+  run_remote_root "amixer -c Array cget numid=$1" 2>/dev/null \
+    | grep -oE 'values=[0-9]+' | grep -oE '[0-9]+' | head -1
+}
+
+if ! run_remote_root "arecord -l 2>/dev/null | grep -qi 'Array'" 2>/dev/null; then
+  probe_pass "Probe XVF3: skipped — no hw:CARD=Array enumerated on this host; PCM-baseline restore is an XVF-host concern"
+else
+  # The baseline is whatever Ansible templated into the installed oneshot —
+  # parse it from the unit so the probe never drifts from the deployed value.
+  xvf3_baseline="$(run_remote_root "systemctl cat ${XVF_PCM_RESTORE_UNIT} 2>/dev/null | grep -oE 'numid=5 [0-9]+' | head -1 | grep -oE '[0-9]+\$'" 2>/dev/null | tr -d '\r\n')"
+  if [[ -z "$xvf3_baseline" ]]; then
+    probe_fail "Probe XVF3: ${XVF_PCM_RESTORE_UNIT} oneshot is not installed (or contains no 'numid=5 <baseline>' apply) — the PCM level silently resets to the UAC default on every XVF re-enumeration"
+  elif ! run_remote_root "grep -q '${XVF_PCM_RESTORE_UNIT}' '${XVF_REPLUG_RULE_PATH}'" 2>/dev/null; then
+    probe_fail "Probe XVF3: udev rule ${XVF_REPLUG_RULE_PATH} does not fire ${XVF_PCM_RESTORE_UNIT}"
+  else
+    if (( xvf3_baseline >= 10 )); then xvf3_decoy=$(( xvf3_baseline - 10 )); else xvf3_decoy=$(( xvf3_baseline + 10 )); fi
+    if run_remote_root "amixer -c Array cset numid=5 ${xvf3_decoy} >/dev/null && udevadm trigger --action=add /sys/class/sound/\$(readlink /proc/asound/Array)" 2>/dev/null; then
+      xvf3_restored=false
+      # Oneshot loop runs ~12 s; allow up to 30 s for udev + unit dispatch.
+      for _ in $(seq 1 10); do
+        sleep 3
+        xvf3_v5="$(xvf_pcm_value 5 | tr -d '\r\n')"
+        xvf3_v6="$(xvf_pcm_value 6 | tr -d '\r\n')"
+        if [[ "$xvf3_v5" == "$xvf3_baseline" && "$xvf3_v6" == "$xvf3_baseline" ]]; then
+          xvf3_restored=true
+          break
+        fi
+      done
+      if [[ "$xvf3_restored" == true ]]; then
+        probe_pass "Probe XVF3: synthetic XVF re-add event restored the PCM baseline (numid 5/6 → ${xvf3_baseline}) via ${XVF_PCM_RESTORE_UNIT}"
+      else
+        # Don't leave the box at the decoy level.
+        run_remote_root "amixer -c Array cset numid=5 ${xvf3_baseline} >/dev/null; amixer -c Array cset numid=6 ${xvf3_baseline} >/dev/null" 2>/dev/null || true
+        probe_fail "Probe XVF3: PCM level did not return to baseline ${xvf3_baseline} within 30s of a synthetic XVF re-add event (numid5=${xvf3_v5:-?} numid6=${xvf3_v6:-?}) — check 'journalctl -u ${XVF_PCM_RESTORE_UNIT}' and 'udevadm test' on the card"
+      fi
+    else
+      probe_fail "Probe XVF3: failed to set a decoy PCM level or fire a synthetic udev add event for the XVF card"
+    fi
+  fi
+fi
+
 if (( failures > 0 )); then
   die "$failures verification probe(s) failed. See individual FAIL lines above."
 fi

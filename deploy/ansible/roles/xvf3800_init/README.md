@@ -102,14 +102,18 @@ baseline; the role will re-apply and re-save.
   not free in terms of wear. Once `xvf_host`'s read-output format is
   pinned, wire a register + diff that writes only when the device value
   differs and saves only when at least one write actually happened.
-- Hot-plug persistence of the PCM playback volume. The role re-applies
-  `amixer cset numid=5/6` on every deploy, but the device resets numid 5 to
-  the USB-Audio-Class default (~37) on every USB enumeration, not just on
-  reboot. A first attempt at a udev rule (and even the stock
-  `90-alsa-restore.rules`) does NOT win: hardware testing on the kitchen Pi
-  (2026-06-06) showed the XVF3800 firmware re-asserts 37 at the *tail end* of
-  enumeration, after both the udev `add` rule and `alsactl restore` have run.
-  Once settled the value is stable, so the fix needs a *delayed/retried* apply
-  (e.g. `systemd-run --no-block` from the udev add running an
-  `amixer cset` retry loop over ~10 s). Tracked in
-  `.scratch/xvf3800-pcm-resets-on-usb-enum/`.
+
+## Hot-plug persistence of the PCM playback volume
+
+The device resets numid 5 to the USB-Audio-Class default (~37) on every USB
+enumeration, not just on reboot — and the firmware re-asserts it at the
+*tail end* of enumeration, after both a udev `add` rule and `alsactl
+restore` have run (proven on the kitchen Pi 2026-06-06; a settled value is
+stable). The role therefore installs `radiobox-xvf3800-pcm-restore.service`,
+a oneshot fired by `86-radiobox-xvf3800-replug.rules` on every XVF sound-card
+add event, which re-applies `xvf3800_init_pcm_baseline` to numids 5/6 every
+2 s for ~12 s so the last write lands after the firmware's late reset.
+Verified by `verify.sh` Probe XVF3 (mechanism only — the firmware race
+itself needs a physical replug). Note this restores the *baseline*, not a
+user-set volume level (the resolver keeps no volume state). History in
+`.scratch/xvf3800-pcm-resets-on-usb-enum/`.

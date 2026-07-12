@@ -49,6 +49,17 @@ xvf3800_init_masked_pipewire_units:
   - pipewire.socket
   - pipewire-pulse.socket
 
+# PCM playback baseline for the XVF's USB-audio volume control (amixer
+# numids 5 and 6, hardware range 0–60 where 60 = 0 dB). This is the unified
+# software volume knob (openspec design §D9): 30 (50%) gives the resolver's
+# `POST /volume/host` symmetric headroom in both directions. NOT persisted in
+# device flash — the firmware re-asserts its UAC default (~37, sometimes
+# asymmetric L/R) on every USB enumeration, so the role applies it at deploy
+# time AND installs a retried udev-fired re-apply for re-enumerations
+# (.scratch/xvf3800-pcm-resets-on-usb-enum/). Values > 60 are clamped by
+# amixer; keep host_var overrides within 0–60.
+xvf3800_init_pcm_baseline: 30
+
 # AEC parameter baseline. Keys MUST match the xvf_host command names
 # exactly. Values are the Seeed factory defaults; revise after measurement
 # during change wire-xvf3800-mic Task 5.4.
