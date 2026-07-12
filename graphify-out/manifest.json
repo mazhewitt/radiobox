@@ -1375,8 +1375,8 @@
     "semantic_hash": ""
   },
   "deploy/satellite/verify.sh": {
-    "mtime": 1783422565.7793865,
-    "ast_hash": "100d6ba164bfa0e2afa451c98313ef56",
+    "mtime": 1783861950.708524,
+    "ast_hash": "de09753fa273f4785e0b00c9b03f7c86",
     "semantic_hash": ""
   },
   "deploy/scripts/aec_analyse.py": {
@@ -5225,8 +5225,8 @@
     "semantic_hash": "79c6ba91da31b0949c25a8c6c30cfeb5"
   },
   "deploy/ansible/roles/xvf3800_init/tasks/main.yml": {
-    "mtime": 1781451968.132263,
-    "ast_hash": "5b8ef24667b2ba1cd52029c761bfb973",
+    "mtime": 1783861923.881005,
+    "ast_hash": "f8b8d10cc4fd67446a77576f16c3bd96",
     "semantic_hash": ""
   },
   "deploy/vm/VM-REQUIREMENTS.md": {
@@ -5490,13 +5490,13 @@
     "semantic_hash": ""
   },
   "deploy/ansible/roles/xvf3800_init/README.md": {
-    "mtime": 1781452630.5665517,
-    "ast_hash": "0c28bbead4db076bb5583d064654d113",
+    "mtime": 1783862009.3011832,
+    "ast_hash": "3152f441269e3fbce8d1606015310972",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/xvf3800_init/defaults/main.yml": {
-    "mtime": 1781451947.6514268,
-    "ast_hash": "0ad594c9d01cd17c47cec790bcff3fb7",
+    "mtime": 1783861879.3567305,
+    "ast_hash": "0dde08329273fce788916446f55c22a2",
     "semantic_hash": ""
   },
   "deploy/ansible/verify-asr.yml": {
