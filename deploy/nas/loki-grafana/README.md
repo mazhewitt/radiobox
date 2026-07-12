@@ -15,8 +15,8 @@ and the import is a documented click-path rather than an automated deploy.
 deploy/nas/loki-grafana/
 ├── compose.yml                      # Loki + Grafana + span exporter
 ├── loki/loki-config.yml             # single-binary, filesystem, ~90d retention
-├── grafana/provisioning/            # auto-wired Loki datasource + dashboard loader
-├── grafana/dashboards/              # starter wake-confidence dashboard
+├── grafana/provisioning/            # auto-wired Loki datasource + dashboard loader + alert rules
+├── grafana/dashboards/              # wake-confidence, health-errors, on-demand-ranking dashboards
 └── span-export/                     # NAS-side span -> NDJSON archive + DuckDB recipe
 ```
 
@@ -157,6 +157,63 @@ LIMIT 20;
 See `span-export/confidence-bands.sql` for the worked confidence-band breakdown.
 Archive retention matches Loki (`RETENTION_DAYS`, default 90) — the exporter
 prunes `date=` partitions older than the cutoff each tick.
+
+## On-demand ranking alert (rank_path fallback rate)
+
+The orchestrator logs exactly one `rank_path` per on-demand resolve
+(`crates/radiobox-orchestrator/src/on_demand.rs`). Ollama failure degrades
+*silently* to "play deterministic index 0", so a totally dead ranker looks
+healthy everywhere else — this hid a month-long outage (2026-06/07, see
+`.scratch/on-demand-search-accuracy/01-ranker-dead-thinking-timeout.md`).
+Two provisioned surfaces make it visible (openspec:
+`add-rank-fallback-alerting`):
+
+- **Alert rule** `On-demand ranker persistently failing`
+  (`grafana/provisioning/alerting/rank-fallback.yml`, folder Radiobox,
+  evaluated every 15 min): fires when, over a rolling 24 h window, **≥ 3
+  LLM-branch outcomes occurred and all of them are failures**
+  (`fallback_deterministic | fallback_low_confidence | llm_invalid`, vs
+  successes `llm_ranked | llm_none`). Ratio 1.0 by design — on-demand traffic
+  is a few turns/day and the ranker's own retry absorbs blips, so anything
+  less than "never succeeds" would false-positive. `deterministic_clear` /
+  `low_confidence` turns never invoke the LLM and count on neither side.
+- **Dashboard** `Radiobox — On-demand Ranking`
+  (`grafana/dashboards/radiobox-on-demand-ranking.json`): failure/success
+  stats, per-outcome `rank_path` breakdown over time, raw decision lines, and
+  an alert-list panel showing the rule's state.
+
+**Delivery surface:** this stack has no contact point configured (LAN-only,
+no SMTP), so delivery is Grafana **alert state** — the dashboard's alert-list
+panel and the Alerting page — not a push notification. If a notifier is ever
+added to the stack, this rule inherits it via the default notification
+policy; do not build a new channel just for this rule.
+
+> **LogQL matching gotcha:** the orchestrator's tracing output is
+> ANSI-coloured, so `rank_path="x"` is *not* a contiguous string in the raw
+> line (escape codes surround the `=`). Both the rule and the dashboard match
+> the quoted outcome value (e.g. `"fallback_deterministic"`) scoped by
+> `|= `on-demand ranked``, and the breakdown panel extracts the label with
+> `regexp `rank_path\S*?"(?P<rank_path>[a-z_]+)"``.
+
+**Fire drill / verification:** the rule should be exercised against real
+data. If the Pi has recent real fallback lines the rule fires on its own;
+otherwise push a synthetic burst of ≥ 3 fallback lines into Loki and watch
+the rule fire within one 15-min evaluation, e.g.:
+
+```sh
+# one synthetic failure line (repeat 3×, vary the ts)
+TS=$(date +%s%N)
+curl -s -H 'Content-Type: application/json' http://192.168.1.9:3100/loki/api/v1/push -d @- <<EOF
+{"streams":[{"stream":{"job":"systemd-journal","host":"radiobox-pi","unit":"radiobox-orchestrator.service","synthetic":"fire-drill"},"values":[["${TS}","INFO radiobox_orchestrator::on_demand: on-demand ranked: candidate selected rank_path=\"fallback_deterministic\" chosen_index=0 query=fire drill"]]}]}
+EOF
+```
+
+The `synthetic="fire-drill"` label keeps drill lines distinguishable from
+real traffic. Recovery: once a real turn logs `"llm_ranked"` (or a synthetic
+success line is pushed), the rule returns to Normal at the next evaluation.
+Provisioned alert rules load at Grafana startup — restart the `grafana`
+container (or POST `/api/admin/provisioning/alerting/reload` as admin) after
+changing the YAML.
 
 ## Wake-clip corpus (wake-model evaluation surface)
 
