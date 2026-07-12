@@ -205,3 +205,15 @@ not have helped here.
   Follow-ups filed from this incident: `02-degraded-not-surfaced-on-health-or-verify.md`
   (11 days undetected) and `03-spotify-auth-recovery-footgun.md` (re-auth ran Jul 6
   without `PI_HOST`; token stranded on laptop, Pi never healed).
+- 2026-07-12: **Hardening batch landed** (pending prod deploy). Remediation A was
+  already shipped earlier (spotify-auth stages in a tempfile, no local copy on
+  delivery) and remediation C likewise (`write_token_with_retry` + `persist_failed`
+  event). New today: `/health` + verify-pi surface Degraded (see `02-…`, FIXED),
+  and the client self-heals from a newer on-disk token without a restart, with
+  Pi delivery now the `make spotify-auth` default (see `03-…`, FIXED). Net: the
+  next revocation is detected at the next deploy/verify and recovery is one
+  `make spotify-auth`. Bug #1's exact external trigger REMAINS unpinned — still
+  needs a captured recurrence; `token-events.jsonl` (now also recording
+  `reloaded_from_disk`) is the evidence source. Note the "restart is required
+  even with a fresh token on disk" statement in the workaround section above is
+  obsolete as of today.

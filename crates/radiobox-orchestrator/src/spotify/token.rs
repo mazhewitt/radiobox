@@ -117,6 +117,13 @@ impl SpotifyClient {
         g.degraded_reason.clone()
     }
 
+    /// One-lock snapshot for /health: (refresh token loaded, degraded reason).
+    /// Pure in-memory read — no network I/O.
+    pub async fn health_snapshot(&self) -> (bool, Option<String>) {
+        let g = self.inner.lock().await;
+        (g.persisted.is_some(), g.degraded_reason.clone())
+    }
+
     /// Force a refresh now. Writes the rotated refresh_token (if any) back
     /// to disk. On success the in-memory access_token is updated.
     pub async fn refresh(&self) -> Result<(), SpotifyError> {
@@ -125,6 +132,46 @@ impl SpotifyClient {
     }
 
     pub(super) async fn do_refresh(&self, guard: &mut Inner) -> Result<(), SpotifyError> {
+        let first = self.refresh_attempt(guard).await;
+        let Err(SpotifyError::Degraded { .. }) = &first else {
+            return first;
+        };
+        // Self-heal: a fresh token may have been delivered to disk (scp /
+        // `make spotify-auth --pi-host`) since the in-memory one was loaded.
+        // Reload and retry ONCE — the gate below only opens when the on-disk
+        // refresh_token differs from the one we just tried, so a genuinely
+        // revoked family can't loop refresh attempts.
+        if !self.reload_token_from_disk(guard) {
+            return first;
+        }
+        self.refresh_attempt(guard).await
+    }
+
+    /// If the on-disk token file holds a different refresh_token than the
+    /// in-memory copy, swap it in and record an audit event. Returns whether
+    /// a reload happened.
+    fn reload_token_from_disk(&self, guard: &mut Inner) -> bool {
+        let disk = match read_token(&self.token_path) {
+            Ok(tok) => tok,
+            Err(_) => return false,
+        };
+        let same = guard
+            .persisted
+            .as_ref()
+            .is_some_and(|p| p.refresh_token == disk.refresh_token);
+        if same {
+            return false;
+        }
+        info!(target: "spotify", "reloaded newer token from disk; retrying refresh");
+        append_token_event(
+            &self.token_path,
+            serde_json::json!({"event": "reloaded_from_disk", "obtained_at": disk.obtained_at}),
+        );
+        guard.persisted = Some(disk);
+        true
+    }
+
+    async fn refresh_attempt(&self, guard: &mut Inner) -> Result<(), SpotifyError> {
         let persisted = guard
             .persisted
             .clone()
@@ -214,6 +261,10 @@ impl SpotifyClient {
             }
         }
 
+        // A successful refresh proves the loaded token family is live — clear
+        // any sticky degraded state (e.g. healed via reload_token_from_disk).
+        guard.degraded_reason = None;
+
         Ok(())
     }
 
@@ -244,7 +295,7 @@ mod tests {
 
     use serde_json::json;
     use tempfile::TempDir;
-    use wiremock::matchers::{method, path};
+    use wiremock::matchers::{body_string_contains, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::super::tests_common::{build_client, write_token};
@@ -384,6 +435,105 @@ mod tests {
             events
         );
         assert!(events.contains("400"), "revoked event must record the status");
+    }
+
+    #[tokio::test]
+    async fn refresh_4xx_reloads_newer_disk_token_and_recovers() {
+        // Self-heal (spotify-refresh-token-revoked/03 fix c): a fresh token
+        // scp'd onto the box must be picked up without an orchestrator
+        // restart. The in-memory token 400s, but a different token sits on
+        // disk — reload it and retry once instead of flipping degraded.
+        let dir = TempDir::new().unwrap();
+        let token_path = write_token(&dir, "OLD_RT");
+
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .and(body_string_contains("OLD_RT"))
+            .respond_with(ResponseTemplate::new(400).set_body_string(
+                r#"{"error":"invalid_grant","error_description":"Refresh token revoked"}"#,
+            ))
+            .mount(&accounts)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .and(body_string_contains("NEW_RT"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT_NEW",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+            })))
+            .mount(&accounts)
+            .await;
+
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        // A newer token is delivered to disk after the client loaded OLD_RT.
+        write_token(&dir, "NEW_RT");
+
+        client.refresh().await.expect("reload from disk should heal");
+        assert!(
+            client.is_degraded().await.is_none(),
+            "degraded must clear after a successful reloaded refresh"
+        );
+
+        let events = fs::read_to_string(dir.path().join("token-events.jsonl")).unwrap();
+        assert!(
+            events.contains("\"event\":\"reloaded_from_disk\""),
+            "self-heal must leave an audit event, got: {}",
+            events
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_degraded_client_recovers_when_token_delivered_to_disk() {
+        // A box that booted with no/broken token file must heal when a token
+        // is delivered later — no restart required.
+        let dir = TempDir::new().unwrap();
+        let token_path = dir.path().join("spotify-token.json");
+
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+            })))
+            .mount(&accounts)
+            .await;
+
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        assert!(client.is_degraded().await.is_some(), "degraded at boot");
+
+        write_token(&dir, "DELIVERED_RT");
+        client.refresh().await.expect("delivered token should heal");
+        assert!(client.is_degraded().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn refresh_4xx_with_same_disk_token_stays_degraded() {
+        // No newer token on disk → the reload path must NOT loop refresh
+        // attempts; one retry gate only fires when disk actually differs.
+        let dir = TempDir::new().unwrap();
+        let token_path = write_token(&dir, "DEAD_RT");
+
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(400).set_body_string(
+                r#"{"error":"invalid_grant","error_description":"Refresh token revoked"}"#,
+            ))
+            .expect(1) // exactly one attempt — no reload retry, no loop
+            .mount(&accounts)
+            .await;
+
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let err = client.refresh().await.expect_err("should stay degraded");
+        assert!(matches!(err, SpotifyError::Degraded { .. }));
+        assert!(client.is_degraded().await.is_some());
     }
 
     #[tokio::test]

@@ -10,7 +10,7 @@ use crate::health::{
     dependency_health, dependency_health_tts, dependency_health_whatsapp, DependencyKey,
 };
 use crate::resolve;
-use crate::server::{HealthResponse, OrchestratorHealth, ServerState};
+use crate::server::{HealthResponse, OrchestratorHealth, ServerState, SpotifyHealth};
 
 use super::errors::{map_resolver_error, AppError};
 use super::ok;
@@ -39,6 +39,10 @@ pub(super) async fn get_health(State(state): State<Arc<ServerState>>) -> Json<He
         dependency_health_whatsapp(&state),
     );
 
+    // In-memory mutex read — doesn't join the network probes above and adds
+    // no meaningful latency to the liveness-critical path.
+    let (spotify_configured, spotify_reason) = state.spotify_client.health_snapshot().await;
+
     Json(HealthResponse {
         orchestrator: OrchestratorHealth {
             running: true,
@@ -49,6 +53,11 @@ pub(super) async fn get_health(State(state): State<Arc<ServerState>>) -> Json<He
         resolver,
         tts,
         whatsapp,
+        spotify: SpotifyHealth {
+            configured: spotify_configured,
+            degraded: spotify_reason.is_some(),
+            reason: spotify_reason,
+        },
     })
 }
 

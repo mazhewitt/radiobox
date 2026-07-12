@@ -65,12 +65,17 @@ trace-vm: ## Stream merged logs from one /listen turn on the Fusion dev VM: orch
 canned: ## Re-bake sounds/canned/*.wav from sounds/canned/manifest.toml via the tts/Containerfile Piper image. Run after editing the manifest, then commit the produced WAVs.
 	@./scripts/bake-canned.sh
 
-spotify-auth: ## Run the PKCE OAuth bootstrap for the kitchen Spotify account. Set CLIENT_ID env (Spotify developer app client_id) and optionally PI_HOST=user@host to scp the token inline.
+# Delivery to the Pi is the DEFAULT: a token left on the laptop is both a
+# recovery footgun (Pi stays degraded while the operator believes it's fixed —
+# see .scratch/spotify-refresh-token-revoked/03) and a refresh-token
+# reuse-detection landmine. Local-write mode requires an explicit LOCAL=1.
+spotify-auth: ## Run the PKCE OAuth bootstrap for the kitchen Spotify account and deliver the token to the Pi (PI_HOST=user@host to override, LOCAL=1 for a local ./spotify-token.json instead). Set CLIENT_ID env (Spotify developer app client_id).
 	@: $${CLIENT_ID:?set CLIENT_ID to your Spotify developer app client_id (https://developer.spotify.com/dashboard)}; \
-	 if [ -n "$$PI_HOST" ]; then \
-	   cargo run -p radiobox-orchestrator --bin spotify-auth -- --client-id "$$CLIENT_ID" --pi-host "$$PI_HOST"; \
-	 else \
+	 if [ -n "$$LOCAL" ]; then \
 	   cargo run -p radiobox-orchestrator --bin spotify-auth -- --client-id "$$CLIENT_ID"; \
+	 else \
+	   PI_HOST="$${PI_HOST:-$${RADIOBOX_PI_SSH_USER:-mazhewitt}@$${RADIOBOX_PI_HOST:-radiobox-pi}}"; \
+	   cargo run -p radiobox-orchestrator --bin spotify-auth -- --client-id "$$CLIENT_ID" --pi-host "$$PI_HOST"; \
 	 fi
 
 pair-hue: ## Pair the Hue Bridge and write ./hue-app-key.json (or HUE_OUT). Pass ARGS="--bridge <ip>" / "--import-existing <file>" / "--app-key <value>". For the imported `rusty_hue` file from pi3: ARGS="--import-existing ./hue-bridge-info.json".

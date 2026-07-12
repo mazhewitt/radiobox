@@ -1,6 +1,6 @@
 # Spotify degraded state is invisible to /health and verify-pi — revoked token was a silent 11-day outage
 
-Status: needs-triage
+Status: FIXED 2026-07-12 (pending prod deploy) — /health now carries an informational `spotify {configured, degraded, reason}` block (never flips overall status), and the verification role asserts `not spotify.degraded` on prod (`when: not spotify_mock_enabled`)
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod — "sorry spotify isn't authorised" recurrence, diagnosed same day)
@@ -61,3 +61,13 @@ diagnosis. Mean-time-to-detect was bounded by kitchen usage, not by monitoring.
   verification role, `make verify-pi` covers it.
 
 ## Comments
+
+- 2026-07-12: Implemented as proposed. `SpotifyHealth` block on `/health`
+  (`server.rs` + `http/status.rs`, populated via a new one-lock
+  `SpotifyClient::health_snapshot()`); overall status stays 200 when degraded
+  (test: `health_includes_spotify_block_and_degraded_does_not_flip_status` in
+  `tests/http_tool_schemas.rs`). Verify assertion added to
+  `deploy/ansible/roles/verification/tasks/main.yml`, prod-scoped via
+  `spotify_mock_enabled`. Optional deeper token-events check (item 4) NOT done —
+  largely obsoleted by the new self-heal reload (issue 03c): a post-restart box
+  attempts a refresh lazily and now recovers from a delivered token by itself.

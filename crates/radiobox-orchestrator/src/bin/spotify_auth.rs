@@ -134,6 +134,8 @@ fn main() -> Result<()> {
         // live token family server-side).
         deliver_to_pi(&persisted, target)?;
         println!("✓ delivered to the Pi; no local token copy retained");
+        println!("  The orchestrator reloads a newer on-disk token on its next refresh");
+        println!("  attempt (self-heal), so no restart is needed.");
     } else {
         write_token_file(&args.out, &persisted)?;
         println!("✓ Wrote {}", args.out.display());
