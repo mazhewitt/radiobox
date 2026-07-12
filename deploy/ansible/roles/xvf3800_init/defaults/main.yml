@@ -60,6 +60,14 @@ xvf3800_init_masked_pipewire_units:
 # amixer; keep host_var overrides within 0–60.
 xvf3800_init_pcm_baseline: 30
 
+# Gain for the index-1 PCM control (numid 6). This is NOT a volume knob: it
+# sits on the DAC/line-out path feeding the A10 and attenuates the whole
+# audible chain regardless of numid 5. Pinning it to the volume baseline made
+# "volume 10" sound like volume 7 and dropped low levels below the A10's
+# signal-sense wake threshold (found live 2026-07-12). Keep at 60 (0 dB);
+# voice volume moves numid 5 only.
+xvf3800_init_pcm_out_gain: 60
+
 # AEC parameter baseline. Keys MUST match the xvf_host command names
 # exactly. Values are the Seeed factory defaults; revise after measurement
 # during change wire-xvf3800-mic Task 5.4.

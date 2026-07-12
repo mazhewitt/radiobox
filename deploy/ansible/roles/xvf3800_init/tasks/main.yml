@@ -95,9 +95,17 @@
 # re-applies it after every re-enumeration. cset by numid because the device
 # exposes the PCM control under different names depending on ALSA version
 # (PCM simple-mixer vs numeric numid).
-- name: Set XVF3800 PCM playback baseline (left+right + index 1)
-  ansible.builtin.command: "amixer -c Array cset numid={{ item }} {{ xvf3800_init_pcm_baseline }}"
-  loop: [5, 6]
+#
+# numid 5 ('PCM',0, stereo) is the volume knob — voice/WhatsApp volume and
+# the container entrypoint all move it. numid 6 ('PCM',1, mono) is the
+# DAC/line-out path gain to the A10 and MUST stay at full (out_gain, 60):
+# setting it to the volume baseline attenuated the entire audible chain by
+# -18 dB below every volume knob (found live 2026-07-12).
+- name: Set XVF3800 PCM playback baseline (numid 5) and line-out gain (numid 6)
+  ansible.builtin.command: "amixer -c Array cset numid={{ item.numid }} {{ item.value }}"
+  loop:
+    - { numid: 5, value: "{{ xvf3800_init_pcm_baseline }}" }
+    - { numid: 6, value: "{{ xvf3800_init_pcm_out_gain }}" }
   when: _xvf3800_present
   changed_when: true
 
@@ -201,7 +209,7 @@
 
       [Service]
       Type=oneshot
-      ExecStart=/bin/sh -c 'for i in 1 2 3 4 5 6; do sleep 2; amixer -c Array cset numid=5 {{ xvf3800_init_pcm_baseline }}; amixer -c Array cset numid=6 {{ xvf3800_init_pcm_baseline }}; done'
+      ExecStart=/bin/sh -c 'for i in 1 2 3 4 5 6; do sleep 2; amixer -c Array cset numid=5 {{ xvf3800_init_pcm_baseline }}; amixer -c Array cset numid=6 {{ xvf3800_init_pcm_out_gain }}; done'
   register: _xvf3800_pcm_restore_unit
   when: _xvf3800_present
 
