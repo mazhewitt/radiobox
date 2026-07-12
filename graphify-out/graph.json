@@ -59761,7 +59761,7 @@
       "label": "set_xvf_pcm_level()",
       "file_type": "code",
       "source_file": "pipewire/entrypoint.sh",
-      "source_location": "L127",
+      "source_location": "L131",
       "metadata": {
         "language": "bash",
         "kind": "bash_function"
@@ -59775,7 +59775,7 @@
       "label": "relax_socket_perms()",
       "file_type": "code",
       "source_file": "pipewire/entrypoint.sh",
-      "source_location": "L149",
+      "source_location": "L153",
       "metadata": {
         "language": "bash",
         "kind": "bash_function"
@@ -59789,7 +59789,7 @@
       "label": "set_default_kitchen()",
       "file_type": "code",
       "source_file": "pipewire/entrypoint.sh",
-      "source_location": "L164",
+      "source_location": "L168",
       "metadata": {
         "language": "bash",
         "kind": "bash_function"
@@ -59803,7 +59803,7 @@
       "label": "set_kitchen_mic_capture_level()",
       "file_type": "code",
       "source_file": "pipewire/entrypoint.sh",
-      "source_location": "L185",
+      "source_location": "L189",
       "metadata": {
         "language": "bash",
         "kind": "bash_function"
@@ -59817,7 +59817,7 @@
       "label": "set_kitchen_playback_level()",
       "file_type": "code",
       "source_file": "pipewire/entrypoint.sh",
-      "source_location": "L209",
+      "source_location": "L213",
       "metadata": {
         "language": "bash",
         "kind": "bash_function"
@@ -59831,7 +59831,7 @@
       "label": "XDG_STATE_HOME",
       "file_type": "code",
       "source_file": "pipewire/entrypoint.sh",
-      "source_location": "L232",
+      "source_location": "L236",
       "metadata": {
         "language": "bash",
         "kind": "code"
@@ -81490,7 +81490,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "activations_buffer_spec",
-      "community": 308,
+      "community": 177,
       "norm_label": "spec.md"
     },
     {
@@ -81500,7 +81500,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "activations_buffer_spec_activations_buffer_specification",
-      "community": 308,
+      "community": 177,
       "norm_label": "activations-buffer specification"
     },
     {
@@ -81510,7 +81510,7 @@
       "source_location": "L3",
       "_origin": "ast",
       "id": "activations_buffer_spec_purpose",
-      "community": 308,
+      "community": 177,
       "norm_label": "purpose"
     },
     {
@@ -81580,7 +81580,7 @@
       "source_location": "L40",
       "_origin": "ast",
       "id": "activations_buffer_spec_requirement_json_schema_for_activation_records",
-      "community": 749,
+      "community": 308,
       "norm_label": "requirement: json schema for activation records"
     },
     {
@@ -81590,7 +81590,7 @@
       "source_location": "L78",
       "_origin": "ast",
       "id": "activations_buffer_spec_scenario_asr_regex_fast_path_record_carries_asr_per_skill_intent",
-      "community": 749,
+      "community": 308,
       "norm_label": "scenario: asr-regex fast-path record carries asr + per-skill intent"
     },
     {
@@ -81600,7 +81600,7 @@
       "source_location": "L91",
       "_origin": "ast",
       "id": "activations_buffer_spec_scenario_timer_regex_record_carries_per_skill_intent",
-      "community": 749,
+      "community": 308,
       "norm_label": "scenario: timer regex record carries per-skill intent"
     },
     {
@@ -81610,7 +81610,7 @@
       "source_location": "L99",
       "_origin": "ast",
       "id": "activations_buffer_spec_scenario_playback_control_regex_record_carries_per_skill_intent",
-      "community": 749,
+      "community": 308,
       "norm_label": "scenario: playback control regex record carries per-skill intent"
     },
     {
@@ -81620,7 +81620,7 @@
       "source_location": "L107",
       "_origin": "ast",
       "id": "activations_buffer_spec_scenario_bbc_fallthrough_llm_record_carries_per_skill_intent",
-      "community": 749,
+      "community": 308,
       "norm_label": "scenario: bbc fallthrough llm record carries per-skill intent"
     },
     {
@@ -81630,7 +81630,7 @@
       "source_location": "L114",
       "_origin": "ast",
       "id": "activations_buffer_spec_scenario_weather_llm_record_carries_per_skill_intent",
-      "community": 749,
+      "community": 308,
       "norm_label": "scenario: weather llm record carries per-skill intent"
     },
     {
@@ -81640,7 +81640,7 @@
       "source_location": "L124",
       "_origin": "ast",
       "id": "activations_buffer_spec_scenario_maths_parser_hit_record_carries_intent_via_regex",
-      "community": 749,
+      "community": 308,
       "norm_label": "scenario: maths parser-hit record carries intent.via=\"regex\""
     },
     {
@@ -81650,7 +81650,7 @@
       "source_location": "L133",
       "_origin": "ast",
       "id": "activations_buffer_spec_scenario_maths_gemma_fallback_record_carries_intent_via_llm",
-      "community": 749,
+      "community": 308,
       "norm_label": "scenario: maths gemma-fallback record carries intent.via=\"llm\""
     },
     {
@@ -81660,7 +81660,7 @@
       "source_location": "L141",
       "_origin": "ast",
       "id": "activations_buffer_spec_scenario_maths_fallback_template_record_carries_outcome_refused",
-      "community": 749,
+      "community": 308,
       "norm_label": "scenario: maths fallback-template record carries outcome=refused"
     },
     {
@@ -81670,7 +81670,7 @@
       "source_location": "L149",
       "_origin": "ast",
       "id": "activations_buffer_spec_scenario_maths_convert_record_carries_from_to_units",
-      "community": 749,
+      "community": 308,
       "norm_label": "scenario: maths convert record carries from/to units"
     },
     {
@@ -81680,7 +81680,7 @@
       "source_location": "L157",
       "_origin": "ast",
       "id": "activations_buffer_spec_scenario_validation_failure_record_carries_outcome_error_and_no_intent",
-      "community": 749,
+      "community": 308,
       "norm_label": "scenario: validation-failure record carries outcome=error and no intent"
     },
     {
@@ -81690,7 +81690,7 @@
       "source_location": "L166",
       "_origin": "ast",
       "id": "activations_buffer_spec_scenario_pre_s2_record_is_still_readable",
-      "community": 749,
+      "community": 308,
       "norm_label": "scenario: pre-s2 record is still readable"
     },
     {
@@ -83040,7 +83040,7 @@
       "source_location": "L294",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_browser_runtime_diagnostics_are_evidence_based",
-      "community": 756,
+      "community": 55,
       "norm_label": "requirement: browser runtime diagnostics are evidence-based"
     },
     {
@@ -83050,7 +83050,7 @@
       "source_location": "L297",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_diagnose_codec_support_in_the_deployed_runtime",
-      "community": 756,
+      "community": 55,
       "norm_label": "scenario: diagnose codec support in the deployed runtime"
     },
     {
@@ -83060,7 +83060,7 @@
       "source_location": "L302",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_diagnose_bbc_live_playback_behavior",
-      "community": 756,
+      "community": 55,
       "norm_label": "scenario: diagnose bbc live playback behavior"
     },
     {
@@ -83370,7 +83370,7 @@
       "source_location": "L471",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_playback_is_controlled_exclusively_through_playback",
-      "community": 55,
+      "community": 749,
       "norm_label": "requirement: playback is controlled exclusively through `/playback/*`"
     },
     {
@@ -83380,7 +83380,7 @@
       "source_location": "L474",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_playback_via_the_dedicated_verbs",
-      "community": 55,
+      "community": 749,
       "norm_label": "scenario: playback via the dedicated verbs"
     },
     {
@@ -83390,7 +83390,7 @@
       "source_location": "L479",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_action_is_used_for_non_playback_clicks",
-      "community": 55,
+      "community": 749,
       "norm_label": "scenario: `/action` is used for non-playback clicks"
     },
     {
@@ -83400,7 +83400,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "container_self_healing_spec",
-      "community": 177,
+      "community": 363,
       "norm_label": "spec.md"
     },
     {
@@ -83410,7 +83410,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "container_self_healing_spec_container_self_healing_specification",
-      "community": 177,
+      "community": 363,
       "norm_label": "container-self-healing specification"
     },
     {
@@ -83420,7 +83420,7 @@
       "source_location": "L3",
       "_origin": "ast",
       "id": "container_self_healing_spec_purpose",
-      "community": 177,
+      "community": 363,
       "norm_label": "purpose"
     },
     {
@@ -83940,7 +83940,7 @@
       "source_location": "L6",
       "_origin": "ast",
       "id": "content_resolution_service_spec_requirement_resolver_exposes_a_single_content_resolution_endpoint",
-      "community": 754,
+      "community": 147,
       "norm_label": "requirement: resolver exposes a single content-resolution endpoint"
     },
     {
@@ -83950,7 +83950,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_live_radio_request_returns_a_tier_2_dash_manifest_url",
-      "community": 754,
+      "community": 147,
       "norm_label": "scenario: live radio request returns a tier 2 dash manifest url"
     },
     {
@@ -83960,7 +83960,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_podcast_request_returns_a_tier_1_rss_enclosure_url",
-      "community": 754,
+      "community": 147,
       "norm_label": "scenario: podcast request returns a tier 1 rss enclosure url"
     },
     {
@@ -83970,7 +83970,7 @@
       "source_location": "L24",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_on_demand_programme_request_returns_a_tier_3_hls_url",
-      "community": 754,
+      "community": 147,
       "norm_label": "scenario: on-demand programme request returns a tier 3 hls url"
     },
     {
@@ -83980,7 +83980,7 @@
       "source_location": "L31",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_bbc_sounds_exclusive_resolves_end_to_end",
-      "community": 754,
+      "community": 147,
       "norm_label": "scenario: bbc sounds exclusive resolves end-to-end"
     },
     {
@@ -94110,7 +94110,7 @@
       "source_location": "L452",
       "_origin": "ast",
       "id": "speech_understanding_spec_requirement_asr_first_dispatch_is_observable_per_turn",
-      "community": 694,
+      "community": 415,
       "norm_label": "requirement: asr-first dispatch is observable per turn"
     },
     {
@@ -94120,7 +94120,7 @@
       "source_location": "L462",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_fast_path_emits_asr_regex_match_no_intent",
-      "community": 694,
+      "community": 415,
       "norm_label": "scenario: fast path emits asr + regex_match + no intent"
     },
     {
@@ -94130,7 +94130,7 @@
       "source_location": "L468",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_fallback_path_emits_asr_regex_match_intent",
-      "community": 694,
+      "community": 415,
       "norm_label": "scenario: fallback path emits asr + regex_match + intent"
     },
     {
@@ -99940,7 +99940,7 @@
       "source_location": "L140",
       "_origin": "ast",
       "id": "whatsapp_control_spec_requirement_prose_output_tools_also_send_their_spoken_text_back_as_a_whatsapp_reply",
-      "community": 350,
+      "community": 694,
       "norm_label": "requirement: prose-output tools also send their spoken text back as a whatsapp reply"
     },
     {
@@ -99950,7 +99950,7 @@
       "source_location": "L144",
       "_origin": "ast",
       "id": "whatsapp_control_spec_scenario_now_playing_replies_with_the_spoken_text_in_whatsapp",
-      "community": 350,
+      "community": 694,
       "norm_label": "scenario: now_playing replies with the spoken text in whatsapp"
     },
     {
@@ -99960,7 +99960,7 @@
       "source_location": "L152",
       "_origin": "ast",
       "id": "whatsapp_control_spec_scenario_playback_verb_does_not_generate_a_wa_prose_reply",
-      "community": 350,
+      "community": 694,
       "norm_label": "scenario: playback verb does not generate a wa prose reply"
     },
     {
@@ -99970,7 +99970,7 @@
       "source_location": "L158",
       "_origin": "ast",
       "id": "whatsapp_control_spec_scenario_prose_reply_send_failure_does_not_affect_dispatch_outcome",
-      "community": 350,
+      "community": 694,
       "norm_label": "scenario: prose-reply send failure does not affect dispatch outcome"
     },
     {
@@ -235579,9 +235579,9 @@
       "source_file": "deploy/satellite/verify.sh",
       "source_location": "L1150",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "satellite_verify",
-      "target": "satellite_verify_xvf_pcm_value",
-      "confidence_score": 1.0
+      "target": "satellite_verify_xvf_pcm_value"
     },
     {
       "relation": "contains",
@@ -272418,9 +272418,9 @@
       "source_file": "deploy/ansible/roles/xvf3800_init/README.md",
       "source_location": "L106",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "xvf3800_init_readme_xvf3800_init",
-      "target": "xvf3800_init_readme_hot_plug_persistence_of_the_pcm_playback_volume",
-      "confidence_score": 1.0
+      "target": "xvf3800_init_readme_hot_plug_persistence_of_the_pcm_playback_volume"
     },
     {
       "relation": "contains",
@@ -295697,5 +295697,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "b96c430acd44ab01d27213297c84409cd10181d1"
+  "built_at_commit": "aebefcfde1690d3e05da0f23e43e753fbd7a64f5"
 }
