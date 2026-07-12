@@ -1073,6 +1073,66 @@ else
   probe_pass "Probe XVF1: skipped — no hw:CARD=Array enumerated on this host"
 fi
 
+# ── XVF3800 replug-recovery probe ────────────────────────────────────────────
+# The XVF3800 occasionally drops off the USB bus and re-enumerates (seen live
+# on the kitchen Pi 2026-07-12: three disconnects in 90 s). The PipeWire engine
+# keeps its old ALSA handles and spin-loops on `front:Nc/Np: No such device` —
+# playback silently dead while `pw-cli info 0` (the HealthCmd) still answers.
+# Recovery mechanism: udev add-event on the XVF sound card → oneshot
+# radiobox-pipewire-replug.service → engine restart (guarded to no-op when the
+# engine isn't running yet, i.e. boot-time enumeration). This probe asserts the
+# mechanism is installed AND behaviorally restarts the engine on a synthetic
+# re-add event. Producers recover on their own: piper spawns pw-play per
+# request, and the wakeword capture-stall watchdog restarts its container.
+XVF_REPLUG_RULE_PATH="/etc/udev/rules.d/86-radiobox-xvf3800-replug.rules"
+XVF_REPLUG_UNIT="radiobox-pipewire-replug.service"
+
+pipewire_active_enter_monotonic() {
+  run_remote_root "systemctl show radiobox-pipewire.service -p ActiveEnterTimestampMonotonic --value" 2>/dev/null | tr -d '\r\n'
+}
+
+if ! run_remote_root "arecord -l 2>/dev/null | grep -qi 'Array'" 2>/dev/null; then
+  probe_pass "Probe XVF2: skipped — no hw:CARD=Array enumerated on this host; replug recovery is an XVF-host concern"
+elif ! run_remote_root "systemctl is-active --quiet radiobox-pipewire.service" 2>/dev/null; then
+  probe_fail "Probe XVF2: radiobox-pipewire.service is not active; replug-recovery probe needs the engine running"
+else
+  xvf2_installed=true
+  if ! run_remote_root "grep -q '${XVF_REPLUG_UNIT}' '${XVF_REPLUG_RULE_PATH}'" 2>/dev/null; then
+    probe_fail "Probe XVF2: udev replug rule ${XVF_REPLUG_RULE_PATH} is missing or does not reference ${XVF_REPLUG_UNIT}"
+    xvf2_installed=false
+  fi
+  if ! run_remote_root "systemctl cat ${XVF_REPLUG_UNIT} >/dev/null 2>&1" 2>/dev/null; then
+    probe_fail "Probe XVF2: ${XVF_REPLUG_UNIT} oneshot unit is not installed"
+    xvf2_installed=false
+  fi
+
+  if [[ "$xvf2_installed" == true ]]; then
+    xvf2_ts_before="$(pipewire_active_enter_monotonic)"
+    # Re-fire the add event for the XVF card only (readlink /proc/asound/Array
+    # → cardN), exercising rule → oneshot → restart exactly as a real replug
+    # (whose remove+add also lands on the add rule) would.
+    if run_remote_root "udevadm trigger --action=add /sys/class/sound/\$(readlink /proc/asound/Array)" 2>/dev/null; then
+      xvf2_restarted=false
+      for _ in $(seq 1 15); do
+        sleep 2
+        xvf2_ts_after="$(pipewire_active_enter_monotonic)"
+        if [[ -n "$xvf2_ts_after" && "$xvf2_ts_after" != "$xvf2_ts_before" ]] && \
+           run_remote_root "systemctl is-active --quiet radiobox-pipewire.service" 2>/dev/null; then
+          xvf2_restarted=true
+          break
+        fi
+      done
+      if [[ "$xvf2_restarted" == true ]]; then
+        probe_pass "Probe XVF2: synthetic XVF re-add event restarted the PipeWire engine and it settled active again"
+      else
+        probe_fail "Probe XVF2: PipeWire engine did not restart within 30s of a synthetic XVF re-add event — replug recovery is not wired (check 'udevadm test' on the card and 'journalctl -u ${XVF_REPLUG_UNIT}')"
+      fi
+    else
+      probe_fail "Probe XVF2: failed to fire a synthetic udev add event for the XVF card"
+    fi
+  fi
+fi
+
 if (( failures > 0 )); then
   die "$failures verification probe(s) failed. See individual FAIL lines above."
 fi

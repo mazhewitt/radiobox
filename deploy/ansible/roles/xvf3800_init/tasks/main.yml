@@ -130,6 +130,69 @@
     - _xvf3800_udev_rule is changed
   changed_when: true
 
+# ── Replug recovery: restart the engine when the XVF re-enumerates ───────────
+# The XVF3800 occasionally drops off the USB bus and re-enumerates (three
+# disconnects in 90 s seen live on the kitchen Pi 2026-07-12). The PipeWire
+# container keeps its old ALSA handles and spin-loops on `front:Nc/Np: No such
+# device` — playback silently dead while the HealthCmd (`pw-cli info 0`) still
+# answers, so the health watchdog never fires. Encode the recovery at the event
+# source instead: a udev add-rule on the XVF sound card fires a oneshot that
+# restarts radiobox-pipewire.service, guarded to no-op when the engine isn't
+# running yet (boot-time enumeration precedes the container start). Producers
+# recover on their own: piper spawns pw-play per request, and the wakeword
+# capture-stall watchdog restarts its own container. Verified end-to-end by
+# verify.sh Probe XVF2 (synthetic `udevadm trigger --action=add`).
+- name: Install the radiobox-pipewire-replug oneshot unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/radiobox-pipewire-replug.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Radiobox: restart the PipeWire engine after XVF3800 re-enumeration
+      # Fired by udev (86-radiobox-xvf3800-replug.rules) on every add event of
+      # the XVF sound card. Only restarts the engine when it is already running
+      # (stale-handle case); at boot the card enumerates before the engine
+      # starts, so the guard makes cold-plug a no-op.
+
+      [Service]
+      Type=oneshot
+      ExecStart=/bin/sh -c 'if systemctl is-active --quiet radiobox-pipewire.service; then systemctl --no-block restart radiobox-pipewire.service; fi'
+  register: _xvf3800_replug_unit
+  when: _xvf3800_present
+
+- name: Reload systemd after installing the replug oneshot unit
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when:
+    - _xvf3800_present
+    - _xvf3800_replug_unit is changed
+
+- name: Install XVF3800 replug-recovery udev rule
+  ansible.builtin.copy:
+    dest: /etc/udev/rules.d/86-radiobox-xvf3800-replug.rules
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Radiobox: on every (re-)add of the XVF3800 sound card, fire the oneshot
+      # that restarts the PipeWire engine if it is already running — a USB
+      # re-enumeration leaves the engine spin-looping on stale ALSA handles
+      # with playback silently dead. RUN+= (not TAG+systemd/SYSTEMD_WANTS) so
+      # both a real replug and a synthetic `udevadm trigger --action=add`
+      # (verify.sh Probe XVF2) fire even when the device unit is already active.
+      ACTION=="add", SUBSYSTEM=="sound", KERNEL=="card*", ATTRS{idVendor}=="{{ xvf3800_init_usb_vid_pid.split(':')[0] }}", ATTRS{idProduct}=="{{ xvf3800_init_usb_vid_pid.split(':')[1] }}", RUN+="/usr/bin/systemctl --no-block start radiobox-pipewire-replug.service"
+  register: _xvf3800_replug_rule
+  when: _xvf3800_present
+
+- name: Reload udev rules after installing the replug rule
+  ansible.builtin.command: udevadm control --reload-rules
+  when:
+    - _xvf3800_present
+    - _xvf3800_replug_rule is changed
+  changed_when: true
+
 # ── Single-owner enforcement: mask the host login-session PipeWire ───────────
 # change pipewire-single-owner-xvf. The XVF's USB PCM is exclusive-open per
 # direction. On the Pi an autologin console session (seat0/tty1) starts a SECOND
