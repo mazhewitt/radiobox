@@ -1,6 +1,6 @@
 # Bug: aggregator LLM call can run to the satellite's 30 s timeout → silent failure
 
-Status: ready-for-agent
+Status: fixed (2026-07-11) — see Comments; keep_alive runaway mitigation remains a separate open task
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod incident, turn `2aae3544-6089-4327-bd6f-1ef1101ba352`)
@@ -71,3 +71,41 @@ all — the orchestrator's eventual error response goes to a closed socket.
   `timeout`/`deadline` attr so Loki can distinguish deadline-fires from
   other LLM failures.
 - `make test-local`, then `make test-all`.
+
+## Comments
+
+**2026-07-11 — FIXED.** New `VoiceConfig::for_intent()` constructor
+(`crates/radiobox-voice/src/types.rs`): identical to `default()` but
+`request_timeout_secs` = `RADIOBOX_INTENT_LLM_DEADLINE_SECS` (default 10 s,
+vs `default()`'s 60 s). The reqwest timeout aborts the request, which
+closes the connection and cancels the Ollama generation; the existing
+error path then speaks the failure while the satellite (30 s) is still
+listening. Applied to ALL in-turn intent call sites: the aggregator
+(`llm_fallthrough::resolve_via_llm`), all eight scoped skill call sites
+(bbc ×2, spotify, shopping_list, timer, weather, maths, control_lights),
+and the picker's `PickerConfig::llm()`. Deadline fires get a
+`deadline_exceeded=true` attr on the `voice.intent` span (distinguishable
+from other LLM failures in Loki via `VoiceError::OllamaUnreachable` with
+`source.is_timeout()`).
+
+Deliberately NOT switched to the deadline: warmup + `ServerState.voice_config`
+(cold model loads legitimately exceed 10 s), the follow-up decider (shares
+`state.voice_config`), and the on-demand ranker — the latter two are
+in-turn and could get the same treatment as a follow-on if they ever
+run away.
+
+Invariant documented on both sides: `types.rs::for_intent` doc + a comment
+on `RADIOBOX_WAKE_TIMEOUT_S` in `satellite/src/wakeword.py` (satellite
+read timeout must stay above deadline + TTS headroom). Not mechanically
+asserted (cross-language); the 10 s vs 30 s gap leaves ample headroom.
+
+Test: `listen_aggregator_call_is_bounded_by_intent_deadline` in
+`tests/http_listen.rs` — stub Ollama stalls 8 s, deadline 1 s via env,
+asserts `/listen` returns a 5xx in ~1 s instead of waiting out the stall
+(RED confirmed at 8.05 s pre-fix). `make test-local` green; `make test-all`
+green.
+
+The optional hardening from the recommendation (keep_alive/reset
+mitigation for the runaway-generation mode itself) is NOT done here —
+it remains tracked via `.scratch/clarify-vague-request-ollama-0311/`
+(memory: ollama-kv-cache-session-nondeterminism).

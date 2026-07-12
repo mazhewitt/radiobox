@@ -46,6 +46,36 @@ impl Default for VoiceConfig {
     }
 }
 
+impl VoiceConfig {
+    /// Config for in-turn intent LLM calls (the aggregator and the scoped
+    /// per-skill call sites): identical to [`Default`] except
+    /// `request_timeout_secs` is the orchestrator-side intent deadline
+    /// (`RADIOBOX_INTENT_LLM_DEADLINE_SECS`, default 10 s).
+    ///
+    /// The satellite gives up reading `/listen` after 30 s
+    /// (`satellite/src/wakeword.py`), so a runaway generation bounded only
+    /// by `default()`'s 60 s fails AFTER the user-audible window — the
+    /// spoken error goes to a closed socket and the turn is silently
+    /// swallowed (prod incident 2026-07-08, see
+    /// `.scratch/voice-turn-mixup/03-aggregator-runs-to-satellite-timeout.md`).
+    /// Keep this deadline well inside that window: deadline + TTS-dispatch
+    /// headroom < satellite read timeout. Healthy intent calls run ~0.9–1.5 s,
+    /// so 10 s only fires on runaways. Non-turn callers (warmup, evals)
+    /// keep `default()`'s generous 60 s — cold model loads legitimately
+    /// exceed any turn deadline.
+    pub fn for_intent() -> Self {
+        let deadline_secs = std::env::var("RADIOBOX_INTENT_LLM_DEADLINE_SECS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|&secs| secs > 0)
+            .unwrap_or(10);
+        Self {
+            request_timeout_secs: deadline_secs,
+            ..Self::default()
+        }
+    }
+}
+
 /// Which provider a provider-named resume targets. Lives here (not the
 /// orchestrator's `Provider`) so `PlaybackAction` stays in the lower
 /// `radiobox-voice` crate; the orchestrator maps it onto `Provider`. See

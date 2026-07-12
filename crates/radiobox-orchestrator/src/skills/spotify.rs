@@ -212,7 +212,7 @@ impl Skill<OrchestratorContext> for SpotifySkill {
 
         // Scoped LLM call: `tools=[play_spotify]` only.
         let input = Input::text(utt.text.clone());
-        let cfg = VoiceConfig::default();
+        let cfg = VoiceConfig::for_intent();
         let scoped_tools = spotify_tools();
         // Scoped skill (1 tool): `think: false`.
         let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);

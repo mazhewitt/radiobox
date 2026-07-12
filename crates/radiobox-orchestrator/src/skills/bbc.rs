@@ -211,7 +211,7 @@ impl Skill<OrchestratorContext> for BbcSkill {
             return dispatch_live_station(ctx, &resolved, IntentVia::Regex).await;
         }
         let input = Input::text(utt.text.clone());
-        let cfg = VoiceConfig::default();
+        let cfg = VoiceConfig::for_intent();
         let scoped_tools = bbc_tools();
         // Scoped skill (3 tools): entity extraction not disambiguation,
         // so `think: false` per `tighten-voice-turn-latency-budget` D2.
@@ -837,7 +837,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires live Ollama with the configured gemma model"]
     async fn bbc_scoped_does_not_hallucinate_a_famous_title() {
-        let cfg = VoiceConfig::default();
+        let cfg = VoiceConfig::for_intent();
         let tools = bbc_tools();
         let tc = ollama::chat(
             &Input::text("play the food program."),

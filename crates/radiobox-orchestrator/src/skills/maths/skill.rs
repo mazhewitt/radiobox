@@ -141,7 +141,7 @@ impl Skill<OrchestratorContext> for MathsSkill {
 
         // Path B: scoped Gemma fallback with maths-only tools.
         let input = Input::text(utt.text.clone());
-        let cfg = VoiceConfig::default();
+        let cfg = VoiceConfig::for_intent();
         let scoped_tools = maths_tools();
         let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
         // Scoped extraction: think:false per project_ollama_hybrid_think.

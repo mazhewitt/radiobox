@@ -205,7 +205,7 @@ impl Skill<OrchestratorContext> for TimerSkill {
             return dispatch_timer(ctx, &resolved, IntentVia::Regex).await;
         }
         let input = Input::text(utt.text.clone());
-        let cfg = VoiceConfig::default();
+        let cfg = VoiceConfig::for_intent();
         let scoped_tools = timer_tools();
         // Scoped skill: `think: false`.
         let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);

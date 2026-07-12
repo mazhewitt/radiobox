@@ -390,6 +390,13 @@ def load_config() -> Config:
             os.environ.get("RADIOBOX_WAKE_CAPTURE_MS", str(DEFAULT_CAPTURE_MS))
         ),
         orchestrator_url=_required("RADIOBOX_ORCHESTRATOR_URL").rstrip("/"),
+        # INVARIANT: this read timeout must stay comfortably ABOVE the
+        # orchestrator's intent-LLM deadline plus TTS-dispatch headroom
+        # (RADIOBOX_INTENT_LLM_DEADLINE_SECS, default 10 — see
+        # VoiceConfig::for_intent in crates/radiobox-voice/src/types.rs).
+        # If this fires first, the orchestrator's spoken error goes to a
+        # closed socket and the turn is silently swallowed (prod incident
+        # 2026-07-08, .scratch/voice-turn-mixup/03-*).
         request_timeout_s=float(os.environ.get("RADIOBOX_WAKE_TIMEOUT_S", "30")),
         listening_start_timeout_s=float(
             os.environ.get(
