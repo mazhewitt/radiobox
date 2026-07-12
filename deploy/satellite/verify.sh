@@ -1148,8 +1148,11 @@ fi
 XVF_PCM_RESTORE_UNIT="radiobox-xvf3800-pcm-restore.service"
 
 xvf_pcm_value() { # $1 = numid
+  # Anchor on ': values=' — the '; type=INTEGER,...,values=N,...' metadata
+  # line also contains 'values=' (the channel count), so an unanchored match
+  # reads the wrong line.
   run_remote_root "amixer -c Array cget numid=$1" 2>/dev/null \
-    | grep -oE 'values=[0-9]+' | grep -oE '[0-9]+' | head -1
+    | grep -oE ': values=[0-9]+' | grep -oE '[0-9]+' | head -1
 }
 
 if ! run_remote_root "arecord -l 2>/dev/null | grep -qi 'Array'" 2>/dev/null; then
