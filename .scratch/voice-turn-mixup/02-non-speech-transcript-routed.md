@@ -1,6 +1,6 @@
 # Bug: Whisper non-speech annotations ("(beep)") are routed as real commands
 
-Status: ready-for-agent
+Status: fixed (2026-07-11, orchestrator guard) — satellite boop-tail suppression + self-trigger dashboard check remain open, see Comments
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod incident, turn `6ca378f0-ea8a-4695-9b7d-7074770c8d76`)
@@ -73,3 +73,26 @@ clustered just after canned-ack playback before treating it as real.
   `(beep) (beep)` → discarded; `play radio 4`, `(beep) play radio 4` →
   kept (annotation-prefix stripped or passed through — decide and lock).
 - `make test-local`, then `make test-all`.
+
+## Comments
+
+**2026-07-11 — orchestrator guard FIXED.** New `non_speech::scrub` module
+(`crates/radiobox-orchestrator/src/non_speech.rs`): strips `(...)`/`[...]`
+annotation segments post-wake-phrase-handling in `http/listen.rs`; a
+transcript that is ONLY annotations short-circuits through the new shared
+`short_circuit_empty_turn` helper (factored out of the `stripped_empty`
+arm) under a distinct `asr.non_speech_discarded` log marker + span attr, so
+wake-phrase-only and non-speech-only discards are separately countable in
+Loki. Locked decision: mixed transcripts keep the speech ("(beep) play
+radio 4" → routes "play radio 4"). Applies to all sources (wakeword,
+follow_up, cli). Tests: 9 unit tests in `non_speech.rs` + e2e in
+`tests/http_listen_follow_up.rs` (stub gRPC ASR returns "(beep)" → response
+is the `stripped_empty` shape, nothing routed). `make test-local` green;
+`make test-all` green.
+
+Still open (do NOT close this file's remaining items):
+- Satellite-side boop-tail suppression in the `boop_then_listen` path
+  (guard 1 makes it harmless; this would stop the wasted turn entirely) —
+  separate change.
+- Dashboard check for wake self-triggers clustered just after canned-ack
+  playback (the 0.992 wake ~3s after `will_do.wav`).

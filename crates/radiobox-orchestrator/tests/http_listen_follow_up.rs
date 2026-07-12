@@ -14,11 +14,15 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use http_common::*;
+use radiobox_asr_client::proto::asr_server::{Asr, AsrServer};
+use radiobox_asr_client::proto::{TranscribeRequest, TranscribeResponse};
 use radiobox_orchestrator::conversation::{Candidate, Clarification, ClarificationKind};
 use radiobox_orchestrator::http::router;
 use radiobox_orchestrator::server::ServerState;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
+use tokio::net::TcpListener;
+use tonic::{transport::Server, Request as TonicRequest, Response as TonicResponse, Status};
 use tower::util::ServiceExt;
 
 /// An Ollama stub whose `/api/chat` always returns the given text content —
@@ -158,4 +162,127 @@ async fn follow_up_source_with_no_open_window_is_ordinary() {
     } else {
         std::env::remove_var("OLLAMA_BASE_URL");
     }
+}
+
+/// Stub gRPC ASR service — mirrors the pattern in
+/// `radiobox-asr-client/tests/channel_reuse.rs`.
+struct StubAsr {
+    transcript: &'static str,
+}
+
+#[tonic::async_trait]
+impl Asr for StubAsr {
+    async fn transcribe(
+        &self,
+        _req: TonicRequest<TranscribeRequest>,
+    ) -> Result<TonicResponse<TranscribeResponse>, Status> {
+        Ok(TonicResponse::new(TranscribeResponse {
+            transcript: self.transcript.to_string(),
+            dur_ms: 1,
+            model_id: "stub".to_string(),
+        }))
+    }
+}
+
+async fn spawn_asr_stub(transcript: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind asr stub");
+    let addr = listener.local_addr().expect("asr stub addr");
+    let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+    tokio::spawn(async move {
+        Server::builder()
+            .add_service(AsrServer::new(StubAsr { transcript }))
+            .serve_with_incoming(incoming)
+            .await
+            .expect("asr stub serve");
+    });
+    format!("http://{addr}")
+}
+
+/// Prod incident 2026-07-08: a follow-up transcript that is ONLY the
+/// wake phrase ("hey jarvis.") must be stripped and short-circuited to
+/// the wakeword `stripped_empty` path — NOT routed as a follow-up
+/// command and NOT sent to the LLM. See
+/// .scratch/voice-turn-mixup/01-followup-wake-prefix-not-stripped.md
+#[tokio::test]
+async fn follow_up_wake_phrase_only_transcript_short_circuits_to_stripped_empty() {
+    let _guard = env_guard();
+    let asr_url = spawn_asr_stub("hey jarvis.").await;
+
+    let mut config = test_config();
+    config.asr_url = asr_url;
+
+    let state = ServerState::new(config).expect("server state");
+    state
+        .conversation
+        .open_follow_up(
+            closed_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+    assert!(state.conversation.is_awaiting_follow_up().await);
+
+    let app = router(state.clone());
+    let response = app
+        .oneshot(multipart_listen_request(
+            "rb-fu-wake-only",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = result_json(response).await;
+    assert_eq!(body["ok"], json!(true));
+    assert_eq!(
+        body["result"],
+        json!({ "stripped_empty": true }),
+        "a follow-up transcript that is only the wake phrase must short-circuit \
+         to the stripped_empty shape, not be routed as a follow-up command"
+    );
+}
+
+/// Prod incident 2026-07-08, turn `6ca378f0-ea8a-4695-9b7d-7074770c8d76`:
+/// Whisper transcribed the box's own listening boop as literally "(beep)".
+/// A transcript that is ONLY a non-speech annotation must be discarded —
+/// short-circuited to the stripped_empty shape — NOT routed to a skill.
+/// See .scratch/voice-turn-mixup/02-non-speech-transcript-routed.md
+#[tokio::test]
+async fn wakeword_non_speech_only_transcript_short_circuits_to_stripped_empty() {
+    let _guard = env_guard();
+    let asr_url = spawn_asr_stub("(beep)").await;
+
+    let mut config = test_config();
+    config.asr_url = asr_url;
+
+    let state = ServerState::new(config).expect("server state");
+
+    let app = router(state.clone());
+    let response = app
+        .oneshot(multipart_listen_request(
+            "rb-non-speech-1",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = result_json(response).await;
+    assert_eq!(body["ok"], json!(true));
+    assert_eq!(
+        body["result"],
+        json!({ "stripped_empty": true }),
+        "a transcript that is only a non-speech annotation (e.g. \"(beep)\") \
+         must short-circuit to the stripped_empty shape, not be routed to a skill"
+    );
 }

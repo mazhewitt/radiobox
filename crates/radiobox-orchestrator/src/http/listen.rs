@@ -30,6 +30,68 @@ fn follow_up_action_label(action: &crate::follow_up::FollowUpAction) -> &'static
     }
 }
 
+/// Short-circuits a turn whose ASR transcript carries no dispatchable
+/// content: plays the late-boop canned ack, completes the conversation
+/// (state-aware — a prior `UserStopped` is respected), records a
+/// `Success` activation, and returns the `stripped_empty` response shape.
+/// `marker` becomes both the `recv_span` attribute name and the log-line
+/// prefix, so the two call sites (wake-phrase-only vs non-speech-only
+/// transcripts) are countable separately in Loki while sharing this body.
+#[allow(clippy::too_many_arguments)]
+async fn short_circuit_empty_turn(
+    state: &Arc<ServerState>,
+    turn_id: Uuid,
+    wav_for_record: Option<Vec<u8>>,
+    info: crate::activations::AsrInfo,
+    mut recv_span: SpanGuard,
+    started_at: Instant,
+    wake_confidence_f32: Option<f32>,
+    marker: &'static str,
+) -> Response {
+    match state.satellite_client.play_canned("boop").await {
+        Ok(()) => {}
+        // 404 / 503 used to be `Ok(NotAvailable)` and were silently
+        // swallowed here. Keep that observable behaviour (boop is a
+        // baked canned id; missing it is a build/manifest issue, not a
+        // runtime fault) but log at debug for diagnosability.
+        Err(
+            err @ (crate::satellite_client::SatelliteError::NotFound { .. }
+            | crate::satellite_client::SatelliteError::ServiceUnavailable { .. }),
+        ) => {
+            tracing::debug!(error = %err, marker = %marker, "late-boop canned id unavailable");
+        }
+        Err(err) => {
+            tracing::warn!(error = %err, marker = %marker, "late-boop dispatch failed");
+        }
+    }
+    // State-aware end-of-listen: UserStopped survives the empty-turn
+    // short-circuit, so a user who said "Jarvis, stop" earlier does not
+    // have audio resurrected by an accidental re-wake.
+    state.conversation.complete(state, None).await;
+    recv_span.set_attr(marker, true);
+    recv_span.end(true);
+    record_listen_activation(
+        state,
+        turn_id,
+        wav_for_record,
+        Some(info),
+        None,
+        crate::activations::IntentVia::None,
+        None,
+        None,
+        crate::activations::Outcome::Success,
+        started_at,
+        None,
+        crate::skills::RoutePath::AggregatorFallthrough,
+        None,
+        false,
+        None,
+        wake_confidence_f32,
+    )
+    .await;
+    ok(None, json!({"stripped_empty": true})).into_response()
+}
+
 /// A discarded follow-up capture (cross-talk / unparseable / unroutable
 /// command): the window stays OPEN until its `deadline`, the duck stays held
 /// (no `complete`), and the round is NOT consumed. The response keeps
@@ -273,11 +335,16 @@ pub(super) async fn post_listen(
         // phrase is present in the audio. We strip the wake phrase from
         // the ASR transcript before LLM invocation per the
         // `speech-understanding` capability's wake-phrase-strip requirement.
+        // `source=follow_up` gets a conservative strip too — users re-say
+        // "hey jarvis" inside the follow-up window and the retained prefix
+        // skews the picker (prod incident 2026-07-08, see
+        // `.scratch/voice-turn-mixup/01-followup-wake-prefix-not-stripped.md`).
         let (asr_info, utterance) = match try_asr_fast_path(&state, &bytes, turn_id).await {
                 AsrOutcome::Transcribed(mut info) => {
                     let raw_transcript = info.transcript.clone();
-                    let stripped = if source == "wakeword" {
-                        match crate::wake_phrase::strip(
+                    let stripped = {
+                        match crate::wake_phrase::maybe_strip(
+                            &source,
                             &raw_transcript,
                             &state.config.wake_phrase_strip_regex,
                         ) {
@@ -287,73 +354,34 @@ pub(super) async fn post_listen(
                                     raw_transcript = %raw_transcript,
                                     "wake.stripped_empty: wake-phrase-only transcript — short-circuiting to late-boop"
                                 );
-                                match state.satellite_client.play_canned("boop").await {
-                                    Ok(()) => {}
-                                    // 404 / 503 used to be `Ok(NotAvailable)` and were
-                                    // silently swallowed here. Keep that observable
-                                    // behaviour (boop is a baked canned id; missing it
-                                    // is a build/manifest issue, not a runtime fault)
-                                    // but log at debug for diagnosability.
-                                    Err(
-                                        err @ (crate::satellite_client::SatelliteError::NotFound { .. }
-                                        | crate::satellite_client::SatelliteError::ServiceUnavailable { .. }),
-                                    ) => {
-                                        tracing::debug!(
-                                            error = %err,
-                                            "wake.stripped_empty: late-boop canned id unavailable"
-                                        );
-                                    }
-                                    Err(err) => {
-                                        tracing::warn!(
-                                            error = %err,
-                                            "wake.stripped_empty: late-boop dispatch failed"
-                                        );
-                                    }
-                                }
-                                // State-aware end-of-listen: UserStopped
-                                // survives the wake-only/strip-empty path,
-                                // so a user who said "Jarvis, stop"
-                                // earlier does not have audio resurrected
-                                // by an accidental re-wake. (Critic-flagged
-                                // gap in §5 — the prior unconditional
-                                // implicit unpause was bug #2 from the
-                                // proposal in another guise.)
-                                state.conversation.complete(&state, None).await;
-                                recv_span.set_attr("stripped_empty", true);
-                                recv_span.end(true);
-                                record_listen_activation(
+                                return short_circuit_empty_turn(
                                     &state,
                                     turn_id,
                                     wav_for_record,
-                                    Some(info),
-                                    None,
-                                    crate::activations::IntentVia::None,
-                                    None,
-                                    None,
-                                    crate::activations::Outcome::Success,
+                                    info,
+                                    recv_span,
                                     started_at,
-                                    None,
-                                    crate::skills::RoutePath::AggregatorFallthrough,
-                                    None,
-                                    false,
-                                    None,
                                     wake_confidence_f32,
-                                ).await;
-                                return ok(None, json!({"stripped_empty": true}))
-                                    .into_response();
+                                    "stripped_empty",
+                                )
+                                .await;
                             }
                             crate::wake_phrase::StripOutcome::Missed => {
-                                let preview: String =
-                                    raw_transcript.chars().take(32).collect();
-                                tracing::debug!(
-                                    transcript_preview = %preview,
-                                    "wake.strip_miss: regex did not match start of transcript; falling through unstripped"
-                                );
+                                // A miss is the NORMAL case for follow_up
+                                // (most follow-ups carry no wake prefix) —
+                                // only log it for wakeword, where the
+                                // phrase was expected in the audio.
+                                if source == "wakeword" {
+                                    let preview: String =
+                                        raw_transcript.chars().take(32).collect();
+                                    tracing::debug!(
+                                        transcript_preview = %preview,
+                                        "wake.strip_miss: regex did not match start of transcript; falling through unstripped"
+                                    );
+                                }
                                 None
                             }
                         }
-                    } else {
-                        None
                     };
                     let final_text = stripped.clone().unwrap_or_else(|| raw_transcript.clone());
                     tracing::info!(
@@ -363,11 +391,41 @@ pub(super) async fn post_listen(
                         stripped = stripped.is_some(),
                         "[listen] post-ASR transcript ready"
                     );
-                    info.transcript = final_text.clone();
-                    (
-                        Some(info),
-                        radiobox_voice::Utterance::text(final_text),
-                    )
+                    match crate::non_speech::scrub(&final_text) {
+                        crate::non_speech::Scrubbed::Empty => {
+                            // Prod incident 2026-07-08, turn 6ca378f0: Whisper
+                            // transcribed the box's own listening boop as
+                            // "(beep)"; nothing stopped that from being routed
+                            // to a skill. A transcript that is ONLY non-speech
+                            // annotations is discarded the same way as a
+                            // wake-phrase-only transcript, but under a
+                            // distinct marker so it's countable separately.
+                            // See `.scratch/voice-turn-mixup/02-non-speech-transcript-routed.md`.
+                            tracing::info!(
+                                raw_transcript = %raw_transcript,
+                                "asr.non_speech_discarded: non-speech-only transcript — short-circuiting to late-boop"
+                            );
+                            info.transcript = final_text.clone();
+                            return short_circuit_empty_turn(
+                                &state,
+                                turn_id,
+                                wav_for_record,
+                                info,
+                                recv_span,
+                                started_at,
+                                wake_confidence_f32,
+                                "non_speech_discarded",
+                            )
+                            .await;
+                        }
+                        crate::non_speech::Scrubbed::Kept(routed_text) => {
+                            info.transcript = routed_text.clone();
+                            (
+                                Some(info),
+                                radiobox_voice::Utterance::text(routed_text),
+                            )
+                        }
+                    }
                 }
                 AsrOutcome::ServeError(response) => {
                     recv_span.end(false);
@@ -1247,7 +1305,11 @@ mod follow_up_signal_tests {
     fn signal_flattens_into_an_object_result() {
         let mut result = json!({ "played": "radio4" });
         attach_follow_up_signal(&mut result, 10_000);
-        assert_eq!(result["played"], json!("radio4"), "existing fields preserved");
+        assert_eq!(
+            result["played"],
+            json!("radio4"),
+            "existing fields preserved"
+        );
         assert_eq!(result["expecting_followup"], json!(true));
         assert_eq!(result["followup_window_ms"], json!(10_000));
     }
