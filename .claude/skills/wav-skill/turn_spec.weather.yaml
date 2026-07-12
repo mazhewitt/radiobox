@@ -1,0 +1,17 @@
+# RadioBox preset: the morning weather ask (the first-audio-clipping repro turn).
+# No content region follows a weather answer — the turn is user -> gap -> TTS.
+
+wake: "hey jarvis"
+command: "what's the weather like tomorrow"
+# The reply is templated but its tail varies with the forecast; match the head.
+response: "the weather tomorrow in kusnacht"
+content_marker: "zzz-no-content-expected"   # never matches; weather has no content
+
+# Realistic ceilings for this stack (ASR on Mac Studio + Gemma intent + Open-Meteo
+# + piper synthesis ≈ 3–8 s measured). Informational, not tight gates.
+max_response_latency_ms: 9000
+
+# Head-clipping: symptom is "silence until ...eather". Provide at run time:
+#   --expected-response-latency-ms  (from the turn's spans: command-end -> playback start)
+#   --reference-wav                 (expected reply rendered with the same piper voice)
+head_tolerance_ms: 350
