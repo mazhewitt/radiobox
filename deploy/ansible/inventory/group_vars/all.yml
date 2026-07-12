@@ -171,6 +171,10 @@ pipewire_pulse_server: "unix:/run/pipewire/pulse/native"
 airplay_fifo_path: "/run/radiobox-airplay/living-room.pcm"
 # XVF DAC output set on PipeWire startup (gate 1.4: PipeWire resets the XVF
 # `PCM` mixer to a quiet default, so the A10 sleeps on the weak aux signal).
+# On XVF hosts this MUST equal xvf3800_init_pcm_baseline expressed as a percent
+# of the 0–60 hardware range — radiobox-pi derives it in host_vars; this group
+# default only reaches hosts with no Array card, where the entrypoint's set is
+# a no-op.
 pipewire_xvf_card: "Array"
 pipewire_xvf_pcm_level: "100"
 

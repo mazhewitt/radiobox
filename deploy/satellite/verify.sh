@@ -1166,6 +1166,19 @@ else
   elif ! run_remote_root "grep -q '${XVF_PCM_RESTORE_UNIT}' '${XVF_REPLUG_RULE_PATH}'" 2>/dev/null; then
     probe_fail "Probe XVF3: udev rule ${XVF_REPLUG_RULE_PATH} does not fire ${XVF_PCM_RESTORE_UNIT}"
   else
+    # Writer consistency: the pipewire container entrypoint ALSO sets this
+    # control on every engine start (amixer sset PCM <pct>%), including the
+    # restart the replug oneshot triggers — with a mismatched percent it
+    # clobbers the baseline right after the retry loop restores it (caught by
+    # the 2026-07-12 physical replug: entrypoint 100% reset numid 5 to 60
+    # after the oneshot had restored 42).
+    xvf3_pct="$(run_remote_root "grep -oE 'RADIOBOX_XVF_PCM_LEVEL=[0-9]+' /etc/containers/systemd/radiobox-pipewire.container 2>/dev/null" 2>/dev/null | grep -oE '[0-9]+' | head -1)"
+    if [[ -n "$xvf3_pct" ]]; then
+      xvf3_pct_steps=$(( (xvf3_pct * 60 + 50) / 100 ))
+      if (( xvf3_pct_steps != xvf3_baseline )); then
+        probe_fail "Probe XVF3: pipewire entrypoint PCM level (${xvf3_pct}% = ${xvf3_pct_steps} steps) disagrees with the ${XVF_PCM_RESTORE_UNIT} baseline (${xvf3_baseline} steps) — every engine restart will clobber the baseline; derive pipewire_xvf_pcm_level from xvf3800_init_pcm_baseline in host_vars"
+      fi
+    fi
     if (( xvf3_baseline >= 10 )); then xvf3_decoy=$(( xvf3_baseline - 10 )); else xvf3_decoy=$(( xvf3_baseline + 10 )); fi
     if run_remote_root "amixer -c Array cset numid=5 ${xvf3_decoy} >/dev/null && udevadm trigger --action=add /sys/class/sound/\$(readlink /proc/asound/Array)" 2>/dev/null; then
       xvf3_restored=false
