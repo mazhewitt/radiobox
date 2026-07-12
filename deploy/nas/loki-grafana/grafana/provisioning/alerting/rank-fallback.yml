@@ -1,0 +1,124 @@
+# Provisioned alert: on-demand ranker persistently failing.
+#
+# The orchestrator logs exactly one `rank_path` per on-demand resolve. If the
+# LLM branch never succeeds, every ambiguous query silently degrades to "play
+# deterministic index 0" — indistinguishable from health in every other
+# surface (this hid a month-long total ranker outage, 2026-06/07). This rule
+# makes that state visible within a day.
+#
+# Threshold rationale (openspec: add-rank-fallback-alerting): fire when, over
+# a rolling 24 h window, >= 3 LLM-branch outcomes occurred and ALL of them are
+# failures. Ratio 1.0 — "the ranker never succeeds" — not a soft percentage:
+# on-demand traffic is a few turns/day and transient blips are already
+# absorbed by the ranker's own retry. `deterministic_clear`/`low_confidence`
+# turns never invoke the LLM and are excluded from both sides.
+#
+# Matching note: the orchestrator's tracing output is ANSI-coloured, so
+# `rank_path="x"` is NOT a contiguous string in the raw line (escape codes sit
+# around the `=`). The rules therefore match the quoted outcome value itself,
+# scoped by the `on-demand ranked` message prefix — the outcome values only
+# appear quoted in that position on those lines.
+#
+# No contact point is configured in this stack (LAN-only, no SMTP), so the
+# delivery surface is Grafana alert state: the alert list panel on the
+# "Radiobox — On-demand Ranking" dashboard and the Alerting page.
+
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: radiobox-on-demand-ranking
+    folder: Radiobox
+    interval: 15m
+    rules:
+      - uid: rank-fallback-24h
+        title: On-demand ranker persistently failing
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations:
+          summary: >-
+            Every LLM-branch on-demand ranking outcome in the last 24 h was a
+            failure (fallback_deterministic / fallback_low_confidence /
+            llm_invalid) across >= 3 turns. The ranker is effectively dead and
+            ambiguous queries are being served as resolver merge-order
+            index 0. Check Ollama on the Mac Studio and the orchestrator's
+            ollama_err field on the `on-demand ranked` lines.
+          runbook: >-
+            deploy/nas/loki-grafana/README.md section "On-demand ranking
+            alert"; outage post-mortem in
+            .scratch/on-demand-search-accuracy/01-ranker-dead-thinking-timeout.md
+        labels:
+          service: radiobox
+          surface: on-demand-ranking
+        data:
+          # A: LLM-branch failures in the last 24 h.
+          - refId: A
+            relativeTimeRange:
+              from: 86400
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: A
+              queryType: instant
+              expr: >-
+                sum(count_over_time({unit="radiobox-orchestrator.service"}
+                |= `on-demand ranked`
+                |~ `"(fallback_deterministic|fallback_low_confidence|llm_invalid)"`
+                [24h]))
+          # B: LLM-branch successes in the last 24 h.
+          - refId: B
+            relativeTimeRange:
+              from: 86400
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: B
+              queryType: instant
+              expr: >-
+                sum(count_over_time({unit="radiobox-orchestrator.service"}
+                |= `on-demand ranked`
+                |~ `"(llm_ranked|llm_none)"`
+                [24h]))
+          # Loki returns an empty result (NoData), not 0, when nothing matches
+          # — and B is empty precisely in the firing case (zero successes).
+          # Reduce with replace-NoData-with-0 so the math below always has
+          # numbers on both sides.
+          - refId: FA
+            relativeTimeRange:
+              from: 86400
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FA
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          - refId: FB
+            relativeTimeRange:
+              from: 86400
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FB
+              type: reduce
+              expression: B
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          # C: fire only on "enough traffic to judge AND zero successes".
+          - refId: C
+            relativeTimeRange:
+              from: 86400
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: ($FA >= 3) && ($FB == 0)

@@ -2,20 +2,20 @@
 
 ## 1. Provisioning (repo)
 
-- [ ] 1.1 Write the LogQL alert rule as Grafana provisioning YAML under
+- [x] 1.1 Write the LogQL alert rule as Grafana provisioning YAML under
       `deploy/nas/loki-grafana/` (alongside the wake-confidence dashboard
       provisioning): 24 h window, fire when failure outcomes
       (`fallback_deterministic|fallback_low_confidence|llm_invalid`) ≥ 3 AND
       success outcomes (`llm_ranked|llm_none`) = 0, matching on the
       orchestrator's `on-demand ranked` lines
       (`{unit="radiobox-orchestrator.service"}`)
-- [ ] 1.2 Add an "On-demand ranking" dashboard row with the `rank_path`
+- [x] 1.2 Add an "On-demand ranking" dashboard row with the `rank_path`
       breakdown over time (count_over_time per outcome) so the ratio is
       glanceable
-- [ ] 1.3 Wire delivery to the stack's existing notification path if one is
+- [x] 1.3 Wire delivery to the stack's existing notification path if one is
       configured; otherwise document that dashboard alert state is the surface
       (decide during implementation — do not build a new channel)
-- [ ] 1.4 Extend `deploy/nas/loki-grafana/README.md` with the rule, its
+- [x] 1.4 Extend `deploy/nas/loki-grafana/README.md` with the rule, its
       threshold rationale, and the fire-drill recipe
 
 ## 2. Deploy and verify (aduki-nas)
