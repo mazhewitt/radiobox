@@ -1,34 +1,38 @@
+//! `/listen` — the voice-turn entry point: multipart ingest → ASR →
+//! follow-up resolution → skill routing → response shaping + activation
+//! recording. The per-concern seams live in the submodules; this module
+//! owns the turn lifecycle (`post_listen`) and the shared Ok/Err handling.
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::{Multipart, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use radiobox_asr_client::AsrClientError;
 use radiobox_common::span::{run_with_turn_id, SpanGuard};
-use serde_json::{json, Value};
+use serde_json::json;
 use uuid::Uuid;
 
-use crate::config::AsrFallback;
 use crate::confirmation::{dispatch_confirmation, dispatch_confirmation_hinted, speak_error};
-use crate::follow_up::FollowUpDecider;
 use crate::server::ServerState;
 
 use super::errors::{skill_failure_to_app_error, take_skill_failure_tts_diagnostics, AppError};
 use super::listening::finalize_listen_error;
 use super::{attach_follow_up_signal, attach_tts_diagnostic, extract_turn_id, ok, refused};
 
-/// Short diagnostic label for a resolved [`crate::follow_up::FollowUpAction`].
-fn follow_up_action_label(action: &crate::follow_up::FollowUpAction) -> &'static str {
-    use crate::follow_up::FollowUpAction::*;
-    match action {
-        Stop => "stop",
-        Dismiss => "dismiss",
-        RunAnswer { .. } => "run_answer",
-        RunCommand { .. } => "run_command",
-        Discard => "discard",
-    }
-}
+mod activation;
+mod asr;
+mod follow_up;
+mod ingest;
+
+#[cfg(test)]
+mod follow_up_signal_tests;
+#[cfg(test)]
+mod suppress_no_route_tests;
+
+use self::activation::{intent_via_for_skill, outcome_for_listen, record_listen_activation};
+use self::asr::{try_asr_fast_path, AsrOutcome};
+use self::follow_up::{resolve_follow_up, FollowUpFlow};
+use self::ingest::{parse_listen_multipart, ListenFields};
 
 /// Short-circuits a turn whose ASR transcript carries no dispatchable
 /// content: plays the late-boop canned ack, completes the conversation
@@ -92,35 +96,40 @@ async fn short_circuit_empty_turn(
     ok(None, json!({"stripped_empty": true})).into_response()
 }
 
-/// A discarded follow-up capture (cross-talk / unparseable / unroutable
-/// command): the window stays OPEN until its `deadline`, the duck stays held
-/// (no `complete`), and the round is NOT consumed. The response keeps
-/// `expecting_followup` set so the satellite re-arms for the REMAINING
-/// window. If the deadline has ALREADY passed (the decider/picker call ate
-/// the remaining window), close the window and restore the duck instead of
-/// telling the satellite to re-arm for ~0 ms. (Detailed activation recording
-/// for this path lands with Group 7.2 observability.)
-async fn follow_up_keep_listening(
+/// Render a pre-router validation failure (bad multipart, missing WAV):
+/// end the span, return the spoken validation error, and record an
+/// `Error` activation.
+async fn validation_failure(
     state: &Arc<ServerState>,
-    deadline: Instant,
-    listen_token: Option<u64>,
-    mut recv_span: SpanGuard,
+    turn_id: Uuid,
+    started_at: Instant,
+    recv_span: SpanGuard,
+    err_msg: String,
+    wake_confidence: Option<f32>,
 ) -> Response {
-    let now = Instant::now();
-    if deadline <= now {
-        // Window expired while we were resolving — close + restore, no re-arm.
-        state.conversation.close_follow_up().await;
-        state.conversation.complete(state, listen_token).await;
-        recv_span.set_attr("follow_up", "expired".to_string());
-        recv_span.end(true);
-        return ok(None, json!({"follow_up": "expired"})).into_response();
-    }
-    let remaining_ms = (deadline - now).as_millis() as u64;
-    let mut value = json!({"follow_up": "discarded"});
-    super::attach_follow_up_signal(&mut value, remaining_ms);
-    recv_span.set_attr("follow_up", "kept_listening".to_string());
-    recv_span.end(true);
-    ok(None, value).into_response()
+    recv_span.end(false);
+    let error = AppError::validation(None, err_msg.clone());
+    let response = finalize_listen_error(state, error, None, None, true).await;
+    record_listen_activation(
+        state,
+        turn_id,
+        Some(Vec::new()),
+        None,
+        None,
+        crate::activations::IntentVia::None,
+        None,
+        None,
+        crate::activations::Outcome::Error,
+        started_at,
+        Some(err_msg),
+        crate::skills::RoutePath::AggregatorFallthrough,
+        None,
+        false,
+        None,
+        wake_confidence,
+    )
+    .await;
+    response
 }
 
 pub(super) async fn post_listen(
@@ -136,110 +145,22 @@ pub(super) async fn post_listen(
             recv_span.set_attr("turn_id_origin", "self");
         }
 
-        let mut source = "cli".to_string();
-        let mut capture_ms: Option<String> = None;
-        let mut wake_confidence: Option<String> = None;
-        let mut wake_model: Option<String> = None;
-        let mut listen_token: Option<u64> = None;
-        let mut epoch_field: Option<u64> = None;
-        let mut bytes = None;
-        loop {
-            let field = match multipart.next_field().await {
-                Ok(Some(field)) => field,
-                Ok(None) => break,
-                Err(err) => {
-                    recv_span.end(false);
-                    let err_msg = err.to_string();
-                    let error = AppError::validation(None, err_msg.clone());
-                    let response =
-                        finalize_listen_error(&state, error, None, None, true).await;
-                    record_listen_activation(
-                        &state,
-                        turn_id,
-                        Some(Vec::new()),
-                        None,
-                        None,
-                        crate::activations::IntentVia::None,
-                        None,
-                        None,
-                        crate::activations::Outcome::Error,
-                        started_at,
-                        Some(err_msg),
-                        crate::skills::RoutePath::AggregatorFallthrough,
-                        None,
-                        false,
-                        None,
-                        None,
-                    ).await;
-                    return response;
-                }
-            };
-            let field_name = field.name().map(ToString::to_string);
-            let data = match field.bytes().await {
-                Ok(data) => data,
-                Err(err) => {
-                    recv_span.end(false);
-                    let err_msg = err.to_string();
-                    let error = AppError::validation(None, err_msg.clone());
-                    let response =
-                        finalize_listen_error(&state, error, None, None, true).await;
-                    record_listen_activation(
-                        &state,
-                        turn_id,
-                        Some(Vec::new()),
-                        None,
-                        None,
-                        crate::activations::IntentVia::None,
-                        None,
-                        None,
-                        crate::activations::Outcome::Error,
-                        started_at,
-                        Some(err_msg),
-                        crate::skills::RoutePath::AggregatorFallthrough,
-                        None,
-                        false,
-                        None,
-                        None,
-                    ).await;
-                    return response;
-                }
-            };
-            match field_name.as_deref() {
-                Some("file") => bytes = Some(data.to_vec()),
-                Some("source") => source = String::from_utf8_lossy(&data).trim().to_string(),
-                Some("capture_ms") => {
-                    capture_ms = Some(String::from_utf8_lossy(&data).trim().to_string())
-                }
-                Some("wake_confidence") => {
-                    wake_confidence = Some(String::from_utf8_lossy(&data).trim().to_string())
-                }
-                Some("wake_model") => {
-                    wake_model = Some(String::from_utf8_lossy(&data).trim().to_string())
-                }
-                Some("listen_token") => {
-                    // Optional — echoed back from the /listening/start
-                    // response. When present, end_listen uses it to
-                    // ignore stale-window races. Older satellite builds
-                    // omit it; end_listen(None) matches the current
-                    // window for backwards compatibility.
-                    listen_token = String::from_utf8_lossy(&data).trim().parse().ok();
-                }
-                Some("epoch") => {
-                    // Optional — the per-turn epoch echoed up from the
-                    // satellite (minted at /listening/start). This turn
-                    // carries it to every dispatch so a superseded turn's
-                    // canned playback is gated at the satellite and its
-                    // Piper prose is skipped at the orchestrator. Absent
-                    // (old satellite) → `0` → unstamped, never gated.
-                    epoch_field = String::from_utf8_lossy(&data).trim().parse().ok();
-                }
-                _ => {}
+        let fields = match parse_listen_multipart(&mut multipart).await {
+            Ok(fields) => fields,
+            Err(err_msg) => {
+                return validation_failure(&state, turn_id, started_at, recv_span, err_msg, None)
+                    .await;
             }
-        }
-
-        if source.is_empty() {
-            source = "cli".to_string();
-        }
+        };
+        let ListenFields {
+            source,
+            capture_ms,
+            wake_confidence,
+            wake_model,
+            listen_token,
+            epoch_field,
+            bytes,
+        } = fields;
 
         // Stamp this turn's epoch into the task-local so every downstream
         // dispatch (canned `/play-canned`, Piper `/speak`) carries the
@@ -282,30 +203,15 @@ pub(super) async fn post_listen(
         let bytes = match bytes {
             Some(bytes) => bytes,
             None => {
-                recv_span.end(false);
-                let err_msg = "multipart body must include a WAV file";
-                let error = AppError::validation(None, err_msg);
-                let response =
-                    finalize_listen_error(&state, error, None, None, true).await;
-                record_listen_activation(
+                return validation_failure(
                     &state,
                     turn_id,
-                    Some(Vec::new()),
-                    None,
-                    None,
-                    crate::activations::IntentVia::None,
-                    None,
-                    None,
-                    crate::activations::Outcome::Error,
                     started_at,
-                    Some(err_msg.to_string()),
-                    crate::skills::RoutePath::AggregatorFallthrough,
-                    None,
-                    false,
-                    None,
+                    recv_span,
+                    "multipart body must include a WAV file".to_string(),
                     wake_confidence_f32,
-                ).await;
-                return response;
+                )
+                .await;
             }
         };
 
@@ -487,140 +393,22 @@ pub(super) async fn post_listen(
         let mut follow_up_route: Option<crate::skills::RouteResult> = None;
 
         if let Some((pending, deadline)) = live_follow_up {
-            let pre = crate::follow_up::precheck(&utterance.text);
-            let decision = match pre {
-                crate::follow_up::PreCheck::Continue => {
-                    let decider = crate::follow_up::GemmaDecider {
-                        voice_config: (*state.voice_config).clone(),
-                    };
-                    decider.decide(&pending, &utterance.text).await
-                }
-                // Stop / Dismissal short-circuit before the decider; the
-                // value here is ignored by `classify`.
-                _ => Ok(crate::follow_up::FollowUpDecision::Unrelated),
-            };
-            let action = crate::follow_up::classify(&pending, &utterance.text, pre, decision);
-            recv_span.set_attr("source", "follow_up".to_string());
-            recv_span.set_attr("follow_up_action", follow_up_action_label(&action).to_string());
-            // Join the outstanding clarification's shape to the trace so a
-            // follow-up turn is attributable to the question it answers.
-            recv_span.set_attr("pending_kind", pending.kind.as_str());
-            recv_span.set_attr("rounds_used", pending.rounds_used as i64);
-            // Re-dispatch of a follow-up reply runs under a context flagged
-            // `is_follow_up` so a skill won't offer a SECOND window (one-hop):
-            // a second recoverable failure returns its terminal error.
-            let mut ctx_fu = ctx.clone();
-            ctx_fu.is_follow_up = true;
-
-            match action {
-                crate::follow_up::FollowUpAction::Stop => {
-                    // Source-independent stop: the ducked prior playback stays
-                    // stopped (UserStopped ⇒ `complete` skips the resume), and
-                    // the window closes. NOT a dismissal — playback is killed.
-                    state.conversation.note_user_stopped().await;
-                    state.conversation.close_follow_up().await;
-                    state.conversation.complete(&state, listen_token).await;
-                    recv_span.end(true);
-                    return ok(None, json!({"follow_up": "stopped"})).into_response();
-                }
-                crate::follow_up::FollowUpAction::Dismiss => {
-                    // Brief ack so the user knows they were heard (distinct
-                    // from a silent timeout), close the window, and restore
-                    // the ducked playback (`complete` resumes on ListenDucked).
-                    dispatch_confirmation(&state, "Okay.").await;
-                    state.conversation.close_follow_up().await;
-                    state.conversation.complete(&state, listen_token).await;
-                    recv_span.end(true);
-                    return ok(None, json!({"follow_up": "dismissed"})).into_response();
-                }
-                crate::follow_up::FollowUpAction::Discard => {
-                    // Cross-talk / unparseable / unrelated: keep the window
-                    // open until its deadline (do NOT close, do NOT consume
-                    // the round, hold the duck). Tell the satellite to keep
-                    // listening for the REMAINING window.
-                    return follow_up_keep_listening(&state, deadline, listen_token, recv_span)
-                        .await;
-                }
-                crate::follow_up::FollowUpAction::RunAnswer { skill, candidate } => {
-                    // Class 3: re-enter the originating skill with the chosen
-                    // candidate as a new SAME-session turn (epoch++). Reassign
-                    // `turn_epoch` and record a `Resolving` echo so the shared
-                    // Ok/Err block marks the outcome on the RIGHT (new) epoch.
-                    let new_epoch = state.conversation.begin_follow_up_turn().await;
-                    crate::conversation::set_turn_epoch(new_epoch);
-                    turn_epoch = new_epoch;
-                    // Same session, advanced epoch: re-stamp so the span shows
-                    // the RUN turn's epoch while `session_id` stays the anchor.
-                    recv_span.set_attr("epoch", new_epoch as i64);
-                    state
-                        .conversation
-                        .begin_resolving(&candidate.label, new_epoch)
-                        .await;
-                    match state
-                        .skill_router
-                        .dispatch_to_skill(
-                            &ctx_fu,
-                            &skill,
-                            radiobox_voice::Utterance::text(candidate.label.clone()),
-                        )
-                        .await
-                    {
-                        Some(rr) => follow_up_route = Some(rr),
-                        // Originating skill vanished — restore the duck (the
-                        // window is already closed by begin_follow_up_turn) and
-                        // return to wake-listening rather than holding the duck.
-                        None => {
-                            tracing::warn!(
-                                skill = %skill,
-                                "follow_up.run_answer: originating skill not registered — discarding"
-                            );
-                            state
-                                .conversation
-                                .mark_turn_outcome(
-                                    new_epoch,
-                                    crate::conversation::TurnOutcome::Failed,
-                                )
-                                .await;
-                            state.conversation.complete(&state, listen_token).await;
-                            recv_span.end(true);
-                            return ok(None, json!({"follow_up": "discarded"})).into_response();
-                        }
-                    }
-                }
-                crate::follow_up::FollowUpAction::RunCommand { utterance: cmd } => {
-                    // Class 2: route the raw utterance through the picker ONLY
-                    // (no aggregator net). Picker-confident-or-discard.
-                    let routed = state
-                        .skill_router
-                        .route_picker_only(&ctx_fu, radiobox_voice::Utterance::text(cmd.clone()))
-                        .await;
-                    let arm = crate::follow_up::decide_command_arm(
-                        routed.is_some(),
-                        routed.as_ref().map(|rr| rr.result.is_ok()).unwrap_or(false),
-                    );
-                    match arm {
-                        crate::follow_up::CommandArmAction::Run => {
-                            let new_epoch = state.conversation.begin_follow_up_turn().await;
-                            crate::conversation::set_turn_epoch(new_epoch);
-                            turn_epoch = new_epoch;
-                            // Same session, advanced epoch: re-stamp the span's
-                            // epoch; `session_id` stays the conversation anchor.
-                            recv_span.set_attr("epoch", new_epoch as i64);
-                            state.conversation.begin_resolving(&cmd, new_epoch).await;
-                            follow_up_route = Some(routed.expect("Run ⇒ routed is Some"));
-                        }
-                        crate::follow_up::CommandArmAction::Discard => {
-                            // Could not confidently route — keep listening
-                            // (window stays open, round NOT consumed).
-                            return follow_up_keep_listening(
-                                &state,
-                                deadline,
-                                listen_token,
-                                recv_span,
-                            )
-                            .await;
-                        }
-                    }
+            match resolve_follow_up(
+                &state,
+                &ctx,
+                &utterance.text,
+                pending,
+                deadline,
+                listen_token,
+                &mut turn_epoch,
+                recv_span,
+            )
+            .await
+            {
+                FollowUpFlow::Respond(response) => return response,
+                FollowUpFlow::Run { route, recv_span: span } => {
+                    follow_up_route = Some(route);
+                    recv_span = span;
                 }
             }
         }
@@ -935,15 +723,6 @@ pub(super) async fn post_listen(
     .await
 }
 
-fn intent_via_for_skill(via: radiobox_voice::IntentVia) -> crate::activations::IntentVia {
-    use radiobox_voice::IntentVia as V;
-    match via {
-        V::Regex => crate::activations::IntentVia::Regex,
-        V::Llm => crate::activations::IntentVia::Llm,
-        V::None => crate::activations::IntentVia::None,
-    }
-}
-
 /// Confidence-gated suppression for the wakeword no-route error path.
 ///
 /// When the LLM produced no tool call (gemma replied with prose — message
@@ -970,371 +749,4 @@ fn suppress_wakeword_no_toolcall_error(
             .to_lowercase()
             .contains("did not pick any tool")
         && wake_confidence.is_some_and(|c| c < threshold)
-}
-
-fn outcome_for_status(status: StatusCode) -> crate::activations::Outcome {
-    if status.is_success() {
-        crate::activations::Outcome::Success
-    } else {
-        crate::activations::Outcome::Error
-    }
-}
-
-/// Treat refused turns (e.g. maths fallback-template, unsupported-unit) as
-/// `Outcome::Refused` for activations even though the HTTP response is 200 OK.
-/// A turn is refused when the skill produced a spoken response but no
-/// successful command — surfaced via `result.state` in `{fallback_template,
-/// unsupported_unit, unsupported_ingredient, evaluation_failed}`. The HTTP
-/// status alone can't distinguish refused from success.
-fn outcome_for_listen(
-    status: StatusCode,
-    result: &serde_json::Value,
-) -> crate::activations::Outcome {
-    if status.is_success() {
-        match result.get("state").and_then(|v| v.as_str()) {
-            Some(
-                "fallback_template"
-                | "unsupported_unit"
-                | "unsupported_ingredient"
-                | "evaluation_failed",
-            ) => crate::activations::Outcome::Refused,
-            _ => crate::activations::Outcome::Success,
-        }
-    } else {
-        crate::activations::Outcome::Error
-    }
-}
-
-/// Build and submit an activation event. Fire-and-forget. No-op when the
-/// writer is disabled or `wav` is `None` (e.g. capture opted out).
-///
-/// `skill` is the kebab-case id of the dispatching skill (e.g. `"timer"`,
-/// `"playback-control"`, `"bbc"`). `None` is only used for pre-router
-/// errors like multipart validation failures.
-#[allow(clippy::too_many_arguments)]
-async fn record_listen_activation(
-    state: &Arc<ServerState>,
-    turn_id: Uuid,
-    wav: Option<Vec<u8>>,
-    asr: Option<crate::activations::AsrInfo>,
-    skill: Option<&'static str>,
-    via: crate::activations::IntentVia,
-    command: Option<String>,
-    args: Option<Value>,
-    outcome: crate::activations::Outcome,
-    started_at: Instant,
-    error: Option<String>,
-    route_path: crate::skills::RoutePath,
-    picker_pick: Option<String>,
-    picker_invalid_response: bool,
-    picker_kind: Option<crate::skills::PickerMechanism>,
-    wake_confidence: Option<f32>,
-) {
-    if !state.activation_writer.enabled() {
-        return;
-    }
-    let wav = match wav {
-        Some(w) => w,
-        None => return,
-    };
-    let current_provider = *state.current_provider.read().await;
-    let event = crate::activations::ActivationEvent {
-        turn_id,
-        recorded_at: chrono::Utc::now(),
-        wake_confidence,
-        wav,
-        asr,
-        intent: crate::activations::IntentInfo {
-            skill: skill.unwrap_or("monolithic").to_string(),
-            via,
-            command,
-            args,
-        },
-        outcome,
-        total_ms: started_at.elapsed().as_millis() as u64,
-        error,
-        route_path,
-        picker_pick,
-        picker_invalid_response,
-        picker_kind,
-        current_provider,
-    };
-    state.activation_writer.record(event);
-}
-
-/// Outcome of the ASR step. The router (in `post_listen`) walks the skills
-/// on the transcript text — the regex/LLM split lives inside each skill's
-/// `try_dispatch`. ASR's job here is just to get a transcript (or decide
-/// the fallback shape when transcription fails).
-enum AsrOutcome {
-    /// ASR succeeded — the transcript drives routing.
-    Transcribed(crate::activations::AsrInfo),
-    /// ASR failed under `RADIOBOX_ASR_FALLBACK=gemma_text` — route with a
-    /// placeholder text.
-    FallThroughText(String),
-    /// ASR failed under `RADIOBOX_ASR_FALLBACK=error` — return this 5xx.
-    ServeError(Response),
-}
-
-/// Run ASR + regex pre-parser. Emits `voice.asr` and `voice.regex_match` spans
-/// per the latency-observability delta.
-async fn try_asr_fast_path(state: &Arc<ServerState>, wav: &[u8], turn_id: Uuid) -> AsrOutcome {
-    let cfg = &state.config;
-    let mut asr_span = SpanGuard::start("orchestrator", "voice.asr", turn_id);
-    asr_span.set_attr("url", cfg.asr_url.clone());
-    asr_span.set_attr("timeout_ms", cfg.asr_timeout_ms as i64);
-
-    let resp = state
-        .asr
-        .transcribe(wav, &turn_id.to_string(), cfg.asr_timeout_ms)
-        .await;
-
-    let asr_info = match resp {
-        Ok(r) => {
-            asr_span.set_attr("transcript_len", r.transcript.len() as i64);
-            asr_span.set_attr("dur_ms_server", r.dur_ms as i64);
-            asr_span.set_attr("model_id", r.model_id.clone());
-            asr_span.end(true);
-            crate::activations::AsrInfo {
-                engine: r.model_id,
-                transcript: r.transcript.trim().to_lowercase(),
-                dur_ms_server: r.dur_ms as u32,
-            }
-        }
-        Err(err) => {
-            tracing::warn!(error = %err, "[listen] ASR fast-path failed");
-            asr_span.set_attr("error", err.to_string());
-            asr_span.end(false);
-            return outcome_for_asr_error(cfg.asr_fallback, &err);
-        }
-    };
-    AsrOutcome::Transcribed(asr_info)
-}
-
-/// Pure mapping from `RADIOBOX_ASR_FALLBACK` config to the dispatch outcome
-/// when the ASR call itself failed (gRPC unreachable, timeout, server error).
-/// Extracted so tests can lock the wiring without spinning up a server.
-fn outcome_for_asr_error(fallback: AsrFallback, err: &AsrClientError) -> AsrOutcome {
-    match fallback {
-        AsrFallback::GemmaText => {
-            AsrOutcome::FallThroughText("audio transcription unavailable".to_string())
-        }
-        AsrFallback::Error => AsrOutcome::ServeError(
-            AppError::Internal {
-                tool: None,
-                message: format!("ASR unavailable: {err}"),
-            }
-            .into_response(),
-        ),
-    }
-}
-
-#[cfg(test)]
-mod asr_fast_path_tests {
-    //! Lock the ASR failure-fallback wiring. The regex/dispatch coverage
-    //! that used to live here moved into the per-skill modules (each
-    //! skill's `try_dispatch` is the regex surface now); this module
-    //! retains only the ASR-error → AsrOutcome mapping that's the
-    //! orchestrator's concern.
-    use super::*;
-
-    #[test]
-    fn asr_failure_with_gemma_text_emits_placeholder_text() {
-        let err = AsrClientError::Unavailable {
-            url: "http://127.0.0.1:8645".to_string(),
-            message: "connection refused".to_string(),
-        };
-        let outcome = outcome_for_asr_error(AsrFallback::GemmaText, &err);
-        match outcome {
-            AsrOutcome::FallThroughText(t) => {
-                assert!(t.contains("transcription unavailable"));
-            }
-            other => panic!("expected FallThroughText, got: {}", outcome_kind(&other)),
-        }
-    }
-
-    #[test]
-    fn asr_failure_with_error_fallback_returns_serve_error() {
-        let err = AsrClientError::Timeout { timeout_ms: 500 };
-        let outcome = outcome_for_asr_error(AsrFallback::Error, &err);
-        match outcome {
-            AsrOutcome::ServeError(resp) => {
-                assert!(resp.status().is_server_error());
-            }
-            other => panic!("expected ServeError, got: {}", outcome_kind(&other)),
-        }
-    }
-
-    fn outcome_kind(o: &AsrOutcome) -> &'static str {
-        match o {
-            AsrOutcome::Transcribed(_) => "Transcribed",
-            AsrOutcome::FallThroughText(_) => "FallThroughText",
-            AsrOutcome::ServeError(_) => "ServeError",
-        }
-    }
-}
-
-#[cfg(test)]
-mod suppress_no_route_tests {
-    //! `audible-no-route-feedback`: the wakeword no-route apology fires only
-    //! on a confident-enough wake. This locks the `source × wake_confidence ×
-    //! threshold → suppress?` table for `suppress_wakeword_no_toolcall_error`.
-    //! `true` = stay silent; `false` = speak the apology.
-    use super::*;
-    use radiobox_voice::{SkillFailure, SkillFailureKind};
-
-    const THRESHOLD: f32 = 0.80;
-
-    /// A `NoToolCall` failure carries the "did not pick any tool" marker.
-    fn no_toolcall_failure() -> SkillFailure {
-        SkillFailure::new(
-            SkillFailureKind::Internal,
-            "model did not pick any tool — it replied with prose".to_string(),
-        )
-    }
-
-    /// A genuine error (e.g. resolver down) without the no-route marker.
-    fn other_failure() -> SkillFailure {
-        SkillFailure::new(
-            SkillFailureKind::ResolverUnreachable,
-            "resolver unreachable".to_string(),
-        )
-    }
-
-    #[test]
-    fn confident_wakeword_miss_speaks() {
-        // 0.92 ≥ 0.80 → not suppressed → speaks.
-        assert!(!suppress_wakeword_no_toolcall_error(
-            "wakeword",
-            &no_toolcall_failure(),
-            Some(0.92),
-            THRESHOLD,
-        ));
-    }
-
-    #[test]
-    fn low_confidence_wakeword_miss_stays_silent() {
-        // 0.55 < 0.80 → suppressed → silent.
-        assert!(suppress_wakeword_no_toolcall_error(
-            "wakeword",
-            &no_toolcall_failure(),
-            Some(0.55),
-            THRESHOLD,
-        ));
-    }
-
-    #[test]
-    fn missing_confidence_fails_open() {
-        // None → not suppressed → speaks (fail-open).
-        assert!(!suppress_wakeword_no_toolcall_error(
-            "wakeword",
-            &no_toolcall_failure(),
-            None,
-            THRESHOLD,
-        ));
-    }
-
-    #[test]
-    fn non_wakeword_source_always_speaks() {
-        // Even a tiny confidence on a non-wakeword source speaks.
-        assert!(!suppress_wakeword_no_toolcall_error(
-            "cli",
-            &no_toolcall_failure(),
-            Some(0.01),
-            THRESHOLD,
-        ));
-    }
-
-    #[test]
-    fn threshold_boundary_equal_speaks() {
-        // `< threshold` suppresses, so `== threshold` speaks.
-        assert!(!suppress_wakeword_no_toolcall_error(
-            "wakeword",
-            &no_toolcall_failure(),
-            Some(0.80),
-            THRESHOLD,
-        ));
-    }
-
-    #[test]
-    fn threshold_boundary_just_below_suppresses() {
-        assert!(suppress_wakeword_no_toolcall_error(
-            "wakeword",
-            &no_toolcall_failure(),
-            Some(0.79),
-            THRESHOLD,
-        ));
-    }
-
-    #[test]
-    fn non_default_threshold_suppresses_normally_confident_wake() {
-        // Spec scenario "Threshold is env-tunable": a 0.95 threshold suppresses
-        // a 0.90 wake that would have spoken under the 0.80 default.
-        assert!(suppress_wakeword_no_toolcall_error(
-            "wakeword",
-            &no_toolcall_failure(),
-            Some(0.90),
-            0.95,
-        ));
-    }
-
-    #[test]
-    fn non_no_route_failure_never_suppressed() {
-        // Real errors (no "did not pick any tool" marker) always speak, even on
-        // a low-confidence wakeword turn.
-        assert!(!suppress_wakeword_no_toolcall_error(
-            "wakeword",
-            &other_failure(),
-            Some(0.10),
-            THRESHOLD,
-        ));
-    }
-}
-
-#[cfg(test)]
-mod follow_up_signal_tests {
-    //! Group 2.3 seam: the `Ok(outcome)` branch attaches the satellite
-    //! re-arm signal to the result envelope when (and only when) a skill
-    //! returned `follow_up: Some(..)`. The full skill→router→open-window
-    //! integration is exercised by the BBC consumer (Group 6.3) and the
-    //! routing/state matrix (Group 9, on the Group 8 seam); this locks the
-    //! pure response-shaping seam.
-    use super::*;
-
-    #[test]
-    fn signal_flattens_into_an_object_result() {
-        let mut result = json!({ "played": "radio4" });
-        attach_follow_up_signal(&mut result, 10_000);
-        assert_eq!(
-            result["played"],
-            json!("radio4"),
-            "existing fields preserved"
-        );
-        assert_eq!(result["expecting_followup"], json!(true));
-        assert_eq!(result["followup_window_ms"], json!(10_000));
-    }
-
-    #[test]
-    fn signal_wraps_a_non_object_result() {
-        let mut result = json!("a bare string");
-        attach_follow_up_signal(&mut result, 8_000);
-        assert_eq!(result["value"], json!("a bare string"));
-        assert_eq!(result["expecting_followup"], json!(true));
-        assert_eq!(result["followup_window_ms"], json!(8_000));
-    }
-
-    #[test]
-    fn signal_coexists_with_a_tts_diagnostic_on_a_wrapped_result() {
-        // Combined shape: a non-object skill result, then a TTS diagnostic
-        // attach (which wraps under `value` + adds `tts`), then the follow-up
-        // signal. All four keys must coexist — no collision.
-        use crate::tts::TtsDiagnostic;
-        let mut result = json!("bare");
-        attach_tts_diagnostic(&mut result, Some(TtsDiagnostic::skipped_superseded()));
-        attach_follow_up_signal(&mut result, 5_000);
-        assert_eq!(result["value"], json!("bare"));
-        assert!(result.get("tts").is_some(), "tts diagnostic preserved");
-        assert_eq!(result["expecting_followup"], json!(true));
-        assert_eq!(result["followup_window_ms"], json!(5_000));
-    }
 }

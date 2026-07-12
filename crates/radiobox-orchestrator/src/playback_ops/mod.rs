@@ -116,7 +116,7 @@ mod tests {
             "src/skills/playback_control/volume.rs",
             "src/skills/playback_control/back_to_live.rs",
             "src/skills/playback_control/seek.rs",
-            "src/http/playback.rs",
+            "src/http/playback/mod.rs",
         ];
 
         // Forbidden: direct provider calls that should only happen inside

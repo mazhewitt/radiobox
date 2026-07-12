@@ -1,0 +1,602 @@
+use std::sync::Arc;
+
+use radiobox_common::tool_schemas::PlaybackControlRequestAction;
+use radiobox_common::types::ContentType;
+use serde_json::{json, Value};
+
+use crate::playback_ops::{
+    back_to_live_precheck, back_to_live_seek, restart as playback_restart, skip as playback_skip,
+    volume as playback_volume, volume_set as playback_volume_set, BackToLivePrecheck,
+    BackToLiveSeekOutcome, RestartOutcome, SkipDirection, SkipOutcome, VolumeOutcome,
+};
+use crate::resolve::{self, PlaybackEnvelope};
+use crate::server::{BbcContentKind, LastBbc, NowPlayingState, ServerState};
+use crate::spotify::Provider;
+
+use super::errors::{map_resolve_error, AppError};
+
+pub async fn execute_playback_control(
+    state: &Arc<ServerState>,
+    action: PlaybackControlRequestAction,
+) -> Result<Value, AppError> {
+    execute_playback_control_with_delta(state, action, None, None).await
+}
+
+/// MCP entry that carries optional `delta_s` and `level` payloads. Plain
+/// [`execute_playback_control`] delegates here with `None` for both. The
+/// voice path's `playback_control_voice_mcp` adapter sets `delta_s` when the
+/// action is `SeekRelative`, and `level` when the action is `VolumeSet`.
+pub async fn execute_playback_control_with_delta(
+    state: &Arc<ServerState>,
+    action: PlaybackControlRequestAction,
+    delta_s: Option<i32>,
+    level: Option<u8>,
+) -> Result<Value, AppError> {
+    let envelope = match action {
+        PlaybackControlRequestAction::Pause => resolve::pause(state.config.as_ref())
+            .await
+            .map_err(|err| map_resolve_error("playback_control", err))?,
+        PlaybackControlRequestAction::Stop => resolve::stop(state.config.as_ref())
+            .await
+            .map_err(|err| map_resolve_error("playback_control", err))?,
+        PlaybackControlRequestAction::Resume => {
+            let last = state.last_playback.read().await.clone();
+            if let Some(title) = last.title.as_deref() {
+                let name = title;
+                let content_type = match last.tier.as_deref() {
+                    Some("tier1") | Some("tier3") => ContentType::Audio,
+                    _ => ContentType::LiveRadio,
+                };
+                resolve::play(state.config.as_ref(), content_type, name)
+                    .await
+                    .map_err(|err| map_resolve_error("playback_control", err))?
+            } else {
+                return Err(AppError::PlaybackFailed {
+                    tool: Some("playback_control".to_string()),
+                    message: "no previous playback to resume".to_string(),
+                });
+            }
+        }
+        // Next/Previous are provider-aware: Spotify→API skip; BBC→graceful
+        // refusal. Route via playback_ops::skip (shared with voice path).
+        action @ (PlaybackControlRequestAction::Next | PlaybackControlRequestAction::Previous) => {
+            let action_name = match action {
+                PlaybackControlRequestAction::Next => "next",
+                PlaybackControlRequestAction::Previous => "previous",
+                _ => unreachable!(),
+            };
+            return Ok(dispatch_skip_mcp(state, action, action_name).await?);
+        }
+        // Restart is provider- and content-kind-aware: Spotify→seek 0;
+        // BBC on-demand→resolver seek 0; BBC live→schedule lookup + relative
+        // seek. Routes via playback_ops::restart (shared with voice path).
+        PlaybackControlRequestAction::Restart => {
+            return Ok(dispatch_restart_mcp(state).await?);
+        }
+        // BackToLive — return to live edge of BBC live radio (no-op for other
+        // providers/contexts). MCP path skips the parallel Piper TTS the voice
+        // path uses (no TTS service in the MCP envelope).
+        PlaybackControlRequestAction::BackToLive => {
+            return Ok(dispatch_back_to_live_mcp(state).await?);
+        }
+        // Volume: both providers route to host ALSA mixer via resolver
+        // `/volume/host` (§D9 forbids the Spotify Web API for volume).
+        action @ (PlaybackControlRequestAction::VolumeUp
+        | PlaybackControlRequestAction::VolumeDown) => {
+            let action_name = match action {
+                PlaybackControlRequestAction::VolumeUp => "volume_up",
+                PlaybackControlRequestAction::VolumeDown => "volume_down",
+                _ => unreachable!(),
+            };
+            // ±8 matches the per-level step of the calibrated absolute scale
+            // (level N → 28 + 8 * (N - 1)). Keeps "louder"/"quieter" coherent
+            // with `volume <N>` voice commands.
+            let delta: i32 = if matches!(action, PlaybackControlRequestAction::VolumeUp) {
+                8
+            } else {
+                -8
+            };
+            return Ok(dispatch_volume_mcp(state, action_name, delta).await?);
+        }
+        // SeekRelative — provider- and content-kind-aware time-based seek.
+        // Wired through to `playback_ops::seek_relative` in task 9.1.
+        PlaybackControlRequestAction::SeekRelative => {
+            return Ok(dispatch_seek_relative_mcp(state, delta_s).await?);
+        }
+        // VolumeSet — absolute host ALSA volume. Both providers route to
+        // `/volume/host` (§D9). `level` is the 0–10 user-facing integer.
+        PlaybackControlRequestAction::VolumeSet => {
+            return Ok(dispatch_volume_set_mcp(state, level).await?);
+        }
+        // ResumeProvider — provider-named resume. The generic entry carries no
+        // `target`; real MCP calls route via `http/tools.rs` directly to
+        // `dispatch_resume_provider_mcp` with the target. This arm guards the
+        // generic path (returns a missing-target envelope).
+        PlaybackControlRequestAction::ResumeProvider => {
+            return Ok(dispatch_resume_provider_mcp(state, None).await?);
+        }
+    };
+
+    let mut current = state.last_playback.write().await;
+    update_state_from_envelope(&mut current, &envelope);
+    drop(current);
+    // Refresh the BBC cold-replay cursor on explicit pause so a later
+    // "resume the BBC" after the session dies lands where the user left off.
+    if matches!(action, PlaybackControlRequestAction::Pause) {
+        refresh_last_bbc_position(state, envelope.position_s).await;
+    }
+    Ok(serde_json::to_value(envelope).expect("envelope should serialize"))
+}
+
+/// Thin MCP adapter for Next/Previous actions.
+///
+/// Delegates provider routing to `playback_ops::skip`, then maps
+/// `SkipOutcome` into the existing JSON envelope shapes and
+/// `PlaybackOpsError` into `AppError::PlaybackFailed` using the
+/// Display-driven prefix strings engineered onto that enum.
+async fn dispatch_skip_mcp(
+    state: &Arc<ServerState>,
+    action: PlaybackControlRequestAction,
+    action_name: &'static str,
+) -> Result<Value, AppError> {
+    let direction = match action {
+        PlaybackControlRequestAction::Next => SkipDirection::Next,
+        PlaybackControlRequestAction::Previous => SkipDirection::Previous,
+        _ => unreachable!("dispatch_skip_mcp called with non-skip action"),
+    };
+
+    match playback_skip(state, direction).await {
+        Ok(SkipOutcome::SpotifyOk) => Ok(json!({
+            "action": action_name,
+            "provider": "spotify",
+        })),
+        Ok(SkipOutcome::BbcNotSupported) => Ok(json!({
+            "action": action_name,
+            "status": "not_supported_for_provider",
+            "provider": "bbc",
+        })),
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
+        }),
+    }
+}
+
+/// Thin MCP adapter for Restart action.
+///
+/// Delegates provider routing and all seek logic to `playback_ops::restart`,
+/// then maps `RestartOutcome` into the existing JSON envelope shapes and
+/// `PlaybackOpsError` into `AppError::PlaybackFailed` using the
+/// Display-driven prefix strings. Spoken confirmations are not surfaced on
+/// the MCP path — only the structured `result` JSON is returned.
+async fn dispatch_restart_mcp(state: &Arc<ServerState>) -> Result<Value, AppError> {
+    match playback_restart(state).await {
+        Ok(RestartOutcome::SpotifyOk) => Ok(json!({
+            "action": "restart",
+            "provider": "spotify",
+        })),
+        Ok(RestartOutcome::BbcOnDemandOk) => Ok(json!({
+            "action": "restart",
+            "provider": "bbc",
+            "kind": "on_demand",
+        })),
+        Ok(RestartOutcome::BbcLiveOk {
+            rewound_s,
+            programme_title,
+        }) => Ok(json!({
+            "action": "restart",
+            "provider": "bbc",
+            "kind": "live",
+            "rewound_s": rewound_s,
+            "programme_title": programme_title,
+        })),
+        Ok(RestartOutcome::NothingPlaying) => Ok(json!({
+            "action": "restart",
+            "status": "nothing_playing",
+        })),
+        Ok(RestartOutcome::ResolverUnavailable) => Ok(json!({
+            "action": "restart",
+            "status": "resolver_unavailable",
+        })),
+        Ok(RestartOutcome::ScheduleUnavailable) => Ok(json!({
+            "action": "restart",
+            "status": "schedule_unavailable",
+            "provider": "bbc",
+            "kind": "live",
+        })),
+        Ok(RestartOutcome::RewindOutOfBuffer) => Ok(json!({
+            "action": "restart",
+            "status": "rewind_out_of_buffer",
+            "provider": "bbc",
+            "kind": "live",
+        })),
+        Ok(RestartOutcome::OnDemandSeekFailed) => Ok(json!({
+            "action": "restart",
+            "status": "seek_failed",
+            "provider": "bbc",
+            "kind": "on_demand",
+        })),
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
+        }),
+    }
+}
+
+/// MCP dispatch for BackToLive. Delegates provider routing and seek to
+/// `playback_ops::{back_to_live_precheck, back_to_live_seek}` — sequential,
+/// no TTS (MCP returns the structured envelope only).
+async fn dispatch_back_to_live_mcp(state: &Arc<ServerState>) -> Result<Value, AppError> {
+    match back_to_live_precheck(state).await {
+        BackToLivePrecheck::NotApplicableSpotify => {
+            return Ok(json!({
+                "action": "back_to_live",
+                "status": "not_applicable",
+                "provider": "spotify",
+            }));
+        }
+        BackToLivePrecheck::ResolverUnavailable => {
+            tracing::warn!(target: "playback_control", "resolver state fetch failed during MCP back_to_live");
+            return Ok(json!({ "action": "back_to_live", "status": "resolver_unavailable" }));
+        }
+        BackToLivePrecheck::NothingPlaying => {
+            return Ok(json!({ "action": "back_to_live", "status": "nothing_playing" }));
+        }
+        BackToLivePrecheck::OnDemandNoOp => {
+            return Ok(json!({
+                "action": "back_to_live",
+                "status": "not_applicable",
+                "provider": "bbc",
+                "kind": "on_demand",
+            }));
+        }
+        BackToLivePrecheck::LiveReady => {
+            // Continue to seek below.
+        }
+    }
+
+    match back_to_live_seek(state).await {
+        Ok(BackToLiveSeekOutcome::Ok { swapped }) => Ok(json!({
+            "action": "back_to_live",
+            "provider": "bbc",
+            "kind": "live",
+            "swapped": swapped,
+        })),
+        Ok(BackToLiveSeekOutcome::NothingPlaying) => {
+            Ok(json!({ "action": "back_to_live", "status": "nothing_playing" }))
+        }
+        Ok(BackToLiveSeekOutcome::OutOfBuffer) => {
+            Ok(json!({ "action": "back_to_live", "status": "seek_failed" }))
+        }
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
+        }),
+    }
+}
+
+/// MCP dispatch for VolumeUp/VolumeDown. Per §D9 both providers route to
+/// the host ALSA mixer via resolver `/volume/host`; envelope reports the
+/// `current_provider` for visibility but the underlying call is the same.
+///
+/// Delegates to `playback_ops::volume`; maps `PlaybackOpsError` to
+/// `AppError::PlaybackFailed` using the Display-driven prefix string.
+async fn dispatch_volume_mcp(
+    state: &Arc<ServerState>,
+    action_name: &'static str,
+    delta: i32,
+) -> Result<Value, AppError> {
+    // Read current_provider for envelope labeling only — not for routing.
+    let provider = *state.current_provider.read().await;
+    let provider_name = match provider {
+        Provider::Spotify => "spotify",
+        Provider::Bbc => "bbc",
+    };
+    match playback_volume(state, delta).await {
+        Ok(VolumeOutcome {
+            volume_percent,
+            clamped,
+        }) => Ok(json!({
+            "action": action_name,
+            "provider": provider_name,
+            "volume_percent": volume_percent,
+            "clamped": clamped,
+        })),
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
+        }),
+    }
+}
+
+/// MCP dispatch for `VolumeSet`. Per §D9 both providers route to the host
+/// ALSA mixer via resolver `/volume/host`; envelope reports `current_provider`
+/// for visibility. `level` is the 0–10 user-facing integer mapped linearly
+/// to 0–100 host percent.
+async fn dispatch_volume_set_mcp(
+    state: &Arc<ServerState>,
+    level: Option<u8>,
+) -> Result<Value, AppError> {
+    let level = match level {
+        Some(l) => l,
+        None => {
+            return Ok(json!({
+                "action": "volume_set",
+                "status": "missing_level",
+            }));
+        }
+    };
+
+    if level > 10 {
+        return Ok(json!({
+            "action": "volume_set",
+            "status": "level_out_of_range",
+        }));
+    }
+
+    // Calibrated mapping for the Pi's Apple-dongle Headphone control (dB-linear,
+    // dead zone below ~25%). Level 0 stays at 0% so "volume zero" is true mute.
+    let percent = if level == 0 { 0 } else { 28 + 8 * (level - 1) };
+    let provider = *state.current_provider.read().await;
+    let provider_name = match provider {
+        Provider::Spotify => "spotify",
+        Provider::Bbc => "bbc",
+    };
+
+    match playback_volume_set(state, percent).await {
+        Ok(VolumeOutcome {
+            volume_percent,
+            clamped,
+        }) => Ok(json!({
+            "action": "volume_set",
+            "provider": provider_name,
+            "level": level,
+            "volume_percent": volume_percent,
+            "clamped": clamped,
+        })),
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
+        }),
+    }
+}
+
+/// MCP dispatch for `SeekRelative`. Delegates provider routing and the
+/// actual seek to `playback_ops::seek_relative`. Wired up in tasks 5 + 9.
+async fn dispatch_seek_relative_mcp(
+    state: &Arc<ServerState>,
+    delta_s: Option<i32>,
+) -> Result<Value, AppError> {
+    use crate::playback_ops::{seek_relative, SeekRelativeOutcome};
+
+    let delta = match delta_s {
+        Some(d) => d,
+        None => {
+            return Ok(json!({
+                "action": "seek_relative",
+                "status": "missing_amount",
+            }));
+        }
+    };
+
+    match seek_relative(state, delta).await {
+        Ok(SeekRelativeOutcome::Seeked {
+            provider,
+            kind,
+            delta_s,
+            position_s,
+        }) => Ok(json!({
+            "action": "seek_relative",
+            "status": "seeked",
+            "provider": provider,
+            "kind": kind,
+            "delta_s": delta_s,
+            "position_s": position_s,
+        })),
+        Ok(SeekRelativeOutcome::ClampedEnd {
+            provider,
+            kind,
+            delta_s,
+            position_s,
+        }) => Ok(json!({
+            "action": "seek_relative",
+            "status": "clamped_end",
+            "provider": provider,
+            "kind": kind,
+            "delta_s": delta_s,
+            "position_s": position_s,
+        })),
+        Ok(SeekRelativeOutcome::ClampedBegin {
+            provider,
+            kind,
+            delta_s,
+            position_s,
+        }) => Ok(json!({
+            "action": "seek_relative",
+            "status": "clamped_begin",
+            "provider": provider,
+            "kind": kind,
+            "delta_s": delta_s,
+            "position_s": position_s,
+        })),
+        Ok(SeekRelativeOutcome::AtLiveEdge { delta_s }) => Ok(json!({
+            "action": "seek_relative",
+            "status": "at_live_edge",
+            "provider": "bbc",
+            "kind": "live",
+            "delta_s": delta_s,
+        })),
+        Ok(SeekRelativeOutcome::SwappedToLive { delta_s }) => Ok(json!({
+            "action": "seek_relative",
+            "status": "swapped_to_live",
+            "provider": "bbc",
+            "kind": "live",
+            "delta_s": delta_s,
+        })),
+        Ok(SeekRelativeOutcome::RewindOutOfBuffer { delta_s }) => Ok(json!({
+            "action": "seek_relative",
+            "status": "rewind_out_of_buffer",
+            "provider": "bbc",
+            "kind": "live",
+            "delta_s": delta_s,
+        })),
+        Ok(SeekRelativeOutcome::NothingPlaying) => Ok(json!({
+            "action": "seek_relative",
+            "status": "nothing_playing",
+        })),
+        Ok(SeekRelativeOutcome::ResolverUnavailable) => Ok(json!({
+            "action": "seek_relative",
+            "status": "resolver_unavailable",
+        })),
+        Ok(SeekRelativeOutcome::MissingAmount) => Ok(json!({
+            "action": "seek_relative",
+            "status": "missing_amount",
+        })),
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
+        }),
+    }
+}
+
+pub async fn record_playback_envelope(
+    state: &Arc<ServerState>,
+    tool: &str,
+    envelope: &PlaybackEnvelope,
+) {
+    let mut current = state.last_playback.write().await;
+    current.state = envelope.state.clone();
+    current.source = envelope.source.clone();
+    current.tool = Some(tool.to_string());
+    current.title = envelope.title.clone();
+    current.tier = envelope.tier.clone();
+    current.playback_target = None;
+    current.media_time = envelope.position_s;
+    current.duration = envelope.duration_s;
+}
+
+/// Record per-provider BBC memory on a successful play. The sole basis for
+/// the provider-named-resume "nothing playing on the BBC" decision and the
+/// cold-replay target. Live plays store `None` position (cold replay rejoins
+/// live); on-demand stores the play-start position (0), refreshed on pause
+/// by [`refresh_last_bbc_position`]. See `provider-named-resume` design D1.
+/// MCP dispatch for `ResumeProvider` (provider-named resume). Maps the
+/// common-crate `ResumeProviderTarget` onto the voice `ResumeTarget`, calls
+/// the shared `playback_ops::resume_provider` core (which defensively pauses
+/// the outgoing provider — there is no listen-window duck on the MCP path),
+/// and renders the structured outcome. See `provider-named-resume` task 6.
+pub(crate) async fn dispatch_resume_provider_mcp(
+    state: &Arc<ServerState>,
+    target: Option<radiobox_common::tool_schemas::ResumeProviderTarget>,
+) -> Result<Value, AppError> {
+    use radiobox_common::tool_schemas::ResumeProviderTarget;
+    use radiobox_voice::ResumeTarget;
+
+    let rt = match target {
+        Some(ResumeProviderTarget::Bbc) => ResumeTarget::Bbc,
+        Some(ResumeProviderTarget::Spotify) => ResumeTarget::Spotify,
+        None => {
+            return Ok(json!({
+                "action": "resume_provider",
+                "status": "missing_target",
+            }))
+        }
+    };
+    let target_name = match rt {
+        ResumeTarget::Bbc => "bbc",
+        ResumeTarget::Spotify => "spotify",
+    };
+
+    match crate::playback_ops::resume_provider(state, rt).await {
+        Ok(outcome) => {
+            use crate::playback_ops::ResumeProviderOutcome;
+            let mut env = json!({ "action": "resume_provider", "target": target_name });
+            match outcome {
+                ResumeProviderOutcome::BbcLive { station_id } => {
+                    env["outcome"] = json!("bbc_live");
+                    env["station_id"] = json!(station_id);
+                }
+                ResumeProviderOutcome::BbcOnDemand { title } => {
+                    env["outcome"] = json!("bbc_on_demand");
+                    env["title"] = json!(title);
+                }
+                ResumeProviderOutcome::Spotify { name } => {
+                    env["outcome"] = json!("spotify");
+                    env["name"] = json!(name);
+                }
+                ResumeProviderOutcome::NothingPlaying { .. } => {
+                    env["outcome"] = json!("nothing_playing");
+                    env["status"] = json!("nothing_playing");
+                }
+            }
+            Ok(env)
+        }
+        Err(err) => Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
+        }),
+    }
+}
+
+pub async fn record_last_bbc(
+    state: &Arc<ServerState>,
+    content_type: &ContentType,
+    name: &str,
+    envelope: &PlaybackEnvelope,
+) {
+    let (kind, station_or_title, position_s) = match content_type {
+        ContentType::LiveRadio => (BbcContentKind::Live, name.to_string(), None),
+        _ => (
+            BbcContentKind::OnDemand,
+            envelope.title.clone().unwrap_or_else(|| name.to_string()),
+            Some(envelope.position_s.unwrap_or(0.0)),
+        ),
+    };
+    *state.last_bbc.write().await = Some(LastBbc {
+        kind,
+        station_or_title,
+        position_s,
+    });
+}
+
+/// Refresh the stored on-demand BBC cursor when BBC is paused (listen-duck
+/// or explicit pause), so a later cold "resume the BBC" lands where the user
+/// left off. No-op for live memory (cold live replay rejoins live) or when
+/// the resolver did not report a position.
+pub async fn refresh_last_bbc_position(state: &Arc<ServerState>, position_s: Option<f64>) {
+    let Some(pos) = position_s else { return };
+    let mut guard = state.last_bbc.write().await;
+    if let Some(last) = guard.as_mut() {
+        if last.kind == BbcContentKind::OnDemand {
+            last.position_s = Some(pos);
+        }
+    }
+}
+
+fn update_state_from_envelope(current: &mut NowPlayingState, envelope: &PlaybackEnvelope) {
+    current.state = envelope.state.clone();
+    current.media_time = envelope.position_s;
+    current.duration = envelope.duration_s;
+    current.source = envelope.source.clone().or_else(|| current.source.clone());
+    current.title = envelope.title.clone().or_else(|| current.title.clone());
+    current.tier = envelope.tier.clone();
+}
+
+#[cfg(test)]
+mod back_to_live_mcp_tests;
+#[cfg(test)]
+mod last_bbc_memory_tests;
+#[cfg(test)]
+mod playback_ops_error_to_app_error_mapping;
+#[cfg(test)]
+mod restart_mcp_tests;
+#[cfg(test)]
+mod resume_provider_mcp_tests;
+#[cfg(test)]
+mod skip_mcp_tests;
+#[cfg(test)]
+mod tests_common;
+#[cfg(test)]
+mod volume_mcp_tests;
+#[cfg(test)]
+mod volume_set_mcp_tests;
