@@ -237,7 +237,7 @@ mod tests {
             "play audio in the kitchen",
             "play sound in the living room",
             "play jazz in the kitchen",
-            "switch to radio 4",   // BARE_SWITCH_RE requires a zone token
+            "switch to radio 4", // BARE_SWITCH_RE requires a zone token
             "put it down",
             "move on",
         ] {

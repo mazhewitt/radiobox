@@ -139,7 +139,9 @@ mod tests {
     #[test]
     fn parses_effective_zone_and_active_false() {
         assert_eq!(
-            parse_effective_zone(r#"{"zone":"living_room","preference":"living_room","active":true}"#),
+            parse_effective_zone(
+                r#"{"zone":"living_room","preference":"living_room","active":true}"#
+            ),
             Some(Zone::LivingRoom)
         );
         assert_eq!(
@@ -157,15 +159,27 @@ mod tests {
     #[test]
     fn interprets_set_zone_outcomes() {
         assert_eq!(
-            interpret_set_zone(true, r#"{"ok":true,"zone":"living_room"}"#, Zone::LivingRoom),
+            interpret_set_zone(
+                true,
+                r#"{"ok":true,"zone":"living_room"}"#,
+                Zone::LivingRoom
+            ),
             Some(SetZoneOutcome::Switched(Zone::LivingRoom))
         );
         assert_eq!(
-            interpret_set_zone(false, r#"{"ok":false,"zone":"kitchen","error":{"kind":"zone_unreachable"}}"#, Zone::LivingRoom),
+            interpret_set_zone(
+                false,
+                r#"{"ok":false,"zone":"kitchen","error":{"kind":"zone_unreachable"}}"#,
+                Zone::LivingRoom
+            ),
             Some(SetZoneOutcome::Unreachable)
         );
         assert_eq!(
-            interpret_set_zone(false, r#"{"error":{"kind":"pipewire_unavailable"}}"#, Zone::LivingRoom),
+            interpret_set_zone(
+                false,
+                r#"{"error":{"kind":"pipewire_unavailable"}}"#,
+                Zone::LivingRoom
+            ),
             Some(SetZoneOutcome::Unavailable)
         );
         // An unexpected non-2xx (e.g. 500) is a genuine error → None (map_resolver_error).

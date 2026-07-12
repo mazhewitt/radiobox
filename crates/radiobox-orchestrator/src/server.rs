@@ -611,7 +611,12 @@ impl ServerState {
             last_eq_profile: RwLock::new(None),
             warmup_lead_in_enabled: std::sync::atomic::AtomicBool::new(
                 std::env::var("RADIOBOX_WARMUP_LEAD_IN_ENABLED")
-                    .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+                    .map(|v| {
+                        matches!(
+                            v.trim().to_ascii_lowercase().as_str(),
+                            "1" | "true" | "yes" | "on"
+                        )
+                    })
                     .unwrap_or(false),
             ),
             warmup_skip_secs: std::sync::atomic::AtomicU64::new(
@@ -824,7 +829,13 @@ mod warmup_tests {
 
     #[test]
     fn disabled_never_warms() {
-        assert!(!warmup_should_lead_in(false, 0, false, None, Instant::now()));
+        assert!(!warmup_should_lead_in(
+            false,
+            0,
+            false,
+            None,
+            Instant::now()
+        ));
     }
 
     #[test]

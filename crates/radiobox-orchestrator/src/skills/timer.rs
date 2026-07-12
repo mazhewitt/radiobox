@@ -451,7 +451,8 @@ fn execute_query_timer(ctx: &OrchestratorContext) -> (Value, Confirmation) {
             let remaining = t.remaining(now).unwrap_or(std::time::Duration::ZERO);
             // "How long left" is always Piper — the remaining time can't be
             // enumerated as a canned WAV.
-            let confirmation = crate::timer::ack_for_query(remaining, t.is_paused()).into_confirmation();
+            let confirmation =
+                crate::timer::ack_for_query(remaining, t.is_paused()).into_confirmation();
             let result = json!({
                 "command": "query_timer",
                 "remaining_secs": remaining.as_secs(),

@@ -311,11 +311,21 @@ mod tests {
         // titles are exactly what the resolver's episode-aware parser now produces.
         let candidates = vec![
             candidate("m002y10k", "Politically"),
-            candidate("m002xjkx", "Politically — Ten Years After Brexit — 1. The Economy"),
+            candidate(
+                "m002xjkx",
+                "Politically — Ten Years After Brexit — 1. The Economy",
+            ),
             candidate("m00249zx", "More episodes of Politically"),
-            candidate("m002xjr4", "Politically — Ten Years After Brexit — 2. The Union"),
+            candidate(
+                "m002xjr4",
+                "Politically — Ten Years After Brexit — 2. The Union",
+            ),
         ];
-        let decision = select(&candidates, "Ten Years After Brexit 1. The Economy", &thresholds());
+        let decision = select(
+            &candidates,
+            "Ten Years After Brexit 1. The Economy",
+            &thresholds(),
+        );
         // m002xjkx is index 1 and the deterministic clear winner.
         assert_eq!(decision, RankDecision::DeterministicClear(1));
         // The bug-recurrence guard: this populated set must never be refused.

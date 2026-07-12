@@ -67,7 +67,10 @@ async fn say_start_timer_dispatches_canned_wav() {
         0,
         "canned-success path must not issue /cancel-ack"
     );
-    assert_eq!(json["result"]["tts"]["voice"], Value::String("canned".into()));
+    assert_eq!(
+        json["result"]["tts"]["voice"],
+        Value::String("canned".into())
+    );
     assert!(state.timer_service.snapshot().is_some());
 }
 
@@ -98,7 +101,10 @@ async fn say_start_timer_unusual_duration_falls_back_to_piper() {
         1,
         "unusual duration must synthesise via Piper"
     );
-    assert_eq!(json["result"]["tts"]["voice"], Value::String(PIPER_VOICE.into()));
+    assert_eq!(
+        json["result"]["tts"]["voice"],
+        Value::String(PIPER_VOICE.into())
+    );
     // The Piper path suppresses the satellite's deferred ack (which would
     // otherwise collide with the spoken prose) via a fire-and-forget
     // /cancel-ack — poll for it, since it races the /speak response.
@@ -225,7 +231,10 @@ async fn say_query_timer_falls_back_to_piper() {
         "query_timer must stay Piper-only"
     );
     assert_eq!(*piper_count.lock().unwrap(), 1);
-    assert_eq!(json["result"]["tts"]["voice"], Value::String(PIPER_VOICE.into()));
+    assert_eq!(
+        json["result"]["tts"]["voice"],
+        Value::String(PIPER_VOICE.into())
+    );
 }
 
 #[tokio::test]

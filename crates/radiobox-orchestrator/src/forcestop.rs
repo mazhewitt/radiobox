@@ -192,7 +192,10 @@ mod tests {
         // Immediately again → within cooldown → not rewritten, but still a stop.
         let again = client.signal().await.unwrap();
         assert_eq!(again, SignalOutcome::Cooldown);
-        assert!(again.stopping(), "cooldown still means the speaker is stopping");
+        assert!(
+            again.stopping(),
+            "cooldown still means the speaker is stopping"
+        );
 
         // After the cooldown elapses, a fresh signal is allowed again.
         tokio::time::sleep(Duration::from_millis(60)).await;

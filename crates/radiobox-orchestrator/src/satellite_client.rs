@@ -477,7 +477,8 @@ mod tests {
         // satellite), current_turn_epoch()==0 and no epoch query is sent —
         // the request stays byte-identical to the pre-epoch behaviour.
         use std::sync::{Arc, Mutex as StdMutex};
-        let captured: Arc<StdMutex<Option<String>>> = Arc::new(StdMutex::new(Some("sentinel".into())));
+        let captured: Arc<StdMutex<Option<String>>> =
+            Arc::new(StdMutex::new(Some("sentinel".into())));
         let cap = captured.clone();
         let router = Router::new().route(
             "/play-canned/:id",

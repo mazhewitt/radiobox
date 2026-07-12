@@ -632,7 +632,11 @@ pub async fn spawn_canned_satellite() -> (TestServer, Arc<Mutex<SatelliteCannedC
                 move |axum::extract::Path(id): axum::extract::Path<String>| {
                     let tracked = play_tracked.clone();
                     async move {
-                        tracked.lock().expect("canned calls lock").play_canned.push(id.clone());
+                        tracked
+                            .lock()
+                            .expect("canned calls lock")
+                            .play_canned
+                            .push(id.clone());
                         (
                             StatusCode::ACCEPTED,
                             Json(json!({ "id": id, "dispatched": true })),

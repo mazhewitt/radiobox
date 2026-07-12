@@ -234,57 +234,57 @@ async fn dispatch_and_fanout(state: Arc<ServerState>, payload: InboundPayload) {
     // Piper lead-in — skills that speak from within the router inherit it via
     // the `warmup_eligible` task-local.
     let dispatch_ok = crate::conversation::with_warmup_eligible(async {
-    let route_result = state.skill_router.route(&ctx, utterance).await;
-    match route_result.result {
-        Ok(outcome) => {
-            // WhatsApp text input has no preceding /listening/start, so
-            // end_listen is a no-op for the once-per-window guard. The
-            // call is here for symmetry with /say and /listen so that
-            // resume policy stays in one place.
-            state.conversation.end_listen_tts_only(&state, None).await;
-            // Mirror the voice/say path: speak the skill's structured
-            // confirmation in the kitchen (canned-WAV-first, Piper fallback)
-            // and fan the same text out to WhatsApp as a prose reply. Skills
-            // that speak themselves (e.g. shopping-list) return
-            // `confirmation: None` and stay silent here — no double-speak.
-            if let Some(confirmation) = &outcome.confirmation {
-                let _ =
-                    crate::confirmation::dispatch_confirmation_hinted(&state, confirmation).await;
-                if let Err(err) = state
-                    .whatsapp_client
-                    .send(&target.chat_jid, &confirmation.text)
-                    .await
-                {
-                    tracing::warn!(
-                        kind = "whatsapp_send_failed",
-                        chat_jid = %target.chat_jid,
-                        message_id = %target.message_id,
-                        error = ?err,
-                        "WA prose reply failed; kitchen TTS already spoke"
-                    );
+        let route_result = state.skill_router.route(&ctx, utterance).await;
+        match route_result.result {
+            Ok(outcome) => {
+                // WhatsApp text input has no preceding /listening/start, so
+                // end_listen is a no-op for the once-per-window guard. The
+                // call is here for symmetry with /say and /listen so that
+                // resume policy stays in one place.
+                state.conversation.end_listen_tts_only(&state, None).await;
+                // Mirror the voice/say path: speak the skill's structured
+                // confirmation in the kitchen (canned-WAV-first, Piper fallback)
+                // and fan the same text out to WhatsApp as a prose reply. Skills
+                // that speak themselves (e.g. shopping-list) return
+                // `confirmation: None` and stay silent here — no double-speak.
+                if let Some(confirmation) = &outcome.confirmation {
+                    let _ = crate::confirmation::dispatch_confirmation_hinted(&state, confirmation)
+                        .await;
+                    if let Err(err) = state
+                        .whatsapp_client
+                        .send(&target.chat_jid, &confirmation.text)
+                        .await
+                    {
+                        tracing::warn!(
+                            kind = "whatsapp_send_failed",
+                            chat_jid = %target.chat_jid,
+                            message_id = %target.message_id,
+                            error = ?err,
+                            "WA prose reply failed; kitchen TTS already spoke"
+                        );
+                    }
                 }
+                true
             }
-            true
+            Err(failure) => {
+                // Speak the kitchen error (mirror voice). The /say path runs
+                // the same call to render the error and speak it; we discard
+                // the Response and only keep the speak side effect.
+                let should_speak = failure.speak_error_on_failure;
+                let (confirmation_tts, existing_error_tts) =
+                    crate::http::take_skill_failure_tts_diagnostics(&failure);
+                let app_error = crate::http::skill_failure_to_app_error(failure);
+                let _ = crate::http::voice_error_response_with_policy(
+                    &state,
+                    app_error,
+                    confirmation_tts,
+                    existing_error_tts,
+                    should_speak,
+                )
+                .await;
+                false
+            }
         }
-        Err(failure) => {
-            // Speak the kitchen error (mirror voice). The /say path runs
-            // the same call to render the error and speak it; we discard
-            // the Response and only keep the speak side effect.
-            let should_speak = failure.speak_error_on_failure;
-            let (confirmation_tts, existing_error_tts) =
-                crate::http::take_skill_failure_tts_diagnostics(&failure);
-            let app_error = crate::http::skill_failure_to_app_error(failure);
-            let _ = crate::http::voice_error_response_with_policy(
-                &state,
-                app_error,
-                confirmation_tts,
-                existing_error_tts,
-                should_speak,
-            )
-            .await;
-            false
-        }
-    }
     })
     .await;
 
@@ -385,7 +385,9 @@ mod tests {
             reclaim_poll_interval_ms: 750,
             reclaim_cooldown_ms: 30_000,
             forcestop_enabled: false,
-            forcestop_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-forcestop.request"),
+            forcestop_sentinel_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-forcestop.request",
+            ),
             forcestop_cooldown_ms: 30_000,
         }
     }
@@ -713,8 +715,11 @@ mod tests {
     }
 
     /// Satellite stub recording the canned ids POSTed to `/play-canned/<id>`.
-    async fn spawn_canned_satellite_stub() -> (String, tokio::task::JoinHandle<()>, Arc<StdMutex<Vec<String>>>)
-    {
+    async fn spawn_canned_satellite_stub() -> (
+        String,
+        tokio::task::JoinHandle<()>,
+        Arc<StdMutex<Vec<String>>>,
+    ) {
         let ids: Arc<StdMutex<Vec<String>>> = Arc::new(StdMutex::new(Vec::new()));
         let tracked = ids.clone();
         let app = Router::new().route(

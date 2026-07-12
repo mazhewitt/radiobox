@@ -569,7 +569,10 @@ async fn recover_drifted_play(
         })
         .await;
     match device {
-        Some(device) => match spotify.play_context(&search.uri, &search.kind, &device).await {
+        Some(device) => match spotify
+            .play_context(&search.uri, &search.kind, &device)
+            .await
+        {
             Ok(()) => Ok(()),
             Err(err) if from_reclaim => {
                 // Spec (spotify-speaker-reclaim): the final retry failing is

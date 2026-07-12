@@ -85,11 +85,7 @@ fn test_config(dir: &TempDir) -> Config {
 
 /// Build the context with a wiremock-backed `SpotifyClient` swapped into the
 /// state (same pattern as `http/playback.rs` tests).
-async fn drift_ctx(
-    dir: &TempDir,
-    accounts: &MockServer,
-    api: &MockServer,
-) -> OrchestratorContext {
+async fn drift_ctx(dir: &TempDir, accounts: &MockServer, api: &MockServer) -> OrchestratorContext {
     let token_path = dir.path().join("spotify-token.json");
     std::fs::write(
         &token_path,

@@ -544,10 +544,7 @@ async fn spawn_ollama_returning_content(
 }
 
 /// `/listen` multipart carrying `source=follow_up` + the echoed `epoch`.
-fn follow_up_listen_request(
-    boundary: &str,
-    epoch: u64,
-) -> axum::http::Request<axum::body::Body> {
+fn follow_up_listen_request(boundary: &str, epoch: u64) -> axum::http::Request<axum::body::Body> {
     let body = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFFfakeWAVE\r\n\
          --{boundary}\r\nContent-Disposition: form-data; name=\"source\"\r\n\r\nfollow_up\r\n\

@@ -147,7 +147,11 @@ async fn dev_mock_serves_full_play_path_for_every_selection_kind() {
             .await
             .expect("play_context ok");
 
-        match client.currently_playing().await.expect("currently-playing ok") {
+        match client
+            .currently_playing()
+            .await
+            .expect("currently-playing ok")
+        {
             NowPlaying::Playing { title, .. } => {
                 assert!(!title.is_empty(), "now-playing title should be populated");
             }
