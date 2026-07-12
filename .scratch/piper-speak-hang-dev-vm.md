@@ -1,6 +1,6 @@
 # Bug: Piper `/speak` hangs on the dev VM (while `/health` is 200)
 
-Status: needs-triage
+Status: needs-info (2026-07-12) — likely cleared by full-stack redeploy; re-verify /speak on the VM before diagnosing, see Comments
 Reported: 2026-07-08
 Reporter: mazda (observed while live-verifying timer-improvements issue 01)
 
@@ -60,3 +60,18 @@ Run `diagnose` against the VM Piper + PipeWire: inspect `radiobox-piper` logs
 during a `/speak`, check `pw-cli`/`wpctl status` in the piper (and pipewire)
 container for a live playback sink, and whether more than one PipeWire daemon
 is contending for it.
+
+## Comments
+
+**2026-07-12 — likely cleared by redeploy; re-verify before diagnosing.**
+After `make deploy-vm` (fresh containers) the full `make test-all` passed
+INCLUDING the follow-up clarify real-Gemma e2e class-3 leg — the exact
+Piper-spoken path this issue blocked ("class 3 played
+station_id=bbc_radio_fourfm"). So the wedge either clears on container
+restart (consistent with the wedged-PipeWire-graph hypothesis — restart of
+`radiobox-piper` alone did NOT fix it on 07-08, but the full-stack redeploy
+also restarts the pipewire container) or the fault is intermittent. Next
+person: `curl -X POST http://127.0.0.1:8091/speak -d '{"text":"test"}'`
+from the VM before burning diagnosis time. If it recurs, the restart-scope
+observation (piper-alone insufficient, pipewire+piper sufficient) narrows
+the wedge to the PipeWire container side.
