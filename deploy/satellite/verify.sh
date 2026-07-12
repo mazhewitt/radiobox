@@ -1158,11 +1158,16 @@ xvf_pcm_value() { # $1 = numid
 if ! run_remote_root "arecord -l 2>/dev/null | grep -qi 'Array'" 2>/dev/null; then
   probe_pass "Probe XVF3: skipped — no hw:CARD=Array enumerated on this host; PCM-baseline restore is an XVF-host concern"
 else
-  # The baseline is whatever Ansible templated into the installed oneshot —
-  # parse it from the unit so the probe never drifts from the deployed value.
+  # The targets are whatever Ansible templated into the installed oneshot —
+  # parse them from the unit so the probe never drifts from deployed values.
+  # numid 5 = the volume baseline; numid 6 = the DAC/line-out gain (NOT a
+  # volume knob — it attenuates the whole audible chain; found 2026-07-12).
   xvf3_baseline="$(run_remote_root "systemctl cat ${XVF_PCM_RESTORE_UNIT} 2>/dev/null | grep -oE 'numid=5 [0-9]+' | head -1 | grep -oE '[0-9]+\$'" 2>/dev/null | tr -d '\r\n')"
-  if [[ -z "$xvf3_baseline" ]]; then
-    probe_fail "Probe XVF3: ${XVF_PCM_RESTORE_UNIT} oneshot is not installed (or contains no 'numid=5 <baseline>' apply) — the PCM level silently resets to the UAC default on every XVF re-enumeration"
+  xvf3_out_gain="$(run_remote_root "systemctl cat ${XVF_PCM_RESTORE_UNIT} 2>/dev/null | grep -oE 'numid=6 [0-9]+' | head -1 | grep -oE '[0-9]+\$'" 2>/dev/null | tr -d '\r\n')"
+  if [[ -z "$xvf3_baseline" || -z "$xvf3_out_gain" ]]; then
+    probe_fail "Probe XVF3: ${XVF_PCM_RESTORE_UNIT} oneshot is not installed (or lacks the 'numid=5 <baseline>' / 'numid=6 <out-gain>' applies) — the PCM level silently resets to the UAC default on every XVF re-enumeration"
+  elif (( xvf3_out_gain != 60 )); then
+    probe_fail "Probe XVF3: ${XVF_PCM_RESTORE_UNIT} restores numid 6 to ${xvf3_out_gain}, not 60 — numid 6 is the DAC/line-out path gain, not a volume knob; below 60 it attenuates the entire audible chain under every volume control (2026-07-12 incident)"
   elif ! run_remote_root "grep -q '${XVF_PCM_RESTORE_UNIT}' '${XVF_REPLUG_RULE_PATH}'" 2>/dev/null; then
     probe_fail "Probe XVF3: udev rule ${XVF_REPLUG_RULE_PATH} does not fire ${XVF_PCM_RESTORE_UNIT}"
   else
@@ -1187,17 +1192,17 @@ else
         sleep 3
         xvf3_v5="$(xvf_pcm_value 5 | tr -d '\r\n')"
         xvf3_v6="$(xvf_pcm_value 6 | tr -d '\r\n')"
-        if [[ "$xvf3_v5" == "$xvf3_baseline" && "$xvf3_v6" == "$xvf3_baseline" ]]; then
+        if [[ "$xvf3_v5" == "$xvf3_baseline" && "$xvf3_v6" == "$xvf3_out_gain" ]]; then
           xvf3_restored=true
           break
         fi
       done
       if [[ "$xvf3_restored" == true ]]; then
-        probe_pass "Probe XVF3: synthetic XVF re-add event restored the PCM baseline (numid 5/6 → ${xvf3_baseline}) via ${XVF_PCM_RESTORE_UNIT}"
+        probe_pass "Probe XVF3: synthetic XVF re-add event restored the PCM baseline (numid 5 → ${xvf3_baseline}) and line-out gain (numid 6 → ${xvf3_out_gain}) via ${XVF_PCM_RESTORE_UNIT}"
       else
         # Don't leave the box at the decoy level.
-        run_remote_root "amixer -c Array cset numid=5 ${xvf3_baseline} >/dev/null; amixer -c Array cset numid=6 ${xvf3_baseline} >/dev/null" 2>/dev/null || true
-        probe_fail "Probe XVF3: PCM level did not return to baseline ${xvf3_baseline} within 30s of a synthetic XVF re-add event (numid5=${xvf3_v5:-?} numid6=${xvf3_v6:-?}) — check 'journalctl -u ${XVF_PCM_RESTORE_UNIT}' and 'udevadm test' on the card"
+        run_remote_root "amixer -c Array cset numid=5 ${xvf3_baseline} >/dev/null; amixer -c Array cset numid=6 ${xvf3_out_gain} >/dev/null" 2>/dev/null || true
+        probe_fail "Probe XVF3: PCM did not return to numid5=${xvf3_baseline}/numid6=${xvf3_out_gain} within 30s of a synthetic XVF re-add event (numid5=${xvf3_v5:-?} numid6=${xvf3_v6:-?}) — check 'journalctl -u ${XVF_PCM_RESTORE_UNIT}' and 'udevadm test' on the card"
       fi
     else
       probe_fail "Probe XVF3: failed to set a decoy PCM level or fire a synthetic udev add event for the XVF card"

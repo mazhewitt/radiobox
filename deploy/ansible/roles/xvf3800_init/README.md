@@ -111,8 +111,11 @@ enumeration, not just on reboot — and the firmware re-asserts it at the
 restore` have run (proven on the kitchen Pi 2026-06-06; a settled value is
 stable). The role therefore installs `radiobox-xvf3800-pcm-restore.service`,
 a oneshot fired by `86-radiobox-xvf3800-replug.rules` on every XVF sound-card
-add event, which re-applies `xvf3800_init_pcm_baseline` to numids 5/6 every
-2 s for ~12 s so the last write lands after the firmware's late reset.
+add event, which re-applies `xvf3800_init_pcm_baseline` to numid 5 and
+`xvf3800_init_pcm_out_gain` (60) to numid 6 every 2 s for ~12 s so the last
+write lands after the firmware's late reset. numid 6 is the DAC/line-out
+path gain, not a volume knob — it must stay at 60 or the whole audible
+chain is attenuated below every volume control (2026-07-12).
 Verified by `verify.sh` Probe XVF3 (mechanism only — the firmware race
 itself needs a physical replug). Note this restores the *baseline*, not a
 user-set volume level (the resolver keeps no volume state). History in
