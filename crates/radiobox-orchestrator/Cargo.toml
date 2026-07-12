@@ -59,4 +59,8 @@ uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
 tokio = { version = "1", features = ["full", "test-util"] }
 wiremock = "0.6"
+# In-process tonic ASR stub for tests/http_listen_follow_up.rs (mirrors
+# radiobox-asr-client/tests/channel_reuse.rs).
+tonic = "0.12"
+tokio-stream = { version = "0.1", features = ["net"] }
 

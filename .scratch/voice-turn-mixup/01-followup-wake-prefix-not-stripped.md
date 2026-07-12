@@ -1,6 +1,6 @@
 # Bug: follow-up transcripts keep the wake-phrase prefix, mis-biasing the picker
 
-Status: ready-for-agent
+Status: fixed (2026-07-11) — see Comments
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod incident, turn `2aae3544-6089-4327-bd6f-1ef1101ba352`)
@@ -69,3 +69,23 @@ boop is reasonable, but at minimum it must not be routed as a command.
 - Consider adding "hey jarvis, set volume N" (follow-up form) to the picker
   classifier corpus (`.scratch/picker-classifier-corpus-growth/` is the
   ongoing effort) so the classifier is also robust when a prefix survives.
+
+## Comments
+
+**2026-07-11 — FIXED.** `wake_phrase::maybe_strip` is now the policy gate in
+`http/listen.rs`: `wakeword` → the configured aggressive pattern as before;
+`follow_up` → a new `strip_follow_up` with a fixed, start-anchored,
+conservative pattern (`FOLLOW_UP_WAKE_PREFIX_PATTERN`). Design deviation
+from the recommendation above, deliberately: the wakeword pattern's
+bare-leading-j-word and "now this is" fallbacks are only safe when the
+preroll guarantees the wake phrase is present — on a follow-up they would
+eat real utterances ("jump back thirty seconds", "just play radio 4",
+"jazz please"), so follow_up requires an explicit hey/hi/ok/okay/ay/may/my
+prefix before a j-word. Locked decisions: wake-phrase-only follow-up →
+existing `stripped_empty` short-circuit (late-boop, no routing); strip-miss
+on follow_up is silent (normal case). Tests: 10 new unit tests in
+`wake_phrase.rs` incl. a conservatism table; new e2e in
+`tests/http_listen_follow_up.rs` driving `/listen` through an in-process
+tonic gRPC ASR stub (first ASR stub in the integration suite — reusable).
+`make test-local` + `make test-all` green. Corpus note above remains open
+for `.scratch/picker-classifier-corpus-growth/`.

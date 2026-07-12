@@ -9,6 +9,7 @@ pub mod follow_up;
 pub mod forcestop;
 pub mod health;
 pub mod http;
+pub mod non_speech;
 pub mod on_demand;
 pub mod playback_intent;
 pub mod playback_ops;

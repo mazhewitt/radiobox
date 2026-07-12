@@ -22,14 +22,25 @@ pub enum StripOutcome {
     Missed,
 }
 
-/// Policy gate around [`strip`]. Returns `StripOutcome::Missed` for any
-/// `source` other than `"wakeword"` (so the strip doesn't touch
-/// `radiobox listen <wav>` CLI flows or other non-satellite callers).
+/// Policy gate around [`strip`] and [`strip_follow_up`]. Dispatches on
+/// `source`:
+///
+/// - `"wakeword"` → [`strip`] with the configured wakeword regex. The
+///   preroll ring buffer on the satellite guarantees the WAV starts with
+///   the wake phrase, so the aggressive fallback alternations (bare leading
+///   j-word, "now this is" mishearing heuristic) are safe.
+/// - `"follow_up"` → [`strip_follow_up`] with a fixed, conservative pattern.
+///   A follow-up transcript has no such guarantee — normal utterances like
+///   "jump back thirty seconds", "just play radio 4", "jazz please" must
+///   NOT be stripped. Follow-up strictly requires an explicit
+///   hey/hi/ok/okay/ay/may/my prefix before a j-word.
+/// - any other value → `StripOutcome::Missed`.
 pub fn maybe_strip(source: &str, transcript: &str, pattern: &str) -> StripOutcome {
-    if source != "wakeword" {
-        return StripOutcome::Missed;
+    match source {
+        "wakeword" => strip(transcript, pattern),
+        "follow_up" => strip_follow_up(transcript),
+        _ => StripOutcome::Missed,
     }
-    strip(transcript, pattern)
 }
 
 /// Apply the wake-phrase strip to `transcript`.
@@ -50,8 +61,8 @@ pub fn strip(transcript: &str, pattern: &str) -> StripOutcome {
         Ok(re) => re,
         Err(err) => {
             tracing::warn!(
-                pattern = %pattern,
-                error = %err,
+               pattern = %pattern,
+               error = %err,
                 "wake.strip_regex_invalid; falling through unstripped"
             );
             return StripOutcome::Missed;
@@ -61,6 +72,48 @@ pub fn strip(transcript: &str, pattern: &str) -> StripOutcome {
         return StripOutcome::Missed;
     };
     let remainder = transcript[last_match.end()..].trim();
+    if remainder.is_empty() {
+        StripOutcome::StrippedEmpty
+    } else {
+        StripOutcome::Stripped(remainder.to_string())
+    }
+}
+
+/// Fixed, conservative wake-phrase pattern for `source=follow_up`.
+///
+/// Unlike `DEFAULT_PATTERN`, this does NOT include the bare-leading-j-word
+/// fallback or the "now this is" mishearing heuristic — those are only safe
+/// for `source=wakeword` where the satellite preroll buffer guarantees the
+/// audio started with the wake phrase. A follow-up transcript could be any
+/// user utterance, so we require an explicit hey/hi/ok/okay/ay/may/my
+/// prefix before a j-word.
+const FOLLOW_UP_WAKE_PREFIX_PATTERN: &str =
+    r"^\s*-?\s*(?:\b(?:hey|hi|ok|okay|ay|may|my)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+";
+
+/// Apply the wake-phrase strip to a `source=follow_up` transcript.
+///
+/// Uses a fixed, start-anchored, case-insensitive pattern. A match at the
+/// start of the transcript means the user re-uttered the wake phrase;
+/// everything after it is the actual command. A non-match is a `Missed` —
+/// the LLM should see the full transcript.
+pub fn strip_follow_up(transcript: &str) -> StripOutcome {
+    let re = match compile(FOLLOW_UP_WAKE_PREFIX_PATTERN) {
+        Ok(re) => re,
+        Err(err) => {
+            tracing::warn!(
+            error = %err,
+              "wake.follow_up_regex_invalid; falling through unstripped"
+            );
+            return StripOutcome::Missed;
+        }
+    };
+    let Some(m) = re.find(transcript) else {
+        return StripOutcome::Missed;
+    };
+    if m.start() != 0 {
+        return StripOutcome::Missed;
+    };
+    let remainder = transcript[m.end()..].trim();
     if remainder.is_empty() {
         StripOutcome::StrippedEmpty
     } else {
@@ -166,7 +219,7 @@ mod tests {
 
     #[test]
     fn strip_empty_returns_stripped_empty_with_trailing_whitespace() {
-        let out = strip("hey jarvis   ", DEFAULT_PATTERN);
+        let out = strip("hey jarvis    ", DEFAULT_PATTERN);
         assert_eq!(out, StripOutcome::StrippedEmpty);
     }
 
@@ -361,5 +414,66 @@ mod tests {
             strip("now this works", DEFAULT_PATTERN),
             StripOutcome::Missed
         );
+    }
+
+    // --- prod incident 2026-07-08 — follow-up wake-prefix not stripped
+    // Ref: .scratch/voice-turn-mixup/01-followup-wake-prefix-not-stripped.md
+
+    #[test]
+    fn followup_strips_hey_jarvis_with_comma_and_period() {
+        let out = maybe_strip("follow_up", "hey jarvis, set volume 7.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("set volume 7.".to_string()));
+    }
+
+    #[test]
+    fn followup_strips_hey_jarvis_without_punctuation() {
+        let out = maybe_strip("follow_up", "hey jarvis set volume 7", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("set volume 7".to_string()));
+    }
+
+    #[test]
+    fn followup_strips_my_jarvis_prefix() {
+        let out = maybe_strip("follow_up", "my jarvis stop", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("stop".to_string()));
+    }
+
+    #[test]
+    fn followup_misses_command_without_wake_prefix() {
+        let out = maybe_strip("follow_up", "set volume 7", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Missed);
+    }
+
+    #[test]
+    fn followup_stripped_empty_for_wake_phrase_only() {
+        let out = maybe_strip("follow_up", "hey jarvis", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::StrippedEmpty);
+    }
+
+    #[test]
+    fn followup_stripped_empty_for_wake_phrase_with_trailing_punct() {
+        let out = maybe_strip("follow_up", "hey jarvis.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::StrippedEmpty);
+    }
+
+    #[test]
+    fn followup_conservatism_no_false_strips() {
+        // Defence against over-reach: none of these should strip when
+        // source=follow_up — they contain no wake-phrase prefix.
+        let cases = [
+            "jump back thirty seconds",
+            "just play radio 4",
+            "jazz please",
+            "play hey jude",
+            "now this is set volume 7.",
+        ];
+        for case in cases {
+            let out = maybe_strip("follow_up", case, DEFAULT_PATTERN);
+            assert_eq!(
+                out,
+                StripOutcome::Missed,
+                "expected '{}' to be a miss, not a strip",
+                case
+            );
+        }
     }
 }
