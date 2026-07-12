@@ -82,3 +82,49 @@ Marked `ready-for-agent` for the *mechanism* (healthcheck + restart), but the
 drifted-but-listed from healthy, and how to repro). Pin those down in the
 proposal/design step before implementation, or split a `needs-info`
 investigation task off the front.
+
+## Comments
+
+- 2026-07-11: **Recurrence captured live in Loki** (all times UTC; user-facing
+  symptom: "Sorry, Spotify isn't reachable right now" on "play charlie xcx on
+  spotify"). This is drift, NOT the revoked-token bug — the orchestrator's
+  refresh token rotated successfully at 15:43:46 the same afternoon
+  (`spotify: rotated refresh_token persisted`), and there is no
+  `invalid_grant`/`Degraded` in the 48h window. (A Degraded client also speaks
+  "isn't authorised", not "isn't reachable" — `skills/spotify.rs:762,857-859`.)
+
+  Timeline:
+  - librespot had been churning for days: `Connection to server closed` 07-09
+    15:57, 07-10 05:09, 07-11 01:06 and 10:23, with periodic re-auths, on a
+    long-lived container.
+  - 15:43:47–15:47:38 — librespot stuck in a reconnect loop: re-`Authenticated`
+    every ~6 s, `dealer: Wasn't able to reply to dealer request: channel
+    closed`, `couldn't load context info: context is not available`, spirc
+    reporting stale session `d64299b1…` with `active device is <>`.
+  - 15:47:29 — turn "play charlie xcx on spotify" claimed by the spotify skill.
+  - 15:47:31 — device lookup missed → `reclaim: signalled host reclaim trigger`.
+  - 15:47:32 — `reclaim: Radiobox re-registered after reclaim` — **race**: the
+    750 ms device-list poll (`reclaim.rs`) was satisfied by the OLD wedged
+    librespot re-registering in its reconnect loop; the reclaim oneshot's
+    `systemctl restart radiobox-librespot` had only just sent SIGTERM, which
+    the wedged process ignored (podman: `StopSignal SIGTERM failed … resorting
+    to SIGKILL` at 15:47:42).
+  - 15:47:33 — transfer retry against that zombie device →
+    `transfer HTTP 500 Internal Server Error` → `SpotifyError::Unreachable` →
+    spoken error (`skills/spotify.rs:798-807`).
+  - 15:47:42–44 — old container SIGKILLed, fresh librespot up,
+    `session update: <Ok(NEW_SESSION)>`, track loads fine. Self-healed ~10 s
+    AFTER the user already heard the failure.
+
+  **New facet for the design:** drift can present as device-ABSENT (not just
+  listed-but-500), so the existing DeviceNotFound auto-reclaim does fire — but
+  its "re-registered" probe can't distinguish the dying old process from the
+  restarted one, and a wedged librespot ignores SIGTERM so the restart takes
+  the full 10 s kill timeout, losing the race with the 20 s reclaim window's
+  transfer retry. Fixes worth folding in: (a) treat a transfer-500 after
+  reclaim as "keep polling until the restart completes, retry once more"
+  rather than terminal; (b) have the probe require a *new* librespot session
+  (or wait for the unit restart to finish) before declaring re-registered;
+  (c) the original ask — proactive drift detection so it never reaches a user
+  turn. Repro unknown from the original filing is now partly answered: the
+  drift signature in logs is the dealer-channel-closed reconnect loop.
