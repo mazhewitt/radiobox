@@ -71,10 +71,10 @@ impl SpotifyClient {
                 });
             }
             if status.is_server_error() {
-                return Err(SpotifyError::Unreachable(format!(
-                    "transfer HTTP {}: {}",
-                    status, text
-                )));
+                return Err(SpotifyError::TransferFailed {
+                    status: status.as_u16(),
+                    body: text,
+                });
             }
             if is_benign_restriction(status, &text) {
                 // Device just (re)registered or is already active on this

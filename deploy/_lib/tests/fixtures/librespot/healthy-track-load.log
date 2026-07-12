@@ -1,0 +1,32 @@
+1783784862.156853 time="2026-07-11T17:47:42+02:00" level=warning msg="StopSignal SIGTERM failed to stop container radiobox-librespot in 10 seconds, resorting to SIGKILL"
+1783784862.160612 conmon d3a918a9ee0136c5f9f9 <nwarn>: Failed to open cgroups file: /sys/fs/cgroup/system.slice/radiobox-librespot.service/libpod-payload-d3a918a9ee0136c5f9f91151f984df8e72e81757dff80f3739600f921f8ff6ac/memory.events
+1783784862.170650 2026-07-11 17:47:42.170478754 +0200 CEST m=+10.055224480 container died d3a918a9ee0136c5f9f91151f984df8e72e81757dff80f3739600f921f8ff6ac (image=docker.io/giof71/librespot:bookworm-2026-03-14, name=radiobox-librespot, PODMAN_SYSTEMD_UNIT=radiobox-librespot.service, maintainer=GioF71, source=https://github.com/GioF71/librespot-docker)
+1783784862.252302 2026-07-11 17:47:42.25209356 +0200 CEST m=+10.136839305 container remove d3a918a9ee0136c5f9f91151f984df8e72e81757dff80f3739600f921f8ff6ac (image=docker.io/giof71/librespot:bookworm-2026-03-14, name=radiobox-librespot, PODMAN_SYSTEMD_UNIT=radiobox-librespot.service, maintainer=GioF71, source=https://github.com/GioF71/librespot-docker)
+1783784862.262651 2026-07-11 17:47:42.262338387 +0200 CEST m=+10.147084113 volume remove 8f0df03821faf619ecc022f314af8d059aa9ecf792cd8994d56aad23bde84677
+1783784862.269546 2026-07-11 17:47:42.269497526 +0200 CEST m=+10.154243252 volume remove adbfe6811c0f32b7f66cfdce19fc46b21b277e624bbd563c1c5018924929dc4c
+1783784862.277165 2026-07-11 17:47:42.277124489 +0200 CEST m=+10.161870216 volume remove 95eb7503c6a110d4c52e93cc98130a0736dcfef7ff9bb28711868aa7d9d5ef04
+1783784862.284601 2026-07-11 17:47:42.284563456 +0200 CEST m=+10.169309182 volume remove 4d68035c15873c8f339149c0dd0dc11dd4cca8d66a3f5c0c34c9cc401008d08a
+1783784862.284772 d3a918a9ee0136c5f9f91151f984df8e72e81757dff80f3739600f921f8ff6ac
+1783784862.508838 2026-07-11 17:47:42.508740281 +0200 CEST m=+0.049451684 volume create 2bfc059663a2afb089f221552f27aebb7640583617dbb049105c516713f6a2e4
+1783784862.516075 2026-07-11 17:47:42.516038917 +0200 CEST m=+0.056750339 volume create d19afbb61067e71aed4411d25f97100feaded60e72a0686b41c623ace4d51832
+1783784862.523321 2026-07-11 17:47:42.523267758 +0200 CEST m=+0.063979161 volume create 187af0c5e9f2c1485bed0608dc972820288eccc5d868a82a953635a6f78fde83
+1783784862.530345 2026-07-11 17:47:42.530300435 +0200 CEST m=+0.071011839 volume create 973d5576618bf26ced09c01e6c9cad2cc3e749d95560db68cd00e0453e1373e6
+1783784862.542781 2026-07-11 17:47:42.542696578 +0200 CEST m=+0.083407981 container create fbb21045455b2932cfaa13d348288397864149a519c09a79ccb00d0764915b3c (image=docker.io/giof71/librespot:bookworm-2026-03-14, name=radiobox-librespot, PODMAN_SYSTEMD_UNIT=radiobox-librespot.service, maintainer=GioF71, source=https://github.com/GioF71/librespot-docker)
+1783784862.578455 2026-07-11 17:47:42.488796822 +0200 CEST m=+0.029508243 image pull 79ba2e1f02a2e858a93110c372e2bc407107104718a2e856814bdb33741d0b9f docker.io/giof71/librespot:bookworm-2026-03-14
+1783784862.584303 conmon fbb21045455b2932cfaa <nwarn>: Failed to add inotify watch for /sys/fs/cgroup/system.slice/radiobox-librespot.service/libpod-payload-fbb21045455b2932cfaa13d348288397864149a519c09a79ccb00d0764915b3c/memory.events
+1783784862.594801 2026-07-11 17:47:42.594731681 +0200 CEST m=+0.135443102 container init fbb21045455b2932cfaa13d348288397864149a519c09a79ccb00d0764915b3c (image=docker.io/giof71/librespot:bookworm-2026-03-14, name=radiobox-librespot, source=https://github.com/GioF71/librespot-docker, PODMAN_SYSTEMD_UNIT=radiobox-librespot.service, maintainer=GioF71)
+1783784862.597303 2026-07-11 17:47:42.597202861 +0200 CEST m=+0.137914264 container start fbb21045455b2932cfaa13d348288397864149a519c09a79ccb00d0764915b3c (image=docker.io/giof71/librespot:bookworm-2026-03-14, name=radiobox-librespot, maintainer=GioF71, source=https://github.com/GioF71/librespot-docker, PODMAN_SYSTEMD_UNIT=radiobox-librespot.service)
+1783784862.618826 fbb21045455b2932cfaa13d348288397864149a519c09a79ccb00d0764915b3c
+1783784862.714149 [2026-07-11T15:47:42Z INFO  librespot] librespot 0.8.0 d36f9f1 (Built on 2026-03-14, Build ID: E2csXGin, Profile: release)
+1783784862.715610 [2026-07-11T15:47:42Z INFO  librespot_playback::mixer::softmixer] Mixing with softvol and volume control: Log(60.0)
+1783784862.715824 [2026-07-11T15:47:42Z INFO  librespot_playback::convert] Converting with ditherer: tpdf
+1783784862.715983 [2026-07-11T15:47:42Z INFO  librespot_playback::audio_backend::pulseaudio] Using PulseAudioSink with format: S16
+1783784863.199323 [2026-07-11T15:47:43Z INFO  librespot_core::session] Connecting to AP "ap-gew4.spotify.com:4070"
+1783784863.303772 [2026-07-11T15:47:43Z INFO  librespot_core::session] Authenticated as '1x4hfm5knxrmd2mgd9u3ibtlk' !
+1783784863.303958 [2026-07-11T15:47:43Z INFO  librespot_core::session] Country: "CH"
+1783784863.493510 [2026-07-11T15:47:43Z INFO  librespot_core::spclient] Resolved "gew4-spclient.spotify.com:443" as spclient access point
+1783784863.663321 [2026-07-11T15:47:43Z INFO  librespot_connect::spirc] active device is <> with session <d64299b1d7b54e9ab707300f797cb99d>
+1783784863.896505 [2026-07-11T15:47:43Z WARN  librespot_connect::state::context] couldn't load context info because: context is not available. type: Default
+1783784863.949027 [2026-07-11T15:47:43Z INFO  librespot_playback::player] Loading <American Pie> with Spotify URI <spotify:track:1fDsrQ23eTAVFElUMaf38X>
+1783784864.479527 [2026-07-11T15:47:44Z INFO  librespot_connect::spirc] session update: <Ok(NEW_SESSION)> for self, current session_id 4694ff9728864e77a00c897b3f7b2584, new session_id 42c2ca8397c82ca0c3359407a1a0e968
+1783784865.063697 [2026-07-11T15:47:45Z INFO  librespot_playback::player] <American Pie> (516893 ms) loaded

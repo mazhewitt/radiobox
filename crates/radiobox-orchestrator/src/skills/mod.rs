@@ -106,6 +106,8 @@ pub struct RouteResult {
 mod assembly_snapshot_tests;
 #[cfg(test)]
 mod router_tests;
+#[cfg(test)]
+mod spotify_drift_tests;
 
 /// Where to fan out the result of an inbound text command back to the
 /// originating channel. Today only WhatsApp inbound (`POST /whatsapp/inbound`)

@@ -414,10 +414,34 @@ impl ServerState {
         let spotify_client = Arc::new(SpotifyClient::from_token_file(
             config.spotify_token_path.clone(),
         ));
+        // The restart-completion stamp shares the sentinel's bind-mounted
+        // trigger directory (fixed filename, mirrored in the host oneshot
+        // scripts) — no separate config knob or mount needed.
+        let reclaim_stamp_path = config
+            .reclaim_sentinel_path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("/var/lib/radiobox/reclaim"))
+            .join("librespot-restart.stamp");
+        // The host oneshot scripts hardcode the stamp location; a relocated
+        // sentinel dir (RADIOBOX_RECLAIM_SENTINEL_PATH) silently desyncs the
+        // two and every recovery would time out — surface it at boot.
+        if config.reclaim_enabled
+            && reclaim_stamp_path
+                != std::path::Path::new("/var/lib/radiobox/reclaim/librespot-restart.stamp")
+        {
+            tracing::warn!(
+                target: "reclaim",
+                stamp_path = %reclaim_stamp_path.display(),
+                "derived restart-stamp path differs from the host scripts' \
+                 /var/lib/radiobox/reclaim/librespot-restart.stamp — reclaim/drift \
+                 recovery will never observe restart completion"
+            );
+        }
         let reclaim = Arc::new(crate::reclaim::ReclaimClient::new(
             crate::reclaim::ReclaimConfig {
                 enabled: config.reclaim_enabled,
                 sentinel_path: config.reclaim_sentinel_path.clone(),
+                stamp_path: reclaim_stamp_path,
                 timeout: Duration::from_millis(config.reclaim_timeout_ms),
                 poll_interval: Duration::from_millis(config.reclaim_poll_interval_ms),
                 cooldown: Duration::from_millis(config.reclaim_cooldown_ms),

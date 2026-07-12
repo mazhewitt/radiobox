@@ -223,10 +223,22 @@ mod tests {
         crate::reclaim::ReclaimClient::new(crate::reclaim::ReclaimConfig {
             enabled: true,
             sentinel_path: dir.path().join("reclaim/reclaim.request"),
+            stamp_path: dir.path().join("reclaim/librespot-restart.stamp"),
             timeout: Duration::from_millis(500),
             poll_interval: Duration::from_millis(10),
             cooldown: Duration::from_millis(10),
         })
+    }
+
+    /// Simulate the host oneshot completing its restart: write the completion
+    /// stamp (post-signal mtime) after `delay_ms`.
+    fn write_restart_stamp_after(dir: &TempDir, delay_ms: u64) {
+        let stamp = dir.path().join("reclaim/librespot-restart.stamp");
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+            std::fs::create_dir_all(stamp.parent().unwrap()).unwrap();
+            std::fs::write(&stamp, "1\n").unwrap();
+        });
     }
 
     #[tokio::test]
@@ -265,6 +277,7 @@ mod tests {
 
         let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
         let reclaim = reclaim_client(&dir);
+        write_restart_stamp_after(&dir, 20);
 
         let device = reclaim
             .reclaim_for(|| async {
@@ -313,6 +326,9 @@ mod tests {
 
         let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
         let reclaim = reclaim_client(&dir);
+        // Restart completes (stamp lands) but the device never re-registers —
+        // this exercises the device-absence timeout, not the stamp gate.
+        write_restart_stamp_after(&dir, 20);
 
         let device = reclaim
             .reclaim_for(|| async {

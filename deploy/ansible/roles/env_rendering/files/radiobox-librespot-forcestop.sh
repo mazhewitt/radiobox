@@ -25,6 +25,11 @@ set -euo pipefail
 SENTINEL="/var/lib/radiobox/reclaim/forcestop.request"
 COOLDOWN_MARKER="/var/lib/radiobox/reclaim/.last-forcestop"
 COOLDOWN_SECS=30
+# Restart-completion stamp, shared with the reclaim oneshot. Written after
+# `systemctl restart` returns; the orchestrator's drift-recovery probe waits
+# for it before retrying a play against the restarted librespot
+# (librespot-drift-auto-recovery D2/D4).
+STAMP="/var/lib/radiobox/reclaim/librespot-restart.stamp"
 
 log() { echo "radiobox-librespot-forcestop: $*"; }
 
@@ -47,6 +52,9 @@ if [ -f "$COOLDOWN_MARKER" ]; then
 fi
 
 systemctl restart radiobox-librespot.service
+# `systemctl restart` returns only after the old process is gone and the new
+# one is started — stamp that completion for the orchestrator's probe.
+date +%s > "$STAMP"
 # Record the cooldown only after a successful restart, so a crash during the
 # restart can't block the next legitimate force-stop for COOLDOWN_SECS (mirrors
 # the reclaim oneshot's ordering, critic S2).
