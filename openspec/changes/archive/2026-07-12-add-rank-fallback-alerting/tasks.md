@@ -20,16 +20,18 @@
 
 ## 2. Deploy and verify (aduki-nas)
 
-- [ ] 2.1 Redeploy the stack on aduki-nas (`ssh adukiman@aduki-nas.local`,
+- [x] 2.1 Redeploy the stack on aduki-nas (`ssh adukiman@aduki-nas.local`,
       `cd /volume1/docker/radiobox-loki-grafana`, sudo docker + compose v1
       `docker-compose -f compose.yml up -d`) and confirm the rule and panel
       appear in Grafana provisioned state
-- [ ] 2.2 Fire verification: if the Pi still runs the pre-fix orchestrator, the
+- [x] 2.2 Fire verification: if the Pi still runs the pre-fix orchestrator, the
       existing month of real `fallback_deterministic` lines must put the rule
       into firing state immediately; otherwise push a synthetic ≥3-line
       fallback burst into Loki (logcli/curl) and confirm firing
 - [ ] 2.3 Recovery verification: after the ranker fix is deployed to the Pi and
       a real ambiguous turn logs `rank_path="llm_ranked"`, confirm the alert
       clears within one evaluation window
-- [ ] 2.4 Archive this change and delete
+      (deferred at archive time 2026-07-12 — the ranker fix `e49c93e` is not
+      yet deployed to the Pi; verify when it ships)
+- [x] 2.4 Archive this change and delete
       `.scratch/on-demand-search-accuracy/02-fallback-rate-alerting.md`
