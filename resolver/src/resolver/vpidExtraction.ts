@@ -14,6 +14,10 @@ export interface Candidate {
   title: string
   href: string
   source?: 'tier1' | 'tier3'
+  /** Canonical scorer value against the heard query; set on every candidate
+   *  the merged path returns. The orchestrator's threshold decisions consume
+   *  this verbatim — no other component recomputes it. */
+  score?: number
 }
 
 export interface OnDemandMetadata {

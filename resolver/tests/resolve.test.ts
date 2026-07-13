@@ -310,6 +310,26 @@ describe('scoreTitle (now lives in resolver/candidatePick.ts)', () => {
     expect(exact).toBe(1)
     expect(superset).toBeLessThan(exact)
   })
+
+  // ── Canonical scorer invariants (unify-candidate-scoring) ──────────────────
+
+  it('is symmetric: min-coverage in both directions', () => {
+    expect(scoreTitle('today', 'Farming Today')).toBe(0.5)
+    expect(scoreTitle('Farming Today', 'today')).toBe(0.5)
+  })
+
+  it('is Unicode-aware: non-Latin title tokens survive and count against reverse coverage', () => {
+    // ASCII-only normalisation used to delete "ज़िंदगी", turning this into an
+    // "exact" 1.0 — the 2026-07-12 auto-play incident.
+    expect(scoreTitle('the fit programme', 'FIT ज़िंदगी')).toBe(0.5)
+  })
+
+  it('caps a single-token query below the auto-play band against multi-token titles', () => {
+    expect(scoreTitle('fit', 'FIT ज़िंदगी')).toBeLessThan(0.9)
+    expect(scoreTitle('today', 'Today in Parliament')).toBeLessThan(0.9)
+    // …but a single-token title that matches exactly still scores 1.0.
+    expect(scoreTitle('pm', 'PM')).toBe(1)
+  })
 })
 
 describe('pickBestCandidate — exact title beats repeated-word episode titles', () => {

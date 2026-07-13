@@ -95,13 +95,15 @@ function levenshtein(a: string, b: string): number {
 /**
  * Tier 1 leg: match the heard name against the in-memory directory catalog.
  *
- * Token pass: score every entry title with `scoreTitle`; the highest scorer at
- * or above HIGH_CONFIDENCE is returned (ties broken by most recent last-publish
- * date). This is the only path that can short-circuit Tier 3.
+ * Token pass: score every entry title with the canonical (symmetric)
+ * `scoreTitle`; a highest scorer at or above HIGH_CONFIDENCE is returned alone
+ * (ties broken by most recent last-publish date). This is the only path that
+ * can short-circuit Tier 3. Below that band the best token match (if any)
+ * still joins the merged set so the ranker can weigh it against Tier 3.
  *
  * Phonetic pass (only when the token pass finds no HIGH_CONFIDENCE winner): the
  * nearest Double Metaphone match within PHONETIC_MAX_DISTANCE is contributed as
- * a single candidate. It carries the entry's real title, which scores below
+ * an extra candidate. It carries the entry's real title, which scores below
  * HIGH_CONFIDENCE by token overlap, so it feeds the merged ranker but never
  * short-circuits (per design D6).
  *
@@ -135,9 +137,18 @@ function tier1Search(name: string): Candidate[] {
 
   if (best && best.score >= HIGH_CONFIDENCE) return [toCandidate(best.entry)]
 
+  // Below the short-circuit band: contribute the best token match (if any) to
+  // the merged set — e.g. "FIT ज़िंदगी" at 0.5 stays visible to the ranker
+  // without ever auto-playing. Bounded noise: at most ONE token-best entry
+  // (plus one phonetic assist) rides along per query, and the orchestrator's
+  // MIN_PLAUSIBLE trim keeps a weak ride-along out of the LLM prompt whenever
+  // plausible alternatives exist.
+  const contributed: Candidate[] = []
+  if (best && best.score > 0) contributed.push(toCandidate(best.entry))
+
   // Phonetic assist — contributes to the merged set, never short-circuits.
   const q = phoneticEncode(name)
-  if (!q[0] && !q[1]) return []
+  if (!q[0] && !q[1]) return contributed
   let phon: { entry: CatalogEntry; distance: number } | null = null
   for (const entry of catalogCache.values()) {
     const distance = phoneticDistance(q, entry.title_phonetic)
@@ -151,7 +162,10 @@ function tier1Search(name: string): Candidate[] {
     }
   }
 
-  return phon ? [toCandidate(phon.entry)] : []
+  if (phon && !contributed.some(c => c.programme_id === phon!.entry.programme_id)) {
+    contributed.push(toCandidate(phon.entry))
+  }
+  return contributed
 }
 
 async function tier3Search(page: Page, name: string): Promise<Candidate[]> {
@@ -160,26 +174,18 @@ async function tier3Search(page: Page, name: string): Promise<Candidate[]> {
 }
 
 /**
- * Symmetric relevance score used to order the merged list: the minimum of
- * forward and reverse token-overlap recall. A subset match like "today" ⊂
- * "Farming Today" scores high forward but low in reverse (the title has
- * uncovered tokens), so it doesn't outrank a genuine match on symmetric score
- * — same test the short-circuit gate above already applies per-candidate.
- */
-function candidateRelevance(query: string, title: string): number {
-  return Math.min(scoreTitle(query, title), scoreTitle(title, query))
-}
-
-/**
  * Merge Tier 1 and Tier 3 candidate lists, deduping by `programme_id`, then
- * order by symmetric relevance to `query` (ties keep insertion order, so
- * Tier 1 still wins on ties per design Decision 2).
+ * order by the canonical symmetric score against `query` (ties keep insertion
+ * order, so Tier 1 still wins on ties per design Decision 2). Each candidate
+ * carries its score out to the orchestrator, whose threshold decisions consume
+ * it verbatim — the orchestrator never recomputes.
  *
  * This ordering matters beyond display: when the LLM ranker is unavailable,
- * the orchestrator's fallback_deterministic path blindly plays candidates[0]
- * — so a spurious high-recall Tier 1 substring match (e.g. "today" ⊂
- * "Farming Today") must not sit ahead of the genuine Tier 3 match just
- * because Tier 1 candidates were always spliced in first.
+ * the orchestrator's fallback_deterministic path plays the top-scoring
+ * candidate with ties broken by this merge order — so a spurious Tier 1
+ * substring match (e.g. "today" ⊂ "Farming Today") must not sit ahead of the
+ * genuine Tier 3 match just because Tier 1 candidates were always spliced in
+ * first.
  */
 function mergeAndDedupe(tier1: Candidate[], tier3: Candidate[], query: string): Candidate[] {
   const merged: Candidate[] = [...tier1]
@@ -190,9 +196,9 @@ function mergeAndDedupe(tier1: Candidate[], tier3: Candidate[], query: string): 
     seen.add(c.programme_id)
   }
   return merged
-    .map((c, i) => ({ c, i, score: candidateRelevance(query, c.title) }))
+    .map((c, i) => ({ c, i, score: scoreTitle(query, c.title) }))
     .sort((a, b) => b.score - a.score || a.i - b.i)
-    .map(({ c }) => c)
+    .map(({ c, score }) => ({ ...c, score }))
 }
 
 /**
@@ -238,11 +244,10 @@ async function probeBrandRssFeeds(
  * Run Tier 1 (YAML-warmed catalog) and Tier 3 (BBC Sounds ARIA search) concurrently
  * and return the merged candidate list.
  *
- * Short-circuit: if Tier 1 returns a single candidate whose normalised-title
- * score against `name` is at or above HIGH_CONFIDENCE in BOTH directions
- * (query covers title and title covers query), return that single candidate
- * immediately and let the in-flight Tier 3 search complete in the background
- * (no result awaited).
+ * Short-circuit: if Tier 1 returns a single candidate whose canonical
+ * (symmetric, Unicode-aware) score against `name` is at or above
+ * HIGH_CONFIDENCE, return that single candidate immediately and let the
+ * in-flight Tier 3 search complete in the background (no result awaited).
  *
  * Otherwise wait for both legs, run a parallel RSS probe on Tier 3 brand
  * candidates to promote any with public RSS feeds to tier1, then merge.
@@ -254,19 +259,16 @@ export async function mergedAudioSearch(page: Page, name: string): Promise<Merge
   const tier3Promise: Promise<Candidate[]> = tier3Search(page, name).catch(() => [])
 
   if (tier1.length === 1) {
-    // Symmetric gate: the query must cover the title as well as the title
-    // covering the query. scoreTitle is recall-only, so a one-token query that
-    // is a strict subset of a catalog title ("today" ⊂ "Farming Today") scores
-    // 0.99 forward and would otherwise hijack the show while suppressing the
-    // Tier 3 search that finds the real one. Asymmetric near-matches stay in
-    // the merged set for the ranker instead.
-    const score = PID_RE.test(name)
-      ? HIGH_CONFIDENCE
-      : Math.min(scoreTitle(name, tier1[0].title), scoreTitle(tier1[0].title, name))
+    // Short-circuit gate: the canonical scorer is symmetric, so a one-token
+    // query that is a strict subset of a catalog title ("today" ⊂ "Farming
+    // Today") scores min-coverage 0.5 and stays in the merged set for the
+    // ranker instead of hijacking the show. A raw PID reference is exact by
+    // construction.
+    const score = PID_RE.test(name) ? 1 : scoreTitle(name, tier1[0].title)
     if (score >= HIGH_CONFIDENCE) {
       // Fire-and-forget: don't await Tier 3. Already attached a .catch above.
       return {
-        candidates: tier1,
+        candidates: [{ ...tier1[0], score }],
         rankPathPre: 'catalog_short_circuit',
         tier1Count: 1,
         tier3Count: 0,

@@ -9,7 +9,9 @@ use super::{resolver_base, vm_client};
 
 /// POST /resolve/candidates — fetch ranked candidate list from the resolver.
 ///
-/// Returns `(query, candidates)` where candidates are `{ programme_id, title, href }`.
+/// Returns `(query, candidates)` where candidates are
+/// `{ programme_id, title, href, score }` — `score` is the resolver's canonical
+/// deterministic score, consumed verbatim by `ranking::select`.
 pub async fn fetch_candidates(
     cfg: &Config,
     name: &str,
@@ -20,6 +22,7 @@ pub async fn fetch_candidates(
             title: name.to_string(),
             href: format!("/sounds/play/dry-run-id"),
             source: None,
+            score: Some(1.0),
         }]);
     }
 
