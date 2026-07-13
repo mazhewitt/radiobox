@@ -6,11 +6,14 @@ asked for vs what got played. Four slices, in impact order:
 1. [[01-ranker-dead-thinking-timeout]] — **ready-for-agent** — the LLM ranker
    has a 100% failure rate in prod (nvfp4 thinking ~10 s vs 8 s timeout);
    every ambiguous query blind-plays merged index 0.
-2. [[02-fallback-rate-alerting]] — **ready-for-agent** — the outage was
-   invisible for ≥ a month; alert on the `rank_path` fallback ratio in Grafana.
-3. [[03-unify-scoring-close-loopholes]] — **ready-for-agent** — one
-   resolver-owned symmetric Unicode-aware scorer; close the single-token and
-   script-stripping loopholes that auto-played FIT ज़िंदगी.
+2. ~~02-fallback-rate-alerting~~ — **done** — promoted and archived as
+   `openspec/changes/archive/…-add-rank-fallback-alerting`; alert live on
+   aduki-nas.
+3. ~~03-unify-scoring-close-loopholes~~ — **done** — promoted and archived as
+   `openspec/changes/archive/2026-07-12-unify-candidate-scoring`; one
+   resolver-owned symmetric Unicode-aware scorer, single-token and
+   script-stripping loopholes closed (FIT ज़िंदगी now scores 0.5, never
+   auto-plays).
 4. [[04-confirm-the-guess]] — **needs-triage** — "Did you mean X?" over the
    plausible-but-not-certain band instead of auto-play/blind fallback.
 

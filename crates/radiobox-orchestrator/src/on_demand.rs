@@ -107,7 +107,7 @@ pub(crate) async fn execute(
     .map_err(|err| map_resolve_error(tool, err))?;
 
     let thresholds = Thresholds::default();
-    let decision = select(&candidates, name, &thresholds);
+    let decision = select(&candidates, &thresholds);
 
     let chosen: Candidate = match decision {
         RankDecision::DeterministicClear(i) => {
@@ -116,7 +116,7 @@ pub(crate) async fn execute(
                 rank_path = "deterministic_clear",
                 chosen_programme_id = %c.programme_id,
                 chosen_title = %c.title,
-                score = crate::ranking::score(name, &c.title),
+                score = c.score_or_zero(),
                 query = %name,
                 "on-demand ranked: deterministic clear"
             );

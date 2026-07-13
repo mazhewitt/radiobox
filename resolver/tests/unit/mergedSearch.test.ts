@@ -19,6 +19,7 @@ vi.mock('../../src/resolver/vpidExtraction.js', () => ({
 // since mergedSearch never imported from there; that dead mock has been removed.)
 
 import { mergedAudioSearch, setCatalogCache } from '../../src/mergedSearch.js'
+import { scoreTitle } from '../../src/resolver/candidatePick.js'
 import { searchCandidates } from '../../src/resolver/vpidExtraction.js'
 import { phoneticEncode, type CatalogEntry } from '../../src/catalog/directory.js'
 
@@ -361,6 +362,88 @@ describe('mergedAudioSearch — phonetic assist (task 4.3)', () => {
     expect(result.rankPathPre).toBe('catalog_short_circuit')
     expect(result.candidates[0].programme_id).toBe('p02nrss1')
     expect(result.candidates[0].title).toBe('More or Less')
+  })
+})
+
+// ── Mixed-script / single-token regression (unify-candidate-scoring) ──────────
+// Live incident 2026-07-12: "play the fit programme" (ASR mishear of "the food
+// programme") auto-played "FIT ज़िंदगी" via catalog_short_circuit at score 1.0.
+// ASCII-only normalisation deleted the Devanagari half of the title, turning a
+// half-match into an "exact" match; stop-word stripping had already collapsed
+// the query to the single token "fit".
+
+describe('mergedAudioSearch — mixed-script title must not short-circuit on its Latin token', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(searchCandidates).mockResolvedValue([])
+  })
+
+  it('"the fit programme" vs "FIT ज़िंदगी" falls through to merged below HIGH_CONFIDENCE', async () => {
+    setCatalogCache(new Map([['p0f2wxyz', makeEntry('p0f2wxyz', 'FIT ज़िंदगी', '2026-07-01T09:00:00+0100')]]))
+
+    const result = await mergedAudioSearch(mockPage, 'the fit programme')
+
+    // The Devanagari token survives normalisation, so the symmetric score is
+    // min(1/1, 1/2) = 0.5 — below the auto-play band.
+    expect(result.rankPathPre).toBe('merged')
+    expect(result.shortCircuitedTier3).toBe(false)
+    // The candidate still reaches the merged set (the LLM ranker decides) …
+    const fit = result.candidates.find(c => c.programme_id === 'p0f2wxyz')
+    expect(fit).toBeDefined()
+    // … carrying a canonical score below the short-circuit band.
+    expect(fit!.score).toBeLessThan(0.9)
+  })
+
+  it('a single-token query cannot reach the auto-play band against a multi-token title', async () => {
+    setCatalogCache(new Map([['b006qj8q', makeEntry('b006qj8q', 'Farming Today')]]))
+
+    const result = await mergedAudioSearch(mockPage, 'today')
+
+    expect(result.rankPathPre).toBe('merged')
+    expect(result.shortCircuitedTier3).toBe(false)
+  })
+
+  it('single-token exact match "pm" → "PM" still short-circuits', async () => {
+    setCatalogCache(new Map([['b006qskw', makeEntry('b006qskw', 'PM')]]))
+
+    const result = await mergedAudioSearch(mockPage, 'pm')
+
+    expect(result.rankPathPre).toBe('catalog_short_circuit')
+    expect(result.candidates[0].programme_id).toBe('b006qskw')
+  })
+})
+
+// ── Candidate payload carries the canonical score (unify-candidate-scoring) ───
+
+describe('mergedAudioSearch — candidates carry the canonical score', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(searchCandidates).mockResolvedValue([])
+  })
+
+  it('every merged candidate carries score = scoreTitle(query, title), in [0, 1]', async () => {
+    setCatalogCache(new Map([['b006qj8q', makeEntry('b006qj8q', 'Farming Today')]]))
+    vi.mocked(searchCandidates).mockResolvedValue([
+      { programme_id: 'b006qj9z', title: 'Today', href: '/sounds/brand/b006qj9z' },
+    ])
+
+    const result = await mergedAudioSearch(mockPage, 'today')
+
+    expect(result.candidates.length).toBeGreaterThan(0)
+    for (const c of result.candidates) {
+      expect(c.score).toBe(scoreTitle('today', c.title))
+      expect(c.score).toBeGreaterThanOrEqual(0)
+      expect(c.score).toBeLessThanOrEqual(1)
+    }
+  })
+
+  it('a short-circuited candidate carries its gate score', async () => {
+    setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
+
+    const result = await mergedAudioSearch(mockPage, 'in our time')
+
+    expect(result.rankPathPre).toBe('catalog_short_circuit')
+    expect(result.candidates[0].score).toBe(1)
   })
 })
 

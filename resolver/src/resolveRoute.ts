@@ -74,6 +74,9 @@ export function registerResolveRoute(app: FastifyInstance, deps: { resolver: Res
           title: { type: 'string', minLength: 1 },
           href: { type: 'string', minLength: 1 },
           source: { type: 'string', enum: ['tier1', 'tier3'] },
+          // Canonical score carried on the candidate payload; the orchestrator
+          // echoes the whole candidate back, so accept (and ignore) it here.
+          score: { type: 'number' },
         },
       },
     },

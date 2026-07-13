@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { doubleMetaphone } from 'double-metaphone'
+import { normalizeTokens } from '../resolver/candidatePick.js'
 
 const DIRECTORY_URL = process.env.RADIOBOX_PODCAST_DIRECTORY_URL ?? 'https://www.bbc.co.uk/podcasts.json'
 const FETCH_TIMEOUT_MS = 10_000
@@ -43,17 +44,6 @@ export interface DirectoryOptions {
 
 interface RawDirectory {
   podcasts?: unknown
-}
-
-const STOP_WORDS = new Set(['the', 'a', 'an', 'programme', 'show', 'podcast', 'radio', 'bbc', 'series'])
-
-/** Normalised token list shared with candidatePick's scoring convention. */
-function normalizeTokens(s: string): string[] {
-  return s
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter(t => t.length > 0 && !STOP_WORDS.has(t))
 }
 
 /**

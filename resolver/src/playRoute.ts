@@ -126,6 +126,9 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
           title: { type: 'string', minLength: 1 },
           href: { type: 'string', minLength: 1 },
           source: { type: 'string', enum: ['tier1', 'tier3'] },
+          // Canonical score carried on the candidate payload; the orchestrator
+          // echoes the whole candidate back, so accept (and ignore) it here.
+          score: { type: 'number' },
         },
       },
     },

@@ -691,9 +691,11 @@ async fn post_mcp_play_audio(base_url: &str, programme: &str) -> (StatusCode, Va
 async fn ranking_deterministic_clear_picks_without_llm() {
     let _guard = lock_env();
 
+    // Scores are the resolver's canonical values (exact match 1.0, no overlap 0.0);
+    // the orchestrator applies its thresholds to them verbatim.
     let candidates = vec![
-        json!({ "programme_id": "b006qnmr", "title": "Desert Island Discs", "href": "/sounds/series/b006qnmr" }),
-        json!({ "programme_id": "b006qptc", "title": "Today", "href": "/sounds/series/b006qptc" }),
+        json!({ "programme_id": "b006qnmr", "title": "Desert Island Discs", "href": "/sounds/series/b006qnmr", "score": 1.0 }),
+        json!({ "programme_id": "b006qptc", "title": "Today", "href": "/sounds/series/b006qptc", "score": 0.0 }),
     ];
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
     // Ollama stub should NOT be called for a clear deterministic match
@@ -720,10 +722,10 @@ async fn ranking_deterministic_clear_picks_without_llm() {
 async fn ranking_ambiguous_resolved_by_llm() {
     let _guard = lock_env();
 
-    // "PM" is ambiguous — two candidates score equally
+    // "PM" is ambiguous — two plausible resolver scores with no MARGIN lead
     let candidates = vec![
-        json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3" }),
-        json!({ "programme_id": "m001n2p4", "title": "PM with Eddie Mair", "href": "/sounds/play/m001n2p4" }),
+        json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3", "score": 0.8 }),
+        json!({ "programme_id": "m001n2p4", "title": "PM with Eddie Mair", "href": "/sounds/play/m001n2p4", "score": 0.7 }),
     ];
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
     // LLM picks index 0
@@ -749,8 +751,8 @@ async fn ranking_llm_returns_none_gives_404() {
     let _guard = lock_env();
 
     let candidates = vec![
-        json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3" }),
-        json!({ "programme_id": "b000yyyy", "title": "PM Classics", "href": "/sounds/series/b000yyyy" }),
+        json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3", "score": 0.8 }),
+        json!({ "programme_id": "b000yyyy", "title": "PM Classics", "href": "/sounds/series/b000yyyy", "score": 0.7 }),
     ];
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
     // LLM says null
@@ -780,10 +782,10 @@ async fn ranking_llm_returns_none_gives_404() {
 async fn ranking_ollama_unreachable_falls_back_to_deterministic() {
     let _guard = lock_env();
 
-    // Two candidates both scoring plausibly for "pm"
+    // Two candidates both carrying plausible resolver scores
     let candidates = vec![
-        json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3" }),
-        json!({ "programme_id": "b000yyyy", "title": "PM News", "href": "/sounds/series/b000yyyy" }),
+        json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3", "score": 0.8 }),
+        json!({ "programme_id": "b000yyyy", "title": "PM News", "href": "/sounds/series/b000yyyy", "score": 0.7 }),
     ];
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
 
@@ -809,10 +811,12 @@ async fn ranking_ollama_unreachable_falls_back_to_deterministic() {
 async fn ranking_below_floor_with_llm_declining_returns_404() {
     let _guard = lock_env();
 
-    // A populated set where every title scores below MIN_PLAUSIBLE no longer
+    // A populated set where every score sits below MIN_PLAUSIBLE no longer
     // short-circuits to a refusal: it now reaches the LLM (below_min_plausible),
     // which declines here (index: null) → 404. (`low_confidence` is reserved for the
-    // empty-list case, covered separately.)
+    // empty-list case, covered separately.) The candidates deliberately carry NO
+    // `score` field — a resolver deployed before scores shipped must read as 0.0
+    // (rollout tolerance), landing in exactly this below-floor path.
     let candidates = vec![
         json!({ "programme_id": "b000aaaa", "title": "Saturday Kitchen", "href": "/sounds/play/b000aaaa" }),
         json!({ "programme_id": "b000bbbb", "title": "Gardeners Question Time", "href": "/sounds/play/b000bbbb" }),
@@ -863,23 +867,27 @@ async fn ranking_flag_off_uses_existing_path() {
 }
 
 /// The Ten Years After Brexit incident, end to end (resolver-side fix): four
-/// "Politically" results now carry episode-aware titles, so the correct episode
-/// (m002xjkx) is a deterministic clear winner — selected without the LLM and never
-/// refused. This is the regression guard for the live failure.
+/// "Politically" results carry episode-aware titles and the resolver's canonical
+/// symmetric scores (the Economy episode covers all query tokens but carries an
+/// extra title token → 6/7 ≈ 0.857; the Union episode 4/7 ≈ 0.571). Neither is a
+/// margin-clear deterministic winner, so the plausible episode pair goes to the
+/// LLM, which picks the Economy episode — and the set is never refused. This is
+/// the regression guard for the live failure.
 #[tokio::test]
 async fn ranking_episode_aware_titles_pick_correct_episode() {
     let _guard = lock_env();
 
     let candidates = vec![
-        json!({ "programme_id": "m002y10k", "title": "Politically", "href": "/sounds/brand/m002y10k" }),
-        json!({ "programme_id": "m002xjkx", "title": "Politically — Ten Years After Brexit — 1. The Economy", "href": "/sounds/play/m002xjkx" }),
-        json!({ "programme_id": "m00249zx", "title": "More episodes of Politically", "href": "/sounds/brand/m00249zx" }),
-        json!({ "programme_id": "m002xjr4", "title": "Politically — Ten Years After Brexit — 2. The Union", "href": "/sounds/play/m002xjr4" }),
+        json!({ "programme_id": "m002y10k", "title": "Politically", "href": "/sounds/brand/m002y10k", "score": 0.0 }),
+        json!({ "programme_id": "m002xjkx", "title": "Politically — Ten Years After Brexit — 1. The Economy", "href": "/sounds/play/m002xjkx", "score": 0.857 }),
+        json!({ "programme_id": "m00249zx", "title": "More episodes of Politically", "href": "/sounds/brand/m00249zx", "score": 0.0 }),
+        json!({ "programme_id": "m002xjr4", "title": "Politically — Ten Years After Brexit — 2. The Union", "href": "/sounds/play/m002xjr4", "score": 0.571 }),
     ];
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
-    // If the LLM is wrongly consulted it returns null → 404, failing the 200 below.
+    // The LLM sees the plausible subset [Economy, Union] (score-descending) and
+    // picks index 0 → m002xjkx.
     let ollama = spawn_ranking_ollama_stub(json!({
-        "message": {"role": "assistant", "content": "{\"index\": null, \"reason\": \"should not be called\"}"},
+        "message": {"role": "assistant", "content": "{\"index\": 0, \"reason\": \"the economy episode\"}"},
         "done": true
     }))
     .await;
@@ -914,9 +922,9 @@ async fn ranking_below_floor_reaches_llm_and_plays() {
     let _guard = lock_env();
 
     let candidates = vec![
-        json!({ "programme_id": "m002y10k", "title": "Politically", "href": "/sounds/brand/m002y10k" }),
-        json!({ "programme_id": "m002xjkx", "title": "Politically", "href": "/sounds/play/m002xjkx" }),
-        json!({ "programme_id": "m002xjr4", "title": "Politically", "href": "/sounds/play/m002xjr4" }),
+        json!({ "programme_id": "m002y10k", "title": "Politically", "href": "/sounds/brand/m002y10k", "score": 0.0 }),
+        json!({ "programme_id": "m002xjkx", "title": "Politically", "href": "/sounds/play/m002xjkx", "score": 0.0 }),
+        json!({ "programme_id": "m002xjr4", "title": "Politically", "href": "/sounds/play/m002xjr4", "score": 0.0 }),
     ];
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
     // The full set reaches the LLM (nothing cleared the floor); it picks index 1.
@@ -983,13 +991,52 @@ async fn ranking_empty_candidate_list_returns_404() {
 /// Safety-critical path end to end: Ollama is unreachable AND nothing cleared
 /// MIN_PLAUSIBLE (brand-only titles, query scores 0). The box MUST refuse
 /// (`fallback_low_confidence`) — never blind-play a weakly-scored candidate.
+/// The orchestrator never recomputes deterministic scores: a deliberately
+/// "wrong" stub score must drive the decision. The query is "pm" and the
+/// stub inverts reality — a title with zero token overlap carries 0.95 while
+/// the exact-title "PM" carries 0.05. If any orchestrator-side scoring
+/// survived, "PM" would win (or the LLM would be consulted); instead the
+/// mis-scored candidate is deterministic-clear and plays.
+#[tokio::test]
+async fn ranking_consumes_resolver_scores_verbatim_never_recomputes() {
+    let _guard = lock_env();
+
+    let candidates = vec![
+        json!({ "programme_id": "b111aaaa", "title": "Completely Unrelated Gardening Hour", "href": "/sounds/play/b111aaaa", "score": 0.95 }),
+        json!({ "programme_id": "b006qskw", "title": "PM", "href": "/sounds/brand/b006qskw", "score": 0.05 }),
+    ];
+    let resolver = spawn_ranking_resolver_stub(candidates, true).await;
+    // If the LLM is wrongly consulted it declines → 404, failing the 200 below.
+    let ollama = spawn_ranking_ollama_stub(json!({
+        "message": {"role": "assistant", "content": "{\"index\": null, \"reason\": \"should not be called\"}"},
+        "done": true
+    }))
+    .await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "pm").await;
+
+    assert_eq!(status, StatusCode::OK, "expected 200, got {status}: {body}");
+    assert_eq!(body.get("ok"), Some(&Value::Bool(true)));
+    let result = body.get("result").expect("result field");
+    assert_eq!(
+        result.get("chosen_programme_id").and_then(Value::as_str),
+        Some("b111aaaa"),
+        "the stub score, not any recomputed score, must drive the decision; body: {body}"
+    );
+}
+
 #[tokio::test]
 async fn ranking_ollama_unreachable_below_floor_returns_404() {
     let _guard = lock_env();
 
     let candidates = vec![
-        json!({ "programme_id": "m002y10k", "title": "Politically", "href": "/sounds/brand/m002y10k" }),
-        json!({ "programme_id": "m002xjkx", "title": "Politically", "href": "/sounds/play/m002xjkx" }),
+        json!({ "programme_id": "m002y10k", "title": "Politically", "href": "/sounds/brand/m002y10k", "score": 0.0 }),
+        json!({ "programme_id": "m002xjkx", "title": "Politically", "href": "/sounds/play/m002xjkx", "score": 0.0 }),
     ];
     let resolver = spawn_ranking_resolver_stub(candidates, true).await;
 
