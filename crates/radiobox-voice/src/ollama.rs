@@ -7,17 +7,32 @@
 //!   silently drops it and falls back to the server default 5-minute
 //!   TTL), eliminating the orchestrator-side ping loop.
 //! - Each call site can pass `think: bool` to gate Gemma 4's
-//!   chain-of-thought. The aggregator path passes `think: true` (full
-//!   12-tool routing needs reasoning); scoped per-skill calls pass
-//!   `think: false` (1–3 tool entity extraction is fine without it,
-//!   and runs ~7× faster on `gemma4:e4b-nvfp4`). See
-//!   `openspec/changes/tighten-voice-turn-latency-budget/design.md` D2.
+//!   chain-of-thought. Scoped per-skill calls pass `think: false`
+//!   (1–3 tool entity extraction is fine without it, and runs ~7×
+//!   faster on `gemma4:e4b-nvfp4`). The aggregator passes
+//!   [`AGGREGATOR_THINK`] — see its doc for the history.
 
 use crate::tools::ToolCall;
 use crate::types::{Input, VoiceConfig, VoiceError};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::time::Duration;
+
+/// `think` regime for the aggregator (LLM-fallthrough) intent call.
+///
+/// `tighten-voice-turn-latency-budget` D2 originally kept the aggregator
+/// on `think: true` ("12-tool disambiguation needs reasoning"). Prod
+/// telemetry 2026-07-07..14 overturned that trade: with the 10 s intent
+/// deadline (`RADIOBOX_INTENT_LLM_DEADLINE_SECS`), `think: true` on
+/// `gemma4:e4b-nvfp4` timed out on ~half of all aggregator calls
+/// (successes cluster at 5–6.5 s; thinking runs blow straight past 10 s
+/// → spoken `ollama_unreachable` error). `think: false` answers in
+/// well under 1 s; its known disambiguation regressions are recovered by
+/// prompt rules instead (see `SHARED_FOOTER` in
+/// `radiobox_common::skill_prompts`), gated by the corpus replay
+/// (`tests/corpus_replay.rs` — the harness replays whatever this
+/// constant says, so flipping it re-runs the gate under the new regime).
+pub const AGGREGATOR_THINK: bool = false;
 
 fn map_ollama_send_error(base_url: &str, error: reqwest::Error) -> anyhow::Error {
     if error.is_connect() || error.is_timeout() {
@@ -33,10 +48,10 @@ fn map_ollama_send_error(base_url: &str, error: reqwest::Error) -> anyhow::Error
 
 /// Send one chat request and return the parsed tool call.
 ///
-/// `think` gates Gemma 4's chain-of-thought. Pass `true` from the
-/// aggregator (12-tool routing — disambiguation needs reasoning) and
-/// `false` from scoped per-skill call sites (1–3 tools — entity
-/// extraction is faster and routes correctly without thinking).
+/// `think` gates Gemma 4's chain-of-thought. Scoped per-skill call
+/// sites pass `false` (1–3 tools — entity extraction is faster and
+/// routes correctly without thinking); the aggregator passes
+/// [`AGGREGATOR_THINK`].
 pub async fn chat(
     input: &Input,
     cfg: &VoiceConfig,
@@ -89,7 +104,7 @@ pub async fn chat(
         anyhow::bail!("ollama returned {status}: {body}");
     }
 
-    parse_tool_call(&body)
+    parse_tool_call(&body, tools)
 }
 
 /// Send a plain text chat (no tools, no audio) and return the model's reply.
@@ -253,7 +268,7 @@ pub async fn warmup(cfg: &VoiceConfig) -> Result<()> {
     Ok(())
 }
 
-fn parse_tool_call(body: &Value) -> Result<ToolCall> {
+fn parse_tool_call(body: &Value, tools: &[Value]) -> Result<ToolCall> {
     let message = body
         .get("message")
         .ok_or_else(|| anyhow::anyhow!("response has no message: {body}"))?;
@@ -266,6 +281,15 @@ fn parse_tool_call(body: &Value) -> Result<ToolCall> {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
+        if let Some(tc) = salvage_prose_tool_call(&prose, tools) {
+            // Greppable in journald/Loki — count how often the quant
+            // falls back to prose-shaped tool calls.
+            eprintln!(
+                "radiobox.voice tool_call.salvaged_from_prose name={} content={prose:?}",
+                tc.name
+            );
+            return Ok(tc);
+        }
         return Err(VoiceError::NoToolCall { reply: prose }.into());
     };
 
@@ -300,6 +324,118 @@ fn parse_tool_call(body: &Value) -> Result<ToolCall> {
     Ok(ToolCall { name, arguments })
 }
 
+/// Recover a tool call that `gemma4:e4b-nvfp4` (`think: false`) emitted
+/// as literal text instead of a structured `tool_calls` entry (observed
+/// on now-playing status questions, 2026-07-14). Deliberately narrow:
+/// the whole content must be a single call-shaped expression — optional
+/// `tool_code:`/`call:` label, a name that exactly matches one of the
+/// tools offered in the request, `(…)`/`{…}` arguments, at most a
+/// trailing `<…>` pseudo-tag. Anything else (prose sentences, unknown
+/// names) stays a NoToolCall error.
+fn salvage_prose_tool_call(content: &str, tools: &[Value]) -> Option<ToolCall> {
+    let s = content.trim();
+    let s = s
+        .strip_prefix("tool_code:")
+        .or_else(|| s.strip_prefix("call:"))
+        .unwrap_or(s)
+        .trim_start();
+
+    let open_idx = s.find(['(', '{'])?;
+    let name = s[..open_idx].trim();
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    let known = tools.iter().any(|t| {
+        t.get("function")
+            .and_then(|f| f.get("name"))
+            .and_then(|n| n.as_str())
+            == Some(name)
+    });
+    if !known {
+        return None;
+    }
+
+    let close = if s.as_bytes()[open_idx] == b'(' { ')' } else { '}' };
+    let close_idx = s.rfind(close)?;
+    let inner = &s[open_idx + 1..close_idx];
+    let trailing = s[close_idx + 1..].trim();
+    if !trailing.is_empty() && !trailing.starts_with('<') {
+        return None;
+    }
+
+    let arguments = parse_salvaged_args(inner)?;
+    Some(ToolCall {
+        name: name.to_string(),
+        arguments,
+    })
+}
+
+/// Parse the argument list of a prose-shaped tool call into a JSON
+/// object. Accepts `key='v'` / `key="v"` / `key:<|"|>v<|"|>` / bare
+/// scalars, separated by commas. Returns None on anything it does not
+/// fully understand — a partial parse must not become a dispatch.
+fn parse_salvaged_args(inner: &str) -> Option<Value> {
+    let mut args = serde_json::Map::new();
+    let mut rest = inner.trim();
+    while !rest.is_empty() {
+        // key
+        let key_len = rest
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(rest.len());
+        if key_len == 0 {
+            return None;
+        }
+        let key = &rest[..key_len];
+        rest = rest[key_len..].trim_start();
+        rest = rest.strip_prefix([':', '=']).map(str::trim_start)?;
+
+        // value
+        let (value, after) = if let Some(r) = rest.strip_prefix("<|\"|>") {
+            let end = r.find("<|\"|>")?;
+            (Value::String(r[..end].to_string()), &r[end + 5..])
+        } else if let Some(quote) = rest.chars().next().filter(|&c| c == '\'' || c == '"') {
+            let r = &rest[1..];
+            let mut out = String::new();
+            let mut chars = r.char_indices();
+            let mut end = None;
+            while let Some((i, c)) = chars.next() {
+                if c == '\\' {
+                    let (_, escaped) = chars.next()?;
+                    out.push(escaped);
+                } else if c == quote {
+                    end = Some(i);
+                    break;
+                } else {
+                    out.push(c);
+                }
+            }
+            (Value::String(out), &r[end? + 1..])
+        } else {
+            let end = rest.find(',').unwrap_or(rest.len());
+            let raw = rest[..end].trim();
+            if raw.is_empty() {
+                return None;
+            }
+            let v = serde_json::from_str::<Value>(raw)
+                .unwrap_or_else(|_| Value::String(raw.to_string()));
+            (v, &rest[end..])
+        };
+        args.insert(key.to_string(), value);
+
+        rest = after.trim_start();
+        if let Some(r) = rest.strip_prefix(',') {
+            rest = r.trim_start();
+        } else if !rest.is_empty() {
+            return None;
+        }
+    }
+    Some(Value::Object(args))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,7 +460,7 @@ mod tests {
             "done": true,
             "done_reason": "stop"
         });
-        let tc = parse_tool_call(&body).unwrap();
+        let tc = parse_tool_call(&body, &[]).unwrap();
         assert_eq!(tc.name, "play_live_radio");
         assert_eq!(
             tc.arguments.get("station").unwrap().as_str(),
@@ -352,7 +488,7 @@ mod tests {
             "done": true,
             "done_reason": "stop"
         });
-        let tc = parse_tool_call(&body).unwrap();
+        let tc = parse_tool_call(&body, &[]).unwrap();
         assert_eq!(tc.name, "now_playing");
         assert_eq!(
             tc.arguments.get("heard_text").unwrap().as_str(),
@@ -490,7 +626,117 @@ mod tests {
             "done": true,
             "done_reason": "stop"
         });
-        let err = parse_tool_call(&body).unwrap_err();
+        let err = parse_tool_call(&body, &sample_tools()).unwrap_err();
+        assert!(err.to_string().contains("did not pick any tool"));
+    }
+
+    fn sample_tools() -> Vec<Value> {
+        vec![
+            json!({"type": "function", "function": {"name": "now_playing"}}),
+            json!({"type": "function", "function": {"name": "start_timer"}}),
+        ]
+    }
+
+    // ── Prose tool-call salvage ──────────────────────────────────────
+    //
+    // `gemma4:e4b-nvfp4` under `think: false` sometimes emits its tool
+    // pick as literal text in `message.content` instead of a structured
+    // `tool_calls` entry (observed on now-playing status questions,
+    // 2026-07-14 — deterministic per utterance, format varies per
+    // session state). Salvage the observed shapes; anything else must
+    // still surface as NoToolCall.
+
+    #[test]
+    fn salvages_pythonish_prose_tool_call() {
+        let body = json!({
+            "message": {
+                "role": "assistant",
+                "content": "now_playing(heard_text='Jarvis, what\\'s playing?')"
+            }
+        });
+        let tc = parse_tool_call(&body, &sample_tools()).unwrap();
+        assert_eq!(tc.name, "now_playing");
+        assert_eq!(
+            tc.arguments.get("heard_text").unwrap().as_str(),
+            Some("Jarvis, what's playing?")
+        );
+    }
+
+    #[test]
+    fn salvages_call_prefixed_brace_prose_tool_call() {
+        let body = json!({
+            "message": {
+                "role": "assistant",
+                "content": "call:now_playing{heard_text:\"What's playing?\"}"
+            }
+        });
+        let tc = parse_tool_call(&body, &sample_tools()).unwrap();
+        assert_eq!(tc.name, "now_playing");
+        assert_eq!(
+            tc.arguments.get("heard_text").unwrap().as_str(),
+            Some("What's playing?")
+        );
+    }
+
+    #[test]
+    fn salvages_tool_code_prose_with_quote_token_leakage() {
+        // Gemma's quote-token leakage plus a trailing pseudo-tag.
+        let body = json!({
+            "message": {
+                "role": "assistant",
+                "content": "tool_code:now_playing{heard_text:<|\"|>Jarvis, what's playing?<|\"|>}<tool_call|>"
+            }
+        });
+        let tc = parse_tool_call(&body, &sample_tools()).unwrap();
+        assert_eq!(tc.name, "now_playing");
+        assert_eq!(
+            tc.arguments.get("heard_text").unwrap().as_str(),
+            Some("Jarvis, what's playing?")
+        );
+    }
+
+    #[test]
+    fn salvage_parses_bare_scalar_arguments() {
+        let body = json!({
+            "message": {
+                "role": "assistant",
+                "content": "start_timer(duration_secs=600, heard_text='for 10 minutes.')"
+            }
+        });
+        let tc = parse_tool_call(&body, &sample_tools()).unwrap();
+        assert_eq!(tc.name, "start_timer");
+        assert_eq!(tc.arguments.get("duration_secs").unwrap().as_i64(), Some(600));
+        assert_eq!(
+            tc.arguments.get("heard_text").unwrap().as_str(),
+            Some("for 10 minutes.")
+        );
+    }
+
+    #[test]
+    fn salvage_rejects_unknown_tool_names() {
+        // Prose that merely looks like a call to something we never
+        // offered must stay a NoToolCall error, not become a dispatch.
+        let body = json!({
+            "message": {
+                "role": "assistant",
+                "content": "self_destruct(now='yes')"
+            }
+        });
+        let err = parse_tool_call(&body, &sample_tools()).unwrap_err();
+        assert!(err.to_string().contains("did not pick any tool"));
+    }
+
+    #[test]
+    fn salvage_rejects_prose_with_embedded_call_shape() {
+        // A sentence that happens to contain a call-shaped fragment is
+        // conversation, not a tool call.
+        let body = json!({
+            "message": {
+                "role": "assistant",
+                "content": "You could try now_playing(heard_text='hi') to check."
+            }
+        });
+        let err = parse_tool_call(&body, &sample_tools()).unwrap_err();
         assert!(err.to_string().contains("did not pick any tool"));
     }
 

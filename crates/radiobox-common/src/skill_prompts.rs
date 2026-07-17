@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 /// Preamble + cross-skill opener. Lives in the aggregator (not owned by
 /// any single skill).
 pub const SHARED_HEADER: &str = "\
-You are the intent parser for a household voice assistant. You MUST emit exactly one tool call for any request that names a BBC station, programme, playback command, shopping-list item, kitchen timer, or weather forecast. Never refuse such a request, even if the title sounds like a phrase or a number.
+You are the intent parser for a household voice assistant. You MUST emit exactly one tool call for any request that names a BBC station, programme, playback command, shopping-list item, kitchen timer, or weather forecast, and for any question about what is currently playing. Never refuse such a request, even if the title sounds like a phrase or a number.
 
 Tool selection:";
 
@@ -50,7 +50,8 @@ Hard examples (these are real BBC programme titles — always treat as `play_aud
 - 'play In Our Time' → play_audio(name='In Our Time')
 - 'play The Food Programme' → play_audio(name='The Food Programme')
 - 'play Today' → play_audio(name='Today')
-- 'play Start the Week' → play_audio(name='Start the Week')";
+- 'play Start the Week' → play_audio(name='Start the Week')
+- 'play the news and weather' → play_audio(name='news and weather') — treat a bulletin-style phrase as a literal playable title";
 
 pub fn bbc_tools() -> Vec<Value> {
     vec![
@@ -200,8 +201,13 @@ fn playback_control_schema() -> Value {
 
 // ── NowPlaying ──────────────────────────────────────────────────────────
 
-pub const NOW_PLAYING_PROMPT_FRAGMENT: &str =
-    "- `now_playing` — for 'what's on', 'what's playing', 'what am I listening to'.";
+// Deliberately example-free: verbatim example lines for the short status
+// questions taught `gemma4:e4b-nvfp4` (think: false) to echo the example
+// text as prose instead of making a structured tool call. The routing
+// signal lives in the sentence below plus `now_playing_schema`'s
+// description; the corpus replay covers "What's playing?" variants.
+pub const NOW_PLAYING_PROMPT_FRAGMENT: &str = "\
+- `now_playing` — for 'what's on', 'what's playing', 'what am I listening to'. A status question is a command like any other: answer it by calling the now_playing tool, never with prose.";
 
 pub fn now_playing_tools() -> Vec<Value> {
     vec![now_playing_schema()]
@@ -212,8 +218,9 @@ fn now_playing_schema() -> Value {
         "type": "function",
         "function": {
             "name": "now_playing",
-            "description": "Report what is currently playing (e.g. 'what's on', 'what am I \
-                            listening to').",
+            "description": "Report what is currently playing. Call this for any \
+                            now-playing status question — 'what's playing', 'what's on', \
+                            'what am I listening to' — instead of answering in text.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -287,6 +294,8 @@ Timer examples (always emit a tool call — NEVER refuse):
 - 'set a half hour timer' → start_timer(duration_secs=1800)
 - 'set a timer for an hour and a half' → start_timer(duration_secs=5400)
 - 'set a 30 second timer' → start_timer(duration_secs=30)
+- 'for 10 minutes.' → start_timer(duration_secs=600) — speech recognition often clips 'set a timer' off the front; a bare duration phrase is still a start_timer request, never a refusal
+- 'that timer, 10 seconds.' → start_timer(duration_secs=10)
 - 'cancel the timer' → cancel_timer()
 - 'stop the timer' → cancel_timer()
 - 'stop timer' → cancel_timer()
@@ -509,6 +518,7 @@ Weather examples (always emit a tool call):
 - 'is it going to rain tomorrow' → weather_query(horizon='tomorrow')
 - 'is it raining in Lugano tomorrow' → weather_query(horizon='tomorrow', location='Lugano')
 - 'give me the weather forecast for tomorrow' → weather_query(horizon='tomorrow')
+- 'play the weather show' → weather_query(horizon='today') — 'play the weather' phrasings are still weather requests; answer with the tool call, never with a rephrased question
 - 'what's the weather like this week' → weather_query(horizon='this_week')
 - 'what's this week's weather forecast' → weather_query(horizon='this_week')
 - 'what's the forecast for the week' → weather_query(horizon='this_week')

@@ -170,15 +170,17 @@ async fn resolve_via_llm(
 
     let input = Input::text(utt.text);
     let result = async {
-        // Aggregator: 12+ tools, full disambiguation — reasoning required.
-        // Per `tighten-voice-turn-latency-budget`: scoped per-skill call
-        // sites pass `think: false` to drop ~3.8 s of CoT-on-prod-quant.
+        // Aggregator runs under `ollama::AGGREGATOR_THINK` (false since
+        // 2026-07: think:true blew the 10 s intent deadline on ~half of
+        // prod fallthrough calls — see the constant's doc). Disambiguation
+        // quality is held by prompt rules + the corpus-replay gate instead
+        // of chain-of-thought.
         let tool_call = ollama::chat(
             &input,
             &cfg,
             aggregate.system_prompt(),
             aggregate.tools(),
-            true,
+            ollama::AGGREGATOR_THINK,
         )
         .await?;
         let command = tools::tool_call_to_command(&tool_call)?;
