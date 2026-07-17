@@ -3,9 +3,16 @@
 Umbrella for the 2026-07-12 investigation into what BBC programme searches were
 asked for vs what got played. Four slices, in impact order:
 
-1. [[01-ranker-dead-thinking-timeout]] — **ready-for-agent** — the LLM ranker
-   has a 100% failure rate in prod (nvfp4 thinking ~10 s vs 8 s timeout);
-   every ambiguous query blind-plays merged index 0.
+1. [[01-ranker-dead-thinking-timeout]] — **deployed to Pi 2026-07-13 08:04 CEST
+   (image `debian-bookworm-6ed2380`, includes e49c93e), ranker path NOT yet
+   verified in prod** — the LLM ranker had a 100% failure rate in prod (nvfp4
+   thinking ~10 s vs 8 s timeout); every ambiguous query blind-played merged
+   index 0. Fixed via native `/api/chat` + `think:false`. Post-deploy smoke test
+   ("play the food programme", 2026-07-13 18:10 UTC) served correctly but took
+   `deterministic_clear` (exact-title score 1.0) — it never reached the ranker.
+   To verify: ask an ambiguous query (e.g. "play the today programme", which
+   previously mis-served Farming Today), then check Loki for an LLM rank_path
+   with no `ollama_err` / `fallback_deterministic`.
 2. ~~02-fallback-rate-alerting~~ — **done** — promoted and archived as
    `openspec/changes/archive/…-add-rank-fallback-alerting`; alert live on
    aduki-nas.
