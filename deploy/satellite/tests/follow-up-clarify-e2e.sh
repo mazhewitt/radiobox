@@ -75,6 +75,10 @@ stop_playback() { listen "$STOP_WAV" wakeword 0 >/dev/null 2>&1 || true; }
 
 open_window() { # echoes the epoch; asserts the window opened
   local ep resp
+  # Every window-opening turn runs from a fresh runner — two LLM calls of
+  # accumulated state are enough to flip the borderline NoToolCall
+  # extraction (see flush_intent_model's comment below).
+  flush_intent_model
   ep="$(curl -fsS --max-time 15 -X POST "$ORCH/listening/start" \
         | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["epoch"])')"
   resp="$(listen "$REQ_WAV" wakeword "$ep")"
@@ -86,22 +90,30 @@ open_window() { # echoes the epoch; asserts the window opened
 trap stop_playback EXIT
 stop_playback
 
-# Flush the intent model's session state before the window-opening turns.
-# The vague "play the radio" → NoToolCall extraction is a borderline temp-0
-# decision, and Ollama's MLX runner gives cache-state-dependent completions:
-# after a full suite's traffic the same prompt flips to play_live_radio(radio 1)
-# and the window never opens (verified by exact-path A/B on 0.30.8 and 0.31.1 —
-# see .scratch/clarify-vague-request-ollama-0311/). Unloading the model
-# (keep_alive:0) kills the runner and its KV cache; the next turn reloads it.
-# This script runs on the laptop, which is also the dev Ollama host.
+# Flush the intent model's session state before every borderline temp-0
+# Gemma leg. Ollama's MLX runner gives cache-state-dependent completions:
+# after a full suite's traffic the vague "play the radio" → NoToolCall
+# extraction flips to play_live_radio(radio 1) and the window never opens,
+# and (observed 2026-07-14) the follow-up DECIDER flips a valid "BBC
+# Radio 4" reply from command → unrelated, discarding it (verified by
+# exact-path A/B on 0.30.8 and 0.31.1 — see
+# .scratch/clarify-vague-request-ollama-0311/). Unloading the model
+# (keep_alive:0) kills the runner and its KV cache; the next turn reloads
+# it. So: flush before each window-opening turn AND again before each
+# reply, so the decider also runs from a fresh runner. The reload fits
+# inside the ~10 s follow-up window (model load ~1-2 s + tiny decider
+# prompt). This script runs on the laptop, which is also the dev Ollama
+# host.
 OLLAMA_URL="${RADIOBOX_OLLAMA_URL:-http://127.0.0.1:11434}"
 INTENT_MODEL="${RADIOBOX_INTENT_MODEL:-gemma4:e4b-nvfp4}"
-curl -s --max-time 15 "$OLLAMA_URL/api/chat" \
-  -d "{\"model\":\"$INTENT_MODEL\",\"messages\":[],\"keep_alive\":0}" >/dev/null 2>&1 || true
-sleep 2
-
+flush_intent_model() {
+  curl -s --max-time 15 "$OLLAMA_URL/api/chat" \
+    -d "{\"model\":\"$INTENT_MODEL\",\"messages\":[],\"keep_alive\":0}" >/dev/null 2>&1 || true
+  sleep 1
+}
 echo "→ class 3: vague request → window → 'BBC Radio 4' resolves and plays"
 EP="$(open_window)"
+flush_intent_model
 R="$(listen "$REPLY_RADIO4" follow_up "$EP")"
 [[ "$(echo "$R" | jget state)" == "playing" ]] || fail "class 3 did not reach state=playing; got: $R"
 [[ -n "$(echo "$R" | jget station_id)" ]] || fail "class 3 did not resolve a station; got: $R"
@@ -112,6 +124,7 @@ stop_playback
 
 echo "→ class 1: vague request → window → 'nothing' dismisses, nothing plays"
 EP="$(open_window)"
+flush_intent_model
 R="$(listen "$REPLY_NOTHING" follow_up "$EP")"
 [[ "$(echo "$R" | jget follow_up)" == "dismissed" ]] || fail "class 1 not dismissed; got: $R"
 [[ "$(echo "$R" | jget state)" != "playing" ]] || fail "class 1 should not play; got: $R"
@@ -120,6 +133,7 @@ echo "  ✓ class 1 dismissed, window closed, nothing played"
 
 echo "→ class 4: vague request → window → cross-talk discarded, window STAYS open"
 EP="$(open_window)"
+flush_intent_model
 R="$(listen "$REPLY_CROSS" follow_up "$EP")"
 [[ "$(echo "$R" | jget follow_up)" == "discarded" ]] || fail "class 4 not discarded; got: $R"
 [[ "$(echo "$R" | jget expecting_followup)" == "True" ]] || fail "class 4 closed the window (should stay open); got: $R"

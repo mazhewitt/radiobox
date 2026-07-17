@@ -55,3 +55,23 @@ The resolver `warm()` vs gluetun race (empty catalog for 1 h after every stack
 restart, sending all podcasts through Chromium and widening the flake surface)
 is fixed in-repo: degraded start now retries the directory fetch every 60 s
 (`resolver/src/catalog/refresher.ts`, tests in `catalogRefresher.test.ts`).
+
+## Update 2026-07-14 (aggregator think:false work)
+
+Two additional findings while landing the aggregator `think: false` flip:
+
+1. **The follow-up decider was stochastic by construction, not (only)
+   cache-flipped**: `GemmaDecider` called `chat_text` (temperature 0.2 —
+   prose tuning) for a one-token classification, so borderline replies
+   ("bbc, radio 4") flipped command↔unrelated between runs. Fixed in code:
+   decider now uses `pick_skill` (temperature 0.0, num_predict 16).
+2. **Session-state poisoning flips the vague-request extraction after as
+   few as TWO LLM calls** — the script's original single top-of-run flush
+   stopped being enough (class 1/4 window turns flipped to
+   play_live_radio(radio 1) after class 3's two calls). The e2e now
+   flushes inside `open_window()` and before every reply leg.
+
+Upstream KV-cache determinism issue remains open; prod (Mac Studio,
+long-lived) still exposed — the new `tool_call.salvaged_from_prose`
+stderr line (radiobox-voice ollama.rs) gives Loki a counter for one
+symptom class.
