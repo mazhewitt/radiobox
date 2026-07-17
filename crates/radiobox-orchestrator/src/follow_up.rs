@@ -266,7 +266,14 @@ pub trait FollowUpDecider: Send + Sync {
     ) -> Result<FollowUpDecision, DeciderError>;
 }
 
-/// Production decider: one constrained `chat_text` call to Gemma.
+/// Production decider: one constrained single-token call to Gemma.
+///
+/// Uses `pick_skill` (temperature 0.0, `num_predict: 16`), NOT
+/// `chat_text`: the decision is a one-token classification, and
+/// `chat_text`'s prose tuning (temperature 0.2) made it stochastic —
+/// borderline replies like "bbc, radio 4" flipped command↔unrelated
+/// between runs, discarding valid follow-ups (caught by the clarify e2e
+/// inside `make test-all`, 2026-07-14).
 pub struct GemmaDecider {
     pub voice_config: VoiceConfig,
 }
@@ -279,7 +286,7 @@ impl FollowUpDecider for GemmaDecider {
         reply: &str,
     ) -> Result<FollowUpDecision, DeciderError> {
         let system = build_decider_prompt(pending);
-        let raw = radiobox_voice::ollama::chat_text(&system, reply, &self.voice_config)
+        let raw = radiobox_voice::ollama::pick_skill(&system, reply, &self.voice_config)
             .await
             .map_err(|e| DeciderError(e.to_string()))?;
         parse_decision(&raw)
