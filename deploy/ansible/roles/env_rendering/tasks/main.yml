@@ -265,11 +265,15 @@
 # the feature). It MUST exist before the unit starts — rootful podman refuses
 # to create missing bind-mount sources ("statfs ...: no such file or
 # directory" crash-loop, observed on the Pi 2026-07-11).
+# Owner MUST be the container's radiobox user (UID 10001, satellite/
+# Containerfile) — rootful podman passes UIDs through unmapped, and root:root
+# made every clip save fail EACCES on the Pi (observed 2026-07-14), silently
+# losing the corpus.
 - name: Ensure wake-clips spool directory exists
   ansible.builtin.file:
     path: "{{ radiobox_lib_dir }}/wake-clips"
     state: directory
-    owner: root
+    owner: "10001"
     group: root
     mode: "0750"
 

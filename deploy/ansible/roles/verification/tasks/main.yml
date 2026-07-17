@@ -88,6 +88,21 @@
     or not reclaim_dir_stat.stat.writeable
   when: librespot_enabled | default(true) | bool
 
+# wake-clip-corpus: the spool must be writable by the container's radiobox
+# user (UID 10001) — rootful podman passes UIDs through unmapped, so a
+# root-owned dir makes every clip save fail EACCES and the corpus is silently
+# lost (Pi, 2026-07-14). stat.writeable can't catch this (Ansible runs as
+# root), so assert ownership.
+- name: Check the wake-clips spool is owned by the container user (when enabled)
+  ansible.builtin.stat:
+    path: /var/lib/radiobox/wake-clips
+  register: wake_clips_dir_stat
+  failed_when: >-
+    not wake_clips_dir_stat.stat.exists
+    or not wake_clips_dir_stat.stat.isdir
+    or wake_clips_dir_stat.stat.uid != 10001
+  when: wake_clips_enabled | default(false) | bool
+
 # ActiveState alone is a false green: systemd reports active the moment ExecStart
 # runs, before axum binds the port. Probe a real mock route so a non-listening
 # mock (bad image, port conflict, bad --listen) fails verify instead of silently
