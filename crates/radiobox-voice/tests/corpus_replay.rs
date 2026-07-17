@@ -9,7 +9,8 @@
 //!
 //! **Scope of this harness.** Aggregator path only — `ollama::chat` is
 //! invoked with the full 14-tool aggregator prompt (from
-//! `radiobox_common::skill_prompts::default_intent_*`) and `think: true`.
+//! `radiobox_common::skill_prompts::default_intent_*`) under the prod
+//! `think` regime (`ollama::AGGREGATOR_THINK`).
 //! That is the most fragile case from the spike (any future model swap is
 //! most likely to drift here). The scoped-skill replay (each regex-claim-
 //! eligible utterance against its skill's 1-3 tool prompt under
@@ -104,9 +105,18 @@ async fn replay_aggregator_path_matches_fixture() {
     let mut mismatches: Vec<(String, String, String)> = Vec::new();
     for (idx, row) in rows.iter_mut().enumerate() {
         let input = Input::text(row.utt.clone());
-        // Aggregator path replayed with `think: true` to match the
-        // regime under which `thinkT_tool` was captured in the spike.
-        let result = ollama::chat(&input, &cfg, &system_prompt, &tools, true).await;
+        // Aggregator path replayed under the SAME `think` regime prod
+        // uses (`ollama::AGGREGATOR_THINK`), so flipping that constant
+        // re-runs this gate under the new regime. `expected_tool` stays
+        // the desired routing regardless of regime.
+        let result = ollama::chat(
+            &input,
+            &cfg,
+            &system_prompt,
+            &tools,
+            ollama::AGGREGATOR_THINK,
+        )
+        .await;
         let observed = match result {
             Ok(tc) => tc.name,
             Err(err) => {
@@ -239,14 +249,11 @@ const KNOWN_V1_DIVERGENCES: &[(&str, &str, &str, &str)] = &[
     // commands in this exact fragment outside a paired context.
     ("that timer, 10 seconds.", "extend_timer", "start_timer",
         "bare fragment; both routings are guesses, no clear v1-correct"),
-    // "which i was play radio 4." — likely a misheard prefix on "play
-    // radio 4". v1 still extracted the play_live_radio target; new path
-    // routes to now_playing instead. Real regression on degraded ASR;
-    // the household-correct utterance ("play radio 4") still routes
-    // correctly on the regex-claim fast path so this is felt only when
-    // ASR is bad enough to mangle the prefix.
-    ("which i was play radio 4.", "play_live_radio", "now_playing",
-        "garbled prefix; clean utterance still routes via regex-claim"),
+    // ("which i was play radio 4." carried an entry here while the
+    // think:true aggregator routed it to now_playing — audited as a
+    // tolerated regression vs v1's play_live_radio. The 2026-07
+    // think:false flip restored the v1 routing, so the baseline was
+    // recaptured to play_live_radio and the divergence entry removed.)
     // "jarvis play the weather show." — could be a BBC programme called
     // "Weather" (v1 search_bbc_sounds) OR a literal weather query.
     // Households use "what's the weather" for the latter; new routing

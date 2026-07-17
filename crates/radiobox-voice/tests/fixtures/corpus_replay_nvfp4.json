@@ -128,7 +128,7 @@
     "v1_ms": 9286.970957997257,
     "thinkF_tool": "(no tool call)",
     "thinkF_ms": 644.9819999979809,
-    "thinkT_tool": "now_playing",
+    "thinkT_tool": "play_live_radio",
     "thinkT_ms": 9271.570540964603
   },
   {
