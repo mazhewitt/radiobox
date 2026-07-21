@@ -34,9 +34,9 @@
 
 ## 4. Finish
 
-- [ ] 4.1 Sync delta into `openspec/specs/voice-timers/spec.md` (also drop
+- [x] 4.1 Sync delta into `openspec/specs/voice-timers/spec.md` (also drop
       the stale `TimerService::snapshot + Timer::remaining` implementation
       mention at ~line 107 per .scratch/timer-improvements/06's dismissal
       note)
-- [ ] 4.2 Archive this change; update `.scratch/timer-improvements/03`
+- [x] 4.2 Archive this change; update `.scratch/timer-improvements/03`
       (and README) statuses

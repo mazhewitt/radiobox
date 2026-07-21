@@ -3,9 +3,11 @@
 ## Purpose
 TBD - created by archiving change voice-timers. Update Purpose after archive.
 ## Requirements
-### Requirement: Voice command starts a single timer
+### Requirement: Voice command starts a timer
 
-The system SHALL accept voice utterances of the form "set a [N] [unit] timer" or "set a timer for [N] [unit]", where unit is `second(s)`, `minute(s)`, or `hour(s)`, and SHALL start a single in-memory countdown timer of duration N. Gemma SHALL convert the duration phrase to integer seconds and select the `start_timer` tool; the orchestrator SHALL dispatch directly to `TimerService` with no further parsing. The system SHALL play a canned-WAV confirmation ("Timer set for N minutes") for durations covered by the canned set, or a Piper-synthesised fallback otherwise. v1 SHALL support exactly one timer at a time.
+The system SHALL accept voice utterances of the form "set a [N] [unit] timer" or "set a timer for [N] [unit]", where unit is `second(s)`, `minute(s)`, or `hour(s)`, and SHALL start an in-memory countdown timer of duration N. Gemma SHALL convert the duration phrase to integer seconds and select the `start_timer` tool; the orchestrator SHALL dispatch directly to `TimerService` with no further parsing. The system SHALL play a canned-WAV confirmation ("Timer set for N minutes") for durations covered by the canned set, or a Piper-synthesised fallback otherwise.
+
+The system SHALL support up to **4 concurrent timers**. `start_timer` SHALL ADD a timer rather than replace the running one. When a 5th timer is requested at the cap, the system SHALL refuse politely (spoken refusal: "You already have four timers — cancel one first.") and SHALL NOT destroy any running timer implicitly.
 
 #### Scenario: Set a 10 minute timer from voice
 
@@ -15,13 +17,19 @@ The system SHALL accept voice utterances of the form "set a [N] [unit] timer" or
 - **AND** the orchestrator records a single Timer with duration=600s and started_at=now via `TimerService::set`
 - **AND** the response envelope includes `canned_ack: "timer-set-10-minutes.wav"` for satellite playback
 
-#### Scenario: Set a timer when one is already running
+#### Scenario: Second timer adds instead of replacing
 
 - **WHEN** the user says "Hey Jarvis, set a 5 minute timer"
 - **AND** a timer is already running with 3 minutes left
-- **THEN** the orchestrator REPLACES the existing timer with a new 5-minute timer
+- **THEN** a second 5-minute timer starts counting down alongside the first
 - **AND** the response envelope carries `canned_ack: "timer-set-5-minutes.wav"`
-- **AND** the previous timer is discarded with no firing event
+- **AND** the first timer is unaffected
+
+#### Scenario: Fifth timer at the cap is refused
+
+- **WHEN** four timers are running and the user requests another
+- **THEN** the system speaks a refusal naming the cap (Piper-synthesised)
+- **AND** all four running timers are unaffected
 
 #### Scenario: Variant phrasings are accepted
 
@@ -29,6 +37,16 @@ The system SHALL accept voice utterances of the form "set a [N] [unit] timer" or
 - **THEN** Gemma converts each to `duration_secs=600` and emits `start_timer`
 - **AND** the orchestrator records a 600-second timer in all three cases
 - **AND** the same canned confirmation is returned
+
+### Requirement: Addressing "the timer" with multiple timers running
+
+Until label-aware utterances ship (multi-timer intent surface), the single-timer voice commands (`cancel_timer`, `pause_timer`, `resume_timer`, `extend_timer`, `query_timer`) SHALL address: the only timer when exactly one is running, otherwise the **most recently set** timer. The timer service SHALL additionally expose an ambiguity signal (`Ambiguous { candidates }`) for the future disambiguation dialogue, unused by the voice surface today.
+
+#### Scenario: Bare cancel with two timers cancels the most recent
+
+- **WHEN** two timers are running and the user says "cancel the timer"
+- **THEN** the most recently set timer is cancelled
+- **AND** the other timer keeps running
 
 ### Requirement: Voice command cancels the running timer
 
@@ -104,13 +122,20 @@ The system SHALL accept "how long left [on the timer]" / "how much time [is] lef
 - **WHEN** the user says "Hey Jarvis, how long left"
 - **AND** a timer is running with 245s remaining
 - **THEN** Gemma emits `query_timer(heard_text="how long left")`
-- **AND** the orchestrator reads `TimerService::snapshot` + `Timer::remaining`
+- **AND** the orchestrator computes the remaining time at its injected clock
 - **AND** the response envelope carries `tts_fallback_phrase: "4 minutes and 5 seconds remaining."` and `canned_ack: null`
 - **AND** the orchestrator's `maybe_speak_tts_fallback` invokes Piper to synthesise the phrase
 
 ### Requirement: Timer firing plays a chime that ducks the radio
 
 When a timer reaches zero, the system SHALL trigger a chime via the satellite's dedicated chime audio sink. If radio audio is currently playing, the chime SHALL duck the radio by attenuating the playback volume by approximately 20 dB for the duration of the chime, then restore the original volume. The chime SHALL repeat or loop for at most 60 seconds before auto-silencing if not acknowledged.
+
+When two timers expire within the same poll tick, BOTH SHALL produce fire events (none silently dropped). How overlapping fires are voiced/queued is the multi-timer fire-pipeline's scope (part 2 of the multi-timer series); this capability guarantees the events exist.
+
+#### Scenario: Same-tick double expiry emits two fire events
+
+- **WHEN** two timers reach zero within the same poller tick
+- **THEN** the timer service emits a fire event for each
 
 #### Scenario: Chime fires while no audio is playing
 
@@ -164,15 +189,22 @@ The system SHALL accept "stop everything" / "shut up" / "cancel everything" as a
 
 #### Scenario: Panic verb during chime and radio
 
-- **WHEN** a chime is firing AND radio is playing AND a timer is set
+- **WHEN** a chime is firing AND radio is playing AND one or more timers are set
 - **AND** the user says "Hey Jarvis, stop everything"
 - **THEN** Gemma emits `stop_everything(heard_text="stop everything")`
-- **AND** the orchestrator's `execute_stop_everything` calls `TimerService::cancel`, then `chime.silence()`, then `resolve::stop()`
-- **AND** the response envelope carries `cancelled_timer: true` and `canned_ack: "stopped-everything.wav"`
+- **AND** the orchestrator's `execute_stop_everything` cancels ALL running timers, then silences the chime, then stops playback
+- **AND** the response envelope carries `cancelled_timer: true`, `cancelled_timer_count`, and `canned_ack: "stopped-everything.wav"`
 
 ### Requirement: Timer state persists across orchestrator restarts
 
 The orchestrator SHALL persist timer state to a JSON file on disk and SHALL reload it on startup. A timer that was running before a restart SHALL continue counting down toward its original target time after restart, accounting for elapsed wall-clock time during the restart. A timer whose target time has already passed during the restart SHALL fire immediately on reload.
+
+Timer state SHALL persist as a versioned envelope `{ "version": 2, "timers": [...] }`. On load the orchestrator SHALL also accept the legacy bare single-`Timer` JSON shape, migrating it to a single-element collection, so a running timer survives the upgrade deploy. Load SHALL never crash on unparseable state. (Rollback to a pre-envelope build is lossy-but-safe by recorded decision: the old loader discards the envelope and starts empty.)
+
+#### Scenario: Legacy state file survives the upgrade
+
+- **WHEN** the orchestrator restarts with a v1 (bare `Timer` object) state file on disk
+- **THEN** that timer loads as the sole member of the collection and continues counting down
 
 #### Scenario: Timer survives a Quadlet redeploy
 

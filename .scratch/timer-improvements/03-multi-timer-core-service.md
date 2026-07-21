@@ -1,6 +1,6 @@
 # Multi-timer core: TimerService collection, labels, versioned persistence
 
-Status: promoted → `openspec/changes/multi-timer-core/` (2026-07-21, scratch-loop) — task group 1 (core collection + selectors + call-site adaptation) IMPLEMENTED; groups 2 (v2 persistence) and 3 (multi-fire tick) remain, then sync+archive. See the change dir for progress; cap decision (refuse, cap 4) in Comments below.
+Status: DONE (2026-07-21, scratch-loop) — implemented + spec synced via `openspec/changes/archive/2026-07-21-multi-timer-core/` (all 4 task groups complete: collection/selectors/refuse-at-cap, v2 persistence envelope + legacy migration, same-tick multi-fire, voice-timers spec sync). Issues 04 (fire pipeline) and 05 (intent surface) build on this.
 Reported: 2026-07-07
 Reporter: mazda (from the timer-stack review session)
 
@@ -97,3 +97,18 @@ folds in 06 item 4) and 3 (tick_at → Vec, same-tick double fire) are the
 next loop iterations; then sync the delta into the main spec (also dropping
 the stale `TimerService::snapshot + Timer::remaining` mention, per 06's
 dismissal note) and archive.
+
+**2026-07-21 (scratch-loop iterations 9-10):** Groups 2-4 complete. v2
+persistence envelope `{version:2, timers:[...]}` with legacy bare-Timer
+compat read (a running timer survives the upgrade deploy; rollback is
+lossy-but-safe by recorded decision), no-op ops never touch disk, and the
+group-1 multi-timer data-loss window is closed (regression test restores
+two timers across a restart). `tick_at` → `Vec<TimerFireEvent>`: same-tick
+double expiry emits both events (insertion order), poller forwards each
+(channel-level test). Main voice-timers spec synced: exactly-one-timer +
+set-replaces requirements replaced with cap-4/add/refuse + most-recent
+addressing + v2 persistence + double-fire scenarios; stale
+`TimerService::snapshot + Timer::remaining` implementation mention dropped
+(per 06's dismissal note). Change archived as
+`2026-07-21-multi-timer-core`. Timer tests 64; crate 1057+; make
+test-local green throughout.
