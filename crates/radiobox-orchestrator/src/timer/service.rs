@@ -162,6 +162,17 @@ impl TimerService {
         self.state.lock().unwrap().clone()
     }
 
+    /// Snapshot of the current timer plus remaining time evaluated at the
+    /// service clock (`Duration::ZERO` if expired, mirroring
+    /// `Timer::remaining`'s `.unwrap_or(ZERO)` call-site convention).
+    pub fn snapshot_with_remaining(&self) -> Option<(Timer, Duration)> {
+        let now = self.clock.now();
+        self.snapshot().map(|t| {
+            let remaining = t.remaining(now).unwrap_or(Duration::ZERO);
+            (t, remaining)
+        })
+    }
+
     pub fn set(&self, duration: Duration) -> Timer {
         self.set_at(duration, self.clock.now())
     }
@@ -567,5 +578,69 @@ mod tests {
         assert_eq!(ev.timer.duration, Duration::from_secs(1));
 
         handle.abort();
+    }
+
+    #[test]
+    fn snapshot_with_remaining_returns_timer_and_remaining() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(600));
+
+        clock.advance(chrono::Duration::seconds(120));
+
+        let Some((timer, remaining)) = svc.snapshot_with_remaining() else {
+            panic!("expected Some((Timer, Duration))");
+        };
+        assert_eq!(timer.duration, Duration::from_secs(600));
+        assert_eq!(remaining, Duration::from_secs(480));
+    }
+
+    #[test]
+    fn snapshot_with_remaining_returns_none_when_no_timer() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock);
+
+        assert!(
+            svc.snapshot_with_remaining().is_none(),
+            "no set() called — should return None"
+        );
+    }
+
+    #[test]
+    fn snapshot_with_remaining_returns_zero_for_expired_timer() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(60));
+
+        clock.advance(chrono::Duration::seconds(90));
+
+        let Some((timer, remaining)) = svc.snapshot_with_remaining() else {
+            panic!("expected Some even after expiry");
+        };
+        assert_eq!(timer.duration, Duration::from_secs(60));
+        assert_eq!(remaining, Duration::ZERO);
+    }
+
+    #[test]
+    fn snapshot_with_remaining_freezes_remaining_when_paused() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(600));
+
+        clock.advance(chrono::Duration::seconds(100));
+        svc.pause();
+        // Remaining must stay frozen at 500s through any clock advance, and
+        // the snapshot must report the paused state from the same instant.
+        clock.advance(chrono::Duration::seconds(300));
+
+        let Some((timer, remaining)) = svc.snapshot_with_remaining() else {
+            panic!("expected Some for a paused timer");
+        };
+        assert!(timer.is_paused(), "snapshot must report paused");
+        assert_eq!(remaining, Duration::from_secs(500));
     }
 }

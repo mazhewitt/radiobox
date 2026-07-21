@@ -1,6 +1,6 @@
 # Small timer cleanups
 
-Status: ready-for-agent
+Status: ready-for-agent — item 1 DONE (2026-07-21, scratch-loop, see Comments); items 2/4/5 fold into issues 01/03/05 per the text below; item 3 + the manifest item need small decisions first
 Reported: 2026-07-07
 Reporter: mazda (from the timer-stack review session)
 
@@ -62,3 +62,25 @@ errors). It's therefore dead-weight in the manifest today. The issue-01 drift
 test explicitly exempts it (see `canned_lookup.rs` step 2c). Either wire error
 phrases through a canned short-circuit or drop the bake — small standalone
 cleanup.
+
+## Comments
+
+**2026-07-21 (scratch-loop iteration 3):** Item 1 implemented — new
+`TimerService::snapshot_with_remaining()` (thin composition of `snapshot()` +
+`Timer::remaining` at the injected clock, ZERO-clamped on expiry);
+`execute_query_timer` uses it and the `chrono::Utc::now()` bypass is deleted
+(no `Utc::now()` left in skills/timer.rs). Envelope + ack unchanged. TDD:
+red (E0599 no such method) → green. Implementer: qwen-implementer (RED round;
+supervisor implemented GREEN directly). Tests: 4 FixedClock tests incl. the
+paused-freeze case the issue called out (added post-critic); full crate 1039+
+passed / 0 failed; `make test-local` green.
+
+Critic dismissal on the record: `openspec/specs/voice-timers/spec.md:107`
+mentions the old seam "TimerService::snapshot + Timer::remaining" — stale
+implementation reference (behaviour unchanged; also a pre-existing violation
+of "specs describe capabilities, not implementation"). Deliberately NOT
+fixed here: issue 03's multi-timer promotion deltas voice-timers anyway and
+should drop that implementation mention wholesale.
+
+Remaining in this file: item 3 + `i-didnt-catch-that` need one-line
+decisions; items 2/4/5 belong to issues 01/03/05.
