@@ -1,6 +1,6 @@
 # Bridge dies on logout (clean rc 0); restart policy should distinguish paired vs unpaired
 
-Status: needs-triage
+Status: code done (2026-07-21) — ExecCondition store-check gate implemented, see Comments; live logged-out validation on the Pi remains before close
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod — verify-pi failure)
@@ -72,3 +72,88 @@ So the restart policy should be **conditional on paired-state**:
 
 - `deploy/ansible/roles/quadlet_install/templates/radiobox-whatsapp.container.j2`
 - `deploy/ansible/roles/verification/tasks/main.yml` (restart-policy assertion)
+
+## Comments
+
+**2026-07-21 (mazda, triage decision):** Implementation decided —
+**`ExecCondition=` store-check script**. A script reads the whatsmeow store
+and permits normal (re)start only when a device row exists; unpaired → the
+unit declines to start and settles quietly (no QR churn). The pairing path
+(issue 02) passes an explicit override (e.g. `RADIOBOX_WA_PAIR_MODE=1` via
+env/drop-in) to intentionally start into QR mode. Keep `Restart=always` and
+its regression assertion. Consequence noted for issue 03: an unpaired bridge
+is fully down (no live endpoint), so unpaired-vs-down signalling must come
+from the store / structured logout event, not an always-on health surface.
+Offline test surface: rendered-unit assertion + store-fixture test of the
+check script; live logged-out validation on the Pi before close.
+
+**2026-07-21 (implementation):** Landed the decided design. New
+`deploy/ansible/roles/env_rendering/files/radiobox-whatsapp-paired-check.sh`
+(installed to `/etc/radiobox/`, mode 0755, via a new task in
+`env_rendering/tasks/main.yml`) probes the store with a transient
+`podman run --rm -v radiobox-whatsapp-data:/store <image> sqlite3
+/store/whatsapp.db 'SELECT count(*) FROM whatsmeow_device;'` — confirmed
+`whatsapp.db` (not `messages.db`, which only holds chats) is the whatsmeow
+auth/session store via `deploy/whatsapp/Containerfile`'s own comment ("the
+bridge writes ./store/whatsapp.db (auth) and ./store/messages.db (chats)").
+Exit 0 (permit) on a positive device count OR on any probe error
+(podman/image/table missing — fail-open by design); exit 1 (decline) only on
+a confirmed 0. Wired as `radiobox-whatsapp.container.j2`'s
+`ExecCondition={{ radiobox_env_dir }}/radiobox-whatsapp-paired-check.sh
+localhost/radiobox-whatsapp:{{ whatsapp_image_tag }}` (image tag baked in at
+render time since ExecCondition= runs a static script, not a template).
+Override mechanism: a tmpfs flag at `/run/radiobox-whatsapp.pairing` — the
+check permits unconditionally without touching podman when it's present.
+`deploy/scripts/whatsapp-pair.sh` (issue 02) now creates that flag over its
+existing ssh channel before restarting and removes it in a `trap ... EXIT`
+so cleanup happens on both the success and the exit-3 (no-QR) paths —
+resolves the COUPLING note issue 02 left for this change. Verification:
+new assertion in `roles/verification/tasks/main.yml` right after the
+existing `Restart=always` check, asserting `systemctl show radiobox-whatsapp
+-p ExecCondition --value` is non-empty. Tests (all TDD red→green, part of
+`make test-local`): new `deploy/_lib/tests/test_whatsapp_paired_check.py` (7
+tests, faked `podman` on PATH — positive/zero device count, flag-present
+short-circuit, podman-failure fail-open, no-image-arg fail-open, log-message
+assertions); `deploy/_lib/tests/test_whatsapp_pair.py` gained 2 ordering
+tests (flag created before restart + removed after success; removed even on
+the exit-3 no-QR path). `make test-local` green (128 tests). Not done: real
+logged-out validation on the Pi (the acceptance criterion this issue's
+Status still flags as open) — that needs a live host and was out of scope
+for this change (no deploy/ssh to real hosts).
+
+**2026-07-21 (scratch-loop iteration 5, round 2 — critic fixes + semantics
+verified):** Corrections to the entry above after adversarial review:
+
+- CRITICAL FIX: the probe now uses `podman run --entrypoint sqlite3 ...` —
+  without it the args were argv to the bridge binary (image has
+  `ENTRYPOINT ["/usr/local/bin/whatsapp-bridge"]`) and sqlite3 never ran.
+  Tests now assert the podman argv (--entrypoint, volume mount, query), not
+  just canned output.
+- Flag lifecycle changed: on pairing SUCCESS the flag now STAYS (covers the
+  human-scan window and any restart during it); the check script self-expires
+  a flag older than 15 min (`WHATSAPP_PAIRING_FLAG_TTL_MIN`). The no-QR
+  failure path still removes it immediately.
+- `whatsapp-pair.sh` runs `systemctl reset-failed` before flagging —
+  belt-and-braces against any start-limit residue.
+- Verification also asserts the check script exists on the host (guards the
+  partial-tag deploy where the unit references an uninstalled script).
+
+SEMANTICS VERIFIED EMPIRICALLY (Fusion VM, systemd 257, throwaway unit —
+same trixie generation as the Pi): (a) a fresh `start` with declining
+ExecCondition → "Skipped due to 'exec-condition'", unit inactive/dead,
+Result=success, NO restart churn, NO StartLimit consumption; (b) the prod
+failure shape — running service exits cleanly, Restart=always schedules a
+restart, condition declines → exactly ONE skip event, then quiet
+inactive/dead (NRestarts back to 0), no 1s-interval churn, no
+start-limit-hit wedge; (c) with the flag present the unit runs and
+Restart=always self-heals normally (NRestarts=1 observed); (d)
+`systemctl show -p ExecCondition --value` returns a non-empty
+`{ path=... ; argv[]=... }` blob, so the non-empty verify assertion is
+format-correct. The design's quiet-idle goal is confirmed at the systemd
+level; only the on-Pi store/podman leg of the check remains to validate
+live. Tests final: 21/21 across both whatsapp test files; make test-local
+green (133 deploy tests).
+
+Operator note: while unpaired, a bare `systemctl restart radiobox-whatsapp`
+(outside `make pair-whatsapp-*`) returns success but is skipped — by design
+(no churn); use the pair target to actually pair.

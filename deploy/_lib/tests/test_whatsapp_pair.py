@@ -233,6 +233,107 @@ class WhatsAppPairTests(TestCase):
         self.assertEqual(self._fake_log.read_text(), "",
                          "no ssh call must happen before the qrencode check")
 
+    # -- pairing-override flag lifecycle (.scratch/whatsapp-bridge-stability/01)
+    # -------------------------------------------------------------------------
+    # Once the ExecCondition paired-state gate lands, an unpaired unit
+    # DECLINES a plain restart unless the pairing path passes the override.
+    # The script must: (1) reset-failed BEFORE creating the flag (a churned
+    # unpaired unit may have hit its StartLimitBurst and sit in
+    # start-limit-hit, which would refuse even the deliberate pairing
+    # restart); (2) create the flag file BEFORE the restart (else the
+    # restart itself would decline). On the exit-3 (no-QR) path the flag is
+    # removed (nothing to scan, no reason to hold the override open). On
+    # success the flag is deliberately LEFT IN PLACE -- the human still needs
+    # to scan, and possibly re-restart, within the check script's own
+    # self-expiry window (~15 min); removing it the instant this script
+    # exits would re-arm the decline mid-scan.
+
+    def _log_lines(self) -> list[str]:
+        return self._fake_log.read_text().splitlines()
+
+    def _first_index(self, log_lines, predicate, what="matching ssh invocation"):
+        for i, line in enumerate(log_lines):
+            if predicate(line):
+                return i
+        self.fail(f"no {what} found in log: {log_lines!r}")
+
+    def test_resets_failed_state_before_creating_pairing_flag(self):
+        """A churned unpaired unit may be sitting in start-limit-hit (its
+        StartLimitBurst consumed by declined starts) -- reset-failed clears
+        that so the deliberate pairing restart isn't itself refused. Must
+        run before the flag is created (and is a harmless no-op when the
+        unit isn't in a failed state)."""
+        self._env["FAKE_QR_AT_POLL"] = "1"
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "fake-target"],
+            env=self._env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(result.returncode, 0,
+                         f"expected success; stderr={result.stderr!r}")
+        log_lines = self._log_lines()
+        reset_failed_idx = self._first_index(
+            log_lines, lambda l: "reset-failed" in l, "reset-failed invocation"
+        )
+        flag_create_idx = self._first_index(
+            log_lines,
+            lambda l: "radiobox-whatsapp.pairing" in l and "rm -f" not in l,
+            "pairing flag create invocation",
+        )
+        self.assertLess(reset_failed_idx, flag_create_idx,
+                        "reset-failed must run before the pairing flag is created")
+
+    def test_creates_pairing_flag_before_restart_and_leaves_it_on_success(self):
+        self._env["FAKE_QR_AT_POLL"] = "1"
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "fake-target"],
+            env=self._env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(result.returncode, 0,
+                         f"expected success; stderr={result.stderr!r}")
+        log_lines = self._log_lines()
+        flag_create_idx = self._first_index(
+            log_lines,
+            lambda l: "radiobox-whatsapp.pairing" in l and "rm -f" not in l,
+            "pairing flag create invocation",
+        )
+        restart_idx = self._first_index(
+            log_lines, lambda l: "systemctl restart" in l, "restart invocation"
+        )
+        self.assertLess(flag_create_idx, restart_idx,
+                        "pairing override flag must be created before the restart")
+        log = self._fake_log.read_text()
+        self.assertNotRegex(
+            log, r"rm -f\s+\S*radiobox-whatsapp\.pairing",
+            "pairing override flag must be LEFT IN PLACE on the success path "
+            "(the human still needs to scan; the check script's own "
+            "self-expiry bounds the window, not this script)",
+        )
+
+    def test_removes_pairing_flag_when_no_qr_appears(self):
+        """exit-3 (no-QR) path removes the override flag -- nothing to scan,
+        so no reason to leave the decline disabled."""
+        self._env["FAKE_QR_AT_POLL"] = "never"
+        self._env["WHATSAPP_QR_POLL_SECS"] = "6"
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "fake-target"],
+            env=self._env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(result.returncode, 3,
+                         f"expected exit 3; got {result.returncode}")
+        log = self._fake_log.read_text()
+        self.assertIn("radiobox-whatsapp.pairing", log)
+        self.assertRegex(log, r"rm -f\s+\S*radiobox-whatsapp\.pairing",
+                         "pairing override flag must be removed when no QR appears")
+
     def test_poll_budget_is_configurable_via_env_and_fast(self):
         """WHATSAPP_QR_POLL_SECS=6 makes the run finish well under 15 s."""
         self._env["FAKE_QR_AT_POLL"] = "never"

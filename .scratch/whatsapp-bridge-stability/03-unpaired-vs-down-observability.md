@@ -1,6 +1,6 @@
 # "Unpaired" is indistinguishable from "down"; nothing alerts on a logged-out bridge
 
-Status: needs-triage
+Status: ready-for-human (2026-07-21) — notification channel decided: spoken Piper notice, see Comments; unprompted-speech pathway needs design before implementation
 Priority: medium
 Reported: 2026-07-08
 Reporter: mazda (prod)
@@ -62,3 +62,19 @@ email/push, or a spoken Piper notice on the box, or both.
 - `deploy/ansible/roles/verification/tasks/main.yml`
 - `deploy/whatsapp/patches/`
 - monitoring: NAS Loki/Grafana (see memory `nas-loki-grafana-log-stack`)
+
+## Comments
+
+**2026-07-21 (mazda, triage decision):** Notification channel decided —
+**spoken Piper notice on the box** (not a Grafana/email alert). On detecting
+the logged-out state, the orchestrator speaks a one-time "WhatsApp needs
+re-pairing" notice, delivered at the next wake interaction (never unprompted
+into an empty room), once per logout episode. Rationale: impossible to miss
+on a household device; no NAS SMTP setup. Note the interaction with issue
+01's ExecCondition decision: the unpaired bridge is fully down, so the
+trigger signal is the store device-row count / structured logout event, not
+a live bridge endpoint. The structured logout log line and the warn-not-fail
+verify probe from the Recommended-fix list still apply; the always-on Go
+health endpoint is largely mooted by the ExecCondition approach. Remains
+ready-for-human: the unprompted-speech pathway through orchestrator→satellite
+is a new design surface (likely an OpenSpec promotion).
