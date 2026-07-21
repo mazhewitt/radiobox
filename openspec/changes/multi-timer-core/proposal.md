@@ -46,3 +46,10 @@ running timer is ever silently destroyed.
   `src/server.rs` poller wiring
 - Migration: v1→v2 state-file compat read (one running timer becomes a
   single-element collection)
+- Rollback (conscious decision, 2026-07-21): rolling back to a pre-envelope
+  build after a v2 file has been written is LOSSY-BUT-SAFE — the old
+  loader's load-never-crashes rule discards the envelope as unparseable
+  and starts with no timers (warn logged, no crash). Accepted: timers are
+  short-lived kitchen state; preserving them across a rollback isn't worth
+  a dual-format writer. The `version` field is informational (not validated
+  on load) until a future format actually needs dispatch.

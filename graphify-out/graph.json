@@ -2696,7 +2696,7 @@
       "source_location": "L56",
       "_origin": "ast",
       "id": "src_skill_prompts_bbc_tools",
-      "community": 777,
+      "community": 29,
       "norm_label": "bbc_tools()"
     },
     {
@@ -11896,7 +11896,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "http_shopping",
-      "community": 39,
+      "community": 12,
       "norm_label": "shopping.rs"
     },
     {
@@ -11906,7 +11906,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "http_shopping_execute_add_to_shopping_list",
-      "community": 39,
+      "community": 12,
       "norm_label": "execute_add_to_shopping_list()"
     },
     {
@@ -11916,7 +11916,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_arc",
-      "community": 39,
+      "community": 12,
       "norm_label": "arc"
     },
     {
@@ -11926,7 +11926,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_serverstate",
-      "community": 39,
+      "community": 12,
       "norm_label": "serverstate"
     },
     {
@@ -11936,7 +11936,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_result",
-      "community": 39,
+      "community": 12,
       "norm_label": "result"
     },
     {
@@ -11946,7 +11946,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_value",
-      "community": 39,
+      "community": 12,
       "norm_label": "value"
     },
     {
@@ -11956,7 +11956,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_apperror",
-      "community": 39,
+      "community": 12,
       "norm_label": "apperror"
     },
     {
@@ -12106,7 +12106,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "http_tools",
-      "community": 39,
+      "community": 12,
       "norm_label": "tools.rs"
     },
     {
@@ -12116,7 +12116,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "http_tools_post_tool",
-      "community": 39,
+      "community": 12,
       "norm_label": "post_tool()"
     },
     {
@@ -12126,7 +12126,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_state",
-      "community": 39,
+      "community": 12,
       "norm_label": "state"
     },
     {
@@ -12136,7 +12136,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_arc",
-      "community": 39,
+      "community": 12,
       "norm_label": "arc"
     },
     {
@@ -12146,7 +12146,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_serverstate",
-      "community": 39,
+      "community": 12,
       "norm_label": "serverstate"
     },
     {
@@ -12156,7 +12156,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_path",
-      "community": 39,
+      "community": 12,
       "norm_label": "path"
     },
     {
@@ -12166,7 +12166,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_string",
-      "community": 39,
+      "community": 12,
       "norm_label": "string"
     },
     {
@@ -12176,7 +12176,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_result",
-      "community": 39,
+      "community": 12,
       "norm_label": "result"
     },
     {
@@ -12186,7 +12186,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_json",
-      "community": 39,
+      "community": 12,
       "norm_label": "json"
     },
     {
@@ -12196,7 +12196,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_value",
-      "community": 39,
+      "community": 12,
       "norm_label": "value"
     },
     {
@@ -12206,7 +12206,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_jsonrejection",
-      "community": 39,
+      "community": 12,
       "norm_label": "jsonrejection"
     },
     {
@@ -12216,7 +12216,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_intoresponse",
-      "community": 39,
+      "community": 12,
       "norm_label": "intoresponse"
     },
     {
@@ -12226,7 +12226,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_apperror",
-      "community": 39,
+      "community": 12,
       "norm_label": "apperror"
     },
     {
@@ -12236,7 +12236,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "http_warmup",
-      "community": 319,
+      "community": 3,
       "norm_label": "warmup.rs"
     },
     {
@@ -12246,7 +12246,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "http_warmup_post_voice_warmup",
-      "community": 319,
+      "community": 3,
       "norm_label": "post_voice_warmup()"
     },
     {
@@ -12256,7 +12256,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_warmup_rs_state",
-      "community": 319,
+      "community": 3,
       "norm_label": "state"
     },
     {
@@ -12266,7 +12266,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_warmup_rs_arc",
-      "community": 319,
+      "community": 3,
       "norm_label": "arc"
     },
     {
@@ -12276,7 +12276,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_warmup_rs_serverstate",
-      "community": 319,
+      "community": 3,
       "norm_label": "serverstate"
     },
     {
@@ -12286,7 +12286,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_warmup_rs_result",
-      "community": 319,
+      "community": 3,
       "norm_label": "result"
     },
     {
@@ -12296,7 +12296,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_warmup_rs_intoresponse",
-      "community": 319,
+      "community": 3,
       "norm_label": "intoresponse"
     },
     {
@@ -12306,7 +12306,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_warmup_rs_apperror",
-      "community": 319,
+      "community": 3,
       "norm_label": "apperror"
     },
     {
@@ -17626,7 +17626,7 @@
       "source_location": "L98",
       "_origin": "ast",
       "id": "conversation",
-      "community": 7,
+      "community": 30,
       "norm_label": "conversation"
     },
     {
@@ -18376,7 +18376,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "skills_bbc",
-      "community": 718,
+      "community": 76,
       "norm_label": "bbc.rs"
     },
     {
@@ -18386,7 +18386,7 @@
       "source_location": "L98",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill",
-      "community": 768,
+      "community": 76,
       "norm_label": "bbcskill"
     },
     {
@@ -18396,7 +18396,7 @@
       "source_location": "L103",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_new",
-      "community": 718,
+      "community": 76,
       "norm_label": ".new()"
     },
     {
@@ -18406,7 +18406,7 @@
       "source_location": "L103",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_self",
-      "community": 718,
+      "community": 76,
       "norm_label": "self"
     },
     {
@@ -18416,7 +18416,7 @@
       "source_location": "L107",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_match_regex",
-      "community": 768,
+      "community": 76,
       "norm_label": ".match_regex()"
     },
     {
@@ -18426,7 +18426,7 @@
       "source_location": "L107",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_utterance",
-      "community": 768,
+      "community": 76,
       "norm_label": "utterance"
     },
     {
@@ -18436,7 +18436,7 @@
       "source_location": "L107",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_option",
-      "community": 781,
+      "community": 76,
       "norm_label": "option"
     },
     {
@@ -18456,7 +18456,7 @@
       "source_location": "L130",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_matches_bbc_keyword",
-      "community": 768,
+      "community": 76,
       "norm_label": ".matches_bbc_keyword()"
     },
     {
@@ -18466,7 +18466,7 @@
       "source_location": "L138",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_default",
-      "community": 768,
+      "community": 76,
       "norm_label": "default"
     },
     {
@@ -18476,7 +18476,7 @@
       "source_location": "L139",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_default",
-      "community": 718,
+      "community": 76,
       "norm_label": ".default()"
     },
     {
@@ -18486,7 +18486,7 @@
       "source_location": "L157",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_skill",
-      "community": 768,
+      "community": 76,
       "norm_label": "skill"
     },
     {
@@ -18506,7 +18506,7 @@
       "source_location": "L158",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_id",
-      "community": 768,
+      "community": 76,
       "norm_label": ".id()"
     },
     {
@@ -18516,7 +18516,7 @@
       "source_location": "L162",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_manifest",
-      "community": 768,
+      "community": 76,
       "norm_label": ".manifest()"
     },
     {
@@ -18526,7 +18526,7 @@
       "source_location": "L162",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_skillmanifest",
-      "community": 768,
+      "community": 76,
       "norm_label": "skillmanifest"
     },
     {
@@ -18536,7 +18536,7 @@
       "source_location": "L166",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_description",
-      "community": 768,
+      "community": 76,
       "norm_label": ".description()"
     },
     {
@@ -18586,7 +18586,7 @@
       "source_location": "L182",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_claim",
-      "community": 768,
+      "community": 76,
       "norm_label": ".claim()"
     },
     {
@@ -18596,7 +18596,7 @@
       "source_location": "L182",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_claim",
-      "community": 768,
+      "community": 76,
       "norm_label": "claim"
     },
     {
@@ -18616,7 +18616,7 @@
       "source_location": "L262",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_system_prompt_fragment",
-      "community": 768,
+      "community": 76,
       "norm_label": ".system_prompt_fragment()"
     },
     {
@@ -18626,7 +18626,7 @@
       "source_location": "L266",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_tool_subset",
-      "community": 777,
+      "community": 76,
       "norm_label": ".tool_subset()"
     },
     {
@@ -18636,7 +18636,7 @@
       "source_location": "L266",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_vec",
-      "community": 777,
+      "community": 76,
       "norm_label": "vec"
     },
     {
@@ -18646,7 +18646,7 @@
       "source_location": "L266",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_value",
-      "community": 781,
+      "community": 76,
       "norm_label": "value"
     },
     {
@@ -18676,7 +18676,7 @@
       "source_location": "L297",
       "_origin": "ast",
       "id": "skills_bbc_is_recoverable_clarify",
-      "community": 718,
+      "community": 76,
       "norm_label": "is_recoverable_clarify()"
     },
     {
@@ -18686,7 +18686,7 @@
       "source_location": "L297",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_error",
-      "community": 718,
+      "community": 76,
       "norm_label": "error"
     },
     {
@@ -18696,7 +18696,7 @@
       "source_location": "L315",
       "_origin": "ast",
       "id": "skills_bbc_extraction_error_to_skill_failure",
-      "community": 718,
+      "community": 76,
       "norm_label": "extraction_error_to_skill_failure()"
     },
     {
@@ -18706,7 +18706,7 @@
       "source_location": "L331",
       "_origin": "ast",
       "id": "skills_bbc_bbc_clarify_outcome",
-      "community": 718,
+      "community": 76,
       "norm_label": "bbc_clarify_outcome()"
     },
     {
@@ -18776,7 +18776,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "skills_bbc_execute_resolve_and_play",
-      "community": 781,
+      "community": 76,
       "norm_label": "execute_resolve_and_play()"
     },
     {
@@ -18786,7 +18786,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_arc",
-      "community": 781,
+      "community": 76,
       "norm_label": "arc"
     },
     {
@@ -18796,7 +18796,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_serverstate",
-      "community": 781,
+      "community": 76,
       "norm_label": "serverstate"
     },
     {
@@ -18806,7 +18806,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_contenttype",
-      "community": 781,
+      "community": 76,
       "norm_label": "contenttype"
     },
     {
@@ -18816,7 +18816,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_string",
-      "community": 781,
+      "community": 76,
       "norm_label": "string"
     },
     {
@@ -18826,7 +18826,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_apperror",
-      "community": 781,
+      "community": 76,
       "norm_label": "apperror"
     },
     {
@@ -18836,7 +18836,7 @@
       "source_location": "L567",
       "_origin": "ast",
       "id": "skills_bbc_execute_search",
-      "community": 781,
+      "community": 76,
       "norm_label": "execute_search()"
     },
     {
@@ -18866,7 +18866,7 @@
       "source_location": "L605",
       "_origin": "ast",
       "id": "skills_bbc_station_label",
-      "community": 718,
+      "community": 76,
       "norm_label": "station_label()"
     },
     {
@@ -18876,7 +18876,7 @@
       "source_location": "L626",
       "_origin": "ast",
       "id": "skills_bbc_match_regex_recognises_live_station_phrase",
-      "community": 768,
+      "community": 76,
       "norm_label": "match_regex_recognises_live_station_phrase()"
     },
     {
@@ -18886,7 +18886,7 @@
       "source_location": "L636",
       "_origin": "ast",
       "id": "skills_bbc_match_regex_rejects_non_bbc_closed_vocab",
-      "community": 718,
+      "community": 76,
       "norm_label": "match_regex_rejects_non_bbc_closed_vocab()"
     },
     {
@@ -18896,7 +18896,7 @@
       "source_location": "L643",
       "_origin": "ast",
       "id": "skills_bbc_match_regex_returns_none_on_empty_text",
-      "community": 718,
+      "community": 76,
       "norm_label": "match_regex_returns_none_on_empty_text()"
     },
     {
@@ -18906,7 +18906,7 @@
       "source_location": "L648",
       "_origin": "ast",
       "id": "skills_bbc_skill_id_is_bbc",
-      "community": 718,
+      "community": 76,
       "norm_label": "skill_id_is_bbc()"
     },
     {
@@ -18916,7 +18916,7 @@
       "source_location": "L655",
       "_origin": "ast",
       "id": "skills_bbc_recoverable_clarify_covers_the_reaskable_voice_errors",
-      "community": 718,
+      "community": 76,
       "norm_label": "recoverable_clarify_covers_the_reaskable_voice_errors()"
     },
     {
@@ -18926,7 +18926,7 @@
       "source_location": "L690",
       "_origin": "ast",
       "id": "skills_bbc_clarify_outcome_opens_an_open_prompt_window",
-      "community": 718,
+      "community": 76,
       "norm_label": "clarify_outcome_opens_an_open_prompt_window()"
     },
     {
@@ -18936,7 +18936,7 @@
       "source_location": "L705",
       "_origin": "ast",
       "id": "skills_bbc_unresolved_entity_maps_to_unknown_entity_terminal_failure",
-      "community": 718,
+      "community": 76,
       "norm_label": "unresolved_entity_maps_to_unknown_entity_terminal_failure()"
     },
     {
@@ -18946,7 +18946,7 @@
       "source_location": "L719",
       "_origin": "ast",
       "id": "skills_bbc_ollama_unreachable_maps_to_terminal_not_clarify",
-      "community": 718,
+      "community": 76,
       "norm_label": "ollama_unreachable_maps_to_terminal_not_clarify()"
     },
     {
@@ -18956,7 +18956,7 @@
       "source_location": "L731",
       "_origin": "ast",
       "id": "skills_bbc_bbc_scoped_tool_list_is_exactly_the_three_bbc_tools",
-      "community": 777,
+      "community": 76,
       "norm_label": "bbc_scoped_tool_list_is_exactly_the_three_bbc_tools()"
     },
     {
@@ -18966,7 +18966,7 @@
       "source_location": "L772",
       "_origin": "ast",
       "id": "skills_bbc_bbc_scoped_prompt_excludes_cross_skill_rules",
-      "community": 718,
+      "community": 76,
       "norm_label": "bbc_scoped_prompt_excludes_cross_skill_rules()"
     },
     {
@@ -18976,7 +18976,7 @@
       "source_location": "L798",
       "_origin": "ast",
       "id": "skills_bbc_claim_stashes_resolved_command",
-      "community": 768,
+      "community": 76,
       "norm_label": "claim_stashes_resolved_command()"
     },
     {
@@ -18986,7 +18986,7 @@
       "source_location": "L815",
       "_origin": "ast",
       "id": "skills_bbc_bbc_scoped_prompt_retains_play_audio_few_shots",
-      "community": 718,
+      "community": 76,
       "norm_label": "bbc_scoped_prompt_retains_play_audio_few_shots()"
     },
     {
@@ -18996,7 +18996,7 @@
       "source_location": "L841",
       "_origin": "ast",
       "id": "skills_bbc_bbc_scoped_does_not_hallucinate_a_famous_title",
-      "community": 718,
+      "community": 76,
       "norm_label": "bbc_scoped_does_not_hallucinate_a_famous_title()"
     },
     {
@@ -19446,7 +19446,7 @@
       "source_location": "L359",
       "_origin": "ast",
       "id": "control_lights_colour_known_vocabulary",
-      "community": 775,
+      "community": 37,
       "norm_label": "known_vocabulary()"
     },
     {
@@ -19456,7 +19456,7 @@
       "source_location": "L359",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_control_lights_colour_rs_vec",
-      "community": 775,
+      "community": 37,
       "norm_label": "vec"
     },
     {
@@ -19696,7 +19696,7 @@
       "source_location": "L756",
       "_origin": "ast",
       "id": "control_lights_colour_known_vocabulary_is_non_empty_and_fully_resolvable",
-      "community": 775,
+      "community": 37,
       "norm_label": "known_vocabulary_is_non_empty_and_fully_resolvable()"
     },
     {
@@ -23506,7 +23506,7 @@
       "source_location": "L93",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_maths_skill_rs_orchestratorcontext",
-      "community": 440,
+      "community": 542,
       "norm_label": "orchestratorcontext"
     },
     {
@@ -23556,7 +23556,7 @@
       "source_location": "L108",
       "_origin": "ast",
       "id": "maths_skill_mathsskill_try_dispatch",
-      "community": 440,
+      "community": 542,
       "norm_label": ".try_dispatch()"
     },
     {
@@ -23566,7 +23566,7 @@
       "source_location": "L108",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_maths_skill_rs_utterance",
-      "community": 440,
+      "community": 542,
       "norm_label": "utterance"
     },
     {
@@ -23586,7 +23586,7 @@
       "source_location": "L108",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_maths_skill_rs_result",
-      "community": 440,
+      "community": 542,
       "norm_label": "result"
     },
     {
@@ -23596,7 +23596,7 @@
       "source_location": "L108",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_maths_skill_rs_skilloutcome",
-      "community": 440,
+      "community": 542,
       "norm_label": "skilloutcome"
     },
     {
@@ -23606,7 +23606,7 @@
       "source_location": "L108",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_maths_skill_rs_skillfailure",
-      "community": 440,
+      "community": 542,
       "norm_label": "skillfailure"
     },
     {
@@ -23676,7 +23676,7 @@
       "source_location": "L131",
       "_origin": "ast",
       "id": "maths_skill_mathsskill_dispatch",
-      "community": 440,
+      "community": 542,
       "norm_label": ".dispatch()"
     },
     {
@@ -23686,7 +23686,7 @@
       "source_location": "L181",
       "_origin": "ast",
       "id": "maths_skill_dispatch_maths_command",
-      "community": 440,
+      "community": 542,
       "norm_label": "dispatch_maths_command()"
     },
     {
@@ -23696,7 +23696,7 @@
       "source_location": "L181",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_maths_skill_rs_command",
-      "community": 440,
+      "community": 542,
       "norm_label": "command"
     },
     {
@@ -23706,7 +23706,7 @@
       "source_location": "L181",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_maths_skill_rs_intentvia",
-      "community": 440,
+      "community": 542,
       "norm_label": "intentvia"
     },
     {
@@ -23716,7 +23716,7 @@
       "source_location": "L219",
       "_origin": "ast",
       "id": "maths_skill_dispatch_maths_resolved",
-      "community": 440,
+      "community": 542,
       "norm_label": "dispatch_maths_resolved()"
     },
     {
@@ -23726,7 +23726,7 @@
       "source_location": "L219",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_maths_skill_rs_resolvedcommand",
-      "community": 440,
+      "community": 542,
       "norm_label": "resolvedcommand"
     },
     {
@@ -23736,7 +23736,7 @@
       "source_location": "L252",
       "_origin": "ast",
       "id": "maths_skill_dispatch_calculate",
-      "community": 440,
+      "community": 542,
       "norm_label": "dispatch_calculate()"
     },
     {
@@ -23746,7 +23746,7 @@
       "source_location": "L301",
       "_origin": "ast",
       "id": "maths_skill_dispatch_convert",
-      "community": 440,
+      "community": 542,
       "norm_label": "dispatch_convert()"
     },
     {
@@ -23756,7 +23756,7 @@
       "source_location": "L385",
       "_origin": "ast",
       "id": "maths_skill_fallback_template",
-      "community": 440,
+      "community": 542,
       "norm_label": "fallback_template()"
     },
     {
@@ -23766,7 +23766,7 @@
       "source_location": "L407",
       "_origin": "ast",
       "id": "maths_skill_maths_outcome",
-      "community": 440,
+      "community": 542,
       "norm_label": "maths_outcome()"
     },
     {
@@ -26756,7 +26756,7 @@
       "source_location": "L244",
       "_origin": "ast",
       "id": "playback_control_mod_playbackcontrolskill_tool_subset",
-      "community": 783,
+      "community": 701,
       "norm_label": ".tool_subset()"
     },
     {
@@ -26766,7 +26766,7 @@
       "source_location": "L244",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_mod_rs_vec",
-      "community": 783,
+      "community": 701,
       "norm_label": "vec"
     },
     {
@@ -26776,7 +26776,7 @@
       "source_location": "L244",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_mod_rs_value",
-      "community": 783,
+      "community": 701,
       "norm_label": "value"
     },
     {
@@ -32156,7 +32156,7 @@
       "source_location": "L147",
       "_origin": "ast",
       "id": "skills_waste_collection_match_token",
-      "community": 70,
+      "community": 111,
       "norm_label": "match_token()"
     },
     {
@@ -32166,7 +32166,7 @@
       "source_location": "L154",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_stream",
-      "community": 70,
+      "community": 111,
       "norm_label": "parse_stream()"
     },
     {
@@ -32176,7 +32176,7 @@
       "source_location": "L158",
       "_origin": "ast",
       "id": "skills_waste_collection_utterance_has_collection_noun",
-      "community": 70,
+      "community": 111,
       "norm_label": "utterance_has_collection_noun()"
     },
     {
@@ -32186,7 +32186,7 @@
       "source_location": "L176",
       "_origin": "ast",
       "id": "skills_waste_collection_token_is_in_day_phrasing",
-      "community": 70,
+      "community": 111,
       "norm_label": "token_is_in_day_phrasing()"
     },
     {
@@ -32196,7 +32196,7 @@
       "source_location": "L184",
       "_origin": "ast",
       "id": "skills_waste_collection_utterance_has_put_out",
-      "community": 70,
+      "community": 111,
       "norm_label": "utterance_has_put_out()"
     },
     {
@@ -32206,7 +32206,7 @@
       "source_location": "L203",
       "_origin": "ast",
       "id": "skills_waste_collection_utterance_has_disposal_locator",
-      "community": 70,
+      "community": 111,
       "norm_label": "utterance_has_disposal_locator()"
     },
     {
@@ -32216,7 +32216,7 @@
       "source_location": "L217",
       "_origin": "ast",
       "id": "skills_waste_collection_resolve_stream_with_context",
-      "community": 70,
+      "community": 111,
       "norm_label": "resolve_stream_with_context()"
     },
     {
@@ -32256,7 +32256,7 @@
       "source_location": "L329",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent",
-      "community": 70,
+      "community": 111,
       "norm_label": "parse_intent()"
     },
     {
@@ -32266,7 +32266,7 @@
       "source_location": "L429",
       "_origin": "ast",
       "id": "skills_waste_collection_wastecollectionskill",
-      "community": 162,
+      "community": 136,
       "norm_label": "wastecollectionskill"
     },
     {
@@ -32296,7 +32296,7 @@
       "source_location": "L437",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_waste_collection_rs_default",
-      "community": 162,
+      "community": 136,
       "norm_label": "default"
     },
     {
@@ -32316,7 +32316,7 @@
       "source_location": "L454",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_waste_collection_rs_skill",
-      "community": 162,
+      "community": 136,
       "norm_label": "skill"
     },
     {
@@ -32336,7 +32336,7 @@
       "source_location": "L455",
       "_origin": "ast",
       "id": "skills_waste_collection_wastecollectionskill_id",
-      "community": 162,
+      "community": 136,
       "norm_label": ".id()"
     },
     {
@@ -32346,7 +32346,7 @@
       "source_location": "L459",
       "_origin": "ast",
       "id": "skills_waste_collection_wastecollectionskill_manifest",
-      "community": 162,
+      "community": 136,
       "norm_label": ".manifest()"
     },
     {
@@ -32356,7 +32356,7 @@
       "source_location": "L459",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_waste_collection_rs_skillmanifest",
-      "community": 162,
+      "community": 136,
       "norm_label": "skillmanifest"
     },
     {
@@ -32366,7 +32366,7 @@
       "source_location": "L463",
       "_origin": "ast",
       "id": "skills_waste_collection_wastecollectionskill_description",
-      "community": 162,
+      "community": 136,
       "norm_label": ".description()"
     },
     {
@@ -32456,7 +32456,7 @@
       "source_location": "L513",
       "_origin": "ast",
       "id": "skills_waste_collection_wastecollectionskill_system_prompt_fragment",
-      "community": 111,
+      "community": 136,
       "norm_label": ".system_prompt_fragment()"
     },
     {
@@ -32466,7 +32466,7 @@
       "source_location": "L517",
       "_origin": "ast",
       "id": "skills_waste_collection_wastecollectionskill_tool_subset",
-      "community": 111,
+      "community": 136,
       "norm_label": ".tool_subset()"
     },
     {
@@ -32476,7 +32476,7 @@
       "source_location": "L517",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_waste_collection_rs_vec",
-      "community": 111,
+      "community": 136,
       "norm_label": "vec"
     },
     {
@@ -32486,7 +32486,7 @@
       "source_location": "L517",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_waste_collection_rs_value",
-      "community": 111,
+      "community": 136,
       "norm_label": "value"
     },
     {
@@ -32566,7 +32566,7 @@
       "source_location": "L587",
       "_origin": "ast",
       "id": "skills_waste_collection_activation_args",
-      "community": 111,
+      "community": 136,
       "norm_label": "activation_args()"
     },
     {
@@ -32626,7 +32626,7 @@
       "source_location": "L689",
       "_origin": "ast",
       "id": "skills_waste_collection_render_next_any",
-      "community": 84,
+      "community": 137,
       "norm_label": "render_next_any()"
     },
     {
@@ -32836,7 +32836,7 @@
       "source_location": "L1067",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent_cardboard_claims",
-      "community": 70,
+      "community": 111,
       "norm_label": "parse_intent_cardboard_claims()"
     },
     {
@@ -32846,7 +32846,7 @@
       "source_location": "L1073",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent_bin_day_maps_to_kehricht",
-      "community": 70,
+      "community": 111,
       "norm_label": "parse_intent_bin_day_maps_to_kehricht()"
     },
     {
@@ -32856,7 +32856,7 @@
       "source_location": "L1079",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent_german_karton",
-      "community": 70,
+      "community": 111,
       "norm_label": "parse_intent_german_karton()"
     },
     {
@@ -32866,7 +32866,7 @@
       "source_location": "L1085",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent_is_tomorrow_yes_no",
-      "community": 70,
+      "community": 111,
       "norm_label": "parse_intent_is_tomorrow_yes_no()"
     },
     {
@@ -32876,7 +32876,7 @@
       "source_location": "L1091",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent_is_today_yes_no",
-      "community": 70,
+      "community": 111,
       "norm_label": "parse_intent_is_today_yes_no()"
     },
     {
@@ -33026,7 +33026,7 @@
       "source_location": "L1273",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent_long_tail_pickup_phrasing",
-      "community": 70,
+      "community": 111,
       "norm_label": "parse_intent_long_tail_pickup_phrasing()"
     },
     {
@@ -33396,7 +33396,7 @@
       "source_location": "L1771",
       "_origin": "ast",
       "id": "skills_waste_collection_bare_next_pickup_does_not_resolve_to_mr_green",
-      "community": 70,
+      "community": 111,
       "norm_label": "bare_next_pickup_does_not_resolve_to_mr_green()"
     },
     {
@@ -33406,7 +33406,7 @@
       "source_location": "L1790",
       "_origin": "ast",
       "id": "skills_waste_collection_waste_scoped_tool_list_is_exactly_waste_collection_query",
-      "community": 29,
+      "community": 70,
       "norm_label": "waste_scoped_tool_list_is_exactly_waste_collection_query()"
     },
     {
@@ -34456,7 +34456,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "skills_zone",
-      "community": 83,
+      "community": 75,
       "norm_label": "zone.rs"
     },
     {
@@ -34466,7 +34466,7 @@
       "source_location": "L54",
       "_origin": "ast",
       "id": "skills_zone_zone_from_capture",
-      "community": 83,
+      "community": 75,
       "norm_label": "zone_from_capture()"
     },
     {
@@ -34476,7 +34476,7 @@
       "source_location": "L54",
       "_origin": "ast",
       "id": "zone",
-      "community": 83,
+      "community": 75,
       "norm_label": "zone"
     },
     {
@@ -34486,7 +34486,7 @@
       "source_location": "L65",
       "_origin": "ast",
       "id": "skills_zone_match_zone",
-      "community": 83,
+      "community": 75,
       "norm_label": "match_zone()"
     },
     {
@@ -34496,7 +34496,7 @@
       "source_location": "L65",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_option",
-      "community": 83,
+      "community": 75,
       "norm_label": "option"
     },
     {
@@ -34506,7 +34506,7 @@
       "source_location": "L74",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill",
-      "community": 83,
+      "community": 75,
       "norm_label": "zoneswitchskill"
     },
     {
@@ -34516,7 +34516,7 @@
       "source_location": "L77",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill_new",
-      "community": 83,
+      "community": 75,
       "norm_label": ".new()"
     },
     {
@@ -34526,7 +34526,7 @@
       "source_location": "L77",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_self",
-      "community": 83,
+      "community": 75,
       "norm_label": "self"
     },
     {
@@ -34536,7 +34536,7 @@
       "source_location": "L82",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_default",
-      "community": 83,
+      "community": 75,
       "norm_label": "default"
     },
     {
@@ -34546,7 +34546,7 @@
       "source_location": "L83",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill_default",
-      "community": 83,
+      "community": 75,
       "norm_label": ".default()"
     },
     {
@@ -34556,7 +34556,7 @@
       "source_location": "L104",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_skill",
-      "community": 83,
+      "community": 75,
       "norm_label": "skill"
     },
     {
@@ -34566,7 +34566,7 @@
       "source_location": "L104",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_orchestratorcontext",
-      "community": 83,
+      "community": 75,
       "norm_label": "orchestratorcontext"
     },
     {
@@ -34576,7 +34576,7 @@
       "source_location": "L105",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill_id",
-      "community": 83,
+      "community": 75,
       "norm_label": ".id()"
     },
     {
@@ -34586,7 +34586,7 @@
       "source_location": "L109",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill_manifest",
-      "community": 83,
+      "community": 75,
       "norm_label": ".manifest()"
     },
     {
@@ -34596,7 +34596,7 @@
       "source_location": "L109",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_skillmanifest",
-      "community": 83,
+      "community": 75,
       "norm_label": "skillmanifest"
     },
     {
@@ -34606,7 +34606,7 @@
       "source_location": "L113",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill_description",
-      "community": 83,
+      "community": 75,
       "norm_label": ".description()"
     },
     {
@@ -34616,7 +34616,7 @@
       "source_location": "L117",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill_try_dispatch",
-      "community": 83,
+      "community": 75,
       "norm_label": ".try_dispatch()"
     },
     {
@@ -34626,7 +34626,7 @@
       "source_location": "L117",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_utterance",
-      "community": 83,
+      "community": 75,
       "norm_label": "utterance"
     },
     {
@@ -34636,7 +34636,7 @@
       "source_location": "L117",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_result",
-      "community": 83,
+      "community": 75,
       "norm_label": "result"
     },
     {
@@ -34646,7 +34646,7 @@
       "source_location": "L117",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_skilloutcome",
-      "community": 83,
+      "community": 75,
       "norm_label": "skilloutcome"
     },
     {
@@ -34656,7 +34656,7 @@
       "source_location": "L117",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_skillfailure",
-      "community": 83,
+      "community": 75,
       "norm_label": "skillfailure"
     },
     {
@@ -34666,7 +34666,7 @@
       "source_location": "L128",
       "_origin": "ast",
       "id": "skills_zone_outcome_text",
-      "community": 83,
+      "community": 75,
       "norm_label": "outcome_text()"
     },
     {
@@ -34676,7 +34676,7 @@
       "source_location": "L128",
       "_origin": "ast",
       "id": "setzoneoutcome",
-      "community": 83,
+      "community": 75,
       "norm_label": "setzoneoutcome"
     },
     {
@@ -34686,7 +34686,7 @@
       "source_location": "L128",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_string",
-      "community": 83,
+      "community": 75,
       "norm_label": "string"
     },
     {
@@ -34696,7 +34696,7 @@
       "source_location": "L140",
       "_origin": "ast",
       "id": "skills_zone_dispatch_zone_switch",
-      "community": 83,
+      "community": 75,
       "norm_label": "dispatch_zone_switch()"
     },
     {
@@ -34706,7 +34706,7 @@
       "source_location": "L140",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_intentvia",
-      "community": 83,
+      "community": 75,
       "norm_label": "intentvia"
     },
     {
@@ -34716,7 +34716,7 @@
       "source_location": "L181",
       "_origin": "ast",
       "id": "skills_zone_matches_set_phrasings_to_living_room",
-      "community": 83,
+      "community": 75,
       "norm_label": "matches_set_phrasings_to_living_room()"
     },
     {
@@ -34726,7 +34726,7 @@
       "source_location": "L202",
       "_origin": "ast",
       "id": "skills_zone_matches_set_phrasings_to_kitchen",
-      "community": 83,
+      "community": 75,
       "norm_label": "matches_set_phrasings_to_kitchen()"
     },
     {
@@ -34736,7 +34736,7 @@
       "source_location": "L216",
       "_origin": "ast",
       "id": "skills_zone_spoken_outcomes_cover_success_and_failure",
-      "community": 83,
+      "community": 75,
       "norm_label": "spoken_outcomes_cover_success_and_failure()"
     },
     {
@@ -34746,7 +34746,7 @@
       "source_location": "L225",
       "_origin": "ast",
       "id": "skills_zone_does_not_steal_real_play_commands",
-      "community": 83,
+      "community": 75,
       "norm_label": "does_not_steal_real_play_commands()"
     },
     {
@@ -34946,7 +34946,7 @@
       "source_location": "L8",
       "_origin": "ast",
       "id": "spotify_episodes_episodespage",
-      "community": 43,
+      "community": 760,
       "norm_label": "episodespage"
     },
     {
@@ -34956,7 +34956,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_episodes_rs_vec",
-      "community": 43,
+      "community": 760,
       "norm_label": "vec"
     },
     {
@@ -34976,7 +34976,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "rawepisode",
-      "community": 43,
+      "community": 760,
       "norm_label": "rawepisode"
     },
     {
@@ -35106,7 +35106,7 @@
       "source_location": "L161",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_episodes_rs_result",
-      "community": 43,
+      "community": 760,
       "norm_label": "result"
     },
     {
@@ -35126,7 +35126,7 @@
       "source_location": "L218",
       "_origin": "ast",
       "id": "spotify_episodes_spotifyclient",
-      "community": 43,
+      "community": 760,
       "norm_label": "spotifyclient"
     },
     {
@@ -35136,7 +35136,7 @@
       "source_location": "L227",
       "_origin": "ast",
       "id": "spotify_episodes_spotifyclient_list_episodes",
-      "community": 43,
+      "community": 760,
       "norm_label": ".list_episodes()"
     },
     {
@@ -35146,7 +35146,7 @@
       "source_location": "L227",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_episodes_rs_spotifyerror",
-      "community": 43,
+      "community": 760,
       "norm_label": "spotifyerror"
     },
     {
@@ -35156,7 +35156,7 @@
       "source_location": "L272",
       "_origin": "ast",
       "id": "spotify_episodes_spotifyclient_latest_episode",
-      "community": 43,
+      "community": 760,
       "norm_label": ".latest_episode()"
     },
     {
@@ -35226,7 +35226,7 @@
       "source_location": "L328",
       "_origin": "ast",
       "id": "spotify_episodes_latest_episode_one_item_returns_some_with_episode_kind",
-      "community": 43,
+      "community": 760,
       "norm_label": "latest_episode_one_item_returns_some_with_episode_kind()"
     },
     {
@@ -35236,7 +35236,7 @@
       "source_location": "L356",
       "_origin": "ast",
       "id": "spotify_episodes_latest_episode_empty_items_returns_ok_none",
-      "community": 43,
+      "community": 760,
       "norm_label": "latest_episode_empty_items_returns_ok_none()"
     },
     {
@@ -35246,7 +35246,7 @@
       "source_location": "L376",
       "_origin": "ast",
       "id": "spotify_episodes_latest_episode_5xx_returns_unreachable",
-      "community": 43,
+      "community": 760,
       "norm_label": "latest_episode_5xx_returns_unreachable()"
     },
     {
@@ -35256,7 +35256,7 @@
       "source_location": "L397",
       "_origin": "ast",
       "id": "spotify_episodes_latest_episode_malformed_body_returns_unreachable",
-      "community": 43,
+      "community": 760,
       "norm_label": "latest_episode_malformed_body_returns_unreachable()"
     },
     {
@@ -35266,7 +35266,7 @@
       "source_location": "L423",
       "_origin": "ast",
       "id": "spotify_episodes_latest_episode_4xx_returns_rejected",
-      "community": 43,
+      "community": 760,
       "norm_label": "latest_episode_4xx_returns_rejected()"
     },
     {
@@ -35276,7 +35276,7 @@
       "source_location": "L448",
       "_origin": "ast",
       "id": "spotify_episodes_list_episodes_maps_release_date_and_precision_newest_first",
-      "community": 43,
+      "community": 760,
       "norm_label": "list_episodes_maps_release_date_and_precision_newest_first()"
     },
     {
@@ -35286,7 +35286,7 @@
       "source_location": "L487",
       "_origin": "ast",
       "id": "spotify_episodes_list_episodes_empty_items_returns_empty_vec",
-      "community": 43,
+      "community": 760,
       "norm_label": "list_episodes_empty_items_returns_empty_vec()"
     },
     {
@@ -35296,7 +35296,7 @@
       "source_location": "L505",
       "_origin": "ast",
       "id": "spotify_episodes_list_episodes_missing_release_fields_become_none",
-      "community": 43,
+      "community": 760,
       "norm_label": "list_episodes_missing_release_fields_become_none()"
     },
     {
@@ -35306,7 +35306,7 @@
       "source_location": "L527",
       "_origin": "ast",
       "id": "spotify_episodes_list_episodes_5xx_returns_unreachable",
-      "community": 43,
+      "community": 760,
       "norm_label": "list_episodes_5xx_returns_unreachable()"
     },
     {
@@ -35616,7 +35616,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "spotify_http_client",
-      "community": 181,
+      "community": 775,
       "norm_label": "http_client.rs"
     },
     {
@@ -35626,7 +35626,7 @@
       "source_location": "L9",
       "_origin": "ast",
       "id": "spotify_http_client_devicesresponse",
-      "community": 181,
+      "community": 775,
       "norm_label": "devicesresponse"
     },
     {
@@ -35636,7 +35636,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_http_client_rs_vec",
-      "community": 181,
+      "community": 775,
       "norm_label": "vec"
     },
     {
@@ -35646,7 +35646,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "rawdevice",
-      "community": 181,
+      "community": 775,
       "norm_label": "rawdevice"
     },
     {
@@ -35656,7 +35656,7 @@
       "source_location": "L14",
       "_origin": "ast",
       "id": "spotify_http_client_rawdevice",
-      "community": 181,
+      "community": 775,
       "norm_label": "rawdevice"
     },
     {
@@ -35666,7 +35666,7 @@
       "source_location": "L15",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_http_client_rs_string",
-      "community": 181,
+      "community": 775,
       "norm_label": "string"
     },
     {
@@ -35676,7 +35676,7 @@
       "source_location": "L20",
       "_origin": "ast",
       "id": "spotify_http_client_urlencode",
-      "community": 181,
+      "community": 775,
       "norm_label": "urlencode()"
     },
     {
@@ -35826,7 +35826,7 @@
       "source_location": "L221",
       "_origin": "ast",
       "id": "spotify_http_client_reclaim_client",
-      "community": 181,
+      "community": 775,
       "norm_label": "reclaim_client()"
     },
     {
@@ -35836,7 +35836,7 @@
       "source_location": "L221",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_http_client_rs_tempdir",
-      "community": 181,
+      "community": 775,
       "norm_label": "tempdir"
     },
     {
@@ -35846,7 +35846,7 @@
       "source_location": "L221",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_http_client_rs_reclaimclient",
-      "community": 181,
+      "community": 775,
       "norm_label": "reclaimclient"
     },
     {
@@ -35856,7 +35856,7 @@
       "source_location": "L235",
       "_origin": "ast",
       "id": "spotify_http_client_write_restart_stamp_after",
-      "community": 181,
+      "community": 775,
       "norm_label": "write_restart_stamp_after()"
     },
     {
@@ -35866,7 +35866,7 @@
       "source_location": "L245",
       "_origin": "ast",
       "id": "spotify_http_client_reclaim_polls_device_list_until_radiobox_reappears",
-      "community": 181,
+      "community": 775,
       "norm_label": "reclaim_polls_device_list_until_radiobox_reappears()"
     },
     {
@@ -35876,7 +35876,7 @@
       "source_location": "L304",
       "_origin": "ast",
       "id": "spotify_http_client_reclaim_returns_none_when_radiobox_never_reappears",
-      "community": 181,
+      "community": 775,
       "norm_label": "reclaim_returns_none_when_radiobox_never_reappears()"
     },
     {
@@ -36136,7 +36136,7 @@
       "source_location": "L20",
       "_origin": "ast",
       "id": "spotify_playback_currentlyplayingresponse",
-      "community": 148,
+      "community": 780,
       "norm_label": "currentlyplayingresponse"
     },
     {
@@ -36146,7 +36146,7 @@
       "source_location": "L21",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_playback_rs_option",
-      "community": 148,
+      "community": 780,
       "norm_label": "option"
     },
     {
@@ -36156,7 +36156,7 @@
       "source_location": "L22",
       "_origin": "ast",
       "id": "currentitem",
-      "community": 148,
+      "community": 780,
       "norm_label": "currentitem"
     },
     {
@@ -36166,7 +36166,7 @@
       "source_location": "L26",
       "_origin": "ast",
       "id": "spotify_playback_currentitem",
-      "community": 148,
+      "community": 780,
       "norm_label": "currentitem"
     },
     {
@@ -36176,7 +36176,7 @@
       "source_location": "L27",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_playback_rs_string",
-      "community": 148,
+      "community": 780,
       "norm_label": "string"
     },
     {
@@ -36186,7 +36186,7 @@
       "source_location": "L29",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_playback_rs_vec",
-      "community": 148,
+      "community": 780,
       "norm_label": "vec"
     },
     {
@@ -36196,7 +36196,7 @@
       "source_location": "L29",
       "_origin": "ast",
       "id": "currentartist",
-      "community": 148,
+      "community": 780,
       "norm_label": "currentartist"
     },
     {
@@ -36206,7 +36206,7 @@
       "source_location": "L35",
       "_origin": "ast",
       "id": "spotify_playback_currentartist",
-      "community": 139,
+      "community": 780,
       "norm_label": "currentartist"
     },
     {
@@ -36236,7 +36236,7 @@
       "source_location": "L52",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_playback_rs_contextkind",
-      "community": 139,
+      "community": 148,
       "norm_label": "contextkind"
     },
     {
@@ -36316,7 +36316,7 @@
       "source_location": "L199",
       "_origin": "ast",
       "id": "spotify_playback_spotifyclient_currently_playing",
-      "community": 139,
+      "community": 148,
       "norm_label": ".currently_playing()"
     },
     {
@@ -36326,7 +36326,7 @@
       "source_location": "L199",
       "_origin": "ast",
       "id": "nowplaying",
-      "community": 139,
+      "community": 148,
       "norm_label": "nowplaying"
     },
     {
@@ -36336,7 +36336,7 @@
       "source_location": "L245",
       "_origin": "ast",
       "id": "spotify_playback_spotifyclient_currently_playing_uri",
-      "community": 148,
+      "community": 780,
       "norm_label": ".currently_playing_uri()"
     },
     {
@@ -36416,7 +36416,7 @@
       "source_location": "L372",
       "_origin": "ast",
       "id": "spotify_playback_currently_playing_uri_requests_episode_additional_types_and_returns_uri",
-      "community": 139,
+      "community": 780,
       "norm_label": "currently_playing_uri_requests_episode_additional_types_and_returns_uri()"
     },
     {
@@ -36426,7 +36426,7 @@
       "source_location": "L395",
       "_origin": "ast",
       "id": "spotify_playback_currently_playing_uri_204_is_none",
-      "community": 139,
+      "community": 780,
       "norm_label": "currently_playing_uri_204_is_none()"
     },
     {
@@ -36646,7 +36646,7 @@
       "source_location": "L9",
       "_origin": "ast",
       "id": "spotify_search_searchresponse",
-      "community": 72,
+      "community": 789,
       "norm_label": "searchresponse"
     },
     {
@@ -36666,7 +36666,7 @@
       "source_location": "L11",
       "_origin": "ast",
       "id": "searchpage",
-      "community": 72,
+      "community": 789,
       "norm_label": "searchpage"
     },
     {
@@ -36676,7 +36676,7 @@
       "source_location": "L11",
       "_origin": "ast",
       "id": "rawartist",
-      "community": 72,
+      "community": 789,
       "norm_label": "rawartist"
     },
     {
@@ -36686,7 +36686,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "rawalbum",
-      "community": 72,
+      "community": 789,
       "norm_label": "rawalbum"
     },
     {
@@ -36696,7 +36696,7 @@
       "source_location": "L15",
       "_origin": "ast",
       "id": "rawplaylist",
-      "community": 72,
+      "community": 789,
       "norm_label": "rawplaylist"
     },
     {
@@ -36706,7 +36706,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "rawtrack",
-      "community": 72,
+      "community": 789,
       "norm_label": "rawtrack"
     },
     {
@@ -36716,7 +36716,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "rawshow",
-      "community": 72,
+      "community": 789,
       "norm_label": "rawshow"
     },
     {
@@ -36836,7 +36836,7 @@
       "source_location": "L72",
       "_origin": "ast",
       "id": "spotify_search_spotifyclient",
-      "community": 72,
+      "community": 319,
       "norm_label": "spotifyclient"
     },
     {
@@ -36846,7 +36846,7 @@
       "source_location": "L77",
       "_origin": "ast",
       "id": "spotify_search_spotifyclient_search",
-      "community": 72,
+      "community": 319,
       "norm_label": ".search()"
     },
     {
@@ -36856,7 +36856,7 @@
       "source_location": "L77",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_search_rs_result",
-      "community": 72,
+      "community": 319,
       "norm_label": "result"
     },
     {
@@ -36876,7 +36876,7 @@
       "source_location": "L77",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_search_rs_spotifyerror",
-      "community": 72,
+      "community": 319,
       "norm_label": "spotifyerror"
     },
     {
@@ -36886,7 +36886,7 @@
       "source_location": "L97",
       "_origin": "ast",
       "id": "spotify_search_spotifyclient_search_structured",
-      "community": 72,
+      "community": 319,
       "norm_label": ".search_structured()"
     },
     {
@@ -36956,7 +36956,7 @@
       "source_location": "L424",
       "_origin": "ast",
       "id": "spotify_search_search_track_field_picks_top_track",
-      "community": 72,
+      "community": 319,
       "norm_label": "search_track_field_picks_top_track()"
     },
     {
@@ -36966,7 +36966,7 @@
       "source_location": "L458",
       "_origin": "ast",
       "id": "spotify_search_search_album_field_picks_top_album",
-      "community": 72,
+      "community": 319,
       "norm_label": "search_album_field_picks_top_album()"
     },
     {
@@ -36976,7 +36976,7 @@
       "source_location": "L491",
       "_origin": "ast",
       "id": "spotify_search_search_artist_only_uses_bare_query",
-      "community": 72,
+      "community": 319,
       "norm_label": "search_artist_only_uses_bare_query()"
     },
     {
@@ -36986,7 +36986,7 @@
       "source_location": "L522",
       "_origin": "ast",
       "id": "spotify_search_search_playlist_field_prefers_spotify_owner",
-      "community": 72,
+      "community": 319,
       "norm_label": "search_playlist_field_prefers_spotify_owner()"
     },
     {
@@ -36996,7 +36996,7 @@
       "source_location": "L554",
       "_origin": "ast",
       "id": "spotify_search_search_genre_and_year_picks_top_album_over_playlist",
-      "community": 72,
+      "community": 319,
       "norm_label": "search_genre_and_year_picks_top_album_over_playlist()"
     },
     {
@@ -37006,7 +37006,7 @@
       "source_location": "L591",
       "_origin": "ast",
       "id": "spotify_search_search_genre_only_falls_back_to_top_track_when_no_album",
-      "community": 72,
+      "community": 319,
       "norm_label": "search_genre_only_falls_back_to_top_track_when_no_album()"
     },
     {
@@ -37016,7 +37016,7 @@
       "source_location": "L620",
       "_origin": "ast",
       "id": "spotify_search_search_explicit_album_marker_picks_top_album",
-      "community": 72,
+      "community": 319,
       "norm_label": "search_explicit_album_marker_picks_top_album()"
     },
     {
@@ -37026,7 +37026,7 @@
       "source_location": "L654",
       "_origin": "ast",
       "id": "spotify_search_search_explicit_playlist_marker_picks_top_playlist",
-      "community": 72,
+      "community": 319,
       "norm_label": "search_explicit_playlist_marker_picks_top_playlist()"
     },
     {
@@ -37036,7 +37036,7 @@
       "source_location": "L693",
       "_origin": "ast",
       "id": "spotify_search_search_explicit_track_marker_picks_top_track",
-      "community": 72,
+      "community": 319,
       "norm_label": "search_explicit_track_marker_picks_top_track()"
     },
     {
@@ -37046,7 +37046,7 @@
       "source_location": "L727",
       "_origin": "ast",
       "id": "spotify_search_search_freeform_fallback_uses_legacy_heuristic",
-      "community": 72,
+      "community": 319,
       "norm_label": "search_freeform_fallback_uses_legacy_heuristic()"
     },
     {
@@ -37056,7 +37056,7 @@
       "source_location": "L759",
       "_origin": "ast",
       "id": "spotify_search_search_zero_results_with_field_returns_empty_outcome",
-      "community": 72,
+      "community": 319,
       "norm_label": "search_zero_results_with_field_returns_empty_outcome()"
     },
     {
@@ -37066,7 +37066,7 @@
       "source_location": "L779",
       "_origin": "ast",
       "id": "spotify_search_search_zero_results_returns_empty_outcome",
-      "community": 72,
+      "community": 319,
       "norm_label": "search_zero_results_returns_empty_outcome()"
     },
     {
@@ -37146,7 +37146,7 @@
       "source_location": "L876",
       "_origin": "ast",
       "id": "spotify_search_search_show_field_picks_top_show",
-      "community": 72,
+      "community": 319,
       "norm_label": "search_show_field_picks_top_show()"
     },
     {
@@ -37266,7 +37266,7 @@
       "source_location": "L47",
       "_origin": "ast",
       "id": "spotify_tests_common_standard_search_setup",
-      "community": 72,
+      "community": 319,
       "norm_label": "standard_search_setup()"
     },
     {
@@ -37833,7 +37833,7 @@
       "label": "Timer",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L28",
+      "source_location": "L27",
       "_origin": "ast",
       "id": "timer_service_timer",
       "community": 3,
@@ -37843,7 +37843,7 @@
       "label": "Uuid",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L29",
+      "source_location": "L28",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_uuid",
       "community": 3,
@@ -37853,7 +37853,7 @@
       "label": "Option",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L35",
+      "source_location": "L34",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_option",
       "community": 3,
@@ -37863,7 +37863,7 @@
       "label": "String",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L35",
+      "source_location": "L34",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_string",
       "community": 3,
@@ -37873,7 +37873,7 @@
       "label": "Duration",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L37",
+      "source_location": "L36",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_duration",
       "community": 3,
@@ -37883,7 +37883,7 @@
       "label": "DateTime",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L38",
+      "source_location": "L37",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_datetime",
       "community": 3,
@@ -37893,7 +37893,7 @@
       "label": "Utc",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L38",
+      "source_location": "L37",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_utc",
       "community": 3,
@@ -37903,7 +37903,7 @@
       "label": ".elapsed()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L45",
+      "source_location": "L44",
       "_origin": "ast",
       "id": "timer_service_timer_elapsed",
       "community": 3,
@@ -37913,7 +37913,7 @@
       "label": ".remaining()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L53",
+      "source_location": "L52",
       "_origin": "ast",
       "id": "timer_service_timer_remaining",
       "community": 3,
@@ -37923,7 +37923,7 @@
       "label": ".is_paused()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L62",
+      "source_location": "L61",
       "_origin": "ast",
       "id": "timer_service_timer_is_paused",
       "community": 3,
@@ -37933,7 +37933,7 @@
       "label": ".should_fire()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L66",
+      "source_location": "L65",
       "_origin": "ast",
       "id": "timer_service_timer_should_fire",
       "community": 3,
@@ -37943,7 +37943,7 @@
       "label": "serialize()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L76",
+      "source_location": "L75",
       "_origin": "ast",
       "id": "timer_service_serialize",
       "community": 3,
@@ -37953,7 +37953,7 @@
       "label": "S",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L76",
+      "source_location": "L75",
       "_origin": "ast",
       "id": "s",
       "community": 3,
@@ -37963,7 +37963,7 @@
       "label": "Result",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L76",
+      "source_location": "L75",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_result",
       "community": 3,
@@ -37973,7 +37973,7 @@
       "label": "Ok",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L76",
+      "source_location": "L75",
       "_origin": "ast",
       "id": "ok",
       "community": 3,
@@ -37983,7 +37983,7 @@
       "label": "Error",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L76",
+      "source_location": "L75",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_error",
       "community": 3,
@@ -37993,7 +37993,7 @@
       "label": "deserialize()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L80",
+      "source_location": "L79",
       "_origin": "ast",
       "id": "timer_service_deserialize",
       "community": 3,
@@ -38003,7 +38003,7 @@
       "label": "D",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L80",
+      "source_location": "L79",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_d",
       "community": 3,
@@ -38013,7 +38013,7 @@
       "label": "Clock",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L86",
+      "source_location": "L85",
       "_origin": "ast",
       "id": "timer_service_clock",
       "community": 3,
@@ -38023,7 +38023,7 @@
       "label": "Send",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L86",
+      "source_location": "L85",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_send",
       "community": 3,
@@ -38033,7 +38033,7 @@
       "label": "Sync",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L86",
+      "source_location": "L85",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_sync",
       "community": 3,
@@ -38043,7 +38043,7 @@
       "label": "SystemClock",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L90",
+      "source_location": "L89",
       "_origin": "ast",
       "id": "timer_service_systemclock",
       "community": 3,
@@ -38053,7 +38053,7 @@
       "label": ".now()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L93",
+      "source_location": "L92",
       "_origin": "ast",
       "id": "timer_service_systemclock_now",
       "community": 3,
@@ -38063,7 +38063,7 @@
       "label": "TimerFireEvent",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L99",
+      "source_location": "L98",
       "_origin": "ast",
       "id": "timer_service_timerfireevent",
       "community": 3,
@@ -38073,7 +38073,7 @@
       "label": "Selector",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L107",
+      "source_location": "L106",
       "_origin": "ast",
       "id": "timer_service_selector",
       "community": 3,
@@ -38083,7 +38083,7 @@
       "label": "Selected",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L124",
+      "source_location": "L123",
       "_origin": "ast",
       "id": "timer_service_selected",
       "community": 3,
@@ -38093,7 +38093,7 @@
       "label": "Selected<T>",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L135",
+      "source_location": "L134",
       "_origin": "ast",
       "id": "timer_service_selected_t",
       "community": 3,
@@ -38103,7 +38103,7 @@
       "label": ".expect_most_recent()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L140",
+      "source_location": "L139",
       "_origin": "ast",
       "id": "timer_service_selected_t_expect_most_recent",
       "community": 3,
@@ -38113,7 +38113,7 @@
       "label": "T",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L140",
+      "source_location": "L139",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_t",
       "community": 3,
@@ -38123,7 +38123,7 @@
       "label": "SetOutcome",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L154",
+      "source_location": "L153",
       "_origin": "ast",
       "id": "timer_service_setoutcome",
       "community": 3,
@@ -38133,7 +38133,7 @@
       "label": "SelectIndex",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L165",
+      "source_location": "L164",
       "_origin": "ast",
       "id": "timer_service_selectindex",
       "community": 3,
@@ -38143,7 +38143,7 @@
       "label": "select()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L171",
+      "source_location": "L170",
       "_origin": "ast",
       "id": "timer_service_select",
       "community": 3,
@@ -38153,7 +38153,7 @@
       "label": "candidates()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L211",
+      "source_location": "L210",
       "_origin": "ast",
       "id": "timer_service_candidates",
       "community": 3,
@@ -38163,17 +38163,27 @@
       "label": "Vec",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L211",
+      "source_location": "L210",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_vec",
       "community": 3,
       "norm_label": "vec"
     },
     {
+      "label": "PersistedTimers",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L224",
+      "_origin": "ast",
+      "id": "timer_service_persistedtimers",
+      "community": 3,
+      "norm_label": "persistedtimers"
+    },
+    {
       "label": "TimerService",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L215",
+      "source_location": "L232",
       "_origin": "ast",
       "id": "timer_service_timerservice",
       "community": 3,
@@ -38183,7 +38193,7 @@
       "label": "Mutex",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L216",
+      "source_location": "L233",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_mutex",
       "community": 3,
@@ -38193,7 +38203,7 @@
       "label": "PathBuf",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L217",
+      "source_location": "L234",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_pathbuf",
       "community": 3,
@@ -38203,27 +38213,17 @@
       "label": "Arc",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L218",
+      "source_location": "L235",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_arc",
       "community": 3,
       "norm_label": "arc"
     },
     {
-      "label": "AtomicBool",
-      "file_type": "code",
-      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L227",
-      "_origin": "ast",
-      "id": "crates_radiobox_orchestrator_src_timer_service_rs_atomicbool",
-      "community": 3,
-      "norm_label": "atomicbool"
-    },
-    {
       "label": ".new()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L231",
+      "source_location": "L239",
       "_origin": "ast",
       "id": "timer_service_timerservice_new",
       "community": 3,
@@ -38233,7 +38233,7 @@
       "label": "Into",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L231",
+      "source_location": "L239",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_into",
       "community": 3,
@@ -38243,7 +38243,7 @@
       "label": "Self",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L231",
+      "source_location": "L239",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_self",
       "community": 3,
@@ -38253,7 +38253,7 @@
       "label": ".storage_path()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L240",
+      "source_location": "L247",
       "_origin": "ast",
       "id": "timer_service_timerservice_storage_path",
       "community": 3,
@@ -38263,7 +38263,7 @@
       "label": "Path",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L240",
+      "source_location": "L247",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_path",
       "community": 3,
@@ -38273,7 +38273,7 @@
       "label": ".load_from_disk()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L251",
+      "source_location": "L259",
       "_origin": "ast",
       "id": "timer_service_timerservice_load_from_disk",
       "community": 3,
@@ -38283,7 +38283,7 @@
       "label": ".persist()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L279",
+      "source_location": "L309",
       "_origin": "ast",
       "id": "timer_service_timerservice_persist",
       "community": 3,
@@ -38293,7 +38293,7 @@
       "label": ".snapshot()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L318",
+      "source_location": "L336",
       "_origin": "ast",
       "id": "timer_service_timerservice_snapshot",
       "community": 3,
@@ -38303,7 +38303,7 @@
       "label": ".snapshot_with_remaining()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L325",
+      "source_location": "L343",
       "_origin": "ast",
       "id": "timer_service_timerservice_snapshot_with_remaining",
       "community": 3,
@@ -38313,7 +38313,7 @@
       "label": ".set()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L341",
+      "source_location": "L359",
       "_origin": "ast",
       "id": "timer_service_timerservice_set",
       "community": 3,
@@ -38323,7 +38323,7 @@
       "label": ".set_at()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L345",
+      "source_location": "L363",
       "_origin": "ast",
       "id": "timer_service_timerservice_set_at",
       "community": 3,
@@ -38333,7 +38333,7 @@
       "label": ".cancel()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L365",
+      "source_location": "L383",
       "_origin": "ast",
       "id": "timer_service_timerservice_cancel",
       "community": 3,
@@ -38343,7 +38343,7 @@
       "label": ".cancel_all()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L380",
+      "source_location": "L398",
       "_origin": "ast",
       "id": "timer_service_timerservice_cancel_all",
       "community": 3,
@@ -38353,7 +38353,7 @@
       "label": ".pause()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L387",
+      "source_location": "L405",
       "_origin": "ast",
       "id": "timer_service_timerservice_pause",
       "community": 3,
@@ -38363,7 +38363,7 @@
       "label": ".pause_at()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L391",
+      "source_location": "L409",
       "_origin": "ast",
       "id": "timer_service_timerservice_pause_at",
       "community": 3,
@@ -38373,7 +38373,7 @@
       "label": ".resume()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L407",
+      "source_location": "L425",
       "_origin": "ast",
       "id": "timer_service_timerservice_resume",
       "community": 3,
@@ -38383,7 +38383,7 @@
       "label": ".resume_at()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L411",
+      "source_location": "L429",
       "_origin": "ast",
       "id": "timer_service_timerservice_resume_at",
       "community": 3,
@@ -38393,7 +38393,7 @@
       "label": ".extend()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L428",
+      "source_location": "L446",
       "_origin": "ast",
       "id": "timer_service_timerservice_extend",
       "community": 3,
@@ -38403,7 +38403,7 @@
       "label": ".remaining()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L442",
+      "source_location": "L460",
       "_origin": "ast",
       "id": "timer_service_timerservice_remaining",
       "community": 3,
@@ -38413,7 +38413,7 @@
       "label": ".remaining_at()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L446",
+      "source_location": "L464",
       "_origin": "ast",
       "id": "timer_service_timerservice_remaining_at",
       "community": 3,
@@ -38423,7 +38423,7 @@
       "label": ".tick_at()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L464",
+      "source_location": "L483",
       "_origin": "ast",
       "id": "timer_service_timerservice_tick_at",
       "community": 3,
@@ -38433,7 +38433,7 @@
       "label": ".tick()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L476",
+      "source_location": "L500",
       "_origin": "ast",
       "id": "timer_service_timerservice_tick",
       "community": 3,
@@ -38443,7 +38443,7 @@
       "label": "spawn_poller()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L484",
+      "source_location": "L508",
       "_origin": "ast",
       "id": "timer_service_spawn_poller",
       "community": 3,
@@ -38453,7 +38453,7 @@
       "label": "UnboundedSender",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L484",
+      "source_location": "L508",
       "_origin": "ast",
       "id": "unboundedsender",
       "community": 3,
@@ -38463,7 +38463,7 @@
       "label": "JoinHandle",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L484",
+      "source_location": "L508",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_joinhandle",
       "community": 3,
@@ -38473,7 +38473,7 @@
       "label": "FixedClock",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L511",
+      "source_location": "L540",
       "_origin": "ast",
       "id": "timer_service_fixedclock",
       "community": 3,
@@ -38483,7 +38483,7 @@
       "label": ".new()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L514",
+      "source_location": "L543",
       "_origin": "ast",
       "id": "timer_service_fixedclock_new",
       "community": 3,
@@ -38493,7 +38493,7 @@
       "label": ".advance()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L517",
+      "source_location": "L546",
       "_origin": "ast",
       "id": "timer_service_fixedclock_advance",
       "community": 3,
@@ -38503,7 +38503,7 @@
       "label": ".set()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L521",
+      "source_location": "L550",
       "_origin": "ast",
       "id": "timer_service_fixedclock_set",
       "community": 3,
@@ -38513,7 +38513,7 @@
       "label": ".now()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L527",
+      "source_location": "L556",
       "_origin": "ast",
       "id": "timer_service_fixedclock_now",
       "community": 3,
@@ -38523,7 +38523,7 @@
       "label": "epoch()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L532",
+      "source_location": "L561",
       "_origin": "ast",
       "id": "timer_service_epoch",
       "community": 3,
@@ -38533,7 +38533,7 @@
       "label": "temp_path()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L536",
+      "source_location": "L565",
       "_origin": "ast",
       "id": "timer_service_temp_path",
       "community": 3,
@@ -38543,7 +38543,7 @@
       "label": "TempDir",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L536",
+      "source_location": "L565",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_timer_service_rs_tempdir",
       "community": 3,
@@ -38553,7 +38553,7 @@
       "label": "mr()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L543",
+      "source_location": "L572",
       "_origin": "ast",
       "id": "timer_service_mr",
       "community": 3,
@@ -38563,7 +38563,7 @@
       "label": "set_creates_running_timer_with_full_remaining()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L548",
+      "source_location": "L577",
       "_origin": "ast",
       "id": "timer_service_set_creates_running_timer_with_full_remaining",
       "community": 3,
@@ -38573,7 +38573,7 @@
       "label": "remaining_decreases_with_clock()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L565",
+      "source_location": "L594",
       "_origin": "ast",
       "id": "timer_service_remaining_decreases_with_clock",
       "community": 3,
@@ -38583,7 +38583,7 @@
       "label": "pause_freezes_remaining_then_resume_continues()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L579",
+      "source_location": "L608",
       "_origin": "ast",
       "id": "timer_service_pause_freezes_remaining_then_resume_continues",
       "community": 3,
@@ -38593,7 +38593,7 @@
       "label": "extend_increases_remaining()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L604",
+      "source_location": "L633",
       "_origin": "ast",
       "id": "timer_service_extend_increases_remaining",
       "community": 3,
@@ -38603,7 +38603,7 @@
       "label": "cancel_clears_state_and_removes_file()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L619",
+      "source_location": "L648",
       "_origin": "ast",
       "id": "timer_service_cancel_clears_state_and_removes_file",
       "community": 3,
@@ -38613,7 +38613,7 @@
       "label": "persistence_roundtrip_via_file()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L634",
+      "source_location": "L663",
       "_origin": "ast",
       "id": "timer_service_persistence_roundtrip_via_file",
       "community": 3,
@@ -38623,7 +38623,7 @@
       "label": "malformed_persistence_file_is_discarded()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L663",
+      "source_location": "L692",
       "_origin": "ast",
       "id": "timer_service_malformed_persistence_file_is_discarded",
       "community": 3,
@@ -38633,7 +38633,7 @@
       "label": "missing_persistence_file_starts_empty()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L678",
+      "source_location": "L707",
       "_origin": "ast",
       "id": "timer_service_missing_persistence_file_starts_empty",
       "community": 3,
@@ -38643,7 +38643,7 @@
       "label": "tick_clears_timer_and_emits_event_on_fire()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L689",
+      "source_location": "L718",
       "_origin": "ast",
       "id": "timer_service_tick_clears_timer_and_emits_event_on_fire",
       "community": 3,
@@ -38653,7 +38653,7 @@
       "label": "restart_catchup_fires_on_first_tick()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L713",
+      "source_location": "L743",
       "_origin": "ast",
       "id": "timer_service_restart_catchup_fires_on_first_tick",
       "community": 3,
@@ -38663,17 +38663,47 @@
       "label": "paused_timer_does_not_fire_after_target_passed()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L736",
+      "source_location": "L769",
       "_origin": "ast",
       "id": "timer_service_paused_timer_does_not_fire_after_target_passed",
       "community": 3,
       "norm_label": "paused_timer_does_not_fire_after_target_passed()"
     },
     {
+      "label": "same_tick_double_expiry_emits_two_fire_events()",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L787",
+      "_origin": "ast",
+      "id": "timer_service_same_tick_double_expiry_emits_two_fire_events",
+      "community": 3,
+      "norm_label": "same_tick_double_expiry_emits_two_fire_events()"
+    },
+    {
+      "label": "single_expiry_among_several_still_emits_one_event()",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L814",
+      "_origin": "ast",
+      "id": "timer_service_single_expiry_among_several_still_emits_one_event",
+      "community": 3,
+      "norm_label": "single_expiry_among_several_still_emits_one_event()"
+    },
+    {
+      "label": "paused_timer_among_expired_is_excluded_from_fire_events()",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L829",
+      "_origin": "ast",
+      "id": "timer_service_paused_timer_among_expired_is_excluded_from_fire_events",
+      "community": 3,
+      "norm_label": "paused_timer_among_expired_is_excluded_from_fire_events()"
+    },
+    {
       "label": "pause_when_already_paused_is_idempotent()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L754",
+      "source_location": "L851",
       "_origin": "ast",
       "id": "timer_service_pause_when_already_paused_is_idempotent",
       "community": 3,
@@ -38683,7 +38713,7 @@
       "label": "resume_when_not_paused_is_no_op()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L780",
+      "source_location": "L877",
       "_origin": "ast",
       "id": "timer_service_resume_when_not_paused_is_no_op",
       "community": 3,
@@ -38693,7 +38723,7 @@
       "label": "set_adds_instead_of_replacing()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L793",
+      "source_location": "L890",
       "_origin": "ast",
       "id": "timer_service_set_adds_instead_of_replacing",
       "community": 3,
@@ -38703,7 +38733,7 @@
       "label": "two_timers_count_down_independently()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L813",
+      "source_location": "L910",
       "_origin": "ast",
       "id": "timer_service_two_timers_count_down_independently",
       "community": 3,
@@ -38713,7 +38743,7 @@
       "label": "pause_one_leaves_other_running()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L836",
+      "source_location": "L933",
       "_origin": "ast",
       "id": "timer_service_pause_one_leaves_other_running",
       "community": 3,
@@ -38723,7 +38753,7 @@
       "label": "label_selector_is_case_insensitive()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L860",
+      "source_location": "L957",
       "_origin": "ast",
       "id": "timer_service_label_selector_is_case_insensitive",
       "community": 3,
@@ -38733,7 +38763,7 @@
       "label": "unknown_label_selects_none()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L874",
+      "source_location": "L971",
       "_origin": "ast",
       "id": "timer_service_unknown_label_selects_none",
       "community": 3,
@@ -38743,7 +38773,7 @@
       "label": "no_selector_default_with_several_picks_most_recent()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L884",
+      "source_location": "L981",
       "_origin": "ast",
       "id": "timer_service_no_selector_default_with_several_picks_most_recent",
       "community": 3,
@@ -38753,7 +38783,7 @@
       "label": "require_unambiguous_surfaces_ambiguous_with_several()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L903",
+      "source_location": "L1000",
       "_origin": "ast",
       "id": "timer_service_require_unambiguous_surfaces_ambiguous_with_several",
       "community": 3,
@@ -38763,7 +38793,7 @@
       "label": "require_unambiguous_with_one_timer_selects_it()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L924",
+      "source_location": "L1021",
       "_origin": "ast",
       "id": "timer_service_require_unambiguous_with_one_timer_selects_it",
       "community": 3,
@@ -38773,7 +38803,7 @@
       "label": "set_refuses_at_cap_leaving_all_running()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L937",
+      "source_location": "L1034",
       "_origin": "ast",
       "id": "timer_service_set_refuses_at_cap_leaving_all_running",
       "community": 3,
@@ -38783,7 +38813,7 @@
       "label": "snapshot_with_remaining_returns_timer_and_remaining()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L959",
+      "source_location": "L1056",
       "_origin": "ast",
       "id": "timer_service_snapshot_with_remaining_returns_timer_and_remaining",
       "community": 3,
@@ -38793,7 +38823,7 @@
       "label": "snapshot_with_remaining_returns_none_when_no_timer()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L976",
+      "source_location": "L1073",
       "_origin": "ast",
       "id": "timer_service_snapshot_with_remaining_returns_none_when_no_timer",
       "community": 3,
@@ -38803,7 +38833,7 @@
       "label": "snapshot_with_remaining_returns_zero_for_expired_timer()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L988",
+      "source_location": "L1085",
       "_origin": "ast",
       "id": "timer_service_snapshot_with_remaining_returns_zero_for_expired_timer",
       "community": 3,
@@ -38813,17 +38843,57 @@
       "label": "snapshot_with_remaining_freezes_remaining_when_paused()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L1005",
+      "source_location": "L1102",
       "_origin": "ast",
       "id": "timer_service_snapshot_with_remaining_freezes_remaining_when_paused",
       "community": 3,
       "norm_label": "snapshot_with_remaining_freezes_remaining_when_paused()"
     },
     {
+      "label": "legacy_v1_bare_timer_file_migrates_to_single_element_collection()",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1123",
+      "_origin": "ast",
+      "id": "timer_service_legacy_v1_bare_timer_file_migrates_to_single_element_collection",
+      "community": 3,
+      "norm_label": "legacy_v1_bare_timer_file_migrates_to_single_element_collection()"
+    },
+    {
+      "label": "v2_envelope_roundtrip_with_labels_and_multiple_timers()",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1155",
+      "_origin": "ast",
+      "id": "timer_service_v2_envelope_roundtrip_with_labels_and_multiple_timers",
+      "community": 3,
+      "norm_label": "v2_envelope_roundtrip_with_labels_and_multiple_timers()"
+    },
+    {
+      "label": "two_timers_survive_restart_group2_regression()",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1183",
+      "_origin": "ast",
+      "id": "timer_service_two_timers_survive_restart_group2_regression",
+      "community": 3,
+      "norm_label": "two_timers_survive_restart_group2_regression()"
+    },
+    {
+      "label": "noop_selector_ops_do_not_rewrite_persistence_file()",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1213",
+      "_origin": "ast",
+      "id": "timer_service_noop_selector_ops_do_not_rewrite_persistence_file",
+      "community": 3,
+      "norm_label": "noop_selector_ops_do_not_rewrite_persistence_file()"
+    },
+    {
       "label": "cancel_all_clears_every_timer()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L1026",
+      "source_location": "L1242",
       "_origin": "ast",
       "id": "timer_service_cancel_all_clears_every_timer",
       "community": 3,
@@ -38833,17 +38903,27 @@
       "label": "poller_emits_fire_event_through_channel()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L1042",
+      "source_location": "L1258",
       "_origin": "ast",
       "id": "timer_service_poller_emits_fire_event_through_channel",
       "community": 3,
       "norm_label": "poller_emits_fire_event_through_channel()"
     },
     {
+      "label": "poller_forwards_both_same_tick_fire_events_in_order()",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1279",
+      "_origin": "ast",
+      "id": "timer_service_poller_forwards_both_same_tick_fire_events_in_order",
+      "community": 3,
+      "norm_label": "poller_forwards_both_same_tick_fire_events_in_order()"
+    },
+    {
       "label": "most_recent_ignores_pause_resume_started_at_shift()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L1063",
+      "source_location": "L1309",
       "_origin": "ast",
       "id": "timer_service_most_recent_ignores_pause_resume_started_at_shift",
       "community": 3,
@@ -38853,7 +38933,7 @@
       "label": "duplicate_labels_select_ambiguous()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L1085",
+      "source_location": "L1331",
       "_origin": "ast",
       "id": "timer_service_duplicate_labels_select_ambiguous",
       "community": 3,
@@ -43026,7 +43106,7 @@
       "source_location": "L485",
       "_origin": "ast",
       "id": "http_common_mod_spawn_weather_ollama_stub",
-      "community": 59,
+      "community": 105,
       "norm_label": "spawn_weather_ollama_stub()"
     },
     {
@@ -43036,7 +43116,7 @@
       "source_location": "L485",
       "_origin": "ast",
       "id": "ollamacalls",
-      "community": 59,
+      "community": 105,
       "norm_label": "ollamacalls"
     },
     {
@@ -43626,7 +43706,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "tests_http_listen_weather_activation_buffer",
-      "community": 701,
+      "community": 105,
       "norm_label": "http_listen_weather_activation_buffer.rs"
     },
     {
@@ -43636,7 +43716,7 @@
       "source_location": "L27",
       "_origin": "ast",
       "id": "tests_http_listen_weather_activation_buffer_await_activation_stem",
-      "community": 701,
+      "community": 105,
       "norm_label": "await_activation_stem()"
     },
     {
@@ -43646,7 +43726,7 @@
       "source_location": "L27",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_tests_http_listen_weather_activation_buffer_rs_path",
-      "community": 701,
+      "community": 105,
       "norm_label": "path"
     },
     {
@@ -43656,7 +43736,7 @@
       "source_location": "L27",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_tests_http_listen_weather_activation_buffer_rs_string",
-      "community": 701,
+      "community": 105,
       "norm_label": "string"
     },
     {
@@ -43666,7 +43746,7 @@
       "source_location": "L49",
       "_origin": "ast",
       "id": "tests_http_listen_weather_activation_buffer_weather_listen_writes_activation_record_with_per_skill_intent",
-      "community": 701,
+      "community": 105,
       "norm_label": "weather_listen_writes_activation_record_with_per_skill_intent()"
     },
     {
@@ -43676,7 +43756,7 @@
       "source_location": "L105",
       "_origin": "ast",
       "id": "tests_http_listen_weather_activation_buffer_weather_fetch_failure_records_outcome_success_with_per_skill_intent",
-      "community": 701,
+      "community": 105,
       "norm_label": "weather_fetch_failure_records_outcome_success_with_per_skill_intent()"
     },
     {
@@ -46376,7 +46456,7 @@
       "source_location": "L21",
       "_origin": "ast",
       "id": "tests_preferences_plumbing_server_state_threads_non_default_location_into_open_meteo",
-      "community": 59,
+      "community": 140,
       "norm_label": "server_state_threads_non_default_location_into_open_meteo()"
     },
     {
@@ -66512,7 +66592,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_wakeword",
-      "community": 126,
+      "community": 67,
       "norm_label": "wakeword.py"
     },
     {
@@ -66542,7 +66622,7 @@
       "source_location": "L187",
       "_origin": "ast",
       "id": "src_wakeword_warmup_lead_in_pcm",
-      "community": 126,
+      "community": 67,
       "norm_label": "_warmup_lead_in_pcm()"
     },
     {
@@ -66562,7 +66642,7 @@
       "source_location": "L225",
       "_origin": "ast",
       "id": "src_wakeword_pwplay_command",
-      "community": 126,
+      "community": 67,
       "norm_label": "_pwplay_command()"
     },
     {
@@ -66572,7 +66652,7 @@
       "source_location": "L225",
       "_origin": "ast",
       "id": "satellite_src_wakeword_py_path",
-      "community": 126,
+      "community": 67,
       "norm_label": "path"
     },
     {
@@ -66582,7 +66662,7 @@
       "source_location": "L236",
       "_origin": "ast",
       "id": "src_wakeword_load_canned_manifest",
-      "community": 126,
+      "community": 67,
       "norm_label": "load_canned_manifest()"
     },
     {
@@ -66592,7 +66672,7 @@
       "source_location": "L273",
       "_origin": "ast",
       "id": "src_wakeword_build_canned_by_id",
-      "community": 126,
+      "community": 67,
       "norm_label": "_build_canned_by_id()"
     },
     {
@@ -66602,7 +66682,7 @@
       "source_location": "L299",
       "_origin": "ast",
       "id": "src_wakeword_play_canned_by_id",
-      "community": 126,
+      "community": 67,
       "norm_label": "play_canned_by_id()"
     },
     {
@@ -66612,7 +66692,7 @@
       "source_location": "L323",
       "_origin": "ast",
       "id": "src_wakeword_config",
-      "community": 67,
+      "community": 68,
       "norm_label": "config"
     },
     {
@@ -66622,7 +66702,7 @@
       "source_location": "L375",
       "_origin": "ast",
       "id": "src_wakeword_load_config",
-      "community": 126,
+      "community": 67,
       "norm_label": "load_config()"
     },
     {
@@ -66632,7 +66712,7 @@
       "source_location": "L467",
       "_origin": "ast",
       "id": "src_wakeword_non_negative_int",
-      "community": 126,
+      "community": 67,
       "norm_label": "_non_negative_int()"
     },
     {
@@ -66642,7 +66722,7 @@
       "source_location": "L478",
       "_origin": "ast",
       "id": "src_wakeword_non_negative_float",
-      "community": 126,
+      "community": 67,
       "norm_label": "_non_negative_float()"
     },
     {
@@ -66672,7 +66752,7 @@
       "source_location": "L504",
       "_origin": "ast",
       "id": "src_wakeword_aecresidualaccumulator_add",
-      "community": 67,
+      "community": 126,
       "norm_label": ".add()"
     },
     {
@@ -66752,7 +66832,7 @@
       "source_location": "L753",
       "_origin": "ast",
       "id": "src_wakeword_parse_follow_up_signal",
-      "community": 22,
+      "community": 67,
       "norm_label": "parse_follow_up_signal()"
     },
     {
@@ -66792,7 +66872,7 @@
       "source_location": "L881",
       "_origin": "ast",
       "id": "src_wakeword_play_wav_blocking",
-      "community": 126,
+      "community": 67,
       "norm_label": "_play_wav_blocking()"
     },
     {
@@ -66832,7 +66912,7 @@
       "source_location": "L1061",
       "_origin": "ast",
       "id": "src_wakeword_select_ack_path",
-      "community": 126,
+      "community": 67,
       "norm_label": "_select_ack_path()"
     },
     {
@@ -66842,7 +66922,7 @@
       "source_location": "L1068",
       "_origin": "ast",
       "id": "src_wakeword_play_tick_blocking",
-      "community": 126,
+      "community": 67,
       "norm_label": "_play_tick_blocking()"
     },
     {
@@ -66862,7 +66942,7 @@
       "source_location": "L1131",
       "_origin": "ast",
       "id": "src_wakeword_fire_deferred_ack",
-      "community": 126,
+      "community": 67,
       "norm_label": "_fire_deferred_ack()"
     },
     {
@@ -66892,7 +66972,7 @@
       "source_location": "L1189",
       "_origin": "ast",
       "id": "src_wakeword_cancel_pending_ack",
-      "community": 126,
+      "community": 67,
       "norm_label": "cancel_pending_ack()"
     },
     {
@@ -66902,7 +66982,7 @@
       "source_location": "L1268",
       "_origin": "ast",
       "id": "src_wakeword_stop_result_playback",
-      "community": 780,
+      "community": 67,
       "norm_label": "stop_result_playback()"
     },
     {
@@ -66932,7 +67012,7 @@
       "source_location": "L1318",
       "_origin": "ast",
       "id": "src_wakeword_start_warmup",
-      "community": 126,
+      "community": 67,
       "norm_label": "start_warmup()"
     },
     {
@@ -66962,7 +67042,7 @@
       "source_location": "L1421",
       "_origin": "ast",
       "id": "src_wakeword_set_active_epoch",
-      "community": 780,
+      "community": 67,
       "norm_label": "set_active_epoch()"
     },
     {
@@ -66972,7 +67052,7 @@
       "source_location": "L1433",
       "_origin": "ast",
       "id": "src_wakeword_get_active_epoch",
-      "community": 126,
+      "community": 67,
       "norm_label": "get_active_epoch()"
     },
     {
@@ -66982,7 +67062,7 @@
       "source_location": "L1453",
       "_origin": "ast",
       "id": "src_wakeword_followuparm",
-      "community": 22,
+      "community": 126,
       "norm_label": "followuparm"
     },
     {
@@ -67012,7 +67092,7 @@
       "source_location": "L1489",
       "_origin": "ast",
       "id": "src_wakeword_follow_up_arm_superseded",
-      "community": 126,
+      "community": 67,
       "norm_label": "follow_up_arm_superseded()"
     },
     {
@@ -67042,7 +67122,7 @@
       "source_location": "L1512",
       "_origin": "ast",
       "id": "src_wakeword_stale_epoch_drop",
-      "community": 126,
+      "community": 67,
       "norm_label": "_stale_epoch_drop()"
     },
     {
@@ -67052,7 +67132,7 @@
       "source_location": "L1535",
       "_origin": "ast",
       "id": "src_wakeword_device_default_samplerate",
-      "community": 126,
+      "community": 67,
       "norm_label": "_device_default_samplerate()"
     },
     {
@@ -67062,7 +67142,7 @@
       "source_location": "L1553",
       "_origin": "ast",
       "id": "src_wakeword_resample_to_int16",
-      "community": 126,
+      "community": 67,
       "norm_label": "_resample_to_int16()"
     },
     {
@@ -67072,7 +67152,7 @@
       "source_location": "L1573",
       "_origin": "ast",
       "id": "src_wakeword_resolve_chime_path",
-      "community": 126,
+      "community": 67,
       "norm_label": "_resolve_chime_path()"
     },
     {
@@ -67082,7 +67162,7 @@
       "source_location": "L1587",
       "_origin": "ast",
       "id": "src_wakeword_play_chime_via_sounddevice",
-      "community": 126,
+      "community": 67,
       "norm_label": "_play_chime_via_sounddevice()"
     },
     {
@@ -67092,7 +67172,7 @@
       "source_location": "L1680",
       "_origin": "ast",
       "id": "src_wakeword_write_chime_with_lead_in",
-      "community": 126,
+      "community": 67,
       "norm_label": "_write_chime_with_lead_in()"
     },
     {
@@ -67102,7 +67182,7 @@
       "source_location": "L1708",
       "_origin": "ast",
       "id": "src_wakeword_play_chime_via_aplay",
-      "community": 126,
+      "community": 67,
       "norm_label": "_play_chime_via_aplay()"
     },
     {
@@ -67112,7 +67192,7 @@
       "source_location": "L1773",
       "_origin": "ast",
       "id": "src_wakeword_play_chime_via_pwplay",
-      "community": 126,
+      "community": 67,
       "norm_label": "_play_chime_via_pwplay()"
     },
     {
@@ -67122,7 +67202,7 @@
       "source_location": "L1839",
       "_origin": "ast",
       "id": "src_wakeword_play_chime_blocking",
-      "community": 126,
+      "community": 67,
       "norm_label": "play_chime_blocking()"
     },
     {
@@ -67132,7 +67212,7 @@
       "source_location": "L1871",
       "_origin": "ast",
       "id": "src_wakeword_scale_int16",
-      "community": 760,
+      "community": 67,
       "norm_label": "_scale_int16()"
     },
     {
@@ -67142,7 +67222,7 @@
       "source_location": "L1880",
       "_origin": "ast",
       "id": "src_wakeword_attenuate_chime",
-      "community": 760,
+      "community": 67,
       "norm_label": "attenuate_chime()"
     },
     {
@@ -67152,7 +67232,7 @@
       "source_location": "L1930",
       "_origin": "ast",
       "id": "src_wakeword_restore_chime",
-      "community": 126,
+      "community": 67,
       "norm_label": "restore_chime()"
     },
     {
@@ -67162,7 +67242,7 @@
       "source_location": "L1963",
       "_origin": "ast",
       "id": "src_wakeword_stop_chime",
-      "community": 760,
+      "community": 67,
       "norm_label": "stop_chime()"
     },
     {
@@ -67292,7 +67372,7 @@
       "source_location": "L2829",
       "_origin": "ast",
       "id": "src_wakeword_idle_forever",
-      "community": 126,
+      "community": 67,
       "norm_label": "idle_forever()"
     },
     {
@@ -67322,7 +67402,7 @@
       "source_location": "L2910",
       "_origin": "ast",
       "id": "src_wakeword_run_health_server",
-      "community": 67,
+      "community": 68,
       "norm_label": "run_health_server()"
     },
     {
@@ -67332,7 +67412,7 @@
       "source_location": "L3074",
       "_origin": "ast",
       "id": "src_wakeword_main",
-      "community": 126,
+      "community": 67,
       "norm_label": "main()"
     },
     {
@@ -67342,7 +67422,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1",
-      "community": 126,
+      "community": 67,
       "norm_label": "radiobox on-device wake-word service.  captures audio from alsa (or a fixture wa"
     },
     {
@@ -67372,7 +67452,7 @@
       "source_location": "L188",
       "_origin": "ast",
       "id": "src_wakeword_rationale_188",
-      "community": 126,
+      "community": 67,
       "norm_label": "band-limited (~40-80 hz) low-frequency lead-in as int16 mono at `rate`,     peak"
     },
     {
@@ -67382,7 +67462,7 @@
       "source_location": "L226",
       "_origin": "ast",
       "id": "src_wakeword_rationale_226",
-      "community": 126,
+      "community": 67,
       "norm_label": "pw-play argv for a voice-feedback wav. `--media-role=notification` is the     pr"
     },
     {
@@ -67392,7 +67472,7 @@
       "source_location": "L237",
       "_origin": "ast",
       "id": "src_wakeword_rationale_237",
-      "community": 126,
+      "community": 67,
       "norm_label": "load `manifest.toml` and resolve each phrase id to its wav path.      sections ("
     },
     {
@@ -67402,7 +67482,7 @@
       "source_location": "L274",
       "_origin": "ast",
       "id": "src_wakeword_rationale_274",
-      "community": 126,
+      "community": 67,
       "norm_label": "flat phrase-id \u2192 wav path lookup, parallel to the section-keyed     `_canned_phr"
     },
     {
@@ -67412,7 +67492,7 @@
       "source_location": "L300",
       "_origin": "ast",
       "id": "src_wakeword_rationale_300",
-      "community": 126,
+      "community": 67,
       "norm_label": "dispatch a canned wav by id to a background thread on the canned-ack     sink. r"
     },
     {
@@ -67422,7 +67502,7 @@
       "source_location": "L468",
       "_origin": "ast",
       "id": "src_wakeword_rationale_468",
-      "community": 126,
+      "community": 67,
       "norm_label": "clamp a negative detector-hardening knob to 0 (off) with a warn,     rather than"
     },
     {
@@ -67432,7 +67512,7 @@
       "source_location": "L479",
       "_origin": "ast",
       "id": "src_wakeword_rationale_479",
-      "community": 126,
+      "community": 67,
       "norm_label": "float counterpart of `_non_negative_int` for the vad-threshold knob."
     },
     {
@@ -67452,7 +67532,7 @@
       "source_location": "L505",
       "_origin": "ast",
       "id": "src_wakeword_rationale_505",
-      "community": 67,
+      "community": 126,
       "norm_label": "fold int16 samples into the rolling accumulator."
     },
     {
@@ -67512,7 +67592,7 @@
       "source_location": "L754",
       "_origin": "ast",
       "id": "src_wakeword_rationale_754",
-      "community": 22,
+      "community": 67,
       "norm_label": "pull the follow-up signal out of a `/listen` response body.      the signal is f"
     },
     {
@@ -67582,7 +67662,7 @@
       "source_location": "L1062",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1062",
-      "community": 126,
+      "community": 67,
       "norm_label": "uniform random pick over the loaded [acks] wavs, or none if empty."
     },
     {
@@ -67592,7 +67672,7 @@
       "source_location": "L1069",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1069",
-      "community": 126,
+      "community": 67,
       "norm_label": "play the tick wav with optional db gain applied to the pcm.      `volume_db` is"
     },
     {
@@ -67612,7 +67692,7 @@
       "source_location": "L1132",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1132",
-      "community": 126,
+      "community": 67,
       "norm_label": "timer body for the deferred ack. bails if a cancel has cleared us     out of the"
     },
     {
@@ -67632,7 +67712,7 @@
       "source_location": "L1190",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1190",
-      "community": 126,
+      "community": 67,
       "norm_label": "cancel the pending deferred-ack timer if one is armed. idempotent.      logs `ac"
     },
     {
@@ -67642,7 +67722,7 @@
       "source_location": "L1269",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1269",
-      "community": 780,
+      "community": 67,
       "norm_label": "stop any in-flight result (canned-ack) playback. best-effort and     idempotent"
     },
     {
@@ -67662,7 +67742,7 @@
       "source_location": "L1319",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1319",
-      "community": 126,
+      "community": 67,
       "norm_label": "begin the amplifier input-gate warm-up: fire-and-forget, killable.      no-op wh"
     },
     {
@@ -67692,7 +67772,7 @@
       "source_location": "L1422",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1422",
-      "community": 780,
+      "community": 67,
       "norm_label": "record the latest per-turn epoch pushed down from `/listening/start`.     when t"
     },
     {
@@ -67702,7 +67782,7 @@
       "source_location": "L1434",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1434",
-      "community": 126,
+      "community": 67,
       "norm_label": "the latest active epoch the satellite has mirrored (0 = none yet)."
     },
     {
@@ -67712,7 +67792,7 @@
       "source_location": "L1454",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1454",
-      "community": 22,
+      "community": 126,
       "norm_label": "a pending no-wake follow-up window the loop must drive next iteration."
     },
     {
@@ -67742,7 +67822,7 @@
       "source_location": "L1490",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1490",
-      "community": 126,
+      "community": 67,
       "norm_label": "true when a superseding wake advanced the active epoch past the arm's     origin"
     },
     {
@@ -67762,7 +67842,7 @@
       "source_location": "L1513",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1513",
-      "community": 126,
+      "community": 67,
       "norm_label": "true when a /play-canned request is for a superseded turn and must     be droppe"
     },
     {
@@ -67772,7 +67852,7 @@
       "source_location": "L1536",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1536",
-      "community": 126,
+      "community": 67,
       "norm_label": "best-effort lookup of portaudio's default output device samplerate.     returns"
     },
     {
@@ -67782,7 +67862,7 @@
       "source_location": "L1554",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1554",
-      "community": 126,
+      "community": 67,
       "norm_label": "linear-interpolation resample of int16 pcm samples. used to bridge     the gap b"
     },
     {
@@ -67792,7 +67872,7 @@
       "source_location": "L1574",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1574",
-      "community": 126,
+      "community": 67,
       "norm_label": "resolve a chime wav filename to a path inside chime_dir.      filenames are rest"
     },
     {
@@ -67802,7 +67882,7 @@
       "source_location": "L1588",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1588",
-      "community": 126,
+      "community": 67,
       "norm_label": "play `path` via portaudio. returns a diagnostic dict on success     (or interrup"
     },
     {
@@ -67812,7 +67892,7 @@
       "source_location": "L1681",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1681",
-      "community": 126,
+      "community": 67,
       "norm_label": "wake-speaker-warmup: write a temp wav that is the warm-up lead-in     followed b"
     },
     {
@@ -67822,7 +67902,7 @@
       "source_location": "L1709",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1709",
-      "community": 126,
+      "community": 67,
       "norm_label": "fallback path: shell out to aplay. used only when sounddevice     failed (e.g. n"
     },
     {
@@ -67832,7 +67912,7 @@
       "source_location": "L1774",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1774",
-      "community": 126,
+      "community": 67,
       "norm_label": "\u00a73.3 pipewire chime path: play via pw-play as a graph client, tagged     media.r"
     },
     {
@@ -67842,7 +67922,7 @@
       "source_location": "L1840",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1840",
-      "community": 126,
+      "community": 67,
       "norm_label": "play `wav_file` from chime_dir.      blocks until the wav ends, the auto-silence"
     },
     {
@@ -67852,7 +67932,7 @@
       "source_location": "L1872",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1872",
-      "community": 760,
+      "community": 67,
       "norm_label": "return arr scaled by 10**(-delta_db/20). clipped to int16 range."
     },
     {
@@ -67862,7 +67942,7 @@
       "source_location": "L1881",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1881",
-      "community": 760,
+      "community": 67,
       "norm_label": "attenuate the in-flight chime by `delta_db` db (unified-barge-in).      backend-"
     },
     {
@@ -67872,7 +67952,7 @@
       "source_location": "L1931",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1931",
-      "community": 126,
+      "community": 67,
       "norm_label": "restore the in-flight chime to full volume (unified-barge-in).      sounddevice"
     },
     {
@@ -67882,7 +67962,7 @@
       "source_location": "L1964",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1964",
-      "community": 760,
+      "community": 67,
       "norm_label": "interrupt any in-flight chime playback (either backend). returns     true if a c"
     },
     {
@@ -67982,7 +68062,7 @@
       "source_location": "L2911",
       "_origin": "ast",
       "id": "src_wakeword_rationale_2911",
-      "community": 67,
+      "community": 68,
       "norm_label": "run a loopback-only http server for health checks + the timer-chime     endpoint"
     },
     {
@@ -73252,7 +73332,7 @@
       "source_location": "L50",
       "_origin": "ast",
       "id": "satellite_tests_test_wakeword_warmup_py_config",
-      "community": 22,
+      "community": 68,
       "norm_label": "config"
     },
     {
@@ -85310,7 +85390,7 @@
       "source_location": "L223",
       "_origin": "ast",
       "id": "content_resolution_service_spec_requirement_resolver_applies_an_audio_output_env_knob_to_mpv",
-      "community": 733,
+      "community": 147,
       "norm_label": "requirement: resolver applies an audio-output env knob to mpv"
     },
     {
@@ -85320,7 +85400,7 @@
       "source_location": "L227",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_dev_vm_uses_ao_null_when_configured",
-      "community": 733,
+      "community": 147,
       "norm_label": "scenario: dev vm uses --ao=null when configured"
     },
     {
@@ -85330,7 +85410,7 @@
       "source_location": "L236",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_pi_uses_ao_alsa_for_real_audio_output",
-      "community": 733,
+      "community": 147,
       "norm_label": "scenario: pi uses --ao=alsa for real audio output"
     },
     {
@@ -85340,7 +85420,7 @@
       "source_location": "L243",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_unknown_audio_out_value_fails_fast_at_startup",
-      "community": 733,
+      "community": 147,
       "norm_label": "scenario: unknown audio-out value fails fast at startup"
     },
     {
@@ -90790,7 +90870,7 @@
       "source_location": "L5",
       "_origin": "ast",
       "id": "playback_spec_requirement_orchestrator_delegates_all_playback_to_the_resolver",
-      "community": 708,
+      "community": 413,
       "norm_label": "requirement: orchestrator delegates all playback to the resolver"
     },
     {
@@ -90800,7 +90880,7 @@
       "source_location": "L11",
       "_origin": "ast",
       "id": "playback_spec_scenario_orchestrator_has_no_bbc_playback_target_enum_or_mpv_invocation",
-      "community": 708,
+      "community": 413,
       "norm_label": "scenario: orchestrator has no bbc playback target enum or mpv invocation"
     },
     {
@@ -90810,7 +90890,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "playback_spec_scenario_play_live_radio_forwards_to_resolver_play",
-      "community": 708,
+      "community": 413,
       "norm_label": "scenario: play_live_radio forwards to resolver /play"
     },
     {
@@ -90820,7 +90900,7 @@
       "source_location": "L24",
       "_origin": "ast",
       "id": "playback_spec_scenario_playback_control_forwards_pause_stop_to_resolver_when_current_provider_is_bbc",
-      "community": 708,
+      "community": 413,
       "norm_label": "scenario: playback_control forwards pause/stop to resolver when current provider is bbc"
     },
     {
@@ -90830,7 +90910,7 @@
       "source_location": "L34",
       "_origin": "ast",
       "id": "playback_spec_scenario_now_playing_reads_resolver_state_when_current_provider_is_bbc",
-      "community": 708,
+      "community": 413,
       "norm_label": "scenario: now_playing reads resolver /state when current provider is bbc"
     },
     {
@@ -91740,7 +91820,7 @@
       "source_location": "L785",
       "_origin": "ast",
       "id": "playback_spec_requirement_voice_and_mcp_playback_control_share_a_single_provider_routing_implementation",
-      "community": 413,
+      "community": 83,
       "norm_label": "requirement: voice and mcp playback control share a single provider-routing implementation"
     },
     {
@@ -91750,7 +91830,7 @@
       "source_location": "L793",
       "_origin": "ast",
       "id": "playback_spec_scenario_provider_aware_verbs_route_through_playback_ops_not_direct_provider_calls",
-      "community": 413,
+      "community": 83,
       "norm_label": "scenario: provider-aware verbs route through playback_ops, not direct provider calls"
     },
     {
@@ -91760,7 +91840,7 @@
       "source_location": "L799",
       "_origin": "ast",
       "id": "playback_spec_scenario_voice_skip_on_spotify_and_mcp_skip_on_spotify_produce_the_same_provider_call",
-      "community": 413,
+      "community": 83,
       "norm_label": "scenario: voice skip on spotify and mcp skip on spotify produce the same provider call"
     },
     {
@@ -91770,7 +91850,7 @@
       "source_location": "L807",
       "_origin": "ast",
       "id": "playback_spec_scenario_voice_restart_on_bbc_live_and_mcp_restart_on_bbc_live_share_the_schedule_cache_lookup",
-      "community": 413,
+      "community": 83,
       "norm_label": "scenario: voice restart on bbc live and mcp restart on bbc live share the schedule-cache lookup"
     },
     {
@@ -91780,7 +91860,7 @@
       "source_location": "L815",
       "_origin": "ast",
       "id": "playback_spec_scenario_adding_a_new_provider_aware_verb_only_requires_editing_playback_ops",
-      "community": 413,
+      "community": 83,
       "norm_label": "scenario: adding a new provider-aware verb only requires editing playback_ops"
     },
     {
@@ -99170,7 +99250,7 @@
       "source_location": "L343",
       "_origin": "ast",
       "id": "wake_word_loop_spec_requirement_pre_capture_preroll_buffer_includes_the_wake_phrase",
-      "community": 773,
+      "community": 448,
       "norm_label": "requirement: pre-capture preroll buffer includes the wake phrase"
     },
     {
@@ -99180,7 +99260,7 @@
       "source_location": "L347",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_preroll_includes_the_wake_phrase",
-      "community": 773,
+      "community": 448,
       "norm_label": "scenario: preroll includes the wake phrase"
     },
     {
@@ -99190,7 +99270,7 @@
       "source_location": "L356",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_preroll_captures_barged_in_command_audio_between_wake_detect_and_capture_open",
-      "community": 773,
+      "community": 448,
       "norm_label": "scenario: preroll captures barged-in command audio between wake-detect and capture-open"
     },
     {
@@ -99200,7 +99280,7 @@
       "source_location": "L364",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_preroll_buffer_cold_start_logs_partial_slice",
-      "community": 773,
+      "community": 448,
       "norm_label": "scenario: preroll buffer cold start logs partial slice"
     },
     {
@@ -99290,7 +99370,7 @@
       "source_location": "L433",
       "_origin": "ast",
       "id": "wake_word_loop_spec_requirement_aec_reference_stream_includes_post_duck_playback_level",
-      "community": 778,
+      "community": 448,
       "norm_label": "requirement: aec reference stream includes post-duck playback level"
     },
     {
@@ -99300,7 +99380,7 @@
       "source_location": "L439",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_aec_reference_matches_ducked_playback_level",
-      "community": 778,
+      "community": 448,
       "norm_label": "scenario: aec reference matches ducked playback level"
     },
     {
@@ -99310,7 +99390,7 @@
       "source_location": "L447",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_wake_stop_captured_cleanly_on_xvf3800_with_radio_at_full_volume",
-      "community": 778,
+      "community": 448,
       "norm_label": "scenario: wake stop captured cleanly on xvf3800 with radio at full volume"
     },
     {
@@ -99610,7 +99690,7 @@
       "source_location": "L706",
       "_origin": "ast",
       "id": "wake_word_loop_spec_requirement_wake_capture_mints_and_dispatches_a_per_turn_epoch",
-      "community": 448,
+      "community": 708,
       "norm_label": "requirement: wake capture mints and dispatches a per-turn epoch"
     },
     {
@@ -99620,7 +99700,7 @@
       "source_location": "L714",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_each_wake_dispatch_carries_an_increasing_epoch",
-      "community": 448,
+      "community": 708,
       "norm_label": "scenario: each wake dispatch carries an increasing epoch"
     },
     {
@@ -99630,7 +99710,7 @@
       "source_location": "L721",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_epoch_dispatch_is_additive_to_the_existing_contract",
-      "community": 448,
+      "community": 708,
       "norm_label": "scenario: epoch dispatch is additive to the existing contract"
     },
     {
@@ -99740,7 +99820,7 @@
       "source_location": "L795",
       "_origin": "ast",
       "id": "wake_word_loop_spec_requirement_no_wake_follow_up_capture_window",
-      "community": 448,
+      "community": 440,
       "norm_label": "requirement: no-wake follow-up capture window"
     },
     {
@@ -99750,7 +99830,7 @@
       "source_location": "L803",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_an_expecting_follow_up_response_re_arms_a_no_wake_capture",
-      "community": 448,
+      "community": 440,
       "norm_label": "scenario: an expecting-follow-up response re-arms a no-wake capture"
     },
     {
@@ -99760,7 +99840,7 @@
       "source_location": "L810",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_no_reply_before_the_deadline_returns_to_wake_listening",
-      "community": 448,
+      "community": 440,
       "norm_label": "scenario: no reply before the deadline returns to wake-listening"
     },
     {
@@ -99770,7 +99850,7 @@
       "source_location": "L816",
       "_origin": "ast",
       "id": "wake_word_loop_spec_scenario_a_follow_up_dispatch_does_not_chain_another_window",
-      "community": 448,
+      "community": 440,
       "norm_label": "scenario: a follow-up dispatch does not chain another window"
     },
     {
@@ -196541,9 +196621,9 @@
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L1085",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "timer_service",
-      "target": "timer_service_duplicate_labels_select_ambiguous",
-      "confidence_score": 1.0
+      "target": "timer_service_duplicate_labels_select_ambiguous"
     },
     {
       "relation": "contains",
@@ -196589,6 +196669,16 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1118",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service",
+      "target": "timer_service_legacy_v1_bare_timer_file_migrates_to_single_element_collection"
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L417",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -196611,9 +196701,9 @@
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L1063",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "timer_service",
-      "target": "timer_service_most_recent_ignores_pause_resume_started_at_shift",
-      "confidence_score": 1.0
+      "target": "timer_service_most_recent_ignores_pause_resume_started_at_shift"
     },
     {
       "relation": "contains",
@@ -196634,6 +196724,16 @@
       "confidence_score": 1.0,
       "source": "timer_service",
       "target": "timer_service_no_selector_default_with_several_picks_most_recent"
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1208",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service",
+      "target": "timer_service_noop_selector_ops_do_not_rewrite_persistence_file"
     },
     {
       "relation": "contains",
@@ -196669,11 +196769,31 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L824",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service",
+      "target": "timer_service_paused_timer_among_expired_is_excluded_from_fire_events"
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L490",
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service",
       "target": "timer_service_paused_timer_does_not_fire_after_target_passed"
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L219",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service",
+      "target": "timer_service_persistedtimers"
     },
     {
       "relation": "contains",
@@ -196694,6 +196814,16 @@
       "confidence_score": 1.0,
       "source": "timer_service",
       "target": "timer_service_poller_emits_fire_event_through_channel"
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1279",
+      "weight": 1.0,
+      "source": "timer_service",
+      "target": "timer_service_poller_forwards_both_same_tick_fire_events_in_order",
+      "confidence_score": 1.0
     },
     {
       "relation": "contains",
@@ -196744,6 +196874,16 @@
       "confidence_score": 1.0,
       "source": "timer_service",
       "target": "timer_service_resume_when_not_paused_is_no_op"
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L782",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service",
+      "target": "timer_service_same_tick_double_expiry_emits_two_fire_events"
     },
     {
       "relation": "contains",
@@ -196834,6 +196974,16 @@
       "confidence_score": 1.0,
       "source": "timer_service",
       "target": "timer_service_setoutcome"
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L809",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service",
+      "target": "timer_service_single_expiry_among_several_still_emits_one_event"
     },
     {
       "relation": "contains",
@@ -196959,11 +197109,31 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1178",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service",
+      "target": "timer_service_two_timers_survive_restart_group2_regression"
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L876",
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service",
       "target": "timer_service_unknown_label_selects_none"
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1150",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service",
+      "target": "timer_service_v2_envelope_roundtrip_with_labels_and_multiple_timers"
     },
     {
       "relation": "references",
@@ -196974,6 +197144,17 @@
       "context": "generic_arg",
       "confidence_score": 1.0,
       "source": "timer_service_candidates",
+      "target": "timer_service_timer"
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L221",
+      "weight": 1.0,
+      "context": "generic_arg",
+      "confidence_score": 1.0,
+      "source": "timer_service_persistedtimers",
       "target": "timer_service_timer"
     },
     {
@@ -198587,6 +198768,17 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L221",
+      "weight": 1.0,
+      "context": "field",
+      "confidence_score": 1.0,
+      "source": "timer_service_persistedtimers",
+      "target": "crates_radiobox_orchestrator_src_timer_service_rs_vec"
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L218",
       "weight": 1.0,
       "context": "generic_arg",
@@ -198620,6 +198812,28 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L495",
+      "weight": 1.0,
+      "context": "return_type",
+      "confidence_score": 1.0,
+      "source": "timer_service_timerservice_tick",
+      "target": "crates_radiobox_orchestrator_src_timer_service_rs_vec"
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L478",
+      "weight": 1.0,
+      "context": "return_type",
+      "confidence_score": 1.0,
+      "source": "timer_service_timerservice_tick_at",
+      "target": "crates_radiobox_orchestrator_src_timer_service_rs_vec"
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L267",
       "weight": 1.0,
       "context": "generic_arg",
@@ -198637,17 +198851,6 @@
       "confidence_score": 1.0,
       "source": "timer_service_timerservice",
       "target": "crates_radiobox_orchestrator_src_timer_service_rs_arc"
-    },
-    {
-      "relation": "references",
-      "confidence": "EXTRACTED",
-      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
-      "source_location": "L229",
-      "weight": 1.0,
-      "context": "field",
-      "confidence_score": 1.0,
-      "source": "timer_service_timerservice",
-      "target": "crates_radiobox_orchestrator_src_timer_service_rs_atomicbool"
     },
     {
       "relation": "references",
@@ -198976,6 +199179,17 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1135",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_legacy_v1_bare_timer_file_migrates_to_single_element_collection",
+      "target": "timer_service_timerservice_load_from_disk"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L423",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -199013,6 +199227,28 @@
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_restart_catchup_fires_on_first_tick",
+      "target": "timer_service_timerservice_load_from_disk"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1200",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_two_timers_survive_restart_group2_regression",
+      "target": "timer_service_timerservice_load_from_disk"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1169",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_v2_envelope_roundtrip_with_labels_and_multiple_timers",
       "target": "timer_service_timerservice_load_from_disk"
     },
     {
@@ -199097,10 +199333,32 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1137",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_legacy_v1_bare_timer_file_migrates_to_single_element_collection",
+      "target": "timer_service_timerservice_snapshot"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L512",
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_pause_when_already_paused_is_idempotent",
+      "target": "timer_service_timerservice_snapshot"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L839",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_paused_timer_among_expired_is_excluded_from_fire_events",
       "target": "timer_service_timerservice_snapshot"
     },
     {
@@ -199152,6 +199410,28 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1201",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_two_timers_survive_restart_group2_regression",
+      "target": "timer_service_timerservice_snapshot"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1170",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_v2_envelope_roundtrip_with_labels_and_multiple_timers",
+      "target": "timer_service_timerservice_snapshot"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L868",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -199165,9 +199445,9 @@
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L1077",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "timer_service_most_recent_ignores_pause_resume_started_at_shift",
-      "target": "timer_service_timerservice_snapshot_with_remaining",
-      "confidence_score": 1.0
+      "target": "timer_service_timerservice_snapshot_with_remaining"
     },
     {
       "relation": "calls",
@@ -199262,6 +199542,17 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L788",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_same_tick_double_expiry_emits_two_fire_events",
+      "target": "timer_service_timerservice_set_at"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L386",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -199275,9 +199566,9 @@
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L1091",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "timer_service_duplicate_labels_select_ambiguous",
-      "target": "timer_service_timerservice_cancel",
-      "confidence_score": 1.0
+      "target": "timer_service_timerservice_cancel"
     },
     {
       "relation": "calls",
@@ -199288,6 +199579,17 @@
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_no_selector_default_with_several_picks_most_recent",
+      "target": "timer_service_timerservice_cancel"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1219",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_noop_selector_ops_do_not_rewrite_persistence_file",
       "target": "timer_service_timerservice_cancel"
     },
     {
@@ -199330,9 +199632,20 @@
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L1074",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "timer_service_most_recent_ignores_pause_resume_started_at_shift",
-      "target": "timer_service_timerservice_pause",
-      "confidence_score": 1.0
+      "target": "timer_service_timerservice_pause"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1217",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_noop_selector_ops_do_not_rewrite_persistence_file",
+      "target": "timer_service_timerservice_pause"
     },
     {
       "relation": "calls",
@@ -199365,6 +199678,17 @@
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_pause_when_already_paused_is_idempotent",
+      "target": "timer_service_timerservice_pause"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L832",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_paused_timer_among_expired_is_excluded_from_fire_events",
       "target": "timer_service_timerservice_pause"
     },
     {
@@ -199429,9 +199753,20 @@
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L1076",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "timer_service_most_recent_ignores_pause_resume_started_at_shift",
-      "target": "timer_service_timerservice_resume",
-      "confidence_score": 1.0
+      "target": "timer_service_timerservice_resume"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1218",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_noop_selector_ops_do_not_rewrite_persistence_file",
+      "target": "timer_service_timerservice_resume"
     },
     {
       "relation": "calls",
@@ -199493,6 +199828,17 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1216",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_noop_selector_ops_do_not_rewrite_persistence_file",
+      "target": "timer_service_timerservice_extend"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L233",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -199537,10 +199883,54 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L480",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_timerservice_tick_at",
+      "target": "timer_service_fixedclock_new"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L835",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_paused_timer_among_expired_is_excluded_from_fire_events",
+      "target": "timer_service_timerservice_tick"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L482",
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_restart_catchup_fires_on_first_tick",
+      "target": "timer_service_timerservice_tick"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L793",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_same_tick_double_expiry_emits_two_fire_events",
+      "target": "timer_service_timerservice_tick"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L817",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_single_expiry_among_several_still_emits_one_event",
       "target": "timer_service_timerservice_tick"
     },
     {
@@ -199586,6 +199976,17 @@
       "confidence_score": 1.0,
       "source": "timer_service_poller_emits_fire_event_through_channel",
       "target": "timer_service_spawn_poller"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1291",
+      "weight": 1.0,
+      "source": "timer_service_poller_forwards_both_same_tick_fire_events_in_order",
+      "target": "timer_service_spawn_poller",
+      "confidence_score": 1.0
     },
     {
       "relation": "references",
@@ -199678,9 +200079,9 @@
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L1086",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "timer_service_duplicate_labels_select_ambiguous",
-      "target": "timer_service_fixedclock_new",
-      "confidence_score": 1.0
+      "target": "timer_service_fixedclock_new"
     },
     {
       "relation": "calls",
@@ -199702,6 +200103,17 @@
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_label_selector_is_case_insensitive",
+      "target": "timer_service_fixedclock_new"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1119",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_legacy_v1_bare_timer_file_migrates_to_single_element_collection",
       "target": "timer_service_fixedclock_new"
     },
     {
@@ -199733,9 +200145,9 @@
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L1064",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "timer_service_most_recent_ignores_pause_resume_started_at_shift",
-      "target": "timer_service_fixedclock_new",
-      "confidence_score": 1.0
+      "target": "timer_service_fixedclock_new"
     },
     {
       "relation": "calls",
@@ -199746,6 +200158,17 @@
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_no_selector_default_with_several_picks_most_recent",
+      "target": "timer_service_fixedclock_new"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1209",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_noop_selector_ops_do_not_rewrite_persistence_file",
       "target": "timer_service_fixedclock_new"
     },
     {
@@ -199786,6 +200209,17 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L825",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_paused_timer_among_expired_is_excluded_from_fire_events",
+      "target": "timer_service_fixedclock_new"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L491",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -199813,6 +200247,17 @@
       "confidence_score": 1.0,
       "source": "timer_service_poller_emits_fire_event_through_channel",
       "target": "timer_service_fixedclock_new"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1280",
+      "weight": 1.0,
+      "source": "timer_service_poller_forwards_both_same_tick_fire_events_in_order",
+      "target": "timer_service_fixedclock_new",
+      "confidence_score": 1.0
     },
     {
       "relation": "calls",
@@ -199874,6 +200319,17 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L783",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_same_tick_double_expiry_emits_two_fire_events",
+      "target": "timer_service_fixedclock_new"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L796",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -199900,6 +200356,17 @@
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_set_refuses_at_cap_leaving_all_running",
+      "target": "timer_service_fixedclock_new"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L810",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_single_expiry_among_several_still_emits_one_event",
       "target": "timer_service_fixedclock_new"
     },
     {
@@ -199973,10 +200440,32 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1182",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_two_timers_survive_restart_group2_regression",
+      "target": "timer_service_fixedclock_new"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L877",
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_unknown_label_selects_none",
+      "target": "timer_service_fixedclock_new"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1151",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_v2_envelope_roundtrip_with_labels_and_multiple_timers",
       "target": "timer_service_fixedclock_new"
     },
     {
@@ -199995,11 +200484,22 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1142",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_legacy_v1_bare_timer_file_migrates_to_single_element_collection",
+      "target": "timer_service_fixedclock_advance"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L1069",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "timer_service_most_recent_ignores_pause_resume_started_at_shift",
-      "target": "timer_service_fixedclock_advance",
-      "confidence_score": 1.0
+      "target": "timer_service_fixedclock_advance"
     },
     {
       "relation": "calls",
@@ -200050,6 +200550,17 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L831",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_paused_timer_among_expired_is_excluded_from_fire_events",
+      "target": "timer_service_fixedclock_advance"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L495",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -200083,10 +200594,43 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1288",
+      "weight": 1.0,
+      "source": "timer_service_poller_forwards_both_same_tick_fire_events_in_order",
+      "target": "timer_service_fixedclock_advance",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L342",
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_remaining_decreases_with_clock",
+      "target": "timer_service_fixedclock_advance"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L792",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_same_tick_double_expiry_emits_two_fire_events",
+      "target": "timer_service_fixedclock_advance"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L816",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_single_expiry_among_several_still_emits_one_event",
       "target": "timer_service_fixedclock_advance"
     },
     {
@@ -200173,9 +200717,9 @@
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L1087",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "timer_service_duplicate_labels_select_ambiguous",
-      "target": "timer_service_epoch",
-      "confidence_score": 1.0
+      "target": "timer_service_epoch"
     },
     {
       "relation": "calls",
@@ -200197,6 +200741,17 @@
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_label_selector_is_case_insensitive",
+      "target": "timer_service_epoch"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1121",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_legacy_v1_bare_timer_file_migrates_to_single_element_collection",
       "target": "timer_service_epoch"
     },
     {
@@ -200228,9 +200783,9 @@
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L1065",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "timer_service_most_recent_ignores_pause_resume_started_at_shift",
-      "target": "timer_service_epoch",
-      "confidence_score": 1.0
+      "target": "timer_service_epoch"
     },
     {
       "relation": "calls",
@@ -200241,6 +200796,17 @@
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_no_selector_default_with_several_picks_most_recent",
+      "target": "timer_service_epoch"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1211",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_noop_selector_ops_do_not_rewrite_persistence_file",
       "target": "timer_service_epoch"
     },
     {
@@ -200281,6 +200847,17 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L826",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_paused_timer_among_expired_is_excluded_from_fire_events",
+      "target": "timer_service_epoch"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L492",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -200308,6 +200885,17 @@
       "confidence_score": 1.0,
       "source": "timer_service_poller_emits_fire_event_through_channel",
       "target": "timer_service_epoch"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1281",
+      "weight": 1.0,
+      "source": "timer_service_poller_forwards_both_same_tick_fire_events_in_order",
+      "target": "timer_service_epoch",
+      "confidence_score": 1.0
     },
     {
       "relation": "calls",
@@ -200369,6 +200957,17 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L784",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_same_tick_double_expiry_emits_two_fire_events",
+      "target": "timer_service_epoch"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L797",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -200395,6 +200994,17 @@
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_set_refuses_at_cap_leaving_all_running",
+      "target": "timer_service_epoch"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L811",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_single_expiry_among_several_still_emits_one_event",
       "target": "timer_service_epoch"
     },
     {
@@ -200468,10 +201078,32 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1184",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_two_timers_survive_restart_group2_regression",
+      "target": "timer_service_epoch"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L878",
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_unknown_label_selects_none",
+      "target": "timer_service_epoch"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1153",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_v2_envelope_roundtrip_with_labels_and_multiple_timers",
       "target": "timer_service_epoch"
     },
     {
@@ -200503,9 +201135,9 @@
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L1088",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "timer_service_duplicate_labels_select_ambiguous",
-      "target": "timer_service_temp_path",
-      "confidence_score": 1.0
+      "target": "timer_service_temp_path"
     },
     {
       "relation": "calls",
@@ -200527,6 +201159,17 @@
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_label_selector_is_case_insensitive",
+      "target": "timer_service_temp_path"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1120",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_legacy_v1_bare_timer_file_migrates_to_single_element_collection",
       "target": "timer_service_temp_path"
     },
     {
@@ -200558,9 +201201,9 @@
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L1066",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "timer_service_most_recent_ignores_pause_resume_started_at_shift",
-      "target": "timer_service_temp_path",
-      "confidence_score": 1.0
+      "target": "timer_service_temp_path"
     },
     {
       "relation": "calls",
@@ -200571,6 +201214,17 @@
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_no_selector_default_with_several_picks_most_recent",
+      "target": "timer_service_temp_path"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1210",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_noop_selector_ops_do_not_rewrite_persistence_file",
       "target": "timer_service_temp_path"
     },
     {
@@ -200611,6 +201265,17 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L827",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_paused_timer_among_expired_is_excluded_from_fire_events",
+      "target": "timer_service_temp_path"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L493",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -200638,6 +201303,17 @@
       "confidence_score": 1.0,
       "source": "timer_service_poller_emits_fire_event_through_channel",
       "target": "timer_service_temp_path"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1282",
+      "weight": 1.0,
+      "source": "timer_service_poller_forwards_both_same_tick_fire_events_in_order",
+      "target": "timer_service_temp_path",
+      "confidence_score": 1.0
     },
     {
       "relation": "calls",
@@ -200699,6 +201375,17 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L785",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_same_tick_double_expiry_emits_two_fire_events",
+      "target": "timer_service_temp_path"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L798",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -200725,6 +201412,17 @@
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_set_refuses_at_cap_leaving_all_running",
+      "target": "timer_service_temp_path"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L812",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_single_expiry_among_several_still_emits_one_event",
       "target": "timer_service_temp_path"
     },
     {
@@ -200809,10 +201507,32 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1183",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_two_timers_survive_restart_group2_regression",
+      "target": "timer_service_temp_path"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
       "source_location": "L879",
       "weight": 1.0,
       "confidence_score": 1.0,
       "source": "timer_service_unknown_label_selects_none",
+      "target": "timer_service_temp_path"
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/timer/service.rs",
+      "source_location": "L1152",
+      "weight": 1.0,
+      "confidence_score": 1.0,
+      "source": "timer_service_v2_envelope_roundtrip_with_labels_and_multiple_timers",
       "target": "timer_service_temp_path"
     },
     {
@@ -300790,5 +301510,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "7d043a2c1dfccee9d0b3d24f394e174610a74ec7"
+  "built_at_commit": "20a41fe47a660ad8cf64fe45e48d6f66401856f4"
 }
