@@ -7,9 +7,11 @@
 //! line-in we feed it, which is what makes this worth doing.
 //!
 //! On every successful play the orchestrator classifies the content as
-//! [`EqProfile::Music`] or [`EqProfile::Voice`] and, when the profile changes,
-//! switches the A10 to the matching preset (default `Dance` / `Spoken Word`)
-//! so spoken stations like Radio 4 stop sounding muffled under a music curve.
+//! [`EqProfile::Music`] or [`EqProfile::Voice`] and unconditionally switches
+//! the A10 to the matching preset (default `Dance` / `Spoken Word`) — no
+//! dedupe against the previous classification, so the EQ re-arms after an
+//! A10 power-cycle (it ships EQ globally OFF) and spoken stations like
+//! Radio 4 stop sounding muffled under a music curve.
 //!
 //! This is a best-effort cosmetic side effect: an unreachable or slow A10
 //! must never block or fail playback. See [[reference_a10_audiopro_linkplay]].
@@ -131,12 +133,6 @@ pub fn classify_spotify(kind: &ContextKind) -> EqProfile {
     }
 }
 
-/// Whether a profile change warrants re-sending the EQ command. Pure so the
-/// dedupe rule is testable apart from the `ServerState` lock plumbing.
-pub fn needs_apply(last: Option<EqProfile>, next: EqProfile) -> bool {
-    last != Some(next)
-}
-
 /// Schemes tried in order. The A10 runs `securemode=1` (`security: https/2.0`)
 /// and consistently serves the API on HTTPS :443 with a self-signed cert; its
 /// plain HTTP :80 is only intermittently up. We try HTTPS first and fall back
@@ -146,7 +142,7 @@ const EQ_SCHEMES: [&str; 2] = ["https", "http"];
 
 /// Send `EQOn` then `EQLoad:<preset>` to the A10. Best-effort: returns `true`
 /// only when both succeed, `false` on any failure (logged, never propagated).
-/// `EQOn` is re-sent every change so the EQ re-arms after an A10 power-cycle
+/// `EQOn` is sent on every play so the EQ re-arms after an A10 power-cycle
 /// (it ships globally OFF, in which case a loaded preset does nothing).
 ///
 /// Builds its own client (the A10's cert is self-signed, so cert verification
@@ -289,13 +285,6 @@ mod tests {
             utf8_percent_encode("R&B", NON_ALPHANUMERIC).to_string(),
             "R%26B"
         );
-    }
-
-    #[test]
-    fn needs_apply_dedupes_same_profile() {
-        assert!(needs_apply(None, EqProfile::Music));
-        assert!(needs_apply(Some(EqProfile::Voice), EqProfile::Music));
-        assert!(!needs_apply(Some(EqProfile::Music), EqProfile::Music));
     }
 
     #[test]

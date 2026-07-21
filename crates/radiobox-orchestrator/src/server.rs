@@ -132,10 +132,6 @@ pub struct ServerState {
     /// Config for the content-aware A10 speaker EQ side effect (read from
     /// env at boot). Disabled by default — only the Pi host turns it on.
     pub eq_config: crate::eq::EqConfig,
-    /// Last EQ profile pushed to the A10, for dedupe — we only re-send the
-    /// LinkPlay command when the music/voice classification actually
-    /// changes. `None` until the first content play this session.
-    pub last_eq_profile: RwLock<Option<crate::eq::EqProfile>>,
     /// wake-speaker-warmup: whether non-wake spoken output (WhatsApp / `/say`)
     /// requests a Piper warm-up lead-in. Seeded from
     /// `RADIOBOX_WARMUP_LEAD_IN_ENABLED` at boot (default false); an atomic so
@@ -608,7 +604,6 @@ impl ServerState {
             waste_loader_registry,
             lights_runtime,
             eq_config: crate::eq::EqConfig::from_env(),
-            last_eq_profile: RwLock::new(None),
             warmup_lead_in_enabled: std::sync::atomic::AtomicBool::new(
                 std::env::var("RADIOBOX_WARMUP_LEAD_IN_ENABLED")
                     .map(|v| {
@@ -664,11 +659,12 @@ impl ServerState {
     }
 
     /// Best-effort: switch the A10 speaker EQ to match the now-playing
-    /// content profile (music vs speech). Deduped against [`Self::last_eq_profile`]
-    /// so an unchanged classification sends nothing. Fire-and-forget — the
-    /// LinkPlay HTTP call runs on a spawned task and never blocks or fails the
-    /// play path. The cached profile is only advanced on a successful send, so
-    /// a transient A10 outage is retried on the next play. See [`crate::eq`].
+    /// content profile (music vs speech). Applied unconditionally on every
+    /// play — no dedupe against the previous classification — so the A10
+    /// re-arms its EQ after a power-cycle (it ships EQ globally OFF) even
+    /// when the content class hasn't changed since the last play.
+    /// Fire-and-forget — the LinkPlay HTTP call runs on a spawned task and
+    /// never blocks or fails the play path. See [`crate::eq`].
     pub async fn apply_content_eq(self: &Arc<Self>, profile: crate::eq::EqProfile) {
         if !self.eq_config.active() {
             return;
@@ -679,28 +675,19 @@ impl ServerState {
             // the live speaker (kitchen zone). When content is on the living_room
             // (Onkyo over AirPlay), the A10 is silent — skip the EQ command. Fail
             // safe: if the zone can't be read, apply EQ as today (kitchen behaviour).
-            //
-            // The zone gate runs BEFORE the dedup so a living-room skip is never
-            // recorded as "applied". On a living-room skip we also clear the
-            // cached profile so the next kitchen play re-applies EQ for whatever
-            // is then playing (spec: re-apply on return to kitchen) rather than
-            // being suppressed by a stale cache (critic blocker #1).
+            // This zone gate is the only thing that can suppress a send: EQ is
+            // otherwise applied on every play (no dedupe), so the next kitchen
+            // play re-applies EQ for whatever is then playing.
             if matches!(
                 crate::resolve::get_effective_zone(&state.config).await,
                 Ok(Some(crate::resolve::Zone::LivingRoom))
             ) {
                 tracing::debug!(target: "eq", "skipping A10 EQ: active zone is living_room");
-                *state.last_eq_profile.write().await = None;
-                return;
-            }
-            if !crate::eq::needs_apply(*state.last_eq_profile.read().await, profile) {
                 return;
             }
             // `apply_eq` builds its own TLS-permissive client (A10 cert is
             // self-signed); it does not use the shared orchestrator client.
-            if crate::eq::apply_eq(&state.eq_config, profile).await {
-                *state.last_eq_profile.write().await = Some(profile);
-            }
+            let _ = crate::eq::apply_eq(&state.eq_config, profile).await;
         });
     }
 }

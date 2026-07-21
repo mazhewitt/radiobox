@@ -1,6 +1,6 @@
 # A10 EQ stays off after an A10 power-cycle until the content profile changes
 
-Status: ready-for-agent (2026-07-08)
+Status: done (implemented 2026-07-21 by the scratch-loop) — dedupe dropped, EQ applied on every play; spec synced via `openspec/changes/archive/2026-07-21-eq-reapply-on-every-play/`; optional unreachable-counter NOT implemented (still open below), see Comments
 Reported: 2026-07-08
 Reporter: agent (found during the audio wake-clipping diagnosis)
 
@@ -34,3 +34,23 @@ counter/health note would have caught it.
   play; keep the existing wiremock tests, update the dedupe test to assert the
   new behaviour.
 - Optional: WARN-throttled "A10 unreachable for N consecutive plays" signal.
+
+## Comments
+
+**2026-07-21 (scratch-loop iteration 1):** Implemented per the recorded
+decision — dropped `needs_apply` and the `last_eq_profile` cache entirely;
+`apply_eq` now runs unconditionally on every play (zone gate is the only
+suppressor). Implementer: qwen-implementer (local), with a hand-finished
+`server.rs` edit after a qwen timeout. TDD evidence: new regression test
+`tests/a10_eq_reapply_after_power_cycle.rs::a10_eq_is_reapplied_on_every_play_even_when_profile_is_unchanged`
+failed red (2nd same-profile play suppressed, got 2 requests not 4), green
+after the fix. `cargo test -p radiobox-orchestrator` 1035 passed / 0 failed;
+`make test-local` green. Critic review addressed: stale dedupe comments in
+`eq.rs`/`server.rs`/test fixed; `content-aware-eq` spec updated via change
+`2026-07-21-eq-reapply-on-every-play` (dedupe requirement replaced with
+apply-on-every-play + power-cycle re-arm scenario).
+
+Still open (deliberately deferred):
+- Optional WARN-throttled "A10 unreachable for N consecutive plays" signal.
+- Critic noted a pre-existing test gap: no test asserts zero EQ calls when
+  the active zone is living_room (spec scenario exists, unverified).
