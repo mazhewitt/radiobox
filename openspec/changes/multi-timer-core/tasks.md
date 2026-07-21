@@ -21,16 +21,16 @@
 
 ## 2. Versioned persistence
 
-- [ ] 2.1 v2 envelope `{version: 2, timers: [...]}`; compat read of bare
+- [x] 2.1 v2 envelope `{version: 2, timers: [...]}`; compat read of bare
       v1 `Timer`; load-never-crashes preserved; no-op persists skipped
       (folds in .scratch/timer-improvements/06 item 4)
-- [ ] 2.2 Tests: v1 file loads as single-element collection (migration);
+- [x] 2.2 Tests: v1 file loads as single-element collection (migration);
       v2 roundtrip with labels; corrupt file → empty, no crash
 
 ## 3. Multi-fire tick
 
-- [ ] 3.1 `tick_at` → `Vec<TimerFireEvent>`; `spawn_poller` forwards each
-- [ ] 3.2 Test: same-tick double expiry emits two events
+- [x] 3.1 `tick_at` → `Vec<TimerFireEvent>`; `spawn_poller` forwards each
+- [x] 3.2 Test: same-tick double expiry emits two events
 
 ## 4. Finish
 

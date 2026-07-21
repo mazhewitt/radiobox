@@ -14,7 +14,6 @@
 //! result exist for issue 05's future clarify dialogue; unused here.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -212,19 +211,28 @@ fn candidates(timers: &[Timer], idxs: &[usize]) -> Vec<Timer> {
     idxs.iter().map(|&i| timers[i].clone()).collect()
 }
 
+/// On-disk shape for the multi-timer-core persistence format
+/// (multi-timer-core group 2). Versioned so a future format change can
+/// keep reading old files the same way this one reads the pre-multi-timer
+/// bare-`Timer` shape. NOTE: `version` is written but deliberately NOT
+/// validated on load today — files are matched loosely by shape (envelope
+/// vs bare `Timer`), and a future format that needs different semantics
+/// must add the version-dispatch itself. Rollback to a pre-envelope build
+/// is lossy-but-safe by design: the old loader discards the envelope as
+/// unparseable and starts empty (documented in the change proposal).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistedTimers {
+    version: u32,
+    timers: Vec<Timer>,
+}
+
+/// Current persistence format version written by `persist`.
+const PERSIST_VERSION: u32 = 2;
+
 pub struct TimerService {
     state: Mutex<Vec<Timer>>,
     storage_path: PathBuf,
     clock: Arc<dyn Clock>,
-    /// GROUP 1 TEMPORARY (multi-timer-core): persistence is still the
-    /// legacy bare-`Timer` JSON shape, which can only represent one timer.
-    /// Group 2 lands the versioned `{version, timers}` envelope; until
-    /// then, `persist` skips writing (rather than silently truncating to
-    /// one timer and losing the others on disk) whenever >1 timer is
-    /// live, and warns once so the gap is visible in logs. In-memory
-    /// state stays fully authoritative for the process's lifetime; only a
-    /// restart during a >1-timer window would lose the extra timers.
-    persist_skip_warned: AtomicBool,
 }
 
 impl TimerService {
@@ -233,7 +241,6 @@ impl TimerService {
             state: Mutex::new(Vec::new()),
             storage_path: storage_path.into(),
             clock,
-            persist_skip_warned: AtomicBool::new(false),
         }
     }
 
@@ -241,13 +248,14 @@ impl TimerService {
         &self.storage_path
     }
 
-    /// Read the persisted timer (if any) into memory. Malformed or
+    /// Read the persisted timers (if any) into memory. Malformed or
     /// unreadable files are logged and discarded — the orchestrator
     /// SHALL NOT crash on a bad state file (design decision).
     ///
-    /// GROUP 1: only the legacy bare-`Timer` shape is understood (a v2
-    /// envelope reader lands in group 2). A file written by this version
-    /// therefore always has 0 or 1 timers.
+    /// Accepts both the current v2 envelope (`{"version": 2, "timers":
+    /// [...]}`) and the legacy pre-multi-timer-core bare-`Timer` shape,
+    /// migrating the latter to a single-element collection, so a running
+    /// timer survives the upgrade deploy either way round.
     pub fn load_from_disk(&self) {
         let bytes = match std::fs::read(&self.storage_path) {
             Ok(b) => b,
@@ -261,9 +269,27 @@ impl TimerService {
                 return;
             }
         };
+
+        if let Ok(envelope) = serde_json::from_slice::<PersistedTimers>(&bytes) {
+            info!(
+                count = envelope.timers.len(),
+                version = envelope.version,
+                "loaded persisted timers"
+            );
+            *self.state.lock().unwrap() = envelope.timers;
+            return;
+        }
+
+        // Fall back to the legacy (pre-multi-timer-core) bare-`Timer`
+        // shape: a v2 envelope always has a `version`/`timers` object, so
+        // there's no ambiguity between the two shapes.
         match serde_json::from_slice::<Timer>(&bytes) {
             Ok(t) => {
-                info!(id = %t.id, duration_secs = t.duration.as_secs(), "loaded persisted timer");
+                info!(
+                    id = %t.id,
+                    duration_secs = t.duration.as_secs(),
+                    "loaded legacy v1 timer state, migrated to a single-element collection"
+                );
                 *self.state.lock().unwrap() = vec![t];
             }
             Err(e) => {
@@ -276,38 +302,30 @@ impl TimerService {
         }
     }
 
+    /// Write the current collection to disk as the versioned envelope, or
+    /// remove the file entirely when the collection is empty (unchanged
+    /// behaviour from group 1). Callers only invoke this when something
+    /// actually changed — see the `Selected::One`-only call sites below.
     fn persist(&self, timers: &[Timer]) {
-        let result = match timers.len() {
-            0 => match std::fs::remove_file(&self.storage_path) {
+        let result = if timers.is_empty() {
+            match std::fs::remove_file(&self.storage_path) {
                 Ok(()) => Ok(()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 Err(e) => Err(e),
-            },
-            1 => {
-                if let Some(parent) = self.storage_path.parent() {
-                    if !parent.as_os_str().is_empty() {
-                        let _ = std::fs::create_dir_all(parent);
-                    }
-                }
-                serde_json::to_vec_pretty(&timers[0])
-                    .map_err(std::io::Error::other)
-                    .and_then(|b| std::fs::write(&self.storage_path, b))
             }
-            n => {
-                // See `persist_skip_warned` doc comment: the legacy
-                // bare-Timer shape can't represent >1 timer, so skip
-                // rather than lose data. Group 2 replaces this branch.
-                if !self.persist_skip_warned.swap(true, Ordering::Relaxed) {
-                    warn!(
-                        count = n,
-                        path = %self.storage_path.display(),
-                        "multiple timers active — persistence skipped until the versioned \
-                         envelope (multi-timer-core group 2) lands; timers stay live in \
-                         memory but won't survive a restart right now"
-                    );
+        } else {
+            if let Some(parent) = self.storage_path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    let _ = std::fs::create_dir_all(parent);
                 }
-                Ok(())
             }
+            let envelope = PersistedTimers {
+                version: PERSIST_VERSION,
+                timers: timers.to_vec(),
+            };
+            serde_json::to_vec_pretty(&envelope)
+                .map_err(std::io::Error::other)
+                .and_then(|b| std::fs::write(&self.storage_path, b))
         };
         if let Err(e) = result {
             warn!(err = %e, path = %self.storage_path.display(), "failed to persist timer state");
@@ -455,25 +473,31 @@ impl TimerService {
         }
     }
 
-    /// Examine timers at `now`; if any should fire, clear that one and
-    /// return its fire event. Idempotent per-timer. GROUP 1 NOTE: still
-    /// `Option`-based (single fire per tick) — if two timers expire in
-    /// the same tick, only one fires this tick and the other fires on
-    /// the next poll a second later. Group 3 (multi-fire tick) makes this
-    /// `Vec<TimerFireEvent>` so both fire in the same tick.
-    pub fn tick_at(&self, now: DateTime<Utc>) -> Option<TimerFireEvent> {
+    /// Examine timers at `now`; every expired-and-unpaused timer fires in
+    /// this same call — not just the first one found — so two timers
+    /// expiring within the same poll tick both produce a fire event
+    /// rather than one waiting for the next tick a second later. Each
+    /// fired timer is removed from the collection; a single persist
+    /// covers the whole batch. Idempotent per-timer (already-removed
+    /// timers can't fire again).
+    pub fn tick_at(&self, now: DateTime<Utc>) -> Vec<TimerFireEvent> {
         let mut s = self.state.lock().unwrap();
-        let idx = s.iter().position(|t| t.should_fire(now));
-        if let Some(idx) = idx {
-            let timer = s.remove(idx);
-            self.persist(&s);
-            Some(TimerFireEvent { timer })
-        } else {
-            None
+        let mut fired = Vec::new();
+        let mut i = 0;
+        while i < s.len() {
+            if s[i].should_fire(now) {
+                fired.push(s.remove(i));
+            } else {
+                i += 1;
+            }
         }
+        if !fired.is_empty() {
+            self.persist(&s);
+        }
+        fired.into_iter().map(|timer| TimerFireEvent { timer }).collect()
     }
 
-    pub fn tick(&self) -> Option<TimerFireEvent> {
+    pub fn tick(&self) -> Vec<TimerFireEvent> {
         self.tick_at(self.clock.now())
     }
 }
@@ -490,10 +514,15 @@ pub fn spawn_poller(
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             interval.tick().await;
-            if let Some(ev) = service.tick() {
+            let mut stop = false;
+            for ev in service.tick() {
                 if fire_tx.send(ev).is_err() {
+                    stop = true;
                     break;
                 }
+            }
+            if stop {
+                break;
             }
         }
     })
@@ -695,18 +724,19 @@ mod tests {
 
         // Before expiry: no fire.
         clock.advance(chrono::Duration::seconds(30));
-        assert!(svc.tick().is_none());
+        assert!(svc.tick().is_empty());
         assert!(!svc.snapshot().is_empty());
 
         // After expiry: fires once.
         clock.advance(chrono::Duration::seconds(31));
-        let ev = svc.tick().expect("should fire");
-        assert_eq!(ev.timer.duration, Duration::from_secs(60));
+        let events = svc.tick();
+        assert_eq!(events.len(), 1, "should fire exactly once");
+        assert_eq!(events[0].timer.duration, Duration::from_secs(60));
         assert_eq!(svc.snapshot(), Vec::new(), "fired timer must be cleared");
         assert!(!path.exists(), "fired timer state file must be removed");
 
         // Idempotent: a second tick does not re-fire.
-        assert!(svc.tick().is_none());
+        assert!(svc.tick().is_empty());
     }
 
     #[test]
@@ -725,10 +755,13 @@ mod tests {
 
         let svc2 = TimerService::new(&path, clock.clone());
         svc2.load_from_disk();
-        let ev = svc2
-            .tick()
-            .expect("expired-on-load timer must fire on first tick");
-        assert_eq!(ev.timer.duration, Duration::from_secs(60));
+        let events = svc2.tick();
+        assert_eq!(
+            events.len(),
+            1,
+            "expired-on-load timer must fire on first tick"
+        );
+        assert_eq!(events[0].timer.duration, Duration::from_secs(60));
         assert_eq!(svc2.snapshot(), Vec::new());
     }
 
@@ -743,11 +776,75 @@ mod tests {
 
         // Advance past the original target — paused, so no fire.
         clock.advance(chrono::Duration::seconds(120));
-        assert!(svc.tick().is_none());
+        assert!(svc.tick().is_empty());
         assert!(
             !svc.snapshot().is_empty(),
             "paused timer must not be cleared"
         );
+    }
+
+    #[test]
+    fn same_tick_double_expiry_emits_two_fire_events() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        // Both timers set to expire at exactly the same instant, forcing
+        // genuine same-tick expiry rather than staggered ticks.
+        svc.set_at(Duration::from_secs(60), Some("pasta".into()), epoch());
+        svc.set_at(Duration::from_secs(60), Some("oven".into()), epoch());
+        assert_eq!(svc.snapshot().len(), 2);
+
+        clock.advance(chrono::Duration::seconds(61));
+        let events = svc.tick();
+        assert_eq!(
+            events.len(),
+            2,
+            "both timers expiring at the same instant must both fire in one tick"
+        );
+        let labels: Vec<_> = events
+            .iter()
+            .map(|e| e.timer.label.clone())
+            .collect();
+        assert!(labels.contains(&Some("pasta".to_string())));
+        assert!(labels.contains(&Some("oven".to_string())));
+        assert_eq!(svc.snapshot(), Vec::new(), "both fired timers must be cleared");
+    }
+
+    #[test]
+    fn single_expiry_among_several_still_emits_one_event() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(60), Some("pasta".into()));
+        svc.set(Duration::from_secs(6000), Some("oven".into()));
+
+        clock.advance(chrono::Duration::seconds(61));
+        let events = svc.tick();
+        assert_eq!(events.len(), 1, "only the expired timer should fire");
+        assert_eq!(events[0].timer.label.as_deref(), Some("pasta"));
+        assert_eq!(svc.snapshot().len(), 1, "the unexpired timer must remain");
+    }
+
+    #[test]
+    fn paused_timer_among_expired_is_excluded_from_fire_events() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(60), Some("pasta".into()));
+        svc.set(Duration::from_secs(60), Some("oven".into()));
+
+        clock.advance(chrono::Duration::seconds(10));
+        svc.pause(Selector::Label("oven".into()));
+
+        clock.advance(chrono::Duration::seconds(120));
+        let events = svc.tick();
+        assert_eq!(events.len(), 1, "only the unpaused expired timer should fire");
+        assert_eq!(events[0].timer.label.as_deref(), Some("pasta"));
+
+        let remaining_snap = svc.snapshot();
+        assert_eq!(remaining_snap.len(), 1);
+        assert_eq!(remaining_snap[0].label.as_deref(), Some("oven"));
+        assert!(remaining_snap[0].is_paused());
     }
 
     #[test]
@@ -1023,6 +1120,125 @@ mod tests {
     }
 
     #[test]
+    fn legacy_v1_bare_timer_file_migrates_to_single_element_collection() {
+        let dir = TempDir::new().unwrap();
+        let path = temp_path(&dir);
+        let clock = FixedClock::new(epoch());
+
+        // Write the OLD bare-Timer shape directly (no envelope), as a
+        // pre-multi-timer-core orchestrator would have.
+        let legacy = Timer {
+            id: Uuid::new_v4(),
+            label: None,
+            duration: Duration::from_secs(60),
+            started_at: epoch(),
+            paused_at: None,
+        };
+        std::fs::write(&path, serde_json::to_vec_pretty(&legacy).unwrap()).unwrap();
+
+        let svc = TimerService::new(&path, clock.clone());
+        svc.load_from_disk();
+
+        let snap = svc.snapshot();
+        assert_eq!(snap.len(), 1, "v1 file must migrate to a single-element collection");
+        assert_eq!(snap[0].id, legacy.id);
+
+        // And it keeps counting down correctly post-migration.
+        clock.advance(chrono::Duration::seconds(30));
+        assert_eq!(
+            mr(svc.remaining(Selector::MostRecent)),
+            Some(Duration::from_secs(30))
+        );
+    }
+
+    #[test]
+    fn v2_envelope_roundtrip_with_labels_and_multiple_timers() {
+        let dir = TempDir::new().unwrap();
+        let path = temp_path(&dir);
+        let clock = FixedClock::new(epoch());
+
+        let svc = TimerService::new(&path, clock.clone());
+        svc.set(Duration::from_secs(600), Some("pasta".into()));
+        svc.set(Duration::from_secs(1200), Some("oven".into()));
+        svc.set(Duration::from_secs(300), None);
+        assert_eq!(svc.snapshot().len(), 3);
+
+        // The file on disk must be the v2 envelope shape.
+        let raw = std::fs::read_to_string(&path).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["version"], 2);
+        assert_eq!(value["timers"].as_array().unwrap().len(), 3);
+
+        drop(svc);
+        let svc2 = TimerService::new(&path, clock.clone());
+        svc2.load_from_disk();
+        let snap = svc2.snapshot();
+        assert_eq!(snap.len(), 3, "all timers must survive the v2 roundtrip");
+        assert!(snap.iter().any(|t| t.label.as_deref() == Some("pasta")));
+        assert!(snap.iter().any(|t| t.label.as_deref() == Some("oven")));
+        assert!(snap.iter().any(|t| t.label.is_none()));
+    }
+
+    #[test]
+    fn two_timers_survive_restart_group2_regression() {
+        // This is the group-1 data-loss window: with the old skip-write
+        // persistence, 2+ timers never hit disk and a restart lost them
+        // all. Must pass once the versioned envelope lands.
+        let dir = TempDir::new().unwrap();
+        let path = temp_path(&dir);
+        let clock = FixedClock::new(epoch());
+
+        let svc = TimerService::new(&path, clock.clone());
+        let SetOutcome::Created(pasta) =
+            svc.set(Duration::from_secs(600), Some("pasta".into()))
+        else {
+            panic!("expected Created");
+        };
+        let SetOutcome::Created(oven) = svc.set(Duration::from_secs(1200), Some("oven".into()))
+        else {
+            panic!("expected Created");
+        };
+        assert_eq!(svc.snapshot().len(), 2);
+
+        drop(svc);
+        let svc2 = TimerService::new(&path, clock);
+        svc2.load_from_disk();
+        let snap = svc2.snapshot();
+        assert_eq!(snap.len(), 2, "both timers must be restored after restart");
+        assert!(snap.iter().any(|t| t.id == pasta.id));
+        assert!(snap.iter().any(|t| t.id == oven.id));
+    }
+
+    #[test]
+    fn noop_selector_ops_do_not_rewrite_persistence_file() {
+        let dir = TempDir::new().unwrap();
+        let path = temp_path(&dir);
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(&path, clock);
+
+        // No timers at all — file must not exist before or after.
+        assert!(!path.exists());
+        svc.extend(Duration::from_secs(60), Selector::MostRecent);
+        svc.pause(Selector::MostRecent);
+        svc.resume(Selector::MostRecent);
+        svc.cancel(Selector::MostRecent);
+        assert!(
+            !path.exists(),
+            "no-op selector ops on an empty collection must never create the persistence file"
+        );
+
+        // With one timer present, an op against an unmatched label must
+        // not touch the file's contents.
+        svc.set(Duration::from_secs(600), Some("pasta".into()));
+        let before = std::fs::read(&path).unwrap();
+        svc.extend(Duration::from_secs(60), Selector::Label("oven".into()));
+        svc.pause(Selector::Label("oven".into()));
+        svc.resume(Selector::Label("oven".into()));
+        let after = std::fs::read(&path).unwrap();
+        assert_eq!(before, after, "no-op ops against an unmatched selector must not rewrite the file");
+    }
+
+    #[test]
     fn cancel_all_clears_every_timer() {
         let dir = TempDir::new().unwrap();
         let path = temp_path(&dir);
@@ -1055,6 +1271,36 @@ mod tests {
             .expect("poller should emit within 3s")
             .expect("channel must yield event");
         assert_eq!(ev.timer.duration, Duration::from_secs(1));
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn poller_forwards_both_same_tick_fire_events_in_order() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = Arc::new(TimerService::new(temp_path(&dir), clock.clone()));
+        // Two timers expiring at the same instant, both already past due
+        // before the poller's first tick — the whole batch must cross the
+        // channel, in insertion order.
+        svc.set(Duration::from_secs(1), Some("first".into()));
+        svc.set(Duration::from_secs(1), Some("second".into()));
+        clock.advance(chrono::Duration::seconds(2));
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let handle = spawn_poller(svc.clone(), tx);
+
+        let ev1 = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+            .await
+            .expect("first event within 3s")
+            .expect("channel must yield first event");
+        let ev2 = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+            .await
+            .expect("second event within 3s")
+            .expect("channel must yield second event");
+        assert_eq!(ev1.timer.label.as_deref(), Some("first"));
+        assert_eq!(ev2.timer.label.as_deref(), Some("second"));
+        assert!(svc.snapshot().is_empty(), "both fired timers removed");
 
         handle.abort();
     }
