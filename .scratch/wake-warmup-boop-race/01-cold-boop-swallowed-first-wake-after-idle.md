@@ -1,6 +1,6 @@
 # Cold-start ack boop races the speaker warm-up poke — first wake after idle is silently abandoned
 
-Status: needs-triage
+Status: code done (implemented 2026-07-21 by the scratch-loop, see Comments) — final audibility check on a genuinely cold A10 gate needs the physical Pi before close
 Priority: medium
 Reported: 2026-07-14
 Reporter: mazda (prod — "took a few goes to play Radio 4")
@@ -70,3 +70,49 @@ Every wake also logged `wake_clips.save failed … EACCES` — the spool dir was
 provisioned `root:root` while the container runs as UID 10001. Fixed in
 `env_rendering` (owner 10001) + a `verification` ownership assert, and
 chown'd live on the Pi.
+
+## Comments
+
+**2026-07-21 (mazda, triage decision):** Primary fix direction decided —
+**gate the late-boop on warm-up completion + gate-open lead-in** (or replay it
+once the gate is provably open on cold turns). The speaker-warmup spec already
+models the lead-in ceiling; warm turns are unaffected (poke completes ~210 ms,
+race invisible). The audible-bail re-prompt option is NOT chosen as primary
+but can be layered later if cold turns still occasionally miss. Ordering
+logic is offline-testable alongside `satellite/tests/test_wakeword_warmup.py`;
+end-to-end audibility on a genuinely cold A10 gate needs the physical Pi
+before this closes.
+
+**2026-07-21 (scratch-loop iteration 6):** Implemented per the recorded
+decision — DEFER mechanism: `_warmup_started_ns` is stamped with the warm-up
+process (all under `_warmup_lock`); `warmup_gate_wait_ns()` returns the
+remaining time to `start + min(WARMUP_LEAD_IN_MS, WARMUP_MAX_LEAD_IN_MS)`
+while the poke is in flight, 0 on all warm paths; `_run_second_window`
+waits that remainder immediately before `play_late_boop()`, so the
+after-boop 3s window (which starts after the boop call + 0.25s drain)
+anchors to the audible cue. Reuses the speaker-warmup spec's lead-in
+constants — no new knobs. Critic-found defect fixed in round 2: the
+supersede path in `start_warmup()` now PRESERVES the original start stamp
+when killing a still-running prior poke (continuous signal → cumulative
+gate progress), so rapid re-wakes ("took a few goes") don't each pay a
+fresh full lead-in. Implementer: Sonnet subagent, 2 rounds.
+
+Spec: `wake-word-loop`'s late-boop requirement amended (gate-wait sentence
++ "Cold-turn boop waits for the amplifier gate" / "Warm-turn boop is not
+delayed" scenarios) via `openspec/changes/archive/2026-07-21-late-boop-gate-wait/`.
+`speaker-warmup` untouched (its lead-in model is reused).
+
+Tests: 11 new in test_wakeword_warmup.py (30 total; satellite suite 210
+passed); `make test-local` green. TDD red→green both rounds.
+
+Accepted assumptions on the record (critic should-address, deliberately not
+blocking): (1) the gate wait is a precomputed fixed-duration sleep, not a
+condition wait — a concurrent stop_warmup mid-wait doesn't shorten it
+(believed unreachable for the same turn); (2) speech uttered during the
+pre-boop gap survives via the 64-frame (~5.1s) mic capture queue vs the
+≤2.75s worst-case gap — a future WARMUP_MAX_LEAD_IN_MS bump past ~5s would
+silently drop early speech; nothing guards that coupling.
+
+Still open before close: physical-Pi audibility check — next genuinely cold
+turn (>20 min idle), confirm the boop is audible and wake.no_speech_after_boop
+disappears from that pattern in Loki.

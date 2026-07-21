@@ -39,6 +39,7 @@ def _reset_warmup_state():
     def _clear():
         with wakeword._warmup_lock:
             wakeword._warmup_process = None
+            wakeword._warmup_started_ns = None
         wakeword._WARMUP_MISSING_WARNED = False
 
     _clear()
@@ -96,6 +97,154 @@ def test_start_warmup_spawns_killable_pwplay(monkeypatch, tmp_path):
         assert wakeword._warmup_process is fake_proc, "process registered in killable slot"
     finally:
         playing.set()  # let the reaper thread drain
+
+
+def test_start_warmup_supersede_preserves_start_time_when_prior_still_running(
+    monkeypatch, tmp_path
+):
+    """wake-warmup-boop-race retry-amplification fix: a rapid re-wake ("took
+    a few goes") supersedes a still-running warm-up. The new pw-play process
+    continues the SAME continuous poke into the kitchen sink — the gate's
+    open-progress is cumulative from the FIRST start, not reset. Resetting it
+    would make every retry pay a fresh full lead-in wait before its boop even
+    though the amp has had signal the whole time."""
+    asset = tmp_path / "warmup.wav"
+    asset.write_bytes(b"RIFF" + b"\x00" * 40)
+    monkeypatch.setattr(wakeword, "PIPEWIRE_MODE", True)
+    monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
+
+    # Mock .wait() must actually block until released — otherwise the real
+    # reaper thread races start_warmup() and clears the slot (and the
+    # timestamp) the instant it's set, which is a test artifact rather than
+    # the behaviour under test. Real pw-play processes block for ~8 s.
+    playing1, playing2 = threading.Event(), threading.Event()
+    first_proc = mock.Mock()
+    first_proc.poll.return_value = None  # still running when superseded
+    first_proc.wait.side_effect = lambda: playing1.wait(2.0)
+    second_proc = mock.Mock()
+    second_proc.poll.return_value = None
+    second_proc.wait.side_effect = lambda: playing2.wait(2.0)
+    procs = [first_proc, second_proc]
+    monkeypatch.setattr(
+        wakeword.subprocess, "Popen", lambda *a, **k: procs.pop(0)
+    )
+
+    try:
+        t0 = time.monotonic_ns()
+        monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0)
+        wakeword.start_warmup(_cfg())
+        assert wakeword._warmup_started_ns == t0
+
+        # A re-wake 400 ms later supersedes the still-running first poke.
+        monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0 + 400_000_000)
+        wakeword.start_warmup(_cfg())
+
+        assert wakeword._warmup_process is second_proc, "new process registered"
+        first_proc.kill.assert_called_once()
+        assert wakeword._warmup_started_ns == t0, (
+            "superseding a STILL-RUNNING warm-up must preserve the original "
+            "start time — the poke is continuous, so the gate clock is "
+            "cumulative, not reset"
+        )
+    finally:
+        playing1.set()
+        playing2.set()
+
+
+def test_start_warmup_supersede_restamps_when_prior_already_finished(
+    monkeypatch, tmp_path
+):
+    """Contrast case: if the prior warm-up already ended (natural asset
+    length reached, or already killed by stop_warmup), a fresh start_warmup
+    is a genuinely NEW poke — stamp fresh, same as today."""
+    asset = tmp_path / "warmup.wav"
+    asset.write_bytes(b"RIFF" + b"\x00" * 40)
+    monkeypatch.setattr(wakeword, "PIPEWIRE_MODE", True)
+    monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
+
+    # first_proc has already exited (poll() -> 0) by the time it's superseded,
+    # so its own (real) reaper thread races to clear the slot the instant
+    # wait() returns — model that honestly with an Event so we control when
+    # the reaper is allowed to observe the "natural end". second_proc must
+    # stay "running" (blocking wait) so it isn't cleared before we assert.
+    reaped1 = threading.Event()
+    first_proc = mock.Mock()
+    first_proc.poll.return_value = 0  # already exited
+    first_proc.wait.side_effect = lambda: reaped1.wait(2.0)
+    playing2 = threading.Event()
+    second_proc = mock.Mock()
+    second_proc.poll.return_value = None
+    second_proc.wait.side_effect = lambda: playing2.wait(2.0)
+    procs = [first_proc, second_proc]
+    monkeypatch.setattr(
+        wakeword.subprocess, "Popen", lambda *a, **k: procs.pop(0)
+    )
+
+    try:
+        t0 = time.monotonic_ns()
+        monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0)
+        wakeword.start_warmup(_cfg())
+        assert wakeword._warmup_started_ns == t0
+
+        t1 = t0 + 9_000_000_000  # long after the first poke's natural end
+        monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t1)
+        wakeword.start_warmup(_cfg())
+
+        assert wakeword._warmup_process is second_proc
+        first_proc.kill.assert_not_called(), "already-finished process isn't killed"
+        assert wakeword._warmup_started_ns == t1, (
+            "a genuinely new poke (prior already ended) must stamp fresh"
+        )
+    finally:
+        reaped1.set()
+        playing2.set()
+
+
+def test_warmup_gate_wait_after_supersede_reflects_cumulative_elapsed(
+    monkeypatch, tmp_path
+):
+    """End-to-end of the retry-amplification fix: after a supersede of a
+    still-running warm-up, `warmup_gate_wait_ns()` must account for time
+    elapsed since the FIRST start, not restart the lead-in clock."""
+    asset = tmp_path / "warmup.wav"
+    asset.write_bytes(b"RIFF" + b"\x00" * 40)
+    monkeypatch.setattr(wakeword, "PIPEWIRE_MODE", True)
+    monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
+    monkeypatch.setattr(wakeword, "WARMUP_LEAD_IN_MS", 2000)
+
+    playing1, playing2 = threading.Event(), threading.Event()
+    first_proc = mock.Mock()
+    first_proc.poll.return_value = None
+    first_proc.wait.side_effect = lambda: playing1.wait(2.0)
+    second_proc = mock.Mock()
+    second_proc.poll.return_value = None
+    second_proc.wait.side_effect = lambda: playing2.wait(2.0)
+    procs = [first_proc, second_proc]
+    monkeypatch.setattr(
+        wakeword.subprocess, "Popen", lambda *a, **k: procs.pop(0)
+    )
+
+    try:
+        t0 = time.monotonic_ns()
+        monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0)
+        wakeword.start_warmup(_cfg())  # first wake
+
+        # Re-wake 1200 ms later supersedes the still-running first poke.
+        monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0 + 1_200_000_000)
+        wakeword.start_warmup(_cfg())
+
+        # Boop-gate check fires 100 ms after the supersede — 1300 ms have
+        # elapsed since the FIRST start, so only ~700 ms of the 2000 ms
+        # lead-in remains.
+        monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0 + 1_300_000_000)
+        wait_ns = wakeword.warmup_gate_wait_ns()
+
+        assert 600_000_000 <= wait_ns <= 800_000_000, (
+            f"expected ~700 ms remaining (cumulative from first start), got {wait_ns}"
+        )
+    finally:
+        playing1.set()
+        playing2.set()
 
 
 def test_start_warmup_noop_when_disabled(monkeypatch, tmp_path):
@@ -478,3 +627,242 @@ def test_play_canned_handler_stops_warmup(monkeypatch, tmp_path):
     resp = requests.post("http://127.0.0.1:18252/play-canned/playing_radio_4", timeout=2)
     assert resp.status_code == 202
     assert stopped, "canned result incoming must stop the warm-up"
+
+
+# ---- wake-warmup-boop-race: gate the late-boop on warm-up completion ----
+#
+# Bug: on the first wake after a long idle, the late-boop fired ~0.5-0.8 s
+# after wake detection while the warm-up poke was still opening the A10's
+# line-in gate — the boop was inaudible, the user got no cue, and the turn
+# silently abandoned (turn e30056c6, 2026-07-14). Warm turns (poke completes
+# in ~210 ms, or no warm-up needed) must see zero added latency.
+
+
+def test_warmup_gate_wait_zero_when_no_warmup_ever_started():
+    """Disabled / off-pipewire / asset-missing: nothing in the killable slot
+    at all — a warm turn, zero wait."""
+    assert wakeword.warmup_gate_wait_ns() == 0
+
+
+def test_warmup_gate_wait_zero_when_warmup_already_stopped(monkeypatch):
+    """Audio was already playing → stop_warmup() cleared the slot before the
+    boop path is ever reached — a warm turn, zero wait."""
+    proc = mock.Mock()
+    proc.poll.return_value = 0  # already exited / killed
+    with wakeword._warmup_lock:
+        wakeword._warmup_process = proc
+        wakeword._warmup_started_ns = time.monotonic_ns()
+    assert wakeword.warmup_gate_wait_ns() == 0
+
+
+def test_warmup_gate_wait_positive_when_warmup_still_in_flight(monkeypatch):
+    """Cold turn: the warm-up poke is still running when the boop would
+    fire — must wait for the remainder of the gate-open lead-in."""
+    monkeypatch.setattr(wakeword, "WARMUP_LEAD_IN_MS", 2000)
+    proc = mock.Mock()
+    proc.poll.return_value = None  # still running
+    t0 = time.monotonic_ns()
+    with wakeword._warmup_lock:
+        wakeword._warmup_process = proc
+        wakeword._warmup_started_ns = t0
+
+    # Simulate 600 ms having elapsed since the warm-up started (matches the
+    # ~0.5-0.8 s late-boop-after-detect timing in the incident evidence).
+    monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0 + 600_000_000)
+
+    wait_ns = wakeword.warmup_gate_wait_ns()
+    assert wait_ns > 0, "warm-up still in flight must yield a positive wait"
+    # Remaining should be ~1400 ms (2000 ms lead-in - 600 ms elapsed).
+    assert 1_300_000_000 <= wait_ns <= 1_500_000_000, wait_ns
+
+
+def test_warmup_gate_wait_zero_once_lead_in_has_elapsed(monkeypatch):
+    """The warm-up process object is still technically running (hasn't hit
+    its natural ~8 s asset length) but the gate-open lead-in ceiling has
+    already passed — no further wait is owed."""
+    monkeypatch.setattr(wakeword, "WARMUP_LEAD_IN_MS", 2000)
+    proc = mock.Mock()
+    proc.poll.return_value = None
+    t0 = time.monotonic_ns()
+    with wakeword._warmup_lock:
+        wakeword._warmup_process = proc
+        wakeword._warmup_started_ns = t0
+    monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0 + 3_000_000_000)
+
+    assert wakeword.warmup_gate_wait_ns() == 0
+
+
+def test_warmup_gate_wait_clamped_to_spec_ceiling(monkeypatch):
+    """Even if RADIOBOX_WARMUP_LEAD_IN_MS is misconfigured high, the wait is
+    clamped to the spec's 2.5 s ceiling (WARMUP_MAX_LEAD_IN_MS)."""
+    monkeypatch.setattr(wakeword, "WARMUP_LEAD_IN_MS", 5000)
+    proc = mock.Mock()
+    proc.poll.return_value = None
+    t0 = time.monotonic_ns()
+    with wakeword._warmup_lock:
+        wakeword._warmup_process = proc
+        wakeword._warmup_started_ns = t0
+    monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0)  # no time elapsed
+
+    wait_ns = wakeword.warmup_gate_wait_ns()
+    assert wait_ns <= wakeword.WARMUP_MAX_LEAD_IN_MS * 1_000_000, wait_ns
+
+
+def test_run_second_window_defers_boop_on_cold_turn(monkeypatch):
+    """`_run_second_window` must wait out the gated remainder BEFORE playing
+    the late-boop when a warm-up is still in flight, and the after-boop
+    no-speech clock (the second VAD window) must only open once the boop has
+    actually played."""
+    order: list = []
+    monkeypatch.setattr(wakeword, "warmup_gate_wait_ns", lambda: 1_500_000_000)
+    monkeypatch.setattr(wakeword, "play_late_boop", lambda: order.append("boop"))
+    slept: list = []
+    monkeypatch.setattr(wakeword.time, "sleep", lambda s: (slept.append(s), order.append("sleep"))[1] and None)
+
+    def fake_vad_capture(*a, **k):
+        order.append("second_window_capture")
+        return ([], False, 0, True, None)
+
+    monkeypatch.setattr(wakeword, "vad_endpointed_capture", fake_vad_capture)
+    monkeypatch.setattr(wakeword, "post_listening_cancel", lambda cfg, token: None)
+
+    import types
+
+    wakeword._run_second_window(
+        _cfg(),
+        iter([]),
+        types.SimpleNamespace(reset=lambda: None),
+        capture_frames=50,
+        turn_id="t1",
+        best_score=0.9,
+        wake_detect_ns=time.monotonic_ns(),
+        listen_token="tok",
+    )
+
+    # "sleep" appears twice: once for the gate-wait we're adding, once for the
+    # pre-existing fixed 0.25 s boop-drain grace — both must precede the
+    # after-boop capture window opening.
+    assert order == ["sleep", "boop", "sleep", "second_window_capture"], (
+        f"gate-wait must happen before the boop, which must happen before the "
+        f"after-boop capture window opens; order was {order}"
+    )
+    assert slept[0] == pytest.approx(1.5, abs=0.01), (
+        f"must sleep for the full gated remainder before the boop; slept={slept}"
+    )
+
+
+def test_run_second_window_no_extra_wait_on_warm_turn(monkeypatch):
+    """When the warm-up already finished/stopped (or was never needed), the
+    late-boop must fire immediately — no added latency versus current
+    behaviour."""
+    order: list = []
+    monkeypatch.setattr(wakeword, "warmup_gate_wait_ns", lambda: 0)
+    monkeypatch.setattr(wakeword, "play_late_boop", lambda: order.append("boop"))
+    monkeypatch.setattr(
+        wakeword.time, "sleep", lambda s: order.append(("sleep", s))
+    )
+
+    def fake_vad_capture(*a, **k):
+        order.append("second_window_capture")
+        return ([], False, 0, True, None)
+
+    monkeypatch.setattr(wakeword, "vad_endpointed_capture", fake_vad_capture)
+    monkeypatch.setattr(wakeword, "post_listening_cancel", lambda cfg, token: None)
+
+    import types
+
+    wakeword._run_second_window(
+        _cfg(),
+        iter([]),
+        types.SimpleNamespace(reset=lambda: None),
+        capture_frames=50,
+        turn_id="t1",
+        best_score=0.9,
+        wake_detect_ns=time.monotonic_ns(),
+        listen_token="tok",
+    )
+
+    # The only sleep() call left is the existing fixed 0.25 s boop-drain
+    # grace — no additional gate-wait sleep was inserted.
+    sleep_calls = [e for e in order if isinstance(e, tuple) and e[0] == "sleep"]
+    assert len(sleep_calls) == 1 and sleep_calls[0][1] == pytest.approx(0.25), (
+        f"warm turn must add no extra wait beyond the existing boop-drain "
+        f"grace; order={order}"
+    )
+    assert order[0] == "boop", (
+        f"warm turn: boop must fire immediately, before any sleep; order={order}"
+    )
+
+
+def test_run_loop_cold_turn_defers_late_boop_until_gate_open(monkeypatch):
+    """End-to-end (via run_loop): a wake with no speech, on a cold turn (the
+    warm-up poke still running), must not play the late-boop until the
+    gate-open lead-in has elapsed — reproduces turn e30056c6's silent
+    abandonment if unfixed."""
+    monkeypatch.setattr(wakeword, "WARMUP_LEAD_IN_MS", 2000)
+    cfg = _cfg(input_mode="alsa", capture_ms=1000, vad_no_speech_ms=200)
+
+    silence_frames = [
+        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(30)
+    ]
+
+    class _Model:
+        def __init__(self):
+            self._fired = False
+
+        def predict(self, frame):
+            if not self._fired:
+                self._fired = True
+                return {"hey_jarvis": 0.99}
+            return {"hey_jarvis": 0.0}
+
+        def reset(self):
+            pass
+
+    class _Resp:
+        status_code = 200
+        text = ""
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"ok": True, "result": {"epoch": 1}}
+
+    # Fake a warm-up that is still in flight (poll() -> None, i.e. running)
+    # when wake fires, so the gate-wait must kick in.
+    fake_warmup_proc = mock.Mock()
+    fake_warmup_proc.poll.return_value = None
+
+    def fake_start_warmup(cfg_arg):
+        with wakeword._warmup_lock:
+            wakeword._warmup_process = fake_warmup_proc
+            wakeword._warmup_started_ns = time.monotonic_ns()
+
+    order: list = []
+    monkeypatch.setattr(wakeword, "start_warmup", fake_start_warmup)
+    monkeypatch.setattr(wakeword, "alsa_frames", lambda device, **k: iter(silence_frames))
+    monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _Model())
+    monkeypatch.setattr(wakeword.requests, "post", lambda url, **k: _Resp())
+    monkeypatch.setattr(wakeword, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")})
+    monkeypatch.setattr(wakeword, "play_late_boop", lambda: order.append("boop"))
+    # Skip the fixed boop-drain grace so the test is fast; only the gate-wait
+    # sleep is what we're verifying.
+    real_sleep = time.sleep
+
+    def fast_sleep(s):
+        order.append(("sleep", round(s, 2)))
+
+    monkeypatch.setattr(wakeword.time, "sleep", fast_sleep)
+
+    wakeword.run_loop(cfg)
+
+    boop_idx = order.index("boop")
+    gate_sleep_idx = next(
+        i for i, e in enumerate(order)
+        if isinstance(e, tuple) and e[0] == "sleep" and e[1] > 1.0
+    )
+    assert gate_sleep_idx < boop_idx, (
+        f"cold turn must wait out the gate-open lead-in before the boop "
+        f"fires; order={order}"
+    )
