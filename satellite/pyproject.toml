@@ -13,6 +13,11 @@ dependencies = [
     "numpy>=1.24,<2",
     "requests>=2.31,<3",
     "pysilero-vad>=2.1,<3",
+    # detector-config-hardening (RADIOBOX_WAKE_SPEEX_NS): Speex noise
+    # suppression backing Model(enable_speex_noise_suppression=True). Linux
+    # wheels only (the satellite image is Linux); marker keeps it out of the
+    # macOS dev venv resolution so local iteration is unaffected.
+    "speexdsp-ns>=0.1.2,<0.2; sys_platform == 'linux'",
 ]
 
 [project.scripts]

@@ -116,6 +116,14 @@ wake_capture_device: "default"
 wake_input: "alsa"
 wake_enabled: "true"
 wake_confidence: "0.72"
+# detector-config-hardening (.scratch/wake-false-activation-reduction): three
+# independent, env-gated false-wake defences. All OFF by default — current
+# behaviour (bare Model(), single-frame fire) is preserved everywhere until a
+# human enables one knob at a time and observes the false-wake rate for a
+# week (live tuning is a deliberately separate, later step).
+wake_patience: "0"
+wake_detector_vad_threshold: "0"
+wake_speex_ns: "false"
 
 # Journald retention. Persistent storage keeps ~30 days of host logs (incl. the
 # `wake detected` / `wake.no_speech` lines used for false-wake / confidence

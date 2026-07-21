@@ -1960,8 +1960,8 @@
     "semantic_hash": "4bd356f4e6031abfcd787c27d4658ad5"
   },
   "satellite/src/wakeword.py": {
-    "mtime": 1784642582.0302682,
-    "ast_hash": "a36fa491b1d62a2fd054185559aa8ae0",
+    "mtime": 1784643957.905615,
+    "ast_hash": "22a558d5e1941e0c16c7ccf4d78fa61f",
     "semantic_hash": ""
   },
   "satellite/tests/__init__.py": {
@@ -2015,8 +2015,8 @@
     "semantic_hash": "ac0406e50567adf57f4c7ca4152f4434"
   },
   "satellite/tests/test_wakeword_dispatch.py": {
-    "mtime": 1781774574.3452425,
-    "ast_hash": "d6759d015f564c2c0ba3b956e31cf263",
+    "mtime": 1784643847.0990222,
+    "ast_hash": "991a7584348b8f0ae996809d22220e34",
     "semantic_hash": ""
   },
   "satellite/tests/test_wakeword_health.py": {
@@ -5195,8 +5195,8 @@
     "semantic_hash": "73937860cdd8b718744f43d0baa12706"
   },
   "deploy/ansible/inventory/group_vars/all.yml": {
-    "mtime": 1783864057.876086,
-    "ast_hash": "480109826a29232347fba011b18ec9fe",
+    "mtime": 1784643138.3797157,
+    "ast_hash": "646308dab5001312769293678255b0a0",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/gluetun_netns/tasks/main.yml": {
