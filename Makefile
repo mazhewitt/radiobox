@@ -107,12 +107,12 @@ list-whatsapp-groups-vm: ## List WhatsApp group JIDs known to the VM bridge (rea
 # journal, and render it as a PNG locally so you can scan it from the Jarvis
 # iPhone. Run again to refresh. Run `stop-whatsapp-…` to halt cycling QRs
 # between attempts (e.g., to wait out a WhatsApp rate-limit cooldown).
-pair-whatsapp-pi: ## Start Pi bridge and render its current QR locally for scanning.
+pair-whatsapp-pi: ## Restart Pi bridge (fresh QR channel) and render its current QR locally for scanning.
 	@PI_HOST="$${RADIOBOX_PI_HOST:-radiobox-pi}"; \
 	 PI_USER="$${RADIOBOX_PI_SSH_USER:-mazhewitt}"; \
 	 ./deploy/scripts/whatsapp-pair.sh "$$PI_USER@$$PI_HOST"
 
-pair-whatsapp-vm: ## Start VM bridge and render its current QR locally for scanning.
+pair-whatsapp-vm: ## Restart VM bridge (fresh QR channel) and render its current QR locally for scanning.
 	@VM_HOST="$${VM_HOST:-radiobox-vm}"; \
 	 VM_USER="$${VM_USER:-mazhewitt}"; \
 	 ./deploy/scripts/whatsapp-pair.sh "$$VM_USER@$$VM_HOST"
