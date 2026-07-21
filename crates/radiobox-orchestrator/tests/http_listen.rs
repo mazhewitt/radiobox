@@ -457,7 +457,7 @@ async fn listen_start_timer_via_audio_round_trip() {
         vec!["timer-set-10-minutes".to_string()],
     );
     assert_eq!(*piper_count.lock().unwrap(), 0, "canned path skips Piper");
-    assert!(state.timer_service.snapshot().is_some());
+    assert!(!state.timer_service.snapshot().is_empty());
 }
 
 #[tokio::test]

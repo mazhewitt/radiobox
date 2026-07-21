@@ -112,10 +112,10 @@ pub(crate) async fn dispatch_stop_everything(
         });
     }
 
-    // Cancel timer + silence chime + stop resolver. Failures of the
+    // Cancel every timer + silence chime + stop resolver. Failures of the
     // resolver stop are logged but not surfaced — "stop" is silent on
     // failure (the user wants a quiet outcome, not a complaint).
-    let prev = ctx.state.timer_service.cancel();
+    let prev = ctx.state.timer_service.cancel_all();
     if ctx.state.chime.is_active() {
         ctx.state.chime.silence().await;
     }
@@ -132,7 +132,8 @@ pub(crate) async fn dispatch_stop_everything(
         tool: Some("stop_everything".to_string()),
         result: json!({
             "command": "stop_everything",
-            "cancelled_timer": prev.is_some(),
+            "cancelled_timer": !prev.is_empty(),
+            "cancelled_timer_count": prev.len(),
         }),
         // "Stopped everything." spoken through the confirmation seam
         // (canned WAV via /play-canned, Piper fallback) — same path as timer.

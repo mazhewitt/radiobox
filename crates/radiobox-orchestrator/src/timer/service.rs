@@ -1,11 +1,20 @@
-//! Single-timer state, persistence, and a tokio poller that emits a
-//! [`TimerFireEvent`] when the timer's wall-clock target passes.
+//! Multi-timer state, persistence, and a tokio poller that emits a
+//! [`TimerFireEvent`] when a timer's wall-clock target passes.
 //!
 //! Wall-clock (not monotonic) is intentional: timers should fire at the
 //! time the user expected even if the orchestrator was restarted between
 //! `set` and `fire`. See `voice-timers/design.md` Decision 2.
+//!
+//! multi-timer-core (group 1): the service holds a small collection
+//! (`Vec<Timer>`, cap 4) instead of a single slot. Every op takes a
+//! [`Selector`] so the *skill layer* decides the defaulting policy — the
+//! voice surface in this change always passes [`Selector::MostRecent`],
+//! preserving today's single-timer behaviour exactly when 0 or 1 timers
+//! are running. [`Selector::RequireUnambiguous`] and the `Ambiguous`
+//! result exist for issue 05's future clarify dialogue; unused here.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,6 +27,12 @@ use uuid::Uuid;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Timer {
     pub id: Uuid,
+    /// Voice-facing label (e.g. "pasta"). `None` for the common
+    /// unlabelled case. Label-aware utterances are issue 05 — this
+    /// change only carries the field and the case-insensitive selector
+    /// match.
+    #[serde(default)]
+    pub label: Option<String>,
     #[serde(with = "duration_secs")]
     pub duration: Duration,
     pub started_at: DateTime<Utc>,
@@ -85,18 +100,140 @@ pub struct TimerFireEvent {
     pub timer: Timer,
 }
 
+/// How an op picks which timer to act on when the caller didn't name one
+/// explicitly. The skill layer — not the service — decides which policy
+/// applies to a given voice command; see module docs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Selector {
+    /// Match the timer whose label equals this string, case-insensitively.
+    /// Issue 05 (label-aware utterances) is the only intended caller today;
+    /// carried here so the API shape exists ahead of that work.
+    Label(String),
+    /// No explicit selector: the only running timer, or — with several —
+    /// the most recently `set` one. This is today's voice behaviour and
+    /// is what every current skill-layer call site uses.
+    MostRecent,
+    /// No explicit selector, and ambiguity must be surfaced rather than
+    /// silently resolved. Exists for issue 05's clarify dialogue; no
+    /// current call site uses it.
+    RequireUnambiguous,
+}
+
+/// Result of resolving a [`Selector`] against the current collection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Selected<T> {
+    /// Selector matched exactly one timer; the op's result.
+    One(T),
+    /// Selector matched no timer (empty collection, or an unknown label).
+    None,
+    /// Selector could not disambiguate; the full set of candidates that
+    /// matched. Only produced by [`Selector::RequireUnambiguous`] with two
+    /// or more timers, or by a duplicate (non-unique) label match.
+    Ambiguous(Vec<Timer>),
+}
+
+impl<T> Selected<T> {
+    /// Collapse to `Option<T>` for [`Selector::MostRecent`] call sites,
+    /// where `Ambiguous` is unreachable by construction (`select()` never
+    /// returns it for `MostRecent`). Defensive fallback to `None` rather
+    /// than panicking on the voice path if that invariant ever breaks.
+    pub fn expect_most_recent(self) -> Option<T> {
+        match self {
+            Selected::One(t) => Some(t),
+            Selected::None => None,
+            Selected::Ambiguous(_) => {
+                debug_assert!(false, "MostRecent selector produced Ambiguous");
+                None
+            }
+        }
+    }
+}
+
+/// Outcome of [`TimerService::set`] / [`TimerService::set_at`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SetOutcome {
+    Created(Timer),
+    /// Cap (4) reached — refuse rather than evict a running timer
+    /// (2026-07-21 triage decision, `.scratch/timer-improvements/03`).
+    AtCap { candidates: Vec<Timer> },
+}
+
+/// Maximum concurrent timers. At the cap, `set` refuses rather than
+/// evicting a running timer — see `SetOutcome::AtCap`.
+const MAX_TIMERS: usize = 4;
+
+enum SelectIndex {
+    One(usize),
+    None,
+    Ambiguous(Vec<usize>),
+}
+
+fn select(timers: &[Timer], selector: &Selector) -> SelectIndex {
+    match selector {
+        Selector::Label(label) => {
+            let matches: Vec<usize> = timers
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| {
+                    t.label
+                        .as_deref()
+                        .is_some_and(|l| l.eq_ignore_ascii_case(label))
+                })
+                .map(|(i, _)| i)
+                .collect();
+            match matches.len() {
+                0 => SelectIndex::None,
+                1 => SelectIndex::One(matches[0]),
+                _ => SelectIndex::Ambiguous(matches),
+            }
+        }
+        Selector::MostRecent => {
+            if timers.is_empty() {
+                SelectIndex::None
+            } else {
+                // Most recently `set` — the LAST vec element. `set_at`
+                // appends and removals use order-preserving `Vec::remove`,
+                // so insertion order IS set order. Deliberately not keyed
+                // off `started_at`: `resume_at` shifts that field forward
+                // by the pause span, so a paused-and-resumed older timer
+                // would otherwise outrank a genuinely newer one.
+                SelectIndex::One(timers.len() - 1)
+            }
+        }
+        Selector::RequireUnambiguous => match timers.len() {
+            0 => SelectIndex::None,
+            1 => SelectIndex::One(0),
+            _ => SelectIndex::Ambiguous((0..timers.len()).collect()),
+        },
+    }
+}
+
+fn candidates(timers: &[Timer], idxs: &[usize]) -> Vec<Timer> {
+    idxs.iter().map(|&i| timers[i].clone()).collect()
+}
+
 pub struct TimerService {
-    state: Mutex<Option<Timer>>,
+    state: Mutex<Vec<Timer>>,
     storage_path: PathBuf,
     clock: Arc<dyn Clock>,
+    /// GROUP 1 TEMPORARY (multi-timer-core): persistence is still the
+    /// legacy bare-`Timer` JSON shape, which can only represent one timer.
+    /// Group 2 lands the versioned `{version, timers}` envelope; until
+    /// then, `persist` skips writing (rather than silently truncating to
+    /// one timer and losing the others on disk) whenever >1 timer is
+    /// live, and warns once so the gap is visible in logs. In-memory
+    /// state stays fully authoritative for the process's lifetime; only a
+    /// restart during a >1-timer window would lose the extra timers.
+    persist_skip_warned: AtomicBool,
 }
 
 impl TimerService {
     pub fn new(storage_path: impl Into<PathBuf>, clock: Arc<dyn Clock>) -> Self {
         Self {
-            state: Mutex::new(None),
+            state: Mutex::new(Vec::new()),
             storage_path: storage_path.into(),
             clock,
+            persist_skip_warned: AtomicBool::new(false),
         }
     }
 
@@ -107,6 +244,10 @@ impl TimerService {
     /// Read the persisted timer (if any) into memory. Malformed or
     /// unreadable files are logged and discarded — the orchestrator
     /// SHALL NOT crash on a bad state file (design decision).
+    ///
+    /// GROUP 1: only the legacy bare-`Timer` shape is understood (a v2
+    /// envelope reader lands in group 2). A file written by this version
+    /// therefore always has 0 or 1 timers.
     pub fn load_from_disk(&self) {
         let bytes = match std::fs::read(&self.storage_path) {
             Ok(b) => b,
@@ -123,7 +264,7 @@ impl TimerService {
         match serde_json::from_slice::<Timer>(&bytes) {
             Ok(t) => {
                 info!(id = %t.id, duration_secs = t.duration.as_secs(), "loaded persisted timer");
-                *self.state.lock().unwrap() = Some(t);
+                *self.state.lock().unwrap() = vec![t];
             }
             Err(e) => {
                 warn!(
@@ -135,131 +276,196 @@ impl TimerService {
         }
     }
 
-    fn persist(&self, state: &Option<Timer>) {
-        let result = match state {
-            Some(t) => {
+    fn persist(&self, timers: &[Timer]) {
+        let result = match timers.len() {
+            0 => match std::fs::remove_file(&self.storage_path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e),
+            },
+            1 => {
                 if let Some(parent) = self.storage_path.parent() {
                     if !parent.as_os_str().is_empty() {
                         let _ = std::fs::create_dir_all(parent);
                     }
                 }
-                serde_json::to_vec_pretty(t)
+                serde_json::to_vec_pretty(&timers[0])
                     .map_err(std::io::Error::other)
                     .and_then(|b| std::fs::write(&self.storage_path, b))
             }
-            None => match std::fs::remove_file(&self.storage_path) {
-                Ok(()) => Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(e) => Err(e),
-            },
+            n => {
+                // See `persist_skip_warned` doc comment: the legacy
+                // bare-Timer shape can't represent >1 timer, so skip
+                // rather than lose data. Group 2 replaces this branch.
+                if !self.persist_skip_warned.swap(true, Ordering::Relaxed) {
+                    warn!(
+                        count = n,
+                        path = %self.storage_path.display(),
+                        "multiple timers active — persistence skipped until the versioned \
+                         envelope (multi-timer-core group 2) lands; timers stay live in \
+                         memory but won't survive a restart right now"
+                    );
+                }
+                Ok(())
+            }
         };
         if let Err(e) = result {
             warn!(err = %e, path = %self.storage_path.display(), "failed to persist timer state");
         }
     }
 
-    pub fn snapshot(&self) -> Option<Timer> {
+    /// All timers currently running/paused, in no particular order.
+    pub fn snapshot(&self) -> Vec<Timer> {
         self.state.lock().unwrap().clone()
     }
 
-    /// Snapshot of the current timer plus remaining time evaluated at the
+    /// Selector-scoped snapshot plus remaining time evaluated at the
     /// service clock (`Duration::ZERO` if expired, mirroring
     /// `Timer::remaining`'s `.unwrap_or(ZERO)` call-site convention).
-    pub fn snapshot_with_remaining(&self) -> Option<(Timer, Duration)> {
+    pub fn snapshot_with_remaining(&self, selector: Selector) -> Selected<(Timer, Duration)> {
         let now = self.clock.now();
-        self.snapshot().map(|t| {
-            let remaining = t.remaining(now).unwrap_or(Duration::ZERO);
-            (t, remaining)
-        })
+        let s = self.state.lock().unwrap();
+        match select(&s, &selector) {
+            SelectIndex::None => Selected::None,
+            SelectIndex::Ambiguous(idxs) => Selected::Ambiguous(candidates(&s, &idxs)),
+            SelectIndex::One(idx) => {
+                let t = s[idx].clone();
+                let remaining = t.remaining(now).unwrap_or(Duration::ZERO);
+                Selected::One((t, remaining))
+            }
+        }
     }
 
-    pub fn set(&self, duration: Duration) -> Timer {
-        self.set_at(duration, self.clock.now())
+    /// Add a new timer. Adds rather than replaces; refuses at the cap
+    /// (`MAX_TIMERS`) rather than evicting a running timer.
+    pub fn set(&self, duration: Duration, label: Option<String>) -> SetOutcome {
+        self.set_at(duration, label, self.clock.now())
     }
 
-    pub fn set_at(&self, duration: Duration, now: DateTime<Utc>) -> Timer {
+    pub fn set_at(&self, duration: Duration, label: Option<String>, now: DateTime<Utc>) -> SetOutcome {
+        let mut s = self.state.lock().unwrap();
+        if s.len() >= MAX_TIMERS {
+            return SetOutcome::AtCap {
+                candidates: s.clone(),
+            };
+        }
         let timer = Timer {
             id: Uuid::new_v4(),
+            label,
             duration,
             started_at: now,
             paused_at: None,
         };
-        let mut s = self.state.lock().unwrap();
-        *s = Some(timer.clone());
+        s.push(timer.clone());
         self.persist(&s);
-        timer
+        SetOutcome::Created(timer)
     }
 
-    pub fn cancel(&self) -> Option<Timer> {
+    /// Cancel the selected timer, returning its pre-cancel state.
+    pub fn cancel(&self, selector: Selector) -> Selected<Timer> {
         let mut s = self.state.lock().unwrap();
-        let prev = s.take();
+        match select(&s, &selector) {
+            SelectIndex::None => Selected::None,
+            SelectIndex::Ambiguous(idxs) => Selected::Ambiguous(candidates(&s, &idxs)),
+            SelectIndex::One(idx) => {
+                let removed = s.remove(idx);
+                self.persist(&s);
+                Selected::One(removed)
+            }
+        }
+    }
+
+    /// Cancel every timer, returning the ones that were running/paused.
+    /// Used by `stop_everything`.
+    pub fn cancel_all(&self) -> Vec<Timer> {
+        let mut s = self.state.lock().unwrap();
+        let prev = std::mem::take(&mut *s);
         self.persist(&s);
         prev
     }
 
-    pub fn pause(&self) -> Option<Timer> {
-        self.pause_at(self.clock.now())
+    pub fn pause(&self, selector: Selector) -> Selected<Timer> {
+        self.pause_at(selector, self.clock.now())
     }
 
-    pub fn pause_at(&self, now: DateTime<Utc>) -> Option<Timer> {
+    pub fn pause_at(&self, selector: Selector, now: DateTime<Utc>) -> Selected<Timer> {
         let mut s = self.state.lock().unwrap();
-        if let Some(t) = s.as_mut() {
-            if t.paused_at.is_none() {
-                t.paused_at = Some(now);
+        match select(&s, &selector) {
+            SelectIndex::None => Selected::None,
+            SelectIndex::Ambiguous(idxs) => Selected::Ambiguous(candidates(&s, &idxs)),
+            SelectIndex::One(idx) => {
+                if s[idx].paused_at.is_none() {
+                    s[idx].paused_at = Some(now);
+                }
+                let snap = s[idx].clone();
+                self.persist(&s);
+                Selected::One(snap)
             }
         }
-        let snap = s.clone();
-        self.persist(&s);
-        snap
     }
 
-    pub fn resume(&self) -> Option<Timer> {
-        self.resume_at(self.clock.now())
+    pub fn resume(&self, selector: Selector) -> Selected<Timer> {
+        self.resume_at(selector, self.clock.now())
     }
 
-    pub fn resume_at(&self, now: DateTime<Utc>) -> Option<Timer> {
+    pub fn resume_at(&self, selector: Selector, now: DateTime<Utc>) -> Selected<Timer> {
         let mut s = self.state.lock().unwrap();
-        if let Some(t) = s.as_mut() {
-            if let Some(paused_at) = t.paused_at.take() {
-                let pause_span = (now - paused_at).num_milliseconds().max(0);
-                t.started_at = t.started_at + chrono::Duration::milliseconds(pause_span);
+        match select(&s, &selector) {
+            SelectIndex::None => Selected::None,
+            SelectIndex::Ambiguous(idxs) => Selected::Ambiguous(candidates(&s, &idxs)),
+            SelectIndex::One(idx) => {
+                if let Some(paused_at) = s[idx].paused_at.take() {
+                    let pause_span = (now - paused_at).num_milliseconds().max(0);
+                    s[idx].started_at = s[idx].started_at + chrono::Duration::milliseconds(pause_span);
+                }
+                let snap = s[idx].clone();
+                self.persist(&s);
+                Selected::One(snap)
             }
         }
-        let snap = s.clone();
-        self.persist(&s);
-        snap
     }
 
-    pub fn extend(&self, delta: Duration) -> Option<Timer> {
+    pub fn extend(&self, delta: Duration, selector: Selector) -> Selected<Timer> {
         let mut s = self.state.lock().unwrap();
-        if let Some(t) = s.as_mut() {
-            t.duration += delta;
+        match select(&s, &selector) {
+            SelectIndex::None => Selected::None,
+            SelectIndex::Ambiguous(idxs) => Selected::Ambiguous(candidates(&s, &idxs)),
+            SelectIndex::One(idx) => {
+                s[idx].duration += delta;
+                let snap = s[idx].clone();
+                self.persist(&s);
+                Selected::One(snap)
+            }
         }
-        let snap = s.clone();
-        self.persist(&s);
-        snap
     }
 
-    pub fn remaining(&self) -> Option<Duration> {
-        self.remaining_at(self.clock.now())
+    pub fn remaining(&self, selector: Selector) -> Selected<Duration> {
+        self.remaining_at(selector, self.clock.now())
     }
 
-    pub fn remaining_at(&self, now: DateTime<Utc>) -> Option<Duration> {
-        self.state
-            .lock()
-            .unwrap()
-            .as_ref()
-            .and_then(|t| t.remaining(now))
+    pub fn remaining_at(&self, selector: Selector, now: DateTime<Utc>) -> Selected<Duration> {
+        let s = self.state.lock().unwrap();
+        match select(&s, &selector) {
+            SelectIndex::None => Selected::None,
+            SelectIndex::Ambiguous(idxs) => Selected::Ambiguous(candidates(&s, &idxs)),
+            SelectIndex::One(idx) => match s[idx].remaining(now) {
+                Some(d) => Selected::One(d),
+                None => Selected::None,
+            },
+        }
     }
 
-    /// Examine the current timer at `now`; if it should fire, clear
-    /// the state and return the fire event. Idempotent — a second tick
-    /// after firing returns `None`.
+    /// Examine timers at `now`; if any should fire, clear that one and
+    /// return its fire event. Idempotent per-timer. GROUP 1 NOTE: still
+    /// `Option`-based (single fire per tick) — if two timers expire in
+    /// the same tick, only one fires this tick and the other fires on
+    /// the next poll a second later. Group 3 (multi-fire tick) makes this
+    /// `Vec<TimerFireEvent>` so both fire in the same tick.
     pub fn tick_at(&self, now: DateTime<Utc>) -> Option<TimerFireEvent> {
         let mut s = self.state.lock().unwrap();
-        let should_fire = s.as_ref().map(|t| t.should_fire(now)).unwrap_or(false);
-        if should_fire {
-            let timer = s.take().unwrap();
+        let idx = s.iter().position(|t| t.should_fire(now));
+        if let Some(idx) = idx {
+            let timer = s.remove(idx);
             self.persist(&s);
             Some(TimerFireEvent { timer })
         } else {
@@ -331,16 +537,28 @@ mod tests {
         dir.path().join("timer.json")
     }
 
+    // Convenience for tests that only care about the legacy 0/1-timer
+    // voice behaviour: MostRecent + expect_most_recent collapses back to
+    // the old Option<Timer>-shaped API.
+    fn mr<T>(sel: Selected<T>) -> Option<T> {
+        sel.expect_most_recent()
+    }
+
     #[test]
     fn set_creates_running_timer_with_full_remaining() {
         let dir = TempDir::new().unwrap();
         let clock = FixedClock::new(epoch());
         let svc = TimerService::new(temp_path(&dir), clock.clone());
 
-        let t = svc.set(Duration::from_secs(600));
+        let SetOutcome::Created(t) = svc.set(Duration::from_secs(600), None) else {
+            panic!("expected Created");
+        };
         assert_eq!(t.duration, Duration::from_secs(600));
         assert_eq!(t.paused_at, None);
-        assert_eq!(svc.remaining(), Some(Duration::from_secs(600)));
+        assert_eq!(
+            mr(svc.remaining(Selector::MostRecent)),
+            Some(Duration::from_secs(600))
+        );
     }
 
     #[test]
@@ -348,10 +566,13 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let clock = FixedClock::new(epoch());
         let svc = TimerService::new(temp_path(&dir), clock.clone());
-        svc.set(Duration::from_secs(600));
+        svc.set(Duration::from_secs(600), None);
 
         clock.advance(chrono::Duration::seconds(120));
-        assert_eq!(svc.remaining(), Some(Duration::from_secs(480)));
+        assert_eq!(
+            mr(svc.remaining(Selector::MostRecent)),
+            Some(Duration::from_secs(480))
+        );
     }
 
     #[test]
@@ -359,18 +580,24 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let clock = FixedClock::new(epoch());
         let svc = TimerService::new(temp_path(&dir), clock.clone());
-        svc.set(Duration::from_secs(600));
+        svc.set(Duration::from_secs(600), None);
 
         clock.advance(chrono::Duration::seconds(100));
-        svc.pause();
+        svc.pause(Selector::MostRecent);
         // Remaining should be frozen at 500s through any clock advance.
         clock.advance(chrono::Duration::seconds(300));
-        assert_eq!(svc.remaining(), Some(Duration::from_secs(500)));
+        assert_eq!(
+            mr(svc.remaining(Selector::MostRecent)),
+            Some(Duration::from_secs(500))
+        );
 
-        svc.resume();
+        svc.resume(Selector::MostRecent);
         // After resume, advancing the clock continues to consume remaining.
         clock.advance(chrono::Duration::seconds(50));
-        assert_eq!(svc.remaining(), Some(Duration::from_secs(450)));
+        assert_eq!(
+            mr(svc.remaining(Selector::MostRecent)),
+            Some(Duration::from_secs(450))
+        );
     }
 
     #[test]
@@ -378,11 +605,14 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let clock = FixedClock::new(epoch());
         let svc = TimerService::new(temp_path(&dir), clock.clone());
-        svc.set(Duration::from_secs(600));
+        svc.set(Duration::from_secs(600), None);
         clock.advance(chrono::Duration::seconds(100));
 
-        svc.extend(Duration::from_secs(300));
-        assert_eq!(svc.remaining(), Some(Duration::from_secs(800))); // 500 left + 300 added
+        svc.extend(Duration::from_secs(300), Selector::MostRecent);
+        assert_eq!(
+            mr(svc.remaining(Selector::MostRecent)),
+            Some(Duration::from_secs(800))
+        ); // 500 left + 300 added
     }
 
     #[test]
@@ -391,12 +621,12 @@ mod tests {
         let path = temp_path(&dir);
         let clock = FixedClock::new(epoch());
         let svc = TimerService::new(&path, clock);
-        svc.set(Duration::from_secs(600));
+        svc.set(Duration::from_secs(600), None);
         assert!(path.exists(), "set should persist a file");
 
-        let prev = svc.cancel();
+        let prev = mr(svc.cancel(Selector::MostRecent));
         assert!(prev.is_some());
-        assert_eq!(svc.snapshot(), None);
+        assert_eq!(svc.snapshot(), Vec::new());
         assert!(!path.exists(), "cancel should remove the persistence file");
     }
 
@@ -407,21 +637,26 @@ mod tests {
         let clock = FixedClock::new(epoch());
 
         let svc = TimerService::new(&path, clock.clone());
-        let original = svc.set(Duration::from_secs(600));
+        let SetOutcome::Created(original) = svc.set(Duration::from_secs(600), None) else {
+            panic!("expected Created");
+        };
         clock.advance(chrono::Duration::seconds(120));
-        svc.pause(); // pause to test the paused_at field round-trips
+        svc.pause(Selector::MostRecent); // pause to test the paused_at field round-trips
 
         // Drop the service, simulate orchestrator restart.
         drop(svc);
         let svc2 = TimerService::new(&path, clock.clone());
         svc2.load_from_disk();
 
-        let loaded = svc2.snapshot().expect("loaded timer");
+        let loaded = svc2.snapshot().into_iter().next().expect("loaded timer");
         assert_eq!(loaded.id, original.id);
         assert_eq!(loaded.duration, original.duration);
         assert_eq!(loaded.started_at, original.started_at);
         assert!(loaded.paused_at.is_some());
-        assert_eq!(svc2.remaining(), Some(Duration::from_secs(480)));
+        assert_eq!(
+            mr(svc2.remaining(Selector::MostRecent)),
+            Some(Duration::from_secs(480))
+        );
     }
 
     #[test]
@@ -434,7 +669,7 @@ mod tests {
         svc.load_from_disk();
         assert_eq!(
             svc.snapshot(),
-            None,
+            Vec::new(),
             "malformed file must not crash or load"
         );
     }
@@ -447,7 +682,7 @@ mod tests {
 
         let svc = TimerService::new(&path, FixedClock::new(epoch()));
         svc.load_from_disk();
-        assert_eq!(svc.snapshot(), None);
+        assert_eq!(svc.snapshot(), Vec::new());
     }
 
     #[test]
@@ -456,18 +691,18 @@ mod tests {
         let path = temp_path(&dir);
         let clock = FixedClock::new(epoch());
         let svc = TimerService::new(&path, clock.clone());
-        svc.set(Duration::from_secs(60));
+        svc.set(Duration::from_secs(60), None);
 
         // Before expiry: no fire.
         clock.advance(chrono::Duration::seconds(30));
         assert!(svc.tick().is_none());
-        assert!(svc.snapshot().is_some());
+        assert!(!svc.snapshot().is_empty());
 
         // After expiry: fires once.
         clock.advance(chrono::Duration::seconds(31));
         let ev = svc.tick().expect("should fire");
         assert_eq!(ev.timer.duration, Duration::from_secs(60));
-        assert_eq!(svc.snapshot(), None, "fired timer must be cleared");
+        assert_eq!(svc.snapshot(), Vec::new(), "fired timer must be cleared");
         assert!(!path.exists(), "fired timer state file must be removed");
 
         // Idempotent: a second tick does not re-fire.
@@ -483,7 +718,7 @@ mod tests {
         let clock = FixedClock::new(epoch());
 
         let svc1 = TimerService::new(&path, clock.clone());
-        svc1.set(Duration::from_secs(60));
+        svc1.set(Duration::from_secs(60), None);
         drop(svc1);
 
         clock.set(epoch() + chrono::Duration::seconds(90));
@@ -494,7 +729,7 @@ mod tests {
             .tick()
             .expect("expired-on-load timer must fire on first tick");
         assert_eq!(ev.timer.duration, Duration::from_secs(60));
-        assert_eq!(svc2.snapshot(), None);
+        assert_eq!(svc2.snapshot(), Vec::new());
     }
 
     #[test]
@@ -502,14 +737,17 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let clock = FixedClock::new(epoch());
         let svc = TimerService::new(temp_path(&dir), clock.clone());
-        svc.set(Duration::from_secs(60));
+        svc.set(Duration::from_secs(60), None);
         clock.advance(chrono::Duration::seconds(10));
-        svc.pause();
+        svc.pause(Selector::MostRecent);
 
         // Advance past the original target — paused, so no fire.
         clock.advance(chrono::Duration::seconds(120));
         assert!(svc.tick().is_none());
-        assert!(svc.snapshot().is_some(), "paused timer must not be cleared");
+        assert!(
+            !svc.snapshot().is_empty(),
+            "paused timer must not be cleared"
+        );
     }
 
     #[test]
@@ -517,14 +755,20 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let clock = FixedClock::new(epoch());
         let svc = TimerService::new(temp_path(&dir), clock.clone());
-        svc.set(Duration::from_secs(600));
+        svc.set(Duration::from_secs(600), None);
         clock.advance(chrono::Duration::seconds(50));
-        svc.pause();
-        let first_pause = svc.snapshot().unwrap().paused_at;
+        svc.pause(Selector::MostRecent);
+        let first_pause = mr(svc.snapshot_with_remaining(Selector::MostRecent))
+            .unwrap()
+            .0
+            .paused_at;
 
         clock.advance(chrono::Duration::seconds(30));
-        svc.pause();
-        let second_pause = svc.snapshot().unwrap().paused_at;
+        svc.pause(Selector::MostRecent);
+        let second_pause = mr(svc.snapshot_with_remaining(Selector::MostRecent))
+            .unwrap()
+            .0
+            .paused_at;
 
         assert_eq!(
             first_pause, second_pause,
@@ -537,26 +781,261 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let clock = FixedClock::new(epoch());
         let svc = TimerService::new(temp_path(&dir), clock.clone());
-        svc.set(Duration::from_secs(600));
-        let before = svc.snapshot().unwrap();
+        svc.set(Duration::from_secs(600), None);
+        let before = svc.snapshot();
 
-        svc.resume();
-        let after = svc.snapshot().unwrap();
+        svc.resume(Selector::MostRecent);
+        let after = svc.snapshot();
         assert_eq!(before, after);
     }
 
     #[test]
-    fn set_overwrites_existing_timer() {
+    fn set_adds_instead_of_replacing() {
         let dir = TempDir::new().unwrap();
         let clock = FixedClock::new(epoch());
         let svc = TimerService::new(temp_path(&dir), clock.clone());
-        svc.set(Duration::from_secs(60));
-        let id1 = svc.snapshot().unwrap().id;
+        let SetOutcome::Created(t1) = svc.set(Duration::from_secs(60), None) else {
+            panic!("expected Created");
+        };
 
-        svc.set(Duration::from_secs(300));
-        let t2 = svc.snapshot().unwrap();
-        assert_ne!(t2.id, id1, "second set must produce a fresh id");
-        assert_eq!(t2.duration, Duration::from_secs(300));
+        let SetOutcome::Created(t2) = svc.set(Duration::from_secs(300), None) else {
+            panic!("expected Created");
+        };
+        assert_ne!(t2.id, t1.id, "second set must produce a fresh id");
+
+        let snap = svc.snapshot();
+        assert_eq!(snap.len(), 2, "set must ADD, not replace");
+        assert!(snap.iter().any(|t| t.id == t1.id));
+        assert!(snap.iter().any(|t| t.id == t2.id));
+    }
+
+    #[test]
+    fn two_timers_count_down_independently() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        let SetOutcome::Created(pasta) = svc.set(Duration::from_secs(600), Some("pasta".into()))
+        else {
+            panic!("expected Created");
+        };
+        let SetOutcome::Created(oven) = svc.set(Duration::from_secs(1200), Some("oven".into()))
+        else {
+            panic!("expected Created");
+        };
+
+        clock.advance(chrono::Duration::seconds(100));
+
+        let pasta_remaining = mr(svc.remaining(Selector::Label("pasta".into()))).unwrap();
+        let oven_remaining = mr(svc.remaining(Selector::Label("oven".into()))).unwrap();
+        assert_eq!(pasta_remaining, Duration::from_secs(500));
+        assert_eq!(oven_remaining, Duration::from_secs(1100));
+        assert_ne!(pasta.id, oven.id);
+    }
+
+    #[test]
+    fn pause_one_leaves_other_running() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(600), Some("pasta".into()));
+        svc.set(Duration::from_secs(1200), Some("oven".into()));
+
+        clock.advance(chrono::Duration::seconds(60));
+        svc.pause(Selector::Label("pasta".into()));
+        clock.advance(chrono::Duration::seconds(240));
+
+        // Pasta stayed frozen at 540s remaining (600 - 60).
+        assert_eq!(
+            mr(svc.remaining(Selector::Label("pasta".into()))),
+            Some(Duration::from_secs(540))
+        );
+        // Oven kept counting down through the full 300s elapsed.
+        assert_eq!(
+            mr(svc.remaining(Selector::Label("oven".into()))),
+            Some(Duration::from_secs(900))
+        );
+    }
+
+    #[test]
+    fn label_selector_is_case_insensitive() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(600), Some("Pasta".into()));
+
+        let found = mr(svc.snapshot_with_remaining(Selector::Label("PASTA".into())));
+        assert!(found.is_some(), "label match must be case-insensitive");
+
+        let found_mixed = mr(svc.snapshot_with_remaining(Selector::Label("pAsTa".into())));
+        assert!(found_mixed.is_some());
+    }
+
+    #[test]
+    fn unknown_label_selects_none() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(600), Some("pasta".into()));
+
+        assert_eq!(svc.cancel(Selector::Label("oven".into())), Selected::None);
+    }
+
+    #[test]
+    fn no_selector_default_with_several_picks_most_recent() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(600), None);
+        clock.advance(chrono::Duration::seconds(10));
+        let SetOutcome::Created(second) = svc.set(Duration::from_secs(300), None) else {
+            panic!("expected Created");
+        };
+
+        let cancelled = mr(svc.cancel(Selector::MostRecent)).expect("should cancel one");
+        assert_eq!(
+            cancelled.id, second.id,
+            "bare cancel with several timers must address the most-recently-set one"
+        );
+        assert_eq!(svc.snapshot().len(), 1, "the other timer must remain");
+    }
+
+    #[test]
+    fn require_unambiguous_surfaces_ambiguous_with_several() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(600), None);
+        svc.set(Duration::from_secs(300), None);
+
+        match svc.cancel(Selector::RequireUnambiguous) {
+            Selected::Ambiguous(candidates) => {
+                assert_eq!(candidates.len(), 2);
+            }
+            other => panic!("expected Ambiguous, got {other:?}"),
+        }
+        assert_eq!(
+            svc.snapshot().len(),
+            2,
+            "an ambiguous selection must not mutate any timer"
+        );
+    }
+
+    #[test]
+    fn require_unambiguous_with_one_timer_selects_it() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(600), None);
+
+        match svc.cancel(Selector::RequireUnambiguous) {
+            Selected::One(_) => {}
+            other => panic!("expected One with a single timer, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn set_refuses_at_cap_leaving_all_running() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        for _ in 0..4 {
+            let outcome = svc.set(Duration::from_secs(60), None);
+            assert!(matches!(outcome, SetOutcome::Created(_)));
+        }
+        assert_eq!(svc.snapshot().len(), 4);
+
+        match svc.set(Duration::from_secs(60), None) {
+            SetOutcome::AtCap { candidates } => assert_eq!(candidates.len(), 4),
+            other => panic!("expected AtCap at the 5th set, got {other:?}"),
+        }
+        assert_eq!(
+            svc.snapshot().len(),
+            4,
+            "refusing at the cap must not evict any running timer"
+        );
+    }
+
+    #[test]
+    fn snapshot_with_remaining_returns_timer_and_remaining() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(600), None);
+
+        clock.advance(chrono::Duration::seconds(120));
+
+        let Some((timer, remaining)) = mr(svc.snapshot_with_remaining(Selector::MostRecent))
+        else {
+            panic!("expected Some((Timer, Duration))");
+        };
+        assert_eq!(timer.duration, Duration::from_secs(600));
+        assert_eq!(remaining, Duration::from_secs(480));
+    }
+
+    #[test]
+    fn snapshot_with_remaining_returns_none_when_no_timer() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock);
+
+        assert!(
+            mr(svc.snapshot_with_remaining(Selector::MostRecent)).is_none(),
+            "no set() called — should return None"
+        );
+    }
+
+    #[test]
+    fn snapshot_with_remaining_returns_zero_for_expired_timer() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(60), None);
+
+        clock.advance(chrono::Duration::seconds(90));
+
+        let Some((timer, remaining)) = mr(svc.snapshot_with_remaining(Selector::MostRecent))
+        else {
+            panic!("expected Some even after expiry");
+        };
+        assert_eq!(timer.duration, Duration::from_secs(60));
+        assert_eq!(remaining, Duration::ZERO);
+    }
+
+    #[test]
+    fn snapshot_with_remaining_freezes_remaining_when_paused() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(600), None);
+
+        clock.advance(chrono::Duration::seconds(100));
+        svc.pause(Selector::MostRecent);
+        // Remaining must stay frozen at 500s through any clock advance, and
+        // the snapshot must report the paused state from the same instant.
+        clock.advance(chrono::Duration::seconds(300));
+
+        let Some((timer, remaining)) = mr(svc.snapshot_with_remaining(Selector::MostRecent))
+        else {
+            panic!("expected Some for a paused timer");
+        };
+        assert!(timer.is_paused(), "snapshot must report paused");
+        assert_eq!(remaining, Duration::from_secs(500));
+    }
+
+    #[test]
+    fn cancel_all_clears_every_timer() {
+        let dir = TempDir::new().unwrap();
+        let path = temp_path(&dir);
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(&path, clock.clone());
+        svc.set(Duration::from_secs(60), None);
+        svc.set(Duration::from_secs(300), None);
+        assert_eq!(svc.snapshot().len(), 2);
+
+        let cancelled = svc.cancel_all();
+        assert_eq!(cancelled.len(), 2);
+        assert_eq!(svc.snapshot(), Vec::new());
+        assert!(!path.exists(), "cancel_all should remove the persistence file");
     }
 
     #[tokio::test]
@@ -565,7 +1044,7 @@ mod tests {
         let clock = FixedClock::new(epoch());
         let svc = Arc::new(TimerService::new(temp_path(&dir), clock.clone()));
         // Pre-set an already-expired timer so the very first tick fires.
-        svc.set(Duration::from_secs(1));
+        svc.set(Duration::from_secs(1), None);
         clock.advance(chrono::Duration::seconds(2));
 
         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -581,66 +1060,38 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_with_remaining_returns_timer_and_remaining() {
+    fn most_recent_ignores_pause_resume_started_at_shift() {
         let dir = TempDir::new().unwrap();
         let clock = FixedClock::new(epoch());
         let svc = TimerService::new(temp_path(&dir), clock.clone());
-        svc.set(Duration::from_secs(600));
-
-        clock.advance(chrono::Duration::seconds(120));
-
-        let Some((timer, remaining)) = svc.snapshot_with_remaining() else {
-            panic!("expected Some((Timer, Duration))");
-        };
-        assert_eq!(timer.duration, Duration::from_secs(600));
-        assert_eq!(remaining, Duration::from_secs(480));
-    }
-
-    #[test]
-    fn snapshot_with_remaining_returns_none_when_no_timer() {
-        let dir = TempDir::new().unwrap();
-        let clock = FixedClock::new(epoch());
-        let svc = TimerService::new(temp_path(&dir), clock);
-
-        assert!(
-            svc.snapshot_with_remaining().is_none(),
-            "no set() called — should return None"
-        );
-    }
-
-    #[test]
-    fn snapshot_with_remaining_returns_zero_for_expired_timer() {
-        let dir = TempDir::new().unwrap();
-        let clock = FixedClock::new(epoch());
-        let svc = TimerService::new(temp_path(&dir), clock.clone());
-        svc.set(Duration::from_secs(60));
-
-        clock.advance(chrono::Duration::seconds(90));
-
-        let Some((timer, remaining)) = svc.snapshot_with_remaining() else {
-            panic!("expected Some even after expiry");
-        };
-        assert_eq!(timer.duration, Duration::from_secs(60));
-        assert_eq!(remaining, Duration::ZERO);
-    }
-
-    #[test]
-    fn snapshot_with_remaining_freezes_remaining_when_paused() {
-        let dir = TempDir::new().unwrap();
-        let clock = FixedClock::new(epoch());
-        let svc = TimerService::new(temp_path(&dir), clock.clone());
-        svc.set(Duration::from_secs(600));
-
-        clock.advance(chrono::Duration::seconds(100));
-        svc.pause();
-        // Remaining must stay frozen at 500s through any clock advance, and
-        // the snapshot must report the paused state from the same instant.
+        // A set first, B set later — B is "most recently set".
+        svc.set(Duration::from_secs(600), Some("a".into()));
+        clock.advance(chrono::Duration::seconds(10));
+        svc.set(Duration::from_secs(600), Some("b".into()));
+        // Pause A, wait long, resume — resume_at shifts A.started_at
+        // forward past B's. MostRecent must STILL pick B.
+        clock.advance(chrono::Duration::seconds(10));
+        svc.pause(Selector::Label("a".into()));
         clock.advance(chrono::Duration::seconds(300));
-
-        let Some((timer, remaining)) = svc.snapshot_with_remaining() else {
-            panic!("expected Some for a paused timer");
+        svc.resume(Selector::Label("a".into()));
+        let Selected::One((t, _)) = svc.snapshot_with_remaining(Selector::MostRecent) else {
+            panic!("expected One");
         };
-        assert!(timer.is_paused(), "snapshot must report paused");
-        assert_eq!(remaining, Duration::from_secs(500));
+        assert_eq!(t.label.as_deref(), Some("b"),
+            "most-recently-SET timer must win regardless of pause/resume");
+    }
+
+    #[test]
+    fn duplicate_labels_select_ambiguous() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(60), Some("pasta".into()));
+        svc.set(Duration::from_secs(120), Some("Pasta".into()));
+        match svc.cancel(Selector::Label("pasta".into())) {
+            Selected::Ambiguous(c) => assert_eq!(c.len(), 2),
+            other => panic!("expected Ambiguous with 2 candidates, got {other:?}"),
+        }
+        assert_eq!(svc.snapshot().len(), 2, "ambiguous cancel must not cancel anything");
     }
 }
