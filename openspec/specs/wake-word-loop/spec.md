@@ -371,7 +371,7 @@ The wakeword service SHALL maintain a rolling ring buffer of recent microphone a
 
 ### Requirement: Late-boop cue and boop-then-listen second window
 
-When running in `alsa` input mode and the first-window VAD-endpointed capture terminates on a no-speech bail, the wakeword service SHALL play `sounds/canned/boop.wav` once on the canned-ack ALSA sink (the `plug_C50` alias on production hardware, `plug:dmix` on the UTM dev mirror; overridable via `RADIOBOX_ACK_DEVICE`) AND THEN re-open a second VAD-endpointed capture window so the user can speak their command in response to the cue. The late-boop is a "go ahead, I'm still listening" prompt — not a "gave up" cue. The second window SHALL use `RADIOBOX_WAKE_SECOND_WINDOW_NO_SPEECH_MS` (default **3000 ms**) — substantially more patient than the first window's 500 ms, because the user is explicitly waiting for the boop before speaking. If the second window captures speech, the service SHALL dispatch that capture as a normal `/listen` turn (no preroll prepended — the wake phrase is long past), AND SHALL NOT play the speech-end tick or schedule the deferred speech ack on this branch (the boop already provided the "I'm listening" feedback; a tick on second-window speech-end would be a third cue in a short span). If the second window also no-speeches, the service SHALL log `wake.no_speech_after_boop` and return to wake-listening (no second boop, no third window). The boop SHALL NOT play in `fixture` input mode. If the boop WAV is missing or playback fails on the device, the service SHALL log a WARN diagnostic and return to listening without crashing. To stop the boop tone polluting the second window's leading edge on hardware that mixes mic + speaker on the same device (e.g. UTM), the service SHALL delay the second window's VAD start by ~250 ms after firing the boop.
+When running in `alsa` input mode and the first-window VAD-endpointed capture terminates on a no-speech bail, the wakeword service SHALL play `sounds/canned/boop.wav` once on the canned-ack ALSA sink. Before playing it, if the speaker warm-up (capability `speaker-warmup`) is still in flight at the bail, the service SHALL defer the boop until the gate-open lead-in has elapsed — `min(WARMUP_LEAD_IN_MS, WARMUP_MAX_LEAD_IN_MS)` measured from the warm-up's start, cumulative across superseding wakes (a re-wake that restarts the poke does not reset the clock) — so the cue lands after the amplifier's signal-sense gate has opened rather than being silently swallowed on the first wake after a long idle. Warm turns (warm-up already ended, skipped, or never started) SHALL add no delay, and the second window's no-speech clock SHALL start from when the boop actually plays. The canned-ack sink is the `plug_C50` alias on production hardware, `plug:dmix` on the UTM dev mirror (overridable via `RADIOBOX_ACK_DEVICE`). After the boop the service SHALL re-open a second VAD-endpointed capture window so the user can speak their command in response to the cue. The late-boop is a "go ahead, I'm still listening" prompt — not a "gave up" cue. The second window SHALL use `RADIOBOX_WAKE_SECOND_WINDOW_NO_SPEECH_MS` (default **3000 ms**) — substantially more patient than the first window's 500 ms, because the user is explicitly waiting for the boop before speaking. If the second window captures speech, the service SHALL dispatch that capture as a normal `/listen` turn (no preroll prepended — the wake phrase is long past), AND SHALL NOT play the speech-end tick or schedule the deferred speech ack on this branch (the boop already provided the "I'm listening" feedback; a tick on second-window speech-end would be a third cue in a short span). If the second window also no-speeches, the service SHALL log `wake.no_speech_after_boop` and return to wake-listening (no second boop, no third window). The boop SHALL NOT play in `fixture` input mode. If the boop WAV is missing or playback fails on the device, the service SHALL log a WARN diagnostic and return to listening without crashing. To stop the boop tone polluting the second window's leading edge on hardware that mixes mic + speaker on the same device (e.g. UTM), the service SHALL delay the second window's VAD start by ~250 ms after firing the boop.
 
 #### Scenario: Boop-then-listen captures the user's follow-up command
 
@@ -385,6 +385,20 @@ When running in `alsa` input mode and the first-window VAD-endpointed capture te
 - **AND** the service does NOT schedule the deferred speech ack
 - **AND** dispatches the second-window WAV to `/listen` asynchronously
 - **AND** logs `wake.boop_then_listen_dispatch speech_ms=<value>` at INFO
+
+#### Scenario: Cold-turn boop waits for the amplifier gate
+
+- **WHEN** the first wake after a long idle fires the speaker warm-up poke
+- **AND** the first-window VAD bails on no-speech while the warm-up is still in flight
+- **THEN** the service defers the boop until the gate-open lead-in has elapsed from the warm-up's start
+- **AND** the second window's no-speech clock starts from the deferred boop's actual play
+- **AND** a superseding re-wake during the poke does not reset the lead-in clock
+
+#### Scenario: Warm-turn boop is not delayed
+
+- **WHEN** a wake fires while the warm-up is already ended, skipped, or not needed
+- **AND** the first-window VAD bails on no-speech
+- **THEN** the boop plays with no added gate wait
 
 #### Scenario: Second window also times out
 

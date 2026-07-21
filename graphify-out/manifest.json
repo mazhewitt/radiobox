@@ -1960,8 +1960,8 @@
     "semantic_hash": "4bd356f4e6031abfcd787c27d4658ad5"
   },
   "satellite/src/wakeword.py": {
-    "mtime": 1783789963.1425085,
-    "ast_hash": "160e8a902f839fac73bc1d2ad606d79e",
+    "mtime": 1784642582.0302682,
+    "ast_hash": "a36fa491b1d62a2fd054185559aa8ae0",
     "semantic_hash": ""
   },
   "satellite/tests/__init__.py": {
@@ -3830,8 +3830,8 @@
     "semantic_hash": "b1d1964295521ade8d9eb9b2330905e6"
   },
   "openspec/specs/wake-word-loop/spec.md": {
-    "mtime": 1782346614.1449454,
-    "ast_hash": "2bdeca94d9c120ff77d99bfcc09f7021",
+    "mtime": 1784642525.0711806,
+    "ast_hash": "4e6ed0ec4dff6b2084000c1bf1c9fa80",
     "semantic_hash": ""
   },
   "openspec/specs/wakeword-packaging/spec.md": {
@@ -5775,8 +5775,8 @@
     "semantic_hash": ""
   },
   "satellite/tests/test_wakeword_warmup.py": {
-    "mtime": 1783766873.9675243,
-    "ast_hash": "af9bd72510e246bd4e1448cf0e95cf92",
+    "mtime": 1784642566.8748226,
+    "ast_hash": "cd29a46f1d39fbb5f74a5d3192187377",
     "semantic_hash": ""
   },
   "scripts/gen-warmup.py": {

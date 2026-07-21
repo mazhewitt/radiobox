@@ -1249,6 +1249,7 @@ def stop_result_playback() -> bool:
 # already playing, and otherwise left to end at its natural asset length.
 _warmup_lock = threading.Lock()
 _warmup_process: subprocess.Popen | None = None
+_warmup_started_ns: int | None = None
 _WARMUP_MISSING_WARNED = False
 
 
@@ -1256,13 +1257,14 @@ def _reap_warmup(proc: subprocess.Popen) -> None:
     """Wait for a warm-up process to end at its natural asset length, then
     clear the slot iff it is still the active one (a superseding start, or a
     stop_warmup(), may already have replaced/cleared it)."""
-    global _warmup_process
+    global _warmup_process, _warmup_started_ns
     try:
         proc.wait()
     finally:
         with _warmup_lock:
             if _warmup_process is proc:
                 _warmup_process = None
+                _warmup_started_ns = None
 
 
 def start_warmup(cfg: "Config") -> None:
@@ -1274,7 +1276,7 @@ def start_warmup(cfg: "Config") -> None:
     background process registered in `_warmup_process` so `stop_warmup()` can
     end it early; a reaper thread clears the slot when it ends naturally. The
     calling thread never blocks on playback."""
-    global _warmup_process, _WARMUP_MISSING_WARNED
+    global _warmup_process, _warmup_started_ns, _WARMUP_MISSING_WARNED
     if not cfg.warmup_enabled:
         return
     if not PIPEWIRE_MODE:
@@ -1290,7 +1292,19 @@ def start_warmup(cfg: "Config") -> None:
     try:
         with _warmup_lock:
             # A superseding wake could have left a prior warm-up running; kill it.
-            if _warmup_process is not None and _warmup_process.poll() is None:
+            # wake-warmup-boop-race (retry-amplification): if that prior
+            # poke was STILL RUNNING, the new process is a continuation of
+            # the same continuous signal into the kitchen sink — the amp
+            # gate's open-progress is cumulative from the FIRST start, so
+            # `_warmup_started_ns` must be PRESERVED. Resetting it here would
+            # make every rapid re-wake ("took a few goes") pay a fresh full
+            # gate-open lead-in before its boop, even though the gate has
+            # had signal the whole time. Only stamp fresh when there was no
+            # prior warm-up in flight (already ended, or none existed).
+            prior_still_running = (
+                _warmup_process is not None and _warmup_process.poll() is None
+            )
+            if prior_still_running:
                 _warmup_process.kill()
             proc = subprocess.Popen(
                 _pwplay_command(path),
@@ -1298,6 +1312,8 @@ def start_warmup(cfg: "Config") -> None:
                 stderr=subprocess.PIPE,
             )
             _warmup_process = proc
+            if not prior_still_running:
+                _warmup_started_ns = time.monotonic_ns()
         threading.Thread(
             target=_reap_warmup, args=(proc,), daemon=True, name="radiobox-warmup-reap"
         ).start()
@@ -1306,6 +1322,7 @@ def start_warmup(cfg: "Config") -> None:
         LOG.warning("warmup start failed: %s", err)
         with _warmup_lock:
             _warmup_process = None
+            _warmup_started_ns = None
 
 
 def stop_warmup() -> bool:
@@ -1314,15 +1331,43 @@ def stop_warmup() -> bool:
     iff it interrupted a running process. Called when the result playback
     dispatches (canned or piper) and when `/listening/start` reports audio was
     already playing (the gate is already open)."""
-    global _warmup_process
+    global _warmup_process, _warmup_started_ns
     with _warmup_lock:
         proc = _warmup_process
         if proc is None or proc.poll() is not None:
             return False
         proc.kill()
         _warmup_process = None
+        _warmup_started_ns = None
     LOG.info("warmup.stopped")
     return True
+
+
+def warmup_gate_wait_ns() -> int:
+    """wake-warmup-boop-race: how long (monotonic ns) an audible cue that
+    depends on the amp gate being open must still wait for a warm-up that is
+    currently in flight.
+
+    Returns 0 — no wait — on every "warm" path: no warm-up was started
+    (disabled/off-pipewire/asset missing), it already stopped (audio was
+    already playing, so the gate was already open — see `stop_warmup`), or it
+    already ended at its natural asset length. Only a warm-up that is STILL
+    RUNNING (a cold turn: the gate was closed at wake detection and the poke
+    is still opening it) yields a positive wait, capped at the elapsed time
+    since it started up to the spec's gate-open lead-in ceiling
+    (`WARMUP_LEAD_IN_MS`, clamped to `WARMUP_MAX_LEAD_IN_MS`) — the same
+    lead-in the speaker-warmup spec already uses to model how long the A10's
+    signal-sense gate takes to open (see `_warmup_lead_in_pcm`).
+    """
+    with _warmup_lock:
+        proc = _warmup_process
+        started_ns = _warmup_started_ns
+    if proc is None or proc.poll() is not None or started_ns is None:
+        return 0
+    lead_in_ms = min(WARMUP_LEAD_IN_MS, WARMUP_MAX_LEAD_IN_MS)
+    deadline_ns = started_ns + lead_in_ms * 1_000_000
+    remaining_ns = deadline_ns - time.monotonic_ns()
+    return max(0, remaining_ns)
 
 
 def set_active_epoch(epoch: int) -> None:
@@ -2154,7 +2199,20 @@ def _run_second_window(
     re-open capture so the user can speak their command. If the second window
     also no-speeches, we truly give up and release the orchestrator's listen
     window.
+
+    wake-warmup-boop-race: on a COLD turn (the amp gate was closed at wake
+    detection, so `start_warmup` is still in flight) the boop would otherwise
+    fire while the gate is still opening and be swallowed — the user hears
+    nothing and the turn silently abandons. Defer the boop until the warm-up's
+    gate-open lead-in has elapsed (`warmup_gate_wait_ns`); on a WARM turn
+    (warm-up already finished/stopped/disabled) this is a zero-wait no-op, so
+    warm-turn boop timing — and the after-boop no-speech clock, which starts
+    right after this call — is unchanged.
     """
+    gate_wait_ns = warmup_gate_wait_ns()
+    if gate_wait_ns > 0:
+        LOG.info("wake.late_boop_gated wait_ms=%d", gate_wait_ns // 1_000_000)
+        time.sleep(gate_wait_ns / 1_000_000_000)
     play_late_boop()
     # Small grace for the boop to drain — on hardware with a separate
     # canned-ack sink this is just a courtesy delay; on UTM where mic+speaker
