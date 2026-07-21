@@ -840,13 +840,13 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/stop_everything.rs": {
-    "mtime": 1783427215.683107,
-    "ast_hash": "382b0674ac151cb506336daac4f06cec",
+    "mtime": 1784644572.1785104,
+    "ast_hash": "bf24cbf2d541f625f777a4acd37bd71d",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/timer.rs": {
-    "mtime": 1784637812.05006,
-    "ast_hash": "26ce3abcbb25603404ea0bb331302cb9",
+    "mtime": 1784644565.4235973,
+    "ast_hash": "9d193666164b50a4bf0f24222dcab1a2",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/waste_collection.rs": {
@@ -905,18 +905,18 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/timer/ack.rs": {
-    "mtime": 1783846576.0247319,
-    "ast_hash": "ea34eb44c598ca1f14f74e9b232ce747",
+    "mtime": 1784644581.6495187,
+    "ast_hash": "5dff86e24258e3941632712fd75d237b",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/timer/mod.rs": {
-    "mtime": 1783427188.7989216,
-    "ast_hash": "8a00857442b6ca0be654b7b9daa8a243",
+    "mtime": 1784644588.034579,
+    "ast_hash": "660dbe8176a3317c7b96568a173eb72d",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/timer/service.rs": {
-    "mtime": 1784638270.214415,
-    "ast_hash": "272736b32c5d5fec9f88fce10f933791",
+    "mtime": 1784645434.5824738,
+    "ast_hash": "d7492051b60050fd87a02eea36d06cdc",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/tts.rs": {
@@ -950,8 +950,8 @@
     "semantic_hash": "af28f782874539546646b858ff9b3f87"
   },
   "crates/radiobox-orchestrator/src/whatsapp_inbound.rs": {
-    "mtime": 1783846576.0386124,
-    "ast_hash": "484cdd1f24c244b1eecd9fee269dbde0",
+    "mtime": 1784644615.1126628,
+    "ast_hash": "e7988bacc5fb7714da04c638c68610a2",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/tests/common.rs": {
@@ -975,8 +975,8 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/tests/http_listen.rs": {
-    "mtime": 1783846576.0527065,
-    "ast_hash": "9c99e83ea9c95bfcfffef4b4db78dd4d",
+    "mtime": 1784644615.1123493,
+    "ast_hash": "8b0f941f299e9dd3916670dba96c290a",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs": {
@@ -1005,8 +1005,8 @@
     "semantic_hash": "476e6ce9c48a6389cc89436a9c18d7c4"
   },
   "crates/radiobox-orchestrator/tests/http_say_timer.rs": {
-    "mtime": 1783846576.0818863,
-    "ast_hash": "4459465b7bfb13a0fc02a62efc73dad2",
+    "mtime": 1784644962.7068558,
+    "ast_hash": "a46af978b3f4a6994f9a655eefa8f32b",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/tests/http_say_weather.rs": {
@@ -6002,6 +6002,21 @@
   "deploy/ansible/roles/env_rendering/files/radiobox-whatsapp-paired-check.sh": {
     "mtime": 1784641154.1763074,
     "ast_hash": "7fe5550c4ce97093ca50d253d0ec5b62",
+    "semantic_hash": ""
+  },
+  "openspec/changes/multi-timer-core/proposal.md": {
+    "mtime": 1784644252.4618037,
+    "ast_hash": "9f6a093e7b166529673b55864740d5ff",
+    "semantic_hash": ""
+  },
+  "openspec/changes/multi-timer-core/specs/voice-timers/spec.md": {
+    "mtime": 1784644265.7735622,
+    "ast_hash": "d4fa9d8e9a032c48bfef784021f100f7",
+    "semantic_hash": ""
+  },
+  "openspec/changes/multi-timer-core/tasks.md": {
+    "mtime": 1784645456.2172723,
+    "ast_hash": "aff3f06be57f4d80b2533d2071c1208e",
     "semantic_hash": ""
   }
 }

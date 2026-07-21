@@ -799,6 +799,6 @@ mod tests {
             Some("Timer set for 10 minutes"),
             "WhatsApp reply must carry the confirmation text; got {body:?}"
         );
-        assert!(state.timer_service.snapshot().is_some());
+        assert!(!state.timer_service.snapshot().is_empty());
     }
 }

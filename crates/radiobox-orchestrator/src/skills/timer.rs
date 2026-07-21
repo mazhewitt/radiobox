@@ -357,18 +357,43 @@ fn timer_tool_name(playable: &ResolvedPlayable) -> &'static str {
 
 fn execute_start_timer(ctx: &OrchestratorContext, duration_secs: u64) -> (Value, Confirmation) {
     let dur = std::time::Duration::from_secs(duration_secs);
-    let timer = ctx.state.timer_service.set(dur);
-    let confirmation = crate::timer::ack_for_set(dur).into_confirmation();
-    let result = json!({
-        "command": "start_timer",
-        "timer_id": timer.id.to_string(),
-        "duration_secs": duration_secs,
-    });
-    (result, confirmation)
+    // Label-aware utterances are issue 05 — the voice surface never
+    // supplies a label in this change.
+    match ctx.state.timer_service.set(dur, None) {
+        crate::timer::service::SetOutcome::Created(timer) => {
+            let confirmation = crate::timer::ack_for_set(dur).into_confirmation();
+            let result = json!({
+                "command": "start_timer",
+                "timer_id": timer.id.to_string(),
+                "duration_secs": duration_secs,
+            });
+            (result, confirmation)
+        }
+        crate::timer::service::SetOutcome::AtCap { candidates } => {
+            // New refusal phrase — no canned WAV exists for it yet, so it
+            // goes through Piper (house pattern: canned only when a
+            // manifest entry already exists).
+            let confirmation = crate::timer::ack_at_cap().into_confirmation();
+            let result = json!({
+                "command": "start_timer",
+                "state": "at_cap",
+                "timer_count": candidates.len(),
+            });
+            (result, confirmation)
+        }
+    }
 }
 
 async fn execute_cancel_timer(ctx: &OrchestratorContext) -> (Value, Confirmation) {
-    let prev = ctx.state.timer_service.cancel();
+    // Bare "cancel the timer" addresses the only timer, or (with several)
+    // the most-recently-set one — today's voice behaviour, unchanged by
+    // multi-timer-core (see voice-timers spec delta, "Addressing 'the
+    // timer'"). Label-aware selection is issue 05.
+    let prev = ctx
+        .state
+        .timer_service
+        .cancel(crate::timer::service::Selector::MostRecent)
+        .expect_most_recent();
     // If the chime is firing, "cancel timer" / "stop timer" should silence
     // the alarm too — the user's intent is "I'm done with this timer".
     let silenced_chime = ctx.state.chime.is_active();
@@ -390,7 +415,11 @@ async fn execute_cancel_timer(ctx: &OrchestratorContext) -> (Value, Confirmation
 }
 
 fn execute_pause_timer(ctx: &OrchestratorContext) -> (Value, Confirmation) {
-    let snap = ctx.state.timer_service.pause();
+    let snap = ctx
+        .state
+        .timer_service
+        .pause(crate::timer::service::Selector::MostRecent)
+        .expect_most_recent();
     let (ack, st, had) = match &snap {
         Some(_) => (crate::timer::ack_paused(), "paused", true),
         None => (crate::timer::ack_no_timer(), "no_timer", false),
@@ -404,7 +433,11 @@ fn execute_pause_timer(ctx: &OrchestratorContext) -> (Value, Confirmation) {
 }
 
 fn execute_resume_timer(ctx: &OrchestratorContext) -> (Value, Confirmation) {
-    let snap = ctx.state.timer_service.resume();
+    let snap = ctx
+        .state
+        .timer_service
+        .resume(crate::timer::service::Selector::MostRecent)
+        .expect_most_recent();
     let (ack, st, had) = match &snap {
         Some(_) => (crate::timer::ack_resumed(), "running", true),
         None => (crate::timer::ack_no_timer(), "no_timer", false),
@@ -419,7 +452,11 @@ fn execute_resume_timer(ctx: &OrchestratorContext) -> (Value, Confirmation) {
 
 fn execute_extend_timer(ctx: &OrchestratorContext, delta_secs: u64) -> (Value, Confirmation) {
     let delta = std::time::Duration::from_secs(delta_secs);
-    let snap = ctx.state.timer_service.extend(delta);
+    let snap = ctx
+        .state
+        .timer_service
+        .extend(delta, crate::timer::service::Selector::MostRecent)
+        .expect_most_recent();
     match &snap {
         Some(t) => {
             let confirmation = crate::timer::ack_for_extend(delta).into_confirmation();
@@ -445,7 +482,12 @@ fn execute_extend_timer(ctx: &OrchestratorContext, delta_secs: u64) -> (Value, C
 }
 
 fn execute_query_timer(ctx: &OrchestratorContext) -> (Value, Confirmation) {
-    match ctx.state.timer_service.snapshot_with_remaining() {
+    match ctx
+        .state
+        .timer_service
+        .snapshot_with_remaining(crate::timer::service::Selector::MostRecent)
+        .expect_most_recent()
+    {
         Some((t, remaining)) => {
             // "How long left" is always Piper — the remaining time can't be
             // enumerated as a canned WAV.

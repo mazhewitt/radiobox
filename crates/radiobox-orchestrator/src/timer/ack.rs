@@ -121,6 +121,15 @@ pub fn ack_no_timer() -> Ack {
     }
 }
 
+/// Fixed timer-ack: refusal spoken when `start_timer` hits the cap (4
+/// concurrent timers) — multi-timer-core group 1 (2026-07-21 triage
+/// decision: refuse, never evict). A brand-new phrase with no existing
+/// canned WAV, so it goes through Piper per the house canned-vs-Piper
+/// pattern (canned only when a manifest entry already exists).
+pub fn ack_at_cap() -> Ack {
+    Ack::Speak("You already have four timers — cancel one first.".to_string())
+}
+
 /// Fixed ack for the `stop everything` panic verb: "Stopped everything."
 pub fn ack_stopped_everything() -> Ack {
     Ack::Canned {
