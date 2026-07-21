@@ -1,13 +1,16 @@
 /// Integration tests for turn_id propagation and span emission (tasks 2.8 & 2.9).
 ///
-/// Uses an explicit current_thread runtime + `tracing::subscriber::with_default` so
-/// span events emitted during the request can be captured in a thread-local buffer.
+/// Uses an explicit current_thread runtime + radiobox_common's `test-support`
+/// thread-local capture hook (`span::test_capture_start`/`test_capture_take`)
+/// so span lines emitted during the request (now bare JSON on stderr, not
+/// `tracing`) can be intercepted on the calling thread.
 use std::sync::{Arc, Mutex, OnceLock};
 
 use axum::extract::Request;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use radiobox_common::span::{test_capture_start, test_capture_take};
 use radiobox_common::TURN_ID_HEADER;
 use radiobox_orchestrator::config::{AsrFallback, Config};
 use radiobox_orchestrator::conversation::{Candidate, Clarification, ClarificationKind};
@@ -16,8 +19,6 @@ use radiobox_orchestrator::server::ServerState;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 use tower::util::ServiceExt;
-use tracing::subscriber::with_default;
-use tracing_subscriber::layer::SubscriberExt;
 use uuid::Uuid;
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -35,46 +36,6 @@ impl CapturedHeaders {
     fn values(&self) -> Vec<String> {
         self.0.lock().unwrap().clone()
     }
-}
-
-struct SpanCapture(Arc<Mutex<Vec<String>>>);
-
-impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for SpanCapture {
-    fn on_event(
-        &self,
-        event: &tracing::Event<'_>,
-        _ctx: tracing_subscriber::layer::Context<'_, S>,
-    ) {
-        if event.metadata().target() == "radiobox.span" {
-            let mut visitor = MsgVisitor(String::new());
-            event.record(&mut visitor);
-            self.0.lock().unwrap().push(visitor.0);
-        }
-    }
-}
-
-struct MsgVisitor(String);
-impl tracing::field::Visit for MsgVisitor {
-    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
-        if field.name() == "message" {
-            self.0 = value.to_string();
-        }
-    }
-    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        if field.name() == "message" {
-            self.0 = format!("{value:?}");
-        }
-    }
-}
-
-fn make_capture() -> (
-    impl tracing::Subscriber + Send + Sync,
-    Arc<Mutex<Vec<String>>>,
-) {
-    let buf = Arc::new(Mutex::new(Vec::<String>::new()));
-    let layer = SpanCapture(buf.clone());
-    let sub = tracing_subscriber::registry().with(layer);
-    (sub, buf)
 }
 
 fn env_lock() -> &'static Mutex<()> {
@@ -284,14 +245,12 @@ fn inbound_turn_id_forwarded_to_resolver_and_spans_share_it() {
     let app = router(ServerState::new(cfg).expect("server state"));
 
     let turn_id = Uuid::new_v4().to_string();
-    let (sub, span_buf) = make_capture();
+    test_capture_start();
 
-    let _response = with_default(sub, || {
-        rt.block_on(async {
-            app.oneshot(listen_request_with_turn_id("sp28-boundary", &turn_id))
-                .await
-                .expect("response")
-        })
+    let _response = rt.block_on(async {
+        app.oneshot(listen_request_with_turn_id("sp28-boundary", &turn_id))
+            .await
+            .expect("response")
     });
 
     // (a) resolver received the turn_id header
@@ -302,7 +261,7 @@ fn inbound_turn_id_forwarded_to_resolver_and_spans_share_it() {
     );
 
     // (b)+(c) spans were emitted and all share the same turn_id
-    let lines = span_buf.lock().unwrap();
+    let lines = test_capture_take();
     let spans: Vec<Value> = lines
         .iter()
         .filter_map(|l| serde_json::from_str(l).ok())
@@ -424,17 +383,15 @@ fn stop_failure_emits_no_tts_error_span() {
     let app = router(ServerState::new(cfg).expect("server state"));
 
     let turn_id = Uuid::new_v4().to_string();
-    let (sub, span_buf) = make_capture();
+    test_capture_start();
 
-    let _response = with_default(sub, || {
-        rt.block_on(async {
-            app.oneshot(listen_request_with_turn_id("sp29-boundary", &turn_id))
-                .await
-                .expect("response")
-        })
+    let _response = rt.block_on(async {
+        app.oneshot(listen_request_with_turn_id("sp29-boundary", &turn_id))
+            .await
+            .expect("response")
     });
 
-    let lines = span_buf.lock().unwrap();
+    let lines = test_capture_take();
     let spans: Vec<Value> = lines
         .iter()
         .filter_map(|l| serde_json::from_str(l).ok())
@@ -479,16 +436,14 @@ fn missing_turn_id_header_is_generated_and_tagged() {
     let cfg = base_config();
     let app = router(ServerState::new(cfg).expect("server state"));
 
-    let (sub, span_buf) = make_capture();
-    let _response = with_default(sub, || {
-        rt.block_on(async {
-            app.oneshot(listen_request_no_turn_id("sp-noturnid"))
-                .await
-                .expect("response")
-        })
+    test_capture_start();
+    let _response = rt.block_on(async {
+        app.oneshot(listen_request_no_turn_id("sp-noturnid"))
+            .await
+            .expect("response")
     });
 
-    let lines = span_buf.lock().unwrap();
+    let lines = test_capture_take();
     let spans: Vec<Value> = lines
         .iter()
         .filter_map(|l| serde_json::from_str(l).ok())
@@ -609,16 +564,14 @@ fn follow_up_run_turn_shares_session_id_across_advancing_epoch() {
     });
 
     let app = router(state.clone());
-    let (sub, span_buf) = make_capture();
-    let _response = with_default(sub, || {
-        rt.block_on(async {
-            app.oneshot(follow_up_listen_request("sp72-boundary", 1))
-                .await
-                .expect("response")
-        })
+    test_capture_start();
+    let _response = rt.block_on(async {
+        app.oneshot(follow_up_listen_request("sp72-boundary", 1))
+            .await
+            .expect("response")
     });
 
-    let lines = span_buf.lock().unwrap();
+    let lines = test_capture_take();
     let spans: Vec<Value> = lines
         .iter()
         .filter_map(|l| serde_json::from_str(l).ok())

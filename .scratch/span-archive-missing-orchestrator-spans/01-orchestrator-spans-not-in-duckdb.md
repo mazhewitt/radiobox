@@ -1,6 +1,6 @@
 # Orchestrator spans never reach the DuckDB span archive
 
-Status: needs-triage
+Status: code done (implemented 2026-07-21 by the scratch-loop) — bare-JSON emitter shipped; deploy-time acceptance (real Pi turn → archive rows for all components) still open before close, see Comments
 Priority: medium
 Reported: 2026-07-08
 Reporter: mazda
@@ -87,3 +87,44 @@ drop these, and whether the archive currently contains both shapes.
 - `resolver/src/span.ts` (pino-wrapped shape)
 - `deploy/nas/loki-grafana/span-export/confidence-bands.sql` (consumer)
 - Related: `.scratch/wake-to-confirmation-latency-observability/`
+
+## Comments
+
+**2026-07-21 (mazda, triage decision):** Option 1 — emit bare JSON from the
+orchestrator. Change the span emitter in `crates/radiobox-common/src/span.rs`
+to write the span line directly to stderr as raw JSON (like
+`satellite/src/span.py`), bypassing `tracing`. One consistent on-wire format
+everywhere; zero exporter changes. While in there, set `with_ansi(false)` on
+the orchestrator's tracing subscriber (worth doing regardless — coloured
+journal lines hurt every grep). Offline test surface: assert the emitted line
+starts with `{` and parses as `radiobox.span/v1`. The acceptance sketch's
+archive-row check (real Pi turn → NAS DuckDB) remains a human/deploy-time
+verification after the code lands. The secondary pino-wrapped resolver-span
+check stays open — split it out if the archive shows both shapes.
+
+**2026-07-21 (scratch-loop iteration 2):** Implemented per the recorded
+decision — `emit_span` now writes the `radiobox.span/v1` line to stderr as
+bare JSON via a pure `span_line()` helper (no `tracing`), and the
+orchestrator subscriber runs `.with_ansi(false)`. TDD:
+`span_line_is_bare_json_no_tracing_prefix` red→green. Implementer:
+qwen-implementer (2 rounds; supervisor fixed one lifetime error and rewired
+the two downstream integration-test files `span_propagation.rs` /
+`voice_intent_spans.rs` that captured spans via tracing). Tests: 1228
+passed / 0 failed across radiobox-common + radiobox-orchestrator;
+`make test-local` green. Critic review "ship with caveats" — all three
+should-address items done: latency-observability spec now mandates the
+no-prefix (`^\{`) invariant + unfiltered emission (change
+`2026-07-21-span-bare-json-emission`), and the stale exporter comment in
+`export-spans.sh` was corrected (comment-only, selector untouched).
+
+Deliberate behaviour change (now spec'd): orchestrator spans are no longer
+silenceable via RUST_LOG — they bypass the tracing EnvFilter entirely,
+matching satellite span.py. The old Ansible note "RUST_LOG=info so emitted
+spans land in the logs" is obsolete for spans.
+
+Still open before close:
+- Deploy-time acceptance: next deploy + real Pi voice turn should produce
+  archive rows for satellite + orchestrator + resolver sharing one turn_id
+  (check via export-spans / DuckDB; regression: no "Invoked with" rows).
+- Secondary check (may split out): pino-wrapped resolver span shape in the
+  archive (`resolver/src/span.ts:63-65`).

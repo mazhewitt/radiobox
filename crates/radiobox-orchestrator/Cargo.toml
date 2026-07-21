@@ -52,6 +52,7 @@ csscolorparser = "0.8"
 percent-encoding = "2"
 
 [dev-dependencies]
+radiobox-common = { path = "../radiobox-common", features = ["test-support"] }
 toml = "0.8"
 tower = { version = "0.5", features = ["util"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
