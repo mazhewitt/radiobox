@@ -445,10 +445,8 @@ fn execute_extend_timer(ctx: &OrchestratorContext, delta_secs: u64) -> (Value, C
 }
 
 fn execute_query_timer(ctx: &OrchestratorContext) -> (Value, Confirmation) {
-    match ctx.state.timer_service.snapshot() {
-        Some(t) => {
-            let now = chrono::Utc::now();
-            let remaining = t.remaining(now).unwrap_or(std::time::Duration::ZERO);
+    match ctx.state.timer_service.snapshot_with_remaining() {
+        Some((t, remaining)) => {
             // "How long left" is always Piper — the remaining time can't be
             // enumerated as a canned WAV.
             let confirmation =
