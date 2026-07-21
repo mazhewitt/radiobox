@@ -105,6 +105,12 @@ run_local() {
     python3 -m unittest discover -s deploy/_lib/tests -t .
   )
   (
+    # Satellite (wakeword) unit tests. Previously only runnable by hand —
+    # every satellite change shipped without this gate seeing it.
+    cd "$REPO_ROOT/satellite"
+    uv run pytest tests/ -q
+  )
+  (
     # Hardware-free proof of the xvf_flash.sh Safe-Mode flash gate
     # (openspec xvf3800-48khz-audio-profile, task 5.5).
     cd "$REPO_ROOT"
