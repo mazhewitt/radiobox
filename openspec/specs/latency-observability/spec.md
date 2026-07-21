@@ -47,7 +47,7 @@ Each component SHALL emit one structured JSON span object per measured stage on 
 - `ok`: boolean, whether the stage completed successfully
 - `attrs`: object, flat map of bounded scalars (string, number, boolean) — MUST NOT contain user audio, transcripts, or other free user text
 
-Each span object SHALL be serialised as a single line of JSON (newline-delimited). Each component SHALL prefix its existing log format unchanged; the span line is identifiable by the `"schema":"radiobox.span/v1"` substring.
+Each span object SHALL be serialised as a single line of JSON (newline-delimited). The span line SHALL carry no prefix: it MUST start with `{` (no timestamp, level, target, or ANSI decoration before the JSON), so that prefix-anchored consumers (e.g. the span archive exporter's `^\{` selector) can distinguish real spans from log lines that merely mention the schema string. The span line is additionally identifiable by the `"schema":"radiobox.span/v1"` substring. Span emission SHALL NOT be subject to the component's log-level filtering (e.g. `RUST_LOG`): spans always land on the log stream so the archive stays complete regardless of operational log-verbosity settings.
 
 #### Scenario: Span line is parseable JSON
 
@@ -55,6 +55,12 @@ Each span object SHALL be serialised as a single line of JSON (newline-delimited
 - **THEN** the line contains a JSON object that parses successfully
 - **AND** all required fields are present with the documented types
 - **AND** `schema` equals `"radiobox.span/v1"`
+
+#### Scenario: Span line starts with the JSON object, unprefixed
+
+- **WHEN** any component emits a span to its log stream
+- **THEN** the raw emitted line begins with `{`
+- **AND** carries no timestamp/level/target prefix or ANSI escape codes
 
 #### Scenario: attrs contains only bounded scalars
 

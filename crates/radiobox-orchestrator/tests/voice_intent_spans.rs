@@ -10,56 +10,17 @@
 mod http_common;
 
 use http_common::*;
+use radiobox_common::span::{test_capture_start, test_capture_take};
 use radiobox_orchestrator::http::router;
 use radiobox_orchestrator::server::ServerState;
 use serde_json::{json, Value};
-use std::sync::{Arc, Mutex};
-use tracing::subscriber::with_default;
-use tracing_subscriber::layer::SubscriberExt;
 
-struct SpanCapture(Arc<Mutex<Vec<String>>>);
-
-impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for SpanCapture {
-    fn on_event(
-        &self,
-        event: &tracing::Event<'_>,
-        _ctx: tracing_subscriber::layer::Context<'_, S>,
-    ) {
-        if event.metadata().target() == "radiobox.span" {
-            let mut visitor = MsgVisitor(String::new());
-            event.record(&mut visitor);
-            self.0.lock().unwrap().push(visitor.0);
-        }
-    }
-}
-
-struct MsgVisitor(String);
-impl tracing::field::Visit for MsgVisitor {
-    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
-        if field.name() == "message" {
-            self.0 = value.to_string();
-        }
-    }
-    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        if field.name() == "message" {
-            self.0 = format!("{value:?}");
-        }
-    }
-}
-
-fn capture() -> (
-    impl tracing::Subscriber + Send + Sync,
-    Arc<Mutex<Vec<String>>>,
-) {
-    let buf = Arc::new(Mutex::new(Vec::<String>::new()));
-    let layer = SpanCapture(buf.clone());
-    let sub = tracing_subscriber::registry().with(layer);
-    (sub, buf)
-}
-
-fn voice_intent_spans(buf: &Arc<Mutex<Vec<String>>>) -> Vec<Value> {
-    buf.lock()
-        .unwrap()
+/// Span lines are now bare JSON written to stderr (not `tracing`), captured
+/// via radiobox_common's `test-support` thread-local hook. `with_default`
+/// only ever scoped tracing capture to the calling thread anyway, so this
+/// preserves the same "same-thread emission" assumption these tests rely on.
+fn voice_intent_spans(lines: &[String]) -> Vec<Value> {
+    lines
         .iter()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .filter(|v| v["stage"] == "voice.intent")
@@ -84,26 +45,24 @@ async fn aggregator_path_voice_intent_span_carries_scope_aggregator() {
     let state = ServerState::new(test_config()).expect("server state");
     let app = router(state);
 
-    let (sub, buf) = capture();
-    with_default(sub, || {
-        let app2 = app.clone();
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async move {
-                let (_status, _json) =
-                    post_say_text(app2, "tell me what's currently playing").await;
-            });
+    test_capture_start();
+    let app2 = app.clone();
+    tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(async move {
+            let (_status, _json) = post_say_text(app2, "tell me what's currently playing").await;
         });
     });
+    let lines = test_capture_take();
 
     std::env::remove_var("OLLAMA_BASE_URL");
 
-    let spans = voice_intent_spans(&buf);
+    let spans = voice_intent_spans(&lines);
     assert_eq!(
         spans.len(),
         1,
         "expected one voice.intent span (aggregator path), got {}: lines={:?}",
         spans.len(),
-        buf.lock().unwrap()
+        lines
     );
     let span = &spans[0];
     assert_eq!(
@@ -135,26 +94,24 @@ async fn scoped_path_voice_intent_span_carries_scope_and_skill() {
     let state = ServerState::new(test_config()).expect("server state");
     let app = router(state);
 
-    let (sub, buf) = capture();
-    with_default(sub, || {
-        let app2 = app.clone();
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async move {
-                let (_status, _json) =
-                    post_say_text(app2, "play that bbc thing about climate").await;
-            });
+    test_capture_start();
+    let app2 = app.clone();
+    tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(async move {
+            let (_status, _json) = post_say_text(app2, "play that bbc thing about climate").await;
         });
     });
+    let lines = test_capture_take();
 
     std::env::remove_var("OLLAMA_BASE_URL");
 
-    let spans = voice_intent_spans(&buf);
+    let spans = voice_intent_spans(&lines);
     assert_eq!(
         spans.len(),
         1,
         "expected one voice.intent span (scoped path), got {}: lines={:?}",
         spans.len(),
-        buf.lock().unwrap()
+        lines
     );
     let span = &spans[0];
     assert_eq!(

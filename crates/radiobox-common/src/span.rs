@@ -156,16 +156,19 @@ impl Drop for SpanGuard {
     }
 }
 
-fn emit_span(
+/// Build the bare JSON line for a span.
+///
+/// This is the only emission path — callers get back a `String` and decide
+/// where it goes (production: `eprintln!` to stderr; tests: intercepted).
+fn span_line(
     component: &'static str,
     stage: &'static str,
     turn_id: Uuid,
     t_start_unix_ns: u64,
-    monotonic_start: Instant,
+    dur_ms: i64,
     ok: bool,
     attrs: &HashMap<String, AttrValue>,
-) {
-    let dur_ms = monotonic_start.elapsed().as_millis() as i64;
+) -> String {
     let ts = chrono::Utc::now()
         .format("%Y-%m-%dT%H:%M:%S%.9fZ")
         .to_string();
@@ -186,66 +189,82 @@ fn emit_span(
         "attrs": attrs_map,
     });
 
-    let line = serde_json::to_string(&span_json).unwrap_or_default();
-    tracing::info!(target: "radiobox.span", "{}", line);
+    serde_json::to_string(&span_json).unwrap_or_default()
+}
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static TEST_SINK: std::cell::RefCell<Option<Vec<String>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Test-only hook: start intercepting emitted span lines on the current
+/// thread instead of writing them to stderr. Only compiled for unit tests
+/// (`cfg(test)`) or crates that opt in via the `test-support` feature
+/// (e.g. integration tests in dependent crates) — production builds never
+/// see this.
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_capture_start() {
+    TEST_SINK.with(|s| *s.borrow_mut() = Some(Vec::new()));
+}
+
+/// Test-only hook: stop intercepting and return the lines captured since
+/// the last [`test_capture_start`].
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_capture_take() -> Vec<String> {
+    TEST_SINK.with(|s| s.borrow_mut().take().unwrap_or_default())
+}
+
+fn emit_span(
+    component: &'static str,
+    stage: &'static str,
+    turn_id: Uuid,
+    t_start_unix_ns: u64,
+    monotonic_start: Instant,
+    ok: bool,
+    attrs: &HashMap<String, AttrValue>,
+) {
+    let dur_ms = monotonic_start.elapsed().as_millis() as i64;
+    let line = span_line(
+        component,
+        stage,
+        turn_id,
+        t_start_unix_ns,
+        dur_ms,
+        ok,
+        attrs,
+    );
+    #[cfg(any(test, feature = "test-support"))]
+    {
+        let captured = TEST_SINK.with(|s| {
+            let mut sink = s.borrow_mut();
+            if let Some(vec) = sink.as_mut() {
+                vec.push(line.clone());
+                true
+            } else {
+                false
+            }
+        });
+        if captured {
+            return;
+        }
+    }
+    eprintln!("{line}");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
-    use tracing::subscriber::with_default;
-    use tracing_subscriber::layer::SubscriberExt;
-
-    /// A tracing layer that collects span-target log lines into a shared buffer.
-    struct CaptureLayer(Arc<Mutex<Vec<String>>>);
-
-    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for CaptureLayer {
-        fn on_event(
-            &self,
-            event: &tracing::Event<'_>,
-            _ctx: tracing_subscriber::layer::Context<'_, S>,
-        ) {
-            if event.metadata().target() == "radiobox.span" {
-                let mut visitor = MsgVisitor(String::new());
-                event.record(&mut visitor);
-                self.0.lock().unwrap().push(visitor.0);
-            }
-        }
-    }
-
-    struct MsgVisitor(String);
-    impl tracing::field::Visit for MsgVisitor {
-        fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
-            if field.name() == "message" {
-                self.0 = value.to_string();
-            }
-        }
-        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-            if field.name() == "message" {
-                self.0 = format!("{:?}", value);
-            }
-        }
-    }
-
-    fn capture_setup() -> (impl tracing::Subscriber, Arc<Mutex<Vec<String>>>) {
-        let buf = Arc::new(Mutex::new(Vec::<String>::new()));
-        let layer = CaptureLayer(buf.clone());
-        let subscriber = tracing_subscriber::registry().with(layer);
-        (subscriber, buf)
-    }
 
     #[test]
     fn span_roundtrip_has_required_fields() {
-        let (sub, buf) = capture_setup();
         let turn_id = Uuid::new_v4();
-        with_default(sub, || {
-            let span =
-                SpanGuard::start("orchestrator", "orch.recv", turn_id).attr("intent", "live_radio");
-            span.end(true);
-        });
+        test_capture_start();
+        SpanGuard::start("orchestrator", "orch.recv", turn_id)
+            .attr("intent", "live_radio")
+            .end(true);
 
-        let lines = buf.lock().unwrap();
+        let lines = test_capture_take();
         assert_eq!(lines.len(), 1, "expected exactly one span line");
         let v: Value = serde_json::from_str(&lines[0]).expect("span line must be valid JSON");
 
@@ -268,18 +287,16 @@ mod tests {
 
     #[test]
     fn span_attrs_are_flat_scalars() {
-        let (sub, buf) = capture_setup();
         let turn_id = Uuid::new_v4();
-        with_default(sub, || {
-            SpanGuard::start("resolver", "resolver.tier1", turn_id)
-                .attr("outcome", "win")
-                .attr("count", 42i64)
-                .attr("ratio", 0.95f64)
-                .attr("cached", true)
-                .end(true);
-        });
+        test_capture_start();
+        SpanGuard::start("resolver", "resolver.tier1", turn_id)
+            .attr("outcome", "win")
+            .attr("count", 42i64)
+            .attr("ratio", 0.95f64)
+            .attr("cached", true)
+            .end(true);
 
-        let lines = buf.lock().unwrap();
+        let lines = test_capture_take();
         let v: Value = serde_json::from_str(&lines[0]).unwrap();
         let attrs = v["attrs"].as_object().unwrap();
         for val in attrs.values() {
@@ -292,14 +309,14 @@ mod tests {
 
     #[test]
     fn drop_emits_span_when_end_not_called() {
-        let (sub, buf) = capture_setup();
         let turn_id = Uuid::new_v4();
-        with_default(sub, || {
+        test_capture_start();
+        {
             let _guard = SpanGuard::start("satellite", "wake.capture", turn_id);
             // drop without calling .end()
-        });
+        }
 
-        let lines = buf.lock().unwrap();
+        let lines = test_capture_take();
         assert_eq!(lines.len(), 1, "Drop must emit a span line");
         let v: Value = serde_json::from_str(&lines[0]).unwrap();
         assert_eq!(v["schema"], "radiobox.span/v1");
@@ -308,13 +325,50 @@ mod tests {
 
     #[test]
     fn end_does_not_double_emit() {
-        let (sub, buf) = capture_setup();
         let turn_id = Uuid::new_v4();
-        with_default(sub, || {
-            SpanGuard::start("orchestrator", "voice.intent", turn_id).end(true);
-        });
+        test_capture_start();
+        SpanGuard::start("orchestrator", "voice.intent", turn_id).end(true);
 
-        let lines = buf.lock().unwrap();
+        let lines = test_capture_take();
         assert_eq!(lines.len(), 1, "end() must emit exactly one span, not two");
+    }
+
+    #[test]
+    fn span_line_is_bare_json_no_tracing_prefix() {
+        let turn_id = Uuid::new_v4();
+        let mut attrs: HashMap<String, AttrValue> = HashMap::new();
+        attrs.insert("intent".to_string(), AttrValue::from("live_radio"));
+
+        let line = span_line(
+            "orchestrator",
+            "orch.recv",
+            turn_id,
+            12345u64,
+            7i64,
+            true,
+            &attrs,
+        );
+
+        // Must be bare JSON — no tracing prefix or wrapping
+        assert!(
+            line.starts_with('{'),
+            "span_line must return bare JSON starting with '{{', got: {line:?}"
+        );
+
+        // Compact JSON: no spaces around colons (serde_json::to_string default)
+        assert!(
+            line.contains(r#""schema":"radiobox.span/v1""#),
+            "must contain compact schema field, got: {line:?}"
+        );
+
+        // Round-trip parse: key fields must survive serde round-trip
+        let v: Value = serde_json::from_str(&line).expect("span_line output must be valid JSON");
+        assert_eq!(v["component"], "orchestrator");
+        assert_eq!(v["stage"], "orch.recv");
+        assert_eq!(v["turn_id"], turn_id.to_string());
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["dur_ms"], 7);
+        assert_eq!(v["t_start_unix_ns"], 12345);
+        assert_eq!(v["attrs"]["intent"], "live_radio");
     }
 }

@@ -27,15 +27,15 @@ LOKI_URL="${LOKI_URL:-http://loki:3100}"
 EXPORT_INTERVAL_SECONDS="${EXPORT_INTERVAL_SECONDS:-300}"
 EXPORT_WINDOW="${EXPORT_WINDOW:-10m}"
 # Selector matches ONLY bare-JSON span lines: a line that STARTS with `{` and
-# contains radiobox.span/v1 (the `^\{` anchor). This is deliberate — two things
-# in the journal mention "radiobox.span/v1" but are NOT archivable spans:
-#   1. Ansible's "Invoked with cmd=… radiobox.span/v1 …" debug lines (deploy noise).
-#   2. The Rust orchestrator emits spans via `tracing` with an ANSI-coloured
-#      "<ts> INFO radiobox.span: {json}" prefix, so the line does not start with
-#      `{` and isn't directly JSON-parseable. Those stay queryable in Loki via
-#      LogQL; the archive holds the satellite (span.py) bare-JSON spans that
-#      carry wake_confidence et al. Capturing orchestrator spans would require
-#      stripping the tracing prefix first (future enhancement).
+# contains radiobox.span/v1 (the `^\{` anchor). This is deliberate — it
+# excludes Ansible's "Invoked with cmd=… radiobox.span/v1 …" debug lines
+# (deploy noise), which mention the schema string but are not spans. ALL
+# components emit spans as bare JSON to their log stream (satellite span.py,
+# resolver span.ts stderr fallback, and — since 2026-07-21, change
+# 2026-07-21-span-bare-json-emission — the Rust orchestrator, which
+# previously wrapped spans in a tracing "<ts> INFO radiobox.span:" prefix
+# this selector rejected). The latency-observability spec now mandates the
+# no-prefix invariant this anchor depends on.
 # NOTE: do NOT inline a brace-containing default in ${SPAN_SELECTOR:-...} — the
 # first `}` of a LogQL stream selector prematurely closes the parameter
 # expansion and corrupts the query. Default in a separate step instead.
