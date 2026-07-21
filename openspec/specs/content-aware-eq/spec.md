@@ -84,36 +84,39 @@ station id before classification.
 - **WHEN** a live station with no recognised id is played
 - **THEN** the content is classified as speech
 
-### Requirement: The EQ preset is switched only when the profile changes
+### Requirement: The EQ preset is applied on every play
 
-The orchestrator SHALL remember the last EQ profile it applied this session and SHALL
-send a new EQ command only when the newly-classified profile differs from it. The
-remembered profile SHALL start empty at process start (it is not persisted), so the
-first play of each profile after a restart is always applied.
+The orchestrator SHALL send the EQ commands on every successful play (subject
+to the zone gate), regardless of whether the newly-classified profile matches
+the previous play's. No profile state is remembered between plays. This
+guarantees the speaker's EQ re-arms after a power-cycle (the speaker ships
+with EQ globally off) even when the user keeps listening to the same content
+class.
 
-#### Scenario: Consecutive same-profile plays switch the EQ once
+#### Scenario: Consecutive same-profile plays each re-apply the EQ
 
-- **WHEN** two music plays start in succession with no intervening speech play
-- **THEN** the speaker EQ is switched on the first play and NOT re-sent on the second
+- **WHEN** two speech plays start in succession with no intervening music play
+- **THEN** the speaker EQ commands are sent on both plays
 
-#### Scenario: Switching profile re-applies the EQ
+#### Scenario: EQ re-arms after a speaker power-cycle
 
-- **WHEN** a music play is followed by a speech play
-- **THEN** the speaker EQ is switched to the speech preset on the speech play
+- **WHEN** the speaker is power-cycled (EQ resets to globally off) and the next
+  play is the same content class as the last play before the cycle
+- **THEN** the orchestrator still sends `EQOn` + `EQLoad`, restoring the EQ
 
 ### Requirement: EQ switching is best-effort and never affects playback
 
 Switching the speaker EQ SHALL be best-effort and asynchronous: it SHALL NOT add
 latency to, block, or fail the play turn. If the speaker is unreachable, slow, or
 returns an error, the orchestrator SHALL log a warning and continue; the playback
-result SHALL be unaffected. A failed EQ attempt SHALL NOT advance the remembered
-profile, so the next play of the same profile retries.
+result SHALL be unaffected. Because EQ is applied on every play, a failed
+attempt is naturally retried on the next play.
 
 #### Scenario: Unreachable speaker does not break playback
 
 - **WHEN** a play succeeds but the speaker's control endpoint is unreachable
 - **THEN** the play turn completes normally and the failure is logged at warning level
-- **AND** the remembered EQ profile is left unchanged so the next play retries
+- **AND** the next play retries the EQ application
 
 ### Requirement: EQ is controlled over the speaker's local HTTP API
 
@@ -123,13 +126,13 @@ prefer HTTPS and accept the speaker's self-signed certificate, falling back to H
 if HTTPS does not connect, and SHALL reuse whichever scheme answered `EQOn` for the
 `EQLoad`. Preset names SHALL be URL-encoded (they may contain spaces and `&`). These
 calls SHALL go directly to the LAN address and SHALL NOT be routed through the VPN.
-`EQOn` SHALL be sent on every profile change so the EQ re-arms after a speaker
+`EQOn` SHALL be sent on every play so the EQ re-arms after a speaker
 power-cycle (the speaker ships with EQ globally off, where a loaded preset has no
 effect).
 
 #### Scenario: Applying a profile enables EQ then loads the preset
 
-- **WHEN** a profile change is applied for the speech profile
+- **WHEN** a play applies the speech profile
 - **THEN** the orchestrator sends `EQOn` and then `EQLoad:Spoken Word` to the speaker's `/httpapi.asp`
 
 #### Scenario: HTTPS is preferred with HTTP fallback

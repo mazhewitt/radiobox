@@ -8123,7 +8123,7 @@
       "label": "EqProfile",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L26",
+      "source_location": "L28",
       "_origin": "ast",
       "id": "src_eq_eqprofile",
       "community": 60,
@@ -8133,7 +8133,7 @@
       "label": "EqConfig",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L38",
+      "source_location": "L40",
       "_origin": "ast",
       "id": "src_eq_eqconfig",
       "community": 60,
@@ -8143,7 +8143,7 @@
       "label": "String",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L41",
+      "source_location": "L43",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_eq_rs_string",
       "community": 60,
@@ -8153,7 +8153,7 @@
       "label": "Duration",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L44",
+      "source_location": "L46",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_eq_rs_duration",
       "community": 60,
@@ -8163,7 +8163,7 @@
       "label": "Default",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L47",
+      "source_location": "L49",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_eq_rs_default",
       "community": 60,
@@ -8173,7 +8173,7 @@
       "label": ".default()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L48",
+      "source_location": "L50",
       "_origin": "ast",
       "id": "src_eq_eqconfig_default",
       "community": 60,
@@ -8183,7 +8183,7 @@
       "label": "Self",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L48",
+      "source_location": "L50",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_eq_rs_self",
       "community": 60,
@@ -8193,7 +8193,7 @@
       "label": ".from_env()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L60",
+      "source_location": "L62",
       "_origin": "ast",
       "id": "src_eq_eqconfig_from_env",
       "community": 60,
@@ -8203,7 +8203,7 @@
       "label": ".active()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L96",
+      "source_location": "L98",
       "_origin": "ast",
       "id": "src_eq_eqconfig_active",
       "community": 60,
@@ -8213,7 +8213,7 @@
       "label": ".preset_for()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L100",
+      "source_location": "L102",
       "_origin": "ast",
       "id": "src_eq_eqconfig_preset_for",
       "community": 60,
@@ -8223,7 +8223,7 @@
       "label": "classify_bbc()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L113",
+      "source_location": "L115",
       "_origin": "ast",
       "id": "src_eq_classify_bbc",
       "community": 60,
@@ -8233,7 +8233,7 @@
       "label": "BbcContentKind",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L113",
+      "source_location": "L115",
       "_origin": "ast",
       "id": "bbccontentkind",
       "community": 60,
@@ -8243,7 +8243,7 @@
       "label": "classify_spotify()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L127",
+      "source_location": "L129",
       "_origin": "ast",
       "id": "src_eq_classify_spotify",
       "community": 60,
@@ -8253,37 +8253,17 @@
       "label": "ContextKind",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L127",
+      "source_location": "L129",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_eq_rs_contextkind",
       "community": 60,
       "norm_label": "contextkind"
     },
     {
-      "label": "needs_apply()",
-      "file_type": "code",
-      "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L136",
-      "_origin": "ast",
-      "id": "src_eq_needs_apply",
-      "community": 60,
-      "norm_label": "needs_apply()"
-    },
-    {
-      "label": "Option",
-      "file_type": "code",
-      "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L136",
-      "_origin": "ast",
-      "id": "crates_radiobox_orchestrator_src_eq_rs_option",
-      "community": 60,
-      "norm_label": "option"
-    },
-    {
       "label": "apply_eq()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L154",
+      "source_location": "L150",
       "_origin": "ast",
       "id": "src_eq_apply_eq",
       "community": 60,
@@ -8293,7 +8273,7 @@
       "label": "send_command()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L193",
+      "source_location": "L189",
       "_origin": "ast",
       "id": "src_eq_send_command",
       "community": 60,
@@ -8303,7 +8283,7 @@
       "label": "Client",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L193",
+      "source_location": "L189",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_eq_rs_client",
       "community": 60,
@@ -8313,7 +8293,7 @@
       "label": "Result",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L193",
+      "source_location": "L189",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_eq_rs_result",
       "community": 60,
@@ -8323,7 +8303,7 @@
       "label": "cfg_for()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L211",
+      "source_location": "L207",
       "_origin": "ast",
       "id": "src_eq_cfg_for",
       "community": 60,
@@ -8333,7 +8313,7 @@
       "label": "host_of()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L219",
+      "source_location": "L215",
       "_origin": "ast",
       "id": "src_eq_host_of",
       "community": 60,
@@ -8343,7 +8323,7 @@
       "label": "bbc_music_stations_classify_music()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L224",
+      "source_location": "L220",
       "_origin": "ast",
       "id": "src_eq_bbc_music_stations_classify_music",
       "community": 60,
@@ -8353,7 +8333,7 @@
       "label": "bbc_speech_stations_classify_voice()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L242",
+      "source_location": "L238",
       "_origin": "ast",
       "id": "src_eq_bbc_speech_stations_classify_voice",
       "community": 60,
@@ -8363,7 +8343,7 @@
       "label": "bbc_on_demand_is_always_voice()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L259",
+      "source_location": "L255",
       "_origin": "ast",
       "id": "src_eq_bbc_on_demand_is_always_voice",
       "community": 60,
@@ -8373,7 +8353,7 @@
       "label": "spotify_podcasts_are_voice_music_otherwise()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L268",
+      "source_location": "L264",
       "_origin": "ast",
       "id": "src_eq_spotify_podcasts_are_voice_music_otherwise",
       "community": 60,
@@ -8383,27 +8363,17 @@
       "label": "preset_names_percent_encode_in_eqload()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L282",
+      "source_location": "L278",
       "_origin": "ast",
       "id": "src_eq_preset_names_percent_encode_in_eqload",
       "community": 60,
       "norm_label": "preset_names_percent_encode_in_eqload()"
     },
     {
-      "label": "needs_apply_dedupes_same_profile()",
-      "file_type": "code",
-      "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L295",
-      "_origin": "ast",
-      "id": "src_eq_needs_apply_dedupes_same_profile",
-      "community": 60,
-      "norm_label": "needs_apply_dedupes_same_profile()"
-    },
-    {
       "label": "inactive_when_disabled_or_no_host()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L302",
+      "source_location": "L291",
       "_origin": "ast",
       "id": "src_eq_inactive_when_disabled_or_no_host",
       "community": 60,
@@ -8413,7 +8383,7 @@
       "label": "apply_eq_sends_eqon_then_eqload()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L317",
+      "source_location": "L306",
       "_origin": "ast",
       "id": "src_eq_apply_eq_sends_eqon_then_eqload",
       "community": 60,
@@ -8423,7 +8393,7 @@
       "label": "apply_eq_inactive_is_noop()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L344",
+      "source_location": "L333",
       "_origin": "ast",
       "id": "src_eq_apply_eq_inactive_is_noop",
       "community": 60,
@@ -8433,7 +8403,7 @@
       "label": "apply_eq_unreachable_host_returns_false_not_panic()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L351",
+      "source_location": "L340",
       "_origin": "ast",
       "id": "src_eq_apply_eq_unreachable_host_returns_false_not_panic",
       "community": 60,
@@ -10846,7 +10816,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "playback_back_to_live_mcp_tests",
-      "community": 541,
+      "community": 726,
       "norm_label": "back_to_live_mcp_tests.rs"
     },
     {
@@ -10856,7 +10826,7 @@
       "source_location": "L16",
       "_origin": "ast",
       "id": "playback_back_to_live_mcp_tests_spotify_returns_not_applicable_envelope",
-      "community": 541,
+      "community": 726,
       "norm_label": "spotify_returns_not_applicable_envelope()"
     },
     {
@@ -10866,7 +10836,7 @@
       "source_location": "L33",
       "_origin": "ast",
       "id": "playback_back_to_live_mcp_tests_resolver_unreachable_returns_resolver_unavailable_envelope",
-      "community": 541,
+      "community": 726,
       "norm_label": "resolver_unreachable_returns_resolver_unavailable_envelope()"
     },
     {
@@ -10876,7 +10846,7 @@
       "source_location": "L47",
       "_origin": "ast",
       "id": "playback_back_to_live_mcp_tests_bbc_idle_returns_nothing_playing_envelope",
-      "community": 541,
+      "community": 726,
       "norm_label": "bbc_idle_returns_nothing_playing_envelope()"
     },
     {
@@ -10886,7 +10856,7 @@
       "source_location": "L66",
       "_origin": "ast",
       "id": "playback_back_to_live_mcp_tests_bbc_on_demand_returns_not_applicable_on_demand_envelope",
-      "community": 541,
+      "community": 726,
       "norm_label": "bbc_on_demand_returns_not_applicable_on_demand_envelope()"
     },
     {
@@ -10896,7 +10866,7 @@
       "source_location": "L90",
       "_origin": "ast",
       "id": "playback_back_to_live_mcp_tests_bbc_live_seek_ok_returns_success_envelope",
-      "community": 541,
+      "community": 726,
       "norm_label": "bbc_live_seek_ok_returns_success_envelope()"
     },
     {
@@ -10906,7 +10876,7 @@
       "source_location": "L126",
       "_origin": "ast",
       "id": "playback_back_to_live_mcp_tests_bbc_live_seek_5xx_returns_resolver_seek_failed_prefix",
-      "community": 541,
+      "community": 726,
       "norm_label": "bbc_live_seek_5xx_returns_resolver_seek_failed_prefix()"
     },
     {
@@ -10916,7 +10886,7 @@
       "source_location": "L165",
       "_origin": "ast",
       "id": "playback_back_to_live_mcp_tests_mcp_back_to_live_never_fires_tts",
-      "community": 541,
+      "community": 726,
       "norm_label": "mcp_back_to_live_never_fires_tts()"
     },
     {
@@ -10926,7 +10896,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "playback_last_bbc_memory_tests",
-      "community": 746,
+      "community": 726,
       "norm_label": "last_bbc_memory_tests.rs"
     },
     {
@@ -10936,7 +10906,7 @@
       "source_location": "L12",
       "_origin": "ast",
       "id": "playback_last_bbc_memory_tests_envelope",
-      "community": 746,
+      "community": 726,
       "norm_label": "envelope()"
     },
     {
@@ -10946,7 +10916,7 @@
       "source_location": "L12",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_last_bbc_memory_tests_rs_option",
-      "community": 746,
+      "community": 726,
       "norm_label": "option"
     },
     {
@@ -10956,7 +10926,7 @@
       "source_location": "L12",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_last_bbc_memory_tests_rs_playbackenvelope",
-      "community": 746,
+      "community": 726,
       "norm_label": "playbackenvelope"
     },
     {
@@ -10966,7 +10936,7 @@
       "source_location": "L26",
       "_origin": "ast",
       "id": "playback_last_bbc_memory_tests_boot_leaves_both_memories_empty",
-      "community": 746,
+      "community": 726,
       "norm_label": "boot_leaves_both_memories_empty()"
     },
     {
@@ -10976,7 +10946,7 @@
       "source_location": "L33",
       "_origin": "ast",
       "id": "playback_last_bbc_memory_tests_live_play_records_station_with_no_cursor",
-      "community": 746,
+      "community": 726,
       "norm_label": "live_play_records_station_with_no_cursor()"
     },
     {
@@ -10986,7 +10956,7 @@
       "source_location": "L49",
       "_origin": "ast",
       "id": "playback_last_bbc_memory_tests_on_demand_play_records_title_and_zero_cursor",
-      "community": 746,
+      "community": 726,
       "norm_label": "on_demand_play_records_title_and_zero_cursor()"
     },
     {
@@ -10996,7 +10966,7 @@
       "source_location": "L65",
       "_origin": "ast",
       "id": "playback_last_bbc_memory_tests_pause_refreshes_on_demand_cursor_only",
-      "community": 746,
+      "community": 726,
       "norm_label": "pause_refreshes_on_demand_cursor_only()"
     },
     {
@@ -11116,7 +11086,7 @@
       "source_location": "L172",
       "_origin": "ast",
       "id": "playback_mod_dispatch_restart_mcp",
-      "community": 741,
+      "community": 726,
       "norm_label": "dispatch_restart_mcp()"
     },
     {
@@ -11126,7 +11096,7 @@
       "source_location": "L229",
       "_origin": "ast",
       "id": "playback_mod_dispatch_back_to_live_mcp",
-      "community": 541,
+      "community": 726,
       "norm_label": "dispatch_back_to_live_mcp()"
     },
     {
@@ -11196,7 +11166,7 @@
       "source_location": "L488",
       "_origin": "ast",
       "id": "resumeprovidertarget",
-      "community": 4,
+      "community": 726,
       "norm_label": "resumeprovidertarget"
     },
     {
@@ -11206,7 +11176,7 @@
       "source_location": "L541",
       "_origin": "ast",
       "id": "playback_mod_record_last_bbc",
-      "community": 746,
+      "community": 726,
       "norm_label": "record_last_bbc()"
     },
     {
@@ -11216,7 +11186,7 @@
       "source_location": "L541",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_mod_rs_contenttype",
-      "community": 746,
+      "community": 726,
       "norm_label": "contenttype"
     },
     {
@@ -11306,7 +11276,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "playback_restart_mcp_tests",
-      "community": 741,
+      "community": 726,
       "norm_label": "restart_mcp_tests.rs"
     },
     {
@@ -11316,7 +11286,7 @@
       "source_location": "L21",
       "_origin": "ast",
       "id": "playback_restart_mcp_tests_prepopulate_today_with_current_programme",
-      "community": 741,
+      "community": 726,
       "norm_label": "prepopulate_today_with_current_programme()"
     },
     {
@@ -11326,7 +11296,7 @@
       "source_location": "L21",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_restart_mcp_tests_rs_arc",
-      "community": 741,
+      "community": 726,
       "norm_label": "arc"
     },
     {
@@ -11336,7 +11306,7 @@
       "source_location": "L21",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_restart_mcp_tests_rs_serverstate",
-      "community": 741,
+      "community": 726,
       "norm_label": "serverstate"
     },
     {
@@ -11346,7 +11316,7 @@
       "source_location": "L46",
       "_origin": "ast",
       "id": "playback_restart_mcp_tests_spotify_ok_envelope_shape",
-      "community": 741,
+      "community": 726,
       "norm_label": "spotify_ok_envelope_shape()"
     },
     {
@@ -11356,7 +11326,7 @@
       "source_location": "L72",
       "_origin": "ast",
       "id": "playback_restart_mcp_tests_bbc_on_demand_ok_envelope_shape",
-      "community": 741,
+      "community": 726,
       "norm_label": "bbc_on_demand_ok_envelope_shape()"
     },
     {
@@ -11366,7 +11336,7 @@
       "source_location": "L107",
       "_origin": "ast",
       "id": "playback_restart_mcp_tests_bbc_on_demand_seek_failed_envelope_shape",
-      "community": 741,
+      "community": 726,
       "norm_label": "bbc_on_demand_seek_failed_envelope_shape()"
     },
     {
@@ -11376,7 +11346,7 @@
       "source_location": "L141",
       "_origin": "ast",
       "id": "playback_restart_mcp_tests_bbc_live_ok_envelope_shape",
-      "community": 741,
+      "community": 726,
       "norm_label": "bbc_live_ok_envelope_shape()"
     },
     {
@@ -11386,7 +11356,7 @@
       "source_location": "L180",
       "_origin": "ast",
       "id": "playback_restart_mcp_tests_bbc_idle_returns_nothing_playing_envelope",
-      "community": 741,
+      "community": 726,
       "norm_label": "bbc_idle_returns_nothing_playing_envelope()"
     },
     {
@@ -11396,7 +11366,7 @@
       "source_location": "L199",
       "_origin": "ast",
       "id": "playback_restart_mcp_tests_resolver_unreachable_returns_resolver_unavailable_envelope",
-      "community": 741,
+      "community": 726,
       "norm_label": "resolver_unreachable_returns_resolver_unavailable_envelope()"
     },
     {
@@ -11406,7 +11376,7 @@
       "source_location": "L211",
       "_origin": "ast",
       "id": "playback_restart_mcp_tests_schedule_unavailable_envelope_shape",
-      "community": 741,
+      "community": 726,
       "norm_label": "schedule_unavailable_envelope_shape()"
     },
     {
@@ -11416,7 +11386,7 @@
       "source_location": "L242",
       "_origin": "ast",
       "id": "playback_restart_mcp_tests_rewind_out_of_buffer_envelope_shape",
-      "community": 741,
+      "community": 726,
       "norm_label": "rewind_out_of_buffer_envelope_shape()"
     },
     {
@@ -11426,7 +11396,7 @@
       "source_location": "L279",
       "_origin": "ast",
       "id": "playback_restart_mcp_tests_spotify_degraded_preserves_unauthorised_prefix",
-      "community": 741,
+      "community": 726,
       "norm_label": "spotify_degraded_preserves_unauthorised_prefix()"
     },
     {
@@ -11436,7 +11406,7 @@
       "source_location": "L299",
       "_origin": "ast",
       "id": "playback_restart_mcp_tests_spotify_5xx_preserves_restart_failed_prefix",
-      "community": 741,
+      "community": 726,
       "norm_label": "spotify_5xx_preserves_restart_failed_prefix()"
     },
     {
@@ -11446,7 +11416,7 @@
       "source_location": "L327",
       "_origin": "ast",
       "id": "playback_restart_mcp_tests_bbc_live_seek_5xx_preserves_resolver_seek_failed_prefix",
-      "community": 741,
+      "community": 726,
       "norm_label": "bbc_live_seek_5xx_preserves_resolver_seek_failed_prefix()"
     },
     {
@@ -11456,7 +11426,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "playback_resume_provider_mcp_tests",
-      "community": 4,
+      "community": 726,
       "norm_label": "resume_provider_mcp_tests.rs"
     },
     {
@@ -11466,7 +11436,7 @@
       "source_location": "L23",
       "_origin": "ast",
       "id": "playback_resume_provider_mcp_tests_dual_state",
-      "community": 4,
+      "community": 726,
       "norm_label": "dual_state()"
     },
     {
@@ -11476,7 +11446,7 @@
       "source_location": "L23",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_resume_provider_mcp_tests_rs_string",
-      "community": 4,
+      "community": 726,
       "norm_label": "string"
     },
     {
@@ -11486,7 +11456,7 @@
       "source_location": "L23",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_resume_provider_mcp_tests_rs_mockserver",
-      "community": 4,
+      "community": 726,
       "norm_label": "mockserver"
     },
     {
@@ -11496,7 +11466,7 @@
       "source_location": "L23",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_resume_provider_mcp_tests_rs_tempdir",
-      "community": 4,
+      "community": 726,
       "norm_label": "tempdir"
     },
     {
@@ -11506,7 +11476,7 @@
       "source_location": "L23",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_resume_provider_mcp_tests_rs_arc",
-      "community": 4,
+      "community": 726,
       "norm_label": "arc"
     },
     {
@@ -11516,7 +11486,7 @@
       "source_location": "L23",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_resume_provider_mcp_tests_rs_serverstate",
-      "community": 4,
+      "community": 726,
       "norm_label": "serverstate"
     },
     {
@@ -11526,7 +11496,7 @@
       "source_location": "L42",
       "_origin": "ast",
       "id": "playback_resume_provider_mcp_tests_missing_target_returns_missing_target_status",
-      "community": 4,
+      "community": 726,
       "norm_label": "missing_target_returns_missing_target_status()"
     },
     {
@@ -11536,7 +11506,7 @@
       "source_location": "L54",
       "_origin": "ast",
       "id": "playback_resume_provider_mcp_tests_resume_bbc_defensively_pauses_spotify",
-      "community": 4,
+      "community": 726,
       "norm_label": "resume_bbc_defensively_pauses_spotify()"
     },
     {
@@ -11546,7 +11516,7 @@
       "source_location": "L97",
       "_origin": "ast",
       "id": "playback_resume_provider_mcp_tests_resume_spotify_never_played_is_nothing_playing_envelope",
-      "community": 4,
+      "community": 726,
       "norm_label": "resume_spotify_never_played_is_nothing_playing_envelope()"
     },
     {
@@ -11626,7 +11596,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "playback_tests_common",
-      "community": 742,
+      "community": 726,
       "norm_label": "tests_common.rs"
     },
     {
@@ -11636,7 +11606,7 @@
       "source_location": "L21",
       "_origin": "ast",
       "id": "playback_tests_common_test_config",
-      "community": 742,
+      "community": 726,
       "norm_label": "test_config()"
     },
     {
@@ -11646,7 +11616,7 @@
       "source_location": "L21",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_tests_common_rs_config",
-      "community": 742,
+      "community": 726,
       "norm_label": "config"
     },
     {
@@ -11656,7 +11626,7 @@
       "source_location": "L82",
       "_origin": "ast",
       "id": "playback_tests_common_bbc_state",
-      "community": 742,
+      "community": 726,
       "norm_label": "bbc_state()"
     },
     {
@@ -11666,7 +11636,7 @@
       "source_location": "L82",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_tests_common_rs_arc",
-      "community": 742,
+      "community": 726,
       "norm_label": "arc"
     },
     {
@@ -11676,7 +11646,7 @@
       "source_location": "L82",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_tests_common_rs_serverstate",
-      "community": 742,
+      "community": 726,
       "norm_label": "serverstate"
     },
     {
@@ -11686,7 +11656,7 @@
       "source_location": "L86",
       "_origin": "ast",
       "id": "playback_tests_common_bbc_state_with_resolver",
-      "community": 541,
+      "community": 726,
       "norm_label": "bbc_state_with_resolver()"
     },
     {
@@ -11696,7 +11666,7 @@
       "source_location": "L86",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_tests_common_rs_string",
-      "community": 541,
+      "community": 726,
       "norm_label": "string"
     },
     {
@@ -11706,7 +11676,7 @@
       "source_location": "L96",
       "_origin": "ast",
       "id": "playback_tests_common_degraded_spotify_state",
-      "community": 742,
+      "community": 726,
       "norm_label": "degraded_spotify_state()"
     },
     {
@@ -11716,7 +11686,7 @@
       "source_location": "L105",
       "_origin": "ast",
       "id": "playback_tests_common_spotify_token_file",
-      "community": 742,
+      "community": 726,
       "norm_label": "spotify_token_file()"
     },
     {
@@ -11726,7 +11696,7 @@
       "source_location": "L105",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_tests_common_rs_tempdir",
-      "community": 742,
+      "community": 726,
       "norm_label": "tempdir"
     },
     {
@@ -11736,7 +11706,7 @@
       "source_location": "L105",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_tests_common_rs_mockserver",
-      "community": 742,
+      "community": 726,
       "norm_label": "mockserver"
     },
     {
@@ -11746,7 +11716,7 @@
       "source_location": "L105",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_tests_common_rs_pathbuf",
-      "community": 742,
+      "community": 726,
       "norm_label": "pathbuf"
     },
     {
@@ -11756,7 +11726,7 @@
       "source_location": "L135",
       "_origin": "ast",
       "id": "playback_tests_common_attach_spotify_client",
-      "community": 742,
+      "community": 726,
       "norm_label": "attach_spotify_client()"
     },
     {
@@ -11766,7 +11736,7 @@
       "source_location": "L135",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_playback_tests_common_rs_spotifyclient",
-      "community": 742,
+      "community": 726,
       "norm_label": "spotifyclient"
     },
     {
@@ -11776,7 +11746,7 @@
       "source_location": "L147",
       "_origin": "ast",
       "id": "playback_tests_common_spotify_state_with_config",
-      "community": 742,
+      "community": 726,
       "norm_label": "spotify_state_with_config()"
     },
     {
@@ -11786,7 +11756,7 @@
       "source_location": "L169",
       "_origin": "ast",
       "id": "playback_tests_common_spotify_state",
-      "community": 742,
+      "community": 726,
       "norm_label": "spotify_state()"
     },
     {
@@ -11796,7 +11766,7 @@
       "source_location": "L180",
       "_origin": "ast",
       "id": "playback_tests_common_spotify_state_with_resolver",
-      "community": 742,
+      "community": 726,
       "norm_label": "spotify_state_with_resolver()"
     },
     {
@@ -11806,7 +11776,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "playback_volume_mcp_tests",
-      "community": 541,
+      "community": 726,
       "norm_label": "volume_mcp_tests.rs"
     },
     {
@@ -11816,7 +11786,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "playback_volume_mcp_tests_bbc_volume_up_envelope_shape",
-      "community": 541,
+      "community": 726,
       "norm_label": "bbc_volume_up_envelope_shape()"
     },
     {
@@ -11826,7 +11796,7 @@
       "source_location": "L43",
       "_origin": "ast",
       "id": "playback_volume_mcp_tests_spotify_volume_up_envelope_shape",
-      "community": 541,
+      "community": 726,
       "norm_label": "spotify_volume_up_envelope_shape()"
     },
     {
@@ -11836,7 +11806,7 @@
       "source_location": "L74",
       "_origin": "ast",
       "id": "playback_volume_mcp_tests_volume_up_and_down_post_delta_eight_percent",
-      "community": 541,
+      "community": 726,
       "norm_label": "volume_up_and_down_post_delta_eight_percent()"
     },
     {
@@ -11846,7 +11816,7 @@
       "source_location": "L110",
       "_origin": "ast",
       "id": "playback_volume_mcp_tests_resolver_5xx_maps_to_playback_failed_with_prefix",
-      "community": 541,
+      "community": 726,
       "norm_label": "resolver_5xx_maps_to_playback_failed_with_prefix()"
     },
     {
@@ -11856,7 +11826,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "playback_volume_set_mcp_tests",
-      "community": 541,
+      "community": 726,
       "norm_label": "volume_set_mcp_tests.rs"
     },
     {
@@ -11866,7 +11836,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "playback_volume_set_mcp_tests_bbc_volume_set_happy_envelope_shape",
-      "community": 541,
+      "community": 726,
       "norm_label": "bbc_volume_set_happy_envelope_shape()"
     },
     {
@@ -11876,7 +11846,7 @@
       "source_location": "L44",
       "_origin": "ast",
       "id": "playback_volume_set_mcp_tests_bbc_volume_set_level_zero_posts_absolute_percent_zero",
-      "community": 541,
+      "community": 726,
       "norm_label": "bbc_volume_set_level_zero_posts_absolute_percent_zero()"
     },
     {
@@ -11886,7 +11856,7 @@
       "source_location": "L75",
       "_origin": "ast",
       "id": "playback_volume_set_mcp_tests_bbc_volume_set_level_ten_posts_absolute_percent_hundred",
-      "community": 541,
+      "community": 726,
       "norm_label": "bbc_volume_set_level_ten_posts_absolute_percent_hundred()"
     },
     {
@@ -11896,7 +11866,7 @@
       "source_location": "L106",
       "_origin": "ast",
       "id": "playback_volume_set_mcp_tests_volume_set_out_of_range_returns_status_without_resolver_call",
-      "community": 541,
+      "community": 726,
       "norm_label": "volume_set_out_of_range_returns_status_without_resolver_call()"
     },
     {
@@ -11906,7 +11876,7 @@
       "source_location": "L140",
       "_origin": "ast",
       "id": "playback_volume_set_mcp_tests_volume_set_calibrated_table_maps_levels_to_amixer_percent",
-      "community": 541,
+      "community": 726,
       "norm_label": "volume_set_calibrated_table_maps_levels_to_amixer_percent()"
     },
     {
@@ -11916,7 +11886,7 @@
       "source_location": "L193",
       "_origin": "ast",
       "id": "playback_volume_set_mcp_tests_volume_set_missing_level_returns_status_without_resolver_call",
-      "community": 541,
+      "community": 726,
       "norm_label": "volume_set_missing_level_returns_status_without_resolver_call()"
     },
     {
@@ -12046,7 +12016,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "http_shopping",
-      "community": 39,
+      "community": 12,
       "norm_label": "shopping.rs"
     },
     {
@@ -12056,7 +12026,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "http_shopping_execute_add_to_shopping_list",
-      "community": 39,
+      "community": 12,
       "norm_label": "execute_add_to_shopping_list()"
     },
     {
@@ -12066,7 +12036,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_arc",
-      "community": 39,
+      "community": 12,
       "norm_label": "arc"
     },
     {
@@ -12076,7 +12046,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_serverstate",
-      "community": 39,
+      "community": 12,
       "norm_label": "serverstate"
     },
     {
@@ -12086,7 +12056,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_result",
-      "community": 39,
+      "community": 12,
       "norm_label": "result"
     },
     {
@@ -12096,7 +12066,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_value",
-      "community": 39,
+      "community": 12,
       "norm_label": "value"
     },
     {
@@ -12106,7 +12076,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_shopping_rs_apperror",
-      "community": 39,
+      "community": 12,
       "norm_label": "apperror"
     },
     {
@@ -12256,7 +12226,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "http_tools",
-      "community": 39,
+      "community": 12,
       "norm_label": "tools.rs"
     },
     {
@@ -12266,7 +12236,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "http_tools_post_tool",
-      "community": 39,
+      "community": 12,
       "norm_label": "post_tool()"
     },
     {
@@ -12276,7 +12246,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_state",
-      "community": 39,
+      "community": 12,
       "norm_label": "state"
     },
     {
@@ -12286,7 +12256,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_arc",
-      "community": 39,
+      "community": 12,
       "norm_label": "arc"
     },
     {
@@ -12296,7 +12266,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_serverstate",
-      "community": 39,
+      "community": 12,
       "norm_label": "serverstate"
     },
     {
@@ -12306,7 +12276,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_path",
-      "community": 39,
+      "community": 12,
       "norm_label": "path"
     },
     {
@@ -12316,7 +12286,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_string",
-      "community": 39,
+      "community": 12,
       "norm_label": "string"
     },
     {
@@ -12326,7 +12296,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_result",
-      "community": 39,
+      "community": 12,
       "norm_label": "result"
     },
     {
@@ -12336,7 +12306,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_json",
-      "community": 39,
+      "community": 12,
       "norm_label": "json"
     },
     {
@@ -12346,7 +12316,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_value",
-      "community": 39,
+      "community": 12,
       "norm_label": "value"
     },
     {
@@ -12356,7 +12326,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_jsonrejection",
-      "community": 39,
+      "community": 12,
       "norm_label": "jsonrejection"
     },
     {
@@ -12366,7 +12336,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_intoresponse",
-      "community": 39,
+      "community": 12,
       "norm_label": "intoresponse"
     },
     {
@@ -12376,7 +12346,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_http_tools_rs_apperror",
-      "community": 39,
+      "community": 12,
       "norm_label": "apperror"
     },
     {
@@ -13086,7 +13056,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "playback_ops_back_to_live",
-      "community": 739,
+      "community": 80,
       "norm_label": "back_to_live.rs"
     },
     {
@@ -13096,7 +13066,7 @@
       "source_location": "L20",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_backtoliveprecheck",
-      "community": 739,
+      "community": 80,
       "norm_label": "backtoliveprecheck"
     },
     {
@@ -13106,7 +13076,7 @@
       "source_location": "L38",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_backtoliveseekoutcome",
-      "community": 739,
+      "community": 80,
       "norm_label": "backtoliveseekoutcome"
     },
     {
@@ -13116,7 +13086,7 @@
       "source_location": "L57",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_back_to_live_precheck",
-      "community": 739,
+      "community": 80,
       "norm_label": "back_to_live_precheck()"
     },
     {
@@ -13126,7 +13096,7 @@
       "source_location": "L57",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_back_to_live_rs_arc",
-      "community": 739,
+      "community": 80,
       "norm_label": "arc"
     },
     {
@@ -13136,7 +13106,7 @@
       "source_location": "L57",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_back_to_live_rs_serverstate",
-      "community": 739,
+      "community": 80,
       "norm_label": "serverstate"
     },
     {
@@ -13146,7 +13116,7 @@
       "source_location": "L96",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_back_to_live_seek",
-      "community": 739,
+      "community": 80,
       "norm_label": "back_to_live_seek()"
     },
     {
@@ -13156,7 +13126,7 @@
       "source_location": "L96",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_back_to_live_rs_result",
-      "community": 739,
+      "community": 80,
       "norm_label": "result"
     },
     {
@@ -13166,7 +13136,7 @@
       "source_location": "L96",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_back_to_live_rs_playbackopserror",
-      "community": 739,
+      "community": 80,
       "norm_label": "playbackopserror"
     },
     {
@@ -13176,7 +13146,7 @@
       "source_location": "L130",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_test_config",
-      "community": 739,
+      "community": 80,
       "norm_label": "test_config()"
     },
     {
@@ -13186,7 +13156,7 @@
       "source_location": "L130",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_back_to_live_rs_config",
-      "community": 739,
+      "community": 80,
       "norm_label": "config"
     },
     {
@@ -13196,7 +13166,7 @@
       "source_location": "L196",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_bbc_state",
-      "community": 739,
+      "community": 80,
       "norm_label": "bbc_state()"
     },
     {
@@ -13206,7 +13176,7 @@
       "source_location": "L201",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_state_with_resolver",
-      "community": 739,
+      "community": 80,
       "norm_label": "state_with_resolver()"
     },
     {
@@ -13216,7 +13186,7 @@
       "source_location": "L201",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_playback_ops_back_to_live_rs_string",
-      "community": 739,
+      "community": 80,
       "norm_label": "string"
     },
     {
@@ -13226,7 +13196,7 @@
       "source_location": "L210",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_with_spotify_provider",
-      "community": 739,
+      "community": 80,
       "norm_label": "with_spotify_provider()"
     },
     {
@@ -13236,7 +13206,7 @@
       "source_location": "L221",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_precheck_spotify_returns_not_applicable_no_resolver_call",
-      "community": 739,
+      "community": 80,
       "norm_label": "precheck_spotify_returns_not_applicable_no_resolver_call()"
     },
     {
@@ -13246,7 +13216,7 @@
       "source_location": "L234",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_precheck_bbc_resolver_unreachable_returns_resolver_unavailable",
-      "community": 739,
+      "community": 80,
       "norm_label": "precheck_bbc_resolver_unreachable_returns_resolver_unavailable()"
     },
     {
@@ -13256,7 +13226,7 @@
       "source_location": "L243",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_precheck_bbc_idle_returns_nothing_playing",
-      "community": 739,
+      "community": 80,
       "norm_label": "precheck_bbc_idle_returns_nothing_playing()"
     },
     {
@@ -13266,7 +13236,7 @@
       "source_location": "L259",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_precheck_bbc_stopped_returns_nothing_playing",
-      "community": 739,
+      "community": 80,
       "norm_label": "precheck_bbc_stopped_returns_nothing_playing()"
     },
     {
@@ -13276,7 +13246,7 @@
       "source_location": "L275",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_precheck_bbc_playing_no_station_id_returns_on_demand_no_op",
-      "community": 739,
+      "community": 80,
       "norm_label": "precheck_bbc_playing_no_station_id_returns_on_demand_no_op()"
     },
     {
@@ -13286,7 +13256,7 @@
       "source_location": "L294",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_precheck_bbc_playing_with_station_id_returns_live_ready",
-      "community": 739,
+      "community": 80,
       "norm_label": "precheck_bbc_playing_with_station_id_returns_live_ready()"
     },
     {
@@ -13296,7 +13266,7 @@
       "source_location": "L315",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_seek_swapped_true_returns_ok_swapped_true",
-      "community": 739,
+      "community": 80,
       "norm_label": "seek_swapped_true_returns_ok_swapped_true()"
     },
     {
@@ -13306,7 +13276,7 @@
       "source_location": "L337",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_seek_swapped_false_returns_ok_swapped_false",
-      "community": 739,
+      "community": 80,
       "norm_label": "seek_swapped_false_returns_ok_swapped_false()"
     },
     {
@@ -13316,7 +13286,7 @@
       "source_location": "L359",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_seek_no_active_live_playback_returns_nothing_playing",
-      "community": 739,
+      "community": 80,
       "norm_label": "seek_no_active_live_playback_returns_nothing_playing()"
     },
     {
@@ -13326,7 +13296,7 @@
       "source_location": "L379",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_seek_out_of_buffer_returns_out_of_buffer",
-      "community": 739,
+      "community": 80,
       "norm_label": "seek_out_of_buffer_returns_out_of_buffer()"
     },
     {
@@ -13336,7 +13306,7 @@
       "source_location": "L400",
       "_origin": "ast",
       "id": "playback_ops_back_to_live_seek_resolver_5xx_returns_resolver_seek_failed",
-      "community": 739,
+      "community": 80,
       "norm_label": "seek_resolver_5xx_returns_resolver_seek_failed()"
     },
     {
@@ -16166,7 +16136,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "resolve_mod",
-      "community": 270,
+      "community": 703,
       "norm_label": "mod.rs"
     },
     {
@@ -16176,7 +16146,7 @@
       "source_location": "L34",
       "_origin": "ast",
       "id": "resolve_mod_vm_client",
-      "community": 270,
+      "community": 703,
       "norm_label": "vm_client()"
     },
     {
@@ -16186,7 +16156,7 @@
       "source_location": "L34",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_resolve_mod_rs_config",
-      "community": 270,
+      "community": 703,
       "norm_label": "config"
     },
     {
@@ -16196,7 +16166,7 @@
       "source_location": "L34",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_resolve_mod_rs_result",
-      "community": 270,
+      "community": 703,
       "norm_label": "result"
     },
     {
@@ -16206,7 +16176,7 @@
       "source_location": "L34",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_resolve_mod_rs_client",
-      "community": 270,
+      "community": 703,
       "norm_label": "client"
     },
     {
@@ -16216,7 +16186,7 @@
       "source_location": "L38",
       "_origin": "ast",
       "id": "resolve_mod_resolver_base",
-      "community": 270,
+      "community": 703,
       "norm_label": "resolver_base()"
     },
     {
@@ -16226,7 +16196,7 @@
       "source_location": "L38",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_resolve_mod_rs_string",
-      "community": 270,
+      "community": 703,
       "norm_label": "string"
     },
     {
@@ -17316,7 +17286,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_schedule_cache",
-      "community": 270,
+      "community": 262,
       "norm_label": "schedule_cache.rs"
     },
     {
@@ -17326,7 +17296,7 @@
       "source_location": "L18",
       "_origin": "ast",
       "id": "src_schedule_cache_schedulecache",
-      "community": 270,
+      "community": 262,
       "norm_label": "schedulecache"
     },
     {
@@ -17336,7 +17306,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_schedule_cache_rs_hashmap",
-      "community": 270,
+      "community": 262,
       "norm_label": "hashmap"
     },
     {
@@ -17346,7 +17316,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_schedule_cache_rs_string",
-      "community": 270,
+      "community": 262,
       "norm_label": "string"
     },
     {
@@ -17356,7 +17326,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_schedule_cache_rs_naivedate",
-      "community": 270,
+      "community": 262,
       "norm_label": "naivedate"
     },
     {
@@ -17366,7 +17336,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "cachedentry",
-      "community": 270,
+      "community": 262,
       "norm_label": "cachedentry"
     },
     {
@@ -17376,7 +17346,7 @@
       "source_location": "L23",
       "_origin": "ast",
       "id": "src_schedule_cache_cachedentry",
-      "community": 270,
+      "community": 262,
       "norm_label": "cachedentry"
     },
     {
@@ -17386,7 +17356,7 @@
       "source_location": "L24",
       "_origin": "ast",
       "id": "schedule",
-      "community": 270,
+      "community": 262,
       "norm_label": "schedule"
     },
     {
@@ -17396,7 +17366,7 @@
       "source_location": "L25",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_schedule_cache_rs_instant",
-      "community": 270,
+      "community": 262,
       "norm_label": "instant"
     },
     {
@@ -17406,7 +17376,7 @@
       "source_location": "L29",
       "_origin": "ast",
       "id": "src_schedule_cache_schedulecache_new",
-      "community": 270,
+      "community": 262,
       "norm_label": ".new()"
     },
     {
@@ -17416,7 +17386,7 @@
       "source_location": "L29",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_schedule_cache_rs_self",
-      "community": 270,
+      "community": 262,
       "norm_label": "self"
     },
     {
@@ -17426,7 +17396,7 @@
       "source_location": "L36",
       "_origin": "ast",
       "id": "src_schedule_cache_schedulecache_get",
-      "community": 270,
+      "community": 262,
       "norm_label": ".get()"
     },
     {
@@ -17436,7 +17406,7 @@
       "source_location": "L36",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_schedule_cache_rs_option",
-      "community": 270,
+      "community": 262,
       "norm_label": "option"
     },
     {
@@ -17446,7 +17416,7 @@
       "source_location": "L45",
       "_origin": "ast",
       "id": "src_schedule_cache_schedulecache_insert",
-      "community": 270,
+      "community": 262,
       "norm_label": ".insert()"
     },
     {
@@ -17456,7 +17426,7 @@
       "source_location": "L62",
       "_origin": "ast",
       "id": "src_schedule_cache_fixture_schedule",
-      "community": 270,
+      "community": 262,
       "norm_label": "fixture_schedule()"
     },
     {
@@ -17466,7 +17436,7 @@
       "source_location": "L74",
       "_origin": "ast",
       "id": "src_schedule_cache_returns_none_when_empty",
-      "community": 270,
+      "community": 262,
       "norm_label": "returns_none_when_empty()"
     },
     {
@@ -17476,7 +17446,7 @@
       "source_location": "L81",
       "_origin": "ast",
       "id": "src_schedule_cache_returns_value_after_insert",
-      "community": 270,
+      "community": 262,
       "norm_label": "returns_value_after_insert()"
     },
     {
@@ -17486,7 +17456,7 @@
       "source_location": "L90",
       "_origin": "ast",
       "id": "src_schedule_cache_different_station_misses",
-      "community": 270,
+      "community": 262,
       "norm_label": "different_station_misses()"
     },
     {
@@ -17850,20 +17820,10 @@
       "norm_label": "eqconfig"
     },
     {
-      "label": "EqProfile",
-      "file_type": "code",
-      "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L138",
-      "_origin": "ast",
-      "id": "eqprofile",
-      "community": 689,
-      "norm_label": "eqprofile"
-    },
-    {
       "label": "AtomicBool",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L143",
+      "source_location": "L139",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_atomicbool",
       "community": 122,
@@ -17873,7 +17833,7 @@
       "label": "AtomicU64",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L148",
+      "source_location": "L144",
       "_origin": "ast",
       "id": "atomicu64",
       "community": 122,
@@ -17883,7 +17843,7 @@
       "label": "Instant",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L151",
+      "source_location": "L147",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_instant",
       "community": 697,
@@ -17893,7 +17853,7 @@
       "label": "warmup_should_lead_in()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L158",
+      "source_location": "L154",
       "_origin": "ast",
       "id": "src_server_warmup_should_lead_in",
       "community": 697,
@@ -17903,7 +17863,7 @@
       "label": "HealthCache",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L178",
+      "source_location": "L174",
       "_origin": "ast",
       "id": "src_server_healthcache",
       "community": 305,
@@ -17913,7 +17873,7 @@
       "label": "CachedDependencyHealth",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L179",
+      "source_location": "L175",
       "_origin": "ast",
       "id": "cacheddependencyhealth",
       "community": 305,
@@ -17923,7 +17883,7 @@
       "label": "CachedDependencyHealth",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L186",
+      "source_location": "L182",
       "_origin": "ast",
       "id": "src_server_cacheddependencyhealth",
       "community": 697,
@@ -17933,7 +17893,7 @@
       "label": "DependencyHealth",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L188",
+      "source_location": "L184",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_dependencyhealth",
       "community": 697,
@@ -17943,7 +17903,7 @@
       "label": "HealthResponse",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L192",
+      "source_location": "L188",
       "_origin": "ast",
       "id": "src_server_healthresponse",
       "community": 697,
@@ -17953,7 +17913,7 @@
       "label": "OrchestratorHealth",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L193",
+      "source_location": "L189",
       "_origin": "ast",
       "id": "orchestratorhealth",
       "community": 697,
@@ -17963,7 +17923,7 @@
       "label": "WhatsAppHealth",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L197",
+      "source_location": "L193",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_whatsapphealth",
       "community": 697,
@@ -17973,7 +17933,7 @@
       "label": "SpotifyHealth",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L198",
+      "source_location": "L194",
       "_origin": "ast",
       "id": "spotifyhealth",
       "community": 697,
@@ -17983,7 +17943,7 @@
       "label": "SpotifyHealth",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L207",
+      "source_location": "L203",
       "_origin": "ast",
       "id": "src_server_spotifyhealth",
       "community": 305,
@@ -17993,7 +17953,7 @@
       "label": "WhatsAppHealth",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L217",
+      "source_location": "L213",
       "_origin": "ast",
       "id": "src_server_whatsapphealth",
       "community": 305,
@@ -18003,7 +17963,7 @@
       "label": "OrchestratorHealth",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L240",
+      "source_location": "L236",
       "_origin": "ast",
       "id": "src_server_orchestratorhealth",
       "community": 305,
@@ -18013,7 +17973,7 @@
       "label": "DependencyHealth",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L247",
+      "source_location": "L243",
       "_origin": "ast",
       "id": "src_server_dependencyhealth",
       "community": 305,
@@ -18023,7 +17983,7 @@
       "label": "BbcContentKind",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L262",
+      "source_location": "L258",
       "_origin": "ast",
       "id": "src_server_bbccontentkind",
       "community": 305,
@@ -18033,7 +17993,7 @@
       "label": "LastBbc",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L272",
+      "source_location": "L268",
       "_origin": "ast",
       "id": "src_server_lastbbc",
       "community": 305,
@@ -18043,7 +18003,7 @@
       "label": "LastSpotify",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L288",
+      "source_location": "L284",
       "_origin": "ast",
       "id": "src_server_lastspotify",
       "community": 305,
@@ -18053,7 +18013,7 @@
       "label": "ContextKind",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L290",
+      "source_location": "L286",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_contextkind",
       "community": 305,
@@ -18063,7 +18023,7 @@
       "label": "NowPlayingState",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L299",
+      "source_location": "L295",
       "_origin": "ast",
       "id": "src_server_nowplayingstate",
       "community": 305,
@@ -18073,7 +18033,7 @@
       "label": ".with_waste_loader_registry()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L323",
+      "source_location": "L319",
       "_origin": "ast",
       "id": "src_server_serverstate_with_waste_loader_registry",
       "community": 689,
@@ -18083,7 +18043,7 @@
       "label": "Self",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L323",
+      "source_location": "L319",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_self",
       "community": 689,
@@ -18093,7 +18053,7 @@
       "label": ".new()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L339",
+      "source_location": "L335",
       "_origin": "ast",
       "id": "src_server_serverstate_new",
       "community": 689,
@@ -18103,7 +18063,7 @@
       "label": "Result",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L339",
+      "source_location": "L335",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_result",
       "community": 689,
@@ -18113,7 +18073,7 @@
       "label": ".new_with_lights()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L348",
+      "source_location": "L344",
       "_origin": "ast",
       "id": "src_server_serverstate_new_with_lights",
       "community": 689,
@@ -18123,7 +18083,7 @@
       "label": ".note_kitchen_signal()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L635",
+      "source_location": "L630",
       "_origin": "ast",
       "id": "src_server_serverstate_note_kitchen_signal",
       "community": 122,
@@ -18133,7 +18093,7 @@
       "label": ".set_warmup_lead_in_enabled()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L643",
+      "source_location": "L638",
       "_origin": "ast",
       "id": "src_server_serverstate_set_warmup_lead_in_enabled",
       "community": 122,
@@ -18143,7 +18103,7 @@
       "label": ".should_warmup_lead_in()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L651",
+      "source_location": "L646",
       "_origin": "ast",
       "id": "src_server_serverstate_should_warmup_lead_in",
       "community": 697,
@@ -18153,17 +18113,27 @@
       "label": ".apply_content_eq()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L672",
+      "source_location": "L668",
       "_origin": "ast",
       "id": "src_server_serverstate_apply_content_eq",
       "community": 689,
       "norm_label": ".apply_content_eq()"
     },
     {
+      "label": "EqProfile",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/src/server.rs",
+      "source_location": "L668",
+      "_origin": "ast",
+      "id": "eqprofile",
+      "community": 689,
+      "norm_label": "eqprofile"
+    },
+    {
       "label": "run_server()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L708",
+      "source_location": "L695",
       "_origin": "ast",
       "id": "src_server_run_server",
       "community": 689,
@@ -18173,7 +18143,7 @@
       "label": "warm_inference_services()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L788",
+      "source_location": "L775",
       "_origin": "ast",
       "id": "src_server_warm_inference_services",
       "community": 704,
@@ -18183,7 +18153,7 @@
       "label": "Duration",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L788",
+      "source_location": "L775",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_server_rs_duration",
       "community": 704,
@@ -18193,7 +18163,7 @@
       "label": "warm_once()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L804",
+      "source_location": "L791",
       "_origin": "ast",
       "id": "src_server_warm_once",
       "community": 704,
@@ -18203,7 +18173,7 @@
       "label": "now_rfc3339()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L819",
+      "source_location": "L806",
       "_origin": "ast",
       "id": "src_server_now_rfc3339",
       "community": 533,
@@ -18213,7 +18183,7 @@
       "label": "disabled_never_warms()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L831",
+      "source_location": "L818",
       "_origin": "ast",
       "id": "src_server_disabled_never_warms",
       "community": 305,
@@ -18223,7 +18193,7 @@
       "label": "playing_now_never_warms()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L842",
+      "source_location": "L829",
       "_origin": "ast",
       "id": "src_server_playing_now_never_warms",
       "community": 305,
@@ -18233,7 +18203,7 @@
       "label": "enabled_idle_warms_by_default()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L848",
+      "source_location": "L835",
       "_origin": "ast",
       "id": "src_server_enabled_idle_warms_by_default",
       "community": 305,
@@ -18243,7 +18213,7 @@
       "label": "recent_signal_inside_skip_window_does_not_warm()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L854",
+      "source_location": "L841",
       "_origin": "ast",
       "id": "src_server_recent_signal_inside_skip_window_does_not_warm",
       "community": 305,
@@ -18253,7 +18223,7 @@
       "label": "old_signal_past_skip_window_warms()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L861",
+      "source_location": "L848",
       "_origin": "ast",
       "id": "src_server_old_signal_past_skip_window_warms",
       "community": 305,
@@ -18263,7 +18233,7 @@
       "label": "no_prior_signal_warms_even_with_skip_window()",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L868",
+      "source_location": "L855",
       "_origin": "ast",
       "id": "src_server_no_prior_signal_warms_even_with_skip_window",
       "community": 305,
@@ -18546,7 +18516,7 @@
       "source_location": "L103",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_new",
-      "community": 436,
+      "community": 83,
       "norm_label": ".new()"
     },
     {
@@ -18556,7 +18526,7 @@
       "source_location": "L103",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_self",
-      "community": 436,
+      "community": 83,
       "norm_label": "self"
     },
     {
@@ -18566,7 +18536,7 @@
       "source_location": "L107",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_match_regex",
-      "community": 83,
+      "community": 436,
       "norm_label": ".match_regex()"
     },
     {
@@ -18576,7 +18546,7 @@
       "source_location": "L107",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_utterance",
-      "community": 83,
+      "community": 436,
       "norm_label": "utterance"
     },
     {
@@ -18586,7 +18556,7 @@
       "source_location": "L107",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_option",
-      "community": 83,
+      "community": 436,
       "norm_label": "option"
     },
     {
@@ -18606,7 +18576,7 @@
       "source_location": "L130",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_matches_bbc_keyword",
-      "community": 83,
+      "community": 436,
       "norm_label": ".matches_bbc_keyword()"
     },
     {
@@ -18626,7 +18596,7 @@
       "source_location": "L139",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_default",
-      "community": 436,
+      "community": 83,
       "norm_label": ".default()"
     },
     {
@@ -18736,7 +18706,7 @@
       "source_location": "L182",
       "_origin": "ast",
       "id": "skills_bbc_bbcskill_claim",
-      "community": 83,
+      "community": 436,
       "norm_label": ".claim()"
     },
     {
@@ -18746,7 +18716,7 @@
       "source_location": "L182",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_claim",
-      "community": 83,
+      "community": 436,
       "norm_label": "claim"
     },
     {
@@ -18796,7 +18766,7 @@
       "source_location": "L266",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_value",
-      "community": 83,
+      "community": 436,
       "norm_label": "value"
     },
     {
@@ -18926,7 +18896,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "skills_bbc_execute_resolve_and_play",
-      "community": 83,
+      "community": 436,
       "norm_label": "execute_resolve_and_play()"
     },
     {
@@ -18936,7 +18906,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_arc",
-      "community": 83,
+      "community": 436,
       "norm_label": "arc"
     },
     {
@@ -18946,7 +18916,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_serverstate",
-      "community": 83,
+      "community": 436,
       "norm_label": "serverstate"
     },
     {
@@ -18956,7 +18926,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_contenttype",
-      "community": 83,
+      "community": 436,
       "norm_label": "contenttype"
     },
     {
@@ -18966,7 +18936,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_string",
-      "community": 83,
+      "community": 436,
       "norm_label": "string"
     },
     {
@@ -18976,7 +18946,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_bbc_rs_apperror",
-      "community": 83,
+      "community": 436,
       "norm_label": "apperror"
     },
     {
@@ -18986,7 +18956,7 @@
       "source_location": "L567",
       "_origin": "ast",
       "id": "skills_bbc_execute_search",
-      "community": 83,
+      "community": 436,
       "norm_label": "execute_search()"
     },
     {
@@ -19026,7 +18996,7 @@
       "source_location": "L626",
       "_origin": "ast",
       "id": "skills_bbc_match_regex_recognises_live_station_phrase",
-      "community": 83,
+      "community": 436,
       "norm_label": "match_regex_recognises_live_station_phrase()"
     },
     {
@@ -19126,7 +19096,7 @@
       "source_location": "L798",
       "_origin": "ast",
       "id": "skills_bbc_claim_stashes_resolved_command",
-      "community": 83,
+      "community": 436,
       "norm_label": "claim_stashes_resolved_command()"
     },
     {
@@ -19146,7 +19116,7 @@
       "source_location": "L841",
       "_origin": "ast",
       "id": "skills_bbc_bbc_scoped_does_not_hallucinate_a_famous_title",
-      "community": 436,
+      "community": 83,
       "norm_label": "bbc_scoped_does_not_hallucinate_a_famous_title()"
     },
     {
@@ -19596,7 +19566,7 @@
       "source_location": "L359",
       "_origin": "ast",
       "id": "control_lights_colour_known_vocabulary",
-      "community": 37,
+      "community": 709,
       "norm_label": "known_vocabulary()"
     },
     {
@@ -19606,7 +19576,7 @@
       "source_location": "L359",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_control_lights_colour_rs_vec",
-      "community": 37,
+      "community": 709,
       "norm_label": "vec"
     },
     {
@@ -19846,7 +19816,7 @@
       "source_location": "L756",
       "_origin": "ast",
       "id": "control_lights_colour_known_vocabulary_is_non_empty_and_fully_resolvable",
-      "community": 37,
+      "community": 709,
       "norm_label": "known_vocabulary_is_non_empty_and_fully_resolvable()"
     },
     {
@@ -22786,7 +22756,7 @@
       "source_location": "L12",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_maths_parser_rs_string",
-      "community": 58,
+      "community": 541,
       "norm_label": "string"
     },
     {
@@ -22826,7 +22796,7 @@
       "source_location": "L124",
       "_origin": "ast",
       "id": "maths_parser_match_fraction_prefix",
-      "community": 58,
+      "community": 541,
       "norm_label": "match_fraction_prefix()"
     },
     {
@@ -22846,7 +22816,7 @@
       "source_location": "L139",
       "_origin": "ast",
       "id": "maths_parser_word_to_single_number",
-      "community": 707,
+      "community": 58,
       "norm_label": "word_to_single_number()"
     },
     {
@@ -22856,7 +22826,7 @@
       "source_location": "L173",
       "_origin": "ast",
       "id": "maths_parser_word_to_units",
-      "community": 707,
+      "community": 58,
       "norm_label": "word_to_units()"
     },
     {
@@ -22866,7 +22836,7 @@
       "source_location": "L188",
       "_origin": "ast",
       "id": "maths_parser_word_to_tens",
-      "community": 707,
+      "community": 58,
       "norm_label": "word_to_tens()"
     },
     {
@@ -22876,7 +22846,7 @@
       "source_location": "L202",
       "_origin": "ast",
       "id": "maths_parser_parse_word_below_hundred",
-      "community": 707,
+      "community": 58,
       "norm_label": "parse_word_below_hundred()"
     },
     {
@@ -22886,7 +22856,7 @@
       "source_location": "L220",
       "_origin": "ast",
       "id": "maths_parser_parse_hundreds",
-      "community": 707,
+      "community": 58,
       "norm_label": "parse_hundreds()"
     },
     {
@@ -22896,7 +22866,7 @@
       "source_location": "L236",
       "_origin": "ast",
       "id": "maths_parser_parse_integer",
-      "community": 58,
+      "community": 541,
       "norm_label": "parse_integer()"
     },
     {
@@ -22906,7 +22876,7 @@
       "source_location": "L247",
       "_origin": "ast",
       "id": "maths_parser_parse_mixed_number",
-      "community": 58,
+      "community": 541,
       "norm_label": "parse_mixed_number()"
     },
     {
@@ -22916,7 +22886,7 @@
       "source_location": "L260",
       "_origin": "ast",
       "id": "maths_parser_fmt_num",
-      "community": 58,
+      "community": 541,
       "norm_label": "fmt_num()"
     },
     {
@@ -22926,7 +22896,7 @@
       "source_location": "L270",
       "_origin": "ast",
       "id": "maths_parser_parse_number",
-      "community": 58,
+      "community": 541,
       "norm_label": "parse_number()"
     },
     {
@@ -22936,7 +22906,7 @@
       "source_location": "L293",
       "_origin": "ast",
       "id": "maths_parser_make_calculate",
-      "community": 58,
+      "community": 541,
       "norm_label": "make_calculate()"
     },
     {
@@ -22976,7 +22946,7 @@
       "source_location": "L321",
       "_origin": "ast",
       "id": "maths_parser_strip_trailing_unit",
-      "community": 58,
+      "community": 541,
       "norm_label": "strip_trailing_unit()"
     },
     {
@@ -22986,7 +22956,7 @@
       "source_location": "L331",
       "_origin": "ast",
       "id": "maths_parser_match_percent",
-      "community": 58,
+      "community": 541,
       "norm_label": "match_percent()"
     },
     {
@@ -22996,7 +22966,7 @@
       "source_location": "L346",
       "_origin": "ast",
       "id": "maths_parser_match_fraction_of",
-      "community": 58,
+      "community": 541,
       "norm_label": "match_fraction_of()"
     },
     {
@@ -23006,7 +22976,7 @@
       "source_location": "L358",
       "_origin": "ast",
       "id": "maths_parser_match_arithmetic",
-      "community": 58,
+      "community": 541,
       "norm_label": "match_arithmetic()"
     },
     {
@@ -23016,7 +22986,7 @@
       "source_location": "L382",
       "_origin": "ast",
       "id": "maths_parser_match_multiplier_verb",
-      "community": 58,
+      "community": 541,
       "norm_label": "match_multiplier_verb()"
     },
     {
@@ -23026,7 +22996,7 @@
       "source_location": "L399",
       "_origin": "ast",
       "id": "maths_parser_match_recipe_scaling",
-      "community": 58,
+      "community": 541,
       "norm_label": "match_recipe_scaling()"
     },
     {
@@ -23046,7 +23016,7 @@
       "source_location": "L447",
       "_origin": "ast",
       "id": "maths_parser_is_volume_unit",
-      "community": 58,
+      "community": 33,
       "norm_label": "is_volume_unit()"
     },
     {
@@ -23186,7 +23156,7 @@
       "source_location": "L799",
       "_origin": "ast",
       "id": "maths_parser_calc_expr",
-      "community": 58,
+      "community": 33,
       "norm_label": "calc_expr()"
     },
     {
@@ -28216,7 +28186,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "playback_control_skip",
-      "community": 651,
+      "community": 641,
       "norm_label": "skip.rs"
     },
     {
@@ -28226,7 +28196,7 @@
       "source_location": "L15",
       "_origin": "ast",
       "id": "playback_control_skip_dispatch_skip",
-      "community": 651,
+      "community": 641,
       "norm_label": "dispatch_skip()"
     },
     {
@@ -28236,7 +28206,7 @@
       "source_location": "L15",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_skip_rs_orchestratorcontext",
-      "community": 651,
+      "community": 641,
       "norm_label": "orchestratorcontext"
     },
     {
@@ -28246,7 +28216,7 @@
       "source_location": "L15",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_skip_rs_resolvedcommand",
-      "community": 651,
+      "community": 641,
       "norm_label": "resolvedcommand"
     },
     {
@@ -28256,7 +28226,7 @@
       "source_location": "L15",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_skip_rs_intentvia",
-      "community": 651,
+      "community": 641,
       "norm_label": "intentvia"
     },
     {
@@ -28266,7 +28236,7 @@
       "source_location": "L15",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_skip_rs_playbackaction",
-      "community": 651,
+      "community": 641,
       "norm_label": "playbackaction"
     },
     {
@@ -28276,7 +28246,7 @@
       "source_location": "L15",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_skip_rs_result",
-      "community": 651,
+      "community": 641,
       "norm_label": "result"
     },
     {
@@ -28286,7 +28256,7 @@
       "source_location": "L15",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_skip_rs_skilloutcome",
-      "community": 651,
+      "community": 641,
       "norm_label": "skilloutcome"
     },
     {
@@ -28296,7 +28266,7 @@
       "source_location": "L15",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_skip_rs_skillfailure",
-      "community": 651,
+      "community": 641,
       "norm_label": "skillfailure"
     },
     {
@@ -28306,7 +28276,7 @@
       "source_location": "L155",
       "_origin": "ast",
       "id": "playback_control_skip_bbc_next_returns_graceful_refusal",
-      "community": 651,
+      "community": 641,
       "norm_label": "bbc_next_returns_graceful_refusal()"
     },
     {
@@ -28316,7 +28286,7 @@
       "source_location": "L183",
       "_origin": "ast",
       "id": "playback_control_skip_bbc_previous_returns_graceful_refusal",
-      "community": 651,
+      "community": 641,
       "norm_label": "bbc_previous_returns_graceful_refusal()"
     },
     {
@@ -28326,7 +28296,7 @@
       "source_location": "L201",
       "_origin": "ast",
       "id": "playback_control_skip_spotify_next_success_returns_silent_envelope",
-      "community": 651,
+      "community": 641,
       "norm_label": "spotify_next_success_returns_silent_envelope()"
     },
     {
@@ -28336,7 +28306,7 @@
       "source_location": "L233",
       "_origin": "ast",
       "id": "playback_control_skip_spotify_next_no_active_session_returns_failure",
-      "community": 651,
+      "community": 641,
       "norm_label": "spotify_next_no_active_session_returns_failure()"
     },
     {
@@ -28506,7 +28476,7 @@
       "source_location": "L201",
       "_origin": "ast",
       "id": "playback_control_tests_common_volume_up_resolved",
-      "community": 103,
+      "community": 651,
       "norm_label": "volume_up_resolved()"
     },
     {
@@ -28626,7 +28596,7 @@
       "source_location": "L205",
       "_origin": "ast",
       "id": "playback_control_volume_spotify_volume_up_posts_to_volume_host_not_spotify_api",
-      "community": 103,
+      "community": 651,
       "norm_label": "spotify_volume_up_posts_to_volume_host_not_spotify_api()"
     },
     {
@@ -28636,7 +28606,7 @@
       "source_location": "L310",
       "_origin": "ast",
       "id": "playback_control_volume_bbc_volume_up_posts_to_volume_host",
-      "community": 103,
+      "community": 651,
       "norm_label": "bbc_volume_up_posts_to_volume_host()"
     },
     {
@@ -28646,7 +28616,7 @@
       "source_location": "L339",
       "_origin": "ast",
       "id": "playback_control_volume_bbc_volume_up_clamped_surfaces_clamped_true",
-      "community": 103,
+      "community": 651,
       "norm_label": "bbc_volume_up_clamped_surfaces_clamped_true()"
     },
     {
@@ -32306,7 +32276,7 @@
       "source_location": "L147",
       "_origin": "ast",
       "id": "skills_waste_collection_match_token",
-      "community": 111,
+      "community": 70,
       "norm_label": "match_token()"
     },
     {
@@ -32316,7 +32286,7 @@
       "source_location": "L154",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_stream",
-      "community": 111,
+      "community": 70,
       "norm_label": "parse_stream()"
     },
     {
@@ -32326,7 +32296,7 @@
       "source_location": "L158",
       "_origin": "ast",
       "id": "skills_waste_collection_utterance_has_collection_noun",
-      "community": 111,
+      "community": 70,
       "norm_label": "utterance_has_collection_noun()"
     },
     {
@@ -32336,7 +32306,7 @@
       "source_location": "L176",
       "_origin": "ast",
       "id": "skills_waste_collection_token_is_in_day_phrasing",
-      "community": 111,
+      "community": 70,
       "norm_label": "token_is_in_day_phrasing()"
     },
     {
@@ -32346,7 +32316,7 @@
       "source_location": "L184",
       "_origin": "ast",
       "id": "skills_waste_collection_utterance_has_put_out",
-      "community": 111,
+      "community": 70,
       "norm_label": "utterance_has_put_out()"
     },
     {
@@ -32356,7 +32326,7 @@
       "source_location": "L203",
       "_origin": "ast",
       "id": "skills_waste_collection_utterance_has_disposal_locator",
-      "community": 111,
+      "community": 70,
       "norm_label": "utterance_has_disposal_locator()"
     },
     {
@@ -32366,7 +32336,7 @@
       "source_location": "L217",
       "_origin": "ast",
       "id": "skills_waste_collection_resolve_stream_with_context",
-      "community": 111,
+      "community": 70,
       "norm_label": "resolve_stream_with_context()"
     },
     {
@@ -32406,7 +32376,7 @@
       "source_location": "L329",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent",
-      "community": 111,
+      "community": 70,
       "norm_label": "parse_intent()"
     },
     {
@@ -32416,7 +32386,7 @@
       "source_location": "L429",
       "_origin": "ast",
       "id": "skills_waste_collection_wastecollectionskill",
-      "community": 136,
+      "community": 162,
       "norm_label": "wastecollectionskill"
     },
     {
@@ -32446,7 +32416,7 @@
       "source_location": "L437",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_waste_collection_rs_default",
-      "community": 136,
+      "community": 162,
       "norm_label": "default"
     },
     {
@@ -32466,7 +32436,7 @@
       "source_location": "L454",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_waste_collection_rs_skill",
-      "community": 136,
+      "community": 162,
       "norm_label": "skill"
     },
     {
@@ -32486,7 +32456,7 @@
       "source_location": "L455",
       "_origin": "ast",
       "id": "skills_waste_collection_wastecollectionskill_id",
-      "community": 136,
+      "community": 162,
       "norm_label": ".id()"
     },
     {
@@ -32496,7 +32466,7 @@
       "source_location": "L459",
       "_origin": "ast",
       "id": "skills_waste_collection_wastecollectionskill_manifest",
-      "community": 136,
+      "community": 162,
       "norm_label": ".manifest()"
     },
     {
@@ -32506,7 +32476,7 @@
       "source_location": "L459",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_waste_collection_rs_skillmanifest",
-      "community": 136,
+      "community": 162,
       "norm_label": "skillmanifest"
     },
     {
@@ -32516,7 +32486,7 @@
       "source_location": "L463",
       "_origin": "ast",
       "id": "skills_waste_collection_wastecollectionskill_description",
-      "community": 136,
+      "community": 162,
       "norm_label": ".description()"
     },
     {
@@ -32606,7 +32576,7 @@
       "source_location": "L513",
       "_origin": "ast",
       "id": "skills_waste_collection_wastecollectionskill_system_prompt_fragment",
-      "community": 136,
+      "community": 111,
       "norm_label": ".system_prompt_fragment()"
     },
     {
@@ -32616,7 +32586,7 @@
       "source_location": "L517",
       "_origin": "ast",
       "id": "skills_waste_collection_wastecollectionskill_tool_subset",
-      "community": 136,
+      "community": 111,
       "norm_label": ".tool_subset()"
     },
     {
@@ -32626,7 +32596,7 @@
       "source_location": "L517",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_waste_collection_rs_vec",
-      "community": 136,
+      "community": 111,
       "norm_label": "vec"
     },
     {
@@ -32636,7 +32606,7 @@
       "source_location": "L517",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_waste_collection_rs_value",
-      "community": 136,
+      "community": 111,
       "norm_label": "value"
     },
     {
@@ -32716,7 +32686,7 @@
       "source_location": "L587",
       "_origin": "ast",
       "id": "skills_waste_collection_activation_args",
-      "community": 136,
+      "community": 111,
       "norm_label": "activation_args()"
     },
     {
@@ -32776,7 +32746,7 @@
       "source_location": "L689",
       "_origin": "ast",
       "id": "skills_waste_collection_render_next_any",
-      "community": 137,
+      "community": 84,
       "norm_label": "render_next_any()"
     },
     {
@@ -32986,7 +32956,7 @@
       "source_location": "L1067",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent_cardboard_claims",
-      "community": 111,
+      "community": 70,
       "norm_label": "parse_intent_cardboard_claims()"
     },
     {
@@ -32996,7 +32966,7 @@
       "source_location": "L1073",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent_bin_day_maps_to_kehricht",
-      "community": 111,
+      "community": 70,
       "norm_label": "parse_intent_bin_day_maps_to_kehricht()"
     },
     {
@@ -33006,7 +32976,7 @@
       "source_location": "L1079",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent_german_karton",
-      "community": 111,
+      "community": 70,
       "norm_label": "parse_intent_german_karton()"
     },
     {
@@ -33016,7 +32986,7 @@
       "source_location": "L1085",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent_is_tomorrow_yes_no",
-      "community": 111,
+      "community": 70,
       "norm_label": "parse_intent_is_tomorrow_yes_no()"
     },
     {
@@ -33026,7 +32996,7 @@
       "source_location": "L1091",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent_is_today_yes_no",
-      "community": 111,
+      "community": 70,
       "norm_label": "parse_intent_is_today_yes_no()"
     },
     {
@@ -33176,7 +33146,7 @@
       "source_location": "L1273",
       "_origin": "ast",
       "id": "skills_waste_collection_parse_intent_long_tail_pickup_phrasing",
-      "community": 111,
+      "community": 70,
       "norm_label": "parse_intent_long_tail_pickup_phrasing()"
     },
     {
@@ -33546,7 +33516,7 @@
       "source_location": "L1771",
       "_origin": "ast",
       "id": "skills_waste_collection_bare_next_pickup_does_not_resolve_to_mr_green",
-      "community": 111,
+      "community": 70,
       "norm_label": "bare_next_pickup_does_not_resolve_to_mr_green()"
     },
     {
@@ -33556,7 +33526,7 @@
       "source_location": "L1790",
       "_origin": "ast",
       "id": "skills_waste_collection_waste_scoped_tool_list_is_exactly_waste_collection_query",
-      "community": 70,
+      "community": 29,
       "norm_label": "waste_scoped_tool_list_is_exactly_waste_collection_query()"
     },
     {
@@ -34606,7 +34576,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "skills_zone",
-      "community": 75,
+      "community": 4,
       "norm_label": "zone.rs"
     },
     {
@@ -34616,7 +34586,7 @@
       "source_location": "L54",
       "_origin": "ast",
       "id": "skills_zone_zone_from_capture",
-      "community": 75,
+      "community": 4,
       "norm_label": "zone_from_capture()"
     },
     {
@@ -34626,7 +34596,7 @@
       "source_location": "L54",
       "_origin": "ast",
       "id": "zone",
-      "community": 75,
+      "community": 4,
       "norm_label": "zone"
     },
     {
@@ -34636,7 +34606,7 @@
       "source_location": "L65",
       "_origin": "ast",
       "id": "skills_zone_match_zone",
-      "community": 75,
+      "community": 4,
       "norm_label": "match_zone()"
     },
     {
@@ -34646,7 +34616,7 @@
       "source_location": "L65",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_option",
-      "community": 75,
+      "community": 4,
       "norm_label": "option"
     },
     {
@@ -34656,7 +34626,7 @@
       "source_location": "L74",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill",
-      "community": 75,
+      "community": 695,
       "norm_label": "zoneswitchskill"
     },
     {
@@ -34666,7 +34636,7 @@
       "source_location": "L77",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill_new",
-      "community": 75,
+      "community": 695,
       "norm_label": ".new()"
     },
     {
@@ -34676,7 +34646,7 @@
       "source_location": "L77",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_self",
-      "community": 75,
+      "community": 695,
       "norm_label": "self"
     },
     {
@@ -34686,7 +34656,7 @@
       "source_location": "L82",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_default",
-      "community": 75,
+      "community": 695,
       "norm_label": "default"
     },
     {
@@ -34696,7 +34666,7 @@
       "source_location": "L83",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill_default",
-      "community": 75,
+      "community": 695,
       "norm_label": ".default()"
     },
     {
@@ -34706,7 +34676,7 @@
       "source_location": "L104",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_skill",
-      "community": 75,
+      "community": 695,
       "norm_label": "skill"
     },
     {
@@ -34716,7 +34686,7 @@
       "source_location": "L104",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_orchestratorcontext",
-      "community": 75,
+      "community": 4,
       "norm_label": "orchestratorcontext"
     },
     {
@@ -34726,7 +34696,7 @@
       "source_location": "L105",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill_id",
-      "community": 75,
+      "community": 695,
       "norm_label": ".id()"
     },
     {
@@ -34736,7 +34706,7 @@
       "source_location": "L109",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill_manifest",
-      "community": 75,
+      "community": 695,
       "norm_label": ".manifest()"
     },
     {
@@ -34746,7 +34716,7 @@
       "source_location": "L109",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_skillmanifest",
-      "community": 75,
+      "community": 695,
       "norm_label": "skillmanifest"
     },
     {
@@ -34756,7 +34726,7 @@
       "source_location": "L113",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill_description",
-      "community": 75,
+      "community": 695,
       "norm_label": ".description()"
     },
     {
@@ -34766,7 +34736,7 @@
       "source_location": "L117",
       "_origin": "ast",
       "id": "skills_zone_zoneswitchskill_try_dispatch",
-      "community": 75,
+      "community": 4,
       "norm_label": ".try_dispatch()"
     },
     {
@@ -34776,7 +34746,7 @@
       "source_location": "L117",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_utterance",
-      "community": 75,
+      "community": 4,
       "norm_label": "utterance"
     },
     {
@@ -34786,7 +34756,7 @@
       "source_location": "L117",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_result",
-      "community": 75,
+      "community": 4,
       "norm_label": "result"
     },
     {
@@ -34796,7 +34766,7 @@
       "source_location": "L117",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_skilloutcome",
-      "community": 75,
+      "community": 4,
       "norm_label": "skilloutcome"
     },
     {
@@ -34806,7 +34776,7 @@
       "source_location": "L117",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_skillfailure",
-      "community": 75,
+      "community": 4,
       "norm_label": "skillfailure"
     },
     {
@@ -34816,7 +34786,7 @@
       "source_location": "L128",
       "_origin": "ast",
       "id": "skills_zone_outcome_text",
-      "community": 75,
+      "community": 4,
       "norm_label": "outcome_text()"
     },
     {
@@ -34826,7 +34796,7 @@
       "source_location": "L128",
       "_origin": "ast",
       "id": "setzoneoutcome",
-      "community": 75,
+      "community": 4,
       "norm_label": "setzoneoutcome"
     },
     {
@@ -34836,7 +34806,7 @@
       "source_location": "L128",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_string",
-      "community": 75,
+      "community": 4,
       "norm_label": "string"
     },
     {
@@ -34846,7 +34816,7 @@
       "source_location": "L140",
       "_origin": "ast",
       "id": "skills_zone_dispatch_zone_switch",
-      "community": 75,
+      "community": 4,
       "norm_label": "dispatch_zone_switch()"
     },
     {
@@ -34856,7 +34826,7 @@
       "source_location": "L140",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_zone_rs_intentvia",
-      "community": 75,
+      "community": 4,
       "norm_label": "intentvia"
     },
     {
@@ -34866,7 +34836,7 @@
       "source_location": "L181",
       "_origin": "ast",
       "id": "skills_zone_matches_set_phrasings_to_living_room",
-      "community": 75,
+      "community": 4,
       "norm_label": "matches_set_phrasings_to_living_room()"
     },
     {
@@ -34876,7 +34846,7 @@
       "source_location": "L202",
       "_origin": "ast",
       "id": "skills_zone_matches_set_phrasings_to_kitchen",
-      "community": 75,
+      "community": 4,
       "norm_label": "matches_set_phrasings_to_kitchen()"
     },
     {
@@ -34886,7 +34856,7 @@
       "source_location": "L216",
       "_origin": "ast",
       "id": "skills_zone_spoken_outcomes_cover_success_and_failure",
-      "community": 75,
+      "community": 4,
       "norm_label": "spoken_outcomes_cover_success_and_failure()"
     },
     {
@@ -34896,7 +34866,7 @@
       "source_location": "L225",
       "_origin": "ast",
       "id": "skills_zone_does_not_steal_real_play_commands",
-      "community": 75,
+      "community": 4,
       "norm_label": "does_not_steal_real_play_commands()"
     },
     {
@@ -36386,7 +36356,7 @@
       "source_location": "L52",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_spotify_playback_rs_contextkind",
-      "community": 139,
+      "community": 148,
       "norm_label": "contextkind"
     },
     {
@@ -36566,7 +36536,7 @@
       "source_location": "L372",
       "_origin": "ast",
       "id": "spotify_playback_currently_playing_uri_requests_episode_additional_types_and_returns_uri",
-      "community": 148,
+      "community": 139,
       "norm_label": "currently_playing_uri_requests_episode_additional_types_and_returns_uri()"
     },
     {
@@ -42020,6 +41990,26 @@
       "norm_label": "confirmation_bearing_skill_dispatches_canned_wav_and_wa_reply()"
     },
     {
+      "label": "a10_eq_reapply_after_power_cycle.rs",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/tests/a10_eq_reapply_after_power_cycle.rs",
+      "source_location": "L1",
+      "_origin": "ast",
+      "id": "tests_a10_eq_reapply_after_power_cycle",
+      "community": 689,
+      "norm_label": "a10_eq_reapply_after_power_cycle.rs"
+    },
+    {
+      "label": "a10_eq_is_reapplied_on_every_play_even_when_profile_is_unchanged()",
+      "file_type": "code",
+      "source_file": "crates/radiobox-orchestrator/tests/a10_eq_reapply_after_power_cycle.rs",
+      "source_location": "L18",
+      "_origin": "ast",
+      "id": "tests_a10_eq_reapply_after_power_cycle_a10_eq_is_reapplied_on_every_play_even_when_profile_is_unchanged",
+      "community": 689,
+      "norm_label": "a10_eq_is_reapplied_on_every_play_even_when_profile_is_unchanged()"
+    },
+    {
       "label": "common.rs",
       "file_type": "code",
       "source_file": "crates/radiobox-orchestrator/tests/common.rs",
@@ -42516,7 +42506,7 @@
       "source_location": "L985",
       "_origin": "ast",
       "id": "tests_corpus_routing_matrix_maths_picker_corpus_phrasings_parse_to_commands",
-      "community": 41,
+      "community": 33,
       "norm_label": "maths_picker_corpus_phrasings_parse_to_commands()"
     },
     {
@@ -60826,7 +60816,7 @@
       "source_location": "L115",
       "_origin": "ast",
       "id": "src_browser_markbrowserrelaunching",
-      "community": 14,
+      "community": 63,
       "norm_label": "markbrowserrelaunching()"
     },
     {
@@ -60856,7 +60846,7 @@
       "source_location": "L165",
       "_origin": "ast",
       "id": "src_browser_schedulebrowserrecovery",
-      "community": 14,
+      "community": 63,
       "norm_label": "schedulebrowserrecovery()"
     },
     {
@@ -60866,7 +60856,7 @@
       "source_location": "L193",
       "_origin": "ast",
       "id": "src_browser_maybeschedulebrowserrecovery",
-      "community": 14,
+      "community": 63,
       "norm_label": "maybeschedulebrowserrecovery()"
     },
     {
@@ -60876,7 +60866,7 @@
       "source_location": "L204",
       "_origin": "ast",
       "id": "src_browser_schedulebrowserrecoveryexit",
-      "community": 14,
+      "community": 63,
       "norm_label": "schedulebrowserrecoveryexit()"
     },
     {
@@ -61456,7 +61446,7 @@
       "source_location": "L36",
       "_origin": "ast",
       "id": "src_index_browsererrorresponse",
-      "community": 14,
+      "community": 63,
       "norm_label": "browsererrorresponse()"
     },
     {
@@ -62936,7 +62926,7 @@
       "source_location": "L16",
       "_origin": "ast",
       "id": "src_resolveroute_withrecovery",
-      "community": 14,
+      "community": 63,
       "norm_label": "withrecovery()"
     },
     {
@@ -63436,7 +63426,7 @@
       "source_location": "L16",
       "_origin": "ast",
       "id": "src_span_currentturnid",
-      "community": 63,
+      "community": 45,
       "norm_label": "currentturnid()"
     },
     {
@@ -63476,7 +63466,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "tiers_tier1rss",
-      "community": 63,
+      "community": 45,
       "norm_label": "tier1rss.ts"
     },
     {
@@ -63486,7 +63476,7 @@
       "source_location": "L7",
       "_origin": "ast",
       "id": "tiers_tier1rss_parser",
-      "community": 63,
+      "community": 45,
       "norm_label": "parser"
     },
     {
@@ -63496,7 +63486,7 @@
       "source_location": "L14",
       "_origin": "ast",
       "id": "tiers_tier1rss_toarray",
-      "community": 63,
+      "community": 45,
       "norm_label": "toarray()"
     },
     {
@@ -63506,7 +63496,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "tiers_tier1rss_rssurl",
-      "community": 63,
+      "community": 45,
       "norm_label": "rssurl()"
     },
     {
@@ -63516,7 +63506,7 @@
       "source_location": "L28",
       "_origin": "ast",
       "id": "tiers_tier1rss_fetchfeed",
-      "community": 63,
+      "community": 45,
       "norm_label": "fetchfeed()"
     },
     {
@@ -63526,7 +63516,7 @@
       "source_location": "L52",
       "_origin": "ast",
       "id": "tiers_tier1rss_resolvepodcast",
-      "community": 63,
+      "community": 45,
       "norm_label": "resolvepodcast()"
     },
     {
@@ -63706,7 +63696,7 @@
       "source_location": "L25",
       "_origin": "ast",
       "id": "src_types_resolvererror",
-      "community": 63,
+      "community": 45,
       "norm_label": "resolvererror"
     },
     {
@@ -63716,7 +63706,7 @@
       "source_location": "L26",
       "_origin": "ast",
       "id": "src_types_resolvererror_constructor",
-      "community": 63,
+      "community": 45,
       "norm_label": ".constructor()"
     },
     {
@@ -64556,7 +64546,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "tiers_tier1rss_test",
-      "community": 63,
+      "community": 45,
       "norm_label": "tier1rss.test.ts"
     },
     {
@@ -65426,7 +65416,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "unit_zonecontroller_test",
-      "community": 14,
+      "community": 9,
       "norm_label": "zonecontroller.test.ts"
     },
     {
@@ -65436,7 +65426,7 @@
       "source_location": "L35",
       "_origin": "ast",
       "id": "unit_zonecontroller_test_mockexec",
-      "community": 14,
+      "community": 9,
       "norm_label": "mockexec()"
     },
     {
@@ -66176,7 +66166,7 @@
       "source_location": "L225",
       "_origin": "ast",
       "id": "src_wakeword_pwplay_command",
-      "community": 126,
+      "community": 67,
       "norm_label": "_pwplay_command()"
     },
     {
@@ -66636,7 +66626,7 @@
       "source_location": "L1442",
       "_origin": "ast",
       "id": "src_wakeword_device_default_samplerate",
-      "community": 126,
+      "community": 67,
       "norm_label": "_device_default_samplerate()"
     },
     {
@@ -66646,7 +66636,7 @@
       "source_location": "L1460",
       "_origin": "ast",
       "id": "src_wakeword_resample_to_int16",
-      "community": 126,
+      "community": 67,
       "norm_label": "_resample_to_int16()"
     },
     {
@@ -66666,7 +66656,7 @@
       "source_location": "L1494",
       "_origin": "ast",
       "id": "src_wakeword_play_chime_via_sounddevice",
-      "community": 126,
+      "community": 67,
       "norm_label": "_play_chime_via_sounddevice()"
     },
     {
@@ -66896,7 +66886,7 @@
       "source_location": "L2749",
       "_origin": "ast",
       "id": "src_wakeword_health_handler",
-      "community": 67,
+      "community": 40,
       "norm_label": "health_handler()"
     },
     {
@@ -66966,7 +66956,7 @@
       "source_location": "L226",
       "_origin": "ast",
       "id": "src_wakeword_rationale_226",
-      "community": 126,
+      "community": 67,
       "norm_label": "pw-play argv for a voice-feedback wav. `--media-role=notification` is the     pr"
     },
     {
@@ -67326,7 +67316,7 @@
       "source_location": "L1443",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1443",
-      "community": 126,
+      "community": 67,
       "norm_label": "best-effort lookup of portaudio's default output device samplerate.     returns"
     },
     {
@@ -67336,7 +67326,7 @@
       "source_location": "L1461",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1461",
-      "community": 126,
+      "community": 67,
       "norm_label": "linear-interpolation resample of int16 pcm samples. used to bridge     the gap b"
     },
     {
@@ -67356,7 +67346,7 @@
       "source_location": "L1495",
       "_origin": "ast",
       "id": "src_wakeword_rationale_1495",
-      "community": 126,
+      "community": 67,
       "norm_label": "play `path` via portaudio. returns a diagnostic dict on success     (or interrup"
     },
     {
@@ -67526,7 +67516,7 @@
       "source_location": "L2750",
       "_origin": "ast",
       "id": "src_wakeword_rationale_2750",
-      "community": 67,
+      "community": 40,
       "norm_label": "handle loopback /health requests."
     },
     {
@@ -70986,7 +70976,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "tests_test_wakeword_health",
-      "community": 40,
+      "community": 151,
       "norm_label": "test_wakeword_health.py"
     },
     {
@@ -70996,7 +70986,7 @@
       "source_location": "L16",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_reset_audio_loop_liveness",
-      "community": 40,
+      "community": 151,
       "norm_label": "_reset_audio_loop_liveness()"
     },
     {
@@ -71006,7 +70996,7 @@
       "source_location": "L32",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_base_config",
-      "community": 40,
+      "community": 151,
       "norm_label": "base_config()"
     },
     {
@@ -71096,7 +71086,7 @@
       "source_location": "L105",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_testhealthhandler",
-      "community": 40,
+      "community": 151,
       "norm_label": "testhealthhandler"
     },
     {
@@ -71106,7 +71096,7 @@
       "source_location": "L108",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_testhealthhandler_test_health_handler_returns_json",
-      "community": 40,
+      "community": 151,
       "norm_label": ".test_health_handler_returns_json()"
     },
     {
@@ -71116,7 +71106,7 @@
       "source_location": "L118",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_testrunhealthserver",
-      "community": 40,
+      "community": 151,
       "norm_label": "testrunhealthserver"
     },
     {
@@ -71126,7 +71116,7 @@
       "source_location": "L121",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_testrunhealthserver_test_health_server_responds_on_localhost",
-      "community": 40,
+      "community": 151,
       "norm_label": ".test_health_server_responds_on_localhost()"
     },
     {
@@ -71136,7 +71126,7 @@
       "source_location": "L143",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_testrunhealthserver_test_health_server_404_on_unknown_path",
-      "community": 40,
+      "community": 151,
       "norm_label": ".test_health_server_404_on_unknown_path()"
     },
     {
@@ -71246,7 +71236,7 @@
       "source_location": "L312",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_testhealthendpointintegration",
-      "community": 40,
+      "community": 151,
       "norm_label": "testhealthendpointintegration"
     },
     {
@@ -71256,7 +71246,7 @@
       "source_location": "L315",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_testhealthendpointintegration_test_health_endpoint_in_main_flow",
-      "community": 40,
+      "community": 151,
       "norm_label": ".test_health_endpoint_in_main_flow()"
     },
     {
@@ -71266,7 +71256,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_rationale_1",
-      "community": 40,
+      "community": 151,
       "norm_label": "tests for wakeword /health endpoint and health snapshot functionality."
     },
     {
@@ -71276,7 +71266,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_rationale_17",
-      "community": 40,
+      "community": 151,
       "norm_label": "isolate audio-loop liveness module state between tests.      other suites (e.g."
     },
     {
@@ -71286,7 +71276,7 @@
       "source_location": "L33",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_rationale_33",
-      "community": 40,
+      "community": 151,
       "norm_label": "a minimal config pointing at a dummy orchestrator."
     },
     {
@@ -71376,7 +71366,7 @@
       "source_location": "L106",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_rationale_106",
-      "community": 40,
+      "community": 151,
       "norm_label": "tests for health_handler() function."
     },
     {
@@ -71386,7 +71376,7 @@
       "source_location": "L109",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_rationale_109",
-      "community": 40,
+      "community": 151,
       "norm_label": "health_handler returns a json string with expected fields."
     },
     {
@@ -71396,7 +71386,7 @@
       "source_location": "L119",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_rationale_119",
-      "community": 40,
+      "community": 151,
       "norm_label": "tests for run_health_server() function."
     },
     {
@@ -71406,7 +71396,7 @@
       "source_location": "L122",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_rationale_122",
-      "community": 40,
+      "community": 151,
       "norm_label": "health server responds on 127.0.0.1 with /health endpoint."
     },
     {
@@ -71416,7 +71406,7 @@
       "source_location": "L144",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_rationale_144",
-      "community": 40,
+      "community": 151,
       "norm_label": "health server returns 404 for non-/health paths."
     },
     {
@@ -71526,7 +71516,7 @@
       "source_location": "L313",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_rationale_313",
-      "community": 40,
+      "community": 151,
       "norm_label": "integration tests for the /health endpoint."
     },
     {
@@ -71536,7 +71526,7 @@
       "source_location": "L316",
       "_origin": "ast",
       "id": "tests_test_wakeword_health_rationale_316",
-      "community": 40,
+      "community": 151,
       "norm_label": "health endpoint starts automatically when wakeword service starts."
     },
     {
@@ -72226,7 +72216,7 @@
       "source_location": "L24",
       "_origin": "ast",
       "id": "tests_test_wakeword_vad_read_fixture_frames",
-      "community": 67,
+      "community": 186,
       "norm_label": "_read_fixture_frames()"
     },
     {
@@ -72236,7 +72226,7 @@
       "source_location": "L24",
       "_origin": "ast",
       "id": "satellite_tests_test_wakeword_vad_py_path",
-      "community": 67,
+      "community": 186,
       "norm_label": "path"
     },
     {
@@ -72266,7 +72256,7 @@
       "source_location": "L47",
       "_origin": "ast",
       "id": "tests_test_wakeword_vad_test_vad_endpoints_before_hard_cap_for_real_utterance",
-      "community": 67,
+      "community": 186,
       "norm_label": "test_vad_endpoints_before_hard_cap_for_real_utterance()"
     },
     {
@@ -72366,7 +72356,7 @@
       "source_location": "L48",
       "_origin": "ast",
       "id": "tests_test_wakeword_vad_rationale_48",
-      "community": 67,
+      "community": 186,
       "norm_label": "the wake-play-radio4 fixture (~3.0 s including silence padding)     endpoints be"
     },
     {
@@ -76446,6 +76436,86 @@
       "id": "claude_skills_openspec_sync_specs_skill_md_openspec_sync_specs_skill",
       "community": 655,
       "norm_label": "skill.md"
+    },
+    {
+      "label": "SKILL.md",
+      "file_type": "document",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L1",
+      "_origin": "ast",
+      "id": "scratch_loop_skill",
+      "community": 700,
+      "norm_label": "skill.md"
+    },
+    {
+      "label": "Scratch loop \u2014 one iteration",
+      "file_type": "document",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L6",
+      "_origin": "ast",
+      "id": "scratch_loop_skill_scratch_loop_one_iteration",
+      "community": 700,
+      "norm_label": "scratch loop \u2014 one iteration"
+    },
+    {
+      "label": "1. Pick",
+      "file_type": "document",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L10",
+      "_origin": "ast",
+      "id": "scratch_loop_skill_1_pick",
+      "community": 700,
+      "norm_label": "1. pick"
+    },
+    {
+      "label": "2. Dispatch \u2014 cheapest capable model",
+      "file_type": "document",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L31",
+      "_origin": "ast",
+      "id": "scratch_loop_skill_2_dispatch_cheapest_capable_model",
+      "community": 700,
+      "norm_label": "2. dispatch \u2014 cheapest capable model"
+    },
+    {
+      "label": "3. Verify",
+      "file_type": "document",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L39",
+      "_origin": "ast",
+      "id": "scratch_loop_skill_3_verify",
+      "community": 700,
+      "norm_label": "3. verify"
+    },
+    {
+      "label": "4. Land",
+      "file_type": "document",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L45",
+      "_origin": "ast",
+      "id": "scratch_loop_skill_4_land",
+      "community": 700,
+      "norm_label": "4. land"
+    },
+    {
+      "label": "5. Failure and escalation",
+      "file_type": "document",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L50",
+      "_origin": "ast",
+      "id": "scratch_loop_skill_5_failure_and_escalation",
+      "community": 700,
+      "norm_label": "5. failure and escalation"
+    },
+    {
+      "label": "6. Loop control",
+      "file_type": "document",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L55",
+      "_origin": "ast",
+      "id": "scratch_loop_skill_6_loop_control",
+      "community": 700,
+      "norm_label": "6. loop control"
     },
     {
       "label": "SKILL.md",
@@ -82254,7 +82324,7 @@
       "source_location": "L6",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_navigate_to_a_url",
-      "community": 730,
+      "community": 55,
       "norm_label": "requirement: navigate to a url"
     },
     {
@@ -82264,7 +82334,7 @@
       "source_location": "L9",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_navigate_to_a_valid_bbc_sounds_url",
-      "community": 730,
+      "community": 55,
       "norm_label": "scenario: navigate to a valid bbc sounds url"
     },
     {
@@ -82274,7 +82344,7 @@
       "source_location": "L14",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_navigate_to_an_invalid_url",
-      "community": 730,
+      "community": 55,
       "norm_label": "scenario: navigate to an invalid url"
     },
     {
@@ -82284,7 +82354,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_snapshot_the_accessibility_tree",
-      "community": 711,
+      "community": 55,
       "norm_label": "requirement: snapshot the accessibility tree"
     },
     {
@@ -82294,7 +82364,7 @@
       "source_location": "L22",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_snapshot_a_specific_region_by_selector",
-      "community": 711,
+      "community": 55,
       "norm_label": "scenario: snapshot a specific region by selector"
     },
     {
@@ -82304,7 +82374,7 @@
       "source_location": "L27",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_snapshot_the_full_page",
-      "community": 711,
+      "community": 55,
       "norm_label": "scenario: snapshot the full page"
     },
     {
@@ -82314,7 +82384,7 @@
       "source_location": "L31",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_snapshot_with_invalid_selector",
-      "community": 711,
+      "community": 55,
       "norm_label": "scenario: snapshot with invalid selector"
     },
     {
@@ -82434,7 +82504,7 @@
       "source_location": "L90",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_report_browser_application_state_and_playback",
-      "community": 151,
+      "community": 55,
       "norm_label": "requirement: report browser application state and playback"
     },
     {
@@ -82444,7 +82514,7 @@
       "source_location": "L93",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_status_with_authenticated_session_and_active_playback",
-      "community": 151,
+      "community": 55,
       "norm_label": "scenario: status with authenticated session and active playback"
     },
     {
@@ -82454,7 +82524,7 @@
       "source_location": "L100",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_status_with_unauthenticated_session",
-      "community": 151,
+      "community": 55,
       "norm_label": "scenario: status with unauthenticated session"
     },
     {
@@ -82464,7 +82534,7 @@
       "source_location": "L106",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_status_when_no_page_is_loaded",
-      "community": 151,
+      "community": 55,
       "norm_label": "scenario: status when no page is loaded"
     },
     {
@@ -82474,7 +82544,7 @@
       "source_location": "L112",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_status_during_playback_transition",
-      "community": 151,
+      "community": 55,
       "norm_label": "scenario: status during playback transition"
     },
     {
@@ -82484,7 +82554,7 @@
       "source_location": "L118",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_status_with_playback_error",
-      "community": 151,
+      "community": 55,
       "norm_label": "scenario: status with playback error"
     },
     {
@@ -82494,7 +82564,7 @@
       "source_location": "L124",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_status_when_paused",
-      "community": 151,
+      "community": 55,
       "norm_label": "scenario: status when paused"
     },
     {
@@ -82504,7 +82574,7 @@
       "source_location": "L130",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_status_when_browser_is_unavailable",
-      "community": 151,
+      "community": 55,
       "norm_label": "scenario: status when browser is unavailable"
     },
     {
@@ -82514,7 +82584,7 @@
       "source_location": "L137",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_status_when_playback_probe_fails",
-      "community": 151,
+      "community": 55,
       "norm_label": "scenario: status when playback probe fails"
     },
     {
@@ -82554,7 +82624,7 @@
       "source_location": "L155",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_authenticate_with_bbc_id",
-      "community": 262,
+      "community": 55,
       "norm_label": "requirement: authenticate with bbc id"
     },
     {
@@ -82564,7 +82634,7 @@
       "source_location": "L158",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_initial_login_with_valid_credentials",
-      "community": 262,
+      "community": 55,
       "norm_label": "scenario: initial login with valid credentials"
     },
     {
@@ -82574,7 +82644,7 @@
       "source_location": "L168",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_restore_session_from_saved_storage_state",
-      "community": 262,
+      "community": 55,
       "norm_label": "scenario: restore session from saved storage state"
     },
     {
@@ -82584,7 +82654,7 @@
       "source_location": "L174",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_session_expired_automatic_re_authentication",
-      "community": 262,
+      "community": 55,
       "norm_label": "scenario: session expired, automatic re-authentication"
     },
     {
@@ -82594,7 +82664,7 @@
       "source_location": "L182",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_login_with_invalid_credentials",
-      "community": 262,
+      "community": 55,
       "norm_label": "scenario: login with invalid credentials"
     },
     {
@@ -82604,7 +82674,7 @@
       "source_location": "L188",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_credentials_not_configured",
-      "community": 262,
+      "community": 55,
       "norm_label": "scenario: credentials not configured"
     },
     {
@@ -82614,7 +82684,7 @@
       "source_location": "L195",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_chromium_runs_in_a_podman_container_joined_to_the_bbc_network_namespace",
-      "community": 695,
+      "community": 55,
       "norm_label": "requirement: chromium runs in a podman container joined to the `bbc` network namespace"
     },
     {
@@ -82624,7 +82694,7 @@
       "source_location": "L198",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_chromium_container_is_joined_to_gluetun_s_netns",
-      "community": 695,
+      "community": 55,
       "norm_label": "scenario: chromium container is joined to gluetun's netns"
     },
     {
@@ -82634,7 +82704,7 @@
       "source_location": "L203",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_chromium_and_resolver_share_the_bbc_namespace_inode",
-      "community": 695,
+      "community": 55,
       "norm_label": "scenario: chromium and resolver share the `bbc` namespace inode"
     },
     {
@@ -82644,7 +82714,7 @@
       "source_location": "L208",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_resolver_http_listener_is_reachable_on_root_loopback_at_port_3000",
-      "community": 695,
+      "community": 55,
       "norm_label": "scenario: resolver http listener is reachable on root loopback at port 3000"
     },
     {
@@ -82654,7 +82724,7 @@
       "source_location": "L214",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_chromium_has_no_lan_reachability",
-      "community": 695,
+      "community": 55,
       "norm_label": "scenario: chromium has no lan reachability"
     },
     {
@@ -82714,7 +82784,7 @@
       "source_location": "L243",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_vpn_dependency",
-      "community": 743,
+      "community": 55,
       "norm_label": "requirement: vpn dependency"
     },
     {
@@ -82724,7 +82794,7 @@
       "source_location": "L246",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_resolver_egress_is_uk_routed",
-      "community": 743,
+      "community": 55,
       "norm_label": "scenario: resolver egress is uk-routed"
     },
     {
@@ -82734,7 +82804,7 @@
       "source_location": "L251",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_gluetun_is_down_resolver_requests_fail_closed",
-      "community": 743,
+      "community": 55,
       "norm_label": "scenario: gluetun is down \u2014 resolver requests fail closed"
     },
     {
@@ -82744,7 +82814,7 @@
       "source_location": "L257",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_orchestrator_delegates_all_tier_3_work_to_the_resolver_via_post_resolve",
-      "community": 733,
+      "community": 55,
       "norm_label": "requirement: orchestrator delegates all tier 3 work to the resolver via `post /resolve`"
     },
     {
@@ -82754,7 +82824,7 @@
       "source_location": "L260",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_orchestrator_s_tier_3_entry_is_post_resolve",
-      "community": 733,
+      "community": 55,
       "norm_label": "scenario: orchestrator's tier 3 entry is `post /resolve`"
     },
     {
@@ -82764,7 +82834,7 @@
       "source_location": "L265",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_resolver_internal_use_of_the_a11y_tree_primitives_is_preserved",
-      "community": 733,
+      "community": 55,
       "norm_label": "scenario: resolver-internal use of the a11y-tree primitives is preserved"
     },
     {
@@ -82774,7 +82844,7 @@
       "source_location": "L270",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_chromium_runtime_unit_is_sourced_from_a_quadlet_container_file",
-      "community": 709,
+      "community": 55,
       "norm_label": "requirement: chromium runtime unit is sourced from a quadlet `.container` file"
     },
     {
@@ -82784,7 +82854,7 @@
       "source_location": "L274",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_quadlet_source_is_present_and_references_gluetun_by_container_name",
-      "community": 709,
+      "community": 55,
       "norm_label": "scenario: quadlet source is present and references gluetun by container name"
     },
     {
@@ -82794,7 +82864,7 @@
       "source_location": "L281",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_generated_unit_preserves_the_slice_3_lifecycle_semantics",
-      "community": 709,
+      "community": 55,
       "norm_label": "scenario: generated unit preserves the slice-3 lifecycle semantics"
     },
     {
@@ -82804,7 +82874,7 @@
       "source_location": "L288",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_hand_written_legacy_radiobox_bbc_chromium_service_is_removed",
-      "community": 709,
+      "community": 55,
       "norm_label": "scenario: hand-written legacy `radiobox-bbc-chromium.service` is removed"
     },
     {
@@ -82814,7 +82884,7 @@
       "source_location": "L294",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_browser_runtime_diagnostics_are_evidence_based",
-      "community": 718,
+      "community": 55,
       "norm_label": "requirement: browser runtime diagnostics are evidence-based"
     },
     {
@@ -82824,7 +82894,7 @@
       "source_location": "L297",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_diagnose_codec_support_in_the_deployed_runtime",
-      "community": 718,
+      "community": 55,
       "norm_label": "scenario: diagnose codec support in the deployed runtime"
     },
     {
@@ -82834,7 +82904,7 @@
       "source_location": "L302",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_diagnose_bbc_live_playback_behavior",
-      "community": 718,
+      "community": 55,
       "norm_label": "scenario: diagnose bbc live playback behavior"
     },
     {
@@ -82894,7 +82964,7 @@
       "source_location": "L333",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_restarts_are_deterministic_and_leave_no_orphan_processes",
-      "community": 700,
+      "community": 55,
       "norm_label": "requirement: restarts are deterministic and leave no orphan processes"
     },
     {
@@ -82904,7 +82974,7 @@
       "source_location": "L336",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_fastify_restart_after_a_clean_stop",
-      "community": 700,
+      "community": 55,
       "norm_label": "scenario: fastify restart after a clean stop"
     },
     {
@@ -82914,7 +82984,7 @@
       "source_location": "L342",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_chromium_container_restart_after_a_clean_stop",
-      "community": 700,
+      "community": 55,
       "norm_label": "scenario: chromium container restart after a clean stop"
     },
     {
@@ -82924,7 +82994,7 @@
       "source_location": "L348",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_restart_with_pre_existing_orphan_fastify_process",
-      "community": 700,
+      "community": 55,
       "norm_label": "scenario: restart with pre-existing orphan fastify process"
     },
     {
@@ -82934,7 +83004,7 @@
       "source_location": "L354",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_deploy_script_never_starts_the_service_outside_systemd",
-      "community": 700,
+      "community": 55,
       "norm_label": "scenario: deploy script never starts the service outside systemd"
     },
     {
@@ -82944,7 +83014,7 @@
       "source_location": "L359",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_runtime_binary_metadata_is_visible_via_status",
-      "community": 740,
+      "community": 55,
       "norm_label": "requirement: runtime binary metadata is visible via /status"
     },
     {
@@ -82954,7 +83024,7 @@
       "source_location": "L362",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_browser_binary_metadata_is_reported",
-      "community": 740,
+      "community": 55,
       "norm_label": "scenario: browser binary metadata is reported"
     },
     {
@@ -82964,7 +83034,7 @@
       "source_location": "L368",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_codec_probe_on_connect_logs_a_warning_if_aac_support_regresses",
-      "community": 740,
+      "community": 55,
       "norm_label": "scenario: codec probe on connect logs a warning if aac support regresses"
     },
     {
@@ -83558,40 +83628,40 @@
       "norm_label": "scenario: unknown live station defaults to speech"
     },
     {
-      "label": "Requirement: The EQ preset is switched only when the profile changes",
+      "label": "Requirement: The EQ preset is applied on every play",
       "file_type": "document",
       "source_file": "openspec/specs/content-aware-eq/spec.md",
       "source_location": "L87",
       "_origin": "ast",
-      "id": "content_aware_eq_spec_requirement_the_eq_preset_is_switched_only_when_the_profile_changes",
+      "id": "content_aware_eq_spec_requirement_the_eq_preset_is_applied_on_every_play",
       "community": 312,
-      "norm_label": "requirement: the eq preset is switched only when the profile changes"
+      "norm_label": "requirement: the eq preset is applied on every play"
     },
     {
-      "label": "Scenario: Consecutive same-profile plays switch the EQ once",
+      "label": "Scenario: Consecutive same-profile plays each re-apply the EQ",
       "file_type": "document",
       "source_file": "openspec/specs/content-aware-eq/spec.md",
-      "source_location": "L94",
+      "source_location": "L96",
       "_origin": "ast",
-      "id": "content_aware_eq_spec_scenario_consecutive_same_profile_plays_switch_the_eq_once",
+      "id": "content_aware_eq_spec_scenario_consecutive_same_profile_plays_each_re_apply_the_eq",
       "community": 312,
-      "norm_label": "scenario: consecutive same-profile plays switch the eq once"
+      "norm_label": "scenario: consecutive same-profile plays each re-apply the eq"
     },
     {
-      "label": "Scenario: Switching profile re-applies the EQ",
+      "label": "Scenario: EQ re-arms after a speaker power-cycle",
       "file_type": "document",
       "source_file": "openspec/specs/content-aware-eq/spec.md",
-      "source_location": "L99",
+      "source_location": "L101",
       "_origin": "ast",
-      "id": "content_aware_eq_spec_scenario_switching_profile_re_applies_the_eq",
+      "id": "content_aware_eq_spec_scenario_eq_re_arms_after_a_speaker_power_cycle",
       "community": 312,
-      "norm_label": "scenario: switching profile re-applies the eq"
+      "norm_label": "scenario: eq re-arms after a speaker power-cycle"
     },
     {
       "label": "Requirement: EQ switching is best-effort and never affects playback",
       "file_type": "document",
       "source_file": "openspec/specs/content-aware-eq/spec.md",
-      "source_location": "L104",
+      "source_location": "L107",
       "_origin": "ast",
       "id": "content_aware_eq_spec_requirement_eq_switching_is_best_effort_and_never_affects_playback",
       "community": 312,
@@ -83601,7 +83671,7 @@
       "label": "Scenario: Unreachable speaker does not break playback",
       "file_type": "document",
       "source_file": "openspec/specs/content-aware-eq/spec.md",
-      "source_location": "L112",
+      "source_location": "L115",
       "_origin": "ast",
       "id": "content_aware_eq_spec_scenario_unreachable_speaker_does_not_break_playback",
       "community": 312,
@@ -83611,7 +83681,7 @@
       "label": "Requirement: EQ is controlled over the speaker's local HTTP API",
       "file_type": "document",
       "source_file": "openspec/specs/content-aware-eq/spec.md",
-      "source_location": "L118",
+      "source_location": "L121",
       "_origin": "ast",
       "id": "content_aware_eq_spec_requirement_eq_is_controlled_over_the_speaker_s_local_http_api",
       "community": 312,
@@ -83621,7 +83691,7 @@
       "label": "Scenario: Applying a profile enables EQ then loads the preset",
       "file_type": "document",
       "source_file": "openspec/specs/content-aware-eq/spec.md",
-      "source_location": "L130",
+      "source_location": "L133",
       "_origin": "ast",
       "id": "content_aware_eq_spec_scenario_applying_a_profile_enables_eq_then_loads_the_preset",
       "community": 312,
@@ -83631,7 +83701,7 @@
       "label": "Scenario: HTTPS is preferred with HTTP fallback",
       "file_type": "document",
       "source_file": "openspec/specs/content-aware-eq/spec.md",
-      "source_location": "L135",
+      "source_location": "L138",
       "_origin": "ast",
       "id": "content_aware_eq_spec_scenario_https_is_preferred_with_http_fallback",
       "community": 312,
@@ -83641,7 +83711,7 @@
       "label": "Requirement: Content-aware EQ is configurable and off by default",
       "file_type": "document",
       "source_file": "openspec/specs/content-aware-eq/spec.md",
-      "source_location": "L140",
+      "source_location": "L143",
       "_origin": "ast",
       "id": "content_aware_eq_spec_requirement_content_aware_eq_is_configurable_and_off_by_default",
       "community": 312,
@@ -83651,7 +83721,7 @@
       "label": "Scenario: Disabled or host-less configuration is a no-op",
       "file_type": "document",
       "source_file": "openspec/specs/content-aware-eq/spec.md",
-      "source_location": "L148",
+      "source_location": "L151",
       "_origin": "ast",
       "id": "content_aware_eq_spec_scenario_disabled_or_host_less_configuration_is_a_no_op",
       "community": 312,
@@ -83661,7 +83731,7 @@
       "label": "Scenario: Configured presets are used verbatim",
       "file_type": "document",
       "source_file": "openspec/specs/content-aware-eq/spec.md",
-      "source_location": "L153",
+      "source_location": "L156",
       "_origin": "ast",
       "id": "content_aware_eq_spec_scenario_configured_presets_are_used_verbatim",
       "community": 312,
@@ -83804,7 +83874,7 @@
       "source_location": "L63",
       "_origin": "ast",
       "id": "content_resolution_service_spec_requirement_vpn_readiness_pre_flight_is_internal_to_the_resolver",
-      "community": 712,
+      "community": 147,
       "norm_label": "requirement: vpn readiness pre-flight is internal to the resolver"
     },
     {
@@ -83814,7 +83884,7 @@
       "source_location": "L67",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_gluetun_is_connected_and_tier_2_3_proceeds",
-      "community": 712,
+      "community": 147,
       "norm_label": "scenario: gluetun is connected and tier 2/3 proceeds"
     },
     {
@@ -83824,7 +83894,7 @@
       "source_location": "L74",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_gluetun_is_not_connected_and_tier_2_3_are_blocked",
-      "community": 712,
+      "community": 147,
       "norm_label": "scenario: gluetun is not connected and tier 2/3 are blocked"
     },
     {
@@ -83834,7 +83904,7 @@
       "source_location": "L81",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_browser_is_unavailable_and_tier_3_is_blocked",
-      "community": 712,
+      "community": 147,
       "norm_label": "scenario: browser is unavailable and tier 3 is blocked"
     },
     {
@@ -83924,7 +83994,7 @@
       "source_location": "L157",
       "_origin": "ast",
       "id": "content_resolution_service_spec_requirement_resolver_exposes_a_playback_api_as_the_canonical_orchestrator_facing_surface",
-      "community": 641,
+      "community": 147,
       "norm_label": "requirement: resolver exposes a playback api as the canonical orchestrator-facing surface"
     },
     {
@@ -83934,7 +84004,7 @@
       "source_location": "L161",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_post_play_resolves_and_starts_playback_for_a_live_radio_request",
-      "community": 641,
+      "community": 147,
       "norm_label": "scenario: post /play resolves and starts playback for a live-radio request"
     },
     {
@@ -83944,7 +84014,7 @@
       "source_location": "L171",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_post_play_for_a_bbc_sounds_exclusive_uses_the_in_process_cookie_jar",
-      "community": 641,
+      "community": 147,
       "norm_label": "scenario: post /play for a bbc sounds exclusive uses the in-process cookie jar"
     },
     {
@@ -83954,7 +84024,7 @@
       "source_location": "L179",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_post_pause_and_post_stop_drive_the_running_mpv",
-      "community": 641,
+      "community": 147,
       "norm_label": "scenario: post /pause and post /stop drive the running mpv"
     },
     {
@@ -83964,7 +84034,7 @@
       "source_location": "L191",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_get_state_reflects_mpv_state_via_json_ipc_observers",
-      "community": 641,
+      "community": 147,
       "norm_label": "scenario: get /state reflects mpv state via json ipc observers"
     },
     {
@@ -83974,7 +84044,7 @@
       "source_location": "L199",
       "_origin": "ast",
       "id": "content_resolution_service_spec_scenario_play_pause_stop_state_do_not_return_stream_urls",
-      "community": 641,
+      "community": 147,
       "norm_label": "scenario: /play, /pause, /stop, /state do not return stream urls"
     },
     {
@@ -85374,7 +85444,7 @@
       "source_location": "L71",
       "_origin": "ast",
       "id": "latency_observability_spec_requirement_satellite_stages",
-      "community": 703,
+      "community": 268,
       "norm_label": "requirement: satellite stages"
     },
     {
@@ -85384,7 +85454,7 @@
       "source_location": "L88",
       "_origin": "ast",
       "id": "latency_observability_spec_scenario_capture_span_emitted_on_every_wake",
-      "community": 703,
+      "community": 268,
       "norm_label": "scenario: capture span emitted on every wake"
     },
     {
@@ -85394,7 +85464,7 @@
       "source_location": "L94",
       "_origin": "ast",
       "id": "latency_observability_spec_scenario_wake_to_command_gap_recorded_when_speech_is_captured",
-      "community": 703,
+      "community": 268,
       "norm_label": "scenario: wake-to-command gap recorded when speech is captured"
     },
     {
@@ -85404,7 +85474,7 @@
       "source_location": "L100",
       "_origin": "ast",
       "id": "latency_observability_spec_scenario_gap_attribute_absent_when_no_speech_is_captured",
-      "community": 703,
+      "community": 268,
       "norm_label": "scenario: gap attribute absent when no speech is captured"
     },
     {
@@ -85414,7 +85484,7 @@
       "source_location": "L105",
       "_origin": "ast",
       "id": "latency_observability_spec_scenario_dispatch_span_captures_network_round_trip",
-      "community": 703,
+      "community": 268,
       "norm_label": "scenario: dispatch span captures network round-trip"
     },
     {
@@ -92564,7 +92634,7 @@
       "source_location": "L375",
       "_origin": "ast",
       "id": "skill_routing_spec_requirement_skill_registration_happens_in_exactly_one_site",
-      "community": 754,
+      "community": 439,
       "norm_label": "requirement: skill registration happens in exactly one site"
     },
     {
@@ -92574,7 +92644,7 @@
       "source_location": "L381",
       "_origin": "ast",
       "id": "skill_routing_spec_scenario_adding_a_new_skill_requires_editing_exactly_one_file_in_production_code",
-      "community": 754,
+      "community": 439,
       "norm_label": "scenario: adding a new skill requires editing exactly one file in production code"
     },
     {
@@ -92584,7 +92654,7 @@
       "source_location": "L389",
       "_origin": "ast",
       "id": "skill_routing_spec_scenario_each_existing_skill_constructor_is_referenced_once_outside_tests",
-      "community": 754,
+      "community": 439,
       "norm_label": "scenario: each existing skill constructor is referenced once outside tests"
     },
     {
@@ -92804,7 +92874,7 @@
       "source_location": "L517",
       "_origin": "ast",
       "id": "skill_routing_spec_requirement_controllightsskill_is_also_picker_advertised_and_exposed_as_an_aggregator_tool",
-      "community": 439,
+      "community": 711,
       "norm_label": "requirement: controllightsskill is also picker-advertised and exposed as an aggregator tool"
     },
     {
@@ -92814,7 +92884,7 @@
       "source_location": "L521",
       "_origin": "ast",
       "id": "skill_routing_spec_scenario_skill_is_in_the_picker_option_set",
-      "community": 439,
+      "community": 711,
       "norm_label": "scenario: skill is in the picker option set"
     },
     {
@@ -92824,7 +92894,7 @@
       "source_location": "L525",
       "_origin": "ast",
       "id": "skill_routing_spec_scenario_skill_is_in_the_aggregator_tool_set",
-      "community": 439,
+      "community": 711,
       "norm_label": "scenario: skill is in the aggregator tool set"
     },
     {
@@ -100004,7 +100074,7 @@
       "source_location": "L140",
       "_origin": "ast",
       "id": "whatsapp_control_spec_requirement_prose_output_tools_also_send_their_spoken_text_back_as_a_whatsapp_reply",
-      "community": 350,
+      "community": 707,
       "norm_label": "requirement: prose-output tools also send their spoken text back as a whatsapp reply"
     },
     {
@@ -100014,7 +100084,7 @@
       "source_location": "L144",
       "_origin": "ast",
       "id": "whatsapp_control_spec_scenario_now_playing_replies_with_the_spoken_text_in_whatsapp",
-      "community": 350,
+      "community": 707,
       "norm_label": "scenario: now_playing replies with the spoken text in whatsapp"
     },
     {
@@ -100024,7 +100094,7 @@
       "source_location": "L152",
       "_origin": "ast",
       "id": "whatsapp_control_spec_scenario_playback_verb_does_not_generate_a_wa_prose_reply",
-      "community": 350,
+      "community": 707,
       "norm_label": "scenario: playback verb does not generate a wa prose reply"
     },
     {
@@ -100034,7 +100104,7 @@
       "source_location": "L158",
       "_origin": "ast",
       "id": "whatsapp_control_spec_scenario_prose_reply_send_failure_does_not_affect_dispatch_outcome",
-      "community": 350,
+      "community": 707,
       "norm_label": "scenario: prose-reply send failure does not affect dispatch outcome"
     },
     {
@@ -124222,26 +124292,6 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L136",
-      "weight": 1.0,
-      "confidence_score": 1.0,
-      "source": "src_eq",
-      "target": "src_eq_needs_apply"
-    },
-    {
-      "relation": "contains",
-      "confidence": "EXTRACTED",
-      "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L295",
-      "weight": 1.0,
-      "confidence_score": 1.0,
-      "source": "src_eq",
-      "target": "src_eq_needs_apply_dedupes_same_profile"
-    },
-    {
-      "relation": "contains",
-      "confidence": "EXTRACTED",
-      "source_file": "crates/radiobox-orchestrator/src/eq.rs",
       "source_location": "L282",
       "weight": 1.0,
       "confidence_score": 1.0,
@@ -124310,17 +124360,6 @@
       "context": "parameter_type",
       "confidence_score": 1.0,
       "source": "src_eq_eqconfig_preset_for",
-      "target": "src_eq_eqprofile"
-    },
-    {
-      "relation": "references",
-      "confidence": "EXTRACTED",
-      "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L136",
-      "weight": 1.0,
-      "context": "parameter_type",
-      "confidence_score": 1.0,
-      "source": "src_eq_needs_apply",
       "target": "src_eq_eqprofile"
     },
     {
@@ -124537,17 +124576,6 @@
       "confidence_score": 1.0,
       "source": "src_eq_classify_spotify",
       "target": "crates_radiobox_orchestrator_src_eq_rs_contextkind"
-    },
-    {
-      "relation": "references",
-      "confidence": "EXTRACTED",
-      "source_file": "crates/radiobox-orchestrator/src/eq.rs",
-      "source_location": "L136",
-      "weight": 1.0,
-      "context": "parameter_type",
-      "confidence_score": 1.0,
-      "source": "src_eq_needs_apply",
-      "target": "crates_radiobox_orchestrator_src_eq_rs_option"
     },
     {
       "relation": "calls",
@@ -147458,17 +147486,6 @@
       "relation": "references",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/src/server.rs",
-      "source_location": "L512",
-      "weight": 1.0,
-      "context": "parameter_type",
-      "confidence_score": 1.0,
-      "source": "src_server_serverstate_apply_content_eq",
-      "target": "eqprofile"
-    },
-    {
-      "relation": "references",
-      "confidence": "EXTRACTED",
-      "source_file": "crates/radiobox-orchestrator/src/server.rs",
       "source_location": "L137",
       "weight": 1.0,
       "context": "field",
@@ -147706,6 +147723,28 @@
       "confidence_score": 1.0,
       "source": "src_server_serverstate_new_with_lights",
       "target": "src_server_now_rfc3339"
+    },
+    {
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/src/server.rs",
+      "source_location": "L512",
+      "weight": 1.0,
+      "context": "parameter_type",
+      "confidence_score": 1.0,
+      "source": "src_server_serverstate_apply_content_eq",
+      "target": "eqprofile"
+    },
+    {
+      "relation": "imports_from",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/tests/a10_eq_reapply_after_power_cycle.rs",
+      "source_location": "L12",
+      "weight": 1.0,
+      "context": "import",
+      "source": "tests_a10_eq_reapply_after_power_cycle",
+      "target": "eqprofile",
+      "confidence_score": 1.0
     },
     {
       "relation": "calls",
@@ -206979,6 +207018,27 @@
       "target": "src_whatsapp_inbound_spawn_canned_satellite_stub"
     },
     {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "crates/radiobox-orchestrator/tests/a10_eq_reapply_after_power_cycle.rs",
+      "source_location": "L18",
+      "weight": 1.0,
+      "source": "tests_a10_eq_reapply_after_power_cycle",
+      "target": "tests_a10_eq_reapply_after_power_cycle_a10_eq_is_reapplied_on_every_play_even_when_profile_is_unchanged",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "crates/radiobox-orchestrator/tests/a10_eq_reapply_after_power_cycle.rs",
+      "source_location": "L19",
+      "weight": 1.0,
+      "source": "tests_a10_eq_reapply_after_power_cycle_a10_eq_is_reapplied_on_every_play_even_when_profile_is_unchanged",
+      "target": "http_common_mod_env_guard"
+    },
+    {
       "relation": "imports_from",
       "confidence": "EXTRACTED",
       "source_file": "crates/radiobox-orchestrator/tests/common.rs",
@@ -220437,9 +220497,9 @@
       "source_file": "crates/radiobox-voice/examples/probe_utterances.rs",
       "source_location": "L15",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "examples_probe_utterances",
-      "target": "examples_probe_utterances_main",
-      "confidence_score": 1.0
+      "target": "examples_probe_utterances_main"
     },
     {
       "relation": "imports_from",
@@ -220448,9 +220508,9 @@
       "source_location": "L12",
       "weight": 1.0,
       "context": "import",
+      "confidence_score": 1.0,
       "source": "examples_probe_utterances",
-      "target": "radiobox_voice",
-      "confidence_score": 1.0
+      "target": "radiobox_voice"
     },
     {
       "relation": "references",
@@ -220459,9 +220519,9 @@
       "source_location": "L15",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "examples_probe_utterances_main",
-      "target": "crates_radiobox_voice_examples_probe_utterances_rs_result",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_voice_examples_probe_utterances_rs_result"
     },
     {
       "relation": "imports_from",
@@ -223822,9 +223882,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L381",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama",
-      "target": "src_ollama_parse_salvaged_args",
-      "confidence_score": 1.0
+      "target": "src_ollama_parse_salvaged_args"
     },
     {
       "relation": "contains",
@@ -223862,9 +223922,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L699",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama",
-      "target": "src_ollama_salvage_parses_bare_scalar_arguments",
-      "confidence_score": 1.0
+      "target": "src_ollama_salvage_parses_bare_scalar_arguments"
     },
     {
       "relation": "contains",
@@ -223872,9 +223932,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L335",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama",
-      "target": "src_ollama_salvage_prose_tool_call",
-      "confidence_score": 1.0
+      "target": "src_ollama_salvage_prose_tool_call"
     },
     {
       "relation": "contains",
@@ -223882,9 +223942,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L730",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama",
-      "target": "src_ollama_salvage_rejects_prose_with_embedded_call_shape",
-      "confidence_score": 1.0
+      "target": "src_ollama_salvage_rejects_prose_with_embedded_call_shape"
     },
     {
       "relation": "contains",
@@ -223892,9 +223952,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L716",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama",
-      "target": "src_ollama_salvage_rejects_unknown_tool_names",
-      "confidence_score": 1.0
+      "target": "src_ollama_salvage_rejects_unknown_tool_names"
     },
     {
       "relation": "contains",
@@ -223902,9 +223962,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L666",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama",
-      "target": "src_ollama_salvages_call_prefixed_brace_prose_tool_call",
-      "confidence_score": 1.0
+      "target": "src_ollama_salvages_call_prefixed_brace_prose_tool_call"
     },
     {
       "relation": "contains",
@@ -223912,9 +223972,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L650",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama",
-      "target": "src_ollama_salvages_pythonish_prose_tool_call",
-      "confidence_score": 1.0
+      "target": "src_ollama_salvages_pythonish_prose_tool_call"
     },
     {
       "relation": "contains",
@@ -223922,9 +223982,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L682",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama",
-      "target": "src_ollama_salvages_tool_code_prose_with_quote_token_leakage",
-      "confidence_score": 1.0
+      "target": "src_ollama_salvages_tool_code_prose_with_quote_token_leakage"
     },
     {
       "relation": "contains",
@@ -223932,9 +223992,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L633",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama",
-      "target": "src_ollama_sample_tools",
-      "confidence_score": 1.0
+      "target": "src_ollama_sample_tools"
     },
     {
       "relation": "contains",
@@ -224129,9 +224189,9 @@
       "source_location": "L381",
       "weight": 1.0,
       "context": "generic_arg",
+      "confidence_score": 1.0,
       "source": "src_ollama_parse_salvaged_args",
-      "target": "crates_radiobox_voice_src_ollama_rs_value",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_voice_src_ollama_rs_value"
     },
     {
       "relation": "references",
@@ -224151,9 +224211,9 @@
       "source_location": "L335",
       "weight": 1.0,
       "context": "parameter_type",
+      "confidence_score": 1.0,
       "source": "src_ollama_salvage_prose_tool_call",
-      "target": "crates_radiobox_voice_src_ollama_rs_value",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_voice_src_ollama_rs_value"
     },
     {
       "relation": "references",
@@ -224162,9 +224222,9 @@
       "source_location": "L633",
       "weight": 1.0,
       "context": "generic_arg",
+      "confidence_score": 1.0,
       "source": "src_ollama_sample_tools",
-      "target": "crates_radiobox_voice_src_ollama_rs_value",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_voice_src_ollama_rs_value"
     },
     {
       "relation": "references",
@@ -224228,9 +224288,9 @@
       "source_location": "L335",
       "weight": 1.0,
       "context": "generic_arg",
+      "confidence_score": 1.0,
       "source": "src_ollama_salvage_prose_tool_call",
-      "target": "crates_radiobox_voice_src_ollama_rs_toolcall",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_voice_src_ollama_rs_toolcall"
     },
     {
       "relation": "references",
@@ -224305,9 +224365,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L284",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_parse_tool_call",
-      "target": "src_ollama_salvage_prose_tool_call",
-      "confidence_score": 1.0
+      "target": "src_ollama_salvage_prose_tool_call"
     },
     {
       "relation": "calls",
@@ -224327,9 +224387,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L706",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_salvage_parses_bare_scalar_arguments",
-      "target": "src_ollama_parse_tool_call",
-      "confidence_score": 1.0
+      "target": "src_ollama_parse_tool_call"
     },
     {
       "relation": "calls",
@@ -224338,9 +224398,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L739",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_salvage_rejects_prose_with_embedded_call_shape",
-      "target": "src_ollama_parse_tool_call",
-      "confidence_score": 1.0
+      "target": "src_ollama_parse_tool_call"
     },
     {
       "relation": "calls",
@@ -224349,9 +224409,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L725",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_salvage_rejects_unknown_tool_names",
-      "target": "src_ollama_parse_tool_call",
-      "confidence_score": 1.0
+      "target": "src_ollama_parse_tool_call"
     },
     {
       "relation": "calls",
@@ -224360,9 +224420,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L673",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_salvages_call_prefixed_brace_prose_tool_call",
-      "target": "src_ollama_parse_tool_call",
-      "confidence_score": 1.0
+      "target": "src_ollama_parse_tool_call"
     },
     {
       "relation": "calls",
@@ -224371,9 +224431,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L657",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_salvages_pythonish_prose_tool_call",
-      "target": "src_ollama_parse_tool_call",
-      "confidence_score": 1.0
+      "target": "src_ollama_parse_tool_call"
     },
     {
       "relation": "calls",
@@ -224382,9 +224442,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L690",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_salvages_tool_code_prose_with_quote_token_leakage",
-      "target": "src_ollama_parse_tool_call",
-      "confidence_score": 1.0
+      "target": "src_ollama_parse_tool_call"
     },
     {
       "relation": "references",
@@ -224393,9 +224453,9 @@
       "source_location": "L335",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "src_ollama_salvage_prose_tool_call",
-      "target": "crates_radiobox_voice_src_ollama_rs_option",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_voice_src_ollama_rs_option"
     },
     {
       "relation": "calls",
@@ -224404,9 +224464,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L370",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_salvage_prose_tool_call",
-      "target": "src_ollama_parse_salvaged_args",
-      "confidence_score": 1.0
+      "target": "src_ollama_parse_salvaged_args"
     },
     {
       "relation": "references",
@@ -224415,9 +224475,9 @@
       "source_location": "L381",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "src_ollama_parse_salvaged_args",
-      "target": "crates_radiobox_voice_src_ollama_rs_option",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_voice_src_ollama_rs_option"
     },
     {
       "relation": "calls",
@@ -224426,9 +224486,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L629",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_prose_reply_errors_as_no_tool_call",
-      "target": "src_ollama_sample_tools",
-      "confidence_score": 1.0
+      "target": "src_ollama_sample_tools"
     },
     {
       "relation": "calls",
@@ -224437,9 +224497,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L706",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_salvage_parses_bare_scalar_arguments",
-      "target": "src_ollama_sample_tools",
-      "confidence_score": 1.0
+      "target": "src_ollama_sample_tools"
     },
     {
       "relation": "calls",
@@ -224448,9 +224508,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L739",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_salvage_rejects_prose_with_embedded_call_shape",
-      "target": "src_ollama_sample_tools",
-      "confidence_score": 1.0
+      "target": "src_ollama_sample_tools"
     },
     {
       "relation": "calls",
@@ -224459,9 +224519,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L725",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_salvage_rejects_unknown_tool_names",
-      "target": "src_ollama_sample_tools",
-      "confidence_score": 1.0
+      "target": "src_ollama_sample_tools"
     },
     {
       "relation": "calls",
@@ -224470,9 +224530,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L673",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_salvages_call_prefixed_brace_prose_tool_call",
-      "target": "src_ollama_sample_tools",
-      "confidence_score": 1.0
+      "target": "src_ollama_sample_tools"
     },
     {
       "relation": "calls",
@@ -224481,9 +224541,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L657",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_salvages_pythonish_prose_tool_call",
-      "target": "src_ollama_sample_tools",
-      "confidence_score": 1.0
+      "target": "src_ollama_sample_tools"
     },
     {
       "relation": "calls",
@@ -224492,9 +224552,9 @@
       "source_file": "crates/radiobox-voice/src/ollama.rs",
       "source_location": "L690",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "src_ollama_salvages_tool_code_prose_with_quote_token_leakage",
-      "target": "src_ollama_sample_tools",
-      "confidence_score": 1.0
+      "target": "src_ollama_sample_tools"
     },
     {
       "relation": "references",
@@ -224503,9 +224563,9 @@
       "source_location": "L633",
       "weight": 1.0,
       "context": "return_type",
+      "confidence_score": 1.0,
       "source": "src_ollama_sample_tools",
-      "target": "crates_radiobox_voice_src_ollama_rs_vec",
-      "confidence_score": 1.0
+      "target": "crates_radiobox_voice_src_ollama_rs_vec"
     },
     {
       "relation": "imports_from",
@@ -233384,9 +233444,9 @@
       "source_file": "deploy/satellite/tests/follow-up-clarify-e2e.sh",
       "source_location": "L109",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "tests_follow_up_clarify_e2e",
-      "target": "tests_follow_up_clarify_e2e_flush_intent_model",
-      "confidence_score": 1.0
+      "target": "tests_follow_up_clarify_e2e_flush_intent_model"
     },
     {
       "relation": "defines",
@@ -233456,9 +233516,9 @@
       "source_location": "L116",
       "weight": 1.0,
       "context": "call",
+      "confidence_score": 1.0,
       "source": "users_mazhewitt_radiobox_deploy_satellite_tests_follow_up_clarify_e2e_sh__entry",
-      "target": "tests_follow_up_clarify_e2e_flush_intent_model",
-      "confidence_score": 1.0
+      "target": "tests_follow_up_clarify_e2e_flush_intent_model"
     },
     {
       "relation": "calls",
@@ -233511,9 +233571,9 @@
       "source_location": "L81",
       "weight": 1.0,
       "context": "call",
+      "confidence_score": 1.0,
       "source": "tests_follow_up_clarify_e2e_open_window",
-      "target": "tests_follow_up_clarify_e2e_flush_intent_model",
-      "confidence_score": 1.0
+      "target": "tests_follow_up_clarify_e2e_flush_intent_model"
     },
     {
       "relation": "defines",
@@ -270922,6 +270982,76 @@
     {
       "relation": "contains",
       "confidence": "EXTRACTED",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L6",
+      "weight": 1.0,
+      "source": "scratch_loop_skill",
+      "target": "scratch_loop_skill_scratch_loop_one_iteration",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L10",
+      "weight": 1.0,
+      "source": "scratch_loop_skill_scratch_loop_one_iteration",
+      "target": "scratch_loop_skill_1_pick",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L31",
+      "weight": 1.0,
+      "source": "scratch_loop_skill_scratch_loop_one_iteration",
+      "target": "scratch_loop_skill_2_dispatch_cheapest_capable_model",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L39",
+      "weight": 1.0,
+      "source": "scratch_loop_skill_scratch_loop_one_iteration",
+      "target": "scratch_loop_skill_3_verify",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L45",
+      "weight": 1.0,
+      "source": "scratch_loop_skill_scratch_loop_one_iteration",
+      "target": "scratch_loop_skill_4_land",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L50",
+      "weight": 1.0,
+      "source": "scratch_loop_skill_scratch_loop_one_iteration",
+      "target": "scratch_loop_skill_5_failure_and_escalation",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": ".claude/skills/scratch-loop/SKILL.md",
+      "source_location": "L55",
+      "weight": 1.0,
+      "source": "scratch_loop_skill_scratch_loop_one_iteration",
+      "target": "scratch_loop_skill_6_loop_control",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
       "source_file": ".claude/skills/wav-skill/SKILL.md",
       "source_location": "L14",
       "weight": 1.0,
@@ -277576,9 +277706,9 @@
       "source_file": "openspec/specs/content-aware-eq/spec.md",
       "source_location": "L87",
       "weight": 1.0,
-      "confidence_score": 1.0,
       "source": "content_aware_eq_spec_requirements",
-      "target": "content_aware_eq_spec_requirement_the_eq_preset_is_switched_only_when_the_profile_changes"
+      "target": "content_aware_eq_spec_requirement_the_eq_preset_is_applied_on_every_play",
+      "confidence_score": 1.0
     },
     {
       "relation": "contains",
@@ -277664,21 +277794,21 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "openspec/specs/content-aware-eq/spec.md",
-      "source_location": "L94",
+      "source_location": "L96",
       "weight": 1.0,
-      "confidence_score": 1.0,
-      "source": "content_aware_eq_spec_requirement_the_eq_preset_is_switched_only_when_the_profile_changes",
-      "target": "content_aware_eq_spec_scenario_consecutive_same_profile_plays_switch_the_eq_once"
+      "source": "content_aware_eq_spec_requirement_the_eq_preset_is_applied_on_every_play",
+      "target": "content_aware_eq_spec_scenario_consecutive_same_profile_plays_each_re_apply_the_eq",
+      "confidence_score": 1.0
     },
     {
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "openspec/specs/content-aware-eq/spec.md",
-      "source_location": "L99",
+      "source_location": "L101",
       "weight": 1.0,
-      "confidence_score": 1.0,
-      "source": "content_aware_eq_spec_requirement_the_eq_preset_is_switched_only_when_the_profile_changes",
-      "target": "content_aware_eq_spec_scenario_switching_profile_re_applies_the_eq"
+      "source": "content_aware_eq_spec_requirement_the_eq_preset_is_applied_on_every_play",
+      "target": "content_aware_eq_spec_scenario_eq_re_arms_after_a_speaker_power_cycle",
+      "confidence_score": 1.0
     },
     {
       "relation": "contains",
@@ -278206,9 +278336,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L1",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec",
-      "target": "content_resolution_spec_content_resolution",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_content_resolution"
     },
     {
       "relation": "contains",
@@ -278266,9 +278396,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L179",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirements",
-      "target": "content_resolution_spec_requirement_on_demand_candidate_extraction_and_ranking",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_requirement_on_demand_candidate_extraction_and_ranking"
     },
     {
       "relation": "contains",
@@ -278336,9 +278466,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L6",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirements",
-      "target": "content_resolution_spec_requirement_single_canonical_candidate_scorer",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_requirement_single_canonical_candidate_scorer"
     },
     {
       "relation": "contains",
@@ -278346,9 +278476,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L64",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirements",
-      "target": "content_resolution_spec_requirement_tier_ordering_by_content_type",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_requirement_tier_ordering_by_content_type"
     },
     {
       "relation": "contains",
@@ -278396,9 +278526,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L94",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirement_tier_ordering_by_content_type",
-      "target": "content_resolution_spec_scenario_chosen_candidate_plays_via_the_carried_tier_with_no_post_hoc_fallback",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_scenario_chosen_candidate_plays_via_the_carried_tier_with_no_post_hoc_fallback"
     },
     {
       "relation": "contains",
@@ -278406,9 +278536,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L86",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirement_tier_ordering_by_content_type",
-      "target": "content_resolution_spec_scenario_deterministic_clear_tier_1_hit_short_circuits_tier_3",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_scenario_deterministic_clear_tier_1_hit_short_circuits_tier_3"
     },
     {
       "relation": "contains",
@@ -278416,9 +278546,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L68",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirement_tier_ordering_by_content_type",
-      "target": "content_resolution_spec_scenario_live_radio_tier_order_uses_url_producing_tier_2_first",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_scenario_live_radio_tier_order_uses_url_producing_tier_2_first"
     },
     {
       "relation": "contains",
@@ -278426,9 +278556,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L75",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirement_tier_ordering_by_content_type",
-      "target": "content_resolution_spec_scenario_on_demand_audio_runs_tier_1_and_tier_3_in_parallel_and_merges_candidates",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_scenario_on_demand_audio_runs_tier_1_and_tier_3_in_parallel_and_merges_candidates"
     },
     {
       "relation": "contains",
@@ -278536,9 +278666,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L203",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirement_on_demand_candidate_extraction_and_ranking",
-      "target": "content_resolution_spec_scenario_ambiguous_query_is_resolved_by_llm_ranking_over_the_merged_list",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_scenario_ambiguous_query_is_resolved_by_llm_ranking_over_the_merged_list"
     },
     {
       "relation": "contains",
@@ -278546,9 +278676,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L195",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirement_on_demand_candidate_extraction_and_ranking",
-      "target": "content_resolution_spec_scenario_deterministic_clear_match_is_selected_without_llm",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_scenario_deterministic_clear_match_is_selected_without_llm"
     },
     {
       "relation": "contains",
@@ -278556,9 +278686,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L227",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirement_on_demand_candidate_extraction_and_ranking",
-      "target": "content_resolution_spec_scenario_empty_candidate_list_is_refused_as_low_confidence",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_scenario_empty_candidate_list_is_refused_as_low_confidence"
     },
     {
       "relation": "contains",
@@ -278566,9 +278696,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L189",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirement_on_demand_candidate_extraction_and_ranking",
-      "target": "content_resolution_spec_scenario_episode_results_carry_episode_aware_titles",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_scenario_episode_results_carry_episode_aware_titles"
     },
     {
       "relation": "contains",
@@ -278576,9 +278706,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L220",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirement_on_demand_candidate_extraction_and_ranking",
-      "target": "content_resolution_spec_scenario_llm_returns_no_confident_match",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_scenario_llm_returns_no_confident_match"
     },
     {
       "relation": "contains",
@@ -278586,9 +278716,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L213",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirement_on_demand_candidate_extraction_and_ranking",
-      "target": "content_resolution_spec_scenario_non_empty_set_below_the_plausibility_floor_still_reaches_the_llm",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_scenario_non_empty_set_below_the_plausibility_floor_still_reaches_the_llm"
     },
     {
       "relation": "contains",
@@ -278596,9 +278726,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L234",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirement_on_demand_candidate_extraction_and_ranking",
-      "target": "content_resolution_spec_scenario_ollama_unreachable_falls_back_to_deterministic_first_pick",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_scenario_ollama_unreachable_falls_back_to_deterministic_first_pick"
     },
     {
       "relation": "contains",
@@ -278606,9 +278736,9 @@
       "source_file": "openspec/specs/content-resolution/spec.md",
       "source_location": "L242",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "content_resolution_spec_requirement_on_demand_candidate_extraction_and_ranking",
-      "target": "content_resolution_spec_scenario_ollama_unreachable_with_nothing_plausible_is_refused",
-      "confidence_score": 1.0
+      "target": "content_resolution_spec_scenario_ollama_unreachable_with_nothing_plausible_is_refused"
     },
     {
       "relation": "contains",
@@ -286766,9 +286896,9 @@
       "source_file": "openspec/specs/speaker-warmup/spec.md",
       "source_location": "L1",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "speaker_warmup_spec",
-      "target": "speaker_warmup_spec_speaker_warmup_specification",
-      "confidence_score": 1.0
+      "target": "speaker_warmup_spec_speaker_warmup_specification"
     },
     {
       "relation": "contains",
@@ -286776,9 +286906,9 @@
       "source_file": "openspec/specs/speaker-warmup/spec.md",
       "source_location": "L3",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "speaker_warmup_spec_speaker_warmup_specification",
-      "target": "speaker_warmup_spec_purpose",
-      "confidence_score": 1.0
+      "target": "speaker_warmup_spec_purpose"
     },
     {
       "relation": "contains",
@@ -286786,9 +286916,9 @@
       "source_file": "openspec/specs/speaker-warmup/spec.md",
       "source_location": "L7",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "speaker_warmup_spec_speaker_warmup_specification",
-      "target": "speaker_warmup_spec_requirements",
-      "confidence_score": 1.0
+      "target": "speaker_warmup_spec_requirements"
     },
     {
       "relation": "contains",
@@ -286796,9 +286926,9 @@
       "source_file": "openspec/specs/speaker-warmup/spec.md",
       "source_location": "L31",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "speaker_warmup_spec_requirements",
-      "target": "speaker_warmup_spec_requirement_non_wake_spoken_output_is_preceded_by_a_warm_up_lead_in",
-      "confidence_score": 1.0
+      "target": "speaker_warmup_spec_requirement_non_wake_spoken_output_is_preceded_by_a_warm_up_lead_in"
     },
     {
       "relation": "contains",
@@ -286806,9 +286936,9 @@
       "source_file": "openspec/specs/speaker-warmup/spec.md",
       "source_location": "L53",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "speaker_warmup_spec_requirements",
-      "target": "speaker_warmup_spec_requirement_the_warm_up_signal_is_unobtrusive_and_effective",
-      "confidence_score": 1.0
+      "target": "speaker_warmup_spec_requirement_the_warm_up_signal_is_unobtrusive_and_effective"
     },
     {
       "relation": "contains",
@@ -286816,9 +286946,9 @@
       "source_file": "openspec/specs/speaker-warmup/spec.md",
       "source_location": "L9",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "speaker_warmup_spec_requirements",
-      "target": "speaker_warmup_spec_requirement_wake_detection_warms_the_speaker_before_the_spoken_reply",
-      "confidence_score": 1.0
+      "target": "speaker_warmup_spec_requirement_wake_detection_warms_the_speaker_before_the_spoken_reply"
     },
     {
       "relation": "contains",
@@ -286826,9 +286956,9 @@
       "source_file": "openspec/specs/speaker-warmup/spec.md",
       "source_location": "L68",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "speaker_warmup_spec_requirements",
-      "target": "speaker_warmup_spec_requirement_warm_up_is_skipped_inside_the_amplifier_re_arm_window",
-      "confidence_score": 1.0
+      "target": "speaker_warmup_spec_requirement_warm_up_is_skipped_inside_the_amplifier_re_arm_window"
     },
     {
       "relation": "contains",
@@ -296244,5 +296374,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "81dcac8eb8cb2adcf7d42088e287ed1b717bbe06"
+  "built_at_commit": "3365b57b7f10627b570b9d2bb7aedd2aaa907d55"
 }
