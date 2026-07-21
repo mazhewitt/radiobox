@@ -1,6 +1,6 @@
 # Re-pair workflow is non-deterministic: start-not-restart + journal-scrape + QR-channel-closed dead-end
 
-Status: ready-for-agent
+Status: code done (mechanical minimum implemented 2026-07-21 by the scratch-loop, see Comments) — real-phone re-pair validation remains before close; the "better" pairing-endpoint path stays open as a possible OpenSpec promotion
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod — could not re-pair after logout)
@@ -100,3 +100,34 @@ Better (worth a small design step — could promote to OpenSpec):
 - `deploy/scripts/whatsapp-pair.sh`
 - `deploy/whatsapp/patches/` (if adding a pairing endpoint)
 - `Makefile` (`pair-whatsapp-pi` / `pair-whatsapp-vm`)
+
+## Comments
+
+**2026-07-21 (scratch-loop iteration 4):** Mechanical minimum implemented —
+`whatsapp-pair.sh` now: (1) `systemctl restart` (not `start`), so every
+invocation reopens the QR channel; (2) polls the journal every 2s up to
+`WHATSAPP_QR_POLL_SECS` (default 30) instead of sleep-5 + one-shot grep;
+(3) anchors every poll's `--since` at the REMOTE wall-clock captured in the
+restart invocation itself, so a QR from the old process life can never be
+captured and rendered stale (critic-found blocker: the first-cut sliding
+"30 sec ago" window left a ~28s stale-capture race); (4) prints a loud
+SCAN WITHIN ~30 SECONDS warning (stale-PNG scans fail phone-side with zero
+bridge-side evidence); (5) failure hint no longer says "restart and retry".
+Makefile help text updated to "Restart ...". Implementer: qwen-implementer
+(3 rounds, no stall this time); critic blockers fixed by the loop directly.
+
+Tests: new `deploy/_lib/tests/test_whatsapp_pair.py` (7 tests, faked
+ssh/qrencode/open PATH stack, runs in `make test-local`): restart-not-start,
+poll-until-QR + warning, exit-3 budget exhaustion, restart-timestamp anchor
+regression, configurable budget, usage exit-2, missing-qrencode exit-1.
+`make test-local` green.
+
+COUPLING (also commented in the script): once issue 01's ExecCondition gate
+lands, this script's restart must pass the pairing override
+(RADIOBOX_WA_PAIR_MODE=1 or whatever 01 implements) or pairing dead-ends —
+01's implementation must update this script + tests in the same change.
+
+Still open before close: real-phone acceptance (from logged-out state, one
+`make pair-whatsapp-pi` → scannable QR → paired `connected:true`); the
+"better" path (bridge `GET /api/pairing` endpoint, hold-QR-open) as a
+possible OpenSpec promotion.
