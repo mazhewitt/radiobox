@@ -58,6 +58,22 @@ PodmanArgs=--replace
 Restart=always
 RestartSec=5s
 ExecStartPre=-/usr/bin/podman rm -f radiobox-whatsapp
+# ExecCondition= gate (.scratch/whatsapp-bridge-stability/01, decided
+# 2026-07-21): Restart=always is right for a PAIRED bridge (self-heal a
+# recoverable drop) but wrong for an UNPAIRED one -- a logged-out session
+# can't be healed by restarting, and Restart=always just churns fresh
+# QR-pairing handshakes forever (measured: 85 pointless handshakes/48h). The
+# check script queries the whatsmeow store (transient `podman run` against
+# the named volume) and declines the start when it has 0 device rows,
+# leaving the unit inactive/dead (not failed) -- a quiet idle, no restart-
+# storm counter consumed. The pairing path (deploy/scripts/whatsapp-pair.sh)
+# drops a flag file at /run/radiobox-whatsapp.pairing before it restarts, so
+# the check permits that one restart unconditionally to enter QR mode.
+# Fail-safe: any error probing the store (podman/image/table missing)
+# permits the start -- a broken gate must never brick a healthy paired
+# bridge. Script installed by the env_rendering role (source of truth:
+# roles/env_rendering/files/radiobox-whatsapp-paired-check.sh).
+ExecCondition={{ radiobox_env_dir }}/radiobox-whatsapp-paired-check.sh localhost/radiobox-whatsapp:{{ whatsapp_image_tag }}
 
 [Install]
 WantedBy=multi-user.target

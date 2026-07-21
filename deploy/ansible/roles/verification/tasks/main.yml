@@ -145,6 +145,32 @@
   changed_when: false
   failed_when: whatsapp_restart_policy.stdout | trim != 'always'
 
+# whatsapp-bridge-stability/01: the Quadlet's ExecCondition= references a
+# script installed by the env_rendering role, not quadlet_install -- a
+# partial/misordered deploy could apply quadlet_install without env_rendering
+# ever having run, leaving the unit referencing a script that was never
+# installed (ExecCondition= would then fail unit start-up outright rather
+# than gate it). Assert the script exists on the host before checking the
+# unit references it.
+- name: "Self-healing: WhatsApp paired-state check script is installed on the host"
+  ansible.builtin.stat:
+    path: "{{ radiobox_env_dir }}/radiobox-whatsapp-paired-check.sh"
+  register: whatsapp_paired_check_stat
+  failed_when: not whatsapp_paired_check_stat.stat.exists
+
+# whatsapp-bridge-stability/01: Restart=always alone would churn an unpaired
+# bridge into pointless QR handshakes forever, so the unit also carries an
+# ExecCondition= paired-state gate (declines the (re)start when the store has
+# 0 device rows). Assert the rendered unit carries it, so a regression that
+# drops the ExecCondition= line (e.g. a template edit that reintroduces bare
+# Restart=always with no gate) fails the deploy gate, not a silent Pi.
+- name: "Self-healing: WhatsApp bridge carries the paired-state ExecCondition gate"
+  ansible.builtin.command:
+    cmd: "systemctl show radiobox-whatsapp -p ExecCondition --value"
+  register: whatsapp_exec_condition
+  changed_when: false
+  failed_when: whatsapp_exec_condition.stdout | trim | length == 0
+
 - name: Check orchestrator service is active
   ansible.builtin.systemd_service:
     name: radiobox-orchestrator

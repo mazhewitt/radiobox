@@ -17,11 +17,45 @@ fi
 SSH_TARGET="$1"
 QR_FILE="${WHATSAPP_QR_FILE:-/tmp/whatsapp-qr.png}"
 WHATSAPP_QR_POLL_SECS="${WHATSAPP_QR_POLL_SECS:-30}"
+# Remote-side override flag consulted by radiobox-whatsapp-paired-check.sh
+# (the unit's ExecCondition= gate, .scratch/whatsapp-bridge-stability/01).
+# Unpaired, that gate declines a plain restart -- so this script must create
+# the flag BEFORE restarting (else the restart itself gets declined). On the
+# no-QR (exit 3) path it's removed immediately (nothing to scan). On success
+# it's deliberately LEFT IN PLACE -- the human still needs to scan (and may
+# need to re-run this script for a fresh code) -- and instead self-expires
+# after ~15 min inside the check script itself, bounding the window without
+# a mid-scan dead-end.
+PAIRING_FLAG_REMOTE="${WHATSAPP_PAIRING_FLAG_REMOTE:-/run/radiobox-whatsapp.pairing}"
 
 if ! command -v qrencode >/dev/null 2>&1; then
     echo "error: qrencode not installed (brew install qrencode)" >&2
     exit 1
 fi
+
+# A unit churned by repeated ExecCondition declines (unpaired, before this
+# override existed / before a previous pairing attempt) may have consumed
+# its StartLimitBurst and be sitting in start-limit-hit -- reset-failed
+# clears that so the restart below isn't itself refused by the storm guard.
+# Harmless no-op when the unit isn't in a failed state. MUST run before the
+# pairing flag is created (moot otherwise: a start-limit-hit unit refuses
+# the restart no matter what the ExecCondition gate says).
+echo "Clearing any start-limit-hit state on ${SSH_TARGET}..."
+ssh "${SSH_TARGET}" "sudo systemctl reset-failed radiobox-whatsapp.service || true"
+
+echo "Enabling pairing override on ${SSH_TARGET}..."
+ssh "${SSH_TARGET}" "sudo install -m 0644 /dev/null '${PAIRING_FLAG_REMOTE}'"
+
+# On the no-QR (exit 3) path there is nothing to scan, so clear the override
+# immediately -- no reason to leave the decline disabled. On SUCCESS we
+# deliberately do NOT remove the flag here: the human still needs to scan
+# (and may need to re-run this script if the code goes stale), so clearing
+# it the instant this script exits would re-arm the ExecCondition decline
+# mid-scan. Instead radiobox-whatsapp-paired-check.sh self-expires the flag
+# after ~15 minutes, which bounds the override window without a dead-end.
+cleanup_pairing_flag_on_no_qr() {
+    ssh "${SSH_TARGET}" "sudo rm -f '${PAIRING_FLAG_REMOTE}'" >/dev/null 2>&1 || true
+}
 
 # Always restart the bridge to guarantee a fresh QR channel. Capture the
 # REMOTE wall-clock at the same moment: the poll below anchors its journal
@@ -29,12 +63,6 @@ fi
 # rotate every ~20s right up to teardown) can never be captured and rendered
 # stale. The remote clock matters — journalctl --since is evaluated on the
 # remote host, and the laptop's clock may skew from the Pi's.
-#
-# PENDING COUPLING (.scratch/whatsapp-bridge-stability/01, decided
-# 2026-07-21): once the ExecCondition paired-state gate lands, an unpaired
-# unit will DECLINE a plain restart unless the pairing path passes the
-# override (planned: RADIOBOX_WA_PAIR_MODE=1 via env/drop-in). When 01 is
-# implemented, this restart must set that override or pairing dead-ends here.
 echo "Restarting radiobox-whatsapp.service on ${SSH_TARGET}..."
 RESTART_TS=$(ssh "${SSH_TARGET}" \
     'sudo systemctl restart radiobox-whatsapp.service && date "+%Y-%m-%d %H:%M:%S"')
@@ -65,6 +93,7 @@ if [[ -z "${QR}" ]]; then
     echo "   - The bridge is already paired (check: curl http://127.0.0.1:8092/api/health)." >&2
     echo "   - The bridge failed to start — check:" >&2
     echo "      ssh ${SSH_TARGET} sudo journalctl -u radiobox-whatsapp.service -n 50" >&2
+    cleanup_pairing_flag_on_no_qr
     exit 3
 fi
 
@@ -83,6 +112,11 @@ cat <<EOF
 after ~6 rotations. If your phone says "Cannot link device right now",
 the code went stale before you scanned it; just re-run this script
 for a fresh one.
+
+The pairing override on ${SSH_TARGET} stays enabled for ~15 minutes (it
+self-expires — see radiobox-whatsapp-paired-check.sh) so re-running this
+script to grab a fresh QR won't be declined by the paired-state gate. If
+you need longer, just re-run this script again before the 15 minutes are up.
 
 Rendered QR to ${QR_FILE}.
 

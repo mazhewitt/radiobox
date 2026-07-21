@@ -127,6 +127,16 @@ lands, this script's restart must pass the pairing override
 (RADIOBOX_WA_PAIR_MODE=1 or whatever 01 implements) or pairing dead-ends —
 01's implementation must update this script + tests in the same change.
 
+**2026-07-21 (issue 01 implementation):** RESOLVED. Issue 01 landed the
+ExecCondition gate using a tmpfs flag file
+(`/run/radiobox-whatsapp.pairing`), not an env var — `whatsapp-pair.sh` now
+creates it (`sudo install -m 0644 /dev/null ...`) over its existing ssh
+channel *before* calling `systemctl restart` (required ordering: the gate
+would otherwise decline the restart itself while unpaired), and removes it
+in a `trap ... EXIT` so cleanup fires on both the success and the exit-3
+(no-QR) paths. `test_whatsapp_pair.py` gained 2 tests asserting that
+ordering. See issue 01's Comments for the full implementation writeup.
+
 Still open before close: real-phone acceptance (from logged-out state, one
 `make pair-whatsapp-pi` → scannable QR → paired `connected:true`); the
 "better" path (bridge `GET /api/pairing` endpoint, hold-QR-open) as a

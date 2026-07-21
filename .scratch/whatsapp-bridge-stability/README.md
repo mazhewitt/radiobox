@@ -1,6 +1,6 @@
 # WhatsApp bridge stability & self-healing
 
-Status: needs-triage
+Status: triaged 2026-07-21 — sub-issue decisions recorded: 01 = ExecCondition store check (ready-for-agent), 02 already ready-for-agent (mechanical minimum: start→restart + QR retry loop), 03 = spoken Piper notice channel (ready-for-human, needs unprompted-speech design); umbrella stays open to track the three
 Reported: 2026-07-08
 Reporter: mazda (prod incident — verify-pi failure + failed re-pair)
 

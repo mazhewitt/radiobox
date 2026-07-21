@@ -454,6 +454,19 @@
     mode: "0640"
   when: librespot_enabled | default(true) | bool
 
+# whatsapp-bridge-stability/01: paired-state ExecCondition= gate script for
+# radiobox-whatsapp.service. Reads the whatsmeow store via a transient
+# `podman run` (image ref passed as an argument by the Quadlet template) and
+# declines a restart when unpaired, so the unit idles quietly instead of
+# churning pointless QR-pairing handshakes. Fail-safe on any probe error.
+- name: whatsapp-bridge-stability — install WhatsApp paired-state check script
+  ansible.builtin.copy:
+    src: radiobox-whatsapp-paired-check.sh
+    dest: "{{ radiobox_env_dir }}/radiobox-whatsapp-paired-check.sh"
+    owner: root
+    group: root
+    mode: "0755"
+
 # control-lights-skill: per-host state directory for the Hue app_key file
 # (provisioned out-of-band via `make pair-hue --pi-host=...`) and the
 # orchestrator-managed group-name cache. Mirrors the Spotify token-state
