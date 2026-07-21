@@ -1,6 +1,6 @@
 # Detector config hardening: patience, pre-trigger VAD, noise suppression
 
-Status: ready-for-agent
+Status: plumbing done (2026-07-21 by the scratch-loop, all knobs shipped OFF, see Comments) — live tuning (enable one knob at a time on the Pi, week-long false-wake observation) is the remaining human step
 
 ## Problem
 
@@ -58,3 +58,46 @@ False wakes < 2/day with < 3 % loss of true wakes (measured by the 20 s
 follow-up heuristic over the span archive), wake latency increase ≤ 250 ms.
 
 ## Comments
+
+**2026-07-21 (scratch-loop iteration 7):** Plumbing implemented — three
+env-gated knobs, ALL defaulting to current behaviour (off): 
+`RADIOBOX_WAKE_PATIENCE` (int, 0=off), `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD`
+(float, 0=off — matches openwakeword's own off-sentinel), 
+`RADIOBOX_WAKE_SPEEX_NS` (bool). Plumbed through Config/load_config →
+wakeword.env.j2 → group_vars/all.yml (off everywhere; no host_vars set).
+`speexdsp-ns>=0.1.2,<0.2; sys_platform=='linux'` added to satellite
+pyproject (cp311 manylinux wheels exist for aarch64+x86_64; macOS dev venv
+unaffected via the marker). Implementer: Sonnet subagent, 2 rounds.
+
+⚠ MAJOR FINDING (critic-proven, upstream-filable): openwakeword 0.6.0's own
+`predict(patience=..., threshold=...)` mechanism is BROKEN — it evaluates
+patience against `prediction_buffer`, the history of already-patience-
+-adjusted scores, so the first high frame zeroes itself, the zero enters the
+history, and no frame ever returns non-zero (verified empirically against
+the real installed Model.predict: 20-frame sustained 0.9 run → all zeros;
+model.reset() restarts the poisoning). Passing the library kwargs would have
+SILENTLY DISABLED wake detection. Patience is therefore implemented in
+run_loop itself: a `_wake_patience_streak` counter of consecutive raw
+scores >= cfg.confidence, reset on any below-gate frame and at all
+model.reset()/turn-cleanup points; `model.predict(frame)` is never called
+with patience/threshold kwargs (a test asserts this). Consider filing the
+defect upstream against openwakeword 0.6.0.
+
+Also hardened per critic: Model construction wrapped so an ImportError with
+the speex kwarg (knob enabled before the image rebuild carries speexdsp-ns)
+WARNs and retries without speex instead of crash-looping; negative env
+values WARN and clamp to off instead of being silently inert.
+
+Tests: 13 new/reworked in test_wakeword_dispatch.py (scripted-score stub
+recording predict kwargs; streak-reset boundary cases; speex-ImportError
+fallback; config parsing). Satellite suite 223 passed; make test-local
+green. NOTE (pre-existing gap, worth its own look): satellite/tests pytest
+is NOT wired into make test-local at all — it was run manually; the fixture
+e2e (wakeword-fixture-e2e.sh) is VM-only via test-all.
+
+Still open (the issue's actual goal): live tuning — enable ONE knob at a
+time on the Pi (suggested order: detector VAD for the 02:00-06:00
+vad_speech_ms=0 cluster, then patience 2-3, then speex), watch false-wake
+rate + true-wake loss + latency in the span archive for a week per knob,
+against the success criteria (<2/day false, <3% true loss, <=250ms added
+latency). Corpus replay once 02's clip corpus exists.

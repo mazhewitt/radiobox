@@ -4,6 +4,7 @@ Per `defer-speech-ack-with-tick`: speech-detected fires the speech-end tick
 AND schedules the deferred ack (in parallel with /listen dispatch); no-speech
 bail fires neither cue.
 """
+import dataclasses
 import logging
 import wave
 from pathlib import Path
@@ -59,6 +60,325 @@ class _OneShotWakeModel:
 
     def reset(self):
         pass
+
+
+class _ScriptedScoreModel:
+    """Returns each score in `scores`, in order, then 0.0 forever. Records
+    every kwarg predict() is called with, so tests can assert the production
+    loop never forwards `patience`/`threshold` to openwakeword's own
+    predict() (see the in-loop patience implementation in `run_loop`: 0.6.0's
+    own `patience` kwarg self-poisons via `prediction_buffer` feedback, so we
+    track N-consecutive-raw-scores ourselves and call predict() plainly).
+    """
+
+    def __init__(self, scores, model_name: str = "hey_jarvis"):
+        self._scores = list(scores)
+        self._idx = 0
+        self._model_name = model_name
+        self.predict_kwargs_seen: list[dict] = []
+
+    def predict(self, frame, **kwargs):
+        self.predict_kwargs_seen.append(kwargs)
+        raw = self._scores[self._idx] if self._idx < len(self._scores) else 0.0
+        self._idx += 1
+        return {self._model_name: raw}
+
+    def reset(self):
+        pass
+
+
+def test_patience_blocks_single_high_frame(monkeypatch):
+    """patience=2, model scores high for only 1 frame, then low → the
+    in-loop consecutive-frame counter never reaches 2 → wake never fires →
+    no dispatch."""
+    if not RADIO4_WAV.exists():
+        pytest.skip(f"fixture missing: {RADIO4_WAV}")
+
+    cfg = dataclasses.replace(_fixture_cfg(RADIO4_WAV), wake_patience=2)
+    dispatch_calls: list = []
+    model = _ScriptedScoreModel([0.99])
+
+    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
+        dispatch_calls.append((len(wav_bytes), confidence))
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "Model", lambda **kwargs: model)
+        m.setattr(wakeword, "dispatch", fake_dispatch)
+        wakeword.run_loop(cfg)
+
+    assert dispatch_calls == [], (
+        "a single high-scoring frame must not satisfy patience=2"
+    )
+
+
+def test_patience_fires_on_consecutive_high_frames(monkeypatch):
+    """patience=3 (boundary), model scores high for exactly 3 consecutive
+    frames → the requirement is met on the 3rd frame → wake fires once."""
+    if not RADIO4_WAV.exists():
+        pytest.skip(f"fixture missing: {RADIO4_WAV}")
+
+    cfg = dataclasses.replace(_fixture_cfg(RADIO4_WAV), wake_patience=3)
+    dispatch_calls: list = []
+    model = _ScriptedScoreModel([0.99, 0.99, 0.99])
+
+    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
+        dispatch_calls.append((len(wav_bytes), confidence))
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "Model", lambda **kwargs: model)
+        m.setattr(wakeword, "dispatch", fake_dispatch)
+        wakeword.run_loop(cfg)
+
+    assert len(dispatch_calls) == 1, (
+        "exactly 3 consecutive high-scoring frames must satisfy patience=3 and dispatch once"
+    )
+
+
+def test_patience_streak_resets_on_gap(monkeypatch):
+    """patience=3: two high frames, then a low frame (reset), then two more
+    high frames — the streak never reaches 3 in one unbroken run → no fire."""
+    if not RADIO4_WAV.exists():
+        pytest.skip(f"fixture missing: {RADIO4_WAV}")
+
+    cfg = dataclasses.replace(_fixture_cfg(RADIO4_WAV), wake_patience=3)
+    dispatch_calls: list = []
+    model = _ScriptedScoreModel([0.99, 0.99, 0.0, 0.99, 0.99])
+
+    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
+        dispatch_calls.append((len(wav_bytes), confidence))
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "Model", lambda **kwargs: model)
+        m.setattr(wakeword, "dispatch", fake_dispatch)
+        wakeword.run_loop(cfg)
+
+    assert dispatch_calls == [], (
+        "a low-scoring frame must reset the consecutive-frame counter, "
+        "so 2-then-2 must not satisfy patience=3"
+    )
+
+
+def test_patience_never_forwards_kwargs_to_model_predict(monkeypatch):
+    """Even with wake_patience>0, predict() must be called exactly as it is
+    today (frame only) — openwakeword 0.6.0's own patience/threshold kwargs
+    self-poison via prediction_buffer feedback (a sustained high score is
+    zeroed into history and can never fire again), so patience is
+    implemented entirely in the loop instead."""
+    if not RADIO4_WAV.exists():
+        pytest.skip(f"fixture missing: {RADIO4_WAV}")
+
+    cfg = dataclasses.replace(_fixture_cfg(RADIO4_WAV), wake_patience=3)
+    model = _ScriptedScoreModel([0.99, 0.99, 0.99])
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "Model", lambda **kwargs: model)
+        m.setattr(wakeword, "dispatch", lambda *a, **kw: None)
+        wakeword.run_loop(cfg)
+
+    assert model.predict_kwargs_seen, "predict() must have been called at least once"
+    assert all(kwargs == {} for kwargs in model.predict_kwargs_seen), (
+        f"predict() must never receive patience/threshold kwargs, got {model.predict_kwargs_seen}"
+    )
+
+
+def test_patience_default_zero_preserves_single_frame_fire(monkeypatch):
+    """wake_patience=0 (the default) must preserve today's bare
+    `model.predict(frame)` call — a single high frame fires immediately."""
+    if not RADIO4_WAV.exists():
+        pytest.skip(f"fixture missing: {RADIO4_WAV}")
+
+    cfg = _fixture_cfg(RADIO4_WAV)
+    assert cfg.wake_patience == 0
+    dispatch_calls: list = []
+
+    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
+        dispatch_calls.append((len(wav_bytes), confidence))
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(wakeword, "dispatch", fake_dispatch)
+        wakeword.run_loop(cfg)
+
+    assert len(dispatch_calls) == 1, (
+        "patience=0 must preserve single-frame-fires-immediately behaviour"
+    )
+
+
+def test_model_constructed_bare_by_default(monkeypatch):
+    """Default config (no VAD/speex knobs set) constructs the detector Model
+    with only `wakeword_models` — byte-identical to pre-hardening behaviour."""
+    if not RADIO4_WAV.exists():
+        pytest.skip(f"fixture missing: {RADIO4_WAV}")
+
+    cfg = _fixture_cfg(RADIO4_WAV)
+    captured_kwargs: dict = {}
+
+    def fake_model_ctor(**kwargs):
+        captured_kwargs.update(kwargs)
+        return _OneShotWakeModel()
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "Model", fake_model_ctor)
+        m.setattr(wakeword, "dispatch", lambda *a, **kw: None)
+        wakeword.run_loop(cfg)
+
+    assert captured_kwargs == {"wakeword_models": [cfg.model_name]}
+
+
+def test_model_constructed_with_vad_threshold_when_set(monkeypatch):
+    """RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD set → Model(vad_threshold=X)."""
+    if not RADIO4_WAV.exists():
+        pytest.skip(f"fixture missing: {RADIO4_WAV}")
+
+    cfg = dataclasses.replace(
+        _fixture_cfg(RADIO4_WAV), wake_detector_vad_threshold=0.6
+    )
+    captured_kwargs: dict = {}
+
+    def fake_model_ctor(**kwargs):
+        captured_kwargs.update(kwargs)
+        return _OneShotWakeModel()
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "Model", fake_model_ctor)
+        m.setattr(wakeword, "dispatch", lambda *a, **kw: None)
+        wakeword.run_loop(cfg)
+
+    assert captured_kwargs == {
+        "wakeword_models": [cfg.model_name],
+        "vad_threshold": 0.6,
+    }
+
+
+def test_model_constructed_with_speex_ns_when_enabled(monkeypatch):
+    """RADIOBOX_WAKE_SPEEX_NS=true → Model(enable_speex_noise_suppression=True)."""
+    if not RADIO4_WAV.exists():
+        pytest.skip(f"fixture missing: {RADIO4_WAV}")
+
+    cfg = dataclasses.replace(_fixture_cfg(RADIO4_WAV), wake_speex_ns=True)
+    captured_kwargs: dict = {}
+
+    def fake_model_ctor(**kwargs):
+        captured_kwargs.update(kwargs)
+        return _OneShotWakeModel()
+
+    with monkeypatch.context() as m:
+        m.setattr(wakeword, "Model", fake_model_ctor)
+        m.setattr(wakeword, "dispatch", lambda *a, **kw: None)
+        wakeword.run_loop(cfg)
+
+    assert captured_kwargs == {
+        "wakeword_models": [cfg.model_name],
+        "enable_speex_noise_suppression": True,
+    }
+
+
+def test_speex_ns_falls_back_when_image_lacks_the_dep(monkeypatch, caplog):
+    """RADIOBOX_WAKE_SPEEX_NS=true on a host whose image predates the
+    speexdsp-ns dependency must not crash-loop: Model(...) raising when
+    `enable_speex_noise_suppression` is passed is caught, a WARN is logged,
+    and construction retries without the speex kwarg so detection still
+    works."""
+    if not RADIO4_WAV.exists():
+        pytest.skip(f"fixture missing: {RADIO4_WAV}")
+
+    cfg = dataclasses.replace(_fixture_cfg(RADIO4_WAV), wake_speex_ns=True)
+    construct_calls: list[dict] = []
+
+    def flaky_model_ctor(**kwargs):
+        construct_calls.append(kwargs)
+        if "enable_speex_noise_suppression" in kwargs:
+            raise ImportError("No module named 'speexdsp_ns'")
+        return _OneShotWakeModel()
+
+    with monkeypatch.context() as m, caplog.at_level(logging.WARNING):
+        m.setattr(wakeword, "Model", flaky_model_ctor)
+        m.setattr(wakeword, "dispatch", lambda *a, **kw: None)
+        wakeword.run_loop(cfg)
+
+    assert len(construct_calls) == 2, (
+        f"expected one failed attempt with speex, one retry without; got {construct_calls}"
+    )
+    assert "enable_speex_noise_suppression" in construct_calls[0]
+    assert "enable_speex_noise_suppression" not in construct_calls[1]
+    assert any(
+        "speex noise suppression unavailable" in rec.message for rec in caplog.records
+    ), "must WARN when falling back"
+
+
+def _set_required_load_config_env(monkeypatch):
+    monkeypatch.setenv("RADIOBOX_ORCHESTRATOR_URL", "http://127.0.0.1:9999")
+    monkeypatch.setenv("RADIOBOX_WAKE_INPUT", "alsa")
+
+
+def test_load_config_detector_hardening_defaults_are_off(monkeypatch):
+    """With none of the three knobs set, load_config() must reproduce
+    today's behaviour: patience disabled, VAD threshold unset, speex off."""
+    _set_required_load_config_env(monkeypatch)
+    for name in (
+        "RADIOBOX_WAKE_PATIENCE",
+        "RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD",
+        "RADIOBOX_WAKE_SPEEX_NS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    cfg = wakeword.load_config()
+
+    assert cfg.wake_patience == 0
+    assert cfg.wake_detector_vad_threshold == 0.0
+    assert cfg.wake_speex_ns is False
+
+
+def test_load_config_reads_detector_hardening_knobs(monkeypatch):
+    """Each knob, when set, parses to the expected typed value."""
+    _set_required_load_config_env(monkeypatch)
+    monkeypatch.setenv("RADIOBOX_WAKE_PATIENCE", "3")
+    monkeypatch.setenv("RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD", "0.5")
+    monkeypatch.setenv("RADIOBOX_WAKE_SPEEX_NS", "true")
+
+    cfg = wakeword.load_config()
+
+    assert cfg.wake_patience == 3
+    assert cfg.wake_detector_vad_threshold == 0.5
+    assert cfg.wake_speex_ns is True
+
+
+def test_load_config_negative_patience_warns_and_disables(monkeypatch, caplog):
+    """A negative RADIOBOX_WAKE_PATIENCE is a silent-inert misconfig if left
+    as-is (the >0 gate below just never trips) — must WARN once and clamp
+    to 0 (off) rather than pass through unnoticed."""
+    _set_required_load_config_env(monkeypatch)
+    monkeypatch.setenv("RADIOBOX_WAKE_PATIENCE", "-2")
+    monkeypatch.delenv("RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD", raising=False)
+    monkeypatch.delenv("RADIOBOX_WAKE_SPEEX_NS", raising=False)
+
+    with caplog.at_level(logging.WARNING):
+        cfg = wakeword.load_config()
+
+    assert cfg.wake_patience == 0
+    assert any(
+        "RADIOBOX_WAKE_PATIENCE" in rec.message and "negative" in rec.message
+        for rec in caplog.records
+    )
+
+
+def test_load_config_negative_vad_threshold_warns_and_disables(monkeypatch, caplog):
+    """Same guard for RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD: negative is
+    nonsensical (the >0 gate in run_loop would just never trip) — WARN and
+    clamp to 0.0 (off)."""
+    _set_required_load_config_env(monkeypatch)
+    monkeypatch.setenv("RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD", "-0.5")
+    monkeypatch.delenv("RADIOBOX_WAKE_PATIENCE", raising=False)
+    monkeypatch.delenv("RADIOBOX_WAKE_SPEEX_NS", raising=False)
+
+    with caplog.at_level(logging.WARNING):
+        cfg = wakeword.load_config()
+
+    assert cfg.wake_detector_vad_threshold == 0.0
+    assert any(
+        "RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD" in rec.message and "negative" in rec.message
+        for rec in caplog.records
+    )
 
 
 def test_tick_and_deferred_ack_fire_on_speech_detected(monkeypatch):

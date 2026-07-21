@@ -352,6 +352,24 @@ class Config:
     # wake-speaker-warmup: play a quiet warm-up signal at wake detection so the
     # kitchen amplifier's signal-sensing input gate is open before the reply.
     warmup_enabled: bool = False
+    # detector-config-hardening: three independent, env-gated false-wake
+    # defences. All default OFF (0 / unset / False) so dev VMs and fixtures
+    # keep today's single-frame-fires-bare-Model behaviour unless a knob is
+    # explicitly set — live tuning (which values, one at a time) is a later,
+    # human-driven step (.scratch/wake-false-activation-reduction).
+    #
+    # Require N consecutive frames above `confidence` before predict() fires
+    # (openwakeword's `patience` mechanism). 0 = off (today's single-frame
+    # behaviour). Costs up to N * FRAME_MS of wake latency.
+    wake_patience: int = 0
+    # Constructs the detector Model with Silero VAD gating the trigger
+    # pre-fire (`Model(vad_threshold=X)`). 0 = unset/off — bare construction.
+    # Distinct from `vad_threshold` above, which gates the POST-wake capture
+    # endpoint, not the detector itself.
+    wake_detector_vad_threshold: float = 0.0
+    # Constructs the detector Model with Speex noise suppression
+    # (`Model(enable_speex_noise_suppression=True)`), Linux-only.
+    wake_speex_ns: bool = False
 
 
 def load_config() -> Config:
@@ -434,7 +452,37 @@ def load_config() -> Config:
         tick_enabled=_bool("RADIOBOX_TICK_ENABLED", True),
         tick_volume_db=float(os.environ.get("RADIOBOX_TICK_VOLUME_DB", "0")),
         warmup_enabled=_bool("RADIOBOX_WARMUP_ENABLED", False),
+        wake_patience=_non_negative_int(
+            "RADIOBOX_WAKE_PATIENCE",
+            int(os.environ.get("RADIOBOX_WAKE_PATIENCE", "0")),
+        ),
+        wake_detector_vad_threshold=_non_negative_float(
+            "RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD",
+            float(os.environ.get("RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD", "0")),
+        ),
+        wake_speex_ns=_bool("RADIOBOX_WAKE_SPEEX_NS", False),
     )
+
+
+def _non_negative_int(name: str, value: int) -> int:
+    """Clamp a negative detector-hardening knob to 0 (off) with a WARN,
+    rather than silently propagating a nonsensical negative patience count."""
+    if value < 0:
+        LOG.warning(
+            "%s=%d is negative; treating as disabled (0)", name, value
+        )
+        return 0
+    return value
+
+
+def _non_negative_float(name: str, value: float) -> float:
+    """Float counterpart of `_non_negative_int` for the VAD-threshold knob."""
+    if value < 0:
+        LOG.warning(
+            "%s=%s is negative; treating as disabled (0)", name, value
+        )
+        return 0.0
+    return value
 
 
 # dBFS floor applied when the R-channel window contains only digital silence
@@ -2417,7 +2465,32 @@ def run_loop(cfg: Config) -> None:
         cfg.vad_no_speech_ms,
         cfg.input_mode,
     )
-    model = Model(wakeword_models=[cfg.model_name])
+    # detector-config-hardening: only pass the extra constructor kwargs when
+    # the corresponding knob is set, so the default call stays byte-identical
+    # to today's bare `Model(wakeword_models=[cfg.model_name])`.
+    _model_kwargs: dict = {"wakeword_models": [cfg.model_name]}
+    if cfg.wake_detector_vad_threshold > 0:
+        _model_kwargs["vad_threshold"] = cfg.wake_detector_vad_threshold
+    if cfg.wake_speex_ns:
+        _model_kwargs["enable_speex_noise_suppression"] = True
+    try:
+        model = Model(**_model_kwargs)
+    except Exception as err:
+        # Enable-before-image-rebuild guard: RADIOBOX_WAKE_SPEEX_NS can be
+        # flipped on per-host before the satellite image actually ships
+        # speexdsp-ns (see pyproject.toml's Linux-only marker). Rather than
+        # crash-loop the container, fall back to construction without the
+        # speex kwarg and keep detecting wakes.
+        if "enable_speex_noise_suppression" in _model_kwargs:
+            LOG.warning(
+                "speex noise suppression unavailable — image missing "
+                "speexdsp-ns; continuing without it (err=%s)",
+                err,
+            )
+            del _model_kwargs["enable_speex_noise_suppression"]
+            model = Model(**_model_kwargs)
+        else:
+            raise
     # wake-clip-corpus: spool every wake's audio locally and ship it to the
     # NAS receiver, building the labelled corpus for wake-model evaluation.
     # None when RADIOBOX_WAKE_CLIPS_DIR is unset (dev VMs, no NAS).
@@ -2438,6 +2511,10 @@ def run_loop(cfg: Config) -> None:
     # Frame counter for the ~10 s AEC residual logging cadence (125 × 80 ms = 10 s).
     _aec_frame_counter = 0
     _AEC_LOG_INTERVAL = 125
+    # detector-config-hardening: count of consecutive raw frames scoring at
+    # or above cfg.confidence, tracked in-loop (see the predict() call below
+    # for why this is NOT delegated to openwakeword's own patience kwarg).
+    _wake_patience_streak = 0
 
     # Arm the liveness clock before the first frame. If the capture device is
     # absent at startup, alsa_frames blocks in its reopen loop and no frame
@@ -2487,6 +2564,7 @@ def run_loop(cfg: Config) -> None:
                 model.reset()
             _aec_frame_counter = 0
             _aec_residual.reset()
+            _wake_patience_streak = 0
             flush_capture_queue()
             continue
 
@@ -2513,10 +2591,28 @@ def run_loop(cfg: Config) -> None:
             if rms_db is not None:
                 LOG.info("aec.residual rms_db=%.1f", rms_db)
 
+        # detector-config-hardening: patience is deliberately NOT implemented
+        # via openwakeword's own `predict(patience=..., threshold=...)`
+        # kwargs — in the installed 0.6.0, that mechanism reads
+        # `self.prediction_buffer` (the PREVIOUS frames' post-patience,
+        # already-zeroed scores) rather than raw scores, so the very first
+        # high frame zeroes itself into history and every subsequent frame
+        # sees only zeros in its lookback window: it can never fire again
+        # (confirmed both by tracing model.py's predict() and empirically
+        # against the installed Model — a sustained high score never returns
+        # non-zero once patience is passed). We therefore track
+        # N-consecutive-raw-scores-above-gate ourselves and call predict()
+        # exactly as before.
         scores = model.predict(frame)
         best_score = max(scores.values()) if scores else 0.0
         if best_score < cfg.confidence:
+            _wake_patience_streak = 0
             continue
+        if cfg.wake_patience > 0:
+            _wake_patience_streak += 1
+            if _wake_patience_streak < cfg.wake_patience:
+                continue
+            _wake_patience_streak = 0
 
         wake_detect_ns = time.monotonic_ns()
         # Discard the partial pre-wake AEC residual window: it's <10 s and
@@ -2720,6 +2816,7 @@ def run_loop(cfg: Config) -> None:
             model.reset()
         _aec_frame_counter = 0
         _aec_residual.reset()
+        _wake_patience_streak = 0
         # Ghost-wake guard: flush any audio that buffered in the capture
         # queue DURING this turn (e.g. an impatient re-ask) so it cannot
         # drain into the detector as a spurious second wake. Complements the
