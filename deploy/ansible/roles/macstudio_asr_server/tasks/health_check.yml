@@ -10,10 +10,12 @@
   # First-run init can take up to ~240 s on M1 Max while whisper.cpp compiles
   # its Metal kernels (subsequent restarts are seconds — kernels are cached).
   # The 240 s upper bound is documented in the asr-server spec's cold-start
-  # scenario. small.en (465 MiB f16) is ~3× the size of base.en (147 MiB) and
-  # observably extends the cold-compile window, so we set the outer timeout
-  # at 300 s — well past the spec ceiling, so a slow Metal compile never
-  # false-fails the deploy.
+  # scenario; it was derived for small.en and is carried forward unmeasured
+  # for medium.en (1.5 GiB, ~3.3× small.en). The port binds BEFORE the lazy
+  # first-RPC kernel compile, so this wait_for is unlikely to be the edge
+  # that a bigger model pushes over; 300 s stays as the outer bound. If it
+  # ever times out, roll back: one-commit revert of the four model
+  # group_vars + `make deploy-macstudio` (prior model file is still on disk).
   ansible.builtin.wait_for:
     host: "127.0.0.1"
     port: "{{ radiobox_asr_bind_port }}"

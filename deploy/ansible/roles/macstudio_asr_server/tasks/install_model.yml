@@ -8,7 +8,10 @@
     checksum_algorithm: sha256
   register: asr_model_stat
 
-- name: Download the GGML base.en weights (one-shot, ~150 MB)
+# Timeout sized for the largest pinned model to date (medium.en, ~1.5 GiB):
+# 900 s needs only ~1.7 MB/s sustained; the old 300 s would have required
+# ≥5.1 MB/s, never verified.
+- name: Download the GGML weights for {{ radiobox_asr_model_filename }} (one-shot)
   ansible.builtin.get_url:
     url: "{{ radiobox_asr_model_url }}"
     dest: "{{ radiobox_asr_model_path }}"
@@ -16,7 +19,7 @@
     owner: root
     group: wheel
     mode: "0644"
-    timeout: 300
+    timeout: 900
   when: not asr_model_stat.stat.exists or asr_model_stat.stat.checksum != radiobox_asr_model_sha256
   register: asr_model_download
 
