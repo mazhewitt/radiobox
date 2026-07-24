@@ -1,0 +1,66 @@
+# Nightly automated turn audit — daily success rate + failure taxonomy
+
+Status: ready-for-agent
+
+Triage 2026-07-24 decisions:
+- **Runs on the Mac Studio** (always-on, on the NAS LAN, Apple silicon
+  for mlx-whisper). One-time setup: mlx-whisper env + launchd job there.
+- **Daily metrics → Loki synthetic stream → existing Grafana** (next to
+  the wake-confidence dashboard); full reports (NDJSON + markdown, incl.
+  transcripts) stay as dated files on the NAS per the privacy posture.
+
+## Problem
+
+The 2026-07-24 audit (58% command success) was manual: fetch clips from the
+NAS, whisper-large ground truth, per-turn_id Loki join, hand-classify. The
+system has no turn-success metric at all — reliability is currently
+measured by user frustration. This issue automates the audit so the
+marginal-gains programme (issues 01–05) is measurable, and so the pivot
+tripwire in the README (plateau <90%) is a real number.
+
+## Shape
+
+Nightly job (runs on the laptop or Studio — needs LAN access to the NAS and
+a whisper-large runtime; mlx-whisper on Apple silicon is fast, ~30 clips/day
+in seconds):
+
+1. Pull `date=<yesterday>` clips from
+   `/volume1/docker/radiobox-logs/wake-clips/` (tar-over-ssh; scp is broken
+   on the NAS).
+2. Transcribe with large-v3 → ground-truth text per turn_id. (Use the
+   mlx_whisper Python API, not the CLI — the `_c<conf>` filename suffix
+   breaks the CLI's output naming.)
+3. Join each turn_id against the span archive / Loki: prod ASR transcript
+   line, route (`orch.recv` route_path/skill/via/outcome/ok), resolver
+   action spans, tts.error spans, VAD attrs from `wake.capture*`.
+4. Auto-classify each turn:
+   - non-command (no follow-up, garbage ground truth, wake-phrase-only)
+   - success (route ok, action span present, no tts.error)
+   - failure, bucketed: vad-bail (vad_no_speech_bailed both windows +
+     speech audible in ground truth), asr-divergence (ground truth ≠ prod
+     transcript materially), misroute (skill mismatch vs ground-truth
+     intent — heuristic or small LLM judge), skill-error
+     (outcome=unknown_entity/validation/…), tts-error.
+5. Emit a dated report (NDJSON + markdown summary) and push the daily
+   success-rate + per-bucket counts somewhere visible — options: Loki
+   synthetic stream → existing Grafana, or a flat file the Grafana
+   dashboard reads. Alert (or at least a red line in the report) when the
+   rate drops.
+
+## Relationship to existing work
+
+- `.scratch/wake-false-activation-reduction/02-clip-corpus-labelling-and-eval.md`
+  wants the same clip↔span join for wake-model eval — share the join code,
+  different consumer (that issue labels wakes; this one scores turns).
+- `.scratch/corpus-replay-per-quant-ci-gating/` — the taxonomy output here
+  is the natural regression corpus for that gating idea.
+- Privacy: transcripts of household speech leave the NAS only as text in
+  the report; keep reports on the NAS or laptop, per the corpus posture.
+
+## Acceptance
+
+- Backfill run over 2026-07-24 reproduces the manual audit within reason:
+  ~24 commands, ~10 failures, same bucket assignment for the 10 (spot-check
+  against `.scratch/archive/voice-turn-failures-2026-07-24/`).
+- Runs unattended for a week; misses zero days; report accessible without
+  ssh archaeology.
