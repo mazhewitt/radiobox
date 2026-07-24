@@ -248,16 +248,35 @@ pub(super) async fn post_listen(
         let (asr_info, utterance) = match try_asr_fast_path(&state, &bytes, turn_id).await {
                 AsrOutcome::Transcribed(mut info) => {
                     let raw_transcript = info.transcript.clone();
-                    let stripped = {
-                        match crate::wake_phrase::maybe_strip(
-                            &source,
+                    // For source=wakeword, try the fuzzy wake-prefix table
+                    // (issue 03) before the configured regex; other sources
+                    // (including follow_up) go straight through the regex
+                    // dispatch — the fuzzy table never applies to follow-ups
+                    // (prod incident 2026-07-08, `.scratch/voice-turn-mixup/01`).
+                    let (strip_outcome, fuzzy_removed) = if source == "wakeword" {
+                        crate::wake_phrase::strip_wakeword(
                             &raw_transcript,
                             &state.config.wake_phrase_strip_regex,
-                        ) {
+                        )
+                    } else {
+                        (
+                            crate::wake_phrase::maybe_strip(
+                                &source,
+                                &raw_transcript,
+                                &state.config.wake_phrase_strip_regex,
+                            ),
+                            None,
+                        )
+                    };
+                    let stripped_fuzzy = fuzzy_removed.is_some();
+                    let stripped = {
+                        match strip_outcome {
                             crate::wake_phrase::StripOutcome::Stripped(t) => Some(t),
                             crate::wake_phrase::StripOutcome::StrippedEmpty => {
                                 tracing::info!(
                                     raw_transcript = %raw_transcript,
+                                    stripped_fuzzy = stripped_fuzzy,
+                                    fuzzy_removed = %fuzzy_removed.as_deref().unwrap_or("-"),
                                     "wake.stripped_empty: wake-phrase-only transcript — short-circuiting to late-boop"
                                 );
                                 return short_circuit_empty_turn(
@@ -295,6 +314,8 @@ pub(super) async fn post_listen(
                         raw_transcript = %raw_transcript,
                         stripped_transcript = %final_text,
                         stripped = stripped.is_some(),
+                        stripped_fuzzy = stripped_fuzzy,
+                        fuzzy_removed = %fuzzy_removed.as_deref().unwrap_or("-"),
                         "[listen] post-ASR transcript ready"
                     );
                     match crate::non_speech::scrub(&final_text) {

@@ -125,6 +125,111 @@ fn compile(pattern: &str) -> Result<Regex, regex::Error> {
     RegexBuilder::new(pattern).case_insensitive(true).build()
 }
 
+/// Data table of known ASR mis-renderings of the wake phrase, tried BEFORE
+/// the regex pass for `source=wakeword` only. See
+/// `openspec/changes/fuzzy-wake-prefix-strip/` and
+/// `.scratch/voice-reliability/03-fuzzy-wake-prefix-strip.md`.
+///
+/// Each entry is a start-anchored, case-insensitive, punctuation-tolerant
+/// sequence of normalized word tokens. Corpus source: the 2026-07-24/25
+/// household bench (small.en and medium.en renderings of "hey jarvis").
+/// Every entry's first word is distinct, so match order does not affect
+/// which entry (if any) fires — listed longest-first for readability.
+/// [`fuzzy_wake_prefix_entries_have_unique_first_words`] enforces this.
+///
+/// REJECTED entry: `&["play", "jarvis"]` (would have covered the medium.en
+/// rendering "play jarvis resume."). Dropped in review — it regressed the
+/// legitimate command "play jarvis cocker" (Pulp), stripping it to "cocker".
+/// "play jarvis <artist/track>" is an unbounded, plausible real request
+/// (any artist/track/podcast named "Jarvis ..."); the one corpus clip this
+/// entry targeted is rare enough that over-stripping real content words
+/// outweighs it. See `proposal.md`'s Risk section. If "play jarvis resume."
+/// (or similar) recurs, revisit with an end-of-utterance guard (e.g. only
+/// fire when nothing follows "jarvis", which "resume." satisfies but "play
+/// jarvis cocker" does not) rather than re-adding the unguarded entry.
+const FUZZY_WAKE_PREFIXES: &[&[&str]] = &[
+    &["the", "day", "job", "is"],
+    &["your", "job", "is"],
+    &["my", "job", "is"],
+    &["good", "job"],
+    &["great", "jarvis"],
+    &["job", "is"],
+    &["javas"],
+    &["javis"],
+];
+
+/// Split `transcript` into normalized (lowercased) word tokens plus their
+/// original byte ranges, so a fuzzy match can locate the remainder in the
+/// un-normalized transcript.
+fn tokenize(transcript: &str) -> Vec<(String, std::ops::Range<usize>)> {
+    // Pattern is a compile-time-valid literal; the unwrap can't fail.
+    let word_re = Regex::new(r"[A-Za-z']+").unwrap();
+    word_re
+        .find_iter(transcript)
+        .map(|m| (m.as_str().to_lowercase(), m.range()))
+        .collect()
+}
+
+/// Try the fuzzy wake-prefix table against `transcript`. Returns
+/// `Some((outcome, removed_text))` on a match, `None` on a miss (caller
+/// falls through to the regex pass).
+///
+/// Guards:
+/// - Start-anchored: the first token must begin at byte 0 modulo leading
+///   whitespace/dashes (matches the same dialogue-dash tolerance as the
+///   regex pass) — a table word appearing mid-utterance must never strip.
+/// - Whole-transcript match (no content left) yields `StrippedEmpty`, same
+///   short-circuit as the regex pass and never a bare "nothing changed".
+fn strip_fuzzy_wake_prefix(transcript: &str) -> Option<(StripOutcome, String)> {
+    let tokens = tokenize(transcript);
+    let (_, first_range) = tokens.first()?;
+    let prefix = &transcript[..first_range.start];
+    if !prefix.chars().all(|c| c.is_whitespace() || c == '-') {
+        return None;
+    }
+    for entry in FUZZY_WAKE_PREFIXES {
+        if entry.len() > tokens.len() {
+            continue;
+        }
+        let is_match = entry
+            .iter()
+            .zip(tokens.iter())
+            .all(|(expected, (word, _))| *expected == word);
+        if !is_match {
+            continue;
+        }
+        let end = tokens[entry.len() - 1].1.end;
+        let removed = transcript[..end].trim().to_string();
+        let remainder = transcript[end..]
+            .trim_start_matches(|c: char| !c.is_alphanumeric())
+            .trim()
+            .to_string();
+        let outcome = if remainder.is_empty() {
+            StripOutcome::StrippedEmpty
+        } else {
+            StripOutcome::Stripped(remainder)
+        };
+        return Some((outcome, removed));
+    }
+    None
+}
+
+/// Composed entry point for `source=wakeword`: try the fuzzy wake-prefix
+/// table first (issue 03), then fall back to [`strip`] with `pattern`.
+/// Returns the strip outcome plus, when the fuzzy table fired, the text it
+/// removed — `http::listen` logs that as `stripped_fuzzy`/`fuzzy_removed`
+/// so the nightly audit (issue 06) can watch for over-stripping.
+///
+/// `source=follow_up` and other sources are unaffected by the fuzzy table —
+/// callers should keep using [`maybe_strip`] for those, which never applies
+/// the fuzzy pass.
+pub fn strip_wakeword(transcript: &str, pattern: &str) -> (StripOutcome, Option<String>) {
+    if let Some((outcome, removed)) = strip_fuzzy_wake_prefix(transcript) {
+        return (outcome, Some(removed));
+    }
+    (strip(transcript, pattern), None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,5 +580,195 @@ mod tests {
                 case
             );
         }
+    }
+
+    // --- fuzzy wake-prefix table (issue 03) --------------------------------
+    // `.scratch/voice-reliability/03-fuzzy-wake-prefix-strip.md` — small.en
+    // and medium.en both render "hey jarvis" as content words ("my job is",
+    // "great jarvis", "your job is", ...) that survive the literal-ish
+    // regex pass and poison routing. `strip_wakeword` tries a start-anchored
+    // data-table fuzzy pass BEFORE the regex pass, for source=wakeword only.
+
+    #[test]
+    fn fuzzy_strips_my_job_is_prefix_small_en() {
+        // F2, turn a647afb8, small.en era.
+        let (out, removed) = strip_wakeword("my job is resume.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("resume.".to_string()));
+        assert_eq!(removed.as_deref(), Some("my job is"));
+    }
+
+    #[test]
+    fn fuzzy_strips_my_job_is_prefix_with_trailing_command() {
+        // F3, turn 8371d0e1, small.en era.
+        let (out, removed) = strip_wakeword("my job is resume playing.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("resume playing.".to_string()));
+        assert!(removed.is_some());
+    }
+
+    #[test]
+    fn fuzzy_strips_great_jarvis_prefix() {
+        // F7, turn 0b15e7a1, small.en era.
+        let (out, removed) = strip_wakeword("great jarvis, increased volume.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("increased volume.".to_string()));
+        assert!(removed.is_some());
+    }
+
+    #[test]
+    fn fuzzy_strips_great_jarvis_play_radio_4() {
+        let (out, removed) = strip_wakeword("great jarvis, play radio 4.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("play radio 4.".to_string()));
+        assert!(removed.is_some());
+    }
+
+    #[test]
+    fn fuzzy_strips_great_jarvis_pause_no_comma() {
+        let (out, removed) = strip_wakeword("great jarvis pause.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("pause.".to_string()));
+        assert!(removed.is_some());
+    }
+
+    #[test]
+    fn fuzzy_strips_good_job_prefix_at_least() {
+        let (out, removed) =
+            strip_wakeword("good job, it was a play radio 4.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("it was a play radio 4.".to_string()));
+        assert!(removed.is_some());
+    }
+
+    #[test]
+    fn fuzzy_strips_your_job_is_prefix_medium_en() {
+        // F7, turn 0b15e7a1, medium.en era (bump-asr-to-medium-en bench).
+        let (out, removed) = strip_wakeword("your job is increase volume.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("increase volume.".to_string()));
+        assert!(removed.is_some());
+    }
+
+    #[test]
+    fn fuzzy_strips_the_day_job_is_prefix_medium_en() {
+        // F3, turn 8371d0e1, medium.en era.
+        let (out, removed) = strip_wakeword("the day job is resume playing.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("resume playing.".to_string()));
+        assert!(removed.is_some());
+    }
+
+    // NOTE: F2/medium.en's "play jarvis resume." rendering is NOT covered
+    // by a `play jarvis` table entry — that entry was rejected in review
+    // (see the REJECTED-entry comment on `FUZZY_WAKE_PREFIXES`) because it
+    // regressed the legitimate command "play jarvis cocker" (Pulp). The
+    // negative tests below (`fuzzy_does_not_strip_play_jarvis_*`) lock that
+    // decision in.
+
+    #[test]
+    fn fuzzy_prefix_only_transcript_is_stripped_empty() {
+        let (out, removed) = strip_wakeword("my job is.", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::StrippedEmpty);
+        assert!(removed.is_some());
+    }
+
+    #[test]
+    fn fuzzy_does_not_mangle_similar_words_mid_utterance() {
+        // Negative: the fuzzy pass must not eat content-initial "play" just
+        // because later words resemble a table entry ("my job is" appears
+        // mid-utterance here). Test the fuzzy component directly: the
+        // existing (pre-issue-03) regex pass separately has its own
+        // find-last-match, non-anchored "my"+j-word fallback that also
+        // matches this transcript — that's a pre-existing regex behaviour
+        // this issue does not touch, so it's out of scope here.
+        assert_eq!(
+            strip_fuzzy_wake_prefix("play the my job is done podcast"),
+            None
+        );
+    }
+
+    // --- rejected `play jarvis` entry (review blocker) ---------------------
+    // A `&["play", "jarvis"]` entry would have covered the medium.en
+    // rendering "play jarvis resume." (F2), but it regressed a legitimate
+    // command: "play jarvis cocker" (Pulp) previously reached the LLM
+    // verbatim (DEFAULT_PATTERN doesn't match it) and would have been
+    // wrongly stripped to "cocker". The entry was dropped from
+    // `FUZZY_WAKE_PREFIXES` entirely — these lock that in as a negative,
+    // covering both the fuzzy component directly and the composed
+    // `strip_wakeword` path the handler actually calls.
+
+    #[test]
+    fn fuzzy_does_not_strip_play_jarvis_artist_name() {
+        assert_eq!(strip_fuzzy_wake_prefix("play jarvis cocker"), None);
+        let (out, removed) = strip_wakeword("play jarvis cocker", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Missed);
+        assert_eq!(removed, None);
+    }
+
+    #[test]
+    fn fuzzy_does_not_strip_play_jarvis_artist_name_with_provider_suffix() {
+        assert_eq!(
+            strip_fuzzy_wake_prefix("play jarvis cocker on spotify"),
+            None
+        );
+        let (out, removed) = strip_wakeword("play jarvis cocker on spotify", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Missed);
+        assert_eq!(removed, None);
+    }
+
+    #[test]
+    fn fuzzy_leaves_no_wake_residue_transcript_unchanged() {
+        let (out, removed) = strip_wakeword("play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Missed);
+        assert_eq!(removed, None);
+    }
+
+    #[test]
+    fn fuzzy_falls_back_to_regex_when_no_table_entry_matches() {
+        // "hey jarvis" is handled by the regex pass, not the fuzzy table —
+        // strip_wakeword must still produce the regex outcome, with no
+        // fuzzy flag.
+        let (out, removed) = strip_wakeword("hey jarvis play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("play radio 4".to_string()));
+        assert_eq!(removed, None);
+    }
+
+    #[test]
+    fn fuzzy_not_applied_for_follow_up_source() {
+        // source=follow_up stays conservative (prod incident 2026-07-08,
+        // `.scratch/voice-turn-mixup/01`) — the fuzzy table must never run
+        // for follow-ups. Use table entries that have no "hey/hi/ok/okay/
+        // ay/may/my"-prefix, so the *existing* follow_up regex (which does
+        // conservatively strip "my <j-word>") can't confound the result:
+        // if the fuzzy table were (wrongly) wired into follow_up, each of
+        // these would strip; since it isn't, all three stay Missed.
+        let cases = [
+            "great jarvis, increased volume.",
+            "your job is increase volume.",
+            "good job, play radio 4.",
+        ];
+        for case in cases {
+            let out = maybe_strip("follow_up", case, DEFAULT_PATTERN);
+            assert_eq!(
+                out,
+                StripOutcome::Missed,
+                "expected '{}' to be a miss for source=follow_up (fuzzy must not apply)",
+                case
+            );
+        }
+    }
+
+    #[test]
+    fn fuzzy_wake_prefix_entries_have_unique_first_words() {
+        // Enforces the doc comment on `FUZZY_WAKE_PREFIXES`: every entry's
+        // first word must be distinct, so match order can never change
+        // which entry (if any) fires. Catches a future table edit that
+        // silently breaks that invariant.
+        let mut first_words: Vec<&str> = FUZZY_WAKE_PREFIXES
+            .iter()
+            .map(|entry| entry[0])
+            .collect();
+        let before_dedup = first_words.len();
+        first_words.sort_unstable();
+        first_words.dedup();
+        assert_eq!(
+            first_words.len(),
+            before_dedup,
+            "FUZZY_WAKE_PREFIXES has two or more entries sharing a first word — \
+             match order would then matter, breaking the documented invariant"
+        );
     }
 }

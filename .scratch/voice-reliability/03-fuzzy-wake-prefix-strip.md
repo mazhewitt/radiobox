@@ -1,6 +1,23 @@
 # Fuzzy wake-prefix stripping — ASR variants of "Jarvis" survive and poison routing
 
-Status: ready-for-agent
+Status: done (implemented 2026-07-25; Pi deploy pending — end-of-loop step)
+
+## Comments
+
+- 2026-07-25 (scratch-loop, sonnet implementer + critic pass): implemented as
+  OpenSpec change `openspec/changes/fuzzy-wake-prefix-strip/`. Data table
+  `FUZZY_WAKE_PREFIXES` in `wake_phrase.rs` (entries: `the day job is`,
+  `your job is`, `my job is`, `good job`, `great jarvis`, `job is`, `javas`,
+  `javis` — covers both small.en and medium.en renderings per issue 01's
+  bench), start-anchored fuzzy pass runs BEFORE the regex pass for
+  source=wakeword only; follow_up stays conservative. `stripped_fuzzy` +
+  `fuzzy_removed` on the post-ASR log line for issue 06's audit. Critic
+  blockers fixed: `play jarvis` entry REJECTED (would eat "play jarvis
+  cocker"; rationale in proposal) with negative tests; integration test
+  added in `tests/http_listen.rs` proving the handler wiring (fails with
+  ollama_unreachable if the wiring is stashed). 17 new unit tests +
+  first-word-uniqueness guard test. make test-local green ×2; VM test-all
+  runs at end of loop.
 
 ## Problem
 

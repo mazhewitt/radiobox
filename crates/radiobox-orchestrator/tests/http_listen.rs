@@ -10,11 +10,15 @@ use axum::http::{Request, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
 use http_common::*;
+use radiobox_asr_client::proto::asr_server::{Asr, AsrServer};
+use radiobox_asr_client::proto::{TranscribeRequest, TranscribeResponse};
 use radiobox_orchestrator::config::AsrFallback;
 use radiobox_orchestrator::http::router;
 use radiobox_orchestrator::server::ServerState;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
+use tokio::net::TcpListener;
+use tonic::{transport::Server, Request as TonicRequest, Response as TonicResponse, Status};
 use tower::util::ServiceExt;
 
 #[tokio::test]
@@ -651,6 +655,116 @@ async fn listen_aggregator_call_is_bounded_by_intent_deadline() {
     }
     if let Some(v) = prev_ollama {
         std::env::set_var("OLLAMA_BASE_URL", v);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
+
+/// Stub gRPC ASR service — mirrors the pattern in
+/// `tests/http_listen_follow_up.rs` (itself mirroring
+/// `radiobox-asr-client/tests/channel_reuse.rs`).
+struct StubAsr {
+    transcript: &'static str,
+}
+
+#[tonic::async_trait]
+impl Asr for StubAsr {
+    async fn transcribe(
+        &self,
+        _req: TonicRequest<TranscribeRequest>,
+    ) -> Result<TonicResponse<TranscribeResponse>, Status> {
+        Ok(TonicResponse::new(TranscribeResponse {
+            transcript: self.transcript.to_string(),
+            dur_ms: 1,
+            model_id: "stub".to_string(),
+        }))
+    }
+}
+
+async fn spawn_asr_stub(transcript: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind asr stub");
+    let addr = listener.local_addr().expect("asr stub addr");
+    let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+    tokio::spawn(async move {
+        Server::builder()
+            .add_service(AsrServer::new(StubAsr { transcript }))
+            .serve_with_incoming(incoming)
+            .await
+            .expect("asr stub serve");
+    });
+    format!("http://{addr}")
+}
+
+/// Blocker 2 (critic review, issue 03 fuzzy-wake-prefix-strip): exercises
+/// the actual `/listen` handler wiring for `source=wakeword`, not just the
+/// pure `wake_phrase` unit tests. A real ASR stub returns the exact small.en
+/// mis-rendering from F2 ("my job is resume." — see
+/// `.scratch/voice-reliability/03-fuzzy-wake-prefix-strip.md`), and the test
+/// proves the downstream route saw the fuzzy-stripped remainder ("resume."),
+/// not the raw transcript, WITHOUT needing to capture an outgoing LLM
+/// prompt: "resume." normalizes to "resume", which the closed-vocab
+/// `playback_control` regex (`^resume$`) claims directly — no LLM call at
+/// all. With a fresh `ServerState` (no prior playback), that dispatch fails
+/// deterministically with `playback_failed` / "no previous playback to
+/// resume". If the fuzzy strip did NOT run, the raw "my job is resume."
+/// would normalize to "my job is resume" (not matching `^resume$`), fall
+/// through every regex-claiming skill, and reach the LLM aggregator instead
+/// — which would fail with the *different*, equally deterministic
+/// `ollama_unreachable` (OLLAMA_BASE_URL is pinned to an unreachable
+/// address below, same pattern as
+/// `listen_returns_503_when_ollama_is_unreachable_and_health_stays_200`).
+/// The distinct error kind is the proof.
+#[tokio::test]
+async fn listen_wakeword_fuzzy_strip_reaches_playback_regex_not_raw_transcript() {
+    let _guard = env_guard();
+    let previous_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let asr_url = spawn_asr_stub("my job is resume.").await;
+    let mut config = test_config();
+    config.asr_url = asr_url;
+
+    let app = router(ServerState::new(config).expect("server state"));
+    let response = app
+        .oneshot(multipart_listen_request(
+            "rb-fuzzy-strip-wiring-1",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+
+    let body_bytes = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("listen body bytes");
+    let body: Value = serde_json::from_slice(&body_bytes).expect("listen JSON");
+
+    assert_eq!(body["ok"], Value::Bool(false));
+    assert_eq!(
+        body["error"]["kind"],
+        Value::String("playback_failed".to_string()),
+        "expected the fuzzy-stripped \"resume.\" to reach the playback_control regex \
+         claim (which fails deterministically with playback_failed on a fresh state, \
+         no prior playback) — got {:?}. An ollama_unreachable kind here would mean the \
+         raw, unstripped transcript reached the LLM aggregator instead.",
+        body["error"]
+    );
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("no previous playback to resume"),
+        "expected the resume-with-no-prior-playback message, got {:?}",
+        body["error"]["message"]
+    );
+
+    if let Some(prev) = previous_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", prev);
     } else {
         std::env::remove_var("OLLAMA_BASE_URL");
     }
