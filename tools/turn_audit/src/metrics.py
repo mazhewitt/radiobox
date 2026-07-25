@@ -1,0 +1,62 @@
+"""Build the one-line-per-day metrics JSON pushed to Loki."""
+from __future__ import annotations
+
+from classify import Classification
+
+FAILURE_BUCKETS = [
+    "vad-bail",
+    "asr-divergence",
+    "misroute",
+    "skill-error",
+    "tts-error",
+]
+
+
+def build_metrics(
+    *,
+    date: str,
+    classifications: list[Classification],
+    salvaged_count: int = 0,
+    fuzzy_strip_count: int = 0,
+    loki_truncated: bool = False,
+) -> dict:
+    """Aggregate per-turn classifications into the daily metrics record.
+
+    Shape (one JSON object, pushed as a single Loki log line):
+        {date, turns, non_commands, commands, successes, success_rate,
+         failures, failure_buckets: {vad-bail: n, ...},
+         salvaged_state_changes, fuzzy_wake_strips, loki_truncated}
+    `success_rate` is successes / commands (commands = turns - non_commands),
+    0.0 when there are no commands, so a quiet day never divides by zero.
+    `loki_truncated` is True when the day's Loki query hit the
+    query_range entry cap (see cli.fetch_day_lines) -- every other field
+    in this record may then be an undercount, since the turn join was
+    working from an incomplete day.
+    """
+    turns = len(classifications)
+    non_commands = sum(1 for c in classifications if c.bucket == "non_command")
+    successes = sum(1 for c in classifications if c.bucket == "success")
+    commands = turns - non_commands
+    failures = commands - successes
+
+    buckets = {b: 0 for b in FAILURE_BUCKETS}
+    for c in classifications:
+        if c.bucket.startswith("failure:"):
+            sub = c.bucket.split(":", 1)[1]
+            buckets[sub] = buckets.get(sub, 0) + 1
+
+    success_rate = round(successes / commands, 4) if commands else 0.0
+
+    return {
+        "date": date,
+        "turns": turns,
+        "non_commands": non_commands,
+        "commands": commands,
+        "successes": successes,
+        "failures": failures,
+        "success_rate": success_rate,
+        "failure_buckets": buckets,
+        "salvaged_state_changes": salvaged_count,
+        "fuzzy_wake_strips": fuzzy_strip_count,
+        "loki_truncated": loki_truncated,
+    }

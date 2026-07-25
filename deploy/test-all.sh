@@ -111,6 +111,12 @@ run_local() {
     uv run pytest tests/ -q
   )
   (
+    # Nightly turn-audit unit tests (span/log parsing, classifier,
+    # metrics, report generation) — fixture-only, no network.
+    cd "$REPO_ROOT/tools/turn_audit"
+    uv run pytest tests/ -q
+  )
+  (
     # Hardware-free proof of the xvf_flash.sh Safe-Mode flash gate
     # (openspec xvf3800-48khz-audio-profile, task 5.5).
     cd "$REPO_ROOT"

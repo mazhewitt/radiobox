@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "radiobox-turn-audit"
+version = "0.1.0"
+description = "Nightly automated voice-turn audit: NAS wake-clip pull, mlx-whisper ground truth, Loki span join, success/failure classification, Loki metrics push, dated NDJSON+markdown reports pushed back to the NAS."
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31,<3",
+]
+
+[project.optional-dependencies]
+# mlx-whisper is Apple-silicon only (the Mac Studio prod host, and this
+# laptop for the empirical backfill). Not a hard dependency of the package
+# so `uv sync` works on non-Apple-silicon CI/dev machines that only run the
+# unit tests against fixtures/mocks; installed via the `transcribe` extra
+# where real transcription is needed.
+transcribe = [
+    "mlx-whisper>=0.4,<1",
+]
+
+[project.scripts]
+radiobox-turn-audit = "cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+py-modules = [
+    "span_parse",
+    "clips",
+    "nas_transport",
+    "transcribe",
+    "loki_client",
+    "turns",
+    "classify",
+    "metrics",
+    "report",
+    "cli",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+]

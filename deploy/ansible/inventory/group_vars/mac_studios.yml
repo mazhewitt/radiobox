@@ -41,3 +41,33 @@ radiobox_asr_binary_src: "{{ playbook_dir }}/../../target/aarch64-apple-darwin/r
 # and the launchctl bootout/bootstrap targets in the role.
 radiobox_asr_launchd_label: "co.radiobox.asr-server"
 radiobox_asr_launchd_plist_path: "/Library/LaunchDaemons/{{ radiobox_asr_launchd_label }}.plist"
+
+# nightly-turn-audit: see openspec/changes/nightly-turn-audit/. Runs as
+# the same human account Ansible connects as, for file ownership under
+# the dirs below -- NOT because it inherits that account's interactive
+# ssh-agent (launchd grants none; see the plist template's deploy-time
+# verification note for what that actually requires).
+radiobox_turn_audit_user: "{{ ansible_user | default('mazhewitt') }}"
+radiobox_turn_audit_uv_bin: "/opt/homebrew/bin/uv"
+radiobox_turn_audit_install_dir: "/usr/local/radiobox/turn-audit"
+radiobox_turn_audit_clip_cache_root: "/usr/local/var/radiobox/turn-audit/clips"
+radiobox_turn_audit_report_root: "/usr/local/var/radiobox/turn-audit/reports"
+# Global (not per-date): transcribe.py's cache is a single JSON object
+# keyed by clip filename, and filenames already embed their date via the
+# leading timestamp -- so one persistent file across every nightly run
+# is correct, not a landmine. Without this wired into the plist, every
+# nightly run would re-transcribe the whole day from scratch (the CLI's
+# --transcripts-cache defaults to None), burning mlx-whisper time for no
+# reason and defeating the cache-hit idempotency the tool otherwise has.
+radiobox_turn_audit_transcripts_cache: "{{ radiobox_turn_audit_clip_cache_root }}/transcripts-cache.json"
+radiobox_turn_audit_log_dir: "/usr/local/var/log"
+radiobox_turn_audit_nas_host: "adukiman@aduki-nas.local"
+radiobox_turn_audit_loki_url: "http://192.168.1.9:3100"
+
+# ~06:30 nightly, well after the day rolls over on the NAS wake-clips
+# corpus and comfortably before anyone's up to notice a slow run.
+radiobox_turn_audit_hour: 6
+radiobox_turn_audit_minute: 30
+
+radiobox_turn_audit_launchd_label: "co.radiobox.turn-audit"
+radiobox_turn_audit_launchd_plist_path: "/Library/LaunchDaemons/{{ radiobox_turn_audit_launchd_label }}.plist"

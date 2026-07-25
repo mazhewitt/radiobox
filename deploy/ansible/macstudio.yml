@@ -16,3 +16,26 @@
 
   roles:
     - role: macstudio_asr_server
+
+# Separate play (not appended to the asr-server role list above): that
+# role's reload_service.yml uses `meta: end_play` to skip its launchctl
+# reload when nothing changed, which would also skip any role listed
+# after it in the same play. A second play keeps macstudio_turn_audit's
+# "skip when unchanged" independent of asr-server's.
+- name: Deploy the nightly turn-audit job to Mac Studio (LaunchDaemon)
+  hosts: "{{ target | default('mac_studios') }}"
+  gather_facts: true
+  become: true
+
+  pre_tasks:
+    - name: Confirm we can reach the host
+      ansible.builtin.wait_for_connection:
+        timeout: 30
+
+    - name: Confirm we are running on macOS (otherwise launchctl is wrong)
+      ansible.builtin.fail:
+        msg: "macstudio.yml targets macOS hosts only (found: {{ ansible_system }})."
+      when: ansible_system != 'Darwin'
+
+  roles:
+    - role: macstudio_turn_audit
