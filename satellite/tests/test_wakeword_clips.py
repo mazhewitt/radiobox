@@ -13,6 +13,7 @@ import pytest
 import config
 import capture
 import ack
+import dispatch
 import wakeword
 from config import Config
 
@@ -69,7 +70,7 @@ def _run(cfg, monkeypatch, clips_dir: Path):
         m.setattr(ack, "play_tick", lambda cfg_arg: None)
         m.setattr(ack, "schedule_deferred_ack", lambda g, turn_id="": None)
         m.setattr(
-            wakeword,
+            dispatch,
             "dispatch",
             lambda cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0: None,
         )
@@ -104,7 +105,7 @@ def test_no_clips_dir_means_disabled(monkeypatch, tmp_path):
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(
-            wakeword,
+            dispatch,
             "dispatch",
             lambda cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0: None,
         )

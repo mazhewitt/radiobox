@@ -14,6 +14,7 @@ import config
 import capture
 import ack
 import vad_capture
+import dispatch
 import wakeword
 from config import Config
 from capture import VAD_CHUNK_MS
@@ -322,8 +323,8 @@ def test_run_loop_omits_gap_attr_on_no_speech(monkeypatch, capsys):
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: frames_iter)
         m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "dispatch_async", lambda *a, **k: None)
-        m.setattr(wakeword, "dispatch", lambda *a, **k: None)
+        m.setattr(dispatch, "dispatch_async", lambda *a, **k: None)
+        m.setattr(dispatch, "dispatch", lambda *a, **k: None)
         m.setattr(canned, "late_boop_available", lambda: False)
         wakeword.run_loop(cfg)
 
@@ -408,8 +409,8 @@ def test_run_loop_emits_gap_on_capture_after_boop(monkeypatch, capsys):
         m.setattr(canned, "late_boop_available", lambda: True)
         m.setattr(canned, "play_late_boop", lambda: None)
         m.setattr(wakeword.time, "sleep", lambda _s: None)
-        m.setattr(wakeword, "dispatch_async", lambda *a, **k: None)
-        m.setattr(wakeword, "dispatch", lambda *a, **k: None)
+        m.setattr(dispatch, "dispatch_async", lambda *a, **k: None)
+        m.setattr(dispatch, "dispatch", lambda *a, **k: None)
         m.setattr(ack, "schedule_deferred_ack", lambda *a, **k: None)
         wakeword.run_loop(cfg)
 
@@ -494,8 +495,8 @@ def test_run_loop_emits_no_speech_diagnostic(monkeypatch, caplog, tmp_path):
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
-        m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
-        m.setattr(wakeword, "dispatch", fake_dispatch)
+        m.setattr(dispatch, "dispatch_async", fake_dispatch_async)
+        m.setattr(dispatch, "dispatch", fake_dispatch)
 
         with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
             wakeword.run_loop(cfg)

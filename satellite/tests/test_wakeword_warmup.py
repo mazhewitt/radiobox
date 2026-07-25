@@ -35,6 +35,7 @@ import chime
 import config
 import capture
 import vad_capture
+import dispatch
 import wakeword
 import warmup
 from config import Config
@@ -354,7 +355,7 @@ def test_run_loop_starts_warmup_at_wake_before_dispatch(monkeypatch):
     monkeypatch.setattr(warmup, "start_warmup", lambda cfg: order.append("warmup"))
     monkeypatch.setattr(warmup, "stop_warmup", lambda: order.append("stop") or False)
     monkeypatch.setattr(
-        wakeword, "dispatch",
+        dispatch, "dispatch",
         lambda cfg, wav, *, confidence, turn_id="", epoch=0: order.append("dispatch"),
     )
     monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
@@ -598,7 +599,7 @@ def test_follow_up_window_warms_before_its_reply(monkeypatch):
         order.append("dispatch")
         return None  # resolving reply → window closes
 
-    monkeypatch.setattr(wakeword, "dispatch", scripted_dispatch)
+    monkeypatch.setattr(dispatch, "dispatch", scripted_dispatch)
     # One captured utterance, then the loop ends.
     outcomes = [([np.zeros(800, dtype=np.int16)], True, 500, False, 123)]
     monkeypatch.setattr(
@@ -731,7 +732,7 @@ def test_run_second_window_defers_boop_on_cold_turn(monkeypatch):
         return ([], False, 0, True, None)
 
     monkeypatch.setattr(vad_capture, "vad_endpointed_capture", fake_vad_capture)
-    monkeypatch.setattr(wakeword, "post_listening_cancel", lambda cfg, token: None)
+    monkeypatch.setattr(dispatch, "post_listening_cancel", lambda cfg, token: None)
 
     import types
 
@@ -774,7 +775,7 @@ def test_run_second_window_no_extra_wait_on_warm_turn(monkeypatch):
         return ([], False, 0, True, None)
 
     monkeypatch.setattr(vad_capture, "vad_endpointed_capture", fake_vad_capture)
-    monkeypatch.setattr(wakeword, "post_listening_cancel", lambda cfg, token: None)
+    monkeypatch.setattr(dispatch, "post_listening_cancel", lambda cfg, token: None)
 
     import types
 

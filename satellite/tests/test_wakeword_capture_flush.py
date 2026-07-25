@@ -17,6 +17,7 @@ import pytest
 
 import config
 import capture
+import dispatch
 import wakeword
 from config import Config
 
@@ -121,7 +122,7 @@ def test_run_loop_flushes_capture_queue_after_a_turn(monkeypatch, tmp_path):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword, "dispatch", fake_dispatch)
+        m.setattr(dispatch, "dispatch", fake_dispatch)
         m.setattr(
             capture, "flush_capture_queue", lambda: flush_calls.append(True) or 0
         )

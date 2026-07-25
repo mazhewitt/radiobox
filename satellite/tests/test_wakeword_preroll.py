@@ -18,6 +18,7 @@ import config
 import capture
 import ack
 import vad_capture
+import dispatch
 import wakeword
 from config import Config
 from vad_capture import PrerollBuffer
@@ -215,7 +216,7 @@ def test_dispatched_wav_includes_preroll_before_wake_detect(monkeypatch):
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
+        m.setattr(dispatch, "dispatch_async", fake_dispatch_async)
         wakeword.run_loop(cfg)
 
     assert len(dispatched) == 1, f"expected one dispatch; got {len(dispatched)}"

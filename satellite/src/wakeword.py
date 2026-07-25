@@ -41,6 +41,7 @@ import chime_control
 import capture
 import vad_capture
 import config
+import dispatch
 import follow_up
 import warmup
 import wake_clips
@@ -114,105 +115,6 @@ def audio_loop_liveness(enabled: bool) -> tuple[bool, int]:
     return age_ms <= FREEZE_THRESHOLD_MS, age_ms
 
 
-def encode_wav(samples_int16: np.ndarray) -> bytes:
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(capture.SAMPLE_RATE)
-        wav.writeframes(samples_int16.tobytes())
-    return buf.getvalue()
-
-
-def dispatch(
-    cfg: config.Config,
-    wav_bytes: bytes,
-    *,
-    confidence: float,
-    turn_id: str = "",
-    epoch: int = 0,
-    source: str = "wakeword",
-) -> follow_up.FollowUpSignal | None:
-    """POST a captured WAV to the orchestrator. Failures are logged and dropped.
-
-    Returns the parsed [`FollowUpSignal`] when the response asks the satellite
-    to re-arm a no-wake follow-up capture, else None. ``source`` is the
-    multipart discriminator: ``"wakeword"`` for a wake-initiated turn,
-    ``"follow_up"`` for a no-wake reply captured in an open follow-up window
-    (the orchestrator routes the latter through the follow-up resolver and
-    never opens a *second* window for it — one hop).
-    """
-    url = f"{cfg.orchestrator_url}/listen"
-    files = [
-        ("file", ("capture.wav", wav_bytes, "audio/wav")),
-        ("source", (None, source)),
-        ("capture_ms", (None, str(cfg.capture_ms))),
-        ("wake_confidence", (None, f"{confidence:.4f}")),
-        ("wake_model", (None, cfg.model_name)),
-    ]
-    # Carry this turn's epoch so the orchestrator can stamp it on any
-    # /play-canned it dispatches, letting us gate a superseded result.
-    # Additive — omitted when unstamped (epoch 0), keeping the request
-    # byte-identical to the pre-epoch contract for old orchestrators.
-    if epoch > 0:
-        files.append(("epoch", (None, str(epoch))))
-    headers = {}
-    if turn_id:
-        headers["X-Radiobox-Turn"] = turn_id
-
-    with trace_span("wake.dispatch", {"endpoint": "/listen"}):
-        try:
-            resp = requests.post(
-                url, files=files, headers=headers, timeout=cfg.request_timeout_s
-            )
-        except requests.RequestException as err:
-            LOG.warning("dispatch to %s failed: %s", url, err)
-            return None
-        if resp.status_code >= 400:
-            LOG.warning(
-                "dispatch to %s returned HTTP %d: %s",
-                url,
-                resp.status_code,
-                resp.text[:200],
-            )
-            return None
-        LOG.info("dispatch to %s ok (HTTP %d)", url, resp.status_code)
-        try:
-            return follow_up.parse_follow_up_signal(resp.json())
-        except ValueError:
-            # Non-JSON / empty body (old orchestrator, or a non-result
-            # response): no follow-up, exactly today's behaviour.
-            return None
-
-
-def post_listening_cancel(cfg: "config.Config", token: object | None) -> bool:
-    """POST `/listening/cancel` to release the orchestrator's listen
-    window when the satellite gives up without dispatching `/listen`.
-
-    Fire-and-forget with a short timeout. `token` is the `listen_token`
-    captured from the matching `/listening/start` response (or None if
-    not captured). Failures (orchestrator unreachable, non-2xx) are
-    logged at WARN; the caller continues the wake loop regardless. The
-    orchestrator's watchdog backstops the no-cancel case.
-
-    Returns True on 2xx, False on any failure (for tests; the wake loop
-    itself never branches on the return value).
-    """
-    url = f"{cfg.orchestrator_url}/listening/cancel"
-    body: dict = {}
-    if token is not None:
-        body["token"] = token
-    try:
-        response = requests.post(
-            url, json=body, timeout=cfg.listening_cancel_timeout_s
-        )
-        response.raise_for_status()
-        return True
-    except requests.RequestException as err:
-        LOG.warning("listening_cancel_failed url=%s err=%s", url, err)
-        return False
-
-
 # voice-timers §4.2/4.3 — chime playback (interruptible, distinct sink) ----
 
 
@@ -222,94 +124,6 @@ def _stale_epoch_drop(request_epoch: int, active_epoch: int) -> bool:
     never dropped; a request strictly OLDER than the active epoch is."""
     return request_epoch > 0 and request_epoch < active_epoch
 
-
-def _dispatch_and_arm(
-    cfg: config.Config,
-    wav_bytes: bytes,
-    *,
-    confidence: float,
-    turn_id: str,
-    epoch: int,
-) -> None:
-    """Daemon-thread target: dispatch, then arm a follow-up window from the
-    response. The arm is read back on the loop thread next iteration."""
-    signal = dispatch(
-        cfg, wav_bytes, confidence=confidence, turn_id=turn_id, epoch=epoch
-    )
-    follow_up.arm_follow_up(signal, epoch=epoch)
-
-
-def dispatch_async(
-    cfg: config.Config,
-    wav_bytes: bytes,
-    *,
-    confidence: float,
-    turn_id: str = "",
-    epoch: int = 0,
-) -> None:
-    # Run dispatch off-thread so the capture loop is never blocked while the
-    # orchestrator runs the voice pipeline (which can take several seconds).
-    # The epoch is captured here as a bound kwarg (per-turn), NOT read from
-    # the global inside the thread — by the time the thread runs, the loop
-    # may have advanced the global to a newer turn. The thread also arms any
-    # follow-up window from the response (read back on the loop thread).
-    threading.Thread(
-        target=_dispatch_and_arm,
-        args=(cfg, wav_bytes),
-        kwargs={"confidence": confidence, "turn_id": turn_id, "epoch": epoch},
-        daemon=True,
-    ).start()
-
-
-def _execute_dispatch(
-    cfg: config.Config,
-    action,
-    *,
-    turn_id: str,
-    best_score: float,
-    captured: list[np.ndarray],
-    preroll_slice: np.ndarray | None = None,
-    epoch: int = 0,
-) -> None:
-    """Execute a DISPATCH ``TurnAction``: cues, WAV assembly, POST /listen.
-
-    This is the satellite's reusable capture-and-dispatch step. The wake path,
-    the after-boop second window, and (in future) an orchestrator-triggered
-    follow-up turn all route their captured audio through here so the
-    cue/dispatch contract lives in exactly one place. The decision of WHICH
-    WAV to build and WHICH cues to fire is carried by ``action`` (from the
-    turn policy); this function only enacts it.
-    """
-    if action.play_tick:
-        ack.play_tick(cfg)
-    if action.schedule_ack:
-        ack.schedule_deferred_ack(cfg.ack_grace_ms, turn_id=turn_id)
-
-    if action.wav_source == WavSource.PREROLL_PLUS_CAPTURE:
-        if cfg.input_mode == "fixture":
-            assert cfg.fixture_path is not None
-            wav_bytes = cfg.fixture_path.read_bytes()
-            # Fixture mode dispatches synchronously (no daemon thread), so arm
-            # any follow-up window directly from the return rather than via the
-            # `_dispatch_and_arm` thread the alsa path uses.
-            signal = dispatch(
-                cfg, wav_bytes, confidence=best_score, turn_id=turn_id, epoch=epoch
-            )
-            follow_up.arm_follow_up(signal, epoch=epoch)
-            return
-        # Prepend the preroll slice so the wake phrase is in the WAV.
-        all_samples = (
-            [preroll_slice] + captured
-            if preroll_slice is not None and preroll_slice.size
-            else captured
-        )
-        wav_bytes = encode_wav(np.concatenate(all_samples))
-    elif action.wav_source == WavSource.CAPTURE_ONLY:
-        wav_bytes = encode_wav(np.concatenate(captured))
-    else:
-        return
-
-    dispatch_async(cfg, wav_bytes, confidence=best_score, turn_id=turn_id, epoch=epoch)
 
 
 def _run_second_window(
@@ -404,7 +218,7 @@ def _run_second_window(
         # No preroll for the second window — the wake phrase is far in the
         # past and the boop is just-played. No satellite-local cue here: the
         # boop already gave the user the "I'm listening" feedback.
-        _execute_dispatch(
+        dispatch._execute_dispatch(
             cfg,
             action2,
             turn_id=turn_id,
@@ -428,7 +242,7 @@ def _run_second_window(
         # failure tolerance as the boop (missing WAV → WARN, never crash).
         canned.play_didnt_catch_that()
         if action2.cancel_listen:
-            post_listening_cancel(cfg, listen_token)
+            dispatch.post_listening_cancel(cfg, listen_token)
 
 
 def _run_follow_up_window(
@@ -517,9 +331,9 @@ def _run_follow_up_window(
         # Warm it now, before the (synchronous) dispatch, so it is open by the
         # time the reply plays. The same result-dispatch teardown applies.
         warmup.start_warmup(cfg)
-        wav_bytes = encode_wav(np.concatenate(captured))
+        wav_bytes = dispatch.encode_wav(np.concatenate(captured))
         LOG.info("follow_up.dispatch epoch=%d speech_ms=%d", arm.epoch, speech_ms)
-        signal = dispatch(
+        signal = dispatch.dispatch(
             cfg,
             wav_bytes,
             confidence=0.0,
@@ -542,7 +356,7 @@ def _run_follow_up_window(
         # rather than waiting for its listen-watchdog. Fixture mode never
         # opened a listen window, so there is nothing to cancel.
         if cfg.input_mode == "alsa":
-            post_listening_cancel(cfg, listen_token)
+            dispatch.post_listening_cancel(cfg, listen_token)
 
 
 def run_loop(cfg: config.Config) -> None:
@@ -912,7 +726,7 @@ def run_loop(cfg: config.Config) -> None:
         )
 
         if action.kind == ActionKind.DISPATCH:
-            _execute_dispatch(
+            dispatch._execute_dispatch(
                 cfg,
                 action,
                 turn_id=turn_id,
@@ -937,7 +751,7 @@ def run_loop(cfg: config.Config) -> None:
             # Late-boop suppressed (missing boop asset): terminal give-up,
             # release the orchestrator's listen window now.
             if action.cancel_listen:
-                post_listening_cancel(cfg, listen_token)
+                dispatch.post_listening_cancel(cfg, listen_token)
         # ActionKind.NOTHING: speech-seen but nothing captured, or fixture-mode
         # no-speech — return to listening with no dispatch and no cancel.
 

@@ -22,6 +22,7 @@ import audio_playback
 import canned
 import config
 import capture
+import dispatch
 import wakeword
 from config import Config
 
@@ -147,7 +148,7 @@ def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
-        m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
+        m.setattr(dispatch, "dispatch_async", fake_dispatch_async)
         wakeword.run_loop(cfg)
 
     # /listening/start must be POSTed, but NO boop between it and capture.
@@ -218,7 +219,7 @@ def test_fixture_mode_does_not_play_late_boop(monkeypatch, tmp_path):
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
-        m.setattr(wakeword, "dispatch", fake_dispatch)
+        m.setattr(dispatch, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
     assert "late_boop" not in events, (
@@ -253,7 +254,7 @@ def test_fixture_mode_silence_does_not_play_late_boop(monkeypatch, tmp_path):
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
-        m.setattr(wakeword, "dispatch", fake_dispatch)
+        m.setattr(dispatch, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
     assert "late_boop" not in events, (
@@ -302,7 +303,7 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
-        m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
+        m.setattr(dispatch, "dispatch_async", fake_dispatch_async)
         # Pretend the boop manifest entry is present so the playback-intent
         # branch ("late_boop_available() => False → cancel + skip second
         # window") doesn't fire here. play_late_boop itself is stubbed, so
@@ -369,7 +370,7 @@ def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
-        m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
+        m.setattr(dispatch, "dispatch_async", fake_dispatch_async)
         wakeword.run_loop(cfg)
 
     assert events.count("late_boop") == 0, (
@@ -440,7 +441,7 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
-        m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
+        m.setattr(dispatch, "dispatch_async", fake_dispatch_async)
         # Skip the boop-drain sleep in tests so the second window opens fast.
         m.setattr(wakeword.time, "sleep", lambda _s: None)
         # See sibling test: present-boop asset so the second window runs.

@@ -31,6 +31,7 @@ import canned
 import config
 import capture
 import vad_capture
+import dispatch
 import wakeword
 from capture import VAD_CHUNK_SAMPLES
 from vad_capture import preroll_tail_has_speech, prime_vad_with_preroll
@@ -548,7 +549,7 @@ def test_single_window_dispatch_does_not_play_didnt_catch_that(monkeypatch):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(vad_capture, "vad_endpointed_capture", fake_vad_capture)
-        m.setattr(wakeword, "dispatch_async", lambda *a, **k: None)
+        m.setattr(dispatch, "dispatch_async", lambda *a, **k: None)
         m.setattr(ack, "play_tick", lambda cfg_arg: None)
         m.setattr(ack, "schedule_deferred_ack", lambda *a, **k: None)
         m.setattr(canned, "play_didnt_catch_that", lambda: cue_calls.append(1))

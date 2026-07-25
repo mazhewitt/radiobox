@@ -15,6 +15,7 @@ import pytest
 import config
 import capture
 import ack
+import dispatch
 import wakeword
 from config import Config
 
@@ -106,7 +107,7 @@ def test_patience_blocks_single_high_frame(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda **kwargs: model)
-        m.setattr(wakeword, "dispatch", fake_dispatch)
+        m.setattr(dispatch, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
     assert dispatch_calls == [], (
@@ -129,7 +130,7 @@ def test_patience_fires_on_consecutive_high_frames(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda **kwargs: model)
-        m.setattr(wakeword, "dispatch", fake_dispatch)
+        m.setattr(dispatch, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
     assert len(dispatch_calls) == 1, (
@@ -152,7 +153,7 @@ def test_patience_streak_resets_on_gap(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda **kwargs: model)
-        m.setattr(wakeword, "dispatch", fake_dispatch)
+        m.setattr(dispatch, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
     assert dispatch_calls == [], (
@@ -175,7 +176,7 @@ def test_patience_never_forwards_kwargs_to_model_predict(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda **kwargs: model)
-        m.setattr(wakeword, "dispatch", lambda *a, **kw: None)
+        m.setattr(dispatch, "dispatch", lambda *a, **kw: None)
         wakeword.run_loop(cfg)
 
     assert model.predict_kwargs_seen, "predict() must have been called at least once"
@@ -199,7 +200,7 @@ def test_patience_default_zero_preserves_single_frame_fire(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword, "dispatch", fake_dispatch)
+        m.setattr(dispatch, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
     assert len(dispatch_calls) == 1, (
@@ -222,7 +223,7 @@ def test_model_constructed_bare_by_default(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", fake_model_ctor)
-        m.setattr(wakeword, "dispatch", lambda *a, **kw: None)
+        m.setattr(dispatch, "dispatch", lambda *a, **kw: None)
         wakeword.run_loop(cfg)
 
     assert captured_kwargs == {"wakeword_models": [cfg.model_name]}
@@ -244,7 +245,7 @@ def test_model_constructed_with_vad_threshold_when_set(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", fake_model_ctor)
-        m.setattr(wakeword, "dispatch", lambda *a, **kw: None)
+        m.setattr(dispatch, "dispatch", lambda *a, **kw: None)
         wakeword.run_loop(cfg)
 
     assert captured_kwargs == {
@@ -267,7 +268,7 @@ def test_model_constructed_with_speex_ns_when_enabled(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", fake_model_ctor)
-        m.setattr(wakeword, "dispatch", lambda *a, **kw: None)
+        m.setattr(dispatch, "dispatch", lambda *a, **kw: None)
         wakeword.run_loop(cfg)
 
     assert captured_kwargs == {
@@ -296,7 +297,7 @@ def test_speex_ns_falls_back_when_image_lacks_the_dep(monkeypatch, caplog):
 
     with monkeypatch.context() as m, caplog.at_level(logging.WARNING):
         m.setattr(wakeword, "Model", flaky_model_ctor)
-        m.setattr(wakeword, "dispatch", lambda *a, **kw: None)
+        m.setattr(dispatch, "dispatch", lambda *a, **kw: None)
         wakeword.run_loop(cfg)
 
     assert len(construct_calls) == 2, (
@@ -408,7 +409,7 @@ def test_tick_and_deferred_ack_fire_on_speech_detected(monkeypatch):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
-        m.setattr(wakeword, "dispatch", fake_dispatch)
+        m.setattr(dispatch, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
     assert len(tick_calls) == 1, (
@@ -446,11 +447,11 @@ def test_dispatch_forwards_epoch_field(monkeypatch):
 
     monkeypatch.setattr(wakeword.requests, "post", fake_post)
 
-    wakeword.dispatch(cfg, b"RIFFwav", confidence=0.9, epoch=3)
+    dispatch.dispatch(cfg, b"RIFFwav", confidence=0.9, epoch=3)
     assert ("epoch", (None, "3")) in captured["files"], "stamped epoch must ride /listen"
 
     captured.clear()
-    wakeword.dispatch(cfg, b"RIFFwav", confidence=0.9, epoch=0)
+    dispatch.dispatch(cfg, b"RIFFwav", confidence=0.9, epoch=0)
     assert not any(f[0] == "epoch" for f in captured["files"]), (
         "unstamped (epoch 0) must omit the field — byte-identical to old contract"
     )
@@ -480,7 +481,7 @@ def test_neither_tick_nor_ack_on_no_speech_bail(monkeypatch, tmp_path):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
-        m.setattr(wakeword, "dispatch", fake_dispatch)
+        m.setattr(dispatch, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
     assert tick_calls == [], "tick must not play on no-speech bail-out"
@@ -543,7 +544,7 @@ def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch,
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
-        m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
+        m.setattr(dispatch, "dispatch_async", fake_dispatch_async)
 
         with caplog.at_level(logging.WARNING):
             wakeword.run_loop(cfg)

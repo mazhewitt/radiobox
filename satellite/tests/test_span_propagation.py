@@ -177,6 +177,7 @@ class TestWakewordDispatch(unittest.TestCase):
         mock_requests.RequestException = Exception
 
         sys.modules.pop("wakeword", None)
+        sys.modules.pop("dispatch", None)
         with patch.dict("sys.modules", {
             "requests": mock_requests,
             "openwakeword": MagicMock(),
@@ -185,6 +186,7 @@ class TestWakewordDispatch(unittest.TestCase):
             "numpy": MagicMock(),
         }):
             import config as config_mod
+            import dispatch as dispatch_mod
             import wakeword as ww_mod
 
         cfg = config_mod.Config(
@@ -205,7 +207,7 @@ class TestWakewordDispatch(unittest.TestCase):
         old = sys.stderr
         sys.stderr = stderr_buf
         span_mod.set_turn_id(tid)
-        ww_mod.dispatch(cfg, wav_bytes, confidence=0.88, turn_id=tid)
+        dispatch_mod.dispatch(cfg, wav_bytes, confidence=0.88, turn_id=tid)
         sys.stderr = old
 
         # (a) outbound request carries X-Radiobox-Turn
