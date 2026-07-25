@@ -163,3 +163,36 @@ pub(super) fn resolve_stream_with_context(fragment: &str, utterance: &str) -> Op
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_stream_recognises_english() {
+        assert_eq!(parse_stream("cardboard"), Some(Stream::Karton));
+        assert_eq!(parse_stream("paper"), Some(Stream::Papier));
+        assert_eq!(parse_stream("bin day"), Some(Stream::Kehricht));
+        assert_eq!(parse_stream("green waste"), Some(Stream::Gruengut));
+        assert_eq!(parse_stream("garden waste"), Some(Stream::Gruengut));
+        assert_eq!(parse_stream("christmas tree"), Some(Stream::Christbaum));
+        assert_eq!(parse_stream("leaves"), Some(Stream::Laub));
+    }
+
+    #[test]
+    fn parse_stream_recognises_german() {
+        assert_eq!(parse_stream("karton"), Some(Stream::Karton));
+        assert_eq!(parse_stream("papier"), Some(Stream::Papier));
+        assert_eq!(parse_stream("müll"), Some(Stream::Kehricht));
+        assert_eq!(parse_stream("grüngut"), Some(Stream::Gruengut));
+        assert_eq!(parse_stream("christbaum"), Some(Stream::Christbaum));
+        assert_eq!(parse_stream("laub"), Some(Stream::Laub));
+    }
+
+    #[test]
+    fn parse_stream_misses_unknown() {
+        assert_eq!(parse_stream("weather"), None);
+        assert_eq!(parse_stream("timer"), None);
+        assert_eq!(parse_stream(""), None);
+    }
+}
