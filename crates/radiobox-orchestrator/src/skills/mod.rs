@@ -107,6 +107,8 @@ mod assembly_snapshot_tests;
 #[cfg(test)]
 mod router_tests;
 #[cfg(test)]
+mod spotify_bare_play_tests;
+#[cfg(test)]
 mod spotify_drift_tests;
 
 /// Where to fan out the result of an inbound text command back to the
