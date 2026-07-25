@@ -11,7 +11,7 @@ The satellite SHALL define exactly two content output zones, each backed by a Pi
 - `kitchen` — a PipeWire ALSA sink on `hw:CARD=Array` (the XVF3800 DAC) → A10 MkII. PipeWire owns the card as the single mixer. The XVF chip's hardware AEC is preserved because it references its own USB-in playback signal, which PipeWire supplies.
 - `living_room` — a PipeWire **pipe-sink** (PCM → FIFO) bridged to the Onkyo TX-NR6100 by a **`pyatv` AirPlay-2 sender sidecar** (`radiobox-airplay` container) that reads the FIFO and streams over AirPlay 2. This zone has no AEC. The Onkyo is AirPlay-2-only (legacy RAOP is refused), so a HAP-capable sender (pyatv) is required; the receiver is woken from standby via eISCP and auto-selects its AirPlay input.
 
-All satellite audio — content (mpv, librespot), voice feedback (piper, earcon, ack, chime), and wakeword capture — routes through PipeWire; PipeWire is the sole owner of the XVF3800 card. The legacy dmix / audio-tee / `xvf_audio_profile` topology is removed (see capabilities `audio-tee`, `xvf-audio-profile`).
+All satellite audio — content (mpv, librespot), voice feedback (piper, earcon, ack, chime), and wakeword capture — routes through PipeWire; PipeWire is the sole owner of the XVF3800 card. The legacy dmix / audio-tee / `xvf_audio_profile` topology is removed (decommission record: `openspec/changes/archive/`'s `pipewire-airplay-zones` change; see also capability `xvf-audio-profile`).
 
 The `living_room` sink SHALL be configured with the receiver's address from deployment configuration (not hard-coded in code), and SHALL NOT depend on mDNS/Avahi discovery being reachable across the container boundary.
 
