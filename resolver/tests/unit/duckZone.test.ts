@@ -16,8 +16,10 @@ import {
   __resetVolumeStateForTests,
   __setPlaybackStateForTests,
   __setMpvProcessForTests,
-  __setSendIpcCommandForTests,
 } from '../../src/playback.js'
+import {
+  __setSendIpcCommandForTests,
+} from '../../src/mpvIpc.js'
 import {
   initZoneState,
   setZone,

@@ -6,10 +6,10 @@
 import {
   currentState,
   currentContentRef,
-  ipcConnected,
   transitionTo,
   type PlaybackStateValue,
 } from './playback.js'
+import { ipcConnected } from './mpvIpc.js'
 import {
   performWatchdogRespawn,
   emitRespawnErrorSpan,

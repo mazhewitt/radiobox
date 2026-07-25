@@ -1,6 +1,4 @@
 import { spawn, ChildProcess } from 'node:child_process'
-import { connect, Socket } from 'node:net'
-import { existsSync, unlinkSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
 import { getCookieHeader, isBbcRelatedUrl } from './cookieJar.js'
@@ -8,15 +6,21 @@ import { withSpan } from './span.js'
 import { playbackSerial } from './serial.js'
 import { getEffectiveZone, endLivingRoomSessionForStop, activePlaybackSink } from './zone.js'
 import { startWatchdogTimer, stopWatchdogTimer } from './watchdog.js'
-import { REOPEN_THRESHOLD_S, isLiveShimUrl } from './liveShim.js'
+import { isLiveShimUrl } from './liveShim.js'
 import {
-  liveShimReopenInFlight,
-  maybeTriggerLiveShimReopen,
-  performLiveShimReopen,
   seekLiveEdgeBody,
   shimToMasterInlineBody,
   swapMasterToShimAndSeekBody,
 } from './liveShimReopen.js'
+import {
+  IPC_SOCKET_PATH,
+  cleanupIpc,
+  connectIpc,
+  subscribeToProperties,
+  attachIpcMessageHandlers,
+  sendIpcCommand,
+  getMpvProperty,
+} from './mpvIpc.js'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -61,7 +65,6 @@ export interface PlaybackError extends Error {
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
-const IPC_SOCKET_PATH = '/tmp/mpv-ipc.sock'
 const SPAWN_TO_PLAYING_TIMEOUT_MS = 15_000  // 15s
 const KILL_GRACE_MS = 2_000                  // 2s grace before SIGKILL
 // Brief settle window after killing the prior mpv before spawning a new one,
@@ -69,7 +72,6 @@ const KILL_GRACE_MS = 2_000                  // 2s grace before SIGKILL
 // (e.g. live HLS → on-demand podcast) can race and crash the new mpv at
 // audio init with exit code 2.
 const RESPAWN_SETTLE_MS = 300
-const IPC_COMMAND_TIMEOUT_MS = 1_000
 
 // `pipewire` added by pipewire-airplay-zones (task 3.1): mpv plays to the
 // PipeWire graph (--ao=pipewire, no ALSA --audio-device), and the pause/unpause
@@ -79,9 +81,7 @@ const VALID_AUDIO_OUT = new Set(['alsa', 'pipewire', 'null'])
 // ── State ────────────────────────────────────────────────────────────────────
 
 let mpvProcess: ChildProcess | null = null
-let ipcSocket: Socket | null = null
 export let currentState: PlaybackState = { state: 'idle' }
-let ipcMessageBuffer = ''
 
 // Concurrent /play (or /play + /stop) calls race the `mpvProcess` reference
 // and can orphan a mpv child — observed 2026-05-11 on UTM when the
@@ -108,15 +108,8 @@ let currentVolumePercent = 100
 let preDuckVolumePercent: number | null = null
 let spawnStartTime: number | null = null
 let spawnTimeoutTimer: ReturnType<typeof setTimeout> | null = null
-export let ipcConnected = false
 export let currentContentRef: ContentRef | null = null
 let nullAudioPlaybackActive = false
-let nextIpcRequestId = 0
-const pendingIpcResponses = new Map<number, {
-  resolve: (data?: unknown) => void
-  reject: (error: Error) => void
-  timeout: ReturnType<typeof setTimeout>
-}>()
 
 // ── Validation ───────────────────────────────────────────────────────────────
 
@@ -294,195 +287,6 @@ export function buildMpvArgs(
   return args
 }
 
-// ── IPC Message Parsing ──────────────────────────────────────────────────────
-
-interface MpvEvent {
-  event?: string
-  data?: Record<string, unknown>
-  id?: number
-  request_id?: number
-  error?: string
-  [key: string]: unknown
-}
-
-function parseMpvMessages(data: string): void {
-  ipcMessageBuffer += data
-
-  // mpv sends one JSON object per line
-  const lines = ipcMessageBuffer.split('\n')
-  // Keep the last partial line in the buffer
-  ipcMessageBuffer = lines.pop() || ''
-
-  for (const line of lines) {
-    const trimmed = line.trim()
-    if (!trimmed) continue
-    try {
-      const event: MpvEvent = JSON.parse(trimmed)
-      handleMpvEvent(event)
-    } catch {
-      // Skip malformed messages
-    }
-  }
-}
-
-function handleMpvEvent(event: MpvEvent): void {
-  // Handle property change events
-  if (event.event === 'property-change' || event.event === 'event') {
-    handlePropertyChange(event)
-  }
-
-  // idle-active=true means mpv has finished with current file
-  if (event.event === 'idle-active' && (event.data as any) === true) {
-    // Check if this is because playback ended normally
-    if (currentState.state === 'playing') {
-      transitionTo('stopped')
-    }
-  }
-
-  // Handle command responses.
-  const responseId = event.request_id ?? (event.event === undefined ? event.id : undefined)
-  if (responseId !== undefined && event.event === undefined) {
-    settlePendingIpcResponse(responseId, event.error, event.data)
-  }
-}
-
-function settlePendingIpcResponse(responseId: number, error?: string, data?: unknown): void {
-  const pending = pendingIpcResponses.get(responseId)
-  if (!pending) return
-
-  pendingIpcResponses.delete(responseId)
-  clearTimeout(pending.timeout)
-
-  if (error && error !== 'success') {
-    pending.reject(new Error(`mpv IPC command failed: ${error}`))
-    return
-  }
-
-  pending.resolve(data)
-}
-
-function rejectPendingIpcResponses(reason: string): void {
-  for (const [responseId, pending] of pendingIpcResponses) {
-    pendingIpcResponses.delete(responseId)
-    clearTimeout(pending.timeout)
-    pending.reject(new Error(reason))
-  }
-}
-
-let observeCommandId = 0
-
-function handlePropertyChange(event: MpvEvent): void {
-  const propName = (event.data as any)?.name ?? event.name
-  const value = (event.data as any)?.data ?? event.data
-
-  if (propName === undefined && event.event === 'property-change') {
-    // Alternative format: { event: 'property-change', name: '...', data: ... }
-    return
-  }
-
-  switch (propName) {
-    case 'pause':
-      handlePauseChange(value)
-      break
-    case 'idle-active':
-      handleIdleChange(value)
-      break
-    case 'playback-time':
-      handlePlaybackTimeChange(value)
-      break
-    case 'duration':
-      handleDurationChange(value)
-      break
-    case 'eof-reached':
-      handleEofReached(value)
-      break
-    case 'media-title':
-      handleMediaTitleChange(value)
-      break
-  }
-}
-
-function handlePauseChange(value: boolean): void {
-  if (value === true && currentState.state === 'playing') {
-    transitionTo('paused')
-  } else if (value === false && currentState.state === 'paused') {
-    transitionTo('playing')
-  }
-}
-
-function handleIdleChange(value: boolean): void {
-  if (value === true) {
-    // mpv reports idle-active. If we were loading, this might mean it started playing
-    // (mpv goes idle briefly between loading and playing actual content).
-    // The key signal: if we were expecting playback and idle stays true for a while,
-    // playback didn't start. If idle flips to false quickly, it did.
-    if (currentState.state === 'loading') {
-      // Still loading — wait for idle-active=false or further signals
-      return
-    }
-    if (currentState.state === 'playing' || currentState.state === 'paused') {
-      // Normal end of stream
-      transitionTo('stopped')
-    }
-  } else if (value === false) {
-    // mpv is no longer idle — it's playing content
-    if (currentState.state === 'loading') {
-      spawnStartTime = null
-      if (spawnTimeoutTimer) {
-        clearTimeout(spawnTimeoutTimer)
-        spawnTimeoutTimer = null
-      }
-      transitionTo('playing')
-    }
-  }
-}
-
-function handlePlaybackTimeChange(value: number): void {
-  if (typeof value === 'number' && isFinite(value)) {
-    currentState.mediaTime = value
-  }
-  maybeTriggerLiveShimReopen()
-}
-
-function handleDurationChange(value: number): void {
-  if (typeof value === 'number' && isFinite(value)) {
-    currentState.duration = value
-  } else {
-    currentState.duration = null
-  }
-  maybeTriggerLiveShimReopen()
-}
-
-function handleEofReached(value: boolean): void {
-  if (value !== true) return
-  if (currentState.state !== 'playing' && currentState.state !== 'paused') return
-
-  // On a shim-URL snapshot, EOF means we hit the stale snapshot edge — the
-  // auto-swap trigger should have fired but didn't (e.g. a network race).
-  // Retry the swap to BBC's master live URL once before falling back to
-  // the standard stop path.
-  if (
-    currentContentRef &&
-    isLiveShimUrl(currentContentRef) &&
-    typeof currentState.duration === 'number' &&
-    typeof currentState.mediaTime === 'number' &&
-    (currentState.duration - currentState.mediaTime) < REOPEN_THRESHOLD_S
-  ) {
-    if (!liveShimReopenInFlight) {
-      void performLiveShimReopen('watchdog_eof_retry')
-    }
-    return
-  }
-
-  transitionTo('stopped')
-}
-
-function handleMediaTitleChange(value: string): void {
-  if (typeof value === 'string' && value) {
-    currentState.title = value
-  }
-}
-
 // ── State Machine ────────────────────────────────────────────────────────────
 
 export function transitionTo(newState: PlaybackStateValue, errorInfo?: { reason: string; message: string; code?: number }): void {
@@ -510,6 +314,19 @@ export function transitionTo(newState: PlaybackStateValue, errorInfo?: { reason:
     if (oldState !== 'playing') startWatchdogTimer()
   } else {
     stopWatchdogTimer()
+  }
+}
+
+/**
+ * Module plumbing for the mpv-IPC extraction: the spawn-to-playing timer is
+ * armed in startPlaybackBody and disarmed by the idle-active property handler,
+ * which now lives in ./mpvEvents.ts.
+ */
+export function clearSpawnTimeout(): void {
+  spawnStartTime = null
+  if (spawnTimeoutTimer) {
+    clearTimeout(spawnTimeoutTimer)
+    spawnTimeoutTimer = null
   }
 }
 
@@ -643,153 +460,6 @@ function attachMpvOutputCapture(child: ChildProcess, ref: ContentRef): void {
   }
 }
 
-function cleanupIpc(): void {
-  ipcConnected = false
-  if (ipcSocket) {
-    ipcSocket.destroy()
-    ipcSocket = null
-  }
-  ipcMessageBuffer = ''
-
-  // Remove the stale socket file synchronously; otherwise the next mpv spawn
-  // can race against a still-bound socket and exit at init.
-  if (existsSync(IPC_SOCKET_PATH)) {
-    try { unlinkSync(IPC_SOCKET_PATH) } catch { /* ignore */ }
-  }
-}
-
-async function connectIpc(maxRetries = 10, retryDelayMs = 200): Promise<Socket> {
-  return new Promise((resolve, reject) => {
-    let attempts = 0
-
-    function tryConnect(): void {
-      if (attempts >= maxRetries) {
-        reject(new Error('Failed to connect to mpv IPC socket within timeout'))
-        return
-      }
-      attempts++
-
-      if (!existsSync(IPC_SOCKET_PATH)) {
-        setTimeout(tryConnect, retryDelayMs)
-        return
-      }
-
-      const socket = connect(IPC_SOCKET_PATH)
-      socket.on('connect', () => {
-        ipcSocket = socket
-        ipcConnected = true
-        resolve(socket)
-      })
-      socket.on('error', () => {
-        rejectPendingIpcResponses('mpv IPC socket error')
-        setTimeout(tryConnect, retryDelayMs)
-      })
-    }
-
-    tryConnect()
-  })
-}
-
-async function sendIpcCommandReal(command: Record<string, unknown>): Promise<void> {
-  if (!ipcSocket || !ipcConnected) return
-
-  const socket = ipcSocket
-  nextIpcRequestId += 1
-  const requestId = nextIpcRequestId
-  const payload = JSON.stringify({ ...command, request_id: requestId }) + '\n'
-
-  await new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      pendingIpcResponses.delete(requestId)
-      reject(new Error('mpv IPC command timed out'))
-    }, IPC_COMMAND_TIMEOUT_MS)
-
-    pendingIpcResponses.set(requestId, { resolve: (_data?: unknown) => resolve(), reject, timeout })
-
-    try {
-      socket.write(payload)
-    } catch (error) {
-      pendingIpcResponses.delete(requestId)
-      clearTimeout(timeout)
-      reject(error instanceof Error ? error : new Error(String(error)))
-    }
-  })
-}
-
-/**
- * Send an mpv IPC `get_property` command and return the typed data value.
- * Returns `null` when IPC is not connected (mpv not running or null-audio mode),
- * when the property is unavailable ("property unavailable" mpv error), or on
- * timeout. Socket-write failures or other IPC errors are still rejected.
- */
-async function getMpvPropertyReal<T>(property: string): Promise<T | null> {
-  if (!ipcSocket || !ipcConnected) return null
-
-  const socket = ipcSocket
-  nextIpcRequestId += 1
-  const requestId = nextIpcRequestId
-  const payload = JSON.stringify({ command: ['get_property', property], request_id: requestId }) + '\n'
-
-  return new Promise<T | null>((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      pendingIpcResponses.delete(requestId)
-      resolve(null) // treat timeout as unavailable, not fatal
-    }, IPC_COMMAND_TIMEOUT_MS)
-
-    pendingIpcResponses.set(requestId, {
-      resolve: (data?: unknown) => resolve(data as T),
-      reject: (err: Error) => {
-        // "property unavailable" means mpv doesn't know the value — resolve null
-        // rather than propagating a rejection that would surface as HTTP 500.
-        if (err.message.includes('property unavailable')) {
-          resolve(null)
-        } else {
-          reject(err)
-        }
-      },
-      timeout,
-    })
-
-    try {
-      socket.write(payload)
-    } catch (error) {
-      pendingIpcResponses.delete(requestId)
-      clearTimeout(timeout)
-      reject(error instanceof Error ? error : new Error(String(error)))
-    }
-  })
-}
-
-// ── Test seams: overridable IPC primitives ────────────────────────────────────
-// These allow unit tests to stub out IPC without a live mpv socket.
-// Production code always uses the Real implementations.
-
-type SendIpcCommandFn = (command: Record<string, unknown>) => Promise<void>
-type GetMpvPropertyFn = <T>(property: string) => Promise<T | null>
-
-let _sendIpcCommandOverride: SendIpcCommandFn | null = null
-let _getMpvPropertyOverride: GetMpvPropertyFn | null = null
-
-export async function sendIpcCommand(command: Record<string, unknown>): Promise<void> {
-  if (_sendIpcCommandOverride) return _sendIpcCommandOverride(command)
-  return sendIpcCommandReal(command)
-}
-
-async function getMpvProperty<T>(property: string): Promise<T | null> {
-  if (_getMpvPropertyOverride) return _getMpvPropertyOverride<T>(property)
-  return getMpvPropertyReal<T>(property)
-}
-
-/** Test seam: inject a stub for sendIpcCommand. Pass null to restore the real implementation. */
-export function __setSendIpcCommandForTests(fn: SendIpcCommandFn | null): void {
-  _sendIpcCommandOverride = fn
-}
-
-/** Test seam: inject a stub for getMpvProperty. Pass null to restore the real implementation. */
-export function __setGetMpvPropertyForTests(fn: GetMpvPropertyFn | null): void {
-  _getMpvPropertyOverride = fn
-}
-
 // ── Test seam: overridable kill helper ────────────────────────────────────────
 
 type KillMpvFn = (signal: 'SIGTERM' | 'SIGKILL') => Promise<void>
@@ -826,31 +496,6 @@ export function __setMpvProcessForTests(fake: { exitCode: number | null } | null
  * Not part of the public API surface.
  */
 export const __runSpawnTimeoutTeardownForTests = (): Promise<void> => runSpawnTimeoutTeardown()
-
-/**
- * Test seams for the live-shim reopen path. Tests fire property-change handlers
- * directly to avoid depending on real mpv IPC events; the trigger logic and EOF
- * branching are exercised through these handles.
- */
-export function __triggerHandlePlaybackTimeChangeForTests(value: number): void {
-  handlePlaybackTimeChange(value)
-}
-export function __triggerHandleDurationChangeForTests(value: number): void {
-  handleDurationChange(value)
-}
-export function __triggerHandleEofReachedForTests(value: boolean): void {
-  handleEofReached(value)
-}
-async function subscribeToProperties(): Promise<void> {
-  const properties = ['pause', 'idle-active', 'playback-time', 'duration', 'eof-reached', 'media-title']
-
-  for (const propName of properties) {
-    observeCommandId++
-    await sendIpcCommand({
-      command: ['observe_property', observeCommandId, propName],
-    })
-  }
-}
 
 // ── Public API ───────────────────────────────────────────────────────────────
 
@@ -993,15 +638,7 @@ export async function startPlaybackBody(
     await connectIpc()
 
     // Attach message handler
-    if (ipcSocket) {
-      ipcSocket.on('data', (data: Buffer) => {
-        parseMpvMessages(data.toString())
-      })
-      ipcSocket.on('close', () => {
-        ipcConnected = false
-        ipcSocket = null
-      })
-    }
+    attachIpcMessageHandlers()
 
     // Subscribe to property changes
     await subscribeToProperties()

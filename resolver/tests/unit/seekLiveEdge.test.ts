@@ -17,14 +17,18 @@ import { beforeEach, afterEach, describe, it, expect } from 'vitest'
 import {
   __seekPlaybackBodyForTests,
   __setKillMpvForTests,
-  __setSendIpcCommandForTests,
-  __setGetMpvPropertyForTests,
   __setContentRefForTests,
   __setPlaybackStateForTests,
-  __triggerHandleDurationChangeForTests,
   initAudioOut,
   type ContentRef,
 } from '../../src/playback.js'
+import {
+  __setSendIpcCommandForTests,
+  __setGetMpvPropertyForTests,
+} from '../../src/mpvIpc.js'
+import {
+  __triggerHandleDurationChangeForTests,
+} from '../../src/mpvEvents.js'
 import {
   __setProbeMasterReachableForTests,
   __resetLiveShimReopenStateForTests,

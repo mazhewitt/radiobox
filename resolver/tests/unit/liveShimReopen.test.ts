@@ -18,12 +18,16 @@ import {
   __setPlaybackStateForTests,
   __setContentRefForTests,
   __setKillMpvForTests,
+  type ContentRef,
+} from '../../src/playback.js'
+import {
   __setSendIpcCommandForTests,
+} from '../../src/mpvIpc.js'
+import {
   __triggerHandlePlaybackTimeChangeForTests,
   __triggerHandleDurationChangeForTests,
   __triggerHandleEofReachedForTests,
-  type ContentRef,
-} from '../../src/playback.js'
+} from '../../src/mpvEvents.js'
 import {
   __setProbeMasterReachableForTests,
   __performLiveShimReopenForTests,

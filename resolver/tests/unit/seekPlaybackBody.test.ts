@@ -12,11 +12,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   __seekPlaybackBodyForTests,
   __setContentRefForTests,
-  __setGetMpvPropertyForTests,
-  __setSendIpcCommandForTests,
   __setPlaybackStateForTests,
   initAudioOut,
 } from '../../src/playback.js'
+import {
+  __setSendIpcCommandForTests,
+  __setGetMpvPropertyForTests,
+} from '../../src/mpvIpc.js'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
