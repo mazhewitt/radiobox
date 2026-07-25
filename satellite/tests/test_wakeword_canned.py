@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import audio_playback
 import wakeword
 from wakeword import Config
 
@@ -233,7 +234,7 @@ def test_play_tick_blocking_logs_warn_on_playback_failure(monkeypatch, tmp_path,
         raise RuntimeError("simulated audio sink failure")
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_play_wav_blocking", fake_play_wav_blocking)
+        m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
         with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
             # volume_db = 0 → routes through _play_wav_blocking directly.
             wakeword._play_tick_blocking(tick, 0.0)
@@ -282,7 +283,7 @@ def test_schedule_deferred_ack_fires_at_grace_ms(monkeypatch, tmp_path):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "_ACK_PATHS", [fake_ack])
-        m.setattr(wakeword, "_play_wav_blocking", fake_play_wav_blocking)
+        m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
         wakeword.schedule_deferred_ack(50)
         # Wait for the timer to fire and the body to run.
         for _ in range(100):
@@ -306,7 +307,7 @@ def test_cancel_pending_ack_before_fire_logs_cancelled_by_result(monkeypatch, tm
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "_ACK_PATHS", [fake_ack])
-        m.setattr(wakeword, "_play_wav_blocking", fake_play_wav_blocking)
+        m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
         with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
             # Long grace so we can cancel before it fires.
             wakeword.schedule_deferred_ack(5000)
@@ -344,7 +345,7 @@ def test_cancel_pending_ack_after_fire_logs_inside_window(monkeypatch, tmp_path,
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "_ACK_PATHS", [fake_ack])
-        m.setattr(wakeword, "_play_wav_blocking", slow_play)
+        m.setattr(audio_playback, "_play_wav_blocking", slow_play)
         with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
             wakeword.schedule_deferred_ack(20)
             assert play_started.wait(timeout=2), "ack body did not start"
@@ -389,7 +390,7 @@ def test_schedule_deferred_ack_cancel_and_rearm(monkeypatch, tmp_path):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "_ACK_PATHS", [fake_ack])
-        m.setattr(wakeword, "_play_wav_blocking", fake_play_wav_blocking)
+        m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
         # First schedule with a long grace, then rapidly re-schedule with a
         # short grace. Only one playback should occur.
         wakeword.schedule_deferred_ack(5000)

@@ -29,6 +29,7 @@ import numpy as np
 import pytest
 import requests
 
+import audio_playback
 import wakeword
 from wakeword import Config
 
@@ -72,7 +73,7 @@ def _cfg(**overrides) -> Config:
 def test_start_warmup_spawns_killable_pwplay(monkeypatch, tmp_path):
     asset = tmp_path / "warmup.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
-    monkeypatch.setattr(wakeword, "PIPEWIRE_MODE", True)
+    monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
     monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
 
     # The warm-up runs ~8 s; model that by blocking wait() until released, so
@@ -110,7 +111,7 @@ def test_start_warmup_supersede_preserves_start_time_when_prior_still_running(
     though the amp has had signal the whole time."""
     asset = tmp_path / "warmup.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
-    monkeypatch.setattr(wakeword, "PIPEWIRE_MODE", True)
+    monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
     monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
 
     # Mock .wait() must actually block until released — otherwise the real
@@ -159,7 +160,7 @@ def test_start_warmup_supersede_restamps_when_prior_already_finished(
     is a genuinely NEW poke — stamp fresh, same as today."""
     asset = tmp_path / "warmup.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
-    monkeypatch.setattr(wakeword, "PIPEWIRE_MODE", True)
+    monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
     monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
 
     # first_proc has already exited (poll() -> 0) by the time it's superseded,
@@ -208,7 +209,7 @@ def test_warmup_gate_wait_after_supersede_reflects_cumulative_elapsed(
     elapsed since the FIRST start, not restart the lead-in clock."""
     asset = tmp_path / "warmup.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
-    monkeypatch.setattr(wakeword, "PIPEWIRE_MODE", True)
+    monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
     monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
     monkeypatch.setattr(wakeword, "WARMUP_LEAD_IN_MS", 2000)
 
@@ -250,7 +251,7 @@ def test_warmup_gate_wait_after_supersede_reflects_cumulative_elapsed(
 def test_start_warmup_noop_when_disabled(monkeypatch, tmp_path):
     asset = tmp_path / "warmup.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
-    monkeypatch.setattr(wakeword, "PIPEWIRE_MODE", True)
+    monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
     monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
     popen_called: list = []
     monkeypatch.setattr(wakeword.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
@@ -262,7 +263,7 @@ def test_start_warmup_noop_when_disabled(monkeypatch, tmp_path):
 
 
 def test_start_warmup_noop_and_warns_once_when_asset_missing(monkeypatch, caplog):
-    monkeypatch.setattr(wakeword, "PIPEWIRE_MODE", True)
+    monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
     monkeypatch.delitem(wakeword._CANNED_BY_ID, "warmup", raising=False)
     popen_called: list = []
     monkeypatch.setattr(wakeword.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
@@ -279,7 +280,7 @@ def test_start_warmup_noop_and_warns_once_when_asset_missing(monkeypatch, caplog
 def test_start_warmup_noop_off_pipewire(monkeypatch, tmp_path):
     asset = tmp_path / "warmup.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
-    monkeypatch.setattr(wakeword, "PIPEWIRE_MODE", False)
+    monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", False)
     monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
     popen_called: list = []
     monkeypatch.setattr(wakeword.subprocess, "Popen", lambda *a, **k: popen_called.append(a))

@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import audio_playback
 import wakeword
 from wakeword import (
     SileroVoiceActivityDetector,
@@ -460,7 +461,7 @@ def test_play_didnt_catch_that_warns_when_asset_missing(monkeypatch, caplog):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "_CANNED_BY_ID", {})
-        m.setattr(wakeword, "_play_wav_blocking", lambda path: played.append(path))
+        m.setattr(audio_playback, "_play_wav_blocking", lambda path: played.append(path))
         m.setattr(wakeword, "_DIDNT_CATCH_THAT_MISSING_WARNED", False)
         with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
             wakeword.play_didnt_catch_that()
@@ -479,7 +480,7 @@ def test_play_didnt_catch_that_dispatches_in_background_when_present(monkeypatch
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "_CANNED_BY_ID", {"i-didnt-catch-that": fake_wav})
-        m.setattr(wakeword, "_play_wav_blocking", lambda path: played.append(path))
+        m.setattr(audio_playback, "_play_wav_blocking", lambda path: played.append(path))
         wakeword.play_didnt_catch_that()
         # Background thread — give it a moment to run.
         import time as _time

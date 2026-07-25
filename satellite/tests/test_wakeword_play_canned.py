@@ -8,6 +8,7 @@ from unittest import mock
 import pytest
 import requests
 
+import audio_playback
 import wakeword
 from wakeword import Config
 
@@ -74,7 +75,7 @@ def test_play_canned_by_id_known_spawns_thread(fake_canned_lookup, monkeypatch):
     assert len(started) == 1
     thread = started[0]
     assert thread.daemon is True
-    assert thread._target is wakeword._play_wav_blocking
+    assert thread._target is audio_playback._play_wav_blocking
     assert thread._args == (fake_canned_lookup["playing_radio_4"],)
     # Result playback MUST be handle-tracked (track_result=True) or the
     # kill-on-supersede chain silently breaks; the originating epoch is
@@ -87,7 +88,7 @@ def test_play_canned_by_id_known_spawns_thread(fake_canned_lookup, monkeypatch):
 
 def test_play_canned_known_id_returns_202(base_config, fake_canned_lookup, monkeypatch):
     """POST /play-canned/<known_id> dispatches and returns 202 immediately."""
-    monkeypatch.setattr(wakeword, "_play_wav_blocking", lambda path, **kwargs: None)
+    monkeypatch.setattr(audio_playback, "_play_wav_blocking", lambda path, **kwargs: None)
     _start_server(base_config, 18101)
 
     resp = requests.post(
@@ -128,7 +129,7 @@ def test_play_canned_does_not_interrupt_in_flight_chime(
     """Concurrency contract: a /play-canned/<id> call dispatches on the
     canned-ack sink and does NOT touch the chime state machine. A registered
     chime process remains untouched."""
-    monkeypatch.setattr(wakeword, "_play_wav_blocking", lambda path, **kwargs: None)
+    monkeypatch.setattr(audio_playback, "_play_wav_blocking", lambda path, **kwargs: None)
     _start_server(base_config, 18104)
 
     fake_chime_proc = mock.Mock()
@@ -152,9 +153,9 @@ def test_play_canned_does_not_interrupt_in_flight_chime(
 
 @pytest.fixture(autouse=True)
 def reset_epoch():
-    wakeword.set_active_epoch(0)
+    audio_playback.set_active_epoch(0)
     yield
-    wakeword.set_active_epoch(0)
+    audio_playback.set_active_epoch(0)
 
 
 def test_stale_epoch_drop_truth_table():
@@ -170,8 +171,8 @@ def test_stale_epoch_drop_truth_table():
 def test_stale_epoch_dropped(base_config, fake_canned_lookup, monkeypatch):
     """A request whose epoch is older than active must be dropped (no audio)."""
     calls: list = []
-    monkeypatch.setattr(wakeword, "_play_wav_blocking", lambda path, **kwargs: calls.append(path))
-    wakeword.set_active_epoch(2)
+    monkeypatch.setattr(audio_playback, "_play_wav_blocking", lambda path, **kwargs: calls.append(path))
+    audio_playback.set_active_epoch(2)
     _start_server(base_config, 18105)
 
     resp = requests.post(
@@ -189,8 +190,8 @@ def test_stale_epoch_dropped(base_config, fake_canned_lookup, monkeypatch):
 def test_current_epoch_plays(base_config, fake_canned_lookup, monkeypatch):
     """A request at the active epoch is NOT dropped."""
     calls: list = []
-    monkeypatch.setattr(wakeword, "_play_wav_blocking", lambda path, **kwargs: calls.append(path))
-    wakeword.set_active_epoch(2)
+    monkeypatch.setattr(audio_playback, "_play_wav_blocking", lambda path, **kwargs: calls.append(path))
+    audio_playback.set_active_epoch(2)
     _start_server(base_config, 18106)
 
     resp = requests.post(
@@ -205,8 +206,8 @@ def test_current_epoch_plays(base_config, fake_canned_lookup, monkeypatch):
 def test_newer_than_active_plays(base_config, fake_canned_lookup, monkeypatch):
     """A request NEWER than current active epoch is not dropped."""
     calls: list = []
-    monkeypatch.setattr(wakeword, "_play_wav_blocking", lambda path, **kwargs: calls.append(path))
-    wakeword.set_active_epoch(1)
+    monkeypatch.setattr(audio_playback, "_play_wav_blocking", lambda path, **kwargs: calls.append(path))
+    audio_playback.set_active_epoch(1)
     _start_server(base_config, 18107)
 
     resp = requests.post(
@@ -221,8 +222,8 @@ def test_newer_than_active_plays(base_config, fake_canned_lookup, monkeypatch):
 def test_unstamped_plays_regardless(base_config, fake_canned_lookup, monkeypatch):
     """A request with no ?epoch= is always played (epoch 0 = unstamped)."""
     calls: list = []
-    monkeypatch.setattr(wakeword, "_play_wav_blocking", lambda path, **kwargs: calls.append(path))
-    wakeword.set_active_epoch(5)
+    monkeypatch.setattr(audio_playback, "_play_wav_blocking", lambda path, **kwargs: calls.append(path))
+    audio_playback.set_active_epoch(5)
     _start_server(base_config, 18108)
 
     resp = requests.post(

@@ -29,6 +29,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import audio_playback
 import wakeword
 from wakeword import Config, FollowUpArm, FollowUpSignal
 
@@ -179,7 +180,7 @@ def test_arm_none_signal_is_noop():
 def test_arm_superseded_when_active_epoch_advanced(monkeypatch):
     # A barge-in during the orchestrator's response advances the active epoch
     # past the arm's originating turn → the arm is stale.
-    monkeypatch.setattr(wakeword, "get_active_epoch", lambda: 9)
+    monkeypatch.setattr(audio_playback, "get_active_epoch", lambda: 9)
     assert wakeword.follow_up_arm_superseded(FollowUpArm(deadline_ns=0, epoch=5)) is True
     # Same epoch (the normal follow-up, no barge-in) → live.
     assert wakeword.follow_up_arm_superseded(FollowUpArm(deadline_ns=0, epoch=9)) is False
@@ -187,7 +188,7 @@ def test_arm_superseded_when_active_epoch_advanced(monkeypatch):
 
 def test_unstamped_arm_is_never_superseded(monkeypatch):
     # epoch 0 is unstamped/back-compat and not checkable against the active epoch.
-    monkeypatch.setattr(wakeword, "get_active_epoch", lambda: 9)
+    monkeypatch.setattr(audio_playback, "get_active_epoch", lambda: 9)
     assert wakeword.follow_up_arm_superseded(FollowUpArm(deadline_ns=0, epoch=0)) is False
 
 

@@ -21,6 +21,7 @@ import time
 import pytest
 import requests
 
+import audio_playback
 import wakeword
 from wakeword import Config
 
@@ -171,7 +172,7 @@ def test_cancel_ack_mid_playback_returns_202_and_does_not_interrupt(
         time.sleep(0.8)
         play_finished.set()
 
-    monkeypatch.setattr(wakeword, "_play_wav_blocking", slow_play)
+    monkeypatch.setattr(audio_playback, "_play_wav_blocking", slow_play)
 
     # Tiny grace so the timer fires almost immediately.
     wakeword.schedule_deferred_ack(20, turn_id="turn-midplay")

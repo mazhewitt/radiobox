@@ -12,12 +12,13 @@ from unittest import mock
 
 import pytest
 
+import audio_playback
 import wakeword
 
 
 @pytest.fixture
 def pipewire_mode(monkeypatch):
-    monkeypatch.setattr(wakeword, "PIPEWIRE_MODE", True)
+    monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
 
 
 @pytest.fixture
@@ -31,22 +32,22 @@ def chime_dir(tmp_path, monkeypatch):
 
 
 def test_pwplay_command_tags_notification_role():
-    cmd = wakeword._pwplay_command(Path("/tmp/x.wav"))
+    cmd = audio_playback._pwplay_command(Path("/tmp/x.wav"))
     assert cmd[0] == "pw-play"
     assert "--media-role=Notification" in cmd
     assert cmd[-1] == "/tmp/x.wav"
     # No volume flag unless requested.
     assert not any(a.startswith("--volume") for a in cmd)
-    cmd_v = wakeword._pwplay_command(Path("/tmp/x.wav"), volume=0.3)
+    cmd_v = audio_playback._pwplay_command(Path("/tmp/x.wav"), volume=0.3)
     assert "--volume=0.3" in cmd_v
 
 
 def test_play_wav_blocking_uses_pwplay_in_pipewire_mode(pipewire_mode, tmp_path):
     wav = tmp_path / "ack.wav"
     wav.write_bytes(b"RIFF" + b"\x00" * 40)
-    with mock.patch.object(wakeword.subprocess, "run") as run:
+    with mock.patch.object(audio_playback.subprocess, "run") as run:
         run.return_value = mock.Mock(returncode=0)
-        wakeword._play_wav_blocking(wav)
+        audio_playback._play_wav_blocking(wav)
     run.assert_called_once()
     argv = run.call_args.args[0]
     assert argv[0] == "pw-play"
@@ -59,9 +60,9 @@ def test_play_wav_blocking_pipewire_does_not_touch_sounddevice(pipewire_mode, tm
     the engine; sounddevice can't open it)."""
     wav = tmp_path / "ack.wav"
     wav.write_bytes(b"RIFF" + b"\x00" * 40)
-    with mock.patch.object(wakeword.subprocess, "run", return_value=mock.Mock(returncode=0)), \
-         mock.patch.object(wakeword.sd, "play") as sd_play:
-        wakeword._play_wav_blocking(wav)
+    with mock.patch.object(audio_playback.subprocess, "run", return_value=mock.Mock(returncode=0)), \
+         mock.patch.object(audio_playback.sd, "play") as sd_play:
+        audio_playback._play_wav_blocking(wav)
     sd_play.assert_not_called()
 
 
@@ -70,7 +71,7 @@ def test_play_chime_blocking_uses_pwplay_in_pipewire_mode(pipewire_mode, chime_d
     fake_proc.poll.return_value = 0
     fake_proc.wait.return_value = 0
     fake_proc.returncode = 0
-    with mock.patch.object(wakeword.subprocess, "Popen", return_value=fake_proc) as popen:
+    with mock.patch.object(audio_playback.subprocess, "Popen", return_value=fake_proc) as popen:
         result = wakeword.play_chime_blocking("timer-fire.wav")
     argv = popen.call_args.args[0]
     assert argv[0] == "pw-play"
@@ -98,7 +99,7 @@ def test_pipewire_chime_is_killable_via_stop(pipewire_mode, chime_dir):
     proc.wait.side_effect = fake_wait
     proc.returncode = -9
 
-    with mock.patch.object(wakeword.subprocess, "Popen", return_value=proc):
+    with mock.patch.object(audio_playback.subprocess, "Popen", return_value=proc):
         t = threading.Thread(target=wakeword.play_chime_blocking, args=("timer-fire.wav",))
         t.start()
         # Give the chime thread a moment to register _chime_process.
