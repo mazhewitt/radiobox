@@ -11,11 +11,12 @@ import pytest
 
 import canned
 import config
+import capture
 import wakeword
 from config import Config
+from capture import VAD_CHUNK_MS
 from wakeword import (
     SileroVoiceActivityDetector,
-    VAD_CHUNK_MS,
     vad_endpointed_capture,
 )
 
@@ -25,13 +26,13 @@ RADIO4_WAV = REPO_ROOT / "sounds" / "wake-play-radio4.wav"
 
 def _read_fixture_frames(path: Path) -> list[np.ndarray]:
     with wave.open(str(path), "rb") as wf:
-        assert wf.getframerate() == wakeword.SAMPLE_RATE
+        assert wf.getframerate() == capture.SAMPLE_RATE
         assert wf.getnchannels() == 1
         assert wf.getsampwidth() == 2
         raw = wf.readframes(wf.getnframes())
     samples = np.frombuffer(raw, dtype=np.int16)
     frames: list[np.ndarray] = []
-    n = wakeword.FRAME_SAMPLES
+    n = capture.FRAME_SAMPLES
     for off in range(0, samples.size - n + 1, n):
         frames.append(samples[off : off + n].copy())
     return frames
@@ -41,7 +42,7 @@ def _read_fixture_frames(path: Path) -> list[np.ndarray]:
 def vad():
     v = SileroVoiceActivityDetector()
     # Warm + reset to mirror run_loop().
-    v.process_array(np.zeros(wakeword.VAD_CHUNK_SAMPLES, dtype=np.float32))
+    v.process_array(np.zeros(capture.VAD_CHUNK_SAMPLES, dtype=np.float32))
     v.reset()
     return v
 
@@ -54,8 +55,8 @@ def test_vad_endpoints_before_hard_cap_for_real_utterance(vad):
 
     fixture_frames = _read_fixture_frames(RADIO4_WAV)
     capture_ms = 4000
-    capture_frames = (capture_ms * wakeword.SAMPLE_RATE) // (
-        wakeword.FRAME_SAMPLES * 1000
+    capture_frames = (capture_ms * capture.SAMPLE_RATE) // (
+        capture.FRAME_SAMPLES * 1000
     )
 
     captured, speech_seen, speech_ms, no_speech_bailed, first_speech_ns = (
@@ -73,7 +74,7 @@ def test_vad_endpoints_before_hard_cap_for_real_utterance(vad):
     assert first_speech_ns is not None
     assert not no_speech_bailed
     captured_ms = len(captured) * (
-        wakeword.FRAME_SAMPLES * 1000 // wakeword.SAMPLE_RATE
+        capture.FRAME_SAMPLES * 1000 // capture.SAMPLE_RATE
     )
     # Strictly shorter than the hard cap proves VAD endpointed early.
     # The wake-play-radio4 fixture is ~3.0 s including silence padding;
@@ -85,10 +86,10 @@ def test_vad_endpoints_before_hard_cap_for_real_utterance(vad):
 
 def test_vad_no_speech_bailout_on_silence(vad):
     """All-silence input bails out before the no_speech window if no speech is seen."""
-    silence = np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16)
+    silence = np.zeros(capture.FRAME_SAMPLES, dtype=np.int16)
     capture_ms = 4000
-    capture_frames = (capture_ms * wakeword.SAMPLE_RATE) // (
-        wakeword.FRAME_SAMPLES * 1000
+    capture_frames = (capture_ms * capture.SAMPLE_RATE) // (
+        capture.FRAME_SAMPLES * 1000
     )
     silence_frames = [silence.copy() for _ in range(capture_frames)]
 
@@ -108,7 +109,7 @@ def test_vad_no_speech_bailout_on_silence(vad):
     assert speech_ms == 0
     assert first_speech_ns is None, "no chunk crossed threshold — gap must be absent"
     captured_ms = len(captured) * (
-        wakeword.FRAME_SAMPLES * 1000 // wakeword.SAMPLE_RATE
+        capture.FRAME_SAMPLES * 1000 // capture.SAMPLE_RATE
     )
     # Bailout happens shortly after `no_speech_ms`, not after the full hard cap.
     assert captured_ms < capture_ms, (
@@ -124,8 +125,8 @@ def test_vad_min_speech_ms_filters_brief_blip_before_real_speech(vad):
     VAD threshold, then the natural pause looked like end-of-utterance, and
     the real command never made it into the captured WAV.
     """
-    sample_rate = wakeword.SAMPLE_RATE
-    chunk_samples = wakeword.VAD_CHUNK_SAMPLES
+    sample_rate = capture.SAMPLE_RATE
+    chunk_samples = capture.VAD_CHUNK_SAMPLES
 
     def _tone_chunk(amplitude: float = 0.4, freq: float = 440.0) -> np.ndarray:
         t = np.arange(chunk_samples, dtype=np.float32) / sample_rate
@@ -151,9 +152,9 @@ def test_vad_min_speech_ms_filters_brief_blip_before_real_speech(vad):
     pending = np.empty(0, dtype=np.int16)
     for chunk in blip + pause + command + trailing:
         pending = np.concatenate([pending, chunk]) if pending.size else chunk
-        while pending.size >= wakeword.FRAME_SAMPLES:
-            frames.append(pending[: wakeword.FRAME_SAMPLES].copy())
-            pending = pending[wakeword.FRAME_SAMPLES :]
+        while pending.size >= capture.FRAME_SAMPLES:
+            frames.append(pending[: capture.FRAME_SAMPLES].copy())
+            pending = pending[capture.FRAME_SAMPLES :]
 
     captured, speech_seen, speech_ms, no_speech_bailed, first_speech_ns = (
         vad_endpointed_capture(
@@ -172,9 +173,9 @@ def test_vad_min_speech_ms_filters_brief_blip_before_real_speech(vad):
     # The captured window must include the full command — i.e. the function
     # did NOT endpoint during the early blip+pause sequence.
     captured_ms = len(captured) * (
-        wakeword.FRAME_SAMPLES * 1000 // wakeword.SAMPLE_RATE
+        capture.FRAME_SAMPLES * 1000 // capture.SAMPLE_RATE
     )
-    blip_plus_pause_ms = (len(blip) + len(pause)) * wakeword.VAD_CHUNK_MS
+    blip_plus_pause_ms = (len(blip) + len(pause)) * capture.VAD_CHUNK_MS
     assert captured_ms > blip_plus_pause_ms + 500, (
         f"captured only {captured_ms} ms — VAD endpointed before the real command "
         f"(blip+pause was {blip_plus_pause_ms} ms)"
@@ -184,11 +185,11 @@ def test_vad_min_speech_ms_filters_brief_blip_before_real_speech(vad):
 def test_vad_hard_cap_when_speech_runs_long(vad):
     """If speech never falls silent, capture stops at the hard cap (no early endpoint)."""
     # Synthesise a sustained tone that VAD treats as speech.
-    t = np.arange(wakeword.FRAME_SAMPLES, dtype=np.float32) / wakeword.SAMPLE_RATE
+    t = np.arange(capture.FRAME_SAMPLES, dtype=np.float32) / capture.SAMPLE_RATE
     tone = (np.sin(2 * np.pi * 440 * t) * 16000).astype(np.int16)
     capture_ms = 800  # short cap for fast test
-    capture_frames = (capture_ms * wakeword.SAMPLE_RATE) // (
-        wakeword.FRAME_SAMPLES * 1000
+    capture_frames = (capture_ms * capture.SAMPLE_RATE) // (
+        capture.FRAME_SAMPLES * 1000
     )
     frames = [tone.copy() for _ in range(capture_frames)]
 
@@ -211,8 +212,8 @@ def test_vad_hard_cap_when_speech_runs_long(vad):
 
 def _speech_frames(n_command_chunks: int = 46) -> list[np.ndarray]:
     """Build FRAME_SAMPLES-sized frames carrying a sustained tone VAD reads as speech."""
-    chunk_samples = wakeword.VAD_CHUNK_SAMPLES
-    t = np.arange(chunk_samples, dtype=np.float32) / wakeword.SAMPLE_RATE
+    chunk_samples = capture.VAD_CHUNK_SAMPLES
+    t = np.arange(chunk_samples, dtype=np.float32) / capture.SAMPLE_RATE
     tone = (np.sin(2 * np.pi * 300.0 * t) * (0.4 * 32767)).astype(np.int16)
     silence = np.zeros(chunk_samples, dtype=np.int16)
     chunks = [tone.copy() for _ in range(n_command_chunks)] + [
@@ -222,9 +223,9 @@ def _speech_frames(n_command_chunks: int = 46) -> list[np.ndarray]:
     pending = np.empty(0, dtype=np.int16)
     for chunk in chunks:
         pending = np.concatenate([pending, chunk]) if pending.size else chunk
-        while pending.size >= wakeword.FRAME_SAMPLES:
-            frames.append(pending[: wakeword.FRAME_SAMPLES].copy())
-            pending = pending[wakeword.FRAME_SAMPLES :]
+        while pending.size >= capture.FRAME_SAMPLES:
+            frames.append(pending[: capture.FRAME_SAMPLES].copy())
+            pending = pending[capture.FRAME_SAMPLES :]
     return frames
 
 
@@ -289,7 +290,7 @@ def test_run_loop_omits_gap_attr_on_no_speech(monkeypatch, capsys):
         vad_threshold=0.5,
     )
 
-    silence = np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16)
+    silence = np.zeros(capture.FRAME_SAMPLES, dtype=np.int16)
     frames_iter = iter([silence.copy() for _ in range(200)])
 
     class FakeModel:
@@ -318,7 +319,7 @@ def test_run_loop_omits_gap_attr_on_no_speech(monkeypatch, capsys):
         return _Resp()
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: frames_iter)
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: frames_iter)
         m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "dispatch_async", lambda *a, **k: None)
@@ -361,7 +362,7 @@ def test_run_loop_emits_gap_on_capture_after_boop(monkeypatch, capsys):
         vad_threshold=0.5,
     )
 
-    silence = np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16)
+    silence = np.zeros(capture.FRAME_SAMPLES, dtype=np.int16)
     frames_iter = iter([silence.copy() for _ in range(200)])
 
     class FakeModel:
@@ -400,7 +401,7 @@ def test_run_loop_emits_gap_on_capture_after_boop(monkeypatch, capsys):
         return ([silence.copy()], True, 500, False, wakeword.time.monotonic_ns())
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: frames_iter)
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: frames_iter)
         m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "vad_endpointed_capture", fake_vad)
@@ -442,7 +443,7 @@ def test_run_loop_emits_no_speech_diagnostic(monkeypatch, caplog, tmp_path):
         vad_threshold=0.5,
     )
 
-    silence = np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16)
+    silence = np.zeros(capture.FRAME_SAMPLES, dtype=np.int16)
     # Provide a single trigger frame and a stream of silence; once detection fires,
     # the VAD loop sees only silence and bails out, then raises StopIteration to exit.
     frames_data = [silence.copy() for _ in range(200)]
@@ -488,7 +489,7 @@ def test_run_loop_emits_no_speech_diagnostic(monkeypatch, caplog, tmp_path):
         schedule_calls.append(grace_ms)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: frames_iter)
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: frames_iter)
         m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_tick", fake_play_tick)

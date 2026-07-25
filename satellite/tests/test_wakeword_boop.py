@@ -20,6 +20,7 @@ import pytest
 import audio_playback
 import canned
 import config
+import capture
 import wakeword
 from config import Config
 
@@ -62,12 +63,12 @@ def _fixture_cfg(fixture_path: Path) -> Config:
 
 def _write_silence_wav(path: Path, duration_ms: int) -> None:
     samples = np.zeros(
-        wakeword.SAMPLE_RATE * duration_ms // 1000, dtype=np.int16
+        capture.SAMPLE_RATE * duration_ms // 1000, dtype=np.int16
     )
     with wave.open(str(path), "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
-        wf.setframerate(wakeword.SAMPLE_RATE)
+        wf.setframerate(capture.SAMPLE_RATE)
         wf.writeframes(samples.tobytes())
 
 
@@ -111,8 +112,8 @@ def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
         raw = wf.readframes(wf.getnframes())
     pcm = np.frombuffer(raw, dtype=np.int16)
     frames_list: list[np.ndarray] = [
-        pcm[i : i + wakeword.FRAME_SAMPLES].copy()
-        for i in range(0, len(pcm) - wakeword.FRAME_SAMPLES + 1, wakeword.FRAME_SAMPLES)
+        pcm[i : i + capture.FRAME_SAMPLES].copy()
+        for i in range(0, len(pcm) - capture.FRAME_SAMPLES + 1, capture.FRAME_SAMPLES)
     ]
 
     events: list = []
@@ -139,7 +140,7 @@ def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
         events.append(("dispatch_async", len(wav_bytes)))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: tracked_frames())
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: tracked_frames())
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
@@ -269,7 +270,7 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
 
     # Silence frames are enough to trigger the no-speech bail.
     silence_frames = [
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(30)
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(30)
     ]
     events: list = []
 
@@ -294,7 +295,7 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
         events.append(("dispatch_async", len(wav_bytes)))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: tracked_frames())
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: tracked_frames())
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
@@ -336,8 +337,8 @@ def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
         raw = wf.readframes(wf.getnframes())
     pcm = np.frombuffer(raw, dtype=np.int16)
     frames_list = [
-        pcm[i : i + wakeword.FRAME_SAMPLES].copy()
-        for i in range(0, len(pcm) - wakeword.FRAME_SAMPLES + 1, wakeword.FRAME_SAMPLES)
+        pcm[i : i + capture.FRAME_SAMPLES].copy()
+        for i in range(0, len(pcm) - capture.FRAME_SAMPLES + 1, capture.FRAME_SAMPLES)
     ]
     events: list = []
 
@@ -361,7 +362,7 @@ def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
         events.append("dispatch_async")
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: tracked_frames())
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: tracked_frames())
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
@@ -392,9 +393,9 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
         raw = wf.readframes(wf.getnframes())
     speech_pcm = np.frombuffer(raw, dtype=np.int16)
     speech_frames = [
-        speech_pcm[i : i + wakeword.FRAME_SAMPLES].copy()
+        speech_pcm[i : i + capture.FRAME_SAMPLES].copy()
         for i in range(
-            0, len(speech_pcm) - wakeword.FRAME_SAMPLES + 1, wakeword.FRAME_SAMPLES
+            0, len(speech_pcm) - capture.FRAME_SAMPLES + 1, capture.FRAME_SAMPLES
         )
     ]
     # Enough leading silence to trip the first window's no-speech bail, with
@@ -406,7 +407,7 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
     # silence (and all the speech_frames) for the second window, which opens
     # with the patient 3000ms no-speech budget.
     silence_frames = [
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(6)
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(6)
     ]
     all_frames = silence_frames + speech_frames
 
@@ -432,7 +433,7 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
         events.append(("dispatch_async", len(wav_bytes)))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: tracked_frames())
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: tracked_frames())
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)

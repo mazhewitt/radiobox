@@ -33,6 +33,7 @@ import audio_playback
 import canned
 import chime
 import config
+import capture
 import wakeword
 import warmup
 from config import Config
@@ -368,7 +369,7 @@ def test_run_loop_starts_warmup_at_wake_before_dispatch(monkeypatch):
 
 
 def _silence_frames(n=3):
-    return iter([np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(n)])
+    return iter([np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(n)])
 
 
 @pytest.mark.parametrize("field", ["paused", "chime_ducked"])
@@ -378,7 +379,7 @@ def test_run_loop_stops_warmup_when_audio_already_playing(monkeypatch, field):
     calls: list[str] = []
     monkeypatch.setattr(warmup, "start_warmup", lambda cfg: calls.append("start"))
     monkeypatch.setattr(warmup, "stop_warmup", lambda: calls.append("stop") or True)
-    monkeypatch.setattr(wakeword, "alsa_frames", lambda device, **k: _silence_frames())
+    monkeypatch.setattr(capture, "alsa_frames", lambda device, **k: _silence_frames())
 
     class _Model:
         def predict(self, frame):
@@ -421,12 +422,12 @@ def test_run_loop_does_not_stop_warmup_on_no_speech_bail(monkeypatch):
     # Fixture mode + silence WAV → wake fires, VAD bails, no dispatch.
     import wave
     silence = REPO_ROOT / "satellite" / "tests" / "_tmp_silence_warmup.wav"
-    samples = np.zeros(wakeword.SAMPLE_RATE * 2, dtype=np.int16)
+    samples = np.zeros(capture.SAMPLE_RATE * 2, dtype=np.int16)
     try:
         with wave.open(str(silence), "wb") as wf:
             wf.setnchannels(1)
             wf.setsampwidth(2)
-            wf.setframerate(wakeword.SAMPLE_RATE)
+            wf.setframerate(capture.SAMPLE_RATE)
             wf.writeframes(samples.tobytes())
         wakeword.run_loop(_cfg(input_mode="fixture", fixture_path=silence))
     finally:
@@ -808,7 +809,7 @@ def test_run_loop_cold_turn_defers_late_boop_until_gate_open(monkeypatch):
     cfg = _cfg(input_mode="alsa", capture_ms=1000, vad_no_speech_ms=200)
 
     silence_frames = [
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(30)
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(30)
     ]
 
     class _Model:
@@ -846,7 +847,7 @@ def test_run_loop_cold_turn_defers_late_boop_until_gate_open(monkeypatch):
 
     order: list = []
     monkeypatch.setattr(warmup, "start_warmup", fake_start_warmup)
-    monkeypatch.setattr(wakeword, "alsa_frames", lambda device, **k: iter(silence_frames))
+    monkeypatch.setattr(capture, "alsa_frames", lambda device, **k: iter(silence_frames))
     monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _Model())
     monkeypatch.setattr(wakeword.requests, "post", lambda url, **k: _Resp())
     monkeypatch.setattr(canned, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")})

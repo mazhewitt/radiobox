@@ -22,10 +22,12 @@ import pytest
 # Use the same import pattern as the other satellite tests.
 try:
     import config
+    import capture
     import wakeword
 except ModuleNotFoundError:
     import sys
     sys.path.insert(0, "src")
+    import capture
     import config
     import wakeword
 
@@ -34,7 +36,7 @@ except ModuleNotFoundError:
 # Helpers
 # ---------------------------------------------------------------------------
 
-FRAME_SAMPLES = wakeword.FRAME_SAMPLES  # 1280
+FRAME_SAMPLES = capture.FRAME_SAMPLES  # 1280
 
 
 def _sine_rms_int16(amplitude: int, n_samples: int) -> np.ndarray:
@@ -42,7 +44,7 @@ def _sine_rms_int16(amplitude: int, n_samples: int) -> np.ndarray:
     t = np.arange(n_samples, dtype=np.float64)
     # 400 Hz
     freq = 400.0
-    samples = amplitude * np.sin(2 * math.pi * freq * t / wakeword.SAMPLE_RATE)
+    samples = amplitude * np.sin(2 * math.pi * freq * t / capture.SAMPLE_RATE)
     return samples.astype(np.int16)
 
 
@@ -120,10 +122,10 @@ def test_alsa_frames_stereo_yields_mono_l_and_residual_rms_reported(monkeypatch)
     FakeInputStream = _make_fake_input_stream(chunks, channels_holder)
 
     # Reset the accumulator before the test.
-    monkeypatch.setattr(wakeword, "_aec_residual", wakeword._AecResidualAccumulator())
+    monkeypatch.setattr(capture, "_aec_residual", capture._AecResidualAccumulator())
 
     with patch("sounddevice.InputStream", FakeInputStream):
-        gen = wakeword.alsa_frames("fake_device", hardware_aec=True)
+        gen = capture.alsa_frames("fake_device", hardware_aec=True)
         frames_collected = []
         for _ in range(4):
             frames_collected.append(next(gen))
@@ -150,7 +152,7 @@ def test_alsa_frames_stereo_yields_mono_l_and_residual_rms_reported(monkeypatch)
         assert np.all(f == 0), f"frame {i} must equal the L channel (zeros)"
 
     # R-channel RMS should be near −20 dBFS.
-    rms_db = wakeword.residual_rms_dbfs()
+    rms_db = capture.residual_rms_dbfs()
     expected_db = _dbfs(R_AMPLITUDE)
     assert rms_db is not None, "residual_rms_dbfs() must return a value after stereo capture"
     assert abs(rms_db - expected_db) <= 1.0, (
@@ -191,10 +193,10 @@ def test_alsa_frames_mono_opens_channels_1_and_no_residual(monkeypatch):
             pass
 
     # Reset accumulator state.
-    monkeypatch.setattr(wakeword, "_aec_residual", wakeword._AecResidualAccumulator())
+    monkeypatch.setattr(capture, "_aec_residual", capture._AecResidualAccumulator())
 
     with patch("sounddevice.InputStream", FakeInputStream):
-        gen = wakeword.alsa_frames("fake_device", hardware_aec=False)
+        gen = capture.alsa_frames("fake_device", hardware_aec=False)
         next(gen)  # consume one frame
 
     assert channels_holder[0] == 1, (
@@ -202,7 +204,7 @@ def test_alsa_frames_mono_opens_channels_1_and_no_residual(monkeypatch):
     )
 
     # residual_rms_dbfs() must report None (sentinel = no residual data)
-    result = wakeword.residual_rms_dbfs()
+    result = capture.residual_rms_dbfs()
     assert result is None, (
         f"mono path must report no residual data; got {result!r}"
     )
@@ -224,17 +226,17 @@ def test_alsa_frames_zero_r_channel_reports_floor(monkeypatch):
     channels_holder = [None]
     FakeInputStream = _make_fake_input_stream(chunks, channels_holder)
 
-    monkeypatch.setattr(wakeword, "_aec_residual", wakeword._AecResidualAccumulator())
+    monkeypatch.setattr(capture, "_aec_residual", capture._AecResidualAccumulator())
 
     with patch("sounddevice.InputStream", FakeInputStream):
-        gen = wakeword.alsa_frames("fake_device", hardware_aec=True)
+        gen = capture.alsa_frames("fake_device", hardware_aec=True)
         for _ in range(2):
             next(gen)
 
-    rms_db = wakeword.residual_rms_dbfs()
+    rms_db = capture.residual_rms_dbfs()
     assert rms_db is not None, "stereo path must return a value even for silent R"
-    assert rms_db == wakeword.AEC_RESIDUAL_FLOOR_DBFS, (
-        f"silent R channel must return floor {wakeword.AEC_RESIDUAL_FLOOR_DBFS}; "
+    assert rms_db == capture.AEC_RESIDUAL_FLOOR_DBFS, (
+        f"silent R channel must return floor {capture.AEC_RESIDUAL_FLOOR_DBFS}; "
         f"got {rms_db}"
     )
     assert math.isfinite(rms_db), f"floor must be finite, not {rms_db}"
@@ -287,9 +289,9 @@ def _make_aec_fake_frames(n_frames: int, *, hardware_aec: bool):
         for _ in range(n_frames):
             if hardware_aec:
                 # Load synthetic R-channel data into the accumulator.
-                r_samples = np.full(wakeword.FRAME_SAMPLES, R_LEVEL, dtype=np.int16)
-                wakeword._aec_residual.add(r_samples)
-            yield np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16)
+                r_samples = np.full(capture.FRAME_SAMPLES, R_LEVEL, dtype=np.int16)
+                capture._aec_residual.add(r_samples)
+            yield np.zeros(capture.FRAME_SAMPLES, dtype=np.int16)
 
     return fake_alsa_frames
 
@@ -303,12 +305,12 @@ def test_run_loop_emits_one_aec_residual_log_per_125_frames(monkeypatch, caplog)
     one 'aec.residual rms_db=...' log record with a numeric rms_db value."""
     cfg = _alsa_cfg(hardware_aec=True)
     # Reset the accumulator so there's no leftover state from other tests.
-    monkeypatch.setattr(wakeword, "_aec_residual", wakeword._AecResidualAccumulator())
+    monkeypatch.setattr(capture, "_aec_residual", capture._AecResidualAccumulator())
 
     fake_frames = _make_aec_fake_frames(125, hardware_aec=True)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", fake_frames)
+        m.setattr(capture, "alsa_frames", fake_frames)
         m.setattr(wakeword, "Model", lambda wakeword_models: _NeverWakeModel())
 
         with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
@@ -342,12 +344,12 @@ def test_run_loop_no_aec_residual_log_on_mono_path(monkeypatch, caplog):
     """run_loop processing 125 frames with hardware_aec=False MUST emit zero
     'aec.residual' log records."""
     cfg = _alsa_cfg(hardware_aec=False)
-    monkeypatch.setattr(wakeword, "_aec_residual", wakeword._AecResidualAccumulator())
+    monkeypatch.setattr(capture, "_aec_residual", capture._AecResidualAccumulator())
 
     fake_frames = _make_aec_fake_frames(125, hardware_aec=False)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", fake_frames)
+        m.setattr(capture, "alsa_frames", fake_frames)
         m.setattr(wakeword, "Model", lambda wakeword_models: _NeverWakeModel())
 
         with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):

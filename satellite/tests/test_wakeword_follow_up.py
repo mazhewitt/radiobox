@@ -32,6 +32,7 @@ import pytest
 import audio_playback
 import follow_up
 import config
+import capture
 import wakeword
 from follow_up import FollowUpArm, FollowUpSignal
 from config import Config
@@ -439,11 +440,11 @@ class _OneShotWakeModel:
 
 
 def _write_silence_wav(path: Path, duration_ms: int) -> None:
-    samples = np.zeros(wakeword.SAMPLE_RATE * duration_ms // 1000, dtype=np.int16)
+    samples = np.zeros(capture.SAMPLE_RATE * duration_ms // 1000, dtype=np.int16)
     with wave.open(str(path), "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
-        wf.setframerate(wakeword.SAMPLE_RATE)
+        wf.setframerate(capture.SAMPLE_RATE)
         wf.writeframes(samples.tobytes())
 
 

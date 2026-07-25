@@ -36,6 +36,7 @@ from openwakeword.model import Model
 import audio_playback
 import canned
 import chime
+import capture
 import config
 import follow_up
 import warmup
@@ -68,26 +69,6 @@ except ImportError:
 
 LOG = logging.getLogger("radiobox.wakeword")
 
-SAMPLE_RATE = 16000
-# 80 ms at 16 kHz; OpenWakeWord recommends this chunk size for its predict() loop.
-FRAME_SAMPLES = 1280
-FRAME_BYTES = FRAME_SAMPLES * 2
-# Frame duration in milliseconds (FRAME_SAMPLES / SAMPLE_RATE * 1000).
-FRAME_MS = (FRAME_SAMPLES * 1000) // SAMPLE_RATE  # 80
-# silero v5 is fixed at 512 samples per chunk at 16 kHz (32 ms).
-VAD_CHUNK_SAMPLES = 512
-VAD_CHUNK_MS = (VAD_CHUNK_SAMPLES * 1000) // SAMPLE_RATE  # 32
-
-# --- Capture-loop self-healing (self-healing-unattended-operation epic) ------
-# Bounded wait for the next captured chunk. Short relative to
-# FREEZE_THRESHOLD_MS so in-process stream-reopen wins the race against the
-# container watchdog under a transient xrun/stall. Tuned on UTM/Pi (design O2).
-READ_TIMEOUT_S = 1.5
-# Reopen back-off when the capture stream stalls or fails to open. Reset to the
-# initial value as soon as a stream delivers a chunk; grows (capped) while the
-# device stays unavailable so a genuinely-absent device does not busy-loop.
-REOPEN_BACKOFF_INITIAL_S = 0.5
-REOPEN_BACKOFF_MAX_S = 10.0
 # Audio-loop liveness: the loop is considered stalled (→ /health 503) once it
 # has started ticking and then goes silent for longer than this. 30 s ≈ 3× the
 # ~10 s AEC residual heartbeat cadence, so a single slow iteration never trips
@@ -130,251 +111,12 @@ def audio_loop_liveness(enabled: bool) -> tuple[bool, int]:
     return age_ms <= FREEZE_THRESHOLD_MS, age_ms
 
 
-# dBFS floor applied when the R-channel window contains only digital silence
-# (mean_sq == 0), preventing log10(0) which would return −inf.
-AEC_RESIDUAL_FLOOR_DBFS: float = -120.0
-
-
-class _AecResidualAccumulator:
-    """Rolling sum-of-squares accumulator for the AEC residual (R) channel.
-
-    Updated inside the PortAudio callback; read by residual_rms_dbfs().
-    """
-
-    def __init__(self) -> None:
-        self.sum_sq: float = 0.0
-        self.count: int = 0
-        self.has_data: bool = False
-
-    def add(self, samples: np.ndarray) -> None:
-        """Fold int16 samples into the rolling accumulator."""
-        self.sum_sq += float(np.sum(samples.astype(np.float64) ** 2))
-        self.count += len(samples)
-        self.has_data = True
-
-    def reset(self) -> None:
-        self.sum_sq = 0.0
-        self.count = 0
-        self.has_data = False
-
-
-# Module-level accumulator — shared between the PortAudio callback thread and
-# the main loop.  Access is non-atomic but the worst case is a slightly stale
-# window boundary, which is acceptable for a diagnostic metric.
-_aec_residual = _AecResidualAccumulator()
-
-
-def residual_rms_dbfs() -> float | None:
-    """Return the dBFS RMS of the AEC residual window and reset the accumulator.
-
-    Returns None when hardware_aec is False (no stereo capture has run) so the
-    caller can suppress log emission on mono hosts.
-
-    Applies AEC_RESIDUAL_FLOOR_DBFS (−120 dB) when the window is digitally
-    silent (mean_sq == 0) to avoid log10(0).
-    """
-    # Snapshot the three fields in a single statement so a concurrent
-    # callback's two-store add() (writes sum_sq then count) cannot leave us
-    # with an inflated sum_sq paired with a stale count for this RMS read.
-    sum_sq, count, has_data = (
-        _aec_residual.sum_sq,
-        _aec_residual.count,
-        _aec_residual.has_data,
-    )
-    if not has_data:
-        return None
-    _aec_residual.reset()
-    if count == 0 or sum_sq == 0.0:
-        return AEC_RESIDUAL_FLOOR_DBFS
-    mean_sq = sum_sq / count
-    rms = math.sqrt(mean_sq)
-    return 20.0 * math.log10(rms / 32768.0)
-
-
-# Holder for the live capture queue so the wake loop can flush audio that
-# buffered DURING an in-flight turn (reify-conversation-entity task 4.1).
-# Without this, an impatient user re-asking while a turn is dispatched leaves
-# their audio sitting in the drop-oldest queue; once the turn returns the loop
-# drains it and it replays as a "ghost wake" → a second turn → two overlapping
-# responses. Set by the live `alsa_frames` source; stays `None` in fixture
-# mode (the flush is then a safe no-op).
-_capture_queue: "queue.Queue | None" = None
-
-
-def flush_capture_queue() -> int:
-    """Drain and discard every frame currently buffered in the live capture
-    queue. Returns the count dropped. Called from the per-turn cleanup so
-    audio captured during the just-finished turn cannot replay as a ghost
-    wake. Frames that arrive AFTER the flush (a genuine new wake spoken once
-    the turn is over) are unaffected — the queue keeps filling normally."""
-    q = _capture_queue
-    if q is None:
-        return 0
-    dropped = 0
-    while True:
-        try:
-            q.get_nowait()
-            dropped += 1
-        except queue.Empty:
-            break
-    if dropped:
-        LOG.info(
-            "capture flush: dropped %d buffered frame(s) post-turn (ghost-wake guard)",
-            dropped,
-        )
-    return dropped
-
-
-def alsa_frames(device: str, *, hardware_aec: bool = False) -> Iterator[np.ndarray]:
-    """Yield FRAME_SAMPLES-sized int16 mono frames from the given capture device.
-
-    When hardware_aec=True, the stream is opened in stereo (channels=2). The
-    L channel is yielded unchanged; the R channel (AEC residual) is folded into
-    the module-level _aec_residual accumulator so residual_rms_dbfs() can
-    surface it on the periodic logging cadence.
-    """
-    q: queue.Queue[np.ndarray] = queue.Queue(maxsize=64)
-    # Publish the live queue so the wake loop can flush it after each turn
-    # (ghost-wake guard). One queue per generator instance for its lifetime.
-    global _capture_queue
-    _capture_queue = q
-    n_channels = 2 if hardware_aec else 1
-    # Set by the callback when PortAudio reports an overflow/xrun status. The
-    # consumer reacts by tearing down and reopening the stream rather than
-    # only logging it — a raised status precedes the 100%-CPU native wedge
-    # seen on the shared XVF3800 under loud playback.
-    status_flag = threading.Event()
-
-    def _callback(indata, frames, time_info, status):
-        if status:
-            LOG.warning("input stream status: %s", status)
-            status_flag.set()
-        # Fold R channel into the rolling residual accumulator (stereo only).
-        # Done before the L-channel queue put so callers that immediately read
-        # the accumulator after consuming a frame see up-to-date R-channel data.
-        if hardware_aec:
-            _aec_residual.add(indata[:, 1])
-        # Copy L channel to detach from the PortAudio callback buffer.
-        samples = indata[:, 0].copy()
-        try:
-            q.put_nowait(samples)
-        except queue.Full:
-            # Drop oldest queued chunk to keep the callback non-blocking.
-            try:
-                q.get_nowait()
-            except queue.Empty:
-                pass
-            q.put_nowait(samples)
-
-    # "default" is meaningful on Linux/ALSA but unknown on macOS CoreAudio;
-    # passing None lets PortAudio pick the host API's default input device.
-    sd_device = None if not device or device == "default" else device
-
-    pending = np.empty(0, dtype=np.int16)
-    reopen_backoff = REOPEN_BACKOFF_INITIAL_S
-    first_open = True
-
-    # Outer loop owns the stream lifecycle: (re)open, consume until a stall or
-    # status flag, tear down, back off, reopen. The detect loop never exits and
-    # the process never needs a restart to recover a stalled capture device.
-    while True:
-        if not first_open:
-            # Rate-limit reopen attempts so a permanently-absent device does
-            # not busy-loop. Reset to the initial back-off once a stream
-            # actually delivers a chunk (below).
-            time.sleep(reopen_backoff)
-            reopen_backoff = min(reopen_backoff * 2, REOPEN_BACKOFF_MAX_S)
-        first_open = False
-        status_flag.clear()
-
-        # A reopen is a discontinuity. Discard any partial frame and any chunks
-        # the dying stream's callback queued (including the overflow-era frame
-        # that set the status flag) so the fresh stream does not splice stale
-        # samples into the first post-reopen frame.
-        pending = np.empty(0, dtype=np.int16)
-        while True:
-            try:
-                q.get_nowait()
-            except queue.Empty:
-                break
-
-        LOG.info(
-            "opening capture device %r @ %d Hz (sounddevice=%r)",
-            device, SAMPLE_RATE, sd_device,
-        )
-        try:
-            with sd.InputStream(
-                device=sd_device,
-                samplerate=SAMPLE_RATE,
-                channels=n_channels,
-                dtype="int16",
-                # Let PortAudio/ALSA choose callback block sizes and prefer
-                # higher buffering to reduce overflow risk in virtualized
-                # audio paths.
-                blocksize=0,
-                latency="high",
-                callback=_callback,
-            ):
-                while True:
-                    if status_flag.is_set():
-                        LOG.warning(
-                            "capture overflow/xrun status flagged; "
-                            "reopening capture stream"
-                        )
-                        break
-                    try:
-                        chunk = q.get(timeout=READ_TIMEOUT_S)
-                    except queue.Empty:
-                        LOG.warning(
-                            "no capture frames within %.1fs; "
-                            "reopening capture stream",
-                            READ_TIMEOUT_S,
-                        )
-                        break
-                    # A delivered chunk means the stream is healthy: reset the
-                    # reopen back-off so the next genuine stall starts fresh.
-                    reopen_backoff = REOPEN_BACKOFF_INITIAL_S
-                    if pending.size:
-                        chunk = np.concatenate((pending, chunk))
-                    while chunk.size >= FRAME_SAMPLES:
-                        yield chunk[:FRAME_SAMPLES]
-                        chunk = chunk[FRAME_SAMPLES:]
-                    pending = chunk
-        except Exception as exc:  # noqa: BLE001 - reopen on any stream error
-            LOG.warning(
-                "capture stream error (%s); reopening after back-off", exc
-            )
-
-
-def fixture_frames(path: Path) -> Iterator[np.ndarray]:
-    """Yield FRAME_SAMPLES-sized int16 mono frames from a 16 kHz mono WAV file."""
-    LOG.info("opening fixture WAV %s", path)
-    with wave.open(str(path), "rb") as wav:
-        if wav.getframerate() != SAMPLE_RATE:
-            raise RuntimeError(
-                f"fixture sample rate {wav.getframerate()} != required {SAMPLE_RATE}"
-            )
-        if wav.getnchannels() != 1:
-            raise RuntimeError(
-                f"fixture must be mono; got {wav.getnchannels()} channels"
-            )
-        if wav.getsampwidth() != 2:
-            raise RuntimeError(
-                f"fixture must be int16; got {wav.getsampwidth() * 8}-bit"
-            )
-        while True:
-            raw = wav.readframes(FRAME_SAMPLES)
-            if len(raw) < FRAME_BYTES:
-                return
-            yield np.frombuffer(raw, dtype=np.int16)
-
-
 def encode_wav(samples_int16: np.ndarray) -> bytes:
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wav:
         wav.setnchannels(1)
         wav.setsampwidth(2)
-        wav.setframerate(SAMPLE_RATE)
+        wav.setframerate(capture.SAMPLE_RATE)
         wav.writeframes(samples_int16.tobytes())
     return buf.getvalue()
 
@@ -887,10 +629,10 @@ class PrerollBuffer:
     WAV — the orchestrator strips the phrase post-ASR before invoking the LLM.
     """
 
-    def __init__(self, preroll_ms: int, sample_rate: int = SAMPLE_RATE):
+    def __init__(self, preroll_ms: int, sample_rate: int = capture.SAMPLE_RATE):
         self._preroll_ms = preroll_ms
         self._sample_rate = sample_rate
-        frame_ms = max(1, (FRAME_SAMPLES * 1000) // sample_rate)
+        frame_ms = max(1, (capture.FRAME_SAMPLES * 1000) // sample_rate)
         # +4 frames of safety margin to absorb scheduling jitter between
         # append() and slice_from() so the oldest in-range chunk is still
         # present at slice time.
@@ -962,8 +704,8 @@ def preroll_tail_has_speech(
     """
     if boundary_ms <= 0 or preroll_slice is None or preroll_slice.size == 0:
         return False
-    n = VAD_CHUNK_SAMPLES
-    boundary_samples = int(boundary_ms * SAMPLE_RATE / 1000)
+    n = capture.VAD_CHUNK_SAMPLES
+    boundary_samples = int(boundary_ms * capture.SAMPLE_RATE / 1000)
     if boundary_samples < n:
         return False
     if probe_vad is not None:
@@ -975,7 +717,7 @@ def preroll_tail_has_speech(
         # its construction below): settles the ONNX session's initial state
         # before any real audio hits it, matching how the live capture VAD
         # is always primed before use.
-        vad.process_array(np.zeros(VAD_CHUNK_SAMPLES, dtype=np.float32))
+        vad.process_array(np.zeros(capture.VAD_CHUNK_SAMPLES, dtype=np.float32))
         vad.reset()
     boundary_start = preroll_slice.size - boundary_samples
     saw_chunk = False
@@ -1016,7 +758,7 @@ def prime_vad_with_preroll(vad: SileroVoiceActivityDetector, preroll_slice: np.n
     """
     if preroll_slice is None or preroll_slice.size == 0:
         return
-    n = VAD_CHUNK_SAMPLES
+    n = capture.VAD_CHUNK_SAMPLES
     for off in range(0, preroll_slice.size - n + 1, n):
         sub = preroll_slice[off : off + n].astype(np.float32) / 32768.0
         try:
@@ -1056,11 +798,13 @@ def vad_endpointed_capture(
     keeps listening through a natural pause between "Hey Jarvis" and the
     command. ``min_speech_ms=0`` restores the old "any chunk counts" behaviour.
     """
-    sub_chunk = VAD_CHUNK_SAMPLES
-    tail_chunks = max(1, (tail_ms + VAD_CHUNK_MS - 1) // VAD_CHUNK_MS)
-    no_speech_chunks = max(1, (no_speech_ms + VAD_CHUNK_MS - 1) // VAD_CHUNK_MS)
+    sub_chunk = capture.VAD_CHUNK_SAMPLES
+    tail_chunks = max(1, (tail_ms + capture.VAD_CHUNK_MS - 1) // capture.VAD_CHUNK_MS)
+    no_speech_chunks = max(
+        1, (no_speech_ms + capture.VAD_CHUNK_MS - 1) // capture.VAD_CHUNK_MS
+    )
     min_speech_chunks = (
-        max(1, (min_speech_ms + VAD_CHUNK_MS - 1) // VAD_CHUNK_MS)
+        max(1, (min_speech_ms + capture.VAD_CHUNK_MS - 1) // capture.VAD_CHUNK_MS)
         if min_speech_ms > 0
         else 0
     )
@@ -1093,7 +837,7 @@ def vad_endpointed_capture(
                 return (
                     captured,
                     speech_seen,
-                    speech_chunks * VAD_CHUNK_MS,
+                    speech_chunks * capture.VAD_CHUNK_MS,
                     False,
                     first_speech_ns,
                 )
@@ -1120,7 +864,7 @@ def vad_endpointed_capture(
                         return (
                             captured,
                             True,
-                            speech_chunks * VAD_CHUNK_MS,
+                            speech_chunks * capture.VAD_CHUNK_MS,
                             False,
                             first_speech_ns,
                         )
@@ -1132,7 +876,7 @@ def vad_endpointed_capture(
     return (
         captured,
         speech_seen,
-        speech_chunks * VAD_CHUNK_MS,
+        speech_chunks * capture.VAD_CHUNK_MS,
         False,
         first_speech_ns,
     )
@@ -1503,7 +1247,7 @@ def run_loop(cfg: config.Config) -> None:
     clip_spool = wake_clips.from_env()
     vad = SileroVoiceActivityDetector()
     # Warm the ONNX session so the first wake event isn't penalised by cold load.
-    vad.process_array(np.zeros(VAD_CHUNK_SAMPLES, dtype=np.float32))
+    vad.process_array(np.zeros(capture.VAD_CHUNK_SAMPLES, dtype=np.float32))
     vad.reset()
     # voice-reliability/02-vad-short-command-endpointing: a SEPARATE,
     # reused probe instance for `preroll_tail_has_speech` — constructing a
@@ -1511,16 +1255,18 @@ def run_loop(cfg: config.Config) -> None:
     # event just to run the boundary check would add avoidable per-wake
     # inference-session overhead; `.reset()` between calls is cheap.
     boundary_probe_vad = SileroVoiceActivityDetector()
-    boundary_probe_vad.process_array(np.zeros(VAD_CHUNK_SAMPLES, dtype=np.float32))
+    boundary_probe_vad.process_array(np.zeros(capture.VAD_CHUNK_SAMPLES, dtype=np.float32))
     boundary_probe_vad.reset()
 
     if cfg.input_mode == "alsa":
-        frames = alsa_frames(cfg.capture_device, hardware_aec=cfg.hardware_aec)
+        frames = capture.alsa_frames(cfg.capture_device, hardware_aec=cfg.hardware_aec)
     else:
         assert cfg.fixture_path is not None
-        frames = fixture_frames(cfg.fixture_path)
+        frames = capture.fixture_frames(cfg.fixture_path)
 
-    capture_frames = max(1, (cfg.capture_ms * SAMPLE_RATE) // (FRAME_SAMPLES * 1000))
+    capture_frames = max(
+        1, (cfg.capture_ms * capture.SAMPLE_RATE) // (capture.FRAME_SAMPLES * 1000)
+    )
     preroll = PrerollBuffer(cfg.preroll_ms)
     # Frame counter for the ~10 s AEC residual logging cadence (125 × 80 ms = 10 s).
     _aec_frame_counter = 0
@@ -1577,9 +1323,9 @@ def run_loop(cfg: config.Config) -> None:
             if hasattr(model, "reset"):
                 model.reset()
             _aec_frame_counter = 0
-            _aec_residual.reset()
+            capture._aec_residual.reset()
             _wake_patience_streak = 0
-            flush_capture_queue()
+            capture.flush_capture_queue()
             continue
 
         try:
@@ -1601,7 +1347,7 @@ def run_loop(cfg: config.Config) -> None:
         _aec_frame_counter += 1
         if _aec_frame_counter >= _AEC_LOG_INTERVAL:
             _aec_frame_counter = 0
-            rms_db = residual_rms_dbfs()
+            rms_db = capture.residual_rms_dbfs()
             if rms_db is not None:
                 LOG.info("aec.residual rms_db=%.1f", rms_db)
 
@@ -1634,7 +1380,7 @@ def run_loop(cfg: config.Config) -> None:
         # unless we drop both the accumulator and the counter here, then
         # again at each exit path of the wake branch below.
         _aec_frame_counter = 0
-        _aec_residual.reset()
+        capture._aec_residual.reset()
         LOG.info(
             "wake detected model=%s confidence=%.3f capturing %d ms",
             cfg.model_name,
@@ -1861,7 +1607,7 @@ def run_loop(cfg: config.Config) -> None:
         if hasattr(model, "reset"):
             model.reset()
         _aec_frame_counter = 0
-        _aec_residual.reset()
+        capture._aec_residual.reset()
         _wake_patience_streak = 0
         # Ghost-wake guard: flush any audio that buffered in the capture
         # queue DURING this turn (e.g. an impatient re-ask) so it cannot
@@ -1869,7 +1615,7 @@ def run_loop(cfg: config.Config) -> None:
         # model.reset() above (which suppresses the captured tail) by
         # clearing the queued backlog itself. A genuine new wake spoken after
         # this point fills the queue afresh and still triggers.
-        flush_capture_queue()
+        capture.flush_capture_queue()
 
 
 def idle_forever() -> None:

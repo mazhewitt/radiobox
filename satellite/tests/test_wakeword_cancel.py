@@ -25,6 +25,7 @@ import requests
 
 import canned
 import config
+import capture
 import wakeword
 from config import Config
 
@@ -101,7 +102,7 @@ def test_after_boop_no_speech_posts_cancel_with_captured_token(monkeypatch):
     `/listening/cancel` to release the orchestrator's duck."""
     cfg = _alsa_cfg()
     silence_frames = [
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(60)
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(60)
     ]
     posts: list[tuple[str, dict[str, Any]]] = []
 
@@ -129,7 +130,7 @@ def test_after_boop_no_speech_posts_cancel_with_captured_token(monkeypatch):
         raise AssertionError("dispatch must not fire on no-speech-after-boop")
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
@@ -157,7 +158,7 @@ def test_first_window_no_speech_with_boop_suppressed_posts_cancel(monkeypatch):
     the first-window bail."""
     cfg = _alsa_cfg()
     silence_frames = [
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(30)
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(30)
     ]
     posts: list[tuple[str, dict[str, Any]]] = []
 
@@ -185,7 +186,7 @@ def test_first_window_no_speech_with_boop_suppressed_posts_cancel(monkeypatch):
         raise AssertionError("dispatch must not fire on no-speech bail")
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
@@ -216,7 +217,7 @@ def test_cancel_404_is_logged_at_warn_and_loop_continues(monkeypatch, caplog):
     state without crashing."""
     cfg = _alsa_cfg()
     silence_frames = [
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(60)
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(60)
     ]
 
     def fake_post(url, **kwargs):
@@ -230,7 +231,7 @@ def test_cancel_404_is_logged_at_warn_and_loop_continues(monkeypatch, caplog):
         pass
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)

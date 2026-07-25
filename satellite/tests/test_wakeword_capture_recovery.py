@@ -16,13 +16,16 @@ from unittest.mock import patch
 import numpy as np
 
 try:
+    import capture
     import wakeword
 except ModuleNotFoundError:
     import sys
     sys.path.insert(0, "src")
+    import capture
+    import config
     import wakeword
 
-FRAME_SAMPLES = wakeword.FRAME_SAMPLES
+FRAME_SAMPLES = capture.FRAME_SAMPLES
 
 
 def _mono_chunk() -> np.ndarray:
@@ -36,9 +39,9 @@ def _mono_chunk() -> np.ndarray:
 # ---------------------------------------------------------------------------
 
 def test_capture_reopens_after_stall(monkeypatch):
-    monkeypatch.setattr(wakeword, "READ_TIMEOUT_S", 0.05)
-    monkeypatch.setattr(wakeword, "REOPEN_BACKOFF_INITIAL_S", 0.0)
-    monkeypatch.setattr(wakeword, "REOPEN_BACKOFF_MAX_S", 0.0)
+    monkeypatch.setattr(capture, "READ_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(capture, "REOPEN_BACKOFF_INITIAL_S", 0.0)
+    monkeypatch.setattr(capture, "REOPEN_BACKOFF_MAX_S", 0.0)
 
     open_count = [0]
 
@@ -62,7 +65,7 @@ def test_capture_reopens_after_stall(monkeypatch):
             return False
 
     with patch("sounddevice.InputStream", StallingStream):
-        gen = wakeword.alsa_frames("dev", hardware_aec=False)
+        gen = capture.alsa_frames("dev", hardware_aec=False)
         frames = [next(gen) for _ in range(3)]
 
     assert open_count[0] >= 2, (
@@ -80,9 +83,9 @@ def test_capture_reopens_after_stall(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_capture_reopens_on_status_flag(monkeypatch):
-    monkeypatch.setattr(wakeword, "READ_TIMEOUT_S", 5.0)
-    monkeypatch.setattr(wakeword, "REOPEN_BACKOFF_INITIAL_S", 0.0)
-    monkeypatch.setattr(wakeword, "REOPEN_BACKOFF_MAX_S", 0.0)
+    monkeypatch.setattr(capture, "READ_TIMEOUT_S", 5.0)
+    monkeypatch.setattr(capture, "REOPEN_BACKOFF_INITIAL_S", 0.0)
+    monkeypatch.setattr(capture, "REOPEN_BACKOFF_MAX_S", 0.0)
 
     open_count = [0]
 
@@ -123,7 +126,7 @@ def test_capture_reopens_on_status_flag(monkeypatch):
 
     start = time.monotonic()
     with patch("sounddevice.InputStream", StatusStream):
-        gen = wakeword.alsa_frames("dev", hardware_aec=False)
+        gen = capture.alsa_frames("dev", hardware_aec=False)
         frames = [next(gen) for _ in range(3)]
     elapsed = time.monotonic() - start
 
@@ -144,9 +147,9 @@ def test_capture_reopens_on_status_flag(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_capture_rate_limits_reopen_when_device_absent(monkeypatch):
-    monkeypatch.setattr(wakeword, "READ_TIMEOUT_S", 0.01)
-    monkeypatch.setattr(wakeword, "REOPEN_BACKOFF_INITIAL_S", 0.05)
-    monkeypatch.setattr(wakeword, "REOPEN_BACKOFF_MAX_S", 0.2)
+    monkeypatch.setattr(capture, "READ_TIMEOUT_S", 0.01)
+    monkeypatch.setattr(capture, "REOPEN_BACKOFF_INITIAL_S", 0.05)
+    monkeypatch.setattr(capture, "REOPEN_BACKOFF_MAX_S", 0.2)
 
     attempts = [0]
 
@@ -170,7 +173,7 @@ def test_capture_rate_limits_reopen_when_device_absent(monkeypatch):
 
     start = time.monotonic()
     with patch("sounddevice.InputStream", MostlyFailingStream):
-        gen = wakeword.alsa_frames("dev", hardware_aec=False)
+        gen = capture.alsa_frames("dev", hardware_aec=False)
         frame = next(gen)  # blocks through 4 backed-off failed opens, then recovers
     elapsed = time.monotonic() - start
 
@@ -188,7 +191,7 @@ def test_capture_rate_limits_reopen_when_device_absent(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_capture_healthy_stream_not_reopened(monkeypatch):
-    monkeypatch.setattr(wakeword, "READ_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(capture, "READ_TIMEOUT_S", 0.5)
 
     open_count = [0]
 
@@ -218,7 +221,7 @@ def test_capture_healthy_stream_not_reopened(monkeypatch):
             return False
 
     with patch("sounddevice.InputStream", ContinuousStream):
-        gen = wakeword.alsa_frames("dev", hardware_aec=False)
+        gen = capture.alsa_frames("dev", hardware_aec=False)
         frames = [next(gen) for _ in range(10)]
 
     assert open_count[0] == 1, (

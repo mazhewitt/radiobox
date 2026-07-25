@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 import config
+import capture
 import wakeword
 from config import Config
 
@@ -38,12 +39,12 @@ def _fixture_cfg(fixture_path: Path, *, capture_ms: int = 4000) -> Config:
 
 def _write_silence_wav(path: Path, duration_ms: int) -> None:
     samples = np.zeros(
-        wakeword.SAMPLE_RATE * duration_ms // 1000, dtype=np.int16
+        capture.SAMPLE_RATE * duration_ms // 1000, dtype=np.int16
     )
     with wave.open(str(path), "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
-        wf.setframerate(wakeword.SAMPLE_RATE)
+        wf.setframerate(capture.SAMPLE_RATE)
         wf.writeframes(samples.tobytes())
 
 
@@ -503,8 +504,8 @@ def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch,
     )
 
     frames = iter([
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16),
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16),
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16),
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16),
     ])
     events: list = []
 
@@ -536,7 +537,7 @@ def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch,
         events.append(("dispatch_async", len(wav_bytes), confidence))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: frames)
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: frames)
         m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_tick", fake_play_tick)

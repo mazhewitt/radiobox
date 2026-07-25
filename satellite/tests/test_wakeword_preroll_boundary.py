@@ -28,10 +28,11 @@ import pytest
 import audio_playback
 import canned
 import config
+import capture
 import wakeword
+from capture import VAD_CHUNK_SAMPLES
 from wakeword import (
     SileroVoiceActivityDetector,
-    VAD_CHUNK_SAMPLES,
     preroll_tail_has_speech,
     prime_vad_with_preroll,
 )
@@ -48,7 +49,7 @@ def _tone(n_samples: int, *, amplitude: float = 0.4, freq: float = 300.0) -> np.
     rounded down to a whole number of VAD_CHUNK_SAMPLES chunks.
     """
     n_chunks = max(1, n_samples // VAD_CHUNK_SAMPLES)
-    t = np.arange(VAD_CHUNK_SAMPLES, dtype=np.float32) / wakeword.SAMPLE_RATE
+    t = np.arange(VAD_CHUNK_SAMPLES, dtype=np.float32) / capture.SAMPLE_RATE
     chunk = (np.sin(2 * np.pi * freq * t) * (amplitude * 32767)).astype(np.int16)
     return np.concatenate([chunk] * n_chunks)
 
@@ -236,7 +237,7 @@ def test_window1_min_speech_relaxed_when_preroll_boundary_speech(monkeypatch):
     """
     cfg = _alsa_cfg()
     silence_frames = [
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(50)
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(50)
     ]
 
     calls: list[dict] = []
@@ -248,7 +249,7 @@ def test_window1_min_speech_relaxed_when_preroll_boundary_speech(monkeypatch):
         return ([], False, 0, True, None)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(wakeword, "vad_endpointed_capture", fake_vad_capture)
@@ -268,7 +269,7 @@ def test_window1_min_speech_unchanged_when_no_preroll_boundary_speech(monkeypatc
     (non-relaxed) min_speech_ms — no behaviour change for the normal case."""
     cfg = _alsa_cfg(vad_min_speech_ms=200)
     silence_frames = [
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(50)
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(50)
     ]
 
     calls: list[dict] = []
@@ -278,7 +279,7 @@ def test_window1_min_speech_unchanged_when_no_preroll_boundary_speech(monkeypatc
         return ([], False, 0, True, None)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(wakeword, "vad_endpointed_capture", fake_vad_capture)
@@ -294,7 +295,7 @@ def test_window1_priming_skipped_when_disabled(monkeypatch):
     entirely — the escape-hatch knob works."""
     cfg = _alsa_cfg(vad_prime_from_preroll=False)
     silence_frames = [
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(50)
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(50)
     ]
 
     prime_calls: list = []
@@ -303,7 +304,7 @@ def test_window1_priming_skipped_when_disabled(monkeypatch):
         prime_calls.append(preroll_arg)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(wakeword, "prime_vad_with_preroll", fake_prime)
@@ -320,7 +321,7 @@ def test_window1_priming_invoked_when_enabled(monkeypatch):
     inverted/dead condition in the driver would still pass the file."""
     cfg = _alsa_cfg(vad_prime_from_preroll=True)
     silence_frames = [
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(50)
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(50)
     ]
 
     prime_calls: list = []
@@ -329,7 +330,7 @@ def test_window1_priming_invoked_when_enabled(monkeypatch):
         prime_calls.append(preroll_arg)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(wakeword, "prime_vad_with_preroll", fake_prime)
@@ -382,9 +383,9 @@ def test_fixture_mode_never_invokes_preroll_boundary_check_or_priming(monkeypatc
     with wave.open(str(fixture_wav), "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
-        wf.setframerate(wakeword.SAMPLE_RATE)
+        wf.setframerate(capture.SAMPLE_RATE)
         wf.writeframes(
-            np.zeros(wakeword.FRAME_SAMPLES * 3, dtype=np.int16).tobytes()
+            np.zeros(capture.FRAME_SAMPLES * 3, dtype=np.int16).tobytes()
         )
 
     cfg = _fixture_cfg(fixture_wav)
@@ -501,7 +502,7 @@ def test_double_bail_plays_didnt_catch_that(monkeypatch):
     that a double bail ends with a spoken cue, not silence."""
     cfg = _alsa_cfg()
     silence_frames = [
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(200)
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(200)
     ]
 
     calls = {"n": 0}
@@ -514,7 +515,7 @@ def test_double_bail_plays_didnt_catch_that(monkeypatch):
     cue_calls: list = []
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(wakeword, "vad_endpointed_capture", fake_vad_capture)
@@ -535,7 +536,7 @@ def test_single_window_dispatch_does_not_play_didnt_catch_that(monkeypatch):
     the terminal double-bail give-up branch."""
     cfg = _alsa_cfg()
     silence_frames = [
-        np.zeros(wakeword.FRAME_SAMPLES, dtype=np.int16) for _ in range(50)
+        np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(50)
     ]
 
     def fake_vad_capture(frames_arg, vad_arg, **kwargs):
@@ -544,7 +545,7 @@ def test_single_window_dispatch_does_not_play_didnt_catch_that(monkeypatch):
     cue_calls: list = []
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(wakeword, "vad_endpointed_capture", fake_vad_capture)

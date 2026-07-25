@@ -9,6 +9,7 @@ from unittest import mock
 import pytest
 
 import config
+import capture
 import wakeword
 from config import Config
 from wakeword import get_health_snapshot
@@ -292,7 +293,7 @@ class TestAudioLoopLiveness:
             def reset(self):
                 pass
 
-        monkeypatch.setattr(wakeword, "alsa_frames", lambda device, **kw: _blocking_frames())
+        monkeypatch.setattr(capture, "alsa_frames", lambda device, **kw: _blocking_frames())
         monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _StubModel())
 
         wakeword._audio_loop_started = False

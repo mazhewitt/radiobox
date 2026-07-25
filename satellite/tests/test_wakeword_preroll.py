@@ -15,6 +15,7 @@ import pytest
 
 import canned
 import config
+import capture
 import wakeword
 from config import Config
 from wakeword import PrerollBuffer
@@ -25,7 +26,7 @@ from wakeword import PrerollBuffer
 
 def _frame(value: int) -> np.ndarray:
     """An 80-ms frame filled with the given int16 sentinel value."""
-    return np.full(wakeword.FRAME_SAMPLES, value, dtype=np.int16)
+    return np.full(capture.FRAME_SAMPLES, value, dtype=np.int16)
 
 
 def test_preroll_cold_start_returns_partial_slice_and_logs(caplog):
@@ -40,10 +41,10 @@ def test_preroll_cold_start_returns_partial_slice_and_logs(caplog):
         out = buf.slice_from(timestamp_ns=0)  # well before oldest
 
     # Returns the two frames we have, in order.
-    assert out.size == 2 * wakeword.FRAME_SAMPLES, (
-        f"expected partial slice of 2 frames; got {out.size // wakeword.FRAME_SAMPLES}"
+    assert out.size == 2 * capture.FRAME_SAMPLES, (
+        f"expected partial slice of 2 frames; got {out.size // capture.FRAME_SAMPLES}"
     )
-    assert out[0] == 1 and out[wakeword.FRAME_SAMPLES] == 2
+    assert out[0] == 1 and out[capture.FRAME_SAMPLES] == 2
 
     # Diagnostic must be emitted on the cold-start path.
     assert any("preroll_partial" in r.message for r in caplog.records), (
@@ -64,7 +65,7 @@ def test_preroll_full_buffer_slice_returns_exact_bytes_between_timestamps():
     # are frames 5..10 inclusive (i.e. values 5,6,7,8,9,10).
     out = buf.slice_from(timestamp_ns=400_000_000)
     expected = np.concatenate(
-        [np.full(wakeword.FRAME_SAMPLES, v, dtype=np.int16) for v in range(5, 11)]
+        [np.full(capture.FRAME_SAMPLES, v, dtype=np.int16) for v in range(5, 11)]
     )
     assert out.size == expected.size, (
         f"expected {expected.size} samples; got {out.size}"
@@ -153,16 +154,16 @@ def test_dispatched_wav_includes_preroll_before_wake_detect(monkeypatch):
         raw = wf.readframes(wf.getnframes())
     speech_pcm = np.frombuffer(raw, dtype=np.int16)
     speech_frames = [
-        speech_pcm[i : i + wakeword.FRAME_SAMPLES].copy()
+        speech_pcm[i : i + capture.FRAME_SAMPLES].copy()
         for i in range(
-            0, len(speech_pcm) - wakeword.FRAME_SAMPLES + 1, wakeword.FRAME_SAMPLES
+            0, len(speech_pcm) - capture.FRAME_SAMPLES + 1, capture.FRAME_SAMPLES
         )
     ]
 
     # A distinctive sentinel marker so we can verify the preroll lands first.
     SENTINEL = 12345
     sentinel_frames = [
-        np.full(wakeword.FRAME_SAMPLES, SENTINEL, dtype=np.int16) for _ in range(5)
+        np.full(capture.FRAME_SAMPLES, SENTINEL, dtype=np.int16) for _ in range(5)
     ]
     # Wake model fires on the FIRST frame predict() sees. So we need the
     # wake frame to come AFTER the sentinels. Use a model that fires on
@@ -184,7 +185,7 @@ def test_dispatched_wav_includes_preroll_before_wake_detect(monkeypatch):
 
     # wake_trigger_frame is a single frame fed BEFORE speech_frames so the
     # wake model fires "just before" speech.
-    wake_trigger_frame = np.full(wakeword.FRAME_SAMPLES, 7777, dtype=np.int16)
+    wake_trigger_frame = np.full(capture.FRAME_SAMPLES, 7777, dtype=np.int16)
     all_frames = sentinel_frames + [wake_trigger_frame] + speech_frames
 
     cfg = _alsa_cfg(preroll_ms=1500, capture_ms=4000, vad_no_speech_ms=200)
@@ -206,7 +207,7 @@ def test_dispatched_wav_includes_preroll_before_wake_detect(monkeypatch):
         pass
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(all_frames))
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(all_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _DelayedWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "play_tick", fake_play_tick)
@@ -231,6 +232,6 @@ def test_dispatched_wav_includes_preroll_before_wake_detect(monkeypatch):
     )
     # The wake-trigger sentinel (7777) must also appear (proves wake-frame
     # itself is in the preroll slice).
-    assert 7777 in dispatched_pcm[: N_PRE * wakeword.FRAME_SAMPLES + wakeword.FRAME_SAMPLES].tolist() or (
+    assert 7777 in dispatched_pcm[: N_PRE * capture.FRAME_SAMPLES + capture.FRAME_SAMPLES].tolist() or (
         dispatched_pcm == 7777
     ).any(), "wake-trigger frame must also be present in the dispatched WAV"
