@@ -14,9 +14,9 @@
 //!   transcript and must still be able to dispatch Spotify. See memory
 //!   `feedback_add_play_spotify_to_aggregator` /
 //!   `feedback_picker_as_overlay_not_replacement`. The aggregator path
-//!   uses [`dispatch_play_spotify`] (a free function that goes through
-//!   `ctx.state.spotify_client` directly, bypassing the `SpotifySkill`
-//!   instance).
+//!   uses [`aggregator::dispatch_play_spotify`] (a free function that goes
+//!   through `ctx.state.spotify_client` directly, bypassing the
+//!   `SpotifySkill` instance).
 //!
 //! Failure mapping (per `add-spotify-playback/design.md` D7):
 //! - degraded → "Sorry, Spotify isn't authorised right now."
