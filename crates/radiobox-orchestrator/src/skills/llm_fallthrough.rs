@@ -142,11 +142,11 @@ impl Skill<OrchestratorContext> for LlmFallthroughSkill {
         ctx: &OrchestratorContext,
         utt: &Utterance,
     ) -> Option<Result<SkillOutcome, SkillFailure>> {
-        let resolved = match resolve_via_llm(utt.clone(), &self.aggregate).await {
+        let (resolved, salvaged) = match resolve_via_llm(utt.clone(), &self.aggregate).await {
             Ok(r) => r,
             Err(err) => return Some(Err(voice_pipeline_error_to_skill_failure(&err))),
         };
-        Some(dispatch_resolved(ctx, resolved, IntentVia::Llm).await)
+        Some(dispatch_resolved(ctx, resolved, IntentVia::Llm, salvaged).await)
     }
 }
 
@@ -156,7 +156,7 @@ impl Skill<OrchestratorContext> for LlmFallthroughSkill {
 async fn resolve_via_llm(
     utt: Utterance,
     aggregate: &LlmAggregate,
-) -> anyhow::Result<ResolvedCommand> {
+) -> anyhow::Result<(ResolvedCommand, bool)> {
     // `voice.intent` span: the orchestrator runtime bypasses
     // `radiobox_voice::intent` (which used to wrap this whole flow) and
     // calls `ollama::chat` directly with the cached aggregate. Emit the
@@ -183,9 +183,14 @@ async fn resolve_via_llm(
             ollama::AGGREGATOR_THINK,
         )
         .await?;
+        // `salvaged-state-change-announce-undo`: carry the low-trust
+        // provenance flag alongside the resolved command so a
+        // state-changing timer dispatch downstream can gate its
+        // confirmation on it.
+        let salvaged = tool_call.salvaged;
         let command = tools::tool_call_to_command(&tool_call)?;
         let resolved = resolve::resolve(command)?;
-        Ok::<_, anyhow::Error>(resolved)
+        Ok::<_, anyhow::Error>((resolved, salvaged))
     }
     .await;
     // Mark deadline fires distinctly so Loki can tell a runaway generation
@@ -200,6 +205,14 @@ async fn resolve_via_llm(
             }
         }
     }
+    // `salvaged-state-change-announce-undo`: mirror `TimerSkill::dispatch`'s
+    // scoped path — record the low-trust provenance flag on the SAME
+    // `voice.intent` span shape (`scope` differs: "aggregator" here vs
+    // "scoped" there) so the nightly audit (issue 06) can join on
+    // `state_change.salvaged` across both routes a salvaged `start_timer`
+    // can arrive through.
+    let salvaged = result.as_ref().map(|(_, s)| *s).unwrap_or(false);
+    span.set_attr("state_change.salvaged", salvaged);
     span.end(result.is_ok());
     result
 }
@@ -212,6 +225,7 @@ pub(super) async fn dispatch_resolved(
     ctx: &OrchestratorContext,
     resolved: ResolvedCommand,
     via: IntentVia,
+    salvaged: bool,
 ) -> Result<SkillOutcome, SkillFailure> {
     if let Some(outcome) = chime_override_for_stop(ctx, &resolved).await {
         return Ok(outcome);
@@ -237,7 +251,9 @@ pub(super) async fn dispatch_resolved(
         | ResolvedPlayable::PauseTimer
         | ResolvedPlayable::ResumeTimer
         | ResolvedPlayable::ExtendTimer { .. }
-        | ResolvedPlayable::QueryTimer => super::timer::dispatch_timer(ctx, &resolved, via).await,
+        | ResolvedPlayable::QueryTimer => {
+            super::timer::dispatch_timer(ctx, &resolved, via, salvaged).await
+        }
         ResolvedPlayable::StopEverything => {
             super::stop_everything::dispatch_stop_everything(ctx, &resolved, via).await
         }

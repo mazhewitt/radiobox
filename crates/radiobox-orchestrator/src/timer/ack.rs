@@ -47,6 +47,28 @@ impl Ack {
     }
 }
 
+/// Announce+undo confirmation for a timer armed from a low-trust
+/// extraction — `salvaged-state-change-announce-undo`.
+///
+/// The state change still executes (the timer is armed exactly as
+/// [`ack_for_set`] would leave it); only the spoken confirmation differs.
+/// Per the voice-reliability programme rule ("unsure ... never [arms] a
+/// state-changing action [silently]"), a call recovered via
+/// `tool_call.salvaged` (prose-salvage today, other retry/fallback paths
+/// later) must be audibly announced with an undo affordance rather than
+/// the normal canned ack — see the F4 incident (2026-07-24: "forward
+/// wine, 25 minutes." silently armed a 25-minute timer at 0.9997 picker
+/// confidence). "say cancel to undo" rides the EXISTING `cancel_timer`
+/// path — no new undo machinery. Always Piper (no canned WAV exists, or
+/// should exist, for this wording — it must stay distinguishable from
+/// the trusted-path ack).
+pub fn ack_for_set_salvaged(duration: Duration) -> Ack {
+    Ack::Speak(format!(
+        "Started a timer for {} — say cancel to undo.",
+        humanise_duration(duration)
+    ))
+}
+
 pub fn ack_for_set(duration: Duration) -> Ack {
     let total_secs = duration.as_secs();
     if total_secs.is_multiple_of(60) {
@@ -238,6 +260,20 @@ mod tests {
                 .0,
             "timer-set-120-minutes"
         );
+    }
+
+    #[test]
+    fn set_salvaged_is_always_piper_with_undo_hint() {
+        // `salvaged-state-change-announce-undo`: even a duration that
+        // would normally get a canned WAV (10 minutes) must go through
+        // Piper with the announce+undo wording once the extraction is
+        // low-trust — the wording must never collide with the trusted-
+        // path canned ack.
+        let a = ack_for_set_salvaged(Duration::from_secs(600));
+        let p = spoken(&a).expect("salvaged ack is always Piper, never canned");
+        assert!(p.contains("10 minutes"), "got {p}");
+        assert!(p.to_lowercase().contains("cancel"), "got {p}");
+        assert_ne!(p, "Timer set for 10 minutes");
     }
 
     #[test]

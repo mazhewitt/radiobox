@@ -9,10 +9,43 @@ use anyhow::Result;
 use serde_json::Value;
 
 /// Parsed tool call returned by the model.
-#[derive(Debug, Clone)]
+///
+/// `salvaged` is the low-trust provenance signal for
+/// `salvaged-state-change-announce-undo`: `true` when this call was
+/// recovered by [`crate::ollama::salvage_prose_tool_call`] (the model
+/// replied with prose instead of a structured `tool_calls` entry) rather
+/// than parsed from the structured happy path. Named generically (not
+/// `salvaged_from_prose`) so other retry/fallback extraction paths can
+/// set it later without a rename; today only prose-salvage sets it.
+/// Dispatchers that arm state-changing intents (e.g. `TimerSkill`) read
+/// this to decide whether the confirmation must carry an undo hint —
+/// see `openspec/changes/salvaged-state-change-announce-undo/`.
+#[derive(Debug, Clone, Default)]
 pub struct ToolCall {
     pub name: String,
     pub arguments: Value,
+    pub salvaged: bool,
+}
+
+impl ToolCall {
+    /// Structured happy-path construction: `salvaged = false`.
+    pub fn new(name: impl Into<String>, arguments: Value) -> Self {
+        Self {
+            name: name.into(),
+            arguments,
+            salvaged: false,
+        }
+    }
+
+    /// Construction for a call recovered via prose-salvage (or, later,
+    /// another retry/fallback extraction path): `salvaged = true`.
+    pub fn salvaged(name: impl Into<String>, arguments: Value) -> Self {
+        Self {
+            name: name.into(),
+            arguments,
+            salvaged: true,
+        }
+    }
 }
 
 /// Convert a parsed `ToolCall` into a typed `Command`, rejecting unknown tool
@@ -253,10 +286,7 @@ mod tests {
     use serde_json::json;
 
     fn call(name: &str, args: Value) -> ToolCall {
-        ToolCall {
-            name: name.to_string(),
-            arguments: args,
-        }
+        ToolCall::new(name, args)
     }
 
     #[test]

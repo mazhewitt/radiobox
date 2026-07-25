@@ -321,7 +321,7 @@ fn parse_tool_call(body: &Value, tools: &[Value]) -> Result<ToolCall> {
         other => other.clone(),
     };
 
-    Ok(ToolCall { name, arguments })
+    Ok(ToolCall::new(name, arguments))
 }
 
 /// Recover a tool call that `gemma4:e4b-nvfp4` (`think: false`) emitted
@@ -368,10 +368,7 @@ fn salvage_prose_tool_call(content: &str, tools: &[Value]) -> Option<ToolCall> {
     }
 
     let arguments = parse_salvaged_args(inner)?;
-    Some(ToolCall {
-        name: name.to_string(),
-        arguments,
-    })
+    Some(ToolCall::salvaged(name.to_string(), arguments))
 }
 
 /// Parse the argument list of a prose-shaped tool call into a JSON
@@ -465,6 +462,12 @@ mod tests {
         assert_eq!(
             tc.arguments.get("station").unwrap().as_str(),
             Some("Radio 4")
+        );
+        // `salvaged-state-change-announce-undo`: the structured happy path
+        // must never carry the low-trust flag.
+        assert!(
+            !tc.salvaged,
+            "structured tool_calls response must not be marked salvaged"
         );
     }
 
@@ -709,6 +712,27 @@ mod tests {
         assert_eq!(
             tc.arguments.get("heard_text").unwrap().as_str(),
             Some("for 10 minutes.")
+        );
+    }
+
+    #[test]
+    fn salvaged_tool_call_is_marked_low_trust() {
+        // `salvaged-state-change-announce-undo`: a call recovered from
+        // prose (the F4/F5 mechanism — Gemma emitting a call-shaped
+        // string instead of a structured tool_calls entry) must carry
+        // the low-trust `salvaged` flag so dispatchers downstream (e.g.
+        // TimerSkill) can gate the confirmation.
+        let body = json!({
+            "message": {
+                "role": "assistant",
+                "content": "start_timer(duration_secs=1500, heard_text='forward wine, 25 minutes.')"
+            }
+        });
+        let tc = parse_tool_call(&body, &sample_tools()).unwrap();
+        assert_eq!(tc.name, "start_timer");
+        assert!(
+            tc.salvaged,
+            "prose-recovered tool call must be marked salvaged"
         );
     }
 

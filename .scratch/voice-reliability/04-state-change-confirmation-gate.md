@@ -1,6 +1,26 @@
 # Confirmation gate for state-changing intents from low-trust extraction paths
 
-Status: ready-for-agent
+Status: done (implemented 2026-07-25; Pi deploy pending — end-of-loop step)
+
+## Comments
+
+- 2026-07-25 (scratch-loop, sonnet implementer + critic pass): implemented as
+  OpenSpec change `openspec/changes/salvaged-state-change-announce-undo/`.
+  `ToolCall` gains a `salvaged: bool` provenance flag set by the ollama.rs
+  prose-salvage path; a salvaged `start_timer` still arms but always speaks
+  "Started a timer for N minutes — say cancel to undo." (Piper, never
+  canned) via both the scoped TimerSkill route and the aggregator
+  fallthrough; structured extraction is byte-identical (10 pre-existing
+  http_say_timer tests untouched). `state_change.salvaged` span attr on
+  both routes' voice.intent spans + greppable audit log line for issue 06.
+  Critic blockers fixed with two wiremock e2e tests through the real /say
+  route (picker-routed and aggregator-routed prose salvage), each proven
+  red when the flag is hardcoded false. `cancel_timer` spoken text
+  unchanged by decision (cancelling already discloses the change); undo
+  hint staleness under multi-timer recorded as accepted limitation.
+  make test-local green ×3; VM test-all at end of loop. Residual (kept in
+  Direction below, out of scope here): playback-verb sanity decline in the
+  timer skill, picker-confidence calibration.
 
 Triage 2026-07-24: UX decided — **announce + undo** ("Started a
 25-minute timer — say cancel to undo"), not echo-confirm. No extra

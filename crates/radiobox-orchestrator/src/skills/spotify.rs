@@ -1383,6 +1383,7 @@ mod tests {
         let call = ToolCall {
             name: "play_spotify".to_string(),
             arguments: json!({"query": "Charli XCX", "heard_text": "play charli xcx on spotify"}),
+            ..Default::default()
         };
         let q = extract_structured_query(&call);
         assert_eq!(q.query.as_deref(), Some("Charli XCX"));
@@ -1400,6 +1401,7 @@ mod tests {
                 "artist": "placebo",
                 "heard_text": "play running up that hill by placebo on spotify",
             }),
+            ..Default::default()
         };
         let q = extract_structured_query(&call);
         assert_eq!(q.track.as_deref(), Some("running up that hill"));
@@ -1412,6 +1414,7 @@ mod tests {
         let call = ToolCall {
             name: "play_spotify".to_string(),
             arguments: json!({"heard_text": "play spotify"}),
+            ..Default::default()
         };
         let q = extract_structured_query(&call);
         assert!(q.is_empty());
@@ -1431,6 +1434,7 @@ mod tests {
                 "artist": "Wet Leg",
                 "heard_text": "play the track Wet Dream by Wet Leg",
             }),
+            ..Default::default()
         };
         let q = extract_structured_query(&call);
         assert_eq!(q.track.as_deref(), Some("Wet Dream"));
@@ -1452,6 +1456,7 @@ mod tests {
                 "show": "Hard Fork",
                 "heard_text": "play the podcast Hard Fork",
             }),
+            ..Default::default()
         };
         let q = extract_structured_query(&call);
         assert_eq!(q.show.as_deref(), Some("Hard Fork"));
@@ -1473,6 +1478,7 @@ mod tests {
                 "episode": "previous",
                 "heard_text": "play the previous Hard Fork",
             }),
+            ..Default::default()
         };
         let q = extract_structured_query(&call);
         assert_eq!(q.show.as_deref(), Some("Hard Fork"));
@@ -1489,6 +1495,7 @@ mod tests {
                 "episode": "previous",
                 "heard_text": "play the previous one",
             }),
+            ..Default::default()
         };
         let q = extract_structured_query(&call);
         assert_eq!(q.episode.as_deref(), Some("previous"));
@@ -1505,6 +1512,7 @@ mod tests {
         let call = ToolCall {
             name: "play_spotify".to_string(),
             arguments: json!({"query": "", "track": "", "heard_text": "hey jarvis play spotify"}),
+            ..Default::default()
         };
         let q = extract_structured_query(&call);
         assert_eq!(q.query, None);
