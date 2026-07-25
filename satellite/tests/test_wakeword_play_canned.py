@@ -10,6 +10,7 @@ import requests
 
 import audio_playback
 import canned
+import chime
 import wakeword
 from wakeword import Config
 
@@ -135,8 +136,8 @@ def test_play_canned_does_not_interrupt_in_flight_chime(
 
     fake_chime_proc = mock.Mock()
     fake_chime_proc.poll.return_value = None  # still running
-    with wakeword._chime_lock:
-        wakeword._chime_process = fake_chime_proc
+    with chime._chime_lock:
+        chime._chime_process = fake_chime_proc
     try:
         resp = requests.post(
             "http://127.0.0.1:18104/play-canned/stopped", timeout=2
@@ -145,8 +146,8 @@ def test_play_canned_does_not_interrupt_in_flight_chime(
         # Chime process must NOT have been killed by the canned-ack dispatch.
         fake_chime_proc.kill.assert_not_called()
     finally:
-        with wakeword._chime_lock:
-            wakeword._chime_process = None
+        with chime._chime_lock:
+            chime._chime_process = None
 
 
 # ---- Epoch-gating tests (reify-conversation-entity task 3.5) ----

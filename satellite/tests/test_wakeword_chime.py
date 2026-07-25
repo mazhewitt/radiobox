@@ -15,6 +15,7 @@ from unittest import mock
 import pytest
 import requests
 
+import chime
 import wakeword
 from wakeword import Config
 
@@ -41,25 +42,25 @@ def chime_dir(tmp_path, monkeypatch):
     d = tmp_path / "chimes"
     d.mkdir()
     (d / "timer-fire.wav").write_bytes(b"RIFF" + b"\x00" * 40)
-    monkeypatch.setattr(wakeword, "CHIME_DIR", d)
-    monkeypatch.setattr(wakeword, "CHIME_DEVICE", None)  # no -D flag in tests
-    monkeypatch.setattr(wakeword, "CHIME_AUTO_SILENCE_S", 60)
+    monkeypatch.setattr(chime, "CHIME_DIR", d)
+    monkeypatch.setattr(chime, "CHIME_DEVICE", None)  # no -D flag in tests
+    monkeypatch.setattr(chime, "CHIME_AUTO_SILENCE_S", 60)
     return d
 
 
 def test_resolve_chime_path_returns_path_when_present(chime_dir):
-    p = wakeword._resolve_chime_path("timer-fire.wav")
+    p = chime._resolve_chime_path("timer-fire.wav")
     assert p == chime_dir / "timer-fire.wav"
 
 
 def test_resolve_chime_path_rejects_path_traversal(chime_dir):
-    assert wakeword._resolve_chime_path("../etc/passwd") is None
-    assert wakeword._resolve_chime_path("subdir/foo.wav") is None
-    assert wakeword._resolve_chime_path(".hidden.wav") is None
+    assert chime._resolve_chime_path("../etc/passwd") is None
+    assert chime._resolve_chime_path("subdir/foo.wav") is None
+    assert chime._resolve_chime_path(".hidden.wav") is None
 
 
 def test_resolve_chime_path_returns_none_for_missing(chime_dir):
-    assert wakeword._resolve_chime_path("does-not-exist.wav") is None
+    assert chime._resolve_chime_path("does-not-exist.wav") is None
 
 
 def test_play_chime_blocking_returns_completed_on_clean_exit(chime_dir):
@@ -102,7 +103,7 @@ def test_play_chime_blocking_returns_error_on_missing_wav(chime_dir):
 def test_play_chime_blocking_auto_silences_on_timeout(chime_dir, monkeypatch):
     """If aplay runs longer than CHIME_AUTO_SILENCE_S, kill it and mark
     auto_silenced=True."""
-    monkeypatch.setattr(wakeword, "CHIME_AUTO_SILENCE_S", 1)
+    monkeypatch.setattr(chime, "CHIME_AUTO_SILENCE_S", 1)
     fake_proc = mock.Mock()
     # First wait raises TimeoutExpired; second wait (after kill) returns.
     fake_proc.wait.side_effect = [
@@ -125,19 +126,19 @@ def test_stop_chime_kills_running_process(chime_dir):
     """If a chime is currently registered as running, stop_chime kills it."""
     fake_proc = mock.Mock()
     fake_proc.poll.return_value = None  # still running
-    with wakeword._chime_lock:
-        wakeword._chime_process = fake_proc
+    with chime._chime_lock:
+        chime._chime_process = fake_proc
     try:
         assert wakeword.stop_chime() is True
         fake_proc.kill.assert_called_once()
     finally:
-        with wakeword._chime_lock:
-            wakeword._chime_process = None
+        with chime._chime_lock:
+            chime._chime_process = None
 
 
 def test_stop_chime_returns_false_when_idle(chime_dir):
-    with wakeword._chime_lock:
-        wakeword._chime_process = None
+    with chime._chime_lock:
+        chime._chime_process = None
     assert wakeword.stop_chime() is False
 
 

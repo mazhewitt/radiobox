@@ -31,6 +31,7 @@ import requests
 
 import audio_playback
 import canned
+import chime
 import wakeword
 from wakeword import Config
 
@@ -212,7 +213,7 @@ def test_warmup_gate_wait_after_supersede_reflects_cumulative_elapsed(
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
     monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
     monkeypatch.setitem(canned._CANNED_BY_ID, "warmup", asset)
-    monkeypatch.setattr(wakeword, "WARMUP_LEAD_IN_MS", 2000)
+    monkeypatch.setattr(chime, "WARMUP_LEAD_IN_MS", 2000)
 
     playing1, playing2 = threading.Event(), threading.Event()
     first_proc = mock.Mock()
@@ -450,7 +451,7 @@ def _start_server(cfg, port):
 
 def test_warmup_lead_in_pcm_is_band_limited_low_signal():
     rate = 16000
-    lead = wakeword._warmup_lead_in_pcm(rate, lead_in_ms=2000, dbfs=-42.0)
+    lead = chime._warmup_lead_in_pcm(rate, lead_in_ms=2000, dbfs=-42.0)
     assert lead.dtype == np.int16
     assert len(lead) == rate * 2  # 2 s at 16 kHz
     # Energy present (not silence) but well below full scale.
@@ -460,9 +461,9 @@ def test_warmup_lead_in_pcm_is_band_limited_low_signal():
 
 def test_warmup_lead_in_pcm_clamped_to_spec_ceiling():
     rate = 16000
-    lead = wakeword._warmup_lead_in_pcm(rate, lead_in_ms=5000, dbfs=-42.0)
+    lead = chime._warmup_lead_in_pcm(rate, lead_in_ms=5000, dbfs=-42.0)
     # 5 s requested, but the 2.5 s spec ceiling clamps it.
-    assert len(lead) <= rate * wakeword.WARMUP_MAX_LEAD_IN_MS // 1000
+    assert len(lead) <= rate * chime.WARMUP_MAX_LEAD_IN_MS // 1000
 
 
 def _write_mono16_wav(path, rate, marker, n):
@@ -477,9 +478,9 @@ def test_chime_aplay_backend_plays_lead_in_when_enabled(monkeypatch, tmp_path):
     """The aplay chime backend (fallback path) must play the lead-in-prefixed
     temp WAV, not the raw chime, when warm-up is enabled."""
     rate = 16000
-    chime = tmp_path / "timer-fire.wav"
-    _write_mono16_wav(chime, rate, 500, rate // 2)
-    monkeypatch.setattr(wakeword, "WARMUP_ENABLED", True)
+    chime_wav = tmp_path / "timer-fire.wav"
+    _write_mono16_wav(chime_wav, rate, 500, rate // 2)
+    monkeypatch.setattr(chime, "WARMUP_ENABLED", True)
 
     captured = {}
 
@@ -501,18 +502,18 @@ def test_chime_aplay_backend_plays_lead_in_when_enabled(monkeypatch, tmp_path):
 
     monkeypatch.setattr(wakeword.subprocess, "Popen", _fake_popen)
 
-    wakeword._play_chime_via_aplay(chime)
+    chime._play_chime_via_aplay(chime_wav)
 
     played = captured["cmd"][-1]
-    assert played != str(chime), "must play the lead-in-prefixed temp WAV, not the raw chime"
+    assert played != str(chime_wav), "must play the lead-in-prefixed temp WAV, not the raw chime"
     assert "radiobox-chime-lead-" in played
 
 
 def test_chime_aplay_backend_plays_raw_chime_when_disabled(monkeypatch, tmp_path):
     rate = 16000
-    chime = tmp_path / "timer-fire.wav"
-    _write_mono16_wav(chime, rate, 500, rate // 2)
-    monkeypatch.setattr(wakeword, "WARMUP_ENABLED", False)
+    chime_wav = tmp_path / "timer-fire.wav"
+    _write_mono16_wav(chime_wav, rate, 500, rate // 2)
+    monkeypatch.setattr(chime, "WARMUP_ENABLED", False)
 
     captured = {}
 
@@ -534,28 +535,28 @@ def test_chime_aplay_backend_plays_raw_chime_when_disabled(monkeypatch, tmp_path
 
     monkeypatch.setattr(wakeword.subprocess, "Popen", _fake_popen)
 
-    wakeword._play_chime_via_aplay(chime)
-    assert captured["cmd"][-1] == str(chime), "disabled → play the raw chime unchanged"
+    chime._play_chime_via_aplay(chime_wav)
+    assert captured["cmd"][-1] == str(chime_wav), "disabled → play the raw chime unchanged"
 
 
 def test_write_chime_with_lead_in_prepends_to_chime(tmp_path):
     # A 16 kHz mono chime with a recognisable tail marker.
     rate = 16000
     chime_frames = np.full(rate // 2, 999, dtype=np.int16)  # 0.5 s
-    chime = tmp_path / "timer-fire.wav"
-    with wave.open(str(chime), "wb") as wf:
+    chime_wav = tmp_path / "timer-fire.wav"
+    with wave.open(str(chime_wav), "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
         wf.setframerate(rate)
         wf.writeframes(chime_frames.tobytes())
 
-    combined = wakeword._write_chime_with_lead_in(chime)
+    combined = chime._write_chime_with_lead_in(chime_wav)
     assert combined is not None
     try:
         with wave.open(str(combined)) as wf:
             assert wf.getframerate() == rate
             data = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
-        lead_frames = int(rate * wakeword.WARMUP_LEAD_IN_MS / 1000)
+        lead_frames = int(rate * chime.WARMUP_LEAD_IN_MS / 1000)
         assert len(data) == lead_frames + len(chime_frames), "lead-in + chime, one stream"
         # Original chime is intact, verbatim, at the tail.
         assert data[lead_frames] == 999
@@ -660,7 +661,7 @@ def test_warmup_gate_wait_zero_when_warmup_already_stopped(monkeypatch):
 def test_warmup_gate_wait_positive_when_warmup_still_in_flight(monkeypatch):
     """Cold turn: the warm-up poke is still running when the boop would
     fire — must wait for the remainder of the gate-open lead-in."""
-    monkeypatch.setattr(wakeword, "WARMUP_LEAD_IN_MS", 2000)
+    monkeypatch.setattr(chime, "WARMUP_LEAD_IN_MS", 2000)
     proc = mock.Mock()
     proc.poll.return_value = None  # still running
     t0 = time.monotonic_ns()
@@ -682,7 +683,7 @@ def test_warmup_gate_wait_zero_once_lead_in_has_elapsed(monkeypatch):
     """The warm-up process object is still technically running (hasn't hit
     its natural ~8 s asset length) but the gate-open lead-in ceiling has
     already passed — no further wait is owed."""
-    monkeypatch.setattr(wakeword, "WARMUP_LEAD_IN_MS", 2000)
+    monkeypatch.setattr(chime, "WARMUP_LEAD_IN_MS", 2000)
     proc = mock.Mock()
     proc.poll.return_value = None
     t0 = time.monotonic_ns()
@@ -697,7 +698,7 @@ def test_warmup_gate_wait_zero_once_lead_in_has_elapsed(monkeypatch):
 def test_warmup_gate_wait_clamped_to_spec_ceiling(monkeypatch):
     """Even if RADIOBOX_WARMUP_LEAD_IN_MS is misconfigured high, the wait is
     clamped to the spec's 2.5 s ceiling (WARMUP_MAX_LEAD_IN_MS)."""
-    monkeypatch.setattr(wakeword, "WARMUP_LEAD_IN_MS", 5000)
+    monkeypatch.setattr(chime, "WARMUP_LEAD_IN_MS", 5000)
     proc = mock.Mock()
     proc.poll.return_value = None
     t0 = time.monotonic_ns()
@@ -707,7 +708,7 @@ def test_warmup_gate_wait_clamped_to_spec_ceiling(monkeypatch):
     monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0)  # no time elapsed
 
     wait_ns = wakeword.warmup_gate_wait_ns()
-    assert wait_ns <= wakeword.WARMUP_MAX_LEAD_IN_MS * 1_000_000, wait_ns
+    assert wait_ns <= chime.WARMUP_MAX_LEAD_IN_MS * 1_000_000, wait_ns
 
 
 def test_run_second_window_defers_boop_on_cold_turn(monkeypatch):
@@ -801,7 +802,7 @@ def test_run_loop_cold_turn_defers_late_boop_until_gate_open(monkeypatch):
     warm-up poke still running), must not play the late-boop until the
     gate-open lead-in has elapsed — reproduces turn e30056c6's silent
     abandonment if unfixed."""
-    monkeypatch.setattr(wakeword, "WARMUP_LEAD_IN_MS", 2000)
+    monkeypatch.setattr(chime, "WARMUP_LEAD_IN_MS", 2000)
     cfg = _cfg(input_mode="alsa", capture_ms=1000, vad_no_speech_ms=200)
 
     silence_frames = [

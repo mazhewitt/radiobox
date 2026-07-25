@@ -13,6 +13,7 @@ from unittest import mock
 import pytest
 
 import audio_playback
+import chime
 import wakeword
 
 
@@ -26,8 +27,8 @@ def chime_dir(tmp_path, monkeypatch):
     d = tmp_path / "chimes"
     d.mkdir()
     (d / "timer-fire.wav").write_bytes(b"RIFF" + b"\x00" * 40)
-    monkeypatch.setattr(wakeword, "CHIME_DIR", d)
-    monkeypatch.setattr(wakeword, "CHIME_AUTO_SILENCE_S", 60)
+    monkeypatch.setattr(chime, "CHIME_DIR", d)
+    monkeypatch.setattr(chime, "CHIME_AUTO_SILENCE_S", 60)
     return d
 
 
