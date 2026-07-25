@@ -23,8 +23,12 @@ use super::OrchestratorContext;
 
 mod date_phrase;
 pub(crate) mod dispatch;
+#[cfg(test)]
+mod family_phrase_tests;
 mod format;
 mod intent;
+#[cfg(test)]
+mod intent_tests;
 mod next_any;
 mod vocab;
 
@@ -131,7 +135,7 @@ mod tests {
     use chrono::{NaiveDate, Weekday};
 
     use super::format::{render_for_intent, MR_GREEN_NETWORK_PROSE};
-    use super::intent::{intent_from_tool_stream, WasteIntent};
+    use super::intent::WasteIntent;
     use super::*;
     use crate::skills::mr_green_loader::{
         test_doubles::FakeMrGreenClient, MrGreenApiLoader, MrGreenClient,
@@ -159,234 +163,6 @@ mod tests {
             Arc::new(schedule()),
         ))))
         .with_mr_green(Box::new(MrGreenApiLoader::new(client)))
-    }
-
-    // ── parse_intent ──
-
-    #[test]
-    fn parse_intent_cardboard_claims() {
-        let i = parse_intent("when is the next cardboard collection?").unwrap();
-        assert_eq!(i, WasteIntent::Next(Stream::Karton));
-    }
-
-    #[test]
-    fn parse_intent_bin_day_maps_to_kehricht() {
-        let i = parse_intent("when's the next bin day?").unwrap();
-        assert_eq!(i, WasteIntent::Next(Stream::Kehricht));
-    }
-
-    #[test]
-    fn parse_intent_german_karton() {
-        let i = parse_intent("wann ist die nächste Kartonsammlung?").unwrap();
-        assert_eq!(i, WasteIntent::Next(Stream::Karton));
-    }
-
-    #[test]
-    fn parse_intent_is_tomorrow_yes_no() {
-        let i = parse_intent("is cardboard tomorrow?").unwrap();
-        assert_eq!(i, WasteIntent::IsTomorrow(Stream::Karton));
-    }
-
-    #[test]
-    fn parse_intent_is_today_yes_no() {
-        let i = parse_intent("is the paper collection today?").unwrap();
-        assert_eq!(i, WasteIntent::IsToday(Stream::Papier));
-    }
-
-    #[test]
-    fn parse_intent_next_any() {
-        assert_eq!(
-            parse_intent("what's the next collection"),
-            Some(WasteIntent::NextAny)
-        );
-        assert_eq!(
-            parse_intent("when is the next collection?"),
-            Some(WasteIntent::NextAny)
-        );
-    }
-
-    #[test]
-    fn parse_intent_unrelated_questions_dont_claim() {
-        // Per spec scenario: a bare time/date question must NOT claim.
-        assert!(parse_intent("what time is it?").is_none());
-        assert!(parse_intent("what's the date?").is_none());
-        // Per spec: a bare "when is the next thing" without a stream noun
-        // must NOT claim.
-        assert!(parse_intent("when is the next thing?").is_none());
-        // Weather utterance must not shadow.
-        assert!(parse_intent("what's the weather like").is_none());
-        // Timer.
-        assert!(parse_intent("how long left on the timer").is_none());
-        // BBC programme name that happens to contain ambiguous words.
-        assert!(parse_intent("play the news").is_none());
-    }
-
-    #[test]
-    fn parse_intent_ambiguous_tokens_without_collection_noun_dont_claim() {
-        // These all contain an ambiguous stream token (paper, leaves,
-        // trash, rubbish, bins) but no explicit waste-collection noun.
-        // Tightened in response to the critic finding "next paper round
-        // / when do the leaves fall / bio lessons".
-        assert!(parse_intent("next paper round").is_none());
-        assert!(parse_intent("what is the next paper episode").is_none());
-        assert!(parse_intent("when do the leaves fall").is_none());
-        assert!(parse_intent("the leaves are beautiful next week").is_none());
-        assert!(parse_intent("when is trash tv next on").is_none());
-        assert!(parse_intent("rubbish weather today").is_none());
-        assert!(parse_intent("what are my bio lessons next term").is_none());
-        // "bio" was removed from the vocab entirely.
-        assert!(parse_intent("bio lessons next term").is_none());
-    }
-
-    #[test]
-    fn parse_intent_ambiguous_tokens_with_collection_noun_do_claim() {
-        // The same ambiguous tokens become claimable when an explicit
-        // collection noun is present.
-        assert_eq!(
-            parse_intent("when is the next paper collection?"),
-            Some(WasteIntent::Next(Stream::Papier))
-        );
-        assert_eq!(
-            parse_intent("when is the next leaf collection?"),
-            Some(WasteIntent::Next(Stream::Laub))
-        );
-        assert_eq!(
-            parse_intent("when's the next rubbish pickup?"),
-            Some(WasteIntent::Next(Stream::Kehricht))
-        );
-    }
-
-    // ── Family phrases (real, collected from household) ──
-    //
-    // Each phrase below was supplied by the household as the way they
-    // actually ask. Per `feedback_picker_corpus_actual_family_phrasings`,
-    // these — not synthetic synonyms — drive both the regex and the
-    // picker corpus.
-
-    #[test]
-    fn family_phrase_1_cardboard_collection() {
-        assert_eq!(
-            parse_intent("When is the next cardboard collection?"),
-            Some(WasteIntent::Next(Stream::Karton))
-        );
-    }
-
-    #[test]
-    fn family_phrase_2_paper_or_cardboard_pickup() {
-        // "Is it paper or cardboard pickup this week?" — Karton wins
-        // (multi-stream utterance; cardboard appears first in vocab).
-        // The reply names "cardboard"; the family asked an either/or
-        // question and we pick the soonest of the two — fine in
-        // practice because the user can ask the more specific question
-        // if they want.
-        assert_eq!(
-            parse_intent("Is it paper or cardboard pickup this week?"),
-            Some(WasteIntent::Next(Stream::Karton))
-        );
-    }
-
-    #[test]
-    fn family_phrase_3_rubbish_on_the_street() {
-        // Disposal-locator path: "on the street" is the family idiom.
-        assert_eq!(
-            parse_intent("What time does the rubbish need to be on the street?"),
-            Some(WasteIntent::Next(Stream::Kehricht))
-        );
-    }
-
-    #[test]
-    fn family_phrase_4_put_garbage_out() {
-        // "put X out" path. "Garbage" is unambiguous on its own — the
-        // utterance shape just needs to reach the long-tail step.
-        assert_eq!(
-            parse_intent(
-                "Can I put the garbage out tonight, or does it have to wait until Tuesday?"
-            ),
-            Some(WasteIntent::Next(Stream::Kehricht))
-        );
-    }
-
-    #[test]
-    fn family_phrase_5_did_i_miss_green_waste_collection() {
-        // "collection" already in the noun list. Green waste is
-        // unambiguous.
-        assert_eq!(
-            parse_intent("Did I miss the green waste collection today?"),
-            Some(WasteIntent::Next(Stream::Gruengut))
-        );
-    }
-
-    #[test]
-    fn family_phrase_6_general_trash_day() {
-        // "<ambiguous-token> day" idiom — "trash day" is the British
-        // family phrasing. "Trash" is ambiguous on its own.
-        assert_eq!(
-            parse_intent("When is the next general trash day?"),
-            Some(WasteIntent::Next(Stream::Kehricht))
-        );
-    }
-
-    #[test]
-    fn family_phrase_7_compost_pickup_tomorrow() {
-        assert_eq!(
-            parse_intent("Is there a compost pickup tomorrow?"),
-            Some(WasteIntent::IsTomorrow(Stream::Gruengut))
-        );
-    }
-
-    #[test]
-    fn family_phrase_8_collect_paper_bundles() {
-        // "collect" added to the collection-noun list. Paper is
-        // ambiguous but "collect" satisfies the context check.
-        assert_eq!(
-            parse_intent("What day do they collect the paper bundles?"),
-            Some(WasteIntent::Next(Stream::Papier))
-        );
-    }
-
-    #[test]
-    fn family_phrase_9_next_cardboard_day() {
-        // Cardboard is unambiguous; this already worked via NEXT_RE.
-        assert_eq!(
-            parse_intent("When is the next cardboard day?"),
-            Some(WasteIntent::Next(Stream::Karton))
-        );
-    }
-
-    #[test]
-    fn family_phrase_extensions_dont_create_false_positives() {
-        // The day-idiom / on-the-street / put-out extensions must not
-        // claim unrelated utterances.
-        // "Throw the paper in the bin" — no stream token in waste sense.
-        assert!(parse_intent("throw the paper in the bin").is_none());
-        // "Trash this build" — no day idiom, no collection noun.
-        assert!(parse_intent("trash this build").is_none());
-        // "Find paper documents" — no waste context.
-        assert!(parse_intent("find paper documents").is_none());
-        // "Put the kettle out before tea" — "put" + "out" but no stream.
-        assert!(parse_intent("put the kettle out before tea").is_none());
-        // "On the street where you live" — no stream token at all.
-        assert!(parse_intent("on the street where you live").is_none());
-    }
-
-    #[test]
-    fn parse_intent_long_tail_pickup_phrasing() {
-        // "when do they pick up the cardboard" — the long-tail fallback
-        // should still catch this when the leading regexes miss.
-        let i = parse_intent("when do they pick up the cardboard").unwrap();
-        assert_eq!(i, WasteIntent::Next(Stream::Karton));
-    }
-
-    // ── intent_from_tool_stream ──
-
-    #[test]
-    fn intent_from_tool_stream_maps_canonical_ids() {
-        assert_eq!(
-            intent_from_tool_stream("karton"),
-            Some(WasteIntent::Next(Stream::Karton))
-        );
-        assert_eq!(intent_from_tool_stream("any"), Some(WasteIntent::NextAny));
-        assert_eq!(intent_from_tool_stream("garbage"), None);
     }
 
     // ── Reply templates (Task 6.2 snapshot equivalents) ──
@@ -498,108 +274,6 @@ mod tests {
     #[test]
     fn skill_id_is_waste_collection() {
         assert_eq!(WasteCollectionSkill::new().id(), "waste-collection");
-    }
-
-    // ── Mr. Green claim/vocab (task 5.1, 5.4) ──
-
-    #[test]
-    fn parse_intent_mr_green_next_day_claims_as_mr_green() {
-        // Spec scenario: "when is the next Mr Green day?" → Next(MrGreen).
-        assert_eq!(
-            parse_intent("when is the next Mr Green day?"),
-            Some(WasteIntent::Next(Stream::MrGreen))
-        );
-        // Variant brand-name forms.
-        assert_eq!(
-            parse_intent("when is the next mister green collection?"),
-            Some(WasteIntent::Next(Stream::MrGreen))
-        );
-        assert_eq!(
-            parse_intent("when's the next mr. green pickup?"),
-            Some(WasteIntent::Next(Stream::MrGreen))
-        );
-    }
-
-    #[test]
-    fn parse_intent_mr_green_is_on_weekday_claims_as_is_on_weekday() {
-        // Spec scenario: "is it Mr Green day on Monday?" → IsOnWeekday(MrGreen, Mon).
-        assert_eq!(
-            parse_intent("is it Mr Green day on Monday?"),
-            Some(WasteIntent::IsOnWeekday(Stream::MrGreen, Weekday::Mon))
-        );
-        assert_eq!(
-            parse_intent("is Tuesday a Mr Green day?"),
-            Some(WasteIntent::IsOnWeekday(Stream::MrGreen, Weekday::Tue))
-        );
-    }
-
-    #[test]
-    fn parse_intent_mr_green_de_phrasing() {
-        // Spec scenario: "wann ist die nächste Mr Green Abholung?" → Next(MrGreen).
-        assert_eq!(
-            parse_intent("wann ist die nächste Mr Green Abholung?"),
-            Some(WasteIntent::Next(Stream::MrGreen))
-        );
-    }
-
-    // ── Count-month (tasks 4.4, 5.2, 5.4) ──
-
-    #[test]
-    fn parse_intent_count_month_mr_green_claims() {
-        assert_eq!(
-            parse_intent("how many Mr Green days this month?"),
-            Some(WasteIntent::CountInMonth(Stream::MrGreen))
-        );
-    }
-
-    #[test]
-    fn parse_intent_count_month_cardboard_claims() {
-        // Spec scenario: count-month for municipal stream — cardboard.
-        assert_eq!(
-            parse_intent("how many cardboard pickups this month?"),
-            Some(WasteIntent::CountInMonth(Stream::Karton))
-        );
-        assert_eq!(
-            parse_intent("how many paper collections this month?"),
-            Some(WasteIntent::CountInMonth(Stream::Papier))
-        );
-    }
-
-    #[test]
-    fn parse_intent_count_month_de_phrasing_claims() {
-        assert_eq!(
-            parse_intent("wie viele Mr Green Tage diesen Monat?"),
-            Some(WasteIntent::CountInMonth(Stream::MrGreen))
-        );
-    }
-
-    // ── Cross-stream pickup phrasing (task 5.3, 5.5) ──
-
-    #[test]
-    fn parse_intent_cross_stream_pickup_routes_to_next_any() {
-        // Spec scenario: "what's the next pickup?" (no brand, no stream
-        // noun) MUST resolve to NextAny — NOT MrGreen.
-        assert_eq!(
-            parse_intent("what's the next pickup?"),
-            Some(WasteIntent::NextAny)
-        );
-        assert_eq!(
-            parse_intent("when is the next pickup?"),
-            Some(WasteIntent::NextAny)
-        );
-        // The legacy "collection" form still routes to NextAny.
-        assert_eq!(
-            parse_intent("what's the next collection?"),
-            Some(WasteIntent::NextAny)
-        );
-    }
-
-    #[test]
-    fn intent_from_tool_stream_maps_mr_green() {
-        assert_eq!(
-            intent_from_tool_stream("mr_green"),
-            Some(WasteIntent::Next(Stream::MrGreen))
-        );
     }
 
     // ── Count-month rendering shapes (task 4.3, 4.4) ──
@@ -826,27 +500,6 @@ mod tests {
         let prose = render_for_intent(WasteIntent::NextAny, today, &reg);
         assert!(prose.contains("Mr. Green"), "got: {prose}");
         assert!(!prose.contains("needs updating"), "got: {prose}");
-    }
-
-    // ── Non-claim regression (task 5.5) ──
-
-    #[test]
-    fn bare_next_pickup_does_not_resolve_to_mr_green() {
-        // CRITICAL: brand-name-less generic queries MUST NOT resolve as
-        // MrGreen. They must resolve to NextAny (cross-stream).
-        match parse_intent("when is the next pickup?") {
-            Some(WasteIntent::NextAny) => (),
-            other => panic!("expected NextAny, got {other:?}"),
-        }
-        match parse_intent("what's the next pickup?") {
-            Some(WasteIntent::NextAny) => (),
-            other => panic!("expected NextAny, got {other:?}"),
-        }
-        // "when is the next collection?" — same shape, legacy form.
-        match parse_intent("when is the next collection?") {
-            Some(WasteIntent::NextAny) => (),
-            other => panic!("expected NextAny, got {other:?}"),
-        }
     }
 
     #[test]
