@@ -35,6 +35,7 @@ use crate::weather_client::{GeocodeError, GeocodeHit, Horizon};
 
 mod clock;
 mod format;
+mod outcome;
 mod payload;
 mod prompts;
 #[cfg(test)]
@@ -42,6 +43,7 @@ mod tests_common;
 
 use clock::current_local_hour_minute;
 use format::{error_template, template_summary};
+use outcome::{geocode_failed_outcome, weather_outcome};
 use payload::{build_prose_user_content, pick_served_horizon};
 use prompts::{
     WEATHER_PROSE_SYSTEM_TODAY, WEATHER_PROSE_SYSTEM_TOMORROW, WEATHER_PROSE_SYSTEM_WEEK,
@@ -433,61 +435,6 @@ async fn resolve_location_override(
         geocode_res
     } else {
         ctx.state.geocoder.resolve(name).await
-    }
-}
-
-/// Geocode-failure outcome envelope (§5.5 of the change). The result
-/// carries `state = "geocode_failed"` and `location_requested` (the
-/// user's verbatim string). `activation_args.location` also carries the
-/// verbatim string — there is no canonical to override with on failure,
-/// and the spec's routing requirement says `intent.args.location` SHALL
-/// be the user-supplied string when `location` is present in the tool
-/// call.
-fn geocode_failed_outcome(
-    via: IntentVia,
-    horizon: Horizon,
-    name_requested: &str,
-    spoken: &str,
-) -> SkillOutcome {
-    SkillOutcome {
-        via,
-        tool: Some("weather_query".to_string()),
-        result: json!({
-            "command": "weather_query",
-            "state": "geocode_failed",
-            "horizon": horizon.as_str(),
-            "location_requested": name_requested,
-            "spoken": spoken,
-        }),
-        confirmation: None,
-        activation_args: json!({
-            "horizon": horizon.as_str(),
-            "location": name_requested,
-        }),
-        attributed_skill: Some("weather"),
-        follow_up: None,
-    }
-}
-
-fn weather_outcome(
-    via: IntentVia,
-    horizon: Horizon,
-    location: &str,
-    result: serde_json::Value,
-) -> SkillOutcome {
-    SkillOutcome {
-        via,
-        tool: Some("weather_query".to_string()),
-        result,
-        // Already spoken via dispatch_confirmation — the router must not
-        // double-speak.
-        confirmation: None,
-        activation_args: json!({
-            "horizon": horizon.as_str(),
-            "location": location,
-        }),
-        attributed_skill: Some("weather"),
-        follow_up: None,
     }
 }
 
