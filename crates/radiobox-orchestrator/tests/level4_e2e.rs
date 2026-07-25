@@ -139,7 +139,7 @@ async fn level4_e2e_offline_snapshot_assertions() {
 /// → real Spotify API → librespot playing) lives in task 11.x.
 #[test]
 fn level4_offline_spotify_mocked_llm_tool_call() {
-    use radiobox_orchestrator::skills::spotify::extract_structured_query;
+    use radiobox_orchestrator::skills::spotify::intent::extract_structured_query;
     use radiobox_voice::tools::ToolCall;
     use serde_json::json;
 
@@ -194,7 +194,7 @@ fn level4_offline_spotify_mocked_llm_tool_call() {
 /// unset for a bare podcast request (over-extraction guard).
 #[test]
 fn episode_selector_snapshots_carry_show_and_episode() {
-    use radiobox_orchestrator::skills::spotify::extract_structured_query;
+    use radiobox_orchestrator::skills::spotify::intent::extract_structured_query;
     use radiobox_voice::tools::ToolCall;
     use serde_json::json;
 

@@ -17,7 +17,7 @@
 //!
 //! Offline. No Ollama, no resolver, no Spotify Web API.
 
-use radiobox_orchestrator::skills::spotify::claim_regex_matches;
+use radiobox_orchestrator::skills::spotify::intent::claim_regex_matches;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
