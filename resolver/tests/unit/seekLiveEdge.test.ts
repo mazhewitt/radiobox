@@ -21,12 +21,14 @@ import {
   __setGetMpvPropertyForTests,
   __setContentRefForTests,
   __setPlaybackStateForTests,
-  __setProbeMasterReachableForTests,
-  __resetLiveShimReopenStateForTests,
   __triggerHandleDurationChangeForTests,
   initAudioOut,
   type ContentRef,
 } from '../../src/playback.js'
+import {
+  __setProbeMasterReachableForTests,
+  __resetLiveShimReopenStateForTests,
+} from '../../src/liveShimReopen.js'
 
 const SHIM_REF: ContentRef = {
   url: 'http://127.0.0.1:3000/live-shim/bbc_radio_fourfm.m3u8',

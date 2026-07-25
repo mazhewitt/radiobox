@@ -1,4 +1,5 @@
 import { deterministicLiveDashUrl } from './tiers/tier2MediaSelector.js'
+import type { ContentRef } from './playback.js'
 
 // ── Variant URL cache ─────────────────────────────────────────────────────────
 //
@@ -154,3 +155,57 @@ export async function buildShimManifest(stationId: string): Promise<string> {
 
   return transformRewindManifest(rewindBody, variantBaseUrl)
 }
+
+// ── Live-shim URL identity + reopen threshold ─────────────────────────────────
+//
+// Moved verbatim from playback.ts (decompose-oversized-source-files). The
+// reopen/swap bodies that consume these live in ./liveShimReopen.ts.
+
+/**
+ * How many seconds before the shim snapshot's EOF the proactive reopen fires.
+ * Default 45s; override via RADIOBOX_LIVE_SHIM_REOPEN_S.
+ */
+export const REOPEN_THRESHOLD_S: number = (() => {
+  const raw = process.env.RADIOBOX_LIVE_SHIM_REOPEN_S
+  const n = raw ? parseInt(raw, 10) : 45
+  return Number.isFinite(n) && n > 0 ? n : 45
+})()
+
+// ── Shim → master URL auto-swap (D9: two-mode shim) ───────────────────────────
+//
+// When mpv plays the shim URL after a rewind and the user listens forward to
+// the snapshot's edge, they've caught up to wall-clock live. We swap mpv from
+// the shim URL to BBC's master live URL so the session continues uninterrupted
+// at live without hitting EOF. The same machinery handles the explicit
+// `live_edge` mode in /seek and the watchdog EOF retry path.
+
+export type LiveShimReopenReason = 'auto_swap' | 'live_edge' | 'watchdog_eof_retry'
+
+// True when the contentRef is the local shim URL (rewound playback). The shim
+// URL is `http://127.0.0.1:<port>/live-shim/<station>.m3u8`; the master live
+// URL is BBC's Akamai URL. Both the loopback-origin anchor and the path
+// fragment must match — a URL with `/live-shim/` in its path but a non-loopback
+// origin is rejected (defends against a future external-source contentRef that
+// happens to share the path segment).
+const SHIM_URL_RE = /^https?:\/\/(?:127\.0\.0\.1|\[::1\]|localhost)(?::\d+)?\/live-shim\//
+export function isLiveShimUrl(contentRef: ContentRef | null): boolean {
+  if (!contentRef) return false
+  return SHIM_URL_RE.test(contentRef.url)
+}
+
+// Build a contentRef for BBC's master live URL from a shim-URL contentRef.
+// Used by the auto-swap and the live_edge mode to restart mpv on the master.
+export function masterUrlContentRef(shimRef: ContentRef): ContentRef | null {
+  const stationId = shimRef.stationId
+  if (!stationId) return null
+  return {
+    ...shimRef,
+    url: `${LIVE_HLS_BASE_URL_FOR_SWAP}/${stationId}.m3u8`,
+  }
+}
+
+// Mirror of LIVE_HLS_BASE_URL in tier2MediaSelector.ts. We avoid an import
+// loop here by hard-coding the same canonical UK Akamai base.
+const LIVE_HLS_BASE_URL_FOR_SWAP =
+  process.env.RADIOBOX_LIVE_HLS_BASE_URL
+    ?? 'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/uk/pc_hd_abr_v2/aks'

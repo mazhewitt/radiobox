@@ -19,15 +19,17 @@ import {
   __setContentRefForTests,
   __setKillMpvForTests,
   __setSendIpcCommandForTests,
-  __setProbeMasterReachableForTests,
   __triggerHandlePlaybackTimeChangeForTests,
   __triggerHandleDurationChangeForTests,
   __triggerHandleEofReachedForTests,
+  type ContentRef,
+} from '../../src/playback.js'
+import {
+  __setProbeMasterReachableForTests,
   __performLiveShimReopenForTests,
   __getLiveShimReopenInFlightForTests,
   __resetLiveShimReopenStateForTests,
-  type ContentRef,
-} from '../../src/playback.js'
+} from '../../src/liveShimReopen.js'
 
 // ── Fixture content refs ──────────────────────────────────────────────────────
 
