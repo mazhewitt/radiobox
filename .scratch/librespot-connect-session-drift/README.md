@@ -1,6 +1,6 @@
 # Librespot drifts off Spotify Connect after hours; needs auto-recovery
 
-Status: DEPLOYED 2026-07-12 (pending live drift observation, task 5.3 — watch Loki for the next natural drift: the watcher restart should fire before any failed user turn, or the reactive transfer-500 path should recover within the turn; then close). Prod verified: verify-pi green, driftwatch live, manual force-stop wrote the restart-completion stamp (10:38, ~11s restart). — `openspec/changes/librespot-drift-auto-recovery/`, task groups 1–4 complete, group 5 (deploy/verify/observe) in flight. The 2026-07-11 facets are folded in: host journal-signature driftwatch (proactive), restart-completion stamp gating the reclaim probe (zombie-re-registration race), transfer-500 retry within the reclaim window, and listed-but-500 recovery via the restart-only force-stop trigger.
+Status: ready-for-human (live drift observation — watch Loki for the next natural drift: the watcher restart should fire before any failed user turn, or the reactive transfer-500 path should recover within the turn; then close this issue). The OpenSpec change `librespot-drift-auto-recovery` was archived 2026-07-25 with its task 5.3 transferred HERE — this scratch issue is now the sole tracker for the observation. Prod verified 2026-07-12: verify-pi green, driftwatch live, manual force-stop wrote the restart-completion stamp (10:38, ~11s restart); task groups 1–4 complete. The 2026-07-11 facets are folded in: host journal-signature driftwatch (proactive), restart-completion stamp gating the reclaim probe (zombie-re-registration race), transfer-500 retry within the reclaim window, and listed-but-500 recovery via the restart-only force-stop trigger.
 
 Accepted gaps from critic review (watch for these during the live observation, task 5.3):
 - The driftwatch restart deliberately writes NO completion stamp (spec scopes the stamp to orchestrator-signalled restarts). A driftwatch restart racing a mid-turn reclaim/force-stop wait is safe by argument (the orchestrator's own trigger still fires and stamps), but is untested; if both restarts land in one turn the recovery can exceed the 20s window.
@@ -132,3 +132,12 @@ investigation task off the front.
   (c) the original ask — proactive drift detection so it never reaches a user
   turn. Repro unknown from the original filing is now partly answered: the
   drift signature in logs is the dealer-channel-closed reconnect loop.
+
+- 2026-07-18 (housekeeping sweep, task 5.3 check): NO natural drift yet.
+  Loki shows the driftwatch unit running continuously since 2026-07-12 11:02
+  ("watching radiobox-librespot journal threshold=3 window=90s cooldown=600s")
+  with zero drift-trigger/restart events, and no transfer-500 / force-stop /
+  reclaim lines in the orchestrator in the same 6-day window. Keep waiting —
+  historical inter-drift gaps were hours-to-days, so a quiet week is plausible
+  but getting long; if nothing by ~2026-07-26 consider closing on the strength
+  of the manual force-stop validation alone.

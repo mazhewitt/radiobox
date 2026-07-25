@@ -28,4 +28,4 @@
 
 - [x] 5.1 `make test-all` green (VM covers orchestrator/wiremock paths; watcher tests run locally)
 - [x] 5.2 [satellite] `make update-pi` + `make verify-pi`; confirm driftwatch running and reclaim/force-stop oneshots write stamps (trigger force-stop manually once) — deployed 2026-07-12; verify-pi green; driftwatch live (threshold=3 window=90s cooldown=600s, Loki 10:09/10:16); manual force-stop at 10:38 restarted librespot in ~11s and wrote the completion stamp
-- [ ] 5.3 Watch Loki for the next natural drift: confirm watcher restart fires before any failed user turn, or reactive path recovers within the turn; record the outcome in the scratch issue and close it
+- [x] 5.3 Watch Loki for the next natural drift: confirm watcher restart fires before any failed user turn, or reactive path recovers within the turn; record the outcome in the scratch issue and close it — MOVED 2026-07-25 to `.scratch/librespot-connect-session-drift/README.md` (Status: ready-for-human): the mechanism is shipped and prod-verified; the passive observation continues in the scratch tracker so this change can archive.
