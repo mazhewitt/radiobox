@@ -14,6 +14,13 @@ The same explicit-marker rule SHALL apply on the aggregator (ASR-degraded safety
 
 Utterances that include an explicit type-marker noun (`track`, `album`, `playlist`, `podcast`) SHALL claim the Spotify skill even when the literal word `spotify` is absent — the claim regex `\b(spotify|album|track|artist|playlist|podcast)\b` covers this surface and SHALL NOT be narrowed. The words `show` and `episode` SHALL NOT appear in the claim regex (`show` false-matches imperative utterances like "show me the weather"; `episode` has no useful surface without specific-episode-lookup support).
 
+When the scoped LLM emits `play_spotify` with an empty structured query AND no freeform `query` (bare "play spotify" — no extractable target), the orchestrator SHALL NOT treat this as a validation failure. Instead:
+
+- The orchestrator SHALL attempt to resume the account's current/last Spotify session via a warm resume (`PUT /v1/me/player/play` with no body — the live Spotify Web API player-state check). On success, playback resumes, the orchestrator SHALL speak a short confirmation ("Resuming Spotify.") and SHALL flip `current_provider` to Spotify, exactly as a normal play does.
+- When the warm resume reports no active session (404 → no active device / no active session), the orchestrator SHALL fall back to a cold replay of its own per-provider memory of the last content it successfully played this session (if any), using the SAME device-by-name lookup, reclaim-on-device-miss, transfer+play, and transfer-failure drift-recovery machinery the entity-ful play path uses (per the `spotify-speaker-reclaim` requirement, which is scoped to "a user-initiated `play_spotify`", not narrowed to entity-ful plays). On success this is treated identically to the warm-resume success case (spoken confirmation, provider flip). When the device lookup misses and reclaim does not restore the device within its timeout, or the transfer keeps failing after drift recovery, the orchestrator SHALL speak the same terminal error the entity-ful path would speak in the equivalent situation — this is NOT downgraded to a clarification.
+- When there is neither a live resumable session NOR local per-provider memory to fall back to, the orchestrator SHALL speak the existing prompt-for-target text ("What would you like to play on Spotify?") as a **successful turn that opens a spoken clarification follow-up window**, NOT as a `Validation`-kind skill failure. The turn's outcome SHALL be recorded as a successful dispatch (not a validation/failure outcome), and no error TTS span SHALL fire for this case.
+- When the Spotify Web API itself errors (5xx, transport error, etc.) while checking or resuming, the orchestrator SHALL map the error via the same error-to-spoken-text mapping used for the entity-ful play path (unchanged).
+
 #### Scenario: User asks to play a track "by" a specific artist
 
 - **WHEN** the user utters "play running up that hill by placebo on Spotify"
@@ -141,6 +148,51 @@ Utterances that include an explicit type-marker noun (`track`, `album`, `playlis
 - **WHEN** the aggregator (ASR-degraded safety-net) path dispatches `play_spotify(show = "Hard Fork")`
 - **THEN** the orchestrator resolves the show, fetches the most-recent episode, and plays `{"uris": ["spotify:episode:<id>"]}`
 - **AND** the behaviour matches the regex-claim path (including the show-context fallback on lookup failure)
+
+#### Scenario: Bare "play spotify" resumes a live session
+
+- **WHEN** the user utters "play spotify" with no extractable target
+- **AND** the scoped LLM emits `play_spotify` with no structured fields and an empty `query`
+- **AND** the account has a resumable session (a warm `PUT /v1/me/player/play` with no body succeeds)
+- **THEN** the orchestrator does NOT search or treat this as a validation error
+- **AND** playback resumes without any device lookup or transfer call
+- **AND** the orchestrator speaks a short confirmation ("Resuming Spotify.")
+- **AND** `current_provider` flips to Spotify
+
+#### Scenario: Bare "play spotify" cold-replays this session's last content
+
+- **WHEN** the user utters "play spotify" with no extractable target
+- **AND** the warm resume (`PUT /v1/me/player/play` with no body) returns 404 (no active device/session)
+- **AND** the orchestrator has a per-provider memory of Spotify content it played earlier this session
+- **THEN** the orchestrator looks up the kitchen (`Radiobox`) device by name, transfers to it, and plays the remembered context
+- **AND** speaks the "Resuming Spotify." confirmation
+- **AND** `current_provider` flips to Spotify
+
+#### Scenario: Bare "play spotify" cold-replay recovers a hijacked/drifted kitchen device exactly like an entity-ful play
+
+- **WHEN** the user utters "play spotify" with no extractable target
+- **AND** the warm resume returns 404
+- **AND** the orchestrator has a per-provider memory of Spotify content it played earlier this session
+- **AND** the kitchen (`Radiobox`) device is absent from `GET /v1/me/player/devices` (hijacked) OR is listed but its transfer 5xxs (drifted)
+- **THEN** the orchestrator triggers reclaim (device-absent case) or the restart-only force-stop trigger (listed-but-drifted case), waits for the device to become usable within the bounded timeout, and retries the cold-replay play exactly once — the SAME recovery the entity-ful play path performs per `spotify-speaker-reclaim`
+- **AND** on recovery, playback resumes, the "Resuming Spotify." confirmation is spoken, and `current_provider` flips to Spotify
+- **AND** if recovery does not complete within the timeout, the orchestrator speaks the same terminal offline/unreachable error the entity-ful path would speak — NOT a clarification
+
+#### Scenario: Bare "play spotify" with nothing to resume opens a clarification, not a validation error
+
+- **WHEN** the user utters "play spotify" with no extractable target
+- **AND** the warm resume returns 404
+- **AND** the orchestrator has no per-provider memory of Spotify content played this session
+- **THEN** the orchestrator speaks "What would you like to play on Spotify?" as a spoken clarification follow-up
+- **AND** the turn is recorded as a successful dispatch, NOT a `Validation`-kind skill failure
+- **AND** no error TTS span fires for this turn
+
+#### Scenario: A Spotify API error while checking a bare play's resumability is mapped like any other Spotify error
+
+- **WHEN** the user utters "play spotify" with no extractable target
+- **AND** the warm resume call fails with a 5xx (not a 404)
+- **THEN** the orchestrator does NOT open a clarification and does NOT attempt a cold replay
+- **AND** the failure is mapped through the same error-to-spoken-text mapping used for the entity-ful play path (e.g. "Sorry, Spotify isn't reachable right now.")
 
 ### Requirement: Spotify Connect receiver runs as a pinned-version librespot container outside the gluetun netns
 
