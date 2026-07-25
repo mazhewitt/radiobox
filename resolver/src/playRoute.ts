@@ -329,7 +329,7 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
     },
   }, async (req, reply) => {
     const { position_s, delta_s, mode } = req.body as { position_s?: number; delta_s?: number; mode?: string }
-    const seekMode: import('./playback.js').SeekMode = mode === 'relative_back_from_live'
+    const seekMode: import('./seek.js').SeekMode = mode === 'relative_back_from_live'
       ? 'relative_back_from_live'
       : mode === 'live_edge'
         ? 'live_edge'

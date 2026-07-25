@@ -15,13 +15,13 @@
  */
 import { beforeEach, afterEach, describe, it, expect } from 'vitest'
 import {
-  __seekPlaybackBodyForTests,
   __setKillMpvForTests,
   __setContentRefForTests,
   __setPlaybackStateForTests,
   initAudioOut,
   type ContentRef,
 } from '../../src/playback.js'
+import { __seekPlaybackBodyForTests } from '../../src/seek.js'
 import {
   __setSendIpcCommandForTests,
   __setGetMpvPropertyForTests,

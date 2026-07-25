@@ -10,11 +10,11 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  __seekPlaybackBodyForTests,
   __setContentRefForTests,
   __setPlaybackStateForTests,
   initAudioOut,
 } from '../../src/playback.js'
+import { __seekPlaybackBodyForTests } from '../../src/seek.js'
 import {
   __setSendIpcCommandForTests,
   __setGetMpvPropertyForTests,
