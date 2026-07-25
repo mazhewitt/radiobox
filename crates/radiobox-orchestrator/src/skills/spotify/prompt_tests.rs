@@ -225,7 +225,6 @@ fn prompt_fragment_strips_show_recency_filler() {
     }
 }
 
-
 /// Build a SpotifyClient suitable for prompt/tool shape-checks. The
 /// client is permanently degraded — these tests inspect static
 /// prompt fragments and tool schemas that never touch the client.

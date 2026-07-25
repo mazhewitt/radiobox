@@ -139,8 +139,8 @@ pub(super) const SPOTIFY_RESUME_CONFIRMATION: &str = "Resuming Spotify.";
 pub(super) const SPOTIFY_EPISODE_NOT_FOUND: &str = "I couldn't find that episode.";
 /// Date selection on a show whose episodes only report month/year
 /// precision — we can't honour a by-day request.
-pub(super) const SPOTIFY_EPISODE_COARSE_PRECISION: &str = "I can't pick an episode by day for that show.";
-
+pub(super) const SPOTIFY_EPISODE_COARSE_PRECISION: &str =
+    "I can't pick an episode by day for that show.";
 
 pub(super) fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
     use radiobox_voice::VoiceError;
