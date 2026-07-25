@@ -32,9 +32,10 @@ import requests
 import audio_playback
 import canned
 import chime
+import config
 import wakeword
 import warmup
-from wakeword import Config
+from config import Config
 
 
 @pytest.fixture(autouse=True)

@@ -19,8 +19,9 @@ import pytest
 
 import audio_playback
 import canned
+import config
 import wakeword
-from wakeword import Config
+from config import Config
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

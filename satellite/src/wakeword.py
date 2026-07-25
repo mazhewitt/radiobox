@@ -36,6 +36,7 @@ from openwakeword.model import Model
 import audio_playback
 import canned
 import chime
+import config
 import follow_up
 import warmup
 import wake_clips
@@ -71,65 +72,8 @@ SAMPLE_RATE = 16000
 # 80 ms at 16 kHz; OpenWakeWord recommends this chunk size for its predict() loop.
 FRAME_SAMPLES = 1280
 FRAME_BYTES = FRAME_SAMPLES * 2
-DEFAULT_CONFIDENCE = 0.5
-DEFAULT_CAPTURE_MS = 4000
-DEFAULT_MODEL = "hey_jarvis"
-DEFAULT_LISTENING_START_TIMEOUT_S = 0.5
-# Same shape as /listening/start — fire-and-forget with a short timeout.
-# The orchestrator's watchdog backstops failures, so retrying is wasted.
-DEFAULT_LISTENING_CANCEL_TIMEOUT_S = 0.5
-DEFAULT_VAD_TAIL_MS = 300
-# Lowered 1500 → 1000 → 500: this threshold gates how fast the late-boop
-# fires after the user says only "hey jarvis". 500 ms keeps the "go ahead"
-# cue snappy; if it ever feels like users get cut off mid-thought, the
-# follow-up second-window VAD (DEFAULT_SECOND_WINDOW_NO_SPEECH_MS) gives
-# them ~3 s after the boop.
-DEFAULT_VAD_NO_SPEECH_MS = 500
-# After the late-boop fires, capture re-opens for a second window so the
-# user can speak their command in response. The user is explicitly waiting
-# for the boop cue here, so allow ~3s before giving up — vs the first
-# window's tighter 1s which is tuned to fire the boop quickly when nothing
-# follows the wake word.
-DEFAULT_SECOND_WINDOW_NO_SPEECH_MS = 3000
-DEFAULT_VAD_THRESHOLD = 0.5
-# Pre-capture ring buffer depth. Sized to fit the "hey jarvis" wake phrase
-# (~600 ms typical) so the dispatched WAV begins right before the wake
-# phrase. Trimmed from 1500 → 600 ms to reduce pre-wake radio/chime bleed
-# when audio is playing (see .scratch/preroll-radio-bleed-needs-aec — the
-# full fix is hardware AEC on the XVF3800). The orchestrator strips the
-# wake phrase from the ASR transcript before LLM invocation.
-DEFAULT_PREROLL_MS = 600
 # Frame duration in milliseconds (FRAME_SAMPLES / SAMPLE_RATE * 1000).
 FRAME_MS = (FRAME_SAMPLES * 1000) // SAMPLE_RATE  # 80
-# Require sustained continuous speech before the silence-tail endpoint can
-# trigger. Filters out brief noise (music fade-out leaking through the mic
-# during /listening/start audio duck, throat clearing, breath) so the loop
-# doesn't endpoint on a 32-ms blip before the user has actually started
-# speaking the command. Set to 0 to restore the old "any chunk counts"
-# behaviour.
-DEFAULT_VAD_MIN_SPEECH_MS = 200
-# voice-reliability/02-vad-short-command-endpointing: a short imperative
-# ("stop", "resume") spoken promptly after the wake word can have its speech
-# energy sitting mostly (or entirely) in the preroll span, with only a
-# fast-decaying tail crossing into the live capture window — too brief to
-# satisfy DEFAULT_VAD_MIN_SPEECH_MS's normal 200 ms consecutive-speech gate
-# (corpus replay: 2026-07-24 turns 911ce25a "Jarvis, resume" and 0b112f9a
-# "Jarvis stop" both showed continuous VAD-positive speech right up to and
-# across the preroll/capture boundary, but only 32-96 ms of it landed in the
-# live window). When the last `DEFAULT_VAD_PREROLL_BOUNDARY_MS` of the
-# preroll was continuously above `vad_threshold` (checked once, before
-# window 1 opens — see `preroll_tail_has_speech`), the first window's
-# min-speech gate is relaxed to "any single chunk counts" (min_speech_ms=0)
-# for that call only — the preroll already supplied the sustained-speech
-# evidence min_speech_ms normally requires live. This does NOT touch the
-# false-wake corpus (verified: all 6 known 2026-07-24 false-wake clips have
-# ZERO post-wake VAD-positive chunks, so the relaxed gate has nothing to
-# latch onto) but DOES let some wake-word-only utterances (whose trailing
-# "...arvis" decay is acoustically indistinguishable from a real command's
-# decay at this boundary) through to dispatch instead of the boop/second-
-# window path — a disclosed, accepted trade-off, see the
-# vad-short-command-endpointing change proposal for the corpus numbers.
-DEFAULT_VAD_PREROLL_BOUNDARY_MS = 96
 # silero v5 is fixed at 512 samples per chunk at 16 kHz (32 ms).
 VAD_CHUNK_SAMPLES = 512
 VAD_CHUNK_MS = (VAD_CHUNK_SAMPLES * 1000) // SAMPLE_RATE  # 32
@@ -184,189 +128,6 @@ def audio_loop_liveness(enabled: bool) -> tuple[bool, int]:
     if not enabled or not _audio_loop_started:
         return True, age_ms
     return age_ms <= FREEZE_THRESHOLD_MS, age_ms
-
-
-@dataclass(frozen=True)
-class Config:
-    enabled: bool
-    input_mode: str
-    capture_device: str
-    fixture_path: Path | None
-    model_name: str
-    confidence: float
-    capture_ms: int
-    orchestrator_url: str
-    request_timeout_s: float
-    listening_start_timeout_s: float
-    listening_cancel_timeout_s: float = DEFAULT_LISTENING_CANCEL_TIMEOUT_S
-    vad_tail_ms: int = DEFAULT_VAD_TAIL_MS
-    vad_no_speech_ms: int = DEFAULT_VAD_NO_SPEECH_MS
-    vad_threshold: float = DEFAULT_VAD_THRESHOLD
-    vad_min_speech_ms: int = DEFAULT_VAD_MIN_SPEECH_MS
-    # voice-reliability/02-vad-short-command-endpointing: see
-    # DEFAULT_VAD_PREROLL_BOUNDARY_MS docstring. 0 disables the relaxed-gate
-    # check entirely (window 1 always uses the full vad_min_speech_ms gate).
-    vad_preroll_boundary_ms: int = DEFAULT_VAD_PREROLL_BOUNDARY_MS
-    # voice-reliability/02-vad-short-command-endpointing: prime the live
-    # capture VAD with the preroll audio before window 1 opens, instead of
-    # starting cold. See `prime_vad_with_preroll`. Default on; the knob
-    # exists as an escape hatch if priming ever proves troublesome on real
-    # hardware (extra per-wake VAD inference over ~preroll_ms of audio).
-    vad_prime_from_preroll: bool = True
-    preroll_ms: int = DEFAULT_PREROLL_MS
-    # When true, the preroll-rescue path is allowed to fire even when
-    # `/listening/start` reports that audio WAS playing. Set on hardware
-    # with reliable AEC (e.g. Jabra Chat 50, ReSpeaker XVF3800) where the
-    # mic-captured preroll is substantially cleaner than the raw playback
-    # signal — the post-wake portion can be trusted to contain only the
-    # user's command. Default false preserves UTM-safe behaviour (no AEC,
-    # preroll would be radio audio).
-    hardware_aec: bool = False
-    # defer-speech-ack-with-tick: speech-end tick + deferred speech ack.
-    ack_grace_ms: int = 1500
-    tick_enabled: bool = True
-    tick_volume_db: float = 0.0
-    # wake-speaker-warmup: play a quiet warm-up signal at wake detection so the
-    # kitchen amplifier's signal-sensing input gate is open before the reply.
-    warmup_enabled: bool = False
-    # detector-config-hardening: three independent, env-gated false-wake
-    # defences. All default OFF (0 / unset / False) so dev VMs and fixtures
-    # keep today's single-frame-fires-bare-Model behaviour unless a knob is
-    # explicitly set — live tuning (which values, one at a time) is a later,
-    # human-driven step (.scratch/wake-false-activation-reduction).
-    #
-    # Require N consecutive frames above `confidence` before predict() fires
-    # (openwakeword's `patience` mechanism). 0 = off (today's single-frame
-    # behaviour). Costs up to N * FRAME_MS of wake latency.
-    wake_patience: int = 0
-    # Constructs the detector Model with Silero VAD gating the trigger
-    # pre-fire (`Model(vad_threshold=X)`). 0 = unset/off — bare construction.
-    # Distinct from `vad_threshold` above, which gates the POST-wake capture
-    # endpoint, not the detector itself.
-    wake_detector_vad_threshold: float = 0.0
-    # Constructs the detector Model with Speex noise suppression
-    # (`Model(enable_speex_noise_suppression=True)`), Linux-only.
-    wake_speex_ns: bool = False
-
-
-def load_config() -> Config:
-    def _bool(name: str, default: bool) -> bool:
-        raw = os.environ.get(name)
-        if raw is None:
-            return default
-        return raw.strip().lower() in {"1", "true", "yes", "on"}
-
-    def _required(name: str) -> str:
-        value = os.environ.get(name)
-        if not value:
-            raise RuntimeError(f"required env var {name} is unset")
-        return value
-
-    input_mode = os.environ.get("RADIOBOX_WAKE_INPUT", "alsa").strip().lower()
-    if input_mode not in {"alsa", "fixture"}:
-        raise RuntimeError(
-            f"RADIOBOX_WAKE_INPUT must be 'alsa' or 'fixture', got {input_mode!r}"
-        )
-
-    fixture_path: Path | None = None
-    if input_mode == "fixture":
-        fixture_path = Path(_required("RADIOBOX_WAKE_FIXTURE_PATH"))
-
-    return Config(
-        enabled=_bool("RADIOBOX_WAKE_ENABLED", True),
-        input_mode=input_mode,
-        capture_device=os.environ.get("RADIOBOX_WAKE_CAPTURE_DEVICE", "default"),
-        fixture_path=fixture_path,
-        model_name=os.environ.get("RADIOBOX_WAKE_MODEL", DEFAULT_MODEL),
-        confidence=float(
-            os.environ.get("RADIOBOX_WAKE_CONFIDENCE", str(DEFAULT_CONFIDENCE))
-        ),
-        capture_ms=int(
-            os.environ.get("RADIOBOX_WAKE_CAPTURE_MS", str(DEFAULT_CAPTURE_MS))
-        ),
-        orchestrator_url=_required("RADIOBOX_ORCHESTRATOR_URL").rstrip("/"),
-        # INVARIANT: this read timeout must stay comfortably ABOVE the
-        # orchestrator's intent-LLM deadline plus TTS-dispatch headroom
-        # (RADIOBOX_INTENT_LLM_DEADLINE_SECS, default 10 — see
-        # VoiceConfig::for_intent in crates/radiobox-voice/src/types.rs).
-        # If this fires first, the orchestrator's spoken error goes to a
-        # closed socket and the turn is silently swallowed (prod incident
-        # 2026-07-08, .scratch/voice-turn-mixup/03-*).
-        request_timeout_s=float(os.environ.get("RADIOBOX_WAKE_TIMEOUT_S", "30")),
-        listening_start_timeout_s=float(
-            os.environ.get(
-                "RADIOBOX_WAKE_LISTENING_START_TIMEOUT_S",
-                str(DEFAULT_LISTENING_START_TIMEOUT_S),
-            )
-        ),
-        listening_cancel_timeout_s=float(
-            os.environ.get(
-                "RADIOBOX_WAKE_LISTENING_CANCEL_TIMEOUT_S",
-                str(DEFAULT_LISTENING_CANCEL_TIMEOUT_S),
-            )
-        ),
-        vad_tail_ms=int(
-            os.environ.get("RADIOBOX_WAKE_VAD_TAIL_MS", str(DEFAULT_VAD_TAIL_MS))
-        ),
-        vad_no_speech_ms=int(
-            os.environ.get(
-                "RADIOBOX_WAKE_VAD_NO_SPEECH_MS", str(DEFAULT_VAD_NO_SPEECH_MS)
-            )
-        ),
-        vad_threshold=float(
-            os.environ.get("RADIOBOX_WAKE_VAD_THRESHOLD", str(DEFAULT_VAD_THRESHOLD))
-        ),
-        vad_min_speech_ms=int(
-            os.environ.get(
-                "RADIOBOX_WAKE_VAD_MIN_SPEECH_MS", str(DEFAULT_VAD_MIN_SPEECH_MS)
-            )
-        ),
-        vad_preroll_boundary_ms=int(
-            os.environ.get(
-                "RADIOBOX_WAKE_VAD_PREROLL_BOUNDARY_MS",
-                str(DEFAULT_VAD_PREROLL_BOUNDARY_MS),
-            )
-        ),
-        vad_prime_from_preroll=_bool("RADIOBOX_WAKE_VAD_PRIME_FROM_PREROLL", True),
-        preroll_ms=int(
-            os.environ.get("RADIOBOX_WAKE_PREROLL_MS", str(DEFAULT_PREROLL_MS))
-        ),
-        hardware_aec=_bool("RADIOBOX_WAKE_HARDWARE_AEC", False),
-        ack_grace_ms=int(os.environ.get("RADIOBOX_ACK_GRACE_MS", "1500")),
-        tick_enabled=_bool("RADIOBOX_TICK_ENABLED", True),
-        tick_volume_db=float(os.environ.get("RADIOBOX_TICK_VOLUME_DB", "0")),
-        warmup_enabled=_bool("RADIOBOX_WARMUP_ENABLED", False),
-        wake_patience=_non_negative_int(
-            "RADIOBOX_WAKE_PATIENCE",
-            int(os.environ.get("RADIOBOX_WAKE_PATIENCE", "0")),
-        ),
-        wake_detector_vad_threshold=_non_negative_float(
-            "RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD",
-            float(os.environ.get("RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD", "0")),
-        ),
-        wake_speex_ns=_bool("RADIOBOX_WAKE_SPEEX_NS", False),
-    )
-
-
-def _non_negative_int(name: str, value: int) -> int:
-    """Clamp a negative detector-hardening knob to 0 (off) with a WARN,
-    rather than silently propagating a nonsensical negative patience count."""
-    if value < 0:
-        LOG.warning(
-            "%s=%d is negative; treating as disabled (0)", name, value
-        )
-        return 0
-    return value
-
-
-def _non_negative_float(name: str, value: float) -> float:
-    """Float counterpart of `_non_negative_int` for the VAD-threshold knob."""
-    if value < 0:
-        LOG.warning(
-            "%s=%s is negative; treating as disabled (0)", name, value
-        )
-        return 0.0
-    return value
 
 
 # dBFS floor applied when the R-channel window contains only digital silence
@@ -619,7 +380,7 @@ def encode_wav(samples_int16: np.ndarray) -> bytes:
 
 
 def dispatch(
-    cfg: Config,
+    cfg: config.Config,
     wav_bytes: bytes,
     *,
     confidence: float,
@@ -679,7 +440,7 @@ def dispatch(
             return None
 
 
-def post_listening_cancel(cfg: "Config", token: object | None) -> bool:
+def post_listening_cancel(cfg: "config.Config", token: object | None) -> bool:
     """POST `/listening/cancel` to release the orchestrator's listen
     window when the satellite gives up without dispatching `/listen`.
 
@@ -775,7 +536,7 @@ def _play_tick_blocking(path: Path, volume_db: float) -> None:
         LOG.warning("tick.playback_failed err=%s", err)
 
 
-def play_tick(cfg: Config) -> None:
+def play_tick(cfg: config.Config) -> None:
     """Fire-and-forget speech-end tick on the canned-ack ALSA sink.
 
     No-op when `RADIOBOX_TICK_ENABLED=false` or when the tick asset is
@@ -1378,7 +1139,7 @@ def vad_endpointed_capture(
 
 
 def _dispatch_and_arm(
-    cfg: Config,
+    cfg: config.Config,
     wav_bytes: bytes,
     *,
     confidence: float,
@@ -1394,7 +1155,7 @@ def _dispatch_and_arm(
 
 
 def dispatch_async(
-    cfg: Config,
+    cfg: config.Config,
     wav_bytes: bytes,
     *,
     confidence: float,
@@ -1416,7 +1177,7 @@ def dispatch_async(
 
 
 def _execute_dispatch(
-    cfg: Config,
+    cfg: config.Config,
     action,
     *,
     turn_id: str,
@@ -1467,7 +1228,7 @@ def _execute_dispatch(
 
 
 def _run_second_window(
-    cfg: Config,
+    cfg: config.Config,
     frames: Iterator[np.ndarray],
     vad,
     *,
@@ -1510,7 +1271,7 @@ def _run_second_window(
     # Second window is more patient than the first: the user heard a "go
     # ahead" prompt and now needs time to start speaking.
     second_no_speech_ms = max(
-        cfg.vad_no_speech_ms, DEFAULT_SECOND_WINDOW_NO_SPEECH_MS
+        cfg.vad_no_speech_ms, config.DEFAULT_SECOND_WINDOW_NO_SPEECH_MS
     )
     with trace_span(
         "wake.capture_after_boop",
@@ -1586,7 +1347,7 @@ def _run_second_window(
 
 
 def _run_follow_up_window(
-    cfg: Config,
+    cfg: config.Config,
     frames: Iterator[np.ndarray],
     vad,
     *,
@@ -1626,7 +1387,7 @@ def _run_follow_up_window(
         # but never wait past the window deadline.
         no_speech_ms = min(
             remaining_ms,
-            max(cfg.vad_no_speech_ms, DEFAULT_SECOND_WINDOW_NO_SPEECH_MS),
+            max(cfg.vad_no_speech_ms, config.DEFAULT_SECOND_WINDOW_NO_SPEECH_MS),
         )
         with trace_span(
             "follow_up.capture",
@@ -1699,7 +1460,7 @@ def _run_follow_up_window(
             post_listening_cancel(cfg, listen_token)
 
 
-def run_loop(cfg: Config) -> None:
+def run_loop(cfg: config.Config) -> None:
     LOG.info(
         "starting detector model=%s confidence=%.2f capture_ms=%d "
         "vad_tail_ms=%d vad_no_speech_ms=%d input=%s",
@@ -2117,7 +1878,7 @@ def idle_forever() -> None:
         time.sleep(3600)
 
 
-def get_health_snapshot(cfg: Config) -> dict:
+def get_health_snapshot(cfg: config.Config) -> dict:
     """Return a runtime health snapshot for the wakeword service.
     
     This is a shared snapshot used by both the loopback /health endpoint
@@ -2186,13 +1947,13 @@ def get_health_snapshot(cfg: Config) -> dict:
     return result
 
 
-def health_handler(cfg: Config):
+def health_handler(cfg: config.Config):
     """Handle loopback /health requests."""
     snapshot = get_health_snapshot(cfg)
     return json.dumps(snapshot, indent=2)
 
 
-def run_health_server(cfg: Config, port: int = 8081) -> None:
+def run_health_server(cfg: config.Config, port: int = 8081) -> None:
     """Run a loopback-only HTTP server for health checks + the timer-chime
     endpoints (voice-timers §4.1).
 
@@ -2362,7 +2123,7 @@ def main() -> int:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     try:
-        cfg = load_config()
+        cfg = config.load_config()
     except RuntimeError as err:
         LOG.error("config error: %s", err)
         return 2

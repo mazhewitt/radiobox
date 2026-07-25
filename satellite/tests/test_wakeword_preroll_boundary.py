@@ -27,6 +27,7 @@ import pytest
 
 import audio_playback
 import canned
+import config
 import wakeword
 from wakeword import (
     SileroVoiceActivityDetector,
@@ -161,9 +162,9 @@ def test_load_config_preroll_boundary_defaults(monkeypatch):
     ):
         monkeypatch.delenv(name, raising=False)
 
-    cfg = wakeword.load_config()
+    cfg = config.load_config()
 
-    assert cfg.vad_preroll_boundary_ms == wakeword.DEFAULT_VAD_PREROLL_BOUNDARY_MS
+    assert cfg.vad_preroll_boundary_ms == config.DEFAULT_VAD_PREROLL_BOUNDARY_MS
     assert cfg.vad_prime_from_preroll is True
 
 
@@ -172,7 +173,7 @@ def test_load_config_preroll_boundary_env_overrides(monkeypatch):
     monkeypatch.setenv("RADIOBOX_WAKE_VAD_PREROLL_BOUNDARY_MS", "0")
     monkeypatch.setenv("RADIOBOX_WAKE_VAD_PRIME_FROM_PREROLL", "false")
 
-    cfg = wakeword.load_config()
+    cfg = config.load_config()
 
     assert cfg.vad_preroll_boundary_ms == 0
     assert cfg.vad_prime_from_preroll is False
@@ -205,7 +206,7 @@ class _FakeOkResponse:
         return {"result": {}}
 
 
-def _alsa_cfg(**overrides) -> wakeword.Config:
+def _alsa_cfg(**overrides) -> config.Config:
     base = dict(
         enabled=True,
         input_mode="alsa",
@@ -225,7 +226,7 @@ def _alsa_cfg(**overrides) -> wakeword.Config:
         vad_prime_from_preroll=True,
     )
     base.update(overrides)
-    return wakeword.Config(**base)
+    return config.Config(**base)
 
 
 def test_window1_min_speech_relaxed_when_preroll_boundary_speech(monkeypatch):
@@ -344,7 +345,7 @@ def test_window1_priming_invoked_when_enabled(monkeypatch):
 # --- fixture-mode scoping (both mechanisms are alsa-only) ------------------
 
 
-def _fixture_cfg(fixture_path: Path, **overrides) -> wakeword.Config:
+def _fixture_cfg(fixture_path: Path, **overrides) -> config.Config:
     base = dict(
         enabled=True,
         input_mode="fixture",
@@ -364,7 +365,7 @@ def _fixture_cfg(fixture_path: Path, **overrides) -> wakeword.Config:
         vad_prime_from_preroll=True,
     )
     base.update(overrides)
-    return wakeword.Config(**base)
+    return config.Config(**base)
 
 
 def test_fixture_mode_never_invokes_preroll_boundary_check_or_priming(monkeypatch, tmp_path):

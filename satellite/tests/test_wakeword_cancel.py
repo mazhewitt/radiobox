@@ -24,8 +24,9 @@ import pytest
 import requests
 
 import canned
+import config
 import wakeword
-from wakeword import Config
+from config import Config
 
 
 def _alsa_cfg() -> Config:

@@ -15,8 +15,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import config
 import wakeword
-from wakeword import Config
+from config import Config
 
 
 def _write_silence_wav(path: Path, duration_ms: int = 600) -> None:

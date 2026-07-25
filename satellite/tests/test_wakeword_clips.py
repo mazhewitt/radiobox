@@ -10,8 +10,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import config
 import wakeword
-from wakeword import Config
+from config import Config
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RADIO4_WAV = REPO_ROOT / "sounds" / "wake-play-radio4.wav"

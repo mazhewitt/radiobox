@@ -21,10 +21,12 @@ import pytest
 
 # Use the same import pattern as the other satellite tests.
 try:
+    import config
     import wakeword
 except ModuleNotFoundError:
     import sys
     sys.path.insert(0, "src")
+    import config
     import wakeword
 
 
@@ -243,8 +245,8 @@ def test_alsa_frames_zero_r_channel_reports_floor(monkeypatch):
 # Helpers for Group 3 — run_loop frame counter + journald emission tests
 # ---------------------------------------------------------------------------
 
-def _alsa_cfg(*, hardware_aec: bool = False) -> wakeword.Config:
-    return wakeword.Config(
+def _alsa_cfg(*, hardware_aec: bool = False) -> config.Config:
+    return config.Config(
         enabled=True,
         input_mode="alsa",
         capture_device="default",

@@ -16,8 +16,9 @@ import pytest
 import requests
 
 import chime
+import config
 import wakeword
-from wakeword import Config
+from config import Config
 
 
 @pytest.fixture

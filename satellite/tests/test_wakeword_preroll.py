@@ -14,8 +14,10 @@ import numpy as np
 import pytest
 
 import canned
+import config
 import wakeword
-from wakeword import Config, PrerollBuffer
+from config import Config
+from wakeword import PrerollBuffer
 
 
 # --- PrerollBuffer unit tests --------------------------------------------

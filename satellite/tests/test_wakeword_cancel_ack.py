@@ -23,8 +23,9 @@ import requests
 
 import audio_playback
 import canned
+import config
 import wakeword
-from wakeword import Config
+from config import Config
 
 
 @pytest.fixture

@@ -184,9 +184,10 @@ class TestWakewordDispatch(unittest.TestCase):
             "sounddevice": MagicMock(),
             "numpy": MagicMock(),
         }):
+            import config as config_mod
             import wakeword as ww_mod
 
-        cfg = ww_mod.Config(
+        cfg = config_mod.Config(
             enabled=True,
             input_mode="fixture",
             capture_device="default",

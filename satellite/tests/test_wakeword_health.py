@@ -8,8 +8,10 @@ from unittest import mock
 
 import pytest
 
+import config
 import wakeword
-from wakeword import Config, get_health_snapshot
+from config import Config
+from wakeword import get_health_snapshot
 
 
 @pytest.fixture(autouse=True)

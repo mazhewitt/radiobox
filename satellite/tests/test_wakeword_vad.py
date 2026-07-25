@@ -10,9 +10,10 @@ import numpy as np
 import pytest
 
 import canned
+import config
 import wakeword
+from config import Config
 from wakeword import (
-    Config,
     SileroVoiceActivityDetector,
     VAD_CHUNK_MS,
     vad_endpointed_capture,

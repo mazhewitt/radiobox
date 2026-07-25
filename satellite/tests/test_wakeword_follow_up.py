@@ -31,9 +31,10 @@ import pytest
 
 import audio_playback
 import follow_up
+import config
 import wakeword
 from follow_up import FollowUpArm, FollowUpSignal
-from wakeword import Config
+from config import Config
 
 
 # --- Shared harness (Group 8.3) --------------------------------------------

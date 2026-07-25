@@ -12,8 +12,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import config
 import wakeword
-from wakeword import Config
+from config import Config
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RADIO4_WAV = REPO_ROOT / "sounds" / "wake-play-radio4.wav"
@@ -322,7 +323,7 @@ def test_load_config_detector_hardening_defaults_are_off(monkeypatch):
     ):
         monkeypatch.delenv(name, raising=False)
 
-    cfg = wakeword.load_config()
+    cfg = config.load_config()
 
     assert cfg.wake_patience == 0
     assert cfg.wake_detector_vad_threshold == 0.0
@@ -336,7 +337,7 @@ def test_load_config_reads_detector_hardening_knobs(monkeypatch):
     monkeypatch.setenv("RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD", "0.5")
     monkeypatch.setenv("RADIOBOX_WAKE_SPEEX_NS", "true")
 
-    cfg = wakeword.load_config()
+    cfg = config.load_config()
 
     assert cfg.wake_patience == 3
     assert cfg.wake_detector_vad_threshold == 0.5
@@ -353,7 +354,7 @@ def test_load_config_negative_patience_warns_and_disables(monkeypatch, caplog):
     monkeypatch.delenv("RADIOBOX_WAKE_SPEEX_NS", raising=False)
 
     with caplog.at_level(logging.WARNING):
-        cfg = wakeword.load_config()
+        cfg = config.load_config()
 
     assert cfg.wake_patience == 0
     assert any(
@@ -372,7 +373,7 @@ def test_load_config_negative_vad_threshold_warns_and_disables(monkeypatch, capl
     monkeypatch.delenv("RADIOBOX_WAKE_SPEEX_NS", raising=False)
 
     with caplog.at_level(logging.WARNING):
-        cfg = wakeword.load_config()
+        cfg = config.load_config()
 
     assert cfg.wake_detector_vad_threshold == 0.0
     assert any(
