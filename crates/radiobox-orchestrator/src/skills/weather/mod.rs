@@ -33,14 +33,16 @@ use super::{Channel, OrchestratorContext};
 use crate::confirmation::dispatch_confirmation;
 use crate::weather_client::{GeocodeError, GeocodeHit, Horizon};
 
+mod clock;
 mod format;
 mod payload;
 mod prompts;
 #[cfg(test)]
 mod tests_common;
 
+use clock::current_local_hour_minute;
 use format::{error_template, template_summary};
-use payload::{build_prose_user_content, current_local_hour_minute, pick_served_horizon};
+use payload::{build_prose_user_content, pick_served_horizon};
 use prompts::{
     WEATHER_PROSE_SYSTEM_TODAY, WEATHER_PROSE_SYSTEM_TOMORROW, WEATHER_PROSE_SYSTEM_WEEK,
     WEATHER_SCOPED_SYSTEM_PROMPT,
@@ -878,7 +880,7 @@ mod channel_dispatch_tests {
         // each did its own tomorrow refetch and flaked its open-meteo
         // call-count assertion. `#[tokio::test]` runs this dispatch on this
         // thread, so the thread-local is visible here and nowhere else.
-        payload::tests_now_hhmm::set(23, 45);
+        clock::tests_now_hhmm::set(23, 45);
 
         let ctx = OrchestratorContext::with_channel(state, Channel::Voice);
         let cmd = weather_today_command();
@@ -886,7 +888,7 @@ mod channel_dispatch_tests {
             .await
             .expect("dispatch_weather must succeed under the clock override");
 
-        payload::tests_now_hhmm::clear();
+        clock::tests_now_hhmm::clear();
 
         assert_eq!(
             outcome.result["horizon"], "tomorrow",
