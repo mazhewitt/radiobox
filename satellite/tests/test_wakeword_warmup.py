@@ -37,6 +37,7 @@ import capture
 import vad_capture
 import dispatch
 import wakeword
+import windows
 import warmup
 from config import Config
 
@@ -608,7 +609,7 @@ def test_follow_up_window_warms_before_its_reply(monkeypatch):
     )
 
     arm = FollowUpArm(deadline_ns=wakeword.time.monotonic_ns() + 10_000_000_000, epoch=7)
-    wakeword._run_follow_up_window(
+    windows._run_follow_up_window(
         _cfg(input_mode="fixture"),
         iter([]),
         types.SimpleNamespace(reset=lambda: None),
@@ -736,7 +737,7 @@ def test_run_second_window_defers_boop_on_cold_turn(monkeypatch):
 
     import types
 
-    wakeword._run_second_window(
+    windows._run_second_window(
         _cfg(),
         iter([]),
         types.SimpleNamespace(reset=lambda: None),
@@ -779,7 +780,7 @@ def test_run_second_window_no_extra_wait_on_warm_turn(monkeypatch):
 
     import types
 
-    wakeword._run_second_window(
+    windows._run_second_window(
         _cfg(),
         iter([]),
         types.SimpleNamespace(reset=lambda: None),

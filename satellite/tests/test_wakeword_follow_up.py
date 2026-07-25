@@ -38,6 +38,7 @@ import vad_capture
 import dispatch
 import health
 import wakeword
+import windows
 from follow_up import FollowUpArm, FollowUpSignal
 from config import Config
 
@@ -209,7 +210,7 @@ def test_follow_up_dispatches_source_follow_up_and_epoch(monkeypatch):
     monkeypatch.setattr(vad_capture, "vad_endpointed_capture", cap)
     monkeypatch.setattr(dispatch, "dispatch", disp)
 
-    wakeword._run_follow_up_window(
+    windows._run_follow_up_window(
         _cfg(),
         iter([]),
         _dummy_vad(),
@@ -240,7 +241,7 @@ def test_discard_keeps_window_open_then_resolves(monkeypatch):
         dispatch, "post_listening_cancel", lambda c, t: cancel_calls.append(t)
     )
 
-    wakeword._run_follow_up_window(
+    windows._run_follow_up_window(
         _cfg(),
         iter([]),
         _dummy_vad(),
@@ -267,7 +268,7 @@ def test_resolved_reply_does_not_cancel(monkeypatch):
         dispatch, "post_listening_cancel", lambda c, t: cancel_calls.append(t)
     )
 
-    wakeword._run_follow_up_window(
+    windows._run_follow_up_window(
         _cfg(input_mode="alsa"),
         iter([]),
         _dummy_vad(),
@@ -294,7 +295,7 @@ def test_no_speech_times_out_and_cancels(monkeypatch):
     )
 
     arm = FollowUpArm(deadline_ns=wakeword.time.monotonic_ns() + 2_000_000, epoch=9)
-    wakeword._run_follow_up_window(
+    windows._run_follow_up_window(
         _cfg(input_mode="alsa"),
         iter([]),
         _dummy_vad(),
@@ -316,7 +317,7 @@ def test_fixture_mode_timeout_does_not_cancel(monkeypatch):
         dispatch, "post_listening_cancel", lambda c, t: cancel_calls.append(t)
     )
     arm = FollowUpArm(deadline_ns=wakeword.time.monotonic_ns() + 2_000_000, epoch=1)
-    wakeword._run_follow_up_window(
+    windows._run_follow_up_window(
         _cfg(input_mode="fixture"),
         iter([]),
         _dummy_vad(),
@@ -340,7 +341,7 @@ def test_window_stamps_liveness_heartbeat(monkeypatch):
     ticks = []
     monkeypatch.setattr(health, "note_audio_loop_tick", lambda: ticks.append(1))
 
-    wakeword._run_follow_up_window(
+    windows._run_follow_up_window(
         _cfg(),
         iter([]),
         _dummy_vad(),
@@ -361,7 +362,7 @@ def test_eof_stops_window_without_hot_spin(monkeypatch):
     monkeypatch.setattr(dispatch, "dispatch", disp)
     monkeypatch.setattr(dispatch, "post_listening_cancel", lambda c, t: None)
 
-    wakeword._run_follow_up_window(
+    windows._run_follow_up_window(
         _cfg(),
         iter([]),
         _dummy_vad(),
@@ -384,7 +385,7 @@ def test_rewake_audio_dispatched_as_follow_up(monkeypatch):
     monkeypatch.setattr(vad_capture, "vad_endpointed_capture", cap)
     monkeypatch.setattr(dispatch, "dispatch", disp)
 
-    wakeword._run_follow_up_window(
+    windows._run_follow_up_window(
         _cfg(),
         iter([]),
         _dummy_vad(),
@@ -415,7 +416,7 @@ def test_follow_up_window_does_not_restart_listening(monkeypatch):
 
     monkeypatch.setattr(wakeword.requests, "post", fake_post)
 
-    wakeword._run_follow_up_window(
+    windows._run_follow_up_window(
         _cfg(input_mode="alsa"),
         iter([]),
         _dummy_vad(),
