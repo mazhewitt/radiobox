@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import ack
 import audio_playback
 import canned
 import config
@@ -144,8 +145,8 @@ def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_tick", fake_play_tick)
-        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
+        m.setattr(ack, "play_tick", fake_play_tick)
+        m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         wakeword.run_loop(cfg)
 
@@ -215,8 +216,8 @@ def test_fixture_mode_does_not_play_late_boop(monkeypatch, tmp_path):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_tick", fake_play_tick)
-        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
+        m.setattr(ack, "play_tick", fake_play_tick)
+        m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
@@ -250,8 +251,8 @@ def test_fixture_mode_silence_does_not_play_late_boop(monkeypatch, tmp_path):
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_tick", fake_play_tick)
-        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
+        m.setattr(ack, "play_tick", fake_play_tick)
+        m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
@@ -299,8 +300,8 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_tick", fake_play_tick)
-        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
+        m.setattr(ack, "play_tick", fake_play_tick)
+        m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         # Pretend the boop manifest entry is present so the playback-intent
         # branch ("late_boop_available() => False → cancel + skip second
@@ -366,8 +367,8 @@ def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_tick", fake_play_tick)
-        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
+        m.setattr(ack, "play_tick", fake_play_tick)
+        m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         wakeword.run_loop(cfg)
 
@@ -437,8 +438,8 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
-        m.setattr(wakeword, "play_tick", fake_play_tick)
-        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
+        m.setattr(ack, "play_tick", fake_play_tick)
+        m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         # Skip the boop-drain sleep in tests so the second window opens fast.
         m.setattr(wakeword.time, "sleep", lambda _s: None)

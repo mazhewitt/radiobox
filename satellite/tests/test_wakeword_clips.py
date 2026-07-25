@@ -12,6 +12,7 @@ import pytest
 
 import config
 import capture
+import ack
 import wakeword
 from config import Config
 
@@ -65,8 +66,8 @@ def _run(cfg, monkeypatch, clips_dir: Path):
     monkeypatch.delenv("RADIOBOX_WAKE_CLIPS_URL", raising=False)
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword, "play_tick", lambda cfg_arg: None)
-        m.setattr(wakeword, "schedule_deferred_ack", lambda g, turn_id="": None)
+        m.setattr(ack, "play_tick", lambda cfg_arg: None)
+        m.setattr(ack, "schedule_deferred_ack", lambda g, turn_id="": None)
         m.setattr(
             wakeword,
             "dispatch",

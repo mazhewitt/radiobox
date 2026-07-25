@@ -29,6 +29,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import ack
 import audio_playback
 import follow_up
 import config
@@ -469,8 +470,8 @@ def test_run_loop_drives_follow_up_window_when_armed(monkeypatch, tmp_path):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword, "vad_endpointed_capture", cap)
         m.setattr(wakeword, "dispatch", disp)
-        m.setattr(wakeword, "play_tick", lambda *a, **k: None)
-        m.setattr(wakeword, "schedule_deferred_ack", lambda *a, **k: None)
+        m.setattr(ack, "play_tick", lambda *a, **k: None)
+        m.setattr(ack, "schedule_deferred_ack", lambda *a, **k: None)
         follow_up.take_pending_follow_up()  # clear any leaked arm
         wakeword.run_loop(cfg)
 

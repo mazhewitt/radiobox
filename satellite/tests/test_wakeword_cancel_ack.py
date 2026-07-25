@@ -21,6 +21,7 @@ import time
 import pytest
 import requests
 
+import ack
 import audio_playback
 import canned
 import config
@@ -60,13 +61,13 @@ def _start_server(base_config, port):
 def _reset_pending_ack():
     """Make sure no stale timer leaks across tests."""
     yield
-    with wakeword._pending_ack_lock:
-        timer = wakeword._pending_ack_timer
+    with ack._pending_ack_lock:
+        timer = ack._pending_ack_timer
         if timer is not None:
             timer.cancel()
-        wakeword._pending_ack_timer = None
-        wakeword._pending_ack_fire_ts = None
-        wakeword._pending_ack_turn_id = ""
+        ack._pending_ack_timer = None
+        ack._pending_ack_fire_ts = None
+        ack._pending_ack_turn_id = ""
 
 
 def test_cancel_ack_with_armed_timer_returns_202_and_logs(base_config, caplog, monkeypatch, tmp_path):
@@ -83,9 +84,9 @@ def test_cancel_ack_with_armed_timer_returns_202_and_logs(base_config, caplog, m
 
     # Arm a timer that will never fire (very long grace) so we can verify
     # cancellation happened pre-fire.
-    wakeword.schedule_deferred_ack(60_000, turn_id="turn-armed")
-    with wakeword._pending_ack_lock:
-        assert wakeword._pending_ack_timer is not None, "precondition: timer armed"
+    ack.schedule_deferred_ack(60_000, turn_id="turn-armed")
+    with ack._pending_ack_lock:
+        assert ack._pending_ack_timer is not None, "precondition: timer armed"
 
     with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
         resp = requests.post("http://127.0.0.1:18201/cancel-ack", timeout=2)
@@ -94,8 +95,8 @@ def test_cancel_ack_with_armed_timer_returns_202_and_logs(base_config, caplog, m
     # Body is intentionally empty (no payload contract).
     assert resp.content == b""
 
-    with wakeword._pending_ack_lock:
-        assert wakeword._pending_ack_timer is None, (
+    with ack._pending_ack_lock:
+        assert ack._pending_ack_timer is None, (
             "cancel-ack endpoint must clear the pending timer"
         )
 
@@ -112,8 +113,8 @@ def test_cancel_ack_with_no_armed_timer_returns_202_no_side_effects(base_config,
     """Task 1.2 — no armed timer: 202 + no error log + no side effects."""
     _start_server(base_config, 18202)
 
-    with wakeword._pending_ack_lock:
-        assert wakeword._pending_ack_timer is None, "precondition: no timer"
+    with ack._pending_ack_lock:
+        assert ack._pending_ack_timer is None, "precondition: no timer"
 
     with caplog.at_level(logging.DEBUG, logger="radiobox.wakeword"):
         resp = requests.post("http://127.0.0.1:18202/cancel-ack", timeout=2)
@@ -177,7 +178,7 @@ def test_cancel_ack_mid_playback_returns_202_and_does_not_interrupt(
     monkeypatch.setattr(audio_playback, "_play_wav_blocking", slow_play)
 
     # Tiny grace so the timer fires almost immediately.
-    wakeword.schedule_deferred_ack(20, turn_id="turn-midplay")
+    ack.schedule_deferred_ack(20, turn_id="turn-midplay")
     # Wait for playback to begin (the fire branch updates _pending_ack_fire_ts).
     assert play_started.wait(timeout=2.0), "ack playback never started"
 

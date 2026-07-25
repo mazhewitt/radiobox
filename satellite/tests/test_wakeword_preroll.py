@@ -16,6 +16,7 @@ import pytest
 import canned
 import config
 import capture
+import ack
 import wakeword
 from config import Config
 from wakeword import PrerollBuffer
@@ -210,8 +211,8 @@ def test_dispatched_wav_includes_preroll_before_wake_detect(monkeypatch):
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(all_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _DelayedWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_tick", fake_play_tick)
-        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
+        m.setattr(ack, "play_tick", fake_play_tick)
+        m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         wakeword.run_loop(cfg)

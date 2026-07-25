@@ -14,6 +14,7 @@ import pytest
 
 import config
 import capture
+import ack
 import wakeword
 from config import Config
 
@@ -405,8 +406,8 @@ def test_tick_and_deferred_ack_fire_on_speech_detected(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword, "play_tick", fake_play_tick)
-        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
+        m.setattr(ack, "play_tick", fake_play_tick)
+        m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
@@ -477,8 +478,8 @@ def test_neither_tick_nor_ack_on_no_speech_bail(monkeypatch, tmp_path):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword, "play_tick", fake_play_tick)
-        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
+        m.setattr(ack, "play_tick", fake_play_tick)
+        m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch", fake_dispatch)
         wakeword.run_loop(cfg)
 
@@ -540,8 +541,8 @@ def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch,
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: frames)
         m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_tick", fake_play_tick)
-        m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
+        m.setattr(ack, "play_tick", fake_play_tick)
+        m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
 
         with caplog.at_level(logging.WARNING):

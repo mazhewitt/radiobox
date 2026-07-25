@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import ack
 import audio_playback
 import canned
 import config
@@ -171,7 +172,7 @@ def test_play_tick_noop_when_disabled(monkeypatch, tmp_path):
     with monkeypatch.context() as m:
         m.setattr(canned, "_CANNED_BY_ID", {"tick": fake_wav})
         m.setattr(wakeword.threading.Thread, "start", fake_start)
-        wakeword.play_tick(_cfg(tick_enabled=False))
+        ack.play_tick(_cfg(tick_enabled=False))
 
     assert started == [], "play_tick must not spawn a thread when disabled"
 
@@ -185,7 +186,7 @@ def test_play_tick_noop_when_asset_missing(monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(canned, "_CANNED_BY_ID", {})  # no tick id
         m.setattr(wakeword.threading.Thread, "start", fake_start)
-        wakeword.play_tick(_cfg(tick_enabled=True))
+        ack.play_tick(_cfg(tick_enabled=True))
 
     assert started == [], "play_tick must no-op when tick asset is missing"
 
@@ -201,12 +202,12 @@ def test_play_tick_spawns_thread_when_enabled_and_asset_present(monkeypatch, tmp
     with monkeypatch.context() as m:
         m.setattr(canned, "_CANNED_BY_ID", {"tick": fake_wav})
         m.setattr(wakeword.threading.Thread, "start", fake_start)
-        wakeword.play_tick(_cfg(tick_enabled=True))
+        ack.play_tick(_cfg(tick_enabled=True))
 
     assert len(started) == 1
     thread = started[0]
     assert thread.daemon is True
-    assert thread._target is wakeword._play_tick_blocking
+    assert thread._target is ack._play_tick_blocking
     # args = (path, volume_db) — both must thread through.
     assert thread._args == (fake_wav, 0.0)
 
@@ -222,7 +223,7 @@ def test_play_tick_passes_volume_db(monkeypatch, tmp_path):
     with monkeypatch.context() as m:
         m.setattr(canned, "_CANNED_BY_ID", {"tick": fake_wav})
         m.setattr(wakeword.threading.Thread, "start", fake_start)
-        wakeword.play_tick(_cfg(tick_enabled=True, tick_volume_db=6.0))
+        ack.play_tick(_cfg(tick_enabled=True, tick_volume_db=6.0))
 
     assert started[0]._args == (fake_wav, 6.0)
 
@@ -239,7 +240,7 @@ def test_play_tick_blocking_logs_warn_on_playback_failure(monkeypatch, tmp_path,
         m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
         with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
             # volume_db = 0 → routes through _play_wav_blocking directly.
-            wakeword._play_tick_blocking(tick, 0.0)
+            ack._play_tick_blocking(tick, 0.0)
 
     assert any("tick.playback_failed" in r.message for r in caplog.records), (
         f"expected tick.playback_failed WARN; "
@@ -252,7 +253,7 @@ def test_play_tick_blocking_logs_warn_on_playback_failure(monkeypatch, tmp_path,
 
 def _reset_ack_state():
     """Cancel any pending state from a prior test."""
-    wakeword.cancel_pending_ack("test_reset")
+    ack.cancel_pending_ack("test_reset")
 
 
 def test_schedule_deferred_ack_noop_when_acks_empty(monkeypatch):
@@ -269,7 +270,7 @@ def test_schedule_deferred_ack_noop_when_acks_empty(monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(canned, "_ACK_PATHS", [])
         m.setattr(wakeword.threading, "Timer", fake_timer)
-        wakeword.schedule_deferred_ack(50)
+        ack.schedule_deferred_ack(50)
 
     assert timers == [], "schedule_deferred_ack must no-op when [acks] is empty"
 
@@ -286,7 +287,7 @@ def test_schedule_deferred_ack_fires_at_grace_ms(monkeypatch, tmp_path):
     with monkeypatch.context() as m:
         m.setattr(canned, "_ACK_PATHS", [fake_ack])
         m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
-        wakeword.schedule_deferred_ack(50)
+        ack.schedule_deferred_ack(50)
         # Wait for the timer to fire and the body to run.
         for _ in range(100):
             if played:
@@ -312,9 +313,9 @@ def test_cancel_pending_ack_before_fire_logs_cancelled_by_result(monkeypatch, tm
         m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
         with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
             # Long grace so we can cancel before it fires.
-            wakeword.schedule_deferred_ack(5000)
+            ack.schedule_deferred_ack(5000)
             time.sleep(0.05)
-            wakeword.cancel_pending_ack("play_canned")
+            ack.cancel_pending_ack("play_canned")
             # Wait past what the timer would have been, to be sure.
             time.sleep(0.1)
 
@@ -349,11 +350,11 @@ def test_cancel_pending_ack_after_fire_logs_inside_window(monkeypatch, tmp_path,
         m.setattr(canned, "_ACK_PATHS", [fake_ack])
         m.setattr(audio_playback, "_play_wav_blocking", slow_play)
         with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
-            wakeword.schedule_deferred_ack(20)
+            ack.schedule_deferred_ack(20)
             assert play_started.wait(timeout=2), "ack body did not start"
             # Give the body a few ms of "play time" before we cancel.
             time.sleep(0.03)
-            wakeword.cancel_pending_ack("play_canned")
+            ack.cancel_pending_ack("play_canned")
             play_can_finish.set()
             # Let the body finish.
             time.sleep(0.05)
@@ -371,8 +372,8 @@ def test_cancel_pending_ack_after_fire_logs_inside_window(monkeypatch, tmp_path,
 def test_cancel_pending_ack_idempotent_when_nothing_pending(caplog):
     _reset_ack_state()
     with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
-        wakeword.cancel_pending_ack("play_canned")
-        wakeword.cancel_pending_ack("play_canned")
+        ack.cancel_pending_ack("play_canned")
+        ack.cancel_pending_ack("play_canned")
     # Neither call should log a cancelled_by_result event (nothing was pending).
     assert not any(
         "ack.cancelled_by_result" in r.message for r in caplog.records
@@ -395,9 +396,9 @@ def test_schedule_deferred_ack_cancel_and_rearm(monkeypatch, tmp_path):
         m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
         # First schedule with a long grace, then rapidly re-schedule with a
         # short grace. Only one playback should occur.
-        wakeword.schedule_deferred_ack(5000)
+        ack.schedule_deferred_ack(5000)
         time.sleep(0.02)
-        wakeword.schedule_deferred_ack(40)
+        ack.schedule_deferred_ack(40)
         for _ in range(100):
             if played:
                 break

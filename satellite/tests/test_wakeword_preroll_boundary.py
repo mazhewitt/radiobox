@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import ack
 import audio_playback
 import canned
 import config
@@ -550,8 +551,8 @@ def test_single_window_dispatch_does_not_play_didnt_catch_that(monkeypatch):
         m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(wakeword, "vad_endpointed_capture", fake_vad_capture)
         m.setattr(wakeword, "dispatch_async", lambda *a, **k: None)
-        m.setattr(wakeword, "play_tick", lambda cfg_arg: None)
-        m.setattr(wakeword, "schedule_deferred_ack", lambda *a, **k: None)
+        m.setattr(ack, "play_tick", lambda cfg_arg: None)
+        m.setattr(ack, "schedule_deferred_ack", lambda *a, **k: None)
         m.setattr(canned, "play_didnt_catch_that", lambda: cue_calls.append(1))
         wakeword.run_loop(cfg)
 
