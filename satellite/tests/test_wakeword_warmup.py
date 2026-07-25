@@ -586,7 +586,7 @@ def test_follow_up_window_warms_before_its_reply(monkeypatch):
     before dispatching the reply."""
     import types
 
-    from wakeword import FollowUpArm
+    from follow_up import FollowUpArm
 
     order: list[str] = []
     monkeypatch.setattr(warmup, "start_warmup", lambda cfg: order.append("warmup"))

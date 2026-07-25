@@ -30,8 +30,10 @@ import numpy as np
 import pytest
 
 import audio_playback
+import follow_up
 import wakeword
-from wakeword import Config, FollowUpArm, FollowUpSignal
+from follow_up import FollowUpArm, FollowUpSignal
+from wakeword import Config
 
 
 # --- Shared harness (Group 8.3) --------------------------------------------
@@ -118,19 +120,19 @@ def _far_arm(epoch: int = 7) -> FollowUpArm:
 
 
 def test_parse_signal_present():
-    sig = wakeword.parse_follow_up_signal(
+    sig = follow_up.parse_follow_up_signal(
         {"ok": True, "result": {"expecting_followup": True, "followup_window_ms": 8000}}
     )
     assert sig == FollowUpSignal(expecting_followup=True, window_ms=8000)
 
 
 def test_parse_signal_absent_is_none():
-    assert wakeword.parse_follow_up_signal({"ok": True, "result": {}}) is None
+    assert follow_up.parse_follow_up_signal({"ok": True, "result": {}}) is None
 
 
 def test_parse_signal_expecting_false_is_none():
     assert (
-        wakeword.parse_follow_up_signal(
+        follow_up.parse_follow_up_signal(
             {"result": {"expecting_followup": False, "followup_window_ms": 8000}}
         )
         is None
@@ -139,9 +141,9 @@ def test_parse_signal_expecting_false_is_none():
 
 def test_parse_signal_missing_or_bad_window_is_none():
     # expecting_followup true but no usable duration → treat as no follow-up.
-    assert wakeword.parse_follow_up_signal({"result": {"expecting_followup": True}}) is None
+    assert follow_up.parse_follow_up_signal({"result": {"expecting_followup": True}}) is None
     assert (
-        wakeword.parse_follow_up_signal(
+        follow_up.parse_follow_up_signal(
             {"result": {"expecting_followup": True, "followup_window_ms": 0}}
         )
         is None
@@ -149,29 +151,29 @@ def test_parse_signal_missing_or_bad_window_is_none():
 
 
 def test_parse_signal_non_object_is_none():
-    assert wakeword.parse_follow_up_signal("nope") is None
-    assert wakeword.parse_follow_up_signal({"result": "not-an-object"}) is None
+    assert follow_up.parse_follow_up_signal("nope") is None
+    assert follow_up.parse_follow_up_signal({"result": "not-an-object"}) is None
 
 
 # --- arm / take -------------------------------------------------------------
 
 
 def test_arm_and_take_is_one_shot():
-    wakeword.take_pending_follow_up()  # clear any prior state
-    wakeword.arm_follow_up(FollowUpSignal(expecting_followup=True, window_ms=5000), epoch=4)
-    arm = wakeword.take_pending_follow_up()
+    follow_up.take_pending_follow_up()  # clear any prior state
+    follow_up.arm_follow_up(FollowUpSignal(expecting_followup=True, window_ms=5000), epoch=4)
+    arm = follow_up.take_pending_follow_up()
     assert arm is not None and arm.epoch == 4
     assert arm.deadline_ns > wakeword.time.monotonic_ns()
     # Second take is empty — the arm is consumed exactly once.
-    assert wakeword.take_pending_follow_up() is None
+    assert follow_up.take_pending_follow_up() is None
 
 
 def test_arm_none_signal_is_noop():
-    wakeword.take_pending_follow_up()
-    wakeword.arm_follow_up(None, epoch=4)
-    assert wakeword.take_pending_follow_up() is None
-    wakeword.arm_follow_up(FollowUpSignal(expecting_followup=False), epoch=4)
-    assert wakeword.take_pending_follow_up() is None
+    follow_up.take_pending_follow_up()
+    follow_up.arm_follow_up(None, epoch=4)
+    assert follow_up.take_pending_follow_up() is None
+    follow_up.arm_follow_up(FollowUpSignal(expecting_followup=False), epoch=4)
+    assert follow_up.take_pending_follow_up() is None
 
 
 # --- supersede: a newer wake epoch drops a stale arm ------------------------
@@ -181,15 +183,15 @@ def test_arm_superseded_when_active_epoch_advanced(monkeypatch):
     # A barge-in during the orchestrator's response advances the active epoch
     # past the arm's originating turn → the arm is stale.
     monkeypatch.setattr(audio_playback, "get_active_epoch", lambda: 9)
-    assert wakeword.follow_up_arm_superseded(FollowUpArm(deadline_ns=0, epoch=5)) is True
+    assert follow_up.follow_up_arm_superseded(FollowUpArm(deadline_ns=0, epoch=5)) is True
     # Same epoch (the normal follow-up, no barge-in) → live.
-    assert wakeword.follow_up_arm_superseded(FollowUpArm(deadline_ns=0, epoch=9)) is False
+    assert follow_up.follow_up_arm_superseded(FollowUpArm(deadline_ns=0, epoch=9)) is False
 
 
 def test_unstamped_arm_is_never_superseded(monkeypatch):
     # epoch 0 is unstamped/back-compat and not checkable against the active epoch.
     monkeypatch.setattr(audio_playback, "get_active_epoch", lambda: 9)
-    assert wakeword.follow_up_arm_superseded(FollowUpArm(deadline_ns=0, epoch=0)) is False
+    assert follow_up.follow_up_arm_superseded(FollowUpArm(deadline_ns=0, epoch=0)) is False
 
 
 # --- _run_follow_up_window: (a) dispatch source + epoch ---------------------
@@ -467,7 +469,7 @@ def test_run_loop_drives_follow_up_window_when_armed(monkeypatch, tmp_path):
         m.setattr(wakeword, "dispatch", disp)
         m.setattr(wakeword, "play_tick", lambda *a, **k: None)
         m.setattr(wakeword, "schedule_deferred_ack", lambda *a, **k: None)
-        wakeword.take_pending_follow_up()  # clear any leaked arm
+        follow_up.take_pending_follow_up()  # clear any leaked arm
         wakeword.run_loop(cfg)
 
     assert len(disp.calls) == 2, f"expected wake + follow-up dispatch, got {disp.calls}"
