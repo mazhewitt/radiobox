@@ -25,7 +25,7 @@ radiobox-wakeword = "wakeword:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-py-modules = ["wakeword", "span", "turn_policy", "wake_clips", "audio_playback", "canned", "chime"]
+py-modules = ["wakeword", "span", "turn_policy", "wake_clips", "audio_playback", "canned", "chime", "warmup"]
 
 [dependency-groups]
 dev = [

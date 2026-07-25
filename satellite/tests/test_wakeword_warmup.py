@@ -33,6 +33,7 @@ import audio_playback
 import canned
 import chime
 import wakeword
+import warmup
 from wakeword import Config
 
 
@@ -40,10 +41,10 @@ from wakeword import Config
 def _reset_warmup_state():
     """The warm-up handle is a module global; reset around every test."""
     def _clear():
-        with wakeword._warmup_lock:
-            wakeword._warmup_process = None
-            wakeword._warmup_started_ns = None
-        wakeword._WARMUP_MISSING_WARNED = False
+        with warmup._warmup_lock:
+            warmup._warmup_process = None
+            warmup._warmup_started_ns = None
+        warmup._WARMUP_MISSING_WARNED = False
 
     _clear()
     yield
@@ -90,14 +91,14 @@ def test_start_warmup_spawns_killable_pwplay(monkeypatch, tmp_path):
     )
 
     try:
-        wakeword.start_warmup(_cfg())
+        warmup.start_warmup(_cfg())
 
         assert len(popen_args) == 1, "warm-up spawns exactly one pw-play"
         cmd = popen_args[0][0]
         assert cmd[0] == "pw-play" and str(asset) in cmd, f"unexpected argv: {cmd}"
         # start_warmup returned while playback (wait) is still blocking in the
         # reaper thread → the calling thread did not block on it.
-        assert wakeword._warmup_process is fake_proc, "process registered in killable slot"
+        assert warmup._warmup_process is fake_proc, "process registered in killable slot"
     finally:
         playing.set()  # let the reaper thread drain
 
@@ -135,16 +136,16 @@ def test_start_warmup_supersede_preserves_start_time_when_prior_still_running(
     try:
         t0 = time.monotonic_ns()
         monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0)
-        wakeword.start_warmup(_cfg())
-        assert wakeword._warmup_started_ns == t0
+        warmup.start_warmup(_cfg())
+        assert warmup._warmup_started_ns == t0
 
         # A re-wake 400 ms later supersedes the still-running first poke.
         monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0 + 400_000_000)
-        wakeword.start_warmup(_cfg())
+        warmup.start_warmup(_cfg())
 
-        assert wakeword._warmup_process is second_proc, "new process registered"
+        assert warmup._warmup_process is second_proc, "new process registered"
         first_proc.kill.assert_called_once()
-        assert wakeword._warmup_started_ns == t0, (
+        assert warmup._warmup_started_ns == t0, (
             "superseding a STILL-RUNNING warm-up must preserve the original "
             "start time — the poke is continuous, so the gate clock is "
             "cumulative, not reset"
@@ -186,16 +187,16 @@ def test_start_warmup_supersede_restamps_when_prior_already_finished(
     try:
         t0 = time.monotonic_ns()
         monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0)
-        wakeword.start_warmup(_cfg())
-        assert wakeword._warmup_started_ns == t0
+        warmup.start_warmup(_cfg())
+        assert warmup._warmup_started_ns == t0
 
         t1 = t0 + 9_000_000_000  # long after the first poke's natural end
         monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t1)
-        wakeword.start_warmup(_cfg())
+        warmup.start_warmup(_cfg())
 
-        assert wakeword._warmup_process is second_proc
+        assert warmup._warmup_process is second_proc
         first_proc.kill.assert_not_called(), "already-finished process isn't killed"
-        assert wakeword._warmup_started_ns == t1, (
+        assert warmup._warmup_started_ns == t1, (
             "a genuinely new poke (prior already ended) must stamp fresh"
         )
     finally:
@@ -230,17 +231,17 @@ def test_warmup_gate_wait_after_supersede_reflects_cumulative_elapsed(
     try:
         t0 = time.monotonic_ns()
         monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0)
-        wakeword.start_warmup(_cfg())  # first wake
+        warmup.start_warmup(_cfg())  # first wake
 
         # Re-wake 1200 ms later supersedes the still-running first poke.
         monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0 + 1_200_000_000)
-        wakeword.start_warmup(_cfg())
+        warmup.start_warmup(_cfg())
 
         # Boop-gate check fires 100 ms after the supersede — 1300 ms have
         # elapsed since the FIRST start, so only ~700 ms of the 2000 ms
         # lead-in remains.
         monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0 + 1_300_000_000)
-        wait_ns = wakeword.warmup_gate_wait_ns()
+        wait_ns = warmup.warmup_gate_wait_ns()
 
         assert 600_000_000 <= wait_ns <= 800_000_000, (
             f"expected ~700 ms remaining (cumulative from first start), got {wait_ns}"
@@ -258,10 +259,10 @@ def test_start_warmup_noop_when_disabled(monkeypatch, tmp_path):
     popen_called: list = []
     monkeypatch.setattr(wakeword.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
 
-    wakeword.start_warmup(_cfg(warmup_enabled=False))
+    warmup.start_warmup(_cfg(warmup_enabled=False))
 
     assert popen_called == [], "disabled warm-up spawns nothing"
-    assert wakeword._warmup_process is None
+    assert warmup._warmup_process is None
 
 
 def test_start_warmup_noop_and_warns_once_when_asset_missing(monkeypatch, caplog):
@@ -271,8 +272,8 @@ def test_start_warmup_noop_and_warns_once_when_asset_missing(monkeypatch, caplog
     monkeypatch.setattr(wakeword.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
 
     with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
-        wakeword.start_warmup(_cfg())
-        wakeword.start_warmup(_cfg())
+        warmup.start_warmup(_cfg())
+        warmup.start_warmup(_cfg())
 
     assert popen_called == [], "missing asset spawns nothing"
     warns = [r for r in caplog.records if "warmup" in r.message.lower()]
@@ -287,7 +288,7 @@ def test_start_warmup_noop_off_pipewire(monkeypatch, tmp_path):
     popen_called: list = []
     monkeypatch.setattr(wakeword.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
 
-    wakeword.start_warmup(_cfg())
+    warmup.start_warmup(_cfg())
 
     assert popen_called == [], "warm-up is a pw-play/kitchen-sink concept; off pipewire it no-ops"
 
@@ -298,23 +299,23 @@ def test_start_warmup_noop_off_pipewire(monkeypatch, tmp_path):
 def test_stop_warmup_kills_running_process():
     proc = mock.Mock()
     proc.poll.return_value = None  # still running
-    with wakeword._warmup_lock:
-        wakeword._warmup_process = proc
-    assert wakeword.stop_warmup() is True
+    with warmup._warmup_lock:
+        warmup._warmup_process = proc
+    assert warmup.stop_warmup() is True
     proc.kill.assert_called_once()
-    assert wakeword._warmup_process is None
+    assert warmup._warmup_process is None
 
 
 def test_stop_warmup_noop_when_idle():
-    assert wakeword.stop_warmup() is False
+    assert warmup.stop_warmup() is False
 
 
 def test_stop_warmup_leaves_finished_process_alone():
     proc = mock.Mock()
     proc.poll.return_value = 0  # already exited at natural asset length
-    with wakeword._warmup_lock:
-        wakeword._warmup_process = proc
-    assert wakeword.stop_warmup() is False
+    with warmup._warmup_lock:
+        warmup._warmup_process = proc
+    assert warmup.stop_warmup() is False
     proc.kill.assert_not_called()
 
 
@@ -347,8 +348,8 @@ def test_run_loop_starts_warmup_at_wake_before_dispatch(monkeypatch):
         pytest.skip(f"fixture missing: {RADIO4_WAV}")
 
     order: list[str] = []
-    monkeypatch.setattr(wakeword, "start_warmup", lambda cfg: order.append("warmup"))
-    monkeypatch.setattr(wakeword, "stop_warmup", lambda: order.append("stop") or False)
+    monkeypatch.setattr(warmup, "start_warmup", lambda cfg: order.append("warmup"))
+    monkeypatch.setattr(warmup, "stop_warmup", lambda: order.append("stop") or False)
     monkeypatch.setattr(
         wakeword, "dispatch",
         lambda cfg, wav, *, confidence, turn_id="", epoch=0: order.append("dispatch"),
@@ -374,8 +375,8 @@ def test_run_loop_stops_warmup_when_audio_already_playing(monkeypatch, field):
     """`/listening/start` reporting paused/chime_ducked means the gate is
     already open — the warm-up is redundant and must be stopped."""
     calls: list[str] = []
-    monkeypatch.setattr(wakeword, "start_warmup", lambda cfg: calls.append("start"))
-    monkeypatch.setattr(wakeword, "stop_warmup", lambda: calls.append("stop") or True)
+    monkeypatch.setattr(warmup, "start_warmup", lambda cfg: calls.append("start"))
+    monkeypatch.setattr(warmup, "stop_warmup", lambda: calls.append("stop") or True)
     monkeypatch.setattr(wakeword, "alsa_frames", lambda device, **k: _silence_frames())
 
     class _Model:
@@ -412,8 +413,8 @@ def test_run_loop_does_not_stop_warmup_on_no_speech_bail(monkeypatch):
     if not RADIO4_WAV.exists():
         pytest.skip(f"fixture missing: {RADIO4_WAV}")
     calls: list[str] = []
-    monkeypatch.setattr(wakeword, "start_warmup", lambda cfg: calls.append("start"))
-    monkeypatch.setattr(wakeword, "stop_warmup", lambda: calls.append("stop") or False)
+    monkeypatch.setattr(warmup, "start_warmup", lambda cfg: calls.append("start"))
+    monkeypatch.setattr(warmup, "stop_warmup", lambda: calls.append("stop") or False)
     monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
 
     # Fixture mode + silence WAV → wake fires, VAD bails, no dispatch.
@@ -570,7 +571,7 @@ def test_cancel_ack_handler_does_not_stop_warmup(monkeypatch):
     playback dispatch still take ~100-500 ms). The Piper path relies on the
     warm-up's bounded asset length instead — the handler must NOT stop it."""
     stopped: list = []
-    monkeypatch.setattr(wakeword, "stop_warmup", lambda: stopped.append(True) or False)
+    monkeypatch.setattr(warmup, "stop_warmup", lambda: stopped.append(True) or False)
     _start_server(_cfg(), 18251)
 
     resp = requests.post("http://127.0.0.1:18251/cancel-ack", timeout=2)
@@ -588,7 +589,7 @@ def test_follow_up_window_warms_before_its_reply(monkeypatch):
     from wakeword import FollowUpArm
 
     order: list[str] = []
-    monkeypatch.setattr(wakeword, "start_warmup", lambda cfg: order.append("warmup"))
+    monkeypatch.setattr(warmup, "start_warmup", lambda cfg: order.append("warmup"))
 
     def scripted_dispatch(cfg, wav_bytes, *, confidence, turn_id="", epoch=0, source="wakeword"):
         order.append("dispatch")
@@ -619,7 +620,7 @@ def test_follow_up_window_warms_before_its_reply(monkeypatch):
 
 def test_play_canned_handler_stops_warmup(monkeypatch, tmp_path):
     stopped: list = []
-    monkeypatch.setattr(wakeword, "stop_warmup", lambda: stopped.append(True) or False)
+    monkeypatch.setattr(warmup, "stop_warmup", lambda: stopped.append(True) or False)
     # Populate the id map so the handler passes its manifest-empty gate.
     asset = tmp_path / "playing_radio_4.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
@@ -644,7 +645,7 @@ def test_play_canned_handler_stops_warmup(monkeypatch, tmp_path):
 def test_warmup_gate_wait_zero_when_no_warmup_ever_started():
     """Disabled / off-pipewire / asset-missing: nothing in the killable slot
     at all — a warm turn, zero wait."""
-    assert wakeword.warmup_gate_wait_ns() == 0
+    assert warmup.warmup_gate_wait_ns() == 0
 
 
 def test_warmup_gate_wait_zero_when_warmup_already_stopped(monkeypatch):
@@ -652,10 +653,10 @@ def test_warmup_gate_wait_zero_when_warmup_already_stopped(monkeypatch):
     boop path is ever reached — a warm turn, zero wait."""
     proc = mock.Mock()
     proc.poll.return_value = 0  # already exited / killed
-    with wakeword._warmup_lock:
-        wakeword._warmup_process = proc
-        wakeword._warmup_started_ns = time.monotonic_ns()
-    assert wakeword.warmup_gate_wait_ns() == 0
+    with warmup._warmup_lock:
+        warmup._warmup_process = proc
+        warmup._warmup_started_ns = time.monotonic_ns()
+    assert warmup.warmup_gate_wait_ns() == 0
 
 
 def test_warmup_gate_wait_positive_when_warmup_still_in_flight(monkeypatch):
@@ -665,15 +666,15 @@ def test_warmup_gate_wait_positive_when_warmup_still_in_flight(monkeypatch):
     proc = mock.Mock()
     proc.poll.return_value = None  # still running
     t0 = time.monotonic_ns()
-    with wakeword._warmup_lock:
-        wakeword._warmup_process = proc
-        wakeword._warmup_started_ns = t0
+    with warmup._warmup_lock:
+        warmup._warmup_process = proc
+        warmup._warmup_started_ns = t0
 
     # Simulate 600 ms having elapsed since the warm-up started (matches the
     # ~0.5-0.8 s late-boop-after-detect timing in the incident evidence).
     monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0 + 600_000_000)
 
-    wait_ns = wakeword.warmup_gate_wait_ns()
+    wait_ns = warmup.warmup_gate_wait_ns()
     assert wait_ns > 0, "warm-up still in flight must yield a positive wait"
     # Remaining should be ~1400 ms (2000 ms lead-in - 600 ms elapsed).
     assert 1_300_000_000 <= wait_ns <= 1_500_000_000, wait_ns
@@ -687,12 +688,12 @@ def test_warmup_gate_wait_zero_once_lead_in_has_elapsed(monkeypatch):
     proc = mock.Mock()
     proc.poll.return_value = None
     t0 = time.monotonic_ns()
-    with wakeword._warmup_lock:
-        wakeword._warmup_process = proc
-        wakeword._warmup_started_ns = t0
+    with warmup._warmup_lock:
+        warmup._warmup_process = proc
+        warmup._warmup_started_ns = t0
     monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0 + 3_000_000_000)
 
-    assert wakeword.warmup_gate_wait_ns() == 0
+    assert warmup.warmup_gate_wait_ns() == 0
 
 
 def test_warmup_gate_wait_clamped_to_spec_ceiling(monkeypatch):
@@ -702,12 +703,12 @@ def test_warmup_gate_wait_clamped_to_spec_ceiling(monkeypatch):
     proc = mock.Mock()
     proc.poll.return_value = None
     t0 = time.monotonic_ns()
-    with wakeword._warmup_lock:
-        wakeword._warmup_process = proc
-        wakeword._warmup_started_ns = t0
+    with warmup._warmup_lock:
+        warmup._warmup_process = proc
+        warmup._warmup_started_ns = t0
     monkeypatch.setattr(wakeword.time, "monotonic_ns", lambda: t0)  # no time elapsed
 
-    wait_ns = wakeword.warmup_gate_wait_ns()
+    wait_ns = warmup.warmup_gate_wait_ns()
     assert wait_ns <= chime.WARMUP_MAX_LEAD_IN_MS * 1_000_000, wait_ns
 
 
@@ -717,7 +718,7 @@ def test_run_second_window_defers_boop_on_cold_turn(monkeypatch):
     no-speech clock (the second VAD window) must only open once the boop has
     actually played."""
     order: list = []
-    monkeypatch.setattr(wakeword, "warmup_gate_wait_ns", lambda: 1_500_000_000)
+    monkeypatch.setattr(warmup, "warmup_gate_wait_ns", lambda: 1_500_000_000)
     monkeypatch.setattr(canned, "play_late_boop", lambda: order.append("boop"))
     slept: list = []
     monkeypatch.setattr(wakeword.time, "sleep", lambda s: (slept.append(s), order.append("sleep"))[1] and None)
@@ -759,7 +760,7 @@ def test_run_second_window_no_extra_wait_on_warm_turn(monkeypatch):
     late-boop must fire immediately — no added latency versus current
     behaviour."""
     order: list = []
-    monkeypatch.setattr(wakeword, "warmup_gate_wait_ns", lambda: 0)
+    monkeypatch.setattr(warmup, "warmup_gate_wait_ns", lambda: 0)
     monkeypatch.setattr(canned, "play_late_boop", lambda: order.append("boop"))
     monkeypatch.setattr(
         wakeword.time, "sleep", lambda s: order.append(("sleep", s))
@@ -838,12 +839,12 @@ def test_run_loop_cold_turn_defers_late_boop_until_gate_open(monkeypatch):
     fake_warmup_proc.poll.return_value = None
 
     def fake_start_warmup(cfg_arg):
-        with wakeword._warmup_lock:
-            wakeword._warmup_process = fake_warmup_proc
-            wakeword._warmup_started_ns = time.monotonic_ns()
+        with warmup._warmup_lock:
+            warmup._warmup_process = fake_warmup_proc
+            warmup._warmup_started_ns = time.monotonic_ns()
 
     order: list = []
-    monkeypatch.setattr(wakeword, "start_warmup", fake_start_warmup)
+    monkeypatch.setattr(warmup, "start_warmup", fake_start_warmup)
     monkeypatch.setattr(wakeword, "alsa_frames", lambda device, **k: iter(silence_frames))
     monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _Model())
     monkeypatch.setattr(wakeword.requests, "post", lambda url, **k: _Resp())
