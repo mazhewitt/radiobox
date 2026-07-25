@@ -2,10 +2,7 @@ import { playbackSerial } from './serial.js'
 import { endLivingRoomSessionForStop } from './zone.js'
 import { startWatchdogTimer, stopWatchdogTimer } from './watchdog.js'
 import { sendIpcCommand } from './mpvIpc.js'
-import {
-  buildPauseIpcCommands,
-  buildUnpauseIpcCommands,
-} from './mpvArgs.js'
+import { pausePlaybackBody, unpausePlaybackBody } from './pauseResume.js'
 import { seekPlaybackBody, type SeekMode, type SeekResult } from './seek.js'
 import { mpvProcess, killMpv } from './mpvProcess.js'
 import { startPlaybackBody } from './spawnPlayback.js'
@@ -189,66 +186,8 @@ export async function pausePlayback(): Promise<PlaybackState> {
   return playbackSerial(() => pausePlaybackBody())
 }
 
-async function pausePlaybackBody(): Promise<PlaybackState> {
-  if (nullAudioPlaybackActive) {
-    transitionTo('paused')
-    return getState()
-  }
-
-  if (!mpvProcess || mpvProcess.exitCode !== null) {
-    return { state: 'idle' }
-  }
-
-  if (currentState.state === 'playing') {
-    const audioOut = getAudioOut()
-    const [pauseCommand, releaseCommand] = buildPauseIpcCommands(audioOut)
-    await sendIpcCommand({ command: pauseCommand })
-    if (releaseCommand) {
-      try {
-        await sendIpcCommand({ command: releaseCommand })
-      } catch {
-        // Preserve pause semantics even when mpv refuses to switch devices.
-      }
-    }
-    // State will be updated via property change event
-    // Brief wait for the event to arrive
-    await new Promise((resolve) => setTimeout(resolve, 200))
-  }
-
-  return getState()
-}
-
 export async function unpausePlayback(): Promise<PlaybackState> {
   return playbackSerial(() => unpausePlaybackBody())
-}
-
-async function unpausePlaybackBody(): Promise<PlaybackState> {
-  if (nullAudioPlaybackActive) {
-    transitionTo('playing')
-    return getState()
-  }
-
-  if (!mpvProcess || mpvProcess.exitCode !== null) {
-    return { state: 'idle' }
-  }
-
-  if (currentState.state === 'paused') {
-    const audioOut = getAudioOut()
-    const [restoreCommand, unpauseCommand] = buildUnpauseIpcCommands(audioOut)
-    if (restoreCommand) {
-      try {
-        await sendIpcCommand({ command: restoreCommand })
-      } catch {
-        // Fall back to unpausing on the existing device if restore fails.
-      }
-    }
-    await sendIpcCommand({ command: unpauseCommand })
-    // State will be updated via property change event
-    // Brief wait for the event to arrive
-    await new Promise((resolve) => setTimeout(resolve, 200))
-  }
-
-  return getState()
 }
 
 export async function duckPlayback(deltaDb: number): Promise<DuckResult> {
