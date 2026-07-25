@@ -5,7 +5,7 @@
 use chrono::{Datelike, NaiveDate};
 
 use super::date_phrase::full_date_phrase;
-use super::{no_schedule_prose, MR_GREEN_NETWORK_PROSE};
+use super::format::{no_schedule_prose, MR_GREEN_NETWORK_PROSE};
 use crate::waste_schedule::{LoadError, Stream, StreamLoaderRegistry};
 
 /// Cross-stream "next collection" — iterate every stream through the
