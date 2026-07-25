@@ -90,3 +90,16 @@ in seconds):
   against `.scratch/archive/voice-turn-failures-2026-07-24/`).
 - Runs unattended for a week; misses zero days; report accessible without
   ssh archaeology.
+
+- 2026-07-25 (deploy): Studio deploy done via `make deploy-macstudio` (second
+  play). Two provisioning landmines hit and fixed: (1) `uv` was not installed
+  on the Studio — installed via Homebrew (0.11.32); (2) the predicted
+  ssh-under-launchd landmine — the operator account's personal ssh key has a
+  passphrase, which a LaunchDaemon cannot use (no agent). Provisioned a
+  dedicated passphrase-free deploy key `~/.ssh/id_ed25519_turnaudit` on the
+  Studio with a `Host aduki-nas.local 192.168.1.9` block in `~/.ssh/config`
+  (IdentitiesOnly), authorized on the NAS; batch ssh verified. First
+  kickstarted run then pulled all 30 clips of date=2026-07-24 successfully
+  and was mid first-time mlx whisper-large-v3 model download when the loop
+  closed — subsequent nightly runs (06:30) use the cached model. Remaining
+  acceptance: runs unattended for a week, misses zero days.
