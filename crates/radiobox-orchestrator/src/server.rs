@@ -696,7 +696,7 @@ pub async fn run_server(config: Config) -> Result<()> {
     let listen_addr = config.listen_addr()?;
     tracing::info!("radiobox server listening on {}", listen_addr);
 
-    let lights_runtime = crate::skills::control_lights::init_lights_runtime(&config).await?;
+    let lights_runtime = crate::skills::control_lights::init::init_lights_runtime(&config).await?;
     let state = ServerState::new_with_lights(config, lights_runtime)?;
 
     // Keep the Mac Studio inference services warm so the first command
