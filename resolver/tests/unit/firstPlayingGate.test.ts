@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   evaluateFirstPlayingSnapshot,
   FIRST_PLAYING_MIN_DELTA,
-} from '../../src/playRoute.js'
+} from '../../src/firstPlaying.js'
 
 describe('evaluateFirstPlayingSnapshot (first-playing readiness gate)', () => {
   it('returns satisfied once two playback-time samples are >= 0.5s apart', () => {
