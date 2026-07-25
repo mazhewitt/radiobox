@@ -1,8 +1,9 @@
 # Decompose oversized source files (>400 lines) to restore qwen-implementer eligibility
 
-Status: needs-triage
+Status: ready-for-agent
 Reported: 2026-07-25
 Reporter: mazda (from a source-file line-count audit)
+Triaged: 2026-07-25 (decisions recorded at the bottom)
 
 ## Why this exists
 
@@ -22,7 +23,9 @@ land unattended, and improves navigability for humans and graphify alike.
 
 Note the bound is about *surgical edits into existing files*, not total LOC, so
 the goal is **seam-based extraction** (move cohesive concerns into new modules),
-not line-golfing. New extracted modules are greenfield and unconstrained.
+not line-golfing. **Target: every touched file ends under 300 lines** (~25%
+headroom below the 400 bound so normal growth doesn't re-breach it). New
+extracted modules are greenfield and unconstrained.
 
 ## Scope
 
@@ -106,33 +109,68 @@ individually — don't churn files that a dependency extraction will fix anyway.
 ## Approach / guardrails
 
 1. **Seam extraction, not line-golfing.** Move whole cohesive units into new
-   files; don't compress logic to hit a number.
-2. **One file (or one skill) per change**, TDD per `CLAUDE.md`: the existing test
-   suite is the safety net — extraction must be behaviour-preserving and green
-   under `make test-local` before/after.
-3. **Preserve public + test-facing surface.** Keep `pub`/`export`/`__forTests`
-   symbols reachable at their old paths (re-export shims) so callers and tests
-   don't churn in the same diff.
-4. **Re-run the audit + `graphify update .`** after each priority tier; measure
-   how many production files dropped below 400 (the real success metric).
-5. These are structural moves with design judgement (where the seams go), so the
-   decomposition *proposals* are `ready-for-human` / promotion candidates; only
-   the resulting mechanical follow-ups are qwen-eligible.
+   files; don't compress logic to hit a number. Every touched file ends **<300
+   lines**.
+2. **One file (or one skill) per diff**, TDD per `CLAUDE.md`: the existing test
+   suite is the safety net — extraction must be behaviour-preserving.
+3. **Update all call sites in the same diff.** No re-export shims — when code
+   moves, fix every `import` / `use` / test reference to the new path so no shim
+   cruft is left behind and the original file's line count actually drops.
+   Because this makes the diffs multi-file, use `grep` / `rust-analyzer` to find
+   every reference — **do not trust `graphify affected`** for blast radius here
+   (per `CLAUDE.md`, it's unreliable for types/methods and blind across the
+   satellite↔orchestrator↔resolver boundaries).
+4. **Landing gate: `make test-local` green.** The agent lands each diff on a
+   green `make test-local`; `make test-all` (local + Fusion VM) runs later in a
+   batched human/CI pass, not per-diff — keeps the loop autonomous without a VM
+   dependency. Flag any diff that touches VM-only behaviour so the batched
+   `test-all` pass knows to scrutinise it.
+5. **Re-run the audit + `graphify update .`** after each priority tier; measure
+   how many production files dropped below 300 (the real success metric).
+
+### Agent-routing caveat
+
+Guardrail 3 (update all call sites) makes many diffs span >2 files, and the
+source files being edited are by definition >400 lines — i.e. **the edit itself
+is a surgical edit inside an over-bound file, which is exactly what the
+qwen-implementer cannot do.** So the *decomposition diffs themselves are NOT
+qwen-eligible*; route them to a more capable model. What this issue unlocks is
+**future** work: once a file is under 300, later bug-fixes inside it become
+qwen-routable. Treat this issue as `ready-for-agent` for a capable agent, not
+specifically the free local one.
 
 ## Success metric
 
-Production source files >400 lines: **~60 → target <20**, with all four
->1500-line outliers eliminated. Each eliminated file is new territory the
-scratch-loop's free agent can service unattended.
+Production source files >400 lines: **~60 → target <20**; every touched file
+ends **<300**, with all four >1500-line outliers eliminated. Each file brought
+under 400 is new territory the scratch-loop's free qwen agent can service
+unattended on future edits.
 
-## Open questions for triage
+## Recommended execution order
 
-- Promote the P1 outliers straight to an OpenSpec change (structural, needs a
-  design doc for the seam boundaries), or run them as standalone cleanup diffs?
-- Fold the timer + spotify entries into their existing `.scratch/` threads, or
-  keep this as the single tracking issue for the line-limit motivation?
-- Is <400 the right target, or should we aim lower (e.g. <300) to leave headroom
-  before files creep back over the bound?
+1. `resolver/src/playback.ts` (2039) — cleanest seams (watchdog / liveShim /
+   mpvIpc are already near-separable), self-contained TS, good first diff to
+   validate the workflow and the <300 target.
+2. `satellite/src/wakeword.py` (3356) — highest payoff; extract the 7 modules
+   listed above one at a time (each extraction is its own diff), not in one go.
+3. The single-file orchestrator skills (`weather.rs`, `waste_collection.rs`,
+   `spotify.rs`) → `skills/<name>/` dirs.
+4. `control_lights/mod.rs` (already a dir — push dispatch/format into siblings).
+5. P2 tier, then re-audit before touching P3 (many P3 files drop <400 for free
+   once shared helpers move during P1/P2).
+
+## Decisions (triaged 2026-07-25)
+
+- **Vehicle:** standalone cleanup diffs in `.scratch/`, **not** an OpenSpec
+  change. One file (or one extraction) per diff; seam boundaries per the
+  extraction lists above.
+- **Timer + Spotify:** decomposition tracked **here**, in this issue — not folded
+  into the existing `.scratch/timer-improvements/` or spotify threads. Watch for
+  collisions with in-flight timer/spotify work and rebase around it.
+- **Target:** **<300 lines** per touched file (headroom below the 400 bound).
+- **Call sites:** **update all references** in the same diff; no re-export shims.
+- **Landing gate:** **`make test-local` green** per diff; `make test-all` batched
+  later, not per-diff.
 
 ## Audit data
 
