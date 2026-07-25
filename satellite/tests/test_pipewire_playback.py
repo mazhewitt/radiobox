@@ -14,6 +14,7 @@ import pytest
 
 import audio_playback
 import chime
+import chime_control
 import wakeword
 
 
@@ -73,7 +74,7 @@ def test_play_chime_blocking_uses_pwplay_in_pipewire_mode(pipewire_mode, chime_d
     fake_proc.wait.return_value = 0
     fake_proc.returncode = 0
     with mock.patch.object(audio_playback.subprocess, "Popen", return_value=fake_proc) as popen:
-        result = wakeword.play_chime_blocking("timer-fire.wav")
+        result = chime_control.play_chime_blocking("timer-fire.wav")
     argv = popen.call_args.args[0]
     assert argv[0] == "pw-play"
     assert "--media-role=Notification" in argv
@@ -101,12 +102,12 @@ def test_pipewire_chime_is_killable_via_stop(pipewire_mode, chime_dir):
     proc.returncode = -9
 
     with mock.patch.object(audio_playback.subprocess, "Popen", return_value=proc):
-        t = threading.Thread(target=wakeword.play_chime_blocking, args=("timer-fire.wav",))
+        t = threading.Thread(target=chime_control.play_chime_blocking, args=("timer-fire.wav",))
         t.start()
         # Give the chime thread a moment to register _chime_process.
         import time
         time.sleep(0.05)
-        stopped = wakeword.stop_chime()
+        stopped = chime_control.stop_chime()
         block.set()
         t.join(timeout=2)
 
