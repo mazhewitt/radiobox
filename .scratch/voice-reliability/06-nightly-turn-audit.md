@@ -1,6 +1,32 @@
 # Nightly automated turn audit — daily success rate + failure taxonomy
 
-Status: ready-for-agent
+Status: done (implemented 2026-07-25; Studio launchd deploy + week-unattended observation pending — deploy at end-of-loop, observation is the remaining human step)
+
+## Comments
+
+- 2026-07-25 (scratch-loop, sonnet implementer + critic pass): implemented as
+  OpenSpec change `openspec/changes/nightly-turn-audit/` (new `turn-audit`
+  capability). Package `tools/turn_audit/` (uv, 59 pytest tests, wired into
+  test-all.sh run_local): NAS clip pull (tar-over-ssh + .complete sentinel),
+  mlx-whisper Python-API ground truth (global filename-keyed transcripts
+  cache), Loki join handling both span formats (bare-JSON satellite +
+  ANSI-prefixed orchestrator tracing lines), taxonomy classifier
+  (non-command / success / vad-bail / asr-divergence / misroute /
+  skill-error / tts-error; salvaged-but-misrouted stays misroute — recorded
+  decision), NDJSON+markdown reports pushed to NAS
+  (`/volume1/docker/radiobox-logs/turn-audit-reports/`), daily metrics line
+  → Loki push (job="radiobox-turn-audit", counts only, no transcript text,
+  loki_truncated flag). Ansible role `macstudio_turn_audit` (rsync with dev-
+  artifact excludes, launchd co.radiobox.turn-audit nightly 06:30) as a
+  second play in macstudio.yml — NOT yet deployed. **Backfill acceptance
+  met**: 2026-07-24 run against real Loki + clip corpus reproduces the
+  manual audit (auto 30 commands/12 failures/60% success vs manual 24/10/58%;
+  all F1–F10 present with defensible buckets; deviations explained in the
+  proposal; found+fixed 2 real classifier bugs: playback-control hyphen
+  mismatch, F4 second-window recapture). Metrics line pushed with
+  source="backfill" and query-back verified. Deploy-time check recorded:
+  verify ssh-to-NAS from the LaunchDaemon context (no agent; needs
+  passphrase-free key + resolvable HOME) via launchctl kickstart.
 
 Triage 2026-07-24 decisions:
 - **Runs on the Mac Studio** (always-on, on the NAS LAN, Apple silicon

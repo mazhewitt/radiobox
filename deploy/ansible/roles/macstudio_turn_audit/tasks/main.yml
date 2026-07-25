@@ -1,0 +1,14 @@
+---
+# Mac Studio nightly turn-audit role. Idempotent: a second run with no
+# source changes is a no-op (changed=0, no launchd reload). Mirrors the
+# structure of macstudio_asr_server (see design.md D6 there for the
+# LaunchDaemon rationale).
+
+- name: Install or update the turn-audit package
+  ansible.builtin.import_tasks: install_package.yml
+
+- name: Install or update the LaunchDaemon plist
+  ansible.builtin.import_tasks: install_plist.yml
+
+- name: Reload the LaunchDaemon if anything changed
+  ansible.builtin.import_tasks: reload_service.yml

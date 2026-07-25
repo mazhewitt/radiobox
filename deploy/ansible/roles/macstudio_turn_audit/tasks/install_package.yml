@@ -1,0 +1,90 @@
+---
+- name: Confirm uv is installed on the Studio (required for the venv sync)
+  ansible.builtin.command:
+    cmd: "{{ radiobox_turn_audit_uv_bin }} --version"
+  register: uv_check
+  changed_when: false
+  failed_when: uv_check.rc != 0
+  # Fails with Ansible's own "command not found" message if uv isn't on
+  # PATH at radiobox_turn_audit_uv_bin — install it once by hand
+  # (`brew install uv` or the official installer) before the first deploy;
+  # this role only manages the turn_audit package, not its toolchain.
+
+- name: Ensure the turn-audit install directory exists
+  ansible.builtin.file:
+    path: "{{ radiobox_turn_audit_install_dir }}"
+    state: directory
+    owner: "{{ radiobox_turn_audit_user }}"
+    group: staff
+    mode: "0755"
+
+- name: Ensure the report/clip-cache local directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ radiobox_turn_audit_user }}"
+    group: staff
+    mode: "0755"
+  loop:
+    - "{{ radiobox_turn_audit_clip_cache_root }}"
+    - "{{ radiobox_turn_audit_report_root }}"
+    - "{{ radiobox_turn_audit_log_dir }}"
+
+- name: Rsync the turn_audit package source to the Studio
+  # rsync, not ansible.builtin.copy of the whole tools/turn_audit/ tree:
+  # the laptop's checkout also carries .venv/ (absolute symlinks into the
+  # laptop's own Python -- meaningless, possibly broken, on the Studio),
+  # .pytest_cache/, __pycache__/ (nested under both src/ and tests/), and
+  # *.egg-info dev artifacts. copy has no exclude filter and a directory
+  # copy would drag all of that onto the Studio ahead of its own
+  # `uv sync`; synchronize (rsync) can exclude by pattern and is already
+  # idempotent (rsync only touches changed files) and delete-safe
+  # (--delete removes anything on the Studio side that's gone from the
+  # laptop checkout, e.g. a since-removed module).
+  ansible.posix.synchronize:
+    src: "{{ playbook_dir }}/../../tools/turn_audit/"
+    dest: "{{ radiobox_turn_audit_install_dir }}/"
+    delete: true
+    recursive: true
+    rsync_opts:
+      - "--exclude=.venv"
+      - "--exclude=.pytest_cache"
+      - "--exclude=__pycache__"
+      - "--exclude=*.egg-info"
+      - "--exclude=.ruff_cache"
+      - "--itemize-changes"
+  # synchronize shells out to a local rsync over ssh (push mode); it must
+  # NOT inherit the play's `become: true` (that would try to sudo the
+  # *local* rsync invocation, not the remote side, and break auth) --
+  # the actual privilege escalation for the remote-side file ownership
+  # happens in the "Fix ownership" task below instead, via `become: true`
+  # there specifically.
+  become: false
+  delegate_to: localhost
+  register: turn_audit_source_copy
+
+- name: Fix ownership after the rsync (synchronize preserves the source's)
+  ansible.builtin.file:
+    path: "{{ radiobox_turn_audit_install_dir }}"
+    owner: "{{ radiobox_turn_audit_user }}"
+    group: staff
+    recurse: true
+
+- name: Record whether the source changed (drives uv sync + reload_service)
+  ansible.builtin.set_fact:
+    turn_audit_source_copy_changed: >-
+      {{ (turn_audit_source_copy.stdout_lines | default([]) | length) > 0 }}
+
+- name: Sync the uv-managed venv (installs mlx-whisper via the transcribe extra)
+  ansible.builtin.command:
+    cmd: "{{ radiobox_turn_audit_uv_bin }} sync --extra transcribe"
+  args:
+    chdir: "{{ radiobox_turn_audit_install_dir }}"
+  become_user: "{{ radiobox_turn_audit_user }}"
+  when: turn_audit_source_copy_changed
+  register: turn_audit_venv_sync
+  changed_when: true
+
+- name: Record whether the package changed (drives reload_service)
+  ansible.builtin.set_fact:
+    radiobox_turn_audit_package_changed: "{{ turn_audit_source_copy_changed }}"

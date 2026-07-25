@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Managed by deploy/ansible/roles/macstudio_turn_audit/templates/co.radiobox.turn-audit.plist.j2
+  See openspec/changes/nightly-turn-audit/proposal.md for the LaunchDaemon
+  rationale (mirrors co.radiobox.asr-server.plist.j2's D6 pattern).
+
+  Runs as {{ radiobox_turn_audit_user }} (not root) so file ownership
+  under radiobox_turn_audit_install_dir/clip_cache_root/report_root
+  matches the account that owns them. This does NOT mean it inherits
+  that user's interactive ssh-agent: launchd daemons/agents get no
+  ssh-agent forwarding, so the NAS tar-over-ssh transport
+  (nas_transport.py) only works if {{ radiobox_turn_audit_user }} has a
+  passphrase-free ssh key on disk (readable without an agent prompt) that
+  the NAS accepts, AND HOME resolves correctly under launchd for
+  ~/.ssh/known_hosts to be found. VERIFY THIS AT DEPLOY TIME (not
+  covered by this change, which lands the role but does not run it): once
+  deployed, manually trigger the LaunchDaemon once
+  (`launchctl kickstart -k system/{{ radiobox_turn_audit_launchd_label }}`)
+  and confirm the NAS pull/push in the log files below actually succeeds
+  end-to-end, not just that the process starts.
+
+  ProgramArguments runs a login shell one-liner rather than the
+  `radiobox-turn-audit` entry point directly: the CLI's --date is always
+  "yesterday" for the nightly run, and `date -v-1d` needs a shell.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>{{ radiobox_turn_audit_launchd_label }}</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/sh</string>
+        <string>-lc</string>
+        <string>cd {{ radiobox_turn_audit_install_dir }} && {{ radiobox_turn_audit_uv_bin }} run radiobox-turn-audit --date "$(/bin/date -v-1d +%Y-%m-%d)" --clip-cache-root {{ radiobox_turn_audit_clip_cache_root }} --report-root {{ radiobox_turn_audit_report_root }} --transcripts-cache {{ radiobox_turn_audit_transcripts_cache }} --nas-host {{ radiobox_turn_audit_nas_host }} --loki-url {{ radiobox_turn_audit_loki_url }}</string>
+    </array>
+
+    <key>UserName</key>
+    <string>{{ radiobox_turn_audit_user }}</string>
+
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>{{ radiobox_turn_audit_hour }}</integer>
+        <key>Minute</key>
+        <integer>{{ radiobox_turn_audit_minute }}</integer>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <key>StandardOutPath</key>
+    <string>{{ radiobox_turn_audit_log_dir }}/radiobox-turn-audit.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>{{ radiobox_turn_audit_log_dir }}/radiobox-turn-audit.err.log</string>
+</dict>
+</plist>
