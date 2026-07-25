@@ -1,5 +1,6 @@
 use reqwest::Method;
 use serde::Deserialize;
+use tracing::{info, warn};
 
 use super::http_client::urlencode;
 use super::types::{ContextKind, SearchOutcome, SearchResult, SpotifyError, StructuredQuery};
@@ -79,9 +80,11 @@ impl SpotifyClient {
             .await
     }
 
-    /// Structured-field search. Serialises the populated fields into
-    /// Spotify's `q=field:"value"` syntax (per the Web API docs) and
-    /// selects `type=` from the dominant field:
+    /// Structured-field search with a single free-text fallback rung
+    /// (F6 — `.scratch/voice-reliability/05-spotify-entity-and-bare-play.md`
+    /// / `openspec/changes/spotify-search-fallback-ladder/`). Serialises the
+    /// populated fields into Spotify's `q=field:"value"` syntax (per the Web
+    /// API docs) and selects `type=` from the dominant field:
     ///
     /// - `track:` → `type=track`
     /// - `album:` → `type=album`
@@ -94,6 +97,21 @@ impl SpotifyClient {
     ///   to both)
     /// - no structured fields → `type=artist,album,playlist` with
     ///   the freeform `query` blob
+    ///
+    /// If the structured attempt (rung "structured") comes back
+    /// [`SearchOutcome::Empty`], and the free-text rendering of the same
+    /// fields (bare words, no `field:` qualifiers, no quotes) differs from
+    /// the structured `q=`, retry ONCE against the same `type=` selection
+    /// (rung "freetext"). This is the fix for F6: a scoped extraction that
+    /// yields a title-only field query (e.g. `track:"music fashion film"`
+    /// with no `artist`) can miss Spotify's field-filtered search even
+    /// though the content is resolvable via a plain-words search. When the
+    /// free-text rendering is identical to the structured `q=` (e.g. an
+    /// artist-only or freeform-query search, which is already bare), the
+    /// second call is skipped as redundant. Every attempt logs one
+    /// greppable line (`target: "spotify"`, event `spotify search attempt`)
+    /// with the serialised `q`, `type=`, rung, and hit/miss, for the
+    /// nightly search-quality audit (issue 06).
     pub async fn search_structured(
         &self,
         q: &StructuredQuery,
@@ -105,21 +123,65 @@ impl SpotifyClient {
         if query_str.trim().is_empty() {
             return Err(SpotifyError::Validation("empty query".to_string()));
         }
+
+        let outcome = self.run_search(q, &query_str, types, "structured").await?;
+        if !matches!(outcome, SearchOutcome::Empty) {
+            return Ok(outcome);
+        }
+
+        let freetext_query = build_freetext_query(q);
+        if freetext_query.trim().is_empty() || freetext_query == query_str {
+            // Nothing to retry with, or the free-text rendering is
+            // identical to what was already tried (e.g. artist-only /
+            // playlist-only / freeform-query searches are already bare).
+            return Ok(SearchOutcome::Empty);
+        }
+        self.run_search(q, &freetext_query, types, "freetext").await
+    }
+
+    /// Execute a single search HTTP call against `query_str`/`types`,
+    /// resolve the response into a pick via the existing cascade (which
+    /// reads the *structured* `q` to decide dominant-field pick semantics,
+    /// independent of which rung's `query_str` was actually sent), and log
+    /// the attempt.
+    async fn run_search(
+        &self,
+        q: &StructuredQuery,
+        query_str: &str,
+        types: &'static str,
+        rung: &'static str,
+    ) -> Result<SearchOutcome, SpotifyError> {
         let path = format!(
             "/v1/search?type={}&limit=5&q={}",
             types,
-            urlencode(&query_str)
+            urlencode(query_str)
         );
         let resp = self.api_request(Method::GET, &path, None).await?;
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         if status.is_server_error() {
+            warn!(
+                target: "spotify",
+                rung,
+                q = query_str,
+                types,
+                status = status.as_u16(),
+                "spotify search attempt: server error"
+            );
             return Err(SpotifyError::Unreachable(format!(
                 "/search HTTP {}: {}",
                 status, text
             )));
         }
         if !status.is_success() {
+            warn!(
+                target: "spotify",
+                rung,
+                q = query_str,
+                types,
+                status = status.as_u16(),
+                "spotify search attempt: rejected"
+            );
             return Err(SpotifyError::Rejected {
                 status: status.as_u16(),
                 body: text,
@@ -127,7 +189,17 @@ impl SpotifyClient {
         }
         let parsed: SearchResponse = serde_json::from_str(&text)
             .map_err(|e| SpotifyError::Unreachable(format!("parse search: {}: {}", e, text)))?;
-        Ok(resolve_outcome(parsed, q))
+        let outcome = resolve_outcome(parsed, q);
+        let hit = !matches!(outcome, SearchOutcome::Empty);
+        info!(
+            target: "spotify",
+            rung,
+            q = query_str,
+            types,
+            hit,
+            "spotify search attempt"
+        );
+        Ok(outcome)
     }
 }
 
@@ -396,6 +468,64 @@ fn build_search_query(q: &StructuredQuery) -> (String, &'static str) {
     };
 
     (parts.join(" "), types)
+}
+
+/// Build the free-text fallback rung's `q=` blob (F6 —
+/// `openspec/changes/spotify-search-fallback-ladder/`): the same fields
+/// [`build_search_query`] would serialise, joined as plain words in the
+/// same field-precedence order, with NO `field:` qualifiers and NO
+/// quoting. Falls back to the freeform `query` field only when no
+/// structured field is set (mirrors the structured builder's fallback).
+///
+/// MUST mirror [`build_search_query`]'s show short-circuit: when `show` is
+/// dominant (no `track`/`album` set), the free-text rendering is the show
+/// name ALONE, exactly like the structured `q=`. Without this, a
+/// `StructuredQuery { show: Some("Hard Fork"), artist: Some(<stray
+/// hallucinated field>), .. }` would render structured `q="Hard Fork"`
+/// (show short-circuit) but free-text `q="Hard Fork <stray>"` (naively
+/// joining every set field) — the mismatch would defeat the
+/// skip-when-identical guard below, letting a broadened `type=show`
+/// relevance search on a garbled query match a DIFFERENT show and play its
+/// latest episode: a wrong-content state change on exactly the entity type
+/// the podcast-marker requirement treats as high-stakes. Mirroring the
+/// short-circuit here makes the two renderings identical for every
+/// show-dominant query, so the skip-when-identical guard correctly
+/// suppresses the ladder rather than ever sending a garbled show search.
+fn build_freetext_query(q: &StructuredQuery) -> String {
+    fn trimmed(v: &Option<String>) -> Option<&str> {
+        v.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    }
+
+    if !has_value(&q.track) && !has_value(&q.album) {
+        if let Some(v) = trimmed(&q.show) {
+            return v.to_string();
+        }
+    }
+
+    // `show` is deliberately excluded here (beyond the short-circuit
+    // above): [`build_search_query`] never includes `show` in its
+    // non-short-circuited `parts` either — a `track`/`album` query with a
+    // stray `show` field ignores `show` entirely, same as the structured
+    // builder.
+    let mut parts: Vec<&str> = Vec::new();
+    for field in [
+        &q.track,
+        &q.album,
+        &q.artist,
+        &q.playlist,
+        &q.genre,
+        &q.year,
+    ] {
+        if let Some(v) = trimmed(field) {
+            parts.push(v);
+        }
+    }
+    if parts.is_empty() {
+        if let Some(v) = trimmed(&q.query) {
+            parts.push(v);
+        }
+    }
+    parts.join(" ")
 }
 
 /// Wrap whitespace-containing values in `"..."` for Spotify's field-

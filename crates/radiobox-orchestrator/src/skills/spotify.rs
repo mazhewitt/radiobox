@@ -361,6 +361,12 @@ async fn resolve_and_play(
     //    Spotify's `q=field:"value"` syntax and selects `type=` to
     //    match the dominant field. resolve_outcome then picks per the
     //    cascade (track → album → playlist → fallback heuristic).
+    //    `search_structured` itself runs the fallback ladder (F6 —
+    //    `.scratch/voice-reliability/05-spotify-entity-and-bare-play.md` /
+    //    `openspec/changes/spotify-search-fallback-ladder/`): a structured
+    //    Empty is retried once as a free-text search against the same
+    //    `type=` before this call returns Empty, so this site stays a
+    //    single call regardless.
     let outcome = match spotify.search_structured(&q).await {
         Ok(o) => o,
         Err(err) => return Err(map_spotify_error_ctx(ctx, err, &label).await),

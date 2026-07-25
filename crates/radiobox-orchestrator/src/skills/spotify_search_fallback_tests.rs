@@ -1,0 +1,506 @@
+//! Wiremock coverage for F6 — the structured-search fallback ladder.
+//! `.scratch/voice-reliability/05-spotify-entity-and-bare-play.md` /
+//! `openspec/changes/spotify-search-fallback-ladder/`.
+//!
+//! Loki evidence (2026-07-25): a title-only extraction ("play music fashion
+//! film on spotify" → `track="music fashion film"`, no `artist`) hit
+//! `search_structured`'s single field-filtered attempt, came back Empty, and
+//! the turn ended in `unknown_entity` — even though the same track resolved
+//! fine 19 minutes later via a free-text search with the artist name
+//! ("charli xcx"). This exercises the fix at the full `dispatch_play_spotify`
+//! level (search → device lookup → transfer → play), same harness shape as
+//! `spotify_bare_play_tests.rs` / `spotify_drift_tests.rs`.
+
+use std::sync::Arc;
+
+use serde_json::json;
+use tempfile::TempDir;
+use wiremock::matchers::{method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use crate::config::{AsrFallback, Config};
+use crate::server::ServerState;
+use crate::skills::spotify::dispatch_play_spotify;
+use crate::skills::OrchestratorContext;
+use radiobox_voice::skill::IntentVia;
+use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
+
+fn test_config(dir: &TempDir) -> Config {
+    Config {
+        http_listen: "127.0.0.1:0".to_string(),
+        resolver_url: "http://127.0.0.1:9".to_string(),
+        socks_proxy: None,
+        vm_ssh: None,
+        dry_run: false,
+        tts_url: "http://127.0.0.1:9".to_string(),
+        tts_enabled: false,
+        tts_timeout_secs: 1,
+        whatsapp_bridge_url: "http://127.0.0.1:9".to_string(),
+        shopping_list_group_jid: String::new(),
+        control_group_jid: String::new(),
+        whatsapp_inbound_lru_size: 256,
+        timer_state_path: dir.path().join("timers.json"),
+        satellite_url: "http://127.0.0.1:9".to_string(),
+        chime_file: "timer-fire.wav".to_string(),
+        timers_enabled: false,
+        asr_url: "http://127.0.0.1:9".to_string(),
+        asr_timeout_ms: 100,
+        asr_fallback: AsrFallback::GemmaText,
+        activations_enabled: false,
+        activations_dir: dir.path().join("activations"),
+        activations_cap: 10,
+        activations_max_wav_bytes: 1024,
+        wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+        preferences_path: dir.path().join("prefs.json"),
+        skill_picker_enabled: false,
+        skill_picker_kind: crate::skills::PickerKind::Llm,
+        skill_picker_weights_path: dir.path().join("picker-weights.json"),
+        skill_picker_confidence_threshold: 0.7,
+        no_route_wake_confidence: 0.80,
+        spotify_token_path: dir.path().join("spotify-token-unused.json"),
+        lights_config_path: dir.path().join("lights.yaml"),
+        hue_app_key_path: dir.path().join("hue-app-key.json"),
+        hue_groups_cache_path: dir.path().join("hue-groups.json"),
+        listen_watchdog_ms: 20_000,
+        reclaim_enabled: false,
+        reclaim_sentinel_path: dir.path().join("reclaim/reclaim.request"),
+        reclaim_timeout_ms: 1_500,
+        reclaim_poll_interval_ms: 20,
+        reclaim_cooldown_ms: 50,
+        forcestop_enabled: false,
+        forcestop_sentinel_path: dir.path().join("reclaim/forcestop.request"),
+        forcestop_cooldown_ms: 50,
+    }
+}
+
+/// Build the context with a wiremock-backed `SpotifyClient` swapped into the
+/// state (same pattern as `spotify_bare_play_tests.rs`).
+async fn ctx_with(dir: &TempDir, accounts: &MockServer, api: &MockServer) -> OrchestratorContext {
+    let token_path = dir.path().join("spotify-token.json");
+    std::fs::write(
+        &token_path,
+        serde_json::to_string(&json!({
+            "refresh_token": "RT",
+            "client_id": "test_client_id",
+            "obtained_at": 0u64,
+            "scopes": "user-modify-playback-state",
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    Mock::given(method("POST"))
+        .and(path("/api/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "AT",
+            "refresh_token": "RT",
+            "expires_in": 3600,
+            "token_type": "Bearer",
+        })))
+        .mount(accounts)
+        .await;
+
+    let spotify_client = Arc::new(
+        crate::spotify::SpotifyClient::from_token_file(token_path)
+            .with_endpoints(accounts.uri(), api.uri()),
+    );
+
+    let base = ServerState::new(test_config(dir)).expect("state");
+    let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+    inner.spotify_client = spotify_client;
+    OrchestratorContext::new(Arc::new(inner))
+}
+
+fn devices_body() -> serde_json::Value {
+    json!({"devices": [
+        {"id": "kitchen-id", "name": "Radiobox", "is_active": false, "type": "Speaker"}
+    ]})
+}
+
+fn mount_device_and_play(api: &MockServer) -> impl std::future::Future<Output = ()> + '_ {
+    async move {
+        Mock::given(method("GET"))
+            .and(path("/v1/me/player/devices"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(devices_body()))
+            .mount(api)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(api)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player/play"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(api)
+            .await;
+    }
+}
+
+/// The F6 turn: "play music fashion film on spotify" — NO artist extracted
+/// (per the Loki `9ab74a74` diagnosis). Structured search
+/// (`track:"music fashion film"`) returns an empty tracks page; the
+/// free-text retry (`music fashion film`, same `type=track`) returns the
+/// real track. Exactly two `/v1/search` calls, in order, and the turn plays.
+#[tokio::test]
+async fn f6_replay_structured_miss_freetext_hit_plays() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "track"))
+        .and(query_param("q", "track:\"music fashion film\""))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": []}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "track"))
+        .and(query_param("q", "music fashion film"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": [
+                {"uri": "spotify:track:MFF", "name": "Music Fashion Film"}
+            ]}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    mount_device_and_play(&api).await;
+
+    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let command = ResolvedCommand {
+        playable: ResolvedPlayable::PlaySpotify {
+            track: Some("music fashion film".to_string()),
+            album: None,
+            artist: None,
+            playlist: None,
+            show: None,
+            genre: None,
+            year: None,
+            episode: None,
+            query: None,
+        },
+        heard_text: "play music fashion film on spotify.".to_string(),
+    };
+
+    let outcome = dispatch_play_spotify(&ctx, &command, IntentVia::Llm)
+        .await
+        .expect("free-text fallback rung must resolve the F6 replay track");
+
+    assert_eq!(outcome.result["state"], "playing");
+    assert_eq!(outcome.result["context_uri"], "spotify:track:MFF");
+}
+
+/// A structured search that hits on the first attempt must NOT issue a
+/// second `/v1/search` call — the wiremock `.expect(1)` on the sole mounted
+/// `/v1/search` matcher fails the test if a second request is sent.
+#[tokio::test]
+async fn structured_hit_issues_exactly_one_search_call() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": [
+                {"uri": "spotify:track:RUTH", "name": "Running Up That Hill"}
+            ]}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    mount_device_and_play(&api).await;
+
+    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let command = ResolvedCommand {
+        playable: ResolvedPlayable::PlaySpotify {
+            track: Some("running up that hill".to_string()),
+            album: None,
+            artist: Some("placebo".to_string()),
+            playlist: None,
+            show: None,
+            genre: None,
+            year: None,
+            episode: None,
+            query: None,
+        },
+        heard_text: "play running up that hill by placebo on spotify".to_string(),
+    };
+
+    let outcome = dispatch_play_spotify(&ctx, &command, IntentVia::Llm)
+        .await
+        .expect("structured hit must play without a second search call");
+    assert_eq!(outcome.result["state"], "playing");
+}
+
+/// Both the structured AND the free-text rung come back empty — the
+/// existing "I couldn't find anything for ..." NoResults error is
+/// unchanged (no third rung, no silent success).
+#[tokio::test]
+async fn both_rungs_empty_keeps_existing_no_results_error() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": []}
+        })))
+        .mount(&api)
+        .await;
+    // No device/play calls should ever be reached.
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/devices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(devices_body()))
+        .expect(0)
+        .mount(&api)
+        .await;
+
+    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let command = ResolvedCommand {
+        playable: ResolvedPlayable::PlaySpotify {
+            track: Some("nonexistent xyzzy".to_string()),
+            album: None,
+            artist: None,
+            playlist: None,
+            show: None,
+            genre: None,
+            year: None,
+            episode: None,
+            query: None,
+        },
+        heard_text: "play nonexistent xyzzy on spotify".to_string(),
+    };
+
+    let failure = dispatch_play_spotify(&ctx, &command, IntentVia::Llm)
+        .await
+        .expect_err("both rungs empty must still be the NoResults spoken error");
+    assert_eq!(failure.message, "spotify_no_results");
+}
+
+/// Regression vs F10: a bare "play spotify" (empty structured query, no
+/// freeform query) never calls the search ladder at all — it resumes/
+/// clarifies before search is ever reached.
+#[tokio::test]
+async fn bare_play_does_not_invoke_the_search_ladder() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    // No live session, no local memory: warm resume 404s, nothing to
+    // cold-replay — the clarify branch. `/v1/search` must never be hit.
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .expect(0)
+        .mount(&api)
+        .await;
+
+    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let command = ResolvedCommand {
+        playable: ResolvedPlayable::PlaySpotify {
+            track: None,
+            album: None,
+            artist: None,
+            playlist: None,
+            show: None,
+            genre: None,
+            year: None,
+            episode: None,
+            query: None,
+        },
+        heard_text: "play spotify".to_string(),
+    };
+
+    let outcome = dispatch_play_spotify(&ctx, &command, IntentVia::Llm)
+        .await
+        .expect("bare play with nothing to resume must be an Ok clarify outcome");
+    assert!(outcome.follow_up.is_some());
+}
+
+/// BLOCKER regression (critic review): a show-dominant query with a stray
+/// secondary field (e.g. a hallucinated `artist`) must NOT let the
+/// free-text rung garble the `type=show` query. `build_search_query`
+/// short-circuits show-dominant queries to JUST the show name; if
+/// `build_freetext_query` didn't mirror that short-circuit, the free-text
+/// rendering would differ from the structured one (`"Hard Fork"` vs `"Hard
+/// Fork some hallucinated person"`), defeating the skip-when-identical
+/// guard and sending a broadened `type=show` relevance search that could
+/// match a DIFFERENT show and play its latest episode — a wrong-content
+/// state change. A single generic `/v1/search` mock with `.expect(1)`
+/// fails the test if a second search is ever issued, regardless of its
+/// query string.
+#[tokio::test]
+async fn show_dominant_stray_field_structured_miss_sends_no_second_search() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "shows": {"items": []}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    // No device/play calls should ever be reached — this must terminate in
+    // the existing zero-result error, not a play.
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/devices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(devices_body()))
+        .expect(0)
+        .mount(&api)
+        .await;
+
+    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let command = ResolvedCommand {
+        playable: ResolvedPlayable::PlaySpotify {
+            track: None,
+            album: None,
+            // Stray hallucinated field alongside a dominant `show` — the
+            // scoped LLM is not supposed to emit this, but the ladder must
+            // stay safe if it does.
+            artist: Some("some hallucinated person".to_string()),
+            playlist: None,
+            show: Some("Hard Fork".to_string()),
+            genre: None,
+            year: None,
+            episode: None,
+            query: None,
+        },
+        heard_text: "play the podcast Hard Fork on spotify".to_string(),
+    };
+
+    let failure = dispatch_play_spotify(&ctx, &command, IntentVia::Llm)
+        .await
+        .expect_err("show-dominant miss with a stray field must stay a NoResults error");
+    assert_eq!(failure.message, "spotify_no_results");
+}
+
+/// SHOULD-FIX 1 (critic review): the freetext ladder also covers `album`
+/// searches, not just `track`. Structured `album:"Sam's Town"` misses;
+/// free-text `Sam's Town` (same `type=album`) hits.
+#[tokio::test]
+async fn album_freetext_hit_plays() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "album"))
+        .and(query_param("q", "album:\"Sam's Town\""))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "albums": {"items": []}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "album"))
+        .and(query_param("q", "Sam's Town"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "albums": {"items": [
+                {"uri": "spotify:album:SAMS_TOWN", "name": "Sam's Town"}
+            ]}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    mount_device_and_play(&api).await;
+
+    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let command = ResolvedCommand {
+        playable: ResolvedPlayable::PlaySpotify {
+            track: None,
+            album: Some("Sam's Town".to_string()),
+            artist: None,
+            playlist: None,
+            show: None,
+            genre: None,
+            year: None,
+            episode: None,
+            query: None,
+        },
+        heard_text: "play the Sam's Town album on spotify".to_string(),
+    };
+
+    let outcome = dispatch_play_spotify(&ctx, &command, IntentVia::Llm)
+        .await
+        .expect("album freetext fallback rung must resolve the album");
+    assert_eq!(outcome.result["state"], "playing");
+    assert_eq!(outcome.result["context_uri"], "spotify:album:SAMS_TOWN");
+}
+
+/// SHOULD-FIX 1 (critic review): a misheard-artist shape — structured
+/// `track:"X" artist:Y` misses, and the free-text rung (`X Y`, artist
+/// still poisoning the query) ALSO misses. This documents that the ladder
+/// does not attempt a third, artist-stripped rung: a genuinely wrong
+/// artist stays a `NoResults` error, same as before this change.
+#[tokio::test]
+async fn track_with_misheard_artist_both_rungs_miss_returns_existing_error() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "track"))
+        .and(query_param(
+            "q",
+            "track:\"music fashion film\" artist:\"wrong artist\"",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": []}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "track"))
+        .and(query_param("q", "music fashion film wrong artist"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": []}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+
+    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let command = ResolvedCommand {
+        playable: ResolvedPlayable::PlaySpotify {
+            track: Some("music fashion film".to_string()),
+            album: None,
+            artist: Some("wrong artist".to_string()),
+            playlist: None,
+            show: None,
+            genre: None,
+            year: None,
+            episode: None,
+            query: None,
+        },
+        heard_text: "play music fashion film by wrong artist on spotify".to_string(),
+    };
+
+    let failure = dispatch_play_spotify(&ctx, &command, IntentVia::Llm)
+        .await
+        .expect_err("both rungs missing on a poisoned artist must stay the existing error");
+    assert_eq!(failure.message, "spotify_no_results");
+}
