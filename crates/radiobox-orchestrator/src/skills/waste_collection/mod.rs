@@ -13,26 +13,23 @@
 //! where the regex couldn't latch onto a stream noun.
 
 use async_trait::async_trait;
-use chrono::{Datelike, Local, NaiveDate};
 use radiobox_common::skill_prompts::{waste_collection_tools, WASTE_COLLECTION_PROMPT_FRAGMENT};
 use radiobox_voice::skill::{
-    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
+    Claim, IntentVia, Skill, SkillFailure, SkillManifest, SkillOutcome, Utterance,
 };
-use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::OrchestratorContext;
-use crate::confirmation::dispatch_confirmation;
-use crate::waste_schedule::Stream;
 
 mod date_phrase;
+pub(crate) mod dispatch;
 mod format;
 mod intent;
 mod next_any;
 mod vocab;
 
-use format::render_for_intent;
-use intent::{intent_from_tool_stream, parse_intent, WasteIntent};
+use dispatch::{dispatch_intent, dispatch_waste_resolved, render_unknown_stream, via_from_claim};
+use intent::parse_intent;
 
 pub struct WasteCollectionSkill;
 
@@ -127,115 +124,20 @@ impl Skill<OrchestratorContext> for WasteCollectionSkill {
     }
 }
 
-/// Aggregator demux entry point (called from `llm_fallthrough::
-/// dispatch_resolved` when the LLM emits `waste_collection_query`).
-pub(super) async fn dispatch_waste_resolved(
-    ctx: &OrchestratorContext,
-    resolved: &ResolvedCommand,
-    via: IntentVia,
-) -> Result<SkillOutcome, SkillFailure> {
-    let stream_str = match &resolved.playable {
-        ResolvedPlayable::WasteCollectionQuery { stream } => stream.as_str(),
-        other => {
-            return Err(SkillFailure::new(
-                SkillFailureKind::Internal,
-                format!("dispatch_waste_resolved received non-waste playable: {other:?}"),
-            ));
-        }
-    };
-    match intent_from_tool_stream(stream_str) {
-        Some(intent) => dispatch_intent(ctx, intent, via).await,
-        None => render_unknown_stream(ctx, via).await,
-    }
-}
-
-/// The router calls `dispatch` either after the claim layer returned
-/// `Some(Claim::empty())` (regex path) OR after the picker selected
-/// this skill without a prior claim. The regex `claim()` always stamps
-/// `diagnostic = "waste-collection"`; absence of that stamp means the
-/// picker routed us here, so attribute via=Llm in activations.
-fn via_from_claim(claim: &Claim) -> IntentVia {
-    if claim.diagnostic.as_deref() == Some("waste-collection") {
-        IntentVia::Regex
-    } else {
-        IntentVia::Llm
-    }
-}
-
-async fn dispatch_intent(
-    ctx: &OrchestratorContext,
-    intent: WasteIntent,
-    via: IntentVia,
-) -> Result<SkillOutcome, SkillFailure> {
-    let today = today_local();
-    let registry = ctx.state.waste_loader_registry.as_ref();
-    let prose = render_for_intent(intent, today, registry);
-    let activation = activation_args(intent);
-    let _ = dispatch_confirmation(&ctx.state, &prose).await;
-    Ok(SkillOutcome {
-        via,
-        tool: Some("waste_collection_query".to_string()),
-        result: json!({
-            "command": "waste_collection_query",
-            "stream": intent.stream().map(Stream::id).unwrap_or("any"),
-            "spoken": prose,
-            "today": today.to_string(),
-        }),
-        confirmation: None,
-        activation_args: activation,
-        attributed_skill: Some("waste-collection"),
-        follow_up: None,
-    })
-}
-
-fn activation_args(intent: WasteIntent) -> Value {
-    json!({
-        "stream": intent.stream().map(Stream::id).unwrap_or("any"),
-        "intent": intent.diagnostic_id(),
-    })
-}
-
-async fn render_unknown_stream(
-    ctx: &OrchestratorContext,
-    via: IntentVia,
-) -> Result<SkillOutcome, SkillFailure> {
-    let prose = "I didn't catch which collection you meant. \
-                 You can ask about cardboard, paper, refuse, green waste, Christmas tree, or leaves."
-        .to_string();
-    let _ = dispatch_confirmation(&ctx.state, &prose).await;
-    Ok(SkillOutcome {
-        via,
-        tool: Some("waste_collection_query".to_string()),
-        result: json!({
-            "command": "waste_collection_query",
-            "state": "unknown_stream",
-            "spoken": prose,
-        }),
-        confirmation: None,
-        activation_args: json!({"intent": "unknown_stream"}),
-        attributed_skill: Some("waste-collection"),
-        follow_up: None,
-    })
-}
-
-fn today_local() -> NaiveDate {
-    let now = Local::now();
-    NaiveDate::from_ymd_opt(now.year(), now.month(), now.day()).expect("valid local date")
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
-    use chrono::Weekday;
+    use chrono::{NaiveDate, Weekday};
 
-    use super::format::MR_GREEN_NETWORK_PROSE;
+    use super::format::{render_for_intent, MR_GREEN_NETWORK_PROSE};
+    use super::intent::{intent_from_tool_stream, WasteIntent};
     use super::*;
     use crate::skills::mr_green_loader::{
         test_doubles::FakeMrGreenClient, MrGreenApiLoader, MrGreenClient,
     };
     use crate::waste_schedule::{
-        EmbeddedYamlLoader, LoadError, StreamLoaderRegistry, WasteSchedule,
+        EmbeddedYamlLoader, LoadError, Stream, StreamLoaderRegistry, WasteSchedule,
     };
 
     fn schedule() -> WasteSchedule {
@@ -596,22 +498,6 @@ mod tests {
     #[test]
     fn skill_id_is_waste_collection() {
         assert_eq!(WasteCollectionSkill::new().id(), "waste-collection");
-    }
-
-    #[test]
-    fn via_attribution_distinguishes_regex_from_picker() {
-        // The regex `claim()` impl stamps `diagnostic = "waste-collection"`.
-        // dispatch() reads that stamp to attribute the activation row
-        // correctly. Without the stamp the router picked this skill
-        // (e.g. via the picker), so via=Llm.
-        let regex_claim = Claim::empty().with_diagnostic("waste-collection");
-        assert_eq!(via_from_claim(&regex_claim), IntentVia::Regex);
-        let picker_claim = Claim::empty();
-        assert_eq!(via_from_claim(&picker_claim), IntentVia::Llm);
-        // A different diagnostic (defensive — shouldn't happen in
-        // practice) is treated as picker-routed.
-        let other = Claim::empty().with_diagnostic("something-else");
-        assert_eq!(via_from_claim(&other), IntentVia::Llm);
     }
 
     // ── Mr. Green claim/vocab (task 5.1, 5.4) ──
