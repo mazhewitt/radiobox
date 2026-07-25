@@ -110,8 +110,7 @@ def residual_rms_dbfs() -> float | None:
 # Without this, an impatient user re-asking while a turn is dispatched leaves
 # their audio sitting in the drop-oldest queue; once the turn returns the loop
 # drains it and it replays as a "ghost wake" → a second turn → two overlapping
-
-
+# responses. Set by the live `alsa_frames` source; stays `None` in fixture
 # mode (the flush is then a safe no-op).
 _capture_queue: "queue.Queue | None" = None
 

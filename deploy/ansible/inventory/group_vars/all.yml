@@ -80,7 +80,7 @@ librespot_image: "docker.io/giof71/librespot:{{ librespot_image_tag }}"
 # Advertised mDNS name. The orchestrator's SpotifyClient looks up the
 # device by exactly this name on every play (per design D2). Keep in
 # sync with the `DEVICE_NAME` constant in
-# `crates/radiobox-orchestrator/src/skills/spotify.rs`.
+# `crates/radiobox-orchestrator/src/skills/spotify/mod.rs`.
 librespot_device_name: "Radiobox"
 librespot_bitrate: "320"
 librespot_initial_volume: "75"

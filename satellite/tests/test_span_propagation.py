@@ -187,7 +187,6 @@ class TestWakewordDispatch(unittest.TestCase):
         }):
             import config as config_mod
             import dispatch as dispatch_mod
-            import wakeword as ww_mod
 
         cfg = config_mod.Config(
             enabled=True,

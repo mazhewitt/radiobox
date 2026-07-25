@@ -86,7 +86,7 @@ fn control_lights_scoped_prompt() -> String {
 }
 
 /// Map a voice-pipeline error to a `SkillFailureKind` (Ollama reachability
-/// vs internal). Mirrors the per-skill helper in `bbc.rs` / `weather.rs`.
+/// vs internal). Mirrors the per-skill helper in `bbc.rs` / `weather/mod.rs`.
 fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
     use radiobox_voice::VoiceError;
     if let Some(VoiceError::OllamaUnreachable { .. }) = err.downcast_ref::<VoiceError>() {

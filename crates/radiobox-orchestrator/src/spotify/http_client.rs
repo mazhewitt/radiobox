@@ -212,7 +212,7 @@ mod tests {
     // --- Reclaim composition (reclaim-kitchen-spotify-speaker) ---------------
     // These exercise the real `ReclaimClient::reclaim_for` poll over the real
     // `lookup_device_by_name`, the exact composition `reclaim_kitchen_device`
-    // uses in `skills/spotify.rs`. The device list flips absent→present to
+    // uses in `skills/spotify/recovery.rs`. The device list flips absent→present to
     // model a takeover that the host reclaim restores (spec scenario
     // "Auto-reclaim restores the device and the retried play starts"), and an
     // always-absent list to model reclaim failing within the timeout (spec

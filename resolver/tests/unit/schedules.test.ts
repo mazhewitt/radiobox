@@ -15,7 +15,6 @@ vi.mock('../../src/playback.js', () => ({
   seekPlayback: vi.fn(),
   duckPlayback: vi.fn(),
   restorePlayback: vi.fn(),
-  setHostVolume: vi.fn(),
   getState: vi.fn(() => ({ state: 'idle' })),
   initAudioOut: vi.fn(),
   initPlaybackDevice: vi.fn(),

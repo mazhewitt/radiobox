@@ -20,6 +20,7 @@ use crate::spotify::StructuredQuery;
 /// `SpotifySkill` instance.
 ///
 /// [`dispatch_resolved`]: crate::skills::llm_fallthrough::dispatch_resolved
+/// [`SpotifySkill::play_spotify_handler`]: super::SpotifySkill::play_spotify_handler
 pub(crate) async fn dispatch_play_spotify(
     ctx: &OrchestratorContext,
     resolved: &ResolvedCommand,

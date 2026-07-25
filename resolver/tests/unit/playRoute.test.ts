@@ -46,7 +46,6 @@ vi.mock('../../src/playback.js', () => ({
   duckPlayback: vi.fn(),
   restorePlayback: vi.fn(),
   seekPlayback: vi.fn(),
-  setHostVolume: vi.fn(),
 }))
 
 vi.mock('../../src/catalog.js', () => ({

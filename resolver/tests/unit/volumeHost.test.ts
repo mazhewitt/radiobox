@@ -52,8 +52,6 @@ vi.mock('../../src/playback.js', () => ({
     restored: true,
     current_volume_percent: 100,
   })),
-  setHostVolume: vi.fn(),
-  setHostVolumeAbsolute: vi.fn(),
   getState: vi.fn(() => ({
     state: 'playing',
     title: 'Radio 4',
@@ -143,9 +141,17 @@ vi.mock('../../src/resolveRoute.js', () => ({
   ensureVpnReady: vi.fn(async () => {}),
 }))
 
+// Host ALSA mixer volume lives in hostVolume.ts. The route-level tests below
+// exercise the HTTP surface against stubbed mixer calls; the amixer-integration
+// blocks further down pull in the real implementation via vi.importActual.
+vi.mock('../../src/hostVolume.js', () => ({
+  setHostVolume: vi.fn(),
+  setHostVolumeAbsolute: vi.fn(),
+}))
+
 // ── Imports after mocks ────────────────────────────────────────────────────────
 
-import { setHostVolume, setHostVolumeAbsolute } from '../../src/playback.js'
+import { setHostVolume, setHostVolumeAbsolute } from '../../src/hostVolume.js'
 import { exec } from 'node:child_process'
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -267,12 +273,12 @@ describe('POST /volume/host — success responses (task 4.3, 4.4)', () => {
 
 // ── setHostVolume unit tests (task 4.3, 4.4) ──────────────────────────────────
 // These test the actual amixer-calling logic with exec mocked.
-// We import setHostVolume directly from playback module in the real (not mocked) form.
+// The route tests above run against the mocked hostVolume module, so here we
+// reach past that mock with vi.importActual to get the real implementation.
+// node:child_process stays mocked, so `exec` is still under test control.
 
-// To test the real implementation, we need a separate describe block that
-// uses the actual module. We do this by importing from hostVolume.ts directly.
-
-import { setHostVolume as realSetHostVolume, setHostVolumeAbsolute as realSetHostVolumeAbsolute } from '../../src/hostVolume.js'
+const { setHostVolume: realSetHostVolume, setHostVolumeAbsolute: realSetHostVolumeAbsolute } =
+  await vi.importActual<typeof import('../../src/hostVolume.js')>('../../src/hostVolume.js')
 
 describe('setHostVolume — amixer integration (task 4.3)', () => {
   beforeEach(() => {

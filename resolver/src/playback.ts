@@ -258,7 +258,3 @@ export async function seekPlayback(
 ): Promise<SeekResult> {
   return playbackSerial(() => seekPlaybackBody(positionS, mode, deltaS))
 }
-
-// ── Host ALSA mixer volume control ────────────────────────────────────────────
-
-export { setHostVolume, setHostVolumeAbsolute, VolumeHostResult } from './hostVolume.js'

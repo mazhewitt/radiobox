@@ -3,8 +3,8 @@
 //!
 //! Weather is a Gemma-routed tool (no closed-vocab regex). Gemma picks
 //! `weather_query(horizon)` from the supported tool schema; the LLM-
-//! fallthrough dispatcher then calls [`dispatch_weather`] with the parsed
-//! horizon. This module just performs the open-meteo fetch + prose
+//! fallthrough dispatcher then calls [`dispatch::dispatch_weather`] with the
+//! parsed horizon. This module just performs the open-meteo fetch + prose
 //! composition + speak.
 //!
 //! Failures (open-meteo timeout, Gemma error, empty response) fall back

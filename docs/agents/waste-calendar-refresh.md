@@ -1,6 +1,6 @@
 # Waste calendar — yearly refresh ritual
 
-The waste-collection skill (`crates/radiobox-orchestrator/src/skills/waste_collection.rs`) answers
+The waste-collection skill (`crates/radiobox-orchestrator/src/skills/waste_collection/`) answers
 voice questions about the Küsnacht municipal waste schedule. It reads from a hand-curated YAML
 embedded in the orchestrator binary — one file per calendar year.
 

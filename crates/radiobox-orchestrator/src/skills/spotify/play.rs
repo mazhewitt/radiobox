@@ -34,6 +34,9 @@ use crate::spotify::{
 /// Steps: validate non-empty → structured search → device lookup →
 /// transfer + play → flip `current_provider = Spotify`. Errors map via
 /// the shared [`map_spotify_error_ctx`].
+///
+/// [`SpotifySkill::play_spotify_handler`]: super::SpotifySkill::play_spotify_handler
+/// [`dispatch_play_spotify`]: super::aggregator::dispatch_play_spotify
 pub(super) async fn resolve_and_play(
     ctx: &OrchestratorContext,
     spotify: &SpotifyClient,

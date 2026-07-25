@@ -24,14 +24,12 @@ try:
     import config
     import capture
     import detect_loop
-    import wakeword
 except ModuleNotFoundError:
     import sys
     sys.path.insert(0, "src")
     import capture
     import config
     import detect_loop
-    import wakeword
 
 
 # ---------------------------------------------------------------------------

@@ -16,7 +16,7 @@ including the speech-end-tick and deferred-ack suppression rules — are the mos
 behaviour-critical part of the wake loop. The turn policy isolates them as two pure
 functions (`decide_after_first_window`, `decide_after_second_window`) over plain
 facts, so the whole decision tree is testable as an input→action table with no audio
-device, no orchestrator, and no fixtures. `run_loop` in `wakeword.py` is the *driver*:
+device, no orchestrator, and no fixtures. `run_loop` in `detect_loop.py` is the *driver*:
 it gathers the facts, calls the policy, and enacts the result. The behavioural
 contract these functions encode is the `wake-word-loop` spec.
 
@@ -32,7 +32,7 @@ tested policy rather than driver lore.
 ### Capture-and-dispatch
 
 The satellite's reusable step that turns captured audio into a `/listen` POST:
-`_execute_dispatch` in `wakeword.py`. It enacts a dispatch `TurnAction` — fires the
+`_execute_dispatch` in `dispatch.py`. It enacts a dispatch `TurnAction` — fires the
 configured cues, assembles the WAV named by the action's `WavSource`, and POSTs to the
 orchestrator. The first-window path and the after-boop second window both route
 through it so the cue/dispatch contract lives in one place; a future

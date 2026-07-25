@@ -148,7 +148,7 @@ impl SpotifyClient {
     /// a token and any dispatch through it returns `SpotifyError::Degraded`.
     ///
     /// Used by:
-    /// - `skills/spotify.rs` unit tests
+    /// - `skills/spotify/` unit tests
     /// - `skills/assembly_snapshot_tests.rs`
     /// - `tests/corpus_routing_matrix.rs` (the routing-matrix observability
     ///   test that builds its own router from raw skills)

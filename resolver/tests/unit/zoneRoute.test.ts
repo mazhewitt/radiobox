@@ -12,7 +12,7 @@ import { makeStubResolver } from '../helpers/stubResolver.js'
 vi.mock('../../src/playback.js', () => ({
   startPlayback: vi.fn(), pausePlayback: vi.fn(), stopPlayback: vi.fn(),
   unpausePlayback: vi.fn(), seekPlayback: vi.fn(), duckPlayback: vi.fn(),
-  restorePlayback: vi.fn(), setHostVolume: vi.fn(), setHostVolumeAbsolute: vi.fn(),
+  restorePlayback: vi.fn(),
   getState: vi.fn(() => ({ state: 'idle' })),
   initAudioOut: vi.fn(), initPlaybackDevice: vi.fn(),
 }))

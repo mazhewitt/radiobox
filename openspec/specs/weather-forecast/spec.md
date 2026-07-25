@@ -5,7 +5,7 @@ TBD - created by archiving change weather-skill. Update Purpose after archive.
 ## Requirements
 ### Requirement: Weather queries are routed via the `weather_query` Gemma tool
 
-Weather queries SHALL be routed through Gemma's tool-selection surface — `weather_query(horizon: "today" | "tomorrow" | "this_week", location?: string, heard_text)` — and dispatched by [`skills::weather::dispatch_weather`](../../../crates/radiobox-orchestrator/src/skills/weather.rs). There SHALL NOT be a closed-vocab regex pre-empt for weather phrasings; the LLM tool-selection path is the only route.
+Weather queries SHALL be routed through Gemma's tool-selection surface — `weather_query(horizon: "today" | "tomorrow" | "this_week", location?: string, heard_text)` — and dispatched by [`skills::weather::dispatch::dispatch_weather`](../../../crates/radiobox-orchestrator/src/skills/weather/dispatch.rs). There SHALL NOT be a closed-vocab regex pre-empt for weather phrasings; the LLM tool-selection path is the only route.
 
 The Gemma tool schema (in [`radiobox-common::tool_schemas`](../../../crates/radiobox-common/src/tool_schemas.rs)) SHALL include `weather_query` with `horizon` constrained to the enum `["today", "tomorrow", "this_week"]` and `location` as an OPTIONAL string field. The schema description for `location` SHALL instruct the model to omit the field when the user does not name a place; both the aggregator's `WEATHER_PROMPT_FRAGMENT` and the picker-scoped `WEATHER_SCOPED_SYSTEM_PROMPT` SHALL carry at least one named-location example and at least one no-location example.
 

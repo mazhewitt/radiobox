@@ -38,7 +38,7 @@ fn parse_horizon(s: &str) -> Horizon {
     }
 }
 
-pub(crate) async fn dispatch_weather(
+pub(in crate::skills) async fn dispatch_weather(
     ctx: &OrchestratorContext,
     resolved: &ResolvedCommand,
     via: IntentVia,

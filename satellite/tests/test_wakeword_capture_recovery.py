@@ -17,14 +17,10 @@ import numpy as np
 
 try:
     import capture
-    import wakeword
 except ModuleNotFoundError:
     import sys
     sys.path.insert(0, "src")
     import capture
-    import config
-    import detect_loop
-    import wakeword
 
 FRAME_SAMPLES = capture.FRAME_SAMPLES
 

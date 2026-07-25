@@ -108,7 +108,7 @@ internal limit (~8 KB). The full BBC cookie jar is ~10–11 KB, so when the
 resolver attaches the cookie jar to a live-radio mpv invocation the request
 never goes out and mpv exits before any audio reaches ALSA.
 
-The fix lives in `playback.ts:shouldAttachCookieHeader` —
+The fix lives in `mpvArgs.ts:shouldAttachCookieHeader` —
 `cookieRequired === false` is now an explicit opt-out, and the live-radio
 resolver path in `playRoute.ts` sets it because the nonuk Cloudfront URL
 needs no cookies anyway.
@@ -138,7 +138,7 @@ almost certainly a header or env attached by the resolver code path.
 | -------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | [resolver/src/tiers/tier2MediaSelector.ts](resolver/src/tiers/tier2MediaSelector.ts)   | URL builder, MediaSelector caller, connection picker            |
 | [resolver/src/playRoute.ts](resolver/src/playRoute.ts) `resolveLiveRadio`              | calls tier-2 with cookies, sets `cookieRequired: false`         |
-| [resolver/src/playback.ts](resolver/src/playback.ts) `shouldAttachCookieHeader`        | honours explicit `cookieRequired: false` opt-out                |
+| [resolver/src/mpvArgs.ts](resolver/src/mpvArgs.ts) `shouldAttachCookieHeader`          | honours explicit `cookieRequired: false` opt-out                |
 | [resolver/src/cookieJar.ts](resolver/src/cookieJar.ts) `getCookieHeader`               | gathers cookies across `bbc.co.uk`, `account.bbc.com`, `session.bbc.co.uk`, `open.live.bbc.co.uk` |
 | [resolver/src/auth.ts](resolver/src/auth.ts) `login` / `isLoginPage`                   | BBC ID sign-in flow; BBC's `/signin` now redirects to `account.bbc.com/auth?…` (matched in `isLoginPage`) and the email field is `#user-identifier-input` |
 

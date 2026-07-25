@@ -20,7 +20,8 @@ use crate::spotify::{SearchResult, SpotifyClient, SpotifyError};
 /// Mirrors `BBC_FOLLOWUP_WINDOW_MS` (bbc.rs).
 const SPOTIFY_CLARIFY_FOLLOWUP_WINDOW_MS: u64 = 10_000;
 
-/// Bare "play spotify" (empty [`StructuredQuery`]) — try to resume the
+/// Bare "play spotify" (empty [`StructuredQuery`](crate::spotify::StructuredQuery)) — try to
+/// resume the
 /// last/active Spotify session (F10). Deliberately rides the SAME client
 /// calls the librespot drift-recovery work uses rather than building new
 /// session-state machinery (see

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
-import { duckPlayback, restorePlayback, setHostVolume, setHostVolumeAbsolute } from './playback.js'
+import { duckPlayback, restorePlayback } from './playback.js'
+import { setHostVolume, setHostVolumeAbsolute } from './hostVolume.js'
 import { getEffectiveZone } from './zone.js'
 
 /**

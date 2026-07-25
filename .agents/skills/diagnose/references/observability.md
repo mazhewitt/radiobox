@@ -32,7 +32,7 @@ What you can observe, per phase of a diagnosis. This file covers the surfaces an
 ## Latency / performance
 
 - `scripts/latency-waterfall.py` — offline span analyser: per-turn ASCII waterfall + p50/p95/success-rate per stage. Capture commands per component in `scripts/README.md`. Stage names: `wake.capture`, `wake.dispatch`, `voice.asr`, `voice.intent`, `orch.resolve`, `orch.tts.confirm`, `resolver.*`.
-- Wake confidence: logged free-text in `satellite/src/wakeword.py` (`confidence=…`) and as span `attrs.wake_confidence`; prod gate 0.72. Grafana dashboard "Radiobox — Wake Confidence" on `192.168.1.9:3000`.
+- Wake confidence: logged free-text in `satellite/src/wake_turn.py` (`confidence=…`) and as span `attrs.wake_confidence`; prod gate 0.72. Grafana dashboard "Radiobox — Wake Confidence" on `192.168.1.9:3000`.
 - Activations buffer: `crates/radiobox-orchestrator/src/activations.rs` — rolling on-disk `radiobox.activation/v1` records (transcript, intent/skill, `dur_ms_server`) per wake-triggered utterance.
 - No Prometheus/`/metrics` anywhere — spans are the metrics.
 

@@ -25,6 +25,8 @@ use crate::spotify::{DeviceInfo, SearchResult, SpotifyClient, SpotifyError};
 /// through [`crate::reclaim::ReclaimClient`]: it signals the privilege-separated
 /// host trigger (which restores the kitchen credential blob and restarts
 /// librespot) and polls `GET /v1/me/player/devices` for `Radiobox`.
+///
+/// [`resolve_and_play`]: super::play::resolve_and_play
 pub(crate) async fn reclaim_kitchen_device(ctx: &OrchestratorContext) -> Option<DeviceInfo> {
     reclaim_kitchen_device_with_window(ctx)
         .await

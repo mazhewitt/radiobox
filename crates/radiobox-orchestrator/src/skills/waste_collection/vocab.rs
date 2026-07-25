@@ -168,6 +168,8 @@ pub(super) fn resolve_stream_with_context(fragment: &str, utterance: &str) -> Op
 mod tests {
     use super::*;
 
+    // ── parse_stream ──
+
     #[test]
     fn parse_stream_recognises_english() {
         assert_eq!(parse_stream("cardboard"), Some(Stream::Karton));
