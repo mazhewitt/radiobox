@@ -36,10 +36,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from wakeword import (  # noqa: E402
-    DEFAULT_VAD_PREROLL_BOUNDARY_MS,
-    FRAME_SAMPLES,
-    SAMPLE_RATE,
+from capture import FRAME_SAMPLES, SAMPLE_RATE  # noqa: E402
+from config import DEFAULT_VAD_PREROLL_BOUNDARY_MS  # noqa: E402
+from vad_capture import (  # noqa: E402
     SileroVoiceActivityDetector,
     preroll_tail_has_speech,
     prime_vad_with_preroll,
