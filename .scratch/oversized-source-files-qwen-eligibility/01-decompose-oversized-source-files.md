@@ -18,8 +18,11 @@ sizes: `wakeword.py` 3356→95 (19 new satellite modules, all ≤298),
 (touched at 515) decomposed to 264 (+4 route modules). Re-audit: production
 files >400 now **53** (was ~60); `graphify update` committed.
 
-Batched `make test-all` (VM) still owed for the whole batch; no commit touches
-VM-only behaviour per the implementers, so normal scrutiny suffices.
+Batched `make test-all` (VM) **passed 2026-07-25 evening**: deployed the tip
+(`695feca9`) to the Fusion VM (7/7 services healthy) and ran the full
+regression — local suites plus VM audio/wake-word e2e (play/stop fixtures,
+follow-up clarify with real Gemma, Tier-1 RSS live integration 9/9). Live-audio
+e2e skipped as usual (`RADIOBOX_E2E_LIVE_AUDIO` unset). Batch is merge-ready.
 
 Follow-ups surfaced by review (not in this pass's scope):
 - Satellite flat `py-modules` packaging now installs generically-named
