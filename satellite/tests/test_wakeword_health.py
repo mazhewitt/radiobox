@@ -10,9 +10,10 @@ import pytest
 
 import config
 import capture
+import health
 import wakeword
 from config import Config
-from wakeword import get_health_snapshot
+from health import get_health_snapshot
 
 
 @pytest.fixture(autouse=True)
@@ -24,11 +25,11 @@ def _reset_audio_loop_liveness():
     to "not started" so each health test starts from a clean, alive baseline
     and the cross-test state cannot spuriously flip a 200 case to 503.
     """
-    saved = (wakeword._last_audio_loop_ns, wakeword._audio_loop_started)
-    wakeword._last_audio_loop_ns = time.monotonic_ns()
-    wakeword._audio_loop_started = False
+    saved = (health._last_audio_loop_ns, health._audio_loop_started)
+    health._last_audio_loop_ns = time.monotonic_ns()
+    health._audio_loop_started = False
     yield
-    wakeword._last_audio_loop_ns, wakeword._audio_loop_started = saved
+    health._last_audio_loop_ns, health._audio_loop_started = saved
 
 
 @pytest.fixture
@@ -110,7 +111,7 @@ class TestHealthHandler:
 
     def test_health_handler_returns_json(self, base_config):
         """health_handler returns a JSON string with expected fields."""
-        response = wakeword.health_handler(base_config)
+        response = health.health_handler(base_config)
         import json
         data = json.loads(response)
         assert data["running"] is True
@@ -164,26 +165,26 @@ class TestAudioLoopLiveness:
 
     def test_snapshot_fresh_tick_is_alive(self, base_config):
         """A recent detect-loop tick reports audio_loop_alive=True + small age."""
-        wakeword.note_audio_loop_tick()
+        health.note_audio_loop_tick()
         snapshot = get_health_snapshot(base_config)
         assert snapshot["audio_loop_alive"] is True
         assert snapshot["audio_loop_last_tick_ms_ago"] < 1000
 
     def test_snapshot_stalled_loop_is_not_alive(self, base_config):
         """A loop that last ticked beyond the freeze threshold is not alive."""
-        wakeword._audio_loop_started = True
-        wakeword._last_audio_loop_ns = (
-            time.monotonic_ns() - (wakeword.FREEZE_THRESHOLD_MS + 10_000) * 1_000_000
+        health._audio_loop_started = True
+        health._last_audio_loop_ns = (
+            time.monotonic_ns() - (health.FREEZE_THRESHOLD_MS + 10_000) * 1_000_000
         )
         snapshot = get_health_snapshot(base_config)
         assert snapshot["audio_loop_alive"] is False
-        assert snapshot["audio_loop_last_tick_ms_ago"] > wakeword.FREEZE_THRESHOLD_MS
+        assert snapshot["audio_loop_last_tick_ms_ago"] > health.FREEZE_THRESHOLD_MS
 
     def test_health_endpoint_503_on_stalled_loop(self, base_config):
         """/health flips to HTTP 503 (well-formed JSON) when the loop stalls."""
-        wakeword._audio_loop_started = True
-        wakeword._last_audio_loop_ns = (
-            time.monotonic_ns() - (wakeword.FREEZE_THRESHOLD_MS + 10_000) * 1_000_000
+        health._audio_loop_started = True
+        health._last_audio_loop_ns = (
+            time.monotonic_ns() - (health.FREEZE_THRESHOLD_MS + 10_000) * 1_000_000
         )
         server_thread = threading.Thread(
             target=wakeword.run_health_server,
@@ -199,11 +200,11 @@ class TestAudioLoopLiveness:
         assert resp.status_code == 503
         data = resp.json()
         assert data["audio_loop_alive"] is False
-        assert data["audio_loop_last_tick_ms_ago"] > wakeword.FREEZE_THRESHOLD_MS
+        assert data["audio_loop_last_tick_ms_ago"] > health.FREEZE_THRESHOLD_MS
 
     def test_health_endpoint_200_when_alive(self, base_config):
         """/health stays HTTP 200 with a fresh tick."""
-        wakeword.note_audio_loop_tick()
+        health.note_audio_loop_tick()
         server_thread = threading.Thread(
             target=wakeword.run_health_server,
             args=(base_config,),
@@ -224,9 +225,9 @@ class TestAudioLoopLiveness:
 
     def test_disabled_stays_200_even_if_loop_stale(self, base_config):
         """Disabled mode never 503s, even with a stale loop timestamp."""
-        wakeword._audio_loop_started = True
-        wakeword._last_audio_loop_ns = (
-            time.monotonic_ns() - (wakeword.FREEZE_THRESHOLD_MS + 10_000) * 1_000_000
+        health._audio_loop_started = True
+        health._last_audio_loop_ns = (
+            time.monotonic_ns() - (health.FREEZE_THRESHOLD_MS + 10_000) * 1_000_000
         )
         cfg = dataclasses.replace(base_config, enabled=False)
         snapshot = get_health_snapshot(cfg)
@@ -234,14 +235,14 @@ class TestAudioLoopLiveness:
 
     def test_orchestrator_unreachable_stays_alive(self, base_config):
         """Orchestrator unreachable is a degradation, not a stall → still alive."""
-        wakeword.note_audio_loop_tick()
+        health.note_audio_loop_tick()
         snapshot = get_health_snapshot(base_config)
         assert snapshot["orchestrator"]["reachable"] is False
         assert snapshot["audio_loop_alive"] is True
 
     def test_fixture_mode_stays_alive(self, base_config, tmp_path):
         """Fixture mode (null-audio host) reports alive, not a stall."""
-        wakeword.note_audio_loop_tick()
+        health.note_audio_loop_tick()
         fixture_wav = tmp_path / "fixture.wav"
         fixture_wav.write_text("dummy")
         cfg = dataclasses.replace(
@@ -296,15 +297,15 @@ class TestAudioLoopLiveness:
         monkeypatch.setattr(capture, "alsa_frames", lambda device, **kw: _blocking_frames())
         monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _StubModel())
 
-        wakeword._audio_loop_started = False
+        health._audio_loop_started = False
         t = _t.Thread(target=lambda: wakeword.run_loop(base_config), daemon=True)
         t.start()
         try:
             # Allow model construction + VAD warm + reaching the pre-loop tick.
             deadline = time.monotonic() + 5.0
-            while time.monotonic() < deadline and not wakeword._audio_loop_started:
+            while time.monotonic() < deadline and not health._audio_loop_started:
                 time.sleep(0.05)
-            assert wakeword._audio_loop_started is True, (
+            assert health._audio_loop_started is True, (
                 "run_loop must arm the liveness clock before the first frame"
             )
         finally:

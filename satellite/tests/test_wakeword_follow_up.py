@@ -36,6 +36,7 @@ import config
 import capture
 import vad_capture
 import dispatch
+import health
 import wakeword
 from follow_up import FollowUpArm, FollowUpSignal
 from config import Config
@@ -337,7 +338,7 @@ def test_window_stamps_liveness_heartbeat(monkeypatch):
     monkeypatch.setattr(vad_capture, "vad_endpointed_capture", cap)
     monkeypatch.setattr(dispatch, "dispatch", disp)
     ticks = []
-    monkeypatch.setattr(wakeword, "note_audio_loop_tick", lambda: ticks.append(1))
+    monkeypatch.setattr(health, "note_audio_loop_tick", lambda: ticks.append(1))
 
     wakeword._run_follow_up_window(
         _cfg(),
