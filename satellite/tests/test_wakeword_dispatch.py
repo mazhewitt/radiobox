@@ -17,7 +17,6 @@ import capture
 import ack
 import dispatch
 import detect_loop
-import wakeword
 from config import Config
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

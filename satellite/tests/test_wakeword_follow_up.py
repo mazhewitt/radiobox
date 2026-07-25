@@ -32,7 +32,6 @@ import pytest
 import ack
 import audio_playback
 import follow_up
-import config
 import capture
 import vad_capture
 import dispatch

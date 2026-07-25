@@ -17,9 +17,7 @@ import requests
 
 import chime
 import chime_control
-import config
 import http_server
-import wakeword
 from config import Config
 
 

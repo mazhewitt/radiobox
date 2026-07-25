@@ -10,12 +10,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import config
 import capture
 import ack
 import dispatch
 import detect_loop
-import wakeword
 from config import Config
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

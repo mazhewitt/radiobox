@@ -15,7 +15,6 @@ import pytest
 import audio_playback
 import chime
 import chime_control
-import wakeword
 
 
 @pytest.fixture

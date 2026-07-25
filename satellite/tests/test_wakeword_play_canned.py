@@ -11,9 +11,7 @@ import requests
 import audio_playback
 import canned
 import chime
-import config
 import http_server
-import dispatch
 import wakeword
 from config import Config
 

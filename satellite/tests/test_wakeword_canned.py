@@ -19,7 +19,6 @@ import pytest
 import ack
 import audio_playback
 import canned
-import config
 import wakeword
 from config import Config
 

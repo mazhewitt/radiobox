@@ -20,7 +20,6 @@ import pytest
 import ack
 import audio_playback
 import canned
-import config
 import capture
 import dispatch
 import detect_loop

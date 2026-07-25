@@ -24,7 +24,6 @@ import pytest
 import requests
 
 import canned
-import config
 import capture
 import ack
 import dispatch

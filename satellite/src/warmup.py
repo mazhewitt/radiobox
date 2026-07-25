@@ -13,6 +13,7 @@ import time
 import audio_playback
 import canned
 import chime
+import config
 
 LOG = logging.getLogger("radiobox.wakeword")
 
@@ -44,7 +45,7 @@ def _reap_warmup(proc: subprocess.Popen) -> None:
                 _warmup_started_ns = None
 
 
-def start_warmup(cfg: "Config") -> None:
+def start_warmup(cfg: "config.Config") -> None:
     """Begin the amplifier input-gate warm-up: fire-and-forget, killable.
 
     No-op when disabled, off the PipeWire path (the warm-up is a pw-play /

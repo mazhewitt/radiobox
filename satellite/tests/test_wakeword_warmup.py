@@ -32,7 +32,6 @@ import requests
 import audio_playback
 import canned
 import chime
-import config
 import capture
 import vad_capture
 import dispatch

@@ -24,9 +24,7 @@ import requests
 import ack
 import audio_playback
 import canned
-import config
 import http_server
-import wakeword
 from config import Config
 
 

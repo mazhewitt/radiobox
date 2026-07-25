@@ -15,11 +15,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import config
 import capture
 import dispatch
 import detect_loop
-import wakeword
 from config import Config
 
 

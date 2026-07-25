@@ -14,13 +14,10 @@ import numpy as np
 import pytest
 
 import canned
-import config
 import capture
 import ack
-import vad_capture
 import dispatch
 import detect_loop
-import wakeword
 from config import Config
 from vad_capture import PrerollBuffer
 

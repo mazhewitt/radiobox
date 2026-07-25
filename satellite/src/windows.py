@@ -13,8 +13,6 @@ from typing import Iterator
 import numpy as np
 
 import canned
-import capture
-import chime
 import config
 import dispatch
 import follow_up

@@ -7,7 +7,6 @@ arrives first. Split out of ``wakeword.py``; behaviour is unchanged.
 from __future__ import annotations
 
 import logging
-import tempfile
 import threading
 import time
 import wave

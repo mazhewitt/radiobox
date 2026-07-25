@@ -8,12 +8,10 @@ from unittest import mock
 
 import pytest
 
-import config
 import capture
 import health
 import http_server
 import detect_loop
-import wakeword
 from config import Config
 from health import get_health_snapshot
 

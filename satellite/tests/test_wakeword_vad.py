@@ -10,7 +10,6 @@ import numpy as np
 import pytest
 
 import canned
-import config
 import capture
 import ack
 import vad_capture
