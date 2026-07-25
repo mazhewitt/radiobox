@@ -9,10 +9,10 @@ import { playbackSerial } from './serial.js'
 import {
   currentContentRef,
   transitionTo,
-  startPlaybackBody,
   getAudioOut,
 } from './playback.js'
 import { killMpvInternal } from './mpvProcess.js'
+import { startPlaybackBody } from './spawnPlayback.js'
 import { isLiveRadioHls } from './mpvArgs.js'
 import { stopWatchdogTimer, type WatchdogDecision } from './watchdog.js'
 

@@ -8,8 +8,8 @@ import {
   currentState,
   currentContentRef,
   transitionTo,
-  clearSpawnTimeout,
 } from './playback.js'
+import { clearSpawnTimeout } from './spawnPlayback.js'
 import { REOPEN_THRESHOLD_S, isLiveShimUrl } from './liveShim.js'
 import {
   liveShimReopenInFlight,

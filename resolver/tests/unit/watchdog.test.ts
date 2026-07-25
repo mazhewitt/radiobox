@@ -13,9 +13,9 @@ import {
   __playbackSerialForTests,
   __setPlaybackStateForTests,
   __setContentRefForTests,
-  __runSpawnTimeoutTeardownForTests,
   type ContentRef,
 } from '../../src/playback.js'
+import { __runSpawnTimeoutTeardownForTests } from '../../src/spawnPlayback.js'
 import { __setKillMpvForTests } from '../../src/mpvProcess.js'
 
 const URL = 'https://example.bbc.co.uk/live/radio4.m3u8'

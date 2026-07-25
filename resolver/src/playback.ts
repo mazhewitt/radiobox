@@ -1,34 +1,14 @@
-import { spawn } from 'node:child_process'
-import { setTimeout as delay } from 'node:timers/promises'
-import { performance } from 'node:perf_hooks'
-import { getCookieHeader } from './cookieJar.js'
-import { withSpan } from './span.js'
 import { playbackSerial } from './serial.js'
-import { endLivingRoomSessionForStop, activePlaybackSink } from './zone.js'
+import { endLivingRoomSessionForStop } from './zone.js'
 import { startWatchdogTimer, stopWatchdogTimer } from './watchdog.js'
+import { sendIpcCommand } from './mpvIpc.js'
 import {
-  cleanupIpc,
-  connectIpc,
-  subscribeToProperties,
-  attachIpcMessageHandlers,
-  sendIpcCommand,
-  getMpvProperty,
-} from './mpvIpc.js'
-import {
-  buildMpvArgs,
   buildPauseIpcCommands,
   buildUnpauseIpcCommands,
-  shouldAttachCookieHeader,
-  isLiveRadioHls,
 } from './mpvArgs.js'
 import { seekPlaybackBody, type SeekMode, type SeekResult } from './seek.js'
-import {
-  mpvProcess,
-  setMpvProcessInternal,
-  killMpv,
-  killMpvInternal,
-  attachMpvOutputCapture,
-} from './mpvProcess.js'
+import { mpvProcess, killMpv } from './mpvProcess.js'
+import { startPlaybackBody } from './spawnPlayback.js'
 import {
   duckPlaybackBody,
   restorePlaybackBody,
@@ -79,13 +59,6 @@ export interface PlaybackError extends Error {
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
-const SPAWN_TO_PLAYING_TIMEOUT_MS = 15_000  // 15s
-// Brief settle window after killing the prior mpv before spawning a new one,
-// so ALSA hw devices fully release. Without this, back-to-back play requests
-// (e.g. live HLS → on-demand podcast) can race and crash the new mpv at
-// audio init with exit code 2.
-const RESPAWN_SETTLE_MS = 300
-
 // `pipewire` added by pipewire-airplay-zones (task 3.1): mpv plays to the
 // PipeWire graph (--ao=pipewire, no ALSA --audio-device), and the pause/unpause
 // device-release IPC fires for it like alsa.
@@ -112,10 +85,22 @@ export let currentState: PlaybackState = { state: 'idle' }
 /** Test seam: direct access to the playback serial queue for invariant testing. */
 export const __playbackSerialForTests = playbackSerial
 
-let spawnStartTime: number | null = null
-let spawnTimeoutTimer: ReturnType<typeof setTimeout> | null = null
 export let currentContentRef: ContentRef | null = null
-let nullAudioPlaybackActive = false
+export let nullAudioPlaybackActive = false
+
+/**
+ * Module plumbing for the spawn extraction: `currentContentRef` and
+ * `nullAudioPlaybackActive` are ESM live bindings, so importing modules can
+ * read them but not reassign them. `startPlaybackBody` (./spawnPlayback.ts)
+ * publishes both through these setters.
+ */
+export function setCurrentContentRefInternal(ref: ContentRef | null): void {
+  currentContentRef = ref
+}
+
+export function setNullAudioPlaybackActive(next: boolean): void {
+  nullAudioPlaybackActive = next
+}
 
 // ── Validation ───────────────────────────────────────────────────────────────
 
@@ -184,57 +169,12 @@ export function transitionTo(newState: PlaybackStateValue, errorInfo?: { reason:
 }
 
 /**
- * Module plumbing for the mpv-IPC extraction: the spawn-to-playing timer is
- * armed in startPlaybackBody and disarmed by the idle-active property handler,
- * which now lives in ./mpvEvents.ts.
- */
-export function clearSpawnTimeout(): void {
-  spawnStartTime = null
-  if (spawnTimeoutTimer) {
-    clearTimeout(spawnTimeoutTimer)
-    spawnTimeoutTimer = null
-  }
-}
-
-// ── Process Management ───────────────────────────────────────────────────────
-
-/**
- * Teardown body for the spawn-to-playing timeout.
- *
- * Factored out of the `setTimeout` callback so tests can invoke it directly
- * without needing to arm a real timer. Routes the kill through `playbackSerial`
- * so no queued caller-initiated mutator (duckPlayback, stopPlayback, etc.) can
- * be mid-sendIpcCommand when the spawn-timeout kills mpvProcess.
- *
- * The `state !== 'loading'` re-check lives inside the queue body so it observes
- * the post-wait state, not a stale snapshot from when the timer fired.
- * Exported as `__runSpawnTimeoutTeardownForTests`.
- */
-function runSpawnTimeoutTeardown(): Promise<void> {
-  return playbackSerial(async () => {
-    if (currentState.state !== 'loading') return
-    // Use killMpvInternal (no-queue) because we're already inside the queue.
-    await killMpvInternal('SIGTERM')
-    transitionTo('error', {
-      reason: 'playback_failed_to_start',
-      message: 'mpv did not start playback within 15s',
-    })
-  })
-}
-
-/**
  * Test seam: set currentContentRef so performWatchdogRespawn does not
  * short-circuit on `if (!currentContentRef) return`.
  */
 export function __setContentRefForTests(ref: ContentRef | null): void {
   currentContentRef = ref
 }
-
-/**
- * Test seam: direct access to runSpawnTimeoutTeardown for concurrency tests.
- * Not part of the public API surface.
- */
-export const __runSpawnTimeoutTeardownForTests = (): Promise<void> => runSpawnTimeoutTeardown()
 
 // ── Public API ───────────────────────────────────────────────────────────────
 
@@ -243,152 +183,6 @@ export async function startPlayback(
   audioOut?: string,
 ): Promise<PlaybackState> {
   return playbackSerial(() => startPlaybackBody(contentRef, audioOut))
-}
-
-/**
- * Re-spawn the currently-playing content on the active zone's PipeWire sink.
- * Injected into the zone module as its {@link RerouteContentFn}: a zone switch
- * (or the mid-stream living-room fallback) calls this so content follows the new
- * zone. The new sink is read inside `startPlaybackBody` via `activePlaybackSink`,
- * so the caller only has to set the effective zone first.
- *
- * Lock-free: every caller already holds the playback mutex (setZone /
- * fallbackToKitchen run inside `playbackSerial`), so this must NOT re-enter it.
- * No-op when nothing is playing or audio is not on PipeWire. The move is a
- * kill+respawn (short audible gap) because the `pw-metadata` retarget verb does
- * not relocate a running mpv on this WirePlumber stack (verified 2026-06-09).
- * On-demand content resumes near its position via `--start`; live HLS rejoins
- * the live edge.
- */
-export async function reroutePlaybackBody(): Promise<void> {
-  if (getAudioOut() !== 'pipewire') return
-  if (currentContentRef === null || mpvProcess === null || mpvProcess.exitCode !== null) return
-  const ref = currentContentRef
-  const opts: { startAtSeconds?: number } = {}
-  if (!isLiveRadioHls(ref) && typeof currentState.mediaTime === 'number' && currentState.mediaTime > 0) {
-    opts.startAtSeconds = Math.floor(currentState.mediaTime)
-  }
-  await startPlaybackBody(ref, getAudioOut(), opts)
-}
-
-export async function startPlaybackBody(
-  contentRef: ContentRef,
-  audioOut?: string,
-  opts?: { startAtPercent?: number; startAtSeconds?: number },
-): Promise<PlaybackState> {
-  // Enforce single-instance: kill existing mpv if alive, then briefly let
-  // ALSA release the device before the next spawn (see RESPAWN_SETTLE_MS).
-  const wasPlaying = mpvProcess !== null && mpvProcess.exitCode === null
-  if (wasPlaying) {
-    await killMpv('SIGTERM')
-  }
-
-  const effectiveAudioOut = audioOut || getAudioOut()
-  validateAudioOut(effectiveAudioOut)
-
-  currentContentRef = contentRef
-
-  if (effectiveAudioOut === 'null') {
-    // vz/CI guests validate the voice pipeline without an audio device or sink.
-    nullAudioPlaybackActive = true
-    currentState = {
-      state: 'playing',
-      title: contentRef.title,
-      source: contentRef.source,
-      startedAt: new Date().toISOString(),
-      duration: null,
-      stationId: contentRef.stationId,
-    }
-    return getState()
-  }
-
-  nullAudioPlaybackActive = false
-
-  if (wasPlaying && effectiveAudioOut !== 'null') {
-    await delay(RESPAWN_SETTLE_MS)
-  }
-
-  const cookieHeader = shouldAttachCookieHeader(contentRef)
-    ? await getCookieHeader(contentRef.url)
-    : undefined
-  // Choose the PipeWire sink for the active zone so mpv launches directly on it
-  // (every spawn — initial play, watchdog respawn, seek reopen, zone switch).
-  // Null on the alsa/null paths, where buildMpvArgs ignores targetSink.
-  const targetSink = effectiveAudioOut === 'pipewire' ? activePlaybackSink() : null
-  const args = buildMpvArgs(contentRef, effectiveAudioOut, cookieHeader, getPlaybackDevice(), {
-    ...opts,
-    ...(targetSink ? { targetSink } : {}),
-  })
-
-  // Transition to loading
-  currentState = {
-    state: 'loading',
-    title: contentRef.title,
-    source: contentRef.source,
-    startedAt: new Date().toISOString(),
-    stationId: contentRef.stationId,
-  }
-
-  // Spawn mpv
-  const child = spawn('mpv', args, {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  setMpvProcessInternal(child)
-
-  // Drain mpv stdout/stderr and surface each line as a structured log entry.
-  // Otherwise the OS pipe buffer fills and back-pressures mpv; worse, we lose
-  // the HLS demuxer warnings that explain *why* a stream stalled. Each line
-  // gets a `mpv_pid` and `mpv_url_tier` so we can correlate with respawn spans.
-  attachMpvOutputCapture(child, contentRef)
-
-  // Handle unexpected mpv exit
-  child.on('exit', (code) => {
-    if (currentState.state !== 'stopped' && currentState.state !== 'idle') {
-      transitionTo('error', {
-        reason: 'playback_exited',
-        message: `mpv exited unexpectedly with code ${code}`,
-        code: code ?? -1,
-      })
-    } else {
-      transitionTo('idle')
-    }
-  })
-
-  child.on('error', (err) => {
-    transitionTo('error', {
-      reason: 'playback_failed_to_start',
-      message: `Failed to spawn mpv: ${err.message}`,
-    })
-  })
-
-  // Set spawn-to-playing timeout. The teardown runs inside playbackSerial;
-  // surface any rejection as the same playback_failed_to_start error rather
-  // than letting `void` swallow it (mirrors performWatchdogRespawn's safety net).
-  spawnTimeoutTimer = setTimeout(() => {
-    runSpawnTimeoutTeardown().catch((err) => {
-      transitionTo('error', {
-        reason: 'playback_failed_to_start',
-        message: `Spawn-timeout teardown failed: ${err instanceof Error ? err.message : String(err)}`,
-      })
-    })
-  }, SPAWN_TO_PLAYING_TIMEOUT_MS)
-
-  // Connect to IPC socket
-  try {
-    await connectIpc()
-
-    // Attach message handler
-    attachIpcMessageHandlers()
-
-    // Subscribe to property changes
-    await subscribeToProperties()
-  } catch (err) {
-    // IPC connection failed but mpv might still play
-    // Log the error but don't fail — mpv might work without IPC
-  }
-
-  // Return the current state (should be loading or playing by now)
-  return getState()
 }
 
 export async function pausePlayback(): Promise<PlaybackState> {
@@ -476,7 +270,7 @@ export async function stopPlayback(): Promise<PlaybackState> {
 
 async function stopPlaybackBody(): Promise<PlaybackState> {
   if (nullAudioPlaybackActive) {
-    nullAudioPlaybackActive = false
+    setNullAudioPlaybackActive(false)
     transitionTo('idle')
     return getState()
   }
