@@ -12,7 +12,8 @@ use serde_json::json;
 use tracing::warn;
 
 use super::failure::{map_spotify_error_ctx, SPOTIFY_PROMPT_FOR_TARGET};
-use super::{lookup_device_and_play, OrchestratorContext};
+use super::play::lookup_device_and_play;
+use super::OrchestratorContext;
 use crate::spotify::{SearchResult, SpotifyClient, SpotifyError};
 
 /// How long the bare "play spotify" clarify follow-up window stays open.
