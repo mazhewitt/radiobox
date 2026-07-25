@@ -183,7 +183,9 @@ impl Skill<OrchestratorContext> for TimerSkill {
         utt: &Utterance,
     ) -> Option<Result<SkillOutcome, SkillFailure>> {
         let resolved = Self::match_regex(utt)?;
-        Some(dispatch_timer(ctx, &resolved, IntentVia::Regex).await)
+        // Regex-claimed: never salvaged (there is no LLM extraction on
+        // this path to be low-trust about).
+        Some(dispatch_timer(ctx, &resolved, IntentVia::Regex, false).await)
     }
 
     async fn claim(&self, _ctx: &OrchestratorContext, utt: &Utterance) -> Option<Claim> {
@@ -202,14 +204,14 @@ impl Skill<OrchestratorContext> for TimerSkill {
         mut claim: Claim,
     ) -> Result<SkillOutcome, SkillFailure> {
         if let Some(resolved) = claim.stored_resolved.take() {
-            return dispatch_timer(ctx, &resolved, IntentVia::Regex).await;
+            return dispatch_timer(ctx, &resolved, IntentVia::Regex, false).await;
         }
         let input = Input::text(utt.text.clone());
         let cfg = VoiceConfig::for_intent();
         let scoped_tools = timer_tools();
         // Scoped skill: `think: false`.
         let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
-        let intent_span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
+        let mut intent_span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
             .attr("scope", "scoped")
             .attr("skill", self.id())
             .attr("model", cfg.model.as_str());
@@ -221,6 +223,15 @@ impl Skill<OrchestratorContext> for TimerSkill {
             false,
         )
         .await;
+        // `salvaged-state-change-announce-undo`: the low-trust provenance
+        // signal (F4/F5 — a picker-classified "timer" utterance whose
+        // scoped extraction fell back to prose-salvage) rides on the
+        // `ToolCall` itself. Record it on the span (nightly audit, issue
+        // 06) BEFORE ending the span, and thread it through to
+        // `dispatch_timer` so an armed `start_timer` gets the announce+undo
+        // confirmation instead of the trusted-path ack.
+        let salvaged = chat_result.as_ref().map(|tc| tc.salvaged).unwrap_or(false);
+        intent_span.set_attr("state_change.salvaged", salvaged);
         intent_span.end(chat_result.is_ok());
         let tool_call = match chat_result {
             Ok(c) => c,
@@ -247,7 +258,7 @@ impl Skill<OrchestratorContext> for TimerSkill {
                 ));
             }
         }
-        dispatch_timer(ctx, &resolved, IntentVia::Llm).await
+        dispatch_timer(ctx, &resolved, IntentVia::Llm, salvaged).await
     }
 
     fn system_prompt_fragment(&self) -> Option<&'static str> {
@@ -273,10 +284,23 @@ fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
 
 /// Dispatch a pre-resolved timer command. Exposed so `BbcSkill` can call
 /// it when the LLM returns a timer tool from open-vocab audio.
+///
+/// `salvaged` is `salvaged-state-change-announce-undo`'s low-trust
+/// provenance flag: `true` when the winning tool call was recovered via
+/// prose-salvage (or, later, another retry/fallback extraction path)
+/// rather than the structured happy path. Regex-claimed dispatch always
+/// passes `false` — there is no LLM extraction to be low-trust about.
+/// Only `start_timer` changes behaviour on `salvaged`: the timer still
+/// arms, but the spoken confirmation becomes announce+undo instead of the
+/// normal canned/Piper ack (see `execute_start_timer`). `cancel_timer` is
+/// also state-changing but is left unchanged on `salvaged`: cancelling
+/// already announces "Timer cancelled" — the natural response already
+/// discloses the state change, so no separate undo affordance is needed.
 pub(crate) async fn dispatch_timer(
     ctx: &OrchestratorContext,
     resolved: &ResolvedCommand,
     via: IntentVia,
+    salvaged: bool,
 ) -> Result<SkillOutcome, SkillFailure> {
     // voice-timers §8.2 — emergency disable.
     if !ctx.state.config.timers_enabled {
@@ -296,9 +320,28 @@ pub(crate) async fn dispatch_timer(
         });
     }
 
+    // Greppable audit line (mirrors `tool_call.salvaged_from_prose` in
+    // `ollama.rs`) — counts how often a low-trust extraction reached a
+    // state-changing timer action, for the nightly turn audit (issue 06).
+    // `pause_timer` / `resume_timer` / `extend_timer` / `query_timer` are
+    // excluded: only `start_timer` (arms new state) and `cancel_timer`
+    // (tears down state) are in scope per the triage decision.
+    if salvaged
+        && matches!(
+            resolved.playable,
+            ResolvedPlayable::StartTimer { .. } | ResolvedPlayable::CancelTimer
+        )
+    {
+        eprintln!(
+            "radiobox.orchestrator state_change.salvaged=true tool={} heard_text={:?}",
+            timer_tool_name(&resolved.playable),
+            resolved.heard_text
+        );
+    }
+
     let (tool, result, confirmation) = match resolved.playable {
         ResolvedPlayable::StartTimer { duration_secs } => {
-            let (r, c) = execute_start_timer(ctx, duration_secs);
+            let (r, c) = execute_start_timer(ctx, duration_secs, salvaged);
             ("start_timer", r, c)
         }
         ResolvedPlayable::CancelTimer => {
@@ -355,17 +398,29 @@ fn timer_tool_name(playable: &ResolvedPlayable) -> &'static str {
     }
 }
 
-fn execute_start_timer(ctx: &OrchestratorContext, duration_secs: u64) -> (Value, Confirmation) {
+fn execute_start_timer(
+    ctx: &OrchestratorContext,
+    duration_secs: u64,
+    salvaged: bool,
+) -> (Value, Confirmation) {
     let dur = std::time::Duration::from_secs(duration_secs);
     // Label-aware utterances are issue 05 — the voice surface never
     // supplies a label in this change.
     match ctx.state.timer_service.set(dur, None) {
         crate::timer::service::SetOutcome::Created(timer) => {
-            let confirmation = crate::timer::ack_for_set(dur).into_confirmation();
+            // `salvaged-state-change-announce-undo`: the timer arms
+            // identically either way — only the spoken confirmation
+            // changes. A low-trust extraction must never arm silently.
+            let confirmation = if salvaged {
+                crate::timer::ack_for_set_salvaged(dur).into_confirmation()
+            } else {
+                crate::timer::ack_for_set(dur).into_confirmation()
+            };
             let result = json!({
                 "command": "start_timer",
                 "timer_id": timer.id.to_string(),
                 "duration_secs": duration_secs,
+                "salvaged": salvaged,
             });
             (result, confirmation)
         }
@@ -678,5 +733,181 @@ mod tests {
             stashed.playable,
             ResolvedPlayable::StartTimer { duration_secs: 600 }
         ));
+    }
+
+    // ── salvaged-state-change-announce-undo ─────────────────────────
+    //
+    // F4 (2026-07-24): the picker classified a garbled seek request
+    // ("forward wine, 25 minutes.") as `timer` at 0.9997 confidence;
+    // TimerSkill's own scoped LLM call then fell back to prose-salvage
+    // and armed a real 25-minute timer with no audible warning. These
+    // tests exercise `dispatch_timer` — the skill-router-surface seam
+    // both `TimerSkill::dispatch` (scoped) and the aggregator fallthrough
+    // funnel through — with the `salvaged` flag set, per the triage
+    // decision: announce + undo, not silence, not an extra confirm turn.
+
+    use crate::config::{AsrFallback, Config};
+    use crate::server::ServerState;
+
+    fn timer_test_config() -> Config {
+        Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url: "http://127.0.0.1:9".to_string(),
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: true,
+            tts_url: "http://127.0.0.1:9".to_string(),
+            tts_enabled: false,
+            tts_timeout_secs: 1,
+            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
+            timer_state_path: std::env::temp_dir().join(format!(
+                "radiobox-timer-salvage-test-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            satellite_url: "http://127.0.0.1:9".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            // Unlike most skill test configs, timers must actually be
+            // ENABLED here — the whole point is asserting the timer arms.
+            timers_enabled: true,
+            asr_url: "http://127.0.0.1:9".to_string(),
+            asr_timeout_ms: 100,
+            asr_fallback: AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: std::env::temp_dir().join(format!(
+                "radiobox-timer-salvage-test-act-{}",
+                uuid::Uuid::new_v4()
+            )),
+            activations_cap: 10,
+            activations_max_wav_bytes: 1024,
+            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+            preferences_path: std::env::temp_dir().join(format!(
+                "radiobox-timer-salvage-test-prefs-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            skill_picker_enabled: false,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: std::path::PathBuf::from(
+                "/tmp/radiobox-timer-salvage-test-picker-weights.json",
+            ),
+            skill_picker_confidence_threshold: 0.7,
+            no_route_wake_confidence: 0.80,
+            spotify_token_path: std::path::PathBuf::from(
+                "/tmp/radiobox-timer-salvage-test-no-token.json",
+            ),
+            lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+            hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+            hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
+            listen_watchdog_ms: 20_000,
+            reclaim_enabled: false,
+            reclaim_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-reclaim.request"),
+            reclaim_timeout_ms: 12_000,
+            reclaim_poll_interval_ms: 750,
+            reclaim_cooldown_ms: 30_000,
+            forcestop_enabled: false,
+            forcestop_sentinel_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-forcestop.request",
+            ),
+            forcestop_cooldown_ms: 30_000,
+        }
+    }
+
+    fn timer_test_ctx() -> OrchestratorContext {
+        OrchestratorContext::new(ServerState::new(timer_test_config()).expect("state"))
+    }
+
+    fn start_timer_resolved(duration_secs: u64, heard_text: &str) -> ResolvedCommand {
+        ResolvedCommand {
+            playable: ResolvedPlayable::StartTimer { duration_secs },
+            heard_text: heard_text.to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn structured_start_timer_confirmation_is_unchanged() {
+        // Regression: happy-path extraction (salvaged = false) must keep
+        // byte-identical confirmation text — no UX tax on clean input.
+        let ctx = timer_test_ctx();
+        let resolved = start_timer_resolved(600, "set a 10 minute timer");
+        let outcome = dispatch_timer(&ctx, &resolved, IntentVia::Llm, false)
+            .await
+            .expect("dispatch ok");
+        let confirmation = outcome.confirmation.expect("start_timer always confirms");
+        assert_eq!(confirmation.text, "Timer set for 10 minutes");
+        assert_eq!(
+            confirmation.canned_id_hint.as_deref(),
+            Some("timer-set-10-minutes"),
+            "structured start_timer must keep using the canned-WAV path"
+        );
+    }
+
+    #[tokio::test]
+    async fn salvaged_start_timer_arms_and_announces_with_undo_hint() {
+        // Acceptance: a salvaged start_timer must still arm the timer (no
+        // silent no-op / downgrade to clarification — this IS the
+        // state-changing action) but the confirmation must announce with
+        // an undo affordance instead of the trusted-path ack.
+        let ctx = timer_test_ctx();
+        let resolved = start_timer_resolved(1500, "set a 25 minute timer");
+        let outcome = dispatch_timer(&ctx, &resolved, IntentVia::Llm, true)
+            .await
+            .expect("dispatch ok");
+
+        // The timer really armed.
+        assert!(
+            ctx.state
+                .timer_service
+                .snapshot_with_remaining(crate::timer::service::Selector::MostRecent)
+                .expect_most_recent()
+                .is_some(),
+            "salvaged start_timer must still arm a real timer"
+        );
+
+        let confirmation = outcome.confirmation.expect("start_timer always confirms");
+        assert!(
+            confirmation.text.contains("cancel"),
+            "salvaged start_timer confirmation must carry the undo hint, got {:?}",
+            confirmation.text
+        );
+        assert_ne!(
+            confirmation.text, "Timer set for 25 minutes",
+            "salvaged path must not reuse the trusted-path ack verbatim"
+        );
+        assert!(
+            confirmation.canned_id_hint.is_none(),
+            "the announce+undo wording has no canned WAV — must go through Piper"
+        );
+    }
+
+    #[tokio::test]
+    async fn f4_replay_salvaged_start_timer_never_arms_silently() {
+        // F4 replay shape (2026-07-24, turn_id 4daae538): ASR heard
+        // "forward wine, 25 minutes." (a garbled seek request), the
+        // picker classified it `timer` at 0.9997 confidence, and the
+        // scoped extraction fell back to prose-salvage:
+        // start_timer(duration_secs=1500, heard_text='forward wine, 25
+        // minutes.'). That used to arm a 25-minute timer with NO spoken
+        // warning. Assert it can no longer arm silently: the response
+        // text must be non-empty and must carry the undo hint.
+        let ctx = timer_test_ctx();
+        let resolved = start_timer_resolved(1500, "forward wine, 25 minutes.");
+        let outcome = dispatch_timer(&ctx, &resolved, IntentVia::Llm, true)
+            .await
+            .expect("dispatch ok");
+
+        let confirmation = outcome
+            .confirmation
+            .expect("must never arm a timer with no confirmation at all");
+        assert!(
+            !confirmation.text.trim().is_empty(),
+            "confirmation text must be non-empty — arming must never be silent"
+        );
+        assert!(
+            confirmation.text.to_lowercase().contains("cancel"),
+            "confirmation must contain the undo hint, got {:?}",
+            confirmation.text
+        );
     }
 }

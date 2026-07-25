@@ -395,3 +395,127 @@ async fn say_start_timer_returns_feature_disabled_when_flag_off() {
         "feature_disabled must not speak"
     );
 }
+
+/// `salvaged-state-change-announce-undo` — end-to-end proof of the REAL
+/// plumbing (`ollama.rs::salvage_prose_tool_call` → `ToolCall.salvaged` →
+/// `TimerSkill::dispatch`'s `let salvaged = chat_result...` →
+/// `dispatch_timer` → `execute_start_timer`), not a hand-passed `salvaged`
+/// literal. F4 replay shape (2026-07-24, turn `4daae538`): the skill
+/// picker misroutes a garbled seek request to `timer`
+/// (`TimerSkill::dispatch`'s scoped LLM call is only reachable — for text
+/// its own regex doesn't match — via the picker choosing "timer" and the
+/// router calling `dispatch` with an empty `Claim`), and the scoped
+/// extraction itself falls back to prose-salvage. Enables the LLM picker
+/// so the router actually reaches `TimerSkill::dispatch`'s scoped path
+/// instead of the claim-phase regex (which would bypass the LLM/salvage
+/// path entirely) or the aggregator fallthrough (covered separately by
+/// `say_aggregator_salvaged_start_timer_announces_undo_and_arms`).
+#[tokio::test]
+async fn say_picker_routed_salvaged_start_timer_announces_undo_and_arms() {
+    let _guard = env_guard();
+    let ollama = spawn_ollama_picker_and_prose_stub(
+        "timer",
+        "start_timer(duration_secs=1500, heard_text='forward wine, 25 minutes.')".to_string(),
+    )
+    .await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+    let (sat, sat_calls) = spawn_canned_satellite().await;
+    let (piper, piper_texts) = spawn_piper_capturing_text().await;
+    let mut cfg = config_with_tts_satellite(&piper.base_url, &sat.base_url);
+    cfg.skill_picker_enabled = true;
+    let state = ServerState::new(cfg).expect("server state");
+    let app = router(state.clone());
+
+    // "forward wine, 25 minutes." matches NO closed-vocab regex (it isn't
+    // a "set/start ... timer" phrasing) — the router falls through the
+    // claim phase to the picker, which this stub answers with "timer",
+    // routing straight into `TimerSkill::dispatch`'s scoped LLM call.
+    let (status, json) = post_say_text(app, "forward wine, 25 minutes.").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["tool"], Value::String("start_timer".into()));
+    assert_eq!(json["result"]["duration_secs"], json!(1500));
+    assert_eq!(
+        json["result"]["salvaged"],
+        Value::Bool(true),
+        "the result envelope must record the low-trust provenance"
+    );
+
+    // The state change executed: a real timer armed.
+    assert!(
+        !state.timer_service.snapshot().is_empty(),
+        "a salvaged start_timer must still arm — silence-by-refusal is not the fix"
+    );
+
+    // The confirmation actually spoken: announce+undo, via Piper (no
+    // canned WAV exists for this wording — the trusted-path canned dispatch
+    // must NOT have fired).
+    assert!(
+        sat_calls.lock().unwrap().play_canned.is_empty(),
+        "the salvaged-path wording has no canned WAV — must not hit /play-canned"
+    );
+    let spoken = piper_texts.lock().unwrap().clone();
+    assert_eq!(spoken.len(), 1, "exactly one Piper /speak call");
+    assert!(
+        spoken[0].to_lowercase().contains("cancel"),
+        "spoken confirmation must carry the undo hint, got {:?}",
+        spoken[0]
+    );
+    assert_ne!(
+        spoken[0], "Timer set for 25 minutes",
+        "must not reuse the trusted-path ack verbatim"
+    );
+}
+
+/// `salvaged-state-change-announce-undo` — the SAME salvage mechanism can
+/// fire on the aggregator-fallthrough route (`llm_fallthrough.rs`'s
+/// `resolve_via_llm` / `dispatch_resolved`), not just `TimerSkill`'s own
+/// scoped dispatch. With no picker configured (`test_config`'s default),
+/// an utterance matching no closed-vocab regex falls straight through to
+/// `LlmFallthroughSkill::try_dispatch`, which makes exactly one
+/// `/api/chat` call using the full aggregated tool set/prompt. Proves
+/// `resolve_via_llm`'s `let salvaged = tool_call.salvaged;` actually
+/// reaches `dispatch_resolved` → `dispatch_timer` on this route too.
+#[tokio::test]
+async fn say_aggregator_salvaged_start_timer_announces_undo_and_arms() {
+    let _guard = env_guard();
+    let ollama = spawn_ollama_returning_prose(
+        "start_timer(duration_secs=1500, heard_text='forward wine, 25 minutes.')".to_string(),
+    )
+    .await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+    let (sat, sat_calls) = spawn_canned_satellite().await;
+    let (piper, piper_texts) = spawn_piper_capturing_text().await;
+    // skill_picker_enabled stays false (test_config default) — this
+    // exercises the picker-less aggregator-fallthrough route exclusively.
+    let cfg = config_with_tts_satellite(&piper.base_url, &sat.base_url);
+    let state = ServerState::new(cfg).expect("server state");
+    let app = router(state.clone());
+
+    let (status, json) = post_say_text(app, "forward wine, 25 minutes.").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["tool"], Value::String("start_timer".into()));
+    assert_eq!(
+        json["result"]["salvaged"],
+        Value::Bool(true),
+        "the aggregator route must also record the low-trust provenance"
+    );
+    assert!(
+        !state.timer_service.snapshot().is_empty(),
+        "a salvaged start_timer via the aggregator route must still arm"
+    );
+    assert!(
+        sat_calls.lock().unwrap().play_canned.is_empty(),
+        "the salvaged-path wording has no canned WAV"
+    );
+    let spoken = piper_texts.lock().unwrap().clone();
+    assert_eq!(spoken.len(), 1, "exactly one Piper /speak call");
+    assert!(
+        spoken[0].to_lowercase().contains("cancel"),
+        "spoken confirmation must carry the undo hint, got {:?}",
+        spoken[0]
+    );
+}

@@ -682,6 +682,122 @@ pub async fn spawn_piper_ok() -> (TestServer, Arc<Mutex<usize>>) {
     (spawn_server(router).await, count)
 }
 
+/// Piper stub that also captures the `text` field of every `/speak`
+/// request, so a test can assert on the EXACT spoken confirmation string
+/// (not merely that Piper was called) — used by the
+/// `salvaged-state-change-announce-undo` HTTP test to prove the announce+
+/// undo wording actually reached the TTS call, not just the JSON envelope.
+pub async fn spawn_piper_capturing_text() -> (TestServer, Arc<Mutex<Vec<String>>>) {
+    let texts: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let tracked = texts.clone();
+    let router = Router::new().route(
+        "/speak",
+        post(move |Json(body): Json<Value>| {
+            let tracked = tracked.clone();
+            async move {
+                let text = body
+                    .get("text")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                tracked.lock().expect("piper text capture lock").push(text);
+                Json(json!({
+                    "success": true,
+                    "duration_ms": 1234,
+                    "audio_out": "default",
+                    "voice": "en_GB-northern_english_male-medium",
+                    "chars": 18,
+                }))
+            }
+        }),
+    );
+    (spawn_server(router).await, texts)
+}
+
+/// Ollama stub whose `/api/chat` reply is free-form prose
+/// (`message.content = content`, NO `tool_calls` array) regardless of
+/// request shape — forces `parse_tool_call` down the
+/// `salvage_prose_tool_call` fallback (`ToolCall.salvaged = true`) on
+/// every call, matching the F4/F5 mechanism. Used to exercise a single
+/// call site (e.g. the aggregator fallthrough, which makes exactly one
+/// `/api/chat` call per turn when no picker is configured) without the
+/// picker-vs-intent discrimination `spawn_ollama_picker_and_prose_stub`
+/// needs.
+pub async fn spawn_ollama_returning_prose(content: String) -> TestServer {
+    let router = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/api/chat",
+            post(move || {
+                let content = content.clone();
+                async move {
+                    Json(json!({
+                        "message": { "role": "assistant", "content": content },
+                        "done": true,
+                        "done_reason": "stop"
+                    }))
+                }
+            }),
+        );
+    spawn_server(router).await
+}
+
+/// Ollama stub that distinguishes the skill-picker's `pick_skill` call
+/// from a scoped/aggregator intent `chat` call by request shape:
+/// `pick_skill` sends no `tools` field at all, while `chat` always does
+/// (see `ollama.rs`). The picker call is answered with `picked_skill` as
+/// bare content (the one-token picker contract); the intent call is
+/// answered with `prose_tool_call` as free-form `message.content` and NO
+/// `tool_calls` array — forcing `parse_tool_call` down the
+/// `salvage_prose_tool_call` fallback, exactly the F4/F5 mechanism. Used
+/// to exercise the REAL `ollama.rs` → `TimerSkill::dispatch` →
+/// `dispatch_timer` plumbing end-to-end via `/say`, rather than a
+/// hand-passed `salvaged` literal.
+pub async fn spawn_ollama_picker_and_prose_stub(
+    picked_skill: &'static str,
+    prose_tool_call: String,
+) -> TestServer {
+    let router = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/api/chat",
+            post(move |Json(body): Json<Value>| {
+                let prose_tool_call = prose_tool_call.clone();
+                async move {
+                    if body.get("tools").is_some() {
+                        // Scoped intent call (TimerSkill::dispatch):
+                        // reply with prose content, no tool_calls array.
+                        Json(json!({
+                            "message": {
+                                "role": "assistant",
+                                "content": prose_tool_call
+                            },
+                            "done": true,
+                            "done_reason": "stop"
+                        }))
+                    } else {
+                        // Skill-picker call: bare one-token id.
+                        Json(json!({
+                            "message": {
+                                "role": "assistant",
+                                "content": picked_skill
+                            },
+                            "done": true,
+                            "done_reason": "stop"
+                        }))
+                    }
+                }
+            }),
+        );
+    spawn_server(router).await
+}
+
 /// `test_config` with TTS enabled and the TTS + satellite URLs pointed at
 /// stubs, so a confirmation dispatch actually POSTs `/play-canned/<id>` (or
 /// falls back to Piper `/speak`) instead of being a no-op.

@@ -169,6 +169,7 @@ fn level4_offline_spotify_mocked_llm_tool_call() {
                 "query": want.clone(),
                 "heard_text": format!("(mocked) {}", g.wav),
             }),
+            ..Default::default()
         };
         let q = extract_structured_query(&tool_call);
         let got = q.query.clone().unwrap_or_default();
@@ -233,6 +234,7 @@ fn episode_selector_snapshots_carry_show_and_episode() {
                 "episode": episode,
                 "heard_text": format!("(mocked) {stem}"),
             }),
+            ..Default::default()
         });
         assert_eq!(q.show.as_deref(), Some(show), "{stem} extracted show");
         assert_eq!(
@@ -252,6 +254,7 @@ fn episode_selector_snapshots_carry_show_and_episode() {
     let q = extract_structured_query(&ToolCall {
         name: "play_spotify".to_string(),
         arguments: json!({ "show": "Hard Fork", "heard_text": "(mocked) bare podcast" }),
+        ..Default::default()
     });
     assert_eq!(q.show.as_deref(), Some("Hard Fork"));
     assert!(q.episode.is_none(), "bare podcast must leave episode unset");
