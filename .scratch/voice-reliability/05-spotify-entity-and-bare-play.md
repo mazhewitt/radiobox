@@ -1,8 +1,64 @@
 # Spotify skill: unknown_entity on resolvable track; validation error on bare "play spotify"
 
-Status: ready-for-agent (F6 only — F10 done, implemented 2026-07-25)
+Status: done (F10 + F6 implemented 2026-07-25; VM test-all + Pi deploy pending — end-of-loop step)
 
 ## Comments
+
+- 2026-07-25 (sonnet implementer): **F6 done** as OpenSpec change
+  `openspec/changes/spotify-search-fallback-ladder/`. Diagnosed via Loki:
+  FAILED turn `9ab74a74` ("play music fashion film on spotify", no artist)
+  → scoped extraction yielded `track="music fashion film"` only →
+  `search_structured`'s single field-filtered attempt (`track:"music
+  fashion film"`) returned an empty tracks page → `NoResults` →
+  `unknown_entity`. The same track played fine 19 minutes later
+  (`cdbef4f0`, "...by charli xcx") — proving the content was resolvable,
+  just not via the strict field-filtered query. Fix:
+  `SpotifyClient::search_structured`
+  (`crates/radiobox-orchestrator/src/spotify/search.rs`) now retries once
+  with a free-text rendering of the same fields (plain words, no `field:`
+  qualifiers, no quoting) against the same `type=` when the structured
+  attempt comes back Empty; skipped when the free-text rendering would be
+  identical (artist-only/playlist/show/freeform searches, already bare).
+  Also fixed the observability gap noted in the diagnosis step: every
+  search attempt now logs one greppable line (`target: "spotify"`, event
+  `spotify search attempt`, fields `rung`/`q`/`types`/`hit`) for the
+  nightly audit (issue 06). Rejected a third raw-`heard_text` rung
+  (recorded in the proposal) — the already-extracted, filler-stripped
+  fields are cleaner input than the raw utterance. 4 new wiremock tests in
+  `crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs`
+  (F6 replay red→green verified by stashing the implementation; the
+  structured-hit/both-empty/bare-play-unaffected tests are regression
+  guards). `cargo test -p radiobox-orchestrator` green (full crate, no
+  regressions), `make test-local` green (exit 0),
+  `openspec validate spotify-search-fallback-ladder --strict` clean. Not
+  yet applied to main specs or archived — and `make test-all` (Fusion VM
+  leg) not yet run, per repo convention that only a human/orchestrator
+  calls a change fully done.
+
+- 2026-07-25 (sonnet implementer, critic follow-up): **Blocker fixed** —
+  `build_freetext_query` didn't mirror `build_search_query`'s
+  `show`-dominance short-circuit, so a `show`-dominant query with a stray
+  secondary field (e.g. a hallucinated `artist`) could send a garbled
+  free-text `type=show` search and risk matching a DIFFERENT show,
+  playing its latest episode as a wrong-content state change. Fixed by
+  mirroring the short-circuit (and excluding `show` from the non-
+  short-circuited field loop, matching the structured builder exactly);
+  corrected the doc comment, which previously asserted a safety property
+  the code didn't have. Verified red by reverting just the short-circuit
+  mirror: `show_dominant_stray_field_structured_miss_sends_no_second_search`
+  failed with wiremock reporting 2 matched requests against an
+  `.expect(1)` mock — the exact garbled-query symptom. Also added
+  `album_freetext_hit_plays` and
+  `track_with_misheard_artist_both_rungs_miss_returns_existing_error`
+  (ladder coverage was track-only), and corrected `proposal.md`'s
+  "quoting" mischaracterisation of the structured/free-text divergence
+  mechanism (it's whether `build_search_query` emits the field via
+  `push_field` at all, not quoting per se). 7/7 tests green in
+  `spotify_search_fallback_tests.rs`, `cargo test -p radiobox-orchestrator`
+  (full crate) green, `make test-local` re-run exit 0,
+  `openspec validate spotify-search-fallback-ladder --strict` clean.
+  `tasks.md` section 4 records the fixes. Still no commit; `make test-all`
+  still pending, per repo convention.
 
 - 2026-07-25 (scratch-loop, sonnet implementer + critic pass): **F10 done**
   as OpenSpec change `openspec/changes/spotify-bare-play-resume/`. Bare
