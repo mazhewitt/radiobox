@@ -5,13 +5,15 @@ import {
   WATCHDOG_MIN_DELTA_S,
   type WatchdogObservation,
   type WatchdogDecision,
+  __resetWatchdogStateForTests,
+} from '../../src/watchdog.js'
+import { __performWatchdogRespawnForTests } from '../../src/watchdogRespawn.js'
+import {
   initAudioOut,
   __playbackSerialForTests,
-  __resetWatchdogStateForTests,
   __setPlaybackStateForTests,
   __setKillMpvForTests,
   __setContentRefForTests,
-  __performWatchdogRespawnForTests,
   __runSpawnTimeoutTeardownForTests,
   type ContentRef,
 } from '../../src/playback.js'

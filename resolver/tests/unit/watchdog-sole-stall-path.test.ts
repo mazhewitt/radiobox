@@ -27,7 +27,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import {
   evaluateWatchdogTick,
   type WatchdogObservation,
-} from '../../src/playback.js'
+} from '../../src/watchdog.js'
 
 const URL = 'https://example.bbc.co.uk/live/radio4.m3u8'
 const STALL_MS = 6000

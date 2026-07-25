@@ -7,6 +7,8 @@ import { getCookieHeader, isBbcRelatedUrl } from './cookieJar.js'
 import { withSpan } from './span.js'
 import { playbackSerial } from './serial.js'
 import { getEffectiveZone, endLivingRoomSessionForStop, activePlaybackSink } from './zone.js'
+import { startWatchdogTimer, stopWatchdogTimer } from './watchdog.js'
+import { WATCHDOG_RESPAWN_SETTLE_MS } from './watchdogRespawn.js'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -59,25 +61,7 @@ const KILL_GRACE_MS = 2_000                  // 2s grace before SIGKILL
 // (e.g. live HLS → on-demand podcast) can race and crash the new mpv at
 // audio init with exit code 2.
 const RESPAWN_SETTLE_MS = 300
-// Watchdog respawns on the Pi's C50 ALSA path needed a longer settle than the
-// 300 ms used for orchestrator-driven `/play` transitions: the kill races
-// against in-flight HLS segment buffers and the dmix slave can still hold the
-// hw device when the new mpv tries to open it. 1.5 s consistently dodges the
-// exit-code-2 audio-init race on the Pi without making the audible-gap
-// noticeably worse than the kill+spawn time itself.
-const WATCHDOG_RESPAWN_SETTLE_MS = 1_500
 const IPC_COMMAND_TIMEOUT_MS = 1_000
-
-// ── Watchdog constants ───────────────────────────────────────────────────────
-
-const DEFAULT_PLAYBACK_STALL_MS = 6_000
-const WATCHDOG_TICK_MS = 500
-// Per design: at most one respawn per 30s on a given URL. A second stall
-// inside that window transitions to `error` instead of looping.
-export const WATCHDOG_RATE_LIMIT_MS = 30_000
-// "Advance" is defined as ≥ 0.5s of playback-time progress. Below this we
-// treat the stream as frozen.
-export const WATCHDOG_MIN_DELTA_S = 0.5
 
 // `pipewire` added by pipewire-airplay-zones (task 3.1): mpv plays to the
 // PipeWire graph (--ao=pipewire, no ALSA --audio-device), and the pause/unpause
@@ -88,7 +72,7 @@ const VALID_AUDIO_OUT = new Set(['alsa', 'pipewire', 'null'])
 
 let mpvProcess: ChildProcess | null = null
 let ipcSocket: Socket | null = null
-let currentState: PlaybackState = { state: 'idle' }
+export let currentState: PlaybackState = { state: 'idle' }
 let ipcMessageBuffer = ''
 
 // Concurrent /play (or /play + /stop) calls race the `mpvProcess` reference
@@ -116,8 +100,8 @@ let currentVolumePercent = 100
 let preDuckVolumePercent: number | null = null
 let spawnStartTime: number | null = null
 let spawnTimeoutTimer: ReturnType<typeof setTimeout> | null = null
-let ipcConnected = false
-let currentContentRef: ContentRef | null = null
+export let ipcConnected = false
+export let currentContentRef: ContentRef | null = null
 let nullAudioPlaybackActive = false
 let nextIpcRequestId = 0
 const pendingIpcResponses = new Map<number, {
@@ -125,29 +109,6 @@ const pendingIpcResponses = new Map<number, {
   reject: (error: Error) => void
   timeout: ReturnType<typeof setTimeout>
 }>()
-
-// ── Watchdog state ───────────────────────────────────────────────────────────
-
-interface WatchdogTracker {
-  // Last playback-time value we observed advancing (and the wall-clock when we
-  // observed it). When playback-time stops moving, `lastAdvanceWallMs` is the
-  // anchor we measure stall_ms against.
-  lastAdvancingPlaybackTime: number | null
-  lastAdvanceWallMs: number | null
-  // Recent watchdog-driven respawns keyed by ContentRef.url, ordered oldest
-  // first. We prune entries older than WATCHDOG_RATE_LIMIT_MS on each check.
-  recentRespawnsByUrl: Map<string, number[]>
-}
-
-const watchdogTracker: WatchdogTracker = {
-  lastAdvancingPlaybackTime: null,
-  lastAdvanceWallMs: null,
-  recentRespawnsByUrl: new Map(),
-}
-
-let watchdogTimer: ReturnType<typeof setInterval> | null = null
-let watchdogStallMs: number = DEFAULT_PLAYBACK_STALL_MS
-let watchdogRespawnInFlight: boolean = false
 
 // ── Live-shim reopen constants and state ──────────────────────────────────────
 
@@ -162,254 +123,6 @@ const REOPEN_THRESHOLD_S: number = (() => {
 })()
 
 let liveShimReopenInFlight: boolean = false
-
-// ── Watchdog: pure evaluator (testable with a fake clock) ────────────────────
-
-export type WatchdogDecision =
-  | { kind: 'ok' }
-  | { kind: 'no-advance-yet' }
-  | { kind: 'paused' }
-  | { kind: 'ipc-disconnected' }
-  | { kind: 'disabled' }
-  | { kind: 'respawn'; stallMs: number; lastPlaybackTime: number; consecutive: number }
-  | { kind: 'error'; reason: 'playback_stalled_repeatedly'; stallMs: number; lastPlaybackTime: number; consecutive: number }
-
-export interface WatchdogObservation {
-  // Cached playback-time and wall-clock at the moment of the tick.
-  playbackTime: number | null
-  nowMs: number
-  // Resolver-level state at the tick. The watchdog only fires while playing.
-  state: PlaybackStateValue
-  ipcConnected: boolean
-  // ContentRef url is the rate-limit key.
-  contentRefUrl: string | null
-  // RADIOBOX_PLAYBACK_STALL_MS; 0 disables the watchdog.
-  stallThresholdMs: number
-}
-
-/**
- * One watchdog tick. Pure: no I/O, no timers — the caller is responsible for
- * actually killing/respawning mpv when this returns 'respawn' or 'error'.
- *
- * Bookkeeping (lastAdvancingPlaybackTime, lastAdvanceWallMs, recentRespawnsByUrl)
- * is mutated on `tracker` so that the same in-memory tracker reflects the
- * decision across ticks. On 'respawn', the timestamp of this tick is appended
- * to recentRespawnsByUrl[contentRefUrl] *before* returning, and the advance
- * anchors are reset so the next tick after the respawn waits a fresh stall
- * window before firing again.
- */
-export function evaluateWatchdogTick(
-  obs: WatchdogObservation,
-  tracker: WatchdogTracker,
-): WatchdogDecision {
-  if (obs.stallThresholdMs <= 0) return { kind: 'disabled' }
-  if (!obs.ipcConnected) return { kind: 'ipc-disconnected' }
-  if (obs.state !== 'playing') return { kind: 'paused' }
-  if (obs.playbackTime === null) return { kind: 'no-advance-yet' }
-
-  const pt = obs.playbackTime
-  const lastPt = tracker.lastAdvancingPlaybackTime
-  const lastAdvWall = tracker.lastAdvanceWallMs
-
-  // First tick after entering 'playing' — establish the anchor.
-  if (lastPt === null || lastAdvWall === null) {
-    tracker.lastAdvancingPlaybackTime = pt
-    tracker.lastAdvanceWallMs = obs.nowMs
-    return { kind: 'no-advance-yet' }
-  }
-
-  if (pt - lastPt >= WATCHDOG_MIN_DELTA_S) {
-    tracker.lastAdvancingPlaybackTime = pt
-    tracker.lastAdvanceWallMs = obs.nowMs
-    return { kind: 'ok' }
-  }
-
-  const stallMs = obs.nowMs - lastAdvWall
-  if (stallMs < obs.stallThresholdMs) return { kind: 'no-advance-yet' }
-
-  // Stall confirmed. Check the rate limiter.
-  const url = obs.contentRefUrl ?? ''
-  const recent = tracker.recentRespawnsByUrl.get(url) ?? []
-  // Prune older than the rate-limit window.
-  const cutoff = obs.nowMs - WATCHDOG_RATE_LIMIT_MS
-  const fresh = recent.filter((t) => t >= cutoff)
-  // The "consecutive" count includes this stall.
-  const consecutive = fresh.length + 1
-
-  if (fresh.length >= 1) {
-    // Already respawned within the window: surface as error instead of looping.
-    tracker.recentRespawnsByUrl.set(url, fresh)
-    return {
-      kind: 'error',
-      reason: 'playback_stalled_repeatedly',
-      stallMs,
-      lastPlaybackTime: lastPt,
-      consecutive,
-    }
-  }
-
-  // Permitted respawn: record it and reset advance anchors so the next tick
-  // post-respawn waits a fresh stall window.
-  fresh.push(obs.nowMs)
-  tracker.recentRespawnsByUrl.set(url, fresh)
-  tracker.lastAdvancingPlaybackTime = null
-  tracker.lastAdvanceWallMs = null
-
-  return {
-    kind: 'respawn',
-    stallMs,
-    lastPlaybackTime: lastPt,
-    consecutive,
-  }
-}
-
-/** Reset bookkeeping when entering or leaving the `playing` state. */
-function resetWatchdogAnchors(): void {
-  watchdogTracker.lastAdvancingPlaybackTime = null
-  watchdogTracker.lastAdvanceWallMs = null
-}
-
-/**
- * Test-only: clear the watchdog tracker between cases. The respawn ledger is
- * keyed by URL and persists across sessions in real use, but tests want a
- * clean slate. Not part of the public API surface.
- */
-export function __resetWatchdogStateForTests(): void {
-  resetWatchdogAnchors()
-  watchdogTracker.recentRespawnsByUrl.clear()
-  watchdogRespawnInFlight = false
-}
-
-/** Read the env-configurable threshold. Centralised so tests can override. */
-function readStallThresholdMs(): number {
-  const raw = process.env.RADIOBOX_PLAYBACK_STALL_MS
-  if (raw === undefined) return DEFAULT_PLAYBACK_STALL_MS
-  const parsed = Number(raw)
-  if (!Number.isFinite(parsed) || parsed < 0) return DEFAULT_PLAYBACK_STALL_MS
-  return Math.floor(parsed)
-}
-
-/**
- * Determine the live-radio station name for span labelling, if knowable.
- * The orchestrator already passes the station via ContentRef.title for live
- * radio, but we only emit it when the URL is the live-radio HLS path.
- */
-function watchdogStationLabel(): string | undefined {
-  if (currentContentRef && isLiveRadioHls(currentContentRef)) {
-    return currentContentRef.title
-  }
-  return undefined
-}
-
-async function emitRespawnSpan(attrs: Record<string, unknown>, fn: () => Promise<void>): Promise<void> {
-  await withSpan('resolver.mpv.respawn', attrs, fn)
-}
-
-async function performWatchdogRespawn(decision: Extract<WatchdogDecision, { kind: 'respawn' }>): Promise<void> {
-  if (!currentContentRef) return
-  if (watchdogRespawnInFlight) return
-  // §2.3: set the in-flight guard synchronously BEFORE entering the queue so
-  // a second watchdog tick observes it true even before the queue admits the body.
-  watchdogRespawnInFlight = true
-  const ref = currentContentRef
-  const attrs: Record<string, unknown> = {
-    reason: 'stall',
-    stall_ms: decision.stallMs,
-    last_playback_time: decision.lastPlaybackTime,
-    consecutive: decision.consecutive,
-    url_tier: ref.tier ?? ref.source,
-  }
-  const station = watchdogStationLabel()
-  if (station) attrs.station = station
-
-  // §2.2: route the entire kill→settle→respawn sequence through playbackSerial
-  // as one atomic body so no queued mutator (duckPlayback, pausePlayback, etc.)
-  // can be mid-sendIpcCommand when we kill mpvProcess.
-  try {
-    await playbackSerial(async () => {
-      await emitRespawnSpan(attrs, async () => {
-        stopWatchdogTimer()
-        // Use killMpvInternal (no-queue) because we're already inside the queue.
-        await killMpvInternal('SIGTERM')
-        await delay(WATCHDOG_RESPAWN_SETTLE_MS)
-        // Call startPlaybackBody directly (no-queue) — re-entering via startPlayback
-        // would deadlock.
-        await startPlaybackBody(ref, getAudioOut())
-      })
-    })
-  } catch (err) {
-    // If respawn itself failed, surface as error state and let the existing
-    // mpv-exit handler / state machine drive recovery.
-    transitionTo('error', {
-      reason: 'playback_respawn_failed',
-      message: `Watchdog respawn failed: ${err instanceof Error ? err.message : String(err)}`,
-    })
-  } finally {
-    // §2.3: reset the guard after the queue body resolves.
-    watchdogRespawnInFlight = false
-  }
-}
-
-function emitRespawnErrorSpan(decision: Extract<WatchdogDecision, { kind: 'error' }>): void {
-  if (!currentContentRef) return
-  const ref = currentContentRef
-  const attrs: Record<string, unknown> = {
-    reason: decision.reason,
-    stall_ms: decision.stallMs,
-    last_playback_time: decision.lastPlaybackTime,
-    consecutive: decision.consecutive,
-    url_tier: ref.tier ?? ref.source,
-  }
-  const station = watchdogStationLabel()
-  if (station) attrs.station = station
-  // Fire-and-forget: span emission is synchronous (logs once on completion of
-  // the awaited fn). We don't need the span result — just the side-effect.
-  void withSpan('resolver.mpv.respawn', attrs, async () => {})
-}
-
-function watchdogTick(): void {
-  // Don't double-fire while a respawn is mid-flight.
-  if (watchdogRespawnInFlight) return
-  const obs: WatchdogObservation = {
-    playbackTime: typeof currentState.mediaTime === 'number' ? currentState.mediaTime : null,
-    nowMs: Date.now(),
-    state: currentState.state,
-    ipcConnected,
-    contentRefUrl: currentContentRef?.url ?? null,
-    stallThresholdMs: watchdogStallMs,
-  }
-  const decision = evaluateWatchdogTick(obs, watchdogTracker)
-  if (decision.kind === 'respawn') {
-    void performWatchdogRespawn(decision)
-    return
-  }
-  if (decision.kind === 'error') {
-    emitRespawnErrorSpan(decision)
-    transitionTo('error', {
-      reason: 'playback_stalled_repeatedly',
-      message: `Watchdog: playback_stalled_repeatedly (stall_ms=${decision.stallMs}, consecutive=${decision.consecutive})`,
-    })
-  }
-}
-
-function startWatchdogTimer(): void {
-  stopWatchdogTimer()
-  watchdogStallMs = readStallThresholdMs()
-  if (watchdogStallMs <= 0) return
-  resetWatchdogAnchors()
-  watchdogTimer = setInterval(watchdogTick, WATCHDOG_TICK_MS)
-  // Don't keep the event loop alive on this timer alone (Fastify is the anchor).
-  if (typeof watchdogTimer === 'object' && watchdogTimer && typeof (watchdogTimer as any).unref === 'function') {
-    ;(watchdogTimer as any).unref()
-  }
-}
-
-function stopWatchdogTimer(): void {
-  if (watchdogTimer) {
-    clearInterval(watchdogTimer)
-    watchdogTimer = null
-  }
-}
 
 // ── Shim → master URL auto-swap (D9: two-mode shim) ───────────────────────────
 //
@@ -655,7 +368,7 @@ export function initAudioOut(audioOut: string): void {
   validatedAudioOut = validateAudioOut(audioOut)
 }
 
-function getAudioOut(): string {
+export function getAudioOut(): string {
   if (!validatedAudioOut) {
     throw new Error('Audio output not initialized. Call initAudioOut() first.')
   }
@@ -1002,7 +715,7 @@ function handleMediaTitleChange(value: string): void {
 
 // ── State Machine ────────────────────────────────────────────────────────────
 
-function transitionTo(newState: PlaybackStateValue, errorInfo?: { reason: string; message: string; code?: number }): void {
+export function transitionTo(newState: PlaybackStateValue, errorInfo?: { reason: string; message: string; code?: number }): void {
   const oldState = currentState.state
 
   if (newState === 'error' && errorInfo) {
@@ -1044,7 +757,7 @@ function transitionTo(newState: PlaybackStateValue, errorInfo?: { reason: string
  * Both this function and `killMpv` consult `_killMpvOverride` so the
  * `__setKillMpvForTests` seam works in both code paths.
  */
-async function killMpvInternal(signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM'): Promise<void> {
+export async function killMpvInternal(signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM'): Promise<void> {
   if (_killMpvOverride) return _killMpvOverride(signal)
   return new Promise((resolve) => {
     if (!mpvProcess) {
@@ -1339,14 +1052,6 @@ export function __setMpvProcessForTests(fake: { exitCode: number | null } | null
 }
 
 /**
- * Test seam: direct access to performWatchdogRespawn for concurrency tests.
- * Not part of the public API surface.
- */
-export const __performWatchdogRespawnForTests = (
-  decision: Extract<WatchdogDecision, { kind: 'respawn' }>,
-): Promise<void> => performWatchdogRespawn(decision)
-
-/**
  * Test seam: direct access to runSpawnTimeoutTeardown for concurrency tests.
  * Not part of the public API surface.
  */
@@ -1422,7 +1127,7 @@ export async function reroutePlaybackBody(): Promise<void> {
   await startPlaybackBody(ref, getAudioOut(), opts)
 }
 
-async function startPlaybackBody(
+export async function startPlaybackBody(
   contentRef: ContentRef,
   audioOut?: string,
   opts?: { startAtPercent?: number; startAtSeconds?: number },
