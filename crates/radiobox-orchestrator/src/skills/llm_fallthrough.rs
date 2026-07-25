@@ -261,7 +261,7 @@ pub(super) async fn dispatch_resolved(
             super::weather::dispatch::dispatch_weather(ctx, &resolved, via).await
         }
         ResolvedPlayable::PlaySpotify { .. } => {
-            super::spotify::dispatch_play_spotify(ctx, &resolved, via).await
+            super::spotify::aggregator::dispatch_play_spotify(ctx, &resolved, via).await
         }
         ResolvedPlayable::Calculate { .. } | ResolvedPlayable::Convert { .. } => {
             super::maths::dispatch_maths_resolved(ctx, &resolved, via).await

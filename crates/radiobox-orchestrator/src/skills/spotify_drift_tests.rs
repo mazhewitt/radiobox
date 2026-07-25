@@ -27,7 +27,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::config::{AsrFallback, Config};
 use crate::server::ServerState;
-use crate::skills::spotify::dispatch_play_spotify;
+use crate::skills::spotify::aggregator::dispatch_play_spotify;
 use crate::skills::OrchestratorContext;
 use crate::spotify::{SpotifyClient, SpotifyError};
 use radiobox_voice::skill::IntentVia;
