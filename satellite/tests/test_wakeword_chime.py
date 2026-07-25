@@ -18,6 +18,7 @@ import requests
 import chime
 import chime_control
 import config
+import http_server
 import wakeword
 from config import Config
 
@@ -149,7 +150,7 @@ def test_stop_chime_returns_false_when_idle(chime_dir):
 
 def _start_server(base_config, port):
     t = threading.Thread(
-        target=wakeword.run_health_server,
+        target=http_server.run_health_server,
         args=(base_config,),
         kwargs={"port": port},
         daemon=True,

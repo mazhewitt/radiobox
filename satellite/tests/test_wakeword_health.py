@@ -11,6 +11,7 @@ import pytest
 import config
 import capture
 import health
+import http_server
 import wakeword
 from config import Config
 from health import get_health_snapshot
@@ -126,7 +127,7 @@ class TestRunHealthServer:
         """Health server responds on 127.0.0.1 with /health endpoint."""
         # Start server in a background thread
         server_thread = threading.Thread(
-            target=wakeword.run_health_server,
+            target=http_server.run_health_server,
             args=(base_config,),
             kwargs={"port": 18081},
             daemon=True,
@@ -147,7 +148,7 @@ class TestRunHealthServer:
     def test_health_server_404_on_unknown_path(self, base_config):
         """Health server returns 404 for non-/health paths."""
         server_thread = threading.Thread(
-            target=wakeword.run_health_server,
+            target=http_server.run_health_server,
             args=(base_config,),
             kwargs={"port": 18082},
             daemon=True,
@@ -187,7 +188,7 @@ class TestAudioLoopLiveness:
             time.monotonic_ns() - (health.FREEZE_THRESHOLD_MS + 10_000) * 1_000_000
         )
         server_thread = threading.Thread(
-            target=wakeword.run_health_server,
+            target=http_server.run_health_server,
             args=(base_config,),
             kwargs={"port": 18083},
             daemon=True,
@@ -206,7 +207,7 @@ class TestAudioLoopLiveness:
         """/health stays HTTP 200 with a fresh tick."""
         health.note_audio_loop_tick()
         server_thread = threading.Thread(
-            target=wakeword.run_health_server,
+            target=http_server.run_health_server,
             args=(base_config,),
             kwargs={"port": 18084},
             daemon=True,
@@ -257,7 +258,7 @@ class TestAudioLoopLiveness:
         Spec: 'Disabled mode reports disabled without failing the endpoint'."""
         cfg = dataclasses.replace(base_config, enabled=False)
         server_thread = threading.Thread(
-            target=wakeword.run_health_server,
+            target=http_server.run_health_server,
             args=(cfg,),
             kwargs={"port": 18085},
             daemon=True,
@@ -324,7 +325,7 @@ class TestHealthEndpointIntegration:
             # We can't actually run main() in a test, but we can verify
             # the health server thread is created
             health_thread = threading.Thread(
-                target=wakeword.run_health_server,
+                target=http_server.run_health_server,
                 args=(base_config,),
                 daemon=True,
             )

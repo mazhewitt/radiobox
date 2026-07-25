@@ -25,6 +25,7 @@ import ack
 import audio_playback
 import canned
 import config
+import http_server
 import wakeword
 from config import Config
 
@@ -47,7 +48,7 @@ def base_config():
 
 def _start_server(base_config, port):
     t = threading.Thread(
-        target=wakeword.run_health_server,
+        target=http_server.run_health_server,
         args=(base_config,),
         kwargs={"port": port},
         daemon=True,

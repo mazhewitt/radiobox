@@ -12,6 +12,7 @@ import audio_playback
 import canned
 import chime
 import config
+import http_server
 import wakeword
 from config import Config
 
@@ -51,7 +52,7 @@ def fake_canned_lookup(tmp_path, monkeypatch):
 
 def _start_server(base_config, port):
     t = threading.Thread(
-        target=wakeword.run_health_server,
+        target=http_server.run_health_server,
         args=(base_config,),
         kwargs={"port": port},
         daemon=True,
@@ -163,7 +164,7 @@ def reset_epoch():
 
 def test_stale_epoch_drop_truth_table():
     """Direct unit test of _stale_epoch_drop helper."""
-    fn = wakeword._stale_epoch_drop
+    fn = http_server._stale_epoch_drop
     assert fn(1, 2) is True     # request 1 < active 2 -> stale
     assert fn(2, 2) is False    # equal -> not stale
     assert fn(3, 2) is False    # request newer -> not stale

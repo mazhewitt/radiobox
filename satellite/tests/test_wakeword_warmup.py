@@ -36,6 +36,7 @@ import config
 import capture
 import vad_capture
 import dispatch
+import http_server
 import wakeword
 import windows
 import warmup
@@ -445,7 +446,7 @@ def test_run_loop_does_not_stop_warmup_on_no_speech_bail(monkeypatch):
 
 def _start_server(cfg, port):
     t = threading.Thread(
-        target=wakeword.run_health_server, args=(cfg,), kwargs={"port": port}, daemon=True
+        target=http_server.run_health_server, args=(cfg,), kwargs={"port": port}, daemon=True
     )
     t.start()
     time.sleep(0.2)
