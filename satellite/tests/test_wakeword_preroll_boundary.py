@@ -32,10 +32,14 @@ import config
 import capture
 import vad_capture
 import dispatch
+import detect_loop
 import wakeword
 from capture import VAD_CHUNK_SAMPLES
-from vad_capture import preroll_tail_has_speech, prime_vad_with_preroll
-from wakeword import SileroVoiceActivityDetector
+from vad_capture import (
+    SileroVoiceActivityDetector,
+    preroll_tail_has_speech,
+    prime_vad_with_preroll,
+)
 
 
 def _tone(n_samples: int, *, amplitude: float = 0.4, freq: float = 300.0) -> np.ndarray:
@@ -250,12 +254,12 @@ def test_window1_min_speech_relaxed_when_preroll_boundary_speech(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(vad_capture, "vad_endpointed_capture", fake_vad_capture)
         m.setattr(vad_capture, "preroll_tail_has_speech", lambda *a, **k: True)
         m.setattr(canned, "late_boop_available", lambda: False)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert calls, "expected at least one vad_endpointed_capture call"
     assert calls[0]["min_speech_ms"] == 0, (
@@ -280,12 +284,12 @@ def test_window1_min_speech_unchanged_when_no_preroll_boundary_speech(monkeypatc
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(vad_capture, "vad_endpointed_capture", fake_vad_capture)
         m.setattr(vad_capture, "preroll_tail_has_speech", lambda *a, **k: False)
         m.setattr(canned, "late_boop_available", lambda: False)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert calls and calls[0]["min_speech_ms"] == 200
 
@@ -305,11 +309,11 @@ def test_window1_priming_skipped_when_disabled(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(vad_capture, "prime_vad_with_preroll", fake_prime)
         m.setattr(canned, "late_boop_available", lambda: False)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert prime_calls == [], "priming must be skipped when the knob is off"
 
@@ -331,11 +335,11 @@ def test_window1_priming_invoked_when_enabled(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(vad_capture, "prime_vad_with_preroll", fake_prime)
         m.setattr(canned, "late_boop_available", lambda: False)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert len(prime_calls) == 1, (
         f"expected exactly one prime_vad_with_preroll call when the knob "
@@ -401,10 +405,10 @@ def test_fixture_mode_never_invokes_preroll_boundary_check_or_priming(monkeypatc
         prime_calls.append(preroll_arg)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(vad_capture, "preroll_tail_has_speech", fake_boundary)
         m.setattr(vad_capture, "prime_vad_with_preroll", fake_prime)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert boundary_calls == [], (
         "preroll_tail_has_speech must never be called in fixture mode"
@@ -423,13 +427,13 @@ def test_preroll_tail_has_speech_reuses_supplied_probe_vad(monkeypatch):
     (a new ONNX session) — the hot-path cost this parameter exists to
     avoid on every single wake event."""
     construct_calls = {"n": 0}
-    real_ctor = wakeword.SileroVoiceActivityDetector
+    real_ctor = vad_capture.SileroVoiceActivityDetector
 
     def counting_ctor(*a, **k):
         construct_calls["n"] += 1
         return real_ctor(*a, **k)
 
-    probe = wakeword.SileroVoiceActivityDetector()
+    probe = vad_capture.SileroVoiceActivityDetector()
     reset_calls: list = []
     real_reset = probe.reset
 
@@ -442,7 +446,7 @@ def test_preroll_tail_has_speech_reuses_supplied_probe_vad(monkeypatch):
     preroll = _tone(VAD_CHUNK_SAMPLES * 20)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "SileroVoiceActivityDetector", counting_ctor)
+        m.setattr(vad_capture, "SileroVoiceActivityDetector", counting_ctor)
         result = preroll_tail_has_speech(
             preroll, threshold=0.5, boundary_ms=96, probe_vad=probe
         )
@@ -516,14 +520,14 @@ def test_double_bail_plays_didnt_catch_that(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(vad_capture, "vad_endpointed_capture", fake_vad_capture)
         m.setattr(canned, "late_boop_available", lambda: True)
         m.setattr(canned, "play_late_boop", lambda: None)
         m.setattr(canned, "play_didnt_catch_that", lambda: cue_calls.append(1))
         m.setattr(wakeword.time, "sleep", lambda _s: None)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert cue_calls == [1], (
         f"expected exactly one play_didnt_catch_that call on double bail; "
@@ -546,13 +550,13 @@ def test_single_window_dispatch_does_not_play_didnt_catch_that(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(vad_capture, "vad_endpointed_capture", fake_vad_capture)
         m.setattr(dispatch, "dispatch_async", lambda *a, **k: None)
         m.setattr(ack, "play_tick", lambda cfg_arg: None)
         m.setattr(ack, "schedule_deferred_ack", lambda *a, **k: None)
         m.setattr(canned, "play_didnt_catch_that", lambda: cue_calls.append(1))
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert cue_calls == []

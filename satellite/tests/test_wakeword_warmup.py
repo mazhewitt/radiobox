@@ -37,6 +37,7 @@ import capture
 import vad_capture
 import dispatch
 import http_server
+import detect_loop
 import wakeword
 import windows
 import warmup
@@ -93,7 +94,7 @@ def test_start_warmup_spawns_killable_pwplay(monkeypatch, tmp_path):
     fake_proc.wait.side_effect = lambda: playing.wait(2.0)
     popen_args: list = []
     monkeypatch.setattr(
-        wakeword.subprocess, "Popen", lambda *a, **k: popen_args.append(a) or fake_proc
+        warmup.subprocess, "Popen", lambda *a, **k: popen_args.append(a) or fake_proc
     )
 
     try:
@@ -136,7 +137,7 @@ def test_start_warmup_supersede_preserves_start_time_when_prior_still_running(
     second_proc.wait.side_effect = lambda: playing2.wait(2.0)
     procs = [first_proc, second_proc]
     monkeypatch.setattr(
-        wakeword.subprocess, "Popen", lambda *a, **k: procs.pop(0)
+        warmup.subprocess, "Popen", lambda *a, **k: procs.pop(0)
     )
 
     try:
@@ -187,7 +188,7 @@ def test_start_warmup_supersede_restamps_when_prior_already_finished(
     second_proc.wait.side_effect = lambda: playing2.wait(2.0)
     procs = [first_proc, second_proc]
     monkeypatch.setattr(
-        wakeword.subprocess, "Popen", lambda *a, **k: procs.pop(0)
+        warmup.subprocess, "Popen", lambda *a, **k: procs.pop(0)
     )
 
     try:
@@ -231,7 +232,7 @@ def test_warmup_gate_wait_after_supersede_reflects_cumulative_elapsed(
     second_proc.wait.side_effect = lambda: playing2.wait(2.0)
     procs = [first_proc, second_proc]
     monkeypatch.setattr(
-        wakeword.subprocess, "Popen", lambda *a, **k: procs.pop(0)
+        warmup.subprocess, "Popen", lambda *a, **k: procs.pop(0)
     )
 
     try:
@@ -263,7 +264,7 @@ def test_start_warmup_noop_when_disabled(monkeypatch, tmp_path):
     monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
     monkeypatch.setitem(canned._CANNED_BY_ID, "warmup", asset)
     popen_called: list = []
-    monkeypatch.setattr(wakeword.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
+    monkeypatch.setattr(warmup.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
 
     warmup.start_warmup(_cfg(warmup_enabled=False))
 
@@ -275,7 +276,7 @@ def test_start_warmup_noop_and_warns_once_when_asset_missing(monkeypatch, caplog
     monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
     monkeypatch.delitem(canned._CANNED_BY_ID, "warmup", raising=False)
     popen_called: list = []
-    monkeypatch.setattr(wakeword.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
+    monkeypatch.setattr(warmup.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
 
     with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
         warmup.start_warmup(_cfg())
@@ -292,7 +293,7 @@ def test_start_warmup_noop_off_pipewire(monkeypatch, tmp_path):
     monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", False)
     monkeypatch.setitem(canned._CANNED_BY_ID, "warmup", asset)
     popen_called: list = []
-    monkeypatch.setattr(wakeword.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
+    monkeypatch.setattr(warmup.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
 
     warmup.start_warmup(_cfg())
 
@@ -360,10 +361,10 @@ def test_run_loop_starts_warmup_at_wake_before_dispatch(monkeypatch):
         dispatch, "dispatch",
         lambda cfg, wav, *, confidence, turn_id="", epoch=0: order.append("dispatch"),
     )
-    monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+    monkeypatch.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
 
     cfg = _cfg(input_mode="fixture", fixture_path=RADIO4_WAV)
-    wakeword.run_loop(cfg)
+    detect_loop.run_loop(cfg)
 
     assert "warmup" in order, "warm-up must start on wake"
     assert "dispatch" in order, "dispatch must still occur"
@@ -402,10 +403,10 @@ def test_run_loop_stops_warmup_when_audio_already_playing(monkeypatch, field):
         def json(self):
             return {"ok": True, "result": {field: True, "epoch": 1}}
 
-    monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _Model())
-    monkeypatch.setattr(wakeword.requests, "post", lambda url, **k: _Resp())
+    monkeypatch.setattr(detect_loop, "Model", lambda wakeword_models: _Model())
+    monkeypatch.setattr(dispatch.requests, "post", lambda url, **k: _Resp())
 
-    wakeword.run_loop(_cfg(input_mode="alsa", capture_ms=80))
+    detect_loop.run_loop(_cfg(input_mode="alsa", capture_ms=80))
 
     assert "start" in calls and "stop" in calls, (
         f"expected warm-up start then stop on {field}=True; got {calls}"
@@ -421,7 +422,7 @@ def test_run_loop_does_not_stop_warmup_on_no_speech_bail(monkeypatch):
     calls: list[str] = []
     monkeypatch.setattr(warmup, "start_warmup", lambda cfg: calls.append("start"))
     monkeypatch.setattr(warmup, "stop_warmup", lambda: calls.append("stop") or False)
-    monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+    monkeypatch.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
 
     # Fixture mode + silence WAV → wake fires, VAD bails, no dispatch.
     import wave
@@ -433,7 +434,7 @@ def test_run_loop_does_not_stop_warmup_on_no_speech_bail(monkeypatch):
             wf.setsampwidth(2)
             wf.setframerate(capture.SAMPLE_RATE)
             wf.writeframes(samples.tobytes())
-        wakeword.run_loop(_cfg(input_mode="fixture", fixture_path=silence))
+        detect_loop.run_loop(_cfg(input_mode="fixture", fixture_path=silence))
     finally:
         silence.unlink(missing_ok=True)
 
@@ -507,7 +508,7 @@ def test_chime_aplay_backend_plays_lead_in_when_enabled(monkeypatch, tmp_path):
         captured["cmd"] = list(cmd)
         return _FakeProc()
 
-    monkeypatch.setattr(wakeword.subprocess, "Popen", _fake_popen)
+    monkeypatch.setattr(warmup.subprocess, "Popen", _fake_popen)
 
     chime._play_chime_via_aplay(chime_wav)
 
@@ -540,7 +541,7 @@ def test_chime_aplay_backend_plays_raw_chime_when_disabled(monkeypatch, tmp_path
         captured["cmd"] = list(cmd)
         return _FakeProc()
 
-    monkeypatch.setattr(wakeword.subprocess, "Popen", _fake_popen)
+    monkeypatch.setattr(warmup.subprocess, "Popen", _fake_popen)
 
     chime._play_chime_via_aplay(chime_wav)
     assert captured["cmd"][-1] == str(chime_wav), "disabled → play the raw chime unchanged"
@@ -852,8 +853,8 @@ def test_run_loop_cold_turn_defers_late_boop_until_gate_open(monkeypatch):
     order: list = []
     monkeypatch.setattr(warmup, "start_warmup", fake_start_warmup)
     monkeypatch.setattr(capture, "alsa_frames", lambda device, **k: iter(silence_frames))
-    monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _Model())
-    monkeypatch.setattr(wakeword.requests, "post", lambda url, **k: _Resp())
+    monkeypatch.setattr(detect_loop, "Model", lambda wakeword_models: _Model())
+    monkeypatch.setattr(dispatch.requests, "post", lambda url, **k: _Resp())
     monkeypatch.setattr(canned, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")})
     monkeypatch.setattr(canned, "play_late_boop", lambda: order.append("boop"))
     # Skip the fixed boop-drain grace so the test is fast; only the gate-wait
@@ -865,7 +866,7 @@ def test_run_loop_cold_turn_defers_late_boop_until_gate_open(monkeypatch):
 
     monkeypatch.setattr(wakeword.time, "sleep", fast_sleep)
 
-    wakeword.run_loop(cfg)
+    detect_loop.run_loop(cfg)
 
     boop_idx = order.index("boop")
     gate_sleep_idx = next(

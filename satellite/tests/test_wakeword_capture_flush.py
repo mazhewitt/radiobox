@@ -18,6 +18,7 @@ import pytest
 import config
 import capture
 import dispatch
+import detect_loop
 import wakeword
 from config import Config
 
@@ -121,11 +122,11 @@ def test_run_loop_flushes_capture_queue_after_a_turn(monkeypatch, tmp_path):
         pass
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(dispatch, "dispatch", fake_dispatch)
         m.setattr(
             capture, "flush_capture_queue", lambda: flush_calls.append(True) or 0
         )
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert len(flush_calls) >= 1, "per-turn cleanup must flush the capture queue"

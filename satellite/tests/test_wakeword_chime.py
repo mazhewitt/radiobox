@@ -73,7 +73,7 @@ def test_play_chime_blocking_returns_completed_on_clean_exit(chime_dir):
     fake_proc.wait.return_value = 0
     fake_proc.returncode = 0
 
-    with mock.patch.object(wakeword.subprocess, "Popen", return_value=fake_proc):
+    with mock.patch.object(chime.subprocess, "Popen", return_value=fake_proc):
         result = chime_control.play_chime_blocking("timer-fire.wav")
 
     assert result["completed"] is True
@@ -88,7 +88,7 @@ def test_play_chime_blocking_marks_interrupted_on_negative_returncode(chime_dir)
     fake_proc.wait.return_value = -9
     fake_proc.returncode = -9
 
-    with mock.patch.object(wakeword.subprocess, "Popen", return_value=fake_proc):
+    with mock.patch.object(chime.subprocess, "Popen", return_value=fake_proc):
         result = chime_control.play_chime_blocking("timer-fire.wav")
 
     assert result["interrupted"] is True
@@ -97,7 +97,7 @@ def test_play_chime_blocking_marks_interrupted_on_negative_returncode(chime_dir)
 
 def test_play_chime_blocking_returns_error_on_missing_wav(chime_dir):
     """Unknown filename returns a structured error, no aplay call attempted."""
-    with mock.patch.object(wakeword.subprocess, "Popen") as popen:
+    with mock.patch.object(chime.subprocess, "Popen") as popen:
         result = chime_control.play_chime_blocking("nope.wav")
     assert result["error"] == "chime_wav_not_found"
     popen.assert_not_called()
@@ -110,14 +110,14 @@ def test_play_chime_blocking_auto_silences_on_timeout(chime_dir, monkeypatch):
     fake_proc = mock.Mock()
     # First wait raises TimeoutExpired; second wait (after kill) returns.
     fake_proc.wait.side_effect = [
-        wakeword.subprocess.TimeoutExpired(cmd="aplay", timeout=1),
+        chime.subprocess.TimeoutExpired(cmd="aplay", timeout=1),
         -9,
     ]
     fake_proc.poll.return_value = -9
     fake_proc.returncode = -9
     fake_proc.kill = mock.Mock()
 
-    with mock.patch.object(wakeword.subprocess, "Popen", return_value=fake_proc):
+    with mock.patch.object(chime.subprocess, "Popen", return_value=fake_proc):
         result = chime_control.play_chime_blocking("timer-fire.wav")
 
     fake_proc.kill.assert_called_once()

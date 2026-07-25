@@ -23,6 +23,7 @@ import canned
 import config
 import capture
 import dispatch
+import detect_loop
 import wakeword
 from config import Config
 
@@ -143,13 +144,13 @@ def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: tracked_frames())
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(dispatch, "dispatch_async", fake_dispatch_async)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     # /listening/start must be POSTed, but NO boop between it and capture.
     try:
@@ -214,13 +215,13 @@ def test_fixture_mode_does_not_play_late_boop(monkeypatch, tmp_path):
         events.append(("dispatch", len(wav_bytes)))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(dispatch, "dispatch", fake_dispatch)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert "late_boop" not in events, (
         f"fixture mode must NOT play the late-boop; events={events}"
@@ -250,12 +251,12 @@ def test_fixture_mode_silence_does_not_play_late_boop(monkeypatch, tmp_path):
         events.append(("dispatch", len(wav_bytes)))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(dispatch, "dispatch", fake_dispatch)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert "late_boop" not in events, (
         f"fixture-mode no-speech bail must NOT play the late-boop; events={events}"
@@ -298,8 +299,8 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: tracked_frames())
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
@@ -309,7 +310,7 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
         # window") doesn't fire here. play_late_boop itself is stubbed, so
         # the path value is just a sentinel.
         m.setattr(canned, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")})
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     late_boops = [e for e in events if e == "late_boop"]
     assert len(late_boops) == 1, (
@@ -365,13 +366,13 @@ def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: tracked_frames())
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(dispatch, "dispatch_async", fake_dispatch_async)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert events.count("late_boop") == 0, (
         f"speech-captured path must NOT play the late-boop; events={events}"
@@ -436,8 +437,8 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: tracked_frames())
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
@@ -446,7 +447,7 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
         m.setattr(wakeword.time, "sleep", lambda _s: None)
         # See sibling test: present-boop asset so the second window runs.
         m.setattr(canned, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")})
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert events.count("late_boop") == 1, (
         f"first window's no-speech bail must fire exactly one late_boop; events={events}"

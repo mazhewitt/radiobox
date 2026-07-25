@@ -95,7 +95,7 @@ def test_pipewire_chime_is_killable_via_stop(pipewire_mode, chime_dir):
     def fake_wait(timeout=None):
         # Simulate a long-running chime until stop_chime kills it.
         if not block.wait(timeout=0.2):
-            raise wakeword.subprocess.TimeoutExpired(cmd="pw-play", timeout=timeout)
+            raise chime_control.subprocess.TimeoutExpired(cmd="pw-play", timeout=timeout)
         return -9
 
     proc.wait.side_effect = fake_wait

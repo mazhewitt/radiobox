@@ -12,6 +12,7 @@ import config
 import capture
 import health
 import http_server
+import detect_loop
 import wakeword
 from config import Config
 from health import get_health_snapshot
@@ -296,10 +297,10 @@ class TestAudioLoopLiveness:
                 pass
 
         monkeypatch.setattr(capture, "alsa_frames", lambda device, **kw: _blocking_frames())
-        monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _StubModel())
+        monkeypatch.setattr(detect_loop, "Model", lambda wakeword_models: _StubModel())
 
         health._audio_loop_started = False
-        t = _t.Thread(target=lambda: wakeword.run_loop(base_config), daemon=True)
+        t = _t.Thread(target=lambda: detect_loop.run_loop(base_config), daemon=True)
         t.start()
         try:
             # Allow model construction + VAD warm + reaching the pre-loop tick.

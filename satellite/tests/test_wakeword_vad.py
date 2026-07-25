@@ -15,11 +15,11 @@ import capture
 import ack
 import vad_capture
 import dispatch
+import detect_loop
 import wakeword
 from config import Config
 from capture import VAD_CHUNK_MS
-from vad_capture import vad_endpointed_capture
-from wakeword import SileroVoiceActivityDetector
+from vad_capture import SileroVoiceActivityDetector, vad_endpointed_capture
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RADIO4_WAV = REPO_ROOT / "sounds" / "wake-play-radio4.wav"
@@ -321,12 +321,12 @@ def test_run_loop_omits_gap_attr_on_no_speech(monkeypatch, capsys):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: frames_iter)
-        m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(detect_loop, "Model", lambda wakeword_models: FakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
         m.setattr(dispatch, "dispatch_async", lambda *a, **k: None)
         m.setattr(dispatch, "dispatch", lambda *a, **k: None)
         m.setattr(canned, "late_boop_available", lambda: False)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     spans = [
         json.loads(line)
@@ -403,8 +403,8 @@ def test_run_loop_emits_gap_on_capture_after_boop(monkeypatch, capsys):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: frames_iter)
-        m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(detect_loop, "Model", lambda wakeword_models: FakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
         m.setattr(vad_capture, "vad_endpointed_capture", fake_vad)
         m.setattr(canned, "late_boop_available", lambda: True)
         m.setattr(canned, "play_late_boop", lambda: None)
@@ -412,7 +412,7 @@ def test_run_loop_emits_gap_on_capture_after_boop(monkeypatch, capsys):
         m.setattr(dispatch, "dispatch_async", lambda *a, **k: None)
         m.setattr(dispatch, "dispatch", lambda *a, **k: None)
         m.setattr(ack, "schedule_deferred_ack", lambda *a, **k: None)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     spans = [
         json.loads(line)
@@ -491,15 +491,15 @@ def test_run_loop_emits_no_speech_diagnostic(monkeypatch, caplog, tmp_path):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: frames_iter)
-        m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(detect_loop, "Model", lambda wakeword_models: FakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(dispatch, "dispatch_async", fake_dispatch_async)
         m.setattr(dispatch, "dispatch", fake_dispatch)
 
         with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
-            wakeword.run_loop(cfg)
+            detect_loop.run_loop(cfg)
 
     assert dispatch_calls == [], "should not POST /listen on no-speech bailout"
     assert tick_calls == [], "tick must not play on no-speech bail-out"

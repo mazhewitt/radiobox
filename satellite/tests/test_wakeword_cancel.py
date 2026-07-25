@@ -28,6 +28,7 @@ import config
 import capture
 import ack
 import dispatch
+import detect_loop
 import wakeword
 from config import Config
 
@@ -133,8 +134,8 @@ def test_after_boop_no_speech_posts_cancel_with_captured_token(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
@@ -145,7 +146,7 @@ def test_after_boop_no_speech_posts_cancel_with_captured_token(monkeypatch):
         m.setattr(
             canned, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")}
         )
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     cancels = [p for p in posts if p[0].endswith("/listening/cancel")]
     assert len(cancels) == 1, f"expected exactly one cancel POST; posts={posts}"
@@ -189,8 +190,8 @@ def test_first_window_no_speech_with_boop_suppressed_posts_cancel(monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
@@ -199,7 +200,7 @@ def test_first_window_no_speech_with_boop_suppressed_posts_cancel(monkeypatch):
         # Boop manifest empty — late_boop_available() returns False, so
         # the satellite must cancel + skip the second window.
         m.setattr(canned, "_CANNED_BY_ID", {})
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     cancels = [p for p in posts if p[0].endswith("/listening/cancel")]
     assert len(cancels) == 1, (
@@ -234,8 +235,8 @@ def test_cancel_404_is_logged_at_warn_and_loop_continues(monkeypatch, caplog):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
         m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(ack, "play_tick", lambda _cfg: None)
         m.setattr(ack, "schedule_deferred_ack", lambda _ms, turn_id="": None)
@@ -245,7 +246,7 @@ def test_cancel_404_is_logged_at_warn_and_loop_continues(monkeypatch, caplog):
             canned, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")}
         )
         with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
-            wakeword.run_loop(cfg)
+            detect_loop.run_loop(cfg)
 
     assert any(
         "listening_cancel_failed" in record.message for record in caplog.records
@@ -267,7 +268,7 @@ def test_post_listening_cancel_helper_returns_true_on_2xx(monkeypatch):
         return _CancelOkResponse()
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(dispatch.requests, "post", fake_post)
         ok = dispatch.post_listening_cancel(cfg, token=123)
 
     assert ok is True
@@ -288,7 +289,7 @@ def test_post_listening_cancel_helper_omits_token_when_none(monkeypatch):
         return _CancelOkResponse()
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(dispatch.requests, "post", fake_post)
         ok = dispatch.post_listening_cancel(cfg, token=None)
 
     assert ok is True
@@ -303,7 +304,7 @@ def test_post_listening_cancel_helper_returns_false_on_http_error(monkeypatch):
         return _CancelNotFoundResponse()
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(dispatch.requests, "post", fake_post)
         ok = dispatch.post_listening_cancel(cfg, token=1)
 
     assert ok is False
@@ -317,7 +318,7 @@ def test_post_listening_cancel_helper_returns_false_on_timeout(monkeypatch):
         raise requests.Timeout("simulated")
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(dispatch.requests, "post", fake_post)
         ok = dispatch.post_listening_cancel(cfg, token=1)
 
     assert ok is False

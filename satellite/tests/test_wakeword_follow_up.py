@@ -37,6 +37,7 @@ import capture
 import vad_capture
 import dispatch
 import health
+import detect_loop
 import wakeword
 import windows
 from follow_up import FollowUpArm, FollowUpSignal
@@ -414,7 +415,7 @@ def test_follow_up_window_does_not_restart_listening(monkeypatch):
         posts.append(url)
         raise AssertionError(f"unexpected HTTP POST during follow-up window: {url}")
 
-    monkeypatch.setattr(wakeword.requests, "post", fake_post)
+    monkeypatch.setattr(dispatch.requests, "post", fake_post)
 
     windows._run_follow_up_window(
         _cfg(input_mode="alsa"),
@@ -471,13 +472,13 @@ def test_run_loop_drives_follow_up_window_when_armed(monkeypatch, tmp_path):
     )
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(vad_capture, "vad_endpointed_capture", cap)
         m.setattr(dispatch, "dispatch", disp)
         m.setattr(ack, "play_tick", lambda *a, **k: None)
         m.setattr(ack, "schedule_deferred_ack", lambda *a, **k: None)
         follow_up.take_pending_follow_up()  # clear any leaked arm
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert len(disp.calls) == 2, f"expected wake + follow-up dispatch, got {disp.calls}"
     assert disp.calls[0]["source"] == "wakeword"

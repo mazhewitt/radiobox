@@ -14,6 +14,7 @@ import config
 import capture
 import ack
 import dispatch
+import detect_loop
 import wakeword
 from config import Config
 
@@ -66,7 +67,7 @@ def _run(cfg, monkeypatch, clips_dir: Path):
     monkeypatch.setenv("RADIOBOX_WAKE_CLIPS_DIR", str(clips_dir))
     monkeypatch.delenv("RADIOBOX_WAKE_CLIPS_URL", raising=False)
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(ack, "play_tick", lambda cfg_arg: None)
         m.setattr(ack, "schedule_deferred_ack", lambda g, turn_id="": None)
         m.setattr(
@@ -74,7 +75,7 @@ def _run(cfg, monkeypatch, clips_dir: Path):
             "dispatch",
             lambda cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0: None,
         )
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
 
 def test_clip_saved_on_speech_turn(monkeypatch, tmp_path):
@@ -103,11 +104,11 @@ def test_no_clips_dir_means_disabled(monkeypatch, tmp_path):
     _write_silence_wav(silence_wav, duration_ms=2000)
     monkeypatch.delenv("RADIOBOX_WAKE_CLIPS_DIR", raising=False)
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(
             dispatch,
             "dispatch",
             lambda cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0: None,
         )
-        wakeword.run_loop(_fixture_cfg(silence_wav))
+        detect_loop.run_loop(_fixture_cfg(silence_wav))
     # nothing to assert beyond "did not crash": disabled is the default

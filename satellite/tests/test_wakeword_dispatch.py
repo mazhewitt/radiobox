@@ -16,6 +16,7 @@ import config
 import capture
 import ack
 import dispatch
+import detect_loop
 import wakeword
 from config import Config
 
@@ -106,9 +107,9 @@ def test_patience_blocks_single_high_frame(monkeypatch):
         dispatch_calls.append((len(wav_bytes), confidence))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda **kwargs: model)
+        m.setattr(detect_loop, "Model", lambda **kwargs: model)
         m.setattr(dispatch, "dispatch", fake_dispatch)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert dispatch_calls == [], (
         "a single high-scoring frame must not satisfy patience=2"
@@ -129,9 +130,9 @@ def test_patience_fires_on_consecutive_high_frames(monkeypatch):
         dispatch_calls.append((len(wav_bytes), confidence))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda **kwargs: model)
+        m.setattr(detect_loop, "Model", lambda **kwargs: model)
         m.setattr(dispatch, "dispatch", fake_dispatch)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert len(dispatch_calls) == 1, (
         "exactly 3 consecutive high-scoring frames must satisfy patience=3 and dispatch once"
@@ -152,9 +153,9 @@ def test_patience_streak_resets_on_gap(monkeypatch):
         dispatch_calls.append((len(wav_bytes), confidence))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda **kwargs: model)
+        m.setattr(detect_loop, "Model", lambda **kwargs: model)
         m.setattr(dispatch, "dispatch", fake_dispatch)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert dispatch_calls == [], (
         "a low-scoring frame must reset the consecutive-frame counter, "
@@ -175,9 +176,9 @@ def test_patience_never_forwards_kwargs_to_model_predict(monkeypatch):
     model = _ScriptedScoreModel([0.99, 0.99, 0.99])
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda **kwargs: model)
+        m.setattr(detect_loop, "Model", lambda **kwargs: model)
         m.setattr(dispatch, "dispatch", lambda *a, **kw: None)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert model.predict_kwargs_seen, "predict() must have been called at least once"
     assert all(kwargs == {} for kwargs in model.predict_kwargs_seen), (
@@ -199,9 +200,9 @@ def test_patience_default_zero_preserves_single_frame_fire(monkeypatch):
         dispatch_calls.append((len(wav_bytes), confidence))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(dispatch, "dispatch", fake_dispatch)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert len(dispatch_calls) == 1, (
         "patience=0 must preserve single-frame-fires-immediately behaviour"
@@ -222,9 +223,9 @@ def test_model_constructed_bare_by_default(monkeypatch):
         return _OneShotWakeModel()
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", fake_model_ctor)
+        m.setattr(detect_loop, "Model", fake_model_ctor)
         m.setattr(dispatch, "dispatch", lambda *a, **kw: None)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert captured_kwargs == {"wakeword_models": [cfg.model_name]}
 
@@ -244,9 +245,9 @@ def test_model_constructed_with_vad_threshold_when_set(monkeypatch):
         return _OneShotWakeModel()
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", fake_model_ctor)
+        m.setattr(detect_loop, "Model", fake_model_ctor)
         m.setattr(dispatch, "dispatch", lambda *a, **kw: None)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert captured_kwargs == {
         "wakeword_models": [cfg.model_name],
@@ -267,9 +268,9 @@ def test_model_constructed_with_speex_ns_when_enabled(monkeypatch):
         return _OneShotWakeModel()
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", fake_model_ctor)
+        m.setattr(detect_loop, "Model", fake_model_ctor)
         m.setattr(dispatch, "dispatch", lambda *a, **kw: None)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert captured_kwargs == {
         "wakeword_models": [cfg.model_name],
@@ -296,9 +297,9 @@ def test_speex_ns_falls_back_when_image_lacks_the_dep(monkeypatch, caplog):
         return _OneShotWakeModel()
 
     with monkeypatch.context() as m, caplog.at_level(logging.WARNING):
-        m.setattr(wakeword, "Model", flaky_model_ctor)
+        m.setattr(detect_loop, "Model", flaky_model_ctor)
         m.setattr(dispatch, "dispatch", lambda *a, **kw: None)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert len(construct_calls) == 2, (
         f"expected one failed attempt with speex, one retry without; got {construct_calls}"
@@ -406,11 +407,11 @@ def test_tick_and_deferred_ack_fire_on_speech_detected(monkeypatch):
         dispatch_calls.append((len(wav_bytes), confidence))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(dispatch, "dispatch", fake_dispatch)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert len(tick_calls) == 1, (
         f"expected exactly one tick on speech-detected, got {len(tick_calls)}"
@@ -445,7 +446,7 @@ def test_dispatch_forwards_epoch_field(monkeypatch):
         captured["files"] = files
         return _FakeResp()
 
-    monkeypatch.setattr(wakeword.requests, "post", fake_post)
+    monkeypatch.setattr(dispatch.requests, "post", fake_post)
 
     dispatch.dispatch(cfg, b"RIFFwav", confidence=0.9, epoch=3)
     assert ("epoch", (None, "3")) in captured["files"], "stamped epoch must ride /listen"
@@ -478,11 +479,11 @@ def test_neither_tick_nor_ack_on_no_speech_bail(monkeypatch, tmp_path):
         dispatch_calls.append(len(wav_bytes))
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(dispatch, "dispatch", fake_dispatch)
-        wakeword.run_loop(cfg)
+        detect_loop.run_loop(cfg)
 
     assert tick_calls == [], "tick must not play on no-speech bail-out"
     assert schedule_calls == [], "deferred ack must not be scheduled on no-speech bail-out"
@@ -523,7 +524,7 @@ def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch,
         text = "not found"
 
         def raise_for_status(self):
-            raise wakeword.requests.HTTPError("404 Client Error: Not Found")
+            raise dispatch.requests.HTTPError("404 Client Error: Not Found")
 
     def fake_post(url, **kwargs):
         events.append(("post", url, kwargs.get("timeout")))
@@ -540,14 +541,14 @@ def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch,
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", lambda device, **kwargs: frames)
-        m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
-        m.setattr(wakeword.requests, "post", fake_post)
+        m.setattr(detect_loop, "Model", lambda wakeword_models: FakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
         m.setattr(ack, "play_tick", fake_play_tick)
         m.setattr(ack, "schedule_deferred_ack", fake_schedule)
         m.setattr(dispatch, "dispatch_async", fake_dispatch_async)
 
         with caplog.at_level(logging.WARNING):
-            wakeword.run_loop(cfg)
+            detect_loop.run_loop(cfg)
 
     assert "listening/start failed; proceeding without pause" in caplog.text
     assert events[0] == ("post", "http://127.0.0.1:9999/listening/start", 0.5)

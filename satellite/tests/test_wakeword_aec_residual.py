@@ -23,12 +23,14 @@ import pytest
 try:
     import config
     import capture
+    import detect_loop
     import wakeword
 except ModuleNotFoundError:
     import sys
     sys.path.insert(0, "src")
     import capture
     import config
+    import detect_loop
     import wakeword
 
 
@@ -311,10 +313,10 @@ def test_run_loop_emits_one_aec_residual_log_per_125_frames(monkeypatch, caplog)
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", fake_frames)
-        m.setattr(wakeword, "Model", lambda wakeword_models: _NeverWakeModel())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _NeverWakeModel())
 
         with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
-            wakeword.run_loop(cfg)
+            detect_loop.run_loop(cfg)
 
     aec_records = [
         r for r in caplog.records
@@ -350,10 +352,10 @@ def test_run_loop_no_aec_residual_log_on_mono_path(monkeypatch, caplog):
 
     with monkeypatch.context() as m:
         m.setattr(capture, "alsa_frames", fake_frames)
-        m.setattr(wakeword, "Model", lambda wakeword_models: _NeverWakeModel())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _NeverWakeModel())
 
         with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
-            wakeword.run_loop(cfg)
+            detect_loop.run_loop(cfg)
 
     aec_records = [
         r for r in caplog.records
