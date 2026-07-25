@@ -294,6 +294,43 @@ impl FollowUpDecider for GemmaDecider {
     }
 }
 
+/// Resolve the decider's verdict for a `PreCheck::Continue` reply,
+/// short-circuiting the LLM call for a deterministic closed-vocab match.
+///
+/// Class-3 replies on an OPEN prompt (no candidate set — e.g. "what would
+/// you like to play?") are classified `command` by the decider today, but
+/// the decider is an LLM and is sensitive to the ASR transcript's exact
+/// casing/punctuation shape: a bump from small.en to medium.en changed how
+/// a canonical reply like "BBC Radio 4" gets transcribed (e.g. lowercase,
+/// no trailing period) and the SAME reply flipped `command` → `unrelated`
+/// at temp-0 (verified A/B, 2026-07-24). Rather than chase the LLM's
+/// robustness to casing, this makes the common case deterministic: before
+/// asking Gemma, check whether the reply is a closed-vocab live-station
+/// phrase the BBC skill's regex claim machinery would recognise anyway
+/// (the same regex `try_dispatch`/`claim` uses on a normal wake turn,
+/// case/punctuation-insensitive via `normalise_utterance`). If so, treat it
+/// as `Command` without consulting the decider — canonical replies become
+/// immune to ASR model shape. Anything the regex doesn't recognise still
+/// goes to the decider unchanged (closed prompts always do, too — the
+/// regex short-circuit is scoped to the open-prompt command arm where this
+/// bug lives).
+pub async fn resolve_decision(
+    decider: &dyn FollowUpDecider,
+    pending: &Clarification,
+    reply: &str,
+    pre: PreCheck,
+) -> Result<FollowUpDecision, DeciderError> {
+    if pre != PreCheck::Continue {
+        // Stop/Dismissal short-circuit before classify() even looks at the
+        // decision value — placeholder ignored by classify().
+        return Ok(FollowUpDecision::Unrelated);
+    }
+    if pending.kind.is_open() && crate::skills::bbc::BbcSkill::claims_live_station(reply) {
+        return Ok(FollowUpDecision::Command);
+    }
+    decider.decide(pending, reply).await
+}
+
 /// Build the constrained decider system prompt. Emphasises decider-not-
 /// extractor (no tool calls, no argument extraction) to avoid the nvfp4
 /// "imagine a famous programme" hallucination (see memory
@@ -691,5 +728,134 @@ mod tests {
             FollowUpDecision::Answer { candidate_id } => assert_eq!(candidate_id, "radio4"),
             _ => unreachable!(),
         }
+    }
+
+    // ---- resolve_decision: deterministic station short-circuit ----
+
+    /// A fake decider that records how many times it was consulted, so
+    /// tests can assert the deterministic station short-circuit skips it
+    /// entirely rather than merely returning the right answer for the
+    /// wrong reason.
+    struct CountingFakeDecider {
+        calls: std::sync::atomic::AtomicUsize,
+        response: FollowUpDecision,
+    }
+
+    impl CountingFakeDecider {
+        fn new(response: FollowUpDecision) -> Self {
+            Self {
+                calls: std::sync::atomic::AtomicUsize::new(0),
+                response,
+            }
+        }
+
+        fn call_count(&self) -> usize {
+            self.calls.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    #[async_trait]
+    impl FollowUpDecider for CountingFakeDecider {
+        async fn decide(
+            &self,
+            _pending: &Clarification,
+            _reply: &str,
+        ) -> Result<FollowUpDecision, DeciderError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(self.response.clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn resolve_decision_lowercase_station_reply_skips_decider() {
+        // The exact medium.en transcript shape that triggered the
+        // regression: lowercase, no trailing period.
+        let fake = CountingFakeDecider::new(FollowUpDecision::Unrelated);
+        let decision = resolve_decision(&fake, &open(), "bbc radio 4", PreCheck::Continue)
+            .await
+            .expect("deterministic match must not error");
+        assert_eq!(decision, FollowUpDecision::Command);
+        assert_eq!(
+            fake.call_count(),
+            0,
+            "decider must not be consulted for a deterministic station claim"
+        );
+    }
+
+    #[tokio::test]
+    async fn resolve_decision_titlecase_punctuated_station_reply_skips_decider() {
+        // The base.en-shaped transcript that always worked — must keep
+        // working via the SAME deterministic path, not by luck of the LLM.
+        let fake = CountingFakeDecider::new(FollowUpDecision::Unrelated);
+        let decision = resolve_decision(&fake, &open(), "BBC Radio 4.", PreCheck::Continue)
+            .await
+            .expect("deterministic match must not error");
+        assert_eq!(decision, FollowUpDecision::Command);
+        assert_eq!(
+            fake.call_count(),
+            0,
+            "decider must not be consulted for a deterministic station claim"
+        );
+    }
+
+    #[tokio::test]
+    async fn resolve_decision_ambiguous_reply_still_consults_decider() {
+        let fake = CountingFakeDecider::new(FollowUpDecision::Unrelated);
+        let decision = resolve_decision(&fake, &open(), "the weather is nice", PreCheck::Continue)
+            .await
+            .expect("fake decider does not error");
+        assert_eq!(decision, FollowUpDecision::Unrelated);
+        assert_eq!(
+            fake.call_count(),
+            1,
+            "a non-station reply must still go through the decider"
+        );
+    }
+
+    #[tokio::test]
+    async fn resolve_decision_station_reply_on_closed_prompt_still_consults_decider() {
+        // The short-circuit is scoped to OPEN prompts (per the module doc);
+        // a closed prompt's decider still gets to run its answer:<id>
+        // classification even when the reply is a station name.
+        let fake = CountingFakeDecider::new(FollowUpDecision::Answer {
+            candidate_id: "radio4".into(),
+        });
+        let pending = closed(&[("radio4", "Radio 4")]);
+        let decision = resolve_decision(&fake, &pending, "radio 4", PreCheck::Continue)
+            .await
+            .expect("fake decider does not error");
+        assert_eq!(
+            decision,
+            FollowUpDecision::Answer {
+                candidate_id: "radio4".into()
+            }
+        );
+        assert_eq!(
+            fake.call_count(),
+            1,
+            "closed-prompt replies must still go through the decider"
+        );
+    }
+
+    #[tokio::test]
+    async fn resolve_decision_stop_precheck_short_circuits_before_decider() {
+        let fake = CountingFakeDecider::new(FollowUpDecision::Command);
+        let _ = resolve_decision(&fake, &open(), "stop", PreCheck::Stop).await;
+        assert_eq!(
+            fake.call_count(),
+            0,
+            "PreCheck::Stop must never reach the decider"
+        );
+    }
+
+    #[tokio::test]
+    async fn resolve_decision_dismissal_precheck_short_circuits_before_decider() {
+        let fake = CountingFakeDecider::new(FollowUpDecision::Command);
+        let _ = resolve_decision(&fake, &open(), "nothing", PreCheck::Dismissal).await;
+        assert_eq!(
+            fake.call_count(),
+            0,
+            "PreCheck::Dismissal must never reach the decider"
+        );
     }
 }

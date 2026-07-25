@@ -11,7 +11,6 @@ use serde_json::json;
 
 use crate::confirmation::dispatch_confirmation;
 use crate::conversation::Clarification;
-use crate::follow_up::FollowUpDecider;
 use crate::server::ServerState;
 
 use super::super::{attach_follow_up_signal, ok};
@@ -92,17 +91,11 @@ pub(super) async fn resolve_follow_up(
     mut recv_span: SpanGuard,
 ) -> FollowUpFlow {
     let pre = crate::follow_up::precheck(utterance_text);
-    let decision = match pre {
-        crate::follow_up::PreCheck::Continue => {
-            let decider = crate::follow_up::GemmaDecider {
-                voice_config: (*state.voice_config).clone(),
-            };
-            decider.decide(&pending, utterance_text).await
-        }
-        // Stop / Dismissal short-circuit before the decider; the
-        // value here is ignored by `classify`.
-        _ => Ok(crate::follow_up::FollowUpDecision::Unrelated),
+    let decider = crate::follow_up::GemmaDecider {
+        voice_config: (*state.voice_config).clone(),
     };
+    let decision =
+        crate::follow_up::resolve_decision(&decider, &pending, utterance_text, pre).await;
     let action = crate::follow_up::classify(&pending, utterance_text, pre, decision);
     recv_span.set_attr("source", "follow_up".to_string());
     recv_span.set_attr(

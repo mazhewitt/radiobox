@@ -16,7 +16,28 @@
 - [x] 3.3 `make test-local` passes. — Done, exit=0, 427 vitest + 133 python + 223 pytest + xvf_flash gate all green.
 - [x] 3.4 `openspec validate bump-asr-to-medium-en` (if the CLI is available). — Done, CLI available, "Change 'bump-asr-to-medium-en' is valid".
 
-## 4. Deploy
+## 4. Follow-up clarify decider coupling (found by the test-all gate)
 
-- [ ] 4.1 Run `make deploy-macstudio`; confirm Ansible downloads `ggml-medium.en.bin`, sha256-verifies it, restarts the LaunchDaemon, and waits successfully on port 8645. This is the change's completion gate — it is also the first real exercise of the cold-start path for medium.en (the 240 s/300 s bounds are carried forward from small.en, see proposal Impact). Rollback if it fails: one-commit revert of the four group_vars + `make deploy-macstudio` (small.en weights are still on disk).
-- [ ] 4.2 After deploy: delete the bench leftovers on the Studio (`~/asr-bench/`, and the bench server on :8646 if still running).
+- [x] 4.1 Fix `deploy/satellite/tests/follow-up-clarify-e2e.sh` class 3 regression:
+      medium.en's differently-shaped transcript of "BBC Radio 4" flipped the
+      `GemmaDecider` classification from `command` to `unrelated`. Made the
+      OPEN-prompt station-reply path deterministic instead —
+      `crate::follow_up::resolve_decision` short-circuits to `Command` via
+      `BbcSkill::claims_live_station` (the BBC regex claim machinery, casing/
+      punctuation-insensitive) before consulting Gemma. See proposal
+      "Follow-up clarify decider coupling" for the mechanism.
+- [x] 4.2 Unit tests in `crates/radiobox-orchestrator/src/follow_up.rs`
+      (`resolve_decision_*`): both transcript shapes ("bbc radio 4" and "BBC
+      Radio 4.") classify as `Command` WITHOUT the decider being consulted
+      (asserted via a call-counting fake `FollowUpDecider`); an ambiguous
+      reply and a closed-prompt station reply still consult the decider;
+      stop/dismissal precheck short-circuits unchanged.
+- [x] 4.3 Live A/B against the real orchestrator on the dev VM with medium.en
+      loaded (`deploy/satellite/tests/follow-up-clarify-e2e.sh`) — run twice
+      to guard against Ollama KV-cache session nondeterminism. Both runs
+      green (classes 3/1/4 + one-hop), 2026-07-25.
+
+## 5. Deploy
+
+- [ ] 5.1 Run `make deploy-macstudio`; confirm Ansible downloads `ggml-medium.en.bin`, sha256-verifies it, restarts the LaunchDaemon, and waits successfully on port 8645. This is the change's completion gate — it is also the first real exercise of the cold-start path for medium.en (the 240 s/300 s bounds are carried forward from small.en, see proposal Impact). Rollback if it fails: one-commit revert of the four group_vars + `make deploy-macstudio` (small.en weights are still on disk).
+- [ ] 5.2 After deploy: delete the bench leftovers on the Studio (`~/asr-bench/`, and the bench server on :8646 if still running).

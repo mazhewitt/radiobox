@@ -26,6 +26,16 @@ not echo-confirm; 06 = runs on the Mac Studio, metrics via Loki→Grafana).
 **ggml-medium.en** (p50 574ms / 0 timeouts vs small.en's 3/30;
 distil-large-v3 won't load in the deployed binary) — details in the issue.
 
+Implementation 2026-07-25 (scratch loop): **all six landed** — 01 cdb51ec,
+02 d44fd4c, 03 0223249, 04 1639e27, 05 77f7313+14ece17, 06 6a621dc. Each is
+an OpenSpec change (bump-asr-to-medium-en, vad-short-command-endpointing,
+fuzzy-wake-prefix-strip, salvaged-state-change-announce-undo,
+spotify-bare-play-resume + spotify-search-fallback-ladder,
+nightly-turn-audit) pending apply/archive. Known residuals: F9's clip
+(4acf1229) provably unfixable by VAD threshold rules (see 02); wake-prefix
+garble residue is covered by 03 only after the medium.en deploy; the pivot
+tripwire (<90% plateau) is now measurable via 06's nightly metric.
+
 Issues, in expected-yield order:
 
 1. `01-asr-low-confidence-second-pass.md` — small.en garbles wake word into
