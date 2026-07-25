@@ -108,6 +108,6 @@
 
 ## 5. Verify
 
-- [ ] 5.1 `make test-local` — full local gate, exit 0.
-- [ ] 5.2 `make test-all` (local + Fusion VM) before calling this done,
-  per repo convention.
+- [x] 5.1 `make test-local` — full local gate, exit 0. — Done 2026-07-25, exit 0 (multiple confirmations during the loop).
+- [x] 5.2 `make test-all` (local + Fusion VM) before calling this done,
+  per repo convention. — Done 2026-07-25 (end-of-loop gate): make test-all green — local leg + VM e2e make-exit=0.

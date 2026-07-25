@@ -22,4 +22,4 @@
 ## 4. Verify
 
 - [x] 4.1 `make test-local` — full local gate, exit 0.
-- [ ] 4.2 `make test-all` (local + Fusion VM) before calling this done, per repo convention.
+- [x] 4.2 `make test-all` (local + Fusion VM) before calling this done, per repo convention. — Done 2026-07-25 (end-of-loop gate): local leg green, VM e2e green (make-exit=0), incl. the wakeword fixture round-trips exercising the deployed strip path.

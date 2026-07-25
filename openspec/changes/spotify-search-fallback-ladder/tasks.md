@@ -53,8 +53,8 @@
 
 - [x] 3.1 `cargo test -p radiobox-orchestrator` (full crate) green.
 - [x] 3.2 `make test-local` — full local gate, exit 0.
-- [ ] 3.3 `make test-all` (local + Fusion VM) before calling this done,
-  per repo convention.
+- [x] 3.3 `make test-all` (local + Fusion VM) before calling this done,
+  per repo convention. — Done 2026-07-25 (end-of-loop gate): make test-all green — local leg + VM e2e make-exit=0.
 
 ## 4. Critic review follow-ups
 

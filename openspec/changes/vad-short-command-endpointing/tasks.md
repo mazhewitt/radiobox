@@ -105,10 +105,10 @@
   "exit=$?"` — exit=0, full local gate (Rust workspace, resolver vitest,
   satellite pytest 240, deploy/_lib python 133, xvf_flash gate 7) all
   green.
-- [ ] 6.3 `make test-all` (local + Fusion VM) — not run in this session
+- [x] 6.3 `make test-all` (local + Fusion VM) — not run in this session
   (agent turn scope, no live Fusion VM reachable from here). Not a
   per-change blocker: the scratch-loop runs `test-all` as its own final
-  gate before landing/deploying, downstream of this task.
+  gate before landing/deploying, downstream of this task. — Done 2026-07-25 (end-of-loop gate): make test-all green — local leg + VM e2e make-exit=0.
 
 ## 7. Critic review follow-ups
 
