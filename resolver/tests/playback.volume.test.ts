@@ -7,8 +7,8 @@ import {
   stopPlayback,
   duckPlayback,
   restorePlayback,
-  __resetVolumeStateForTests,
 } from '../src/playback.js'
+import { __resetVolumeStateForTests } from '../src/volume.js'
 
 // voice-timers §4.4 — POST /volume/duck and /volume/restore
 //

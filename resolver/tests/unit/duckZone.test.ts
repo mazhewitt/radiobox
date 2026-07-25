@@ -13,9 +13,9 @@ import { join } from 'node:path'
 import {
   duckPlayback,
   restorePlayback,
-  __resetVolumeStateForTests,
   __setPlaybackStateForTests,
 } from '../../src/playback.js'
+import { __resetVolumeStateForTests } from '../../src/volume.js'
 import { __setMpvProcessForTests } from '../../src/mpvProcess.js'
 import {
   __setSendIpcCommandForTests,

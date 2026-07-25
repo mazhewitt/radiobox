@@ -45,9 +45,9 @@ import {
   duckPlayback,
   restorePlayback,
   getState,
-  __resetVolumeStateForTests,
   __playbackSerialForTests,
 } from '../src/playback.js'
+import { __resetVolumeStateForTests } from '../src/volume.js'
 
 const STUB_REF = {
   url: 'http://example.invalid/x.m3u8',
