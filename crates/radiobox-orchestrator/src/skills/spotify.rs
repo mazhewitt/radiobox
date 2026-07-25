@@ -25,8 +25,14 @@
 //!   online for Spotify."
 //! - 5xx / unreachable → "Sorry, Spotify isn't reachable right now."
 //! - LLM emits no tool call OR a non-`play_spotify` tool call → silent.
-//! - LLM emits `play_spotify` with empty query → spoken "What would
-//!   you like to play?".
+//! - LLM emits `play_spotify` with an empty structured query AND no
+//!   freeform query (bare "play spotify") → F10
+//!   (`.scratch/voice-reliability/05-spotify-entity-and-bare-play.md`):
+//!   resume the last/active Spotify session if one exists (same
+//!   warm-resume / cold-replay client calls as provider-named "resume
+//!   Spotify"); with nothing to resume, open a spoken clarify follow-up
+//!   ("What would you like to play on Spotify?") — a successful turn,
+//!   NOT a validation failure.
 
 use std::sync::{Arc, LazyLock};
 
@@ -35,7 +41,8 @@ use radiobox_common::skill_prompts::{spotify_tools, SPOTIFY_PROMPT_FRAGMENT};
 use radiobox_common::span::{current_turn_id, SpanGuard};
 use radiobox_voice::ollama;
 use radiobox_voice::skill::{
-    Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
+    Claim, Clarification, ClarificationKind, Confirmation, FollowUp, IntentVia, Skill,
+    SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
 use radiobox_voice::{tools::ToolCall, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
 use regex::Regex;
@@ -318,15 +325,35 @@ async fn resolve_and_play(
     via: IntentVia,
 ) -> Result<SkillOutcome, SkillFailure> {
     if q.is_empty() {
-        // No structured field AND no freeform query — prompt for a
-        // target rather than silently failing (D7).
-        return Err(speak_silent_failure(
-            ctx,
-            SkillFailureKind::Validation,
-            "validation",
-            SPOTIFY_PROMPT_FOR_TARGET,
-        )
-        .await);
+        // No structured field AND no freeform query — bare "play spotify"
+        // (F10). Resume the last/active session rather than treating this
+        // as a validation error (D7 superseded — see
+        // `.scratch/voice-reliability/05-spotify-entity-and-bare-play.md`
+        // and `openspec/changes/spotify-bare-play-resume/`).
+        return match try_resume_bare_play(ctx, spotify).await {
+            Ok(Some(_name)) => {
+                *current_provider.write().await = Provider::Spotify;
+                ctx.state
+                    .conversation
+                    .note_provider_playing(Provider::Spotify)
+                    .await;
+                Ok(SkillOutcome {
+                    via,
+                    tool: Some("play_spotify".to_string()),
+                    result: json!({
+                        "action": "resume_session",
+                        "state": "playing",
+                        "heard_text": heard_text,
+                    }),
+                    confirmation: Some(Confirmation::text(SPOTIFY_RESUME_CONFIRMATION)),
+                    activation_args: json!({ "action": "resume_session" }),
+                    attributed_skill: Some("spotify"),
+                    follow_up: None,
+                })
+            }
+            Ok(None) => Ok(spotify_bare_play_clarify_outcome(via, heard_text)),
+            Err(failure) => Err(failure),
+        };
     }
     let label = q.display_label();
 
@@ -366,70 +393,14 @@ async fn resolve_and_play(
         Err(failure) => return Err(failure),
     };
 
-    // 2. Device lookup by name (D2 — no cached id).
-    let (device, reclaim_window) = match spotify.lookup_device_by_name(DEVICE_NAME).await {
-        Ok(Some(d)) => (d, None),
-        Ok(None) => {
-            // No `Radiobox` in the kitchen account's device list — likely a
-            // Spotify Connect takeover by another household account, which
-            // rebinds librespot to their account and evicts the kitchen one.
-            // Every path through `resolve_and_play` is a user-initiated play
-            // (background audio-ducking pause/unpause never reach here), so
-            // attempt a reclaim of the kitchen Connect device and, if it
-            // re-registers within the timeout, retry the play. The reclaim
-            // window is kept: a transfer 5xx on the retried play resumes
-            // polling within it for one further retry
-            // (librespot-drift-auto-recovery D3). The spoken offline error is
-            // the terminal fallback when reclaim does not restore the device.
-            // See `spotify-speaker-reclaim`.
-            match reclaim_kitchen_device_with_window(ctx).await {
-                Some((d, window)) => (d, Some(window)),
-                None => {
-                    return Err(speak_silent_failure(
-                        ctx,
-                        SkillFailureKind::ResolveFailed,
-                        "spotify_device_not_found",
-                        SPOTIFY_SPEAKER_OFFLINE,
-                    )
-                    .await);
-                }
-            }
-        }
-        Err(err) => return Err(map_spotify_error_ctx(ctx, err, &label).await),
-    };
-
-    // 3. Transfer + play. Pass `search.kind` so play_context picks the
-    //    right body shape (uris=[...] for Track/Episode,
-    //    context_uri=... for everything else).
-    //
-    // Note on scope: a 404 here surfaces as `SpotifyError::DeviceNotFound`
-    // and `map_spotify_error_ctx` speaks the offline error WITHOUT a reclaim.
-    // This is deliberate (and spec-aligned): reclaim is scoped to the
-    // device-*lookup* miss above (`Ok(None)` — the device is absent from
-    // `/v1/me/player/devices`, the takeover symptom the spec describes). A 404
-    // at play time means the device WAS just enumerated, so a fresh takeover
-    // in the lookup→play window is an independent, rarer race; reclaiming here
-    // would restart librespot after we already retried once and risks a
-    // reclaim→retry→404 loop. Left as the terminal spoken error.
-    //
-    // A transfer 5xx, by contrast, IS recovered here: against a listed device
-    // it is the listed-but-drifted librespot signature
-    // (spotify-connect-drift-recovery), and after a reclaim it is the dying
-    // pre-restart process losing the race (spotify-speaker-reclaim). Either
-    // way `recover_drifted_play` restarts librespot (or resumes the reclaim
-    // window) and retries the play exactly once more — at most two play
-    // attempts per turn.
-    if let Err(err) = spotify
-        .play_context(&search.uri, &search.kind, &device)
-        .await
-    {
-        match err {
-            SpotifyError::TransferFailed { .. } => {
-                recover_drifted_play(ctx, spotify, &search, reclaim_window, &label, err).await?;
-            }
-            other => return Err(map_spotify_error_ctx(ctx, other, &label).await),
-        }
-    }
+    // 2+3. Device lookup (reclaim-on-miss) → transfer + play (drift-recovery
+    //    on transfer 5xx). Shared with the bare-play cold-replay leg
+    //    (`try_resume_bare_play`) via `lookup_device_and_play` — see F10
+    //    (`openspec/changes/spotify-bare-play-resume/`): a bare "play
+    //    spotify" that falls back to replaying this orchestrator's own
+    //    per-provider memory gets the SAME hijack/drift recovery treatment
+    //    as an entity-ful play, not a bare terminal error.
+    lookup_device_and_play(ctx, spotify, &search, &label).await?;
 
     // 4. Provider switch (D1).
     *current_provider.write().await = Provider::Spotify;
@@ -478,6 +449,197 @@ async fn resolve_and_play(
         attributed_skill: Some("spotify"),
         follow_up: None,
     })
+}
+
+/// Device lookup by name (D2 — no cached id) → reclaim-on-miss → transfer +
+/// play → drift-recovery-on-transfer-5xx. Extracted from `resolve_and_play`
+/// so the bare-play cold-replay leg (`try_resume_bare_play`) gets the SAME
+/// hijack/drift recovery treatment as an entity-ful play, per the
+/// `spotify-speaker-reclaim` requirement's scope ("a user-initiated
+/// `play_spotify`" — not narrowed to entity-ful plays) — see F10
+/// (`openspec/changes/spotify-bare-play-resume/`).
+///
+/// Note on scope: a 404 at the *play* step (after a device WAS just
+/// enumerated) surfaces as `SpotifyError::DeviceNotFound` and
+/// `map_spotify_error_ctx` speaks the offline error WITHOUT a reclaim. This
+/// is deliberate (and spec-aligned): reclaim is scoped to the device-
+/// *lookup* miss (`Ok(None)` — the device is absent from
+/// `/v1/me/player/devices`, the takeover symptom the spec describes). A 404
+/// at play time means a fresh takeover in the lookup→play window is an
+/// independent, rarer race; reclaiming here would restart librespot after
+/// we already retried once and risks a reclaim→retry→404 loop. Left as the
+/// terminal spoken error.
+///
+/// A transfer 5xx, by contrast, IS recovered here: against a listed device
+/// it is the listed-but-drifted librespot signature
+/// (spotify-connect-drift-recovery), and after a reclaim it is the dying
+/// pre-restart process losing the race (spotify-speaker-reclaim). Either
+/// way `recover_drifted_play` restarts librespot (or resumes the reclaim
+/// window) and retries the play exactly once more — at most two play
+/// attempts per turn.
+async fn lookup_device_and_play(
+    ctx: &OrchestratorContext,
+    spotify: &SpotifyClient,
+    search: &SearchResult,
+    label: &str,
+) -> Result<(), SkillFailure> {
+    let (device, reclaim_window) = match spotify.lookup_device_by_name(DEVICE_NAME).await {
+        Ok(Some(d)) => (d, None),
+        Ok(None) => {
+            // No `Radiobox` in the kitchen account's device list — likely a
+            // Spotify Connect takeover by another household account, which
+            // rebinds librespot to their account and evicts the kitchen one.
+            // Every path through here is a user-initiated play (background
+            // audio-ducking pause/unpause never reach here), so attempt a
+            // reclaim of the kitchen Connect device and, if it re-registers
+            // within the timeout, retry the play. The reclaim window is
+            // kept: a transfer 5xx on the retried play resumes polling
+            // within it for one further retry (librespot-drift-auto-recovery
+            // D3). The spoken offline error is the terminal fallback when
+            // reclaim does not restore the device. See `spotify-speaker-reclaim`.
+            match reclaim_kitchen_device_with_window(ctx).await {
+                Some((d, window)) => (d, Some(window)),
+                None => {
+                    return Err(speak_silent_failure(
+                        ctx,
+                        SkillFailureKind::ResolveFailed,
+                        "spotify_device_not_found",
+                        SPOTIFY_SPEAKER_OFFLINE,
+                    )
+                    .await);
+                }
+            }
+        }
+        Err(err) => return Err(map_spotify_error_ctx(ctx, err, label).await),
+    };
+
+    // Pass `search.kind` so play_context picks the right body shape
+    // (uris=[...] for Track/Episode, context_uri=... for everything else).
+    if let Err(err) = spotify
+        .play_context(&search.uri, &search.kind, &device)
+        .await
+    {
+        match err {
+            SpotifyError::TransferFailed { .. } => {
+                recover_drifted_play(ctx, spotify, search, reclaim_window, label, err).await?;
+            }
+            other => return Err(map_spotify_error_ctx(ctx, other, label).await),
+        }
+    }
+    Ok(())
+}
+
+/// How long the bare "play spotify" clarify follow-up window stays open.
+/// Mirrors `BBC_FOLLOWUP_WINDOW_MS` (bbc.rs).
+const SPOTIFY_CLARIFY_FOLLOWUP_WINDOW_MS: u64 = 10_000;
+
+/// Bare "play spotify" (empty [`StructuredQuery`]) — try to resume the
+/// last/active Spotify session (F10). Deliberately rides the SAME client
+/// calls the librespot drift-recovery work uses rather than building new
+/// session-state machinery (see
+/// `.scratch/librespot-connect-session-drift/`). NOTE: this duplicates the
+/// warm/cold/seek shape of `playback_ops::resume::resume_spotify` (used by
+/// the "resume Spotify" voice command / MCP path) rather than sharing a
+/// single helper — see the "known duplication" note in
+/// `openspec/changes/spotify-bare-play-resume/proposal.md` for why.
+///
+/// 1. Warm resume (`PUT /v1/me/player/play`, no body) — this IS the live
+///    Spotify Web API player-state check: it succeeds against whatever
+///    context/track the account currently has active, and 404s
+///    (`NoActiveSession` / `DeviceNotFound`) when there is nothing to
+///    resume. A 404 here is ambiguous between "no session" and "the kitchen
+///    device is hijacked" — deliberately NOT disambiguated at this step;
+///    both fall through to step 2, where a hijack is a device-lookup miss
+///    and gets the real reclaim treatment.
+/// 2. On a 404, fall back to a cold replay of this orchestrator's own
+///    per-provider memory (`ctx.state.last_spotify`, written on every
+///    successful play — see D1 above) via [`lookup_device_and_play`] — the
+///    SAME device-lookup/reclaim-on-miss/transfer+play/drift-recovery-on-5xx
+///    sequence the entity-ful play path uses (`spotify-speaker-reclaim`'s
+///    requirement is scoped to "a user-initiated `play_spotify`", not
+///    narrowed to entity-ful plays, so a bare play must recover identically).
+/// 3. No live session AND no local memory at all → `Ok(None)` — nothing to
+///    resume; the caller opens a clarify follow-up rather than erroring.
+///    This is the ONLY case that clarifies: once there IS a remembered
+///    context, every failure mode of trying to reach it (device hijacked
+///    and reclaim fails, transfer keeps 5xxing after drift recovery, or any
+///    other Spotify API error) is a genuine, disclosed failure — mapped via
+///    the same spoken errors the entity-ful path uses — never silently
+///    downgraded to "unsure".
+async fn try_resume_bare_play(
+    ctx: &OrchestratorContext,
+    spotify: &SpotifyClient,
+) -> Result<Option<String>, SkillFailure> {
+    match spotify.resume().await {
+        Ok(()) => {
+            let name = ctx
+                .state
+                .last_spotify
+                .read()
+                .await
+                .as_ref()
+                .map(|last| last.name.clone())
+                .unwrap_or_else(|| "Spotify".to_string());
+            return Ok(Some(name));
+        }
+        Err(SpotifyError::NoActiveSession) | Err(SpotifyError::DeviceNotFound { .. }) => {}
+        Err(other) => return Err(map_spotify_error_ctx(ctx, other, "Spotify").await),
+    }
+
+    let last = ctx.state.last_spotify.read().await.clone();
+    let Some(last) = last else {
+        return Ok(None);
+    };
+
+    let search = SearchResult {
+        uri: last.uri.clone(),
+        name: last.name.clone(),
+        kind: last.kind.clone(),
+    };
+    lookup_device_and_play(ctx, spotify, &search, "Spotify").await?;
+
+    if let Some(pos_ms) = last.position_ms {
+        if let Ok(ms) = u32::try_from(pos_ms) {
+            if let Err(err) = spotify.seek_to_position_ms(ms).await {
+                warn!(
+                    target: "spotify",
+                    error = %err,
+                    "bare-play cold replay seek failed; playing from start"
+                );
+            }
+        }
+    }
+    Ok(Some(last.name))
+}
+
+/// Build the bare-play clarify outcome: a successful turn that OPENS a
+/// no-wake follow-up window rather than a validation failure (F10).
+/// `confirmation: None` — the `/listen` executor speaks `prompt_spoken`.
+/// Open prompt (`RepeatThat`, no candidates) — mirrors `bbc_clarify_outcome`,
+/// including threading `heard_text` through as the clarification's
+/// `original_query` (and into `result`/`activation_args`) so the nightly
+/// turn audit can see what was actually said.
+fn spotify_bare_play_clarify_outcome(via: IntentVia, heard_text: &str) -> SkillOutcome {
+    let clarification = Clarification {
+        skill: "spotify".to_string(),
+        kind: ClarificationKind::RepeatThat,
+        candidates: Vec::new(),
+        original_query: heard_text.to_string(),
+        prompt_spoken: SPOTIFY_PROMPT_FOR_TARGET.to_string(),
+        rounds_used: 0,
+    };
+    SkillOutcome {
+        via,
+        tool: None,
+        result: json!({ "clarify": true, "heard_text": heard_text }),
+        confirmation: None,
+        activation_args: json!({ "action": "clarify", "heard_text": heard_text }),
+        attributed_skill: Some("spotify"),
+        follow_up: Some(FollowUp {
+            window_ms: SPOTIFY_CLARIFY_FOLLOWUP_WINDOW_MS,
+            clarification,
+        }),
+    }
 }
 
 /// User-initiated Spotify play found no `Radiobox` device (or the reclaim
@@ -1016,6 +1178,10 @@ const SPOTIFY_NOT_AUTHORISED: &str = "Sorry, Spotify isn't authorised right now.
 pub(crate) const SPOTIFY_SPEAKER_OFFLINE: &str = "The kitchen speaker isn't online for Spotify.";
 const SPOTIFY_UNREACHABLE: &str = "Sorry, Spotify isn't reachable right now.";
 const SPOTIFY_PROMPT_FOR_TARGET: &str = "What would you like to play on Spotify?";
+/// F10 bare-play resume confirmation — deliberately generic (not
+/// track/context-specific) since music is the primary ack; this is a short
+/// spoken cue that something is about to start.
+const SPOTIFY_RESUME_CONFIRMATION: &str = "Resuming Spotify.";
 /// Episode selector resolved no playable episode (out-of-range ordinal,
 /// nothing playing for a relative step, or no episode on/before a date).
 const SPOTIFY_EPISODE_NOT_FOUND: &str = "I couldn't find that episode.";
