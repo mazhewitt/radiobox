@@ -22,7 +22,7 @@ use serde_json::json;
 
 use super::OrchestratorContext;
 use crate::confirmation::speak_error;
-use crate::skills::spotify::reclaim_kitchen_device;
+use crate::skills::spotify::recovery::reclaim_kitchen_device;
 
 // Single source of truth for the offline error: alias the Spotify skill's
 // const so the two reclaim entry points (auto-reclaim on a failed play, this
