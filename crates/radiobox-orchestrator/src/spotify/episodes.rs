@@ -567,7 +567,7 @@ mod tests {
             kind: ContextKind::Show,
         };
         let result =
-            crate::skills::spotify::expand_show_to_latest_episode(&client, show_pick).await;
+            crate::skills::spotify::episodes::expand_show_to_latest_episode(&client, show_pick).await;
         assert_eq!(result.uri, "spotify:episode:LATEST");
         assert_eq!(result.name, "Latest Ep");
         assert_eq!(result.kind, ContextKind::Episode);
@@ -591,7 +591,7 @@ mod tests {
             kind: ContextKind::Show,
         };
         let result =
-            crate::skills::spotify::expand_show_to_latest_episode(&client, show_pick).await;
+            crate::skills::spotify::episodes::expand_show_to_latest_episode(&client, show_pick).await;
         assert_eq!(result.uri, "spotify:show:HARDFORK");
         assert_eq!(result.kind, ContextKind::Show);
     }
@@ -613,7 +613,7 @@ mod tests {
             kind: ContextKind::Show,
         };
         let result =
-            crate::skills::spotify::expand_show_to_latest_episode(&client, show_pick).await;
+            crate::skills::spotify::episodes::expand_show_to_latest_episode(&client, show_pick).await;
         assert_eq!(result.uri, "spotify:show:HARDFORK");
         assert_eq!(result.kind, ContextKind::Show);
     }
@@ -632,7 +632,7 @@ mod tests {
             kind: ContextKind::Album,
         };
         let result =
-            crate::skills::spotify::expand_show_to_latest_episode(&client, album_pick).await;
+            crate::skills::spotify::episodes::expand_show_to_latest_episode(&client, album_pick).await;
         assert_eq!(result.uri, "spotify:album:SOMEALBUM");
         assert_eq!(result.kind, ContextKind::Album);
     }
@@ -688,7 +688,7 @@ mod tests {
             .mount(&api)
             .await;
         let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let got = crate::skills::spotify::resolve_show_episode_pick(
+        let got = crate::skills::spotify::episodes::resolve_show_episode_pick(
             &client,
             show_pick(),
             Some("previous"),
@@ -711,7 +711,7 @@ mod tests {
             .await;
         // Absolute ordinal must NOT read currently-playing — no mock for it.
         let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let got = crate::skills::spotify::resolve_show_episode_pick(
+        let got = crate::skills::spotify::episodes::resolve_show_episode_pick(
             &client,
             show_pick(),
             Some("second"),
@@ -733,7 +733,7 @@ mod tests {
             .await;
         let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
         // today 2026-05-31 → yesterday 2026-05-30 → E5.
-        let got = crate::skills::spotify::resolve_show_episode_pick(
+        let got = crate::skills::spotify::episodes::resolve_show_episode_pick(
             &client,
             show_pick(),
             Some("yesterday"),
@@ -754,7 +754,7 @@ mod tests {
             .mount(&api)
             .await;
         let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let err = crate::skills::spotify::resolve_show_episode_pick(
+        let err = crate::skills::spotify::episodes::resolve_show_episode_pick(
             &client,
             show_pick(),
             Some("99"),
@@ -762,7 +762,7 @@ mod tests {
         )
         .await
         .expect_err("out-of-range selector should miss");
-        assert_eq!(err, crate::skills::spotify::SelectorMiss::NotFound);
+        assert_eq!(err, crate::skills::spotify::episodes::SelectorMiss::NotFound);
     }
 
     #[tokio::test]
@@ -789,7 +789,7 @@ mod tests {
             .mount(&api)
             .await;
         let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let got = crate::skills::spotify::resolve_show_episode_pick(
+        let got = crate::skills::spotify::episodes::resolve_show_episode_pick(
             &client,
             show_pick(),
             None,
@@ -814,7 +814,7 @@ mod tests {
         let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
         // Selector present, but no episodes → show-context fallback (play
         // still starts via the show pick), NOT a spoken miss.
-        let got = crate::skills::spotify::resolve_show_episode_pick(
+        let got = crate::skills::spotify::episodes::resolve_show_episode_pick(
             &client,
             show_pick(),
             Some("previous"),
