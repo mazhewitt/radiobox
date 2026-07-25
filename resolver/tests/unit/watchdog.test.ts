@@ -12,11 +12,11 @@ import {
   initAudioOut,
   __playbackSerialForTests,
   __setPlaybackStateForTests,
-  __setKillMpvForTests,
   __setContentRefForTests,
   __runSpawnTimeoutTeardownForTests,
   type ContentRef,
 } from '../../src/playback.js'
+import { __setKillMpvForTests } from '../../src/mpvProcess.js'
 
 const URL = 'https://example.bbc.co.uk/live/radio4.m3u8'
 const STALL_MS = 6000

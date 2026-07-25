@@ -17,9 +17,9 @@ import {
   initAudioOut,
   __setPlaybackStateForTests,
   __setContentRefForTests,
-  __setKillMpvForTests,
   type ContentRef,
 } from '../../src/playback.js'
+import { __setKillMpvForTests } from '../../src/mpvProcess.js'
 import {
   __setSendIpcCommandForTests,
 } from '../../src/mpvIpc.js'

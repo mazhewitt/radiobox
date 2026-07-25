@@ -1,4 +1,4 @@
-import { spawn, ChildProcess } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
 import { getCookieHeader } from './cookieJar.js'
@@ -22,6 +22,13 @@ import {
   isLiveRadioHls,
 } from './mpvArgs.js'
 import { seekPlaybackBody, type SeekMode, type SeekResult } from './seek.js'
+import {
+  mpvProcess,
+  setMpvProcessInternal,
+  killMpv,
+  killMpvInternal,
+  attachMpvOutputCapture,
+} from './mpvProcess.js'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -67,7 +74,6 @@ export interface PlaybackError extends Error {
 // ── Constants ────────────────────────────────────────────────────────────────
 
 const SPAWN_TO_PLAYING_TIMEOUT_MS = 15_000  // 15s
-const KILL_GRACE_MS = 2_000                  // 2s grace before SIGKILL
 // Brief settle window after killing the prior mpv before spawning a new one,
 // so ALSA hw devices fully release. Without this, back-to-back play requests
 // (e.g. live HLS → on-demand podcast) can race and crash the new mpv at
@@ -81,7 +87,6 @@ const VALID_AUDIO_OUT = new Set(['alsa', 'pipewire', 'null'])
 
 // ── State ────────────────────────────────────────────────────────────────────
 
-let mpvProcess: ChildProcess | null = null
 export let currentState: PlaybackState = { state: 'idle' }
 
 // Concurrent /play (or /play + /stop) calls race the `mpvProcess` reference
@@ -194,64 +199,6 @@ export function clearSpawnTimeout(): void {
 // ── Process Management ───────────────────────────────────────────────────────
 
 /**
- * Internal kill helper — the no-queue body of the current kill logic.
- *
- * MUST be called from inside `playbackSerial` (see No-reentrancy rule at the
- * top of the file). Used by `performWatchdogRespawn` (§2.2) and
- * `runSpawnTimeoutTeardown` (§2.4) which are already inside a queued body.
- * External callers and callers outside a queued body MUST use `killMpv`
- * (the public-ish entry point below) instead.
- *
- * Both this function and `killMpv` consult `_killMpvOverride` so the
- * `__setKillMpvForTests` seam works in both code paths.
- */
-export async function killMpvInternal(signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM'): Promise<void> {
-  if (_killMpvOverride) return _killMpvOverride(signal)
-  return new Promise((resolve) => {
-    if (!mpvProcess) {
-      resolve()
-      return
-    }
-    if (mpvProcess.exitCode !== null || mpvProcess.signalCode) {
-      mpvProcess = null
-      resolve()
-      return
-    }
-    const timeout = setTimeout(() => {
-      if (mpvProcess && mpvProcess.pid) {
-        try { process.kill(mpvProcess.pid, 'SIGKILL') } catch { /* already dead */ }
-      }
-      mpvProcess = null
-      cleanupIpc()
-      resolve()
-    }, KILL_GRACE_MS)
-
-    mpvProcess.on('exit', () => {
-      clearTimeout(timeout)
-      mpvProcess = null
-      cleanupIpc()
-      resolve()
-    })
-
-    try { mpvProcess.kill(signal) } catch { /* already dead */ }
-  })
-}
-
-/**
- * Public-ish kill entry point. Callers already inside a `playbackSerial` body
- * (e.g. `stopPlaybackBody`, `startPlaybackBody`) may call this directly because
- * they are already serialised. Internal-only callers that are themselves inside
- * a queue body (watchdog respawn body, spawn-timeout body) MUST prefer
- * `killMpvInternal` to avoid any confusion about re-entrancy.
- *
- * Consults `_killMpvOverride` (same as `killMpvInternal`) so the test seam
- * works in both code paths.
- */
-async function killMpv(signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM'): Promise<void> {
-  return killMpvInternal(signal)
-}
-
-/**
  * Teardown body for the spawn-to-playing timeout.
  *
  * Factored out of the `setTimeout` callback so tests can invoke it directly
@@ -276,80 +223,11 @@ function runSpawnTimeoutTeardown(): Promise<void> {
 }
 
 /**
- * Pipe mpv's stdout+stderr into the resolver's log stream as structured JSON
- * lines, one entry per output line. Without this the OS pipe buffer fills and
- * back-pressures mpv, and we have no visibility into HLS demuxer warnings
- * like `parse_playlist error`, segment 4xx/5xx, or reconnect failures.
- *
- * The output is fairly chatty even at default verbosity, so callers should
- * grep the journal by `msg: "mpv stderr"` (or `mpv stdout`) when diagnosing.
- */
-function attachMpvOutputCapture(child: ChildProcess, ref: ContentRef): void {
-  const pid = child.pid ?? 0
-  const tier = ref.tier ?? ref.source
-
-  const emit = (stream: 'stdout' | 'stderr', line: string) => {
-    if (!line) return
-    process.stderr.write(JSON.stringify({
-      level: stream === 'stderr' ? 40 : 30,
-      time: Date.now(),
-      pid: process.pid,
-      msg: `mpv ${stream}`,
-      mpv_pid: pid,
-      mpv_url_tier: tier,
-      mpv_line: line,
-    }) + '\n')
-  }
-
-  for (const stream of ['stdout', 'stderr'] as const) {
-    const src = stream === 'stdout' ? child.stdout : child.stderr
-    if (!src) continue
-    let buf = ''
-    src.setEncoding('utf8')
-    src.on('data', (chunk: string) => {
-      buf += chunk
-      const lines = buf.split(/\r?\n/)
-      buf = lines.pop() ?? ''
-      for (const line of lines) emit(stream, line.trimEnd())
-    })
-    src.on('end', () => {
-      if (buf.length > 0) {
-        emit(stream, buf.trimEnd())
-        buf = ''
-      }
-    })
-  }
-}
-
-// ── Test seam: overridable kill helper ────────────────────────────────────────
-
-type KillMpvFn = (signal: 'SIGTERM' | 'SIGKILL') => Promise<void>
-let _killMpvOverride: KillMpvFn | null = null
-
-/**
- * Test seam: inject a stub for the internal kill helper. Pass null to restore
- * the real implementation. Both `killMpv` (public entry point) and
- * `killMpvInternal` (no-queue body) consult this override so the seam works
- * in both code paths.
- */
-export function __setKillMpvForTests(fn: KillMpvFn | null): void {
-  _killMpvOverride = fn
-}
-
-/**
  * Test seam: set currentContentRef so performWatchdogRespawn does not
  * short-circuit on `if (!currentContentRef) return`.
  */
 export function __setContentRefForTests(ref: ContentRef | null): void {
   currentContentRef = ref
-}
-
-/**
- * Test seam: install a fake mpv process so duck/restore reach past the
- * `mpv_not_running` guard (no real audio device needed). Pass null to clear.
- */
-export function __setMpvProcessForTests(fake: { exitCode: number | null } | null): void {
-  mpvProcess = fake as unknown as ChildProcess | null
 }
 
 /**
@@ -452,18 +330,19 @@ export async function startPlaybackBody(
   }
 
   // Spawn mpv
-  mpvProcess = spawn('mpv', args, {
+  const child = spawn('mpv', args, {
     stdio: ['ignore', 'pipe', 'pipe'],
   })
+  setMpvProcessInternal(child)
 
   // Drain mpv stdout/stderr and surface each line as a structured log entry.
   // Otherwise the OS pipe buffer fills and back-pressures mpv; worse, we lose
   // the HLS demuxer warnings that explain *why* a stream stalled. Each line
   // gets a `mpv_pid` and `mpv_url_tier` so we can correlate with respawn spans.
-  attachMpvOutputCapture(mpvProcess, contentRef)
+  attachMpvOutputCapture(child, contentRef)
 
   // Handle unexpected mpv exit
-  mpvProcess.on('exit', (code) => {
+  child.on('exit', (code) => {
     if (currentState.state !== 'stopped' && currentState.state !== 'idle') {
       transitionTo('error', {
         reason: 'playback_exited',
@@ -475,7 +354,7 @@ export async function startPlaybackBody(
     }
   })
 
-  mpvProcess.on('error', (err) => {
+  child.on('error', (err) => {
     transitionTo('error', {
       reason: 'playback_failed_to_start',
       message: `Failed to spawn mpv: ${err.message}`,
@@ -771,28 +650,6 @@ export async function seekPlayback(
 ): Promise<SeekResult> {
   return playbackSerial(() => seekPlaybackBody(positionS, mode, deltaS))
 }
-
-// ── Cleanup on process exit ──────────────────────────────────────────────────
-
-process.on('exit', () => {
-  if (mpvProcess && mpvProcess.pid) {
-    try { process.kill(mpvProcess.pid, 'SIGTERM') } catch { /* ignore */ }
-  }
-})
-
-process.on('SIGTERM', () => {
-  if (mpvProcess && mpvProcess.pid) {
-    try { process.kill(mpvProcess.pid, 'SIGTERM') } catch { /* ignore */ }
-  }
-  process.exit()
-})
-
-process.on('SIGINT', () => {
-  if (mpvProcess && mpvProcess.pid) {
-    try { process.kill(mpvProcess.pid, 'SIGTERM') } catch { /* ignore */ }
-  }
-  process.exit()
-})
 
 // ── Host ALSA mixer volume control ────────────────────────────────────────────
 

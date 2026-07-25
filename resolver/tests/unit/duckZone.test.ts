@@ -15,8 +15,8 @@ import {
   restorePlayback,
   __resetVolumeStateForTests,
   __setPlaybackStateForTests,
-  __setMpvProcessForTests,
 } from '../../src/playback.js'
+import { __setMpvProcessForTests } from '../../src/mpvProcess.js'
 import {
   __setSendIpcCommandForTests,
 } from '../../src/mpvIpc.js'

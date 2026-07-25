@@ -19,13 +19,13 @@ import {
   currentState,
   currentContentRef,
   transitionTo,
-  killMpvInternal,
   startPlaybackBody,
   getAudioOut,
   setCurrentStateInternal,
   type ContentRef,
 } from './playback.js'
 import { sendIpcCommand } from './mpvIpc.js'
+import { killMpvInternal } from './mpvProcess.js'
 import type { SeekResult } from './seek.js'
 
 export let liveShimReopenInFlight: boolean = false
