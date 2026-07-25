@@ -17,9 +17,10 @@ import canned
 import config
 import capture
 import ack
+import vad_capture
 import wakeword
 from config import Config
-from wakeword import PrerollBuffer
+from vad_capture import PrerollBuffer
 
 
 # --- PrerollBuffer unit tests --------------------------------------------

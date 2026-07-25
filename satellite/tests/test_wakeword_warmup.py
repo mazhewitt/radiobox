@@ -34,6 +34,7 @@ import canned
 import chime
 import config
 import capture
+import vad_capture
 import wakeword
 import warmup
 from config import Config
@@ -601,7 +602,7 @@ def test_follow_up_window_warms_before_its_reply(monkeypatch):
     # One captured utterance, then the loop ends.
     outcomes = [([np.zeros(800, dtype=np.int16)], True, 500, False, 123)]
     monkeypatch.setattr(
-        wakeword, "vad_endpointed_capture",
+        vad_capture, "vad_endpointed_capture",
         lambda *a, **k: outcomes.pop(0) if outcomes else ([], False, 0, True, None),
     )
 
@@ -729,7 +730,7 @@ def test_run_second_window_defers_boop_on_cold_turn(monkeypatch):
         order.append("second_window_capture")
         return ([], False, 0, True, None)
 
-    monkeypatch.setattr(wakeword, "vad_endpointed_capture", fake_vad_capture)
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", fake_vad_capture)
     monkeypatch.setattr(wakeword, "post_listening_cancel", lambda cfg, token: None)
 
     import types
@@ -772,7 +773,7 @@ def test_run_second_window_no_extra_wait_on_warm_turn(monkeypatch):
         order.append("second_window_capture")
         return ([], False, 0, True, None)
 
-    monkeypatch.setattr(wakeword, "vad_endpointed_capture", fake_vad_capture)
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", fake_vad_capture)
     monkeypatch.setattr(wakeword, "post_listening_cancel", lambda cfg, token: None)
 
     import types

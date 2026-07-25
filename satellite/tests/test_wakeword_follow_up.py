@@ -34,6 +34,7 @@ import audio_playback
 import follow_up
 import config
 import capture
+import vad_capture
 import wakeword
 from follow_up import FollowUpArm, FollowUpSignal
 from config import Config
@@ -203,7 +204,7 @@ def test_unstamped_arm_is_never_superseded(monkeypatch):
 def test_follow_up_dispatches_source_follow_up_and_epoch(monkeypatch):
     cap = _ScriptedCapture([_speech_capture()])
     disp = _ScriptedDispatch([None])  # resolving reply (window closes)
-    monkeypatch.setattr(wakeword, "vad_endpointed_capture", cap)
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", cap)
     monkeypatch.setattr(wakeword, "dispatch", disp)
 
     wakeword._run_follow_up_window(
@@ -230,7 +231,7 @@ def test_discard_keeps_window_open_then_resolves(monkeypatch):
     disp = _ScriptedDispatch(
         [FollowUpSignal(expecting_followup=True, window_ms=8000), None]
     )
-    monkeypatch.setattr(wakeword, "vad_endpointed_capture", cap)
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", cap)
     monkeypatch.setattr(wakeword, "dispatch", disp)
     cancel_calls = []
     monkeypatch.setattr(
@@ -257,7 +258,7 @@ def test_discard_keeps_window_open_then_resolves(monkeypatch):
 def test_resolved_reply_does_not_cancel(monkeypatch):
     cap = _ScriptedCapture([_speech_capture()])
     disp = _ScriptedDispatch([None])
-    monkeypatch.setattr(wakeword, "vad_endpointed_capture", cap)
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", cap)
     monkeypatch.setattr(wakeword, "dispatch", disp)
     cancel_calls = []
     monkeypatch.setattr(
@@ -283,7 +284,7 @@ def test_no_speech_times_out_and_cancels(monkeypatch):
     # No speech ever; a near deadline so the loop exits promptly.
     cap = _ScriptedCapture([])  # always no-speech
     disp = _ScriptedDispatch([])
-    monkeypatch.setattr(wakeword, "vad_endpointed_capture", cap)
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", cap)
     monkeypatch.setattr(wakeword, "dispatch", disp)
     cancel_calls = []
     monkeypatch.setattr(
@@ -306,7 +307,7 @@ def test_no_speech_times_out_and_cancels(monkeypatch):
 
 def test_fixture_mode_timeout_does_not_cancel(monkeypatch):
     # Fixture mode never opened a listen window — nothing to cancel.
-    monkeypatch.setattr(wakeword, "vad_endpointed_capture", _ScriptedCapture([]))
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", _ScriptedCapture([]))
     monkeypatch.setattr(wakeword, "dispatch", _ScriptedDispatch([]))
     cancel_calls = []
     monkeypatch.setattr(
@@ -332,7 +333,7 @@ def test_window_stamps_liveness_heartbeat(monkeypatch):
     # liveness clock fresh so /health doesn't false-trip a stall mid-window.
     cap = _ScriptedCapture([_no_speech_capture(), _speech_capture()])
     disp = _ScriptedDispatch([None])
-    monkeypatch.setattr(wakeword, "vad_endpointed_capture", cap)
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", cap)
     monkeypatch.setattr(wakeword, "dispatch", disp)
     ticks = []
     monkeypatch.setattr(wakeword, "note_audio_loop_tick", lambda: ticks.append(1))
@@ -354,7 +355,7 @@ def test_eof_stops_window_without_hot_spin(monkeypatch):
     # busy-wait until a far deadline.
     cap = _ScriptedCapture([_eof_capture()])
     disp = _ScriptedDispatch([])
-    monkeypatch.setattr(wakeword, "vad_endpointed_capture", cap)
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", cap)
     monkeypatch.setattr(wakeword, "dispatch", disp)
     monkeypatch.setattr(wakeword, "post_listening_cancel", lambda c, t: None)
 
@@ -378,7 +379,7 @@ def test_rewake_audio_dispatched_as_follow_up(monkeypatch):
     # phrase) is dispatched source=follow_up — the orchestrator wake-strips it.
     cap = _ScriptedCapture([_speech_capture()])
     disp = _ScriptedDispatch([None])
-    monkeypatch.setattr(wakeword, "vad_endpointed_capture", cap)
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", cap)
     monkeypatch.setattr(wakeword, "dispatch", disp)
 
     wakeword._run_follow_up_window(
@@ -401,7 +402,7 @@ def test_follow_up_window_does_not_restart_listening(monkeypatch):
     re-duck, an audible bump mid-conversation)."""
     cap = _ScriptedCapture([_speech_capture()])
     disp = _ScriptedDispatch([None])
-    monkeypatch.setattr(wakeword, "vad_endpointed_capture", cap)
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", cap)
     monkeypatch.setattr(wakeword, "dispatch", disp)
 
     posts: list[str] = []
@@ -468,7 +469,7 @@ def test_run_loop_drives_follow_up_window_when_armed(monkeypatch, tmp_path):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword, "vad_endpointed_capture", cap)
+        m.setattr(vad_capture, "vad_endpointed_capture", cap)
         m.setattr(wakeword, "dispatch", disp)
         m.setattr(ack, "play_tick", lambda *a, **k: None)
         m.setattr(ack, "schedule_deferred_ack", lambda *a, **k: None)
