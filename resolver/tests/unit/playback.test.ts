@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  buildPauseIpcCommands,
-  buildMpvArgs,
-  buildUnpauseIpcCommands,
   getState,
   initAudioOut,
-  isLiveRadioHls,
   stopPlayback,
   validateAudioOut,
   type ContentRef,
 } from '../../src/playback.js'
+import {
+  buildPauseIpcCommands,
+  buildMpvArgs,
+  buildUnpauseIpcCommands,
+  isLiveRadioHls,
+} from '../../src/mpvArgs.js'
 
 beforeEach(() => {
   initAudioOut('null')

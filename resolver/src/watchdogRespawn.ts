@@ -12,8 +12,8 @@ import {
   killMpvInternal,
   startPlaybackBody,
   getAudioOut,
-  isLiveRadioHls,
 } from './playback.js'
+import { isLiveRadioHls } from './mpvArgs.js'
 import { stopWatchdogTimer, type WatchdogDecision } from './watchdog.js'
 
 // Watchdog respawns on the Pi's C50 ALSA path needed a longer settle than the
