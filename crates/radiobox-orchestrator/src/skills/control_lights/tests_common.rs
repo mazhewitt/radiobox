@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 
-use super::{LightCommand, LightZone, LightsRuntime, ZoneOutcome};
+use super::runtime::LightsRuntime;
+use super::{LightCommand, LightZone, ZoneOutcome};
 use crate::config::{AsrFallback, Config};
 use crate::server::ServerState;
 use crate::skills::{OrchestratorContext, PickerKind};

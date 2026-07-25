@@ -121,7 +121,7 @@ pub struct ServerState {
     /// (`dispatch_lights_resolved`) can look up zones by canonical name
     /// — the regex-claim path goes through the skill instance's own
     /// `Arc<LightsRuntime>` instead.
-    pub lights_runtime: Option<Arc<crate::skills::control_lights::LightsRuntime>>,
+    pub lights_runtime: Option<Arc<crate::skills::control_lights::runtime::LightsRuntime>>,
     /// Per-stream loader registry — dispatches municipal queries to
     /// the embedded YAML and Mr. Green queries to the live API.
     /// Replaces the direct `waste_schedule` read at the dispatch
@@ -343,7 +343,7 @@ impl ServerState {
     /// stays out of the registry.
     pub fn new_with_lights(
         config: Config,
-        lights_runtime: Option<Arc<crate::skills::control_lights::LightsRuntime>>,
+        lights_runtime: Option<Arc<crate::skills::control_lights::runtime::LightsRuntime>>,
     ) -> Result<Arc<Self>> {
         let client = Client::builder().timeout(Duration::from_secs(5)).build()?;
 

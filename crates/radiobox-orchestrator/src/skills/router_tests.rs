@@ -330,9 +330,9 @@ async fn claim_cost_bounded() {
     // (only when `lights.yaml` has zones), so the benchmark uses a
     // single-zone stub runtime to exercise the realistic alias regex.
     let ctx_for_spotify = test_ctx();
+    use crate::skills::control_lights::runtime::LightsRuntime;
     use crate::skills::control_lights::{
-        ControlLightsSkill, DeviceError as LightsDeviceError, LightCommand, LightZone,
-        LightsRuntime, ZoneOutcome,
+        ControlLightsSkill, DeviceError as LightsDeviceError, LightCommand, LightZone, ZoneOutcome,
     };
     use async_trait::async_trait;
     use std::sync::Arc;
@@ -676,8 +676,9 @@ async fn provider_named_resume_routes_to_playback_control_not_spotify() {
 
 #[tokio::test]
 async fn lights_utterance_routes_to_control_lights_not_spotify() {
+    use crate::skills::control_lights::runtime::LightsRuntime;
     use crate::skills::control_lights::{
-        ControlLightsSkill, DeviceError, LightCommand, LightZone, LightsRuntime, ZoneOutcome,
+        ControlLightsSkill, DeviceError, LightCommand, LightZone, ZoneOutcome,
     };
     use async_trait::async_trait;
     use std::sync::Arc;

@@ -22,9 +22,8 @@ use super::{
     ReclaimSpeakerSkill, ShoppingListSkill, SkillRegistry, SpotifySkill, StopEverythingSkill,
     TimerSkill, WasteCollectionSkill, WeatherSkill,
 };
-use crate::skills::control_lights::{
-    DeviceError as LightsDeviceError, LightZone, LightsRuntime, ZoneOutcome,
-};
+use crate::skills::control_lights::runtime::LightsRuntime;
+use crate::skills::control_lights::{DeviceError as LightsDeviceError, LightZone, ZoneOutcome};
 use crate::spotify::{Provider, SpotifyClient};
 use async_trait::async_trait;
 
