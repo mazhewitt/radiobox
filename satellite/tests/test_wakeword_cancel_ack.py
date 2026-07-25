@@ -22,6 +22,7 @@ import pytest
 import requests
 
 import audio_playback
+import canned
 import wakeword
 from wakeword import Config
 
@@ -77,7 +78,7 @@ def test_cancel_ack_with_armed_timer_returns_202_and_logs(base_config, caplog, m
     # fires (60s grace) so the dummy path is never opened.
     fake_ack = tmp_path / "fake_ack.wav"
     fake_ack.write_bytes(b"RIFF" + b"\x00" * 40)
-    monkeypatch.setattr(wakeword, "_ACK_PATHS", [fake_ack])
+    monkeypatch.setattr(canned, "_ACK_PATHS", [fake_ack])
 
     # Arm a timer that will never fire (very long grace) so we can verify
     # cancellation happened pre-fire.
@@ -158,7 +159,7 @@ def test_cancel_ack_mid_playback_returns_202_and_does_not_interrupt(
 
     fake_ack = tmp_path / "fake_ack.wav"
     fake_ack.write_bytes(b"RIFF" + b"\x00" * 40)
-    monkeypatch.setattr(wakeword, "_ACK_PATHS", [fake_ack])
+    monkeypatch.setattr(canned, "_ACK_PATHS", [fake_ack])
 
     # Replace the WAV-playing call with a slow blocking sleep so we can
     # observe "mid-playback" deterministically. The sleep simulates the

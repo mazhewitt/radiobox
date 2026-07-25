@@ -30,6 +30,7 @@ import pytest
 import requests
 
 import audio_playback
+import canned
 import wakeword
 from wakeword import Config
 
@@ -74,7 +75,7 @@ def test_start_warmup_spawns_killable_pwplay(monkeypatch, tmp_path):
     asset = tmp_path / "warmup.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
     monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
-    monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
+    monkeypatch.setitem(canned._CANNED_BY_ID, "warmup", asset)
 
     # The warm-up runs ~8 s; model that by blocking wait() until released, so
     # we can observe that start_warmup() returned *without* waiting for it.
@@ -112,7 +113,7 @@ def test_start_warmup_supersede_preserves_start_time_when_prior_still_running(
     asset = tmp_path / "warmup.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
     monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
-    monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
+    monkeypatch.setitem(canned._CANNED_BY_ID, "warmup", asset)
 
     # Mock .wait() must actually block until released — otherwise the real
     # reaper thread races start_warmup() and clears the slot (and the
@@ -161,7 +162,7 @@ def test_start_warmup_supersede_restamps_when_prior_already_finished(
     asset = tmp_path / "warmup.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
     monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
-    monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
+    monkeypatch.setitem(canned._CANNED_BY_ID, "warmup", asset)
 
     # first_proc has already exited (poll() -> 0) by the time it's superseded,
     # so its own (real) reaper thread races to clear the slot the instant
@@ -210,7 +211,7 @@ def test_warmup_gate_wait_after_supersede_reflects_cumulative_elapsed(
     asset = tmp_path / "warmup.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
     monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
-    monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
+    monkeypatch.setitem(canned._CANNED_BY_ID, "warmup", asset)
     monkeypatch.setattr(wakeword, "WARMUP_LEAD_IN_MS", 2000)
 
     playing1, playing2 = threading.Event(), threading.Event()
@@ -252,7 +253,7 @@ def test_start_warmup_noop_when_disabled(monkeypatch, tmp_path):
     asset = tmp_path / "warmup.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
     monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
-    monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
+    monkeypatch.setitem(canned._CANNED_BY_ID, "warmup", asset)
     popen_called: list = []
     monkeypatch.setattr(wakeword.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
 
@@ -264,7 +265,7 @@ def test_start_warmup_noop_when_disabled(monkeypatch, tmp_path):
 
 def test_start_warmup_noop_and_warns_once_when_asset_missing(monkeypatch, caplog):
     monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
-    monkeypatch.delitem(wakeword._CANNED_BY_ID, "warmup", raising=False)
+    monkeypatch.delitem(canned._CANNED_BY_ID, "warmup", raising=False)
     popen_called: list = []
     monkeypatch.setattr(wakeword.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
 
@@ -281,7 +282,7 @@ def test_start_warmup_noop_off_pipewire(monkeypatch, tmp_path):
     asset = tmp_path / "warmup.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
     monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", False)
-    monkeypatch.setitem(wakeword._CANNED_BY_ID, "warmup", asset)
+    monkeypatch.setitem(canned._CANNED_BY_ID, "warmup", asset)
     popen_called: list = []
     monkeypatch.setattr(wakeword.subprocess, "Popen", lambda *a, **k: popen_called.append(a))
 
@@ -621,8 +622,8 @@ def test_play_canned_handler_stops_warmup(monkeypatch, tmp_path):
     # Populate the id map so the handler passes its manifest-empty gate.
     asset = tmp_path / "playing_radio_4.wav"
     asset.write_bytes(b"RIFF" + b"\x00" * 40)
-    monkeypatch.setitem(wakeword._CANNED_BY_ID, "playing_radio_4", asset)
-    monkeypatch.setattr(wakeword, "play_canned_by_id", lambda phrase_id, epoch=0: True)
+    monkeypatch.setitem(canned._CANNED_BY_ID, "playing_radio_4", asset)
+    monkeypatch.setattr(canned, "play_canned_by_id", lambda phrase_id, epoch=0: True)
     _start_server(_cfg(), 18252)
 
     resp = requests.post("http://127.0.0.1:18252/play-canned/playing_radio_4", timeout=2)
@@ -716,7 +717,7 @@ def test_run_second_window_defers_boop_on_cold_turn(monkeypatch):
     actually played."""
     order: list = []
     monkeypatch.setattr(wakeword, "warmup_gate_wait_ns", lambda: 1_500_000_000)
-    monkeypatch.setattr(wakeword, "play_late_boop", lambda: order.append("boop"))
+    monkeypatch.setattr(canned, "play_late_boop", lambda: order.append("boop"))
     slept: list = []
     monkeypatch.setattr(wakeword.time, "sleep", lambda s: (slept.append(s), order.append("sleep"))[1] and None)
 
@@ -758,7 +759,7 @@ def test_run_second_window_no_extra_wait_on_warm_turn(monkeypatch):
     behaviour."""
     order: list = []
     monkeypatch.setattr(wakeword, "warmup_gate_wait_ns", lambda: 0)
-    monkeypatch.setattr(wakeword, "play_late_boop", lambda: order.append("boop"))
+    monkeypatch.setattr(canned, "play_late_boop", lambda: order.append("boop"))
     monkeypatch.setattr(
         wakeword.time, "sleep", lambda s: order.append(("sleep", s))
     )
@@ -845,8 +846,8 @@ def test_run_loop_cold_turn_defers_late_boop_until_gate_open(monkeypatch):
     monkeypatch.setattr(wakeword, "alsa_frames", lambda device, **k: iter(silence_frames))
     monkeypatch.setattr(wakeword, "Model", lambda wakeword_models: _Model())
     monkeypatch.setattr(wakeword.requests, "post", lambda url, **k: _Resp())
-    monkeypatch.setattr(wakeword, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")})
-    monkeypatch.setattr(wakeword, "play_late_boop", lambda: order.append("boop"))
+    monkeypatch.setattr(canned, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")})
+    monkeypatch.setattr(canned, "play_late_boop", lambda: order.append("boop"))
     # Skip the fixed boop-drain grace so the test is fast; only the gate-wait
     # sleep is what we're verifying.
     real_sleep = time.sleep

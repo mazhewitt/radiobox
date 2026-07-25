@@ -23,6 +23,7 @@ import numpy as np
 import pytest
 import requests
 
+import canned
 import wakeword
 from wakeword import Config
 
@@ -130,7 +131,7 @@ def test_after_boop_no_speech_posts_cancel_with_captured_token(monkeypatch):
         m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "play_tick", fake_play_tick)
         m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
@@ -138,7 +139,7 @@ def test_after_boop_no_speech_posts_cancel_with_captured_token(monkeypatch):
         # Boop asset present so the second window runs and we hit the
         # `wake.no_speech_after_boop` branch.
         m.setattr(
-            wakeword, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")}
+            canned, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")}
         )
         wakeword.run_loop(cfg)
 
@@ -186,14 +187,14 @@ def test_first_window_no_speech_with_boop_suppressed_posts_cancel(monkeypatch):
         m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "play_tick", fake_play_tick)
         m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         m.setattr(wakeword.time, "sleep", lambda _s: None)
         # Boop manifest empty — late_boop_available() returns False, so
         # the satellite must cancel + skip the second window.
-        m.setattr(wakeword, "_CANNED_BY_ID", {})
+        m.setattr(canned, "_CANNED_BY_ID", {})
         wakeword.run_loop(cfg)
 
     cancels = [p for p in posts if p[0].endswith("/listening/cancel")]
@@ -231,13 +232,13 @@ def test_cancel_404_is_logged_at_warn_and_loop_continues(monkeypatch, caplog):
         m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: iter(silence_frames))
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "play_tick", lambda _cfg: None)
         m.setattr(wakeword, "schedule_deferred_ack", lambda _ms, turn_id="": None)
         m.setattr(wakeword, "dispatch_async", lambda *a, **k: None)
         m.setattr(wakeword.time, "sleep", lambda _s: None)
         m.setattr(
-            wakeword, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")}
+            canned, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")}
         )
         with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
             wakeword.run_loop(cfg)

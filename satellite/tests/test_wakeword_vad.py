@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import canned
 import wakeword
 from wakeword import (
     Config,
@@ -321,7 +322,7 @@ def test_run_loop_omits_gap_attr_on_no_speech(monkeypatch, capsys):
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "dispatch_async", lambda *a, **k: None)
         m.setattr(wakeword, "dispatch", lambda *a, **k: None)
-        m.setattr(wakeword, "late_boop_available", lambda: False)
+        m.setattr(canned, "late_boop_available", lambda: False)
         wakeword.run_loop(cfg)
 
     spans = [
@@ -402,8 +403,8 @@ def test_run_loop_emits_gap_on_capture_after_boop(monkeypatch, capsys):
         m.setattr(wakeword, "Model", lambda wakeword_models: FakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
         m.setattr(wakeword, "vad_endpointed_capture", fake_vad)
-        m.setattr(wakeword, "late_boop_available", lambda: True)
-        m.setattr(wakeword, "play_late_boop", lambda: None)
+        m.setattr(canned, "late_boop_available", lambda: True)
+        m.setattr(canned, "play_late_boop", lambda: None)
         m.setattr(wakeword.time, "sleep", lambda _s: None)
         m.setattr(wakeword, "dispatch_async", lambda *a, **k: None)
         m.setattr(wakeword, "dispatch", lambda *a, **k: None)

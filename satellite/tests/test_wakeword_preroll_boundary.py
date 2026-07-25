@@ -26,6 +26,7 @@ import numpy as np
 import pytest
 
 import audio_playback
+import canned
 import wakeword
 from wakeword import (
     SileroVoiceActivityDetector,
@@ -251,7 +252,7 @@ def test_window1_min_speech_relaxed_when_preroll_boundary_speech(monkeypatch):
         m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(wakeword, "vad_endpointed_capture", fake_vad_capture)
         m.setattr(wakeword, "preroll_tail_has_speech", lambda *a, **k: True)
-        m.setattr(wakeword, "late_boop_available", lambda: False)
+        m.setattr(canned, "late_boop_available", lambda: False)
         wakeword.run_loop(cfg)
 
     assert calls, "expected at least one vad_endpointed_capture call"
@@ -281,7 +282,7 @@ def test_window1_min_speech_unchanged_when_no_preroll_boundary_speech(monkeypatc
         m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(wakeword, "vad_endpointed_capture", fake_vad_capture)
         m.setattr(wakeword, "preroll_tail_has_speech", lambda *a, **k: False)
-        m.setattr(wakeword, "late_boop_available", lambda: False)
+        m.setattr(canned, "late_boop_available", lambda: False)
         wakeword.run_loop(cfg)
 
     assert calls and calls[0]["min_speech_ms"] == 200
@@ -305,7 +306,7 @@ def test_window1_priming_skipped_when_disabled(monkeypatch):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(wakeword, "prime_vad_with_preroll", fake_prime)
-        m.setattr(wakeword, "late_boop_available", lambda: False)
+        m.setattr(canned, "late_boop_available", lambda: False)
         wakeword.run_loop(cfg)
 
     assert prime_calls == [], "priming must be skipped when the knob is off"
@@ -331,7 +332,7 @@ def test_window1_priming_invoked_when_enabled(monkeypatch):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(wakeword, "prime_vad_with_preroll", fake_prime)
-        m.setattr(wakeword, "late_boop_available", lambda: False)
+        m.setattr(canned, "late_boop_available", lambda: False)
         wakeword.run_loop(cfg)
 
     assert len(prime_calls) == 1, (
@@ -460,11 +461,11 @@ def test_play_didnt_catch_that_warns_when_asset_missing(monkeypatch, caplog):
     played: list[Path] = []
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_CANNED_BY_ID", {})
+        m.setattr(canned, "_CANNED_BY_ID", {})
         m.setattr(audio_playback, "_play_wav_blocking", lambda path: played.append(path))
-        m.setattr(wakeword, "_DIDNT_CATCH_THAT_MISSING_WARNED", False)
+        m.setattr(canned, "_DIDNT_CATCH_THAT_MISSING_WARNED", False)
         with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
-            wakeword.play_didnt_catch_that()
+            canned.play_didnt_catch_that()
 
     assert played == []
     assert any(
@@ -479,9 +480,9 @@ def test_play_didnt_catch_that_dispatches_in_background_when_present(monkeypatch
     played: list[Path] = []
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_CANNED_BY_ID", {"i-didnt-catch-that": fake_wav})
+        m.setattr(canned, "_CANNED_BY_ID", {"i-didnt-catch-that": fake_wav})
         m.setattr(audio_playback, "_play_wav_blocking", lambda path: played.append(path))
-        wakeword.play_didnt_catch_that()
+        canned.play_didnt_catch_that()
         # Background thread — give it a moment to run.
         import time as _time
 
@@ -516,9 +517,9 @@ def test_double_bail_plays_didnt_catch_that(monkeypatch):
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", lambda url, **kw: _FakeOkResponse())
         m.setattr(wakeword, "vad_endpointed_capture", fake_vad_capture)
-        m.setattr(wakeword, "late_boop_available", lambda: True)
-        m.setattr(wakeword, "play_late_boop", lambda: None)
-        m.setattr(wakeword, "play_didnt_catch_that", lambda: cue_calls.append(1))
+        m.setattr(canned, "late_boop_available", lambda: True)
+        m.setattr(canned, "play_late_boop", lambda: None)
+        m.setattr(canned, "play_didnt_catch_that", lambda: cue_calls.append(1))
         m.setattr(wakeword.time, "sleep", lambda _s: None)
         wakeword.run_loop(cfg)
 
@@ -549,7 +550,7 @@ def test_single_window_dispatch_does_not_play_didnt_catch_that(monkeypatch):
         m.setattr(wakeword, "dispatch_async", lambda *a, **k: None)
         m.setattr(wakeword, "play_tick", lambda cfg_arg: None)
         m.setattr(wakeword, "schedule_deferred_ack", lambda *a, **k: None)
-        m.setattr(wakeword, "play_didnt_catch_that", lambda: cue_calls.append(1))
+        m.setattr(canned, "play_didnt_catch_that", lambda: cue_calls.append(1))
         wakeword.run_loop(cfg)
 
     assert cue_calls == []

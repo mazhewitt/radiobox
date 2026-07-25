@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 
 import audio_playback
+import canned
 import wakeword
 from wakeword import Config
 
@@ -140,7 +141,7 @@ def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
         m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: tracked_frames())
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "play_tick", fake_play_tick)
         m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
@@ -211,7 +212,7 @@ def test_fixture_mode_does_not_play_late_boop(monkeypatch, tmp_path):
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "play_tick", fake_play_tick)
         m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch", fake_dispatch)
@@ -246,7 +247,7 @@ def test_fixture_mode_silence_does_not_play_late_boop(monkeypatch, tmp_path):
 
     with monkeypatch.context() as m:
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
-        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "play_tick", fake_play_tick)
         m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch", fake_dispatch)
@@ -295,7 +296,7 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
         m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: tracked_frames())
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "play_tick", fake_play_tick)
         m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
@@ -303,7 +304,7 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
         # branch ("late_boop_available() => False → cancel + skip second
         # window") doesn't fire here. play_late_boop itself is stubbed, so
         # the path value is just a sentinel.
-        m.setattr(wakeword, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")})
+        m.setattr(canned, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")})
         wakeword.run_loop(cfg)
 
     late_boops = [e for e in events if e == "late_boop"]
@@ -362,7 +363,7 @@ def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
         m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: tracked_frames())
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "play_tick", fake_play_tick)
         m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
@@ -433,14 +434,14 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
         m.setattr(wakeword, "alsa_frames", lambda device, **kwargs: tracked_frames())
         m.setattr(wakeword, "Model", lambda wakeword_models: _OneShotWakeModel())
         m.setattr(wakeword.requests, "post", fake_post)
-        m.setattr(wakeword, "play_late_boop", fake_play_late_boop)
+        m.setattr(canned, "play_late_boop", fake_play_late_boop)
         m.setattr(wakeword, "play_tick", fake_play_tick)
         m.setattr(wakeword, "schedule_deferred_ack", fake_schedule)
         m.setattr(wakeword, "dispatch_async", fake_dispatch_async)
         # Skip the boop-drain sleep in tests so the second window opens fast.
         m.setattr(wakeword.time, "sleep", lambda _s: None)
         # See sibling test: present-boop asset so the second window runs.
-        m.setattr(wakeword, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")})
+        m.setattr(canned, "_CANNED_BY_ID", {"boop": Path("/tmp/fake-boop.wav")})
         wakeword.run_loop(cfg)
 
     assert events.count("late_boop") == 1, (
@@ -476,12 +477,12 @@ def test_play_late_boop_warns_when_asset_missing(monkeypatch, caplog):
         played.append(path)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_CANNED_BY_ID", {})  # boop missing
+        m.setattr(canned, "_CANNED_BY_ID", {})  # boop missing
         m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
         # Reset module-level once-flag so the WARN actually fires.
-        m.setattr(wakeword, "_BOOP_MISSING_WARNED", False)
+        m.setattr(canned, "_BOOP_MISSING_WARNED", False)
         with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
-            wakeword.play_late_boop()
+            canned.play_late_boop()
 
     assert played == [], "must not attempt playback when boop asset is missing"
     assert any("boop" in r.message.lower() for r in caplog.records), (
@@ -505,9 +506,9 @@ def test_play_late_boop_dispatches_in_background_when_present(monkeypatch, tmp_p
         started.append(path)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_CANNED_BY_ID", {"boop": fake_wav})
+        m.setattr(canned, "_CANNED_BY_ID", {"boop": fake_wav})
         m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
-        wakeword.play_late_boop()
+        canned.play_late_boop()
 
     # Give the daemon thread a moment to run.
     import time as _time

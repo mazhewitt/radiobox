@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 import audio_playback
+import canned
 import wakeword
 from wakeword import Config
 
@@ -52,7 +53,7 @@ def test_repo_canned_manifest_loads_with_acks():
     if not manifest_path.exists():
         pytest.skip(f"manifest missing: {manifest_path}")
 
-    sections = wakeword.load_canned_manifest(CANNED_DIR)
+    sections = canned.load_canned_manifest(CANNED_DIR)
 
     assert "acks" in sections, f"manifest must define [acks]; got {list(sections)}"
     ack_paths = sections["acks"]
@@ -68,7 +69,7 @@ def test_repo_canned_manifest_includes_tick_cue():
     if not manifest_path.exists():
         pytest.skip(f"manifest missing: {manifest_path}")
 
-    sections = wakeword.load_canned_manifest(CANNED_DIR)
+    sections = canned.load_canned_manifest(CANNED_DIR)
 
     assert "cues" in sections, f"manifest must define [cues]; got {list(sections)}"
     cue_paths = sections["cues"]
@@ -138,7 +139,7 @@ def test_load_canned_manifest_warns_on_missing_wav(tmp_path, caplog):
     (canned_dir / "phrase_present.wav").write_bytes(b"RIFF" + b"\x00" * 40)
 
     with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
-        sections = wakeword.load_canned_manifest(canned_dir)
+        sections = canned.load_canned_manifest(canned_dir)
 
     assert sections["acks"] == [canned_dir / "phrase_present.wav"]
     assert any("phrase_absent" in r.message for r in caplog.records), (
@@ -149,7 +150,7 @@ def test_load_canned_manifest_warns_on_missing_wav(tmp_path, caplog):
 
 def test_load_canned_manifest_missing_dir_returns_empty(tmp_path, caplog):
     with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
-        sections = wakeword.load_canned_manifest(tmp_path / "does-not-exist")
+        sections = canned.load_canned_manifest(tmp_path / "does-not-exist")
 
     assert sections == {}
     assert any("canned manifest missing" in r.message for r in caplog.records)
@@ -167,7 +168,7 @@ def test_play_tick_noop_when_disabled(monkeypatch, tmp_path):
         started.append(self)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_CANNED_BY_ID", {"tick": fake_wav})
+        m.setattr(canned, "_CANNED_BY_ID", {"tick": fake_wav})
         m.setattr(wakeword.threading.Thread, "start", fake_start)
         wakeword.play_tick(_cfg(tick_enabled=False))
 
@@ -181,7 +182,7 @@ def test_play_tick_noop_when_asset_missing(monkeypatch):
         started.append(self)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_CANNED_BY_ID", {})  # no tick id
+        m.setattr(canned, "_CANNED_BY_ID", {})  # no tick id
         m.setattr(wakeword.threading.Thread, "start", fake_start)
         wakeword.play_tick(_cfg(tick_enabled=True))
 
@@ -197,7 +198,7 @@ def test_play_tick_spawns_thread_when_enabled_and_asset_present(monkeypatch, tmp
         started.append(self)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_CANNED_BY_ID", {"tick": fake_wav})
+        m.setattr(canned, "_CANNED_BY_ID", {"tick": fake_wav})
         m.setattr(wakeword.threading.Thread, "start", fake_start)
         wakeword.play_tick(_cfg(tick_enabled=True))
 
@@ -218,7 +219,7 @@ def test_play_tick_passes_volume_db(monkeypatch, tmp_path):
         started.append(self)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_CANNED_BY_ID", {"tick": fake_wav})
+        m.setattr(canned, "_CANNED_BY_ID", {"tick": fake_wav})
         m.setattr(wakeword.threading.Thread, "start", fake_start)
         wakeword.play_tick(_cfg(tick_enabled=True, tick_volume_db=6.0))
 
@@ -265,7 +266,7 @@ def test_schedule_deferred_ack_noop_when_acks_empty(monkeypatch):
         return t
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_ACK_PATHS", [])
+        m.setattr(canned, "_ACK_PATHS", [])
         m.setattr(wakeword.threading, "Timer", fake_timer)
         wakeword.schedule_deferred_ack(50)
 
@@ -282,7 +283,7 @@ def test_schedule_deferred_ack_fires_at_grace_ms(monkeypatch, tmp_path):
         played.append(path)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_ACK_PATHS", [fake_ack])
+        m.setattr(canned, "_ACK_PATHS", [fake_ack])
         m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
         wakeword.schedule_deferred_ack(50)
         # Wait for the timer to fire and the body to run.
@@ -306,7 +307,7 @@ def test_cancel_pending_ack_before_fire_logs_cancelled_by_result(monkeypatch, tm
         played.append(path)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_ACK_PATHS", [fake_ack])
+        m.setattr(canned, "_ACK_PATHS", [fake_ack])
         m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
         with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
             # Long grace so we can cancel before it fires.
@@ -344,7 +345,7 @@ def test_cancel_pending_ack_after_fire_logs_inside_window(monkeypatch, tmp_path,
         play_can_finish.wait(timeout=2)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_ACK_PATHS", [fake_ack])
+        m.setattr(canned, "_ACK_PATHS", [fake_ack])
         m.setattr(audio_playback, "_play_wav_blocking", slow_play)
         with caplog.at_level(logging.INFO, logger="radiobox.wakeword"):
             wakeword.schedule_deferred_ack(20)
@@ -389,7 +390,7 @@ def test_schedule_deferred_ack_cancel_and_rearm(monkeypatch, tmp_path):
         played.append(path)
 
     with monkeypatch.context() as m:
-        m.setattr(wakeword, "_ACK_PATHS", [fake_ack])
+        m.setattr(canned, "_ACK_PATHS", [fake_ack])
         m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
         # First schedule with a long grace, then rapidly re-schedule with a
         # short grace. Only one playback should occur.

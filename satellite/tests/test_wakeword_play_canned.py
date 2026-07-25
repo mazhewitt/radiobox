@@ -9,6 +9,7 @@ import pytest
 import requests
 
 import audio_playback
+import canned
 import wakeword
 from wakeword import Config
 
@@ -39,7 +40,7 @@ def fake_canned_lookup(tmp_path, monkeypatch):
     stopped = canned_dir / "stopped.wav"
     stopped.write_bytes(b"RIFF" + b"\x00" * 40)
     monkeypatch.setattr(
-        wakeword,
+        canned,
         "_CANNED_BY_ID",
         {"playing_radio_4": radio4, "stopped": stopped},
     )
@@ -64,14 +65,14 @@ def _start_server(base_config, port):
 def test_play_canned_by_id_unknown_returns_false(fake_canned_lookup, monkeypatch):
     started: list = []
     monkeypatch.setattr(wakeword.threading.Thread, "start", lambda self: started.append(self))
-    assert wakeword.play_canned_by_id("does_not_exist") is False
+    assert canned.play_canned_by_id("does_not_exist") is False
     assert started == []
 
 
 def test_play_canned_by_id_known_spawns_thread(fake_canned_lookup, monkeypatch):
     started: list = []
     monkeypatch.setattr(wakeword.threading.Thread, "start", lambda self: started.append(self))
-    assert wakeword.play_canned_by_id("playing_radio_4") is True
+    assert canned.play_canned_by_id("playing_radio_4") is True
     assert len(started) == 1
     thread = started[0]
     assert thread.daemon is True
@@ -113,7 +114,7 @@ def test_play_canned_unknown_id_returns_404(base_config, fake_canned_lookup):
 
 def test_play_canned_empty_manifest_returns_503(base_config, monkeypatch):
     """Empty _CANNED_BY_ID (e.g. baked WAVs missing) returns 503."""
-    monkeypatch.setattr(wakeword, "_CANNED_BY_ID", {})
+    monkeypatch.setattr(canned, "_CANNED_BY_ID", {})
     _start_server(base_config, 18103)
 
     resp = requests.post(
