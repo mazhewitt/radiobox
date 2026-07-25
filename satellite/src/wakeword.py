@@ -103,6 +103,28 @@ FRAME_MS = (FRAME_SAMPLES * 1000) // SAMPLE_RATE  # 80
 # speaking the command. Set to 0 to restore the old "any chunk counts"
 # behaviour.
 DEFAULT_VAD_MIN_SPEECH_MS = 200
+# voice-reliability/02-vad-short-command-endpointing: a short imperative
+# ("stop", "resume") spoken promptly after the wake word can have its speech
+# energy sitting mostly (or entirely) in the preroll span, with only a
+# fast-decaying tail crossing into the live capture window — too brief to
+# satisfy DEFAULT_VAD_MIN_SPEECH_MS's normal 200 ms consecutive-speech gate
+# (corpus replay: 2026-07-24 turns 911ce25a "Jarvis, resume" and 0b112f9a
+# "Jarvis stop" both showed continuous VAD-positive speech right up to and
+# across the preroll/capture boundary, but only 32-96 ms of it landed in the
+# live window). When the last `DEFAULT_VAD_PREROLL_BOUNDARY_MS` of the
+# preroll was continuously above `vad_threshold` (checked once, before
+# window 1 opens — see `preroll_tail_has_speech`), the first window's
+# min-speech gate is relaxed to "any single chunk counts" (min_speech_ms=0)
+# for that call only — the preroll already supplied the sustained-speech
+# evidence min_speech_ms normally requires live. This does NOT touch the
+# false-wake corpus (verified: all 6 known 2026-07-24 false-wake clips have
+# ZERO post-wake VAD-positive chunks, so the relaxed gate has nothing to
+# latch onto) but DOES let some wake-word-only utterances (whose trailing
+# "...arvis" decay is acoustically indistinguishable from a real command's
+# decay at this boundary) through to dispatch instead of the boop/second-
+# window path — a disclosed, accepted trade-off, see the
+# vad-short-command-endpointing change proposal for the corpus numbers.
+DEFAULT_VAD_PREROLL_BOUNDARY_MS = 96
 # silero v5 is fixed at 512 samples per chunk at 16 kHz (32 ms).
 VAD_CHUNK_SAMPLES = 512
 VAD_CHUNK_MS = (VAD_CHUNK_SAMPLES * 1000) // SAMPLE_RATE  # 32
@@ -336,6 +358,16 @@ class Config:
     vad_no_speech_ms: int = DEFAULT_VAD_NO_SPEECH_MS
     vad_threshold: float = DEFAULT_VAD_THRESHOLD
     vad_min_speech_ms: int = DEFAULT_VAD_MIN_SPEECH_MS
+    # voice-reliability/02-vad-short-command-endpointing: see
+    # DEFAULT_VAD_PREROLL_BOUNDARY_MS docstring. 0 disables the relaxed-gate
+    # check entirely (window 1 always uses the full vad_min_speech_ms gate).
+    vad_preroll_boundary_ms: int = DEFAULT_VAD_PREROLL_BOUNDARY_MS
+    # voice-reliability/02-vad-short-command-endpointing: prime the live
+    # capture VAD with the preroll audio before window 1 opens, instead of
+    # starting cold. See `prime_vad_with_preroll`. Default on; the knob
+    # exists as an escape hatch if priming ever proves troublesome on real
+    # hardware (extra per-wake VAD inference over ~preroll_ms of audio).
+    vad_prime_from_preroll: bool = True
     preroll_ms: int = DEFAULT_PREROLL_MS
     # When true, the preroll-rescue path is allowed to fire even when
     # `/listening/start` reports that audio WAS playing. Set on hardware
@@ -444,6 +476,13 @@ def load_config() -> Config:
                 "RADIOBOX_WAKE_VAD_MIN_SPEECH_MS", str(DEFAULT_VAD_MIN_SPEECH_MS)
             )
         ),
+        vad_preroll_boundary_ms=int(
+            os.environ.get(
+                "RADIOBOX_WAKE_VAD_PREROLL_BOUNDARY_MS",
+                str(DEFAULT_VAD_PREROLL_BOUNDARY_MS),
+            )
+        ),
+        vad_prime_from_preroll=_bool("RADIOBOX_WAKE_VAD_PRIME_FROM_PREROLL", True),
         preroll_ms=int(
             os.environ.get("RADIOBOX_WAKE_PREROLL_MS", str(DEFAULT_PREROLL_MS))
         ),
@@ -1003,6 +1042,38 @@ def late_boop_available() -> bool:
     playback-intent-state-machine wake-word-loop spec).
     """
     return _CANNED_BY_ID.get("boop") is not None
+
+
+_DIDNT_CATCH_THAT_MISSING_WARNED = False
+
+
+def play_didnt_catch_that() -> None:
+    """Play the "I didn't catch that" cue on a VAD double-bail
+    (voice-reliability/02-vad-short-command-endpointing).
+
+    Fires only from the after-boop second window's give-up branch — i.e.
+    only ever reached in `alsa` mode (the second window itself is never
+    opened in `fixture` mode, so this path is naturally silent there too,
+    mirroring the boop's fixture-mode silence). Non-blocking, same
+    failure-tolerance as the boop: a missing manifest entry logs WARN once
+    and returns rather than crashing the loop.
+    """
+    global _DIDNT_CATCH_THAT_MISSING_WARNED
+    path = _CANNED_BY_ID.get("i-didnt-catch-that")
+    if path is None:
+        if not _DIDNT_CATCH_THAT_MISSING_WARNED:
+            LOG.warning(
+                "i-didnt-catch-that cue missing from canned manifest; "
+                "double no-speech bail will return to listening silently"
+            )
+            _DIDNT_CATCH_THAT_MISSING_WARNED = True
+        return
+    threading.Thread(
+        target=_play_wav_blocking,
+        args=(path,),
+        daemon=True,
+        name="radiobox-didnt-catch-that",
+    ).start()
 
 
 def post_listening_cancel(cfg: "Config", token: object | None) -> bool:
@@ -2027,6 +2098,108 @@ class PrerollBuffer:
         return np.concatenate(selected)
 
 
+def preroll_tail_has_speech(
+    preroll_slice: np.ndarray,
+    *,
+    threshold: float,
+    boundary_ms: int,
+    probe_vad: SileroVoiceActivityDetector | None = None,
+) -> bool:
+    """True iff the last ``boundary_ms`` of ``preroll_slice`` is continuously
+    at/above ``threshold`` on a fresh VAD pass — i.e. speech was still
+    ongoing at the exact moment the wake→capture handoff happened.
+
+    Used to relax window 1's ``min_speech_ms`` gate (see
+    ``DEFAULT_VAD_PREROLL_BOUNDARY_MS``) for the short-command-endpointing
+    fix: a command spoken promptly after the wake word can have its onset
+    (and most of its energy) inside the preroll span, decaying across the
+    boundary rather than starting fresh in the live capture window.
+
+    Runs on a SEPARATE VAD instance from window 1's live capture VAD — this
+    check happens BEFORE that VAD is touched, so it must not perturb its
+    recurrent state. ``probe_vad``, when supplied, is that separate instance:
+    reset (cheap — no new ONNX session) at the start of every call and
+    reused across wake events, so this check does not construct a fresh
+    ``SileroVoiceActivityDetector`` (a new ONNX session) on every single
+    wake. When omitted (e.g. ad-hoc/test callers), a throwaway instance is
+    constructed and warmed here, matching the cost this parameter exists to
+    avoid in the hot path. Silero is a stateful (recurrent) model: probing
+    only the tail chunks cold (no preceding context) yields materially
+    lower, unreliable probabilities than the same audio would score
+    mid-stream, so the WHOLE preroll slice is fed through in order and only
+    the outputs for chunks inside the trailing ``boundary_ms`` window are
+    checked against ``threshold`` — this reproduces the probabilities the
+    live capture VAD would have produced had it been running continuously
+    across the boundary instead of resetting at capture-open. ``boundary_ms
+    <= 0`` or an empty/short preroll slice returns False (no evidence,
+    falls back to the normal gate).
+    """
+    if boundary_ms <= 0 or preroll_slice is None or preroll_slice.size == 0:
+        return False
+    n = VAD_CHUNK_SAMPLES
+    boundary_samples = int(boundary_ms * SAMPLE_RATE / 1000)
+    if boundary_samples < n:
+        return False
+    if probe_vad is not None:
+        vad = probe_vad
+        vad.reset()
+    else:
+        vad = SileroVoiceActivityDetector()
+        # Same warm+reset convention as run_loop's main `vad` instance (see
+        # its construction below): settles the ONNX session's initial state
+        # before any real audio hits it, matching how the live capture VAD
+        # is always primed before use.
+        vad.process_array(np.zeros(VAD_CHUNK_SAMPLES, dtype=np.float32))
+        vad.reset()
+    boundary_start = preroll_slice.size - boundary_samples
+    saw_chunk = False
+    ok = True
+    for off in range(0, preroll_slice.size - n + 1, n):
+        sub = preroll_slice[off : off + n].astype(np.float32) / 32768.0
+        try:
+            prob = float(vad.process_array(sub))
+        except Exception as err:  # pragma: no cover - defensive
+            LOG.warning("preroll-tail VAD probe failed: %s", err)
+            return False
+        if off >= boundary_start:
+            saw_chunk = True
+            if prob < threshold:
+                ok = False
+    return ok and saw_chunk
+
+
+def prime_vad_with_preroll(vad: SileroVoiceActivityDetector, preroll_slice: np.ndarray) -> None:
+    """Feed ``preroll_slice`` through ``vad`` (mutating its recurrent state)
+    before window 1's live capture opens.
+
+    Root-cause half of voice-reliability/02-vad-short-command-endpointing:
+    the live capture VAD is reset (cold) at window-1 start, discarding all
+    acoustic momentum from any speech already in progress. Silero is a
+    stateful model — probed cold, an utterance that's mid-word when capture
+    opens scores substantially lower for its first several chunks than it
+    would mid-stream (measured on the 2026-07-24 corpus: turn 0b112f9a's
+    first three post-wake chunks score 0.94/0.83/0.56 primed vs. 0.08/0.07/
+    0.02 cold on the SAME audio). Priming with the real preroll audio right
+    before the live loop starts — instead of resetting — makes the VAD's
+    view of a boundary-straddling utterance match what it would have scored
+    had it been running continuously. Does not touch ``vad_endpointed_capture``'s
+    own per-call bookkeeping (speech_chunks/consecutive_speech/chunks_seen
+    all still start at 0) — only the underlying model's hidden state.
+    Failures are logged and swallowed (falls back to today's cold-start
+    behaviour) rather than blocking capture.
+    """
+    if preroll_slice is None or preroll_slice.size == 0:
+        return
+    n = VAD_CHUNK_SAMPLES
+    for off in range(0, preroll_slice.size - n + 1, n):
+        sub = preroll_slice[off : off + n].astype(np.float32) / 32768.0
+        try:
+            vad.process_array(sub)
+        except Exception as err:  # pragma: no cover - defensive
+            LOG.warning("preroll VAD priming failed; window 1 opens cold: %s", err)
+            return
+
+
 def vad_endpointed_capture(
     frames_iter: Iterator[np.ndarray],
     vad: SileroVoiceActivityDetector,
@@ -2336,6 +2509,13 @@ def _run_second_window(
             "wake.no_speech_after_boop model=%s — returning to listening",
             cfg.model_name,
         )
+        # voice-reliability/02-vad-short-command-endpointing: a double bail
+        # (no speech in either window) ends with a spoken "I didn't catch
+        # that" rather than silence — the user heard a boop promising
+        # "I'm listening" and deserves to know the box gave up, not just
+        # silent abandonment. Fire-and-forget on the canned-ack sink, same
+        # failure tolerance as the boop (missing WAV → WARN, never crash).
+        play_didnt_catch_that()
         if action2.cancel_listen:
             post_listening_cancel(cfg, listen_token)
 
@@ -2499,6 +2679,14 @@ def run_loop(cfg: Config) -> None:
     # Warm the ONNX session so the first wake event isn't penalised by cold load.
     vad.process_array(np.zeros(VAD_CHUNK_SAMPLES, dtype=np.float32))
     vad.reset()
+    # voice-reliability/02-vad-short-command-endpointing: a SEPARATE,
+    # reused probe instance for `preroll_tail_has_speech` — constructing a
+    # fresh SileroVoiceActivityDetector (a new ONNX session) on every wake
+    # event just to run the boundary check would add avoidable per-wake
+    # inference-session overhead; `.reset()` between calls is cheap.
+    boundary_probe_vad = SileroVoiceActivityDetector()
+    boundary_probe_vad.process_array(np.zeros(VAD_CHUNK_SAMPLES, dtype=np.float32))
+    boundary_probe_vad.reset()
 
     if cfg.input_mode == "alsa":
         frames = alsa_frames(cfg.capture_device, hardware_aec=cfg.hardware_aec)
@@ -2700,12 +2888,44 @@ def run_loop(cfg: Config) -> None:
             int(preroll_slice.nbytes),
         )
 
+        # voice-reliability/02-vad-short-command-endpointing: if speech was
+        # still ongoing right at the wake→capture handoff (the preroll's
+        # tail), relax window 1's min-speech gate to "any chunk counts" —
+        # the sustained-speech evidence min_speech_ms normally requires live
+        # was already supplied by the preroll. See
+        # DEFAULT_VAD_PREROLL_BOUNDARY_MS for the corpus evidence and the
+        # false-wake-corpus safety argument.
+        #
+        # alsa-only, matching the no-preroll framing of window 2 and the
+        # existing preroll/boop semantics: fixture mode has no real preroll
+        # ring buffer (no continuous mic stream, no `/listening/start`, no
+        # boop), so neither mechanism should apply there — it would make
+        # the "late-boop suppressed in fixture mode" behaviour depend on
+        # incidental fixture WAV content instead of being fixed by mode.
+        preroll_boundary_speech = False
+        if cfg.input_mode == "alsa":
+            preroll_boundary_speech = preroll_tail_has_speech(
+                preroll_slice,
+                threshold=cfg.vad_threshold,
+                boundary_ms=cfg.vad_preroll_boundary_ms,
+                probe_vad=boundary_probe_vad,
+            )
+            if cfg.vad_prime_from_preroll:
+                # Prime the SAME `vad` instance window 1 is about to use —
+                # must happen after the (independent, throwaway-VAD)
+                # boundary check above and before vad_endpointed_capture
+                # below, with no `vad.reset()` in between, or the priming
+                # is discarded.
+                prime_vad_with_preroll(vad, preroll_slice)
+        window1_min_speech_ms = 0 if preroll_boundary_speech else cfg.vad_min_speech_ms
+
         with trace_span(
             "wake.capture",
             {
                 "wake_confidence": round(float(best_score), 4),
                 "wake_model": cfg.model_name,
                 "preroll_bytes": int(preroll_slice.nbytes),
+                "preroll_boundary_speech": bool(preroll_boundary_speech),
             },
         ) as span_attrs:
             captured, speech_seen, speech_ms, no_speech_bailed, first_speech_ns = (
@@ -2716,7 +2936,7 @@ def run_loop(cfg: Config) -> None:
                     tail_ms=cfg.vad_tail_ms,
                     no_speech_ms=cfg.vad_no_speech_ms,
                     threshold=cfg.vad_threshold,
-                    min_speech_ms=cfg.vad_min_speech_ms,
+                    min_speech_ms=window1_min_speech_ms,
                 )
             )
             span_attrs["vad_endpointed"] = bool(speech_seen and not no_speech_bailed)
