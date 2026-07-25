@@ -130,6 +130,20 @@ impl BbcSkill {
     fn matches_bbc_keyword(utt: &Utterance) -> bool {
         BBC_KEYWORD_RE.is_match(&utt.text)
     }
+
+    /// Deterministic, LLM-free check: does `text` match a closed-vocab
+    /// live-station phrase ("radio 4", "BBC Radio 4.", "6 Music", …)?
+    /// `normalise_utterance` (called inside `match_regex`) lowercases and
+    /// strips punctuation, so this is immune to ASR casing/punctuation
+    /// shape differences between models (e.g. small.en vs medium.en
+    /// transcribing the same reply differently) — see
+    /// `crate::follow_up::resolve_decision`, which uses this to make the
+    /// no-wake follow-up window's canonical-station-reply path
+    /// model-shape-immune instead of relying on the LLM decider to be
+    /// robust to casing.
+    pub(crate) fn claims_live_station(text: &str) -> bool {
+        Self::match_regex(&Utterance::text(text.to_string())).is_some()
+    }
 }
 
 static BBC_KEYWORD_RE: LazyLock<Regex> =

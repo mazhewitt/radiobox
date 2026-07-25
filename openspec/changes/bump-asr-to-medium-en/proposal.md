@@ -71,6 +71,40 @@ coupling). This is the on-the-record residual risk of shipping this change
 before 03: F2/F3-shaped misroutes remain possible until 03 lands; what this
 change fixes outright is the timeout defect and the loss of command words.
 
+## Follow-up clarify decider coupling (fixed in this change)
+
+The final `make test-all` gate before deploy exposed a second, narrower
+coupling beyond the wake-prefix residue above: `deploy/satellite/tests/follow-up-clarify-e2e.sh`
+class 3 (vague request → clarification window → reply "BBC Radio 4" →
+should resolve and play) FAILED with the dev ASR on medium.en and PASSED on
+base.en (A/B verified twice, 2026-07-24). Mechanism: medium.en transcribes
+the fixture reply as `bbc radio 4` (lowercase, no trailing period) —
+differently shaped than base.en's transcript — and
+`crate::follow_up::GemmaDecider.decide` (temp-0 Gemma) classified the
+lowercase, unpunctuated form as `unrelated` instead of `command`, so the
+follow-up window discarded a valid reply and nothing played. The transcript
+reaching the decider was clean; this was prompt/casing sensitivity in the
+LLM classification step, not an ASR defect, but it would have shipped
+silently with this model bump.
+
+Fix (`crates/radiobox-orchestrator/src/follow_up.rs`,
+`resolve_decision`): before consulting the Gemma decider for an OPEN
+prompt's reply (no closed candidate set — e.g. "what would you like to
+play?"), check whether the reply is a closed-vocab live-station phrase the
+BBC skill's regex claim machinery (`BbcSkill::claims_live_station`, the
+same `normalise_utterance`-backed regex used on a normal wake turn) would
+recognise. If so, classify it `Command` deterministically without invoking
+Gemma at all — canonical station replies become immune to ASR model shape
+instead of relying on the LLM decider being robust to casing/punctuation.
+Closed-prompt replies and anything the regex doesn't recognise are
+unaffected and still go through the decider exactly as before.
+
+This does not change any `continued-conversation` spec requirement — the
+spec describes the "confident complete command" *outcome* (class 2/3
+resolves and runs), not the mechanism that decides it; making that
+mechanism more robust is a pure reliability fix at the same behavioural
+contract.
+
 ## Sibling coupling
 
 medium.en still fuzzes the wake word on roughly half of the household clips

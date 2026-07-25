@@ -137,7 +137,8 @@ asr-server-dev: ## Run the laptop ASR server in release mode for VM clients to h
 	   exit 1; \
 	 fi; \
 	 echo "asr-server: model=$$MODEL bind=$$BIND prompt='$$PROMPT'"; \
-	 RADIOBOX_ASR_MODEL_PATH="$$MODEL" RADIOBOX_ASR_BIND_ADDR="$$BIND" RADIOBOX_ASR_INITIAL_PROMPT="$$PROMPT" cargo run --release -p radiobox-asr-server --bin radiobox-asr-server
+	 MODEL_ID="$${RADIOBOX_ASR_MODEL_ID:-whisper.cpp/$$(basename $$MODEL .bin)}"; \
+	 RADIOBOX_ASR_MODEL_PATH="$$MODEL" RADIOBOX_ASR_MODEL_ID="$$MODEL_ID" RADIOBOX_ASR_BIND_ADDR="$$BIND" RADIOBOX_ASR_INITIAL_PROMPT="$$PROMPT" cargo run --release -p radiobox-asr-server --bin radiobox-asr-server
 
 bootstrap-macstudio: ## One-shot: install the sudoers fragment on Mac Studio so subsequent `make deploy-macstudio` runs are non-interactive. Prompts once for the sudo password.
 	@cd deploy/ansible && ansible-playbook bootstrap_macstudio.yml -e target=mac_studios --limit MazdasMacStudio --ask-become-pass
