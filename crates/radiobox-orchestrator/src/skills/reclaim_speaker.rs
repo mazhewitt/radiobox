@@ -28,7 +28,7 @@ use crate::skills::spotify::reclaim_kitchen_device;
 // const so the two reclaim entry points (auto-reclaim on a failed play, this
 // voice command) can never drift to different spoken text for the same
 // condition. (Was a duplicated literal — see critic W2.)
-const KITCHEN_SPEAKER_OFFLINE: &str = crate::skills::spotify::SPOTIFY_SPEAKER_OFFLINE;
+const KITCHEN_SPEAKER_OFFLINE: &str = crate::skills::spotify::failure::SPOTIFY_SPEAKER_OFFLINE;
 const KITCHEN_SPEAKER_RECLAIMED: &str = "OK — the kitchen speaker is back.";
 
 static RECLAIM_RE: LazyLock<Regex> = LazyLock::new(|| {
