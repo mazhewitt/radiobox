@@ -5,6 +5,37 @@ Reported: 2026-07-25
 Reporter: mazda (from a source-file line-count audit)
 Triaged: 2026-07-25 (decisions recorded at the bottom)
 
+## Progress log
+
+### 2026-07-25 — Priority 1 complete (agent run, jj workspace radiobox-refactor)
+
+All six P1 outliers eliminated; ~60 seam-extraction commits, each landed on a
+green `make test-local`, plus an adversarially-reviewed cleanup commit. Final
+sizes: `wakeword.py` 3356→95 (19 new satellite modules, all ≤298),
+`playback.ts` 2039→264 (12 new resolver modules), `weather` mod.rs 272,
+`waste_collection`/`spotify` converted to dir pattern (<300 per file),
+`control_lights/mod.rs` <300. Review blocker fixed en route: `playRoute.ts`
+(touched at 515) decomposed to 264 (+4 route modules). Re-audit: production
+files >400 now **53** (was ~60); `graphify update` committed.
+
+Batched `make test-all` (VM) still owed for the whole batch; no commit touches
+VM-only behaviour per the implementers, so normal scrutiny suffices.
+
+Follow-ups surfaced by review (not in this pass's scope):
+- Satellite flat `py-modules` packaging now installs generically-named
+  top-level modules (`config`, `capture`, `health`, `dispatch`, `windows`,
+  `ack`) — consider a `radiobox_satellite/` package namespace.
+- `control_lights/` siblings `hue.rs` (1097) and `colour.rs` (792) still over
+  the bound — they're P2-tier work, listed below.
+- Touched-but-not-shrunk call-site files: `resolver/src/index.ts` (335),
+  pre-existing `zone.ts` (619), orchestrator `server.rs` (858).
+- In-flight `openspec/changes/*` docs still reference pre-split
+  `skills/spotify.rs` paths — left as historical record, flag if unwanted.
+
+Next: P2 tier per the list below (timer/service.rs 1343, conversation.rs 1315,
+skill_prompts.rs 1232, weather_client.rs 1182, maths/parser.rs 1152, the
+spotify client trio, radiobox-voice tools/ollama), then re-audit before P3.
+
 ## Why this exists
 
 The scratch-loop routes mechanical apply-style work to the **qwen-implementer
