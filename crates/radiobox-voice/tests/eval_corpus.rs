@@ -100,7 +100,7 @@ async fn ambiguous_query_today_picks_today_programme() {
 // ── Prod wrong-serve regression cases (2026-07-12 asked-vs-served audit) ──────
 //
 // Candidate lists mirror what the resolver actually returned on the Pi for
-// these queries (see .scratch/on-demand-search-accuracy/README.md). With the
+// these queries (see .scratch/search-improvements/README.md). With the
 // ranker dead, prod blind-played index 0 — Farming Today for "the today
 // programme". These pin the model's behaviour on the real misses, and double
 // as the think:false hallucination guard for the /api/chat switch.

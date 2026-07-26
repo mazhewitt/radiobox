@@ -1,0 +1,209 @@
+# Search improvements — one programme, staged
+
+Umbrella for making "play &lt;thing&gt;" find the right thing, across both providers,
+and **ask instead of guessing** when it isn't sure.
+
+Consolidated 2026-07-26 from three separate directories (`on-demand-search-accuracy`,
+`on-demand-catalog-index`, `spotify-query-extraction-misfires`) after an
+architecture review of the whole search surface. See [Forwarding map](#forwarding-map)
+for where each old file went.
+
+## The diagnosis
+
+Three user-visible symptoms, three different layers — not one broken component:
+
+| Symptom | Layer | Slice |
+|---|---|---|
+| "Play &lt;album&gt;" finds a random BBC programme | **routing** — bare `play X` can't reach Spotify | [[02-provider-routing-index-probe]] |
+| Confidently plays the wrong thing when it's close | **missing verdict layer** | [[03-never-blind-play]], [[05-resolution-verdict-and-confirm]] |
+| Can't ask for a thing you *describe* rather than name | **capability gap** | [[06-resolve-by-description]] |
+
+**Verdict: no rewrite.** The BBC ladder (catalog → merged T1+T3 → deterministic
+score → LLM tie-break) is sound and well-tested. Two structural facts explain
+nearly all of the pain:
+
+1. **Confidence exists in one place and is destroyed at every boundary.** The
+   claim phase is binary (`skills/mod.rs:207-208` — *"Registration order is the
+   policy — there is no confidence-ranking step"*). The classifier picker computes
+   a real `f32`, compares it to a threshold, and discards it — it isn't even
+   persisted to the activations buffer. BBC ranking has real bands
+   (`high_confidence 0.9 / min_plausible 0.4 / margin 0.3`, `ranking.rs:38-66`)
+   but the LLM's pick auto-plays with **no score floor** (`on_demand.rs:159-172`).
+   Spotify has no score at all: `SearchOutcome` is `Pick | Empty`
+   (`spotify/types.rs:209-215`), and it plays index 0 of whatever came back.
+
+2. **The "did you mean X?" dialogue is already built and has zero callers.**
+   `ClarificationKind::{WhichProgramme, PickFrom}` are documented as closed and
+   candidate-backed (`radiobox-voice/src/skill.rs:96-105`); `Clarification`
+   carries `candidates` (`skill.rs:141-158`); the decider builds a closed prompt,
+   parses `answer:<id>`, and validates it against the offered set
+   (`follow_up.rs:191-202`, `:350-351`); `RunAnswer` re-enters the originating
+   skill (`http/listen/follow_up.rs:145-192`). A grep for production constructors
+   of any closed kind returns nothing — the only clarifications ever built are the
+   *open* `RepeatThat` ones. **The road is paved and empty.**
+
+The deeper defect is asymmetry — BBC's design is the good one, and Spotify never
+got it:
+
+|  | BBC | Spotify |
+|---|---|---|
+| Match score | 0.0–1.0 symmetric (`candidatePick.ts:45-54`) | none |
+| Thresholds | 0.9 / 0.4 / 0.3 | none |
+| Candidates kept | full scored list | `limit=5` fetched, **4 discarded** |
+| Tie-break | LLM ranker | none |
+| Refuse path | yes | only on zero results |
+
+So the work is **extension, not replacement**: teach both providers to emit one
+shared verdict, then turn on the dialogue that already exists.
+
+```
+                     ┌─ Confident(pick) ─────────▶ play  (today's fast path)
+  search skill ──▶  ─┼─ Ambiguous{pick, alts} ───▶ PickFrom clarification ──▶ answer ──▶ play
+                     └─ Nothing ─────────────────▶ refuse
+```
+
+## Fast paths are preserved
+
+Nothing here touches the regex claims, the ~1 s catalog short-circuit (that's
+`DeterministicClear` at ≥0.9 — above the ambiguous band by construction), or the
+~50 µs classifier picker. The routing probe *removes* the ~600 ms picker LLM from
+bare-play turns, so those get **faster**.
+
+The only turns that get slower are ones that are currently wrong: a ~2 s spoken
+confirm replaces a stop, a rephrase and a retry. **The dialogue is paid for out of
+the wrong-answer budget, not the right-answer budget.**
+
+## Staging
+
+Ordered by dependency, not just value.
+
+**Stage 0 — gate. ✅ PASSED 2026-07-27.** [[01-verify-ranker-live-in-prod]]
+*(done)* — first `rank_path="llm_ranked"` ever seen in prod, `ollama_err=None`,
+clean round-trip. **Decision D1 is now backed by an observation**, stage 2 is
+building on verified ground, and the hosted-ranker contingency is stood down.
+The durable half — *will we know when it dies again?* — moved to
+[[10-ranker-liveness-probe]] *(ready-for-agent)*.
+
+**Stage 1 — routing.** [[02-provider-routing-index-probe]] *(ready-for-agent)* —
+the loudest symptom, fully specced, dependency shipped. **Fully self-contained:**
+single 0.9 threshold, no middle band, no dialogue, no dependency on stage 2. Start
+here.
+
+**Stage 2 — the conversation.** [[03-never-blind-play]] +
+[[05-resolution-verdict-and-confirm]] *(ready-for-agent, ship as ONE change)* —
+the shared verdict type plus the first production `PickFrom` callers. All three
+design decisions are now settled, so this is specified. Merged because 03's two
+paths are 05's only triggers; splitting them would open a window where an Ollama
+outage takes on-demand search dark for no benefit. Good candidate for promotion
+to an OpenSpec change.
+
+**Stage 3 — Spotify catches up.** [[04-spotify-match-confidence]]
+*(ready-for-human)* — Spotify currently *cannot* express uncertainty, so stage 2
+covers BBC only. This is the prerequisite for the dialogue reaching music, and it
+unlocks the nicest interaction in the programme: when both providers are unsure,
+"did you mean the programme, or the album?" One open question remains and is
+deliberately data-gated — pick the thresholds from the activations sample.
+
+**Stage 4 — resolve by description.** [[06-resolve-by-description]]
+*(needs-triage)* — re-framed 2026-07-26 from "latest album" to the general
+capability that contains it: resolving a thing the user *describes* rather than
+*names* ("the Doors album with Riders on the Storm on it", "Charli XCX's latest",
+"my Release Radar"). Three tiers, simplest first — relational (deterministic),
+metadata graph (MusicBrainz), world knowledge (hosted model). Orthogonal to
+everything above; can go any time. **Shares a root cause with stage 3** — see
+below.
+
+**Adjacent, off the critical path.** [[07-sounds-exclusives-catalog]] *(needs-info)*,
+[[08-spotify-query-extraction-misfires]] *(needs-info)*,
+[[09-mergedsearch-test-flake]] *(needs-triage — fix first if you're working
+stages 1–2; it flakes exactly the tests you'll be editing)*,
+[[10-ranker-liveness-probe]] *(ready-for-agent — keeps D1 true over time)*.
+
+## Decisions settled 2026-07-26
+
+Recorded here so the reasoning doesn't get lost; each is argued in full in its
+own issue.
+
+| # | Decision | Where |
+|---|---|---|
+| D1 | **Trust the ranker.** Its pick always plays; confirmation fires only on the two no-opinion paths (Ollama-down fallback, phonetic hits). ✅ **Contingency discharged — stage-0 gate passed 2026-07-27.** | [[05-resolution-verdict-and-confirm]] |
+| D2 | **Silence refuses.** No answer in the window = nothing plays. A sound-alike never plays without a human saying yes. | [[05-resolution-verdict-and-confirm]] |
+| D3 | **Dissolved by D1** — both remaining triggers are categorical, so there is no band width left to tune. | [[05-resolution-verdict-and-confirm]] |
+| — | **Probe uses one 0.9 threshold**, no middle band; below it falls through to Spotify. Keeps stage 1 independent. | [[02-provider-routing-index-probe]] |
+| — | **03 and 05 ship together**, so the interim refusal is never user-visible. | [[03-never-blind-play]] |
+| — | **Popularity breaks ties within a band only** — never lifts a candidate into a higher one. | [[04-spotify-match-confidence]] |
+| — | **Don't hardcode "latest".** Re-framed to general descriptive resolution — "latest" is one relation among several, not a feature. Supersedes the earlier albums-only scoping. | [[06-resolve-by-description]] |
+| — | **MusicBrainz for release dates**, where Spotify's edition-level catalog gets albums wrong. | [[06-resolve-by-description]] |
+| — | **Hosted model: stood down for the ranker** (gate passed — the all-local posture holds). Still additive for stage-4 Tier 3 world-knowledge queries. Would be this repo's first external dependency. | [[06-resolve-by-description]] |
+
+Deliberately left open, all data-gated rather than undecided: Spotify's strictness
+thresholds and whether near-ties are even common (both want the activations
+sample), and the reissue-dedup policy (wants a real discography payload).
+
+### The root cause under two stages
+
+Stages 3 and 4 look unrelated but aren't. `RawTrack` deserialises only
+`uri`, `name`, `popularity` (`search.rs:28-35`) — while Spotify's track objects
+carry a full `album` object and an `artists` array. **The Spotify response model
+is lossy**, and that single decision is upstream of:
+
+- no match confidence (no artist name to compare) → stage 3
+- no containment queries (no album on the track) → stage 4
+- no popularity tie-break (fetched, never read)
+
+Fixing the deserialisation once unlocks both. It is the cheapest high-leverage
+change in the programme.
+
+## Evidence — Pi prod logs, 2026-06-12 → 2026-07-12 (Loki, `on-demand ranked`)
+
+The empirical spine of the programme. Preserved from the original
+`on-demand-search-accuracy` investigation.
+
+| Asked (post-ASR) | Served | Verdict | Path |
+|---|---|---|---|
+| more or less (×2) | More or Less | ✓ | catalog_short_circuit |
+| miles david | Loose Ends (episode blurb contains "Miles From Kinshasa") | ✗ | fallback → index 0 |
+| nioni. | refused | ✓ correct refusal | low_confidence |
+| pm (×2) | PM | ✓ (index 0 happened to be right) | fallback → index 0 |
+| the charge of his death | Poetry Extra — The Charge of the Light Brigade | ~ plausibly right | fallback → index 0 |
+| the today programme | Farming Today | ✗ (wanted Today) | fallback → index 0 |
+| for my own correspondent | From Our Own Correspondent | ✓ (lucky index 0) | fallback → index 0 |
+| the world this weekend | The World This Weekend | ✓ | fallback → index 0 |
+| the fit programme | FIT ज़िंदगी | ✗ (ASR mishear of "food programme"; user retried) | catalog_short_circuit, score 1.0 |
+| the bbc food programme | The Food Programme | ✓ (the retry) | catalog_short_circuit |
+| the food chain | The Food Chain | ✓ | catalog_short_circuit |
+
+Note how many correct serves were *luck* — index 0 happening to be right. That is
+the band [[05-resolution-verdict-and-confirm]] exists to convert into a question.
+
+## Already shipped (context, not work)
+
+- `2026-07-07-catalog-from-podcast-directory` — the 1,009-title BBC podcast
+  directory replacing the 4-show curated catalog. The index [[02-provider-routing-index-probe]] probes.
+- `2026-07-12-unify-candidate-scoring` — one resolver-owned symmetric Unicode-aware
+  scorer; single-token and script-stripping loopholes closed.
+- `2026-07-12-add-rank-fallback-alerting` — the Grafana alert on aduki-nas that
+  makes a dead ranker visible. Why [[01-verify-ranker-live-in-prod]] is a watch,
+  not a rebuild.
+- `2026-06-25-continued-conversation-no-rewake` — the follow-up window primitive
+  [[05-resolution-verdict-and-confirm]] builds on.
+- Ranker `think:false` fix (`e49c93e`) — see [[01-verify-ranker-live-in-prod]].
+
+## Forwarding map
+
+| Old path | Now |
+|---|---|
+| `on-demand-search-accuracy/README.md` | this file (evidence table preserved above) |
+| `on-demand-search-accuracy/01-ranker-dead-thinking-timeout.md` | [[01-verify-ranker-live-in-prod]] (fix shipped; only the prod-verification thread stays open) |
+| `on-demand-search-accuracy/02-fallback-rate-alerting.md` | shipped → `archive/2026-07-12-add-rank-fallback-alerting` |
+| `on-demand-search-accuracy/03-unify-scoring-close-loopholes.md` | shipped → `archive/2026-07-12-unify-candidate-scoring` |
+| `on-demand-search-accuracy/04-confirm-the-guess.md` | [[05-resolution-verdict-and-confirm]] (widened to both providers) |
+| `on-demand-search-accuracy/05-mergedsearch-test-timeout-flake.md` | [[09-mergedsearch-test-flake]] |
+| `on-demand-catalog-index/01-podcasts-json-catalog.md` | shipped → `archive/2026-07-07-catalog-from-podcast-directory` |
+| `on-demand-catalog-index/02-provider-routing-index-probe.md` | [[02-provider-routing-index-probe]] |
+| `on-demand-catalog-index/03-sounds-exclusives-catalog.md` | [[07-sounds-exclusives-catalog]] |
+| `spotify-query-extraction-misfires/README.md` | [[08-spotify-query-extraction-misfires]] |
+
+Archived OpenSpec changes still cite the old paths as provenance. Those are
+historical records and were deliberately left unedited — this table is the
+forwarding address.

@@ -49,7 +49,7 @@ groups:
           runbook: >-
             deploy/nas/loki-grafana/README.md section "On-demand ranking
             alert"; outage post-mortem in
-            .scratch/on-demand-search-accuracy/01-ranker-dead-thinking-timeout.md
+            .scratch/search-improvements/01-verify-ranker-live-in-prod.md
         labels:
           service: radiobox
           surface: on-demand-ranking

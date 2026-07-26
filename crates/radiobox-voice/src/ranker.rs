@@ -255,7 +255,7 @@ mod tests {
         // gemma4:e4b-nvfp4 emits ~1,900 chars of thinking-mode reasoning
         // (~10s) on the ranker prompt, overrunning RANK_TIMEOUT_SECS on every
         // call — the ranker was 100% dead in prod for a month (see
-        // .scratch/on-demand-search-accuracy/01). The native /api/chat
+        // .scratch/search-improvements/01). The native /api/chat
         // endpoint with `think: false` is the fix; `stream: false` because
         // /api/chat streams by default.
         let response = json!({

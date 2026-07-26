@@ -164,7 +164,7 @@ The orchestrator logs exactly one `rank_path` per on-demand resolve
 (`crates/radiobox-orchestrator/src/on_demand.rs`). Ollama failure degrades
 *silently* to "play deterministic index 0", so a totally dead ranker looks
 healthy everywhere else — this hid a month-long outage (2026-06/07, see
-`.scratch/on-demand-search-accuracy/01-ranker-dead-thinking-timeout.md`).
+`.scratch/search-improvements/01-verify-ranker-live-in-prod.md`).
 Two provisioned surfaces make it visible (openspec:
 `add-rank-fallback-alerting`):
 
