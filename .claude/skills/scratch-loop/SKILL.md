@@ -1,18 +1,24 @@
 ---
 name: scratch-loop
-description: One iteration of the unattended agentic loop over ready-for-agent .scratch issues - pick the next loop-able issue, dispatch it to the cheapest capable model, verify with tests and a critic review, land the commit, update the issue. Run via /loop for continuous operation. Use when the user says "run the scratch loop", "work the agent queue", or "start the scratch-loop".
+description: One iteration of the unattended agentic loop over ready-for-agent .scratch issues - pick the next loop-able issue, dispatch it to the cheapest capable model, verify with tests and a critic review, land the commit, update the issue. Takes an optional .scratch subdirectory to scope the queue to one programme (e.g. "search-improvements"). Run via /loop for continuous operation. Use when the user says "run the scratch loop", "work the agent queue", or "start the scratch-loop".
 ---
 
 # Scratch loop — one iteration
 
 Each invocation performs ONE iteration: pick one issue, implement it, verify it, land it. The `/loop` harness (dynamic pacing) re-invokes this skill until the queue is empty.
 
+## 0. Scope
+
+If the skill was invoked with an argument naming a `.scratch/` subdirectory (e.g. `/scratch-loop search-improvements`), the queue is **that directory only** — never widen to the rest of `.scratch`, and treat "queue empty" in step 6 as "no qualifying items left in scope". With no argument the queue is all of `.scratch`.
+
+A scoped directory is usually a **programme** with a `README.md` that stages its issues in dependency order. When one exists, **the README's staging order wins over smallest-first** — it encodes couplings (shared test surfaces, "ship these two as one change", "fix this first") that the individual issue files don't. Read it before picking, and re-read it each iteration: landing an issue can unblock one the README had gated.
+
 ## 1. Pick
 
 Scan for candidates:
 
 ```
-grep -rl "Status: ready-for-agent" .scratch --include="*.md"
+grep -rl "Status: ready-for-agent" .scratch --include="*.md"     # or the scoped dir from step 0
 ```
 
 Read each candidate and re-verify the four loop-ability criteria — the label is a hint, not a guarantee:

@@ -1,7 +1,7 @@
 # Housekeeping: mergedSearch unit tests flake with 5 s timeouts under full-suite load
 
-Status: needs-triage — **fix this first if you're picking up
-[[02-provider-routing-index-probe]], [[03-never-blind-play]] or
+Status: ready-for-agent (re-triaged 2026-07-27) — **fix this first if you're
+picking up [[02-provider-routing-index-probe]], [[03-never-blind-play]] or
 [[05-resolution-verdict-and-confirm]]**: it flakes exactly the test file those
 slices edit, so you'd be debugging your own change against a noisy baseline.
 Reported: 2026-07-26
@@ -36,3 +36,19 @@ It isn't a search *improvement* — it's search *hygiene*. It lives here because
 
 - [[03-never-blind-play]] — adds the `phonetic` flag assertions to this file
 - [[02-provider-routing-index-probe]] — adds catalog-match coverage nearby
+
+## Comments
+
+**2026-07-27 — re-triaged `needs-triage` → `ready-for-agent`** so the scoped
+scratch-loop over this programme can pick it up first (it gates 02, 03 and 05).
+Meets all four loop-ability criteria: offline-verifiable by `make test-local`,
+clear test surface (the flaking file itself), no cross-service contract change.
+
+**Decision recorded to close the one open choice in "What":** *diagnose before
+you fix.* Establish whether it's cross-file pollution (shared catalog cache /
+unawaited mock leaking across parallel vitest files) or genuinely slow work.
+Bumping `testTimeout` is acceptable **only** if the work is legitimately heavy —
+a timeout bump that papers over state leaking between test files is not a fix,
+because the leak will resurface as wrong-value assertions once 02/03/05 add
+cases to this file. Evidence of which cause it was belongs in the landing
+comment.

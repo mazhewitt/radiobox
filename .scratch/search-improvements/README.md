@@ -115,9 +115,30 @@ below.
 
 **Adjacent, off the critical path.** [[07-sounds-exclusives-catalog]] *(needs-info)*,
 [[08-spotify-query-extraction-misfires]] *(needs-info)*,
-[[09-mergedsearch-test-flake]] *(needs-triage — fix first if you're working
+[[09-mergedsearch-test-flake]] *(ready-for-agent — fix first if you're working
 stages 1–2; it flakes exactly the tests you'll be editing)*,
 [[10-ranker-liveness-probe]] *(ready-for-agent — keeps D1 true over time)*.
+
+## Agent-loop order
+
+The scoped `scratch-loop` (`/loop /scratch-loop search-improvements`) works this
+programme in **this order**, which overrides the loop's default smallest-first
+rule — the sequencing below encodes couplings the individual issue files don't:
+
+1. **[[09-mergedsearch-test-flake]]** — first, unconditionally. It flakes the
+   test surface every later item edits; landing anything else against a 1-in-2
+   baseline wastes verification. Its fix must land *green twice* before item 2.
+2. **[[02-provider-routing-index-probe]]** — self-contained, single 0.9
+   threshold, no dependency on stage 2.
+3. **[[10-ranker-liveness-probe]]** — independent of 02; keeps D1 true over time.
+4. **[[03-never-blind-play]] + [[05-resolution-verdict-and-confirm]]** — last,
+   and as ONE change via OpenSpec promotion. Never split them: 03's two paths are
+   05's only triggers, and shipping 03 alone opens a window where an Ollama
+   outage takes on-demand search dark for no benefit. Not a qwen task — multi-file
+   and design-laden; dispatch Sonnet or implement in the main loop.
+
+Out of scope for the loop: 04 *(ready-for-human, data-gated thresholds)*, 06
+*(needs-triage)*, 07 and 08 *(needs-info — both blocked on real prod data)*.
 
 ## Decisions settled 2026-07-26
 
