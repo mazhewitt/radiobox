@@ -1,10 +1,12 @@
 # Stage 1: provider clues + index probe so "play billie eilish" routes to Spotify
 
 Status: promoted 2026-07-27 → `openspec/changes/provider-routing-index-probe/`.
-Task group 1 (the resolver endpoint) is implemented and landed; groups 2–4 (the
-orchestrator clues, the probe, the gates) are open, and **group 3 carries one
-open design decision that needs a human** — see the Comments entry below.
-Hard dependency (the podcast-directory catalog) shipped as
+**The probe is built and wired end to end** — resolver endpoint (group 1), the
+closed generic-BBC vocabulary and PID widening (2.4–2.6), and the probe client
+plus its routing phase (3.1–3.3) have all landed. Remaining: 3.4 (record the
+probe score in the activations buffer), group 4's gates, and 2.1–2.3 which need
+rewriting or closing rather than implementing (see below). Hard dependency (the
+podcast-directory catalog) shipped as
 `archive/2026-07-07-catalog-from-podcast-directory`. The loudest of the three
 symptoms.
 
@@ -145,16 +147,47 @@ from the parser — OpenSpec wants requirement prose on one physical line), and
 400. Also aligned the 400 body to the resolver's `{error:{kind,message}}`
 envelope and trued up a stale `podcast` keyword in the restated requirement.
 
-**Open decision for a human, blocking task group 3.** The issue's "known
-limitation" — routing music *by elimination* — collides with the documented
-`project_spotify_disambiguation` rule that "play some music" must not go to
-Spotify. I took the conservative reading in the proposal (the elimination default
-applies only when the utterance names a *specific subject*; a generic music
-request still falls through to the picker), but that settles only the two poles.
-The middle ground is undecided and shouldn't be guessed: **"play some jazz",
-"play the radio", "play a podcast", "play something"** — which of those should
-the probe hand to Spotify? Settle from the activations sample or by decision
-before group 3 implements the gate.
+**2026-07-27 (later) — the decision was taken with the user, and the slice is
+built.** D4–D8 in the programme README record it. The taxonomy (stations and
+programmes are BBC-only, music is Spotify-only, podcasts are on both and need a
+confident match) **dissolved** the "specific subject" gate: one 0.9 threshold
+decides. Measurement then gated the other half — replaying the README's own prod
+evidence table through the real 1,004-entry directory sends 8 of 11 utterances to
+Spotify, four of them unambiguously BBC, because Today, PM, The World at One,
+The World This Weekend and The News Quiz simply are not in `podcasts.json`. So
+the elimination default is gated on [[07-sounds-exclusives-catalog]] and only the
+≥0.9 fast path shipped.
+
+Landed since promotion:
+
+- **2.4–2.6** — the closed generic-BBC vocabulary ("the radio" → live Radio 4,
+  "the news" → brand `p002vsmz`, fully anchored so "the news quiz" is untouched),
+  a `BbcSkill::dispatch` fix (it called `dispatch_live_station` unconditionally,
+  so an Audio playable would have panicked), and the resolver's raw-PID
+  passthrough widened to `[bmp]` with non-catalog PIDs contributed as tier3
+  brand candidates — without that, "play the news" failed the turn outright,
+  because `source: 'tier1'` asserts an RSS feed that Sounds-only brands lack and
+  the tier1 cascade has no fallback.
+- **3.1–3.3** — the probe client (every failure collapses to `None`, 300 ms
+  timeout), the routing phase between claim and picker, the `index_probed`
+  route_path, and an `orch.catalog_probe` span with `routed` /
+  `below_threshold` / `miss_or_error` outcomes.
+
+**Still open:**
+
+- **3.4** — the probe score is not yet recorded in the activations buffer, so the
+  0.9 threshold is not actually re-tunable from production data yet, which is the
+  stated rationale for the new route_path. Next task.
+- **2.1–2.3 need rewriting or closing, not implementing.** The premise is wrong:
+  "play X on spotify" already claims (it contains `spotify`, and
+  `spotify_search_fallback_tests.rs` covers it end to end), and "play X on the
+  bbc" already claims via `\bbbc\b`. So the clue patterns are not a routing fix.
+  At most they are a latency optimisation — extracting the subject deterministically
+  instead of paying the BBC scoped LLM.
+- **The PID-shape false positive**, recorded in the change's tasks.md: PID
+  detection infers from string shape, so any 8-character word matches
+  (`midnight`, `portrait`, `platform`). Needs a decision — require a digit, or
+  carry the PID in an explicit field — before bare-play ever routes to Spotify.
 
 ## Related
 

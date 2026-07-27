@@ -84,10 +84,20 @@ building on verified ground, and the hosted-ranker contingency is stood down.
 The durable half — *will we know when it dies again?* — moved to
 [[10-ranker-liveness-probe]] *(ready-for-agent)*.
 
-**Stage 1 — routing.** [[02-provider-routing-index-probe]] *(ready-for-agent)* —
-the loudest symptom, fully specced, dependency shipped. **Fully self-contained:**
-single 0.9 threshold, no middle band, no dialogue, no dependency on stage 2. Start
-here.
+**Stage 1 — routing. ✅ BUILT 2026-07-27** (the ≥0.9 half).
+[[02-provider-routing-index-probe]] — promoted to
+`openspec/changes/provider-routing-index-probe/` and landed across five loop
+iterations: resolver `GET /catalog/match`, the closed generic-BBC vocabulary,
+b/m/p PID passthrough, the probe client, and the routing phase between claim and
+picker. A confident match now skips the ~600 ms picker LLM. The Spotify
+elimination default is **not** shipped — see stage 4a.
+
+**Stage 4a — the gate nobody expected.** [[07-sounds-exclusives-catalog]] moved
+onto the critical path: `podcasts.json` doesn't contain Today, PM, The World at
+One, The World This Weekend or The News Quiz, so "no BBC match" is not yet
+evidence of "not on the BBC" — 8 of 11 utterances from the prod evidence table
+below would go to Spotify, four of them wrongly. Data source found and measured:
+the BBC `/programmes` A–Z JSON index, 15,257 currently-playable titles.
 
 **Stage 2 — the conversation.** [[03-never-blind-play]] +
 [[05-resolution-verdict-and-confirm]] *(ready-for-agent, ship as ONE change)* —
@@ -133,11 +143,13 @@ rule — the sequencing below encodes couplings the individual issue files don't
 1. ~~**[[09-mergedsearch-test-flake]]**~~ — ✅ **done 2026-07-27**, green twice.
    The baseline is clean; start at item 2.
 2. **[[02-provider-routing-index-probe]]** — promoted 2026-07-27 to
-   `openspec/changes/provider-routing-index-probe/`. Task group 1 (resolver
-   `GET /catalog/match`) landed; groups 2–4 remain. **Group 3 is blocked on a
-   human decision** — where the elimination default stops ("play some jazz",
-   "play the radio", "play something"). Continue this change before picking new
-   `.scratch` items.
+   `openspec/changes/provider-routing-index-probe/`, and **the probe is now
+   built and wired**: resolver endpoint, generic-BBC vocabulary, PID widening,
+   probe client and its routing phase have all landed. The elimination-default
+   decision that was blocking it is settled (D4–D8) and gated on stage 4a below.
+   Remaining: 3.4 (activations recording), group 4's gates, and 2.1–2.3 which
+   need rewriting or closing — their premise is wrong, both clue phrasings
+   already claim today.
 3. **[[10-ranker-liveness-probe]]** — independent of 02; keeps D1 true over time.
 4. **[[03-never-blind-play]] + [[05-resolution-verdict-and-confirm]]** — last,
    and as ONE change via OpenSpec promotion. Never split them: 03's two paths are
