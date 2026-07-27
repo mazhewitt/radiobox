@@ -42,12 +42,28 @@ for exclusives.
    a different staleness signal (re-crawl cadence, or verify at play time and
    evict on failure).
 
-## Suggested first step
+## First steps
 
-Before building any crawler: instrument/query the resolver logs for a fortnight of
-T3 search queries that the directory catalog and routing probe didn't catch. If
-the tail is three shows, hand-curate them and stop. If it's broad, build the
-category crawl.
+Rewritten 2026-07-27 after triage closed the open questions. The original plan —
+wait a fortnight for T3 query logs to size the tail — is superseded: the index is
+enumerable, so there is no tail to measure first.
+
+1. **Play-time brand→episode resolution (D12).** Task zero, because without it the
+   index's headline entries (PM, Today, TWTW are all brands) score 1.0 and then
+   fail the turn. `GET /programmes/<brand>/episodes/last.json` supplies a playable
+   child in one request. At play time, not crawl time — episodes churn daily, so a
+   baked-in child is stale within a day.
+2. **Size the win.** Of the ~11k radio-owned A–Z entries, how many are NOT already
+   in `podcasts.json`? That difference, not the raw 15,257, is what this index
+   adds.
+3. **Then build**, per the slice decided at triage (radio brands + series, bare
+   episodes dropped, titles un-inverted) — and keep it OUT of `catalogCache`,
+   whose membership is itself the claim that an RSS feed exists.
+
+Superseded hypotheses, recorded so nobody re-tests them: a geofence, and a
+live/rolling-vs-discrete split. Both were measured and killed — documentaries and
+archive comedy fail brand resolution exactly like the daily news strands, and the
+search path resolves fine through the same browser, VPN and session.
 
 ## Where it lives
 
@@ -101,20 +117,51 @@ reuse the fetch/snapshot/parse seam rather than needing new infra. **No Playwrig
 crawl needed** — option 1 in the old open-questions list is obsolete, and so is the
 "probe undocumented RMS endpoints" option.
 
-**A fifth caveat, learned the hard way on 2026-07-27 and the most important of
-them: brand PIDs are not playable.** Building "play the news" against the BBC
-News brand `p002vsmz` failed in prod-shaped testing — `/sounds/play/p002vsmz`
-returns 404, a brand has no media of its own, and the resolver's tier3 path
-cannot extract a VPID from a brand page. It only worked once retargeted to the
-*series* underneath it (`p02nq0gn`, Global News Podcast), which has an RSS feed.
+**A fifth caveat, and the most important one: a brand PID is not a playable
+address.** This surfaced building "play the news" — the BBC News brand
+`p002vsmz` failed in prod-shaped testing, which is why that vocabulary entry
+points at the Global News Podcast series instead (D9).
 
-That matters here because the A–Z index is **1,401 brands / 477 series / 1,332
-episodes** in the sampled letters — so a naive import would fill the catalog with
-brand PIDs that score beautifully and then fail to play. Either the index must
-resolve each brand to a playable child at build time, or the resolver needs
-brand→latest-episode resolution before this index is usable. Neither exists
-today. This probably reshapes the "which slice to keep" question below more than
-anything else in this file.
+Measured against the dev VM's resolver on 2026-07-27 (VPN connected,
+`detected_country: GB`, Sounds session authenticated, browser warm):
+
+```
+resolve by BRAND pid  →  /sounds/brand/<pid>   1 success / 10 attempts
+    b006qnz4 The World This Weekend  resolved once, then failed twice on retry
+    b006qskw PM · b006qj9z Today · p002vsmz BBC News        failed
+    b08zxctj Waco (doc series) · b00cf9wv Take It From Here (archive comedy)
+    m0025c0k The Naked Week (weekly) · m000qztv Naga Munchetty (daily)
+    m001n63s Wake Up with Radio Wales (daily) · p0376pcf A Name to Remember (WS doc)
+                                                          all failed
+
+resolve by SEARCH     →  /sounds/play/<vpid>   works
+    "play the news quiz" → b018g262, source tier3, playing
+```
+
+Every failure is the same error: `page.goto: Navigation to
+"https://www.bbc.co.uk/sounds/brand/<pid>" is interrupted by another navigation
+to "about:blank"`.
+
+**The discriminator is URL shape, not content type.** Two hypotheses were tested
+and killed: a geofence (VPN reports GB and the search path resolves fine through
+the same browser and session) and a live/rolling-vs-discrete split (documentaries
+and archive comedy fail exactly like the daily news strands). What survives is
+that `/sounds/brand/<pid>` does not reliably render a scrapeable page, while
+`/sounds/play/<vpid>` does — so a *brand* is a catalogue node, not an address you
+can play.
+
+Why that matters here more than anything else in this file: the A–Z index is
+**1,401 brands / 477 series / 1,332 episodes** across the sampled letters, and
+brand PIDs are exactly what it would hand the resolver. Importing them wholesale
+fills the catalog with entries that score 1.0 and then fail the turn — strictly
+worse than not matching them at all, because a no-match falls through to search
+(which works) whereas a confident-but-unplayable match does not.
+
+So the index needs one of: a build-time resolution of each brand to a playable
+child, a resolver-side brand→latest-episode step, or a build-time playability
+check that simply drops what won't resolve. Note the podcast directory sidesteps
+this entirely by carrying a feed URL per entry — that is the property this index
+lacks, and it is the whole difficulty.
 
 **Four further caveats to design around:**
 
