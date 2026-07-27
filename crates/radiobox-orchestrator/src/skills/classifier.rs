@@ -343,6 +343,43 @@ mod tests {
         assert!(conf > 0.5);
     }
 
+    /// voice-help regression, live incident 2026-07-27: the shipped
+    /// weights (trained before the help skill existed) routed "what can
+    /// you do?" to `weather` at 0.94 confidence — over the 0.6 hybrid
+    /// threshold — so the aggregator (which owns the `help` tool) never
+    /// saw the turn and the user got the no-route apology. Help questions
+    /// MUST classify as `llm_fallthrough`; this pins the COMMITTED
+    /// weights file, so a retrain that regresses it fails here.
+    #[test]
+    fn committed_weights_route_help_questions_to_the_aggregator() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("data")
+            .join("picker_weights.json");
+        let c = Classifier::load_from_path(&path).expect("load committed picker weights");
+        // The 0.6 threshold is prod's RADIOBOX_SKILL_PICKER_CONFIDENCE_THRESHOLD:
+        // below it the hybrid picker falls back to the LLM picker, so a
+        // low-confidence wrong pick is tolerable; a confident one is not.
+        for utt in [
+            "what can you do?",
+            "can you tell me about your capabilities?",
+            "how do timers work?",
+            "how do I set a timer?",
+            "can I set two timers at once?",
+            "how does the shopping list work?",
+        ] {
+            let (id, conf) = c.predict(utt);
+            assert!(
+                id == "llm_fallthrough" || conf < 0.6,
+                "help question {utt:?} confidently picked {id:?} at {conf:.2} — \
+                 must route to the aggregator (llm_fallthrough) or fall below \
+                 the hybrid threshold"
+            );
+        }
+        // Question-shaped COMMANDS must keep their confident direct routes.
+        let (id, _) = c.predict("what's the weather today");
+        assert_eq!(id, "weather", "weather question must still route to weather");
+    }
+
     #[test]
     fn load_rejects_mismatched_shapes() {
         let bad = TfidfLrWeights {
