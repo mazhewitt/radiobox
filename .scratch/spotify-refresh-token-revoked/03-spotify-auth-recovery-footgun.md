@@ -1,6 +1,6 @@
 # `make spotify-auth` without PI_HOST strands the token — recovery silently doesn't recover
 
-Status: FIXED 2026-07-12 (pending prod deploy) — implemented (a) + (c): `make spotify-auth` now delivers to the Pi by default (LOCAL=1 for the old local-write mode), and `do_refresh` reloads a differing on-disk token after any degraded outcome and retries once, so a bare scp heals the box without a restart. (b) auto-restart deliberately skipped — (c) makes it unnecessary
+Status: FIXED 2026-07-12 — DEPLOYED to prod 2026-07-14 (Loki deploy trace, see Comments); closeable — implemented (a) + (c): `make spotify-auth` now delivers to the Pi by default (LOCAL=1 for the old local-write mode), and `do_refresh` reloads a differing on-disk token after any degraded outcome and retries once, so a bare scp heals the box without a restart. (b) auto-restart deliberately skipped — (c) makes it unnecessary
 Priority: medium
 Reported: 2026-07-08
 Reporter: mazda (prod — observed during the 2026-07-08 recurrence diagnosis)
@@ -69,3 +69,7 @@ c. **Self-heal on token replacement (removes the restart requirement entirely):*
   longer sticky-until-restart. Tests:
   `refresh_4xx_reloads_newer_disk_token_and_recovers`,
   `boot_degraded_client_recovers_when_token_delivered_to_disk`.
+- 2026-07-18 (housekeeping sweep): DEPLOYED — the last Pi Ansible run
+  (2026-07-14 21:15, Loki journal trace) postdates the fix commit. The
+  self-heal reload path is live on prod; it hasn't been exercised live yet
+  (needs the next real revocation, which is fine). Closeable.

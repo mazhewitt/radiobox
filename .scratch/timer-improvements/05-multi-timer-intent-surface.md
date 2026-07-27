@@ -1,12 +1,23 @@
 # Multi-timer intent surface: schemas, prompts, regexes, disambiguation
 
-Status: needs-triage
+Status: ready-for-human (re-triaged 2026-07-21) — hard-blocked on 03 and 04 (neither implemented), and the acceptance gate needs per-quant corpus replay against the prod gemma nvfp4 on the Mac Studio; nvfp4 prompt-drift risk means a human reviews replay results
 Reported: 2026-07-07
 Reporter: mazda (from the timer-stack review session)
 
 Part 3 of 3 of multi-timer. Depends on 03 (service selectors exist) and
 04 (fire pipeline announces labels). **Riskiest layer — land last, gate
 through the corpus-replay tests.**
+
+Cross-filed from voice-help (2026-07-22 spike + 2026-07-26 change): the
+prod extractor today parses 'set another timer for five minutes' / 'set
+another five minute timer' / 'set one more timer for five minutes' as
+**extend_timer**, and 'set a/start a second timer for five minutes' as
+no-tool-call — add these to this issue's corpus. Until this lands, the
+help docs only teach 'set a NEW timer …' (enforced by
+`help_topics::doc_shape_tests::timer_docs_do_not_teach_forbidden_multi_timer_phrasings`);
+when this issue ships label/selector phrasings, update
+`radiobox_common::help_topics::TIMERS` (multiple subtopic) and that test
+together.
 
 ## Surfaces that change (all four must stay in sync)
 

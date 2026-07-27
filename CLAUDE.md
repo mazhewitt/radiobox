@@ -23,12 +23,14 @@ Voice-controlled BBC audio player. See design/DESIGN.md for full architecture.
 - Browser automation uses the accessibility tree (ARIA roles), never CSS selectors
 - Content access prefers the simplest tier that works (RSS > API > browser)
 - Development is done on main unless explicity directed
+- Version control is **jj (Jujutsu), colocated** (`.jj` beside `.git`) — git tooling still works. For parallel/second sessions use jj workspaces, not git worktrees; see the `jj-workspaces` skill (`.claude/skills/jj-workspaces/`).
 
 ## Development environment
 
 - Development happens on a MacBook laptop
 - The VM (radiobox-vm) runs on the laptop under VMware Fusion with NAT networking — with dev ASR and Ollama on laptop
 - Prod is RadioBox Pi with ASR and ollama on Mac Studio
+- **Prod deploys ship the working tree they run from.** Never run `make update-pi` / `deploy-pi` / `deploy-macstudio` from a checkout carrying unrelated WIP — for hotfixes, create a clean jj workspace off main (`jj workspace add --revision main ~/radiobox-hotfix`), make only the fix there, and deploy from that workspace.
 
 ## Testing
 

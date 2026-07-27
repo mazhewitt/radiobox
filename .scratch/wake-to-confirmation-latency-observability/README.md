@@ -1,6 +1,6 @@
 # Wake-to-confirmation latency observability per dispatch path
 
-Status: needs-triage
+Status: ready-for-human (re-triaged 2026-07-21) — premise is stale: the 2026-06-18 wake-loop refactor collapsed the described 4 dispatch paths to 2, so the path taxonomy must be redesigned against current satellite/src/wakeword.py; also adds a dispatch_path field to POST /listen (cross-service contract change) + an activations-buffer spec delta. Note: unblocked on the span side by span-archive-missing-orchestrator-spans/01 (bare-JSON emitter decided 2026-07-21)
 
 ## What
 

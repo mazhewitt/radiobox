@@ -1,6 +1,6 @@
 # Better-TTS readiness: single TTS seam + the canned re-bake story
 
-Status: needs-triage
+Status: ready-for-human (re-triaged 2026-07-21) — TTS engine choice is explicitly a user decision, and keep-vs-retire of the canned-WAV layer is open; promotes via /opsx:propose once the engine is chosen
 Reported: 2026-07-07
 Reporter: mazda (from the timer-stack review session)
 

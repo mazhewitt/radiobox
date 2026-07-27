@@ -1,6 +1,6 @@
 # Clip-corpus auto-labelling + offline wake-model evaluation
 
-Status: needs-triage
+Status: needs-info (re-triaged 2026-07-21) — blocked on ~2 weeks of clip accumulation + the NAS wake-clips receiver being deployed; re-triage once the corpus exists
 
 Blocked on: corpus accumulation (~2 weeks of clips) + the NAS wake-clips
 receiver being built (`deploy/nas/loki-grafana/README.md` §"Wake-clip

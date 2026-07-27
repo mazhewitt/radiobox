@@ -1,6 +1,6 @@
 # Issue: transient BBC MediaSelector `selectionunavailable` added 11 s to /play
 
-Status: needs-triage
+Status: needs-info (re-triaged 2026-07-21) — blocked on prod Loki frequency count (how common is selectionunavailable?) and on accounting for the ~10 s after the 838 ms MediaSelector miss; mitigation choice (parallel mediaset fallback vs stream-URL cache vs progress filler) deferred until that data exists
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod incident, turn `a3578406-ffc7-471c-be50-b6cb0862fb10`)

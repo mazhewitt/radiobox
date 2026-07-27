@@ -1,6 +1,6 @@
 # Multi-timer fire pipeline: announce which timer fired, handle overlapping fires
 
-Status: needs-triage
+Status: ready-for-human (re-triaged 2026-07-21) — open decisions remain (queue vs coalesce overlapping fires, stop-drains-queue, new-timer-while-ringing) and depends on 02 (TTS) + 03 (core service); 03's cap decision landed 2026-07-21 so this is next in the decision queue once 03 is implemented
 Reported: 2026-07-07
 Reporter: mazda (from the timer-stack review session)
 

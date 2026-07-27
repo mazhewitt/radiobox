@@ -1,6 +1,6 @@
 # Train a custom verifier (second-stage model) on the household corpus
 
-Status: needs-triage
+Status: needs-info (re-triaged 2026-07-21) — blocked on 02's labelled corpus (≥50 true + ≥50 false, ~2–3 weeks accumulation); .pkl shipping (image bake vs host volume) and verifier threshold decisions deferred until training data exists
 
 Blocked on: 02's labelled corpus (the verifier trains directly on those
 clips — roughly ≥50 true + ≥50 false is the practical floor, ~2–3 weeks

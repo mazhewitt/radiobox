@@ -1,6 +1,6 @@
 # Spotify degraded state is invisible to /health and verify-pi — revoked token was a silent 11-day outage
 
-Status: FIXED 2026-07-12 (pending prod deploy) — /health now carries an informational `spotify {configured, degraded, reason}` block (never flips overall status), and the verification role asserts `not spotify.degraded` on prod (`when: not spotify_mock_enabled`)
+Status: FIXED 2026-07-12 — DEPLOYED to prod 2026-07-14 (confirmed via Loki deploy trace, see Comments); closeable — /health now carries an informational `spotify {configured, degraded, reason}` block (never flips overall status), and the verification role asserts `not spotify.degraded` on prod (`when: not spotify_mock_enabled`)
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod — "sorry spotify isn't authorised" recurrence, diagnosed same day)
@@ -71,3 +71,10 @@ diagnosis. Mean-time-to-detect was bounded by kitchen usage, not by monitoring.
   `spotify_mock_enabled`. Optional deeper token-events check (item 4) NOT done —
   largely obsoleted by the new self-heal reload (issue 03c): a post-restart box
   attempts a refresh lazily and now recovers from a delivered token by itself.
+- 2026-07-18 (housekeeping sweep): DEPLOYED — the last Pi Ansible run was
+  2026-07-14 21:15 (Loki journal trace), which postdates the fix commit
+  (8cb01a1, 2026-07-12), so the `/health` spotify block and the prod verify
+  assertion are live. Loki shows no spotify `degraded` lines since 2026-07-12
+  and refresh tokens rotating + persisting normally. Direct `/health` probe
+  was not run (prod SSH not authorised in that session); confidence is the
+  deploy trace + quiet logs. This sub-issue can be closed.

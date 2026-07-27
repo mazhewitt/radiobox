@@ -50,3 +50,9 @@ producer-resync behaviour is measured and made reliable.
 - Parent change spec scenario "Kitchen audio recovers after the XVF re-enumerates"
   (speaker-zones) remains only *partially* satisfied until this lands — masking removes
   the contention cause, but a contention-free re-enumeration wedge is not yet auto-healed.
+- 2026-07-18 (housekeeping sweep): no NATURAL re-enumeration since the
+  2026-07-12 storm. Loki shows the replug + pcm-restore oneshots firing only
+  during deploy-time verify probes (2026-07-13 06:06, 2026-07-14 18:03), both
+  completing cleanly (`Finished … pcm-restore` ~12 s after trigger). D4 is
+  holding; the remaining engine-healthcheck strengthening (detect a wedge from
+  a cause other than re-enumeration) is still the only open item.

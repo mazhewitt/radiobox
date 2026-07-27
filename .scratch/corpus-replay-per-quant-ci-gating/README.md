@@ -1,6 +1,6 @@
 # Corpus-replay harness needs per-quant CI gating
 
-Status: needs-triage
+Status: needs-info (deferred 2026-07-21, user decision) — runner choice (Mac Studio over LAN vs pinned-digest container) explicitly deferred until more data; note the risk stands: quant swaps / Ollama upgrades still reach the household with no automated signal (this class of drift has bitten twice — 0.30.9 tool-call regression, KV-cache nondeterminism)
 Reported: 2026-05-18
 Reporter: mazda (called out as a follow-up in `tighten-voice-turn-latency-budget` design.md and surfaced concretely by the laptop-vs-Mac-Studio nondeterminism observed at deploy time)
 
@@ -47,6 +47,20 @@ Without this, a future "bump to gemma5" or "ollama 0.4.0 → 0.5.0" PR
 could ship a routing regression with no automated signal. The household
 is the canary today; CI should be.
 
+## Scope note (2026-07-27): the aggregator replay is not the whole route
+
+The voice-help rollout proved the gap concretely: G2 aggregator replay +
+closed-loop both passed on the prod endpoint, yet live "what can you do?"
+turns failed — the **picker classifier** (in front of the aggregator)
+confidently misrouted them to `weather` at 0.94. The LLM-prompt replay can
+never see that layer. Whatever CI gate this issue lands must ALSO replay
+the routing decision (claim → classifier/picker → aggregator) over the
+corpus — `crates/radiobox-orchestrator/tests/corpus_routing_matrix.rs` and
+the committed-weights regression test
+(`classifier::tests::committed_weights_route_help_questions_to_the_aggregator`)
+are the seams to build on. New aggregator-only tools MUST ship classifier
+corpus rows (`sounds/picker_aug.csv`) in the same change.
+
 ## Cross-references
 
 - `crates/radiobox-voice/tests/corpus_replay.rs` — the harness.
@@ -54,3 +68,5 @@ is the canary today; CI should be.
   the fixture (Mac Studio nvfp4 baseline).
 - Memory `project_ollama_hybrid_think` — context on why routing
   stability is load-bearing.
+- `.scratch/voice-help/05-tts-timeout-and-error-taxonomy.md` — the
+  incident write-up that exposed the routing-layer gap.

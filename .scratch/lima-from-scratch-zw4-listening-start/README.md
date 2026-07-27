@@ -1,6 +1,6 @@
 # Lima from-scratch verify: Probe ZW4 (/listening/start) fails on the null-audio guest
 
-Status: needs-triage (filed 2026-06-14) — pre-existing, NOT caused by stop-speaker-when-spotify-degraded; confirmed green on the real Pi.
+Status: resolved (re-triaged 2026-07-21) — already fixed by commit e8c7a41 (2026-07-07): verify.sh `orchestrator_listening_start_ready` now accepts state/zone/chime_ducked/spotify envelopes (the suggested fix 1, broadened), and the commit identified the real root cause (null-audio host's effective zone is living_room → zone branch, not Spotify). Closeable — archive this directory.
 
 ## Symptom
 
