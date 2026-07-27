@@ -5,9 +5,18 @@ description: Run parallel Claude Code sessions with jj (Jujutsu) workspaces inst
 
 # jj workspaces — parallel sessions without git worktrees
 
-This repo is **colocated**: `.jj/` sits next to `.git/`, so every `git`-based tool
-(Ansible deploys, `make test-*`, `graphify update`, Claude Code itself) still sees a
-normal git repo. jj just gives a lighter model for running **parallel sessions**.
+The **primary** checkout is colocated: `.jj/` sits next to `.git/`, so every
+`git`-based tool (`make test-*`, `graphify update`, Claude Code itself) sees a normal
+git repo there. jj just gives a lighter model for running **parallel sessions**.
+
+Note the asymmetry: only the primary checkout is colocated. A `jj workspace add`
+checkout has `.jj` and **no `.git`**, so anything shelling out to `git` from a
+secondary workspace fails with `fatal: not a git repository`. Deploys used to be in
+that category; `deploy/_lib/source_rev.py` now resolves image-tag revisions from
+whichever VCS the checkout has, so `make deploy-*` / `update-pi` work from a workspace
+(that is what makes CLAUDE.md's clean-workspace hotfix procedure viable). If you add a
+new `git` shell-out under `deploy/`, make it go through that helper or it will
+reintroduce the same breakage.
 
 The mental shift: in jj the working copy is **always already a commit** (`@`, an
 anonymous change). Nothing is "uncommitted floating on main." Each parallel session

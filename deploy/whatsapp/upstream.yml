@@ -1,6 +1,6 @@
 ---
 # Upstream whatsmeow bridge pin for verygoodplugins/whatsapp-mcp.
 # Bump this value (and commit it) to take a new upstream version. The commit
-# itself becomes part of `whatsapp_image_tag` via _service_last_commit_map['whatsapp'],
+# itself becomes part of `whatsapp_image_tag` via _service_rev_map['whatsapp'].commit,
 # so the tag changes and the build cache is invalidated.
 whatsapp_bridge_commit_sha: "ba186471a057da8fa9c908e2e3edfcf9f483acc1"

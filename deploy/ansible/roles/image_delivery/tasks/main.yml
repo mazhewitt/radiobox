@@ -13,7 +13,7 @@
 - name: Load whatsapp upstream bridge pin
   # whatsapp_bridge_commit_sha lives in deploy/whatsapp/upstream.yml (not
   # group_vars/all.yml) so that bumping the pin is itself a commit touching
-  # deploy/whatsapp/**, which advances _service_last_commit_map['whatsapp']
+  # deploy/whatsapp/**, which advances _service_rev_map['whatsapp'].commit
   # and therefore the local-rev segment of whatsapp_image_tag.
   ansible.builtin.include_vars:
     file: "{{ playbook_dir }}/../../deploy/whatsapp/upstream.yml"
@@ -44,28 +44,48 @@
         cmd: 'podman tag "{{ alloy_upstream_image }}" "{{ alloy_local_image }}"'
       changed_when: false
 
-# --- Resolve per-service image revision tags from git state ---
+# --- Resolve per-service image revision tags from version-control state ---
 #
 # Tag layout per service: <last-commit-short-sha>           when service paths are clean
 #                         <last-commit-short-sha>-dirty-<epoch> when service paths are dirty
 #
-# Each service's rev is computed from `git log -1 -- <paths>` for the path map
-# declared in vars/main.yml (`image_service_paths`). This is the commit that
-# last touched that service's build inputs; commits to unrelated services do
-# NOT bump it. Together with the per-service `creates:` guards below, the
-# effect is: a commit touching only one service rebuilds and re-transfers
-# only that service's image.
+# Each service's rev is the last commit touching the path map declared in
+# vars/main.yml (`image_service_paths`); commits to unrelated services do NOT
+# bump it. Together with the per-service `creates:` guards below, the effect
+# is: a commit touching only one service rebuilds and re-transfers only that
+# service's image.
+#
+# Resolution is delegated to deploy/_lib/source_rev.py rather than shelling out
+# to `git` here, because this repo is jj-colocated and the hotfix procedure in
+# CLAUDE.md ("clean jj workspace off main, deploy from there") yields a checkout
+# with only `.jj` and no `.git` — every git call in this role used to die with
+# `fatal: not a git repository`. The helper detects the VCS at the repo root
+# and answers from whichever is present. It has unit coverage proving the jj
+# backend agrees with the git backend on the real path map above
+# (deploy/_lib/tests/test_source_rev.py, run by `make test-local`).
+#
+# NOTE: do NOT add ignore_errors/failed_when: false here. The dirty flag is the
+# cache-invalidation mechanism — clean yields a bare `<sha>` tag and the
+# `creates:` guards then skip rebuild and re-transfer. A lenient failure would
+# tag a dirty tree as clean and silently ship the previously built image while
+# reporting success.
 #
 # The deploy epoch is evaluated via `lookup('pipe', ...)`, not `ansible_date_time.epoch`,
 # because the latter is cached for ~1h by gather_facts — two dirty deploys
 # from the same source within that hour would otherwise share the same
 # `-dirty-<epoch>` tag, defeating cache invalidation.
 
-- name: Get HEAD short SHA (fallback for new service paths)
+- name: Resolve per-service source revisions from version control
+  # argv (no shell): the JSON path map contains `:(exclude)...` pathspecs whose
+  # parens /bin/sh would read as subshell syntax. argv bypasses the shell so the
+  # token arrives verbatim.
   ansible.builtin.command:
-    cmd: git rev-parse --short HEAD
-    chdir: "{{ playbook_dir }}/../.."
-  register: _git_short_sha
+    argv:
+      - python3
+      - "{{ playbook_dir }}/../../deploy/_lib/source_rev.py"
+      - "{{ playbook_dir }}/../.."
+      - "{{ image_service_paths | to_json }}"
+  register: _source_rev_result
   delegate_to: localhost
   become: false
   run_once: true
@@ -74,79 +94,45 @@
 - name: Compute deploy epoch (uncached; used for per-service dirty suffix)
   ansible.builtin.set_fact:
     _radiobox_deploy_epoch: "{{ lookup('pipe', 'date +%s') }}"
-    _head_short_sha: "{{ _git_short_sha.stdout | trim }}"
+    _source_rev: "{{ _source_rev_result.stdout | from_json }}"
   run_once: true
 
-- name: Resolve last-touch commit per service
-  # argv (no shell): pathspecs like `:(exclude)resolver/chromium/` contain
-  # parens that /bin/sh would interpret as subshell syntax. Passing as argv
-  # bypasses shell entirely so git sees the token verbatim.
-  ansible.builtin.command:
-    argv: "{{ ['git', 'log', '-1', '--format=%h', '--'] + item.value }}"
-    chdir: "{{ playbook_dir }}/../.."
-  loop: "{{ image_service_paths | dict2items }}"
-  loop_control:
-    label: "{{ item.key }}"
-  register: _service_last_commits
-  delegate_to: localhost
-  become: false
-  run_once: true
-  changed_when: false
-
-- name: Resolve per-service dirty status
-  ansible.builtin.command:
-    argv: "{{ ['git', 'status', '--porcelain', '--'] + item.value }}"
-    chdir: "{{ playbook_dir }}/../.."
-  loop: "{{ image_service_paths | dict2items }}"
-  loop_control:
-    label: "{{ item.key }}"
-  register: _service_dirty_status
-  delegate_to: localhost
-  become: false
-  run_once: true
-  changed_when: false
-
-- name: Build per-service last-commit lookup table
+- name: Expose resolved head SHA and per-service revision map
   ansible.builtin.set_fact:
-    _service_last_commit_map: "{{ _service_last_commit_map | default({}) | combine({item.item.key: item.stdout}) }}"
-  loop: "{{ _service_last_commits.results }}"
-  loop_control:
-    label: "{{ item.item.key }}"
+    _head_short_sha: "{{ _source_rev.head }}"
+    _service_rev_map: "{{ _source_rev.services }}"
   run_once: true
 
-- name: Build per-service dirty lookup table
-  ansible.builtin.set_fact:
-    _service_dirty_map: "{{ _service_dirty_map | default({}) | combine({item.item.key: item.stdout}) }}"
-  loop: "{{ _service_dirty_status.results }}"
-  loop_control:
-    label: "{{ item.item.key }}"
+- name: Announce version-control backend used for image tags
+  ansible.builtin.debug:
+    msg: "source revisions resolved via {{ _source_rev.vcs }} (head={{ _head_short_sha }})"
   run_once: true
 
 - name: Set per-service source revs
   ansible.builtin.set_fact:
-    chromium_source_rev: "{{ (_service_last_commit_map['chromium'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['chromium'] | length > 0 else '' }}"
-    resolver_source_rev: "{{ (_service_last_commit_map['resolver'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['resolver'] | length > 0 else '' }}"
-    orchestrator_source_rev: "{{ (_service_last_commit_map['orchestrator'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['orchestrator'] | length > 0 else '' }}"
-    piper_source_rev: "{{ (_service_last_commit_map['piper'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['piper'] | length > 0 else '' }}"
-    wakeword_source_rev: "{{ (_service_last_commit_map['wakeword'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['wakeword'] | length > 0 else '' }}"
-    pipewire_source_rev: "{{ (_service_last_commit_map['pipewire'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['pipewire'] | length > 0 else '' }}"
-    airplay_source_rev: "{{ (_service_last_commit_map['airplay'] | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['airplay'] | length > 0 else '' }}"
-    whatsapp_local_rev: "{{ (_service_last_commit_map['whatsapp'] | trim) or _head_short_sha }}"
-    whatsapp_dirty_suffix: "{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_dirty_map['whatsapp'] | length > 0 else '' }}"
+    chromium_source_rev: "{{ (_service_rev_map['chromium'].commit | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_rev_map['chromium'].dirty else '' }}"
+    resolver_source_rev: "{{ (_service_rev_map['resolver'].commit | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_rev_map['resolver'].dirty else '' }}"
+    orchestrator_source_rev: "{{ (_service_rev_map['orchestrator'].commit | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_rev_map['orchestrator'].dirty else '' }}"
+    piper_source_rev: "{{ (_service_rev_map['piper'].commit | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_rev_map['piper'].dirty else '' }}"
+    wakeword_source_rev: "{{ (_service_rev_map['wakeword'].commit | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_rev_map['wakeword'].dirty else '' }}"
+    pipewire_source_rev: "{{ (_service_rev_map['pipewire'].commit | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_rev_map['pipewire'].dirty else '' }}"
+    airplay_source_rev: "{{ (_service_rev_map['airplay'].commit | trim) or _head_short_sha }}{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_rev_map['airplay'].dirty else '' }}"
+    whatsapp_local_rev: "{{ (_service_rev_map['whatsapp'].commit | trim) or _head_short_sha }}"
+    whatsapp_dirty_suffix: "{{ '-dirty-' ~ _radiobox_deploy_epoch if _service_rev_map['whatsapp'].dirty else '' }}"
   run_once: true
 
 - name: Announce per-service image revisions
   ansible.builtin.debug:
-    msg: "{{ item.key }}: rev={{ item.value.rev }} (last-touch={{ item.value.commit | trim or _head_short_sha }}, dirty={{ 'yes' if item.value.dirty | length > 0 else 'no' }})"
+    msg: "{{ item.key }}: rev={{ item.value.rev }} (last-touch={{ _service_rev_map[item.key].commit | trim or _head_short_sha }}, dirty={{ 'yes' if _service_rev_map[item.key].dirty else 'no' }})"
   loop:
-    - { key: chromium,     value: { rev: "{{ chromium_source_rev }}",     commit: "{{ _service_last_commit_map['chromium'] }}",     dirty: "{{ _service_dirty_map['chromium'] }}" } }
-    - { key: resolver,     value: { rev: "{{ resolver_source_rev }}",     commit: "{{ _service_last_commit_map['resolver'] }}",     dirty: "{{ _service_dirty_map['resolver'] }}" } }
-    - { key: orchestrator, value: { rev: "{{ orchestrator_source_rev }}", commit: "{{ _service_last_commit_map['orchestrator'] }}", dirty: "{{ _service_dirty_map['orchestrator'] }}" } }
-    - { key: piper,        value: { rev: "{{ piper_source_rev }}",        commit: "{{ _service_last_commit_map['piper'] }}",        dirty: "{{ _service_dirty_map['piper'] }}" } }
-    - { key: wakeword,     value: { rev: "{{ wakeword_source_rev }}",     commit: "{{ _service_last_commit_map['wakeword'] }}",     dirty: "{{ _service_dirty_map['wakeword'] }}" } }
-    - { key: pipewire,     value: { rev: "{{ pipewire_source_rev }}",     commit: "{{ _service_last_commit_map['pipewire'] }}",     dirty: "{{ _service_dirty_map['pipewire'] }}" } }
-    - { key: airplay,      value: { rev: "{{ airplay_source_rev }}",      commit: "{{ _service_last_commit_map['airplay'] }}",      dirty: "{{ _service_dirty_map['airplay'] }}" } }
-    - { key: whatsapp,     value: { rev: "v0.2.0-{{ whatsapp_bridge_commit_sha[:7] }}-{{ whatsapp_local_rev }}{{ whatsapp_dirty_suffix }}", commit: "{{ _service_last_commit_map['whatsapp'] }}", dirty: "{{ _service_dirty_map['whatsapp'] }}" } }
+    - { key: chromium,     value: { rev: "{{ chromium_source_rev }}" } }
+    - { key: resolver,     value: { rev: "{{ resolver_source_rev }}" } }
+    - { key: orchestrator, value: { rev: "{{ orchestrator_source_rev }}" } }
+    - { key: piper,        value: { rev: "{{ piper_source_rev }}" } }
+    - { key: wakeword,     value: { rev: "{{ wakeword_source_rev }}" } }
+    - { key: pipewire,     value: { rev: "{{ pipewire_source_rev }}" } }
+    - { key: airplay,      value: { rev: "{{ airplay_source_rev }}" } }
+    - { key: whatsapp,     value: { rev: "v0.2.0-{{ whatsapp_bridge_commit_sha[:7] }}-{{ whatsapp_local_rev }}{{ whatsapp_dirty_suffix }}" } }
   loop_control:
     label: "{{ item.key }}"
   run_once: true
