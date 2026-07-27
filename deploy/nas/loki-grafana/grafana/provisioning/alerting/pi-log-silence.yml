@@ -1,0 +1,91 @@
+# Provisioned alert: the Pi has stopped shipping logs entirely.
+#
+# The Pi's Alloy tails the whole journal and pushes every line to this Loki —
+# container health checks alone produce lines every few seconds, so a
+# quarter-hour of total silence means the Pi is off the network or dead, not
+# quiet. Incident that motivated this (2026-07-27,
+# .scratch/pi-wifi-dropoff-and-silence-alert): wlan0 dropped mid-DFS-rehop at
+# 09:07 and the box was voice-dead for 4+ hours with zero signal anywhere —
+# the household discovered it by talking to a silent kitchen. The same rule
+# shape would also have surfaced the other two alive-but-dead incidents that
+# day (Studio Ollama wedge, ASR deadline misses) had companion rules existed:
+# total log silence is the common denominator of every worst-case failure
+# (Wi-Fi, power, SD card, Alloy itself).
+#
+# Threshold rationale: the window must ride out benign gaps — a reboot ships
+# nothing for ~2 min, and Alloy replays up to `log_shipping_journal_max_age`
+# after an outage, so silence self-heals retroactively when the Pi returns.
+# 15 m of literally zero lines has no benign explanation.
+#
+# No contact point is configured in this stack (LAN-only, no SMTP), so the
+# delivery surface is Grafana alert state: the Alerting page and any
+# dashboard alert-list panel. If a push channel is ever added (ntfy /
+# WhatsApp control group), this rule should be first on it.
+
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: radiobox-pi-liveness
+    folder: Radiobox
+    interval: 5m
+    rules:
+      - uid: pi-log-silence-15m
+        title: Pi silent — no journal lines shipped for 15 m
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations:
+          summary: >-
+            Loki has received zero journal lines from the Pi in the last
+            15 minutes. The Pi ships lines every few seconds when healthy, so
+            this means the box is off the network (Wi-Fi drop, power, SD
+            card) or log shipping itself is dead. The kitchen box is almost
+            certainly not answering voice right now.
+          runbook: >-
+            Check the Pi answers ping/ssh (192.168.2.x, name radiobox-pi);
+            if unreachable, power-cycle it. Incident + fix directions in
+            .scratch/pi-wifi-dropoff-and-silence-alert/README.md.
+        labels:
+          service: radiobox
+          surface: pi-liveness
+        data:
+          # A: every journal line the Pi shipped in the last 15 m.
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: A
+              queryType: instant
+              expr: >-
+                sum(count_over_time({job="systemd-journal"}[15m]))
+          # Loki returns an empty result (NoData), not 0, when nothing
+          # matches — which is exactly the firing case here. Reduce with
+          # replace-NoData-with-0 so the comparison always has a number.
+          - refId: FA
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FA
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          # C: fire on total silence.
+          - refId: C
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: $FA == 0

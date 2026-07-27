@@ -25,6 +25,17 @@ strace the radiobox-tts process during a hanging /speak; check whether
 `/speak` with an output-suppressing flag (if any) returns, to isolate
 the pw-play transport.
 
+## Update 2026-07-27: now INTERMITTENT, not wedged
+
+Re-tested ~19:00 CEST: short /speak 200 in 0.75 s; three back-to-back
+long-text speaks gave 200 (8.0 s), 200 (8.3 s), then a hang past the
+25 s client timeout — and the service answered 0.75 s again right after
+(no stuck pw-play/piper processes in the container). So the failure is
+an occasional per-request stall (PipeWire sink stall under consecutive
+plays?) rather than yesterday's permanent wedge; a single-smoke Z7
+probe will usually pass. Repro handle: loop long-text /speak
+back-to-back; roughly 1-in-3 stalled in this sample.
+
 Also seen in the same verify run: `radiobox-whatsapp` unit dormant
 because the paired-check ExecCondition exits 1 — the dev-VM bridge is
 **unpaired** (known logout condition, see memory/whatsapp-bridge

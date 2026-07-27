@@ -1,6 +1,6 @@
 # Help skill: `help(topic, subtopic)` tool + authored subtopic docs (retrieval-only)
 
-Status: ready-for-human — G1 signed off 2026-07-26; promoted to `openspec/changes/voice-help/` and implemented same day (help skill + `help_fragment()` seam + authored docs in `radiobox-common/src/help_topics.rs`, closed-loop gate `radiobox-voice/tests/help_closed_loop.rs` 17/17 on laptop nvfp4). G2 passed against the Mac Studio endpoint same evening (4/64 replay drifts all A/B-attributed to session noise; closed-loop 17/17); the build is live on the Pi (rode along with the ASR-timeout hotfix deploy, retroactively gated). Remaining before archive: `make test-all` (blocked on two pre-existing dev-VM env issues) + commit. The 'set a NEW timer…'-only constraint for the multiple subtopic is enforced by an offline doc-shape test until timer-improvements/05 lands.
+Status: done — landed, gated (G1/G2/G3 + test-all 2026-07-27), deployed to the Pi from committed main, and archived as openspec/changes/archive/2026-07-27-voice-help (main specs: voice-help new capability + skill-routing addition). 03/04 are now unblocked.
 Reported: 2026-07-22
 Reporter: mazda (from the voice-help explore session)
 
