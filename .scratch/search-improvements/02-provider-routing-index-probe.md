@@ -1,8 +1,12 @@
 # Stage 1: provider clues + index probe so "play billie eilish" routes to Spotify
 
-Status: ready-for-agent — hard dependency (the podcast-directory catalog) shipped
-as `archive/2026-07-07-catalog-from-podcast-directory`, so this is unblocked. The
-loudest of the three symptoms.
+Status: promoted 2026-07-27 → `openspec/changes/provider-routing-index-probe/`.
+Task group 1 (the resolver endpoint) is implemented and landed; groups 2–4 (the
+orchestrator clues, the probe, the gates) are open, and **group 3 carries one
+open design decision that needs a human** — see the Comments entry below.
+Hard dependency (the podcast-directory catalog) shipped as
+`archive/2026-07-07-catalog-from-podcast-directory`. The loudest of the three
+symptoms.
 
 **Decided 2026-07-26: single 0.9 threshold, no middle band.** A strong catalog
 match wins for BBC; anything below falls through to Spotify. This slice therefore
@@ -113,8 +117,48 @@ elimination default. Don't block it on an index that doesn't exist yet.
 - picker: `crates/radiobox-orchestrator/src/skills/picker.rs:169-186`
 - resolver: new `/catalog/match` route next to existing search routes
 
+## Comments
+
+**2026-07-27 — promoted to an OpenSpec change; task group 1 landed.**
+
+Promotion (rather than a direct fix) was forced by a spec conflict the issue
+didn't record: `skill-routing`'s "Spotify claims regex-exhaustively" requirement
+documents that utterances outside the keyword set fall through to the picker, and
+its "play some music" scenario is explicit. Routing bare play commands by index
+probe changes that, so it needs a delta. The change carries deltas for
+`skill-routing` and `content-resolution-service`; `openspec validate --strict`
+passes.
+
+Landed this iteration — **task group 1 only, the resolver half**:
+`GET /catalog/match?q=<text>` → `{pid, title, score} | null`, answered from the
+in-memory directory with no network I/O and no browser. `catalogMatch()` and
+`tier1Search()` now share one `bestTokenMatch()` token pass, so there is still a
+single scorer (`2026-07-12-unify-candidate-scoring` holds). The endpoint is
+deliberately unconsumed for now: it can deploy ahead of the orchestrator work, so
+the probe never meets a resolver that lacks it, and an old resolver answers a
+future probe with a clean 404 the orchestrator falls through on.
+
+Critic pass caught two blockers, both fixed before landing: the spec delta failed
+`openspec validate --strict` (a hard-wrapped requirement paragraph hid `SHALL`
+from the parser — OpenSpec wants requirement prose on one physical line), and
+`?q=a&q=b` parsed to an array and 500'd on `.trim()` where the spec wants a clean
+400. Also aligned the 400 body to the resolver's `{error:{kind,message}}`
+envelope and trued up a stale `podcast` keyword in the restated requirement.
+
+**Open decision for a human, blocking task group 3.** The issue's "known
+limitation" — routing music *by elimination* — collides with the documented
+`project_spotify_disambiguation` rule that "play some music" must not go to
+Spotify. I took the conservative reading in the proposal (the elimination default
+applies only when the utterance names a *specific subject*; a generic music
+request still falls through to the picker), but that settles only the two poles.
+The middle ground is undecided and shouldn't be guessed: **"play some jazz",
+"play the radio", "play a podcast", "play something"** — which of those should
+the probe hand to Spotify? Settle from the activations sample or by decision
+before group 3 implements the gate.
+
 ## Related
 
+- Change: `openspec/changes/provider-routing-index-probe/`
 - Catalog it probes: `archive/2026-07-07-catalog-from-podcast-directory` (shipped)
 - [[05-resolution-verdict-and-confirm]] — where the 0.7–0.9 band should route
 - [[07-sounds-exclusives-catalog]] — a second index the probe should eventually search

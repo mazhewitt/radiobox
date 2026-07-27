@@ -128,8 +128,12 @@ rule — the sequencing below encodes couplings the individual issue files don't
 
 1. ~~**[[09-mergedsearch-test-flake]]**~~ — ✅ **done 2026-07-27**, green twice.
    The baseline is clean; start at item 2.
-2. **[[02-provider-routing-index-probe]]** — self-contained, single 0.9
-   threshold, no dependency on stage 2.
+2. **[[02-provider-routing-index-probe]]** — promoted 2026-07-27 to
+   `openspec/changes/provider-routing-index-probe/`. Task group 1 (resolver
+   `GET /catalog/match`) landed; groups 2–4 remain. **Group 3 is blocked on a
+   human decision** — where the elimination default stops ("play some jazz",
+   "play the radio", "play something"). Continue this change before picking new
+   `.scratch` items.
 3. **[[10-ranker-liveness-probe]]** — independent of 02; keeps D1 true over time.
 4. **[[03-never-blind-play]] + [[05-resolution-verdict-and-confirm]]** — last,
    and as ONE change via OpenSpec promotion. Never split them: 03's two paths are

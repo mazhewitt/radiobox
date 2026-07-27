@@ -98,6 +98,30 @@ function levenshtein(a: string, b: string): number {
 }
 
 /**
+ * Scan the catalog for the highest-scoring token match against `name`, using
+ * the canonical `scoreTitle` scorer with freshness (`publishMs`) as the tie
+ * break. This is the SINGLE implementation of the token-overlap pass — both
+ * `tier1Search` (below) and the exported `catalogMatch` probe call this, so
+ * there is one scorer, not two (per `2026-07-12-unify-candidate-scoring`).
+ *
+ * Returns null when the catalog is empty.
+ */
+function bestTokenMatch(name: string): { entry: CatalogEntry; score: number } | null {
+  let best: { entry: CatalogEntry; score: number } | null = null
+  for (const entry of catalogCache.values()) {
+    const score = scoreTitle(name, entry.title)
+    if (
+      best === null ||
+      score > best.score ||
+      (score === best.score && publishMs(entry) > publishMs(best.entry))
+    ) {
+      best = { entry, score }
+    }
+  }
+  return best
+}
+
+/**
  * Tier 1 leg: match the heard name against the in-memory directory catalog.
  *
  * Token pass: score every entry title with the canonical (symmetric)
@@ -127,18 +151,8 @@ function tier1Search(name: string): Candidate[] {
     }]
   }
 
-  // Token-overlap pass with freshness tie-break.
-  let best: { entry: CatalogEntry; score: number } | null = null
-  for (const entry of catalogCache.values()) {
-    const score = scoreTitle(name, entry.title)
-    if (
-      best === null ||
-      score > best.score ||
-      (score === best.score && publishMs(entry) > publishMs(best.entry))
-    ) {
-      best = { entry, score }
-    }
-  }
+  // Token-overlap pass with freshness tie-break — shared with catalogMatch.
+  const best = bestTokenMatch(name)
 
   if (best && best.score >= HIGH_CONFIDENCE) return [toCandidate(best.entry)]
 
@@ -171,6 +185,22 @@ function tier1Search(name: string): Candidate[] {
     contributed.push(toCandidate(phon.entry))
   }
   return contributed
+}
+
+/**
+ * Read-only, no-I/O probe over the already-loaded catalog cache: the highest
+ * `scoreTitle` match (freshness tie-break, same as `tier1Search`'s token
+ * pass — both share `bestTokenMatch`). Returns null when the catalog is empty
+ * or the best score is 0 (no title scored above zero against the query).
+ *
+ * Does NOT apply HIGH_CONFIDENCE or any other threshold — the raw score is
+ * always returned on a hit; the caller (e.g. the orchestrator's index probe)
+ * owns the threshold decision.
+ */
+export function catalogMatch(query: string): { pid: string; title: string; score: number } | null {
+  const best = bestTokenMatch(query)
+  if (!best || best.score === 0) return null
+  return { pid: best.entry.programme_id, title: best.entry.title, score: best.score }
 }
 
 async function tier3Search(page: Page, name: string): Promise<Candidate[]> {

@@ -1,0 +1,59 @@
+## 1. Resolver catalog-match probe endpoint
+
+Ships independently of the orchestrator work — an unconsumed additive endpoint, so it can
+land and deploy first and the orchestrator probe never meets a resolver that lacks it.
+
+- [x] 1.1 Failing test first: unit tests for a `catalogMatch(query)` function over an
+      injected catalog — exact title hit returns `{pid, title, score}`; non-programme query
+      ("billie eilish") returns `null`; duplicate titles resolve to the freshest
+      `last_publish_date`; score is always in `[0, 1]`
+- [x] 1.2 Implement `catalogMatch` reusing the canonical `scoreTitle` and the existing
+      freshness tie-break (share the merged path's token pass rather than forking a second
+      scorer — the programme's whole point is one scorer, `2026-07-12-unify-candidate-scoring`)
+- [x] 1.3 Route test first, then `GET /catalog/match?q=` wired to it: 200 + body on a hit,
+      200 + `null` on a miss, 400 on missing/blank `q`
+- [x] 1.4 Assert the probe does no I/O: no outbound fetch, no browser page acquired
+- [x] 1.5 `make test-local` green
+
+**Known gap carried forward (systemic, not introduced here):** no resolver test boots the
+real `src/index.ts` app — every route test hand-builds a bare Fastify instance and
+registers the route function directly, because `index.ts` calls `start()` (and therefore
+`app.listen`) at module scope. So deleting the `registerCatalogMatchRoute(app)` wiring line
+would break production without failing a test. Fixing it means extracting a `buildApp()`
+seam from `index.ts`, which is a refactor of its own and out of scope for this change.
+
+## 2. Explicit provider clues (orchestrator)
+
+- [ ] 2.1 Failing tests first: "play the archers on the bbc" claims BBC with subject
+      "the archers"; "play taylor swift on spotify" claims Spotify with subject
+      "taylor swift"; "play radio 4 on the bbc" still resolves as the live station
+- [ ] 2.2 Add the clue patterns to `skills/bbc.rs` and `skills/spotify/intent.rs`, ordered
+      after the station patterns
+- [ ] 2.3 Regression: `picker_advertised: false` for Spotify stays false
+
+## 3. Index probe before the picker (orchestrator)
+
+- [ ] 3.1 Failing tests first, with a stubbed probe client: strong match → BBC + PID;
+      named subject, no match → Spotify; generic "play some music" → picker, unchanged;
+      probe timeout / non-200 / connection error → picker, unchanged
+- [ ] 3.2 Probe client with a tight timeout, called after the claim phase and before the
+      picker, gated to utterances shaped like a play command
+- [ ] 3.3 Define and test the "names a specific subject" gate that keeps generic music
+      requests off the elimination path. **Open design work, deliberately deferred to this
+      group and flagged on the record:** promotion settled the two poles ("play more or
+      less" → BBC, "play billie eilish" → Spotify, "play some music" → picker) but not the
+      middle ground a household actually says — "play some jazz", "play the radio", "play a
+      podcast", "play something". Settle those with the user (or from the activations
+      sample) before implementing; do not invent the boundary from the two poles alone
+- [ ] 3.4 Record the probe outcome (score, decision, path) in the activations buffer so the
+      threshold can be re-tuned from real data rather than argument
+
+## 4. Gates and landing
+
+- [ ] 4.1 Routing corpus additions (`.scratch/picker-classifier-corpus-growth/` harness):
+      "play billie eilish" → spotify; "play more or less" → bbc/PID; both clue phrasings;
+      probe-timeout case → picker unchanged
+- [ ] 4.2 `make test-local` green
+- [ ] 4.3 `make test-all` green [vm]
+- [ ] 4.4 Update `.scratch/search-improvements/02-provider-routing-index-probe.md` and the
+      programme README to point at this change

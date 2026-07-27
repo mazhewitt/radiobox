@@ -13,6 +13,7 @@ import { registerPlayRoute } from './playRoute.js'
 import { gotoDomContentLoaded } from './navigation.js'
 import { createRefresher } from './catalog/refresher.js'
 import { setCatalogCache } from './mergedSearch.js'
+import { registerCatalogMatchRoute } from './catalogMatchRoute.js'
 import { createResolver } from './resolver/index.js'
 import { resolveStationId } from './catalog.js'
 import { getVpnReadiness } from './vpn.js'
@@ -179,6 +180,10 @@ registerResolveRoute(app, { resolver })
 // Slice 7: resolver-owned playback via mpv child process
 
 registerPlayRoute(app, { resolver })
+
+// ── /catalog/match ────────────────────────────────────────────────────────────
+
+registerCatalogMatchRoute(app)
 
 app.get('/resolve/on-demand', {
   schema: {
