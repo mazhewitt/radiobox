@@ -43,14 +43,33 @@ Decided upstream (2026-07-26, recorded in the issue): **single 0.9 threshold, no
 band.** No dialogue and no dependency on the verdict work in
 `.scratch/search-improvements/03`/`05`.
 
-**Decision taken during promotion — generic music utterances keep today's behaviour.**
-The elimination default ("no BBC match, therefore Spotify") must not swallow "play some
-music", which the existing spec calls out by name as a routing rule
-(`project_spotify_disambiguation`). The probe therefore only routes to Spotify when the
-utterance names *something specific*; a generic music request with no nameable subject
-falls through to the picker exactly as it does today. This keeps the existing scenario
-true verbatim and is the conservative reading — widening it later is a one-line change,
-un-widening it after a user hears the wrong thing is not.
+**Decided 2026-07-27 with the user — the provider taxonomy, and what gates the Spotify
+default.** Stations and programmes are BBC-only; music is Spotify-only; podcasts exist on
+both and need a confident match. That collapses the routing rule to the single 0.9
+threshold with no "specific subject" gate: confident match → BBC, otherwise Spotify.
+
+But measurement says the elimination half is not safe to enable yet. Replaying the
+programme README's own prod evidence table through the real 1,004-entry directory sends
+**8 of 11 utterances to Spotify, four of them unambiguously BBC** — `Today`, `PM`,
+`The World at One`, `The World This Weekend` and `The News Quiz` are simply absent from
+`podcasts.json`, and ASR mangling drags correct matches below the bar as well
+("for my own correspondent" finds the right show at 0.50 and still loses it). The probe
+answers "does this look like a podcast title?", not "is this music?"
+
+So this change ships the **≥0.9 fast path only**: a confident match goes to BBC Tier 1,
+and everything else keeps today's picker behaviour — a pure improvement with no
+regressions. The Spotify elimination default is gated on
+`.scratch/search-improvements/07-sounds-exclusives-catalog`, the index that would contain
+those missing programmes. `project_spotify_disambiguation` is superseded on this path
+(its rationale was the absence of a cheap discriminator; the probe is one), but only once
+"no BBC match" is trustworthy.
+
+**Generic BBC vocabulary.** "play the radio" and "play the news" name no title, so the
+probe cannot help: "the radio" scores 0 against every entry, "the news" scores 0.50
+against `Global News Podcast`. Both are handled by a small anchored closed vocabulary in
+the claim phase — "the radio" → live `bbc_radio_fourfm`, "the news" → brand `p002vsmz`
+(BBC News, the World Service bulletin). Anchoring is load-bearing: `The News Quiz` and
+`The World at One` start with the same words.
 
 ## Capabilities
 

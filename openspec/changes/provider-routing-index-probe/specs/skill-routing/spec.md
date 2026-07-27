@@ -23,13 +23,39 @@ The orchestrator SHALL claim `play <X> on (the )?bbc` to `BbcSkill` and `play <X
 - **THEN** the claim resolves to the live station Radio 4
 - **AND** it is NOT treated as an on-demand search for the title "radio 4"
 
+### Requirement: A closed generic-BBC vocabulary claims before the probe
+
+A short closed vocabulary of generic BBC requests SHALL claim in the claim phase, before the catalog probe, resolving to a fixed target: "the radio" to the live station `bbc_radio_fourfm`, and "the news" to the BBC News brand `p002vsmz` (the World Service bulletin). These phrases name no title, so the probe cannot resolve them — "the radio" scores 0 against every catalog entry and "the news" scores 0.50 against `Global News Podcast`, both of which would otherwise fall to the Spotify default.
+
+The patterns SHALL be fully anchored. `The News Quiz`, `The World at One` and similar titles begin with the same words, and an unanchored match would hijack every one of them.
+
+#### Scenario: "play the news" plays the BBC News brand
+
+- **WHEN** the user utters "play the news"
+- **THEN** the claim resolves to the BBC News brand `p002vsmz`
+- **AND** no skill-picker LLM call is issued
+- **AND** the catalog probe is never consulted
+
+#### Scenario: "play the radio" plays Radio 4
+
+- **WHEN** the user utters "play the radio" (or "put the radio on", "turn the radio on", "stick the radio on")
+- **THEN** the claim resolves to the live station `bbc_radio_fourfm`
+
+#### Scenario: The vocabulary is exact — longer titles are not hijacked
+
+- **WHEN** the user utters "play the news quiz" (or any utterance beginning with but not equal to a vocabulary phrase)
+- **THEN** the generic vocabulary does NOT claim
+- **AND** the utterance continues to the catalog probe like any other title
+
 ### Requirement: Bare play utterances route by catalog index probe, not by the picker
 
 For an utterance shaped like a play command that no regex claim matched, the orchestrator SHALL probe the resolver's catalog-match endpoint before consulting the picker. A match at or above 0.9 SHALL route to `BbcSkill` with the matched programme id; a query that names a specific subject and returns no such match SHALL route to `SpotifySkill`.
 
 The probe is a single local HTTP call and SHALL be strictly optional: a non-200 response, a timeout, a connection error, or an unparseable body SHALL fall through to today's picker path so that a new orchestrator running against an older resolver degrades to current behaviour rather than stranding the turn.
 
-Routing to Spotify here is decided **by elimination** — no BBC match, therefore music. That is a default, not an identification, and it is bounded: it applies only to utterances that name a specific subject. A generic music request with no nameable subject is NOT routed by elimination and continues to fall through to the picker, preserving the documented `project_spotify_disambiguation` rule.
+Routing to Spotify here is decided **by elimination** — no BBC match, therefore music. That is a default, not an identification, and it is only sound once "no BBC match" is trustworthy. Against `podcasts.json` alone it is not: `Today`, `PM`, `The World at One`, `The World This Weekend` and `The News Quiz` are absent from that directory, so the elimination default SHALL NOT be enabled until the catalog also covers Sounds-only programmes (`.scratch/search-improvements/07-sounds-exclusives-catalog`). Until then, a below-threshold probe result SHALL fall through to today's picker path — the ≥0.9 fast path is the whole of the shipped behaviour.
+
+This supersedes `project_spotify_disambiguation` on the bare-play path only. That rule chose a family-taught keyword because no cheap deterministic BBC/Spotify discriminator existed; the catalog probe is that discriminator. Generic music requests ("play some music", "play some jazz") therefore go to Spotify once the default is enabled — the household's music lives there and nowhere else. The rule still stands everywhere else: Spotify remains absent from the picker's advertised option set.
 
 #### Scenario: A strong catalog match routes to BBC without the picker
 
@@ -39,18 +65,22 @@ Routing to Spotify here is decided **by elimination** — no BBC match, therefor
 - **AND** no skill-picker LLM call is issued
 - **AND** playback uses the Tier 1 RSS path
 
-#### Scenario: A named subject with no catalog match routes to Spotify
+#### Scenario: A no-match utterance falls through until the Sounds index lands
 
 - **WHEN** the user utters "play billie eilish"
 - **AND** the catalog-match probe returns no match at or above 0.9
+- **AND** the Sounds-only catalog is not yet in place
+- **THEN** routing falls through to the picker (or aggregator) exactly as before
+- **AND** no turn is routed to Spotify by elimination
+
+#### Scenario: With the Sounds index in place, a no-match utterance routes to Spotify
+
+- **WHEN** the user utters "play billie eilish"
+- **AND** the catalog covers Sounds-only programmes as well as podcasts
+- **AND** the probe returns no match at or above 0.9
 - **THEN** the turn routes to `SpotifySkill` with subject "billie eilish"
 - **AND** no skill-picker LLM call is issued
-
-#### Scenario: A generic music request is not routed by elimination
-
-- **WHEN** the user utters "play some music"
-- **THEN** the index probe does NOT route the turn to Spotify
-- **AND** routing falls through to the picker (or aggregator) exactly as before
+- **AND** the same applies to a generic music request ("play some music")
 
 #### Scenario: Probe failure falls through to the picker
 

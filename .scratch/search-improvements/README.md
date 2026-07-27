@@ -113,7 +113,11 @@ metadata graph (MusicBrainz), world knowledge (hosted model). Orthogonal to
 everything above; can go any time. **Shares a root cause with stage 3** — see
 below.
 
-**Adjacent, off the critical path.** [[07-sounds-exclusives-catalog]] *(needs-info)*,
+**Adjacent, off the critical path.** [[07-sounds-exclusives-catalog]]
+*(re-scoped 2026-07-27 — no longer adjacent: it **gates stage 1's Spotify
+elimination default**, because Today/PM/TWTW aren't in `podcasts.json`. Data
+source found and measured — the BBC `/programmes` A–Z JSON index, 15,257
+currently-playable titles)*,
 [[08-spotify-query-extraction-misfires]] *(needs-info)*,
 [[09-mergedsearch-test-flake]] *(done 2026-07-27 — the flake was real network
 I/O in the unit test, not worker contention; that file is now network-free by
@@ -164,6 +168,16 @@ own issue.
 Deliberately left open, all data-gated rather than undecided: Spotify's strictness
 thresholds and whether near-ties are even common (both want the activations
 sample), and the reissue-dedup policy (wants a real discography payload).
+
+## Decisions settled 2026-07-27
+
+| # | Decision | Where |
+|---|---|---|
+| D4 | **Provider taxonomy.** Stations and programmes are BBC-only; music is Spotify-only; podcasts are on both and need a confident match. This dissolves the "specific subject" gate — one 0.9 threshold decides. | [[02-provider-routing-index-probe]] |
+| D5 | **`project_spotify_disambiguation` is superseded on the bare-play path.** Its rationale was the absence of a cheap BBC/Spotify discriminator; the catalog probe is one. It still holds everywhere else — Spotify stays out of the picker's advertised set. | [[02-provider-routing-index-probe]] |
+| D6 | **Ship the ≥0.9 fast path only; gate the Spotify default on [[07-sounds-exclusives-catalog]].** Measured: the prod evidence table sends 8 of 11 utterances to Spotify against today's catalog, four of them unambiguously BBC. Today/PM/TWTW/The News Quiz aren't in `podcasts.json`. | [[02-provider-routing-index-probe]] |
+| D7 | **Closed generic-BBC vocabulary, fully anchored:** "the radio" → live `bbc_radio_fourfm`, "the news" → brand `p002vsmz`. Anchoring is load-bearing — `The News Quiz` starts with the same words. | [[02-provider-routing-index-probe]] |
+| D8 | **07's data source is the BBC `/programmes` A–Z JSON index**, not a Playwright crawl — 15,257 currently-playable titles, 523 paginated requests, contains PM/Today/TWTW. | [[07-sounds-exclusives-catalog]] |
 
 ### The root cause under two stages
 

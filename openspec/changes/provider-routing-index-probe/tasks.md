@@ -30,6 +30,17 @@ seam from `index.ts`, which is a refactor of its own and out of scope for this c
 - [ ] 2.2 Add the clue patterns to `skills/bbc.rs` and `skills/spotify/intent.rs`, ordered
       after the station patterns
 - [ ] 2.3 Regression: `picker_advertised: false` for Spotify stays false
+- [ ] 2.4 Closed generic-BBC vocabulary, fully anchored, claiming before the probe:
+      "the radio" → live `bbc_radio_fourfm`; "the news" → brand `p002vsmz` (BBC News, the
+      World Service bulletin). Four phrase shapes mirroring `STATION_PATTERNS`
+      (`play the X`, `put/stick/turn the X on`, `i want to listen to the X`, bare `the X`)
+- [ ] 2.5 Anchoring regression: "play the news quiz" / "play the news agents" do NOT claim
+      the generic vocabulary (they are titles, not the vocabulary — an unanchored pattern
+      would hijack every "The News …" programme)
+- [ ] 2.6 Widen the resolver's raw-PID passthrough from `^b[0-9a-z]{7}$` to
+      `^[bmp][0-9a-z]{7}$` (`resolver/src/mergedSearch.ts:43`) with a unit test — today it
+      rejects `p002vsmz`, so the claim cannot hand a p-prefixed brand PID to the play path
+      at all. The Sounds-only index will emit p- and m-prefixed PIDs too
 
 ## 3. Index probe before the picker (orchestrator)
 
