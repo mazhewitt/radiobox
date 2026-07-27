@@ -5165,8 +5165,8 @@
     "semantic_hash": "ca3099956124b5c60d7af886334c4f61"
   },
   "deploy/ansible/roles/image_delivery/tasks/main.yml": {
-    "mtime": 1785089411.6240418,
-    "ast_hash": "7e61d33310aceb0c048c099cb6a96bd8",
+    "mtime": 1785186083.9593368,
+    "ast_hash": "a1b7a57ed4e60b5fe2df46475938d511",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/macstudio_asr_server/tasks/main.yml": {
@@ -5400,8 +5400,8 @@
     "semantic_hash": ""
   },
   "deploy/ansible/roles/image_delivery/vars/main.yml": {
-    "mtime": 1785089411.6241677,
-    "ast_hash": "b63879bbf37d85017fb6d25e4f6f4f67",
+    "mtime": 1785186083.960124,
+    "ast_hash": "bcd1f65a7ad7ebc36ba1bcf107adecd1",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/macstudio_asr_server/tasks/health_check.yml": {
@@ -5485,8 +5485,8 @@
     "semantic_hash": ""
   },
   "deploy/whatsapp/upstream.yml": {
-    "mtime": 1785089411.6423779,
-    "ast_hash": "c637ca7fe4d690cbae2f4a75d478f295",
+    "mtime": 1785186083.9604206,
+    "ast_hash": "8d8c2c133fdd916dcbbf92ba593a372b",
     "semantic_hash": ""
   },
   "openspec/config.yaml": {
@@ -5660,8 +5660,8 @@
     "semantic_hash": ""
   },
   "deploy/satellite/tests/follow-up-clarify-e2e.sh": {
-    "mtime": 1785184204.057342,
-    "ast_hash": "8844618a4a4de1b9c013494c6239a46c",
+    "mtime": 1785186827.0307713,
+    "ast_hash": "9056cb39d845de1dddd7bb3467e82945",
     "semantic_hash": ""
   },
   "sounds/followup-cross-talk.wav": {
@@ -6465,8 +6465,8 @@
     "semantic_hash": ""
   },
   ".claude/skills/jj-workspaces/SKILL.md": {
-    "mtime": 1785152616.994367,
-    "ast_hash": "a341aaa1a39778e636afd4663d8162bf",
+    "mtime": 1785186083.9577138,
+    "ast_hash": "2ca44c9f0e40526676ccce868f48dd84",
     "semantic_hash": ""
   },
   "openspec/specs/spotify-connect-drift-recovery/spec.md": {
@@ -6539,16 +6539,6 @@
     "ast_hash": "77cf81c2d07c81de5c5fbfc465a55748",
     "semantic_hash": ""
   },
-  "sounds/clarify-put-something-on.wav": {
-    "mtime": 1785184120.2594767,
-    "ast_hash": "8862f471593d7c6cab3b47f4e3f55583",
-    "semantic_hash": ""
-  },
-  "sounds/clarify-put-the-wireless-on.wav": {
-    "mtime": 1785184120.2633033,
-    "ast_hash": "552746f0e0c003a4183c563b369f9ffe",
-    "semantic_hash": ""
-  },
   "sounds/play-the-news-quiz.wav": {
     "mtime": 1785184120.2624826,
     "ast_hash": "220063e98c41a03783c67da2a9d3e597",
@@ -6562,6 +6552,21 @@
   "sounds/play-the-radio-4.wav": {
     "mtime": 1785184120.2616937,
     "ast_hash": "2dcee1a63639954eee7d2f98f5ad8dbd",
+    "semantic_hash": ""
+  },
+  "deploy/_lib/source_rev.py": {
+    "mtime": 1785186083.9585445,
+    "ast_hash": "c1b70c5f47f1dff8558791ab3777e10e",
+    "semantic_hash": ""
+  },
+  "deploy/_lib/tests/test_source_rev.py": {
+    "mtime": 1785186083.9588475,
+    "ast_hash": "a177308139f4d5bf5d8ff78166cd53d4",
+    "semantic_hash": ""
+  },
+  "sounds/clarify-put-a-station-on.wav": {
+    "mtime": 1785186807.8949058,
+    "ast_hash": "c30888ff4157b7a6ced5baa41e4cdede",
     "semantic_hash": ""
   }
 }

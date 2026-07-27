@@ -54,10 +54,18 @@ SOUNDS="$REPO_ROOT/sounds"
 #   - it does not start with play/put on/stick on/listen to, so the catalog
 #     index probe never fires on it either — which keeps it vague even after the
 #     Spotify elimination default lands (search-improvements issue 07)
-#   - it carries no station noun, so the intent model has nothing to latch onto;
-#     the old fixture's documented flake was "play the radio" flipping to
-#     play_live_radio(radio 1)
-REQ_WAV="$SOUNDS/clarify-put-something-on.wav"
+#   - it names no *specific* station, so the BBC skill asks "which station?"
+#     rather than resolving one — which is what opens the window
+#
+# The exact wording was picked empirically against the VM, not by taste. Adding
+# a leading "can you" breaks it: the model answers in prose instead of asking,
+# which routes to no-route and no window. "Put something on" fails differently —
+# the model reads "something" as a title and plays a search result. Both were
+# recorded and rejected before this one:
+#   "put a station on"          → clarify=true, expecting_followup=true   ✓
+#   "can you put a station on"  → prose reply, no window                  ✗
+#   "put something on"          → play_audio(programme="something")       ✗
+REQ_WAV="$SOUNDS/clarify-put-a-station-on.wav"
 REPLY_RADIO4="$SOUNDS/bbc-radio-4.wav"          # class 3
 REPLY_NOTHING="$SOUNDS/followup-nothing.wav"    # class 1
 REPLY_CROSS="$SOUNDS/followup-cross-talk.wav"   # class 4
