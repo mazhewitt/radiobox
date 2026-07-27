@@ -76,6 +76,10 @@ the claim phase — "the radio" → live `bbc_radio_fourfm`, "the news" → bran
 ### Modified Capabilities
 - `content-resolution-service`: the resolver gains a catalog-match probe endpoint
   alongside the existing orchestrator-facing routes.
+- `podcasts`: the raw-PID passthrough accepts b/m/p prefixes (it rejected `p002vsmz`
+  outright), and a PID absent from the catalog is contributed as a Tier 3 brand candidate
+  rather than Tier 1 — `tier1` asserts an RSS feed exists, the Tier 1 cascade has no
+  fallback, and Sounds-only brands have no feed.
 - `skill-routing`: bare `play <X>` becomes a deterministic provider decision (explicit
   clue, then index probe) instead of an unconditional fall-through to the picker; the
   "Spotify is not picker-advertised" pairing is preserved and restated.
@@ -87,11 +91,16 @@ the claim phase — "the radio" → live `bbc_radio_fourfm`, "the news" → bran
 - Code: `resolver/src/` (new route + catalog match fn),
   `crates/radiobox-orchestrator/src/skills/{bbc.rs,spotify/intent.rs,registry.rs}`, and the
   claim→picker seam in `skills/picker.rs`.
-- **Deploy ordering matters**: the orchestrator probe calls a resolver endpoint that older
-  resolvers do not serve. A 404/timeout/connection error MUST fall through to the picker,
-  so a new orchestrator against an old resolver degrades to today's behaviour rather than
-  stranding the turn. Task group 1 (the endpoint) can therefore ship on its own, ahead of
-  the orchestrator work.
+- **Deploy ordering matters**, and differently per group:
+  - Group 1 (the endpoint) is additive and unconsumed — it ships alone safely, and a future
+    probe against an old resolver gets a clean 404 it falls through on.
+  - Group 2 (the generic vocabulary) is **resolver-first**. A new orchestrator emits
+    `Audio("p002vsmz")`; an old resolver whose `PID_RE` is still `^b…` neither recognises
+    it as a PID nor scores it as a title — it runs a Tier 3 browser search for the literal
+    string "p002vsmz", i.e. a slow bogus result rather than a clean failure. Ship the
+    resolver first and the window never opens.
+  - Group 3 (the probe) MUST fall through to the picker on any probe failure, so a new
+    orchestrator against an old resolver degrades to today's behaviour.
 - Out of scope: the Sounds-exclusives index (`.scratch/search-improvements/07`), a
   music-side index for two-sided matching (`.scratch/search-improvements/06` Tier 2), and
   any confirmation dialogue (`03`/`05`).

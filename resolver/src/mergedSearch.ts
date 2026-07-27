@@ -40,7 +40,7 @@ export interface MergedResult {
   chosenProgrammeId: string | null
 }
 
-const PID_RE = /^b[0-9a-z]{7}$/
+const PID_RE = /^[bmp][0-9a-z]{7}$/
 
 let catalogCache: ReadonlyMap<string, CatalogEntry> = new Map()
 
@@ -136,8 +136,18 @@ function bestTokenMatch(name: string): { entry: CatalogEntry; score: number } | 
  * HIGH_CONFIDENCE by token overlap, so it feeds the merged ranker but never
  * short-circuits (per design D6).
  *
- * Raw PIDs (regex /^b[0-9a-z]{7}$/) are accepted directly without catalog
- * lookup — catalog self-mapping entries are not needed.
+ * Raw PIDs (regex /^[bmp][0-9a-z]{7}$/) are accepted directly without a
+ * catalog *title* lookup — but a catalog *membership* check still decides
+ * the candidate's `source`: the catalog only lists programmes with a public
+ * podcast RSS feed, so `source: 'tier1'` is a claim that a feed exists at
+ * `<RSS_BASE_URL>/<pid>.rss`. For a PID that isn't in the catalog (a Sounds-
+ * only brand/episode, e.g. the BBC News brand `p002vsmz`, or a b-prefixed
+ * programme with no public feed such as `b006qskw` / PM) that claim is
+ * false — the feed 404s, and `resolveTier1Rss` deliberately has no
+ * fallback (see `tiers/tier1Rss.ts`), so a wrongly-tagged `tier1` candidate
+ * fails the whole turn with `tier_exhausted` instead of falling back to the
+ * tier3 browser brand page it should have used. So: in-catalog → `tier1`
+ * (real feed); not-in-catalog → `tier3` (browser path), same brand href.
  */
 function tier1Search(name: string): Candidate[] {
   if (PID_RE.test(name)) {
@@ -147,7 +157,7 @@ function tier1Search(name: string): Candidate[] {
       programme_id: name,
       title: name,
       href: `/sounds/brand/${name}`,
-      source: 'tier1',
+      source: 'tier3',
     }]
   }
 
@@ -298,15 +308,31 @@ export async function mergedAudioSearch(page: Page, name: string): Promise<Merge
     // query that is a strict subset of a catalog title ("today" ⊂ "Farming
     // Today") scores min-coverage 0.5 and stays in the merged set for the
     // ranker instead of hijacking the show. A raw PID reference is exact by
-    // construction.
+    // construction — this holds regardless of whether the single tier1[]
+    // candidate carries `source: 'tier1'` (in-catalog, has an RSS feed) or
+    // `source: 'tier3'` (not in the catalog — see `tier1Search` above):
+    // "short-circuit" only means "skip the wider Tier 3 search, we already
+    // know the exact target"; which cascade tier resolves it from there is
+    // decided later, downstream, by `candidate.source` alone.
     const score = PID_RE.test(name) ? 1 : scoreTitle(name, tier1[0].title)
     if (score >= HIGH_CONFIDENCE) {
       // Fire-and-forget: don't await Tier 3. Already attached a .catch above.
+      //
+      // tier1Count/tier3Count must reflect the candidate's ACTUAL source, not
+      // "it came out of the tier1[] array" — for a not-in-catalog PID,
+      // tier1Search (above) puts a `source: 'tier3'` candidate in that array
+      // precisely because it does NOT have a catalog-backed RSS feed. Per
+      // `content-resolution`'s "catalog short-circuit observability"
+      // requirement, this log-derived count is the input for future catalog
+      // retire/reshape decisions, so a catalog miss must not be counted as a
+      // tier1 win — `resolver/index.ts` also derives the `resolver.tier1`
+      // span outcome (`win`/`miss`) from `tier1Count > 0` alone.
+      const isCatalogHit = tier1[0].source === 'tier1'
       return {
         candidates: [{ ...tier1[0], score }],
         rankPathPre: 'catalog_short_circuit',
-        tier1Count: 1,
-        tier3Count: 0,
+        tier1Count: isCatalogHit ? 1 : 0,
+        tier3Count: isCatalogHit ? 0 : 1,
         tier3BrandsProbed: 0,
         tier3BrandsPromoted: 0,
         shortCircuitedTier3: true,

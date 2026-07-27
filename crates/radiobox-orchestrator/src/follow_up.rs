@@ -799,6 +799,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn resolve_decision_generic_bbc_vocab_reply_skips_decider() {
+        // provider-routing-index-probe: widening `BbcSkill::match_regex` to
+        // the closed generic-BBC vocabulary ("the radio" / "the news")
+        // widened `claims_live_station` too, since it's built on
+        // `match_regex`. That's a deliberate, kept side effect on this
+        // open-clarification path — a reply of "the news" (or "the radio")
+        // now takes the SAME deterministic short-circuit a station name
+        // does, rather than falling through to the Gemma decider. Pin it.
+        for reply in ["the news", "the radio"] {
+            let fake = CountingFakeDecider::new(FollowUpDecision::Unrelated);
+            let decision = resolve_decision(&fake, &open(), reply, PreCheck::Continue)
+                .await
+                .expect("deterministic match must not error");
+            assert_eq!(decision, FollowUpDecision::Command, "for reply `{reply}`");
+            assert_eq!(
+                fake.call_count(),
+                0,
+                "decider must not be consulted for a deterministic generic-BBC-vocab claim (`{reply}`)"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn resolve_decision_ambiguous_reply_still_consults_decider() {
         let fake = CountingFakeDecider::new(FollowUpDecision::Unrelated);
         let decision = resolve_decision(&fake, &open(), "the weather is nice", PreCheck::Continue)

@@ -522,3 +522,129 @@ describe('mergedAudioSearch — Tier 1 scan latency (task 3.4)', () => {
     expect(elapsed).toBeLessThan(250)
   })
 })
+
+// ── 2.6 (provider-routing-index-probe) — raw-PID passthrough widened to b/m/p ──
+
+describe('mergedAudioSearch — raw PID passthrough accepts b/m/p prefixes (task 2.6)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(searchCandidates).mockResolvedValue([])
+    // Deterministic baseline: none of these PIDs are in the catalog unless a
+    // test explicitly seeds one (see the "in-catalog" case below).
+    setCatalogCache(new Map())
+  })
+
+  it('2.6: a p-prefixed brand PID not in the catalog (e.g. BBC News) passes through as a tier3 candidate', async () => {
+    // Regression for the blocker found in review: BBC News (`p002vsmz`) has
+    // no podcast RSS feed, so this must NOT come back tagged `source:
+    // 'tier1'` (that would send it to `resolveTier1Rss`, which 404s with no
+    // fallback and fails the whole turn) — it must carry `source: 'tier3'`
+    // so the cascade takes the browser brand path instead.
+    const result = await mergedAudioSearch(mockPage, 'p002vsmz')
+    expect(result.chosenProgrammeId).toBe('p002vsmz')
+    expect(result.rankPathPre).toBe('catalog_short_circuit')
+    expect(result.candidates).toEqual([
+      expect.objectContaining({
+        programme_id: 'p002vsmz',
+        href: '/sounds/brand/p002vsmz',
+        source: 'tier3',
+        score: 1,
+      }),
+    ])
+  })
+
+  it('2.6: an m-prefixed episode PID not in the catalog passes through as a tier3 candidate', async () => {
+    const result = await mergedAudioSearch(mockPage, 'm002bl0x')
+    expect(result.chosenProgrammeId).toBe('m002bl0x')
+    expect(result.candidates).toEqual([
+      expect.objectContaining({
+        programme_id: 'm002bl0x',
+        href: '/sounds/brand/m002bl0x',
+        source: 'tier3',
+        score: 1,
+      }),
+    ])
+  })
+
+  it('2.6: a b-prefixed PID not in the catalog also passes through as a tier3 candidate (e.g. PM, b006qskw — same latent bug, same fix)', async () => {
+    const result = await mergedAudioSearch(mockPage, 'b006qskw')
+    expect(result.chosenProgrammeId).toBe('b006qskw')
+    expect(result.candidates).toEqual([
+      expect.objectContaining({
+        programme_id: 'b006qskw',
+        href: '/sounds/brand/b006qskw',
+        source: 'tier3',
+        score: 1,
+      }),
+    ])
+  })
+
+  it('2.6: a PID that IS in the catalog still passes through as a tier1 candidate (has a real RSS feed)', async () => {
+    setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
+    const result = await mergedAudioSearch(mockPage, 'b006qykl')
+    expect(result.chosenProgrammeId).toBe('b006qykl')
+    expect(result.candidates).toEqual([
+      expect.objectContaining({
+        programme_id: 'b006qykl',
+        source: 'tier1',
+        score: 1,
+      }),
+    ])
+    // Telemetry regression guard (review pass 2): a genuine catalog hit's
+    // tier1Count/tier3Count must be UNCHANGED by the not-in-catalog fix
+    // below — this is the "hit" scenario `content-resolution`'s catalog
+    // short-circuit observability requirement pins (`tier1_count`, a real
+    // win).
+    expect(result.tier1Count).toBe(1)
+    expect(result.tier3Count).toBe(0)
+    expect(result.shortCircuitedTier3).toBe(true)
+  })
+
+  // Telemetry regression (review pass 2): mergedAudioSearch's short-circuit
+  // branch used to report `tier1Count: 1` / `tier3Count: 0` for EVERY
+  // single-candidate short-circuit, including a not-in-catalog PID — even
+  // though that candidate carries `source: 'tier3'` and resolves via the
+  // browser brand path, not RSS. `resolver/src/resolver/searchAudio.ts`
+  // logs these counts verbatim, and `resolver/src/resolver/index.ts`
+  // derives the `resolver.tier1` span's win/miss outcome from
+  // `tier1Count > 0` alone — so a catalog MISS was being recorded with the
+  // exact same telemetry signature as a catalog HIT, overstating how often
+  // the curated catalog actually earns its keep (the whole point of
+  // `content-resolution`'s "catalog short-circuit observability"
+  // requirement). The counts must instead follow the candidate's actual
+  // `source`.
+  it('2.6: a not-in-catalog PID short-circuit reports source-consistent counts (tier3, not tier1)', async () => {
+    const result = await mergedAudioSearch(mockPage, 'p002vsmz')
+    expect(result.rankPathPre).toBe('catalog_short_circuit')
+    expect(result.shortCircuitedTier3).toBe(true)
+    expect(result.candidates[0].source).toBe('tier3')
+    expect(result.tier1Count).toBe(0)
+    expect(result.tier3Count).toBe(1)
+  })
+
+  // Widening `^b[0-9a-z]{7}$` to `^[bmp][0-9a-z]{7}$` moves exactly one edge:
+  // the set of allowed first characters (b → b/m/p). These two cases pin
+  // that boundary — a wrong-prefix 8-char string, and a too-short string
+  // that would otherwise be PID-shaped — so neither is swept into the raw
+  // passthrough.
+  it('2.6: an 8-char string with a prefix outside b/m/p is not treated as a PID', async () => {
+    setCatalogCache(new Map())
+    const result = await mergedAudioSearch(mockPage, 'x006qskw')
+    expect(result.chosenProgrammeId).not.toBe('x006qskw')
+    expect(result.rankPathPre).toBe('merged')
+  })
+
+  it('2.6: a 7-char (too-short) b-prefixed string is not treated as a PID', async () => {
+    setCatalogCache(new Map())
+    const result = await mergedAudioSearch(mockPage, 'b006qsk')
+    expect(result.chosenProgrammeId).not.toBe('b006qsk')
+    expect(result.rankPathPre).toBe('merged')
+  })
+
+  it('2.6: non-PID free text is still scored as a title, not swept into the passthrough', async () => {
+    setCatalogCache(new Map())
+    const result = await mergedAudioSearch(mockPage, 'billie eilish')
+    expect(result.chosenProgrammeId).toBeNull()
+    expect(result.rankPathPre).toBe('merged')
+  })
+})

@@ -95,6 +95,39 @@ static STATION_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     ]
 });
 
+/// The BBC News brand PID (World Service bulletin). Fixed target for the
+/// closed generic-BBC vocabulary — see the `p002vsmz` note in
+/// `GENERIC_PATTERNS`'s callers.
+const BBC_NEWS_BRAND_PID: &str = "p002vsmz";
+
+/// Closed, fully-anchored generic-BBC vocabulary: "the radio" and "the
+/// news" only. Checked AFTER `STATION_PATTERNS` so specific station names
+/// ("radio 4") keep winning — these alternations only match the bare
+/// words "radio" / "news" with no qualifier. Anchoring end-to-end (`^...$`)
+/// is load-bearing: "play the news quiz" / "play the news agents" must NOT
+/// match, or the generic claim would hijack every "The News …" title.
+const GENERIC_PHRASE_INNER: &str = r"(?P<g>radio|news)";
+
+static GENERIC_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    let g = GENERIC_PHRASE_INNER;
+    vec![
+        // "Play the radio", "Play the news"
+        Regex::new(&format!(r"^play (?:the )?{g}$")).unwrap(),
+        // "Put on the radio", "Stick the news on", "Can you turn on the radio please"
+        Regex::new(&format!(
+            r"^(?:can you )?(?:put|stick|turn) (?:on )?(?:the )?{g}(?: on)?(?: please)?$"
+        ))
+        .unwrap(),
+        // "I want to listen to the news"
+        Regex::new(&format!(
+            r"^i (?:want to|wanna|would like to) listen to (?:the )?{g}$"
+        ))
+        .unwrap(),
+        // Bare: "The radio", "The news"
+        Regex::new(&format!(r"^the {g}$")).unwrap(),
+    ]
+});
+
 pub struct BbcSkill {
     id: &'static str,
 }
@@ -119,6 +152,23 @@ impl BbcSkill {
                 });
             }
         }
+        // Closed generic-BBC vocabulary, checked after the (more specific)
+        // station patterns so "play radio 4" keeps resolving to the named
+        // station rather than falling into the generic "radio" branch.
+        for re in GENERIC_PATTERNS.iter() {
+            if let Some(caps) = re.captures(&normalised) {
+                let generic = caps.name("g")?.as_str();
+                let playable = match generic {
+                    "radio" => ResolvedPlayable::LiveStation("bbc_radio_fourfm".to_string()),
+                    "news" => ResolvedPlayable::Audio(BBC_NEWS_BRAND_PID.to_string()),
+                    _ => return None,
+                };
+                return Some(ResolvedCommand {
+                    playable,
+                    heard_text: utt.text.trim().to_string(),
+                });
+            }
+        }
         None
     }
 
@@ -131,14 +181,22 @@ impl BbcSkill {
         BBC_KEYWORD_RE.is_match(&utt.text)
     }
 
-    /// Deterministic, LLM-free check: does `text` match a closed-vocab
-    /// live-station phrase ("radio 4", "BBC Radio 4.", "6 Music", …)?
-    /// `normalise_utterance` (called inside `match_regex`) lowercases and
-    /// strips punctuation, so this is immune to ASR casing/punctuation
-    /// shape differences between models (e.g. small.en vs medium.en
-    /// transcribing the same reply differently) — see
+    /// Deterministic, LLM-free check: does `text` match `match_regex`'s
+    /// full closed vocabulary — either a live-station phrase ("radio 4",
+    /// "BBC Radio 4.", "6 Music", …) OR the generic-BBC vocabulary ("the
+    /// radio", "the news")? Despite the name (kept as-is: this is also
+    /// called from `follow_up.rs`, and renaming would widen an unrelated
+    /// diff), a `true` result does NOT always mean the utterance resolves
+    /// to a live station — "the news" matches here too, and resolves to
+    /// `ResolvedPlayable::Audio("p002vsmz")`, not a station. Callers that
+    /// care only need "is this in the closed vocabulary", which is what
+    /// this checks; the resolved kind, if needed, comes from `match_regex`
+    /// directly. `normalise_utterance` (called inside `match_regex`)
+    /// lowercases and strips punctuation, so this is immune to ASR
+    /// casing/punctuation shape differences between models (e.g. small.en
+    /// vs medium.en transcribing the same reply differently) — see
     /// `crate::follow_up::resolve_decision`, which uses this to make the
-    /// no-wake follow-up window's canonical-station-reply path
+    /// no-wake follow-up window's canonical-vocabulary-reply path
     /// model-shape-immune instead of relying on the LLM decider to be
     /// robust to casing.
     pub(crate) fn claims_live_station(text: &str) -> bool {
@@ -222,7 +280,14 @@ impl Skill<OrchestratorContext> for BbcSkill {
         mut claim: Claim,
     ) -> Result<SkillOutcome, SkillFailure> {
         if let Some(resolved) = claim.stored_resolved.take() {
-            return dispatch_live_station(ctx, &resolved, IntentVia::Regex).await;
+            // Station patterns resolve to `LiveStation`; the generic-BBC
+            // vocabulary's "the news" resolves to `Audio(p002vsmz)` — route
+            // by the resolved playable kind rather than assuming live-station
+            // unconditionally.
+            return match &resolved.playable {
+                ResolvedPlayable::Audio(_) => dispatch_audio(ctx, &resolved, IntentVia::Regex).await,
+                _ => dispatch_live_station(ctx, &resolved, IntentVia::Regex).await,
+            };
         }
         let input = Input::text(utt.text.clone());
         let cfg = VoiceConfig::for_intent();
@@ -665,6 +730,223 @@ mod tests {
     #[test]
     fn skill_id_is_bbc() {
         assert_eq!(BbcSkill::new().id(), "bbc");
+    }
+
+    // ---- Closed generic-BBC vocabulary (provider-routing-index-probe §2.4/2.5) ----
+
+    fn assert_radio(text: &str) {
+        let resolved = BbcSkill::match_regex(&Utterance::text(text.to_string()))
+            .unwrap_or_else(|| panic!("expected `{text}` to claim the generic vocabulary"));
+        assert_eq!(
+            resolved.playable,
+            ResolvedPlayable::LiveStation("bbc_radio_fourfm".to_string()),
+            "for utterance `{text}`"
+        );
+    }
+
+    fn assert_news(text: &str) {
+        let resolved = BbcSkill::match_regex(&Utterance::text(text.to_string()))
+            .unwrap_or_else(|| panic!("expected `{text}` to claim the generic vocabulary"));
+        assert_eq!(
+            resolved.playable,
+            ResolvedPlayable::Audio("p002vsmz".to_string()),
+            "for utterance `{text}`"
+        );
+    }
+
+    #[test]
+    fn generic_vocab_the_radio_all_four_phrase_shapes() {
+        assert_radio("play the radio");
+        assert_radio("play radio");
+        assert_radio("put on the radio");
+        assert_radio("put the radio on");
+        assert_radio("stick the radio on");
+        assert_radio("turn on the radio");
+        assert_radio("can you put on the radio please");
+        assert_radio("i want to listen to the radio");
+        assert_radio("i wanna listen to the radio");
+        assert_radio("i would like to listen to the radio");
+        assert_radio("the radio");
+    }
+
+    #[test]
+    fn generic_vocab_the_news_all_four_phrase_shapes() {
+        assert_news("play the news");
+        assert_news("play news");
+        assert_news("put on the news");
+        assert_news("put the news on");
+        assert_news("stick the news on");
+        assert_news("turn on the news");
+        assert_news("can you put on the news please");
+        assert_news("i want to listen to the news");
+        assert_news("i wanna listen to the news");
+        assert_news("i would like to listen to the news");
+        assert_news("the news");
+    }
+
+    #[test]
+    fn generic_vocab_is_fully_anchored_titles_are_not_hijacked() {
+        for text in [
+            "play the news quiz",
+            "play the news agents",
+            "play the radio ballads",
+            "play the news at one",
+        ] {
+            assert!(
+                BbcSkill::match_regex(&Utterance::text(text.to_string())).is_none(),
+                "`{text}` must NOT claim the generic vocabulary — it names a title"
+            );
+        }
+    }
+
+    #[test]
+    fn station_patterns_still_win_over_generic_vocab() {
+        let resolved = BbcSkill::match_regex(&Utterance::text("play radio 4".to_string()))
+            .expect("play radio 4 should match");
+        assert_eq!(
+            resolved.playable,
+            ResolvedPlayable::LiveStation("bbc_radio_fourfm".to_string())
+        );
+    }
+
+    // A minimal wiremock-backed OrchestratorContext, self-contained in this
+    // module rather than reusing `playback_control::tests_common` (its
+    // helpers are `pub(super)` to that submodule; lifting this one small
+    // builder here is less invasive than widening that visibility).
+    // Mirrors `playback_control::tests_common::config_with_resolver` /
+    // `spotify_bare_play_tests::test_config` field-for-field.
+    fn dispatch_test_ctx(dir: &tempfile::TempDir, resolver_url: String) -> OrchestratorContext {
+        let cfg = crate::config::Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url,
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: false,
+            tts_url: "http://127.0.0.1:9".to_string(),
+            tts_enabled: false,
+            tts_timeout_secs: 1,
+            whatsapp_bridge_url: "http://127.0.0.1:9".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
+            timer_state_path: dir.path().join("timers.json"),
+            satellite_url: "http://127.0.0.1:9".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: false,
+            asr_url: "http://127.0.0.1:9".to_string(),
+            asr_timeout_ms: 100,
+            asr_fallback: crate::config::AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: dir.path().join("activations"),
+            activations_cap: 10,
+            activations_max_wav_bytes: 1024,
+            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+            preferences_path: dir.path().join("prefs.json"),
+            skill_picker_enabled: false,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: dir.path().join("picker-weights.json"),
+            skill_picker_confidence_threshold: 0.7,
+            no_route_wake_confidence: 0.80,
+            spotify_token_path: dir.path().join("spotify-token-unused.json"),
+            lights_config_path: dir.path().join("lights.yaml"),
+            hue_app_key_path: dir.path().join("hue-app-key.json"),
+            hue_groups_cache_path: dir.path().join("hue-groups.json"),
+            listen_watchdog_ms: 20_000,
+            reclaim_enabled: false,
+            reclaim_sentinel_path: dir.path().join("reclaim.request"),
+            reclaim_timeout_ms: 12_000,
+            reclaim_poll_interval_ms: 750,
+            reclaim_cooldown_ms: 30_000,
+            forcestop_enabled: false,
+            forcestop_sentinel_path: dir.path().join("forcestop.request"),
+            forcestop_cooldown_ms: 30_000,
+        };
+        let state = crate::server::ServerState::new(cfg).expect("state");
+        OrchestratorContext::new(state)
+    }
+
+    /// Real regression, not a stub: drives `BbcSkill::dispatch` (not just
+    /// `match_regex`) with a `Claim` carrying `stored_resolved =
+    /// ResolvedCommand { playable: Audio("p002vsmz"), .. }` and asserts the
+    /// resolver actually receives a `POST /play` for that PID — proving the
+    /// Audio branch reaches `dispatch_audio` (and its `play_audio` tool),
+    /// not `dispatch_live_station`. Verified red/green: reverting the
+    /// `dispatch` match back to the old unconditional
+    /// `dispatch_live_station(...)` call makes this test fail — not via the
+    /// mock (the resolver is never even reached): `dispatch_live_station`
+    /// destructures `resolved.playable` with `ResolvedPlayable::LiveStation(id)
+    /// => ..., _ => unreachable!()`, and an `Audio(_)` payload hits that
+    /// `unreachable!()` and panics before any HTTP call.
+    #[tokio::test]
+    async fn dispatch_routes_stored_resolved_audio_to_dispatch_audio_not_live_station() {
+        use wiremock::matchers::{body_partial_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/play"))
+            .and(body_partial_json(json!({ "kind": "audio", "name": "p002vsmz" })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "title": "BBC News",
+                "source": "tier1",
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let resolved = ResolvedCommand {
+            playable: ResolvedPlayable::Audio("p002vsmz".to_string()),
+            heard_text: "the news".to_string(),
+        };
+        let claim = Claim::empty()
+            .with_resolved(resolved)
+            .with_diagnostic("bbc-live");
+
+        let outcome = BbcSkill::new()
+            .dispatch(&ctx, &Utterance::text("the news".to_string()), claim)
+            .await
+            .expect("audio dispatch should succeed");
+        assert_eq!(outcome.tool.as_deref(), Some("play_audio"));
+    }
+
+    /// Same-shaped coverage for the `_` arm: a `LiveStation` stored_resolved
+    /// still reaches `dispatch_live_station` (POST /play, kind: live_radio).
+    #[tokio::test]
+    async fn dispatch_routes_stored_resolved_live_station_to_dispatch_live_station() {
+        use wiremock::matchers::{body_partial_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/play"))
+            .and(body_partial_json(
+                json!({ "kind": "live_radio", "name": "bbc_radio_fourfm" }),
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "title": "BBC Radio 4",
+                "source": "tier2",
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let resolved = BbcSkill::match_regex(&Utterance::text("play radio 4".to_string()))
+            .expect("play radio 4 should match");
+        let claim = Claim::empty()
+            .with_resolved(resolved)
+            .with_diagnostic("bbc-live");
+
+        let outcome = BbcSkill::new()
+            .dispatch(&ctx, &Utterance::text("play radio 4".to_string()), claim)
+            .await
+            .expect("live-station dispatch should succeed");
+        assert_eq!(outcome.tool.as_deref(), Some("play_live_radio"));
     }
 
     // ---- Group 6: clarify-on-failure ----

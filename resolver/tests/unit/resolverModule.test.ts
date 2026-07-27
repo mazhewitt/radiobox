@@ -354,6 +354,13 @@ describe('Resolver.resolveContent — audio_candidate (tier3 → tier2)', () => 
   })
 })
 
+// Don't add a "not-in-catalog PID must not hit tier1 RSS" test here: this
+// file mocks `mergedSearch.js` at module scope, so a test can only
+// hand-construct a Candidate and drive the `candidate.source` branch, which
+// was already correct before that fix. One was tried and removed — reverting
+// the fix left it green while three tests in `mergedSearch.test.ts` failed.
+// That file is where the coverage belongs.
+
 describe('Resolver.resolveContent — audio_search', () => {
   it('picks the best candidate and resolves via tier1 RSS', async () => {
     const { mergedAudioSearch } = await import('../../src/mergedSearch.js')
