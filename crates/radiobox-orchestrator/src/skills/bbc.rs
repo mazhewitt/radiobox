@@ -207,6 +207,47 @@ impl BbcSkill {
 static BBC_KEYWORD_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\bbbc\b").expect("compile bbc keyword regex"));
 
+/// Leading-verb patterns for the index-probe gate (task 3.2 of
+/// `provider-routing-index-probe`). Mirrors the verb vocabulary in
+/// `STATION_PATTERNS`/`GENERIC_PATTERNS` (`play`, `put on`, `stick on`,
+/// `listen to`) but — unlike those closed-vocab patterns — accepts ANY
+/// non-empty subject, because this gate only decides whether to issue a
+/// network probe, not whether to claim the turn outright. Deliberately
+/// narrower phrasing than `STATION_PATTERNS` (no "can you", "i want to",
+/// trailing "on"/"please"): a turn that wrongly skips the probe just gets
+/// today's behaviour, while a turn that wrongly probes costs a needless
+/// network hop on the voice path, so the gate stays conservative.
+static PLAY_COMMAND_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    vec![
+        Regex::new(r"^play (?P<subj>.+)$").unwrap(),
+        Regex::new(r"^put on (?P<subj>.+)$").unwrap(),
+        Regex::new(r"^stick on (?P<subj>.+)$").unwrap(),
+        Regex::new(r"^listen to (?P<subj>.+)$").unwrap(),
+    ]
+});
+
+/// Does `text` look like a play command, and if so, what's the subject?
+/// Runs on the same `normalise_utterance` pass as `match_regex` so casing
+/// / punctuation / wake-word / filler stripping stays in parity with the
+/// rest of the BBC closed vocabulary. Returns `None` for an utterance that
+/// doesn't start with one of the leading verbs at all, or whose subject is
+/// empty/whitespace-only (the resolver 400s on a blank `q`, which would be
+/// a wasted round trip on the probe path).
+pub(crate) fn extract_play_subject(text: &str) -> Option<String> {
+    let normalised = normalise_utterance(text);
+    for re in PLAY_COMMAND_PATTERNS.iter() {
+        if let Some(caps) = re.captures(&normalised) {
+            let subject = caps.name("subj")?.as_str().trim();
+            return if subject.is_empty() {
+                None
+            } else {
+                Some(subject.to_string())
+            };
+        }
+    }
+    None
+}
+
 impl Default for BbcSkill {
     fn default() -> Self {
         Self::new()
@@ -704,6 +745,41 @@ pub(crate) fn station_label(id: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---- Index-probe play-command gate (provider-routing-index-probe §3.2) ----
+
+    #[test]
+    fn extract_play_subject_covers_the_four_leading_verbs() {
+        assert_eq!(
+            extract_play_subject("play more or less"),
+            Some("more or less".to_string())
+        );
+        assert_eq!(
+            extract_play_subject("put on the archers"),
+            Some("the archers".to_string())
+        );
+        assert_eq!(
+            extract_play_subject("stick on desert island discs"),
+            Some("desert island discs".to_string())
+        );
+        assert_eq!(
+            extract_play_subject("listen to woman's hour"),
+            Some("woman's hour".to_string())
+        );
+    }
+
+    #[test]
+    fn extract_play_subject_none_for_non_play_utterance() {
+        assert_eq!(extract_play_subject("what's the weather"), None);
+        assert_eq!(extract_play_subject("stop"), None);
+        assert_eq!(extract_play_subject("pause"), None);
+    }
+
+    #[test]
+    fn extract_play_subject_none_for_blank_subject() {
+        assert_eq!(extract_play_subject("play"), None);
+        assert_eq!(extract_play_subject("play   "), None);
+    }
 
     #[test]
     fn match_regex_recognises_live_station_phrase() {

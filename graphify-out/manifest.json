@@ -670,8 +670,8 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/bbc.rs": {
-    "mtime": 1785171657.1279643,
-    "ast_hash": "7a807f876bccf84bb34aebdab8e9a05d",
+    "mtime": 1785174264.7626162,
+    "ast_hash": "98f0b55995d1d6b2e9e60e4e7dc78b33",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/classifier.rs": {
@@ -745,8 +745,8 @@
     "semantic_hash": "ac9ffc9046ec9e553a62d658d3f0e10f"
   },
   "crates/radiobox-orchestrator/src/skills/mod.rs": {
-    "mtime": 1785152617.0048366,
-    "ast_hash": "abdddfa058d2d1e22eef2d13bef2f5f8",
+    "mtime": 1785175602.0029657,
+    "ast_hash": "e2851f2bdd6e5655a692f15002f61192",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/mr_green_loader.rs": {
@@ -815,8 +815,8 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/router_tests.rs": {
-    "mtime": 1785089411.5877576,
-    "ast_hash": "c569c3924501dcb535c8c5e2cc0206d1",
+    "mtime": 1785175314.0191488,
+    "ast_hash": "bed03043c2933b59163f773aa254d997",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/shared.rs": {
@@ -6505,8 +6505,8 @@
     "semantic_hash": ""
   },
   "openspec/changes/provider-routing-index-probe/proposal.md": {
-    "mtime": 1785171459.9473705,
-    "ast_hash": "3cef6cd1ade26891658c1bff4e8f5aa5",
+    "mtime": 1785175178.4883249,
+    "ast_hash": "bb3bb3747f9e4ae9131fa3767f7fa293",
     "semantic_hash": ""
   },
   "openspec/changes/provider-routing-index-probe/specs/content-resolution-service/spec.md": {
@@ -6520,13 +6520,13 @@
     "semantic_hash": ""
   },
   "openspec/changes/provider-routing-index-probe/specs/skill-routing/spec.md": {
-    "mtime": 1785168001.2761898,
-    "ast_hash": "6578072a2884689305e3d1f0c4955621",
+    "mtime": 1785174755.5179732,
+    "ast_hash": "062e596332b1bfe9f9ddb3fd40ca0ada",
     "semantic_hash": ""
   },
   "openspec/changes/provider-routing-index-probe/tasks.md": {
-    "mtime": 1785173432.211901,
-    "ast_hash": "49b42ea098addaf9b097f2dce4d3e4a5",
+    "mtime": 1785175581.8206928,
+    "ast_hash": "2fb51d19b695fca6d419396d553489bd",
     "semantic_hash": ""
   },
   "openspec/specs/voice-help/spec.md": {
@@ -6537,6 +6537,11 @@
   "crates/radiobox-orchestrator/src/resolve/catalog_probe.rs": {
     "mtime": 1785173776.3451407,
     "ast_hash": "e93c5fef1c6de16ddd535f73a3dd2199",
+    "semantic_hash": ""
+  },
+  "openspec/changes/provider-routing-index-probe/specs/latency-observability/spec.md": {
+    "mtime": 1785175614.338071,
+    "ast_hash": "77cf81c2d07c81de5c5fbfc465a55748",
     "semantic_hash": ""
   }
 }

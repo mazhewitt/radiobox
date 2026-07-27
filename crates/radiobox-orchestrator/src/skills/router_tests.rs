@@ -830,6 +830,602 @@ fn maths_skill_description_contains_expected_text() {
     );
 }
 
+// ── Index probe at the claim→picker seam (provider-routing-index-probe §3.2) ──
+//
+// A tempdir-backed `Config` mirroring `bbc.rs::tests::dispatch_test_ctx`
+// (dry_run: false, so `BbcSkill::dispatch` really hits the mock resolver's
+// `/play`), but with the resolver URL parameterised so these tests can point
+// it at a wiremock server that also serves `/catalog/match`.
+mod index_probe_tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    use async_trait::async_trait;
+    use radiobox_voice::skill::{
+        IntentVia, Skill, SkillFailure, SkillManifest, SkillOutcome, Utterance,
+    };
+    use serde_json::json;
+    use wiremock::matchers::{body_partial_json, method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use super::super::{BbcSkill, OrchestratorContext, PickerConfig, RoutePath, SkillRouter};
+    use crate::config::{AsrFallback, Config};
+    use crate::server::ServerState;
+
+    fn test_ctx(dir: &tempfile::TempDir, resolver_url: String) -> OrchestratorContext {
+        let cfg = Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url,
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: false,
+            tts_url: "http://127.0.0.1:9".to_string(),
+            tts_enabled: false,
+            tts_timeout_secs: 1,
+            whatsapp_bridge_url: "http://127.0.0.1:9".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
+            timer_state_path: dir.path().join("timers.json"),
+            satellite_url: "http://127.0.0.1:9".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: false,
+            asr_url: "http://127.0.0.1:9".to_string(),
+            asr_timeout_ms: 100,
+            asr_fallback: AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: dir.path().join("activations"),
+            activations_cap: 10,
+            activations_max_wav_bytes: 1024,
+            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+            preferences_path: dir.path().join("prefs.json"),
+            skill_picker_enabled: false,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: dir.path().join("picker-weights.json"),
+            skill_picker_confidence_threshold: 0.7,
+            no_route_wake_confidence: 0.80,
+            spotify_token_path: dir.path().join("spotify-token-unused.json"),
+            lights_config_path: dir.path().join("lights.yaml"),
+            hue_app_key_path: dir.path().join("hue-app-key.json"),
+            hue_groups_cache_path: dir.path().join("hue-groups.json"),
+            listen_watchdog_ms: 20_000,
+            reclaim_enabled: false,
+            reclaim_sentinel_path: dir.path().join("reclaim.request"),
+            reclaim_timeout_ms: 12_000,
+            reclaim_poll_interval_ms: 750,
+            reclaim_cooldown_ms: 30_000,
+            forcestop_enabled: false,
+            forcestop_sentinel_path: dir.path().join("forcestop.request"),
+            forcestop_cooldown_ms: 30_000,
+        };
+        let state = ServerState::new(cfg).expect("state");
+        OrchestratorContext::new(state)
+    }
+
+    /// Like `test_ctx`, but with TTS enabled and pointed at a mock Piper
+    /// server. `router_tests::test_ctx` (the outer module's helper) and the
+    /// plain `test_ctx` above both set `tts_enabled: false`, so
+    /// `confirmation::speak_for_voice` short-circuits on
+    /// `state.tts_client.as_ref()?` before any confirmation string is ever
+    /// built — the suite is structurally blind to bugs in what text gets
+    /// spoken. This helper exists specifically so the index-probe
+    /// confirmation-text regression test below can see the real string.
+    fn test_ctx_with_tts(
+        dir: &tempfile::TempDir,
+        resolver_url: String,
+        tts_url: String,
+    ) -> OrchestratorContext {
+        let cfg = Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url,
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: false,
+            tts_url,
+            tts_enabled: true,
+            tts_timeout_secs: 1,
+            whatsapp_bridge_url: "http://127.0.0.1:9".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
+            timer_state_path: dir.path().join("timers.json"),
+            satellite_url: "http://127.0.0.1:9".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: false,
+            asr_url: "http://127.0.0.1:9".to_string(),
+            asr_timeout_ms: 100,
+            asr_fallback: AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: dir.path().join("activations"),
+            activations_cap: 10,
+            activations_max_wav_bytes: 1024,
+            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+            preferences_path: dir.path().join("prefs.json"),
+            skill_picker_enabled: false,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: dir.path().join("picker-weights.json"),
+            skill_picker_confidence_threshold: 0.7,
+            no_route_wake_confidence: 0.80,
+            spotify_token_path: dir.path().join("spotify-token-unused.json"),
+            lights_config_path: dir.path().join("lights.yaml"),
+            hue_app_key_path: dir.path().join("hue-app-key.json"),
+            hue_groups_cache_path: dir.path().join("hue-groups.json"),
+            listen_watchdog_ms: 20_000,
+            reclaim_enabled: false,
+            reclaim_sentinel_path: dir.path().join("reclaim.request"),
+            reclaim_timeout_ms: 12_000,
+            reclaim_poll_interval_ms: 750,
+            reclaim_cooldown_ms: 30_000,
+            forcestop_enabled: false,
+            forcestop_sentinel_path: dir.path().join("forcestop.request"),
+            forcestop_cooldown_ms: 30_000,
+        };
+        let state = ServerState::new(cfg).expect("state");
+        OrchestratorContext::new(state)
+    }
+
+    /// A picker-advertised stub skill (distinct from the router-level
+    /// `StubSkill` above, which self-claims unconditionally via the default
+    /// `claim` impl and is therefore unsuitable here — this skill must
+    /// NEVER claim in phase 1, only ever run when the picker names it
+    /// directly). `try_dispatch`/`claim` always return `None`; `dispatch`
+    /// is overridden to always produce an outcome, matching how the router
+    /// invokes a picker-routed skill (`skill.dispatch(ctx, &utt,
+    /// Claim::empty())`, bypassing `claim` entirely).
+    struct PickedSkill {
+        id: &'static str,
+        dispatch_count: Arc<AtomicUsize>,
+    }
+
+    static PICKED_MANIFEST: SkillManifest = SkillManifest {
+        claims_via_regex: false,
+        picker_advertised: true,
+        aggregator_order: Some(0),
+        before: &[],
+    };
+
+    #[async_trait]
+    impl Skill<OrchestratorContext> for PickedSkill {
+        fn id(&self) -> &'static str {
+            self.id
+        }
+        fn manifest(&self) -> &'static SkillManifest {
+            &PICKED_MANIFEST
+        }
+        fn description(&self) -> &'static str {
+            "a picker-advertised stub used only by index-probe router tests"
+        }
+        async fn try_dispatch(
+            &self,
+            _ctx: &OrchestratorContext,
+            _utt: &Utterance,
+        ) -> Option<Result<SkillOutcome, SkillFailure>> {
+            None
+        }
+        async fn dispatch(
+            &self,
+            _ctx: &OrchestratorContext,
+            _utt: &Utterance,
+            _claim: radiobox_voice::skill::Claim,
+        ) -> Result<SkillOutcome, SkillFailure> {
+            self.dispatch_count.fetch_add(1, Ordering::SeqCst);
+            Ok(SkillOutcome {
+                via: IntentVia::Regex,
+                tool: Some(self.id.to_string()),
+                result: json!({ "skill": self.id }),
+                confirmation: None,
+                activation_args: json!({}),
+                attributed_skill: None,
+                follow_up: None,
+            })
+        }
+    }
+
+    /// A fallthrough stub that records how many times it dispatched, so
+    /// tests can assert it was NEVER consulted on a confident-probe turn.
+    struct CountingFallthrough {
+        dispatch_count: Arc<AtomicUsize>,
+    }
+
+    static FALLTHROUGH_MANIFEST: SkillManifest = SkillManifest {
+        claims_via_regex: false,
+        picker_advertised: false,
+        aggregator_order: Some(0),
+        before: &[],
+    };
+
+    #[async_trait]
+    impl Skill<OrchestratorContext> for CountingFallthrough {
+        fn id(&self) -> &'static str {
+            "llm-fallthrough"
+        }
+        fn manifest(&self) -> &'static SkillManifest {
+            &FALLTHROUGH_MANIFEST
+        }
+        async fn try_dispatch(
+            &self,
+            _ctx: &OrchestratorContext,
+            utt: &Utterance,
+        ) -> Option<Result<SkillOutcome, SkillFailure>> {
+            self.dispatch_count.fetch_add(1, Ordering::SeqCst);
+            Some(Ok(SkillOutcome {
+                via: IntentVia::Llm,
+                tool: None,
+                result: json!({ "skill": "llm-fallthrough", "captured": utt.text.clone() }),
+                confirmation: None,
+                activation_args: json!({}),
+                attributed_skill: None,
+                follow_up: None,
+            }))
+        }
+    }
+
+    /// Picker config pointed at a wiremock "ollama" server, so tests can
+    /// assert on how many `/api/chat` requests the picker actually issued.
+    fn picker_cfg(ollama_base_url: String, fallthrough_id: &'static str) -> PickerConfig {
+        let mut cfg = PickerConfig::llm(fallthrough_id);
+        cfg.voice_config.ollama_base_url = ollama_base_url;
+        cfg
+    }
+
+    /// Confident catalog-match probe (score >= 0.9) dispatches BBC directly
+    /// on the matched PID, `route_path == IndexProbed`, and — the key
+    /// assertion — the picker is never consulted: the mock "ollama" server
+    /// backing the picker receives zero `/api/chat` requests, and the
+    /// fallthrough is never dispatched either.
+    #[tokio::test]
+    async fn confident_match_dispatches_bbc_and_skips_picker_entirely() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/catalog/match"))
+            .and(query_param("q", "more or less"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "pid": "b006qshy",
+                "title": "More or Less",
+                "score": 0.95
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/play"))
+            .and(body_partial_json(json!({ "kind": "audio", "name": "More or Less" })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "title": "More or Less",
+                "source": "tier1",
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        // A mock ollama server that WOULD answer any picker call, so a test
+        // failure (the picker actually running) doesn't hang or panic —
+        // the assertion is on the request count, not on the call failing.
+        let ollama = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/chat"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "message": { "content": "other" }
+            })))
+            .mount(&ollama)
+            .await;
+
+        let ctx = test_ctx(&dir, resolver.uri());
+        let dispatch_count = Arc::new(AtomicUsize::new(0));
+        let other = PickedSkill {
+            id: "other",
+            dispatch_count: dispatch_count.clone(),
+        };
+        let fallthrough_count = Arc::new(AtomicUsize::new(0));
+        let fallthrough = CountingFallthrough {
+            dispatch_count: fallthrough_count.clone(),
+        };
+
+        let skills: Vec<Box<dyn Skill<OrchestratorContext>>> =
+            vec![Box::new(BbcSkill::new()), Box::new(other)];
+        let advertised: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![Box::new(PickedSkill {
+            id: "other",
+            dispatch_count: Arc::new(AtomicUsize::new(0)),
+        })];
+        let router = SkillRouter::new(skills, Box::new(fallthrough))
+            .with_picker(&advertised, picker_cfg(ollama.uri(), "llm-fallthrough"));
+
+        let result = router
+            .route(&ctx, Utterance::text("play more or less"))
+            .await;
+
+        assert_eq!(result.route_path, RoutePath::IndexProbed);
+        assert_eq!(result.skill_id, "bbc");
+        assert_eq!(result.picker_pick, None);
+        assert_eq!(result.picker_kind, None);
+        let outcome = result.result.expect("bbc dispatch should succeed");
+        assert_eq!(outcome.tool.as_deref(), Some("play_audio"));
+
+        assert_eq!(
+            ollama.received_requests().await.unwrap().len(),
+            0,
+            "picker LLM must not be consulted on a confident probe hit"
+        );
+        assert_eq!(
+            dispatch_count.load(Ordering::SeqCst),
+            0,
+            "picker-advertised skill must not run"
+        );
+        assert_eq!(
+            fallthrough_count.load(Ordering::SeqCst),
+            0,
+            "aggregator fallthrough must not run"
+        );
+    }
+
+    /// Critic-found regression: `ResolvedPlayable::Audio` must carry the
+    /// catalog's human `title`, not `CatalogMatch.pid` — `bbc.rs`'s
+    /// `play_confirmation_text` formats it verbatim into "Playing {name}"
+    /// and speaks it via Piper. A PID payload would say "Playing b006qshy"
+    /// out loud. Needs TTS actually enabled (`test_ctx_with_tts`) — with
+    /// `tts_enabled: false` (the plain `test_ctx`/`test_ctx()` default
+    /// throughout this module), `confirmation::speak_for_voice` returns
+    /// `None` before the confirmation string is ever built, so the suite
+    /// was structurally blind to this class of bug.
+    #[tokio::test]
+    async fn confident_match_confirmation_speaks_the_title_not_the_pid() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/catalog/match"))
+            .and(query_param("q", "more or less"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "pid": "b006qshy",
+                "title": "More or Less",
+                "score": 0.95
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/play"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "title": "More or Less",
+                "source": "tier1",
+            })))
+            .mount(&resolver)
+            .await;
+
+        let tts = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/speak"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "success": true,
+                "duration_ms": 10,
+                "audio_out": "null",
+                "voice": "test",
+                "chars": 20
+            })))
+            .expect(1)
+            .mount(&tts)
+            .await;
+
+        let ctx = test_ctx_with_tts(&dir, resolver.uri(), tts.uri());
+        let (fallthrough, _) = super::StubSkill::fallthrough("llm-fallthrough");
+        let skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![Box::new(BbcSkill::new())];
+        let router = SkillRouter::new(skills, Box::new(fallthrough));
+
+        let result = router
+            .route(&ctx, Utterance::text("play more or less"))
+            .await;
+        assert_eq!(result.route_path, RoutePath::IndexProbed);
+        assert!(result.result.is_ok(), "bbc dispatch should succeed");
+
+        let requests = tts.received_requests().await.unwrap();
+        assert_eq!(requests.len(), 1, "Piper /speak must be called exactly once");
+        let body: serde_json::Value = requests[0].body_json().expect("valid JSON body");
+        let spoken = body["text"].as_str().expect("text field");
+        assert!(
+            spoken.contains("More or Less"),
+            "spoken confirmation must contain the human title, got: {spoken:?}"
+        );
+        assert!(
+            !spoken.contains("b006qshy"),
+            "spoken confirmation must NOT contain the raw PID, got: {spoken:?}"
+        );
+    }
+
+    /// A match below the 0.9 threshold is discarded — the turn falls
+    /// through to the picker exactly as if the probe had missed.
+    #[tokio::test]
+    async fn match_below_threshold_falls_through_to_picker() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/catalog/match"))
+            .and(query_param("q", "the archers"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "pid": "b006qpgr",
+                "title": "The Archers",
+                "score": 0.5
+            })))
+            .mount(&resolver)
+            .await;
+
+        let ollama = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/chat"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "message": { "content": "other" }
+            })))
+            .expect(1)
+            .mount(&ollama)
+            .await;
+
+        let ctx = test_ctx(&dir, resolver.uri());
+        let dispatch_count = Arc::new(AtomicUsize::new(0));
+        let other = PickedSkill {
+            id: "other",
+            dispatch_count: dispatch_count.clone(),
+        };
+        let fallthrough_count = Arc::new(AtomicUsize::new(0));
+        let fallthrough = CountingFallthrough {
+            dispatch_count: fallthrough_count.clone(),
+        };
+        let advertised: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![Box::new(PickedSkill {
+            id: "other",
+            dispatch_count: Arc::new(AtomicUsize::new(0)),
+        })];
+        let skills: Vec<Box<dyn Skill<OrchestratorContext>>> =
+            vec![Box::new(BbcSkill::new()), Box::new(other)];
+        let router = SkillRouter::new(skills, Box::new(fallthrough))
+            .with_picker(&advertised, picker_cfg(ollama.uri(), "llm-fallthrough"));
+
+        let result = router
+            .route(&ctx, Utterance::text("play the archers"))
+            .await;
+
+        assert_eq!(result.route_path, RoutePath::PickerRouted);
+        assert_eq!(result.skill_id, "other");
+        assert_eq!(dispatch_count.load(Ordering::SeqCst), 1);
+        assert_eq!(fallthrough_count.load(Ordering::SeqCst), 0);
+    }
+
+    /// `None` (resolver miss, or resolver unreachable) also falls through
+    /// to the picker exactly as today.
+    #[tokio::test]
+    async fn probe_miss_falls_through_to_picker() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/catalog/match"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("null"))
+            .mount(&resolver)
+            .await;
+
+        let ollama = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/chat"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "message": { "content": "other" }
+            })))
+            .expect(1)
+            .mount(&ollama)
+            .await;
+
+        let ctx = test_ctx(&dir, resolver.uri());
+        let dispatch_count = Arc::new(AtomicUsize::new(0));
+        let other = PickedSkill {
+            id: "other",
+            dispatch_count: dispatch_count.clone(),
+        };
+        let (fallthrough, _) = super::StubSkill::fallthrough("llm-fallthrough");
+        let advertised: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![Box::new(PickedSkill {
+            id: "other",
+            dispatch_count: Arc::new(AtomicUsize::new(0)),
+        })];
+        let skills: Vec<Box<dyn Skill<OrchestratorContext>>> =
+            vec![Box::new(BbcSkill::new()), Box::new(other)];
+        let router = SkillRouter::new(skills, Box::new(fallthrough))
+            .with_picker(&advertised, picker_cfg(ollama.uri(), "llm-fallthrough"));
+
+        let result = router
+            .route(&ctx, Utterance::text("play the archers"))
+            .await;
+
+        assert_eq!(result.route_path, RoutePath::PickerRouted);
+        assert_eq!(result.skill_id, "other");
+        assert_eq!(dispatch_count.load(Ordering::SeqCst), 1);
+    }
+
+    /// A claim-phase hit ("play radio 4" — BBC's own closed-vocab regex)
+    /// wins outright; the probe is never even issued.
+    #[tokio::test]
+    async fn claim_phase_hit_never_reaches_the_probe() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/catalog/match"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "pid": "should-not-be-used",
+                "title": "should not be used",
+                "score": 1.0
+            })))
+            .expect(0)
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/play"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "title": "BBC Radio 4",
+                "source": "tier2",
+            })))
+            .mount(&resolver)
+            .await;
+
+        let ctx = test_ctx(&dir, resolver.uri());
+        let (fallthrough, _) = super::StubSkill::fallthrough("llm-fallthrough");
+        let skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![Box::new(BbcSkill::new())];
+        let router = SkillRouter::new(skills, Box::new(fallthrough));
+
+        let result = router
+            .route(&ctx, Utterance::text("play radio 4"))
+            .await;
+
+        assert_eq!(result.route_path, RoutePath::Claimed);
+        assert_eq!(result.skill_id, "bbc");
+    }
+
+    /// A non-play utterance never issues a probe call at all — zero
+    /// requests against the mock `/catalog/match` endpoint.
+    #[tokio::test]
+    async fn non_play_utterance_never_probes() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/catalog/match"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("null"))
+            .expect(0)
+            .mount(&resolver)
+            .await;
+
+        let ctx = test_ctx(&dir, resolver.uri());
+        let (fallthrough, fallthrough_probe) = super::StubSkill::fallthrough("llm-fallthrough");
+        let skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![Box::new(BbcSkill::new())];
+        let router = SkillRouter::new(skills, Box::new(fallthrough));
+
+        let result = router
+            .route(&ctx, Utterance::text("what's the weather"))
+            .await;
+
+        assert_eq!(result.route_path, RoutePath::AggregatorFallthrough);
+        assert_eq!(fallthrough_probe.dispatches(), 1);
+    }
+
+    /// With no picker configured at all, a probe miss still falls through
+    /// to the aggregator exactly as today.
+    #[tokio::test]
+    async fn probe_miss_with_no_picker_falls_through_to_aggregator() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/catalog/match"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("null"))
+            .mount(&resolver)
+            .await;
+
+        let ctx = test_ctx(&dir, resolver.uri());
+        let (fallthrough, fallthrough_probe) = super::StubSkill::fallthrough("llm-fallthrough");
+        let skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![Box::new(BbcSkill::new())];
+        let router = SkillRouter::new(skills, Box::new(fallthrough));
+
+        let result = router
+            .route(&ctx, Utterance::text("play the archers"))
+            .await;
+
+        assert_eq!(result.route_path, RoutePath::AggregatorFallthrough);
+        assert_eq!(result.skill_id, "llm-fallthrough");
+        assert_eq!(fallthrough_probe.dispatches(), 1);
+    }
+}
+
 /// Channel discriminator on `OrchestratorContext` (weather-skill-followups §2):
 /// the three turn entry points must produce contexts with distinct channels,
 /// and the default (no explicit channel) must be `Voice` so existing call

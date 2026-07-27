@@ -13,9 +13,12 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use radiobox_voice::skill::{Skill, SkillContext, SkillFailure, SkillOutcome, Utterance};
+use radiobox_common::span::{current_turn_id, SpanGuard};
+use radiobox_voice::skill::{Claim, Skill, SkillContext, SkillFailure, SkillOutcome, Utterance};
+use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use serde::Serialize;
-use tracing::info;
+use tracing::{info, warn};
+use uuid::Uuid;
 
 use crate::server::ServerState;
 
@@ -61,6 +64,12 @@ pub use zone::ZoneSwitchSkill;
 
 use picker::{Picker, PickerOutcome};
 
+/// Score threshold (D4) above which a resolver catalog-match probe hit is
+/// confident enough to dispatch BBC directly, skipping the picker. Below
+/// this, the match is discarded and the turn falls through to phase 2
+/// exactly as if the probe had missed.
+const INDEX_PROBE_CONFIDENCE_THRESHOLD: f32 = 0.9;
+
 /// Which path produced the turn's outcome. Mirrors the spec's
 /// `route_path` diagnostic on the activations row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -68,6 +77,10 @@ use picker::{Picker, PickerOutcome};
 pub enum RoutePath {
     /// A skill's `claim` returned `Some` — no picker LLM, no aggregator.
     Claimed,
+    /// No skill claimed, but a confident (score >= 0.9) resolver
+    /// catalog-match probe hit — BBC dispatched directly on the matched
+    /// entry's title, no picker LLM. See `provider-routing-index-probe` §3.
+    IndexProbed,
     /// No skill claimed; the skill-picker LLM chose a non-aggregator skill
     /// and that skill's `dispatch` ran.
     PickerRouted,
@@ -81,6 +94,7 @@ impl RoutePath {
     pub fn as_str(self) -> &'static str {
         match self {
             RoutePath::Claimed => "claimed",
+            RoutePath::IndexProbed => "index_probed",
             RoutePath::PickerRouted => "picker_routed",
             RoutePath::AggregatorFallthrough => "aggregator_fallthrough",
         }
@@ -287,6 +301,91 @@ impl SkillRouter {
                     picker_invalid_response: false,
                     picker_kind: None,
                 };
+            }
+        }
+
+        // Phase 1.5: index probe (provider-routing-index-probe §3.2). Only
+        // for utterances shaped like a play command — anything else skips
+        // the probe entirely, no network call. A confident hit (score >=
+        // threshold) dispatches BBC directly, no picker LLM. Anything else
+        // — no match, or a match below threshold — falls through to phase
+        // 2 byte-identically to today; D6 gates any Spotify-elimination
+        // default on a separate issue, so this must not alter any
+        // non-confident turn.
+        if let Some(subject) = bbc::extract_play_subject(&utt.text) {
+            // Span so the up-to-300ms probe latency shows up in the
+            // /listen waterfall like every other leg (latency-observability),
+            // instead of being an invisible cost on turns that miss and
+            // fall through to the picker anyway.
+            let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
+            let probe_span = SpanGuard::start("orchestrator", "orch.catalog_probe", turn_id);
+            let probe_result = crate::resolve::catalog_match(&ctx.state.config, &subject).await;
+            // Three outcomes, not two. A match BELOW the threshold is not the
+            // same event as no match at all: it is the one that carries the
+            // score the 0.9 threshold would be retuned from, so it gets its
+            // own label and keeps its score. `miss_or_error` stays coarse
+            // because `catalog_match` collapses every failure (timeout,
+            // 4xx/5xx, unparseable body, connection refused) to `None` by
+            // contract — indistinguishable here from a confident "no match".
+            match &probe_result {
+                Some(m) if m.score >= INDEX_PROBE_CONFIDENCE_THRESHOLD => probe_span
+                    .attr("outcome", "routed")
+                    .attr("score", m.score as f64)
+                    .end(true),
+                Some(m) => probe_span
+                    .attr("outcome", "below_threshold")
+                    .attr("score", m.score as f64)
+                    .end(true),
+                None => probe_span.attr("outcome", "miss_or_error").end(true),
+            }
+            if let Some(m) = probe_result {
+                if m.score >= INDEX_PROBE_CONFIDENCE_THRESHOLD {
+                    match self.skill_by_id("bbc") {
+                        Some(skill) => {
+                            // IMPORTANT: the payload is the catalog's own
+                            // `title`, NOT `m.pid`. `ResolvedPlayable::Audio`
+                            // is documented (and every other caller treats
+                            // it) as the on-demand name as heard/spoken —
+                            // `play_confirmation_text` formats it verbatim
+                            // into the spoken "Playing {name}" confirmation,
+                            // so a PID here would be read aloud to the user.
+                            // The title re-resolves to the SAME entry: the
+                            // resolver's audio_search path scores it via the
+                            // identical `bestTokenMatch`/`scoreTitle` +
+                            // freshness tie-break that `catalogMatch` already
+                            // ran, at score 1.0 (exact title). Do not
+                            // "optimise" this back to the PID.
+                            let resolved = ResolvedCommand {
+                                playable: ResolvedPlayable::Audio(m.title),
+                                heard_text: utt.text.trim().to_string(),
+                            };
+                            let claim = Claim::empty().with_resolved(resolved);
+                            let result = skill.dispatch(ctx, &utt, claim).await;
+                            let skill_id = attributed_id(&result, skill.id());
+                            let route_path = RoutePath::IndexProbed;
+                            self.log_route(route_path, None, None, started_at, skill_id);
+                            return RouteResult {
+                                skill_id,
+                                result,
+                                route_path,
+                                picker_pick: None,
+                                picker_invalid_response: false,
+                                picker_kind: None,
+                            };
+                        }
+                        None => {
+                            // Should be unreachable in production (the
+                            // "bbc" skill is always registered) — but a
+                            // rename/removal must be visible, not a silent
+                            // permanent degrade to "probe never routes".
+                            warn!(
+                                "[router] index probe hit a confident catalog match (score={:.2}) \
+                                 but no \"bbc\" skill is registered; falling through to phase 2",
+                                m.score
+                            );
+                        }
+                    }
+                }
             }
         }
 

@@ -80,6 +80,8 @@ the claim phase — "the radio" → live `bbc_radio_fourfm`, "the news" → bran
   outright), and a PID absent from the catalog is contributed as a Tier 3 brand candidate
   rather than Tier 1 — `tier1` asserts an RSS feed exists, the Tier 1 cascade has no
   fallback, and Sounds-only brands have no feed.
+- `latency-observability`: the probe adds an RPC to the `/listen` hot path, so it gains a
+  canonical `orch.catalog_probe` span.
 - `skill-routing`: bare `play <X>` becomes a deterministic provider decision (explicit
   clue, then index probe) instead of an unconditional fall-through to the picker; the
   "Spotify is not picker-advertised" pairing is preserved and restated.

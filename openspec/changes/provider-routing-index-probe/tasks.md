@@ -61,8 +61,18 @@ settled the taxonomy (one 0.9 threshold decides) and D6 gates the Spotify elimin
 default on `.scratch/search-improvements/07-sounds-exclusives-catalog`. So this group ships
 the narrow half only — a confident catalog match routes to BBC, and **every other outcome
 keeps today's behaviour exactly**. Nothing here routes anything to Spotify. That makes the
-group a pure improvement: the win is dropping the ~600 ms picker LLM off confident
-bare-play turns.
+group a pure improvement *in routing terms*: the win is dropping the ~600 ms picker LLM off
+confident bare-play turns.
+
+**Latency, stated honestly rather than claimed away.** "Byte-identical" is about the
+routing decision, not the clock. A play-shaped utterance that no skill claims now pays the
+probe before the picker: normally a few ms (an in-memory scan over LAN), but up to the
+300 ms client timeout if the resolver is slow, wedged or too old to serve the route. That
+cost lands on exactly the turns that miss — including Spotify-bound ones like "play some
+jazz". It is bounded by construction and now visible in the trace via the
+`orch.catalog_probe` span rather than hidden in the gap before `voice.intent`. Racing the
+probe against picker preparation would remove even that, and is deliberately not done here
+— it is a bigger change and belongs on its own record.
 
 - [x] 3.1 Probe client as a self-contained unit: `GET /catalog/match?q=` against the
       resolver with a tight timeout, returning `Option<CatalogMatch { pid, title, score }>`.
@@ -72,11 +82,15 @@ bare-play turns.
       cannot distinguish "resolver said no" from "resolver is down", because both must
       degrade to today's picker path (a new orchestrator against an old resolver gets a 404
       here)
-- [ ] 3.2 Call the probe at the claim→picker seam in `skills/mod.rs::route` (between
+- [x] 3.2 Call the probe at the claim→picker seam in `skills/mod.rs::route` (between
       phase 1 and phase 2), gated to utterances shaped like a play command. Score ≥ 0.9 →
-      dispatch `BbcSkill` with the matched PID; anything else (including `None`) → fall
-      through to the picker, byte-identical to today
-- [ ] 3.3 New `RoutePath` variant for the probe-routed path — `claimed` and
+      dispatch `BbcSkill` with the match; anything else (including `None`) → fall through to
+      the picker, byte-identical to today. **Dispatch carries the matched _title_, not the
+      PID**: `ResolvedPlayable::Audio` is the name as the user said it and is what the
+      spoken confirmation is formatted from, so a PID there makes the assistant say
+      "Playing b006qshy". The title re-scores 1.0 through the same scorer and freshness
+      tie-break `catalogMatch` already applied, so it resolves to the same entry
+- [x] 3.3 New `RoutePath` variant for the probe-routed path — `claimed` and
       `picker_routed` both misdescribe it. **Cross-language:** `route_path` is parsed by
       `tools/turn_audit/src/report.py` and its tests, and is spec'd under `turn-audit` and
       `activations-buffer`; check whether either needs a delta before adding the variant

@@ -57,13 +57,27 @@ Routing to Spotify here is decided **by elimination** — no BBC match, therefor
 
 This supersedes `project_spotify_disambiguation` on the bare-play path only. That rule chose a family-taught keyword because no cheap deterministic BBC/Spotify discriminator existed; the catalog probe is that discriminator. Generic music requests ("play some music", "play some jazz") therefore go to Spotify once the default is enabled — the household's music lives there and nowhere else. The rule still stands everywhere else: Spotify remains absent from the picker's advertised option set.
 
+The probe SHALL run only for utterances shaped like a play command (a leading `play`, `put on`, `stick on` or `listen to` followed by a non-empty subject), and SHALL probe the subject rather than the whole utterance. Every other utterance skips it without issuing a request. Turns routed this way SHALL record `route_path` as `index_probed` — `claimed` and `picker_routed` both misdescribe it, and the distinction is what makes the 0.9 threshold re-tunable from real data.
+
 #### Scenario: A strong catalog match routes to BBC without the picker
 
 - **WHEN** the user utters "play more or less"
 - **AND** the catalog-match probe returns that programme with score ≥ 0.9
 - **THEN** the turn routes to `BbcSkill` with the matched programme id
 - **AND** no skill-picker LLM call is issued
+- **AND** `route_path` is recorded as `index_probed`
 - **AND** playback uses the Tier 1 RSS path
+
+#### Scenario: The probe runs only on play-shaped utterances
+
+- **WHEN** the utterance does not begin with a play verb (e.g. "what's the weather")
+- **THEN** no catalog-match request is issued at all
+- **AND** routing proceeds exactly as it does today
+
+#### Scenario: The probe queries the subject, not the utterance
+
+- **WHEN** the user utters "play more or less"
+- **THEN** the probe query is `more or less`, not the full utterance
 
 #### Scenario: A no-match utterance falls through until the Sounds index lands
 
