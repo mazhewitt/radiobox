@@ -1,0 +1,14 @@
+# Spike-only tool (.scratch/voice-help/01): dumps the exact prod aggregator
+# prompt + tool schemas to JSON so the Python eval runner replays the same
+# bytes the orchestrator sends. Standalone crate — deliberately NOT a
+# workspace member.
+[package]
+name = "dump-prompt"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+radiobox-common = { path = "../../../../crates/radiobox-common" }
+serde_json = "1"

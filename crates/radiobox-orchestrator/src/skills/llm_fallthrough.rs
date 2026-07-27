@@ -272,6 +272,7 @@ pub(super) async fn dispatch_resolved(
         ResolvedPlayable::ControlLightsZoneSet { .. } => {
             super::control_lights::dispatch::dispatch_lights_resolved(ctx, &resolved, via).await
         }
+        ResolvedPlayable::Help { .. } => super::help::dispatch_help(ctx, &resolved, via).await,
     }
 }
 

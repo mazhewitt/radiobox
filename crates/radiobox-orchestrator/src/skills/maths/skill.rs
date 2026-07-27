@@ -127,6 +127,10 @@ impl Skill<OrchestratorContext> for MathsSkill {
         maths_tools()
     }
 
+    fn help_fragment(&self) -> Option<&'static radiobox_common::help_topics::HelpTopic> {
+        Some(&radiobox_common::help_topics::MATHS)
+    }
+
     /// Picker-routed dispatch: parser first, scoped Gemma fallback second.
     async fn dispatch(
         &self,

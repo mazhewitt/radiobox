@@ -72,6 +72,10 @@ async fn get_tool_schemas_returns_contract_names() {
             // ControlLightsSkill simply never registers in the dispatch
             // list, so the tool is unreachable in practice there.
             "control_lights_zone_set",
+            // help is the voice-help capability's retrieval-only selector —
+            // the model picks (topic, subtopic); the spoken text is always
+            // human-authored (`radiobox_common::help_topics`).
+            "help",
         ]
     );
 }

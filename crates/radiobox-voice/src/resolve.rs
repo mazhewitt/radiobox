@@ -123,6 +123,9 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
         // Lights — lower-case the canonical zone so the orchestrator's
         // alias map lookup is unambiguous regardless of how the LLM
         // capitalised it.
+        Command::Help {
+            topic, subtopic, ..
+        } => ResolvedPlayable::Help { topic, subtopic },
         Command::ControlLightsZoneSet {
             zone,
             on,

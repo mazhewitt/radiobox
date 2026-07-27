@@ -1,0 +1,31 @@
+{
+  "comment": "Candidate help skill fragment + tool schema for Mode A. This is the spike's draft of what 02 would register — fragment appended before SHARED_FOOTER, tool appended to the union.",
+  "fragment": "- `help` — ONLY when the user asks a question ABOUT the assistant's own features: what it can do, or HOW to use a feature ('what can you do', 'how do I set a timer', 'how do timers work', 'can I set more than one timer'). These are how-to questions, not requests to act.\n  NEVER use `help` for a request to actually DO something now, even when it is phrased as a question: 'can you play radio 4' → play_live_radio; 'can you set a timer for five minutes' → start_timer; 'how much time is left on the timer' → query_timer (a status request about a running timer, not a how-to question); 'what's the weather today' → weather_query.\n\nHelp examples:\n- 'what can you do' → help()\n- 'how do I set a timer' → help(topic='timers', subtopic='basics')\n- 'can I set two timers at once' → help(topic='timers', subtopic='multiple')\n- 'how do I cancel a timer' → help(topic='timers', subtopic='manage')\n- 'can you play radio 4' → play_live_radio(station='radio 4') — request to act, NOT help\n- 'set a pasta timer for ten minutes' → start_timer(duration_secs=600) — request to act, NOT help",
+  "tool": {
+    "type": "function",
+    "function": {
+      "name": "help",
+      "description": "Explain what the assistant can do or how to use a feature. Use ONLY for questions about the assistant's own capabilities ('what can you do', 'how do I set a timer', 'how do multiple timers work'). NEVER for requests to perform an action now, even question-shaped ones ('can you play radio 4', 'how much time is left on the timer').",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "enum": ["timers"],
+            "description": "Feature area the user is asking about. Omit for a general 'what can you do'."
+          },
+          "subtopic": {
+            "type": "string",
+            "enum": ["basics", "multiple", "manage"],
+            "description": "basics = setting a timer; multiple = running several timers at once; manage = extend/pause/resume/cancel/check. Omit if none clearly fits."
+          },
+          "heard_text": {
+            "type": "string",
+            "description": "Your verbatim transcription of the user's utterance."
+          }
+        },
+        "required": ["heard_text"]
+      }
+    }
+  }
+}

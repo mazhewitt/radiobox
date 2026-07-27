@@ -46,6 +46,11 @@ pub struct ServerState {
     pub chime: Arc<ChimeCoordinator>,
     pub activation_writer: Arc<ActivationWriter>,
     pub skill_router: Arc<SkillRouter>,
+    /// Registry-assembled voice-help topic set (`voice-help` capability).
+    /// Read by `skills::help::dispatch_help` to serve the authored answer
+    /// ladder; built once at boot from each registered skill's
+    /// `help_fragment()`.
+    pub help_catalog: Arc<crate::skills::HelpCatalog>,
     pub preferences: Arc<Preferences>,
     pub weather_client: Arc<WeatherClient>,
     /// Open-meteo geocoder for per-query location override on
@@ -527,6 +532,17 @@ impl ServerState {
             registry_builder = registry_builder
                 .skill(Box::new(crate::skills::ControlLightsSkill::new(rt.clone())));
         }
+        // voice-help: assemble the catalog from the skills registered so
+        // far (each contributes `help_fragment()`), THEN register the help
+        // skill itself — its `help` tool schema derives the closed topic
+        // enum from the catalog, so the help surface can never describe an
+        // unregistered skill.
+        let help_catalog = Arc::new(crate::skills::HelpCatalog::from_skills(
+            registry_builder.skills(),
+        ));
+        registry_builder = registry_builder.skill(Box::new(crate::skills::HelpSkill::new(
+            help_catalog.clone(),
+        )));
         let registry = registry_builder.build();
 
         // The aggregator reads each registered skill's static
@@ -585,6 +601,7 @@ impl ServerState {
             chime,
             activation_writer,
             skill_router,
+            help_catalog,
             preferences,
             weather_client,
             geocoder,

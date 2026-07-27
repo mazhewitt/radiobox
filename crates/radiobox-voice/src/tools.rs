@@ -171,6 +171,11 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
             stream: str_arg(&call.name, args, "stream")?.to_string(),
             heard_text,
         },
+        "help" => Command::Help {
+            topic: opt_str_arg(args, "topic"),
+            subtopic: opt_str_arg(args, "subtopic"),
+            heard_text,
+        },
         "control_lights_zone_set" => {
             // A lights command is EITHER a binary `state` ({on, off}) OR a
             // colour/white/scene `description`. A description present takes
@@ -253,6 +258,17 @@ fn f64_arg(tool: &str, args: &Value, key: &str) -> Result<f64> {
     })
 }
 
+/// Optional string argument: absent, non-string, or empty/whitespace all
+/// collapse to `None` (the model sometimes emits `""` for an omitted
+/// optional field).
+fn opt_str_arg(args: &Value, key: &str) -> Option<String> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
 fn str_arg<'a>(tool: &str, args: &'a Value, key: &str) -> Result<&'a str> {
     args.get(key).and_then(|v| v.as_str()).ok_or_else(|| {
         VoiceError::MissingArgument {
@@ -287,6 +303,56 @@ mod tests {
 
     fn call(name: &str, args: Value) -> ToolCall {
         ToolCall::new(name, args)
+    }
+
+    #[test]
+    fn help_parses_with_topic_and_subtopic() {
+        let c = tool_call_to_command(&call(
+            "help",
+            json!({"topic": "timers", "subtopic": "multiple", "heard_text": "can I set two timers"}),
+        ))
+        .unwrap();
+        match c {
+            Command::Help {
+                topic, subtopic, ..
+            } => {
+                assert_eq!(topic.as_deref(), Some("timers"));
+                assert_eq!(subtopic.as_deref(), Some("multiple"));
+            }
+            other => panic!("expected Help, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn bare_help_parses_with_no_topic() {
+        let c = tool_call_to_command(&call("help", json!({"heard_text": "what can you do"})))
+            .unwrap();
+        assert!(matches!(
+            c,
+            Command::Help {
+                topic: None,
+                subtopic: None,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn help_empty_string_args_collapse_to_none() {
+        // nvfp4 sometimes emits "" for an omitted optional field.
+        let c = tool_call_to_command(&call(
+            "help",
+            json!({"topic": "", "subtopic": "  ", "heard_text": "what can you do"}),
+        ))
+        .unwrap();
+        assert!(matches!(
+            c,
+            Command::Help {
+                topic: None,
+                subtopic: None,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -406,9 +472,11 @@ mod tests {
         // `control_lights_zone_set` was added by `control-lights-skill`
         // as the aggregator-safety-net entry for lights utterances when
         // the regex claim misses.
+        // `help` was added by `voice-help` — the retrieval-only help
+        // selector (spoken text stays human-authored).
         assert_eq!(
             radiobox_common::skill_prompts::default_intent_tools().len(),
-            19
+            20
         );
     }
 

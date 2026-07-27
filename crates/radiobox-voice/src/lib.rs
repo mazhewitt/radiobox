@@ -77,6 +77,7 @@ pub async fn intent(input: Input, cfg: &VoiceConfig) -> Result<ResolvedCommand> 
                 ResolvedPlayable::Convert { .. } => "convert",
                 ResolvedPlayable::WasteCollectionQuery { .. } => "waste_collection_query",
                 ResolvedPlayable::ControlLightsZoneSet { .. } => "control_lights_zone_set",
+                ResolvedPlayable::Help { .. } => "help",
             };
             span.attr("intent", intent_kind).end(true);
             Ok(resolved)

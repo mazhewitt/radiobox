@@ -1,3 +1,4 @@
+pub mod help_topics;
 pub mod skill_prompts;
 pub mod span;
 pub mod stations;

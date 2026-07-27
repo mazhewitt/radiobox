@@ -241,6 +241,18 @@ pub enum Command {
         description: Option<String>,
         heard_text: String,
     },
+    /// Voice-help question ("what can you do?", "how do timers work?").
+    /// The model only selects the topic/subtopic; the orchestrator speaks
+    /// human-authored text from `radiobox_common::help_topics` — never
+    /// model-generated prose. Both fields optional: bare `help()` is the
+    /// capability overview.
+    Help {
+        #[serde(default)]
+        topic: Option<String>,
+        #[serde(default)]
+        subtopic: Option<String>,
+        heard_text: String,
+    },
 }
 
 impl Command {
@@ -265,6 +277,7 @@ impl Command {
             Command::Convert { .. } => "convert",
             Command::WasteCollectionQuery { .. } => "waste_collection_query",
             Command::ControlLightsZoneSet { .. } => "control_lights_zone_set",
+            Command::Help { .. } => "help",
         }
     }
 
@@ -288,7 +301,8 @@ impl Command {
             | Command::Calculate { heard_text, .. }
             | Command::Convert { heard_text, .. }
             | Command::WasteCollectionQuery { heard_text, .. }
-            | Command::ControlLightsZoneSet { heard_text, .. } => heard_text,
+            | Command::ControlLightsZoneSet { heard_text, .. }
+            | Command::Help { heard_text, .. } => heard_text,
         }
     }
 }
@@ -373,6 +387,15 @@ pub enum ResolvedPlayable {
         on: bool,
         #[serde(default)]
         description: Option<String>,
+    },
+    /// Voice-help lookup — no entity resolution needed; the orchestrator's
+    /// `HelpCatalog` applies the exact-subtopic → topic-basics → overview
+    /// ladder at dispatch.
+    Help {
+        #[serde(default)]
+        topic: Option<String>,
+        #[serde(default)]
+        subtopic: Option<String>,
     },
 }
 

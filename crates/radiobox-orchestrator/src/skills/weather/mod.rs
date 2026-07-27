@@ -178,6 +178,10 @@ impl Skill<OrchestratorContext> for WeatherSkill {
     fn tool_subset(&self) -> Vec<Value> {
         weather_tools()
     }
+
+    fn help_fragment(&self) -> Option<&'static radiobox_common::help_topics::HelpTopic> {
+        Some(&radiobox_common::help_topics::WEATHER)
+    }
 }
 
 fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {

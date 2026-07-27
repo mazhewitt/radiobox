@@ -191,5 +191,15 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
             Some(desc) => json!({ "zone": zone, "description": desc }),
             None => json!({ "zone": zone, "state": if *on { "on" } else { "off" } }),
         },
+        ResolvedPlayable::Help { topic, subtopic } => {
+            let mut obj = serde_json::Map::new();
+            if let Some(t) = topic {
+                obj.insert("topic".into(), Value::String(t.clone()));
+            }
+            if let Some(s) = subtopic {
+                obj.insert("subtopic".into(), Value::String(s.clone()));
+            }
+            Value::Object(obj)
+        }
     }
 }

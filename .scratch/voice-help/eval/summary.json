@@ -1,0 +1,11 @@
+{
+  "mode_b": {
+    "cases": 10,
+    "fidelity_pass": 10,
+    "fenced": 0,
+    "over_deadline": 0,
+    "ms_p50": 278,
+    "ms_p95": 339,
+    "ms_max": 369
+  }
+}

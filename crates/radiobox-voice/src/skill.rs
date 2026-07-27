@@ -479,6 +479,15 @@ pub trait Skill<Ctx: SkillContext>: Send + Sync {
     fn tool_subset(&self) -> Vec<Value> {
         Vec::new()
     }
+
+    /// Authored help contribution for the `voice-help` capability. The
+    /// orchestrator's `HelpCatalog` collects these from registered skills
+    /// at boot — the same seam as `system_prompt_fragment`, so the help
+    /// surface can never describe a skill that isn't registered. `None`
+    /// (the default) means "this skill offers no help topic".
+    fn help_fragment(&self) -> Option<&'static radiobox_common::help_topics::HelpTopic> {
+        None
+    }
 }
 
 #[cfg(test)]

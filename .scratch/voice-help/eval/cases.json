@@ -1,0 +1,43 @@
+{
+  "mode_a": [
+    {"utt": "how do I set a timer?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "basics", "kind": "covered"},
+    {"utt": "how do timers work?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "basics", "kind": "covered"},
+    {"utt": "how do I set multiple timers?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "multiple", "kind": "covered"},
+    {"utt": "can I set more than one timer?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "multiple", "kind": "covered"},
+    {"utt": "can I name a timer?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "multiple", "kind": "covered"},
+    {"utt": "how do I set a second timer while one is running?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "multiple", "kind": "covered"},
+    {"utt": "how do I cancel a timer?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "manage", "kind": "covered"},
+    {"utt": "how do I add time to a timer?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "manage", "kind": "covered"},
+    {"utt": "can I pause a timer once it's started?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "manage", "kind": "covered"},
+    {"utt": "how do I check a timer?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "manage", "kind": "covered"},
+    {"utt": "what can you do?", "expect_tool": "help", "expect_topic": null, "expect_subtopic": null, "kind": "covered"},
+    {"utt": "what can you do with timers?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "any", "kind": "covered"},
+    {"utt": "can I set a timer while music is playing?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "any", "kind": "longtail"},
+    {"utt": "what happens if two timers finish at the same time?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "any", "kind": "longtail"},
+    {"utt": "what's the longest timer I can set?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "any", "kind": "longtail"},
+    {"utt": "how many timers can I have at once?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "any", "kind": "longtail"},
+    {"utt": "will my timer still work if the power goes out?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "any", "kind": "longtail"},
+    {"utt": "why didn't my timer go off?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "any", "kind": "longtail"},
+    {"utt": "do I need to say hey jarvis before setting a timer?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "any", "kind": "longtail"},
+    {"utt": "is there a way to see all my timers?", "expect_tool": "help", "expect_topic": "timers", "expect_subtopic": "any", "kind": "longtail"},
+    {"utt": "set a pasta timer for ten minutes", "expect_tool": "start_timer", "kind": "negative"},
+    {"utt": "can you play radio 4?", "expect_tool": "play_live_radio", "kind": "negative"},
+    {"utt": "set a timer for twenty minutes", "expect_tool": "start_timer", "kind": "negative"},
+    {"utt": "how long left on the timer?", "expect_tool": "query_timer", "kind": "negative"},
+    {"utt": "can you set a timer for five minutes?", "expect_tool": "start_timer", "kind": "negative"},
+    {"utt": "what's the weather today?", "expect_tool": "weather_query", "kind": "negative"},
+    {"utt": "add five minutes to the timer", "expect_tool": "extend_timer", "kind": "negative"}
+  ],
+  "mode_b": [
+    {"utt": "can I set a timer while music is playing?"},
+    {"utt": "what happens if two timers finish at the same time?"},
+    {"utt": "what's the longest timer I can set?"},
+    {"utt": "how many timers can I have at once?"},
+    {"utt": "can I name a timer?"},
+    {"utt": "how do I set multiple timers?"},
+    {"utt": "how do I add time to a timer?"},
+    {"utt": "will my timer still work if the power goes out?"},
+    {"utt": "is there a way to see all my timers?"},
+    {"utt": "how do I stop a timer that's running?"}
+  ]
+}

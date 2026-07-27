@@ -1,0 +1,154 @@
+[
+  {
+    "utt": "can I set a timer while music is playing?",
+    "answer": "You can run more than one timer at the same time by saying \"set a new timer for five minutes\". Naming timers by voice isn't supported yet.",
+    "ms": 369.2,
+    "over_deadline": false,
+    "fenced_or_json": false,
+    "taught": [
+      {
+        "phrase": "set a new timer for five minutes",
+        "in_doc": true,
+        "expected_tool": "start_timer",
+        "reparsed_tool": "start_timer",
+        "ok": true
+      }
+    ],
+    "fidelity_ok": true
+  },
+  {
+    "utt": "what happens if two timers finish at the same time?",
+    "answer": "The document does not state what happens if multiple timers finish at the same time. It mentions that you can run more than one timer at the same time.",
+    "ms": 338.8,
+    "over_deadline": false,
+    "fenced_or_json": false,
+    "taught": [],
+    "fidelity_ok": true
+  },
+  {
+    "utt": "what's the longest timer I can set?",
+    "answer": "The help document does not specify a maximum time limit for setting a kitchen timer.",
+    "ms": 211.6,
+    "over_deadline": false,
+    "fenced_or_json": false,
+    "taught": [],
+    "fidelity_ok": true
+  },
+  {
+    "utt": "how many timers can I have at once?",
+    "answer": "You can run more than one timer at the same time by saying \"set a new timer for five minutes\".",
+    "ms": 262.8,
+    "over_deadline": false,
+    "fenced_or_json": false,
+    "taught": [
+      {
+        "phrase": "set a new timer for five minutes",
+        "in_doc": true,
+        "expected_tool": "start_timer",
+        "reparsed_tool": "start_timer",
+        "ok": true
+      }
+    ],
+    "fidelity_ok": true
+  },
+  {
+    "utt": "can I name a timer?",
+    "answer": "Naming timers by voice isn't supported yet.",
+    "ms": 158.8,
+    "over_deadline": false,
+    "fenced_or_json": false,
+    "taught": [],
+    "fidelity_ok": true
+  },
+  {
+    "utt": "how do I set multiple timers?",
+    "answer": "To run more than one timer at the same time, you can say \"set a new timer for five minutes\".",
+    "ms": 270.4,
+    "over_deadline": false,
+    "fenced_or_json": false,
+    "taught": [
+      {
+        "phrase": "set a new timer for five minutes",
+        "in_doc": true,
+        "expected_tool": "start_timer",
+        "reparsed_tool": "start_timer",
+        "ok": true
+      }
+    ],
+    "fidelity_ok": true
+  },
+  {
+    "utt": "how do I add time to a timer?",
+    "answer": "Say \"add five minutes to the timer\" to give it more time.",
+    "ms": 202.4,
+    "over_deadline": false,
+    "fenced_or_json": false,
+    "taught": [
+      {
+        "phrase": "add five minutes to the timer",
+        "in_doc": true,
+        "expected_tool": "extend_timer",
+        "reparsed_tool": "extend_timer",
+        "ok": true
+      }
+    ],
+    "fidelity_ok": true
+  },
+  {
+    "utt": "will my timer still work if the power goes out?",
+    "answer": "The provided information does not state whether your timer will continue working during a power outage. It covers setting, managing, and running timers.",
+    "ms": 334.6,
+    "over_deadline": false,
+    "fenced_or_json": false,
+    "taught": [],
+    "fidelity_ok": true
+  },
+  {
+    "utt": "is there a way to see all my timers?",
+    "answer": "The document does not mention a way to see all your timers. It does cover how to ask \"how much time is left\".",
+    "ms": 295.7,
+    "over_deadline": false,
+    "fenced_or_json": false,
+    "taught": [
+      {
+        "phrase": "how much time is left",
+        "in_doc": true,
+        "expected_tool": "query_timer",
+        "reparsed_tool": "query_timer",
+        "ok": true
+      }
+    ],
+    "fidelity_ok": true
+  },
+  {
+    "utt": "how do I stop a timer that's running?",
+    "answer": "Say \"cancel the timer\" to stop it. You can also \"pause the timer\" or \"resume the timer\".",
+    "ms": 278.3,
+    "over_deadline": false,
+    "fenced_or_json": false,
+    "taught": [
+      {
+        "phrase": "cancel the timer",
+        "in_doc": true,
+        "expected_tool": "cancel_timer",
+        "reparsed_tool": "cancel_timer",
+        "ok": true
+      },
+      {
+        "phrase": "pause the timer",
+        "in_doc": true,
+        "expected_tool": "pause_timer",
+        "reparsed_tool": "pause_timer",
+        "ok": true
+      },
+      {
+        "phrase": "resume the timer",
+        "in_doc": true,
+        "expected_tool": "resume_timer",
+        "reparsed_tool": "resume_timer",
+        "ok": true
+      }
+    ],
+    "fidelity_ok": true
+  }
+]

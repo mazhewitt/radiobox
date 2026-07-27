@@ -96,6 +96,14 @@ impl SkillRegistryBuilder {
         self
     }
 
+    /// Read-only view of the skills registered so far, in registration
+    /// order. Used by `server.rs` to assemble the `HelpCatalog` from the
+    /// already-registered skills before registering `HelpSkill` itself
+    /// (whose tool schema derives its topic enum from the catalog).
+    pub fn skills(&self) -> &[BoxedSkill] {
+        &self.skills
+    }
+
     /// Construct the registry, running validation. Panics on:
     /// - duplicate skill ids
     /// - a `before` reference to an unknown id

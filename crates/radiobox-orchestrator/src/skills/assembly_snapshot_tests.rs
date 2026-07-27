@@ -124,6 +124,10 @@ fn build_test_registry_with_lights(lights_runtime: Option<Arc<LightsRuntime>>) -
     if let Some(rt) = lights_runtime {
         b = b.skill(Box::new(ControlLightsSkill::new(rt)));
     }
+    // Mirrors server.rs: help catalog assembled from the registered
+    // skills, then HelpSkill registered last (aggregator slot 11).
+    let help_catalog = Arc::new(super::HelpCatalog::from_skills(b.skills()));
+    b = b.skill(Box::new(super::HelpSkill::new(help_catalog)));
     b.build()
 }
 
@@ -172,6 +176,7 @@ fn registry_dispatch_order_matches_pre_change_order() {
             "weather",
             "maths",
             "waste-collection",
+            "help",
         ]
     );
 }
@@ -222,6 +227,7 @@ fn registry_aggregator_order_matches_pre_change() {
             "spotify",
             "maths",
             "waste-collection",
+            "help",
         ]
     );
 }
@@ -263,6 +269,7 @@ fn each_skill_constructor_appears_exactly_once_in_server_rs() {
         // still appears exactly once in server.rs, inside the
         // `if let Some(rt) = lights_runtime` block.
         "ControlLightsSkill::new(",
+        "HelpSkill::new(",
     ];
 
     for ctor in constructors {
@@ -369,7 +376,62 @@ fn registry_aggregator_order_pins_control_lights_at_position_10() {
             "maths",
             "waste-collection",
             "control_lights",
+            "help",
         ]
+    );
+}
+
+/// Spec `skill-routing` — "Aggregator tool union includes help": the help
+/// tool is reachable through the aggregator, and the help skill is never
+/// offered to the picker.
+#[test]
+fn aggregator_union_includes_help_and_picker_does_not_advertise_it() {
+    let registry = build_test_registry();
+    let aggregate = LlmAggregate::from_registry(&registry);
+    let has_help = aggregate
+        .tools()
+        .iter()
+        .any(|t| t["function"]["name"] == "help");
+    assert!(has_help, "aggregator tool union must contain `help`");
+    assert!(
+        aggregate.system_prompt().contains("NEVER use `help`"),
+        "assembled prompt must carry the anti-turn-stealing help fragment"
+    );
+    assert!(
+        !registry.picker_advertised_ids().contains(&"help"),
+        "help must never be picker-advertised"
+    );
+}
+
+/// Spec `voice-help` — the help tool's closed topic enum equals the
+/// registry-assembled catalog (per-skill `help_fragment` contributions in
+/// registration order), and matches the static default mirror used by the
+/// corpus-replay harness when all help-contributing skills are registered.
+#[test]
+fn help_topic_enum_matches_registry_contributions_and_default_mirror() {
+    let registry = build_test_registry_with_lights(Some(stub_lights_runtime()));
+    let aggregate = LlmAggregate::from_registry(&registry);
+    let help = aggregate
+        .tools()
+        .iter()
+        .find(|t| t["function"]["name"] == "help")
+        .expect("help tool present")
+        .clone();
+    let enum_ids: Vec<&str> = help["function"]["parameters"]["properties"]["topic"]["enum"]
+        .as_array()
+        .expect("topic enum")
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    let expected: Vec<&str> = radiobox_common::help_topics::default_topics()
+        .iter()
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(
+        enum_ids, expected,
+        "registry-assembled help topics drifted from \
+         radiobox_common::help_topics::default_topics() — the corpus-replay \
+         mirror (default_intent_tools) no longer matches production"
     );
 }
 

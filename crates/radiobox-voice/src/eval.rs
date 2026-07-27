@@ -402,6 +402,14 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
                 None => format!("{zone}|{}", if *on { "on" } else { "off" }),
             }),
         ),
+        ResolvedPlayable::Help { topic, subtopic } => (
+            "help".into(),
+            match (topic, subtopic) {
+                (Some(t), Some(s)) => Some(format!("{t}|{s}")),
+                (Some(t), None) => Some(t.clone()),
+                _ => None,
+            },
+        ),
     }
 }
 

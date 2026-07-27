@@ -177,6 +177,13 @@ pub async fn dispatch(cfg: &Config, resolved: &ResolvedCommand) -> Result<()> {
                  `radiobox server` and POST instead"
             );
         }
+        ResolvedPlayable::Help { .. } => {
+            bail!(
+                "voice help is only supported via the HTTP server's /say and /listen \
+                 endpoints (needs the HelpCatalog built at orchestrator boot); use \
+                 `radiobox server` and POST instead"
+            );
+        }
     }
 }
 

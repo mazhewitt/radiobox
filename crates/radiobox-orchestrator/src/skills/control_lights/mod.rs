@@ -156,6 +156,10 @@ impl Skill<OrchestratorContext> for ControlLightsSkill {
         Some(radiobox_common::skill_prompts::CONTROL_LIGHTS_PROMPT_FRAGMENT)
     }
 
+    fn help_fragment(&self) -> Option<&'static radiobox_common::help_topics::HelpTopic> {
+        Some(&radiobox_common::help_topics::LIGHTS)
+    }
+
     /// Build the `control_lights_zone_set` schema from the live runtime so
     /// the LLM sees this install's actual configured zones and the
     /// orchestrator's resolvable colour vocabulary. Near-miss room names

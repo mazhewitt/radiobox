@@ -280,6 +280,10 @@ impl Skill<OrchestratorContext> for BbcSkill {
     fn tool_subset(&self) -> Vec<Value> {
         bbc_tools()
     }
+
+    fn help_fragment(&self) -> Option<&'static radiobox_common::help_topics::HelpTopic> {
+        Some(&radiobox_common::help_topics::MUSIC)
+    }
 }
 
 /// How long the BBC clarify-on-failure follow-up window stays open.

@@ -268,6 +268,10 @@ impl Skill<OrchestratorContext> for TimerSkill {
     fn tool_subset(&self) -> Vec<Value> {
         timer_tools()
     }
+
+    fn help_fragment(&self) -> Option<&'static radiobox_common::help_topics::HelpTopic> {
+        Some(&radiobox_common::help_topics::TIMERS)
+    }
 }
 
 fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {

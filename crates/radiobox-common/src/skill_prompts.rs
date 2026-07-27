@@ -1025,6 +1025,83 @@ pub fn control_lights_zone_set_schema(zones: &[String], colour_vocab: &[&str]) -
 ///
 /// Order mirrors the `LlmFallthroughSkill` aggregator's registration
 /// order.
+// ── Help (voice-help) ───────────────────────────────────────────────────
+// Fragment + negative few-shots validated by the 01 spike
+// (.scratch/voice-help/RESULTS.md, Mode A: zero turn-stealing over 14
+// question-shaped commands). Edit with the corpus-replay gate in hand —
+// the negative examples are what keeps question-shaped COMMANDS acting.
+
+pub const HELP_PROMPT_FRAGMENT: &str = "\
+- `help` — ONLY when the user asks a question ABOUT the assistant's own features: what it can do, or HOW to use a feature ('what can you do', 'how do I set a timer', 'how do timers work', 'can I set more than one timer'). These are how-to questions, not requests to act.
+  NEVER use `help` for a request to actually DO something now, even when it is phrased as a question: 'can you play radio 4' → play_live_radio; 'can you set a timer for five minutes' → start_timer; 'how much time is left on the timer' → query_timer (a status request about a running timer, not a how-to question); 'what's the weather today' → weather_query.
+
+Help examples:
+- 'what can you do' → help()
+- 'how do I set a timer' → help(topic='timers', subtopic='basics')
+- 'can I set two timers at once' → help(topic='timers', subtopic='multiple')
+- 'how do I cancel a timer' → help(topic='timers', subtopic='manage')
+- 'how does the shopping list work' → help(topic='shopping')
+- 'can you play radio 4' → play_live_radio(station='radio 4') — request to act, NOT help
+- 'set a pasta timer for ten minutes' → start_timer(duration_secs=600) — request to act, NOT help
+- 'er i was play radio 2' → play_live_radio(station='radio 2') — a garbled or mis-transcribed play command is still a play command, NOT now_playing and NOT help";
+
+/// `help` tool schema over the given authored topics: the topic enum is
+/// derived from the topic ids (closed set — mirrors how the follow-up
+/// decider was tamed), the subtopic stays a free string defended by the
+/// nearest-subtopic fallback at dispatch. The orchestrator's `HelpSkill`
+/// passes its registry-assembled catalog; `default_intent_tools` passes
+/// [`crate::help_topics::default_topics`].
+pub fn help_tool(topics: &[&crate::help_topics::HelpTopic]) -> Value {
+    let topic_ids: Vec<&str> = topics.iter().map(|t| t.id).collect();
+    let subtopic_hints: Vec<String> = topics
+        .iter()
+        .filter(|t| t.subtopics.len() > 1)
+        .map(|t| {
+            let subs: Vec<&str> = t.subtopics.iter().map(|s| s.id).collect();
+            format!("{}: {}", t.id, subs.join("|"))
+        })
+        .collect();
+    let subtopic_desc = if subtopic_hints.is_empty() {
+        "Omit unless one clearly fits.".to_string()
+    } else {
+        format!(
+            "Subtopic within the topic, when one clearly fits ({}). Omit if none clearly fits.",
+            subtopic_hints.join("; ")
+        )
+    };
+    json!({
+        "type": "function",
+        "function": {
+            "name": "help",
+            "description": "Explain what the assistant can do or how to use a feature. Use ONLY \
+                            for questions about the assistant's own capabilities ('what can you \
+                            do', 'how do I set a timer', 'how do multiple timers work'). NEVER \
+                            for requests to perform an action now, even question-shaped ones \
+                            ('can you play radio 4', 'how much time is left on the timer').",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "topic": {
+                        "type": "string",
+                        "enum": topic_ids,
+                        "description": "Feature area the user is asking about. Omit for a \
+                                        general 'what can you do'."
+                    },
+                    "subtopic": {
+                        "type": "string",
+                        "description": subtopic_desc
+                    },
+                    "heard_text": {
+                        "type": "string",
+                        "description": "Your verbatim transcription of the user's utterance."
+                    }
+                },
+                "required": ["heard_text"]
+            }
+        }
+    })
+}
+
 pub fn default_intent_prompt() -> String {
     [
         SHARED_HEADER,
@@ -1039,6 +1116,7 @@ pub fn default_intent_prompt() -> String {
         MATHS_PROMPT_FRAGMENT,
         WASTE_COLLECTION_PROMPT_FRAGMENT,
         CONTROL_LIGHTS_PROMPT_FRAGMENT,
+        HELP_PROMPT_FRAGMENT,
         SHARED_FOOTER,
     ]
     .join("\n\n")
@@ -1056,6 +1134,7 @@ pub fn default_intent_tools() -> Vec<Value> {
     tools.extend(maths_tools());
     tools.extend(waste_collection_tools());
     tools.extend(control_lights_tools());
+    tools.push(help_tool(&crate::help_topics::default_topics()));
     tools
 }
 
