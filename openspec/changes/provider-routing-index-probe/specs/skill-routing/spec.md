@@ -25,14 +25,14 @@ The orchestrator SHALL claim `play <X> on (the )?bbc` to `BbcSkill` and `play <X
 
 ### Requirement: A closed generic-BBC vocabulary claims before the probe
 
-A short closed vocabulary of generic BBC requests SHALL claim in the claim phase, before the catalog probe, resolving to a fixed target: "the radio" to the live station `bbc_radio_fourfm`, and "the news" to the BBC News brand `p002vsmz` (the World Service bulletin). These phrases name no title, so the probe cannot resolve them — "the radio" scores 0 against every catalog entry and "the news" scores 0.50 against `Global News Podcast`, both of which would otherwise fall to the Spotify default.
+A short closed vocabulary of generic BBC requests SHALL claim in the claim phase, before the catalog probe, resolving to a fixed target: "the radio" to the live station `bbc_radio_fourfm`, and "the news" to the Global News Podcast `p02nq0gn`. These phrases name no title, so the probe cannot resolve them — "the radio" scores 0 against every catalog entry and "the news" scores 0.50 against `Global News Podcast`, both of which would otherwise fall to the Spotify default.
 
 The patterns SHALL be fully anchored. `The News Quiz`, `The World at One` and similar titles begin with the same words, and an unanchored match would hijack every one of them.
 
-#### Scenario: "play the news" plays the BBC News brand
+#### Scenario: "play the news" plays the news programme
 
 - **WHEN** the user utters "play the news"
-- **THEN** the claim resolves to the BBC News brand `p002vsmz`
+- **THEN** the claim resolves to the Global News Podcast `p02nq0gn`
 - **AND** no skill-picker LLM call is issued
 - **AND** the catalog probe is never consulted
 

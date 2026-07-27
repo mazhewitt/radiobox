@@ -31,8 +31,8 @@ seam from `index.ts`, which is a refactor of its own and out of scope for this c
       after the station patterns
 - [ ] 2.3 Regression: `picker_advertised: false` for Spotify stays false
 - [x] 2.4 Closed generic-BBC vocabulary, fully anchored, claiming before the probe:
-      "the radio" → live `bbc_radio_fourfm`; "the news" → brand `p002vsmz` (BBC News, the
-      World Service bulletin). Four phrase shapes mirroring `STATION_PATTERNS`
+      "the radio" → live `bbc_radio_fourfm`; "the news" → the Global News Podcast
+      `p02nq0gn` (the BBC News brand p002vsmz is not playable — see 2.7). Four phrase shapes mirroring `STATION_PATTERNS`
       (`play the X`, `put/stick/turn the X on`, `i want to listen to the X`, bare `the X`)
 - [x] 2.5 Anchoring regression: "play the news quiz" / "play the news agents" do NOT claim
       the generic vocabulary (they are titles, not the vocabulary — an unanchored pattern
@@ -41,6 +41,14 @@ seam from `index.ts`, which is a refactor of its own and out of scope for this c
       `^[bmp][0-9a-z]{7}$` (`resolver/src/mergedSearch.ts:43`) with a unit test — today it
       rejects `p002vsmz`, so the claim cannot hand a p-prefixed brand PID to the play path
       at all. The Sounds-only index will emit p- and m-prefixed PIDs too
+
+- [x] 2.7 Retarget "the news" after VM verification. The obvious target — the BBC News
+      brand `p002vsmz` the user pointed at — is **not playable**: a brand PID has no media
+      of its own (`/sounds/play/p002vsmz` → 404) and tier3 cannot extract a VPID, so the
+      turn failed outright on the dev VM (`resolve_failed … tried: tier3`). The brand's
+      only child is the Global News Podcast `p02nq0gn`, which is in the directory with a
+      live feed and resolves on tier1 — confirmed against the deployed resolver
+      (`/catalog/match?q=Global News Podcast` → score 1.0). Decided with the user
 
 **Open risk surfaced by the 2.6 critic pass, needs a decision before group 3 routes music
 to Spotify.** The raw-PID passthrough infers "this is a PID" from the *string shape*, so

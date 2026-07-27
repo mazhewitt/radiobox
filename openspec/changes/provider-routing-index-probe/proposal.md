@@ -67,8 +67,7 @@ those missing programmes. `project_spotify_disambiguation` is superseded on this
 **Generic BBC vocabulary.** "play the radio" and "play the news" name no title, so the
 probe cannot help: "the radio" scores 0 against every entry, "the news" scores 0.50
 against `Global News Podcast`. Both are handled by a small anchored closed vocabulary in
-the claim phase — "the radio" → live `bbc_radio_fourfm`, "the news" → brand `p002vsmz`
-(BBC News, the World Service bulletin). Anchoring is load-bearing: `The News Quiz` and
+the claim phase — "the radio" → live `bbc_radio_fourfm`, "the news" → the Global News Podcast `p02nq0gn`. Anchoring is load-bearing: `The News Quiz` and
 `The World at One` start with the same words.
 
 ## Capabilities
@@ -97,9 +96,9 @@ the claim phase — "the radio" → live `bbc_radio_fourfm`, "the news" → bran
   - Group 1 (the endpoint) is additive and unconsumed — it ships alone safely, and a future
     probe against an old resolver gets a clean 404 it falls through on.
   - Group 2 (the generic vocabulary) is **resolver-first**. A new orchestrator emits
-    `Audio("p002vsmz")`; an old resolver whose `PID_RE` is still `^b…` neither recognises
+    `Audio("p02nq0gn")`; an old resolver whose `PID_RE` is still `^b…` neither recognises
     it as a PID nor scores it as a title — it runs a Tier 3 browser search for the literal
-    string "p002vsmz", i.e. a slow bogus result rather than a clean failure. Ship the
+    string "p02nq0gn", i.e. a slow bogus result rather than a clean failure. Ship the
     resolver first and the window never opens.
   - Group 3 (the probe) MUST fall through to the picker on any probe failure, so a new
     orchestrator against an old resolver degrades to today's behaviour.

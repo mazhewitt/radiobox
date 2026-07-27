@@ -587,13 +587,16 @@ entity = "bbc_radio_fourfm"
 transcript = "Play the radio"
 
 # NOTE the exception to the "entity is the heard name, not a PID" rule above:
-# this vocabulary deliberately resolves to a known brand, because BBC News has
-# no podcast feed and no catalog title a search could find. The PID is what the
-# resolver receives; `audio_label` keeps it out of the spoken confirmation.
+# this vocabulary deliberately resolves to a known programme. The obvious target,
+# the BBC News brand p002vsmz, is NOT playable — a brand PID has no media of its
+# own and tier3 cannot extract a VPID from it (verified on the dev VM). Its only
+# child is the Global News Podcast, which is in the directory with a live feed,
+# so this resolves on tier1. `audio_label` keeps the PID out of the spoken
+# confirmation.
 [[entry]]
 file = "play-the-news.wav"
 tool = "play_audio"
-entity = "p002vsmz"
+entity = "p02nq0gn"
 transcript = "Play the news"
 
 # Anchoring guard. "The News Quiz" starts with the vocabulary's words but is a

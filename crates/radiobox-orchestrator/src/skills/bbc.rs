@@ -95,10 +95,18 @@ static STATION_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     ]
 });
 
-/// The BBC News brand PID (World Service bulletin). Fixed target for the
-/// closed generic-BBC vocabulary — see the `p002vsmz` note in
-/// `GENERIC_PATTERNS`'s callers.
-const BBC_NEWS_BRAND_PID: &str = "p002vsmz";
+/// Fixed target for "the news" in the closed generic-BBC vocabulary: the
+/// Global News Podcast.
+///
+/// NOT the BBC News brand `p002vsmz`, which is the obvious-looking choice and
+/// does not work: a *brand* PID has no playable media of its own
+/// (`/sounds/play/p002vsmz` is 404) and the tier3 browser path cannot extract
+/// a VPID from it, so "play the news" failed the turn outright on the dev VM.
+/// The only child that brand surfaces is this series, which is in the podcast
+/// directory with a live RSS feed — so it resolves on the fast tier1 path
+/// (verified against the deployed resolver: `/catalog/match?q=Global News
+/// Podcast` returns this pid at score 1.0).
+const NEWS_PROGRAMME_PID: &str = "p02nq0gn";
 
 /// Closed, fully-anchored generic-BBC vocabulary: "the radio" and "the
 /// news" only. Checked AFTER `STATION_PATTERNS` so specific station names
@@ -160,7 +168,7 @@ impl BbcSkill {
                 let generic = caps.name("g")?.as_str();
                 let playable = match generic {
                     "radio" => ResolvedPlayable::LiveStation("bbc_radio_fourfm".to_string()),
-                    "news" => ResolvedPlayable::Audio(BBC_NEWS_BRAND_PID.to_string()),
+                    "news" => ResolvedPlayable::Audio(NEWS_PROGRAMME_PID.to_string()),
                     _ => return None,
                 };
                 return Some(ResolvedCommand {
@@ -188,7 +196,7 @@ impl BbcSkill {
     /// called from `follow_up.rs`, and renaming would widen an unrelated
     /// diff), a `true` result does NOT always mean the utterance resolves
     /// to a live station — "the news" matches here too, and resolves to
-    /// `ResolvedPlayable::Audio("p002vsmz")`, not a station. Callers that
+    /// `ResolvedPlayable::Audio("p02nq0gn")`, not a station. Callers that
     /// care only need "is this in the closed vocabulary", which is what
     /// this checks; the resolved kind, if needed, comes from `match_regex`
     /// directly. `normalise_utterance` (called inside `match_regex`)
@@ -322,7 +330,7 @@ impl Skill<OrchestratorContext> for BbcSkill {
     ) -> Result<SkillOutcome, SkillFailure> {
         if let Some(resolved) = claim.stored_resolved.take() {
             // Station patterns resolve to `LiveStation`; the generic-BBC
-            // vocabulary's "the news" resolves to `Audio(p002vsmz)` — route
+            // vocabulary's "the news" resolves to `Audio(p02nq0gn)` — route
             // by the resolved playable kind rather than assuming live-station
             // unconditionally.
             return match &resolved.playable {
@@ -728,12 +736,12 @@ fn play_confirmation_text(playable: &ResolvedPlayable) -> String {
 
 /// Human label for an `Audio` payload. Normally the payload IS the heard name
 /// ("In Our Time") and speaks fine as-is — but the closed generic-BBC
-/// vocabulary resolves to a known brand PID, and `p002vsmz` read aloud is not
+/// vocabulary resolves to a known programme PID, and `p02nq0gn` read aloud is not
 /// an acceptable confirmation. Mirrors [`station_label`]: a closed lookup for
 /// the ids we mint ourselves, pass-through for everything else.
 fn audio_label(name: &str) -> &str {
     match name {
-        BBC_NEWS_BRAND_PID => "BBC News",
+        NEWS_PROGRAMME_PID => "the Global News Podcast",
         other => other,
     }
 }
@@ -837,7 +845,7 @@ mod tests {
             .unwrap_or_else(|| panic!("expected `{text}` to claim the generic vocabulary"));
         assert_eq!(
             resolved.playable,
-            ResolvedPlayable::Audio("p002vsmz".to_string()),
+            ResolvedPlayable::Audio("p02nq0gn".to_string()),
             "for utterance `{text}`"
         );
     }
@@ -874,7 +882,7 @@ mod tests {
 
     /// The vocabulary resolves to a brand PID so the resolver gets an exact
     /// target — but the PID must never reach the speaker. Without the
-    /// `audio_label` lookup this says "Playing p002vsmz".
+    /// `audio_label` lookup this says "Playing p02nq0gn".
     #[test]
     fn generic_vocab_the_news_confirmation_speaks_a_human_label() {
         let resolved = BbcSkill::match_regex(&Utterance::text("play the news".to_string()))
@@ -882,9 +890,9 @@ mod tests {
 
         let spoken = play_confirmation_text(&resolved.playable);
 
-        assert_eq!(spoken, "Playing BBC News");
+        assert_eq!(spoken, "Playing the Global News Podcast");
         assert!(
-            !spoken.contains("p002vsmz"),
+            !spoken.contains("p02nq0gn"),
             "the brand PID must not be spoken aloud, got: {spoken}"
         );
     }
@@ -981,7 +989,7 @@ mod tests {
 
     /// Real regression, not a stub: drives `BbcSkill::dispatch` (not just
     /// `match_regex`) with a `Claim` carrying `stored_resolved =
-    /// ResolvedCommand { playable: Audio("p002vsmz"), .. }` and asserts the
+    /// ResolvedCommand { playable: Audio("p02nq0gn"), .. }` and asserts the
     /// resolver actually receives a `POST /play` for that PID — proving the
     /// Audio branch reaches `dispatch_audio` (and its `play_audio` tool),
     /// not `dispatch_live_station`. Verified red/green: reverting the
@@ -1000,7 +1008,7 @@ mod tests {
         let resolver = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/play"))
-            .and(body_partial_json(json!({ "kind": "audio", "name": "p002vsmz" })))
+            .and(body_partial_json(json!({ "kind": "audio", "name": "p02nq0gn" })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "state": "playing",
                 "title": "BBC News",
@@ -1012,7 +1020,7 @@ mod tests {
 
         let ctx = dispatch_test_ctx(&dir, resolver.uri());
         let resolved = ResolvedCommand {
-            playable: ResolvedPlayable::Audio("p002vsmz".to_string()),
+            playable: ResolvedPlayable::Audio("p02nq0gn".to_string()),
             heard_text: "the news".to_string(),
         };
         let claim = Claim::empty()
