@@ -5,9 +5,13 @@ default**. All three original open questions are now closed: the data source is
 the BBC `/programmes` A–Z JSON index (D8), the slice and the refresh cadence were
 decided at triage (see the "triaged" comment below). The "wait two weeks for T3
 logs" plan is superseded — the index is enumerable, so there is no tail to
-measure first. **Task zero is play-time brand→episode resolution**, without which
-the index supplies PM/Today/TWTW as entries that score 1.0 and then fail to play;
-it turns out to be one JSON request and is specified below.
+measure first.
+
+**Task zero is DONE (2026-07-28)** — play-time brand→episode resolution shipped
+as `openspec/changes/brand-episode-play-resolution/`, verified on the dev VM:
+the five brands that previously failed (PM, Today, TWTW, Take It From Here, Waco)
+now resolve 5/5, against 1/10 before. The next step is step 2 below — sizing the
+A–Z difference against `podcasts.json` — and then the index build itself.
 Reported: 2026-07-03
 Reporter: mazda (originally slice 3 of `on-demand-catalog-index`)
 
@@ -48,11 +52,11 @@ Rewritten 2026-07-27 after triage closed the open questions. The original plan �
 wait a fortnight for T3 query logs to size the tail — is superseded: the index is
 enumerable, so there is no tail to measure first.
 
-1. **Play-time brand→episode resolution (D12).** Task zero, because without it the
-   index's headline entries (PM, Today, TWTW are all brands) score 1.0 and then
-   fail the turn. `GET /programmes/<brand>/episodes/last.json` supplies a playable
-   child in one request. At play time, not crawl time — episodes churn daily, so a
-   baked-in child is stale within a day.
+1. ~~**Play-time brand→episode resolution (D12).**~~ **Done 2026-07-28** — see the
+   comment at the end of this file. It took two requests, not one:
+   `episodes/last.json` gives the child episode, and `playlist.json` gives the
+   VPID that MediaSelector wants, which removes the browser from the brand path
+   entirely rather than merely redirecting it.
 2. **Size the win.** Of the ~11k radio-owned A–Z entries, how many are NOT already
    in `podcasts.json`? That difference, not the raw 15,257, is what this index
    adds.
@@ -287,3 +291,67 @@ no-match-on-either-side to the `PickFrom` dialogue in
 - Gates: [[02-provider-routing-index-probe]]'s Spotify elimination default
 - The directory this fills the gaps of: `archive/2026-07-07-catalog-from-podcast-directory`
 - [[02-provider-routing-index-probe]] — the routing probe should search this index too
+
+**2026-07-28 — task zero shipped: brands are playable now.** Landed as
+`openspec/changes/brand-episode-play-resolution/` (resolver only; no orchestrator
+change, no cross-service contract change).
+
+The step turned out to be **two** requests rather than the one D12 predicted, and
+the second one is what makes it good:
+
+```
+GET /programmes/<brand>/episodes/last.json  → broadcasts[0].programme.pid   (the child episode)
+GET /programmes/<child>/playlist.json       → defaultAvailableVersion.pid   (the VPID)
+```
+
+`playlist.json` hands back exactly the VPID MediaSelector's `pc/cvid` shape
+wants, so the brand path no longer touches Playwright **at all** — it goes
+straight to Tier 2. D12 assumed the child PID would be fed back into the browser;
+it doesn't need to be.
+
+Verified against the resolver deployed on the dev VM (`make deploy-vm` first —
+`make test-all` does not deploy, and an earlier session was burned by exactly
+that):
+
+| Brand | Before | After |
+|---|---|---|
+| PM `b006qskw` | failed | ✓ "Bordeaux wildfires just 9 miles…" |
+| Today `b006qj9z` | failed | ✓ "27/07/2026" |
+| The World This Weekend `b006qnz4` | 1 of 3 | ✓ "Transforming Saudi Arabia" |
+| Take It From Here `b00cf9wv` | failed | ✓ "From 25/10/1955" |
+| Waco `b08zxctj` | failed | ✓ "28/07/2017" |
+
+**5/5, against 1/10 on the old `/sounds/brand/<pid>` route.** All returned UK HLS
+stream URLs, and the resolved object keeps the *brand* `programme_id`, so nothing
+downstream sees an episode PID it didn't ask for.
+
+Latency, from inside the resolver container's `bbc` netns (the deployed path, not
+the laptop): **179 ms** for the JSON route versus **2212 ms** for the browser
+route on the same episode — 12× faster, and it needs neither a ready browser nor
+a warm page. Three-run spread on the raw request pair was 240/318/459 ms cold.
+
+Two things worth carrying forward into the index work:
+
+- **`available_until: null` means "no expiry", not "unavailable"** (`b08zxctj`
+  proves it). Rejecting on null would have dropped playable archive content. The
+  authoritative unplayable signal is `defaultAvailableVersion: null` in
+  `playlist.json`; `is_available_mediaset_pc_sd` is a cheap pre-filter that saves
+  the second request.
+- **Child PIDs are not all 8 characters** — `p002vsmz`'s child is
+  `w1730nkr331w8yl`. Anything that regex-validates PID shape (as
+  `mergedSearch.ts`'s `PID_RE` does) must not be pointed at these.
+
+Every failure of the JSON path falls through to the browser exactly as before, so
+the change is a strict improvement with no new failure mode. It does NOT retire
+the `"the news"` → `p02nq0gn` workaround (D9): that entry is in `podcasts.json`,
+so it resolves `source: 'tier1'` via RSS and never reaches this path — which is
+just as well, since `p02nq0gn`'s own latest child reports
+`is_available_mediaset_pc_sd: false` and would miss.
+
+A critic pass caught one real defect before landing, worth recording because the
+shape recurs: the new `resolver.tier3` span was emitted with the *right* stage,
+outcome and count, but wrapped an empty callback — the JSON lookup was awaited
+just outside it, so `dur_ms` read ~0 and the whole point of the span (making this
+path's cost visible) was silently defeated. Span-shape assertions cannot catch
+that; only a timing assertion can. There is now one, verified red against the old
+placement.

@@ -29,12 +29,20 @@ vi.mock('../../src/mergedSearch.js', () => ({
   mergedAudioSearch: vi.fn(),
 }))
 
+vi.mock('../../src/resolver/brandEpisode.js', () => ({
+  resolveBrandEpisodeVpid: vi.fn(),
+}))
+
 // ── span capture helper (task 4.2) ────────────────────────────────────────────
 
 interface CapturedSpan {
   stage: string
   attrs: Record<string, unknown>
   ok: boolean
+  /** The span's measured duration. Captured so a test can assert that a span
+   *  actually WRAPS the work it claims to time — a span opened around an empty
+   *  callback still has the right stage, outcome and count, and reports ~0 ms. */
+  durMs: number
 }
 
 function captureSpans<T>(fn: () => Promise<T>): Promise<{ result: T; spans: CapturedSpan[] }> {
@@ -47,6 +55,7 @@ function captureSpans<T>(fn: () => Promise<T>): Promise<{ result: T; spans: Capt
             stage: obj.stage as string,
             attrs: (obj.attrs as Record<string, unknown>) ?? {},
             ok: obj.ok as boolean,
+            durMs: (obj.dur_ms as number) ?? 0,
           })
         }
       },
@@ -67,6 +76,7 @@ function captureSpansAndError<T>(fn: () => Promise<T>): Promise<{ error: unknown
             stage: obj.stage as string,
             attrs: (obj.attrs as Record<string, unknown>) ?? {},
             ok: obj.ok as boolean,
+            durMs: (obj.dur_ms as number) ?? 0,
           })
         }
       },
@@ -241,6 +251,42 @@ describe('Resolver.resolveContent — audio_candidate (tier1 RSS)', () => {
     expect(spans[1].attrs).toMatchObject({ outcome: 'skip', skip_reason: 'tier1_path' })
     expect(spans[2].attrs).toMatchObject({ outcome: 'skip', skip_reason: 'tier1_path' })
   })
+
+  // The PRODUCTION shape of a tier1 candidate, which the two tests above do not
+  // use: `toCandidate` in mergedSearch.ts builds every catalog candidate with
+  // `href: /sounds/brand/<pid>`. So a real tier1 candidate carries a brand href
+  // and would match BRAND_HREF_RE — the only thing keeping it off the brand
+  // JSON path is the `source === 'tier1'` early return. Assert that, rather
+  // than trusting the read of the code: a tier1 candidate has an RSS feed and
+  // must play from it, not from a Programmes lookup.
+  it('never consults the brand JSON path for a tier1 candidate with a brand href', async () => {
+    const { resolvePodcast } = await import('../../src/tiers/tier1Rss.js')
+    vi.mocked(resolvePodcast).mockResolvedValueOnce({
+      tier: 'tier1',
+      title: 'Test Episode',
+      stream_url: 'https://podcasts.files.bbci.co.uk/x.mp3',
+      programme_id: 'b006qykl',
+      vpid: null,
+      expires_at: null,
+    })
+
+    const { resolver } = await buildResolver()
+
+    const candidate: Candidate = {
+      programme_id: 'b006qykl',
+      title: 'Test Episode',
+      href: '/sounds/brand/b006qykl',
+      source: 'tier1',
+    }
+
+    const { result } = await captureSpans(() =>
+      resolver.resolveContent({ kind: 'audio_candidate', candidate }))
+
+    const { resolveBrandEpisodeVpid } = await import('../../src/resolver/brandEpisode.js')
+    expect(resolveBrandEpisodeVpid).not.toHaveBeenCalled()
+    expect(result.tier).toBe('tier1')
+    expect(resolvePodcast).toHaveBeenCalled()
+  })
 })
 
 describe('Resolver.resolveContent — audio_candidate (tier3 → tier2)', () => {
@@ -333,6 +379,205 @@ describe('Resolver.resolveContent — audio_candidate (tier3 → tier2)', () => 
 
     expect((error as { tried?: Array<{ tier: string }> }).tried)
       .toEqual([{ tier: 'tier2', reason: 'selectionunavailable' }])
+  })
+
+  it('resolves a brand candidate via the JSON path without touching the browser', async () => {
+    const { resolveBrandEpisodeVpid } = await import('../../src/resolver/brandEpisode.js')
+    vi.mocked(resolveBrandEpisodeVpid).mockResolvedValueOnce({
+      vpid: 'm002zhnw',
+      episodePid: 'm002zhnx',
+      title: 'PM — Episode',
+    })
+
+    const { resolveOnDemand: t2OnDemand } = await import('../../src/tiers/tier2MediaSelector.js')
+    vi.mocked(t2OnDemand).mockResolvedValueOnce({
+      tier: 'tier3',
+      title: 'PM — Episode',
+      stream_url: 'https://example.invalid/pm.m3u8',
+      programme_id: null,
+      vpid: 'm002zhnw',
+      expires_at: '2026-05-30T00:00:00Z',
+    })
+
+    const { resolver, deps } = await buildResolver()
+
+    const candidate: Candidate = {
+      programme_id: 'b006qskw',
+      title: 'PM',
+      href: '/sounds/brand/b006qskw',
+      source: 'tier3',
+    }
+
+    const { result, spans } = await captureSpans(() =>
+      resolver.resolveContent({ kind: 'audio_candidate', candidate }))
+
+    expect(result.programme_id).toBe('b006qskw')
+    expect(result.vpid).toBe('m002zhnw')
+
+    expect(t2OnDemand).toHaveBeenCalledWith('m002zhnw', 'PM — Episode')
+    expect(deps.getPage).not.toHaveBeenCalled()
+
+    const { resolveOnDemand: vpidExtract } = await import('../../src/resolver/vpidExtraction.js')
+    expect(vpidExtract).not.toHaveBeenCalled()
+
+    expect(spans.map(s => s.stage)).toEqual(['resolver.tier1', 'resolver.tier3', 'resolver.tier2'])
+    expect(spans[1].attrs).toMatchObject({ outcome: 'win', vpid_source: 'programmes_json' })
+  })
+
+  // Regression guard for a real defect: the brand lookup was originally awaited
+  // BEFORE `withSpan` opened, so the span wrapped an empty callback and reported
+  // dur_ms ≈ 0 — right stage, right outcome, right count, and completely blind
+  // to what the new path actually costs, including the worst case where both
+  // Programmes requests time out. Span shape assertions alone cannot catch that;
+  // only timing can.
+  it('measures the brand JSON lookup inside the tier3 span', async () => {
+    const LOOKUP_MS = 40
+
+    const { resolveBrandEpisodeVpid } = await import('../../src/resolver/brandEpisode.js')
+    vi.mocked(resolveBrandEpisodeVpid).mockImplementationOnce(async () => {
+      await new Promise(r => setTimeout(r, LOOKUP_MS))
+      return { vpid: 'm002zhnw', episodePid: 'm002zhnx', title: 'PM — Episode' }
+    })
+
+    const { resolveOnDemand: t2OnDemand } = await import('../../src/tiers/tier2MediaSelector.js')
+    vi.mocked(t2OnDemand).mockResolvedValueOnce({
+      tier: 'tier3',
+      title: 'PM — Episode',
+      stream_url: 'https://example.invalid/pm.m3u8',
+      programme_id: null,
+      vpid: 'm002zhnw',
+      expires_at: '2026-05-30T00:00:00Z',
+    })
+
+    const { resolver } = await buildResolver()
+
+    const candidate: Candidate = {
+      programme_id: 'b006qskw',
+      title: 'PM',
+      href: '/sounds/brand/b006qskw',
+      source: 'tier3',
+    }
+
+    const { spans } = await captureSpans(() =>
+      resolver.resolveContent({ kind: 'audio_candidate', candidate }))
+
+    const tier3 = spans.find(s => s.stage === 'resolver.tier3')!
+    // Deliberately loose lower bound — timer slack, not the exact duration, is
+    // what makes this flaky; anything above ~0 proves the work was inside.
+    expect(tier3.durMs).toBeGreaterThanOrEqual(LOOKUP_MS - 10)
+  })
+
+  it('falls through to browser extraction when the JSON path misses', async () => {
+    const { resolveBrandEpisodeVpid } = await import('../../src/resolver/brandEpisode.js')
+    vi.mocked(resolveBrandEpisodeVpid).mockResolvedValueOnce(null)
+
+    const { resolveOnDemand: vpidExtract } = await import('../../src/resolver/vpidExtraction.js')
+    vi.mocked(vpidExtract).mockResolvedValueOnce({
+      title: 'PM',
+      id: 'm002zhnx',
+      vpid: 'b01b8xkp',
+      url: 'https://www.bbc.co.uk/sounds/play/m002zhnx',
+    })
+
+    const { resolveOnDemand: t2OnDemand } = await import('../../src/tiers/tier2MediaSelector.js')
+    vi.mocked(t2OnDemand).mockResolvedValueOnce({
+      tier: 'tier3',
+      title: 'PM',
+      stream_url: 'https://example.invalid/pm.m3u8',
+      programme_id: null,
+      vpid: 'b01b8xkp',
+      expires_at: '2026-05-30T00:00:00Z',
+    })
+
+    const { resolver } = await buildResolver()
+
+    const candidate: Candidate = {
+      programme_id: 'b006qskw',
+      title: 'PM',
+      href: '/sounds/brand/b006qskw',
+      source: 'tier3',
+    }
+
+    const { result, spans } = await captureSpans(() =>
+      resolver.resolveContent({ kind: 'audio_candidate', candidate }))
+
+    expect(result.tier).toBe('tier3')
+    expect(result.vpid).toBe('b01b8xkp')
+
+    expect(vpidExtract).toHaveBeenCalled()
+
+    expect(spans.map(s => s.stage)).toEqual(['resolver.tier1', 'resolver.tier3', 'resolver.tier2'])
+    expect(spans[1].attrs).toMatchObject({ outcome: 'win', vpid_source: 'browser' })
+  })
+
+  it('never calls the JSON path for a non-brand candidate', async () => {
+    const { resolveOnDemand: vpidExtract } = await import('../../src/resolver/vpidExtraction.js')
+    vi.mocked(vpidExtract).mockResolvedValueOnce({
+      title: 'Desert Island Discs',
+      id: 'm0028y0m',
+      vpid: 'b01b8xkp',
+      url: 'https://www.bbc.co.uk/sounds/play/m0028y0m',
+    })
+
+    const { resolveOnDemand: t2OnDemand } = await import('../../src/tiers/tier2MediaSelector.js')
+    vi.mocked(t2OnDemand).mockResolvedValueOnce({
+      tier: 'tier3',
+      title: 'Desert Island Discs',
+      stream_url: 'https://example.invalid/did.m3u8',
+      programme_id: null,
+      vpid: 'b01b8xkp',
+      expires_at: '2026-05-30T00:00:00Z',
+    })
+
+    const { resolver } = await buildResolver()
+
+    const candidate: Candidate = {
+      programme_id: 'm0028y0m',
+      title: 'Desert Island Discs',
+      href: '/sounds/play/m0028y0m',
+      source: 'tier3',
+    }
+
+    const { result } = await captureSpans(() =>
+      resolver.resolveContent({ kind: 'audio_candidate', candidate }))
+
+    const { resolveBrandEpisodeVpid } = await import('../../src/resolver/brandEpisode.js')
+    expect(resolveBrandEpisodeVpid).not.toHaveBeenCalled()
+
+    expect(result.programme_id).toBe('m0028y0m')
+  })
+
+  it('resolves a brand candidate via JSON even when the browser is not ready', async () => {
+    const { resolveBrandEpisodeVpid } = await import('../../src/resolver/brandEpisode.js')
+    vi.mocked(resolveBrandEpisodeVpid).mockResolvedValueOnce({
+      vpid: 'm002zhnw',
+      episodePid: 'm002zhnx',
+      title: 'PM — Episode',
+    })
+
+    const { resolveOnDemand: t2OnDemand } = await import('../../src/tiers/tier2MediaSelector.js')
+    vi.mocked(t2OnDemand).mockResolvedValueOnce({
+      tier: 'tier3',
+      title: 'PM — Episode',
+      stream_url: 'https://example.invalid/pm.m3u8',
+      programme_id: null,
+      vpid: 'm002zhnw',
+      expires_at: '2026-05-30T00:00:00Z',
+    })
+
+    const { resolver } = await buildResolver({ browserState: 'recovering' })
+
+    const candidate: Candidate = {
+      programme_id: 'b006qskw',
+      title: 'PM',
+      href: '/sounds/brand/b006qskw',
+      source: 'tier3',
+    }
+
+    const { result } = await captureSpans(() =>
+      resolver.resolveContent({ kind: 'audio_candidate', candidate }))
+
+    expect(result.programme_id).toBe('b006qskw')
   })
 
   it('returns browser_unavailable when getBrowserStatus is not ready', async () => {

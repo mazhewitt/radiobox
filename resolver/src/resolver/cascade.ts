@@ -2,6 +2,8 @@ import { withSpan } from '../span.js'
 import { resolveLiveRadio as resolveLiveRadioTier2, resolveOnDemand as resolveOnDemandTier2 } from '../tiers/tier2MediaSelector.js'
 import { resolvePodcast as resolveTier1Rss } from '../tiers/tier1Rss.js'
 import { resolveOnDemand as resolveOnDemandCandidate, type Candidate } from './vpidExtraction.js'
+import { resolveBrandEpisodeVpid } from './brandEpisode.js'
+import { BRAND_HREF_RE } from '../soundsHref.js'
 import { ResolverError, type Resolved, type TriedTier } from '../types.js'
 import { pickBestCandidate } from './candidatePick.js'
 import { searchAudio } from './searchAudio.js'
@@ -116,18 +118,51 @@ export async function resolveAudioByCandidate(
 
   await withSpan('resolver.tier1', { outcome: 'skip', skip_reason: 'tier3_candidate' }, async () => {})
   await ensureVpnReady(deps)
-  ensureBrowserReady(deps)
-  const page = await deps.getPage()
+
+  // A brand href is a catalogue node, not a playable address — resolve it to
+  // its current episode's vpid via the Programmes JSON API first, since that
+  // works without a browser at all. Only fall through to the browser-based
+  // extractor (which needs a ready browser + page) when the candidate isn't a
+  // brand href, or the JSON lookup misses.
+  const brandMatch = candidate.href.match(BRAND_HREF_RE)
 
   const tier3Attrs: Record<string, unknown> = { outcome: 'miss' }
   let metadata: { vpid: string; title: string; id: string }
+
+  // ONE span covers VPID acquisition however it is obtained. Both routes must
+  // sit inside the callback: `withSpan` times what the callback does, so
+  // awaiting the JSON lookup outside it would report dur_ms ≈ 0 for the JSON
+  // path and hide its cost — including the worst case, where both Programmes
+  // requests time out before the browser fallback even starts. And they cannot
+  // be two separate spans, because a JSON miss followed by a browser win is a
+  // single cascade entry and would emit `resolver.tier3` twice, breaking the
+  // "exactly one span per tier per cascade entry" requirement.
   try {
     metadata = await withSpan('resolver.tier3', tier3Attrs, async () => {
+      if (brandMatch) {
+        const brand = await resolveBrandEpisodeVpid(brandMatch[1])
+        if (brand) {
+          tier3Attrs.outcome = 'win'
+          tier3Attrs.vpid_source = 'programmes_json'
+          return { vpid: brand.vpid, title: brand.title, id: candidate.programme_id }
+        }
+        // Record that the cheap route was tried and missed, so the JSON path's
+        // hit rate is derivable from the spans alone.
+        tier3Attrs.brand_json = 'miss'
+      }
+      ensureBrowserReady(deps)
+      const page = await deps.getPage()
       const m = await resolveOnDemandCandidate(page, candidate)
       tier3Attrs.outcome = 'win'
+      tier3Attrs.vpid_source = 'browser'
       return m
     })
   } catch (error) {
+    // Browser readiness is a service-availability answer, not a tier outcome:
+    // it must keep surfacing as 503 `browser_unavailable` exactly as it did
+    // before this branch existed, rather than being folded into the
+    // tier_exhausted mapping below.
+    if (error instanceof ResolverError && error.kind === 'browser_unavailable') throw error
     const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
     tried.push({ tier: 'tier3', reason: mapped.message })
     await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'tier3_browser_failed' }, async () => {})

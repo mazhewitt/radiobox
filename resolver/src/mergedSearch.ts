@@ -2,6 +2,7 @@ import type { Page } from 'playwright'
 import { Candidate, searchCandidates } from './resolver/vpidExtraction.js'
 import { scoreTitle } from './resolver/candidatePick.js'
 import { phoneticEncode, type CatalogEntry } from './catalog/directory.js'
+import { BRAND_HREF_RE } from './soundsHref.js'
 
 const HIGH_CONFIDENCE = parseFloat(
   process.env.RADIOBOX_RESOLVER_HIGH_CONFIDENCE ?? '0.9',
@@ -26,8 +27,6 @@ const RSS_PROBE_TIMEOUT_MS = (() => {
   const override = Number.parseInt(process.env.RADIOBOX_RSS_PROBE_TIMEOUT_MS ?? '', 10)
   return Number.isNaN(override) ? 5_000 : override
 })()
-
-const BRAND_HREF_RE = /^\/sounds\/brand\/([a-zA-Z0-9]+)$/
 
 export interface MergedResult {
   candidates: Candidate[]
