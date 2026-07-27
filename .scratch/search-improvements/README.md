@@ -100,6 +100,17 @@ One, The World This Weekend or The News Quiz, so "no BBC match" is not yet
 evidence of "not on the BBC" — 8 of 11 utterances from the prod evidence table
 below would go to Spotify, four of them wrongly. Data source found and measured:
 the BBC `/programmes` A–Z JSON index, 15,257 currently-playable titles.
+**Triaged 2026-07-27 → `ready-for-agent`**: slice decided (radio brands+series,
+~6–7k, bare episodes dropped — D11), cadence decided (reuse `CatalogRefresher`'s
+24 h ladder; the 523-request crawl never on the startup path), and two blockers
+recorded. The index must **not** join `catalogCache`, whose membership *is* the
+claim that an RSS feed exists. And D10's brand-playability problem is now
+**solved rather than merely named** — `GET /programmes/<brand>/episodes/last.json`
+returns a playable episode PID in one request (D12), so play-time brand
+resolution is task zero of this slice. Note it **shrinks** the D6 hole rather than
+closing it: The News Quiz and The World at One are seasonally absent from the
+player slice too, so flipping on the Spotify elimination default stays a separate
+decision that likely wants a second guard (D13).
 
 **Stage 2 — the conversation.** [[03-never-blind-play]] +
 [[05-resolution-verdict-and-confirm]] *(ready-for-agent, ship as ONE change)* —
@@ -127,9 +138,8 @@ below.
 
 **Adjacent, off the critical path.** [[07-sounds-exclusives-catalog]]
 *(re-scoped 2026-07-27 — no longer adjacent: it **gates stage 1's Spotify
-elimination default**, because Today/PM/TWTW aren't in `podcasts.json`. Data
-source found and measured — the BBC `/programmes` A–Z JSON index, 15,257
-currently-playable titles)*,
+elimination default**, because Today/PM/TWTW aren't in `podcasts.json`. Triaged
+the same day to `ready-for-agent`; see stage 4a)*,
 [[08-spotify-query-extraction-misfires]] *(needs-info)*,
 [[09-mergedsearch-test-flake]] *(done 2026-07-27 — the flake was real network
 I/O in the unit test, not worker contention; that file is now network-free by
@@ -152,15 +162,20 @@ rule — the sequencing below encodes couplings the individual issue files don't
    Remaining: 3.4 (activations recording), group 4's gates, and 2.1–2.3 which
    need rewriting or closing — their premise is wrong, both clue phrasings
    already claim today.
-3. **[[10-ranker-liveness-probe]]** — independent of 02; keeps D1 true over time.
-4. **[[03-never-blind-play]] + [[05-resolution-verdict-and-confirm]]** — last,
+3. **[[07-sounds-exclusives-catalog]]** — triaged 2026-07-27, decisions recorded
+   in the issue file. Sits here because it gates the half of 02 that didn't ship.
+   Read the "must NOT go into `catalogCache`" section before writing any code:
+   the obvious implementation breaks every Sounds-only turn with
+   `tier_exhausted`.
+4. **[[10-ranker-liveness-probe]]** — independent of 02; keeps D1 true over time.
+5. **[[03-never-blind-play]] + [[05-resolution-verdict-and-confirm]]** — last,
    and as ONE change via OpenSpec promotion. Never split them: 03's two paths are
    05's only triggers, and shipping 03 alone opens a window where an Ollama
    outage takes on-demand search dark for no benefit. Not a qwen task — multi-file
    and design-laden; dispatch Sonnet or implement in the main loop.
 
 Out of scope for the loop: 04 *(ready-for-human, data-gated thresholds)*, 06
-*(needs-triage)*, 07 and 08 *(needs-info — both blocked on real prod data)*.
+*(needs-triage)*, 08 *(needs-info — blocked on real prod data)*.
 
 ## Decisions settled 2026-07-26
 
@@ -191,9 +206,12 @@ sample), and the reissue-dedup policy (wants a real discography payload).
 | D5 | **`project_spotify_disambiguation` is superseded on the bare-play path.** Its rationale was the absence of a cheap BBC/Spotify discriminator; the catalog probe is one. It still holds everywhere else — Spotify stays out of the picker's advertised set. | [[02-provider-routing-index-probe]] |
 | D6 | **Ship the ≥0.9 fast path only; gate the Spotify default on [[07-sounds-exclusives-catalog]].** Measured: the prod evidence table sends 8 of 11 utterances to Spotify against today's catalog, four of them unambiguously BBC. Today/PM/TWTW/The News Quiz aren't in `podcasts.json`. | [[02-provider-routing-index-probe]] |
 | D7 | **Closed generic-BBC vocabulary, fully anchored:** "the radio" → live `bbc_radio_fourfm`, "the news" → the Global News Podcast `p02nq0gn`. Anchoring is load-bearing — `The News Quiz` starts with the same words. | [[02-provider-routing-index-probe]] |
+| D8 | **07's data source is the BBC `/programmes` A–Z JSON index**, not a Playwright crawl — 15,257 currently-playable titles, 523 paginated requests, contains PM/Today/TWTW. | [[07-sounds-exclusives-catalog]] |
 | D9 | **"the news" plays the Global News Podcast `p02nq0gn`**, not the BBC News brand `p002vsmz`. A brand PID has no playable media of its own (`/sounds/play/<brand>` 404s, tier3 can't extract a VPID); the series underneath it has an RSS feed and resolves on tier1. Chosen by the user over `Six O'Clock News`. | [[02-provider-routing-index-probe]] |
 | D10 | **Brand PIDs are not playable — a constraint on [[07-sounds-exclusives-catalog]].** The A–Z index is mostly brands, so importing it naively yields entries that score 1.0 and then fail to play. The index must resolve brands to a playable child, or the resolver needs brand→episode resolution. | [[07-sounds-exclusives-catalog]] |
-| D8 | **07's data source is the BBC `/programmes` A–Z JSON index**, not a Playwright crawl — 15,257 currently-playable titles, 523 paginated requests, contains PM/Today/TWTW. | [[07-sounds-exclusives-catalog]] |
+| D11 | **07 keeps radio brands+series only (~6–7k), typed, titles un-inverted.** Bare episodes are dropped: they would compete with their own parent brand inside the ≥0.9 band, and a confident wrong match *plays* the wrong thing. Keeping brands is not optional — PM, Today and TWTW *are* brands, so D10 becomes a prerequisite rather than a reason to drop them. | [[07-sounds-exclusives-catalog]] |
+| D12 | **D10's missing capability exists and is one request: `GET /programmes/<brand>/episodes/last.json`.** Verified live on `b006qskw` — returns episode `m002zhnx`, `media_type: audio`, with `available_until`. So brands resolve to a playable child **at play time**, not at build time: episodes churn daily and a baked-in child would be stale within a day. This also retires D9's workaround. | [[07-sounds-exclusives-catalog]] |
+| D13 | **Landing 07 ≠ enabling the elimination default.** The player slice is itself seasonal (The News Quiz, The World at One are absent today), so "no match" still isn't proof. D6's flip stays a separate decision and likely wants a second guard. | [[07-sounds-exclusives-catalog]] |
 
 ### The root cause under two stages
 
