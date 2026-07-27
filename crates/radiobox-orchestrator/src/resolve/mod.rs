@@ -5,6 +5,7 @@ use radiobox_common::TURN_ID_HEADER;
 use crate::config::Config;
 
 mod candidates;
+mod catalog_probe;
 mod envelopes;
 mod errors;
 mod host_volume;
@@ -17,6 +18,7 @@ mod volume;
 mod zone;
 
 pub use candidates::{fetch_candidates, play_chosen, resolve_chosen};
+pub use catalog_probe::{catalog_match, CatalogMatch};
 pub use envelopes::{PlaybackEnvelope, PlaybackErrorDetails};
 pub use errors::ResolverError;
 pub use host_volume::{host_volume, host_volume_absolute, HostVolumeResult};

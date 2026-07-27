@@ -56,20 +56,32 @@ bare-play does not yet route to Spotify (D6).
 
 ## 3. Index probe before the picker (orchestrator)
 
-- [ ] 3.1 Failing tests first, with a stubbed probe client: strong match → BBC + PID;
-      named subject, no match → Spotify; generic "play some music" → picker, unchanged;
-      probe timeout / non-200 / connection error → picker, unchanged
-- [ ] 3.2 Probe client with a tight timeout, called after the claim phase and before the
-      picker, gated to utterances shaped like a play command
-- [ ] 3.3 Define and test the "names a specific subject" gate that keeps generic music
-      requests off the elimination path. **Open design work, deliberately deferred to this
-      group and flagged on the record:** promotion settled the two poles ("play more or
-      less" → BBC, "play billie eilish" → Spotify, "play some music" → picker) but not the
-      middle ground a household actually says — "play some jazz", "play the radio", "play a
-      podcast", "play something". Settle those with the user (or from the activations
-      sample) before implementing; do not invent the boundary from the two poles alone
+Rewritten 2026-07-27 to D4/D6. The "names a specific subject" gate is **dissolved**: D4
+settled the taxonomy (one 0.9 threshold decides) and D6 gates the Spotify elimination
+default on `.scratch/search-improvements/07-sounds-exclusives-catalog`. So this group ships
+the narrow half only — a confident catalog match routes to BBC, and **every other outcome
+keeps today's behaviour exactly**. Nothing here routes anything to Spotify. That makes the
+group a pure improvement: the win is dropping the ~600 ms picker LLM off confident
+bare-play turns.
+
+- [x] 3.1 Probe client as a self-contained unit: `GET /catalog/match?q=` against the
+      resolver with a tight timeout, returning `Option<CatalogMatch { pid, title, score }>`.
+      Failing tests first, wiremock-driven: 200 + body → parsed match; 200 + `null` → no
+      match; 400/404/500 → `None`; timeout → `None`; connection refused → `None`;
+      unparseable body → `None`. **Every failure mode collapses to `None`** — the caller
+      cannot distinguish "resolver said no" from "resolver is down", because both must
+      degrade to today's picker path (a new orchestrator against an old resolver gets a 404
+      here)
+- [ ] 3.2 Call the probe at the claim→picker seam in `skills/mod.rs::route` (between
+      phase 1 and phase 2), gated to utterances shaped like a play command. Score ≥ 0.9 →
+      dispatch `BbcSkill` with the matched PID; anything else (including `None`) → fall
+      through to the picker, byte-identical to today
+- [ ] 3.3 New `RoutePath` variant for the probe-routed path — `claimed` and
+      `picker_routed` both misdescribe it. **Cross-language:** `route_path` is parsed by
+      `tools/turn_audit/src/report.py` and its tests, and is spec'd under `turn-audit` and
+      `activations-buffer`; check whether either needs a delta before adding the variant
 - [ ] 3.4 Record the probe outcome (score, decision, path) in the activations buffer so the
-      threshold can be re-tuned from real data rather than argument
+      0.9 threshold can be re-tuned from real data rather than argument
 
 ## 4. Gates and landing
 
