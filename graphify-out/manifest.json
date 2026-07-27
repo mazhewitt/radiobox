@@ -670,8 +670,8 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/bbc.rs": {
-    "mtime": 1785174264.7626162,
-    "ast_hash": "98f0b55995d1d6b2e9e60e4e7dc78b33",
+    "mtime": 1785184182.08778,
+    "ast_hash": "68467df0f9332e4362726e76e45074f3",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/classifier.rs": {
@@ -5660,13 +5660,8 @@
     "semantic_hash": ""
   },
   "deploy/satellite/tests/follow-up-clarify-e2e.sh": {
-    "mtime": 1785089411.636458,
-    "ast_hash": "7134195d34491bfa527e482a14ef6794",
-    "semantic_hash": ""
-  },
-  "sounds/clarify-play-the-radio.wav": {
-    "mtime": 1785089412.0121765,
-    "ast_hash": "da2e9e4a47306532afd91c8a92b4c04d",
+    "mtime": 1785184204.057342,
+    "ast_hash": "8844618a4a4de1b9c013494c6239a46c",
     "semantic_hash": ""
   },
   "sounds/followup-cross-talk.wav": {
@@ -6542,6 +6537,31 @@
   "openspec/changes/provider-routing-index-probe/specs/latency-observability/spec.md": {
     "mtime": 1785175614.338071,
     "ast_hash": "77cf81c2d07c81de5c5fbfc465a55748",
+    "semantic_hash": ""
+  },
+  "sounds/clarify-put-something-on.wav": {
+    "mtime": 1785184120.2594767,
+    "ast_hash": "8862f471593d7c6cab3b47f4e3f55583",
+    "semantic_hash": ""
+  },
+  "sounds/clarify-put-the-wireless-on.wav": {
+    "mtime": 1785184120.2633033,
+    "ast_hash": "552746f0e0c003a4183c563b369f9ffe",
+    "semantic_hash": ""
+  },
+  "sounds/play-the-news-quiz.wav": {
+    "mtime": 1785184120.2624826,
+    "ast_hash": "220063e98c41a03783c67da2a9d3e597",
+    "semantic_hash": ""
+  },
+  "sounds/play-the-news.wav": {
+    "mtime": 1785184120.2607052,
+    "ast_hash": "10d7356a49de67588b5738b0be6698a4",
+    "semantic_hash": ""
+  },
+  "sounds/play-the-radio-4.wav": {
+    "mtime": 1785184120.2616937,
+    "ast_hash": "2dcee1a63639954eee7d2f98f5ad8dbd",
     "semantic_hash": ""
   }
 }

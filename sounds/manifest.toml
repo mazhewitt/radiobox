@@ -572,3 +572,38 @@ file = "hey-jarvis-play-spotify.wav"
 tool = "play_spotify"
 transcript = "Hey Jarvis, play Spotify"
 expect_unresolved = true
+
+# ---------- Closed generic-BBC vocabulary ----------
+# `provider-routing-index-probe` (2026-07-27). Two phrases that name no title
+# resolve deterministically in the claim phase, before any LLM: "the radio" to
+# Radio 4, "the news" to the BBC News brand. Both were previously unroutable —
+# "the radio" scores 0 against every catalog title and "the news" only 0.50
+# against Global News Podcast, so the index probe cannot help either.
+
+[[entry]]
+file = "play-the-radio-4.wav"
+tool = "play_live_radio"
+entity = "bbc_radio_fourfm"
+transcript = "Play the radio"
+
+# NOTE the exception to the "entity is the heard name, not a PID" rule above:
+# this vocabulary deliberately resolves to a known brand, because BBC News has
+# no podcast feed and no catalog title a search could find. The PID is what the
+# resolver receives; `audio_label` keeps it out of the spoken confirmation.
+[[entry]]
+file = "play-the-news.wav"
+tool = "play_audio"
+entity = "p002vsmz"
+transcript = "Play the news"
+
+# Anchoring guard. "The News Quiz" starts with the vocabulary's words but is a
+# programme title, so the vocabulary must NOT claim it — it has to fall through
+# to the normal search path. It is Sounds-only (absent from podcasts.json), so
+# resolution is not expected to succeed; what matters is that it is not
+# hijacked into Radio 4 or the BBC News brand.
+[[entry]]
+file = "play-the-news-quiz.wav"
+tool = "play_audio"
+entity = "The News Quiz"
+transcript = "Play the news quiz"
+expect_unresolved = true

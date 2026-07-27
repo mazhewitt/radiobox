@@ -721,8 +721,20 @@ pub(crate) async fn execute_search(
 fn play_confirmation_text(playable: &ResolvedPlayable) -> String {
     match playable {
         ResolvedPlayable::LiveStation(id) => format!("Playing {}", station_label(id)),
-        ResolvedPlayable::Audio(name) => format!("Playing {name}"),
+        ResolvedPlayable::Audio(name) => format!("Playing {}", audio_label(name)),
         _ => "Playing".to_string(),
+    }
+}
+
+/// Human label for an `Audio` payload. Normally the payload IS the heard name
+/// ("In Our Time") and speaks fine as-is — but the closed generic-BBC
+/// vocabulary resolves to a known brand PID, and `p002vsmz` read aloud is not
+/// an acceptable confirmation. Mirrors [`station_label`]: a closed lookup for
+/// the ids we mint ourselves, pass-through for everything else.
+fn audio_label(name: &str) -> &str {
+    match name {
+        BBC_NEWS_BRAND_PID => "BBC News",
+        other => other,
     }
 }
 
@@ -858,6 +870,32 @@ mod tests {
         assert_news("i wanna listen to the news");
         assert_news("i would like to listen to the news");
         assert_news("the news");
+    }
+
+    /// The vocabulary resolves to a brand PID so the resolver gets an exact
+    /// target — but the PID must never reach the speaker. Without the
+    /// `audio_label` lookup this says "Playing p002vsmz".
+    #[test]
+    fn generic_vocab_the_news_confirmation_speaks_a_human_label() {
+        let resolved = BbcSkill::match_regex(&Utterance::text("play the news".to_string()))
+            .expect("the news should match the generic vocabulary");
+
+        let spoken = play_confirmation_text(&resolved.playable);
+
+        assert_eq!(spoken, "Playing BBC News");
+        assert!(
+            !spoken.contains("p002vsmz"),
+            "the brand PID must not be spoken aloud, got: {spoken}"
+        );
+    }
+
+    /// An ordinary heard name still passes through untouched — the label
+    /// lookup is for the ids we mint, not a rewrite of every Audio payload.
+    #[test]
+    fn audio_confirmation_passes_through_a_heard_name() {
+        let spoken =
+            play_confirmation_text(&ResolvedPlayable::Audio("In Our Time".to_string()));
+        assert_eq!(spoken, "Playing In Our Time");
     }
 
     #[test]

@@ -45,7 +45,19 @@ load_vm_target_from_env
 
 ORCH="${RADIOBOX_ORCHESTRATOR_URL:-http://${VM_HOST}:8080}"
 SOUNDS="$REPO_ROOT/sounds"
-REQ_WAV="$SOUNDS/clarify-play-the-radio.wav"   # opens the window (NoToolCall extraction)
+# Opens the window (NoToolCall extraction). Was clarify-play-the-radio.wav until
+# 2026-07-27: "play the radio" is now a claim-phase shortcut for Radio 4
+# (provider-routing-index-probe), so it resolves deterministically and can never
+# open a window. This replacement is deliberately chosen to stay vague:
+#   - no regex claim matches it (no bbc/station/spotify keyword, not the closed
+#     "the radio"/"the news" vocabulary)
+#   - it does not start with play/put on/stick on/listen to, so the catalog
+#     index probe never fires on it either — which keeps it vague even after the
+#     Spotify elimination default lands (search-improvements issue 07)
+#   - it carries no station noun, so the intent model has nothing to latch onto;
+#     the old fixture's documented flake was "play the radio" flipping to
+#     play_live_radio(radio 1)
+REQ_WAV="$SOUNDS/clarify-put-something-on.wav"
 REPLY_RADIO4="$SOUNDS/bbc-radio-4.wav"          # class 3
 REPLY_NOTHING="$SOUNDS/followup-nothing.wav"    # class 1
 REPLY_CROSS="$SOUNDS/followup-cross-talk.wav"   # class 4
