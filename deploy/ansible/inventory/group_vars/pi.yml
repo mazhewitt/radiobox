@@ -100,8 +100,22 @@ radiobox_asr_url: "http://192.168.1.117:8645"
 # is connect-per-call overhead — `radiobox-asr-client` opens a new gRPC channel
 # on every transcribe; persistent channel would amortise it to ~5–10 ms. See
 # `.scratch/asr-client-creates-new-grpc-channel-per-call/`.
-radiobox_asr_timeout_ms: "1500"
+# Bumped 1500→3000 ms 2026-07-26: whisper medium.en server compute doubled to
+# 620–810 ms after the 2026-07-25 ASR redeploy (initial-prompt biasing is the
+# prime suspect — see `.scratch/asr-deadline-miss-during-ollama-rewarm/`),
+# putting total `voice.asr` at 900–1100 ms on SUCCESSFUL turns; live turns at
+# ~800 ms server compute blew the 1500 ms deadline while their transcripts
+# completed correctly 0.3–0.5 s later ("Sorry, I couldn't hear you"). 3000 ms
+# restores ~3× headroom over the observed typical call; revisit when the
+# compute regression is diagnosed or the retry-once fast-path lands.
+radiobox_asr_timeout_ms: "3000"
 radiobox_asr_fallback: "error"
+# voice-help (2026-07-27): Piper's /speak returns only after PLAYBACK
+# completes, so long authored help answers (~10-20 s spoken) blow the 10 s
+# default TTS timeout — the turn routed correctly but died at TTS with a
+# (misleading) "tts_unreachable". 30 s covers the longest authored answer
+# (the ~15 s overview) plus synthesis margin.
+tts_timeout_secs: "30"
 
 # content-aware-eq: switch the AudioPro A10 EQ to match what's playing — speech
 # stations/podcasts get "Spoken Word", music stations/tracks get "Dance" — over
