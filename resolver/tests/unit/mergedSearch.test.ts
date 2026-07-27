@@ -26,6 +26,26 @@ import { phoneticEncode, type CatalogEntry } from '../../src/catalog/directory.j
 // Dummy page — Tier 1 search doesn't use the Page at all.
 const mockPage = {} as Page
 
+// ── Network isolation ─────────────────────────────────────────────────────────
+//
+// mergedSearch's probeBrandRssFeeds() issues a real fetch() HEAD for every
+// Tier 3 /sounds/brand/<id> candidate not already in Tier 1. Left unstubbed,
+// that's real network I/O in a unit test — flaky and slow (see
+// .scratch/search-improvements/09-mergedsearch-test-flake.md). This file-level
+// hook stubs `global.fetch` to resolve a 404 ("no RSS feed") by default for
+// EVERY test in this file, so any candidate that isn't explicitly testing RSS
+// promotion behaves exactly as it did before (probed, not promoted, stays
+// tier3) without ever touching the network. Individual tests/describes may
+// still override the stub (e.g. the "RSS probe at merge" block below uses
+// `mockResolvedValueOnce`/`mockRejectedValueOnce` on top of it).
+const RSS_BASE_URL = (process.env.RADIOBOX_RSS_BASE_URL ?? 'https://podcasts.files.bbci.co.uk').replace(/\/$/, '')
+
+let fetchStub: ReturnType<typeof vi.spyOn>
+
+beforeEach(() => {
+  fetchStub = vi.spyOn(global, 'fetch').mockResolvedValue(new Response('', { status: 404 }))
+})
+
 function makeEntry(pid: string, title: string, lastPublishDate = ''): CatalogEntry {
   return {
     programme_id: pid,
@@ -444,6 +464,34 @@ describe('mergedAudioSearch — candidates carry the canonical score', () => {
 
     expect(result.rankPathPre).toBe('catalog_short_circuit')
     expect(result.candidates[0].score).toBe(1)
+  })
+})
+
+// ── Network isolation regression guard ──────────────────────────────────────
+//
+// Pins the file-level fetch stub above: a merged-path search with a
+// /sounds/brand/<id> Tier 3 candidate must issue its RSS probe through the
+// stub, not real fetch. If a future change reintroduces unstubbed network I/O
+// here, this fails fast on the assertion below instead of flaking as an
+// opaque 5s test timeout.
+
+describe('mergedAudioSearch — RSS probe never touches the real network (regression guard)', () => {
+  beforeEach(() => {
+    setCatalogCache(new Map())
+    vi.mocked(searchCandidates).mockResolvedValue([])
+  })
+
+  it('probes a /sounds/brand/<id> Tier 3 candidate through the file-level fetch stub', async () => {
+    vi.mocked(searchCandidates).mockResolvedValue([
+      { programme_id: 'b01klvhq', title: 'The Kitchen Cabinet', href: '/sounds/brand/b01klvhq' },
+    ])
+
+    await mergedAudioSearch(mockPage, 'the kitchen cabinet')
+
+    expect(fetchStub).toHaveBeenCalledWith(
+      `${RSS_BASE_URL}/b01klvhq.rss`,
+      expect.objectContaining({ method: 'HEAD' }),
+    )
   })
 })
 

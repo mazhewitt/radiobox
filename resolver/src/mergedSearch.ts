@@ -20,7 +20,12 @@ const PHONETIC_MAX_DISTANCE = 1
 const MIN_PHONETIC_CODE_LEN = 4
 
 const RSS_BASE_URL = (process.env.RADIOBOX_RSS_BASE_URL ?? 'https://podcasts.files.bbci.co.uk').replace(/\/$/, '')
-const RSS_PROBE_TIMEOUT_MS = 5_000
+// Override exists so a test or a slow-link deployment can shorten the probe; an
+// unset or unparseable value keeps the production default.
+const RSS_PROBE_TIMEOUT_MS = (() => {
+  const override = Number.parseInt(process.env.RADIOBOX_RSS_PROBE_TIMEOUT_MS ?? '', 10)
+  return Number.isNaN(override) ? 5_000 : override
+})()
 
 const BRAND_HREF_RE = /^\/sounds\/brand\/([a-zA-Z0-9]+)$/
 

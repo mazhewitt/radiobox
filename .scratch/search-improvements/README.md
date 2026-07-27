@@ -115,8 +115,9 @@ below.
 
 **Adjacent, off the critical path.** [[07-sounds-exclusives-catalog]] *(needs-info)*,
 [[08-spotify-query-extraction-misfires]] *(needs-info)*,
-[[09-mergedsearch-test-flake]] *(ready-for-agent — fix first if you're working
-stages 1–2; it flakes exactly the tests you'll be editing)*,
+[[09-mergedsearch-test-flake]] *(done 2026-07-27 — the flake was real network
+I/O in the unit test, not worker contention; that file is now network-free by
+default, so stage 1–2 test additions inherit the guarantee)*,
 [[10-ranker-liveness-probe]] *(ready-for-agent — keeps D1 true over time)*.
 
 ## Agent-loop order
@@ -125,9 +126,8 @@ The scoped `scratch-loop` (`/loop /scratch-loop search-improvements`) works this
 programme in **this order**, which overrides the loop's default smallest-first
 rule — the sequencing below encodes couplings the individual issue files don't:
 
-1. **[[09-mergedsearch-test-flake]]** — first, unconditionally. It flakes the
-   test surface every later item edits; landing anything else against a 1-in-2
-   baseline wastes verification. Its fix must land *green twice* before item 2.
+1. ~~**[[09-mergedsearch-test-flake]]**~~ — ✅ **done 2026-07-27**, green twice.
+   The baseline is clean; start at item 2.
 2. **[[02-provider-routing-index-probe]]** — self-contained, single 0.9
    threshold, no dependency on stage 2.
 3. **[[10-ranker-liveness-probe]]** — independent of 02; keeps D1 true over time.
