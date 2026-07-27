@@ -173,6 +173,38 @@ Landed since promotion:
   route_path, and an `orch.catalog_probe` span with `routed` /
   `below_threshold` / `miss_or_error` outcomes.
 
+**2026-07-27 (evening) — verified on the dev VM, and one target had to change.**
+
+Driving the recorded fixtures through a VM running this code (not the previously
+deployed build — `make test-all` does NOT deploy, so an earlier "green" run had
+never exercised any of it):
+
+| Utterance | Result |
+|---|---|
+| "play the radio" | `play_live_radio` → `bbc_radio_fourfm`, playing ✓ |
+| "play the news" | **failed** → `resolve_failed … tried: tier3` |
+| `/catalog/match?q=Global News Podcast` | `{"pid":"p02nq0gn","score":1}` ✓ |
+
+The news failure was real and would have shipped: **`p002vsmz` is a brand, and a
+brand PID has no playable media of its own** — `/sounds/play/p002vsmz` is 404 and
+tier3 cannot extract a VPID from it. Retargeted to the Global News Podcast
+`p02nq0gn` (the only child that brand surfaces), which is in the directory with a
+live feed, so it resolves on tier1. Re-verified: playing, source `tier1`, real
+episode. The user chose it over `Six O'Clock News` (`b006qjxt`), which also
+verified playable.
+
+Two bugs found by the fixtures rather than by tests, both fixed:
+
+- `play_confirmation_text` formats the `Audio` payload verbatim, so "play the
+  news" would have said **"Playing p002vsmz"** aloud. Added `audio_label`,
+  mirroring the existing `station_label`.
+- The `follow-up-clarify` e2e used "play the radio" as its *vague* request — the
+  exact phrase this change makes deterministic. Replaced with a recorded "put a
+  station on", chosen empirically (see the e2e's comment for the three phrasings
+  tested and why "can you put a station on" fails).
+
+`make test-all` green against the deployed VM, all three clarify classes passing.
+
 **Still open:**
 
 - **3.4** — the probe score is not yet recorded in the activations buffer, so the

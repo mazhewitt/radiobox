@@ -99,7 +99,22 @@ reuse the fetch/snapshot/parse seam rather than needing new infra. **No Playwrig
 crawl needed** — option 1 in the old open-questions list is obsolete, and so is the
 "probe undocumented RMS endpoints" option.
 
-**Four caveats to design around:**
+**A fifth caveat, learned the hard way on 2026-07-27 and the most important of
+them: brand PIDs are not playable.** Building "play the news" against the BBC
+News brand `p002vsmz` failed in prod-shaped testing — `/sounds/play/p002vsmz`
+returns 404, a brand has no media of its own, and the resolver's tier3 path
+cannot extract a VPID from a brand page. It only worked once retargeted to the
+*series* underneath it (`p02nq0gn`, Global News Podcast), which has an RSS feed.
+
+That matters here because the A–Z index is **1,401 brands / 477 series / 1,332
+episodes** in the sampled letters — so a naive import would fill the catalog with
+brand PIDs that score beautifully and then fail to play. Either the index must
+resolve each brand to a playable child at build time, or the resolver needs
+brand→latest-episode resolution before this index is usable. Neither exists
+today. This probably reshapes the "which slice to keep" question below more than
+anything else in this file.
+
+**Four further caveats to design around:**
 
 1. **Mixed TV and radio.** Filter `ownership.service.type == 'radio'` (~11k of 15k).
 2. **Mixed granularity.** brands, series AND one-off episodes in one list. Probably

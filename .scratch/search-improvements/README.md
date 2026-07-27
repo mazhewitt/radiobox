@@ -84,13 +84,15 @@ building on verified ground, and the hosted-ranker contingency is stood down.
 The durable half — *will we know when it dies again?* — moved to
 [[10-ranker-liveness-probe]] *(ready-for-agent)*.
 
-**Stage 1 — routing. ✅ BUILT 2026-07-27** (the ≥0.9 half).
+**Stage 1 — routing. ✅ BUILT AND VERIFIED ON THE VM 2026-07-27** (the ≥0.9 half).
 [[02-provider-routing-index-probe]] — promoted to
 `openspec/changes/provider-routing-index-probe/` and landed across five loop
 iterations: resolver `GET /catalog/match`, the closed generic-BBC vocabulary,
 b/m/p PID passthrough, the probe client, and the routing phase between claim and
 picker. A confident match now skips the ~600 ms picker LLM. The Spotify
-elimination default is **not** shipped — see stage 4a.
+elimination default is **not** shipped — see stage 4a. Both vocabulary phrases
+are verified playing against a VM running this code, and `make test-all` is
+green including all three follow-up-clarify classes.
 
 **Stage 4a — the gate nobody expected.** [[07-sounds-exclusives-catalog]] moved
 onto the critical path: `podcasts.json` doesn't contain Today, PM, The World at
@@ -189,6 +191,8 @@ sample), and the reissue-dedup policy (wants a real discography payload).
 | D5 | **`project_spotify_disambiguation` is superseded on the bare-play path.** Its rationale was the absence of a cheap BBC/Spotify discriminator; the catalog probe is one. It still holds everywhere else — Spotify stays out of the picker's advertised set. | [[02-provider-routing-index-probe]] |
 | D6 | **Ship the ≥0.9 fast path only; gate the Spotify default on [[07-sounds-exclusives-catalog]].** Measured: the prod evidence table sends 8 of 11 utterances to Spotify against today's catalog, four of them unambiguously BBC. Today/PM/TWTW/The News Quiz aren't in `podcasts.json`. | [[02-provider-routing-index-probe]] |
 | D7 | **Closed generic-BBC vocabulary, fully anchored:** "the radio" → live `bbc_radio_fourfm`, "the news" → the Global News Podcast `p02nq0gn`. Anchoring is load-bearing — `The News Quiz` starts with the same words. | [[02-provider-routing-index-probe]] |
+| D9 | **"the news" plays the Global News Podcast `p02nq0gn`**, not the BBC News brand `p002vsmz`. A brand PID has no playable media of its own (`/sounds/play/<brand>` 404s, tier3 can't extract a VPID); the series underneath it has an RSS feed and resolves on tier1. Chosen by the user over `Six O'Clock News`. | [[02-provider-routing-index-probe]] |
+| D10 | **Brand PIDs are not playable — a constraint on [[07-sounds-exclusives-catalog]].** The A–Z index is mostly brands, so importing it naively yields entries that score 1.0 and then fail to play. The index must resolve brands to a playable child, or the resolver needs brand→episode resolution. | [[07-sounds-exclusives-catalog]] |
 | D8 | **07's data source is the BBC `/programmes` A–Z JSON index**, not a Playwright crawl — 15,257 currently-playable titles, 523 paginated requests, contains PM/Today/TWTW. | [[07-sounds-exclusives-catalog]] |
 
 ### The root cause under two stages
